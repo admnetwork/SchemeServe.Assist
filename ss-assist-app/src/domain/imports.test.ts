@@ -19,6 +19,8 @@ describe("import checker", () => {
     'const g = import.meta.glob("../**/*.ts");',
     'const u = new URL("../worker/x", import.meta.url);',
     "const m = import(name);",
+    'import"../client/x";',
+    'import { a } from"../ui/x";',
     "const m = import(`../${dir}/x`);",
   ])("finds a forbidden import in %s", (source) => {
     expect(violations("./a.ts", source).length).toBeGreaterThan(0);

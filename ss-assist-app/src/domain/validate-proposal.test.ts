@@ -113,7 +113,34 @@ describe("validateProposal", () => {
     });
   });
 
+  describe("shape", () => {
+    const malformed: [string, unknown][] = [
+      ["null", null],
+      ["an empty object", {}],
+      ["a proposal without change", { ...makeProposal(), change: undefined }],
+      ["a proposal whose steps is not an array", { ...makeProposal(), change: { steps: {} } }],
+      ["a proposal without action", { ...makeProposal(), action: undefined }],
+      ["a proposal without context", { ...makeProposal(), context: undefined }],
+      ["a step without destination", makeProposal({ change: { steps: [{ ...makeStep(), destination: undefined } as unknown as Step] } })],
+      ["a null step", makeProposal({ change: { steps: [null as unknown as Step] } })],
+    ];
+
+    it.each(malformed)("reports %s and does not throw", (_name, value) => {
+      expect(ids(validateProposal(value as Proposal))).toEqual(["validate:shape"]);
+    });
+  });
+
   describe("action issues", () => {
+    it("keeps a validator issue when an action issue has the same id", () => {
+      const live = { environment: "live", base: "https://api.schemeserve.com", accountId: "1" } as const;
+      const p = withSteps([makeStep({ destination: live })], { environment: "live" });
+      const own = { id: "validate:live-steps", title: "Own issue", reason: "From the action", blocking: true };
+      p.action.issues = [own];
+      const issues = validateProposal(p);
+      expect(issues).toContainEqual(own);
+      expect(issues.filter((issue) => issue.id === "validate:live-steps")).toHaveLength(2);
+    });
+
     it("returns each blocking issue from the action", () => {
       const p = makeProposal();
       const block = { id: "i1", title: "Missing rate", reason: "No rate for band 3", blocking: true };
