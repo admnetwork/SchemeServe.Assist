@@ -42,6 +42,33 @@ describe("worker", () => {
     expect(seen).toEqual(["/", "/assets/app.js"]);
   });
 
+  it("adds the /apps/assist prefix to a root-relative ASSETS redirect", async () => {
+    const env: Env = {
+      ASSETS: {
+        async fetch(): Promise<Response> {
+          return new Response(null, { status: 307, headers: { Location: "/" } });
+        },
+      },
+    };
+    const response = await worker.fetch(new Request("https://acme.dev.schemeserve.com/apps/assist/index.html"), env);
+    expect(response.status).toBe(307);
+    expect(response.headers.get("Location")).toBe("/apps/assist/");
+  });
+
+  it("keeps a protocol-relative or absolute ASSETS redirect", async () => {
+    for (const location of ["//other.example/", "https://other.example/"]) {
+      const env: Env = {
+        ASSETS: {
+          async fetch(): Promise<Response> {
+            return new Response(null, { status: 307, headers: { Location: location } });
+          },
+        },
+      };
+      const response = await worker.fetch(new Request("https://acme.dev.schemeserve.com/apps/assist/x"), env);
+      expect(response.headers.get("Location")).toBe(location);
+    }
+  });
+
   it("returns 404 with the headers for a path outside /apps/assist", async () => {
     const { env, seen } = fakeEnv();
     const response = await worker.fetch(new Request("https://acme.dev.schemeserve.com/apps/assistant"), env);
