@@ -22,11 +22,11 @@ export class StaleSessionError extends Error {
 
 // What the API client needs from a session. Own mode (auth.ts) gives refresh.
 // Cookie mode (Task 5) gives no refresh, so a 401 ends that session.
+// The session object holds no token. Each mode binds its token with bindToken in token-access.ts.
 export interface Session {
   readonly identity: SessionIdentity;
   current(): SessionIdentity | undefined;
   assertCurrent(identity: SessionIdentity): void;
-  accessToken(): string | undefined;
   // Get a new access token. `used` is the token that got the 401.
   // Return true when a token newer than `used` is ready. Return false when the session ended.
   refresh?(used: string | undefined): Promise<boolean>;

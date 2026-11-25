@@ -2,11 +2,13 @@ import { canSend } from "./allowlist";
 import type { FetchLike } from "./auth";
 import { isKnownBase } from "./environments";
 import type { Session, SessionIdentity } from "./session";
+import { tokenOf } from "./token-access";
 
 export type ApiFailureKind =
   | "signed-out"
   | "unknown-base"
   | "bad-path"
+  | "auth-route"
   | "read-only"
   | "no-token"
   | "network"
@@ -20,8 +22,12 @@ export type ApiResult<T = unknown> =
   | { ok: false; kind: ApiFailureKind; status?: number };
 
 export type CallOptions = {
-  // Set for a collection route. Core answers 307 when a collection route has no trailing slash.
-  // SchemeServe.BaseApi/Middleware/CourtesyRedirect.cs:29-33
+  // Set for the root route of a service, such as "/schemes".
+  // Core answers 307 only when the path equals "/" + ApiRoutePrefix, the prefix of that service.
+  // It sends the same path with "/" added, so the client adds the slash first.
+  // SchemeServe.BaseApi/Middleware/CourtesyRedirect.cs:29-32, prefix from SchemeServe.BaseApi/Startup.cs:74-80,
+  // prefix values such as "schemes" in SchemeServe.Libs/SchemeServe.Core.Common/RoutePrefixes.cs:69.
+  // A deeper route, such as "/schemes/12/questions", gets no redirect.
   collection?: boolean;
 };
 
@@ -40,17 +46,37 @@ function defaultFetch(url: string, init: RequestInit): Promise<Response> {
 }
 
 // A path stays on the base. "//" can name another host. "..", "%2e", and "\" can step to another route.
-// A fragment has no meaning to the API. A query string is allowed.
+// "%2f", "%5c", and "%25" can hide "/", "\", or a second encoding. A fragment has no meaning to the API.
+// The URL parser removes tab, LF, and CR, so a control character or a space can hide "//" or "..".
+// A query string is allowed.
 export function isSafePath(path: string): boolean {
   return (
     typeof path === "string" &&
     path.startsWith("/") &&
+    !/[\x00-\x20\x7f]/.test(path) &&
     !path.includes("//") &&
     !path.includes("..") &&
-    !/%2e/i.test(path) &&
+    !/%(?:2e|2f|5c|25)/i.test(path) &&
     !path.includes("\\") &&
     !path.includes("#")
   );
+}
+
+// The client never sends to /auth. auth.ts alone sends POST /auth/token and POST /auth/refresh.
+export function isAuthRoute(path: string): boolean {
+  return /^\/auth(?:[/?]|$)/i.test(path);
+}
+
+// Build the URL and check that the parser kept the origin and the route unchanged.
+export function urlFor(base: string, route: string): string | undefined {
+  let url: URL;
+  try {
+    url = new URL(route, base);
+  } catch {
+    return undefined;
+  }
+  if (url.origin !== base || url.pathname + url.search !== route) return undefined;
+  return url.href;
 }
 
 // Put exactly one slash at the end of the route, before any query string.
@@ -69,26 +95,29 @@ export function createApiClient(session: Session, options: { fetch?: FetchLike }
     if (identity === undefined) return { ok: false, kind: "signed-out" };
     if (!isKnownBase(identity.base)) return { ok: false, kind: "unknown-base" };
     if (!isSafePath(path)) return { ok: false, kind: "bad-path" };
+    if (isAuthRoute(path)) return { ok: false, kind: "auth-route" };
     const route = callOptions.collection ? withTrailingSlash(path) : path;
+    const url = urlFor(identity.base, route);
+    if (url === undefined) return { ok: false, kind: "bad-path" };
     if (!canSend(identity, method, route)) return { ok: false, kind: "read-only" };
 
-    const first = await attempt<T>(identity, method, route, body);
+    const first = await attempt<T>(identity, method, url, body);
     if (first.kind !== "unauthorized") return first.result;
     if (!session.refresh) return first.result;
     // A failed refresh ends the session. Report that before the identity check.
     if (!(await session.refresh(first.token))) return { ok: false, kind: "session-ended" };
     session.assertCurrent(identity);
-    return (await attempt<T>(identity, method, route, body)).result;
+    return (await attempt<T>(identity, method, url, body)).result;
   }
 
   type Attempt<T> = { kind: "done"; result: ApiResult<T> } | { kind: "unauthorized"; token: string; result: ApiResult<T> };
 
-  async function attempt<T>(identity: SessionIdentity, method: Method, route: string, body: unknown): Promise<Attempt<T>> {
+  async function attempt<T>(identity: SessionIdentity, method: Method, url: string, body: unknown): Promise<Attempt<T>> {
     // Core treats a call without Authorization as a guest. So send no call without a token.
-    const token = session.accessToken();
+    const token = tokenOf(session);
     if (!token) return { kind: "done", result: { ok: false, kind: "no-token" } };
     const headers: Record<string, string> = { accept: "application/json", authorization: `Bearer ${token}` };
-    const init: RequestInit = { method, headers, redirect: "error" };
+    const init: RequestInit = { method, headers, redirect: "error", cache: "no-store" };
     if (body !== undefined) {
       headers["content-type"] = "application/json";
       init.body = JSON.stringify(body);
@@ -96,7 +125,7 @@ export function createApiClient(session: Session, options: { fetch?: FetchLike }
 
     let response: Response;
     try {
-      response = await send(`${identity.base}${route}`, init);
+      response = await send(url, init);
     } catch {
       // A redirect also lands here, because redirect is "error".
       session.assertCurrent(identity);

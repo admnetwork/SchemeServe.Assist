@@ -1,6 +1,7 @@
 import { canSend } from "./allowlist";
 import { ENVIRONMENTS, isEnvironmentName, type EnvironmentName } from "./environments";
 import { openSession, type Session } from "./session";
+import { bindToken } from "./token-access";
 
 export type FetchLike = (url: string, init: RequestInit) => Promise<Response>;
 
@@ -77,7 +78,7 @@ function field(body: Record<string, unknown>, camel: string, pascal: string): un
 async function requestToken(send: FetchLike, url: string, init: RequestInit): Promise<TokenAnswer> {
   let response: Response;
   try {
-    response = await send(url, { ...init, method: "POST", redirect: "error" });
+    response = await send(url, { ...init, method: "POST", redirect: "error", cache: "no-store" });
   } catch {
     return { ok: false, kind: "network" };
   }
@@ -186,12 +187,13 @@ function ownSession(
     return pending;
   }
 
-  return {
+  const session: OwnSession = {
     identity: state.identity,
     current: state.current,
     assertCurrent: state.assertCurrent,
-    accessToken: () => tokens?.access,
     refresh,
     signOut,
   };
+  bindToken(session, () => tokens?.access);
+  return session;
 }

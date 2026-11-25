@@ -3,6 +3,7 @@ import { ENVIRONMENTS, isKnownBase, type EnvironmentName } from "./environments"
 export type WriteScope = { base: string; environment: EnvironmentName; readOnly: boolean };
 
 // The two POST routes that a read-only session needs to sign in and to keep its token.
+// Only auth.ts sends them. createApiClient refuses every /auth route before it calls canSend.
 const AUTH_ROUTES = new Set(["/auth/token", "/auth/refresh"]);
 
 // The base must also be the table's base for the named environment.
