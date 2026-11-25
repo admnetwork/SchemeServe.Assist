@@ -5,7 +5,7 @@ import { signIn } from "./auth";
 import { openSession, StaleSessionError, type Session, type SessionIdentity } from "./session";
 
 // A hand-made session, so a test can set a base or a token that sign-in never gives.
-function handSession(overrides: Partial<SessionIdentity> = {}, token: string | undefined = "t-1"): Session {
+function handSession(overrides: Partial<SessionIdentity> = {}, token: { value: string | undefined } = { value: "t-1" }): Session {
   const state = openSession({ mode: "cookie", environment: "dev", accountId: 7, userId: 42 });
   const identity: SessionIdentity = Object.freeze({ ...state.identity, ...overrides });
   return {
@@ -14,7 +14,7 @@ function handSession(overrides: Partial<SessionIdentity> = {}, token: string | u
     assertCurrent: (seen) => {
       if (seen !== identity) throw new StaleSessionError();
     },
-    accessToken: () => token,
+    accessToken: () => token.value,
     signOut: () => {},
   };
 }
@@ -118,7 +118,7 @@ describe("createApiClient", () => {
 
   it.each([undefined, ""])("sends nothing without a token (%j)", async (token) => {
     const fake = fakeFetch(() => json(200, {}));
-    const api = createApiClient(handSession({}, token), { fetch: fake.fetch });
+    const api = createApiClient(handSession({}, { value: token }), { fetch: fake.fetch });
     expect(await api.get("/users/self")).toEqual({ ok: false, kind: "no-token" });
     expect(fake.calls).toHaveLength(0);
   });
