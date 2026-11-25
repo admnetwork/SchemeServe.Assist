@@ -1,0 +1,373 @@
+/* The proposal and its parts. Colours come only from tokens.css. */
+
+.proposal {
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+  max-width: 920px;
+}
+
+.proposal__header {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.proposal__title {
+  margin: 0;
+  font: 700 16px/1.3 var(--font-sans);
+  color: var(--text-strong);
+}
+
+/* "This session" strip */
+.session-strip {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.session-strip__label {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.session-chip {
+  padding: 2px 8px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--surface);
+  font-size: 12px;
+  color: var(--text);
+}
+
+.session-chip[aria-current="true"] {
+  border-color: var(--selected);
+  color: var(--text-strong);
+  font-weight: 700;
+}
+
+/* "The loop" strip */
+.loop-strip {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 14px;
+  margin: 0;
+  padding: 5px 10px;
+  list-style: none;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--surface);
+}
+
+.loop-strip__stage {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 5px;
+  white-space: nowrap;
+  font-size: 12px;
+}
+
+.loop-strip__name {
+  font-weight: 700;
+  color: var(--text-strong);
+}
+
+.loop-strip__status {
+  color: var(--muted);
+}
+
+.loop-strip__stage--done .loop-strip__status {
+  color: var(--success);
+}
+
+.loop-strip__stage[aria-current="step"] .loop-strip__name {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+/* Parts 2 to 4 */
+.proposal-part {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.proposal-part__header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.proposal-part__title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--text-strong);
+}
+
+.proposal-part__subtitle {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.proposal-part__body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-left: 28px;
+}
+
+.proposal-part__text {
+  margin: 0;
+  color: var(--text);
+}
+
+.proposal-part__strong {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--text-strong);
+}
+
+/* Method badge */
+.method-badge {
+  display: inline-flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-self: flex-start;
+  padding: 4px 10px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--surface);
+  font-size: 12px;
+}
+
+.method-badge__kind {
+  font-weight: 700;
+  color: var(--text-strong);
+}
+
+.method-badge__model {
+  color: var(--text-strong);
+}
+
+.method-badge__task,
+.method-badge__duration {
+  color: var(--muted);
+}
+
+/* Evidence */
+.evidence-list,
+.issue-list,
+.source-list,
+.step-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.evidence-item {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--surface);
+}
+
+.evidence-item__state {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--muted);
+}
+
+.evidence-item__quote {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: var(--text-strong);
+}
+
+.evidence-item__note {
+  margin: 0;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+/* Issue row */
+.issue-row {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--surface);
+}
+
+.issue-row--blocking {
+  border-color: var(--danger);
+  background: var(--danger-surface);
+}
+
+.issue-row__label {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--danger-text);
+}
+
+.issue-row__title {
+  font-weight: 700;
+  color: var(--text-strong);
+}
+
+.issue-row__reason {
+  color: var(--text);
+}
+
+/* Steps and results. Slice 0 has a plain list. Change rows come later. */
+.step-list__item {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.step-list__n {
+  font-weight: 700;
+  color: var(--text-strong);
+}
+
+/* Confirm box */
+.confirm-box {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+}
+
+.confirm-box__reason {
+  margin: 0;
+  font-weight: 700;
+  color: var(--text-strong);
+}
+
+.confirm-box__note {
+  margin: 0;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.confirm-box__confirmed {
+  font-weight: 700;
+  color: var(--success-text);
+}
+
+/* Banner */
+.banner {
+  padding: 10px 14px;
+  border-radius: 5px;
+  font-size: 13px;
+}
+
+.banner--read-only {
+  background: var(--info-surface);
+  color: var(--info-text);
+}
+
+.banner--stop {
+  background: var(--danger-surface);
+  color: var(--danger-text);
+}
+
+.banner--unknown-outcome {
+  background: var(--warning-surface);
+  color: var(--warning-text);
+}
+
+.banner--all-done {
+  background: var(--success-surface);
+  color: var(--success-text);
+}
+
+/* Source row, in part 1 */
+.source-row {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--surface);
+}
+
+.source-row__head,
+.source-row__meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.source-row__name {
+  font-weight: 700;
+  color: var(--text-strong);
+}
+
+.source-row__read-only {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--danger-text);
+}
+
+.source-row__meta {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.source-row__path {
+  color: var(--text-strong);
+  overflow-wrap: anywhere;
+}
+
+.source-row__body {
+  align-self: stretch;
+}
+
+.source-row__fields {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 12px;
+  color: var(--text-strong);
+}
+
+.source-row__empty {
+  margin: 0;
+  color: var(--muted);
+}
+
+.source-row--not-read {
+  border-style: dashed;
+}
+
+.source-row__not-read {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--muted);
+}
