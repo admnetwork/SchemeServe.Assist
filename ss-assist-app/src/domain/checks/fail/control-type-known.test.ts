@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { column, question, setWithPages } from "../../../../test/question-set-builder";
+import { column, question, setWithPages, validSet } from "../../../../test/question-set-builder";
 import { buildNameIndex } from "../../question-set/names";
-import type { QuestionSet } from "../../question-set/types";
+import type { QuestionSet, TableColumn } from "../../question-set/types";
 import type { CheckInput } from "../types";
 import { controlTypeKnown } from "./control-type-known";
 
@@ -59,5 +59,17 @@ describe("control-type-known", () => {
       "questionPages[0].questions[0].columns[0].controlType",
       "questionPages[1].questions[0].controlType",
     ]);
+  });
+
+  it("gives the path as the target for a form name of .NET white space only, such as U+0085", () => {
+    const set = setWithPages([question("\u0085", "NoSuchType")]);
+    expect(controlTypeKnown.run(input(set)).findings.map((finding) => finding.target)).toEqual(["questionPages[0].questions[0].controlType"]);
+  });
+
+  it("checks a question with a null column list, and does not throw", () => {
+    const set = setWithPages([question("Name", "NoSuchType")]);
+    set.questionPages[0].questions[0].columns = null as unknown as TableColumn[];
+    const outcome = controlTypeKnown.run({ ...input(validSet()), set });
+    expect(outcome).toEqual({ state: "failed", findings: [{ target: "Name", message: QUESTION_MESSAGE }] });
   });
 });

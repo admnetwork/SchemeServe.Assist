@@ -50,4 +50,11 @@ describe("no-load-discount-on-page", () => {
       "questionPages[0].questions[1].controlType",
     ]);
   });
+
+  it("gives the path as the target for a form name of .NET white space only, such as U+0085", () => {
+    const set = setWithPages([question("Name"), question("\u0085", "TotalLoad")]);
+    expect(noLoadDiscountOnPage.run(input(set)).findings.map((finding) => finding.target)).toEqual([
+      "questionPages[0].questions[1].controlType",
+    ]);
+  });
 });

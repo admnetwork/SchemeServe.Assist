@@ -25,6 +25,8 @@ function failedWith(target: string, message: string): CheckOutcome {
 const NO_RULES = null as unknown as Rule[];
 const NO_QUESTIONS = null as unknown as Question[];
 const NO_TYPE = null as unknown as string;
+// A list that a proposed set may hold as null. The check must not throw on it.
+const NO_LIST = null as unknown as never[];
 
 const STOCK = "questionPages[0].questions[2]";
 const STOCK_OWNER = "the question at page 1, question 3";
@@ -221,6 +223,45 @@ describe("required-fields", () => {
     expect(runOn((set) => (set.riskGroups[0].modifiers[0].insurerValues = [{ insurerId: 0, value: 0 }, { insurerId: 2, value: -0.5 }]))).toEqual(
       failedWith("riskGroups[0].modifiers[0].insurerValues[1].value", "Insurer value 2 of modifier 1 of risk group 1 has a negative value."),
     );
+  });
+
+  it("fails for a form name of .NET white space only, such as U+0085, as String.IsNullOrWhiteSpace does", () => {
+    expect(runOn((set) => (set.questionPages[0].questions[1].formName = "\u0085"))).toEqual(
+      failedWith("questionPages[0].questions[1].formName", "The question at page 1, question 2 has no form name."),
+    );
+  });
+
+  it("passes for a question with a null column list, because Columns has no annotation", () => {
+    expect(runOn((set) => (set.questionPages[0].questions[2].columns = NO_LIST))).toEqual({ state: "passed", findings: [] });
+  });
+
+  it("passes for a null modifier list on a question and on a risk group, because neither has an annotation", () => {
+    expect(
+      runOn((set) => {
+        set.questionPages[0].questions[2].modifiers = NO_LIST;
+        set.riskGroups[0].modifiers = NO_LIST;
+      }),
+    ).toEqual({ state: "passed", findings: [] });
+  });
+
+  it("passes for null charge, validator, question trigger, and page trigger lists", () => {
+    expect(
+      runOn((set) => {
+        set.questionPages[0].questions[2].charges = NO_LIST;
+        set.questionPages[0].validators = NO_LIST;
+        set.questionPages[0].questionTriggers = NO_LIST;
+        set.pageTriggers = NO_LIST;
+      }),
+    ).toEqual({ state: "passed", findings: [] });
+  });
+
+  it("still reports the other fields of a question with a null column list", () => {
+    expect(
+      runOn((set) => {
+        set.questionPages[0].questions[2].columns = NO_LIST;
+        set.questionPages[0].questions[2].formName = null;
+      }),
+    ).toEqual(failedWith(`${STOCK}.formName`, "The question at page 1, question 3 has no form name."));
   });
 
   it("gives the findings in the order of the set", () => {
