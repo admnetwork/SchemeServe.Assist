@@ -256,3 +256,82 @@ describe("workersAiModel output methods", () => {
     throw new Error("The call did not fail.");
   });
 });
+
+describe("workersAiModel output review findings", () => {
+  it("sends function.strict only when the tools output sets it", async () => {
+    const ai = new FakeAi([
+      { reply: toolCallsReply([{ name: "propose_change", arguments: '{"op":"duplicate"}' }]) },
+      { reply: toolCallsReply([{ name: "propose_change", arguments: '{"op":"duplicate"}' }]) },
+    ]);
+    const model = workersAiModel({ AI: ai, AI_MODEL: MODEL });
+    await model.run({ task: "e1", messages: MESSAGES, output: { ...TOOLS, strict: true } });
+    await model.run({ task: "e1", messages: MESSAGES, output: TOOLS });
+    expect(ai.calls[0]!.inputs.tools).toEqual([{ type: "function", function: { name: "propose_change", parameters: SCHEMA, strict: true } }]);
+    expect(ai.calls[1]!.inputs.tools).toEqual([{ type: "function", function: { name: "propose_change", parameters: SCHEMA } }]);
+  });
+
+  it("sends json_schema.strict only when the response_format output sets it", async () => {
+    const ai = new FakeAi([{ reply: choicesReply('{"op":"duplicate"}') }, { reply: choicesReply('{"op":"duplicate"}') }]);
+    const model = workersAiModel({ AI: ai, AI_MODEL: MODEL });
+    await model.run({ task: "e1", messages: MESSAGES, output: { ...RESPONSE_FORMAT, strict: false } });
+    await model.run({ task: "e1", messages: MESSAGES, output: RESPONSE_FORMAT });
+    expect(ai.calls[0]!.inputs.response_format).toEqual({ type: "json_schema", json_schema: { name: "one_change", schema: SCHEMA, strict: false } });
+    expect(ai.calls[1]!.inputs.response_format).toEqual({ type: "json_schema", json_schema: { name: "one_change", schema: SCHEMA } });
+  });
+
+  it("sends parallel_tool_calls false for the tools method", async () => {
+    const ai = new FakeAi([{ reply: toolCallsReply([{ name: "propose_change", arguments: '{"op":"duplicate"}' }]) }]);
+    await workersAiModel({ AI: ai, AI_MODEL: MODEL }).run({ task: "e1", messages: MESSAGES, output: TOOLS });
+    expect(ai.calls[0]!.inputs.parallel_tool_calls).toBe(false);
+  });
+
+  it.each([
+    ["response_format", "a string", RESPONSE_FORMAT, choicesReply('"duplicate"')],
+    ["response_format", "a number", RESPONSE_FORMAT, choicesReply("42")],
+    ["response_format", "an array", RESPONSE_FORMAT, choicesReply('[{"op":"duplicate"}]')],
+    ["json", "a string", JSON_TEXT, choicesReply('"duplicate"')],
+    ["json", "a number", JSON_TEXT, choicesReply("42")],
+    ["json", "an array", JSON_TEXT, choicesReply('[{"op":"duplicate"}]')],
+  ] as const)("gives bad-reply for the %s method and JSON that is %s", async (_method, _kind, output, reply) => {
+    const ai = new FakeAi([{ reply }]);
+    expect(await kindOf(workersAiModel({ AI: ai, AI_MODEL: MODEL }).run({ task: "e1", messages: MESSAGES, output }))).toBe("bad-reply");
+  });
+
+  function withFinishReason(reply: { choices: object[] }, reason: string): { choices: object[] } {
+    return { ...reply, choices: [{ ...reply.choices[0], finish_reason: reason }] };
+  }
+
+  it.each([
+    ["no output", "length", undefined, choicesReply("Hi")],
+    ["tools", "length", TOOLS, toolCallsReply([{ name: "propose_change", arguments: '{"op":"duplicate"}' }])],
+    ["response_format", "length", RESPONSE_FORMAT, choicesReply('{"op":"duplicate"}')],
+    ["json", "length", JSON_TEXT, choicesReply('{"op":"duplicate"}')],
+    ["json", "content_filter", JSON_TEXT, choicesReply('{"op":"duplicate"}')],
+    ["json", "function_call", JSON_TEXT, choicesReply('{"op":"duplicate"}')],
+  ] as const)("gives bad-reply for %s when the finish reason is %s", async (_name, reason, output, reply) => {
+    const ai = new FakeAi([{ reply: withFinishReason(reply, reason) }]);
+    expect(await kindOf(workersAiModel({ AI: ai, AI_MODEL: MODEL }).run({ task: "e1", messages: MESSAGES, output }))).toBe("bad-reply");
+  });
+
+  it.each([
+    ["tools", "tool_calls", TOOLS, toolCallsReply([{ name: "propose_change", arguments: '{"op":"duplicate"}' }])],
+    ["json", "stop", JSON_TEXT, choicesReply('{"op":"duplicate"}')],
+  ] as const)("reads the %s reply when the finish reason is %s", async (_name, reason, output, reply) => {
+    const ai = new FakeAi([{ reply: withFinishReason(reply, reason) }]);
+    const result = await workersAiModel({ AI: ai, AI_MODEL: MODEL }).run({ task: "e1", messages: MESSAGES, output });
+    expect(result.value).toEqual({ op: "duplicate" });
+  });
+
+  it("maps the JSON Mode platform error to bad-reply with the fixed message", async () => {
+    const ai = new FakeAi([{ error: new Error("AiError: JSON Mode couldn't be met") }]);
+    try {
+      await workersAiModel({ AI: ai, AI_MODEL: MODEL }).run({ task: "e1", messages: MESSAGES, output: RESPONSE_FORMAT });
+    } catch (error) {
+      expect(error).toBeInstanceOf(ModelError);
+      expect((error as ModelError).kind).toBe("bad-reply");
+      expect((error as Error).message).toBe("The model sent a reply that Assist cannot read.");
+      return;
+    }
+    throw new Error("The call did not fail.");
+  });
+});
