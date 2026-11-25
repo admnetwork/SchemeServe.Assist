@@ -105,7 +105,8 @@ export function App({ fetch, page }: AppProps = {}) {
   const send = fetch ?? browserFetch;
   const [view, setView] = useState<View>({ kind: "checking" });
   const [user, setUser] = useState<User>({ status: "loading" });
-  // The number of proposals in the loop of this session. Each new loop reports its own count.
+  // The number of proposals in the loop of this session. A sign-out or an ended session sets it to 0,
+  // so that the first render of the next session does not show the count of the earlier session.
   const [proposalCount, setProposalCount] = useState(0);
 
   // Start: ask the Worker, then show the sign-in panel or open the cookie session.
@@ -132,6 +133,7 @@ export function App({ fetch, page }: AppProps = {}) {
 
   const sessionEnded = useCallback((session: Session) => {
     session.signOut();
+    setProposalCount(0);
     setView(
       session.identity.mode === "own"
         ? { kind: "sign-in", notice: TEXT.ownEnded }
@@ -172,6 +174,7 @@ export function App({ fetch, page }: AppProps = {}) {
   function signOut(current: Session) {
     current.signOut();
     setUser({ status: "loading" });
+    setProposalCount(0);
     setView({ kind: "sign-in" });
   }
 

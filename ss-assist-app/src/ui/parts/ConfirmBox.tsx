@@ -31,7 +31,7 @@ export function ConfirmBox({ count, environment, state }: ConfirmBoxProps) {
     </span>
   );
   return (
-    <div className={enabled ? "confirm-box" : "confirm-box confirm-box--blocked"}>
+    <div className="confirm-box">
       <div className="confirm-box__row">
         {state.kind === "blocked" && <p className="confirm-box__reason">{state.reason}</p>}
         {enabled ? (
