@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import validRaw from "../../../../test/fixtures/question-sets/valid.json?raw";
+import { buildNameIndex } from "../../question-set/names";
 import { parseQuestionSet } from "../../question-set/parse";
 import type { QuestionSet } from "../../question-set/types";
 import type { CheckInput } from "../types";
@@ -12,7 +13,7 @@ function validSet(): QuestionSet {
 }
 
 function input(set: QuestionSet, riskGroupsRead = true): CheckInput {
-  return { set, version: "saved", savedNames: new Set<string>(), riskGroupsRead };
+  return { set, nameIndex: buildNameIndex(set), version: "saved", savedNames: new Set<string>(), riskGroupsRead };
 }
 
 describe("main-risk-group", () => {

@@ -158,6 +158,8 @@ T13 depends on nothing in this slice and can start at once. T11 needs the name i
 
 #### Task 6: Name index and name checks
 
+**Status:** done, 2026-11-25. `control-types.ts` has the 57 values of `All`, the 9 composite types, and the 2 multi-row types. `names.ts` has `buildNameIndex` and `formNames`, and `savedNames` uses `formNames`. `name-collisions.ts` repeats Core's save-check pass and its serializer pass. Uniqueness and suffix conflicts are case-sensitive, as in Core. Known gaps, for later tasks: the serializer also adds nine calculation-page names when no `PageCalculation` page exists (`SER:924-936`), which goes to Task 7. `byName` can hold two entries for one name that Core accepts, so Task 11 must test a new name with Core's two passes, not with `byName` alone.
+
 **Description:** Add `names.ts` with `buildNameIndex`, and `control-types.ts` with the `All` list, the multi-row types, the composite suffixes, and the load and discount types. Add the checks `unique-form-name` and `composite-suffix-conflict`.
 
 **Acceptance criteria:**

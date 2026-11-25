@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import validRaw from "../../../test/fixtures/question-sets/valid.json?raw";
 import { makeProposal } from "../../../test/make-proposal";
+import { buildNameIndex } from "../question-set/names";
 import { parseQuestionSet } from "../question-set/parse";
 import type { QuestionSet } from "../question-set/types";
 import { validateProposal } from "../validate-proposal";
@@ -14,7 +15,8 @@ function validSet(): QuestionSet {
 }
 
 function input(overrides: Partial<CheckInput> = {}): CheckInput {
-  return { set: validSet(), version: "saved", savedNames: new Set<string>(), riskGroupsRead: true, ...overrides };
+  const set = validSet();
+  return { set, nameIndex: buildNameIndex(set), version: "saved", savedNames: new Set<string>(), riskGroupsRead: true, ...overrides };
 }
 
 function check(overrides: Partial<Check> = {}): Check {
@@ -76,8 +78,8 @@ describe("CheckOutcome", () => {
 });
 
 describe("ALL_CHECKS", () => {
-  it("holds the main risk group check", () => {
-    expect(ALL_CHECKS.map((item) => item.id)).toContain("main-risk-group");
+  it("holds the main risk group check and the name checks", () => {
+    expect(ALL_CHECKS.map((item) => item.id)).toEqual(["main-risk-group", "unique-form-name", "composite-suffix-conflict"]);
   });
 
   it("gives every check a source, a title, and a unique id", () => {

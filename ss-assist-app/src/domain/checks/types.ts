@@ -1,3 +1,4 @@
+import type { NameIndex } from "../question-set/names";
 import type { QuestionSet } from "../question-set/types";
 
 // The check contract. A fail check finds a condition that makes Core refuse the next save of the set.
@@ -17,9 +18,11 @@ export type Finding = {
   message: string;
 };
 
-// The input of every check. Task 6 adds the name index.
+// The input of every check.
 export type CheckInput = {
   set: QuestionSet;
+  // The name index of the set. The caller builds it once with buildNameIndex(set).
+  nameIndex: NameIndex;
   version: CheckVersion;
   // The form names of the last saved set, or null when Assist did not read it.
   savedNames: ReadonlySet<string> | null;

@@ -1,0 +1,137 @@
+// The control types that Core accepts, and the facts about them that the checks use.
+// Source: ../SchemeServe.Core at 247c7db46. QCT is
+// SchemeServe.QuestionSetsApi/Models/SchemeServeObjects/QuestionControlTypes.cs.
+
+// The Value of each type in QuestionControlType.All, in the order of the source. QCT:519-590.
+// Core sorts the list by display text, so the order has no meaning.
+// "Label", "TableLoad", and "TableDiscount" are not in All, so Parse gives null for them.
+export const CONTROL_TYPES = [
+  "DatePicker",
+  "DropDown",
+  "FileLookup",
+  "ePostcode_Address_Lookup",
+  "ExpiryDate",
+  "Hidden",
+  "Title",
+  "SmallTitle",
+  "InceptionDate",
+  "Kilometre",
+  "Metre",
+  "Mile",
+  "Money",
+  "Number",
+  "Percentage",
+  "PercentageOfCover",
+  "Postcode",
+  "Radio",
+  "Spacer",
+  "Table",
+  "TableControl",
+  "TermChoice",
+  "Text",
+  "TextArea",
+  "TextCapitalized",
+  "CheckBox",
+  "Total",
+  "TotalDiscount",
+  "TotalLoad",
+  "YesNo",
+  "YesNoDropDown",
+  "Client.CompanyName",
+  "Client.BusinessDescription",
+  "Client.Address",
+  "Client.ContactName",
+  "Client.Phone",
+  "Client.MobilePhone",
+  "Client.EmailAndPassword",
+  "Client.Email",
+  "Address",
+  "EmployersReferenceNumber",
+  "DvlaLookup",
+  "Client.AddressNoPostCode",
+  "AddressNoPostCode",
+  "InitialPaymentAmount",
+  "FreeTrialMonths",
+  "TextValidationFromLookup",
+  "FileUpload",
+  "PaymentOption",
+  "MultiPage",
+  "DataLookupCascade",
+  "PostcodePerilsData",
+  "DownloadDocument",
+  "PrivacyTermsConditions",
+  "Standard.ContactName",
+  "Client.DOB",
+  "ApiCallback",
+] as const;
+
+export type ControlType = (typeof CONTROL_TYPES)[number];
+
+// The types with IsMultiRow = true. QCT:330-335 (TableControl), QCT:376-382 (MultiPage).
+// Core checks the columns of a question only when its type is multi-row. QuestionSetsService.cs:415.
+export const MULTI_ROW_TYPES: readonly ControlType[] = ["TableControl", "MultiPage"];
+
+// The CompositeQuestionNames of each composite type, in Core's order. QCT:163-290.
+// Core generates the name "<form name>_<suffix>" for each suffix. QuestionSetsService.cs:403-413, :446-456.
+export const COMPOSITE_SUFFIXES: Readonly<Partial<Record<ControlType, readonly string[]>>> = {
+  DvlaLookup: [
+    "Registration",
+    "Make",
+    "Model",
+    "BodyStyle",
+    "Year",
+    "EngineCC",
+    "Transmission",
+    "FuelType",
+    "NumberOfSeats",
+    "NumberOfDoors",
+    "ColourCurrent",
+    "DateFirstRegistered",
+    "ABICode",
+    "ABIGroup20",
+    "ABIGroup50",
+    "ABISecurity",
+  ],
+  EmployersReferenceNumber: ["taxOfficeNumber", "employersReferenceNumber"],
+  Address: ["AddressLine1", "AddressLine2", "TownCity", "County", "Postcode"],
+  "Client.Email": ["Email", "ConfirmEmail"],
+  "Client.Address": ["AddressLine1", "AddressLine2", "TownCity", "County", "Postcode"],
+  AddressNoPostCode: ["AddressLine1", "AddressLine2", "TownCity", "County"],
+  "Client.AddressNoPostCode": ["AddressLine1", "AddressLine2", "TownCity", "County"],
+  "Client.ContactName": ["Title", "Firstname", "Surname"],
+  "Standard.ContactName": ["Title", "Firstname", "Surname"],
+};
+
+// The types of IsLoadOrDiscount. QCT:150-156.
+// TableLoad and TableDiscount are not in CONTROL_TYPES, because they are not in All.
+export const LOAD_AND_DISCOUNT_TYPES = ["TotalDiscount", "TotalLoad", "TableDiscount", "TableLoad"] as const;
+
+// Change A-Z to a-z only. String.toLowerCase also changes some letters outside ASCII to ASCII letters,
+// for example the Kelvin sign to "k". An ordinal match does not do that.
+function asciiLowerCase(value: string): string {
+  return value.replace(/[A-Z]/g, (letter) => letter.toLowerCase());
+}
+
+const BY_LOWER_CASE: ReadonlyMap<string, ControlType> = new Map(CONTROL_TYPES.map((type) => [asciiLowerCase(type), type]));
+
+// The type in All that matches the value, or null. The match ignores case, as QCT:628-637 does
+// (StringComparison.OrdinalIgnoreCase). Each value in All is ASCII, so an ASCII case fold gives the same result
+// for each ASCII input. Core may also match a few letters outside ASCII, such as U+0131, by its case table.
+export function parseControlType(value: string | null): ControlType | null {
+  if (value === null) return null;
+  return BY_LOWER_CASE.get(asciiLowerCase(value)) ?? null;
+}
+
+// True when the type has IsMultiRow. An unknown type is not multi-row.
+export function isMultiRow(value: string | null): boolean {
+  const type = parseControlType(value);
+  return type !== null && MULTI_ROW_TYPES.includes(type);
+}
+
+// The suffixes that Core adds for a composite type, or an empty list.
+// IsCompositeQuestion is true only for more than one suffix. QCT:19.
+export function compositeSuffixes(value: string | null): readonly string[] {
+  const type = parseControlType(value);
+  const suffixes = type === null ? undefined : COMPOSITE_SUFFIXES[type];
+  return suffixes !== undefined && suffixes.length > 1 ? suffixes : [];
+}
