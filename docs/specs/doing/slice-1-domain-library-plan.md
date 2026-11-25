@@ -89,6 +89,8 @@ T1 and T2 can run in parallel. T6 to T9 can run in parallel after T5. T7 depends
 
 #### Task 3: Open a scheme end to end
 
+**Status:** done, 2026-11-25. `SubjectBar` moved into `LoopWorkspace`, because the open uses the loop that `LoopWorkspace` owns. `useLoop` has `begin`, `stop`, and `add`, and `useOpenScheme` uses them, so one session list holds both kinds of proposal. Each open-scheme entry keeps `questionSet` and `riskGroupsRead` in memory, for Tasks 4 and 5. Departure from the spec: an empty risk-group list always counts as not read, whatever the account, because Core also hides the list from a sub-account user (`LoggedInUser.cs:322`) and refuses a save with no `Main` group. After a failed open, the chip shows "Not opened", and a version click reads again.
+
 **Description:** Add `useOpenScheme`. On a choice in `FindScheme`, it reads the scheme, then the chosen version of the question set. It parses the set and builds a proposal with two sources, method `code`, no steps, and part 3 "Nothing to confirm". `SchemeChip` shows name, id, and version. A change of version reads that version again and adds a new proposal. A result that arrives after the person opens another scheme is discarded.
 
 **Acceptance criteria:**
