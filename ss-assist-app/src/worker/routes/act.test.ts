@@ -131,6 +131,35 @@ describe("POST /apps/assist/api/act", () => {
     expect(proposal.action.issues).toEqual([expect.objectContaining({ id: "local:account", blocking: false })]);
   });
 
+  it.each(["labs", "beta", "live"])("in local dev mode takes the environment %s from the body", async (name) => {
+    const { env } = makeEnv();
+    const response = await worker.fetch(post(LOCAL, { origin: VITE, raw: body({ environment: name }) }), env);
+    expect(response.status).toBe(200);
+    const proposal = (await response.json()) as Proposal;
+    expect(validateProposal(proposal)).toEqual([]);
+    expect(proposal.environment).toBe(name);
+  });
+
+  it.each([
+    ["an unknown name", "prod"],
+    ["a name in another case", "LABS"],
+    ["a value that is not text", 3],
+  ])("in local dev mode gives 400 for an environment with %s", async (_name, value) => {
+    const { env, ai } = makeEnv();
+    const response = await worker.fetch(post(LOCAL, { origin: VITE, raw: body({ environment: value }) }), env);
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({ error: "bad_request" });
+    expect(ai.calls).toEqual([]);
+  });
+
+  it("outside local dev mode ignores the environment in the body", async () => {
+    const { env } = makeEnv();
+    const response = await worker.fetch(post(DEV, { raw: body({ environment: "live" }) }), env);
+    expect(response.status).toBe(200);
+    const proposal = (await response.json()) as Proposal;
+    expect(proposal.environment).toBe("dev");
+  });
+
   it.each([
     ["no Origin", DEV, null],
     ["another trusted SchemeServe origin", DEV, "https://other.dev.schemeserve.com"],

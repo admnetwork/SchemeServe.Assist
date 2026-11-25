@@ -28,11 +28,11 @@ const PAGE = { cookie: `ss_access=${fakeAccessToken()}`, hostname: "acme.dev.sch
 
 // The fake act route. It returns a proposal in the shape that the Worker returns.
 function echo(_url: string, init: RequestInit): Response {
-  const body = JSON.parse(String(init.body)) as { message: string; sources: Omit<Source, "id">[] };
+  const body = JSON.parse(String(init.body)) as { message: string; environment: Proposal["environment"]; sources: Omit<Source, "id">[] };
   const proposal: Proposal = {
     id: `p-${body.message}`,
     title: body.message,
-    environment: "dev",
+    environment: body.environment ?? "dev",
     accountId: "7",
     context: { sources: body.sources.map((source, index) => ({ id: `source-${index + 1}`, ...source })), notRead: [] },
     action: {
@@ -122,8 +122,9 @@ describe("echo loop request", () => {
     const raw = String(call.init.body);
     for (const value of USER_VALUES) expect(raw).not.toContain(value);
     const body = JSON.parse(raw) as { message: string; sources: Record<string, unknown>[] };
-    expect(Object.keys(body).sort()).toEqual(["message", "sources"]);
+    expect(Object.keys(body).sort()).toEqual(["environment", "message", "sources"]);
     expect(body.message).toBe("Echo this");
+    expect((body as unknown as { environment: string }).environment).toBe("dev");
     expect(body.sources).toHaveLength(1);
     const source = body.sources[0];
     expect(Object.keys(source).sort()).toEqual(SOURCE_KEYS);
@@ -454,5 +455,24 @@ describe("echo loop review fixes", () => {
     const copy = document.body.cloneNode(true) as HTMLElement;
     copy.querySelector(".top-bar")?.remove();
     for (const value of USER_VALUES) expect(copy.textContent).not.toContain(value);
+  });
+});
+
+describe("echo loop on labs", () => {
+  it("sends the session environment and completes the loop", async () => {
+    const opened = openCookieSession({ cookie: PAGE.cookie, hostname: "acme.labs.schemeserve.com" });
+    if (!opened.ok) throw new Error("no session");
+    const LABS = "https://api.labs.schemeserve.com";
+    const api = fakeFetch((url, init) => {
+      if (url === `${LABS}/users/self`) return json(200, USER);
+      if (url === ACT_URL) return echo(url, init);
+      return json(404, { error: "not_found" });
+    });
+    render(<LoopWorkspace session={opened.session} fetch={api.fetch} onSessionEnded={() => {}} width={1440} />);
+    await sendMessage("Echo this");
+    expect(await proposalPanel().findByRole("heading", { name: "Proposal 1: Echo this" })).toBeTruthy();
+    const act = api.calls.find((call) => call.url === ACT_URL)!;
+    expect(JSON.parse(String(act.init.body)).environment).toBe("labs");
+    expect(screen.getByText("Proposal 1 is ready.")).toBeTruthy();
   });
 });
