@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { deferred, fakeAccessToken, fakeFetch, header, json, tokenResponse } from "../../test/fake-fetch";
 import { createApiClient } from "./api";
 import { signIn } from "./auth";
@@ -219,10 +219,13 @@ describe("createApiClient", () => {
     expect(await api.get("/schemes/9")).toEqual({ ok: false, kind: "bad-json", status: 200 });
   });
 
-  it("gives unauthorized on a 401 when the session cannot refresh", async () => {
+  it("ends the session on a 401 when the session cannot refresh", async () => {
     const fake = fakeFetch(() => json(401, {}));
-    const api = createApiClient(handSession(), { fetch: fake.fetch });
-    expect(await api.get("/users/self")).toEqual({ ok: false, kind: "unauthorized", status: 401 });
+    const session = handSession();
+    const signOut = vi.spyOn(session, "signOut");
+    const api = createApiClient(session, { fetch: fake.fetch });
+    expect(await api.get("/users/self")).toEqual({ ok: false, kind: "session-ended", status: 401 });
+    expect(signOut).toHaveBeenCalledOnce();
     expect(fake.calls).toHaveLength(1);
   });
 });
