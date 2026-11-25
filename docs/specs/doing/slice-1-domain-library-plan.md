@@ -229,6 +229,8 @@ Spec: [E1 evaluation](slice-1-domain-library.md#e1-evaluation).
 
 #### Task 11: The one-change schema and the E1 cases
 
+**Status:** done, 2026-11-25. `checkOneChange` tests a new form name with `newNameCollisions`, which copies Core's save-check and serializer passes, including the calculation-page names. It also checks whitespace, reserved names, a select type for options, and repeated option keys and values. An empty option list is allowed on any type (`SER:681-690`). The E1 set has 5 pages, 43 questions, and one `TableControl`, and it passes every fail check. A case can mark fields as `free` and list `accept.controlType`, so that a request in natural words still has one correct answer. `eval/e1/README.md` is the one source of the scoring rules for Task 12. `normalizeText` holds the text steps.
+
 **Description:** Add `src/domain/change/one-change.ts` with the `OneChange` type and `parseOneChange(json)`, which never throws. Add `checkOneChange(change, set, nameIndex)`, which returns the problems of a parsed change against a set: a missing target, a new form name that exists, or a field that the operation does not allow. Add the E1 fixture set and the 30 cases in `eval/e1/`.
 
 **Acceptance criteria:**

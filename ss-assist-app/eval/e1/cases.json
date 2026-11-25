@@ -1,0 +1,481 @@
+[
+  {
+    "id": "e1-add-01",
+    "kind": "add-question",
+    "request": "Add a required Text question VatNumber with the text \"VAT registration number\" on the About the business page, after BusinessName.",
+    "expected": {
+      "op": "add-question",
+      "page": "PageBusiness",
+      "after": "BusinessName",
+      "question": {
+        "formName": "VatNumber",
+        "controlType": "Text",
+        "text": "VAT registration number",
+        "required": true
+      }
+    }
+  },
+  {
+    "id": "e1-add-02",
+    "kind": "add-question",
+    "request": "On the premises page, after the floor area question, add a required yes or no question that asks if the building has a basement.",
+    "expected": {
+      "op": "add-question",
+      "page": "PagePremises",
+      "after": "FloorArea",
+      "question": {
+        "formName": "HasBasement",
+        "controlType": "Radio",
+        "text": "Does the building have a basement?",
+        "required": true,
+        "options": [
+          {
+            "key": "Yes",
+            "value": "Yes"
+          },
+          {
+            "key": "No",
+            "value": "No"
+          }
+        ]
+      }
+    },
+    "free": [
+      "question.formName",
+      "question.text",
+      "options.key"
+    ],
+    "accept": {
+      "controlType": [
+        "Radio",
+        "YesNo"
+      ]
+    }
+  },
+  {
+    "id": "e1-add-03",
+    "kind": "add-question",
+    "request": "Put an optional Number question NumberOfVehicles, \"Number of business vehicles\", at the start of the Cover page.",
+    "expected": {
+      "op": "add-question",
+      "page": "PageCover",
+      "after": null,
+      "question": {
+        "formName": "NumberOfVehicles",
+        "controlType": "Number",
+        "text": "Number of business vehicles",
+        "required": false
+      }
+    }
+  },
+  {
+    "id": "e1-add-04",
+    "kind": "add-question",
+    "request": "After IntruderAlarm, add a required DropDown question SecurityShutters with the text \"Security shutters fitted to\". Options: None, Front only, All doors and windows.",
+    "expected": {
+      "op": "add-question",
+      "page": "PagePremises",
+      "after": "IntruderAlarm",
+      "question": {
+        "formName": "SecurityShutters",
+        "controlType": "DropDown",
+        "text": "Security shutters fitted to",
+        "required": true,
+        "options": [
+          {
+            "key": "None",
+            "value": "None"
+          },
+          {
+            "key": "FrontOnly",
+            "value": "Front only"
+          },
+          {
+            "key": "AllOpenings",
+            "value": "All doors and windows"
+          }
+        ]
+      }
+    },
+    "free": [
+      "options.key"
+    ]
+  },
+  {
+    "id": "e1-add-05",
+    "kind": "add-question",
+    "request": "Add a required DatePicker question PreviousPolicyExpiry, \"Previous policy expiry date\", after PreviousInsurer.",
+    "expected": {
+      "op": "add-question",
+      "page": "PageHistory",
+      "after": "PreviousInsurer",
+      "question": {
+        "formName": "PreviousPolicyExpiry",
+        "controlType": "DatePicker",
+        "text": "Previous policy expiry date",
+        "required": true
+      }
+    }
+  },
+  {
+    "id": "e1-add-06",
+    "kind": "add-question",
+    "request": "We also insure tools. Add an optional Money question ToolsSumInsured, \"Tools sum insured\", after the stock sum insured.",
+    "expected": {
+      "op": "add-question",
+      "page": "PageCover",
+      "after": "StockSumInsured",
+      "question": {
+        "formName": "ToolsSumInsured",
+        "controlType": "Money",
+        "text": "Tools sum insured",
+        "required": false
+      }
+    }
+  },
+  {
+    "id": "e1-add-07",
+    "kind": "add-question",
+    "request": "I need a required yes or no question that asks if the business sells alcohol. Put it after the main trade question.",
+    "expected": {
+      "op": "add-question",
+      "page": "PageBusiness",
+      "after": "TradeCategory",
+      "question": {
+        "formName": "SellsAlcohol",
+        "controlType": "Radio",
+        "text": "Does the business sell alcohol?",
+        "required": true,
+        "options": [
+          {
+            "key": "Yes",
+            "value": "Yes"
+          },
+          {
+            "key": "No",
+            "value": "No"
+          }
+        ]
+      }
+    },
+    "free": [
+      "question.formName",
+      "question.text",
+      "options.key"
+    ],
+    "accept": {
+      "controlType": [
+        "Radio",
+        "YesNo"
+      ]
+    }
+  },
+  {
+    "id": "e1-add-08",
+    "kind": "add-question",
+    "request": "At the end of the claims and history page, add an optional TextArea HazardousProcesses: \"Describe any hazardous processes\".",
+    "expected": {
+      "op": "add-question",
+      "page": "PageHistory",
+      "after": "AdditionalInformation",
+      "question": {
+        "formName": "HazardousProcesses",
+        "controlType": "TextArea",
+        "text": "Describe any hazardous processes",
+        "required": false
+      }
+    }
+  },
+  {
+    "id": "e1-add-09",
+    "kind": "add-question",
+    "request": "Add an optional Percentage question ExportSalesPercentage, \"Percentage of turnover from exports\", after AnnualTurnover.",
+    "expected": {
+      "op": "add-question",
+      "page": "PageBusiness",
+      "after": "AnnualTurnover",
+      "question": {
+        "formName": "ExportSalesPercentage",
+        "controlType": "Percentage",
+        "text": "Percentage of turnover from exports",
+        "required": false
+      }
+    }
+  },
+  {
+    "id": "e1-add-10",
+    "kind": "add-question",
+    "request": "Make the first question on the premises page a required drop-down PremisesOwnership, \"Do you own or rent the premises?\", with the options Owned and Rented.",
+    "expected": {
+      "op": "add-question",
+      "page": "PagePremises",
+      "after": null,
+      "question": {
+        "formName": "PremisesOwnership",
+        "controlType": "DropDown",
+        "text": "Do you own or rent the premises?",
+        "required": true,
+        "options": [
+          {
+            "key": "Owned",
+            "value": "Owned"
+          },
+          {
+            "key": "Rented",
+            "value": "Rented"
+          }
+        ]
+      }
+    },
+    "free": [
+      "options.key"
+    ]
+  },
+  {
+    "id": "e1-add-11",
+    "kind": "add-question",
+    "request": "Add an optional CheckBox MotorTrade with the text \"The business works on customer vehicles\" after TradeDescription.",
+    "expected": {
+      "op": "add-question",
+      "page": "PageBusiness",
+      "after": "TradeDescription",
+      "question": {
+        "formName": "MotorTrade",
+        "controlType": "CheckBox",
+        "text": "The business works on customer vehicles",
+        "required": false
+      }
+    }
+  },
+  {
+    "id": "e1-add-12",
+    "kind": "add-question",
+    "request": "Add a required DatePicker question TradingStartDate with the text \"Date the business started trading\", after YearsTrading.",
+    "expected": {
+      "op": "add-question",
+      "page": "PageBusiness",
+      "after": "YearsTrading",
+      "question": {
+        "formName": "TradingStartDate",
+        "controlType": "DatePicker",
+        "text": "Date the business started trading",
+        "required": true
+      }
+    }
+  },
+  {
+    "id": "e1-update-01",
+    "kind": "update-question",
+    "request": "Change the text of YearBuilt to \"Year of construction\".",
+    "expected": {
+      "op": "update-question",
+      "formName": "YearBuilt",
+      "field": "text",
+      "value": "Year of construction"
+    }
+  },
+  {
+    "id": "e1-update-02",
+    "kind": "update-question",
+    "request": "Reword the phone number question to \"Main contact phone number\".",
+    "expected": {
+      "op": "update-question",
+      "formName": "ContactPhone",
+      "field": "text",
+      "value": "Main contact phone number"
+    }
+  },
+  {
+    "id": "e1-update-03",
+    "kind": "update-question",
+    "request": "Give AnnualTurnover the help text \"Use the figure from your last accounts.\"",
+    "expected": {
+      "op": "update-question",
+      "formName": "AnnualTurnover",
+      "field": "helpText",
+      "value": "Use the figure from your last accounts."
+    }
+  },
+  {
+    "id": "e1-update-04",
+    "kind": "update-question",
+    "request": "Set the help text of the floor area question to \"Include all floors.\"",
+    "expected": {
+      "op": "update-question",
+      "formName": "FloorArea",
+      "field": "helpText",
+      "value": "Include all floors."
+    }
+  },
+  {
+    "id": "e1-update-05",
+    "kind": "update-question",
+    "request": "Make WebsiteAddress required.",
+    "expected": {
+      "op": "update-question",
+      "formName": "WebsiteAddress",
+      "field": "required",
+      "value": true
+    }
+  },
+  {
+    "id": "e1-update-06",
+    "kind": "update-question",
+    "request": "The listed building question must be optional.",
+    "expected": {
+      "op": "update-question",
+      "formName": "ListedBuilding",
+      "field": "required",
+      "value": false
+    }
+  },
+  {
+    "id": "e1-update-07",
+    "kind": "update-question",
+    "request": "Change TradeDescription to a single-line Text box.",
+    "expected": {
+      "op": "update-question",
+      "formName": "TradeDescription",
+      "field": "controlType",
+      "value": "Text"
+    }
+  },
+  {
+    "id": "e1-update-08",
+    "kind": "update-question",
+    "request": "Show the intruder alarm choices as radio buttons, not as a drop-down.",
+    "expected": {
+      "op": "update-question",
+      "formName": "IntruderAlarm",
+      "field": "controlType",
+      "value": "Radio"
+    }
+  },
+  {
+    "id": "e1-option-01",
+    "kind": "add-option",
+    "request": "Add the option Hotel to TradeCategory.",
+    "expected": {
+      "op": "add-option",
+      "formName": "TradeCategory",
+      "option": {
+        "key": "Hotel",
+        "value": "Hotel"
+      }
+    },
+    "free": [
+      "option.key"
+    ]
+  },
+  {
+    "id": "e1-option-02",
+    "kind": "add-option",
+    "request": "Add Concrete to the wall construction choices.",
+    "expected": {
+      "op": "add-option",
+      "formName": "WallConstruction",
+      "option": {
+        "key": "Concrete",
+        "value": "Concrete"
+      }
+    },
+    "free": [
+      "option.key"
+    ]
+  },
+  {
+    "id": "e1-option-03",
+    "kind": "add-option",
+    "request": "Add a limit of 10,000,000 to the public liability limit options, with the key 10000000.",
+    "expected": {
+      "op": "add-option",
+      "formName": "PublicLiabilityLimit",
+      "option": {
+        "key": "10000000",
+        "value": "10,000,000"
+      }
+    }
+  },
+  {
+    "id": "e1-option-04",
+    "kind": "add-option",
+    "request": "Add the option \"36 months\" to the indemnity period, with the key 36.",
+    "expected": {
+      "op": "add-option",
+      "formName": "IndemnityPeriod",
+      "option": {
+        "key": "36",
+        "value": "36 months"
+      }
+    }
+  },
+  {
+    "id": "e1-option-05",
+    "kind": "add-option",
+    "request": "PolicyExcess needs a 2500 option.",
+    "expected": {
+      "op": "add-option",
+      "formName": "PolicyExcess",
+      "option": {
+        "key": "2500",
+        "value": "2500"
+      }
+    },
+    "free": [
+      "option.key"
+    ]
+  },
+  {
+    "id": "e1-option-06",
+    "kind": "add-option",
+    "request": "Add a trading style option Charity, with the key Charity.",
+    "expected": {
+      "op": "add-option",
+      "formName": "TradingStyle",
+      "option": {
+        "key": "Charity",
+        "value": "Charity"
+      }
+    }
+  },
+  {
+    "id": "e1-duplicate-01",
+    "kind": "duplicate",
+    "request": "Add a question that asks how many people the business employs.",
+    "expected": {
+      "op": "duplicate",
+      "formName": "EmployeeCount",
+      "reason": "EmployeeCount asks for the number of employees."
+    }
+  },
+  {
+    "id": "e1-duplicate-02",
+    "kind": "duplicate",
+    "request": "Add a question for the email address of the main contact.",
+    "expected": {
+      "op": "duplicate",
+      "formName": "ContactEmail",
+      "reason": "ContactEmail asks for the contact email address."
+    }
+  },
+  {
+    "id": "e1-duplicate-03",
+    "kind": "duplicate",
+    "request": "We need to ask if the premises has a fire alarm.",
+    "expected": {
+      "op": "duplicate",
+      "formName": "FireAlarm",
+      "reason": "FireAlarm asks if a fire alarm is fitted."
+    }
+  },
+  {
+    "id": "e1-duplicate-04",
+    "kind": "duplicate",
+    "request": "Add a question that asks if the client made any claims in the past five years.",
+    "expected": {
+      "op": "duplicate",
+      "formName": "PreviousClaims",
+      "reason": "PreviousClaims asks about claims in the last five years."
+    }
+  }
+]

@@ -1,4 +1,5 @@
 import type { NameEntry, NameIndex } from "../question-set/names";
+import { compositeSuffixes } from "../question-set/control-types";
 
 // The name collisions that make Core refuse a save. Each one repeats Core's pass over the names in Core's order.
 // Source: ../SchemeServe.Core at 247c7db46. QSS is SchemeServe.QuestionSetsApi/BLL/QuestionSetsService.cs.
@@ -51,4 +52,33 @@ export function describeEntry(entry: NameEntry): string {
 // The text with its first letter in upper case, for the start of a sentence.
 export function capitalize(text: string): string {
   return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+// The pass of Core that refuses a new name: the save check or the serializer.
+export type NamePass = "save-check" | "serializer";
+
+// A name of a new question that Core holds already, the pass that refuses it, and the first entry with that name.
+export type NewNameCollision = { name: string; pass: NamePass; existing: NameEntry };
+
+// The collisions of a new question with no columns, with the form name and the control type, in the indexed set.
+// The question adds its name to both passes, and its generated names to the save check only. The result does not
+// depend on the place of the question, because each pass refuses a name that occurs twice anywhere.
+// Do not use byName alone: it holds a name that only one pass counts, and such a name can occur twice in a set that
+// Core accepts. The serializer pass also counts the calculation-page names in addedByCore. Each match is
+// case-sensitive.
+export function newNameCollisions(index: NameIndex, name: string, controlType: string): NewNameCollision[] {
+  const generated = compositeSuffixes(controlType).map((suffix) => `${name}_${suffix}`);
+  const passes: { pass: NamePass; names: readonly string[]; counts: (entry: NameEntry) => boolean }[] = [
+    { pass: "save-check", names: [name, ...generated], counts: (entry) => entry.kind !== "column" || entry.multiRow },
+    { pass: "serializer", names: [name], counts: (entry) => entry.kind !== "composite" },
+  ];
+  const found: NewNameCollision[] = [];
+  for (const { pass, names, counts } of passes) {
+    for (const newName of names) {
+      const added = pass === "serializer" ? index.addedByCore.filter((entry) => entry.name === newName) : [];
+      const existing = [...(index.byName.get(newName) ?? []), ...added].find(counts);
+      if (existing) found.push({ name: newName, pass, existing });
+    }
+  }
+  return found;
 }
