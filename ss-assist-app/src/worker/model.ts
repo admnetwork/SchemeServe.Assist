@@ -50,7 +50,7 @@ function isObject(value: unknown): value is Record<string, unknown> {
 function replyText(reply: unknown): string | null {
   if (!isObject(reply)) return null;
   let text: unknown = reply.response;
-  if (text === undefined && Array.isArray(reply.choices)) {
+  if (text == null && Array.isArray(reply.choices)) {
     const first: unknown = reply.choices[0];
     const message = isObject(first) ? first.message : undefined;
     text = isObject(message) ? message.content : undefined;
@@ -68,7 +68,7 @@ function errorKind(error: unknown): ModelErrorKind {
   const message = typeof record.message === "string" ? record.message : "";
   if (status === 429 || /\b(?:429|3040)\b|too many requests|rate limit|capacity/i.test(message)) return "rate-limited";
   if (status === 502 || status === 503 || status === 504) return "unavailable";
-  if (name === "TimeoutError" || /\b(?:502|503|504)\b|timed? ?out|unavailable/i.test(message)) return "unavailable";
+  if (name === "TimeoutError" || name === "AbortError" || /\b(?:502|503|504)\b|timed? ?out|unavailable/i.test(message)) return "unavailable";
   return "failed";
 }
 

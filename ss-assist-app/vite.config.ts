@@ -1,11 +1,13 @@
 import { defineConfig } from "vite";
+import { parsePort } from "./scripts/ports.mjs";
 
 // Node runs this file. The package has no @types/node, so declare the one global it reads.
 declare const process: { env: Record<string, string | undefined> };
 
 // Ports for local dev. ASSIST_PORT and ASSIST_WORKER_PORT override them, so Assist can run beside other tools.
-const port = Number(process.env.ASSIST_PORT ?? 5174);
-const workerPort = Number(process.env.ASSIST_WORKER_PORT ?? 8788);
+// A value that is not an integer from 1 to 65535 throws.
+const port = parsePort(process.env.ASSIST_PORT, 5174, "ASSIST_PORT");
+const workerPort = parsePort(process.env.ASSIST_WORKER_PORT, 8788, "ASSIST_WORKER_PORT");
 
 export default defineConfig({
   base: "/apps/assist/",

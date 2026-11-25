@@ -29,3 +29,9 @@ To store a token once:
 ```bash
 secret-tool store --label='Cloudflare API token (SchemeServe sandpit)' service cloudflare account schemeserve-sandpit
 ```
+
+## The act route
+
+`POST /apps/assist/api/act` takes `{message, sources}` as `application/json`. Another media type gets 415. A body above 256 KiB gets 413.
+
+Each source is a summary with only `name` (no more than 80 characters), `environment`, `path`, `readAt`, `size`, and an optional `fields` list. The browser builds each summary from fixed names and paths and from the field names and counts of a read. It never builds a summary from record values. Any other key gets 400.

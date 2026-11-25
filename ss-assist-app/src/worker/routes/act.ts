@@ -11,14 +11,17 @@ import { ModelError, type ChatMessage, type Model } from "../model";
 
 export type ActResult = { status: number; body: unknown };
 
-const MAX_BODY_CHARS = 256 * 1024;
+const MAX_BODY_BYTES = 256 * 1024;
 const MAX_MESSAGE_CHARS = 20_000;
 const MAX_SOURCES = 50;
 const MAX_FIELDS = 1000;
 const MAX_SIZE_KEYS = 50;
 const MAX_TITLE_CHARS = 80;
+const MAX_NAME_CHARS = 80;
 
 // A source summary holds only these keys. Any other key gives 400, so that no record values arrive.
+// The browser builds each summary from fixed names and paths and from the field names and counts of a read.
+// It never builds a summary from record values.
 const SOURCE_KEYS: ReadonlySet<string> = new Set(["name", "environment", "path", "readAt", "size", "fields"]);
 const FIELD_NAME = /^[A-Za-z_][A-Za-z0-9_.-]{0,99}$/;
 const API_PATH = /^\/[A-Za-z0-9_./-]{0,299}$/;
@@ -41,6 +44,15 @@ function error(status: number, code: string, message: string): ActResult {
 }
 
 const bad = (message: string): ActResult => error(400, "bad_request", message);
+const tooLarge = (): ActResult => error(413, "too_large", "The request is too large.");
+
+// The media type must be application/json. Parameters such as charset are ignored. Case is ignored.
+// Another type gives 415. A cross-origin page cannot send this type without a CORS preflight,
+// and the Worker answers no preflight, so another page or local tool cannot send a simple POST.
+function isJson(request: Request): boolean {
+  const type = request.headers.get("Content-Type");
+  return type !== null && type.split(";")[0]!.trim().toLowerCase() === "application/json";
+}
 
 function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -74,7 +86,8 @@ function readSources(value: unknown): Source[] | string {
       if (!SOURCE_KEYS.has(key)) return `${at} has a key that is not part of a source summary.`;
     }
     const { name, environment, path, readAt, size, fields } = item;
-    if (typeof name !== "string" || !name.trim() || name.length > 200 || CONTROL.test(name)) return `${at} needs a name.`;
+    if (typeof name !== "string" || !name.trim() || name.length > MAX_NAME_CHARS || CONTROL.test(name))
+      return `${at} needs a name of no more than ${MAX_NAME_CHARS} characters.`;
     if (!isEnvironmentName(environment)) return `${at} has an unknown environment.`;
     if (typeof path !== "string" || !API_PATH.test(path) || path.includes("//") || path.includes(".."))
       return `${at} needs an API path with no query.`;
@@ -126,6 +139,8 @@ export async function act(
     return error(403, "forbidden_origin", "The request must come from the Assist page.");
   }
 
+  if (!isJson(request)) return error(415, "unsupported_media_type", "The request must be application/json.");
+
   let environment: EnvironmentName;
   let accountId: string;
   if (access === "local") {
@@ -138,8 +153,12 @@ export async function act(
     accountId = String(access.accountId);
   }
 
+  // Refuse a large body before the read when Content-Length states its size.
+  // Check again after the read, because a chunked body has no Content-Length.
+  const declared = Number(request.headers.get("Content-Length") ?? "0");
+  if (!Number.isFinite(declared) || declared > MAX_BODY_BYTES) return tooLarge();
   const raw = await request.text();
-  if (raw.length > MAX_BODY_CHARS) return bad("The request is too large.");
+  if (new TextEncoder().encode(raw).length > MAX_BODY_BYTES) return tooLarge();
   let body: unknown;
   try {
     body = JSON.parse(raw);

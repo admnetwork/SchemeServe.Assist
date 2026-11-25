@@ -6,9 +6,20 @@ import { spawn } from "node:child_process";
 import { mkdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { NO_TOKEN_TEXT, TOKEN_TEXT, devCommands, lookupToken } from "./dev-env.mjs";
+import { parsePort } from "./ports.mjs";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const bin = (name) => fileURLToPath(new URL(`../node_modules/.bin/${name}`, import.meta.url));
+
+// Check both ports before any child starts. vite.config.ts reads them again with the same rule.
+let workerPort;
+try {
+  parsePort(process.env.ASSIST_PORT, 5174, "ASSIST_PORT");
+  workerPort = parsePort(process.env.ASSIST_WORKER_PORT, 8788, "ASSIST_WORKER_PORT");
+} catch (error) {
+  console.error(error.message);
+  process.exit(1);
+}
 
 // The model needs the AI binding, and the AI binding needs a Cloudflare token.
 // See dev-env.mjs for the keychain lookup and the env of each child.
@@ -20,7 +31,7 @@ if (token) {
   console.log(NO_TOKEN_TEXT);
 }
 
-const children = devCommands({ token, baseEnv: process.env, root, bin, workerPort: Number(process.env.ASSIST_WORKER_PORT ?? 8788) }).map(({ command, args, env }) =>
+const children = devCommands({ token, baseEnv: process.env, root, bin, workerPort }).map(({ command, args, env }) =>
   spawn(command, args, { cwd: root, env, stdio: "inherit", shell: process.platform === "win32" }),
 );
 
