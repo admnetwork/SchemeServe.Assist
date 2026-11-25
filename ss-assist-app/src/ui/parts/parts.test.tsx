@@ -1,0 +1,155 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { Source } from "../../domain/proposal";
+import { Banner } from "./Banner";
+import { ConfirmBox, TYPED_REPLY_NOTE } from "./ConfirmBox";
+import { IssueRow } from "./IssueRow";
+import { formatDuration, MethodBadge } from "./MethodBadge";
+import { NotReadRow, SourceRow } from "./SourceRow";
+
+afterEach(cleanup);
+
+const userSource: Source = {
+  id: "s1",
+  name: "Signed-in user",
+  environment: "dev",
+  path: "/users/self",
+  readAt: "2026-11-25T10:00:00Z",
+  size: { fields: 4 },
+  fields: ["Id", "FirstName", "LastName", "Email"],
+};
+
+describe("SourceRow", () => {
+  it("shows the name, environment tag, path in mono, time read, and size when closed", () => {
+    render(<SourceRow source={userSource} />);
+    expect(screen.getByText("Signed-in user")).toBeTruthy();
+    expect(screen.getByText("DEV")).toBeTruthy();
+    expect(screen.getByText("/users/self").tagName).toBe("CODE");
+    const time = document.querySelector("time");
+    expect(time?.getAttribute("datetime")).toBe("2026-11-25T10:00:00Z");
+    expect(time?.textContent).toMatch(/^read \d\d:\d\d:\d\d$/);
+    expect(screen.getByText("4 fields")).toBeTruthy();
+    expect(screen.queryByText("FirstName")).toBeNull();
+  });
+
+  it("shows the field names in mono when open", () => {
+    render(<SourceRow source={userSource} />);
+    const toggle = screen.getByRole("button", { name: "Field names" });
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    expect(screen.getByText("FirstName").tagName).toBe("CODE");
+    expect(screen.getByText("Email")).toBeTruthy();
+  });
+
+  it("says that the open source has no field names when the read gave none", () => {
+    render(<SourceRow source={{ ...userSource, fields: undefined }} />);
+    fireEvent.click(screen.getByRole("button", { name: "Field names" }));
+    expect(screen.getByText("No field names were recorded.")).toBeTruthy();
+  });
+
+  it("writes a count of one in the singular", () => {
+    render(<SourceRow source={{ ...userSource, size: { fields: 1 } }} />);
+    expect(screen.getByText("1 field")).toBeTruthy();
+  });
+
+  it("marks a source from live as read only", () => {
+    render(<SourceRow source={{ ...userSource, environment: "live" }} />);
+    expect(screen.getByText("Read only")).toBeTruthy();
+    expect(screen.getByText("LIVE, read only")).toBeTruthy();
+  });
+
+  it("does not mark a source from dev as read only", () => {
+    render(<SourceRow source={userSource} />);
+    expect(screen.queryByText("Read only")).toBeNull();
+  });
+
+  it("shows a not read row", () => {
+    render(<NotReadRow text="Rules: 212 rules not read." />);
+    expect(screen.getByText("Not read")).toBeTruthy();
+    expect(screen.getByText("Rules: 212 rules not read.")).toBeTruthy();
+  });
+});
+
+describe("MethodBadge", () => {
+  it("shows the exact model id in mono, the task, and the duration", () => {
+    render(<MethodBadge method={{ kind: "model", model: "@cf/zai-org/glm-5.3", task: "echo", durationMs: 120 }} />);
+    expect(screen.getByText("Model")).toBeTruthy();
+    expect(screen.getByText("@cf/zai-org/glm-5.3").tagName).toBe("CODE");
+    expect(screen.getByText("echo")).toBeTruthy();
+    expect(screen.getByText("0.120 s")).toBeTruthy();
+  });
+
+  it("shows code with no model id", () => {
+    render(<MethodBadge method={{ kind: "code" }} />);
+    expect(screen.getByText("Code")).toBeTruthy();
+    expect(screen.queryByText("Model")).toBeNull();
+  });
+
+  it("formats whole seconds without decimals", () => {
+    expect(formatDuration(6000)).toBe("6 s");
+    expect(formatDuration(1200)).toBe("1.200 s");
+    expect(formatDuration(0)).toBe("0 s");
+  });
+});
+
+describe("IssueRow", () => {
+  it("shows the title and the reason of an issue that blocks sign-off", () => {
+    render(<IssueRow issue={{ id: "validate:live-steps", title: "Live is read only", reason: "A proposal on live must have no steps.", blocking: true }} />);
+    expect(screen.getByText("Blocks sign-off")).toBeTruthy();
+    expect(screen.getByText("Live is read only")).toBeTruthy();
+    expect(screen.getByText("A proposal on live must have no steps.")).toBeTruthy();
+  });
+
+  it("does not say that a non-blocking issue blocks sign-off", () => {
+    render(<IssueRow issue={{ id: "local:account", title: "Local account", reason: "Local dev mode.", blocking: false }} />);
+    expect(screen.queryByText("Blocks sign-off")).toBeNull();
+    expect(screen.getByText("Local account")).toBeTruthy();
+  });
+});
+
+describe("ConfirmBox", () => {
+  it("shows a blocked button with the reason and the typed reply note", () => {
+    render(<ConfirmBox count={0} environment="dev" state={{ kind: "blocked", reason: "Nothing to confirm" }} />);
+    const button = screen.getByRole("button", { name: "Confirm 0 changes on dev" }) as HTMLButtonElement;
+    expect(button.disabled).toBe(true);
+    expect(screen.getByText("Nothing to confirm")).toBeTruthy();
+    expect(screen.getByText(TYPED_REPLY_NOTE)).toBeTruthy();
+    expect(TYPED_REPLY_NOTE).toBe("A typed reply never confirms. This button is the only thing that writes.");
+  });
+
+  it("names the count in the singular and the environment in mono", () => {
+    render(<ConfirmBox count={1} environment="labs" state={{ kind: "blocked", reason: "Wait" }} />);
+    const button = screen.getByRole("button", { name: "Confirm 1 change on labs" });
+    expect(within(button).getByText("labs").tagName).toBe("CODE");
+  });
+
+  it("calls onConfirm only from a click on the enabled button", () => {
+    const onConfirm = vi.fn();
+    render(<ConfirmBox count={2} environment="dev" state={{ kind: "enabled", onConfirm }} />);
+    const button = screen.getByRole("button", { name: "Confirm 2 changes on dev" }) as HTMLButtonElement;
+    expect(button.disabled).toBe(false);
+    fireEvent.click(button);
+    expect(onConfirm).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows no button when confirmed", () => {
+    render(<ConfirmBox count={2} environment="dev" state={{ kind: "confirmed" }} />);
+    expect(screen.queryByRole("button")).toBeNull();
+    expect(screen.getByText("Confirmed")).toBeTruthy();
+  });
+});
+
+describe("Banner", () => {
+  it("shows the read only message", () => {
+    render(<Banner kind="read-only" />);
+    const banner = screen.getByRole("status");
+    expect(banner.textContent).toContain("Changes cannot be applied on live. This environment is read only.");
+  });
+
+  it("uses an alert role for a stop", () => {
+    render(<Banner kind="stop" message="Stopped at change 3. Nothing was rolled back." />);
+    expect(screen.getByRole("alert").textContent).toContain("Stopped at change 3. Nothing was rolled back.");
+  });
+});
