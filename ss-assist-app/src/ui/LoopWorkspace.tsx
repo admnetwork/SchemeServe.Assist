@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import type { FetchLike } from "../client/auth";
 import type { Session } from "../client/session";
 import { Composer } from "./Composer";
@@ -39,6 +39,15 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onProposalCount,
   const items: SessionItem[] = loop.proposals.map(({ number, proposal }) => ({ id: proposal.id, number, title: proposal.title }));
   const shown = view.kind === "proposal" ? loop.proposals.find((item) => item.proposal.id === view.id) : undefined;
 
+  // The tree reads the parsed set from memory. A set that does not parse has none, so it shows no tree.
+  // useMemo keeps the same element while the set is the same, so a composer keystroke does not render the tree.
+  const questionSet = shown?.questionSet;
+  const bodies = useMemo(() => {
+    const result: SourceBodies = {};
+    if (questionSet) result[QUESTION_SET_SOURCE_ID] = { label: "Pages and questions", body: <QuestionSetTree set={questionSet} /> };
+    return result;
+  }, [questionSet]);
+
   const proposalCount = loop.proposals.length;
   useEffect(() => {
     onProposalCount?.(proposalCount);
@@ -65,12 +74,14 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onProposalCount,
     context = <ContextPart context={{ sources: view.sources, notRead: [] }} />;
     proposal = <LoopFailure stage={view.stage} issue={view.issue} readOnly={readOnly} />;
   } else if (shown) {
-    // The tree reads the parsed set from memory. A set that does not parse has none, so it shows no tree.
-    const bodies: SourceBodies = {};
-    if (shown.questionSet) {
-      bodies[QUESTION_SET_SOURCE_ID] = { label: "Pages and questions", body: <QuestionSetTree set={shown.questionSet} /> };
-    }
-    context = <ContextPart context={{ sources: shown.sources, notRead: shown.proposal.context.notRead }} bodies={bodies} />;
+    // The key gives each proposal its own open state, so a page open on one proposal is not open on the next.
+    context = (
+      <ContextPart
+        key={shown.proposal.id}
+        context={{ sources: shown.sources, notRead: shown.proposal.context.notRead }}
+        bodies={bodies}
+      />
+    );
     proposal = <ProposalView proposal={shown.proposal} number={shown.number} session={items} readOnly={readOnly} />;
   }
 

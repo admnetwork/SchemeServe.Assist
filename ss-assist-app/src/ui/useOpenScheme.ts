@@ -66,10 +66,10 @@ function parseIssue(issues: readonly { path: string; message: string }[]): Issue
 
 export type OpenedScheme = OtherProposal & { riskGroupsRead: boolean };
 
-// The state of the last open. The chip shows "Not opened" after a failure.
 // The id of the question-set source. LoopWorkspace gives this source the tree as its body.
 export const QUESTION_SET_SOURCE_ID = "question-set";
 
+// The state of the last open. The chip shows "Not opened" after a failure.
 export type OpenStatus = "opening" | "opened" | "failed";
 
 // Build the proposal for one open. The sources hold counts and field names only, never values.

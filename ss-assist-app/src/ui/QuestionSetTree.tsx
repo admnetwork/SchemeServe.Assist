@@ -1,4 +1,4 @@
-import { useId, useState } from "react";
+import { memo, useId, useState } from "react";
 import type { Question, QuestionPage, QuestionSet, TableColumn } from "../domain/question-set/types";
 
 // "4 questions", "1 question".
@@ -42,7 +42,7 @@ function QuestionRow({ question }: { question: Question }) {
   );
 }
 
-// A page starts closed. Its questions are in the DOM only when it is open, so a large set stays small.
+// A page starts closed. Its questions are in the DOM only when it is open, so the DOM stays small for a large set.
 // The body element is always in the DOM, so aria-controls resolves when the page is closed.
 function PageRow({ page }: { page: QuestionPage }) {
   const [open, setOpen] = useState(false);
@@ -74,7 +74,8 @@ function PageRow({ page }: { page: QuestionPage }) {
 }
 
 // The open body of the question-set source row. It reads the parsed set from memory and stores nothing.
-export function QuestionSetTree({ set }: { set: QuestionSet }) {
+// The set reference does not change, so memo keeps the tree from a render on each composer keystroke.
+export const QuestionSetTree = memo(function QuestionSetTree({ set }: { set: QuestionSet }) {
   return (
     <ol className="qs-tree" aria-label="Question-set pages">
       {set.questionPages.map((page, index) => (
@@ -82,4 +83,4 @@ export function QuestionSetTree({ set }: { set: QuestionSet }) {
       ))}
     </ol>
   );
-}
+});
