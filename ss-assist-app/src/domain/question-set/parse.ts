@@ -8,6 +8,7 @@ import {
   RULE_DATA_TYPES,
 } from "./types";
 import type {
+  EnumNumber,
   InsurerValue,
   PageTrigger,
   Question,
@@ -127,7 +128,16 @@ function object<T>(shape: Shape<T>): Decoder<T> {
 }
 
 const text = nullable(string);
-const cancellationCalculation = oneOf(CANCELLATION_CALCULATION_TYPES);
+// A member name, or a string of digits for a value that is not a member. See EnumNumber in types.ts.
+function enumOrDigits<T extends string>(values: readonly T[]): Decoder<T | EnumNumber> {
+  const allowed: ReadonlySet<string> = new Set(values);
+  return check(
+    (v): v is T | EnumNumber => typeof v === "string" && (allowed.has(v) || /^\d+$/.test(v)),
+    `expected one of: ${values.join(", ")}, or a string of digits`,
+  );
+}
+
+const cancellationCalculation = enumOrDigits(CANCELLATION_CALCULATION_TYPES);
 const action = oneOf(DISPLAY_TRIGGER_ACTIONS);
 
 const questionOption = object<QuestionOption>({ key: text, value: text });
@@ -180,7 +190,7 @@ const tableColumn = object<TableColumn>({
   width: optional(text),
   excludeOnDocuments: optional(boolean),
   excludeValueFromMatrixPageRow: optional(boolean),
-  controlType: string,
+  controlType: text,
   fileLookup: optional(text),
   minDays: optional(integer),
   maxDays: optional(integer),

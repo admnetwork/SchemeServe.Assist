@@ -7,6 +7,8 @@
 // - A property with DefaultValueHandling.Ignore is absent when it has its C# default value (null, false, 0, zero time).
 //   These properties are optional here.
 // - Nullable reference types are off in Core, so each C# string can be null. Each string here allows null.
+//   There are two exceptions. Question.controlType is never null, because the read turns an unknown type into Text
+//   (QSA/BLL/QuestionSetSerializerService.cs:580-586). A group is never null, because Core writes it from an enum.
 // - Each C# list can also be null. The read always builds each list, so a list here is not null.
 //   Exceptions: RiskGroupModifier.InsurerValues, which the read sets to null when it has no values.
 // - Enums with VerifiedStringEnumConverter are strings: the Display name, then the Description, then the member name.
@@ -14,9 +16,16 @@
 //   SchemeServe.Libs/SchemeServe.Core.Common/Extensions/Enum.cs:13-28.
 // - A C# decimal is a JSON number. A C# TimeSpan is a JSON string, for example "00:00:00".
 
-// QSA/Models/QuestionSets/RiskGroupModifier.cs:10-16
+// A string of digits. Core writes it for an enum value that is not a member.
+// Enum.Parse and Enum.TryParse accept a numeric string, and ToPrettyString then gives the number as text.
+// SchemeServe.Libs/SchemeServe.Core.Common/Extensions/Enum.cs:27.
+export type EnumNumber = `${number}`;
+
+// QSA/Models/QuestionSets/RiskGroupModifier.cs:10-16.
+// The value can also be a string of digits: Core reads it with Enum.Parse and Enum.TryParse
+// (QSA/BLL/QuestionSetSerializerService.cs:223,626).
 export const CANCELLATION_CALCULATION_TYPES = ["ProRata", "Full", "None"] as const;
-export type CancellationCalculationType = (typeof CANCELLATION_CALCULATION_TYPES)[number];
+export type CancellationCalculationType = (typeof CANCELLATION_CALCULATION_TYPES)[number] | EnumNumber;
 
 // QSA/Models/QuestionSets/DisplayTrigger.cs:8-13
 export const DISPLAY_TRIGGER_ACTIONS = ["Show", "Hide"] as const;
@@ -100,7 +109,9 @@ export type PolicyTermPeriod = (typeof POLICY_TERM_PERIODS)[number];
 
 // QSA/Models/SchemeServeObjects/IQuestionControl.cs:10-17.
 // The parser accepts any string for a group. Core reads the group from the template XML with Enum.Parse
-// (QSA/Models/SchemeServeObjects/TemplateParser.cs:257,415). A number that is not a member then writes as that number.
+// (QSA/Models/SchemeServeObjects/TemplateParser.cs:257,415). For a number that is not a member,
+// the converter writes a JSON string of digits, for example "4"
+// (SchemeServe.Libs/SchemeServe.Core.Common/Json/VerifiedStringEnumConverter.cs:94-95).
 export const QUESTION_GROUPS = ["All", "Standard", "Underwriting", "Calculation", "Claims"] as const;
 export type QuestionGroup = (typeof QUESTION_GROUPS)[number];
 
@@ -177,7 +188,10 @@ export type TableColumn = {
   excludeOnDocuments?: boolean;
   excludeValueFromMatrixPageRow?: boolean;
   // A control type name, for example "Text". Task 6 adds the list of known names.
-  controlType: string;
+  // Null when the template has an unknown name: QuestionControlType.Parse gives null
+  // (QSA/Models/SchemeServeObjects/QuestionControlTypes.cs:628-637), and the read copies it with no fallback
+  // (QSA/Models/SchemeServeObjects/TemplateParser.cs:432, QSA/BLL/QuestionSetSerializerService.cs:776).
+  controlType: string | null;
   fileLookup?: string | null;
   minDays?: number;
   maxDays?: number;
@@ -222,6 +236,7 @@ export type TableColumn = {
 export type Question = {
   cancellationCalculation: CancellationCalculationType;
   // A control type name, for example "Text". Task 6 adds the list of known names.
+  // Never null: the read turns an unknown type into Text. QSA/BLL/QuestionSetSerializerService.cs:580-586.
   controlType: string;
   defaultChecked?: boolean;
   defaultModifier?: string | null;
@@ -291,9 +306,9 @@ export type QuestionPage = {
   validators: Validator[];
   questionTriggers: QuestionTrigger[];
   isPostQuote: boolean;
-  // Computed by Core: questionPageId is "PageCalculation".
+  // Core computes it: questionPageId is "PageCalculation".
   isCalculationPage: boolean;
-  // Computed by Core: questionPageId is "PageUnderwriting". The spelling is Core's.
+  // Core computes it: questionPageId is "PageUnderwriting". The spelling is Core's.
   isUnwritingPage: boolean;
 };
 
