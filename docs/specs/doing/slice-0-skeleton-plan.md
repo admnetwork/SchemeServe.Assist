@@ -124,6 +124,8 @@ T1 ── T11 deploy by copy        T10 ── T12 docs
 
 #### Task 5: Cookie session mode
 
+**Status:** done, 2026-11-25. The browser uses the Worker's cookie rule. A session with no `refresh` (cookie mode) now signs out on any 401 and returns `session-ended`. Own mode also returns `session-ended` when its refresh fails, so the UI uses `identity.mode` to choose the message.
+
 **Description:** Read `ss_access` from `document.cookie` and take the environment from the hostname. Use the cookie value as the bearer token. On a 401, end the session with the spec's message.
 
 **Acceptance criteria:**
