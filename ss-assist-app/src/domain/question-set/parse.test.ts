@@ -76,7 +76,8 @@ describe("parseQuestionSet", () => {
   ])("gives a parse issue for the missing list %j", (path) => {
     const result = parseQuestionSet(without(path));
     expect(result.ok).toBe(false);
-    expect(issuePaths(without(path))).toContain(toPath(path));
+    if (result.ok) return;
+    expect(result.issues.map((issue) => issue.path)).toContain(toPath(path));
   });
 
   it.each([
@@ -118,6 +119,7 @@ describe("parseQuestionSet", () => {
     [["pageTriggers", 0, "pageName"]],
     [["riskGroups", 1, "colour"]],
     [["riskGroups", 0, "modifiers", 0, "insurerValues"]],
+    [["questionPages", 0, "questions", 2, "columns", 0, "controlType"]],
   ])("keeps null at %j, because Core's type allows it", (path) => {
     const result = parseQuestionSet(withValue(path, null));
     expect(result.ok).toBe(true);
@@ -136,6 +138,24 @@ describe("parseQuestionSet", () => {
     [["questionPages", 0, "questions", 2, "columns", 1, "group"]],
   ])("accepts the absent optional field %j", (path) => {
     expect(parseQuestionSet(without(path)).ok).toBe(true);
+  });
+
+  it.each([
+    [["questionPages", 0, "questions", 0, "group"], "4"],
+    [["questionPages", 0, "questions", 2, "columns", 1, "group"], "4"],
+    [["questionPages", 0, "questions", 0, "cancellationCalculation"], "5"],
+    [["questionPages", 0, "questions", 2, "columns", 0, "cancellationCalculation"], "5"],
+    [["riskGroups", 0, "modifiers", 0, "cancellationCalculation"], "5"],
+  ])("accepts the digit string that Core writes for an enum value with no member at %j", (path, value) => {
+    expect(parseQuestionSet(withValue(path, value))).toEqual({ ok: true, set: withValue(path, value) });
+  });
+
+  it.each([
+    [["questionPages", 0, "questions", 0, "cancellationCalculation"], "5a"],
+    [["questionPages", 0, "questions", 0, "cancellationCalculation"], ""],
+    [["questionPages", 0, "questions", 0, "controlType"], null],
+  ])("gives a parse issue for %j with the value %j", (path, value) => {
+    expect(issuePaths(withValue(path, value))).toEqual([toPath(path)]);
   });
 
   it("ignores an unknown field", () => {
