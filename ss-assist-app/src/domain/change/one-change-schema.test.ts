@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { CONTROL_TYPES } from "../question-set/control-types";
 import { ONE_CHANGE_SCHEMA } from "./one-change-schema";
-import { OPS, UPDATE_FIELDS } from "./one-change";
+import { OPS, UPDATE_FIELDS, parseOneChange } from "./one-change";
 
 type Schema = Record<string, unknown>;
 
@@ -50,9 +50,27 @@ describe("ONE_CHANGE_SCHEMA", () => {
     expect(props(typeUpdate ?? {}).value?.enum).toEqual([...CONTROL_TYPES]);
   });
 
-  it("gives after as a form name or null, and required and the required update as booleans", () => {
+  it("gives after as a form name that is not empty or null, as parseOneChange reads it", () => {
     const add = variants().find((variant) => (props(variant).op?.enum as string[])[0] === "add-question") ?? {};
-    expect(props(add).after?.type).toEqual(["string", "null"]);
+    expect(props(add).after).toEqual({ anyOf: [{ type: "string", minLength: 1 }, { type: "null" }] });
+    const change = (after: unknown) => ({ op: "add-question", page: "P", after, question: { formName: "A", controlType: "Text", text: "", required: false, options: [] } });
+    // Each value that the schema allows parses. The empty string, which the schema refuses, does not parse.
+    expect(parseOneChange(change(null)).ok).toBe(true);
+    expect(parseOneChange(change("B")).ok).toBe(true);
+    expect(parseOneChange(change("")).ok).toBe(false);
+  });
+
+  it("gives minLength 1 to each string that parseOneChange needs to be not empty", () => {
+    const add = variants().find((variant) => (props(variant).op?.enum as string[])[0] === "add-question") ?? {};
+    expect(props(add).page?.minLength).toBe(1);
+    expect(props(props(add).question ?? {}).formName?.minLength).toBe(1);
+    for (const variant of variants()) {
+      if (props(variant).formName !== undefined) expect(props(variant).formName?.minLength).toBe(1);
+    }
+  });
+
+  it("gives required and the required update as booleans", () => {
+    const add = variants().find((variant) => (props(variant).op?.enum as string[])[0] === "add-question") ?? {};
     expect(props(props(add).question ?? {}).required?.type).toBe("boolean");
     const requiredUpdate = variants().find((variant) => (props(variant).field?.enum as string[] | undefined)?.includes("required")) ?? {};
     expect(props(requiredUpdate).field?.enum).toEqual(["required"]);

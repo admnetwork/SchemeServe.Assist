@@ -32,9 +32,8 @@ describe("eval/wrangler.toml", () => {
     expect(table(config, "vars")).toEqual({ AI_MODEL: devModel });
   });
 
-  it("keeps application and invocation logs, as tests/worker-logs.test.mjs in the Workers repo requires", () => {
-    const observability = table(config, "observability");
-    expect(observability?.enabled).toBe(true);
-    expect(table(observability, "logs")).toEqual({ enabled: true, invocation_logs: true, persist: true });
+  // The copy leaves out eval/, so the log test of the Workers repo never sees this file. No logs block is needed.
+  it("has no observability block", () => {
+    expect(config).not.toHaveProperty("observability");
   });
 });

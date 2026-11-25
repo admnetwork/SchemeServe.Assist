@@ -6,7 +6,7 @@ import { FakeAi, choicesReply, platformError, toolCallsReply, withUsage, type Fa
 import casesJson from "./e1/cases.json";
 import setJson from "./e1/question-set.json";
 import type { E1Case } from "./e1/score";
-import { E1_OUTPUT_NAME } from "./prompt";
+import { E1_OUTPUT_NAME, e1PromptHash } from "./prompt";
 import {
   CONFIGURATIONS,
   parseRunArgs,
@@ -31,6 +31,7 @@ function e1Set(): QuestionSet {
 
 const set = e1Set();
 const nameIndex = buildNameIndex(set);
+const promptHash = await e1PromptHash(set);
 
 function configuration(key: string): Configuration {
   const found = CONFIGURATIONS.find((item) => item.key === key);
@@ -77,6 +78,7 @@ function harness(steps: FakeAiStep[], file = "") {
       state.file += text;
     },
     progress: (text: string) => progress.push(text),
+    promptHash,
     ...overrides,
   });
   return { ai, state, callTimes, sleeps, progress, options };
@@ -169,7 +171,10 @@ describe("runE1 against the eval Worker with the fake AI binding", () => {
     expect(lines).toHaveLength(2);
     expect(lines[0]).toMatchObject({ caseId: list[0]?.id, rateLimited: 2, attempts: 3 });
     expect(lines[0]?.error).toBeUndefined();
+    expect(lines[0]?.attemptDurationsMs).toHaveLength(3);
+    expect(lines[0]?.attemptDurationsMs?.every((ms) => typeof ms === "number")).toBe(true);
     expect(lines[1]).toMatchObject({ rateLimited: 0, attempts: 1 });
+    expect(lines[1]?.attemptDurationsMs).toEqual([lines[1]?.durationMs]);
     expect(run.sleeps).toEqual(expect.arrayContaining([10_000, 20_000]));
     expect(run.progress.join("\n")).toMatch(/429/);
   });
@@ -203,6 +208,65 @@ describe("runE1 against the eval Worker with the fake AI binding", () => {
     expect(lines[1]?.error).toBeUndefined();
   });
 
+  it("counts a bad-reply as a model result: a resume does not call that pair again", async () => {
+    const list = cases.slice(0, 2);
+    const json = configuration("json");
+    const run = harness([{ reply: choicesReply("not json") }, ...correctSteps([json], list.slice(1))]);
+    await runE1(run.options({ cases: list, configurations: [json] }));
+    const resumed = harness([], run.state.file);
+    await runE1(resumed.options({ cases: list, configurations: [json] }));
+    expect(resumed.ai.calls).toHaveLength(0);
+    const summary = summarize(readLines(resumed.state.file), [json], list, set, nameIndex);
+    expect(summary.configurations[0]).toMatchObject({ complete: true, missing: 0, errors: { "bad-reply": 1 } });
+  });
+
+  it("stops after 3 setup errors in a row, such as an expired login, and a resume calls those pairs again", async () => {
+    const list = cases.slice(0, 4);
+    const json = configuration("json");
+    const failed = { error: platformError(500) };
+    const run = harness([failed, failed, failed]);
+    await expect(runE1(run.options({ cases: list, configurations: [json] }))).rejects.toThrow(/3 errors in a row.*failed/);
+    expect(run.ai.calls).toHaveLength(3);
+    const lines = readLines(run.state.file);
+    expect(lines).toEqual([0, 1, 2].map(() => expect.objectContaining({ error: "failed" })));
+    const partial = summarize(lines, [json], list, set, nameIndex);
+    expect(partial.configurations[0]).toMatchObject({ complete: false, missing: 4, totals: null });
+
+    const resumed = harness(correctSteps([json], list), run.state.file);
+    await runE1(resumed.options({ cases: list, configurations: [json] }));
+    expect(resumed.ai.calls).toHaveLength(4);
+    const summary = summarize(readLines(resumed.state.file), [json], list, set, nameIndex);
+    expect(summary.configurations[0]).toMatchObject({ complete: true, missing: 0, errors: {} });
+    expect(summary.configurations[0]?.totals?.valid.rate).toBe(1);
+  });
+
+  it("does not mark unavailable or no-binding as a model result", async () => {
+    const list = cases.slice(0, 2);
+    const json = configuration("json");
+    const run = harness([{ error: platformError(503) }, ...correctSteps([json], list.slice(1))]);
+    await runE1(run.options({ cases: list, configurations: [json] }));
+    expect(readLines(run.state.file)[0]).toMatchObject({ error: "unavailable" });
+    const summary = summarize(readLines(run.state.file), [json], list, set, nameIndex);
+    expect(summary.configurations[0]).toMatchObject({ complete: false, missing: 1, totals: null });
+    const resumed = harness(correctSteps([json], list.slice(0, 1)), run.state.file);
+    await runE1(resumed.options({ cases: list, configurations: [json] }));
+    expect(resumed.ai.calls).toHaveLength(1);
+  });
+
+  it("takes another limit of setup errors in a row, and a model result resets the count", async () => {
+    const list = cases.slice(0, 5);
+    const json = configuration("json");
+    const failed = { error: platformError(500) };
+    const steps = [failed, correctReply(list[1] as E1Case, json), failed, correctReply(list[3] as E1Case, json), failed];
+    const run = harness(steps);
+    await runE1(run.options({ cases: list, configurations: [json], maxSetupErrors: 2 }));
+    expect(readLines(run.state.file)).toHaveLength(5);
+
+    const once = harness([failed]);
+    await expect(runE1(once.options({ cases: list, configurations: [json], maxSetupErrors: 1 }))).rejects.toThrow(/1 error in a row.*failed/);
+    expect(once.ai.calls).toHaveLength(1);
+  });
+
   it("stops when the eval Worker refuses a request, and writes no line for it", async () => {
     const run = harness([]);
     const bad: E1Case = { ...(cases[0] as E1Case), id: "e1-not-in-the-worker" };
@@ -216,13 +280,22 @@ describe("runE1 against the eval Worker with the fake AI binding", () => {
     await expect(runE1(options)).rejects.toThrow(/did not answer/);
   });
 
+  it("stops when the eval Worker gives another prompt hash than eval/prompt.ts", async () => {
+    const list = cases.slice(0, 1);
+    const run = harness(correctSteps([configuration("json")], list));
+    await expect(runE1(run.options({ cases: list, configurations: [configuration("json")], promptHash: "1".repeat(64) }))).rejects.toThrow(/prompt hash/);
+    expect(run.state.file).toBe("");
+  });
+
   it("stops when the file holds lines of another prompt hash", async () => {
     const list = cases.slice(0, 2);
     const json = configuration("json");
-    const old: E1Line = { caseId: list[0]?.id ?? "", configuration: "json", method: "json", strict: null, model: MODEL, promptHash: "0".repeat(64), durationMs: 1, rateLimited: 0, attempts: 1, value: list[0]?.expected };
+    const old: E1Line = { caseId: list[0]?.id ?? "", configuration: "json", method: "json", strict: null, model: MODEL, promptHash: "0".repeat(64), durationMs: 1, rateLimited: 0, attempts: 1, attemptDurationsMs: [1], value: list[0]?.expected };
     const run = harness(correctSteps([json], list.slice(1)), `${JSON.stringify(old)}\n`);
     await expect(runE1(run.options({ cases: list, configurations: [json] }))).rejects.toThrow(/prompt hash/);
     expect(readLines(run.state.file)).toHaveLength(1);
+    // The runner compares the hash before the first call, so no paid call is made.
+    expect(run.ai.calls).toHaveLength(0);
   });
 });
 
@@ -253,21 +326,21 @@ describe("summarize", () => {
 
   it("gives the mean and the nearest-rank p95 of the durations", () => {
     const list = cases.slice(0, 20);
-    const lines: E1Line[] = list.map((c, index) => ({ caseId: c.id, configuration: "json", method: "json", strict: null, model: MODEL, promptHash: "a".repeat(64), durationMs: (index + 1) * 100, rateLimited: 0, attempts: 1, value: c.expected }));
+    const lines: E1Line[] = list.map((c, index) => ({ caseId: c.id, configuration: "json", method: "json", strict: null, model: MODEL, promptHash: "a".repeat(64), durationMs: (index + 1) * 100, rateLimited: 0, attempts: 1, attemptDurationsMs: [(index + 1) * 100], value: c.expected }));
     const summary = summarize(lines, [configuration("json")], list, set, nameIndex);
     expect(summary.configurations[0]?.durationMs).toEqual({ mean: 1050, p95: 1900, count: 20 });
   });
 
   it("does not score a configuration with missing cases, and counts the missing cases", () => {
     const list = cases.slice(0, 3);
-    const lines: E1Line[] = [{ caseId: list[0]?.id ?? "", configuration: "json", method: "json", strict: null, model: MODEL, promptHash: "a".repeat(64), durationMs: 5, rateLimited: 1, attempts: 2, value: list[0]?.expected }];
+    const lines: E1Line[] = [{ caseId: list[0]?.id ?? "", configuration: "json", method: "json", strict: null, model: MODEL, promptHash: "a".repeat(64), durationMs: 5, rateLimited: 1, attempts: 2, attemptDurationsMs: [5, 5], value: list[0]?.expected }];
     const summary = summarize(lines, [configuration("json")], list, set, nameIndex);
     expect(summary.configurations[0]).toMatchObject({ complete: false, missing: 2, results: 1, totals: null, rateLimited429: 1 });
   });
 
   it("counts the error kinds of the final lines", () => {
     const list = cases.slice(0, 2);
-    const lines: E1Line[] = list.map((c) => ({ caseId: c.id, configuration: "json", method: "json", strict: null, model: MODEL, promptHash: "a".repeat(64), durationMs: 5, rateLimited: 0, attempts: 1, error: "bad-reply" }));
+    const lines: E1Line[] = list.map((c) => ({ caseId: c.id, configuration: "json", method: "json", strict: null, model: MODEL, promptHash: "a".repeat(64), durationMs: 5, rateLimited: 0, attempts: 1, attemptDurationsMs: [5], error: "bad-reply" }));
     const summary = summarize(lines, [configuration("json")], list, set, nameIndex);
     expect(summary.configurations[0]?.errors).toEqual({ "bad-reply": 2 });
     expect(summary.configurations[0]?.totals?.valid).toEqual({ count: 0, of: 2, rate: 0 });
@@ -288,13 +361,18 @@ describe("readLines", () => {
 
 describe("parseRunArgs", () => {
   it("gives the defaults: the local base, all five configurations, 3 s, and no output folder", () => {
-    expect(parseRunArgs([])).toEqual({ baseUrl: "http://localhost:8790", configurations: CONFIGURATIONS, intervalMs: 3000, outDir: undefined });
+    expect(parseRunArgs([])).toEqual({ baseUrl: "http://localhost:8790", configurations: CONFIGURATIONS, intervalMs: 3000, maxSetupErrors: 3, outDir: undefined });
     expect(CONFIGURATIONS.map((item) => item.key)).toEqual(["tools:strict-off", "tools:strict-on", "response_format:strict-off", "response_format:strict-on", "json"]);
   });
 
   it("reads the base, the configurations, the interval, and the output folder", () => {
-    const args = parseRunArgs(["--base", "http://127.0.0.1:9000", "--methods", "json,tools:strict-on", "--interval-ms", "4500", "--out", "runs/x"]);
-    expect(args).toEqual({ baseUrl: "http://127.0.0.1:9000", configurations: [configuration("json"), configuration("tools:strict-on")], intervalMs: 4500, outDir: "runs/x" });
+    const args = parseRunArgs(["--base", "http://127.0.0.1:9000", "--methods", "json,tools:strict-on", "--interval-ms", "4500", "--max-setup-errors", "5", "--out", "runs/x"]);
+    expect(args).toEqual({ baseUrl: "http://127.0.0.1:9000", configurations: [configuration("json"), configuration("tools:strict-on")], intervalMs: 4500, maxSetupErrors: 5, outDir: "runs/x" });
+  });
+
+  it("removes a repeated configuration and keeps the first order", () => {
+    expect(parseRunArgs(["--methods", "json,json"]).configurations).toEqual([configuration("json")]);
+    expect(parseRunArgs(["--methods", "tools:strict-on,tools,json"]).configurations).toEqual([configuration("tools:strict-on"), configuration("tools:strict-off"), configuration("json")]);
   });
 
   it("takes a bare method name as each configuration of that method", () => {
@@ -305,6 +383,8 @@ describe("parseRunArgs", () => {
     [["--methods", "xml"]],
     [["--interval-ms", "2999"]],
     [["--interval-ms", "abc"]],
+    [["--max-setup-errors", "0"]],
+    [["--max-setup-errors", "1.5"]],
     [["--base", "https://ss-assist-app.example.workers.dev"]],
     [["--base", "not a url"]],
     [["--unknown"]],
