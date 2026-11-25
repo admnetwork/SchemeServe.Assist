@@ -51,6 +51,8 @@ T1 and T2 can run in parallel. T6 to T9 can run in parallel after T5. T7 depends
 
 #### Task 1: Question-set types and parser
 
+**Status:** done, 2026-11-25. Every list is typed as not null, because the read always builds it, and a null list gives a parse issue. `insurerValues` and `Question.options` are the exceptions. `TableColumn.controlType` may be null, because the read has no fallback for a column (`SER:776`). An enum accepts the strings that Core writes, and `group` and `cancellationCalculation` also accept a string of digits.
+
 **Description:** Add `src/domain/question-set/types.ts` with one type for each Core model in the `QuestionSet` tree, each with its Core file and line. Add `parse.ts` with `parseQuestionSet(json)`, which returns the typed set or a list of parse issues and never throws. Add `summary.ts` for the Source row counts. Key names are camelCase.
 
 **Acceptance criteria:**

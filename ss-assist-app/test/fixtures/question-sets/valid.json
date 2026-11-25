@@ -1,0 +1,307 @@
+{
+  "schemeId": 101,
+  "questionSetId": 2001,
+  "masterAccountId": 1,
+  "questionPages": [
+    {
+      "questions": [
+        {
+          "cancellationCalculation": "ProRata",
+          "controlType": "Text",
+          "formName": "ShopName",
+          "group": "Standard",
+          "maxWordLength": 100,
+          "required": true,
+          "resetIfHidden": false,
+          "showOnFirstPremiumQuote": true,
+          "showOnMtaQuote": true,
+          "showOnRenewalQuote": true,
+          "text": "Shop name",
+          "helpText": "The trading name.",
+          "uploadTypes": "",
+          "terms": [],
+          "charges": [],
+          "modifiers": [],
+          "columns": [],
+          "options": []
+        },
+        {
+          "cancellationCalculation": "ProRata",
+          "controlType": "DropDown",
+          "defaultValue": "Retail",
+          "formName": "ShopType",
+          "group": "Standard",
+          "required": true,
+          "resetIfHidden": false,
+          "riskGroup": "Main",
+          "showOnFirstPremiumQuote": true,
+          "showOnMtaQuote": true,
+          "showOnRenewalQuote": true,
+          "text": "Shop type",
+          "uploadTypes": "",
+          "terms": [],
+          "charges": [],
+          "modifiers": [],
+          "columns": [],
+          "options": [
+            { "key": "Retail", "value": "Retail" },
+            { "key": "Wholesale", "value": "Wholesale" }
+          ]
+        },
+        {
+          "cancellationCalculation": "Full",
+          "controlType": "TableControl",
+          "formName": "StockItems",
+          "group": "Standard",
+          "maxQuestionsPerPage": 10,
+          "required": false,
+          "resetIfHidden": true,
+          "riskGroup": "Contents",
+          "showOnFirstPremiumQuote": true,
+          "showOnMtaQuote": true,
+          "showOnRenewalQuote": false,
+          "text": "Stock items",
+          "uploadTypes": "",
+          "terms": [],
+          "charges": [
+            {
+              "coverSourceColumnName": "Value",
+              "rateOrFixedAmount": "Rate",
+              "defaultValue": 1.5,
+              "cancellationAction": "ProRata",
+              "riskGroup": "Contents",
+              "name": "Stock charge",
+              "formName": "StockCharge"
+            }
+          ],
+          "modifiers": [
+            {
+              "discountOrLoad": "Load",
+              "rateOrFixedAmount": "FixedAmount",
+              "defaultValue": 25,
+              "cancellationAction": "None",
+              "riskGroup": "Contents",
+              "name": "Stock load",
+              "formName": "StockLoad"
+            }
+          ],
+          "columns": [
+            {
+              "key": true,
+              "formName": "Description",
+              "required": true,
+              "resetIfHidden": false,
+              "sum": false,
+              "width": "200",
+              "controlType": "Text",
+              "defaultTime": "00:00:00",
+              "options": [],
+              "text": "Description",
+              "showOnFirstPremiumQuote": true,
+              "showOnMtaQuote": true,
+              "showOnRenewalQuote": true,
+              "cancellationCalculation": "ProRata",
+              "uploadTypes": "",
+              "reOrdered": false
+            },
+            {
+              "formName": "Value",
+              "required": true,
+              "resetIfHidden": false,
+              "sum": true,
+              "defaultValue": "0",
+              "controlType": "Currency",
+              "defaultTime": "00:00:00",
+              "options": [],
+              "text": "Value",
+              "showOnFirstPremiumQuote": true,
+              "showOnMtaQuote": true,
+              "showOnRenewalQuote": true,
+              "cancellationCalculation": "ProRata",
+              "uploadTypes": "",
+              "reOrdered": false,
+              "group": "Underwriting"
+            }
+          ],
+          "options": []
+        },
+        {
+          "cancellationCalculation": "ProRata",
+          "controlType": "PolicyTerm",
+          "formName": "CoverTerm",
+          "group": "Standard",
+          "required": true,
+          "resetIfHidden": false,
+          "showOnFirstPremiumQuote": true,
+          "showOnMtaQuote": false,
+          "showOnRenewalQuote": true,
+          "text": "Cover term",
+          "uploadTypes": "",
+          "terms": ["1-Year", "6-Month", "30-Day"],
+          "charges": [],
+          "modifiers": [],
+          "columns": [],
+          "options": []
+        }
+      ],
+      "showOnFirstPremiumQuote": true,
+      "showOnMtaQuote": true,
+      "showOnRenewalQuote": true,
+      "pageTitle": "Shop details",
+      "questionPageId": "Page1",
+      "stubTitle": "Shop",
+      "validators": [
+        {
+          "rules": [
+            {
+              "testQuestionName": "ShopName",
+              "warningText": "Enter the shop name.",
+              "testValue": "",
+              "testParameter": null,
+              "testParameterColumnIndex": 1,
+              "testType": "NOT_EQUAL",
+              "testValueType": "String",
+              "actionType": "Validation"
+            }
+          ]
+        }
+      ],
+      "questionTriggers": [
+        {
+          "rules": [
+            {
+              "testQuestionName": "ShopType",
+              "warningText": null,
+              "testValue": "Retail",
+              "testParameter": null,
+              "testParameterColumnIndex": 1,
+              "testType": "EQUAL",
+              "testValueType": "String",
+              "actionType": "DisplayTrigger"
+            }
+          ],
+          "action": "Show",
+          "targetQuestion": "StockItems"
+        }
+      ],
+      "isPostQuote": false,
+      "isCalculationPage": false,
+      "isUnwritingPage": false
+    },
+    {
+      "questions": [
+        {
+          "cancellationCalculation": "ProRata",
+          "controlType": "Total",
+          "defaultValue": "0",
+          "formName": "BasicPremiumTotal",
+          "group": "Calculation",
+          "required": false,
+          "resetIfHidden": false,
+          "riskGroup": "Main",
+          "showOnFirstPremiumQuote": true,
+          "showOnMtaQuote": true,
+          "showOnRenewalQuote": true,
+          "text": "Basic Premium Total",
+          "uploadTypes": "",
+          "terms": [],
+          "charges": [],
+          "modifiers": [],
+          "columns": [],
+          "options": [],
+          "questionId": "Q1"
+        }
+      ],
+      "showOnFirstPremiumQuote": false,
+      "showOnMtaQuote": false,
+      "showOnRenewalQuote": false,
+      "pageTitle": "Cover Details",
+      "questionPageId": "PageCalculation",
+      "stubTitle": "Cover Details",
+      "validators": [],
+      "questionTriggers": [],
+      "isPostQuote": false,
+      "isCalculationPage": true,
+      "isUnwritingPage": false
+    },
+    {
+      "questions": [],
+      "showOnFirstPremiumQuote": false,
+      "showOnMtaQuote": false,
+      "showOnRenewalQuote": false,
+      "pageTitle": "Endorsements",
+      "questionPageId": "PageUnderwriting",
+      "stubTitle": "Endorsements",
+      "pageType": "Underwriting",
+      "validators": [],
+      "questionTriggers": [],
+      "isPostQuote": true,
+      "isCalculationPage": false,
+      "isUnwritingPage": true
+    }
+  ],
+  "pageTriggers": [
+    {
+      "rules": [
+        {
+          "testQuestionName": "ShopType",
+          "warningText": null,
+          "testValue": "Wholesale",
+          "testParameter": null,
+          "testParameterColumnIndex": 1,
+          "testType": "EQUAL",
+          "testValueType": "String",
+          "actionType": "DisplayTrigger"
+        }
+      ],
+      "action": "Hide",
+      "pageName": "PageUnderwriting"
+    }
+  ],
+  "riskGroups": [
+    {
+      "id": 11,
+      "name": "Main",
+      "position": 0,
+      "colour": "#336699",
+      "defaultInsurer": 0,
+      "reportName": null,
+      "isAddOn": false,
+      "reportName_Active": false,
+      "reportName_AsTotal": false,
+      "modifiers": [
+        {
+          "text": "Claims free discount",
+          "formName": "ClaimsFreeDiscount",
+          "isRate": true,
+          "isFee": false,
+          "insurerValues": [{ "insurerId": 5, "value": 10.5 }],
+          "cancellationCalculation": "ProRata",
+          "type": "Discount"
+        }
+      ]
+    },
+    {
+      "id": 12,
+      "name": "Contents",
+      "position": 1,
+      "colour": null,
+      "defaultInsurer": 5,
+      "reportName": "Contents cover",
+      "isAddOn": true,
+      "reportName_Active": true,
+      "reportName_AsTotal": false,
+      "modifiers": [
+        {
+          "text": "Security load",
+          "formName": "SecurityLoad",
+          "isRate": false,
+          "isFee": true,
+          "insurerValues": null,
+          "cancellationCalculation": "Full",
+          "type": "Load"
+        }
+      ]
+    }
+  ]
+}
