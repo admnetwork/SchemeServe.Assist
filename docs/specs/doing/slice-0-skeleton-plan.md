@@ -84,6 +84,8 @@ T1 ── T11 deploy by copy        T10 ── T12 docs
 
 #### Task 3: Access check on every route
 
+**Status:** done, 2026-11-25. Beyond the plan: two or more `ss_access` cookies give 401 (Task 5 must use the same rule), an untrusted `Origin` drops the cookie, a token without a user id gives 401, a key-load failure gives 503, and the `Cookie` header is removed before `ASSETS`. Before deploy, confirm the stored key format. Task 7: require `Origin` equal to the request origin on `POST /act`.
+
 **Description:** Verify `ss_access` with RS512 through Web Crypto. Allow `Administrators` and `AdmSuperUsers`. Apply the check to assets and API. Skip the check only in local dev mode. Add `GET /apps/assist/api/session`.
 
 **Acceptance criteria:**
