@@ -134,7 +134,7 @@ describe("ProposalView", () => {
   it("says that no issue blocks sign-off when every listed issue is non-blocking", () => {
     const base = makeProposal();
     const note = { id: "local:account", title: "Local account", reason: "Local dev mode.", blocking: false };
-    render(<ProposalView proposal={makeProposal({ action: { ...base.action, issues: [note, { ...note, title: "Second note" }] } })} number={1} session={session} readOnly={false} />);
+    render(<ProposalView proposal={makeProposal({ action: { ...base.action, issues: [note, { ...note, id: "local:other", title: "Second note" }] } })} number={1} session={session} readOnly={false} />);
     const action = part("Action");
     expect(within(action).getByText("Local account")).toBeTruthy();
     expect(within(action).getByText("Second note")).toBeTruthy();

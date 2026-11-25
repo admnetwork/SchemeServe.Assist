@@ -49,21 +49,19 @@ export function SourceRow({ source }: { source: Source }) {
       >
         Field names
       </button>
-      {open && (
-        <div id={bodyId} className="source-row__body">
-          {fields.length === 0 ? (
-            <p className="source-row__empty">No field names were recorded.</p>
-          ) : (
-            <ul className="source-row__fields">
-              {fields.map((field, index) => (
-                <li key={`${index}:${field}`}>
-                  <code>{field}</code>
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
-      )}
+      <div id={bodyId} className="source-row__body" hidden={!open}>
+        {fields.length === 0 ? (
+          <p className="source-row__empty">No field names were recorded.</p>
+        ) : (
+          <ul className="source-row__fields">
+            {fields.map((field, index) => (
+              <li key={`${index}:${field}`}>
+                <code>{field}</code>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
     </li>
   );
 }

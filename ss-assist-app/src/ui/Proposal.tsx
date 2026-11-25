@@ -50,6 +50,7 @@ function SessionStrip({ items, current }: { items: SessionItem[]; current: strin
           aria-current={item.id === current ? "true" : undefined}
         >
           Proposal {item.number}
+          <span className="visually-hidden">{item.title}</span>
         </span>
       ))}
     </div>
@@ -82,7 +83,7 @@ export function ProposalView({ proposal, number, session, readOnly }: ProposalVi
   // Validate before anything shows as ready. A proposal with any issue never enables Confirm.
   const issues = validateProposal(proposal);
   const malformed = issues.some((issue) => issue.id === "validate:shape");
-  if (malformed) return <MalformedProposal number={number} issues={issues} environment={proposal?.environment} />;
+  if (malformed) return <MalformedProposal number={number} issues={issues} proposal={proposal} readOnly={readOnly} />;
 
   const live = readOnly || proposal.environment === "live";
   const notes = proposal.action.issues.filter((issue) => !issue.blocking);
@@ -143,10 +144,7 @@ export function ProposalView({ proposal, number, session, readOnly }: ProposalVi
 
       <Part n={3} title="Change" subtitle="the exact thing to sign off">
         {live ? (
-          <>
-            <p className="proposal-part__strong">No change can be signed off here</p>
-            <p className="proposal-part__text">Live has no sign-off control, in any proposal, for any user.</p>
-          </>
+          <LiveChange />
         ) : (
           <>
             {steps.length === 0 ? (
@@ -186,37 +184,53 @@ export function ProposalView({ proposal, number, session, readOnly }: ProposalVi
   );
 }
 
-function IssueList({ issues, questions }: { issues: Issue[]; questions: number }) {
-  if (issues.length === 0) {
-    return (
-      <p className="proposal-part__text">
-        {questions === 0 ? "No questions for you. No issues block sign-off." : "No issues block sign-off."}
-      </p>
-    );
-  }
+// Part 3 on live. Slice 0 has no subject, so the text does not name a scheme.
+function LiveChange() {
   return (
-    <ul className="issue-list" aria-label="Issues">
-      {issues.map((issue) => (
-        <IssueRow key={issue.id} issue={issue} />
-      ))}
-    </ul>
+    <>
+      <p className="proposal-part__strong">No change can be signed off here</p>
+      <p className="proposal-part__text">Live has no sign-off control, in any proposal, for any user.</p>
+    </>
   );
 }
 
-// A proposal outside the contract. Show only its issues and a blocked Confirm. Read no other field.
-function MalformedProposal({ number, issues, environment }: { number: number; issues: Issue[]; environment: unknown }) {
-  const live = environment === "live";
+function IssueList({ issues, questions }: { issues: Issue[]; questions: number }) {
+  const blocked = issues.some((issue) => issue.blocking);
+  return (
+    <>
+      {issues.length > 0 && (
+        <ul className="issue-list" aria-label="Issues">
+          {issues.map((issue, index) => (
+            <IssueRow key={`${index}:${issue.id}`} issue={issue} />
+          ))}
+        </ul>
+      )}
+      {!blocked && (
+        <p className="proposal-part__text">
+          {questions === 0 ? "No questions for you. No issues block sign-off." : "No issues block sign-off."}
+        </p>
+      )}
+    </>
+  );
+}
+
+// A proposal outside the contract. Show only its issues and a blocked Confirm.
+// It reads no field other than the environment, and only with a guard.
+function MalformedProposal({ number, issues, proposal, readOnly }: { number: number; issues: Issue[]; proposal: unknown; readOnly: boolean }) {
+  const environment = typeof proposal === "object" && proposal !== null ? (proposal as { environment?: unknown }).environment : undefined;
+  const live = readOnly || environment === "live";
   return (
     <article className="proposal">
       <header className="proposal__header">
         <h1 className="proposal__title">Proposal {number}</h1>
       </header>
+      {live && <Banner kind="read-only" />}
       <Part n={2} title="Action" subtitle="how the change was produced">
         <IssueList issues={issues} questions={0} />
       </Part>
       <Part n={3} title="Change" subtitle="the exact thing to sign off">
         {live ? (
-          <p className="proposal-part__strong">No change can be signed off here</p>
+          <LiveChange />
         ) : (
           <p className="confirm-box__reason">Nothing to confirm</p>
         )}

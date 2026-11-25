@@ -30,7 +30,7 @@ describe("SourceRow", () => {
     expect(time?.getAttribute("datetime")).toBe("2026-11-25T10:00:00Z");
     expect(time?.textContent).toMatch(/^read \d\d:\d\d:\d\d$/);
     expect(screen.getByText("4 fields")).toBeTruthy();
-    expect(screen.queryByText("FirstName")).toBeNull();
+    expect(screen.getByText("FirstName").closest("[hidden]")).not.toBeNull();
   });
 
   it("shows the field names in mono when open", () => {

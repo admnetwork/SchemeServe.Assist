@@ -21,18 +21,99 @@ function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function isObjectList(value: unknown): boolean {
+function isObjectList(value: unknown): value is Record<string, unknown>[] {
   return Array.isArray(value) && value.every(isObject);
 }
 
-// Check the structure that the other checks read. The input can be malformed JSON from the Worker.
+function isString(value: unknown): value is string {
+  return typeof value === "string";
+}
+
+function isStringList(value: unknown): boolean {
+  return Array.isArray(value) && value.every(isString);
+}
+
+// An optional field is absent or has the given type.
+function optional(value: unknown, check: (value: unknown) => boolean): boolean {
+  return value === undefined || check(value);
+}
+
+function isFiniteNumber(value: unknown): boolean {
+  return typeof value === "number" && Number.isFinite(value);
+}
+
+// Each object in the list passes the check.
+function every(value: unknown, check: (item: Record<string, unknown>) => boolean): boolean {
+  return isObjectList(value) && value.every(check);
+}
+
+function isMethod(method: unknown): boolean {
+  if (!isObject(method)) return false;
+  if (method.kind === "code") return true;
+  return method.kind === "model" && isString(method.model) && isString(method.task) && isFiniteNumber(method.durationMs);
+}
+
+function isSource(source: Record<string, unknown>): boolean {
+  return (
+    isString(source.id) &&
+    isString(source.name) &&
+    isString(source.environment) &&
+    isString(source.path) &&
+    isString(source.readAt) &&
+    isObject(source.size) &&
+    Object.values(source.size).every(isFiniteNumber) &&
+    optional(source.fields, isStringList)
+  );
+}
+
+function isEvidence(item: Record<string, unknown>): boolean {
+  const texts = [item.locator, item.target, item.value, item.conversion, item.note];
+  return isString(item.state) && isString(item.quote) && texts.every((text) => optional(text, isString));
+}
+
+function isQuestion(question: Record<string, unknown>): boolean {
+  return (
+    isString(question.id) &&
+    isString(question.question) &&
+    isStringList(question.answers) &&
+    (question.answer === null || isString(question.answer))
+  );
+}
+
+function isIssue(issue: Record<string, unknown>): boolean {
+  return isString(issue.id) && isString(issue.title) && isString(issue.reason) && typeof issue.blocking === "boolean";
+}
+
+function isStep(step: Record<string, unknown>): boolean {
+  return isFiniteNumber(step.n) && isString(step.operation) && isString(step.target) && isObject(step.destination);
+}
+
+function isStepResult(result: Record<string, unknown>): boolean {
+  return isFiniteNumber(result.n) && isString(result.state) && optional(result.newId, isString) && optional(result.message, isString);
+}
+
+function isResult(result: unknown): boolean {
+  if (result === null) return true;
+  return (
+    isObject(result) &&
+    every(result.steps, isStepResult) &&
+    Array.isArray(result.readBack) &&
+    Array.isArray(result.sideEffects)
+  );
+}
+
+// Check the structure that the other checks and the UI read. The input can be malformed JSON from the Worker.
+// Every field that the UI shows as text must be a string, so that the UI never renders an object.
 function hasShape(p: unknown): boolean {
   if (!isObject(p)) return false;
   const { context, action, change } = p;
-  if (!isObject(context) || !isObjectList(context.sources)) return false;
-  if (!isObject(action) || !isObjectList(action.questions) || !isObjectList(action.issues)) return false;
-  if (!isObject(change) || !isObjectList(change.steps)) return false;
-  return (change.steps as unknown[]).every((step) => isObject(step) && isObject(step.destination));
+  if (!isString(p.id) || !isString(p.title) || !isString(p.environment) || !isString(p.accountId)) return false;
+  if (!isObject(context) || !every(context.sources, isSource) || !isStringList(context.notRead)) return false;
+  if (!isObject(action) || !isMethod(action.method)) return false;
+  if (!Array.isArray(action.coverage) || !every(action.evidence, isEvidence)) return false;
+  if (!every(action.questions, isQuestion) || !every(action.issues, isIssue)) return false;
+  if (!isObject(change) || !every(change.steps, isStep)) return false;
+  return isResult(p.result);
 }
 
 // Return each value that occurs more than once, in the order of its first repeat.
