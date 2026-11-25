@@ -1,12 +1,20 @@
-import { ENVIRONMENTS } from "./environments";
-import type { Issue, Operation, Proposal } from "./proposal";
+import { ENVIRONMENTS, isEnvironmentName } from "./environments";
+import type { Issue, Operation, Proposal, RecordValues } from "./proposal";
+
+const OPERATIONS: ReadonlySet<string> = new Set<Operation>(["create", "update", "delete"]);
 
 // These operations change an existing record, so the step must hold the record's values before the change.
 // A create makes a new record, so it has no before values.
-const CHANGES_EXISTING: ReadonlySet<Operation> = new Set<Operation>(["update", "delete"]);
+const CHANGES_EXISTING: ReadonlySet<string> = new Set<Operation>(["update", "delete"]);
 
 function blocking(id: string, title: string, reason: string): Issue {
   return { id, title, reason, blocking: true };
+}
+
+// Before values are present only as an object with at least one field.
+// A missing key, null, and an empty object are all absent.
+function hasValues(values: RecordValues | null | undefined): boolean {
+  return typeof values === "object" && values !== null && !Array.isArray(values) && Object.keys(values).length > 0;
 }
 
 // Return each value that occurs more than once, in the order of its first repeat.
@@ -21,6 +29,7 @@ function repeated<T>(values: T[]): T[] {
 }
 
 // Check a proposal before the UI shows it as ready. An empty list means the proposal is ready.
+// The function never throws. A value outside the contract gives a blocking issue.
 export function validateProposal(p: Proposal): Issue[] {
   // Key by issue id, so that two steps with the same number give one issue for each check.
   const issues = new Map<string, Issue>();
@@ -28,24 +37,45 @@ export function validateProposal(p: Proposal): Issue[] {
     if (!issues.has(issue.id)) issues.set(issue.id, issue);
   };
   const steps = p.change.steps;
-  const expectedBase = ENVIRONMENTS[p.environment].base;
+
+  // A blocking issue from the action also keeps the proposal from ready.
+  for (const issue of p.action.issues) {
+    if (issue.blocking) add(issue);
+  }
+
+  const knownEnvironment = isEnvironmentName(p.environment);
+  if (!knownEnvironment) {
+    add(blocking("validate:environment", "Unknown environment", `The environment ${String(p.environment)} is not in the table.`));
+  }
+  const expectedBase = knownEnvironment ? ENVIRONMENTS[p.environment].base : undefined;
 
   if (p.environment === "live" && steps.length > 0) {
     add(blocking("validate:live-steps", "Live is read only", "A proposal on live must have no steps."));
   }
 
   for (const step of steps) {
-    const { environment, base } = step.destination;
-    if (environment !== p.environment || base !== expectedBase) {
+    const { environment, base, accountId } = step.destination;
+    if (!knownEnvironment || environment !== p.environment || base !== expectedBase) {
       add(
         blocking(
           `validate:destination:${step.n}`,
           `Step ${step.n} has the wrong destination`,
-          `The destination is ${environment} at ${base}. The proposal is on ${p.environment} at ${expectedBase}.`,
+          `The destination is ${environment} at ${base}. The proposal is on ${String(p.environment)} at ${expectedBase ?? "no known base"}.`,
         ),
       );
     }
-    if (CHANGES_EXISTING.has(step.operation) && step.before === null) {
+    if (accountId !== p.accountId) {
+      add(
+        blocking(
+          `validate:account:${step.n}`,
+          `Step ${step.n} has the wrong account`,
+          `The destination account is ${accountId}. The proposal account is ${p.accountId}.`,
+        ),
+      );
+    }
+    if (!OPERATIONS.has(step.operation)) {
+      add(blocking(`validate:operation:${step.n}`, `Step ${step.n} has an unknown operation`, `The operation ${String(step.operation)} is not create, update, or delete.`));
+    } else if (CHANGES_EXISTING.has(step.operation) && !hasValues(step.before)) {
       add(
         blocking(
           `validate:before:${step.n}`,

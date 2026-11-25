@@ -67,6 +67,7 @@ export type StepCheck = {
   passed: boolean;
 };
 
+// One change row. A row that is left out has included false and does not run.
 export type Step = {
   n: number;
   operation: Operation;
@@ -75,6 +76,9 @@ export type Step = {
   before: RecordValues | null;
   after: RecordValues | null;
   checks: StepCheck[];
+  included: boolean;
+  dependsOn?: number[];
+  comment?: string;
 };
 
 export type StepState = "done" | "failed" | "held" | "not run" | "outcome unknown";
@@ -84,12 +88,23 @@ export type StepResult = {
   state: StepState;
   newId?: string;
   message?: string;
+  // The result of the read-back for this step.
+  check?: "matches" | "differs";
+};
+
+// One row of the read-back table. It compares the intended value with the value read back from the record.
+export type ReadBackRow = {
+  field: string;
+  intended: unknown;
+  readBack: unknown;
+  matches: boolean;
 };
 
 export type Proposal = {
   id: string;
   title: string;
   environment: EnvironmentName;
+  accountId: string;
   context: { sources: Source[]; notRead: string[] };
   action: {
     method: Method;
@@ -99,5 +114,5 @@ export type Proposal = {
     issues: Issue[];
   };
   change: { steps: Step[] };
-  result: { steps: StepResult[] } | null;
+  result: { steps: StepResult[]; readBack: ReadBackRow[]; sideEffects: string[] } | null;
 };

@@ -21,13 +21,19 @@ const HOST = /^([a-z0-9](?:[a-z0-9-]*[a-z0-9])?)\.(?:(dev|labs|beta)\.)?schemese
 
 const LABELLED = new Set<string>(["dev", "labs", "beta"]);
 
-// Map a SchemeServe hostname to its environment. Compare without case.
+export function isEnvironmentName(value: unknown): value is EnvironmentName {
+  return typeof value === "string" && Object.hasOwn(ENVIRONMENTS, value);
+}
+
+// Map a SchemeServe hostname to its environment. Compare without case, for ASCII letters only.
 // Return no result for any other host. This includes:
+// - a host with a character outside ASCII, because lowercase can map some of them to ASCII letters,
 // - a host with a port, because location.hostname never has one,
 // - a host with a trailing dot,
 // - nested labels such as a.b.schemeserve.com, because only one tenant label is allowed,
 // - dev.schemeserve.com, labs.schemeserve.com, and beta.schemeserve.com, because they have no tenant label.
 export function environmentFromHostname(host: string): EnvironmentName | undefined {
+  if (/[^\x00-\x7f]/.test(host)) return undefined;
   const match = HOST.exec(host.toLowerCase());
   if (!match) return undefined;
   const [, tenant, label] = match;
