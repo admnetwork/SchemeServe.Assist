@@ -174,6 +174,8 @@ T13 depends on nothing in this slice and can start at once. T11 needs the name i
 
 #### Task 7: Reserved name and whitespace checks
 
+**Status:** done, 2026-11-25. `reserved-names.ts` holds Core's 269 entries in Core's order, with its repeats and its names with spaces. A script compared it with Core entry by entry. `whitespace.ts` lists the characters of .NET `char.IsWhiteSpace`, because JavaScript `\s` differs. `calculation-page.ts` holds the nine names that the serializer adds when no `PageCalculation` page exists. `NameIndex.addedByCore` holds them, and `serializerCollisions` takes only the index. `new-names.ts` gives the names that are not in `savedNames`.
+
 **Description:** Add `reserved-names.ts` with the list from `QuestionSetsService.cs:23-292`. Add the checks `reserved-form-name` and `form-name-whitespace`, with the `savedNames` exemption.
 
 **Acceptance criteria:**

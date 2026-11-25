@@ -176,7 +176,7 @@ Fail checks:
 | Id | Condition | Source | On a read set |
 |---|---|---|---|
 | `main-risk-group` | No risk group has the name `Main`. Not evaluated when the risk groups were not read. | `QuestionSetsService.cs:346-350` | Yes |
-| `unique-form-name` | A question form name or a `<question>_<column>` name occurs twice. | `QuestionSetsService.cs:383-395`, `:427-437` | Yes |
+| `unique-form-name` | A question form name or a `<question>_<column>` name occurs twice, in the save-check pass or in the serializer pass. The serializer pass also holds the nine calculation-page names when the set has no `PageCalculation` page. | `QuestionSetsService.cs:383-395`, `:427-437`, `QuestionSetSerializerService.cs:924-936`, `:954-957`, `:1099-1102`, `QuestionPage.cs:42-166` | Yes |
 | `reserved-form-name` | A form name or a `<question>_<column>` name is in the reserved list, and is not in `savedNames`. Not evaluated when `savedNames` is `null`. | `QuestionSetsService.cs:377-381`, `:419-425` | No: on the saved set every name is in `savedNames` |
 | `form-name-whitespace` | A form name or a `<question>_<column>` name has whitespace, and is not in `savedNames`. Not evaluated when `savedNames` is `null`. | `QuestionSetsService.cs:397-401`, `:440-444` | No, as above |
 | `composite-suffix-conflict` | A generated `<name>_<suffix>` of a composite type equals another name. | `QuestionSetsService.cs:403-413`, `:446-456`, suffixes `QCT:163-290` | Yes |
