@@ -33,11 +33,11 @@ Inject a double. Do not patch a global. Code that calls the network takes its `f
 
 | Dependency | Double | Used by |
 |---|---|---|
-| Browser `fetch` to SchemeServe and to the Worker | `fakeFetch(handler)` in `test/fake-fetch.ts`. It records each call in `calls`. | `src/client/*.test.ts`, `src/ui/loop.test.tsx` |
+| Browser `fetch` to SchemeServe and to the Worker | `fakeFetch(handler)` in `test/fake-fetch.ts`. It records each call in `calls`. | `src/client/api.test.ts`, `src/client/auth.test.ts`, `src/client/cookie-session.test.ts`, `src/ui/App.test.tsx`, `src/ui/loop.test.tsx` |
 | Workers AI binding `env.AI` | `FakeAi` in `test/fake-ai.ts`. Each `run()` takes the next scripted reply or error. | `src/worker/model.test.ts`, `src/worker/routes/act.test.ts` |
-| `ss_access` tokens and the signing key | `test/jwt.ts`. It makes an RS512 key pair with Web Crypto for each run and signs test tokens. No real key or real token is used. | `src/worker/*.test.ts` |
+| `ss_access` tokens and the signing key | `test/jwt.ts`. It makes an RS512 key pair with Web Crypto for each run and signs test tokens. No real key or real token is used. | `src/client/cookie-session.test.ts`, `src/worker/access.test.ts`, `src/worker/index.test.ts`, `src/worker/keys.test.ts`, `src/worker/routes/act.test.ts` |
 | Browser storage | `fakeStorage()` in `test/fake-fetch.ts` records each write. `Workspace` takes a `storage` prop, and its test gives a local double. | `src/client/auth.test.ts`, `src/client/cookie-session.test.ts`, `src/ui/Workspace.test.tsx` |
-| Secrets Store bindings | `secret(value)` in `test/jwt.ts` | `src/worker/*.test.ts` |
+| Secrets Store bindings | `secret(value)` in `test/jwt.ts` | `src/worker/access.test.ts`, `src/worker/index.test.ts`, `src/worker/keys.test.ts`, `src/worker/routes/act.test.ts` |
 
 - A Worker test calls the Worker's `fetch` handler directly, with a fake `Env`. See `src/worker/index.test.ts`.
 - `vi.mock` is a last resort. `src/ui/App.test.tsx` uses it once, for `./TopBar`.

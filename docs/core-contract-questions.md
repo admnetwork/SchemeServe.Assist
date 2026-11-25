@@ -40,12 +40,12 @@ Needed by slice 0.
     - No exposed headers. A search of Core found no `WithExposedHeaders`. So the browser can read only the CORS-safelisted response headers.
     - Still unknown: whether a gateway in front of an environment adds or changes CORS headers.
 2. Do labs and beta need a PIN or another step at sign-in? How does token refresh work there?
-    - **Partial answer from slice 0. Implemented.** `POST /auth/token` skips 2FA, the PIN, and the password change step. It calls the token service with `old` set to `true` (`SchemeServe.AuthApi/Controllers/AuthorisationController.cs:64`, `:83`). The `old` branch returns the full token (`SchemeServe.AuthApi/Services/JwtTokenServiceWithSitesApiAccess.cs:95-104`) before the password check (`:106`), the 2FA check (`:111-118`), and the PIN token (`:128`).
+    - **Partial answer from slice 0. Implemented.** `POST /auth/token` skips 2FA, the PIN, and the password change step. It calls `GetToken` with `old` set to `true` (`SchemeServe.AuthApi/Controllers/AuthorisationController.cs:64`, `:83`). The `old` branch returns the full token (`SchemeServe.AuthApi/Services/JwtTokenServiceWithSitesApiAccess.cs:95-104`) before the password check (`:106`), the 2FA check (`:111-118`), and the PIN token (`:128`).
     - The login query joins the account that the user typed for an `AdmSuperUsers` user, and the user's own account for other users (`SchemeServe.BaseApi/Auth/DAL/UserData.cs:66-76`).
     - Assist uses own login with `/auth/token` on local dev only. The spec blocks other use before the change to `/auth/login`.
     - Still unknown: the `/auth/login` steps on labs and beta, and how token refresh works there.
 3. Why does a collection route answer 307 without a trailing slash?
-    - **Answer: a courtesy redirect at the root of each service. Implemented.** When the request path equals `/` and the service's route prefix, the middleware answers 307 with `Location` set to the path, a `/`, and the query string (`SchemeServe.BaseApi/Middleware/CourtesyRedirect.cs:29-32`). It does not call the next handler.
+    - **Answer: a courtesy redirect at the root of each service. Implemented.** The middleware checks whether the request path equals `/` and the service's route prefix. If it does, the middleware answers 307 with `Location` set to the path, a `/`, and the query string (`SchemeServe.BaseApi/Middleware/CourtesyRedirect.cs:29-32`). It does not call the next handler.
     - Each service passes its prefix to the base `Startup` (`SchemeServe.BaseApi/Startup.cs:74-80`). The prefixes are constants in `SchemeServe.Libs/SchemeServe.Core.Common/RoutePrefixes.cs`, for example `SchemesApi = "schemes"` at line 69.
     - So only the root of each service redirects, such as `/schemes` to `/schemes/`. A deeper path without a trailing slash does not get this redirect.
 4. Which roles can read the insurer, lookup, and template lists?

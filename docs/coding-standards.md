@@ -61,12 +61,12 @@ The project is TypeScript in `ss-assist-app/`. The rules below come from the sli
 * Keep `strict: true` in `tsconfig.json`. `pnpm build` and `pnpm typecheck` run `tsc --noEmit`.
 * Do not use `any`. Use `unknown` for data from outside, and narrow it with a type guard, as `hasShape` in `src/domain/validate-proposal.ts` does.
 * Code in `src/domain` imports nothing from `src/client`, `src/worker`, or `src/ui`. `src/domain/imports.test.ts` checks this rule.
+* Do not use the non-null assertion `!` outside tests.
 * Pin each direct dependency in `package.json` to an exact version. The copy to the Workers repo installs with npm, and exact versions limit the drift from pnpm.
 * `package.json` scripts do not call `pnpm`, so that they also run under npm in the copy.
 
 **Should**
 
-* Avoid the non-null assertion `!` outside tests. The slice 0 spec forbids it. Three uses in `src/worker/` (`access.ts`, `keys.ts`) follow a check that proves the value exists.
 * Use a union of string literals for a closed set, such as `ApiFailureKind` in `src/client/api.ts`. Do not use a TypeScript `enum`.
 * Mark a constant table `as const` or `Readonly`, as `src/domain/environments.ts` does.
 
@@ -77,7 +77,7 @@ The project is TypeScript in `ss-assist-app/`. The rules below come from the sli
 * Name things by domain concept: `Proposal`, `Source`, `Step`, `Session`. Do not name them by implementation detail.
 * Name a module file in kebab-case, such as `validate-proposal.ts` and `cookie-session.ts`.
 * Name a React component file after the component, in PascalCase, such as `Proposal.tsx`. Name a hook file after the hook, such as `useLoop.ts`.
-* Name a test file after the file that it tests, with `.test` before the extension.
+* Name a test file after the file or the behaviour that it tests, with `.test` before the extension.
 * Name a CSS class in block, element, and modifier form, such as `panel--context` and `divider__grip`.
 
 ## Functions
