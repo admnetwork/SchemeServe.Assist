@@ -10,6 +10,7 @@ import {
 } from "../../test/fake-fetch";
 import { signIn, type SignInInput } from "./auth";
 import { createApiClient } from "./api";
+import { tokenOf } from "./token-access";
 
 const PASSWORD = "pw-Zq8!unique-marker";
 
@@ -32,6 +33,7 @@ describe("signIn", () => {
     expect(call.url).toBe("https://api.dev.schemeserve.com/auth/token");
     expect(call.init.method).toBe("POST");
     expect(call.init.redirect).toBe("error");
+    expect(call.init.cache).toBe("no-store");
     expect(header(call.init, "content-type")).toBe("application/json");
     expect(JSON.parse(String(call.init.body))).toEqual({ MasterAccountId: 7, Username: "nic", Password: PASSWORD });
   });
@@ -47,7 +49,7 @@ describe("signIn", () => {
       readOnly: false,
     });
     expect(session.current()).toEqual(session.identity);
-    expect(session.accessToken()).toBeTypeOf("string");
+    expect(tokenOf(session)).toBeTypeOf("string");
   });
 
   it("makes a read-only session on live", async () => {
@@ -64,6 +66,29 @@ describe("signIn", () => {
     if (!result.ok) throw new Error("sign-in failed");
     expect(JSON.stringify(result.session)).not.toContain(PASSWORD);
     expect(JSON.stringify(result.session.identity)).not.toContain(PASSWORD);
+  });
+
+  it("exposes no token through keys, JSON, or a method result", async () => {
+    const access = fakeAccessToken({ marker: "access-marker" });
+    const { session } = await signedIn(() => tokenResponse(access, "refresh-marker"));
+    expect(Object.keys(session)).not.toContain("accessToken");
+    const values = [
+      JSON.stringify(session),
+      JSON.stringify(Object.keys(session)),
+      JSON.stringify(session.identity),
+      JSON.stringify(session.current()),
+    ];
+    for (const key of Object.keys(session) as (keyof typeof session)[]) {
+      const value = session[key];
+      if (typeof value === "function" && value.length === 0 && key !== "signOut") {
+        values.push(JSON.stringify((value as () => unknown).call(session) ?? null));
+      }
+    }
+    for (const text of values) {
+      expect(text).not.toContain(access);
+      expect(text).not.toContain("refresh-marker");
+    }
+    expect(tokenOf(session)).toBe(access);
   });
 
   it.each([0, -1, 1.5, Number.NaN, Number.POSITIVE_INFINITY, 2147483648, "7" as unknown as number])(
@@ -121,10 +146,11 @@ describe("refresh", () => {
     expect(call.url).toBe("https://api.dev.schemeserve.com/auth/refresh");
     expect(call.init.method).toBe("POST");
     expect(call.init.redirect).toBe("error");
+    expect(call.init.cache).toBe("no-store");
     expect(header(call.init, "authorization")).toBe(`Bearer ${first}`);
     expect(JSON.parse(String(call.init.body))).toEqual({ RefreshToken: "refresh-1" });
     expect(String(call.init.body)).not.toContain(PASSWORD);
-    expect(session.accessToken()).toBe(second);
+    expect(tokenOf(session)).toBe(second);
   });
 
   it("refreshes on live, because /auth/refresh is an allowed POST", async () => {
@@ -132,7 +158,7 @@ describe("refresh", () => {
     const fake = fakeFetch(() => responses.shift() ?? json(500, {}));
     const result = await signIn(input({ environment: "live" }), { fetch: fake.fetch });
     if (!result.ok) throw new Error("sign-in failed");
-    expect(await result.session.refresh(result.session.accessToken())).toBe(true);
+    expect(await result.session.refresh(tokenOf(result.session))).toBe(true);
     expect(fake.calls[1].url).toBe("https://api.schemeserve.com/auth/refresh");
   });
 
@@ -155,7 +181,7 @@ describe("refresh", () => {
   it("does not refresh again when the token already changed", async () => {
     const responses = [tokenResponse(fakeAccessToken({ n: 1 })), tokenResponse(fakeAccessToken({ n: 2 }))];
     const { fake, session } = await signedIn(() => responses.shift() ?? json(500, {}));
-    const old = session.accessToken();
+    const old = tokenOf(session);
     expect(await session.refresh(old)).toBe(true);
     expect(await session.refresh(old)).toBe(true);
     expect(fake.calls).toHaveLength(2);
@@ -168,9 +194,9 @@ describe("refresh", () => {
   ])("ends the session on %s", async (_name, failure) => {
     const responses = [tokenResponse(), failure()];
     const { session } = await signedIn(() => responses.shift() ?? json(500, {}));
-    expect(await session.refresh(session.accessToken())).toBe(false);
+    expect(await session.refresh(tokenOf(session))).toBe(false);
     expect(session.current()).toBeUndefined();
-    expect(session.accessToken()).toBeUndefined();
+    expect(tokenOf(session)).toBeUndefined();
   });
 
   it("ends the session on a network failure", async () => {
@@ -182,18 +208,18 @@ describe("refresh", () => {
       }
       throw new TypeError("Failed to fetch");
     });
-    expect(await session.refresh(session.accessToken())).toBe(false);
+    expect(await session.refresh(tokenOf(session))).toBe(false);
     expect(session.current()).toBeUndefined();
   });
 
   it("drops a refresh answer that arrives after sign-out", async () => {
     const gate = deferred<Response>();
     const { session } = await signedIn((url) => (url.endsWith("/auth/token") ? tokenResponse() : gate.promise));
-    const wait = session.refresh(session.accessToken());
+    const wait = session.refresh(tokenOf(session));
     session.signOut();
     gate.resolve(tokenResponse(fakeAccessToken({ n: 2 })));
     expect(await wait).toBe(false);
-    expect(session.accessToken()).toBeUndefined();
+    expect(tokenOf(session)).toBeUndefined();
     expect(session.current()).toBeUndefined();
   });
 });
@@ -221,7 +247,7 @@ describe("browser storage", () => {
     });
     const api = createApiClient(session, { fetch: async () => json(200, {}) });
     await api.get("/users/self");
-    await session.refresh(session.accessToken());
+    await session.refresh(tokenOf(session));
     session.signOut();
     expect(local.length).toBe(0);
     expect(sessionStore.length).toBe(0);
@@ -235,7 +261,7 @@ describe("signOut", () => {
     const { session } = await signedIn();
     const before = session.identity;
     session.signOut();
-    expect(session.accessToken()).toBeUndefined();
+    expect(tokenOf(session)).toBeUndefined();
     expect(session.current()).toBeUndefined();
     expect(() => session.assertCurrent(before)).toThrow();
 

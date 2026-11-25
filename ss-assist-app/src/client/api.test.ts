@@ -2,21 +2,23 @@ import { describe, expect, it } from "vitest";
 import { deferred, fakeAccessToken, fakeFetch, header, json, tokenResponse } from "../../test/fake-fetch";
 import { createApiClient } from "./api";
 import { signIn } from "./auth";
+import { bindToken } from "./token-access";
 import { openSession, StaleSessionError, type Session, type SessionIdentity } from "./session";
 
 // A hand-made session, so a test can set a base or a token that sign-in never gives.
 function handSession(overrides: Partial<SessionIdentity> = {}, token: { value: string | undefined } = { value: "t-1" }): Session {
   const state = openSession({ mode: "cookie", environment: "dev", accountId: 7, userId: 42 });
   const identity: SessionIdentity = Object.freeze({ ...state.identity, ...overrides });
-  return {
+  const session: Session = {
     identity,
     current: () => identity,
     assertCurrent: (seen) => {
       if (seen !== identity) throw new StaleSessionError();
     },
-    accessToken: () => token.value,
     signOut: () => {},
   };
+  bindToken(session, () => token.value);
+  return session;
 }
 
 async function ownSession(environment: "dev" | "live", handler: Parameters<typeof fakeFetch>[0]) {
@@ -36,6 +38,7 @@ describe("createApiClient", () => {
     expect(call.url).toBe("https://api.dev.schemeserve.com/users/self");
     expect(call.init.method).toBe("GET");
     expect(call.init.redirect).toBe("error");
+    expect(call.init.cache).toBe("no-store");
     expect(header(call.init, "authorization")).toBe("Bearer t-1");
   });
 
@@ -89,11 +92,40 @@ describe("createApiClient", () => {
     "/users/self#x",
     "/users/self?a=//b",
     "https://evil.test/x",
+    "/.\n./users",
+    "/\t/evil.com",
+    "/x\r\nHost: evil",
+    "/x y",
+    "/x\u0000",
+    "/x\u007f",
+    "/users/a%2fb",
+    "/users/a%2Fb",
+    "/users/a%5cb",
+    "/users/a%5Cb",
+    "/users/a%252e%252e",
+    "/users/a%25",
   ])("refuses the path %j and sends nothing", async (path) => {
     const fake = fakeFetch(() => json(200, {}));
     const api = createApiClient(handSession(), { fetch: fake.fetch });
     expect(await api.get(path)).toEqual({ ok: false, kind: "bad-path" });
     expect(fake.calls).toHaveLength(0);
+  });
+
+  it.each(["/auth/token", "/auth/refresh", "/auth/login", "/AUTH/token", "/Auth/x", "/auth", "/auth?x=1"])(
+    "refuses the auth route %s and sends nothing",
+    async (path) => {
+      const fake = fakeFetch(() => json(200, {}));
+      const api = createApiClient(handSession(), { fetch: fake.fetch });
+      expect(await api.post(path, {})).toEqual({ ok: false, kind: "auth-route" });
+      expect(await api.get(path)).toEqual({ ok: false, kind: "auth-route" });
+      expect(fake.calls).toHaveLength(0);
+    },
+  );
+
+  it("does not take /authors for an auth route", async () => {
+    const fake = fakeFetch(() => json(200, {}));
+    const api = createApiClient(handSession(), { fetch: fake.fetch });
+    expect((await api.get("/authors/1")).ok).toBe(true);
   });
 
   it.each([
@@ -250,9 +282,9 @@ describe("stale identity", () => {
       assertCurrent: (seen) => {
         if (seen !== identity) throw new StaleSessionError();
       },
-      accessToken: () => "t-1",
       signOut: () => {},
     };
+    bindToken(session, () => "t-1");
     const fake = fakeFetch(() => gate.promise);
     const api = createApiClient(session, { fetch: fake.fetch });
     const call = api.get("/users/self");
