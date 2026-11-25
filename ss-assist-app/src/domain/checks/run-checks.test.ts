@@ -52,9 +52,11 @@ describe("runChecks", () => {
       ["throws", "not evaluated"],
       ["after", "passed"],
     ]);
-    expect(results[0].reason).toBeTruthy();
+    const first = results[0];
+    if (first.state !== "not evaluated") throw new Error("The throwing check was evaluated.");
+    expect(first.reason).toBeTruthy();
     // The reason is fixed text. It never holds the error message.
-    expect(results[0].reason).not.toContain("Synthetic secret value");
+    expect(first.reason).not.toContain("Synthetic secret value");
   });
 
   it("passes the input to each check", () => {

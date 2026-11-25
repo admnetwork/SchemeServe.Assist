@@ -24,8 +24,9 @@ function withSource(fields: Record<string, unknown>): unknown {
   return { ...p, context: { ...p.context, sources: [{ ...p.context.sources[0], ...fields }] } };
 }
 
+// The overrides can make any state, so the builder casts the merged object.
 function checkResult(overrides: Partial<CheckResult> = {}): CheckResult {
-  return { id: "main-risk-group", level: "fail", title: "A risk group named Main exists", source: "Core.cs:1", state: "passed", findings: [], ...overrides };
+  return { id: "main-risk-group", level: "fail", title: "A risk group named Main exists", source: "Core.cs:1", state: "passed", findings: [], ...overrides } as CheckResult;
 }
 
 function ids(issues: Issue[]): string[] {

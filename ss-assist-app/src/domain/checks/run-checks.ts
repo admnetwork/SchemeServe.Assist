@@ -31,20 +31,30 @@ function plural(count: number, word: string): string {
   return `${count} ${word}${count === 1 ? "" : "s"}`;
 }
 
-// One issue for each failed check. A failed fail check blocks Confirm. A failed warn check does not.
-// The issue id is "check:" and the check id, so it is unique when the check ids are unique.
-// The issue holds no finding message. Part 2 shows the findings in the check list.
+const FAIL_EFFECT = "Core refuses the next save of this set.";
+const WARN_EFFECT = "Core changes this set at the next save and shows no error.";
+
+// The issue for one check result, or null when the result needs no issue.
+// A failed fail check blocks Confirm. A failed warn check does not.
+// A fail check that was not evaluated gets an issue that does not block, so the person sees the gap.
+// A warn check that was not evaluated gets no issue.
+function issueFor(result: CheckResult): Issue | null {
+  const id = `check:${result.id}`;
+  if (result.state === "failed") {
+    const blocking = result.level === "fail";
+    const effect = blocking ? FAIL_EFFECT : WARN_EFFECT;
+    const reason = `${effect} The check has ${plural(result.findings.length, "finding")}. See the check list above.`;
+    return { id, title: `Check failed: ${result.title}`, reason, blocking };
+  }
+  if (result.state === "not evaluated" && result.level === "fail") {
+    return { id, title: `Check not evaluated: ${result.title}`, reason: result.reason, blocking: false };
+  }
+  return null;
+}
+
+// The issues that part 2 shows for the check results. The issue id is "check:" and the check id,
+// so it is unique when the check ids are unique. The issue holds no finding message.
+// validateProposal also blocks a failed fail check, so a producer that skips this function still blocks Confirm.
 export function checkIssues(results: readonly CheckResult[]): Issue[] {
-  return results
-    .filter((result) => result.state === "failed")
-    .map((result) => {
-      const blocking = result.level === "fail";
-      const effect = blocking ? "Core refuses the next save of this set." : "Core changes this set without an error.";
-      return {
-        id: `check:${result.id}`,
-        title: `Check failed: ${result.title}`,
-        reason: `${effect} The check has ${plural(result.findings.length, "finding")}. See the check list above.`,
-        blocking,
-      };
-    });
+  return results.map(issueFor).filter((issue): issue is Issue => issue !== null);
 }

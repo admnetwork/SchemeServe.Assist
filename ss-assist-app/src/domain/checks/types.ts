@@ -28,12 +28,11 @@ export type CheckInput = {
 };
 
 // What one check returns. The runner adds the check's id, level, title, and source.
-export type CheckOutcome = {
-  state: CheckState;
-  findings: Finding[];
-  // The reason when the state is "not evaluated".
-  reason?: string;
-};
+// A "not evaluated" outcome must give the reason.
+export type CheckOutcome =
+  | { state: "passed"; findings: Finding[] }
+  | { state: "failed"; findings: Finding[] }
+  | { state: "not evaluated"; findings: Finding[]; reason: string };
 
 export type Check = {
   id: string;

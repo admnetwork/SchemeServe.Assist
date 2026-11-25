@@ -104,7 +104,7 @@ function isCheckResult(result: Record<string, unknown>): boolean {
     isString(result.state) &&
     CHECK_STATES.has(result.state) &&
     every(result.findings, isFinding) &&
-    optional(result.reason, isString)
+    (result.state === "not evaluated" ? isString(result.reason) : optional(result.reason, isString))
   );
 }
 
@@ -222,7 +222,12 @@ export function validateProposal(p: Proposal): Issue[] {
   }
 
   // Each check result names its source in Core or a named convention.
+  // A failed fail check blocks Confirm. Use the action's blocking issue when it has one. Otherwise add one here.
   for (const check of p.action.checks ?? []) {
+    const issueId = `check:${check.id}`;
+    if (check.state === "failed" && check.level === "fail" && !own.has(issueId)) {
+      add(blocking(issueId, `Check failed: ${check.title}`, "Core refuses the next save of this set. See the check list above."));
+    }
     if (check.source.trim() === "") {
       add(blocking(`validate:check-source:${check.id}`, `Check ${check.id} has no source`, "Each check result must name its source in Core or in a named convention."));
     }

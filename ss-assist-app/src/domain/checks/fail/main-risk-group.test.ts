@@ -37,8 +37,10 @@ describe("main-risk-group", () => {
 
   it("is not evaluated when the risk groups were not read", () => {
     const set = { ...validSet(), riskGroups: [] };
-    const result = mainRiskGroup.run(input(set, false));
-    expect(result.state).toBe("not evaluated");
-    expect(result.reason).toBe("The risk groups were not read.");
+    expect(mainRiskGroup.run(input(set, false))).toEqual({
+      state: "not evaluated",
+      findings: [],
+      reason: "The risk groups were not read.",
+    });
   });
 });
