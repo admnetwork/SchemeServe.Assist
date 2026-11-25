@@ -1,8 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { FakeAi, choicesReply, platformError, responseReply } from "../../test/fake-ai";
-import { ModelError, workersAiModel, type ModelErrorKind } from "./model";
-import { toolCallsReply, traditionalToolCallsReply, withUsage } from "../../test/fake-ai";
-import type { ModelOutput } from "./model";
+import { FakeAi, choicesReply, platformError, responseReply, toolCallsReply, traditionalToolCallsReply, withUsage } from "../../test/fake-ai";
+import { ModelError, workersAiModel, type ModelErrorKind, type ModelOutput } from "./model";
 
 const MODEL = "@cf/zai-org/glm-5.3";
 const MESSAGES = [
