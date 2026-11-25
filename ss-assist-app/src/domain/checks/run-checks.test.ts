@@ -78,7 +78,7 @@ describe("CheckOutcome", () => {
 });
 
 describe("ALL_CHECKS", () => {
-  it("holds the main risk group check, the name checks, and the type and field checks", () => {
+  it("holds the main risk group check, the name checks, the type and field checks, and the warn checks", () => {
     expect(ALL_CHECKS.map((item) => item.id)).toEqual([
       "main-risk-group",
       "unique-form-name",
@@ -88,6 +88,9 @@ describe("ALL_CHECKS", () => {
       "control-type-known",
       "required-fields",
       "no-load-discount-on-page",
+      "risk-group-exists",
+      "trigger-target-exists",
+      "validator-target-exists",
     ]);
   });
 
