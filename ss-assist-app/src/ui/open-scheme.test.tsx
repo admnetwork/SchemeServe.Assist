@@ -1,12 +1,13 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import validRaw from "../../test/fixtures/question-sets/valid.json?raw";
 import { deferred, fakeAccessToken, fakeFetch, json, type FetchHandler } from "../../test/fake-fetch";
-import { SESSION_ENDED_MESSAGE } from "../client/cookie-session";
+import { openCookieSession, SESSION_ENDED_MESSAGE } from "../client/cookie-session";
 import { SEARCH_SIZE } from "../client/schemes";
 import type { Proposal } from "../domain/proposal";
 import { App } from "./App";
+import { LoopWorkspace } from "./LoopWorkspace";
 import { PANEL_SIZES_KEY } from "./Workspace";
 
 const SESSION_URL = "/apps/assist/api/session";
@@ -104,6 +105,13 @@ function chip() {
 
 function reads(api: ReturnType<typeof routes>, path: string) {
   return api.calls.filter((call) => call.url === `${DEV}${path}`);
+}
+
+// Resolve a held response, wait until the page reads its body, then let React finish its updates.
+async function release(held: { resolve: (value: Response) => void }, response: Response) {
+  held.resolve(response);
+  await waitFor(() => expect(response.bodyUsed).toBe(true));
+  await act(async () => {});
 }
 
 function storedValues(): string[] {
@@ -215,12 +223,13 @@ describe("open a scheme, risk groups", () => {
     expect(contextPanel().getByText("Not read")).toBeTruthy();
   });
 
-  it("adds no not-read row when the list is empty and the scheme belongs to the session account", async () => {
+  it("adds a not-read row when the list is empty and the scheme belongs to the session account", async () => {
+    // A user in a sub-account of the owner is not a master user, so Core also gives an empty list.
     const empty = { ...validSet(), riskGroups: [] };
     await start(routes({ [`${DEV}/questionsets/scheme/${SCHEME_ID}/saved`]: () => json(200, empty) }));
     await openScheme();
     await proposalPanel().findByRole("heading", { name: `Proposal 1: Open ${SCHEME_NAME}` });
-    expect(contextPanel().queryByText(RISK_GROUPS_NOT_READ)).toBeNull();
+    expect(contextPanel().getByText(RISK_GROUPS_NOT_READ)).toBeTruthy();
   });
 });
 
@@ -285,8 +294,7 @@ describe("open a scheme, version change", () => {
     await waitFor(() => expect(reads(api, `/questionsets/scheme/${SCHEME_ID}/saved`)).toHaveLength(1));
     fireEvent.click(chip().getByRole("button", { name: "Published" }));
     await proposalPanel().findByRole("heading", { name: `Proposal 1: Open ${SCHEME_NAME}` });
-    held.resolve(json(200, validSet()));
-    await new Promise((done) => setTimeout(done, 20));
+    await release(held, json(200, validSet()));
     expect(proposalPanel().getByRole("heading", { name: `Proposal 1: Open ${SCHEME_NAME}` })).toBeTruthy();
     expect(proposalPanel().queryByRole("heading", { name: /^Proposal 2/ })).toBeNull();
     expect(contextPanel().getByText(`/questionsets/scheme/${SCHEME_ID}/published`)).toBeTruthy();
@@ -300,10 +308,86 @@ describe("open a scheme, version change", () => {
     await waitFor(() => expect(reads(api, `/questionsets/scheme/${SCHEME_ID}/saved`)).toHaveLength(1));
     await openScheme("Synthetic marine", 66);
     await proposalPanel().findByRole("heading", { name: "Proposal 1: Open Synthetic marine" });
-    held.resolve(json(200, validSet()));
-    await new Promise((done) => setTimeout(done, 20));
+    await release(held, json(200, validSet()));
     expect(proposalPanel().queryByRole("heading", { name: /^Proposal 2/ })).toBeNull();
     expect(chip().getByText("Synthetic marine")).toBeTruthy();
     expect(screen.getByRole("button", { name: "History, 1 proposal" })).toBeTruthy();
+  });
+});
+
+describe("open a scheme, review findings", () => {
+  it("numbers an open that overlaps an echo run and leaves no view on running", async () => {
+    const held = deferred<Response>();
+    const api = await start(routes({ [ACT_URL]: () => held.promise }));
+    fireEvent.change(screen.getByLabelText("Message to Assist"), { target: { value: "Hello" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    await waitFor(() => expect(api.calls.filter((call) => call.url === ACT_URL)).toHaveLength(1));
+    await openScheme();
+    await proposalPanel().findByRole("heading", { name: `Proposal 1: Open ${SCHEME_NAME}` });
+    await release(held, json(200, echo("Hello")));
+    await proposalPanel().findByRole("heading", { name: "Proposal 2: Hello" });
+    const strip = proposalPanel().getByRole("group", { name: "This session" });
+    // Each session chip holds its number and, hidden, its title.
+    const chips = within(strip).getAllByText(/^Proposal \d$/).map((item) => item.textContent);
+    expect(chips).toEqual([`Proposal 1Open ${SCHEME_NAME}`, "Proposal 2Hello"]);
+    expect(screen.queryByText("Working on your message")).toBeNull();
+    expect(screen.queryByText(/^Opening /)).toBeNull();
+  });
+
+  it("makes no further read and no state update after unmount during a held read", async () => {
+    const opened = openCookieSession(PAGE);
+    if (!opened.ok) throw new Error("no session");
+    const held = deferred<Response>();
+    const api = routes({ [`${DEV}/schemes/${SCHEME_ID}`]: () => held.promise });
+    const ended = vi.fn();
+    const errors = vi.spyOn(console, "error");
+    const view = render(<LoopWorkspace session={opened.session} fetch={api.fetch} onSessionEnded={ended} width={1440} />);
+    await openScheme();
+    await waitFor(() => expect(reads(api, `/schemes/${SCHEME_ID}`)).toHaveLength(1));
+    view.unmount();
+    await release(held, json(200, scheme()));
+    expect(ended).not.toHaveBeenCalled();
+    expect(errors).not.toHaveBeenCalled();
+    expect(reads(api, `/questionsets/scheme/${SCHEME_ID}/saved`)).toHaveLength(0);
+  });
+
+  it("sends no question-set or scheme value in an echo request after an open", async () => {
+    const api = await start();
+    await openScheme();
+    await proposalPanel().findByRole("heading", { name: `Proposal 1: Open ${SCHEME_NAME}` });
+    fireEvent.change(screen.getByLabelText("Message to Assist"), { target: { value: "Hello" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    await proposalPanel().findByRole("heading", { name: "Proposal 2: Hello" });
+    const acts = api.calls.filter((call) => call.url === ACT_URL);
+    expect(acts).toHaveLength(1);
+    const body = String(acts[0].init.body);
+    for (const value of [...SET_VALUES, SCHEME_NAME]) expect(body).not.toContain(value);
+  });
+
+  it.each([
+    [403, "scheme"],
+    [500, "scheme"],
+    [500, "question set"],
+  ])("lets the person try again after a %i on the %s read", async (status, part) => {
+    let failures = 1;
+    const path = part === "scheme" ? `/schemes/${SCHEME_ID}` : `/questionsets/scheme/${SCHEME_ID}/saved`;
+    const good = part === "scheme" ? () => json(200, scheme()) : () => json(200, validSet());
+    const api = await start(routes({ [`${DEV}${path}`]: () => (failures-- > 0 ? json(status, {}) : good()) }));
+    await openScheme();
+    expect(await proposalPanel().findByText("Load failed")).toBeTruthy();
+    expect(chip().getByText("Not opened")).toBeTruthy();
+    fireEvent.click(chip().getByRole("button", { name: "Saved" }));
+    await proposalPanel().findByRole("heading", { name: `Proposal 1: Open ${SCHEME_NAME}` });
+    expect(reads(api, path)).toHaveLength(2);
+    expect(chip().queryByText("Not opened")).toBeNull();
+  });
+
+  it("does not read again on a click of the current version after a successful open", async () => {
+    const api = await start();
+    await openScheme();
+    await proposalPanel().findByRole("heading", { name: `Proposal 1: Open ${SCHEME_NAME}` });
+    fireEvent.click(chip().getByRole("button", { name: "Saved" }));
+    await act(async () => {});
+    expect(reads(api, `/questionsets/scheme/${SCHEME_ID}/saved`)).toHaveLength(1);
   });
 });
