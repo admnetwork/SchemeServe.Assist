@@ -79,6 +79,9 @@ describe("buildSchemeProposal, checks", () => {
       ["control-type-known", "passed"],
       ["required-fields", "passed"],
       ["no-load-discount-on-page", "passed"],
+      ["risk-group-exists", "passed"],
+      ["trigger-target-exists", "passed"],
+      ["validator-target-exists", "passed"],
     ]);
     expect(validateProposal(opened.proposal)).toEqual([]);
   });

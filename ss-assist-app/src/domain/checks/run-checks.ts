@@ -7,6 +7,9 @@ import { noLoadDiscountOnPage } from "./fail/no-load-discount-on-page";
 import { requiredFields } from "./fail/required-fields";
 import { reservedFormName } from "./fail/reserved-form-name";
 import { uniqueFormName } from "./fail/unique-form-name";
+import { riskGroupExists } from "./warn/risk-group-exists";
+import { triggerTargetExists } from "./warn/trigger-target-exists";
+import { validatorTargetExists } from "./warn/validator-target-exists";
 import { notEvaluated, type Check, type CheckInput, type CheckOutcome, type CheckResult } from "./types";
 
 // Every check, in the order of the check list. Later tasks add their checks here.
@@ -19,6 +22,9 @@ export const ALL_CHECKS: readonly Check[] = [
   controlTypeKnown,
   requiredFields,
   noLoadDiscountOnPage,
+  riskGroupExists,
+  triggerTargetExists,
+  validatorTargetExists,
 ];
 
 // Fixed text. The reason never holds the error message, because it can hold values from the set.
