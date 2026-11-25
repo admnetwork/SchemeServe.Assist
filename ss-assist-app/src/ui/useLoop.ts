@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { createApiClient } from "../client/api";
 import type { FetchLike } from "../client/auth";
 import { StaleSessionError, type Session } from "../client/session";
@@ -23,6 +23,8 @@ const TEXT = {
   workerUnreachable: "Assist could not reach the Assist server.",
   workerFailed: "The Assist server did not return a proposal.",
   repeatedId: "The proposal has the id of an earlier proposal in this session.",
+  otherEnvironment: "The proposal is for another environment than this session.",
+  unexpected: "Assist stopped because of an unexpected error.",
 } as const;
 
 export type LoopStage = "Load" | "Act";
@@ -35,7 +37,8 @@ export type Message = {
   proposalId?: string;
 };
 
-export type SessionProposal = { number: number; proposal: Proposal };
+// The sources are the summaries that the browser read. Part 1 shows them, not the copy in the Worker reply.
+export type SessionProposal = { number: number; proposal: Proposal; sources: Source[] };
 
 export type LoopView =
   | { kind: "empty" }
@@ -44,7 +47,7 @@ export type LoopView =
   | { kind: "proposal"; id: string };
 
 type Outcome =
-  | { kind: "proposal"; proposal: Proposal; ready: boolean }
+  | { kind: "proposal"; proposal: Proposal; sources: Source[]; ready: boolean }
   | { kind: "failed"; stage: LoopStage; issue: Issue; sources: Source[] }
   | { kind: "session-ended" }
   | { kind: "dropped" };
@@ -152,8 +155,9 @@ async function runLoop(
   const shape = issues.find((issue) => issue.id === "validate:shape");
   if (shape) return { kind: "failed", stage: "Act", issue: shape, sources };
   const proposal = parsed as Proposal;
+  if (proposal.environment !== identity.environment) return failed("Act", TEXT.otherEnvironment, sources);
   if (seen.has(proposal.id)) return failed("Act", TEXT.repeatedId, sources);
-  return { kind: "proposal", proposal, ready: issues.length === 0 };
+  return { kind: "proposal", proposal, sources, ready: issues.length === 0 };
 }
 
 export function useLoop({ session, fetch, onSessionEnded }: LoopOptions) {
@@ -171,6 +175,15 @@ export function useLoop({ session, fetch, onSessionEnded }: LoopOptions) {
   const seen = useRef(new Set<string>());
   const ended = useRef(onSessionEnded);
   ended.current = onSessionEnded;
+  // False after unmount. A loop that ends after unmount changes no state.
+  const mounted = useRef(false);
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
 
   const say = useCallback((speaker: Message["speaker"], text: string, proposalId?: string) => {
     const id = nextMessage.current++;
@@ -186,29 +199,39 @@ export function useLoop({ session, fetch, onSessionEnded }: LoopOptions) {
       say("you", text);
       setView({ kind: "running", stage: "Load" });
 
+      // The same session is still open and the workspace is still on the page.
+      const current = () => mounted.current && session.current() === session.identity;
+      let stage: LoopStage = "Load";
+      const toStage = (next: LoopStage) => {
+        stage = next;
+        if (current()) setView({ kind: "running", stage: next });
+      };
+
       let outcome: Outcome;
       try {
-        outcome = await runLoop(session, fetch, text, (stage) => setView({ kind: "running", stage }), seen.current);
+        outcome = await runLoop(session, fetch, text, toStage, seen.current);
       } catch (error) {
         // A stale answer belongs to a session that is already gone. Drop it.
-        if (!(error instanceof StaleSessionError)) throw error;
-        outcome = { kind: "dropped" };
+        // Any other error stops the loop with a blocking issue, so the view never stays on "running".
+        outcome = error instanceof StaleSessionError ? { kind: "dropped" } : failed(stage, TEXT.unexpected);
       } finally {
         running.current = false;
-        setBusy(false);
       }
 
+      if (!mounted.current) return;
+      setBusy(false);
+      // A session that ended has no current identity, so check the end before the identity.
       if (outcome.kind === "session-ended") return ended.current();
-      if (outcome.kind === "dropped") return;
+      if (outcome.kind === "dropped" || !current()) return;
       if (outcome.kind === "failed") {
         setView({ kind: "failed", stage: outcome.stage, issue: outcome.issue, sources: outcome.sources });
         say("assist", outcome.issue.reason);
         return;
       }
       const number = nextProposal.current++;
-      const { proposal } = outcome;
+      const { proposal, sources } = outcome;
       seen.current.add(proposal.id);
-      setProposals((current) => [...current, { number, proposal }]);
+      setProposals((list) => [...list, { number, proposal, sources }]);
       setView({ kind: "proposal", id: proposal.id });
       say(
         "assist",

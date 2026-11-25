@@ -322,13 +322,8 @@ describe("echo loop state", () => {
 });
 
 // A fake act route that changes the echo proposal before it answers.
-function echoWith(change: (proposal: Proposal) => Proposal): FetchHandler {
-  return async (url, init) => change((await echo(url, init).json()) as Proposal);
-}
-
 function respond(change: (proposal: Proposal) => Proposal): FetchHandler {
-  const make = echoWith(change);
-  return async (url, init) => json(200, await make(url, init));
+  return async (url, init) => json(200, change((await echo(url, init).json()) as Proposal));
 }
 
 function actionPart() {

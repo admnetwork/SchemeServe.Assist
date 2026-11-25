@@ -19,7 +19,8 @@ export function Composer({ draft, busy, onDraft, onSend }: ComposerProps) {
   }
 
   function keyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
-    if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
+    // keyCode 229 marks a key event that an input method handles. Some browsers do not set isComposing.
+    if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
     event.preventDefault();
     submit();
   }

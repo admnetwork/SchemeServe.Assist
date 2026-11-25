@@ -18,7 +18,7 @@ function plural(count: number, word: string): string {
 // The messages of this session. An Assist reply links to its proposal.
 export function Conversation({ environment, messages, proposals, selected, onSelect }: ConversationProps) {
   return (
-    <ol className="messages" aria-label="Messages">
+    <ol className="messages" role="log" aria-live="polite" aria-label="Messages">
       <li>
         <Greeting environment={environment} />
       </li>

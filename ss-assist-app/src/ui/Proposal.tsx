@@ -117,7 +117,7 @@ export function ProposalView({ proposal, number, session, readOnly }: ProposalVi
   return (
     <article className="proposal">
       <header className="proposal__header">
-        <h1 className="proposal__title">
+        <h1 className="proposal__title" tabIndex={-1}>
           Proposal {number}: {proposal.title}
         </h1>
         <SessionStrip items={session} current={proposal.id} />

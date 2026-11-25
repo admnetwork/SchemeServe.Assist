@@ -1,3 +1,4 @@
+import { useEffect, useRef } from "react";
 import type { FetchLike } from "../client/auth";
 import type { Session } from "../client/session";
 import { Composer } from "./Composer";
@@ -30,6 +31,19 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, width, storage }
   const items: SessionItem[] = loop.proposals.map(({ number, proposal }) => ({ id: proposal.id, number, title: proposal.title }));
   const shown = view.kind === "proposal" ? loop.proposals.find((item) => item.proposal.id === view.id) : undefined;
 
+  // A reply link moves focus to the heading of its proposal, after the panel shows it.
+  const panel = useRef<HTMLDivElement>(null);
+  const focusHeading = useRef(false);
+  function select(id: string) {
+    focusHeading.current = true;
+    loop.select(id);
+  }
+  useEffect(() => {
+    if (!focusHeading.current) return;
+    focusHeading.current = false;
+    panel.current?.querySelector<HTMLElement>("h1[tabindex='-1']")?.focus();
+  });
+
   let context = <NothingRead />;
   let proposal = <EmptyProposal />;
   if (view.kind === "running") {
@@ -38,7 +52,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, width, storage }
     context = <ContextPart context={{ sources: view.sources, notRead: [] }} />;
     proposal = <LoopFailure stage={view.stage} issue={view.issue} readOnly={readOnly} />;
   } else if (shown) {
-    context = <ContextPart context={shown.proposal.context} />;
+    context = <ContextPart context={{ sources: shown.sources, notRead: shown.proposal.context.notRead }} />;
     proposal = <ProposalView proposal={shown.proposal} number={shown.number} session={items} readOnly={readOnly} />;
   }
 
@@ -52,14 +66,14 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, width, storage }
           messages={loop.messages}
           proposals={loop.proposals}
           selected={shown?.proposal.id}
-          onSelect={loop.select}
+          onSelect={select}
         />
       }
       composer={<Composer draft={loop.draft} busy={loop.busy} onDraft={loop.setDraft} onSend={loop.send} />}
       lastReply={lastReply}
       messageCount={1 + loop.messages.length}
       context={context}
-      proposal={proposal}
+      proposal={<div ref={panel}>{proposal}</div>}
     />
   );
 }
