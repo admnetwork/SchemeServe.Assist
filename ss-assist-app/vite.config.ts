@@ -14,7 +14,7 @@ export default defineConfig({
   build: { outDir: "dist", emptyOutDir: true },
   server: {
     // Core maps an Origin that contains "localhost" to a dev site, and answers 404 for 127.0.0.1
-    // (SchemeServe.BaseApi/Middleware/OriginHeaderAuthentication.cs:63-67, 98-101). So the page runs on localhost.
+    // (SchemeServe.BaseApi/Middleware/OriginHeaderAuthentication.cs:67-74, 105-109). So the page runs on localhost.
     host: "localhost",
     port,
     strictPort: true,
