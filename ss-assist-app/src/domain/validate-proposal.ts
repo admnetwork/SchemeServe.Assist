@@ -166,7 +166,7 @@ export function validateProposal(p: Proposal): Issue[] {
     if (issue.blocking && !own.has(issue.id)) own.set(issue.id, issue);
   }
 
-  // Validator issue ids start with "validate:". Key by issue id, so that two steps with the same number give one issue for each check.
+  // Validator issue ids start with "validate:" or, for a failed fail check, "check:". Key by issue id, so that two steps with the same number give one issue for each check.
   const issues = new Map<string, Issue>();
   const add = (issue: Issue): void => {
     if (!issues.has(issue.id)) issues.set(issue.id, issue);

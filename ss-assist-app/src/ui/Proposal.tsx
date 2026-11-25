@@ -87,7 +87,9 @@ export function ProposalView({ proposal, number, session, readOnly }: ProposalVi
   if (malformed) return <MalformedProposal number={number} issues={issues} proposal={proposal} readOnly={readOnly} />;
 
   const live = readOnly || proposal.environment === "live";
-  const notes = proposal.action.issues.filter((issue) => !issue.blocking);
+  // A note with the id of a blocking issue is left out, so one id shows one state.
+  const blockingIds = new Set(issues.map((issue) => issue.id));
+  const notes = proposal.action.issues.filter((issue) => !issue.blocking && !blockingIds.has(issue.id));
   const steps = proposal.change.steps;
   const included = steps.filter((step) => step.included).length;
 
