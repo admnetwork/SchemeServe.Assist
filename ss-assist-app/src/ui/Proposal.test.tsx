@@ -1,0 +1,198 @@
+// @vitest-environment jsdom
+import { cleanup, render, screen, within } from "@testing-library/react";
+import { afterEach, describe, expect, it } from "vitest";
+import type { Proposal } from "../domain/proposal";
+import { makeProposal, makeStep } from "../../test/make-proposal";
+import { ContextPart } from "./ContextPart";
+import { ProposalView, type SessionItem } from "./Proposal";
+
+afterEach(cleanup);
+
+const session: SessionItem[] = [{ id: "p1", number: 1, title: "Echo" }];
+
+function liveProposal(): Proposal {
+  const base = makeProposal();
+  return {
+    ...base,
+    environment: "live",
+    context: { ...base.context, sources: base.context.sources.map((source) => ({ ...source, environment: "live" as const })) },
+  };
+}
+
+function part(name: string) {
+  return screen.getByRole("region", { name });
+}
+
+function enabledConfirmButtons() {
+  return screen
+    .queryAllByRole("button")
+    .filter((button) => /confirm/i.test(button.textContent ?? "") && !(button as HTMLButtonElement).disabled);
+}
+
+describe("ProposalView", () => {
+  it("shows the numbered title, the session strip, and the loop strip", () => {
+    render(<ProposalView proposal={makeProposal()} number={1} session={session} readOnly={false} />);
+    expect(screen.getByRole("heading", { level: 1, name: "Proposal 1: Echo" })).toBeTruthy();
+
+    const strip = screen.getByRole("group", { name: "This session" });
+    expect(within(strip).getByText("Proposal 1").closest("[aria-current]")?.getAttribute("aria-current")).toBe("true");
+
+    const loop = screen.getByRole("list", { name: "The loop" });
+    const stages = within(loop).getAllByRole("listitem");
+    expect(stages.map((stage) => stage.textContent)).toEqual([
+      "1 Load1 source read",
+      "2 Act0 changes drafted",
+      "3 Applynothing to confirm",
+    ]);
+    expect(stages[2].getAttribute("aria-current")).toBe("step");
+  });
+
+  it("shows the echo proposal: method, evidence, no changes, a blocked Confirm, and Not run", () => {
+    render(<ProposalView proposal={makeProposal()} number={1} session={session} readOnly={false} />);
+
+    const action = part("Action");
+    expect(within(action).getByText("@cf/zai-org/glm-5.3").tagName).toBe("CODE");
+    expect(within(action).getByText("0.120 s")).toBeTruthy();
+    expect(within(action).getByText("Hello")).toBeTruthy();
+    expect(within(action).getByText("No questions for you. No issues block sign-off.")).toBeTruthy();
+
+    const change = part("Change");
+    expect(within(change).getByText("No changes.")).toBeTruthy();
+    const button = within(change).getByRole("button", { name: "Confirm 0 changes on dev" }) as HTMLButtonElement;
+    expect(button.disabled).toBe(true);
+    expect(within(change).getByText("Nothing to confirm")).toBeTruthy();
+    expect(within(change).getByText("A typed reply never confirms. This button is the only thing that writes.")).toBeTruthy();
+
+    expect(within(part("Result")).getByText("Not run")).toBeTruthy();
+  });
+
+  it("shows each validation issue in part 2 and a blocked Confirm", () => {
+    const wrong = makeStep({ destination: { environment: "labs", base: "https://api.labs.schemeserve.com", accountId: "1" } });
+    render(<ProposalView proposal={makeProposal({ change: { steps: [wrong] } })} number={2} session={session} readOnly={false} />);
+
+    const action = part("Action");
+    expect(within(action).getByText("Step 1 has the wrong destination")).toBeTruthy();
+    expect(within(action).getByText("Blocks sign-off")).toBeTruthy();
+    expect(within(action).queryByText(/No issues block sign-off/)).toBeNull();
+
+    const change = part("Change");
+    const button = within(change).getByRole("button", { name: "Confirm 1 change on dev" }) as HTMLButtonElement;
+    expect(button.disabled).toBe(true);
+    expect(within(change).getByText("An issue in part 2 blocks sign-off.")).toBeTruthy();
+    expect(within(change).getByText("rule 101").tagName).toBe("CODE");
+  });
+
+  it("shows a blocking issue from the action and blocks Confirm", () => {
+    const base = makeProposal();
+    const proposal = makeProposal({
+      action: { ...base.action, issues: [{ id: "model:failed", title: "The model failed", reason: "Try again.", blocking: true }] },
+    });
+    render(<ProposalView proposal={proposal} number={1} session={session} readOnly={false} />);
+    expect(within(part("Action")).getByText("The model failed")).toBeTruthy();
+    expect(enabledConfirmButtons()).toEqual([]);
+  });
+
+  it("shows a malformed proposal as an issue and never as ready", () => {
+    render(<ProposalView proposal={{} as Proposal} number={3} session={session} readOnly={false} />);
+    expect(screen.getByText("The proposal is malformed")).toBeTruthy();
+    expect(enabledConfirmButtons()).toEqual([]);
+    expect(screen.getByText("Nothing to confirm")).toBeTruthy();
+  });
+
+  it.each<[string, () => unknown]>([
+    ["no method", () => ({ ...makeProposal(), action: { ...makeProposal().action, method: undefined } })],
+    ["no evidence", () => ({ ...makeProposal(), action: { ...makeProposal().action, evidence: undefined } })],
+    ["result: {}", () => ({ ...makeProposal(), result: {} })],
+    ["an object quote", () => ({ ...makeProposal(), action: { ...makeProposal().action, evidence: [{ state: "mapped", quote: { text: "Hi" } }] } })],
+  ])("renders a proposal with %s as malformed", (_name, build) => {
+    render(<ProposalView proposal={build() as Proposal} number={1} session={session} readOnly={false} />);
+    expect(screen.getByText("The proposal is malformed")).toBeTruthy();
+    expect(enabledConfirmButtons()).toEqual([]);
+  });
+
+  it("shows a malformed proposal on live with the banner and the live part 3 text", () => {
+    render(<ProposalView proposal={{ environment: "live" } as Proposal} number={1} session={session} readOnly={false} />);
+    expect(screen.getByRole("status").textContent).toContain("Changes cannot be applied on live. This environment is read only.");
+    expect(within(part("Change")).getByText("No change can be signed off here")).toBeTruthy();
+    expect(screen.queryByText("Nothing to confirm")).toBeNull();
+  });
+
+  it("shows a malformed proposal in a read only session as live", () => {
+    render(<ProposalView proposal={null as unknown as Proposal} number={1} session={session} readOnly />);
+    expect(screen.getByText("The proposal is malformed")).toBeTruthy();
+    expect(screen.getByRole("status")).toBeTruthy();
+    expect(within(part("Change")).getByText("No change can be signed off here")).toBeTruthy();
+  });
+
+  it("in a read only session shows a proposal on dev with the banner and no Confirm button", () => {
+    render(<ProposalView proposal={makeProposal()} number={1} session={session} readOnly />);
+    expect(screen.getByRole("status").textContent).toContain("Changes cannot be applied on live. This environment is read only.");
+    expect(within(part("Change")).getByText("No change can be signed off here")).toBeTruthy();
+    expect(screen.queryAllByRole("button").filter((button) => /confirm/i.test(button.textContent ?? ""))).toEqual([]);
+  });
+
+  it("says that no issue blocks sign-off when every listed issue is non-blocking", () => {
+    const base = makeProposal();
+    const note = { id: "local:account", title: "Local account", reason: "Local dev mode.", blocking: false };
+    render(<ProposalView proposal={makeProposal({ action: { ...base.action, issues: [note, { ...note, id: "local:other", title: "Second note" }] } })} number={1} session={session} readOnly={false} />);
+    const action = part("Action");
+    expect(within(action).getByText("Local account")).toBeTruthy();
+    expect(within(action).getByText("Second note")).toBeTruthy();
+    expect(within(action).getByText(/No issues block sign-off\./)).toBeTruthy();
+  });
+
+  it("names each session chip with its title", () => {
+    render(<ProposalView proposal={makeProposal()} number={1} session={[...session, { id: "p0", number: 2, title: "Earlier work" }]} readOnly={false} />);
+    const strip = screen.getByRole("group", { name: "This session" });
+    expect(within(strip).getByText("Echo").className).toContain("visually-hidden");
+    expect(within(strip).getByText("Earlier work")).toBeTruthy();
+  });
+
+  it("on live shows the read only banner and no Confirm button", () => {
+    render(<ProposalView proposal={liveProposal()} number={1} session={session} readOnly />);
+    expect(screen.getByRole("status").textContent).toContain("Changes cannot be applied on live. This environment is read only.");
+    const change = part("Change");
+    expect(within(change).getByText("No change can be signed off here")).toBeTruthy();
+    expect(screen.queryAllByRole("button").filter((button) => /confirm/i.test(button.textContent ?? ""))).toEqual([]);
+    const stages = within(screen.getByRole("list", { name: "The loop" })).getAllByRole("listitem");
+    expect(stages[2].textContent).toBe("3 Applynot available on live");
+  });
+
+  it("treats a proposal on live as read only even when readOnly is false", () => {
+    render(<ProposalView proposal={liveProposal()} number={1} session={session} readOnly={false} />);
+    expect(screen.getByText("No change can be signed off here")).toBeTruthy();
+    expect(screen.queryAllByRole("button").filter((button) => /confirm/i.test(button.textContent ?? ""))).toEqual([]);
+  });
+
+  it("enables no Confirm button in slice 0, even for a valid proposal with steps", () => {
+    const cases: Proposal[] = [
+      makeProposal(),
+      makeProposal({ change: { steps: [makeStep()] } }),
+      makeProposal({ change: { steps: [makeStep({ before: null })] } }),
+      liveProposal(),
+    ];
+    for (const proposal of cases) {
+      render(<ProposalView proposal={proposal} number={1} session={session} readOnly={proposal.environment === "live"} />);
+      expect(enabledConfirmButtons()).toEqual([]);
+      cleanup();
+    }
+  });
+});
+
+describe("ContextPart", () => {
+  it("shows a source row for each source and the not read list", () => {
+    const proposal = makeProposal({
+      context: { sources: makeProposal().context.sources, notRead: ["Rules: not read."] },
+    });
+    render(<ContextPart context={proposal.context} />);
+    expect(screen.getByText("Signed-in user")).toBeTruthy();
+    expect(screen.getByText("/users/self").tagName).toBe("CODE");
+    expect(screen.getByText("Not read")).toBeTruthy();
+    expect(screen.getByText("Rules: not read.")).toBeTruthy();
+  });
+
+  it("says that nothing was read when the context is empty", () => {
+    render(<ContextPart context={{ sources: [], notRead: [] }} />);
+    expect(screen.getByText("Nothing read yet.")).toBeTruthy();
+  });
+});

@@ -4,6 +4,7 @@ import { App } from "./App";
 import "./tokens.css";
 import "./shell.css";
 import "./layout.css";
+import "./parts.css";
 
 const root = document.getElementById("root");
 if (!root) throw new Error("The page has no #root element.");

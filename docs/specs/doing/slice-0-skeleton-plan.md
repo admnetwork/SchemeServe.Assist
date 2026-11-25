@@ -203,6 +203,8 @@ T1 ── T11 deploy by copy        T10 ── T12 docs
 
 #### Task 9: Proposal parts
 
+**Status:** done, 2026-11-25. The component is `ProposalView`, with a `number` prop for the title. No path renders an enabled Confirm: with steps the reason is "Confirm comes in a later slice." `readOnly` is true for a read-only session or a proposal on live. `hasShape` now checks every field the UI renders, so a malformed proposal shows "The proposal is malformed" and never crashes.
+
 **Description:** Render a proposal: the numbered title, the loop strip, the session strip, part 1 in the context panel, and parts 2 to 4. Add the Source row, Method badge, Issue row, Confirm box, and the read-only Banner.
 
 **Acceptance criteria:**

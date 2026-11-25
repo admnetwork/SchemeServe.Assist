@@ -7,6 +7,22 @@ function withSteps(steps: Proposal["change"]["steps"], overrides: Partial<Propos
   return makeProposal({ change: { steps }, ...overrides });
 }
 
+// Builders for malformed input. Each replaces fields with values outside the contract.
+function withAction(fields: Record<string, unknown>): unknown {
+  const p = makeProposal();
+  return { ...p, action: { ...p.action, ...fields } };
+}
+
+function withContext(fields: Record<string, unknown>): unknown {
+  const p = makeProposal();
+  return { ...p, context: { ...p.context, ...fields } };
+}
+
+function withSource(fields: Record<string, unknown>): unknown {
+  const p = makeProposal();
+  return { ...p, context: { ...p.context, sources: [{ ...p.context.sources[0], ...fields }] } };
+}
+
 function ids(issues: Issue[]): string[] {
   return issues.map((issue) => issue.id);
 }
@@ -123,10 +139,60 @@ describe("validateProposal", () => {
       ["a proposal without context", { ...makeProposal(), context: undefined }],
       ["a step without destination", makeProposal({ change: { steps: [{ ...makeStep(), destination: undefined } as unknown as Step] } })],
       ["a null step", makeProposal({ change: { steps: [null as unknown as Step] } })],
+      ["a proposal whose title is not a string", { ...makeProposal(), title: 7 }],
+      ["a proposal whose environment is not a string", { ...makeProposal(), environment: { name: "dev" } }],
+      ["a proposal without method", withAction({ method: undefined })],
+      ["a method with an unknown kind", withAction({ method: { kind: "guess" } })],
+      ["a model method without a model id", withAction({ method: { kind: "model", task: "echo", durationMs: 1 } })],
+      ["a model method whose task is not a string", withAction({ method: { kind: "model", model: "m", task: 1, durationMs: 1 } })],
+      ["a model method whose duration is not finite", withAction({ method: { kind: "model", model: "m", task: "echo", durationMs: Number.NaN } })],
+      ["a model method whose duration is a string", withAction({ method: { kind: "model", model: "m", task: "echo", durationMs: "1" } })],
+      ["a proposal without evidence", withAction({ evidence: undefined })],
+      ["an evidence item that is not an object", withAction({ evidence: ["Hello"] })],
+      ["an evidence quote that is an object", withAction({ evidence: [{ state: "mapped", quote: { text: "Hello" } }] })],
+      ["an evidence state that is not a string", withAction({ evidence: [{ state: 1, quote: "Hello" }] })],
+      ["an evidence note that is not a string", withAction({ evidence: [{ state: "mapped", quote: "Hello", note: [] }] })],
+      ["an evidence target that is not a string", withAction({ evidence: [{ state: "mapped", quote: "Hello", target: 3 }] })],
+      ["a proposal without notRead", withContext({ notRead: undefined })],
+      ["a notRead item that is not a string", withContext({ notRead: [{ text: "Rules" }] })],
+      ["a source name that is not a string", withSource({ name: null })],
+      ["a source path that is not a string", withSource({ path: ["/users/self"] })],
+      ["a source environment that is not a string", withSource({ environment: 1 })],
+      ["a source time read that is not a string", withSource({ readAt: 0 })],
+      ["a source id that is not a string", withSource({ id: 1 })],
+      ["a source size that is not an object", withSource({ size: 4 })],
+      ["a source size count that is not a number", withSource({ size: { fields: "4" } })],
+      ["a source field name that is not a string", withSource({ fields: [1] })],
+      ["an issue title that is not a string", withAction({ issues: [{ id: "i1", title: 1, reason: "r", blocking: true }] })],
+      ["an issue reason that is not a string", withAction({ issues: [{ id: "i1", title: "t", reason: {}, blocking: true }] })],
+      ["an issue id that is not a string", withAction({ issues: [{ id: 1, title: "t", reason: "r", blocking: true }] })],
+      ["an issue blocking flag that is not a boolean", withAction({ issues: [{ id: "i1", title: "t", reason: "r", blocking: "yes" }] })],
+      ["a question text that is not a string", withAction({ questions: [{ id: "q1", question: 1, answers: [], answer: null }] })],
+      ["a step target that is not a string", makeProposal({ change: { steps: [{ ...makeStep(), target: { id: 101 } } as unknown as Step] } })],
+      ["a step operation that is not a string", makeProposal({ change: { steps: [{ ...makeStep(), operation: 1 } as unknown as Step] } })],
+      ["a step number that is not a number", makeProposal({ change: { steps: [{ ...makeStep(), n: "1" } as unknown as Step] } })],
+      ["a result that is an empty object", { ...makeProposal(), result: {} }],
+      ["a result without readBack", { ...makeProposal(), result: { steps: [], sideEffects: [] } }],
+      ["a result without sideEffects", { ...makeProposal(), result: { steps: [], readBack: [] } }],
+      ["a result step whose state is not a string", { ...makeProposal(), result: { steps: [{ n: 1, state: 2 }], readBack: [], sideEffects: [] } }],
+      ["a result step whose new id is not a string", { ...makeProposal(), result: { steps: [{ n: 1, state: "done", newId: 5 }], readBack: [], sideEffects: [] } }],
     ];
 
     it.each(malformed)("reports %s and does not throw", (_name, value) => {
       expect(ids(validateProposal(value as Proposal))).toEqual(["validate:shape"]);
+    });
+
+    it("accepts a result with the three lists", () => {
+      const p = makeProposal({ result: { steps: [{ n: 1, state: "done", newId: "R1" }], readBack: [], sideEffects: [] } });
+      expect(ids(validateProposal(p))).toEqual([]);
+    });
+
+    it("accepts a code method and optional evidence fields", () => {
+      const p = makeProposal();
+      const q = makeProposal({
+        action: { ...p.action, method: { kind: "code" }, evidence: [{ state: "mapped", quote: "Hello", note: "n", locator: "page 1" }] },
+      });
+      expect(ids(validateProposal(q))).toEqual([]);
     });
   });
 

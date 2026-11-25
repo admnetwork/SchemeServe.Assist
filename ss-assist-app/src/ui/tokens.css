@@ -78,6 +78,15 @@
   --tag-beta-text: #8a5500;
   --tag-live-surface: #fce5e5;
   --tag-live-text: #8a1b1b;
+
+  /* Banners and the loop strip. Values from the design system palette. */
+  --info-surface: #d9e0f7;
+  --info-text: #1b2c8a;
+  --success: #267d32;
+  --success-surface: #e3f7e6;
+  --success-text: #1e5c27;
+  --warning-surface: #fef0dd;
+  --warning-text: #8a5500;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -100,6 +109,13 @@
     --danger: #f28b8b;
     --danger-surface: #3a1f1f;
     --danger-text: #f6b3b3;
+    --info-surface: #1f2640;
+    --info-text: #b9c6f2;
+    --success: #8fd49a;
+    --success-surface: #1d3322;
+    --success-text: #b5e5bc;
+    --warning-surface: #3a2d14;
+    --warning-text: #f2cf8f;
   }
 }
 
@@ -122,6 +138,13 @@
   --danger: #f28b8b;
   --danger-surface: #3a1f1f;
   --danger-text: #f6b3b3;
+  --info-surface: #1f2640;
+  --info-text: #b9c6f2;
+  --success: #8fd49a;
+  --success-surface: #1d3322;
+  --success-text: #b5e5bc;
+  --warning-surface: #3a2d14;
+  --warning-text: #f2cf8f;
 }
 
 html,
