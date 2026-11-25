@@ -68,6 +68,8 @@ T1 ── T11 deploy by copy        T10 ── T12 docs
 
 #### Task 2: Domain contract
 
+**Status:** done, 2026-11-25. Beyond the plan: the destination check also compares the API base, `Proposal` has `accountId`, and `validateProposal` returns a `validate:shape` issue for malformed input and never throws.
+
 **Description:** Add the environment table, `environmentFromHostname`, the proposal types, and `validateProposal` with the four slice 0 checks.
 
 **Acceptance criteria:**

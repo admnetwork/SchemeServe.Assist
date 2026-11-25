@@ -1,0 +1,129 @@
+import { ENVIRONMENTS, isEnvironmentName } from "./environments";
+import type { Issue, Operation, Proposal, RecordValues } from "./proposal";
+
+const OPERATIONS: ReadonlySet<string> = new Set<Operation>(["create", "update", "delete"]);
+
+// These operations change an existing record, so the step must hold the record's values before the change.
+// A create makes a new record, so it has no before values.
+const CHANGES_EXISTING: ReadonlySet<string> = new Set<Operation>(["update", "delete"]);
+
+function blocking(id: string, title: string, reason: string): Issue {
+  return { id, title, reason, blocking: true };
+}
+
+// Before values are present only as an object with at least one field.
+// A missing key, null, and an empty object are all absent.
+function hasValues(values: RecordValues | null | undefined): boolean {
+  return typeof values === "object" && values !== null && !Array.isArray(values) && Object.keys(values).length > 0;
+}
+
+function isObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isObjectList(value: unknown): boolean {
+  return Array.isArray(value) && value.every(isObject);
+}
+
+// Check the structure that the other checks read. The input can be malformed JSON from the Worker.
+function hasShape(p: unknown): boolean {
+  if (!isObject(p)) return false;
+  const { context, action, change } = p;
+  if (!isObject(context) || !isObjectList(context.sources)) return false;
+  if (!isObject(action) || !isObjectList(action.questions) || !isObjectList(action.issues)) return false;
+  if (!isObject(change) || !isObjectList(change.steps)) return false;
+  return (change.steps as unknown[]).every((step) => isObject(step) && isObject(step.destination));
+}
+
+// Return each value that occurs more than once, in the order of its first repeat.
+function repeated<T>(values: T[]): T[] {
+  const seen = new Set<T>();
+  const found = new Set<T>();
+  for (const value of values) {
+    if (seen.has(value)) found.add(value);
+    seen.add(value);
+  }
+  return [...found];
+}
+
+// Check a proposal before the UI shows it as ready. An empty list means the proposal is ready.
+// The function never throws. A value outside the contract gives a blocking issue.
+export function validateProposal(p: Proposal): Issue[] {
+  if (!hasShape(p)) {
+    return [blocking("validate:shape", "The proposal is malformed", "A part, a list, or a step destination is missing or has the wrong type.")];
+  }
+
+  // A blocking issue from the action also keeps the proposal from ready.
+  // Action issues and validator issues are two groups. Remove repeated ids only inside each group.
+  const own = new Map<string, Issue>();
+  for (const issue of p.action.issues) {
+    if (issue.blocking && !own.has(issue.id)) own.set(issue.id, issue);
+  }
+
+  // Validator issue ids start with "validate:". Key by issue id, so that two steps with the same number give one issue for each check.
+  const issues = new Map<string, Issue>();
+  const add = (issue: Issue): void => {
+    if (!issues.has(issue.id)) issues.set(issue.id, issue);
+  };
+  const steps = p.change.steps;
+
+  const knownEnvironment = isEnvironmentName(p.environment);
+  if (!knownEnvironment) {
+    add(blocking("validate:environment", "Unknown environment", `The environment ${String(p.environment)} is not in the table.`));
+  }
+  const expectedBase = knownEnvironment ? ENVIRONMENTS[p.environment].base : undefined;
+
+  if (p.environment === "live" && steps.length > 0) {
+    add(blocking("validate:live-steps", "Live is read only", "A proposal on live must have no steps."));
+  }
+
+  for (const step of steps) {
+    const { environment, base, accountId } = step.destination;
+    if (!knownEnvironment || environment !== p.environment || base !== expectedBase) {
+      add(
+        blocking(
+          `validate:destination:${step.n}`,
+          `Step ${step.n} has the wrong destination`,
+          `The destination is ${environment} at ${base}. The proposal is on ${String(p.environment)} at ${expectedBase ?? "no known base"}.`,
+        ),
+      );
+    }
+    if (accountId !== p.accountId) {
+      add(
+        blocking(
+          `validate:account:${step.n}`,
+          `Step ${step.n} has the wrong account`,
+          `The destination account is ${accountId}. The proposal account is ${p.accountId}.`,
+        ),
+      );
+    }
+    if (!OPERATIONS.has(step.operation)) {
+      add(blocking(`validate:operation:${step.n}`, `Step ${step.n} has an unknown operation`, `The operation ${String(step.operation)} is not create, update, or delete.`));
+    } else if (CHANGES_EXISTING.has(step.operation) && !hasValues(step.before)) {
+      add(
+        blocking(
+          `validate:before:${step.n}`,
+          `Step ${step.n} has no before values`,
+          `A ${step.operation} step changes an existing record, so it must show the values from the record.`,
+        ),
+      );
+    }
+  }
+
+  // Step numbers are unique among the steps.
+  for (const n of repeated(steps.map((step) => step.n))) {
+    add(blocking(`validate:duplicate-step:${n}`, `Step ${n} occurs more than once`, "Each step number must be unique."));
+  }
+
+  // Source, question, and issue ids share one id space, so each must be unique across all three.
+  const ids = [
+    ...p.context.sources.map((source) => source.id),
+    ...p.action.questions.map((question) => question.id),
+    ...p.action.issues.map((issue) => issue.id),
+  ];
+  for (const id of repeated(ids)) {
+    add(blocking(`validate:duplicate-id:${id}`, `The id ${id} occurs more than once`, "Each source, question, and issue id must be unique."));
+  }
+
+  return [...own.values(), ...issues.values()];
+}
