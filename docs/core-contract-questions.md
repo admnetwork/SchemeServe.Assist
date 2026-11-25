@@ -135,11 +135,12 @@ Needed by slices 3, 5, and 8. Found on 2026-11-25. Questions 41 to 44 are for th
 ## Queries for Nic to run
 
 An agent session does not query the database. Nic runs these on dev and saves the results in `inputs/`.
-Both are read-only. Check the column names against `SchemeServe.RulesApi/Models/Rule.cs:44-64` before you run them.
+All are read-only. Run each query with its `DECLARE` line as one script, because a client such as DBeaver sends each statement alone. Check the column names against `SchemeServe.RulesApi/Models/Rule.cs:44-64` before you run them.
 
 **Query A: how rules are filed.** It must prove which `InsurerId` means any insurer, and which strings the record type and status hold.
 
 ```sql
+DECLARE @SchemeId int = 0; -- set the scheme id
 SELECT InsurerId, EndorsementType, EndorsementStatus, Enabled, COUNT(*) AS Rules
 FROM dbo.Rules
 WHERE SchemeId = @SchemeId AND DeletedById = 0
@@ -162,6 +163,7 @@ ORDER BY Type, Name;
 **Query C: which condition types a scheme uses.** It must show the mix of condition types and operators on a real scheme. The rule test in the rewrite brief supports the most used types first.
 
 ```sql
+DECLARE @SchemeId int = 0; -- set the scheme id
 SELECT mw.Name AS ConditionType, c.Operator, COUNT(*) AS Conditions
 FROM dbo.RuleConditions c
 JOIN dbo.Rules r ON r.RuleId = c.RuleId
