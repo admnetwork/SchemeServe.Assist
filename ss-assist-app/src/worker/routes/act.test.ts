@@ -47,10 +47,20 @@ function body(overrides: Record<string, unknown> = {}): string {
   return JSON.stringify({ message: "Say hello back", sources: [SOURCE], ...overrides });
 }
 
-type PostOptions = { origin?: string | null; cookie?: string | null; method?: string; raw?: string };
+type PostOptions = {
+  origin?: string | null;
+  cookie?: string | null;
+  method?: string;
+  raw?: string;
+  contentType?: string | null;
+  contentLength?: string;
+};
 
 function post(site: string, options: PostOptions = {}): Request {
-  const headers = new Headers({ "Content-Type": "application/json" });
+  const headers = new Headers();
+  const contentType = options.contentType === undefined ? "application/json" : options.contentType;
+  if (contentType !== null) headers.set("Content-Type", contentType);
+  if (options.contentLength !== undefined) headers.set("Content-Length", options.contentLength);
   const origin = options.origin === undefined ? site : options.origin;
   if (origin !== null) headers.set("Origin", origin);
   const cookie = options.cookie === undefined ? (site === LOCAL ? null : token) : options.cookie;
@@ -59,7 +69,8 @@ function post(site: string, options: PostOptions = {}): Request {
   return new Request(`${site}${ACT}`, {
     method,
     headers,
-    body: method === "GET" || method === "HEAD" ? undefined : (options.raw ?? body()),
+    // A byte body gets no default Content-Type, so a test can send none.
+    body: method === "GET" || method === "HEAD" ? undefined : new TextEncoder().encode(options.raw ?? body()),
   });
 }
 
@@ -154,6 +165,7 @@ describe("POST /apps/assist/api/act", () => {
     ["a source with a values key", body({ sources: [{ ...SOURCE, values: { firstName: "A" } }] })],
     ["a source with an id", body({ sources: [{ ...SOURCE, id: "s9" }] })],
     ["a source with no name", body({ sources: [{ ...SOURCE, name: "" }] })],
+    ["a source name longer than 80 characters", body({ sources: [{ ...SOURCE, name: "n".repeat(81) }] })],
     ["a source with an unknown environment", body({ sources: [{ ...SOURCE, environment: "prod" }] })],
     ["a source path with a query", body({ sources: [{ ...SOURCE, path: "/users/self?email=a" }] })],
     ["a source path that is not a path", body({ sources: [{ ...SOURCE, path: "users" }] })],
@@ -168,6 +180,50 @@ describe("POST /apps/assist/api/act", () => {
     const response = await worker.fetch(post(DEV, { raw }), env);
     expect(response.status).toBe(400);
     expect(await response.json()).toMatchObject({ error: "bad_request", message: expect.any(String) });
+    expect(ai.calls).toEqual([]);
+  });
+
+  it("accepts a source name of 80 characters", async () => {
+    const { env } = makeEnv();
+    const response = await worker.fetch(post(DEV, { raw: body({ sources: [{ ...SOURCE, name: "n".repeat(80) }] }) }), env);
+    expect(response.status).toBe(200);
+  });
+
+  it.each([
+    ["text/plain", "text/plain"],
+    ["no Content-Type", null],
+    ["a form type", "application/x-www-form-urlencoded"],
+    ["a JSON-like type", "application/jsonx"],
+  ])("gives 415 for %s", async (_name, contentType) => {
+    const { env, ai } = makeEnv();
+    const response = await worker.fetch(post(DEV, { contentType }), env);
+    expect(response.status).toBe(415);
+    expect(await response.json()).toMatchObject({ error: "unsupported_media_type" });
+    expect(ai.calls).toEqual([]);
+  });
+
+  it.each(["application/json; charset=utf-8", "Application/JSON", "application/json;charset=UTF-8"])(
+    "accepts the Content-Type %s",
+    async (contentType) => {
+      const { env } = makeEnv();
+      const response = await worker.fetch(post(DEV, { contentType }), env);
+      expect(response.status).toBe(200);
+    },
+  );
+
+  it("gives 413 when Content-Length is above the limit, before it reads the body", async () => {
+    const { env, ai } = makeEnv();
+    const response = await worker.fetch(post(DEV, { contentLength: String(256 * 1024 + 1) }), env);
+    expect(response.status).toBe(413);
+    expect(await response.json()).toMatchObject({ error: "too_large" });
+    expect(ai.calls).toEqual([]);
+  });
+
+  it("gives 413 for a large body with no Content-Length", async () => {
+    const { env, ai } = makeEnv();
+    const raw = body({ message: "x".repeat(256 * 1024) });
+    const response = await worker.fetch(post(DEV, { raw }), env);
+    expect(response.status).toBe(413);
     expect(ai.calls).toEqual([]);
   });
 

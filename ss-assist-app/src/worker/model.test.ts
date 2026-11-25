@@ -42,6 +42,12 @@ describe("workersAiModel", () => {
     expect(reply).toEqual({ text: "Hi from choices", model: MODEL, durationMs: 40 });
   });
 
+  it("reads choices when response is null", async () => {
+    const ai = new FakeAi([{ reply: { response: null, ...choicesReply("Hi from choices") } }]);
+    const reply = await workersAiModel({ AI: ai, AI_MODEL: MODEL }).run({ task: "echo", messages: MESSAGES });
+    expect(reply.text).toBe("Hi from choices");
+  });
+
   it("gives no-binding when env.AI is absent", async () => {
     expect(await kindOf(workersAiModel({ AI_MODEL: MODEL }).run({ task: "echo", messages: MESSAGES }))).toBe("no-binding");
   });
@@ -61,6 +67,7 @@ describe("workersAiModel", () => {
     [platformError(504), "unavailable"],
     [new Error("The request timed out"), "unavailable"],
     [Object.assign(new Error("aborted"), { name: "TimeoutError" }), "unavailable"],
+    [Object.assign(new Error("The operation was aborted"), { name: "AbortError" }), "unavailable"],
     [new Error("boom"), "failed"],
     ["not an error", "failed"],
   ] as const)("maps the platform error %s to %s", async (error, kind) => {
