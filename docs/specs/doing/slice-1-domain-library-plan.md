@@ -190,6 +190,8 @@ T13 depends on nothing in this slice and can start at once. T11 needs the name i
 
 #### Task 8: Type and field checks
 
+**Status:** done, 2026-11-25. ASP.NET model validation reads properties only, so the field annotations on `TableDiscount` and `TableCharge` are not enforced, and the check skips them. `[Required]` on a string refuses null and .NET white space, through `blank.ts`. `required-fields` also covers `Rule.TestValue` (`[NotNull]`), the hex colour, and a non-negative modifier `InsurerId` and `Value`. It guards every nested list against null, but not `questionPages` or `riskGroups` at the top. The shared fixture used `Currency` and `PolicyTerm`, which Core does not accept, so they became `Money` and `TermChoice`.
+
 **Description:** Add the checks `control-type-known`, `required-fields`, and `no-load-discount-on-page`.
 
 **Acceptance criteria:**
