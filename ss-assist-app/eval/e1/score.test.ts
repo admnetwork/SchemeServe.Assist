@@ -231,12 +231,20 @@ describe("scoreCase", () => {
   });
 
   it("compares a key that is not free with its own value", () => {
-    const reply = expectedOf("e1-add-10");
-    questionOf(reply).options = [
+    // Each case with options has free keys, so this test uses a copy of e1-add-10 with keys that are not free.
+    const fixedKeys: E1Case = { ...caseOf("e1-add-10"), free: [] };
+    const swapped = expectedOf("e1-add-10");
+    questionOf(swapped).options = [
       { key: "Owned", value: "Rented" },
       { key: "Rented", value: "Owned" },
     ];
-    expect(score("e1-add-10", value(reply))).toMatchObject({ valid: true, afterValue: false });
+    expect(scoreCase(fixedKeys, value(swapped), set, nameIndex)).toMatchObject({ valid: true, afterValue: false });
+    const reordered = expectedOf("e1-add-10");
+    questionOf(reordered).options = [
+      { key: "Rented", value: "Rented" },
+      { key: "Owned", value: "Owned" },
+    ];
+    expect(scoreCase(fixedKeys, value(reordered), set, nameIndex)).toMatchObject({ valid: true, afterValue: true });
   });
 
   it("scores options with no expected options as correct when the reply has none", () => {
