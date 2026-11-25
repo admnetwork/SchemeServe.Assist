@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { FakeAi, choicesReply, platformError, responseReply } from "../../test/fake-ai";
 import { ModelError, workersAiModel, type ModelErrorKind } from "./model";
+import { toolCallsReply, traditionalToolCallsReply, withUsage } from "../../test/fake-ai";
+import type { ModelOutput } from "./model";
 
 const MODEL = "@cf/zai-org/glm-5.3";
 const MESSAGES = [
@@ -93,6 +95,164 @@ describe("workersAiModel", () => {
       await workersAiModel({ AI: ai, AI_MODEL: MODEL }).run({ task: "echo", messages: MESSAGES });
     } catch (error) {
       expect((error as Error).message).not.toContain("secret prompt text");
+      return;
+    }
+    throw new Error("The call did not fail.");
+  });
+});
+
+const SCHEMA = {
+  type: "object",
+  properties: { op: { type: "string" } },
+  required: ["op"],
+};
+const TOOLS: ModelOutput = { method: "tools", name: "propose_change", schema: SCHEMA };
+const RESPONSE_FORMAT: ModelOutput = { method: "response_format", name: "one_change", schema: SCHEMA };
+const JSON_TEXT: ModelOutput = { method: "json" };
+const CAP_KEYS = ["max_tokens", "max_completion_tokens", "reasoning_effort"];
+
+describe("workersAiModel output methods", () => {
+  it("sends the schema as one function tool with tool_choice required", async () => {
+    const ai = new FakeAi([{ reply: toolCallsReply([{ name: "propose_change", arguments: '{"op":"duplicate"}' }]) }]);
+    await workersAiModel({ AI: ai, AI_MODEL: MODEL }).run({ task: "e1", messages: MESSAGES, output: TOOLS });
+    expect(ai.calls[0]!.inputs).toEqual({
+      messages: MESSAGES,
+      tools: [{ type: "function", function: { name: "propose_change", parameters: SCHEMA } }],
+      tool_choice: "required",
+    });
+  });
+
+  it("sends the schema as a json_schema response_format", async () => {
+    const ai = new FakeAi([{ reply: choicesReply('{"op":"duplicate"}') }]);
+    await workersAiModel({ AI: ai, AI_MODEL: MODEL }).run({ task: "e1", messages: MESSAGES, output: RESPONSE_FORMAT });
+    expect(ai.calls[0]!.inputs).toEqual({
+      messages: MESSAGES,
+      response_format: { type: "json_schema", json_schema: { name: "one_change", schema: SCHEMA } },
+    });
+  });
+
+  it("sends only the messages for the json method", async () => {
+    const ai = new FakeAi([{ reply: choicesReply('{"op":"duplicate"}') }]);
+    await workersAiModel({ AI: ai, AI_MODEL: MODEL }).run({ task: "e1", messages: MESSAGES, output: JSON_TEXT });
+    expect(ai.calls[0]!.inputs).toEqual({ messages: MESSAGES });
+  });
+
+  it.each([
+    ["tools", TOOLS, toolCallsReply([{ name: "propose_change", arguments: '{"op":"duplicate"}' }])],
+    ["response_format", RESPONSE_FORMAT, choicesReply('{"op":"duplicate"}')],
+    ["json", JSON_TEXT, choicesReply('{"op":"duplicate"}')],
+  ] as const)("sends no output cap and no reasoning cap for the %s method", async (_name, output, reply) => {
+    const ai = new FakeAi([{ reply }]);
+    await workersAiModel({ AI: ai, AI_MODEL: MODEL }).run({ task: "e1", messages: MESSAGES, output });
+    for (const key of CAP_KEYS) expect(ai.calls[0]!.inputs).not.toHaveProperty(key);
+  });
+
+  it("reads the value of a tool call with arguments as a JSON string", async () => {
+    const ai = new FakeAi([{ reply: toolCallsReply([{ name: "propose_change", arguments: '{"op":"duplicate"}' }]) }]);
+    const reply = await workersAiModel({ AI: ai, AI_MODEL: MODEL }, clock(10, 30)).run({ task: "e1", messages: MESSAGES, output: TOOLS });
+    expect(reply).toEqual({ text: '{"op":"duplicate"}', value: { op: "duplicate" }, model: MODEL, durationMs: 20 });
+  });
+
+  it("reads the value of a tool call with arguments as an object", async () => {
+    const ai = new FakeAi([{ reply: toolCallsReply([{ name: "propose_change", arguments: { op: "duplicate" } }]) }]);
+    const reply = await workersAiModel({ AI: ai, AI_MODEL: MODEL }).run({ task: "e1", messages: MESSAGES, output: TOOLS });
+    expect(reply.value).toEqual({ op: "duplicate" });
+    expect(reply.text).toBe('{"op":"duplicate"}');
+  });
+
+  it("reads the value of a traditional tool call at the top level", async () => {
+    const ai = new FakeAi([{ reply: traditionalToolCallsReply([{ name: "propose_change", arguments: { op: "duplicate" } }]) }]);
+    const reply = await workersAiModel({ AI: ai, AI_MODEL: MODEL }).run({ task: "e1", messages: MESSAGES, output: TOOLS });
+    expect(reply.value).toEqual({ op: "duplicate" });
+  });
+
+  it.each([
+    ["no tool call", toolCallsReply([])],
+    ["text and no tool call", choicesReply('{"op":"duplicate"}')],
+    ["two tool calls", toolCallsReply([{ name: "propose_change", arguments: "{}" }, { name: "propose_change", arguments: "{}" }])],
+    ["a call to another tool", toolCallsReply([{ name: "other_tool", arguments: '{"op":"duplicate"}' }])],
+    ["arguments that are not JSON", toolCallsReply([{ name: "propose_change", arguments: "{op: duplicate}" }])],
+    ["arguments that are a JSON array", toolCallsReply([{ name: "propose_change", arguments: "[1]" }])],
+    ["arguments in a code fence", toolCallsReply([{ name: "propose_change", arguments: '```json\n{"op":"duplicate"}\n```' }])],
+    ["a custom tool call", { choices: [{ message: { content: null, tool_calls: [{ id: "c", type: "custom", custom: { name: "propose_change", input: "{}" } }] } }] }],
+    ["a call with no arguments", { choices: [{ message: { content: null, tool_calls: [{ id: "c", type: "function", function: { name: "propose_change" } }] } }] }],
+  ])("gives bad-reply for the tools method and %s", async (_name, reply) => {
+    const ai = new FakeAi([{ reply }]);
+    expect(await kindOf(workersAiModel({ AI: ai, AI_MODEL: MODEL }).run({ task: "e1", messages: MESSAGES, output: TOOLS }))).toBe("bad-reply");
+  });
+
+  it("reads the value of a response_format reply from the chat content", async () => {
+    const ai = new FakeAi([{ reply: choicesReply('{"op":"duplicate"}') }]);
+    const reply = await workersAiModel({ AI: ai, AI_MODEL: MODEL }, clock(0, 7)).run({ task: "e1", messages: MESSAGES, output: RESPONSE_FORMAT });
+    expect(reply).toEqual({ text: '{"op":"duplicate"}', value: { op: "duplicate" }, model: MODEL, durationMs: 7 });
+  });
+
+  it("reads the value of a response_format reply that gives response as an object", async () => {
+    const ai = new FakeAi([{ reply: { response: { op: "duplicate" } } }]);
+    const reply = await workersAiModel({ AI: ai, AI_MODEL: MODEL }).run({ task: "e1", messages: MESSAGES, output: RESPONSE_FORMAT });
+    expect(reply.value).toEqual({ op: "duplicate" });
+    expect(reply.text).toBe('{"op":"duplicate"}');
+  });
+
+  it("reads the value of a response_format reply that gives response as a string", async () => {
+    const ai = new FakeAi([{ reply: responseReply('{"op":"duplicate"}') }]);
+    const reply = await workersAiModel({ AI: ai, AI_MODEL: MODEL }).run({ task: "e1", messages: MESSAGES, output: RESPONSE_FORMAT });
+    expect(reply.value).toEqual({ op: "duplicate" });
+  });
+
+  it.each([
+    ["no content", choicesReply(null)],
+    ["content that is not JSON", choicesReply("The change is a duplicate.")],
+    ["content of JSON null", choicesReply("null")],
+    ["a response of null", { response: null }],
+    ["only a tool call", toolCallsReply([{ name: "one_change", arguments: '{"op":"duplicate"}' }])],
+  ])("gives bad-reply for the response_format method and %s", async (_name, reply) => {
+    const ai = new FakeAi([{ reply }]);
+    expect(await kindOf(workersAiModel({ AI: ai, AI_MODEL: MODEL }).run({ task: "e1", messages: MESSAGES, output: RESPONSE_FORMAT }))).toBe("bad-reply");
+  });
+
+  it("returns the text and the strict parse of a json reply", async () => {
+    const ai = new FakeAi([{ reply: choicesReply(' {"op":"duplicate"} ') }]);
+    const reply = await workersAiModel({ AI: ai, AI_MODEL: MODEL }, clock(1, 4)).run({ task: "e1", messages: MESSAGES, output: JSON_TEXT });
+    expect(reply).toEqual({ text: ' {"op":"duplicate"} ', value: { op: "duplicate" }, model: MODEL, durationMs: 3 });
+  });
+
+  it.each([
+    ["text that is not JSON", choicesReply("The change is a duplicate.")],
+    ["JSON in a code fence", choicesReply('```json\n{"op":"duplicate"}\n```')],
+    ["JSON with text after it", choicesReply('{"op":"duplicate"} Done.')],
+    ["JSON null", choicesReply("null")],
+    ["no text", choicesReply(null)],
+  ])("gives bad-reply for the json method and %s", async (_name, reply) => {
+    const ai = new FakeAi([{ reply }]);
+    expect(await kindOf(workersAiModel({ AI: ai, AI_MODEL: MODEL }).run({ task: "e1", messages: MESSAGES, output: JSON_TEXT }))).toBe("bad-reply");
+  });
+
+  it.each([
+    ["no output", undefined, choicesReply("Hi")],
+    ["tools", TOOLS, toolCallsReply([{ name: "propose_change", arguments: '{"op":"duplicate"}' }])],
+    ["response_format", RESPONSE_FORMAT, choicesReply('{"op":"duplicate"}')],
+    ["json", JSON_TEXT, choicesReply('{"op":"duplicate"}')],
+  ] as const)("returns the token usage that the platform gives for %s", async (_name, output, reply) => {
+    const ai = new FakeAi([{ reply: withUsage(reply, 1200, 340) }]);
+    const result = await workersAiModel({ AI: ai, AI_MODEL: MODEL }).run({ task: "e1", messages: MESSAGES, output });
+    expect(result.promptTokens).toBe(1200);
+    expect(result.completionTokens).toBe(340);
+  });
+
+  it("returns no token usage when the usage is absent or not a number", async () => {
+    const ai = new FakeAi([{ reply: { ...choicesReply("Hi"), usage: { prompt_tokens: "many" } } }]);
+    const result = await workersAiModel({ AI: ai, AI_MODEL: MODEL }).run({ task: "echo", messages: MESSAGES });
+    expect(result).not.toHaveProperty("promptTokens");
+    expect(result).not.toHaveProperty("completionTokens");
+  });
+
+  it("puts no model text in the bad-reply message", async () => {
+    const ai = new FakeAi([{ reply: choicesReply("secret model text") }]);
+    try {
+      await workersAiModel({ AI: ai, AI_MODEL: MODEL }).run({ task: "e1", messages: MESSAGES, output: JSON_TEXT });
+    } catch (error) {
+      expect((error as Error).message).toBe("The model sent a reply that Assist cannot read.");
       return;
     }
     throw new Error("The call did not fail.");
