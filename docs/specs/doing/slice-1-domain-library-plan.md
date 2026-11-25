@@ -247,6 +247,8 @@ Spec: [E1 evaluation](slice-1-domain-library.md#e1-evaluation).
 
 #### Task 12: The E1 scorer
 
+**Status:** done, 2026-11-25. `eval/e1/score.ts` exports `scoreCase`, `scoreRun`, and `totalsOf`. It implements `eval/e1/README.md` exactly. The README now also records four readings: the after value of a duplicate, the same `field` for an update, fixed option keys compared with their values, and the target form name inside the after value of update and add-option. The duplicate check has two denominators, `whereParsed` and `overAll`, so an error reply does not lower the duplicate rate. `scoreRun` refuses a repeated case id, a reply count that differs from the case count, and a reply id that is not a case id. A test scores the 30 expected changes and gets 100% on every measure.
+
 **Description:** Add `eval/e1/score.ts`. It takes the cases and the replies of one run, and returns the four measures for each case and in total. It never calls a model.
 
 **Acceptance criteria:**
