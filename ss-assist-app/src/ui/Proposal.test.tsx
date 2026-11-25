@@ -66,6 +66,18 @@ describe("ProposalView", () => {
     expect(within(part("Result")).getByText("Not run")).toBeTruthy();
   });
 
+  it("shows a model reply under the label Model reply, with no mapping state", () => {
+    const base = makeProposal();
+    const proposal = makeProposal({ action: { ...base.action, evidence: [{ kind: "model-reply", quote: "You said hello." }] } });
+    render(<ProposalView proposal={proposal} number={1} session={session} readOnly={false} />);
+    const action = within(part("Action"));
+    expect(action.queryByText("Model reply")).not.toBeNull();
+    const item = action.getByText("You said hello.").closest("li")!;
+    expect(item.closest("ul")?.getAttribute("aria-label")).toBe("Evidence");
+    expect(within(item).getByText("Model reply")).toBeTruthy();
+    expect(within(item).queryByText("mapped")).toBeNull();
+  });
+
   it("shows each validation issue in part 2 and a blocked Confirm", () => {
     const wrong = makeStep({ destination: { environment: "labs", base: "https://api.labs.schemeserve.com", accountId: "1" } });
     render(<ProposalView proposal={makeProposal({ change: { steps: [wrong] } })} number={2} session={session} readOnly={false} />);

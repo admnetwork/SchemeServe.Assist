@@ -4,6 +4,8 @@ import { EnvTag } from "./EnvTag";
 type TopBarProps = {
   identity?: SessionIdentity;
   userName?: string;
+  // The number of proposals in this session. History is not active yet.
+  proposalCount?: number;
   // Own mode only. Cookie mode has no sign-out in Assist.
   onSignOut?: () => void;
 };
@@ -16,7 +18,7 @@ function initials(name: string): string {
     .join("");
 }
 
-export function TopBar({ identity, userName, onSignOut }: TopBarProps) {
+export function TopBar({ identity, userName, proposalCount = 0, onSignOut }: TopBarProps) {
   return (
     <header className="top-bar">
       <div className="top-bar__start">
@@ -30,7 +32,7 @@ export function TopBar({ identity, userName, onSignOut }: TopBarProps) {
             <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" className="icon">
               <path d="M4 12a8 8 0 108-8 8 8 0 00-6.500 3.400M4 4v4h4M12 8v4l3 2" />
             </svg>
-            History, 0 proposals
+            History, {proposalCount} {proposalCount === 1 ? "proposal" : "proposals"}
           </button>
           <span className="top-bar__account">
             <code className="mono">acct {identity.accountId}</code>

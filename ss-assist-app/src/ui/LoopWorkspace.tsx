@@ -14,6 +14,8 @@ export type LoopWorkspaceProps = {
   session: Session;
   fetch: FetchLike;
   onSessionEnded: () => void;
+  // Gives the number of proposals in this session to the top bar.
+  onProposalCount?: (count: number) => void;
   // Tests give a width and a storage double. The page measures the element and uses localStorage.
   width?: number;
   storage?: PanelStorage | null;
@@ -21,7 +23,7 @@ export type LoopWorkspaceProps = {
 
 // The workspace with the echo loop. The loop state lives here, above Workspace,
 // so the draft and the messages stay when the composer moves to the dock and back.
-export function LoopWorkspace({ session, fetch, onSessionEnded, width, storage }: LoopWorkspaceProps) {
+export function LoopWorkspace({ session, fetch, onSessionEnded, onProposalCount, width, storage }: LoopWorkspaceProps) {
   const loop = useLoop({ session, fetch, onSessionEnded });
   const { environment, readOnly } = session.identity;
   const { view } = loop;
@@ -30,6 +32,11 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, width, storage }
   const lastReply = replies.length > 0 ? replies[replies.length - 1].text : greetingText(environment);
   const items: SessionItem[] = loop.proposals.map(({ number, proposal }) => ({ id: proposal.id, number, title: proposal.title }));
   const shown = view.kind === "proposal" ? loop.proposals.find((item) => item.proposal.id === view.id) : undefined;
+
+  const proposalCount = loop.proposals.length;
+  useEffect(() => {
+    onProposalCount?.(proposalCount);
+  }, [proposalCount, onProposalCount]);
 
   // A reply link moves focus to the heading of its proposal, after the panel shows it.
   const panel = useRef<HTMLDivElement>(null);

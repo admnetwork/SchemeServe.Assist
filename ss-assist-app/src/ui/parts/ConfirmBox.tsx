@@ -24,17 +24,26 @@ export function ConfirmBox({ count, environment, state }: ConfirmBoxProps) {
     );
   }
   const enabled = state.kind === "enabled";
+  // The label is one span. The button is a flex box, and a flex box drops the space at the end of a text run.
+  const label = (
+    <span>
+      Confirm {count} {count === 1 ? "change" : "changes"} on <code>{environment}</code>
+    </span>
+  );
   return (
-    <div className={enabled ? "confirm-box" : "confirm-box confirm-box--blocked"}>
-      <button
-        type="button"
-        className="primary-button"
-        disabled={!enabled}
-        onClick={enabled ? state.onConfirm : undefined}
-      >
-        Confirm {count} {count === 1 ? "change" : "changes"} on{" "}<code>{environment}</code>
-      </button>
-      {state.kind === "blocked" && <p className="confirm-box__reason">{state.reason}</p>}
+    <div className="confirm-box">
+      <div className="confirm-box__row">
+        {state.kind === "blocked" && <p className="confirm-box__reason">{state.reason}</p>}
+        {enabled ? (
+          <button type="button" className="primary-button" onClick={state.onConfirm}>
+            {label}
+          </button>
+        ) : (
+          <button type="button" className="confirm-button--blocked" disabled aria-disabled="true">
+            {label}
+          </button>
+        )}
+      </div>
       <p className="confirm-box__note">{TYPED_REPLY_NOTE}</p>
     </div>
   );

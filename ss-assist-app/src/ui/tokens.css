@@ -87,6 +87,12 @@
   --success-text: #1e5c27;
   --warning-surface: #fef0dd;
   --warning-text: #8a5500;
+
+  /* A blocked button. WCAG 1.4.11 (3:1) measures the border against the surface around the button.
+     #8a8a8a on --surface #ffffff is 3.45:1. Against --blocked-surface #eeeeee it is 2.98:1.
+     The --muted text #696969 on #eeeeee is 4.7:1. */
+  --blocked-surface: #eeeeee;
+  --blocked-border: #8a8a8a;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -116,6 +122,11 @@
     --success-text: #b5e5bc;
     --warning-surface: #3a2d14;
     --warning-text: #f2cf8f;
+    /* WCAG 1.4.11 measures the border against the surface around the button.
+     #7a7a7a on --surface #201f21 is 3.82:1. Against --blocked-surface #282729 it is 3.46:1.
+     The --muted text #cbcbcb on #282729 is 9.2:1. */
+    --blocked-surface: #282729;
+    --blocked-border: #7a7a7a;
   }
 }
 
@@ -145,6 +156,11 @@
   --success-text: #b5e5bc;
   --warning-surface: #3a2d14;
   --warning-text: #f2cf8f;
+  /* WCAG 1.4.11 measures the border against the surface around the button.
+   #7a7a7a on --surface #201f21 is 3.82:1. Against --blocked-surface #282729 it is 3.46:1.
+   The --muted text #cbcbcb on #282729 is 9.2:1. */
+  --blocked-surface: #282729;
+  --blocked-border: #7a7a7a;
 }
 
 html,

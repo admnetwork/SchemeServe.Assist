@@ -88,7 +88,7 @@ describe("POST /apps/assist/api/act", () => {
     expect(proposal.context.sources).toEqual([{ id: "source-1", ...SOURCE }]);
     expect(proposal.context.notRead).toEqual([]);
     expect(proposal.action.method).toEqual({ kind: "model", model: MODEL, task: "echo", durationMs: expect.any(Number) });
-    expect(proposal.action.evidence).toEqual([expect.objectContaining({ quote: "You said hello." })]);
+    expect(proposal.action.evidence).toEqual([{ kind: "model-reply", quote: "You said hello." }]);
     expect(proposal.action.issues).toEqual([]);
     expect(proposal.change).toEqual({ steps: [] });
     expect(proposal.result).toBeNull();

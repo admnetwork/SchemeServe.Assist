@@ -38,7 +38,7 @@ function echo(_url: string, init: RequestInit): Response {
     action: {
       method: { kind: "model", model: MODEL, task: "echo", durationMs: 1234 },
       coverage: [],
-      evidence: [{ state: "mapped", quote: `Echo: ${body.message}` }],
+      evidence: [{ kind: "model-reply", quote: `Echo: ${body.message}` }],
       questions: [],
       issues: [],
     },
@@ -82,6 +82,10 @@ function type(text: string) {
 async function sendMessage(text: string) {
   type(text);
   fireEvent.click(sendButton());
+}
+
+function historyName(): string {
+  return screen.getByRole("button", { name: /^History/ }).textContent!.trim();
 }
 
 function proposalPanel() {
@@ -170,6 +174,17 @@ describe("echo loop", () => {
     expect(conversation.getByText("Proposal 1 is ready.")).toBeTruthy();
     expect(conversation.getByRole("button", { name: "Proposal 1: 0 changes" })).toBeTruthy();
     expect(composer().value).toBe("");
+  });
+
+  it("counts the session proposals in the top bar", async () => {
+    await start();
+    expect(historyName()).toBe("History, 0 proposals");
+    await sendMessage("First");
+    await proposalPanel().findByRole("heading", { name: "Proposal 1: First" });
+    expect(historyName()).toBe("History, 1 proposal");
+    await sendMessage("Second");
+    await proposalPanel().findByRole("heading", { name: "Proposal 2: Second" });
+    expect(historyName()).toBe("History, 2 proposals");
   });
 
   it("selects a proposal from the link in its reply", async () => {

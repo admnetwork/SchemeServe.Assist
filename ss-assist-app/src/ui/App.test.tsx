@@ -3,7 +3,20 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fakeAccessToken, fakeFetch, header, json, tokenResponse, type FetchHandler } from "../../test/fake-fetch";
 import { SESSION_ENDED_MESSAGE } from "../client/cookie-session";
+import type { Proposal } from "../domain/proposal";
 import { App } from "./App";
+
+// Record the proposal count of each top bar render with a signed-in identity. The real TopBar still renders.
+const topBarCounts = vi.hoisted(() => [] as (number | undefined)[]);
+vi.mock("./TopBar", async (importOriginal) => {
+  const real = await importOriginal<typeof import("./TopBar")>();
+  return {
+    TopBar: (props: Parameters<typeof real.TopBar>[0]) => {
+      if (props.identity) topBarCounts.push(props.proposalCount);
+      return real.TopBar(props);
+    },
+  };
+});
 
 const SESSION_URL = "/apps/assist/api/session";
 const DEV = "https://api.dev.schemeserve.com";
@@ -278,6 +291,43 @@ describe("own login", () => {
     expect(await screen.findByRole("heading", { name: "Sign in" })).toBeTruthy();
     expect(screen.queryByText("Ada Lovelace")).toBeNull();
     expect((screen.getByLabelText("Password") as HTMLInputElement).value).toBe("");
+  });
+
+  it("shows History, 0 proposals at the first render after a new sign-in", async () => {
+    const proposal = (environment: Proposal["environment"]): Proposal => ({
+      id: "p-1",
+      title: "Echo",
+      environment,
+      accountId: "7",
+      context: { sources: [], notRead: [] },
+      action: {
+        method: { kind: "model", model: "m", task: "echo", durationMs: 1 },
+        coverage: [],
+        evidence: [{ kind: "model-reply", quote: "Echo" }],
+        questions: [],
+        issues: [],
+      },
+      change: { steps: [] },
+      result: null,
+    });
+    const api = ownRoutes(DEV, {
+      "/apps/assist/api/act": (_url, init) => json(200, proposal(JSON.parse(String(init.body)).environment ?? "dev")),
+    });
+    render(<App fetch={api.fetch} page={LOCAL_PAGE} />);
+    await fillSignIn();
+    fireEvent.click(screen.getByRole("button", { name: "Sign in to dev" }));
+    await screen.findByText("Ada Lovelace");
+    fireEvent.change(screen.getByLabelText("Message to Assist"), { target: { value: "Echo" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    expect(await screen.findByRole("button", { name: "History, 1 proposal" })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
+    await fillSignIn();
+    topBarCounts.length = 0;
+    fireEvent.click(screen.getByRole("button", { name: "Sign in to dev" }));
+    await screen.findByText("Ada Lovelace");
+    expect(topBarCounts[0]).toBe(0);
+    expect(screen.getByRole("button", { name: "History, 0 proposals" })).toBeTruthy();
   });
 
   it("writes nothing to browser storage or cookies", async () => {
