@@ -1,0 +1,41 @@
+// Core binds MasterAccountId with [Range(1, int.MaxValue)].
+// SchemeServe.BaseApi/Auth/Models/UserCredentials.cs:11-12
+const MAX_ID = 2147483647;
+
+export function isAccountId(value: unknown): value is number {
+  return typeof value === "number" && Number.isInteger(value) && value >= 1 && value <= MAX_ID;
+}
+
+// Read the claims of a token. The browser does not check the signature.
+// Core checks it on each call. In cookie mode, the Worker also checks it before it serves the page.
+export function claimsOf(token: string): Record<string, unknown> | undefined {
+  const parts = token.split(".");
+  if (parts.length !== 3) return undefined;
+  try {
+    const text = atob(parts[1].replace(/-/g, "+").replace(/_/g, "/"));
+    const bytes = Uint8Array.from(text, (char) => char.charCodeAt(0));
+    const claims: unknown = JSON.parse(new TextDecoder().decode(bytes));
+    return claims !== null && typeof claims === "object" ? (claims as Record<string, unknown>) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+// Core writes each id claim as a decimal string.
+// SchemeServe.BaseApi/Auth/Services/JwtTokenService.cs:496-498
+export function idClaim(claims: Record<string, unknown>, name: string): number | undefined {
+  const value = claims[name];
+  if (typeof value !== "string" || !/^[1-9][0-9]*$/.test(value)) return undefined;
+  const id = Number(value);
+  return isAccountId(id) ? id : undefined;
+}
+
+// The user id and the account id of a token, or undefined when either claim is missing or invalid.
+export function identityClaims(token: string): { userId: number; accountId: number } | undefined {
+  const claims = claimsOf(token);
+  if (claims === undefined) return undefined;
+  const userId = idClaim(claims, "UserId");
+  const accountId = idClaim(claims, "MasterAccountId");
+  if (userId === undefined || accountId === undefined) return undefined;
+  return { userId, accountId };
+}
