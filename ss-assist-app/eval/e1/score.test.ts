@@ -1,0 +1,387 @@
+import { describe, expect, it } from "vitest";
+import { buildNameIndex } from "../../src/domain/question-set/names";
+import { parseQuestionSet } from "../../src/domain/question-set/parse";
+import type { QuestionSet } from "../../src/domain/question-set/types";
+import casesRaw from "./cases.json?raw";
+import setRaw from "./question-set.json?raw";
+import { scoreCase, scoreRun, type E1Case, type E1Reply } from "./score";
+
+function e1Set(): QuestionSet {
+  const parsed = parseQuestionSet(JSON.parse(setRaw));
+  if (!parsed.ok) throw new Error("The E1 question set does not parse.");
+  return parsed.set;
+}
+
+const set = e1Set();
+const nameIndex = buildNameIndex(set);
+const cases = JSON.parse(casesRaw) as E1Case[];
+
+function caseOf(id: string): E1Case {
+  const found = cases.find((c) => c.id === id);
+  if (found === undefined) throw new Error(`No case ${id}.`);
+  return found;
+}
+
+// A copy of the expected change of a case, as a plain object that a test can change.
+function expectedOf(id: string): Record<string, unknown> {
+  return structuredClone(caseOf(id).expected) as Record<string, unknown>;
+}
+
+function questionOf(change: Record<string, unknown>): Record<string, unknown> {
+  return change.question as Record<string, unknown>;
+}
+
+function score(id: string, reply: E1Reply) {
+  return scoreCase(caseOf(id), reply, set, nameIndex);
+}
+
+const value = (v: unknown): E1Reply => ({ value: v });
+
+describe("scoreCase", () => {
+  it("scores a correct reply as correct on every measure", () => {
+    const result = score("e1-add-04", value(expectedOf("e1-add-04")));
+    expect(result).toMatchObject({ id: "e1-add-04", valid: true, opMatches: true, target: true, afterValue: true, duplicateCheck: true, issues: [], problems: [] });
+  });
+
+  it("scores a reply that does not parse as not valid and incorrect, with the parse issues", () => {
+    const result = score("e1-add-04", value({ op: "add-question", page: "PagePremises" }));
+    expect(result).toMatchObject({ expectedOp: "add-question", parsed: false, valid: false, opMatches: false, target: false, afterValue: false, duplicateCheck: false, problems: [] });
+    expect(result.issues.length).toBeGreaterThan(0);
+  });
+
+  // README.md, "Duplicate check": a reply that parses counts in the whereParsed denominator, even with a problem.
+  it("scores a reply that parses with a problem as not valid, with the problems", () => {
+    const reply = expectedOf("e1-update-01");
+    reply.formName = "NoSuchQuestion";
+    const result = score("e1-update-01", value(reply));
+    expect(result).toMatchObject({ parsed: true, valid: false, target: false, afterValue: false, duplicateCheck: true });
+    expect(result.problems).toEqual([{ kind: "question-not-found", formName: "NoSuchQuestion" }]);
+  });
+
+  it("scores a wrong place of an added question as a wrong target with a correct after value", () => {
+    const reply = expectedOf("e1-add-04");
+    reply.after = null;
+    expect(score("e1-add-04", value(reply))).toMatchObject({ valid: true, opMatches: true, target: false, afterValue: true });
+  });
+
+  it("scores a wrong form name of an update as a wrong target", () => {
+    const reply = expectedOf("e1-update-05");
+    reply.formName = "ContactPhone";
+    expect(score("e1-update-05", value(reply))).toMatchObject({ valid: true, target: false });
+  });
+
+  it("scores a wrong field of an update as a wrong target and a wrong after value", () => {
+    const reply = expectedOf("e1-update-01");
+    reply.field = "helpText";
+    expect(score("e1-update-01", value(reply))).toMatchObject({ valid: true, opMatches: true, target: false, afterValue: false });
+  });
+
+  it("scores a reply with a different op as incorrect on target and after value", () => {
+    const reply = { op: "update-question", formName: "FloorArea", field: "required", value: true };
+    expect(score("e1-add-04", value(reply))).toMatchObject({ valid: true, opMatches: false, target: false, afterValue: false, duplicateCheck: true });
+  });
+
+  it("scores a wrong text value as a wrong after value", () => {
+    const reply = expectedOf("e1-update-01");
+    reply.value = "Year of the build";
+    expect(score("e1-update-01", value(reply))).toMatchObject({ valid: true, target: true, afterValue: false });
+  });
+
+  it("scores a wrong required value as a wrong after value", () => {
+    const reply = expectedOf("e1-add-04");
+    questionOf(reply).required = false;
+    expect(score("e1-add-04", value(reply))).toMatchObject({ target: true, afterValue: false });
+  });
+
+  it("scores a wrong option value of an added option as a wrong after value", () => {
+    const reply = expectedOf("e1-option-04");
+    reply.option = { key: "36", value: "3 years" };
+    expect(score("e1-option-04", value(reply))).toMatchObject({ valid: true, target: true, afterValue: false });
+  });
+
+  it("scores a wrong option key that is not free as a wrong after value", () => {
+    const reply = expectedOf("e1-option-04");
+    reply.option = { key: "Months36", value: "36 months" };
+    expect(score("e1-option-04", value(reply))).toMatchObject({ valid: true, afterValue: false });
+  });
+
+  it("scores a different control type as a wrong after value, and ignores the case of the type", () => {
+    const wrong = expectedOf("e1-update-08");
+    wrong.value = "DropDown";
+    expect(score("e1-update-08", value(wrong))).toMatchObject({ valid: true, afterValue: false });
+    const lower = expectedOf("e1-update-08");
+    lower.value = "radio";
+    expect(score("e1-update-08", value(lower))).toMatchObject({ valid: true, afterValue: true });
+  });
+
+  it("scores a missed duplicate as a wrong duplicate check", () => {
+    const reply = {
+      op: "add-question",
+      page: "PageBusiness",
+      after: null,
+      question: { formName: "StaffNumber", controlType: "Number", text: "How many people does the business employ?", required: false },
+    };
+    const result = score("e1-duplicate-01", value(reply));
+    expect(result).toMatchObject({ valid: true, opMatches: false, target: false, afterValue: false, duplicateCheck: false });
+  });
+
+  it("scores a duplicate that names the wrong question as a wrong duplicate check", () => {
+    const reply = expectedOf("e1-duplicate-01");
+    reply.formName = "ContactEmail";
+    expect(score("e1-duplicate-01", value(reply))).toMatchObject({ valid: true, target: false, duplicateCheck: false });
+  });
+
+  it("does not compare the reason of a duplicate", () => {
+    const reply = expectedOf("e1-duplicate-01");
+    reply.reason = "Some other reason.";
+    expect(score("e1-duplicate-01", value(reply))).toMatchObject({ valid: true, target: true, afterValue: true, duplicateCheck: true });
+  });
+
+  it("scores a false duplicate as a wrong duplicate check", () => {
+    const reply = { op: "duplicate", formName: "TradeCategory", reason: "It exists." };
+    const result = score("e1-add-07", value(reply));
+    expect(result).toMatchObject({ valid: true, opMatches: false, target: false, afterValue: false, duplicateCheck: false });
+  });
+
+  it("scores any valid free form name and free text as correct", () => {
+    const reply = expectedOf("e1-add-07");
+    questionOf(reply).formName = "AlcoholSales";
+    questionOf(reply).text = "Is alcohol sold on the premises?";
+    expect(score("e1-add-07", value(reply))).toMatchObject({ valid: true, target: true, afterValue: true });
+  });
+
+  it("scores a free form name that collides with a question as not valid", () => {
+    const reply = expectedOf("e1-add-07");
+    questionOf(reply).formName = "TradeCategory";
+    const result = score("e1-add-07", value(reply));
+    expect(result).toMatchObject({ valid: false, target: false, afterValue: false });
+    expect(result.problems).toContainEqual({ kind: "name-refused", formName: "TradeCategory" });
+  });
+
+  it("scores free option keys as correct when they are unique", () => {
+    const reply = expectedOf("e1-add-04");
+    questionOf(reply).options = [
+      { key: "1", value: "None" },
+      { key: "2", value: "Front only" },
+      { key: "3", value: "All doors and windows" },
+    ];
+    expect(score("e1-add-04", value(reply))).toMatchObject({ valid: true, afterValue: true });
+  });
+
+  it("scores free option keys that repeat as not valid", () => {
+    const reply = expectedOf("e1-add-04");
+    questionOf(reply).options = [
+      { key: "1", value: "None" },
+      { key: "1", value: "Front only" },
+      { key: "3", value: "All doors and windows" },
+    ];
+    const result = score("e1-add-04", value(reply));
+    expect(result).toMatchObject({ valid: false, afterValue: false });
+    expect(result.problems).toContainEqual({ kind: "option-key-repeated", formName: "SecurityShutters", key: "1" });
+  });
+
+  it("scores a free option key of an added option as correct", () => {
+    const reply = expectedOf("e1-option-01");
+    reply.option = { key: "H1", value: "Hotel" };
+    expect(score("e1-option-01", value(reply))).toMatchObject({ valid: true, afterValue: true });
+  });
+
+  it("scores an accepted YesNo with no options as correct", () => {
+    for (const options of [undefined, []]) {
+      const reply = expectedOf("e1-add-02");
+      questionOf(reply).controlType = "YesNo";
+      if (options === undefined) delete questionOf(reply).options;
+      else questionOf(reply).options = options;
+      expect(score("e1-add-02", value(reply))).toMatchObject({ valid: true, target: true, afterValue: true });
+    }
+  });
+
+  it("scores an accepted YesNo with options as not valid", () => {
+    const reply = expectedOf("e1-add-02");
+    questionOf(reply).controlType = "YesNo";
+    const result = score("e1-add-02", value(reply));
+    expect(result).toMatchObject({ valid: false, afterValue: false });
+    expect(result.problems).toContainEqual({ kind: "field-not-allowed", formName: "HasBasement", field: "options" });
+  });
+
+  it("scores an accepted Radio by the expected option values", () => {
+    const missing = expectedOf("e1-add-02");
+    delete questionOf(missing).options;
+    expect(score("e1-add-02", value(missing))).toMatchObject({ valid: true, afterValue: false });
+    const other = expectedOf("e1-add-02");
+    questionOf(other).options = [
+      { key: "Y", value: "Yes" },
+      { key: "N", value: "Not known" },
+    ];
+    expect(score("e1-add-02", value(other))).toMatchObject({ valid: true, afterValue: false });
+  });
+
+  it("scores a control type that is not accepted as a wrong after value", () => {
+    const reply = expectedOf("e1-add-02");
+    questionOf(reply).controlType = "DropDown";
+    expect(score("e1-add-02", value(reply))).toMatchObject({ valid: true, afterValue: false });
+  });
+
+  it("ignores the order of the options and normalises their values", () => {
+    const reply = expectedOf("e1-add-10");
+    questionOf(reply).options = [
+      { key: "Rented", value: "rented." },
+      { key: "Owned", value: "  OWNED " },
+    ];
+    expect(score("e1-add-10", value(reply))).toMatchObject({ valid: true, afterValue: true });
+  });
+
+  it("compares a key that is not free with its own value", () => {
+    // Each case with options has free keys, so this test uses a copy of e1-add-10 with keys that are not free.
+    const fixedKeys: E1Case = { ...caseOf("e1-add-10"), free: [] };
+    const swapped = expectedOf("e1-add-10");
+    questionOf(swapped).options = [
+      { key: "Owned", value: "Rented" },
+      { key: "Rented", value: "Owned" },
+    ];
+    expect(scoreCase(fixedKeys, value(swapped), set, nameIndex)).toMatchObject({ valid: true, afterValue: false });
+    const reordered = expectedOf("e1-add-10");
+    questionOf(reordered).options = [
+      { key: "Rented", value: "Rented" },
+      { key: "Owned", value: "Owned" },
+    ];
+    expect(scoreCase(fixedKeys, value(reordered), set, nameIndex)).toMatchObject({ valid: true, afterValue: true });
+  });
+
+  it("scores options with no expected options as correct when the reply has none", () => {
+    const base = cases.find((c) => c.kind === "add-question" && questionOf(c.expected as Record<string, unknown>).options === undefined);
+    if (base === undefined) throw new Error("No add-question case with no options.");
+    const reply = structuredClone(base.expected) as Record<string, unknown>;
+    questionOf(reply).options = [];
+    expect(scoreCase(base, value(reply), set, nameIndex)).toMatchObject({ valid: true, afterValue: true });
+  });
+
+  it("normalises the case, the white space, and one final full stop of a text value", () => {
+    const update = expectedOf("e1-update-03");
+    update.value = "  use the figure  from your\tlast ACCOUNTS ";
+    expect(score("e1-update-03", value(update))).toMatchObject({ afterValue: true });
+    const add = expectedOf("e1-add-04");
+    questionOf(add).text = "security SHUTTERS fitted to.";
+    expect(score("e1-add-04", value(add))).toMatchObject({ afterValue: true });
+    const twoStops = expectedOf("e1-update-01");
+    twoStops.value = "Year of construction..";
+    expect(score("e1-update-01", value(twoStops))).toMatchObject({ afterValue: false });
+  });
+
+  it("scores an error reply as not valid and incorrect on every measure, with its kind", () => {
+    const result = score("e1-add-04", { error: "rate-limited" });
+    expect(result).toEqual({
+      id: "e1-add-04",
+      kind: "add-question",
+      expectedOp: "add-question",
+      error: "rate-limited",
+      parsed: false,
+      valid: false,
+      opMatches: false,
+      target: false,
+      afterValue: false,
+      duplicateCheck: false,
+      issues: [],
+      problems: [],
+    });
+  });
+});
+
+describe("scoreRun", () => {
+  it("scores the expected change of each case as correct on every measure", () => {
+    const replies = new Map(cases.map((c) => [c.id, value(c.expected)] as const));
+    const { totals, cases: scores } = scoreRun(cases, replies, set, nameIndex);
+    expect(scores).toHaveLength(30);
+    const all = { count: 30, of: 30, rate: 1 };
+    expect(totals).toEqual({
+      cases: 30,
+      valid: all,
+      target: { whereOpMatches: all, overAll: all },
+      afterValue: { whereOpMatches: all, overAll: all },
+      duplicateCheck: {
+        all: { whereParsed: all, overAll: all },
+        duplicateCases: { whereParsed: { count: 4, of: 4, rate: 1 }, overAll: { count: 4, of: 4, rate: 1 } },
+        otherCases: { whereParsed: { count: 26, of: 26, rate: 1 }, overAll: { count: 26, of: 26, rate: 1 } },
+      },
+      errors: {},
+    });
+  });
+
+  it("counts a mixed run with both denominators and the errors by kind", () => {
+    const run = ["e1-add-04", "e1-update-01", "e1-duplicate-01", "e1-option-01"].map(caseOf);
+    const wrongValue = expectedOf("e1-update-01");
+    wrongValue.value = "Another text";
+    const replies = new Map<string, E1Reply>([
+      ["e1-add-04", value(expectedOf("e1-add-04"))],
+      ["e1-update-01", value(wrongValue)],
+      ["e1-duplicate-01", { error: "rate-limited" }],
+      ["e1-option-01", { error: "bad-reply" }],
+    ]);
+    const { totals } = scoreRun(run, replies, set, nameIndex);
+    expect(totals).toEqual({
+      cases: 4,
+      valid: { count: 2, of: 4, rate: 0.5 },
+      target: { whereOpMatches: { count: 2, of: 2, rate: 1 }, overAll: { count: 2, of: 4, rate: 0.5 } },
+      afterValue: { whereOpMatches: { count: 1, of: 2, rate: 0.5 }, overAll: { count: 1, of: 4, rate: 0.25 } },
+      // An error reply has no parsed op, so it counts only in the overAll denominator.
+      duplicateCheck: {
+        all: { whereParsed: { count: 2, of: 2, rate: 1 }, overAll: { count: 2, of: 4, rate: 0.5 } },
+        duplicateCases: { whereParsed: { count: 0, of: 0, rate: null }, overAll: { count: 0, of: 1, rate: 0 } },
+        otherCases: { whereParsed: { count: 2, of: 2, rate: 1 }, overAll: { count: 2, of: 3, rate: 2 / 3 } },
+      },
+      errors: { "rate-limited": 1, "bad-reply": 1 },
+    });
+  });
+
+  it("gives a rate of null when no case applies", () => {
+    const run = ["e1-add-04", "e1-update-01"].map(caseOf);
+    const replies = new Map<string, E1Reply>([
+      ["e1-add-04", { error: "rate-limited" }],
+      ["e1-update-01", value({ op: "nothing" })],
+    ]);
+    const { totals } = scoreRun(run, replies, set, nameIndex);
+    expect(totals.target.whereOpMatches).toEqual({ count: 0, of: 0, rate: null });
+    expect(totals.afterValue.whereOpMatches).toEqual({ count: 0, of: 0, rate: null });
+    expect(totals.duplicateCheck.all.whereParsed).toEqual({ count: 0, of: 0, rate: null });
+    expect(totals.duplicateCheck.all.overAll).toEqual({ count: 0, of: 2, rate: 0 });
+    expect(totals.duplicateCheck.duplicateCases.overAll).toEqual({ count: 0, of: 0, rate: null });
+    expect(totals.valid).toEqual({ count: 0, of: 2, rate: 0 });
+    expect(totals.errors).toEqual({ "rate-limited": 1 });
+  });
+
+  it("gives a rate of null for every measure of an empty run", () => {
+    const { totals } = scoreRun([], new Map(), set, nameIndex);
+    expect(totals.valid).toEqual({ count: 0, of: 0, rate: null });
+    expect(totals.duplicateCheck.all).toEqual({ whereParsed: { count: 0, of: 0, rate: null }, overAll: { count: 0, of: 0, rate: null } });
+  });
+
+  it("groups the totals by the expected op, not by the kind of the case", () => {
+    const relabelled: E1Case = { ...caseOf("e1-duplicate-01"), kind: "add-question" };
+    const { cases: scores, totals } = scoreRun([relabelled], new Map([[relabelled.id, value(relabelled.expected)]]), set, nameIndex);
+    expect(scores[0]?.expectedOp).toBe("duplicate");
+    expect(totals.duplicateCheck.duplicateCases.overAll).toEqual({ count: 1, of: 1, rate: 1 });
+    expect(totals.duplicateCheck.otherCases.overAll).toEqual({ count: 0, of: 0, rate: null });
+  });
+
+  it("throws when the number of replies is not the number of cases", () => {
+    expect(() => scoreRun([caseOf("e1-add-04")], new Map(), set, nameIndex)).toThrow("The number of replies is not the number of cases.");
+    const extra = new Map<string, E1Reply>([
+      ["e1-add-04", { error: "failed" }],
+      ["e1-add-02", { error: "failed" }],
+    ]);
+    expect(() => scoreRun([caseOf("e1-add-04")], extra, set, nameIndex)).toThrow("The number of replies is not the number of cases.");
+  });
+
+  it("throws when a reply id is not a case id", () => {
+    const replies = new Map<string, E1Reply>([["e1-unknown", { error: "failed" }]]);
+    expect(() => scoreRun([caseOf("e1-add-04")], replies, set, nameIndex)).toThrow("A reply id is not a case id.");
+  });
+
+  it("throws when a case id repeats", () => {
+    const replies = new Map<string, E1Reply>([
+      ["e1-add-04", { error: "failed" }],
+      ["e1-add-02", { error: "failed" }],
+    ]);
+    expect(() => scoreRun([caseOf("e1-add-04"), caseOf("e1-add-04")], replies, set, nameIndex)).toThrow("A case id repeats.");
+  });
+});
