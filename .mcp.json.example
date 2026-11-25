@@ -1,0 +1,9 @@
+{
+  "_comment": "No MCP servers are active by default in this template. Rename this file to .mcp.json and add servers this project actually uses. Example (Figma's remote MCP server) shown below, disabled — delete the leading underscore-prefixed key and the example block if unused, or replace it with a real one.",
+  "mcpServers": {
+    "_example-figma": {
+      "type": "http",
+      "url": "https://mcp.figma.com/mcp"
+    }
+  }
+}

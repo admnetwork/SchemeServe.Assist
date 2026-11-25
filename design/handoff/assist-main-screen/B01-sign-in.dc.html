@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>SchemeServe Assist: Sign-in panel</title>
+<script src="./_runtime/react.js"></script>
+<script src="./_runtime/react-dom.js"></script>
+<script src="./_runtime/support.js"></script>
+<link rel="stylesheet" href="ds/schemeserve/styles.css">
+<link rel="stylesheet" href="ds/schemeserve/colors_and_type.css">
+<script src="ds/schemeserve/_ds_bundle.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;700&amp;family=Inter:wght@400;500;600;700&amp;family=Roboto+Mono:wght@400;500;700&amp;display=swap">
+<style>
+body{margin:0}
+a{color:#5427AA}a:hover{color:#3F1E80}
+button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible{outline:2px solid #6A35D0;outline-offset:2px;box-shadow:0 0 0 4px #FFFFFF}
+input::placeholder,textarea::placeholder{color:#707070;opacity:1}
+@font-face{font-family:"Font Awesome 6 Free";font-style:normal;font-weight:900;src:url(./assets/9d5d2aa425c5a71c3801bd816097a213.woff2) format("woff2")}
+.fa-solid,.fa-light{font-family:"Font Awesome 6 Free";font-weight:900;font-style:normal;line-height:1;display:inline-block}
+.fa-check:before{content:"\f00c"}.fa-exclamation:before{content:"\21"}.fa-xmark:before{content:"\f00d"}.fa-info:before{content:"\f129"}
+</style>
+</helmet>
+<div style="width: 960px; height: 720px; box-sizing: border-box; display: flex; flex-direction: column; background: var(--ss-bg-muted); color: var(--ss-fg); font-family: var(--ss-font-sans); font-size: 13px; line-height: 1.400">
+<header style="display: flex; align-items: center; gap: 14px; height: 56px; padding: 0 20px; background: var(--ss-neutral-950); color: #fff"><img src="ds/schemeserve/assets/logo-icon.png" alt="" style="height: 26px; width: auto"><span style="font: 700 16px/1.300 var(--ss-font-sans)">SchemeServe Assist</span><span style="flex: 1"></span><span style="font-size: 12px; color: var(--ss-neutral-200)">Not signed in</span></header>
+<div style="flex: 1; display: flex; align-items: center; justify-content: center; gap: 30px; padding: 30px">
+<div style="width: 380px; box-sizing: border-box; display: flex; flex-direction: column; gap: 14px; padding: 25px; border: 1px solid var(--ss-border); border-radius: 10px; background: var(--ss-bg)">
+<h1 style="margin: 0; font: 700 20px/1.300 var(--ss-font-sans); color: var(--ss-fg-strong)">Sign in</h1>
+<div style="display: flex; flex-direction: column; gap: 5px"><span style="font-size: 12px; font-weight: 700; color: var(--ss-fg-strong)">Environment</span><div style="display: flex; gap: 6px"><button type="button" aria-pressed="false" style="flex: 1; display: inline-flex; justify-content: center; padding: 8px 4px; border: 1px solid var(--ss-border); border-radius: 5px; background: var(--ss-bg); cursor: pointer"><span style="display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 5px; background: var(--ss-tag-dark-blue); color: #1B2C8A; font-family: var(--ss-font-mono); font-size: 11px; font-weight: 700; line-height: 1.500; white-space: nowrap">DEV</span></button><button type="button" aria-pressed="true" style="flex: 1; display: inline-flex; justify-content: center; padding: 8px 4px; border: 2px solid var(--ss-primary-500); border-radius: 5px; background: var(--ss-bg); cursor: pointer"><span style="display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 5px; background: var(--ss-tag-purple); color: var(--ss-primary-700); font-family: var(--ss-font-mono); font-size: 11px; font-weight: 700; line-height: 1.500; white-space: nowrap">LABS</span></button><button type="button" aria-pressed="false" style="flex: 1; display: inline-flex; justify-content: center; padding: 8px 4px; border: 1px solid var(--ss-border); border-radius: 5px; background: var(--ss-bg); cursor: pointer"><span style="display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 5px; background: var(--ss-tag-amber); color: #8A5500; font-family: var(--ss-font-mono); font-size: 11px; font-weight: 700; line-height: 1.500; white-space: nowrap">BETA</span></button><button type="button" aria-pressed="false" style="flex: 1; display: inline-flex; justify-content: center; padding: 8px 4px; border: 1px solid var(--ss-border); border-radius: 5px; background: var(--ss-bg); cursor: pointer"><span style="display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 5px; background: #FCE5E5; color: #8A1B1B; font-family: var(--ss-font-mono); font-size: 11px; font-weight: 700; line-height: 1.500; white-space: nowrap">LIVE</span></button></div><span style="font-size: 11px; color: var(--ss-neutral-600)">Live is read only. Assist can read and answer there, not write.</span></div>
+<label style="display: flex; flex-direction: column; gap: 5px; font-size: 12px; font-weight: 700; color: var(--ss-fg-strong)">User name<input type="text" value="priya.nair@example.com" style="height: 38px; padding: 0 10px; border: 1px solid var(--ss-border); border-radius: 5px; background: var(--ss-bg); color: var(--ss-fg-strong); font-family: var(--ss-font-sans); font-size: 14px"></label><label style="display: flex; flex-direction: column; gap: 5px; font-size: 12px; font-weight: 700; color: var(--ss-fg-strong)">Password<input type="password" value="synthetic-pass" style="height: 38px; padding: 0 10px; border: 1px solid var(--ss-border); border-radius: 5px; background: var(--ss-bg); color: var(--ss-fg-strong); font-family: var(--ss-font-sans); font-size: 14px"></label><label style="display: flex; flex-direction: column; gap: 5px; font-size: 12px; font-weight: 700; color: var(--ss-fg-strong)">Account id<input type="text" value="4471" style="height: 38px; padding: 0 10px; border: 1px solid var(--ss-border); border-radius: 5px; background: var(--ss-bg); color: var(--ss-fg-strong); font-family: var(--ss-font-mono); font-size: 14px"></label>
+<div><x-import component-from-global-scope="SchemeServeDesignSystem_fdb960.Button" kind="primary" size="md">Sign in to labs</x-import></div></div>
+<div style="width: 300px; display: flex; flex-direction: column; gap: 10px"><div style="font-size: 14px; font-weight: 700; color: var(--ss-fg-strong)">Two ways in</div>
+<div style="font-size: 13px; color: var(--ss-fg)"><span style="font-weight: 700; color: var(--ss-fg-strong)">Under a SchemeServe address</span> you are signed in already. This panel is skipped and the screen opens on the workspace, with the environment of that address.</div>
+<div style="font-size: 13px; color: var(--ss-fg)"><span style="font-weight: 700; color: var(--ss-fg-strong)">Anywhere else</span> this panel asks for the environment, user name, password and account id. The environment you pick becomes the tag in the top bar.</div></div></div></div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":960,"height":720}}'>
+class Component extends DCLogic {
+renderVals() {
+return {};
+}
+}
+</script>
+</body>
+</html>

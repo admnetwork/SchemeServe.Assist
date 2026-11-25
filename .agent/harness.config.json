@@ -1,0 +1,15 @@
+{
+  "harnessVersion": "0.1.0",
+  "generatedAt": "2026-11-25",
+  "templateOrigin": "git@github.com:admnetwork/claude-code-harness-template.git",
+  "adapters": {
+    "ticketTracker": "none",
+    "buildScaffolding": "none",
+    "gitWorkflow": "plain"
+  },
+  "optionalSkills": {
+    "graphify": false,
+    "apiSpecFetch": false
+  },
+  "blockedCliTools": []
+}

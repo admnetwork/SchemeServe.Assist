@@ -1,0 +1,4 @@
+/* SchemeServe Design System — entry stylesheet.
+   Consumers link this one file; it pulls in the token + type foundations.
+   (Component-level CSS lives with each UI kit, e.g. ui_kits/back-office/kit.css.) */
+@import url("colors_and_type.css");

@@ -1,0 +1,248 @@
+/* ──────────────────────────────────────────────────────────────────
+   SchemeServe Design System — Foundations
+   Source: SchemeServe Design System.fig (Foundations frame)
+   Brand: SchemeServe (insurance scheme management platform)
+   ────────────────────────────────────────────────────────────────── */
+
+/* ---------- Fonts ----------
+   Primary UI typeface: Graphik (Commercial Type) — local .ttf files in fonts/.
+   Display typeface (page titles): DM Sans (Google Fonts).
+   Monospace: Roboto Mono (Google Fonts).
+   Icons: Font Awesome 6 Pro (via Kit/CDN; Free fallback is Font Awesome 6 Free).
+
+   Local Graphik weights wired below: 200, 300, 500, 700, 900 (each + italic).
+   Note: the brand kit does NOT ship Graphik Regular (400) or Semibold (600);
+   Inter is used as the next-fallback at those weights. */
+
+@import url("https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;700&family=Inter:wght@400;500;600;700&family=Roboto+Mono:wght@400;700&display=swap");
+
+/* Resolve fonts/ relative to this file regardless of where it's imported from. */
+@font-face { font-family: "Graphik"; font-style: normal; font-weight: 200; font-display: swap;
+  src: url("fonts/Graphik-Extralight.ttf") format("truetype"); }
+@font-face { font-family: "Graphik"; font-style: italic; font-weight: 200; font-display: swap;
+  src: url("fonts/Graphik-ExtralightItalic.ttf") format("truetype"); }
+@font-face { font-family: "Graphik"; font-style: normal; font-weight: 300; font-display: swap;
+  src: url("fonts/Graphik-Light.ttf") format("truetype"); }
+@font-face { font-family: "Graphik"; font-style: italic; font-weight: 300; font-display: swap;
+  src: url("fonts/Graphik-LightItalic.ttf") format("truetype"); }
+@font-face { font-family: "Graphik"; font-style: normal; font-weight: 500; font-display: swap;
+  src: url("fonts/Graphik-Medium.ttf") format("truetype"); }
+@font-face { font-family: "Graphik"; font-style: italic; font-weight: 500; font-display: swap;
+  src: url("fonts/Graphik-MediumItalic.ttf") format("truetype"); }
+@font-face { font-family: "Graphik"; font-style: normal; font-weight: 700; font-display: swap;
+  src: url("fonts/Graphik-Bold.ttf") format("truetype"); }
+@font-face { font-family: "Graphik"; font-style: italic; font-weight: 700; font-display: swap;
+  src: url("fonts/Graphik-BoldItalic.ttf") format("truetype"); }
+@font-face { font-family: "Graphik"; font-style: normal; font-weight: 900; font-display: swap;
+  src: url("fonts/Graphik-Black.ttf") format("truetype"); }
+@font-face { font-family: "Graphik"; font-style: italic; font-weight: 900; font-display: swap;
+  src: url("fonts/Graphik-BlackItalic.ttf") format("truetype"); }
+
+:root {
+  /* Type stacks — Graphik first, Inter substitute on Google Fonts */
+  --ss-font-sans:    "Graphik", "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  --ss-font-display: "DM Sans", "Inter", -apple-system, BlinkMacSystemFont, sans-serif;
+  --ss-font-mono:    "Roboto Mono", "SF Mono", Menlo, Consolas, monospace;
+  /* No @font-face by design: the licensed Pro webfont is loaded by the consuming
+     app (Kit/CDN). Until then the Free fallback renders. */
+  --ss-font-icon:    "Font Awesome 6 Pro", "Font Awesome 6 Free";
+
+  /* ───────── Color tokens (from Figma Foundations frame) ───────── */
+
+  /* Primary — SchemeServe purple. Configurable per client; this is default. */
+  --ss-primary-10:  #FCFBFE;   /* 261 62 99 */
+  --ss-primary-25:  #F6F3FC;   /* 261 62 97 */
+  --ss-primary-100: #E4DAF6;   /* 261 62 91 */
+  --ss-primary-200: #C2ACEC;   /* 261 62 80 */
+  --ss-primary-300: #A687E3;   /* 261 62 71 */
+  --ss-primary-400: #885ED9;   /* 261 62 61 */
+  --ss-primary-500: #6A35D0;   /* 261 62 51 — Base */
+  --ss-primary-600: #5427AA;   /* 261 62 41 */
+  --ss-primary-700: #3F1E80;   /* 261 62 31 */
+  --ss-primary-800: #2B1457;   /* 261 62 21 */
+  --ss-primary-900: #140A29;   /* 261 62 10 */
+  --ss-primary: var(--ss-primary-500);
+
+  /* Neutral — used across the interface regardless of brand colour */
+  --ss-neutral-50:   #F7F7F7;
+  --ss-neutral-100:  #EDEDED;
+  --ss-neutral-200:  #DEDEDE;
+  --ss-neutral-300:  #CBCBCB;
+  --ss-neutral-400:  #858585;
+  --ss-neutral-500:  #707070;
+  --ss-neutral-600:  #696969;
+  --ss-neutral-700:  #434343;   /* Base — primary text colour */
+  --ss-neutral-800:  #282729;
+  --ss-neutral-900:  #201F21;
+  --ss-neutral-950:  #1C1B1D;
+  --ss-black:        #000000;
+  --ss-white:        #FFFFFF;
+
+  /* Backgrounds & near-white surfaces seen in product */
+  --ss-bg:           #FFFFFF;
+  --ss-bg-subtle:    #FBFBFB;
+  --ss-bg-muted:     #F7F7F7;
+  --ss-border:       #DEDEDE;        /* default container border */
+  --ss-border-soft:  #EEEEEE;        /* table cell, divider */
+  --ss-border-strong:#CBCBCB;        /* container border (80%) */
+
+  /* Semantic — alert colours (used regardless of brand colour) */
+  /* Success (green) */
+  --ss-success-50:   #F3FBF4;
+  --ss-success-100:  #E3F7E6;
+  --ss-success-200:  #D0F1D4;
+  --ss-success-400:  #ADDCB3;
+  --ss-success-500:  #32A742;        /* Base */
+  --ss-success-600:  #267D32;
+  --ss-success: var(--ss-success-500);
+
+  /* Warning (amber) */
+  --ss-warning-50:   #FEF9F0;
+  --ss-warning-100:  #FEF0DD;
+  --ss-warning-200:  #FDE8C9;
+  --ss-warning-400:  #FBD69D;
+  --ss-warning-500:  #F7AC3B;
+  --ss-warning-600:  #F5970A;        /* Base */
+  --ss-warning: var(--ss-warning-600);
+
+  /* Danger (red) */
+  --ss-danger-500:   #DC2929;        /* Base — used for delete / error border */
+  --ss-danger:       var(--ss-danger-500);
+
+  /* Tag pastel fills (subtle, used behind tag text) */
+  --ss-tag-green:     #E4F6E6;
+  --ss-tag-blue:      #D9F7F5;
+  --ss-tag-dark-blue: #D9E0F7;
+  --ss-tag-purple:    #EAE2F8;
+  --ss-tag-amber:     #FDEED8;
+  --ss-tag-neutral:   #E1E1E1;       /* default badge fill */
+
+  /* ───────── Semantic foreground / surface tokens ───────── */
+  --ss-fg:           var(--ss-neutral-700);   /* default body text — #434343 */
+  --ss-fg-strong:    var(--ss-neutral-950);   /* near-black for headings */
+  --ss-fg-muted:     var(--ss-neutral-400);   /* helper text */
+  --ss-fg-on-primary:#FFFFFF;
+  --ss-fg-on-dark:   #FFFFFF;
+  --ss-link:         var(--ss-primary-500);
+
+  /* Dark surfaces (back-office dark mode + page-title bars) */
+  --ss-surface-dark:        #1C1B1D;   /* app background, dark mode */
+  --ss-surface-dark-elev-1: #201F21;
+  --ss-surface-dark-elev-2: #282729;   /* cards/inputs in dark mode */
+  --ss-surface-dark-border: #434343;
+  --ss-title-bar-bg:        #242424;   /* foundation page-title banner */
+
+  /* ───────── Radii (Figma "Borders & Shadows") ───────── */
+  --ss-radius-sm:     5px;     /* small — inputs, buttons */
+  --ss-radius-md:     10px;    /* medium — small cards */
+  --ss-radius-lg:     25px;    /* large — pills */
+  --ss-radius-xl:     30px;    /* extra large — section cards */
+  --ss-radius-pill:   999px;   /* fully rounded — badges */
+
+  /* ───────── Shadows (Figma "Shadows & elevation (working)") ───────── */
+  /* All shadows: X 0, B 8, Y 1, Spread 0 — opacities step from low to high. */
+  --ss-shadow-1:  0px 1px 8px 0px rgba(0, 0, 0, 0.08);
+  --ss-shadow-2:  0px 1px 8px 0px rgba(0, 0, 0, 0.12);
+  --ss-shadow-3:  0px 1px 8px 0px rgba(0, 0, 0, 0.16);
+  --ss-shadow-4:  0px 1px 8px 0px rgba(0, 0, 0, 0.20);
+  /* Legacy (deeper) shadow scale used in the older Figma frames */
+  --ss-shadow-legacy-1: 0px 4px 15px 0px rgba(0, 0, 0, 0.08);
+  --ss-shadow-legacy-2: 0px 4px 15px 0px rgba(0, 0, 0, 0.12);
+  --ss-shadow-legacy-3: 0px 4px 15px 0px rgba(0, 0, 0, 0.16);
+  --ss-shadow-legacy-4: 0px 4px 15px 0px rgba(0, 0, 0, 0.24);
+  /* Alert card lift — used on toast/alert bars */
+  --ss-shadow-alert:    0px 0px 10px 0px rgba(0, 0, 0, 0.16);
+
+  /* ───────── Spacing (5pt grid: 5–50px) ───────── */
+  --ss-space-1:  5px;
+  --ss-space-2:  10px;
+  --ss-space-3:  15px;
+  --ss-space-4:  20px;
+  --ss-space-5:  25px;
+  --ss-space-6:  30px;
+  --ss-space-7:  35px;
+  --ss-space-8:  40px;
+  --ss-space-9:  45px;
+  --ss-space-10: 50px;
+
+  /* ───────── Type scale ─────────
+     Headings use DM Sans (page titles) AND Graphik (in-product H1–H6).
+     The Figma calls H1–H6 "all Semibold (600)". Page titles (top of dashboards
+     etc) are DM Sans Bold 64px white-on-dark. */
+  --ss-type-page-title-size:    64px;
+  --ss-type-page-title-weight:  700;
+  --ss-type-section-size:       30px;     /* "Section Header" — DM Sans 500 */
+  --ss-type-section-weight:     500;
+
+  /* In-product heading scale (Graphik, weight 600 / Semibold) */
+  --ss-type-h1: 600 26px/1.3   var(--ss-font-sans);
+  --ss-type-h2: 600 24px/1.3   var(--ss-font-sans);
+  --ss-type-h3: 600 22px/1.3   var(--ss-font-sans);
+  --ss-type-h4: 600 20px/1.3   var(--ss-font-sans);
+  --ss-type-h5: 600 19px/1.3   var(--ss-font-sans);
+  --ss-type-h6: 600 18px/1.3   var(--ss-font-sans);
+
+  /* Paragraph / body scale (Graphik) */
+  --ss-type-body-lg-bold:      700 16px/1.5  var(--ss-font-sans);
+  --ss-type-body-md:           400 14px/1.4  var(--ss-font-sans);
+  --ss-type-body-md-medium:    500 14px/1.4  var(--ss-font-sans);
+  --ss-type-body-md-semibold:  600 14px/1.4  var(--ss-font-sans);
+  --ss-type-body-md-bold:      700 14px/1.4  var(--ss-font-sans);
+  --ss-type-body-sm:           400 12px/1.5  var(--ss-font-sans);
+  --ss-type-body-sm-medium:    500 12px/1.5  var(--ss-font-sans);
+  --ss-type-body-sm-bold:      700 12px/1.5  var(--ss-font-sans);
+  --ss-type-body-xs:           400 10px/1.2  var(--ss-font-sans);
+  --ss-type-body-xs-medium:    500 10px/1.2  var(--ss-font-sans);
+
+  /* Line-height ratios documented in Foundations:
+     Desktop = 1.4 × font-size · Tablet = 1.3 × · Mobile = 1.2 × */
+  --ss-leading-desktop: 1.4;
+  --ss-leading-tablet:  1.3;
+  --ss-leading-mobile:  1.2;
+
+  /* Letter-spacing — Graphik UI text uses subtle tightening */
+  --ss-tracking-tight: -0.16px;
+
+  /* ───────── Motion ─────────
+     SchemeServe is a dense, table-heavy product. Animation is restrained:
+     150–200ms ease for state changes, no page-level transitions. */
+  --ss-duration-fast: 120ms; /* @kind other */
+  --ss-duration:      180ms; /* @kind other */
+  --ss-easing:        cubic-bezier(0.4, 0, 0.2, 1); /* @kind other */
+}
+
+/* ---------- Element-level defaults ---------- */
+html, body {
+  font: var(--ss-type-body-md);
+  color: var(--ss-fg);
+  background: var(--ss-bg);
+  -webkit-font-smoothing: antialiased;
+}
+
+h1 { font: var(--ss-type-h1); color: var(--ss-fg-strong); margin: 0; }
+h2 { font: var(--ss-type-h2); color: var(--ss-fg-strong); margin: 0; }
+h3 { font: var(--ss-type-h3); color: var(--ss-fg-strong); margin: 0; }
+h4 { font: var(--ss-type-h4); color: var(--ss-fg-strong); margin: 0; }
+h5 { font: var(--ss-type-h5); color: var(--ss-fg-strong); margin: 0; }
+h6 { font: var(--ss-type-h6); color: var(--ss-fg-strong); margin: 0; }
+
+p { font: var(--ss-type-body-md); margin: 0 0 var(--ss-space-2); color: var(--ss-fg); }
+small { font: var(--ss-type-body-sm); color: var(--ss-fg-muted); }
+code, pre { font-family: var(--ss-font-mono); }
+a { color: var(--ss-link); text-decoration: underline; }
+
+/* Page title (dark banner, DM Sans, used as page header in the back office) */
+.ss-page-title {
+  font-family: var(--ss-font-display);
+  font-weight: var(--ss-type-page-title-weight);
+  font-size:   var(--ss-type-page-title-size);
+  line-height: 1.5;
+  color: var(--ss-white);
+}
+.ss-section-header {
+  font-family: var(--ss-font-display);
+  font-weight: var(--ss-type-section-weight);
+  font-size:   var(--ss-type-section-size);
+  line-height: 1.27;
+  color: rgba(0, 0, 0, 0.8956);   /* exact value used in Foundations */
+}

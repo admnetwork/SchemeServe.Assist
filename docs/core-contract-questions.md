@@ -1,0 +1,172 @@
+---
+type: Reference
+title: Core Contract Questions
+description: SchemeServe API contract questions that the experiment could only probe or guess, now answerable from the SchemeServe.Core source, grouped by the slice that needs them.
+tags: [api, reference]
+timestamp: 2026-11-25T00:00:00Z
+---
+
+# Core Contract Questions
+
+- [How to use this page](#how-to-use-this-page)
+- [Session and access](#session-and-access)
+- [Question sets and risk groups](#question-sets-and-risk-groups)
+- [Cases and quotes](#cases-and-quotes)
+- [Rules, endorsements, and lookups](#rules-endorsements-and-lookups)
+- [Ratings](#ratings)
+- [Templates and documents](#templates-and-documents)
+- [Schemes and insurers](#schemes-and-insurers)
+- [Rule runs and panels](#rule-runs-and-panels)
+- [Queries for Nic to run](#queries-for-nic-to-run)
+
+## How to use this page
+
+The experiment recorded these questions in `../ss-intent-assistant/docs/open-checks.md` and `docs/api-shape.md`.
+It could not read the API source, so it probed the API or guessed.
+An agent session can now read `../SchemeServe.Core`.
+
+Answer a question before the slice that depends on it. Write the answer under the question.
+Cite the file and line. Say whether the behaviour is documented, implemented, or still unknown.
+Remove nothing: an answered question stays here as the contract note.
+
+Questions 20, 21, 22, and 33 have answers from 2026-11-25. They cite Core at commit `247c7db`. The other questions have no answer yet.
+
+## Session and access
+
+Needed by slice 0.
+
+1. Which CORS methods, headers, and exposed headers does each environment allow?
+2. Do labs and beta need a PIN or another step at sign-in? How does token refresh work there?
+3. Why does a collection route answer 307 without a trailing slash?
+4. Which roles can read the insurer, lookup, and template lists?
+5. How is a tenant Admin hostname built?
+
+## Question sets and risk groups
+
+Needed by slices 1, 2, and 7.
+
+6. Does the set save keep question ids, column ids, unknown fields, and order? Is there a concurrency token?
+7. `POST /riskgroups` and `riskGroups[]` in the set save: which one does publish write? Are existing ids kept? Does a rename keep the id? Does the save apply `defaultInsurer` on an existing group?
+8. Does the save read a modifier's target from `formName` or from `questionName`?
+9. What is the full `QuestionControlType` enum? What is the `Field` data type?
+
+## Cases and quotes
+
+Needed by slices 4, 5, and 6.
+
+10. Does `:setstatus` use `sendAllEmailsTo`, `action`, and `reRunRating`? The dev code appeared to ignore them.
+11. Does `:validate-all` enforce required questions for each `quoteType`?
+12. Is `RowCount` what makes `POST /quote` keep table rows? What is stored for default row cells that are sent without it?
+13. What is the read shape of an automation: trigger, status, document templates, and email templates?
+14. Where can system referral reasons be read when `referred` is true and `/referrals` is empty?
+15. Is there a readable `RenewableFromDate`?
+16. Which client fields does `GET /clients` search?
+17. What is the stored form of a CheckBox answer?
+18. Can `GET /emails` filter by case record?
+19. Is the email redirect honoured? A status step in the experiment could email the scheme's own recipients.
+
+## Rules, endorsements, and lookups
+
+Needed by slices 3, 7, 8, and 10.
+
+20. Does `PATCH /rules/{id}` with `replace /enabled` persist? Two earlier answers disagree.
+    - **Answer: no. Implemented.** `RulesData.Update` builds the rule row and never writes it. It updates only the rows of existing actions and conditions (`SchemeServe.RulesApi/DAL/RulesData.cs:67-78`). A change to `enabled`, `priority`, `insurerId`, record type, or status is lost without an error.
+    - Delete and undelete on the rules controller return 404 (`Controllers/RulesController.cs:109-118`). No PUT exists.
+    - Still unknown: whether a deployed environment runs different code. The experiment recorded that dev "changed" on 2026-11-05.
+21. Does `POST /rules/` accept `insurerId: 0` as any insurer for every action type?
+    - **Answer: it depends on the build.**
+    - On `master` at `247c7db`: no. `RuleBase.InsurerId` carries `[Range(1, double.MaxValue)]` (`SchemeServe.RulesApi/Models/Rule.cs:24`). The controller has `[ApiController]` and nothing turns off automatic model validation, so a 0 gets a 400 before the service runs.
+    - A fix exists and is not merged: commit `cc6b06df4`, "Fixed Rules Validation for InsurerId", 2026-11-05, on `origin/simon/fixed-Rules-validation`. It changes the range to start at 0. It is the only commit on that branch, and the branch is 97 commits behind `master`.
+    - Nic reported on 2026-11-05 that dev accepts `InsurerId: 0`. So dev probably runs that fix. Labs, beta, and live are unknown.
+    - No request in the experiment's captures shows a rule created with 0. Query A shows how the admin screens store these rules.
+    - To be sure for an environment: Nic sends one `POST /rules` with `insurerId: 0` there, then reads the rule back.
+22. What is the full list of `conditionTypeId` and `actionTypeId`?
+    - **Answer: not in the source.** Both ids point at `[dbo].[MethodWrappers]`, where `Type` 0 is a condition and 1 is an action (`Models/MethodWrapper.cs:12-17`, `DAL/RulesData.cs:40-44`). No enum and no list route exist. A rule read returns the names. Query B below lists them.
+    - The condition operators are an enum: `Equal_To`, `Greater_Than`, `Contains`, `Less_Than`, `Less_Than_Or_Equal_To`, `Not_In_File`, `Not_Contains`, `Not_Equal_To`, `Greater_Than_Or_EqualTo`, `Regular_Expression`, `Contained_In_List`, `In_File`, `In_Sanctions_Data` (`Models/RuleCondition.cs:15-29`).
+    - Execution order is inside the legacy library. The list route sorts by `Priority`.
+    - The rest of this question is still open: How does Set Cover (36) use `QuestionName` and `QuestionName1`? How are priority and parameters normalised? What is the execution order?
+23. Are rule operators case-sensitive? In which direction does a validator fire?
+24. Does `PUT /datalookups/{id}` take the same body as POST? How do `Date` cells and column types read back?
+25. Is a lookup that was created inline usable by `IN_LOOKUP` at quote time? Which column does index 1 read?
+26. For a lookup over 250,000 rows: are the paging arguments `Size` and `Skip`? Is `Skip` a row offset? Is `/file` CSV or zip?
+27. Can a 408 or a 5xx follow a write that landed? Is anything unique on rules, endorsement identifiers, or lookup names?
+
+## Ratings
+
+Needed by slices 8, 10, and 12.
+
+28. What is the body of `POST /ratings/`: parsed tables inline, or under `tables`? What does `POST /ratings/convert` return on 200? Does a main rating use risk group 0?
+29. Does a rating upload refuse an unknown question name? Does `NOT_USED` rate as any?
+
+## Templates and documents
+
+Needed by slices 10 and 13.
+
+30. After `:uploaddocument` answers 202, when are the history and the file available?
+31. Does `fileExtension` include the dot? Is there a metadata PATCH?
+32. What is the QSD token syntax?
+
+## Schemes and insurers
+
+Needed by slices 8 and 10.
+
+33. `PATCH /schemes/{id}` answered 500 `NotImplementedException`, yet `policyLengthInMonths` changed. Is that a partial write? Is there a supported way to write scheme settings, or to add an insurer to an existing scheme?
+    - **Partial answer. Implemented.** The service applies the patch, saves the scheme, saves the settings, and then adds or removes scheme insurers for operations whose path contains "insurers" (`SchemeServe.SchemesApi/BLL/SchemesService.cs:105-129`). The scheme is saved before the insurer step, so a failure after it leaves a partial write.
+    - The remove branch reads the operation's `value`. A standard JSON Patch remove has none.
+    - Still unknown: where the `NotImplementedException` came from. Read the full path before slice 8.
+34. Does `GET /schemes/?IncludeOwnedSchemes=true` use the flag? Are hidden schemes left out?
+35. For `POST /insurers/`: which fields are required, with which lengths and characters? Is there a uniqueness or idempotency rule? How does an unfiltered `GET /insurers/` page past 100?
+
+## Rule runs and panels
+
+Needed by slices 3, 5, and 8. Found on 2026-11-25. Questions 41 to 44 are for the rule test in slice 3.
+
+36. Is there any way to run a scheme's rules on a case record with no side effects? Core has none. `:validate-all` checks the question set only. Rule execution is inside the legacy library.
+37. What does the formula tester in the admin screens call? Core has no such route.
+38. How do the admin screens copy, import, and move rules? Core has no route for these.
+39. After a first premium quote, where can the selected insurer be read? The quote response has no insurer. The experiment read insurer values from the case record totals.
+40. Which record types and statuses can a rule be filed under? The rules API takes free strings. The underwriters use "Any type" and "Invited", which are not in the quote API's lists.
+
+41. What is the grammar of a rule formula, and which functions and references can it use? The grounding corpus calls it C#-style, with references in square brackets and suffixes such as `_Value`, `_Cover`, `_DateValue`, and `_RowCount`. The evaluator is inside the legacy library. Sources to read: the Help Centre formula pages, and the grounding corpus.
+42. What are the parameters of each condition type and action type? The grounding corpus has tables of the type ids (`inputs/02-SchemeServe-Build-Configuration-Standards-v23.md`, "Rule Condition Type IDs" and "Rule Action Type IDs"). Query B confirms them.
+43. In which order do rules run? The grounding corpus gives the order of the four scopes. The experiment recorded priority, then rule id, within a status, and that rating runs before the rules. Core sorts the list by priority only.
+44. Which facts can a rule read that a case record does not hold? Known so far: the kind of user, agent and client groups, claims figures, and sanctions data.
+
+## Queries for Nic to run
+
+An agent session does not query the database. Nic runs these on dev and saves the results in `inputs/`.
+Both are read-only. Check the column names against `SchemeServe.RulesApi/Models/Rule.cs:44-64` before you run them.
+
+**Query A: how rules are filed.** It must prove which `InsurerId` means any insurer, and which strings the record type and status hold.
+
+```sql
+SELECT InsurerId, EndorsementType, EndorsementStatus, Enabled, COUNT(*) AS Rules
+FROM dbo.Rules
+WHERE SchemeId = @SchemeId AND DeletedById = 0
+GROUP BY InsurerId, EndorsementType, EndorsementStatus, Enabled
+ORDER BY InsurerId, EndorsementType, EndorsementStatus;
+```
+
+Use a scheme with rules under "Any insurer" and "Any type". The Accelerant golf scheme on dev is one.
+
+**Query B: the rule type catalogue.** It must list every condition type and action type with its id.
+
+```sql
+SELECT MethodWrapperId, Name, Type
+FROM dbo.MethodWrappers
+ORDER BY Type, Name;
+```
+
+`Type` 0 is a condition. `Type` 1 is an action.
+
+**Query C: which condition types a scheme uses.** It must show the mix of condition types and operators on a real scheme. The rule test in the rewrite brief supports the most used types first.
+
+```sql
+SELECT mw.Name AS ConditionType, c.Operator, COUNT(*) AS Conditions
+FROM dbo.RuleConditions c
+JOIN dbo.Rules r ON r.RuleId = c.RuleId
+JOIN dbo.MethodWrappers mw ON mw.MethodWrapperId = c.MethodWrapperId
+WHERE r.SchemeId = @SchemeId AND r.DeletedById = 0 AND c.DeletedById = 0
+GROUP BY mw.Name, c.Operator
+ORDER BY Conditions DESC;
+```

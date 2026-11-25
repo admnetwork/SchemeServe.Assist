@@ -1,0 +1,170 @@
+{
+  "artboards": [
+    {
+      "file": "Main.dc.html",
+      "x": 0,
+      "y": 0,
+      "w": 1440,
+      "h": 952,
+      "title": "Empty workspace",
+      "expand": "fill"
+    },
+    {
+      "file": "A02-small-scheme-edit.dc.html",
+      "x": 1520,
+      "y": 0,
+      "w": 1440,
+      "h": 1421,
+      "title": "02 Small scheme edit",
+      "expand": "fill"
+    },
+    {
+      "file": "A03-build-in-progress.dc.html",
+      "x": 3040,
+      "y": 0,
+      "w": 1440,
+      "h": 2564,
+      "title": "03 Large scheme build, in progress",
+      "expand": "fill"
+    },
+    {
+      "file": "A04-build-ready.dc.html",
+      "x": 4560,
+      "y": 0,
+      "w": 1440,
+      "h": 2248,
+      "title": "04 Large scheme build, ready",
+      "expand": "fill"
+    },
+    {
+      "file": "A05-rules-update.dc.html",
+      "x": 0,
+      "y": 2684,
+      "w": 1440,
+      "h": 2114,
+      "title": "05 Rules update",
+      "expand": "fill"
+    },
+    {
+      "file": "A06-new-business.dc.html",
+      "x": 1520,
+      "y": 2684,
+      "w": 1440,
+      "h": 2703,
+      "title": "06 New business from a submission",
+      "expand": "fill"
+    },
+    {
+      "file": "A07-renewal.dc.html",
+      "x": 3040,
+      "y": 2684,
+      "w": 1440,
+      "h": 1678,
+      "title": "07 Renewal on an open case",
+      "expand": "fill"
+    },
+    {
+      "file": "A08-scheme-copy.dc.html",
+      "x": 4560,
+      "y": 2684,
+      "w": 1440,
+      "h": 1746,
+      "title": "08 Scheme copy between environments",
+      "expand": "fill"
+    },
+    {
+      "file": "A09-partial-failure.dc.html",
+      "x": 0,
+      "y": 5507,
+      "w": 1440,
+      "h": 1968,
+      "title": "09 Partial failure",
+      "expand": "fill"
+    },
+    {
+      "file": "A10-result-read-back.dc.html",
+      "x": 1520,
+      "y": 5507,
+      "w": 1440,
+      "h": 1571,
+      "title": "10 Result and read-back",
+      "expand": "fill"
+    },
+    {
+      "file": "A11-live-read-only.dc.html",
+      "x": 3040,
+      "y": 5507,
+      "w": 1440,
+      "h": 956,
+      "title": "11 Live, read only",
+      "expand": "fill"
+    },
+    {
+      "file": "A12a-narrow-scheme-edit.dc.html",
+      "x": 0,
+      "y": 7595,
+      "w": 964,
+      "h": 1736,
+      "title": "12a Narrow, in a host page: small scheme edit",
+      "expand": "fill"
+    },
+    {
+      "file": "A12b-narrow-new-business.dc.html",
+      "x": 1044,
+      "y": 7595,
+      "w": 964,
+      "h": 3088,
+      "title": "12b Narrow, in a host page: new business",
+      "expand": "fill"
+    },
+    {
+      "file": "A13a-dark-build-in-progress.dc.html",
+      "x": 2088,
+      "y": 7595,
+      "w": 1440,
+      "h": 2564,
+      "title": "13a Dark: large scheme build, in progress",
+      "expand": "fill"
+    },
+    {
+      "file": "A13b-dark-renewal.dc.html",
+      "x": 3608,
+      "y": 7595,
+      "w": 1440,
+      "h": 1678,
+      "title": "13b Dark: renewal on an open case",
+      "expand": "fill"
+    },
+    {
+      "file": "B01-sign-in.dc.html",
+      "x": 0,
+      "y": 10803,
+      "w": 960,
+      "h": 720,
+      "title": "Sign-in panel"
+    },
+    {
+      "file": "B02-components.dc.html",
+      "x": 1040,
+      "y": 10803,
+      "w": 1440,
+      "h": 2230,
+      "title": "Components and states",
+      "expand": "fill"
+    }
+  ],
+  "annotations": [
+    {
+      "id": "panels",
+      "x": -1000,
+      "y": 0,
+      "w": 900,
+      "text": "Panel behaviour\n\nDefault (1280 and wider): Conversation 340 | Context 400 | Proposal takes the rest. Context is pinned beside the change. The proposal header (title, loop, session history) spans Context and Proposal.\n\nMinimum sizes: Conversation 300, Context 320, Proposal 480. Each divider drags; a panel will not go below its minimum. Sizes are remembered per person.\n\nCollapse: Conversation collapses to a dock with the last reply, a message count and the composer, so typing, dictation and attachments stay reachable. Context collapses to a rail showing the source count. Unpinned, Context becomes part 1 at the top of the Proposal column, as closed source rows.\n\nWhat collapses first as width falls:\n1. Below 1100: Conversation collapses to the dock (artboards 12a, 12b). Context stays beside the change.\n2. Below 800: Context unpins and stacks above Action as part 1.\n3. Below 640: before and after stack; the toolbar and group actions wrap.\n\nProposal never collapses. Confirm stays at the end of part 3 at every width. Inside a host page the Assist top bar becomes a slim header, because the host already has navigation.",
+      "size": 24,
+      "fill": "purple"
+    }
+  ],
+  "launch": {
+    "view": "canvas"
+  }
+}

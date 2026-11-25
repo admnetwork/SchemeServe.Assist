@@ -1,0 +1,34 @@
+node_modules
+__pycache__/
+.DS_Store
+graphify-out/
+*.local.*
+/.wrangler/
+.wrangler/
+.dev.vars*
+.env*
+.claude/worktrees/
+
+# Editor swap files.
+.*.kate-swp
+*.swp
+
+# Claude Design handoff: keep the unpacked prototype. Do not keep the zip or
+# the licensed font files.
+design/*.zip
+design/handoff/**/fonts/
+design/handoff/**/*.ttf
+design/handoff/**/*.woff2
+
+# Local inputs that never go in git: transcripts, recordings, client scheme
+# exports, real broker presentations, API captures. See inputs/README.md.
+inputs/*
+!inputs/README.md
+
+# Acturis data-capture frameworks for the two scheme builds. Nic approved
+# them as test fixtures on 2026-11-25. Copy them into the package's fixtures
+# when a test needs them. The root copies stay local.
+/Commercial Combined Package.html
+/Commercial Combined Package.xlsx
+/Property Owners.html
+/Property Owners.xlsx
