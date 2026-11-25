@@ -200,6 +200,19 @@ describe("checkOneChange", () => {
     expect(problems(add({ controlType: "Radio", options }))).toEqual([{ kind: "option-key-repeated", formName: "Gamma", key: "A" }]);
   });
 
+  it("finds a new question whose options repeat a value after normalisation", () => {
+    const options = [
+      { key: "A", value: "Yes" },
+      { key: "B", value: "  yes. " },
+      { key: "C", value: "Not  sure" },
+      { key: "D", value: "not sure" },
+    ];
+    expect(problems(add({ controlType: "Radio", options }))).toEqual([
+      { kind: "option-value-repeated", formName: "Gamma" },
+      { kind: "option-value-repeated", formName: "Gamma" },
+    ]);
+  });
+
   it("finds no problem in a valid update-question", () => {
     expect(problems({ op: "update-question", formName: "Alpha", field: "text", value: "New" })).toEqual([]);
     expect(problems({ op: "update-question", formName: "Grid", field: "required", value: true })).toEqual([]);

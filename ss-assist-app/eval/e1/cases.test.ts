@@ -6,28 +6,43 @@ import { buildNameIndex, formNames } from "../../src/domain/question-set/names";
 import { parseQuestionSet } from "../../src/domain/question-set/parse";
 import type { QuestionSet } from "../../src/domain/question-set/types";
 import casesRaw from "./cases.json?raw";
+import { says, wordsOf } from "./request-text";
 import setRaw from "./question-set.json?raw";
 
-// One E1 case. See README.md in this folder.
-// free: the fields of expected that the request does not determine.
-// accept.controlType: the control types that are equal in meaning to the expected one.
-//
-// Scoring rules. Task 12 implements them in score.ts.
-// - A free form name is not compared. The reply must still pass checkOneChange.
-// - A free question text is not compared.
-// - A free option key is not compared. It must be unique in its list.
-// - An option value is always compared, after trim and case fold.
-// - A control type in accept.controlType counts as correct. An accepted type with no options, such as YesNo,
-//   counts as correct with no options.
-// - The reason of a duplicate is never compared.
+// One E1 case. README.md in this folder gives the case shape and the scoring rules for Task 12.
 type FreeField = "question.formName" | "question.text" | "options.key" | "option.key";
 type Case = { id: string; kind: string; request: string; expected: unknown; free?: FreeField[]; accept?: { controlType: string[] } };
 
 const FREE_FIELDS: readonly string[] = ["question.formName", "question.text", "options.key", "option.key"];
 
-// Fold case, for a check of the request text.
-const fold = (text: string) => text.trim().toLowerCase();
-const says = (request: string, text: string) => fold(request).includes(fold(text));
+// The words that a request can use for a control type. A type that is not listed uses its own name.
+// A reviewer checks that the words mean the type. See README.md.
+const TYPE_WORDS: Readonly<Record<string, readonly string[]>> = {
+  DropDown: ["DropDown", "drop-down"],
+  DatePicker: ["DatePicker", "date picker"],
+};
+
+function statesType(request: string, controlType: string): boolean {
+  return (TYPE_WORDS[controlType] ?? [controlType]).some((words) => says(request, words));
+}
+
+// True when the request names the question: by its form name, the words of the form name, or its text.
+function statesQuestion(request: string, set: QuestionSet, formName: string): boolean {
+  const question = set.questionPages.flatMap((page) => page.questions).find((item) => item.formName === formName);
+  return says(request, formName) || says(request, wordsOf(formName)) || (question?.text != null && says(request, question.text));
+}
+
+// True when the request states the page and the place of a new question.
+// A question at the start: the request states the page, and "start" or "first".
+// A question after another: the request names that question, or states the page and "end" when it is the last one.
+function statesPlace(request: string, set: QuestionSet, expected: Extract<OneChange, { op: "add-question" }>): boolean {
+  const page = set.questionPages.find((item) => item.questionPageId === expected.page);
+  if (page === undefined) return false;
+  const pageNamed = [page.questionPageId, page.pageTitle, page.stubTitle].some((name) => name !== null && says(request, name));
+  if (expected.after === null) return pageNamed && (says(request, "start") || says(request, "first"));
+  const last = page.questions[page.questions.length - 1]?.formName === expected.after;
+  return statesQuestion(request, set, expected.after) || (last && pageNamed && says(request, "end"));
+}
 
 function change(c: Case): OneChange {
   const parsed = parseOneChange(c.expected);
@@ -124,29 +139,38 @@ describe("the E1 cases", () => {
       const expected = change(c);
       const free = new Set(c.free ?? []);
       if (expected.op === "add-question") {
-        if (free.has("question.formName")) expect(c.request.includes(expected.question.formName), c.id).toBe(false);
+        if (free.has("question.formName")) expect(says(c.request, expected.question.formName), c.id).toBe(false);
         if (free.has("question.text")) expect(says(c.request, expected.question.text), c.id).toBe(false);
+      }
+      if (expected.op === "add-question" && c.accept !== undefined) {
+        // The request leaves the control type open, so it names none of the accepted types.
+        for (const controlType of c.accept.controlType) expect(statesType(c.request, controlType), `${c.id} ${controlType}`).toBe(false);
       }
       const options = expected.op === "add-question" ? (expected.question.options ?? []) : expected.op === "add-option" ? [expected.option] : [];
       if (free.has("options.key") || free.has("option.key")) {
         // A key that equals its value is free when the request states only the value.
-        for (const option of options) if (option.key !== option.value) expect(c.request.includes(option.key), c.id).toBe(false);
+        for (const option of options) if (option.key !== option.value) expect(says(c.request, option.key), c.id).toBe(false);
       }
     }
   });
 
   it("states each compared field in the request, unless the case marks it as free", () => {
+    const set = e1Set();
     for (const c of cases) {
       const expected = change(c);
       const free = new Set(c.free ?? []);
       if (expected.op === "add-question") {
-        if (!free.has("question.formName")) expect(c.request.includes(expected.question.formName), c.id).toBe(true);
+        if (!free.has("question.formName")) expect(says(c.request, expected.question.formName), c.id).toBe(true);
         if (!free.has("question.text")) expect(says(c.request, expected.question.text), c.id).toBe(true);
+        if (expected.question.required) expect(says(c.request, "required"), c.id).toBe(true);
+        if (c.accept === undefined) expect(statesType(c.request, expected.question.controlType), c.id).toBe(true);
+        expect(statesPlace(c.request, set, expected), c.id).toBe(true);
       }
+      if (expected.op === "update-question" && expected.field === "required" && expected.value) expect(says(c.request, "required"), c.id).toBe(true);
       const options = expected.op === "add-question" ? (expected.question.options ?? []) : expected.op === "add-option" ? [expected.option] : [];
       for (const option of options) {
         expect(says(c.request, option.value), c.id).toBe(true);
-        if (!free.has("options.key") && !free.has("option.key")) expect(c.request.includes(option.key), c.id).toBe(true);
+        if (!free.has("options.key") && !free.has("option.key")) expect(says(c.request, option.key), c.id).toBe(true);
       }
       if (expected.op === "update-question" && typeof expected.value === "string") expect(says(c.request, expected.value), c.id).toBe(true);
     }
