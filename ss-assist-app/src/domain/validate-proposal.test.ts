@@ -195,6 +195,12 @@ describe("validateProposal", () => {
       expect(ids(validateProposal(q))).toEqual([]);
     });
 
+    it("accepts a mapping item with an explicit kind", () => {
+      const p = makeProposal();
+      const q = makeProposal({ action: { ...p.action, evidence: [{ kind: "mapping", state: "mapped", quote: "Hello" }] } });
+      expect(ids(validateProposal(q))).toEqual([]);
+    });
+
     it("accepts a code method and optional evidence fields", () => {
       const p = makeProposal();
       const q = makeProposal({
