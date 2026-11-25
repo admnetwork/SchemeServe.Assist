@@ -76,6 +76,9 @@ describe("buildSchemeProposal, checks", () => {
       ["composite-suffix-conflict", "passed"],
       ["reserved-form-name", "passed"],
       ["form-name-whitespace", "passed"],
+      ["control-type-known", "passed"],
+      ["required-fields", "passed"],
+      ["no-load-discount-on-page", "passed"],
     ]);
     expect(validateProposal(opened.proposal)).toEqual([]);
   });

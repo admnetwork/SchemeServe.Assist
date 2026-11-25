@@ -1,7 +1,10 @@
 import type { Issue } from "../proposal";
 import { compositeSuffixConflict } from "./fail/composite-suffix-conflict";
+import { controlTypeKnown } from "./fail/control-type-known";
 import { formNameWhitespace } from "./fail/form-name-whitespace";
 import { mainRiskGroup } from "./fail/main-risk-group";
+import { noLoadDiscountOnPage } from "./fail/no-load-discount-on-page";
+import { requiredFields } from "./fail/required-fields";
 import { reservedFormName } from "./fail/reserved-form-name";
 import { uniqueFormName } from "./fail/unique-form-name";
 import { notEvaluated, type Check, type CheckInput, type CheckOutcome, type CheckResult } from "./types";
@@ -13,6 +16,9 @@ export const ALL_CHECKS: readonly Check[] = [
   compositeSuffixConflict,
   reservedFormName,
   formNameWhitespace,
+  controlTypeKnown,
+  requiredFields,
+  noLoadDiscountOnPage,
 ];
 
 // Fixed text. The reason never holds the error message, because it can hold values from the set.
