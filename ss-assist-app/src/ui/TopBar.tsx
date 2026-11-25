@@ -19,10 +19,12 @@ function initials(name: string): string {
 export function TopBar({ identity, userName, onSignOut }: TopBarProps) {
   return (
     <header className="top-bar">
-      <span className="top-bar__product">SchemeServe Assist</span>
-      {identity && <EnvTag environment={identity.environment} />}
-      <span className="spacer" />
-      {identity ? (
+      <div className="top-bar__start">
+        <span className="top-bar__product">SchemeServe Assist</span>
+        {identity && <EnvTag environment={identity.environment} />}
+      </div>
+      <div className="top-bar__end">
+        {identity ? (
         <>
           <button type="button" className="bar-button" disabled>
             <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" className="icon">
@@ -38,7 +40,7 @@ export function TopBar({ identity, userName, onSignOut }: TopBarProps) {
               <span className="avatar" aria-hidden="true">
                 {initials(userName)}
               </span>
-              <span>{userName}</span>
+              <span className="top-bar__name">{userName}</span>
             </span>
           )}
           {onSignOut && (
@@ -49,7 +51,8 @@ export function TopBar({ identity, userName, onSignOut }: TopBarProps) {
         </>
       ) : (
         <span className="top-bar__muted">Not signed in</span>
-      )}
+        )}
+      </div>
     </header>
   );
 }

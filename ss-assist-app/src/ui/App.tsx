@@ -10,9 +10,12 @@ import {
 } from "../client/cookie-session";
 import { isEnvironmentName, type EnvironmentName } from "../client/environments";
 import { StaleSessionError, type Session } from "../client/session";
+import { ComposerPlaceholder, Greeting, greetingText, NothingRead } from "./EmptyPanels";
 import { SignIn } from "./SignIn";
+import { EmptyProposal } from "./StartingPoints";
 import { SubjectBar } from "./SubjectBar";
 import { TopBar } from "./TopBar";
+import { Workspace } from "./Workspace";
 
 const SESSION_ROUTE = "/apps/assist/api/session";
 
@@ -182,15 +185,19 @@ export function App({ fetch, page }: AppProps = {}) {
           onSignOut={identity.mode === "own" ? () => signOut(view.session) : undefined}
         />
         <SubjectBar />
-        <main className="workspace">
-          {user.status === "failed" ? (
-            <p className="error" role="alert">
-              {TEXT.userFailed}
-            </p>
-          ) : (
-            <p className="workspace__placeholder">The conversation, context, and proposal panels come in a later task.</p>
-          )}
-        </main>
+        {user.status === "failed" && (
+          <p className="error workspace-alert" role="alert">
+            {TEXT.userFailed}
+          </p>
+        )}
+        <Workspace
+          conversation={<Greeting environment={identity.environment} />}
+          composer={<ComposerPlaceholder />}
+          lastReply={greetingText(identity.environment)}
+          messageCount={1}
+          context={<NothingRead />}
+          proposal={<EmptyProposal />}
+        />
       </div>
     );
   }

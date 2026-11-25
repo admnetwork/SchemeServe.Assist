@@ -1,0 +1,36 @@
+// @vitest-environment jsdom
+import { cleanup, render, screen, within } from "@testing-library/react";
+import { afterEach, describe, expect, it } from "vitest";
+import type { SessionIdentity } from "../client/session";
+import { TopBar } from "./TopBar";
+
+const IDENTITY = { environment: "dev", accountId: 7, mode: "own" } as unknown as SessionIdentity;
+
+afterEach(cleanup);
+
+// jsdom does not measure layout. These tests check the structure that layout.css and shell.css rely on.
+describe("TopBar", () => {
+  it("keeps the product and the tag in a start group, and the rest in an end group", () => {
+    const { container } = render(<TopBar identity={IDENTITY} userName="Ada Lovelace" onSignOut={() => {}} />);
+    const bar = container.querySelector(".top-bar")!;
+    const start = bar.querySelector(":scope > .top-bar__start")!;
+    const end = bar.querySelector(":scope > .top-bar__end")!;
+    expect(start).toBeTruthy();
+    expect(end).toBeTruthy();
+    expect(within(start as HTMLElement).getByText("SchemeServe Assist")).toBeTruthy();
+    expect(within(start as HTMLElement).getByText("DEV")).toBeTruthy();
+    const endGroup = within(end as HTMLElement);
+    expect(endGroup.getByRole("button", { name: "History, 0 proposals" })).toBeTruthy();
+    expect(endGroup.getByText("acct 7")).toBeTruthy();
+    expect(endGroup.getByText("Ada Lovelace")).toBeTruthy();
+    expect(endGroup.getByRole("button", { name: "Sign out" })).toBeTruthy();
+    expect(bar.children).toHaveLength(2);
+  });
+
+  it("keeps the end group when nobody is signed in", () => {
+    const { container } = render(<TopBar />);
+    const end = container.querySelector(".top-bar > .top-bar__end") as HTMLElement;
+    expect(within(end).getByText("Not signed in")).toBeTruthy();
+    expect(screen.getByText("SchemeServe Assist").closest(".top-bar__start")).toBeTruthy();
+  });
+});
