@@ -1,11 +1,5 @@
-import {
-  CALCULATION_PAGE_ID,
-  capitalize,
-  describeEntry,
-  saveCheckCollisions,
-  serializerCollisions,
-  type Collision,
-} from "../name-collisions";
+import { CALCULATION_PAGE_ID } from "../../question-set/calculation-page";
+import { capitalize, describeEntry, saveCheckCollisions, serializerCollisions, type Collision } from "../name-collisions";
 import { failed, passed, type Check, type Finding } from "../types";
 
 // Core refuses a save when a question name or a "<question>_<column>" name occurs twice.
@@ -28,10 +22,10 @@ export const uniqueFormName: Check = {
   source:
     "SchemeServe.QuestionSetsApi/BLL/QuestionSetsService.cs:383-395, :427-437; SchemeServe.QuestionSetsApi/BLL/QuestionSetSerializerService.cs:924-936, :954-957, :1099-1102; SchemeServe.QuestionSetsApi/Models/QuestionSets/QuestionPage.cs:42-166",
   title: "Each form name is unique",
-  run: ({ set, nameIndex }) => {
+  run: ({ nameIndex }) => {
     const save = saveCheckCollisions(nameIndex).filter(({ entry }) => entry.kind !== "composite");
     const reported = new Set(save.map(({ entry }) => entry));
-    const more = serializerCollisions(nameIndex, set).filter(({ entry }) => !reported.has(entry));
+    const more = serializerCollisions(nameIndex).filter(({ entry }) => !reported.has(entry));
     // Show the findings in the order of the set. A name of the added calculation page is not in the index, so it
     // comes after the names of the set, in Core's order.
     const order = new Map(nameIndex.entries.map((entry, position) => [entry, position]));
