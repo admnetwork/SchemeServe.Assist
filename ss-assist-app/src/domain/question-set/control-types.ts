@@ -135,3 +135,12 @@ export function compositeSuffixes(value: string | null): readonly string[] {
   const suffixes = type === null ? undefined : COMPOSITE_SUFFIXES[type];
   return suffixes !== undefined && suffixes.length > 1 ? suffixes : [];
 }
+
+// The load or discount type that the value names, as Core spells it, or null. IsLoadOrDiscount: QCT:150-156.
+// The match ignores case, as QuestionControlType.Parse does for TotalLoad and TotalDiscount (QCT:628-637).
+// TableLoad and TableDiscount are not in All, so Core's converter refuses them at save before a publish can occur.
+export function loadOrDiscountType(value: string | null): (typeof LOAD_AND_DISCOUNT_TYPES)[number] | null {
+  if (value === null) return null;
+  const lower = asciiLowerCase(value);
+  return LOAD_AND_DISCOUNT_TYPES.find((type) => asciiLowerCase(type) === lower) ?? null;
+}

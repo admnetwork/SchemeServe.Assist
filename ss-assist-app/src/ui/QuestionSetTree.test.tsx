@@ -100,7 +100,7 @@ describe("QuestionSetTree", () => {
     const table = rows[2];
     const columns = Array.from(table.querySelectorAll("ol > li code")).map((code) => code.textContent);
     expect(columns).toEqual(["Description", "Value"]);
-    expect(within(table).getByText("Currency")).toBeTruthy();
+    expect(within(table).getByText("Money")).toBeTruthy();
   });
 
   it("lists the columns of a multi-page question and marks a column with no control type", () => {

@@ -5,8 +5,9 @@ import type { Question, QuestionSet, Rule } from "../../question-set/types";
 import type { CheckInput, CheckOutcome } from "../types";
 import { requiredFields } from "./required-fields";
 
+// The check does not read the name index. The index comes from the valid set, because buildNameIndex needs each list.
 function input(set: QuestionSet): CheckInput {
-  return { set, nameIndex: buildNameIndex(set), version: "saved", savedNames: new Set<string>(), riskGroupsRead: true };
+  return { set, nameIndex: buildNameIndex(validSet()), version: "saved", savedNames: new Set<string>(), riskGroupsRead: true };
 }
 
 // Run the check on the valid set after the change.
