@@ -188,7 +188,7 @@ Warn checks:
 
 | Id | Condition | Source | On a read set |
 |---|---|---|---|
-| `risk-group-exists` | A question, column, discount, or charge names a `riskGroup` that is not in the risk groups. Publish then files it under group 0. Not evaluated when the risk groups were not read. | `QSD:562-576` | Yes |
+| `risk-group-exists` | A page question names a `riskGroup` that no risk group has as its `Name` or `ReportName`. The match is case-sensitive. Publish then files the question under group 0. Not evaluated when the risk groups were not read. | `QSD:557-576` | Yes |
 | `trigger-target-exists` | A question trigger names a missing question, or a page trigger names a missing page id. Core removes the trigger on read. | `SER:289-326` | No: the read removed it |
 | `validator-target-exists` | A validator rule names a missing question. Core removes the validator on read. | `SER:329-368` | No, as above |
 

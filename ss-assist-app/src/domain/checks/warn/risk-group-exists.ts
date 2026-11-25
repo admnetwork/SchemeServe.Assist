@@ -7,11 +7,14 @@ import { failed, notEvaluated, passed, type Check, type Finding } from "../types
 // ReportName equals the value. The match is case-sensitive (C# string ==). A null or empty value means no group,
 // and Core skips the lookup. A value of white space only is not skipped. When no group matches, Core files the
 // question under risk group 0 and gives no error (QuestionSetsData.cs:557-576).
-// The spec also names discounts and charges. Core does not resolve their risk group at publish: it copies the value
-// to the template (QuestionSetSerializerService.cs:1237, :1256). This check uses the same match for them.
-// TableColumn has no RiskGroup property in Core (QSA/Models/QuestionSets/TableColumn.cs), so a column has nothing to check.
-
-const NO_MATCH = "No risk group has that name or report name";
+//
+// Not checked here:
+// - A column. TableColumn has no RiskGroup property in Core (QSA/Models/QuestionSets/TableColumn.cs).
+// - A discount or a charge. The Question Sets API writes its risk group back to the template XML unchanged
+//   (QSA/BLL/QuestionSetSerializerService.cs:1237, :1256), so Core does not change the set. The value has its effect
+//   at quote time, with a case-insensitive match on the group name only
+//   (SchemeServe.QuoteApi/BLL/CaseRecordCreationService.cs:1630-1634, :1703, :1731). This is a candidate check for slice 5.
+// A question with no form name gives no finding, because required-fields reports it.
 
 // The names that Core's lookup accepts: the name and the report name of each risk group.
 function groupNames(set: QuestionSet): ReadonlySet<string> {
@@ -32,32 +35,19 @@ export const riskGroupExists: Check = {
   id: "risk-group-exists",
   level: "warn",
   source: "SchemeServe.QuestionSetsApi/DAL/QuestionSetsData.cs:557-576",
-  title: "Each risk group that a question, discount, or charge names exists",
+  title: "Each risk group that a page question names exists",
   run: ({ set, riskGroupsRead }) => {
     if (!riskGroupsRead) return notEvaluated("The risk groups were not read.");
     const names = groupNames(set);
     const findings: Finding[] = [];
     set.questionPages.forEach((page, pageIndex) => {
       (page.questions ?? []).forEach((question, questionIndex) => {
-        const path = `questionPages[${pageIndex}].questions[${questionIndex}]`;
+        if (!hasText(question.formName) || !isMissing(question.riskGroup, names)) return;
         const owner = `the question at page ${pageIndex + 1}, question ${questionIndex + 1}`;
-        if (isMissing(question.riskGroup, names)) {
-          findings.push({
-            target: hasText(question.formName) ? question.formName : `${path}.riskGroup`,
-            message: `${capitalize(owner)} names the risk group "${question.riskGroup}". ${NO_MATCH}, so at the next publish Core files the question under risk group 0, without an error.`,
-          });
-        }
-        const items = [
-          ...(question.modifiers ?? []).map((item, index) => ({ item, label: `Discount ${index + 1}`, path: `${path}.modifiers[${index}]` })),
-          ...(question.charges ?? []).map((item, index) => ({ item, label: `Charge ${index + 1}`, path: `${path}.charges[${index}]` })),
-        ];
-        for (const { item, label, path: itemPath } of items) {
-          if (!isMissing(item.riskGroup, names)) continue;
-          findings.push({
-            target: `${itemPath}.riskGroup`,
-            message: `${label} of ${owner} names the risk group "${item.riskGroup}". ${NO_MATCH}. Core saves and publishes it without an error.`,
-          });
-        }
+        findings.push({
+          target: question.formName,
+          message: `${capitalize(owner)} names the risk group "${question.riskGroup}". No risk group has that name or report name, so at the next publish Core files the question under risk group 0, without an error.`,
+        });
       });
     });
     return findings.length === 0 ? passed() : failed(findings);
