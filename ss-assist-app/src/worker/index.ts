@@ -15,6 +15,12 @@ function withSecurityHeaders(response: Response): Response {
   const headers = new Headers(response.headers);
   headers.set("Content-Security-Policy", CONTENT_SECURITY_POLICY);
   headers.set("X-Content-Type-Options", "nosniff");
+  // ASSETS sees the path without the prefix. A root-relative redirect from
+  // ASSETS must get the prefix back, or it sends the browser out of the app.
+  const location = headers.get("Location");
+  if (location?.startsWith("/") && !location.startsWith("//")) {
+    headers.set("Location", `${BASE_PATH}${location}`);
+  }
   return new Response(response.body, {
     status: response.status,
     statusText: response.statusText,
