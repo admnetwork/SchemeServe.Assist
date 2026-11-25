@@ -5,8 +5,8 @@ import { OPS, UPDATE_FIELDS } from "./one-change";
 
 type Schema = Record<string, unknown>;
 
-function variants(): Schema[] {
-  return ONE_CHANGE_SCHEMA.anyOf as Schema[];
+function variants(): readonly Schema[] {
+  return ONE_CHANGE_SCHEMA.anyOf;
 }
 
 function props(schema: Schema): Record<string, Schema> {

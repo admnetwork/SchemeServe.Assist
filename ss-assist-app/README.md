@@ -36,6 +36,25 @@ secret-tool store --label='Cloudflare API token (SchemeServe sandpit)' service c
 
 Each source is a summary with only `name` (no more than 80 characters), `environment`, `path`, `readAt`, `size`, and an optional `fields` list. The browser builds each summary from fixed names and paths and from the field names and counts of a read. It never builds a summary from record values. Any other key gets 400.
 
+## Run E1
+
+E1 measures one change to a question set on GLM 5.3. Spec: `docs/specs/doing/slice-1-domain-library.md`, "The run". Only Nic runs it. An agent session never runs it.
+
+1. Select Node 22: `nvm use 22`.
+2. Start the local eval Worker in one terminal: `npm run eval:worker`. This runs `wrangler dev --config eval/wrangler.toml --remote --port 8790`. `--remote` needs a Cloudflare login (`npx wrangler login`). If the login has more than one account, set `CLOUDFLARE_ACCOUNT_ID` to the sandpit account. Each call uses the shared rate limit of the account and costs money.
+3. Start the run in a second terminal: `npm run eval:e1`.
+
+The run sends each of the 30 cases for each of five configurations: `tools:strict-off`, `tools:strict-on`, `response_format:strict-off`, `response_format:strict-on`, and `json`. The runner waits at least 3 s between calls, so 150 calls take about 8 minutes, plus the model time. A 429 adds a wait of 15 s, 30 s, 60 s, or 120 s before each retry.
+
+Options, after `--`: `--methods json,tools:strict-on` (or a bare method name), `--interval-ms 4000` (3000 or more), `--out <folder>`, `--base <url on localhost>`. For example: `npm run eval:e1 -- --methods json`.
+
+The results go to `inputs/eval-runs/<YYYY-MM-DD>/` in the repo root:
+
+- `e1.jsonl`: one line for each call result, with the model id, the method, the strict setting, the prompt hash, the duration, the tokens in and out, the 429 count, and the reply value or the error kind.
+- `summary.json`: for each configuration, the four measures with both denominators, the mean and p95 duration, the token totals, the 429 count, and the error counts.
+
+Git ignores `inputs/`. Never commit a results file. If a run stops, start `npm run eval:e1` again with the same folder. It skips each case and configuration that `e1.jsonl` holds, and it tries a final 429 again. The eval Worker has no route and no deploy environment. Do not deploy it.
+
 ## Deploy by copy
 
 The Workers repo (`SchemeServe.CloudFlare.Workers`) deploys this package from `workers/ss-assist-app/`. Nic requests each real copy. Do not run the script into the Workers repo without that request.
@@ -51,7 +70,7 @@ bash scripts/copy-to-workers.sh <path-to-workers-repo>
 The script does these steps:
 
 1. It refuses the target if it is not the root of a git repository, has uncommitted changes, is not on branch `dev`, or has no `workers/` folder. It also refuses this repository or a folder in it. It refuses this folder if it has uncommitted or untracked changes, so the copy always matches a commit. It prints the commit that it copies.
-2. It copies only the files that git tracks in this folder to `<repo>/workers/ss-assist-app/`, with `rsync --delete`. As a second guard, it leaves out `node_modules/`, `dist/`, `.wrangler/`, `pnpm-lock.yaml`, `.dev.vars*`, `.env*`, and `*.local.*`. It writes nothing outside `workers/ss-assist-app/`.
+2. It copies only the files that git tracks in this folder to `<repo>/workers/ss-assist-app/`, with `rsync --delete`. It leaves out `eval/`. As a second guard, it leaves out `node_modules/`, `dist/`, `.wrangler/`, `pnpm-lock.yaml`, `.dev.vars*`, `.env*`, and `*.local.*`. It writes nothing outside `workers/ss-assist-app/`. `scripts/copy-files.sh` does this step, and `scripts/copy-files.test.mjs` tests it.
 3. In the copy, it runs `npx npm@11.6.2 install --package-lock-only` to write `package-lock.json`. The npm that Node 22 bundles (10.9.7) fails on vitest 5.1.0 with `Cannot read properties of null (reading 'edgesOut')`.
 4. In the copy, it runs `npm ci`, `npm test`, and `npm run build` with the bundled npm.
 5. From the Workers repo root, it runs `node --test tests/worker-logs.test.mjs`.
@@ -65,6 +84,6 @@ git -C "<target>" clean -fdx -- workers/ss-assist-app && git -C "<target>" check
 
 The `checkout` part applies only when the Workers repo already tracks `workers/ss-assist-app/`. Otherwise the script prints only the `clean` part.
 
-The copy includes `scripts/copy-to-workers.sh` and the `copy:workers` script in `package.json`, so that `package.json` stays identical. They do nothing useful in the Workers repo.
+The copy includes `scripts/copy-to-workers.sh`, `scripts/copy-files.sh`, and the `copy:workers`, `eval:worker`, and `eval:e1` scripts in `package.json`, so that `package.json` stays identical. They do nothing useful in the Workers repo.
 
 The copy includes `scripts/dev.mjs` and `scripts/dev-env.mjs`. They are for local dev only. In the Workers repo, `npm run dev` also looks for the `schemeserve-sandpit` keychain entry. Without that entry, it runs `wrangler dev --local` and the model is not available. A deploy does not use these scripts.

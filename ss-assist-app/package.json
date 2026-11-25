@@ -7,7 +7,9 @@
     "build": "tsc --noEmit && vite build",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
-    "copy:workers": "bash scripts/copy-to-workers.sh"
+    "copy:workers": "bash scripts/copy-to-workers.sh",
+    "eval:worker": "wrangler dev --config eval/wrangler.toml --remote --port 8790",
+    "eval:e1": "node eval/run-e1.mjs"
   },
   "dependencies": {
     "react": "18.3.1",

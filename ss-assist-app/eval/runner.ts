@@ -1,0 +1,314 @@
+// The core of the E1 runner. eval/run-e1.mjs gives it the real fetch, clock, sleep, and file. A test gives doubles.
+// Spec: docs/specs/doing/slice-1-domain-library.md, "The run".
+//
+// For each configuration and each case, the runner posts { caseId, method, strict } to the eval Worker.
+// - It waits at least intervalMs between the starts of two calls, so it stays under 20 calls a minute.
+// - On a 429 it waits with backoff and tries again, up to maxRetries times. The line records each 429.
+// - It appends one JSON line for each result as the result arrives.
+// - On a resume it skips each pair that has a line, unless that line is a final rate-limited error.
+// - It stops when the eval Worker refuses a request or does not answer. The file keeps the lines so far.
+// Progress text holds counts only. It never holds request text or a reply.
+
+import { buildNameIndex, type NameIndex } from "../src/domain/question-set/names";
+import { parseQuestionSet } from "../src/domain/question-set/parse";
+import type { QuestionSet } from "../src/domain/question-set/types";
+import type { ModelErrorKind } from "../src/worker/model";
+import casesJson from "./e1/cases.json";
+import setJson from "./e1/question-set.json";
+import { scoreRun, type CaseScore, type E1Case, type E1Reply, type E1Totals } from "./e1/score";
+import type { E1CallResult, E1Method } from "./worker";
+
+export type Configuration = { key: string; method: E1Method; strict?: boolean };
+
+// The five configurations. A strict setting of false is sent, so that each line states the setting.
+export const CONFIGURATIONS: readonly Configuration[] = [
+  { key: "tools:strict-off", method: "tools", strict: false },
+  { key: "tools:strict-on", method: "tools", strict: true },
+  { key: "response_format:strict-off", method: "response_format", strict: false },
+  { key: "response_format:strict-on", method: "response_format", strict: true },
+  { key: "json", method: "json" },
+];
+
+export const DEFAULT_BASE_URL = "http://localhost:8790";
+export const MIN_INTERVAL_MS = 3000;
+
+// One line of the results file: the record of the eval Worker, the configuration, the number of 429 answers
+// before the result, and the number of calls for the pair.
+export type E1Line = Omit<E1CallResult, "promptHash" | "durationMs" | "model"> & {
+  configuration: string;
+  model: string | null;
+  promptHash: string | null;
+  durationMs: number | null;
+  rateLimited: number;
+  attempts: number;
+};
+
+export type RunOptions = {
+  baseUrl: string;
+  configurations: readonly Configuration[];
+  cases: readonly E1Case[];
+  // The lines that the results file holds when the run starts.
+  existing: readonly E1Line[];
+  fetch: (url: string, init: RequestInit) => Promise<Response>;
+  now: () => number;
+  sleep: (ms: number) => Promise<void>;
+  // Append one line of text, with its final newline, to the results file.
+  append: (text: string) => void | Promise<void>;
+  progress: (text: string) => void;
+  intervalMs?: number;
+  maxRetries?: number;
+  backoffMs?: number;
+};
+
+const ERROR_KINDS: readonly ModelErrorKind[] = ["rate-limited", "unavailable", "no-binding", "bad-reply", "failed"];
+
+function isObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function pairKey(configuration: string, caseId: string): string {
+  return `${configuration}\u0000${caseId}`;
+}
+
+// A pair is done when it has a line that is not a final rate-limited error.
+function donePairs(lines: readonly E1Line[]): Set<string> {
+  return new Set(lines.filter((line) => line.error !== "rate-limited").map((line) => pairKey(line.configuration, line.caseId)));
+}
+
+// Read the body of an eval Worker answer for the pair, or throw with fixed text.
+function readResult(body: unknown, caseId: string, method: E1Method, status: number): E1CallResult {
+  const kind = isObject(body) ? ERROR_KINDS.find((item) => item === body.error) : undefined;
+  const ok = status === 200 ? isObject(body) && body.error === undefined : kind !== undefined;
+  if (!ok || !isObject(body) || body.caseId !== caseId || body.method !== method || typeof body.promptHash !== "string") {
+    throw new Error(`The eval Worker answered ${status} with a body that the runner cannot read.`);
+  }
+  return body as E1CallResult;
+}
+
+export async function runE1(options: RunOptions): Promise<E1Line[]> {
+  const intervalMs = Math.max(options.intervalMs ?? MIN_INTERVAL_MS, MIN_INTERVAL_MS);
+  const maxRetries = options.maxRetries ?? 4;
+  const backoffMs = options.backoffMs ?? 15_000;
+  const url = `${options.baseUrl.replace(/\/+$/, "")}/e1`;
+  const lines = [...options.existing];
+  const done = donePairs(lines);
+  const hashes = new Set(lines.map((line) => line.promptHash).filter((hash): hash is string => hash !== null));
+  let lastStart: number | undefined;
+
+  const pace = async () => {
+    if (lastStart !== undefined) {
+      const wait = lastStart + intervalMs - options.now();
+      if (wait > 0) await options.sleep(wait);
+    }
+    lastStart = options.now();
+  };
+
+  const post = async (body: Record<string, unknown>): Promise<Response> => {
+    try {
+      return await options.fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    } catch {
+      throw new Error(`The eval Worker did not answer at ${options.baseUrl}. Start it with npm run eval:worker.`);
+    }
+  };
+
+  for (const config of options.configurations) {
+    const total = options.cases.length;
+    let count = options.cases.filter((c) => done.has(pairKey(config.key, c.id))).length;
+    options.progress(`e1 ${config.key}: ${count}/${total}`);
+    for (const c of options.cases) {
+      if (done.has(pairKey(config.key, c.id))) continue;
+      const body = { caseId: c.id, method: config.method, ...(config.strict === undefined ? {} : { strict: config.strict }) };
+      let rateLimited = 0;
+      let attempts = 0;
+      let result: E1CallResult;
+      for (;;) {
+        await pace();
+        attempts += 1;
+        const response = await post(body);
+        const parsed: unknown = await response.json().catch(() => undefined);
+        if (response.status !== 200 && response.status !== 429 && response.status !== 502) {
+          throw new Error(`The eval Worker answered ${response.status}. The run stops.`);
+        }
+        result = readResult(parsed, c.id, config.method, response.status);
+        if (result.error !== "rate-limited") break;
+        rateLimited += 1;
+        if (rateLimited > maxRetries) break;
+        const wait = backoffMs * 2 ** (rateLimited - 1);
+        options.progress(`e1 ${config.key}: 429, retry ${rateLimited} of ${maxRetries} in ${Math.round(wait / 1000)} s`);
+        await options.sleep(wait);
+      }
+      if (hashes.size > 0 && !hashes.has(result.promptHash)) {
+        throw new Error("The results file holds lines of another prompt hash. Use a new output folder.");
+      }
+      hashes.add(result.promptHash);
+      const line: E1Line = { ...result, configuration: config.key, rateLimited, attempts };
+      await options.append(`${JSON.stringify(line)}\n`);
+      lines.push(line);
+      if (result.error !== "rate-limited") count += 1;
+      options.progress(`e1 ${config.key}: ${count}/${total}`);
+    }
+  }
+  return lines;
+}
+
+// Read the results file. An empty line is ignored. A line that is not a JSON object throws, with its number only.
+export function readLines(text: string): E1Line[] {
+  const lines: E1Line[] = [];
+  text.split("\n").forEach((raw, index) => {
+    if (raw.trim() === "") return;
+    let value: unknown;
+    try {
+      value = JSON.parse(raw);
+    } catch {
+      value = undefined;
+    }
+    if (!isObject(value)) throw new Error(`The results file has a line that is not a JSON object: line ${index + 1}.`);
+    lines.push(value as E1Line);
+  });
+  return lines;
+}
+
+export type DurationSummary = { mean: number | null; p95: number | null; count: number };
+
+export type ConfigurationSummary = {
+  configuration: string;
+  method: E1Method;
+  strict: boolean | null;
+  models: string[];
+  promptHashes: string[];
+  // The number of cases with a final line, and the number with none.
+  results: number;
+  missing: number;
+  complete: boolean;
+  // The scores of scoreRun. They are null until each case has a final line.
+  totals: E1Totals | null;
+  scores: CaseScore[] | null;
+  durationMs: DurationSummary;
+  tokens: { prompt: number; completion: number; callsWithUsage: number };
+  // Each 429 answer of each line, the superseded lines included.
+  rateLimited429: number;
+  errors: Partial<Record<ModelErrorKind, number>>;
+};
+
+export type E1Summary = { cases: number; configurations: ConfigurationSummary[] };
+
+// The nearest-rank percentile of sorted values.
+function percentile(sorted: readonly number[], p: number): number | null {
+  if (sorted.length === 0) return null;
+  return sorted[Math.max(0, Math.ceil(p * sorted.length) - 1)] ?? null;
+}
+
+function durations(lines: readonly E1Line[]): DurationSummary {
+  const values = lines.map((line) => line.durationMs).filter((value): value is number => typeof value === "number").sort((a, b) => a - b);
+  const mean = values.length === 0 ? null : values.reduce((sum, value) => sum + value, 0) / values.length;
+  return { mean, p95: percentile(values, 0.95), count: values.length };
+}
+
+function distinct(values: readonly (string | null)[]): string[] {
+  return [...new Set(values.filter((value): value is string => value !== null))];
+}
+
+function replyOf(line: E1Line): E1Reply {
+  return line.error === undefined ? { value: line.value } : { error: line.error };
+}
+
+function summarizeConfiguration(all: readonly E1Line[], config: Configuration, cases: readonly E1Case[], set: QuestionSet, nameIndex: NameIndex): ConfigurationSummary {
+  const ids = new Set(cases.map((c) => c.id));
+  const own = all.filter((line) => line.configuration === config.key && ids.has(line.caseId));
+  // The last line of each case is its final result.
+  const finals = new Map<string, E1Line>();
+  for (const line of own) finals.set(line.caseId, line);
+  const lines = [...finals.values()];
+  const errors: Partial<Record<ModelErrorKind, number>> = {};
+  for (const { error } of lines) if (error !== undefined) errors[error] = (errors[error] ?? 0) + 1;
+  const complete = finals.size === cases.length;
+  const run = complete ? scoreRun(cases, new Map(lines.map((line) => [line.caseId, replyOf(line)])), set, nameIndex) : null;
+  const usage = lines.filter((line) => line.promptTokens !== undefined || line.completionTokens !== undefined);
+  return {
+    configuration: config.key,
+    method: config.method,
+    strict: config.strict ?? null,
+    models: distinct(lines.map((line) => line.model)),
+    promptHashes: distinct(lines.map((line) => line.promptHash)),
+    results: finals.size,
+    missing: cases.length - finals.size,
+    complete,
+    totals: run?.totals ?? null,
+    scores: run?.cases ?? null,
+    durationMs: durations(lines),
+    tokens: {
+      prompt: lines.reduce((sum, line) => sum + (line.promptTokens ?? 0), 0),
+      completion: lines.reduce((sum, line) => sum + (line.completionTokens ?? 0), 0),
+      callsWithUsage: usage.length,
+    },
+    rateLimited429: own.reduce((sum, line) => sum + line.rateLimited, 0),
+    errors,
+  };
+}
+
+// Score each configuration with scoreRun. The summary holds identifiers, counts, and fixed text only.
+export function summarize(lines: readonly E1Line[], configurations: readonly Configuration[], cases: readonly E1Case[], set: QuestionSet, nameIndex: NameIndex): E1Summary {
+  return { cases: cases.length, configurations: configurations.map((config) => summarizeConfiguration(lines, config, cases, set, nameIndex)) };
+}
+
+// The bundled E1 cases and set, for run-e1.mjs.
+export function loadE1(): { cases: E1Case[]; set: QuestionSet; nameIndex: NameIndex } {
+  const parsed = parseQuestionSet(setJson);
+  if (!parsed.ok) throw new Error("The E1 question set does not parse.");
+  return { cases: casesJson as E1Case[], set: parsed.set, nameIndex: buildNameIndex(parsed.set) };
+}
+
+export type RunArgs = { baseUrl: string; configurations: readonly Configuration[]; intervalMs: number; outDir: string | undefined };
+
+const LOOPBACK = new Set(["localhost", "127.0.0.1", "[::1]"]);
+
+// The eval Worker runs on this machine. The runner sends no request to another host.
+function readBase(value: string): string {
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    throw new Error("--base must be a URL, such as http://localhost:8790.");
+  }
+  if (url.protocol !== "http:" || !LOOPBACK.has(url.hostname)) throw new Error("--base must be an http URL on localhost.");
+  return value.replace(/\/+$/, "");
+}
+
+function readConfigurations(value: string): Configuration[] {
+  return value.split(",").flatMap((name) => {
+    const key = name.trim();
+    const matches = CONFIGURATIONS.filter((config) => config.key === key || config.method === key);
+    if (matches.length === 0) throw new Error(`--methods takes these names: ${CONFIGURATIONS.map((config) => config.key).join(", ")}, tools, response_format.`);
+    return matches;
+  });
+}
+
+// Read the command line: --base <url>, --methods <names>, --interval-ms <ms>, --out <folder>.
+export function parseRunArgs(argv: readonly string[]): RunArgs {
+  const args: RunArgs = { baseUrl: DEFAULT_BASE_URL, configurations: CONFIGURATIONS, intervalMs: MIN_INTERVAL_MS, outDir: undefined };
+  for (let index = 0; index < argv.length; index += 2) {
+    const flag = argv[index];
+    const value = argv[index + 1];
+    if (value === undefined) throw new Error(`${flag ?? "An option"} needs a value.`);
+    switch (flag) {
+      case "--base":
+        args.baseUrl = readBase(value);
+        break;
+      case "--methods":
+        args.configurations = readConfigurations(value);
+        break;
+      case "--interval-ms": {
+        const ms = Number(value);
+        if (!Number.isInteger(ms) || ms < MIN_INTERVAL_MS) throw new Error(`--interval-ms must be a whole number of ${MIN_INTERVAL_MS} or more.`);
+        args.intervalMs = ms;
+        break;
+      }
+      case "--out":
+        args.outDir = value;
+        break;
+      default:
+        throw new Error("Use --base, --methods, --interval-ms, or --out.");
+    }
+  }
+  return args;
+}
