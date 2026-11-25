@@ -140,6 +140,8 @@ T1 ── T11 deploy by copy        T10 ── T12 docs
 
 #### Task 6: UI shell with sign-in
 
+**Status:** done, 2026-11-25. `pnpm dev` runs `wrangler dev --local` and Vite through `scripts/dev.mjs`. `--local` needs no Cloudflare login, but `env.AI` is not available in local dev. Task 7 must decide how the model runs locally. Open `http://127.0.0.1:5173/apps/assist/`.
+
 **Description:** Add the token stylesheet with light and dark sets, Graphik from `frontend.schemeserve.com`, the top bar, the subject bar, the sign-in panel from `B01`, and the access message. After sign-in, call `GET /users/self` and show the name and the environment tag.
 
 **Acceptance criteria:**
