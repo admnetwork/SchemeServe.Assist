@@ -108,6 +108,8 @@ T1 ── T11 deploy by copy        T10 ── T12 docs
 
 #### Task 4: Own login and the API client
 
+**Status:** done, 2026-11-25. Beyond the plan: the client builds each URL with `new URL` and refuses it unless the origin and path are unchanged, refuses control characters and any `%` in the path, sends `cache: "no-store"`, refuses `/auth/` routes, and hides the token from UI code behind `src/client/token-access.ts`. Sign-in checks the `UserId` and `MasterAccountId` claims.
+
 **Description:** Add `auth.ts` with `POST /auth/token` and `POST /auth/refresh`, the own-login session, `createApiClient`, and `canWrite`.
 
 **Acceptance criteria:**

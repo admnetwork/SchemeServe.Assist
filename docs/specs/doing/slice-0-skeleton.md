@@ -61,7 +61,7 @@ Facts from the research of 2026-11-25. Each cites its source:
 - Lifetimes: access 15 minutes, refresh 14 hours. `SchemeServe.BaseApi/appsettings.base.json:47-48`.
 - Role claim: `AccessGroup`. Account claim: `MasterAccountId`. `SchemeServe.BaseApi/Auth/Services/JwtTokenService.cs:496-519`.
 - CORS: one policy, any origin, method, and header, on every environment. `SchemeServe.BaseApi/Startup.cs:295-301`.
-- A collection route without a trailing slash answers 307. That answer probably has no CORS headers. `SchemeServe.BaseApi/Middleware/CourtesyRedirect.cs:29-33`.
+- The root of each service, such as `/schemes`, answers 307 without a trailing slash. A deeper path, such as `/schemes/12/questions`, does not. That answer probably has no CORS headers. `SchemeServe.BaseApi/Middleware/CourtesyRedirect.cs:29-32`, prefixes in `RoutePrefixes.cs:69`.
 - Session proof: `GET /users/self` returns `Username`, `Firstname`, `Surname`, `AccessGroup`. `SchemeServe.UsersApi/Controllers/UsersController.cs:130-139`.
 - Local verification of `ss_access` in a Worker: RS512 with Web Crypto, keys from Secrets Store. `workers/api-framework/src/security.ts:9-131` in the Workers repo.
 - The launcher decodes `ss_access` in browser script, so the cookie is readable by script. `workers/schemeserve-apps/public/index.html:246-291`.
@@ -142,7 +142,7 @@ Imports go one way: `ui` may import `client` and `domain`. `client` and `worker`
 - `session.ts`: the session identity `{mode, environment, base, accountId, userId, revision}`. `assertCurrent(identity)` throws when the identity has changed. Two modes:
   - `cookie`: read `ss_access` from `document.cookie`. Take the environment from the hostname. Use the cookie value as the bearer token. On a 401, show "Your SchemeServe session has ended. Sign in to SchemeServe again." Do not refresh.
   - `own`: tokens from `auth.ts`, held in a closure. Never in storage.
-- `api.ts`: `createApiClient(session)`. It refuses a base that is not in the table. It refuses a path with `//`, `..`, `%2e`, `\`, or `#`. It always adds a trailing slash to a collection route. It always sends `Authorization`. It discards a response that arrives after the identity changes.
+- `api.ts`: `createApiClient(session)`. It refuses a base that is not in the table. It refuses a path with `//`, `..`, `%2e`, `\`, or `#`. It adds a trailing slash to a service root route that the caller marks as `collection`. It always sends `Authorization`. It discards a response that arrives after the identity changes.
 - `allowlist.ts`: `canWrite(session)` is true only when the base is in the table, the environment is not `live`, and the session is not read-only. A non-GET call fails when `canWrite` is false, except for `/auth/token` and `/auth/refresh`.
 
 ### worker

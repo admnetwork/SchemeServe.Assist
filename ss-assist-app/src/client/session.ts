@@ -1,0 +1,86 @@
+import { ENVIRONMENTS, type EnvironmentName } from "./environments";
+
+export type SessionMode = "own" | "cookie";
+
+export type SessionIdentity = Readonly<{
+  mode: SessionMode;
+  environment: EnvironmentName;
+  base: string;
+  accountId: number;
+  userId: number;
+  revision: number;
+  readOnly: boolean;
+}>;
+
+// A session ended or changed before a result could reach the page.
+export class StaleSessionError extends Error {
+  constructor() {
+    super("The session ended or changed.");
+    this.name = "StaleSessionError";
+  }
+}
+
+// What the API client needs from a session. Own mode (auth.ts) gives refresh.
+// Cookie mode (Task 5) gives no refresh, so a 401 ends that session.
+// The session object holds no token. Each mode binds its token with bindToken in token-access.ts.
+export interface Session {
+  readonly identity: SessionIdentity;
+  current(): SessionIdentity | undefined;
+  assertCurrent(identity: SessionIdentity): void;
+  // Get a new access token. `used` is the token that got the 401.
+  // Return true when a token newer than `used` is ready. Return false when the session ended.
+  refresh?(used: string | undefined): Promise<boolean>;
+  signOut(): void;
+}
+
+// The identity part of a session, which own mode and cookie mode share.
+export type SessionState = {
+  readonly identity: SessionIdentity;
+  current(): SessionIdentity | undefined;
+  assertCurrent(identity: SessionIdentity): void;
+  end(): void;
+};
+
+// One counter for the page, so a new session never takes the revision of an old one.
+let lastRevision = 0;
+
+export function sameIdentity(a: SessionIdentity, b: SessionIdentity): boolean {
+  return (
+    a.mode === b.mode &&
+    a.environment === b.environment &&
+    a.base === b.base &&
+    a.accountId === b.accountId &&
+    a.userId === b.userId &&
+    a.revision === b.revision &&
+    a.readOnly === b.readOnly
+  );
+}
+
+export function openSession(fields: {
+  mode: SessionMode;
+  environment: EnvironmentName;
+  accountId: number;
+  userId: number;
+}): SessionState {
+  const identity: SessionIdentity = Object.freeze({
+    mode: fields.mode,
+    environment: fields.environment,
+    base: ENVIRONMENTS[fields.environment].base,
+    accountId: fields.accountId,
+    userId: fields.userId,
+    revision: ++lastRevision,
+    readOnly: fields.environment === "live",
+  });
+  let current: SessionIdentity | undefined = identity;
+  return {
+    identity,
+    current: () => current,
+    assertCurrent(seen) {
+      if (current === undefined || !sameIdentity(current, seen)) throw new StaleSessionError();
+    },
+    end() {
+      current = undefined;
+      lastRevision += 1;
+    },
+  };
+}
