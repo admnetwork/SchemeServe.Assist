@@ -11,4 +11,21 @@ The SchemeServe Assist Worker and its UI.
 
 Vite sends `/apps/assist/api/*` to `wrangler dev`. The Worker sees a loopback `http:` request, so it applies local dev mode and the page shows the sign-in panel.
 
-`wrangler dev` runs with `--local`. It needs no Cloudflare login, but the `AI` binding is not available. So the model is not available in local dev yet.
+### The model in local dev
+
+The `AI` binding needs a Cloudflare API token. `pnpm dev` reads the token from the Linux keychain, as the experiment's `bin/cf` does:
+
+```bash
+secret-tool lookup service cloudflare account schemeserve-sandpit
+```
+
+- If the keychain has a token, `wrangler dev` runs without `--local`. The `AI` binding then calls Workers AI in the SchemeServe sandpit account (`ef056ebef7193953b503867b84027896`). Each call uses the account's shared rate limit and costs money.
+- If the keychain has no token, or `secret-tool` is not installed, `wrangler dev` runs with `--local`. The script prints "No Cloudflare token in the keychain. The model is not available in local dev." `POST /apps/assist/api/act` then answers 502 with the error `no-binding`.
+
+The token goes only into the env of the `wrangler` child, with `CLOUDFLARE_ACCOUNT_ID` and `XDG_CONFIG_HOME=.wrangler/xdg`. The script never prints the token and never writes it to a file. The Vite child gets no token. Because of `XDG_CONFIG_HOME`, `wrangler` does not use the OAuth login in `~/.config`. Git ignores `.wrangler/`.
+
+To store a token once:
+
+```bash
+secret-tool store --label='Cloudflare API token (SchemeServe sandpit)' service cloudflare account schemeserve-sandpit
+```
