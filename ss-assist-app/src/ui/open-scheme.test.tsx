@@ -1,0 +1,309 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import validRaw from "../../test/fixtures/question-sets/valid.json?raw";
+import { deferred, fakeAccessToken, fakeFetch, json, type FetchHandler } from "../../test/fake-fetch";
+import { SESSION_ENDED_MESSAGE } from "../client/cookie-session";
+import { SEARCH_SIZE } from "../client/schemes";
+import type { Proposal } from "../domain/proposal";
+import { App } from "./App";
+import { PANEL_SIZES_KEY } from "./Workspace";
+
+const SESSION_URL = "/apps/assist/api/session";
+const ACT_URL = "/apps/assist/api/act";
+const DEV = "https://api.dev.schemeserve.com";
+// fakeAccessToken gives MasterAccountId 7.
+const PAGE = { cookie: `ss_access=${fakeAccessToken()}`, hostname: "acme.dev.schemeserve.com" };
+const OWN_ACCOUNT = 7;
+const OTHER_ACCOUNT = 99;
+const SCHEME_ID = 55;
+const SCHEME_NAME = "Synthetic cargo";
+const COUNTS = "3 pages, 5 questions, 2 columns, 1 question trigger, 1 page trigger, 1 validator, 2 risk groups";
+const RISK_GROUPS_NOT_READ = "Risk groups: Core returns them only to a user of the owning account";
+// Form names and texts from the synthetic fixture. None of them may reach storage or the Worker.
+const SET_VALUES = ["ShopName", "StockItems", "BasicPremiumTotal", "Shop name", "Stock items"];
+
+function validSet(): Record<string, unknown> {
+  return JSON.parse(validRaw) as Record<string, unknown>;
+}
+
+// A synthetic scheme record in the camelCase shape that Core sends.
+function scheme(schemeId = SCHEME_ID, name = SCHEME_NAME, masterAccountId = OWN_ACCOUNT) {
+  return { schemeId, name, description: "Test only", lcid: 2057, currencyCode: "GBP", masterAccountId };
+}
+
+function page(items: unknown[]) {
+  return { skip: 0, size: SEARCH_SIZE, sortBy: null, sortDirection: 0, totalItemCount: items.length, items };
+}
+
+// The table key is the route without the query.
+function routes(extra: Record<string, FetchHandler> = {}) {
+  const table: Record<string, FetchHandler> = {
+    [SESSION_URL]: () => json(200, { environment: "dev", accessGroup: "Administrators", userId: 42 }),
+    [`${DEV}/users/self`]: () => json(200, { firstname: "Test", surname: "Person" }),
+    [`${DEV}/schemes/`]: () => json(200, page([scheme(), scheme(66, "Synthetic marine")])),
+    [`${DEV}/schemes/${SCHEME_ID}`]: () => json(200, scheme()),
+    [`${DEV}/schemes/66`]: () => json(200, scheme(66, "Synthetic marine")),
+    [`${DEV}/questionsets/scheme/${SCHEME_ID}/saved`]: () => json(200, validSet()),
+    [`${DEV}/questionsets/scheme/${SCHEME_ID}/published`]: () => json(200, validSet()),
+    [`${DEV}/questionsets/scheme/66/saved`]: () => json(200, validSet()),
+    [ACT_URL]: (_url, init) => json(200, echo(String(JSON.parse(String(init.body)).message))),
+    ...extra,
+  };
+  return fakeFetch((url, init) => {
+    const parsed = new URL(url, "https://assist.invalid");
+    const key = url.startsWith("/") ? parsed.pathname : parsed.origin + parsed.pathname;
+    const handler = table[key];
+    return handler ? handler(url, init) : json(404, { error: "not_found" });
+  });
+}
+
+function echo(message: string): Proposal {
+  return {
+    id: `p-${message}`,
+    title: message,
+    environment: "dev",
+    accountId: "7",
+    context: { sources: [], notRead: [] },
+    action: { method: { kind: "code" }, coverage: [], evidence: [], questions: [], issues: [] },
+    change: { steps: [] },
+    result: null,
+  };
+}
+
+async function start(api = routes()) {
+  render(<App fetch={api.fetch} page={PAGE} />);
+  await screen.findByText("Test Person");
+  return api;
+}
+
+// From "Open or find" to a choice of a row, with the given version in the find panel.
+async function openScheme(name = SCHEME_NAME, id = SCHEME_ID, version: "Saved" | "Published" = "Saved") {
+  fireEvent.click(screen.getByRole("button", { name: "Open or find" }));
+  fireEvent.change(screen.getByLabelText("Scheme name or id"), { target: { value: "Synthetic" } });
+  fireEvent.click(screen.getByRole("button", { name: "Find" }));
+  if (version === "Published") fireEvent.click(screen.getByRole("radio", { name: "Published" }));
+  fireEvent.click(await screen.findByRole("button", { name: `Open ${name}, id ${id}` }));
+}
+
+function proposalPanel() {
+  return within(screen.getByRole("region", { name: "Proposal" }));
+}
+
+function contextPanel() {
+  return within(screen.getByRole("region", { name: "Context" }));
+}
+
+function actionPart() {
+  return within(proposalPanel().getByRole("region", { name: "Action" }));
+}
+
+function chip() {
+  return within(screen.getByRole("group", { name: "Open scheme" }));
+}
+
+function reads(api: ReturnType<typeof routes>, path: string) {
+  return api.calls.filter((call) => call.url === `${DEV}${path}`);
+}
+
+function storedValues(): string[] {
+  return [localStorage, sessionStorage].flatMap((store) =>
+    Array.from({ length: store.length }, (_, index) => `${store.key(index) ?? ""}=${store.getItem(store.key(index) ?? "") ?? ""}`),
+  );
+}
+
+let setItem: ReturnType<typeof vi.spyOn>;
+
+beforeEach(() => {
+  localStorage.clear();
+  sessionStorage.clear();
+  setItem = vi.spyOn(Storage.prototype, "setItem");
+});
+
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+  localStorage.clear();
+  sessionStorage.clear();
+});
+
+describe("open a scheme", () => {
+  it("runs from Open or find to a proposal with the scheme and question-set sources", async () => {
+    const api = await start();
+    await openScheme();
+
+    const panel = proposalPanel();
+    expect(await panel.findByRole("heading", { name: `Proposal 1: Open ${SCHEME_NAME}` })).toBeTruthy();
+    expect(actionPart().getByText("Code")).toBeTruthy();
+    expect(panel.getByText("Nothing to confirm")).toBeTruthy();
+    expect(panel.getByRole("button", { name: /^Confirm/ }).hasAttribute("disabled")).toBe(true);
+    expect(panel.getByText("Not run")).toBeTruthy();
+
+    const context = contextPanel();
+    expect(context.getByText("Scheme")).toBeTruthy();
+    expect(context.getByText(`/schemes/${SCHEME_ID}`)).toBeTruthy();
+    expect(context.getByText("Question set, saved")).toBeTruthy();
+    expect(context.getByText(`/questionsets/scheme/${SCHEME_ID}/saved`)).toBeTruthy();
+    expect(context.getByText(COUNTS)).toBeTruthy();
+    expect(context.getByText("6 fields")).toBeTruthy();
+    expect(context.queryByText(RISK_GROUPS_NOT_READ)).toBeNull();
+
+    // The chip shows the name, the id in mono, and the version.
+    expect(chip().getByText(SCHEME_NAME)).toBeTruthy();
+    expect(chip().getByText(String(SCHEME_ID)).className).toMatch(/\bmono\b/);
+    expect(chip().getByRole("button", { name: "Saved" }).getAttribute("aria-pressed")).toBe("true");
+    expect(chip().getByRole("button", { name: "Published" }).getAttribute("aria-pressed")).toBe("false");
+
+    expect(reads(api, `/schemes/${SCHEME_ID}`)).toHaveLength(1);
+    expect(reads(api, `/questionsets/scheme/${SCHEME_ID}/saved`)).toHaveLength(1);
+  });
+
+  it("sends a GET for each SchemeServe call", async () => {
+    const api = await start();
+    await openScheme();
+    await proposalPanel().findByRole("heading", { name: `Proposal 1: Open ${SCHEME_NAME}` });
+    const schemeServe = api.calls.filter((call) => call.url.startsWith(`${DEV}/`));
+    expect(schemeServe.length).toBeGreaterThan(2);
+    expect(schemeServe.every((call) => call.init.method === "GET")).toBe(true);
+  });
+
+  it("sends no request to the Assist API and stores no question-set data", async () => {
+    const api = await start();
+    await openScheme();
+    await proposalPanel().findByRole("heading", { name: `Proposal 1: Open ${SCHEME_NAME}` });
+    // The start session check is the only call to the Assist API.
+    expect(api.calls.filter((call) => call.url.startsWith("/apps/assist/api/")).map((call) => call.url)).toEqual([SESSION_URL]);
+    for (const [key] of setItem.mock.calls) expect(key).toBe(PANEL_SIZES_KEY);
+    const stored = storedValues().join("\n");
+    for (const value of [...SET_VALUES, SCHEME_NAME]) expect(stored).not.toContain(value);
+  });
+
+  it("opens the published version when the find panel chooses it", async () => {
+    const api = await start();
+    await openScheme(SCHEME_NAME, SCHEME_ID, "Published");
+    await proposalPanel().findByRole("heading", { name: `Proposal 1: Open ${SCHEME_NAME}` });
+    expect(contextPanel().getByText(`/questionsets/scheme/${SCHEME_ID}/published`)).toBeTruthy();
+    expect(chip().getByRole("button", { name: "Published" }).getAttribute("aria-pressed")).toBe("true");
+    expect(reads(api, `/questionsets/scheme/${SCHEME_ID}/saved`)).toHaveLength(0);
+  });
+
+  it("shows echo and scheme proposals in one session strip", async () => {
+    await start();
+    fireEvent.change(screen.getByLabelText("Message to Assist"), { target: { value: "Hello" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    await proposalPanel().findByRole("heading", { name: "Proposal 1: Hello" });
+    await openScheme();
+    await proposalPanel().findByRole("heading", { name: `Proposal 2: Open ${SCHEME_NAME}` });
+    const strip = proposalPanel().getByRole("group", { name: "This session" });
+    expect(within(strip).getAllByText(/^Proposal \d$/)).toHaveLength(2);
+    expect(screen.getByRole("button", { name: "History, 2 proposals" })).toBeTruthy();
+  });
+});
+
+describe("open a scheme, risk groups", () => {
+  it("adds a not-read row when the list is empty and the scheme belongs to another account", async () => {
+    const empty = { ...validSet(), riskGroups: [] };
+    await start(
+      routes({
+        [`${DEV}/schemes/${SCHEME_ID}`]: () => json(200, scheme(SCHEME_ID, SCHEME_NAME, OTHER_ACCOUNT)),
+        [`${DEV}/questionsets/scheme/${SCHEME_ID}/saved`]: () => json(200, empty),
+      }),
+    );
+    await openScheme();
+    await proposalPanel().findByRole("heading", { name: `Proposal 1: Open ${SCHEME_NAME}` });
+    expect(contextPanel().getByText(RISK_GROUPS_NOT_READ)).toBeTruthy();
+    expect(contextPanel().getByText("Not read")).toBeTruthy();
+  });
+
+  it("adds no not-read row when the list is empty and the scheme belongs to the session account", async () => {
+    const empty = { ...validSet(), riskGroups: [] };
+    await start(routes({ [`${DEV}/questionsets/scheme/${SCHEME_ID}/saved`]: () => json(200, empty) }));
+    await openScheme();
+    await proposalPanel().findByRole("heading", { name: `Proposal 1: Open ${SCHEME_NAME}` });
+    expect(contextPanel().queryByText(RISK_GROUPS_NOT_READ)).toBeNull();
+  });
+});
+
+describe("open a scheme, failures", () => {
+  it("gives a blocking issue in part 2 and no tree when the question set does not parse", async () => {
+    const broken = { ...validSet(), questionPages: "ShopName" };
+    await start(routes({ [`${DEV}/questionsets/scheme/${SCHEME_ID}/saved`]: () => json(200, broken) }));
+    await openScheme();
+    await proposalPanel().findByRole("heading", { name: `Proposal 1: Open ${SCHEME_NAME}` });
+    expect(actionPart().getByText("The question set does not match Core's model")).toBeTruthy();
+    expect(actionPart().getByText("Blocks sign-off")).toBeTruthy();
+    expect(actionPart().getByText(/\$\.questionPages/)).toBeTruthy();
+    // The reason names the place, never the input value.
+    expect(actionPart().queryByText(/ShopName/)).toBeNull();
+    expect(screen.queryByRole("tree")).toBeNull();
+    expect(contextPanel().getByText(`/questionsets/scheme/${SCHEME_ID}/saved`)).toBeTruthy();
+    expect(contextPanel().queryByText(COUNTS)).toBeNull();
+    expect(screen.getByText("Proposal 1 has an issue that blocks sign-off.")).toBeTruthy();
+  });
+
+  it("shows a Load failure when the scheme read fails", async () => {
+    const api = await start(routes({ [`${DEV}/schemes/${SCHEME_ID}`]: () => json(500, {}) }));
+    await openScheme();
+    expect(await proposalPanel().findByText("Load failed")).toBeTruthy();
+    expect(proposalPanel().getByText("Blocks sign-off")).toBeTruthy();
+    expect(reads(api, `/questionsets/scheme/${SCHEME_ID}/saved`)).toHaveLength(0);
+    expect(screen.queryByText(/is ready/)).toBeNull();
+  });
+
+  it("shows a Load failure when the question-set read fails", async () => {
+    await start(routes({ [`${DEV}/questionsets/scheme/${SCHEME_ID}/saved`]: () => json(500, {}) }));
+    await openScheme();
+    expect(await proposalPanel().findByText("Load failed")).toBeTruthy();
+    expect(screen.queryByText(/is ready/)).toBeNull();
+  });
+
+  it("shows the ended message when SchemeServe answers 401", async () => {
+    await start(routes({ [`${DEV}/schemes/${SCHEME_ID}`]: () => json(401, {}) }));
+    await openScheme();
+    expect(await screen.findByText(SESSION_ENDED_MESSAGE)).toBeTruthy();
+  });
+});
+
+describe("open a scheme, version change", () => {
+  it("reads the other version again and adds a new proposal", async () => {
+    const api = await start();
+    await openScheme();
+    await proposalPanel().findByRole("heading", { name: `Proposal 1: Open ${SCHEME_NAME}` });
+    fireEvent.click(chip().getByRole("button", { name: "Published" }));
+    await proposalPanel().findByRole("heading", { name: `Proposal 2: Open ${SCHEME_NAME}` });
+    expect(reads(api, `/questionsets/scheme/${SCHEME_ID}/published`)).toHaveLength(1);
+    expect(contextPanel().getByText("Question set, published")).toBeTruthy();
+    expect(chip().getByRole("button", { name: "Published" }).getAttribute("aria-pressed")).toBe("true");
+    const strip = proposalPanel().getByRole("group", { name: "This session" });
+    expect(within(strip).getAllByText(/^Proposal \d$/)).toHaveLength(2);
+  });
+
+  it("discards a result that arrives after a change of version", async () => {
+    const held = deferred<Response>();
+    const api = await start(routes({ [`${DEV}/questionsets/scheme/${SCHEME_ID}/saved`]: () => held.promise }));
+    await openScheme();
+    await waitFor(() => expect(reads(api, `/questionsets/scheme/${SCHEME_ID}/saved`)).toHaveLength(1));
+    fireEvent.click(chip().getByRole("button", { name: "Published" }));
+    await proposalPanel().findByRole("heading", { name: `Proposal 1: Open ${SCHEME_NAME}` });
+    held.resolve(json(200, validSet()));
+    await new Promise((done) => setTimeout(done, 20));
+    expect(proposalPanel().getByRole("heading", { name: `Proposal 1: Open ${SCHEME_NAME}` })).toBeTruthy();
+    expect(proposalPanel().queryByRole("heading", { name: /^Proposal 2/ })).toBeNull();
+    expect(contextPanel().getByText(`/questionsets/scheme/${SCHEME_ID}/published`)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "History, 1 proposal" })).toBeTruthy();
+  });
+
+  it("discards a result that arrives after the person opens another scheme", async () => {
+    const held = deferred<Response>();
+    const api = await start(routes({ [`${DEV}/questionsets/scheme/${SCHEME_ID}/saved`]: () => held.promise }));
+    await openScheme();
+    await waitFor(() => expect(reads(api, `/questionsets/scheme/${SCHEME_ID}/saved`)).toHaveLength(1));
+    await openScheme("Synthetic marine", 66);
+    await proposalPanel().findByRole("heading", { name: "Proposal 1: Open Synthetic marine" });
+    held.resolve(json(200, validSet()));
+    await new Promise((done) => setTimeout(done, 20));
+    expect(proposalPanel().queryByRole("heading", { name: /^Proposal 2/ })).toBeNull();
+    expect(chip().getByText("Synthetic marine")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "History, 1 proposal" })).toBeTruthy();
+  });
+});
