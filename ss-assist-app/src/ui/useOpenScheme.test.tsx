@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import validRaw from "../../test/fixtures/question-sets/valid.json?raw";
 import { fakeAccessToken, fakeFetch, json } from "../../test/fake-fetch";
 import { openCookieSession } from "../client/cookie-session";
+import { failed, passed, type Check, type CheckInput } from "../domain/checks/types";
 import type { Issue } from "../domain/proposal";
 import { validateProposal } from "../domain/validate-proposal";
 import { buildSchemeProposal, useOpenScheme } from "./useOpenScheme";
@@ -23,11 +24,12 @@ function validSet(): Record<string, unknown> {
   return JSON.parse(validRaw) as Record<string, unknown>;
 }
 
-function build(questionSet: unknown, masterAccountId = 7) {
+function build(questionSet: unknown, masterAccountId = 7, choice: typeof CHOICE | { schemeId: number; name: string; version: "published" } = CHOICE, checks?: readonly Check[]) {
   return buildSchemeProposal({
     id: "open-1",
     identity: devSession().identity,
-    choice: CHOICE,
+    choice,
+    checks,
     scheme: { schemeId: 55, name: "Synthetic cargo", masterAccountId },
     questionSet,
     readAt: new Date("2026-11-25T10:00:00Z"),
@@ -57,6 +59,57 @@ describe("buildSchemeProposal, risk groups", () => {
     const opened = build({ ...validSet(), questionPages: "x" });
     expect(opened.riskGroupsRead).toBe(false);
     expect(opened.questionSet).toBeUndefined();
+  });
+});
+
+describe("buildSchemeProposal, checks", () => {
+  function recorder(seen: CheckInput[]): Check {
+    return { id: "record", level: "warn", source: "Core.cs:1", title: "Record the input", run: (input) => (seen.push(input), passed()) };
+  }
+
+  it("runs the checks after a successful parse and keeps the results in the proposal", () => {
+    const opened = build(validSet());
+    expect(opened.proposal.action.checks?.map((result) => [result.id, result.state])).toEqual([["main-risk-group", "passed"]]);
+    expect(validateProposal(opened.proposal)).toEqual([]);
+  });
+
+  it("gives the set's own form names as savedNames for the saved version", () => {
+    const seen: CheckInput[] = [];
+    build(validSet(), 7, CHOICE, [recorder(seen)]);
+    expect(seen).toHaveLength(1);
+    expect(seen[0].version).toBe("saved");
+    expect(seen[0].riskGroupsRead).toBe(true);
+    expect([...(seen[0].savedNames ?? [])].sort()).toEqual(
+      ["BasicPremiumTotal", "CoverTerm", "ShopName", "ShopType", "StockItems", "StockItems_Description", "StockItems_Value"].sort(),
+    );
+  });
+
+  it("gives null savedNames for the published version", () => {
+    const seen: CheckInput[] = [];
+    build(validSet(), 7, { ...CHOICE, version: "published" }, [recorder(seen)]);
+    expect(seen[0].version).toBe("published");
+    expect(seen[0].savedNames).toBeNull();
+  });
+
+  it("runs no check when the set does not parse", () => {
+    const seen: CheckInput[] = [];
+    const opened = build({ ...validSet(), questionPages: "x" }, 7, CHOICE, [recorder(seen)]);
+    expect(seen).toEqual([]);
+    expect(opened.proposal.action.checks).toBeUndefined();
+  });
+
+  it("adds a blocking issue for a failed fail check and a note for a failed warn check", () => {
+    const finding = { target: "riskGroups", message: "A synthetic finding." };
+    const checks: Check[] = [
+      { id: "f", level: "fail", source: "Core.cs:1", title: "F", run: () => failed([finding]) },
+      { id: "w", level: "warn", source: "Core.cs:2", title: "W", run: () => failed([finding]) },
+    ];
+    const opened = build(validSet(), 7, CHOICE, checks);
+    expect(opened.proposal.action.issues.map((issue) => [issue.id, issue.blocking])).toEqual([
+      ["check:f", true],
+      ["check:w", false],
+    ]);
+    expect(validateProposal(opened.proposal).map((issue) => issue.id)).toEqual(["check:f"]);
   });
 });
 

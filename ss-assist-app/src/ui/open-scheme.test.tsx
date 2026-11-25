@@ -429,3 +429,70 @@ describe("open a scheme, review findings", () => {
     expect(reads(api, `/questionsets/scheme/${SCHEME_ID}/saved`)).toHaveLength(1);
   });
 });
+
+describe("open a scheme, checks", () => {
+  const MAIN_TITLE = "A risk group named Main exists";
+  const MAIN_SOURCE = "SchemeServe.QuestionSetsApi/BLL/QuestionSetsService.cs:346-350";
+
+  function checkRow(title: string): HTMLElement {
+    const list = actionPart().getByRole("list", { name: "Checks" });
+    const row = within(list).getByText(title).closest("li");
+    if (!row) throw new Error("no check row");
+    return row;
+  }
+
+  function withoutMain(): Record<string, unknown> {
+    const set = validSet();
+    const groups = set.riskGroups as Record<string, unknown>[];
+    set.riskGroups = groups.map((group) => ({ ...group, name: group.name === "Main" ? "Primary" : group.name }));
+    return set;
+  }
+
+  it("shows each check with its state, title, level, and source", async () => {
+    await start();
+    await openScheme();
+    await proposalPanel().findByRole("heading", { name: `Proposal 1: Open ${SCHEME_NAME}` });
+    const row = within(checkRow(MAIN_TITLE));
+    expect(row.getByText("Passed")).toBeTruthy();
+    expect(row.getByText("fail")).toBeTruthy();
+    expect(row.getByText(MAIN_SOURCE).className).toMatch(/\bmono\b/);
+    expect(actionPart().queryByText("Blocks sign-off")).toBeNull();
+  });
+
+  it("opens a failed row to its findings and blocks sign-off", async () => {
+    await start(routes({ [`${DEV}/questionsets/scheme/${SCHEME_ID}/saved`]: () => json(200, withoutMain()) }));
+    await openScheme();
+    await proposalPanel().findByRole("heading", { name: `Proposal 1: Open ${SCHEME_NAME}` });
+    const row = within(checkRow(MAIN_TITLE));
+    expect(row.getByText("Failed")).toBeTruthy();
+    const toggle = row.getByRole("button", { name: "1 finding" });
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    const message = row.getByText('No risk group has the name "Main".');
+    expect(message.closest("[hidden]")).not.toBeNull();
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    expect(message.closest("[hidden]")).toBeNull();
+    expect(row.getByText("riskGroups").className).toMatch(/\bmono\b/);
+    expect(actionPart().getByText("Blocks sign-off")).toBeTruthy();
+    expect(actionPart().getByText(`Check failed: ${MAIN_TITLE}`)).toBeTruthy();
+  });
+
+  it("shows the reason of a check that was not evaluated", async () => {
+    const empty = { ...validSet(), riskGroups: [] };
+    await start(routes({ [`${DEV}/questionsets/scheme/${SCHEME_ID}/saved`]: () => json(200, empty) }));
+    await openScheme();
+    await proposalPanel().findByRole("heading", { name: `Proposal 1: Open ${SCHEME_NAME}` });
+    const row = within(checkRow(MAIN_TITLE));
+    expect(row.getByText("Not evaluated")).toBeTruthy();
+    expect(row.getByText("The risk groups were not read.")).toBeTruthy();
+    expect(actionPart().queryByText("Blocks sign-off")).toBeNull();
+  });
+
+  it("runs no check when the question set does not parse", async () => {
+    const broken = { ...validSet(), questionPages: "ShopName" };
+    await start(routes({ [`${DEV}/questionsets/scheme/${SCHEME_ID}/saved`]: () => json(200, broken) }));
+    await openScheme();
+    await proposalPanel().findByRole("heading", { name: `Proposal 1: Open ${SCHEME_NAME}` });
+    expect(actionPart().queryByRole("list", { name: "Checks" })).toBeNull();
+  });
+});

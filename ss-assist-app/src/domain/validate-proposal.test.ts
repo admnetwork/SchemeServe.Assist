@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { makeProposal, makeStep } from "../../test/make-proposal";
+import type { CheckResult } from "./checks/types";
 import type { Issue, Proposal, Step } from "./proposal";
 import { validateProposal } from "./validate-proposal";
 
@@ -21,6 +22,10 @@ function withContext(fields: Record<string, unknown>): unknown {
 function withSource(fields: Record<string, unknown>): unknown {
   const p = makeProposal();
   return { ...p, context: { ...p.context, sources: [{ ...p.context.sources[0], ...fields }] } };
+}
+
+function checkResult(overrides: Partial<CheckResult> = {}): CheckResult {
+  return { id: "main-risk-group", level: "fail", title: "A risk group named Main exists", source: "Core.cs:1", state: "passed", findings: [], ...overrides };
 }
 
 function ids(issues: Issue[]): string[] {
@@ -178,6 +183,12 @@ describe("validateProposal", () => {
       ["a result without sideEffects", { ...makeProposal(), result: { steps: [], readBack: [] } }],
       ["a result step whose state is not a string", { ...makeProposal(), result: { steps: [{ n: 1, state: 2 }], readBack: [], sideEffects: [] } }],
       ["a result step whose new id is not a string", { ...makeProposal(), result: { steps: [{ n: 1, state: "done", newId: 5 }], readBack: [], sideEffects: [] } }],
+      ["a checks list that is not an array", withAction({ checks: {} })],
+      ["a check result without a source", withAction({ checks: [{ ...checkResult(), source: undefined }] })],
+      ["a check result with an unknown state", withAction({ checks: [{ ...checkResult(), state: "guess" }] })],
+      ["a check result with an unknown level", withAction({ checks: [{ ...checkResult(), level: "info" }] })],
+      ["a check finding whose message is not a string", withAction({ checks: [{ ...checkResult(), findings: [{ target: "t", message: 1 }] }] })],
+      ["a check reason that is not a string", withAction({ checks: [{ ...checkResult(), reason: 1 }] })],
     ];
 
     it.each(malformed)("reports %s and does not throw", (_name, value) => {
@@ -254,6 +265,31 @@ describe("validateProposal", () => {
       const issue = { id: "i1", title: "Missing rate", reason: "No rate for band 3", blocking: false };
       p.action.issues = [issue, { ...issue }, { ...issue }];
       expect(ids(validateProposal(p))).toEqual(["validate:duplicate-id:i1"]);
+    });
+  });
+
+  describe("check results", () => {
+    it("accepts a slice 0 proposal without checks", () => {
+      const p = makeProposal();
+      expect("checks" in p.action).toBe(false);
+      expect(ids(validateProposal(p))).toEqual([]);
+    });
+
+    it("accepts check results with a source", () => {
+      const p = makeProposal();
+      p.action = { ...p.action, checks: [checkResult(), checkResult({ id: "b", state: "not evaluated", reason: "Not read." })] };
+      expect(ids(validateProposal(p))).toEqual([]);
+    });
+
+    it.each([
+      ["an empty source", ""],
+      ["a source of spaces only", "   "],
+    ])("refuses a check result with %s", (_name, source) => {
+      const p = makeProposal();
+      p.action = { ...p.action, checks: [checkResult({ source })] };
+      const issues = validateProposal(p);
+      expect(ids(issues)).toEqual(["validate:check-source:main-risk-group"]);
+      expect(issues[0].blocking).toBe(true);
     });
   });
 
