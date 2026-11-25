@@ -6,6 +6,7 @@ import { StaleSessionError, type Session, type SessionIdentity } from "../client
 import { ALL_CHECKS, checkIssues, runChecks } from "../domain/checks/run-checks";
 import type { Check, CheckResult } from "../domain/checks/types";
 import type { Issue, Proposal, Source } from "../domain/proposal";
+import { buildNameIndex, formNames } from "../domain/question-set/names";
 import { parseQuestionSet } from "../domain/question-set/parse";
 import { summarizeQuestionSet } from "../domain/question-set/summary";
 import type { QuestionSet } from "../domain/question-set/types";
@@ -66,23 +67,11 @@ function parseIssue(issues: readonly { path: string; message: string }[]): Issue
   return { id: "open-scheme:parse", title: TEXT.parseTitle, reason, blocking: true };
 }
 
-// The set's own form names: each question form name and each "<question>_<column>" name.
-// The checks read them as savedNames for the saved version, because the saved set is the last saved set.
+// The form names of the last saved set, for the checks. For the saved version, the opened set is the last saved set.
 // For the published version Assist did not read the saved set, so savedNames is null.
-// QSA/BLL/QuestionSetSerializerService.cs:298-300 gives the column reference name.
+// formNames needs the last saved set as its input. See formNames in src/domain/question-set/names.ts.
 function savedNames(set: QuestionSet, version: QuestionSetVersion): ReadonlySet<string> | null {
-  if (version !== "saved") return null;
-  const names = new Set<string>();
-  for (const page of set.questionPages) {
-    for (const question of page.questions) {
-      if (question.formName === null) continue;
-      names.add(question.formName);
-      for (const column of question.columns) {
-        if (column.formName !== null) names.add(`${question.formName}_${column.formName}`);
-      }
-    }
-  }
-  return names;
+  return version === "saved" ? formNames(set) : null;
 }
 
 export type OpenedScheme = OtherProposal & { riskGroupsRead: boolean };
@@ -144,7 +133,14 @@ export function buildSchemeProposal(input: {
   // A parse failure gives a blocking issue and no check results.
   const act: { issues: Issue[]; checks?: CheckResult[] } = { issues: [] };
   if (parsed.ok) {
-    const checkInput = { set: parsed.set, version: choice.version, savedNames: savedNames(parsed.set, choice.version), riskGroupsRead };
+    // Build the name index once. Each check reads the same index.
+    const checkInput = {
+      set: parsed.set,
+      nameIndex: buildNameIndex(parsed.set),
+      version: choice.version,
+      savedNames: savedNames(parsed.set, choice.version),
+      riskGroupsRead,
+    };
     act.checks = runChecks(checkInput, checks ?? ALL_CHECKS);
     act.issues = checkIssues(act.checks);
   } else {
