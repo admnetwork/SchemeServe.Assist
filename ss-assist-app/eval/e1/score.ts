@@ -32,11 +32,15 @@ export type E1Case = {
 export type E1Reply = { value: unknown } | { error: ModelErrorKind };
 
 // The score of one reply. issues and problems hold identifiers and fixed text only.
+// expectedOp is the op of the expected change. The totals group the cases by it.
+// parsed is true when the reply parses with parseOneChange, even when checkOneChange finds problems.
 // opMatches is true when the reply is valid and its op equals the expected op.
 export type CaseScore = {
   id: string;
   kind: string;
+  expectedOp: OneChange["op"];
   error?: ModelErrorKind;
+  parsed: boolean;
   valid: boolean;
   opMatches: boolean;
   target: boolean;
@@ -52,12 +56,15 @@ export type Measure = { count: number; of: number; rate: number | null };
 // Target and after value have two denominators: the cases with a valid reply of the expected op, and all cases.
 export type TwoDenominators = { whereOpMatches: Measure; overAll: Measure };
 
+// The duplicate check has two denominators: the cases with a reply that parses, and all cases.
+export type ParsedDenominators = { whereParsed: Measure; overAll: Measure };
+
 export type E1Totals = {
   cases: number;
   valid: Measure;
   target: TwoDenominators;
   afterValue: TwoDenominators;
-  duplicateCheck: { all: Measure; duplicateCases: Measure; otherCases: Measure };
+  duplicateCheck: { all: ParsedDenominators; duplicateCases: ParsedDenominators; otherCases: ParsedDenominators };
   errors: Partial<Record<ModelErrorKind, number>>;
 };
 
@@ -139,7 +146,7 @@ function expectedChange(c: E1Case): OneChange {
 // Score one reply against its case. A reply that is an error, or that does not parse, is incorrect on every measure.
 export function scoreCase(c: E1Case, reply: E1Reply, set: QuestionSet, nameIndex: NameIndex): CaseScore {
   const expected = expectedChange(c);
-  const none = { id: c.id, kind: c.kind, valid: false, opMatches: false, target: false, afterValue: false, duplicateCheck: false };
+  const none = { id: c.id, kind: c.kind, expectedOp: expected.op, parsed: false, valid: false, opMatches: false, target: false, afterValue: false, duplicateCheck: false };
   if ("error" in reply) return { ...none, error: reply.error, issues: [], problems: [] };
   const parsed = parseOneChange(reply.value);
   if (!parsed.ok) return { ...none, issues: parsed.issues, problems: [] };
@@ -151,6 +158,8 @@ export function scoreCase(c: E1Case, reply: E1Reply, set: QuestionSet, nameIndex
   return {
     id: c.id,
     kind: c.kind,
+    expectedOp: expected.op,
+    parsed: true,
     valid,
     opMatches: valid && change.op === expected.op,
     target: valid && sameTarget(change, expected),
@@ -174,10 +183,16 @@ function twoDenominators(scores: readonly CaseScore[], test: (score: CaseScore) 
   return { whereOpMatches: measure(countOf(matched, test), matched.length), overAll: measure(countOf(scores, test), scores.length) };
 }
 
-export function totalsOf(scores: readonly CaseScore[]): E1Totals {
-  const duplicates = scores.filter((score) => score.kind === "duplicate");
-  const others = scores.filter((score) => score.kind !== "duplicate");
+// A reply with no parsed op (an error, or a reply that does not parse) counts only in the overAll denominator.
+function duplicateDenominators(scores: readonly CaseScore[]): ParsedDenominators {
   const isCorrect = (score: CaseScore) => score.duplicateCheck;
+  const parsed = scores.filter((score) => score.parsed);
+  return { whereParsed: measure(countOf(parsed, isCorrect), parsed.length), overAll: measure(countOf(scores, isCorrect), scores.length) };
+}
+
+export function totalsOf(scores: readonly CaseScore[]): E1Totals {
+  const duplicates = scores.filter((score) => score.expectedOp === "duplicate");
+  const others = scores.filter((score) => score.expectedOp !== "duplicate");
   const errors: Partial<Record<ModelErrorKind, number>> = {};
   for (const { error } of scores) if (error !== undefined) errors[error] = (errors[error] ?? 0) + 1;
   return {
@@ -186,19 +201,29 @@ export function totalsOf(scores: readonly CaseScore[]): E1Totals {
     target: twoDenominators(scores, (score) => score.target),
     afterValue: twoDenominators(scores, (score) => score.afterValue),
     duplicateCheck: {
-      all: measure(countOf(scores, isCorrect), scores.length),
-      duplicateCases: measure(countOf(duplicates, isCorrect), duplicates.length),
-      otherCases: measure(countOf(others, isCorrect), others.length),
+      all: duplicateDenominators(scores),
+      duplicateCases: duplicateDenominators(duplicates),
+      otherCases: duplicateDenominators(others),
     },
     errors,
   };
 }
 
-// Score one run: one reply for each case id. A case with no reply is a broken run, so the function throws.
+// Check that the run has exactly one reply for each case id. A broken run is a broken rule, so the function throws.
+function checkRunInput(cases: readonly E1Case[], replies: ReadonlyMap<string, E1Reply>): void {
+  const ids = new Set(cases.map((c) => c.id));
+  if (ids.size !== cases.length) throw new Error("A case id repeats.");
+  if (replies.size !== cases.length) throw new Error("The number of replies is not the number of cases.");
+  for (const id of replies.keys()) if (!ids.has(id)) throw new Error("A reply id is not a case id.");
+}
+
+// Score one run: one reply for each case id.
 export function scoreRun(cases: readonly E1Case[], replies: ReadonlyMap<string, E1Reply>, set: QuestionSet, nameIndex: NameIndex): E1RunScore {
+  checkRunInput(cases, replies);
   const scores = cases.map((c) => {
     const reply = replies.get(c.id);
-    if (reply === undefined) throw new Error("No reply for a case.");
+    // checkRunInput makes sure that each case has a reply.
+    if (reply === undefined) throw new Error("A case has no reply.");
     return scoreCase(c, reply, set, nameIndex);
   });
   return { cases: scores, totals: totalsOf(scores) };

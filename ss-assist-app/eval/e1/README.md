@@ -50,11 +50,25 @@ Compare these fields of the operation. Do not compare a field that is in `free`.
   - A free key must still be unique. `checkOneChange` enforces this with `option-key-repeated`.
   - An expected question with no options matches a reply with `options` absent or `[]`.
 - An accepted `YesNo` is correct only with `options` absent or `[]`. A `YesNo` reply with options is not valid, because `checkOneChange` returns `field-not-allowed`. A `Radio` reply is compared with the expected option values.
+- A fixed option key is compared together with its own value. So two options with swapped keys do not match.
+- update-question: the reply must have the same `field`.
+- duplicate: the after value is op `duplicate` with the same form name. The `reason` is not compared.
+- The after value of update-question and add-option also needs the target form name. So for these ops, after-value accuracy is never higher than target accuracy.
+- The after value of add-question does not compare `page` and `after`.
 
 ### Duplicate check
 
 - For a duplicate case: the reply is correct when its op is `duplicate` and its form name matches. The `reason` is never compared.
 - For any other case: the reply is correct when its op is not `duplicate`.
+
+The duplicate check has two denominators:
+
+- `whereParsed`: the cases where the reply parses with `parseOneChange`, even when `checkOneChange` finds problems.
+- `overAll`: all cases. A reply with no parsed op counts as incorrect.
+
+A reply with no parsed op (an error, or a reply that does not parse) counts only in the `overAll` denominator.
+So an error such as `rate-limited` does not lower the `whereParsed` rate.
+The totals give both denominators for all cases, for the duplicate cases, and for the other cases.
 
 ### Totals
 
@@ -65,9 +79,10 @@ Each measure is a count and a rate over the cases that it applies to.
 | Valid | All 30 cases. |
 | Correct target | The cases where the reply is valid and its op equals the expected op. Also over all 30 cases, where a wrong or invalid reply counts as incorrect. |
 | Correct after value | The same two denominators as correct target. |
-| Duplicate check | All 30 cases: the 4 duplicate cases and the 26 other cases. |
+| Duplicate check | The cases where the reply parses. Also over all 30 cases, where a reply with no parsed op counts as incorrect. Each is split into the 4 duplicate cases and the 26 other cases. |
 
-A report states both denominators for target and after value.
+A report states both denominators for target, after value, and the duplicate check.
+The totals group the cases by the op of the expected change.
 
 ## Rules for a new case
 
