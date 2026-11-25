@@ -1,0 +1,60 @@
+import type { Issue } from "../proposal";
+import { mainRiskGroup } from "./fail/main-risk-group";
+import { notEvaluated, type Check, type CheckInput, type CheckOutcome, type CheckResult } from "./types";
+
+// Every check, in the order of the check list. Later tasks add their checks here.
+export const ALL_CHECKS: readonly Check[] = [mainRiskGroup];
+
+// Fixed text. The reason never holds the error message, because it can hold values from the set.
+const THREW = "The check stopped with an error, so Assist shows no result for it.";
+
+function outcome(check: Check, input: CheckInput): CheckOutcome {
+  try {
+    return check.run(input);
+  } catch {
+    return notEvaluated(THREW);
+  }
+}
+
+// Run each check on the input. It never throws. A check that throws gives "not evaluated".
+export function runChecks(input: CheckInput, checks: readonly Check[]): CheckResult[] {
+  return checks.map((check) => ({
+    id: check.id,
+    level: check.level,
+    title: check.title,
+    source: check.source,
+    ...outcome(check, input),
+  }));
+}
+
+function plural(count: number, word: string): string {
+  return `${count} ${word}${count === 1 ? "" : "s"}`;
+}
+
+const FAIL_EFFECT = "Core refuses the next save of this set.";
+const WARN_EFFECT = "Core changes this set at the next save and shows no error.";
+
+// The issue for one check result, or null when the result needs no issue.
+// A failed fail check blocks Confirm. A failed warn check does not.
+// A fail check that was not evaluated gets an issue that does not block, so the person sees the gap.
+// A warn check that was not evaluated gets no issue.
+function issueFor(result: CheckResult): Issue | null {
+  const id = `check:${result.id}`;
+  if (result.state === "failed") {
+    const blocking = result.level === "fail";
+    const effect = blocking ? FAIL_EFFECT : WARN_EFFECT;
+    const reason = `${effect} The check has ${plural(result.findings.length, "finding")}. See the check list above.`;
+    return { id, title: `Check failed: ${result.title}`, reason, blocking };
+  }
+  if (result.state === "not evaluated" && result.level === "fail") {
+    return { id, title: `Check not evaluated: ${result.title}`, reason: result.reason, blocking: false };
+  }
+  return null;
+}
+
+// The issues that part 2 shows for the check results. The issue id is "check:" and the check id,
+// so it is unique when the check ids are unique. The issue holds no finding message.
+// validateProposal also blocks a failed fail check, so a producer that skips this function still blocks Confirm.
+export function checkIssues(results: readonly CheckResult[]): Issue[] {
+  return results.map(issueFor).filter((issue): issue is Issue => issue !== null);
+}

@@ -1,4 +1,5 @@
 import { ENVIRONMENTS, isEnvironmentName } from "./environments";
+import type { CheckLevel, CheckState } from "./checks/types";
 import type { Issue, Operation, Proposal, RecordValues } from "./proposal";
 
 const OPERATIONS: ReadonlySet<string> = new Set<Operation>(["create", "update", "delete"]);
@@ -86,6 +87,27 @@ function isIssue(issue: Record<string, unknown>): boolean {
   return isString(issue.id) && isString(issue.title) && isString(issue.reason) && typeof issue.blocking === "boolean";
 }
 
+const CHECK_LEVELS: ReadonlySet<string> = new Set<CheckLevel>(["fail", "warn"]);
+const CHECK_STATES: ReadonlySet<string> = new Set<CheckState>(["passed", "failed", "not evaluated"]);
+
+function isFinding(finding: Record<string, unknown>): boolean {
+  return isString(finding.target) && isString(finding.message);
+}
+
+function isCheckResult(result: Record<string, unknown>): boolean {
+  return (
+    isString(result.id) &&
+    isString(result.title) &&
+    isString(result.source) &&
+    isString(result.level) &&
+    CHECK_LEVELS.has(result.level) &&
+    isString(result.state) &&
+    CHECK_STATES.has(result.state) &&
+    every(result.findings, isFinding) &&
+    (result.state === "not evaluated" ? isString(result.reason) : optional(result.reason, isString))
+  );
+}
+
 function isStep(step: Record<string, unknown>): boolean {
   return isFiniteNumber(step.n) && isString(step.operation) && isString(step.target) && isObject(step.destination);
 }
@@ -114,6 +136,7 @@ function hasShape(p: unknown): boolean {
   if (!isObject(action) || !isMethod(action.method)) return false;
   if (!Array.isArray(action.coverage) || !every(action.evidence, isEvidence)) return false;
   if (!every(action.questions, isQuestion) || !every(action.issues, isIssue)) return false;
+  if (!optional(action.checks, (checks) => every(checks, isCheckResult))) return false;
   if (!isObject(change) || !every(change.steps, isStep)) return false;
   return isResult(p.result);
 }
@@ -143,7 +166,7 @@ export function validateProposal(p: Proposal): Issue[] {
     if (issue.blocking && !own.has(issue.id)) own.set(issue.id, issue);
   }
 
-  // Validator issue ids start with "validate:". Key by issue id, so that two steps with the same number give one issue for each check.
+  // Validator issue ids start with "validate:" or, for a failed fail check, "check:". Key by issue id, so that two steps with the same number give one issue for each check.
   const issues = new Map<string, Issue>();
   const add = (issue: Issue): void => {
     if (!issues.has(issue.id)) issues.set(issue.id, issue);
@@ -196,6 +219,18 @@ export function validateProposal(p: Proposal): Issue[] {
   // Step numbers are unique among the steps.
   for (const n of repeated(steps.map((step) => step.n))) {
     add(blocking(`validate:duplicate-step:${n}`, `Step ${n} occurs more than once`, "Each step number must be unique."));
+  }
+
+  // Each check result names its source in Core or a named convention.
+  // A failed fail check blocks Confirm. Use the action's blocking issue when it has one. Otherwise add one here.
+  for (const check of p.action.checks ?? []) {
+    const issueId = `check:${check.id}`;
+    if (check.state === "failed" && check.level === "fail" && !own.has(issueId)) {
+      add(blocking(issueId, `Check failed: ${check.title}`, "Core refuses the next save of this set. See the check list above."));
+    }
+    if (check.source.trim() === "") {
+      add(blocking(`validate:check-source:${check.id}`, `Check ${check.id} has no source`, "Each check result must name its source in Core or in a named convention."));
+    }
   }
 
   // Source, question, and issue ids share one id space, so each must be unique across all three.

@@ -1,0 +1,145 @@
+import { describe, expect, it } from "vitest";
+import validRaw from "../../../test/fixtures/question-sets/valid.json?raw";
+import { makeProposal } from "../../../test/make-proposal";
+import { parseQuestionSet } from "../question-set/parse";
+import type { QuestionSet } from "../question-set/types";
+import { validateProposal } from "../validate-proposal";
+import { ALL_CHECKS, checkIssues, runChecks } from "./run-checks";
+import { failed, notEvaluated, passed, type Check, type CheckInput, type CheckOutcome, type CheckResult } from "./types";
+
+function validSet(): QuestionSet {
+  const parsed = parseQuestionSet(JSON.parse(validRaw));
+  if (!parsed.ok) throw new Error("The fixture does not parse.");
+  return parsed.set;
+}
+
+function input(overrides: Partial<CheckInput> = {}): CheckInput {
+  return { set: validSet(), version: "saved", savedNames: new Set<string>(), riskGroupsRead: true, ...overrides };
+}
+
+function check(overrides: Partial<Check> = {}): Check {
+  return { id: "test-check", level: "fail", source: "Core.cs:1-2", title: "A test check", run: () => passed(), ...overrides };
+}
+
+const finding = { target: "riskGroups", message: "A synthetic finding." };
+
+describe("runChecks", () => {
+  it("returns one result for each check, with the id, level, title, and source of the check", () => {
+    const results = runChecks(input(), [
+      check({ id: "a" }),
+      check({ id: "b", level: "warn", source: "Core.cs:3", title: "B", run: () => failed([finding]) }),
+      check({ id: "c", run: () => notEvaluated("Not read.") }),
+    ]);
+    expect(results).toEqual([
+      { id: "a", level: "fail", title: "A test check", source: "Core.cs:1-2", state: "passed", findings: [] },
+      { id: "b", level: "warn", title: "B", source: "Core.cs:3", state: "failed", findings: [finding] },
+      { id: "c", level: "fail", title: "A test check", source: "Core.cs:1-2", state: "not evaluated", findings: [], reason: "Not read." },
+    ]);
+  });
+
+  it("gives not evaluated with a reason for a check that throws, and does not throw", () => {
+    const throwing = check({
+      id: "throws",
+      run: () => {
+        throw new Error("Synthetic secret value");
+      },
+    });
+    let results: CheckResult[] = [];
+    expect(() => {
+      results = runChecks(input(), [throwing, check({ id: "after" })]);
+    }).not.toThrow();
+    expect(results.map((result) => [result.id, result.state])).toEqual([
+      ["throws", "not evaluated"],
+      ["after", "passed"],
+    ]);
+    const first = results[0];
+    if (first.state !== "not evaluated") throw new Error("The throwing check was evaluated.");
+    expect(first.reason).toBeTruthy();
+    // The reason is fixed text. It never holds the error message.
+    expect(first.reason).not.toContain("Synthetic secret value");
+  });
+
+  it("passes the input to each check", () => {
+    const seen: CheckInput[] = [];
+    const given = input({ version: "published", savedNames: null });
+    runChecks(given, [check({ run: (value) => (seen.push(value), passed()) })]);
+    expect(seen).toEqual([given]);
+  });
+});
+
+describe("CheckOutcome", () => {
+  it("requires a reason when the state is not evaluated", () => {
+    // @ts-expect-error A "not evaluated" outcome without a reason is not a CheckOutcome.
+    const outcome: CheckOutcome = { state: "not evaluated", findings: [] };
+    expect(outcome.state).toBe("not evaluated");
+  });
+});
+
+describe("ALL_CHECKS", () => {
+  it("holds the main risk group check", () => {
+    expect(ALL_CHECKS.map((item) => item.id)).toContain("main-risk-group");
+  });
+
+  it("gives every check a source, a title, and a unique id", () => {
+    for (const item of ALL_CHECKS) {
+      expect(item.source.trim()).not.toBe("");
+      expect(item.title.trim()).not.toBe("");
+    }
+    const ids = ALL_CHECKS.map((item) => item.id);
+    expect(new Set(ids).size).toBe(ids.length);
+  });
+});
+
+describe("checkIssues", () => {
+  const results = runChecks(input(), [
+    check({ id: "fail-passed" }),
+    check({ id: "fail-failed", run: () => failed([finding, finding]) }),
+    check({ id: "fail-not-evaluated", run: () => notEvaluated("Not read.") }),
+    check({ id: "warn-failed", level: "warn", run: () => failed([finding]) }),
+  ]);
+
+  it("adds a blocking issue for a failed fail check and an issue that does not block for a failed warn check", () => {
+    expect(checkIssues(results).map((issue) => [issue.id, issue.blocking])).toEqual([
+      ["check:fail-failed", true],
+      ["check:fail-not-evaluated", false],
+      ["check:warn-failed", false],
+    ]);
+  });
+
+  it("adds an issue that does not block for a fail check that was not evaluated", () => {
+    const issue = checkIssues(results).find((item) => item.id === "check:fail-not-evaluated");
+    expect(issue).toEqual({ id: "check:fail-not-evaluated", title: "Check not evaluated: A test check", reason: "Not read.", blocking: false });
+  });
+
+  it("adds no issue for a warn check that was not evaluated", () => {
+    const warn = runChecks(input(), [check({ id: "warn-not-evaluated", level: "warn", run: () => notEvaluated("Not read.") })]);
+    expect(checkIssues(warn)).toEqual([]);
+  });
+
+  it("says that Core changes the set at the next save for a failed warn check", () => {
+    const issue = checkIssues(results).find((item) => item.id === "check:warn-failed");
+    expect(issue?.reason).toContain("Core changes this set at the next save and shows no error.");
+  });
+
+  it("puts no finding message in the issue", () => {
+    for (const issue of checkIssues(results)) {
+      expect(issue.title + issue.reason).not.toContain(finding.message);
+    }
+  });
+
+  it("blocks Confirm for a failed fail check through validateProposal", () => {
+    const failing = runChecks(input(), [check({ id: "fail-failed", run: () => failed([finding]) })]);
+    const p = makeProposal();
+    p.action = { ...p.action, checks: failing, issues: checkIssues(failing) };
+    const issues = validateProposal(p);
+    expect(issues.map((issue) => [issue.id, issue.blocking])).toEqual([["check:fail-failed", true]]);
+  });
+
+  it("does not block Confirm for a failed warn check", () => {
+    const warning = runChecks(input(), [check({ id: "warn-failed", level: "warn", run: () => failed([finding]) })]);
+    const p = makeProposal();
+    p.action = { ...p.action, checks: warning, issues: checkIssues(warning) };
+    expect(p.action.issues).toHaveLength(1);
+    expect(validateProposal(p)).toEqual([]);
+  });
+});

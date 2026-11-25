@@ -1,6 +1,7 @@
 import { useId, type ReactNode } from "react";
 import type { Issue, Proposal } from "../domain/proposal";
 import { validateProposal } from "../domain/validate-proposal";
+import { CheckList } from "./CheckList";
 import { Banner } from "./parts/Banner";
 import { ConfirmBox, type ConfirmState } from "./parts/ConfirmBox";
 import { IssueRow } from "./parts/IssueRow";
@@ -86,7 +87,9 @@ export function ProposalView({ proposal, number, session, readOnly }: ProposalVi
   if (malformed) return <MalformedProposal number={number} issues={issues} proposal={proposal} readOnly={readOnly} />;
 
   const live = readOnly || proposal.environment === "live";
-  const notes = proposal.action.issues.filter((issue) => !issue.blocking);
+  // A note with the id of a blocking issue is left out, so one id shows one state.
+  const blockingIds = new Set(issues.map((issue) => issue.id));
+  const notes = proposal.action.issues.filter((issue) => !issue.blocking && !blockingIds.has(issue.id));
   const steps = proposal.change.steps;
   const included = steps.filter((step) => step.included).length;
 
@@ -128,6 +131,7 @@ export function ProposalView({ proposal, number, session, readOnly }: ProposalVi
 
       <Part n={2} title="Action" subtitle="how the change was produced">
         <MethodBadge method={proposal.action.method} />
+        {proposal.action.checks && <CheckList results={proposal.action.checks} />}
         {proposal.action.evidence.length > 0 && (
           <ul className="evidence-list" aria-label="Evidence">
             {proposal.action.evidence.map((item, index) => (

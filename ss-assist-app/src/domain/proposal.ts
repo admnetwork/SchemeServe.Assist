@@ -1,3 +1,4 @@
+import type { CheckResult } from "./checks/types";
 import type { EnvironmentName } from "./environments";
 
 // The proposal contract. It has the four parts of the loop: context, action, change, and result.
@@ -124,6 +125,8 @@ export type Proposal = {
     evidence: Evidence[];
     questions: Question[];
     issues: Issue[];
+    // The results of the checks that ran in Act. Absent when no check ran.
+    checks?: CheckResult[];
   };
   change: { steps: Step[] };
   result: { steps: StepResult[]; readBack: ReadBackRow[]; sideEffects: string[] } | null;

@@ -153,6 +153,23 @@ describe("ProposalView", () => {
     expect(within(action).getByText(/No issues block sign-off\./)).toBeTruthy();
   });
 
+  it("shows one row for a failed fail check when the action holds a note with the same id", () => {
+    const base = makeProposal();
+    const note = { id: "check:main-risk-group", title: "Note from the producer", reason: "A note.", blocking: false };
+    const check = {
+      id: "main-risk-group",
+      level: "fail" as const,
+      title: "A risk group named Main exists",
+      source: "SchemeServe.QuestionSetsApi/BLL/QuestionSetsService.cs:346-350",
+      state: "failed" as const,
+      findings: [{ target: "riskGroups", message: 'No risk group has the name "Main".' }],
+    };
+    render(<ProposalView proposal={makeProposal({ action: { ...base.action, issues: [note], checks: [check] } })} number={1} session={session} readOnly={false} />);
+    const action = part("Action");
+    expect(within(action).queryByText("Note from the producer")).toBeNull();
+    expect(within(action).getAllByText("Blocks sign-off")).toHaveLength(1);
+  });
+
   it("names each session chip with its title", () => {
     render(<ProposalView proposal={makeProposal()} number={1} session={[...session, { id: "p0", number: 2, title: "Earlier work" }]} readOnly={false} />);
     const strip = screen.getByRole("group", { name: "This session" });
