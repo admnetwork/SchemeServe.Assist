@@ -18,10 +18,16 @@
 // - Output: choices[0].message.content (string or null), choices[0].message.tool_calls[] of
 //   { id, type: "function", function: { name, arguments } } with arguments as a JSON string,
 //   and usage { prompt_tokens, completion_tokens, total_tokens }.
-// The traditional function calling page shows tool_calls at the top level with arguments as an object.
-// The JSON Mode page shows { response: <object> }, and it does not list GLM 5.3.
-// The docs do not say which shape GLM 5.3 sends through env.AI. So the adapter reads all of these shapes,
-// and it accepts arguments as a string or an object.
+// The main source is the sync-output.json schema of the model page. In it,
+// choices[].message.tool_calls[].function.arguments is a JSON string, and the value of
+// response_format is choices[].message.content. The reader expects these shapes first.
+// Two other pages give other shapes. The reader accepts them only as a fallback:
+// - The traditional function calling page shows tool_calls at the top level with arguments as an object.
+// - The JSON Mode page shows { response: <object> }. It does not list GLM 5.3.
+// The JSON Mode page also gives response_format.json_schema as the bare schema. The adapter sends
+// { name, schema, strict? } instead, because the GLM 5.3 input schema gives json_schema that form.
+// The JSON Mode page says that the platform error "JSON Mode couldn't be met" can occur. It maps to bad-reply.
+// strict is sent only when the caller sets it. Unset means the platform default, false.
 
 export type ChatMessage = { role: "system" | "user" | "assistant"; content: string };
 
@@ -31,9 +37,10 @@ export type JsonSchema = Record<string, unknown>;
 // - tools: one function tool with tool_choice "required". The value is the arguments of its one call.
 // - response_format: a json_schema response format. The value is the reply content.
 // - json: no platform feature. The prompt asks for JSON, and code parses the reply text strictly.
+// Each method gives a JSON object. Any other JSON value is a bad-reply error.
 export type ModelOutput =
-  | { method: "tools"; name: string; schema: JsonSchema }
-  | { method: "response_format"; name: string; schema: JsonSchema }
+  | { method: "tools"; name: string; schema: JsonSchema; strict?: boolean }
+  | { method: "response_format"; name: string; schema: JsonSchema; strict?: boolean }
   | { method: "json" };
 
 export type ModelRequest = { task: string; messages: ChatMessage[]; output?: ModelOutput };
@@ -101,17 +108,25 @@ function replyText(reply: unknown): string | null {
 }
 
 // Parse JSON text strictly. No code fence and no other text is removed.
-// JSON null counts as no value. Return undefined when the text gives no value.
+// Return undefined when the text is not JSON.
 function parseJson(text: string): unknown {
   try {
-    const value: unknown = JSON.parse(text);
-    return value === null ? undefined : value;
+    return JSON.parse(text);
   } catch {
     return undefined;
   }
 }
 
 type Structured = { text: string; value: unknown };
+
+// A reply with choices[0].finish_reason other than "stop" or "tool_calls" is cut or filtered.
+// A missing finish_reason is allowed, because the fallback shapes have none.
+function finishedNormally(reply: unknown): boolean {
+  if (!isObject(reply) || !Array.isArray(reply.choices)) return true;
+  const first: unknown = reply.choices[0];
+  if (!isObject(first) || first.finish_reason === undefined) return true;
+  return first.finish_reason === "stop" || first.finish_reason === "tool_calls";
+}
 
 // The tools method. The reply must hold exactly one call, to the named function tool,
 // with arguments that are a JSON object. The arguments can be a JSON string or an object.
@@ -137,7 +152,8 @@ function readToolCall(reply: unknown, name: string): Structured | null {
   return isObject(args) ? { text: JSON.stringify(args), value: args } : null;
 }
 
-// The response_format method. The value is response as an object, or a strict parse of the reply text.
+// The response_format method. The value is response as an object, or a strict parse of the reply text
+// that gives a JSON object.
 function readResponseFormat(reply: unknown): Structured | null {
   if (isObject(reply) && isObject(reply.response)) {
     return { text: JSON.stringify(reply.response), value: reply.response };
@@ -145,31 +161,41 @@ function readResponseFormat(reply: unknown): Structured | null {
   return readJsonText(reply);
 }
 
-// The json method. The value is a strict parse of the reply text.
+// The json method. The value is a strict parse of the reply text, and it must be a JSON object.
 function readJsonText(reply: unknown): Structured | null {
   const text = replyText(reply);
   if (text === null) return null;
   const value = parseJson(text);
-  return value === undefined ? null : { text, value };
+  return isObject(value) ? { text, value } : null;
+}
+
+function strictField(strict: boolean | undefined): { strict?: boolean } {
+  return strict === undefined ? {} : { strict };
 }
 
 // The inputs for env.AI. With no output, the inputs are only the messages.
 function requestInputs(messages: ChatMessage[], output: ModelOutput | undefined): Record<string, unknown> {
   switch (output?.method) {
     case "tools":
+      // parallel_tool_calls defaults to true. false asks for one call, which is what the reader requires.
       return {
         messages,
-        tools: [{ type: "function", function: { name: output.name, parameters: output.schema } }],
+        tools: [{ type: "function", function: { name: output.name, parameters: output.schema, ...strictField(output.strict) } }],
         tool_choice: "required",
+        parallel_tool_calls: false,
       };
     case "response_format":
-      return { messages, response_format: { type: "json_schema", json_schema: { name: output.name, schema: output.schema } } };
+      return {
+        messages,
+        response_format: { type: "json_schema", json_schema: { name: output.name, schema: output.schema, ...strictField(output.strict) } },
+      };
     default:
       return { messages };
   }
 }
 
 function readReply(reply: unknown, output: ModelOutput | undefined): { text: string; value?: unknown } | null {
+  if (!finishedNormally(reply)) return null;
   switch (output?.method) {
     case "tools":
       return readToolCall(reply, output.name);
@@ -203,6 +229,7 @@ function errorKind(error: unknown): ModelErrorKind {
   const status = typeof record.status === "number" ? record.status : undefined;
   const name = typeof record.name === "string" ? record.name : "";
   const message = typeof record.message === "string" ? record.message : "";
+  if (/JSON Mode couldn'?t be met/i.test(message)) return "bad-reply";
   if (status === 429 || /\b(?:429|3040)\b|too many requests|rate limit|capacity/i.test(message)) return "rate-limited";
   if (status === 502 || status === 503 || status === 504) return "unavailable";
   if (name === "TimeoutError" || name === "AbortError" || /\b(?:502|503|504)\b|timed? ?out|unavailable/i.test(message)) return "unavailable";

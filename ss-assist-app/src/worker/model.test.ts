@@ -117,6 +117,7 @@ describe("workersAiModel output methods", () => {
       messages: MESSAGES,
       tools: [{ type: "function", function: { name: "propose_change", parameters: SCHEMA } }],
       tool_choice: "required",
+      parallel_tool_calls: false,
     });
   });
 
