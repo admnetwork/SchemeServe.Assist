@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Divider } from "./Divider";
 
 // The one key for the panel sizes. The value holds two numbers and nothing else.
@@ -22,6 +22,8 @@ export type PanelStorage = {
 
 type Sizes = { conversation: number; context: number };
 
+// Task 10 must keep the composer state, such as the draft text, outside Workspace.
+// The composer moves between the conversation panel and the dock when the width crosses 1100, so React mounts it again.
 export type WorkspaceProps = {
   conversation: ReactNode;
   composer: ReactNode;
@@ -114,6 +116,8 @@ export function Workspace(props: WorkspaceProps) {
   const [storage] = useState(() => (props.storage === undefined ? browserStorage() : props.storage));
   const [sizes, setSizes] = useState<Sizes>(() => readSizes(storage));
   const [dockOpen, setDockOpen] = useState(false);
+  const conversationId = useId();
+  const contextId = useId();
 
   const docked = width < DOCK_BELOW;
   const stacked = width < STACK_BELOW;
@@ -125,14 +129,16 @@ export function Workspace(props: WorkspaceProps) {
     : clamp(sizes.conversation, MIN_SIZES.conversation, width - MIN_SIZES.context - MIN_SIZES.proposal);
   const contextWidth = clamp(sizes.context, MIN_SIZES.context, width - conversationWidth - MIN_SIZES.proposal);
 
-  function resize(next: Partial<Sizes>) {
-    const value = {
-      conversation: docked ? sizes.conversation : conversationWidth,
-      context: contextWidth,
-      ...next,
-    };
-    setSizes(value);
-    writeSizes(storage, value);
+  // A drag move changes the size on the page only.
+  function change(panel: keyof Sizes, value: number) {
+    setSizes((current) => ({ ...current, [panel]: value }));
+  }
+
+  // The end of a drag or a key press keeps the size. The other panel keeps its stored size, not its fitted size.
+  function commit(panel: keyof Sizes, value: number) {
+    const next = { ...sizes, [panel]: value };
+    setSizes(next);
+    writeSizes(storage, next);
   }
 
   const className = ["workspace", docked ? "workspace--docked" : "", stacked ? "workspace--stacked" : "", narrow ? "narrow" : ""]
@@ -140,7 +146,7 @@ export function Workspace(props: WorkspaceProps) {
     .join(" ");
 
   const contextPanel = (
-    <section aria-label="Context" className={stacked ? "panel panel--context-stacked" : "panel panel--context"} style={stacked ? undefined : { width: contextWidth }}>
+    <section id={contextId} aria-label="Context" className={stacked ? "panel panel--context-stacked" : "panel panel--context"} style={stacked ? undefined : { width: contextWidth }}>
       <div className="panel__header">
         <span className="part-number">1</span>
         <h2 className="panel__title">Context</h2>
@@ -154,7 +160,7 @@ export function Workspace(props: WorkspaceProps) {
       <div className="workspace__panels">
         {!docked && (
           <>
-            <section aria-label="Conversation" className="panel panel--conversation" style={{ width: conversationWidth }}>
+            <section id={conversationId} aria-label="Conversation" className="panel panel--conversation" style={{ width: conversationWidth }}>
               <div className="panel__header">
                 <h2 className="panel__title">Conversation</h2>
               </div>
@@ -163,10 +169,12 @@ export function Workspace(props: WorkspaceProps) {
             </section>
             <Divider
               label="Resize conversation panel"
+              controls={conversationId}
               value={conversationWidth}
               min={MIN_SIZES.conversation}
               max={width - contextWidth - MIN_SIZES.proposal}
-              onChange={(conversation) => resize({ conversation })}
+              onChange={(value) => change("conversation", value)}
+              onCommit={(value) => commit("conversation", value)}
             />
           </>
         )}
@@ -175,10 +183,12 @@ export function Workspace(props: WorkspaceProps) {
             {contextPanel}
             <Divider
               label="Resize context panel"
+              controls={contextId}
               value={contextWidth}
               min={MIN_SIZES.context}
               max={width - conversationWidth - MIN_SIZES.proposal}
-              onChange={(context) => resize({ context })}
+              onChange={(value) => change("context", value)}
+              onCommit={(value) => commit("context", value)}
             />
           </>
         )}

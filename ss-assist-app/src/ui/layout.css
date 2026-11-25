@@ -11,8 +11,11 @@
 }
 
 .workspace {
+  box-sizing: border-box;
+  max-width: 100%;
   flex: 1;
   min-height: 0;
+  min-width: 0;
   display: flex;
   flex-direction: column;
 }
@@ -20,6 +23,7 @@
 .workspace__panels {
   flex: 1;
   min-height: 0;
+  min-width: 0;
   display: flex;
 }
 
@@ -127,9 +131,19 @@
   width: 10px;
 }
 
-.divider:hover .divider__grip,
-.divider:focus-visible .divider__grip {
+.divider:hover .divider__grip {
   background: var(--border-soft);
+}
+
+/* --selected keeps 3:1 or more on --surface in both themes, as tokens.css notes. */
+.divider:focus-visible {
+  outline: none;
+  box-shadow: none;
+}
+
+.divider:focus-visible .divider__grip {
+  outline: 2px solid var(--selected);
+  outline-offset: -2px;
 }
 
 /* Conversation dock, below 1100 */
