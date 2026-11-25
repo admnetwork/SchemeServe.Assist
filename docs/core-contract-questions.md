@@ -148,6 +148,13 @@ GROUP BY InsurerId, EndorsementType, EndorsementStatus, Enabled
 ORDER BY InsurerId, EndorsementType, EndorsementStatus;
 ```
 
+Result on dev, scheme 71616, 2026-11-25. Raw rows: `inputs/core-contract-queries-2026-11-25.json`.
+
+- The scheme has 1,003 rules. 237 are disabled.
+- `InsurerId` 0 holds 114 rules. The other rules sit under six insurer ids, from 3 to 379 rules each. So 0 is the stored value for "any insurer". This shows how dev stores such rules. It does not prove that `POST /rules` accepts 0. See question 21.
+- `EndorsementType` holds the record type: `All`, `First Premium`, `Adjustment`, `Renewal`. `All` is the "Any type" filing.
+- `EndorsementStatus` holds the status: `Quotation`, `Pending`, `On Cover`, `Cancelled`, `Lapsed`, `NTU`, `Draft`.
+
 Use a scheme with rules under "Any insurer" and "Any type". The Accelerant golf scheme on dev is one.
 
 **Query B: the rule type catalogue.** It must list every condition type and action type with its id.
@@ -157,6 +164,12 @@ SELECT MethodWrapperId, Name, Type
 FROM dbo.MethodWrappers
 ORDER BY Type, Name;
 ```
+
+Result on dev, 2026-11-25: 69 types, 35 conditions (`Type` 0) and 34 actions (`Type` 1). No other `Type` value occurs. Raw rows: `inputs/core-contract-queries-2026-11-25.json`.
+
+- Conditions include `Formula` (52), `Get Answer` (4), `Get Multipage Child (by name)` (54), `Get Table Column` (16), `Table Row Count` (27), `Always Run` (33), `Agent` (39), and `Sales Type` (40).
+- Actions include `Refer` (6), `Decline` (32), `Set Answer` (42), `Set Rate` (7), `Set Fee` (8), `Set Excess` (11), `Include Endorsement` (3), `Remove Endorsement` (70), `Generate Document` (23), and `Send Email` (10).
+- The id is `MethodWrapperId`. Use the raw file for the full list.
 
 `Type` 0 is a condition. `Type` 1 is an action.
 
@@ -172,3 +185,18 @@ WHERE r.SchemeId = @SchemeId AND r.DeletedById = 0 AND c.DeletedById = 0
 GROUP BY mw.Name, c.Operator
 ORDER BY Conditions DESC;
 ```
+
+Result on dev, scheme 71616, 2026-11-25: 2,070 conditions in 33 type and operator pairs. Raw rows: `inputs/core-contract-queries-2026-11-25.json`.
+
+| Condition type | Conditions | Share |
+|---|---|---|
+| `Get Multipage Child (by name)` | 873 | 42% |
+| `Formula` | 796 | 38% |
+| `Get Answer` | 257 | 12% |
+| `Get Table Column` | 63 | 3% |
+| `Always Run` | 42 | 2% |
+| Five other types | 39 | 2% |
+
+- Three types cover 93% of the conditions. The rule test in slice 3 supports these three first, with `Always Run`.
+- `Equal_To` is the most used operator. Others in use: `Contains`, `Not_Contains`, `Greater_Than`, `Greater_Than_Or_EqualTo`, `Less_Than`, `Less_Than_Or_Equal_To`, `Not_Equal_To`, `Regular_Expression`, `In_Sanctions_Data`, `In_File`.
+- `In_Sanctions_Data` and `In_File` need data that Assist cannot read. The rule test shows "not evaluated" for them.
