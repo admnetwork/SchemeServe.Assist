@@ -1,0 +1,264 @@
+import { describe, expect, it } from "vitest";
+import { deferred, fakeAccessToken, fakeFetch, header, json, tokenResponse } from "../../test/fake-fetch";
+import { createApiClient } from "./api";
+import { signIn } from "./auth";
+import { openSession, StaleSessionError, type Session, type SessionIdentity } from "./session";
+
+// A hand-made session, so a test can set a base or a token that sign-in never gives.
+function handSession(overrides: Partial<SessionIdentity> = {}, token: string | undefined = "t-1"): Session {
+  const state = openSession({ mode: "cookie", environment: "dev", accountId: 7, userId: 42 });
+  const identity: SessionIdentity = Object.freeze({ ...state.identity, ...overrides });
+  return {
+    identity,
+    current: () => identity,
+    assertCurrent: (seen) => {
+      if (seen !== identity) throw new StaleSessionError();
+    },
+    accessToken: () => token,
+    signOut: () => {},
+  };
+}
+
+async function ownSession(environment: "dev" | "live", handler: Parameters<typeof fakeFetch>[0]) {
+  const fake = fakeFetch(handler);
+  const result = await signIn({ environment, username: "nic", password: "pw", accountId: 7 }, { fetch: fake.fetch });
+  if (!result.ok) throw new Error(`sign-in failed: ${result.kind}`);
+  return { fake, session: result.session };
+}
+
+describe("createApiClient", () => {
+  it("sends a GET with the bearer token and parses JSON", async () => {
+    const fake = fakeFetch(() => json(200, { Username: "nic" }));
+    const api = createApiClient(handSession(), { fetch: fake.fetch });
+    const result = await api.get("/users/self");
+    expect(result).toEqual({ ok: true, status: 200, data: { Username: "nic" } });
+    const [call] = fake.calls;
+    expect(call.url).toBe("https://api.dev.schemeserve.com/users/self");
+    expect(call.init.method).toBe("GET");
+    expect(call.init.redirect).toBe("error");
+    expect(header(call.init, "authorization")).toBe("Bearer t-1");
+  });
+
+  it("sends a JSON body on a write", async () => {
+    const fake = fakeFetch(() => json(201, { id: 1 }));
+    const api = createApiClient(handSession(), { fetch: fake.fetch });
+    const result = await api.post("/schemes/", { name: "A" }, { collection: true });
+    expect(result).toEqual({ ok: true, status: 201, data: { id: 1 } });
+    expect(fake.calls[0].init.method).toBe("POST");
+    expect(header(fake.calls[0].init, "content-type")).toBe("application/json");
+    expect(JSON.parse(String(fake.calls[0].init.body))).toEqual({ name: "A" });
+  });
+
+  it.each(["put", "patch"] as const)("sends %s", async (method) => {
+    const fake = fakeFetch(() => new Response(null, { status: 204 }));
+    const api = createApiClient(handSession(), { fetch: fake.fetch });
+    const result = await api[method]("/schemes/1", { a: 1 });
+    expect(result).toEqual({ ok: true, status: 204, data: undefined });
+    expect(fake.calls[0].init.method).toBe(method.toUpperCase());
+  });
+
+  it("sends delete", async () => {
+    const fake = fakeFetch(() => new Response(null, { status: 204 }));
+    const api = createApiClient(handSession(), { fetch: fake.fetch });
+    expect((await api.delete("/schemes/1")).ok).toBe(true);
+    expect(fake.calls[0].init.method).toBe("DELETE");
+  });
+
+  it.each([
+    "https://example.test",
+    "https://api.dev.schemeserve.com/",
+    "http://api.dev.schemeserve.com",
+    "https://API.dev.schemeserve.com",
+  ])("refuses the unknown base %s and sends nothing", async (base) => {
+    const fake = fakeFetch(() => json(200, {}));
+    const api = createApiClient(handSession({ base }), { fetch: fake.fetch });
+    expect(await api.get("/users/self")).toEqual({ ok: false, kind: "unknown-base" });
+    expect(fake.calls).toHaveLength(0);
+  });
+
+  it.each([
+    "users/self",
+    "",
+    "//evil.test/x",
+    "/users//self",
+    "/users/../auth",
+    "/users/%2e%2e/auth",
+    "/users/%2E%2E/auth",
+    "/users/%2e/x",
+    "/users\\self",
+    "/users/self#x",
+    "/users/self?a=//b",
+    "https://evil.test/x",
+  ])("refuses the path %j and sends nothing", async (path) => {
+    const fake = fakeFetch(() => json(200, {}));
+    const api = createApiClient(handSession(), { fetch: fake.fetch });
+    expect(await api.get(path)).toEqual({ ok: false, kind: "bad-path" });
+    expect(fake.calls).toHaveLength(0);
+  });
+
+  it.each([
+    ["/schemes", "/schemes/"],
+    ["/schemes/", "/schemes/"],
+    ["/schemes?page=2", "/schemes/?page=2"],
+    ["/schemes/?page=2", "/schemes/?page=2"],
+    ["/schemes?next=/a", "/schemes/?next=/a"],
+  ])("ends the collection route %s with one slash", async (path, sent) => {
+    const fake = fakeFetch(() => json(200, []));
+    const api = createApiClient(handSession(), { fetch: fake.fetch });
+    await api.get(path, { collection: true });
+    expect(fake.calls[0].url).toBe(`https://api.dev.schemeserve.com${sent}`);
+  });
+
+  it("keeps a route that is not a collection as given", async () => {
+    const fake = fakeFetch(() => json(200, {}));
+    const api = createApiClient(handSession(), { fetch: fake.fetch });
+    await api.get("/users/self?x=1");
+    expect(fake.calls[0].url).toBe("https://api.dev.schemeserve.com/users/self?x=1");
+  });
+
+  it.each([undefined, ""])("sends nothing without a token (%j)", async (token) => {
+    const fake = fakeFetch(() => json(200, {}));
+    const api = createApiClient(handSession({}, token), { fetch: fake.fetch });
+    expect(await api.get("/users/self")).toEqual({ ok: false, kind: "no-token" });
+    expect(fake.calls).toHaveLength(0);
+  });
+
+  it("refuses a call after sign-out and sends nothing", async () => {
+    const { session } = await ownSession("dev", () => tokenResponse());
+    session.signOut();
+    const fake = fakeFetch(() => json(200, {}));
+    const api = createApiClient(session, { fetch: fake.fetch });
+    expect(await api.get("/users/self")).toEqual({ ok: false, kind: "signed-out" });
+    expect(fake.calls).toHaveLength(0);
+  });
+
+  it.each(["post", "put", "patch", "delete"] as const)("refuses %s on live and sends nothing", async (method) => {
+    const fake = fakeFetch(() => json(200, {}));
+    const api = createApiClient(handSession({ environment: "live", base: "https://api.schemeserve.com", readOnly: true }), {
+      fetch: fake.fetch,
+    });
+    const result = method === "delete" ? await api.delete("/schemes/1") : await api[method]("/schemes/1", {});
+    expect(result).toEqual({ ok: false, kind: "read-only" });
+    expect(fake.calls).toHaveLength(0);
+  });
+
+  it("refuses a write on a read-only session that is not live", async () => {
+    const fake = fakeFetch(() => json(200, {}));
+    const api = createApiClient(handSession({ readOnly: true }), { fetch: fake.fetch });
+    expect(await api.post("/schemes/", {}, { collection: true })).toEqual({ ok: false, kind: "read-only" });
+    expect(fake.calls).toHaveLength(0);
+  });
+
+  it("allows a GET on live", async () => {
+    const fake = fakeFetch(() => json(200, {}));
+    const api = createApiClient(handSession({ environment: "live", base: "https://api.schemeserve.com", readOnly: true }), {
+      fetch: fake.fetch,
+    });
+    expect((await api.get("/users/self")).ok).toBe(true);
+  });
+
+  it("gives a typed failure on an error status", async () => {
+    const fake = fakeFetch(() => json(404, { message: "no" }));
+    const api = createApiClient(handSession(), { fetch: fake.fetch });
+    expect(await api.get("/schemes/9")).toEqual({ ok: false, kind: "http", status: 404 });
+  });
+
+  it("gives a typed failure on a network error or a redirect", async () => {
+    const fake = fakeFetch(() => {
+      throw new TypeError("Failed to fetch");
+    });
+    const api = createApiClient(handSession(), { fetch: fake.fetch });
+    expect(await api.get("/schemes/9")).toEqual({ ok: false, kind: "network" });
+  });
+
+  it("gives a typed failure on a body that is not JSON", async () => {
+    const fake = fakeFetch(() => new Response("<html>", { status: 200 }));
+    const api = createApiClient(handSession(), { fetch: fake.fetch });
+    expect(await api.get("/schemes/9")).toEqual({ ok: false, kind: "bad-json", status: 200 });
+  });
+
+  it("gives unauthorized on a 401 when the session cannot refresh", async () => {
+    const fake = fakeFetch(() => json(401, {}));
+    const api = createApiClient(handSession(), { fetch: fake.fetch });
+    expect(await api.get("/users/self")).toEqual({ ok: false, kind: "unauthorized", status: 401 });
+    expect(fake.calls).toHaveLength(1);
+  });
+});
+
+describe("401 and refresh", () => {
+  it("refreshes once for parallel calls and retries each call once", async () => {
+    const first = fakeAccessToken({ n: 1 });
+    const second = fakeAccessToken({ n: 2 });
+    const gate = deferred<Response>();
+    const { fake, session } = await ownSession("dev", (url, init) => {
+      if (url.endsWith("/auth/token")) return tokenResponse(first, "refresh-1");
+      if (url.endsWith("/auth/refresh")) return gate.promise;
+      return header(init, "authorization") === `Bearer ${second}` ? json(200, { url }) : json(401, {});
+    });
+    const api = createApiClient(session, { fetch: fake.fetch });
+    const calls = [api.get("/a"), api.get("/b"), api.get("/c")];
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    gate.resolve(tokenResponse(second, "refresh-2"));
+    const results = await Promise.all(calls);
+    expect(results.map((result) => result.ok)).toEqual([true, true, true]);
+    const urls = fake.calls.map((call) => call.url.replace("https://api.dev.schemeserve.com", ""));
+    expect(urls.filter((url) => url === "/auth/refresh")).toHaveLength(1);
+    for (const path of ["/a", "/b", "/c"]) expect(urls.filter((url) => url === path)).toHaveLength(2);
+  });
+
+  it("retries only once", async () => {
+    const { fake, session } = await ownSession("dev", (url) => {
+      if (url.endsWith("/auth/token") || url.endsWith("/auth/refresh")) return tokenResponse();
+      return json(401, {});
+    });
+    const api = createApiClient(session, { fetch: fake.fetch });
+    expect(await api.get("/a")).toEqual({ ok: false, kind: "unauthorized", status: 401 });
+    expect(fake.calls.map((call) => new URL(call.url).pathname)).toEqual(["/auth/token", "/a", "/auth/refresh", "/a"]);
+  });
+
+  it("ends the session when the refresh fails", async () => {
+    const { fake, session } = await ownSession("dev", (url) => {
+      if (url.endsWith("/auth/token")) return tokenResponse();
+      return json(401, {});
+    });
+    const api = createApiClient(session, { fetch: fake.fetch });
+    expect(await api.get("/a")).toEqual({ ok: false, kind: "session-ended" });
+    expect(session.current()).toBeUndefined();
+    expect(fake.calls.map((call) => new URL(call.url).pathname)).toEqual(["/auth/token", "/a", "/auth/refresh"]);
+  });
+});
+
+describe("stale identity", () => {
+  it("discards a response that arrives after sign-out", async () => {
+    const gate = deferred<Response>();
+    const { fake, session } = await ownSession("dev", (url) => (url.endsWith("/auth/token") ? tokenResponse() : gate.promise));
+    const api = createApiClient(session, { fetch: fake.fetch });
+    const call = api.get("/users/self");
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    session.signOut();
+    gate.resolve(json(200, { Username: "nic" }));
+    await expect(call).rejects.toBeInstanceOf(StaleSessionError);
+  });
+
+  it("discards a response that arrives after the identity changed", async () => {
+    const gate = deferred<Response>();
+    const first = openSession({ mode: "cookie", environment: "dev", accountId: 7, userId: 42 });
+    let identity = first.identity;
+    const session: Session = {
+      identity,
+      current: () => identity,
+      assertCurrent: (seen) => {
+        if (seen !== identity) throw new StaleSessionError();
+      },
+      accessToken: () => "t-1",
+      signOut: () => {},
+    };
+    const fake = fakeFetch(() => gate.promise);
+    const api = createApiClient(session, { fetch: fake.fetch });
+    const call = api.get("/users/self");
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    identity = Object.freeze({ ...identity, revision: identity.revision + 1 });
+    gate.resolve(json(200, {}));
+    await expect(call).rejects.toBeInstanceOf(StaleSessionError);
+  });
+});
