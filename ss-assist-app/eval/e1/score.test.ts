@@ -45,15 +45,16 @@ describe("scoreCase", () => {
 
   it("scores a reply that does not parse as not valid and incorrect, with the parse issues", () => {
     const result = score("e1-add-04", value({ op: "add-question", page: "PagePremises" }));
-    expect(result).toMatchObject({ valid: false, opMatches: false, target: false, afterValue: false, duplicateCheck: false, problems: [] });
+    expect(result).toMatchObject({ expectedOp: "add-question", parsed: false, valid: false, opMatches: false, target: false, afterValue: false, duplicateCheck: false, problems: [] });
     expect(result.issues.length).toBeGreaterThan(0);
   });
 
+  // README.md, "Duplicate check": a reply that parses counts in the whereParsed denominator, even with a problem.
   it("scores a reply that parses with a problem as not valid, with the problems", () => {
     const reply = expectedOf("e1-update-01");
     reply.formName = "NoSuchQuestion";
     const result = score("e1-update-01", value(reply));
-    expect(result).toMatchObject({ valid: false, target: false, afterValue: false, duplicateCheck: true });
+    expect(result).toMatchObject({ parsed: true, valid: false, target: false, afterValue: false, duplicateCheck: true });
     expect(result.problems).toEqual([{ kind: "question-not-found", formName: "NoSuchQuestion" }]);
   });
 
@@ -272,7 +273,9 @@ describe("scoreCase", () => {
     expect(result).toEqual({
       id: "e1-add-04",
       kind: "add-question",
+      expectedOp: "add-question",
       error: "rate-limited",
+      parsed: false,
       valid: false,
       opMatches: false,
       target: false,
@@ -295,7 +298,11 @@ describe("scoreRun", () => {
       valid: all,
       target: { whereOpMatches: all, overAll: all },
       afterValue: { whereOpMatches: all, overAll: all },
-      duplicateCheck: { all, duplicateCases: { count: 4, of: 4, rate: 1 }, otherCases: { count: 26, of: 26, rate: 1 } },
+      duplicateCheck: {
+        all: { whereParsed: all, overAll: all },
+        duplicateCases: { whereParsed: { count: 4, of: 4, rate: 1 }, overAll: { count: 4, of: 4, rate: 1 } },
+        otherCases: { whereParsed: { count: 26, of: 26, rate: 1 }, overAll: { count: 26, of: 26, rate: 1 } },
+      },
       errors: {},
     });
   });
@@ -316,7 +323,12 @@ describe("scoreRun", () => {
       valid: { count: 2, of: 4, rate: 0.5 },
       target: { whereOpMatches: { count: 2, of: 2, rate: 1 }, overAll: { count: 2, of: 4, rate: 0.5 } },
       afterValue: { whereOpMatches: { count: 1, of: 2, rate: 0.5 }, overAll: { count: 1, of: 4, rate: 0.25 } },
-      duplicateCheck: { all: { count: 2, of: 4, rate: 0.5 }, duplicateCases: { count: 0, of: 1, rate: 0 }, otherCases: { count: 2, of: 3, rate: 2 / 3 } },
+      // An error reply has no parsed op, so it counts only in the overAll denominator.
+      duplicateCheck: {
+        all: { whereParsed: { count: 2, of: 2, rate: 1 }, overAll: { count: 2, of: 4, rate: 0.5 } },
+        duplicateCases: { whereParsed: { count: 0, of: 0, rate: null }, overAll: { count: 0, of: 1, rate: 0 } },
+        otherCases: { whereParsed: { count: 2, of: 2, rate: 1 }, overAll: { count: 2, of: 3, rate: 2 / 3 } },
+      },
       errors: { "rate-limited": 1, "bad-reply": 1 },
     });
   });
@@ -330,7 +342,9 @@ describe("scoreRun", () => {
     const { totals } = scoreRun(run, replies, set, nameIndex);
     expect(totals.target.whereOpMatches).toEqual({ count: 0, of: 0, rate: null });
     expect(totals.afterValue.whereOpMatches).toEqual({ count: 0, of: 0, rate: null });
-    expect(totals.duplicateCheck.duplicateCases).toEqual({ count: 0, of: 0, rate: null });
+    expect(totals.duplicateCheck.all.whereParsed).toEqual({ count: 0, of: 0, rate: null });
+    expect(totals.duplicateCheck.all.overAll).toEqual({ count: 0, of: 2, rate: 0 });
+    expect(totals.duplicateCheck.duplicateCases.overAll).toEqual({ count: 0, of: 0, rate: null });
     expect(totals.valid).toEqual({ count: 0, of: 2, rate: 0 });
     expect(totals.errors).toEqual({ "rate-limited": 1 });
   });
@@ -338,10 +352,36 @@ describe("scoreRun", () => {
   it("gives a rate of null for every measure of an empty run", () => {
     const { totals } = scoreRun([], new Map(), set, nameIndex);
     expect(totals.valid).toEqual({ count: 0, of: 0, rate: null });
-    expect(totals.duplicateCheck.all).toEqual({ count: 0, of: 0, rate: null });
+    expect(totals.duplicateCheck.all).toEqual({ whereParsed: { count: 0, of: 0, rate: null }, overAll: { count: 0, of: 0, rate: null } });
   });
 
-  it("throws when a case has no reply", () => {
-    expect(() => scoreRun([caseOf("e1-add-04")], new Map(), set, nameIndex)).toThrow("No reply for a case.");
+  it("groups the totals by the expected op, not by the kind of the case", () => {
+    const relabelled: E1Case = { ...caseOf("e1-duplicate-01"), kind: "add-question" };
+    const { cases: scores, totals } = scoreRun([relabelled], new Map([[relabelled.id, value(relabelled.expected)]]), set, nameIndex);
+    expect(scores[0]?.expectedOp).toBe("duplicate");
+    expect(totals.duplicateCheck.duplicateCases.overAll).toEqual({ count: 1, of: 1, rate: 1 });
+    expect(totals.duplicateCheck.otherCases.overAll).toEqual({ count: 0, of: 0, rate: null });
+  });
+
+  it("throws when the number of replies is not the number of cases", () => {
+    expect(() => scoreRun([caseOf("e1-add-04")], new Map(), set, nameIndex)).toThrow("The number of replies is not the number of cases.");
+    const extra = new Map<string, E1Reply>([
+      ["e1-add-04", { error: "failed" }],
+      ["e1-add-02", { error: "failed" }],
+    ]);
+    expect(() => scoreRun([caseOf("e1-add-04")], extra, set, nameIndex)).toThrow("The number of replies is not the number of cases.");
+  });
+
+  it("throws when a reply id is not a case id", () => {
+    const replies = new Map<string, E1Reply>([["e1-unknown", { error: "failed" }]]);
+    expect(() => scoreRun([caseOf("e1-add-04")], replies, set, nameIndex)).toThrow("A reply id is not a case id.");
+  });
+
+  it("throws when a case id repeats", () => {
+    const replies = new Map<string, E1Reply>([
+      ["e1-add-04", { error: "failed" }],
+      ["e1-add-02", { error: "failed" }],
+    ]);
+    expect(() => scoreRun([caseOf("e1-add-04"), caseOf("e1-add-04")], replies, set, nameIndex)).toThrow("A case id repeats.");
   });
 });
