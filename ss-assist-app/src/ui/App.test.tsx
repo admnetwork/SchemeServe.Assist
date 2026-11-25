@@ -100,6 +100,19 @@ describe("App start", () => {
 });
 
 describe("cookie mode", () => {
+  it("shows the workspace with the greeting for the environment after sign-in", async () => {
+    const api = routes({
+      [SESSION_URL]: () => json(200, { environment: "dev", accessGroup: "Administrators", userId: 42 }),
+      [`${DEV}/users/self`]: () => json(200, USER),
+    });
+    render(<App fetch={api.fetch} page={cookiePage("acme.dev.schemeserve.com")} />);
+    expect(await screen.findByText(/^You are signed in on dev\. Tell me what must happen/)).toBeTruthy();
+    expect(screen.getByText("Nothing read yet.")).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "What must happen?" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Send" }).hasAttribute("disabled")).toBe(true);
+    expect(screen.getByText("Replies point to a proposal. Only its Confirm button writes.")).toBeTruthy();
+  });
+
   it("shows the environment tag in mono and the name from /users/self", async () => {
     const api = routes({
       [SESSION_URL]: () => json(200, { environment: "dev", accessGroup: "Administrators", userId: 42 }),
