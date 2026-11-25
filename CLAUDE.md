@@ -66,7 +66,7 @@ Sibling repositories sit beside this one. `../SchemeServe.Home/AGENTS.md` lists 
 | Concern | Choice |
 |---------|--------|
 | Runtime | Cloudflare Workers. One Worker serves the API and the standalone UI at `/apps/assist/*`. |
-| Package | Workers repo conventions: npm with a committed lockfile, `wrangler.toml`, environments `dev`, `labs`, `beta`, `live`. |
+| Package | pnpm in this repo. The copy to the Workers repo converts to npm with a committed `package-lock.json`. Otherwise Workers repo conventions: `wrangler.toml`, environments `dev`, `labs`, `beta`, `live`. |
 | Language | TypeScript |
 | UI | React with Vite, standalone first. A federated remote in the Mono repo comes later and calls the same API. |
 | Model | Cloudflare Workers AI through `env.AI`, behind one adapter. Claude through Azure Foundry is a possible later addition. |
