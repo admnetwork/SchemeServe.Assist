@@ -3,6 +3,7 @@ import { createApiClient } from "../client/api";
 import type { FetchLike } from "../client/auth";
 import { StaleSessionError, type Session } from "../client/session";
 import type { Issue, Proposal, Source } from "../domain/proposal";
+import type { QuestionSet } from "../domain/question-set/types";
 import { validateProposal } from "../domain/validate-proposal";
 
 // The echo loop of slice 0. The state lives in memory only. Nothing here writes to browser storage.
@@ -38,11 +39,23 @@ export type Message = {
 };
 
 // The sources are the summaries that the browser read. Part 1 shows them, not the copy in the Worker reply.
-export type SessionProposal = { number: number; proposal: Proposal; sources: Source[] };
+// An open-scheme proposal also keeps its parsed question set, in memory only. The tree of Task 4 reads it.
+// riskGroupsRead is false when Core did not give the risk groups, so a risk-group check cannot be evaluated.
+export type SessionProposal = {
+  number: number;
+  proposal: Proposal;
+  sources: Source[];
+  questionSet?: QuestionSet;
+  riskGroupsRead?: boolean;
+};
+
+// A proposal from another loop of this session, such as open a scheme. The session list gives it its number.
+export type OtherProposal = Omit<SessionProposal, "number">;
 
 export type LoopView =
   | { kind: "empty" }
-  | { kind: "running"; stage: LoopStage }
+  // The title names the work, for example "Opening <scheme>". With no title, the panel names the message.
+  | { kind: "running"; stage: LoopStage; title?: string }
   | { kind: "failed"; stage: LoopStage; issue: Issue; sources: Source[] }
   | { kind: "proposal"; id: string };
 
@@ -62,19 +75,24 @@ function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+// The blocking issue of a loop that stopped at a stage.
+export function loopIssue(stage: LoopStage, reason: string): Issue {
+  return { id: `loop:${stage.toLowerCase()}`, title: stage === "Load" ? TEXT.loadFailed : TEXT.actFailed, reason, blocking: true };
+}
+
 function failed(stage: LoopStage, reason: string, sources: Source[] = []): Outcome {
-  return {
-    kind: "failed",
-    stage,
-    issue: { id: `loop:${stage.toLowerCase()}`, title: stage === "Load" ? TEXT.loadFailed : TEXT.actFailed, reason, blocking: true },
-    sources,
-  };
+  return { kind: "failed", stage, issue: loopIssue(stage, reason), sources };
+}
+
+// The names of the fields of a record that the Worker accepts. Names only, never values.
+export function fieldNames(record: Record<string, unknown>): string[] {
+  return Object.keys(record).filter((field) => FIELD_NAME.test(field));
 }
 
 // The summary of one read. It holds fixed text, the path, the time, and the field names and their count.
 // It never holds a value of the record.
 export function userSource(record: Record<string, unknown>, environment: Source["environment"], readAt: Date): Source {
-  const fields = Object.keys(record).filter((field) => FIELD_NAME.test(field));
+  const fields = fieldNames(record);
   return {
     id: "source-1",
     name: USER_SOURCE_NAME,
@@ -249,5 +267,37 @@ export function useLoop({ session, fetch, onSessionEnded }: LoopOptions) {
     if (!running.current) setView({ kind: "proposal", id });
   }, []);
 
-  return { messages, draft, setDraft, proposals, view, busy, send, select };
+  // Another loop of this session, such as open a scheme, reports its progress, its stop, and its proposal here.
+  // Its proposals join the same list, so the "This session" strip and the top bar count show all of them.
+  const begin = useCallback((title: string) => {
+    if (mounted.current) setView({ kind: "running", stage: "Load", title });
+  }, []);
+
+  const stop = useCallback(
+    (stage: LoopStage, issue: Issue, sources: Source[]) => {
+      if (!mounted.current) return;
+      setView({ kind: "failed", stage, issue, sources });
+      say("assist", issue.reason);
+    },
+    [say],
+  );
+
+  // Returns false when the id is already in this session. The proposal is then not added.
+  const add = useCallback(
+    (entry: OtherProposal): boolean => {
+      if (!mounted.current || seen.current.has(entry.proposal.id)) return false;
+      const number = nextProposal.current++;
+      seen.current.add(entry.proposal.id);
+      setProposals((list) => [...list, { ...entry, number }]);
+      setView({ kind: "proposal", id: entry.proposal.id });
+      const ready = validateProposal(entry.proposal).length === 0;
+      say("assist", ready ? `Proposal ${number} is ready.` : `Proposal ${number} has an issue that blocks sign-off.`, entry.proposal.id);
+      return true;
+    },
+    [say],
+  );
+
+  return { messages, draft, setDraft, proposals, view, busy, send, select, begin, stop, add };
 }
+
+export type Loop = ReturnType<typeof useLoop>;

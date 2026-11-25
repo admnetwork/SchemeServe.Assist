@@ -243,7 +243,7 @@ function MalformedProposal({ number, issues, proposal, readOnly }: { number: num
 }
 
 // The proposal panel while a loop runs. It shows the stage that runs now.
-export function LoopProgress({ stage }: { stage: "Load" | "Act" }) {
+export function LoopProgress({ stage, title = "Working on your message" }: { stage: "Load" | "Act"; title?: string }) {
   const loading = stage === "Load";
   const stages: Stage[] = [
     { name: "Load", status: loading ? "reading" : "done", done: !loading, current: loading },
@@ -253,7 +253,7 @@ export function LoopProgress({ stage }: { stage: "Load" | "Act" }) {
   return (
     <article className="proposal" aria-busy="true">
       <header className="proposal__header">
-        <h1 className="proposal__title">Working on your message</h1>
+        <h1 className="proposal__title">{title}</h1>
         <LoopStrip stages={stages} />
       </header>
     </article>

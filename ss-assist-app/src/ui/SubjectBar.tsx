@@ -1,17 +1,23 @@
 import { useRef, useState } from "react";
 import type { FetchLike } from "../client/auth";
+import type { QuestionSetVersion } from "../client/schemes";
 import type { Session } from "../client/session";
 import { FindScheme, type SchemeChoice } from "./FindScheme";
+import { SchemeChip } from "./SchemeChip";
 
 export type SubjectBarProps = {
   session: Session;
   fetch: FetchLike;
-  // Task 3 opens the chosen scheme. Until then a choice only closes the panel.
+  // The open scheme and its version, if any.
+  subject?: SchemeChoice;
+  // True when the last open of the subject failed.
+  subjectFailed?: boolean;
   onOpen?: (choice: SchemeChoice) => void;
+  onVersion?: (version: QuestionSetVersion) => void;
   onSessionEnded?: () => void;
 };
 
-export function SubjectBar({ session, fetch, onOpen, onSessionEnded }: SubjectBarProps) {
+export function SubjectBar({ session, fetch, subject, subjectFailed, onOpen, onVersion, onSessionEnded }: SubjectBarProps) {
   const [finding, setFinding] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
 
@@ -25,7 +31,11 @@ export function SubjectBar({ session, fetch, onOpen, onSessionEnded }: SubjectBa
     <>
       <div className="subject-bar">
         <span className="subject-bar__label">Subject</span>
-        <span className="subject-bar__empty">No subject yet</span>
+        {subject ? (
+          <SchemeChip subject={subject} failed={subjectFailed} onVersion={(version) => onVersion?.(version)} />
+        ) : (
+          <span className="subject-bar__empty">No subject yet</span>
+        )}
         <button
           ref={button}
           type="button"
