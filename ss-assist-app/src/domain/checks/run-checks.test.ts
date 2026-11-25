@@ -79,7 +79,13 @@ describe("CheckOutcome", () => {
 
 describe("ALL_CHECKS", () => {
   it("holds the main risk group check and the name checks", () => {
-    expect(ALL_CHECKS.map((item) => item.id)).toEqual(["main-risk-group", "unique-form-name", "composite-suffix-conflict"]);
+    expect(ALL_CHECKS.map((item) => item.id)).toEqual([
+      "main-risk-group",
+      "unique-form-name",
+      "composite-suffix-conflict",
+      "reserved-form-name",
+      "form-name-whitespace",
+    ]);
   });
 
   it("gives every check a source, a title, and a unique id", () => {

@@ -1,0 +1,64 @@
+import { describe, expect, it } from "vitest";
+import { column, question, setWithPages, validSet } from "../../../../test/question-set-builder";
+import { buildNameIndex } from "../../question-set/names";
+import type { QuestionSet } from "../../question-set/types";
+import type { CheckInput } from "../types";
+import { formNameWhitespace } from "./form-name-whitespace";
+
+function input(set: QuestionSet, savedNames: ReadonlySet<string> | null = new Set<string>()): CheckInput {
+  return { set, nameIndex: buildNameIndex(set), version: "saved", savedNames, riskGroupsRead: true };
+}
+
+const PASSED = { state: "passed", findings: [] };
+
+describe("form-name-whitespace", () => {
+  it("cites Core's save checks", () => {
+    expect(formNameWhitespace.id).toBe("form-name-whitespace");
+    expect(formNameWhitespace.level).toBe("fail");
+    expect(formNameWhitespace.source).toBe("SchemeServe.QuestionSetsApi/BLL/QuestionSetsService.cs:352-368, :397-401, :415, :440-444");
+  });
+
+  it("passes when no name has whitespace", () => {
+    expect(formNameWhitespace.run(input(validSet()))).toEqual(PASSED);
+  });
+
+  it("fails for a question name with whitespace, and names the question", () => {
+    const set = setWithPages([question("Alpha"), question("Start Date")], [question("Tab\tName")]);
+    expect(formNameWhitespace.run(input(set))).toEqual({
+      state: "failed",
+      findings: [
+        { target: "Start Date", message: "The question at page 1, question 2 has a name with a whitespace character." },
+        { target: "Tab\tName", message: "The question at page 2, question 1 has a name with a whitespace character." },
+      ],
+    });
+  });
+
+  it("fails for a <question>_<column> name of a multi-row question with whitespace", () => {
+    const set = setWithPages([question("Grid", "MultiPage", [column("Row"), column("Next Row")])]);
+    expect(formNameWhitespace.run(input(set))).toEqual({
+      state: "failed",
+      findings: [{ target: "Grid_Next Row", message: "The column at page 1, question 1, column 2 has a name with a whitespace character." }],
+    });
+  });
+
+  it("passes for a column name with whitespace in a question that is not multi-row, because Core does not check it", () => {
+    expect(formNameWhitespace.run(input(setWithPages([question("OldTable", "Table", [column("Two Words")])])))).toEqual(PASSED);
+  });
+
+  it("passes for a name with a character that JavaScript \\s accepts and .NET char.IsWhiteSpace does not", () => {
+    expect(formNameWhitespace.run(input(setWithPages([question("Zero﻿Width")])))).toEqual(PASSED);
+  });
+
+  it("passes for a name with whitespace that is in savedNames", () => {
+    const set = setWithPages([question("Start Date"), question("Grid", "TableControl", [column("Two Words")])]);
+    expect(formNameWhitespace.run(input(set, new Set(["Start Date", "Grid_Two Words"])))).toEqual(PASSED);
+  });
+
+  it("is not evaluated when savedNames is null", () => {
+    expect(formNameWhitespace.run(input(setWithPages([question("Start Date")]), null))).toEqual({
+      state: "not evaluated",
+      findings: [],
+      reason: "Assist did not read the last saved set. Core accepts a name that the saved set has, so Assist cannot find the names that Core refuses.",
+    });
+  });
+});

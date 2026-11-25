@@ -1,0 +1,64 @@
+import { describe, expect, it } from "vitest";
+import { column, question, setWithPages, validSet } from "../../../../test/question-set-builder";
+import { buildNameIndex } from "../../question-set/names";
+import type { QuestionSet } from "../../question-set/types";
+import type { CheckInput } from "../types";
+import { reservedFormName } from "./reserved-form-name";
+
+function input(set: QuestionSet, savedNames: ReadonlySet<string> | null = new Set<string>()): CheckInput {
+  return { set, nameIndex: buildNameIndex(set), version: "saved", savedNames, riskGroupsRead: true };
+}
+
+const PASSED = { state: "passed", findings: [] };
+
+describe("reserved-form-name", () => {
+  it("cites Core's save checks", () => {
+    expect(reservedFormName.id).toBe("reserved-form-name");
+    expect(reservedFormName.level).toBe("fail");
+    expect(reservedFormName.source).toBe(
+      "SchemeServe.QuestionSetsApi/BLL/QuestionSetsService.cs:23-292, :352-368, :377-381, :415-425",
+    );
+  });
+
+  it("passes when no name is reserved", () => {
+    expect(reservedFormName.run(input(validSet()))).toEqual(PASSED);
+  });
+
+  it("passes for a reserved name in another case, because Core's match is case-sensitive", () => {
+    expect(reservedFormName.run(input(setWithPages([question("total")])))).toEqual(PASSED);
+  });
+
+  it("fails for a question with a reserved name, and names the question", () => {
+    const set = setWithPages([question("Alpha")], [question("Beta"), question("RowCount")]);
+    expect(reservedFormName.run(input(set))).toEqual({
+      state: "failed",
+      findings: [{ target: "RowCount", message: "The question at page 2, question 2 has a name that Core reserves." }],
+    });
+  });
+
+  it("fails for a <question>_<column> name of a multi-row question that is reserved", () => {
+    const set = setWithPages([question("Excess_1", "TableControl", [column("Office"), column("Fire")])]);
+    expect(reservedFormName.run(input(set))).toEqual({
+      state: "failed",
+      findings: [{ target: "Excess_1_Fire", message: "The column at page 1, question 1, column 2 has a name that Core reserves." }],
+    });
+  });
+
+  it("passes for a reserved <question>_<column> name of a question that is not multi-row, because Core does not check it", () => {
+    expect(reservedFormName.run(input(setWithPages([question("Excess_1", "Table", [column("Fire")])])))).toEqual(PASSED);
+  });
+
+  it("passes for a reserved name that is in savedNames", () => {
+    const set = setWithPages([question("Total"), question("Excess_1", "MultiPage", [column("Fire")])]);
+    expect(reservedFormName.run(input(set, new Set(["Total", "Excess_1_Fire"])))).toEqual(PASSED);
+  });
+
+  it("is not evaluated when savedNames is null", () => {
+    const outcome = reservedFormName.run(input(setWithPages([question("Total")]), null));
+    expect(outcome).toEqual({
+      state: "not evaluated",
+      findings: [],
+      reason: "Assist did not read the last saved set. Core accepts a name that the saved set has, so Assist cannot find the names that Core refuses.",
+    });
+  });
+});
