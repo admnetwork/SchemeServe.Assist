@@ -3,6 +3,8 @@ import { createApiClient, type ApiClient, type ApiFailureKind } from "../client/
 import type { FetchLike } from "../client/auth";
 import { getQuestionSet, getScheme, type QuestionSetVersion } from "../client/schemes";
 import { StaleSessionError, type Session, type SessionIdentity } from "../client/session";
+import { ALL_CHECKS, checkIssues, runChecks } from "../domain/checks/run-checks";
+import type { Check, CheckResult } from "../domain/checks/types";
 import type { Issue, Proposal, Source } from "../domain/proposal";
 import { parseQuestionSet } from "../domain/question-set/parse";
 import { summarizeQuestionSet } from "../domain/question-set/summary";
@@ -11,7 +13,7 @@ import type { SchemeChoice } from "./FindScheme";
 import { fieldNames, loopIssue, type Loop, type OtherProposal } from "./useLoop";
 
 // The loop for "open a scheme". Load reads the scheme and the chosen version of the question set.
-// Act parses the set in the browser, with code. Apply has no steps.
+// Act parses the set and runs the checks in the browser, with code. Apply has no steps.
 // Nothing here calls the Assist API or writes to browser storage. The parsed set stays in React state.
 
 const VERSION_LABEL: Readonly<Record<QuestionSetVersion, string>> = { saved: "saved", published: "published" };
@@ -64,6 +66,25 @@ function parseIssue(issues: readonly { path: string; message: string }[]): Issue
   return { id: "open-scheme:parse", title: TEXT.parseTitle, reason, blocking: true };
 }
 
+// The set's own form names: each question form name and each "<question>_<column>" name.
+// The checks read them as savedNames for the saved version, because the saved set is the last saved set.
+// For the published version Assist did not read the saved set, so savedNames is null.
+// QSA/BLL/QuestionSetSerializerService.cs:298-300 gives the column reference name.
+function savedNames(set: QuestionSet, version: QuestionSetVersion): ReadonlySet<string> | null {
+  if (version !== "saved") return null;
+  const names = new Set<string>();
+  for (const page of set.questionPages) {
+    for (const question of page.questions) {
+      if (question.formName === null) continue;
+      names.add(question.formName);
+      for (const column of question.columns) {
+        if (column.formName !== null) names.add(`${question.formName}_${column.formName}`);
+      }
+    }
+  }
+  return names;
+}
+
 export type OpenedScheme = OtherProposal & { riskGroupsRead: boolean };
 
 // The id of the question-set source. LoopWorkspace gives this source the tree as its body.
@@ -80,8 +101,10 @@ export function buildSchemeProposal(input: {
   scheme: Record<string, unknown>;
   questionSet: unknown;
   readAt: Date;
+  // The checks to run. The default is every check.
+  checks?: readonly Check[];
 }): OpenedScheme {
-  const { identity, choice, scheme, questionSet, readAt } = input;
+  const { identity, choice, scheme, questionSet, readAt, checks } = input;
   const readAtText = readAt.toISOString();
   const schemeFields = fieldNames(scheme);
   const schemeSource: Source = {
@@ -117,6 +140,17 @@ export function buildSchemeProposal(input: {
   const notRead: string[] = [];
   if (parsed.ok && !riskGroupsRead) notRead.push(TEXT.riskGroupsNotRead);
 
+  // Act runs the checks in the browser, only on a set that parses.
+  // A parse failure gives a blocking issue and no check results.
+  const act: { issues: Issue[]; checks?: CheckResult[] } = { issues: [] };
+  if (parsed.ok) {
+    const checkInput = { set: parsed.set, version: choice.version, savedNames: savedNames(parsed.set, choice.version), riskGroupsRead };
+    act.checks = runChecks(checkInput, checks ?? ALL_CHECKS);
+    act.issues = checkIssues(act.checks);
+  } else {
+    act.issues = [parseIssue(parsed.issues)];
+  }
+
   const proposal: Proposal = {
     id: input.id,
     title: `Open ${schemeTitle(choice)}`,
@@ -128,7 +162,7 @@ export function buildSchemeProposal(input: {
       coverage: [],
       evidence: [],
       questions: [],
-      issues: parsed.ok ? [] : [parseIssue(parsed.issues)],
+      ...act,
     },
     change: { steps: [] },
     result: null,
