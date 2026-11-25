@@ -6,9 +6,32 @@ The SchemeServe Assist Worker and its UI.
 
 1. Select Node 22: `nvm use 22`.
 2. Install the packages: `pnpm install --frozen-lockfile`.
-3. Start the servers: `pnpm dev`. This runs `wrangler dev` on `127.0.0.1:8787` and Vite on `127.0.0.1:5173`.
-4. Open `http://127.0.0.1:5173/apps/assist/`. Do not use `localhost`, because it may resolve to `::1`.
+3. Start the servers: `pnpm dev`. This runs `wrangler dev` on `127.0.0.1:8788` and Vite on `127.0.0.1:5174`. Set `ASSIST_PORT` or `ASSIST_WORKER_PORT` to use other ports.
+4. Open `http://127.0.0.1:5174/apps/assist/`. Do not use `localhost`, because it may resolve to `::1`.
 
 Vite sends `/apps/assist/api/*` to `wrangler dev`. The Worker sees a loopback `http:` request, so it applies local dev mode and the page shows the sign-in panel.
 
-`wrangler dev` runs with `--local`. It needs no Cloudflare login, but the `AI` binding is not available. So the model is not available in local dev yet.
+### The model in local dev
+
+The `AI` binding needs a Cloudflare API token. `pnpm dev` reads the token from the Linux keychain, as the experiment's `bin/cf` does:
+
+```bash
+secret-tool lookup service cloudflare account schemeserve-sandpit
+```
+
+- If the keychain has a token, `wrangler dev` runs without `--local`. The `AI` binding then calls Workers AI in the SchemeServe sandpit account (`ef056ebef7193953b503867b84027896`). Each call uses the account's shared rate limit and costs money.
+- If the keychain has no token, or `secret-tool` is not installed, `wrangler dev` runs with `--local`. The script prints "No Cloudflare token in the keychain. The model is not available in local dev." `POST /apps/assist/api/act` then answers 502 with the error `no-binding`.
+
+The token goes only into the env of the `wrangler` child, with `CLOUDFLARE_ACCOUNT_ID` and `XDG_CONFIG_HOME=.wrangler/xdg`. The script never prints the token and never writes it to a file. The Vite child gets no token. Because of `XDG_CONFIG_HOME`, `wrangler` does not use the OAuth login in `~/.config`. Git ignores `.wrangler/`.
+
+To store a token once:
+
+```bash
+secret-tool store --label='Cloudflare API token (SchemeServe sandpit)' service cloudflare account schemeserve-sandpit
+```
+
+## The act route
+
+`POST /apps/assist/api/act` takes `{message, sources}` as `application/json`. Another media type gets 415. A body above 256 KiB gets 413.
+
+Each source is a summary with only `name` (no more than 80 characters), `environment`, `path`, `readAt`, `size`, and an optional `fields` list. The browser builds each summary from fixed names and paths and from the field names and counts of a read. It never builds a summary from record values. Any other key gets 400.

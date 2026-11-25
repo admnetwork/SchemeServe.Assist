@@ -47,7 +47,19 @@ async function check(token: string | undefined, conf: AccessConfig = config) {
 describe("checkAccess", () => {
   it("allows a valid token from an allowed group", async () => {
     const result = await check(await signToken(a));
-    expect(result).toEqual({ ok: true, userId: 42, accessGroup: "Administrators", environment: "dev" });
+    expect(result).toEqual({ ok: true, userId: 42, accountId: null, accessGroup: "Administrators", environment: "dev" });
+  });
+
+  it("reads the account id from MasterAccountId", async () => {
+    const result = await check(await signToken(a, validClaims({ MasterAccountId: "7" })));
+    expect(result).toMatchObject({ ok: true, accountId: 7 });
+  });
+
+  it("gives no account id for a MasterAccountId that is not a positive id", async () => {
+    for (const value of ["0", "-1", "abc", "1.5"]) {
+      const result = await check(await signToken(a, validClaims({ MasterAccountId: value })));
+      expect(result).toMatchObject({ ok: true, accountId: null });
+    }
   });
 
   it("allows AdmSuperUsers", async () => {

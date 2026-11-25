@@ -60,7 +60,7 @@ T1 ── T11 deploy by copy        T10 ── T12 docs
 **Verification:**
 - [ ] `pnpm test` and `pnpm build` pass.
 - [ ] `npx wrangler deploy --env dev --dry-run` passes.
-- [ ] Manual: `pnpm dev` serves the page at `http://localhost:5173/apps/assist/`.
+- [ ] Manual: `pnpm dev` serves the page at `http://127.0.0.1:5174/apps/assist/`.
 
 **Dependencies:** None.
 **Files likely touched:** `package.json`, `pnpm-lock.yaml`, `tsconfig.json`, `vite.config.ts`, `vitest.config.ts`, `wrangler.toml`, `index.html`, `src/worker/index.ts`, `src/worker/config.test.ts`.
@@ -140,7 +140,7 @@ T1 ── T11 deploy by copy        T10 ── T12 docs
 
 #### Task 6: UI shell with sign-in
 
-**Status:** done, 2026-11-25. `pnpm dev` runs `wrangler dev --local` and Vite through `scripts/dev.mjs`. `--local` needs no Cloudflare login, but `env.AI` is not available in local dev. Task 7 must decide how the model runs locally. Open `http://127.0.0.1:5173/apps/assist/`.
+**Status:** done, 2026-11-25. `pnpm dev` runs `wrangler dev --local` and Vite through `scripts/dev.mjs`. `--local` needs no Cloudflare login, but `env.AI` is not available in local dev. Task 7 must decide how the model runs locally. Open `http://127.0.0.1:5174/apps/assist/` (ports changed in Task 7).
 
 **Description:** Add the token stylesheet with light and dark sets, Graphik from `frontend.schemeserve.com`, the top bar, the subject bar, the sign-in panel from `B01`, and the access message. After sign-in, call `GET /users/self` and show the name and the environment tag.
 
@@ -162,6 +162,16 @@ T1 ── T11 deploy by copy        T10 ── T12 docs
 ### Phase 3: Echo loop
 
 #### Task 7: Model adapter and the act route
+
+**Status:** done, 2026-11-25. Deviations from the plan:
+
+- `rate-limited` answers 429. Other model errors answer 502. A missing `AI_MODEL` gives `failed`. Without `env.AI` the route gives `no-binding`, and the Worker never uses the fake.
+- `POST /act` needs `Content-Type: application/json` (else 415), and an `Origin` equal to the request origin. In local dev mode, any HTTP loopback origin passes. A token without `MasterAccountId` gets 403 `no_account`.
+- Input limits refuse, never truncate: 20,000 characters for the message, 256 KiB for the body (413), 50 sources, 80 characters for a source name. The model output has no cap.
+- `Source` has `fields?: string[]`. The Worker assigns the source ids. The browser builds summaries from fixed names and paths, never from record values.
+- The route logs only `{event, kind}` on a model error.
+- In local dev mode, `accountId` is `"0"` with a non-blocking `local:account` issue.
+- Local dev reads the sandpit token from the keychain for the `AI` binding, and gives it only to wrangler. Ports are 5174 (Vite) and 8788 (wrangler), with `ASSIST_PORT` and `ASSIST_WORKER_PORT` overrides.
 
 **Description:** Add the model adapter, the fake AI binding, and `POST /apps/assist/api/act`. The route calls the model once and returns a proposal that passes `validateProposal`.
 
