@@ -1,4 +1,4 @@
-import { useId, useState } from "react";
+import { useId, useState, type ReactNode } from "react";
 import type { Source } from "../../domain/proposal";
 import { EnvTag } from "../EnvTag";
 
@@ -21,8 +21,16 @@ function formatTime(iso: string): string {
   return date.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
 }
 
-// One source that the Load stage read. Closed, it shows the summary. Open, it shows the field names.
-export function SourceRow({ source }: { source: Source }) {
+export type SourceRowProps = {
+  source: Source;
+  // The open body, for example the question-set tree. With no body, the row shows the field names.
+  body?: ReactNode;
+  // The toggle label for the body.
+  bodyLabel?: string;
+};
+
+// One source that the Load stage read. Closed, it shows the summary. Open, it shows the body or the field names.
+export function SourceRow({ source, body, bodyLabel = "Details" }: SourceRowProps) {
   const [open, setOpen] = useState(false);
   const bodyId = useId();
   const readOnly = source.environment === "live";
@@ -47,10 +55,12 @@ export function SourceRow({ source }: { source: Source }) {
         aria-controls={bodyId}
         onClick={() => setOpen((value) => !value)}
       >
-        Field names
+        {body === undefined ? "Field names" : bodyLabel}
       </button>
       <div id={bodyId} className="source-row__body" hidden={!open}>
-        {fields.length === 0 ? (
+        {body !== undefined ? (
+          body
+        ) : fields.length === 0 ? (
           <p className="source-row__empty">No field names were recorded.</p>
         ) : (
           <ul className="source-row__fields">

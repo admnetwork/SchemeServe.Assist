@@ -109,6 +109,8 @@ T1 and T2 can run in parallel. T6 to T9 can run in parallel after T5. T7 depends
 
 #### Task 4: Question-set tree
 
+**Status:** done, 2026-11-25. The tree is a list of buttons, not an ARIA `tree`, because that role needs arrow-key navigation. Any question with columns lists them. `SourceRow` takes `body` and `bodyLabel`. `QuestionSetTree` is memoised, and `ContextPart` is keyed by the proposal id, so typing in the composer does not render the tree again and each proposal keeps its own open pages. Nic's manual check of a large dev scheme in light and dark themes is still to do.
+
 **Description:** Add `QuestionSetTree` as the open body of the question-set source row. Pages show in order and start closed. An open page lists its questions in order: form name in mono, control type, and text. A table or multi-page question lists its columns.
 
 **Acceptance criteria:**

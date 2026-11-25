@@ -75,6 +75,25 @@ describe("SourceRow", () => {
     expect(screen.queryByText("Read only")).toBeNull();
   });
 
+  it("keeps the field names body for a source with no body prop", () => {
+    render(<SourceRow source={userSource} />);
+    expect(screen.getByRole("button", { name: "Field names" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Pages and questions" })).toBeNull();
+  });
+
+  it("shows the given body under its label in place of the field names", () => {
+    render(<SourceRow source={userSource} bodyLabel="Pages and questions" body={<p>Synthetic body</p>} />);
+    expect(screen.queryByRole("button", { name: "Field names" })).toBeNull();
+    const toggle = screen.getByRole("button", { name: "Pages and questions" });
+    const body = document.getElementById(toggle.getAttribute("aria-controls") ?? "");
+    expect(body?.hidden).toBe(true);
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    expect(body?.hidden).toBe(false);
+    expect(within(body ?? document.body).getByText("Synthetic body")).toBeTruthy();
+    expect(screen.queryByText("FirstName")).toBeNull();
+  });
+
   it("shows a not read row", () => {
     render(<NotReadRow text="Rules: 212 rules not read." />);
     expect(screen.getByText("Not read")).toBeTruthy();

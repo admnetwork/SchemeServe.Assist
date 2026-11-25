@@ -166,6 +166,41 @@ describe("open a scheme", () => {
     expect(reads(api, `/questionsets/scheme/${SCHEME_ID}/saved`)).toHaveLength(1);
   });
 
+  it("shows the question set as a tree of pages in part 1", async () => {
+    await start();
+    await openScheme();
+    await proposalPanel().findByRole("heading", { name: `Proposal 1: Open ${SCHEME_NAME}` });
+    const context = contextPanel();
+    fireEvent.click(context.getByRole("button", { name: "Pages and questions" }));
+    const tree = within(context.getByRole("list", { name: "Question-set pages" }));
+    const pages = tree.getAllByRole("button");
+    expect(pages.map((page) => page.getAttribute("aria-expanded"))).toEqual(["false", "false", "false"]);
+    expect(tree.queryByText("ShopName")).toBeNull();
+    fireEvent.click(pages[0]);
+    expect(tree.getByText("ShopName")).toBeTruthy();
+    // The scheme source keeps its field names.
+    expect(context.getByRole("button", { name: "Field names" })).toBeTruthy();
+  });
+
+  it("starts the tree closed for another proposal after a page is open on the first", async () => {
+    await start();
+    await openScheme();
+    await proposalPanel().findByRole("heading", { name: `Proposal 1: Open ${SCHEME_NAME}` });
+    await openScheme("Synthetic marine", 66);
+    await proposalPanel().findByRole("heading", { name: "Proposal 2: Open Synthetic marine" });
+
+    fireEvent.click(contextPanel().getByRole("button", { name: "Pages and questions" }));
+    const tree = within(contextPanel().getByRole("list", { name: "Question-set pages" }));
+    fireEvent.click(tree.getAllByRole("button")[0]);
+    expect(screen.getByText("ShopName")).toBeTruthy();
+
+    // A reply link selects proposal 1 with no Load stage between, so the same part 1 stays mounted.
+    fireEvent.click(screen.getByRole("button", { name: "Proposal 1: 0 changes" }));
+    await proposalPanel().findByRole("heading", { name: `Proposal 1: Open ${SCHEME_NAME}` });
+    expect(contextPanel().getByRole("button", { name: "Pages and questions" }).getAttribute("aria-expanded")).toBe("false");
+    expect(screen.queryByText("ShopName")).toBeNull();
+  });
+
   it("sends a GET for each SchemeServe call", async () => {
     const api = await start();
     await openScheme();
@@ -244,7 +279,8 @@ describe("open a scheme, failures", () => {
     expect(actionPart().getByText(/\$\.questionPages/)).toBeTruthy();
     // The reason names the place, never the input value.
     expect(actionPart().queryByText(/ShopName/)).toBeNull();
-    expect(screen.queryByRole("tree")).toBeNull();
+    expect(contextPanel().queryByRole("button", { name: "Pages and questions" })).toBeNull();
+    expect(screen.queryByRole("list", { name: "Question-set pages", hidden: true })).toBeNull();
     expect(contextPanel().getByText(`/questionsets/scheme/${SCHEME_ID}/saved`)).toBeTruthy();
     expect(contextPanel().queryByText(COUNTS)).toBeNull();
     expect(screen.getByText("Proposal 1 has an issue that blocks sign-off.")).toBeTruthy();
