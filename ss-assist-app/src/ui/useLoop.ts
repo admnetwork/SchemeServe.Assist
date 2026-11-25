@@ -40,7 +40,14 @@ export type Message = {
 
 // The sources are the summaries that the browser read. Part 1 shows them, not the copy in the Worker reply.
 // An open-scheme proposal also keeps its parsed question set, in memory only. The tree of Task 4 reads it.
-export type SessionProposal = { number: number; proposal: Proposal; sources: Source[]; questionSet?: QuestionSet };
+// riskGroupsRead is false when Core did not give the risk groups, so a risk-group check cannot be evaluated.
+export type SessionProposal = {
+  number: number;
+  proposal: Proposal;
+  sources: Source[];
+  questionSet?: QuestionSet;
+  riskGroupsRead?: boolean;
+};
 
 // A proposal from another loop of this session, such as open a scheme. The session list gives it its number.
 export type OtherProposal = Omit<SessionProposal, "number">;

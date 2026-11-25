@@ -22,6 +22,7 @@ const TEXT = {
   unexpected: "Assist stopped because of an unexpected error.",
   parseTitle: "The question set does not match Core's model",
   riskGroupsNotRead: "Risk groups: Core returns them only to a user of the owning account",
+  repeatedId: "The proposal has the id of an earlier proposal in this session.",
 } as const;
 
 function failureReason(base: string, kind: ApiFailureKind, status: number | undefined): string {
@@ -63,7 +64,10 @@ function parseIssue(issues: readonly { path: string; message: string }[]): Issue
   return { id: "open-scheme:parse", title: TEXT.parseTitle, reason, blocking: true };
 }
 
-export type OpenedScheme = OtherProposal;
+export type OpenedScheme = OtherProposal & { riskGroupsRead: boolean };
+
+// The state of the last open. The chip shows "Not opened" after a failure.
+export type OpenStatus = "opening" | "opened" | "failed";
 
 // Build the proposal for one open. The sources hold counts and field names only, never values.
 export function buildSchemeProposal(input: {
@@ -99,13 +103,15 @@ export function buildSchemeProposal(input: {
     fields: isObject(questionSet) ? fieldNames(questionSet) : [],
   };
 
-  // Core gives the risk groups only to a master user of the account that owns the scheme.
+  // Core gives the risk groups only when user.IsMasterUser and the user's MasterAccountId is the scheme's.
   // Every other user gets an empty list. SchemeServe.QuestionSetsApi/BLL/QuestionSetSerializerService.cs:144-153.
-  // The session does not know if the user is a master user, so the check uses the account only.
-  // The scheme record has MasterAccountId (SchemesApi/Models/Schemes/Scheme.cs:148). If it is missing, the owner is not known.
+  // IsMasterUser is false for a user in a sub-account, also a sub-account of the owner.
+  // SchemeServe.BaseApi/Models/LoggedInUser.cs:322. The session cannot tell these users apart.
+  // A saved set always has a risk group named Main, so an empty list never means "no risk groups".
+  // An empty list is therefore always "not read", whatever the account.
+  const riskGroupsRead = parsed.ok && parsed.set.riskGroups.length > 0;
   const notRead: string[] = [];
-  const owner = scheme.masterAccountId;
-  if (parsed.ok && parsed.set.riskGroups.length === 0 && owner !== identity.accountId) notRead.push(TEXT.riskGroupsNotRead);
+  if (parsed.ok && !riskGroupsRead) notRead.push(TEXT.riskGroupsNotRead);
 
   const proposal: Proposal = {
     id: input.id,
@@ -123,7 +129,7 @@ export function buildSchemeProposal(input: {
     change: { steps: [] },
     result: null,
   };
-  const opened: OpenedScheme = { proposal, sources: proposal.context.sources };
+  const opened: OpenedScheme = { proposal, sources: proposal.context.sources, riskGroupsRead };
   if (parsed.ok) opened.questionSet = parsed.set;
   return opened;
 }
@@ -138,11 +144,19 @@ function ended(kind: ApiFailureKind): boolean {
   return kind === "session-ended" || kind === "signed-out";
 }
 
-// Load, then Act. Each SchemeServe call is a GET.
-async function runOpen(api: ApiClient, identity: SessionIdentity, choice: SchemeChoice, id: string): Promise<Outcome> {
+// Load, then Act. Each SchemeServe call is a GET. An open that is no longer current sends no further read.
+async function runOpen(
+  api: ApiClient,
+  identity: SessionIdentity,
+  choice: SchemeChoice,
+  id: string,
+  isCurrent: () => boolean,
+): Promise<Outcome> {
   const scheme = await getScheme(api, choice.schemeId);
+  // A session that ended has no current identity, so check the end before the identity.
+  if (!scheme.ok && ended(scheme.kind)) return { kind: "session-ended" };
+  if (!isCurrent()) return { kind: "dropped" };
   if (!scheme.ok) {
-    if (ended(scheme.kind)) return { kind: "session-ended" };
     return { kind: "failed", issue: loopIssue("Load", failureReason(TEXT.schemeUnreadable, scheme.kind, scheme.status)), sources: [] };
   }
   const set = await getQuestionSet(api, choice.schemeId, choice.version);
@@ -166,6 +180,7 @@ export function useOpenScheme({ session, fetch, onSessionEnded, loop }: OpenSche
   const api = useMemo(() => createApiClient(session, { fetch }), [session, fetch]);
   // The open scheme and its version. Its values stay in React state only.
   const [subject, setSubject] = useState<SchemeChoice | undefined>(undefined);
+  const [status, setStatus] = useState<OpenStatus>("opening");
   // Only the last open counts. A result of an earlier open, or of an earlier version, is dropped.
   const latest = useRef(0);
   const nextId = useRef(1);
@@ -186,13 +201,14 @@ export function useOpenScheme({ session, fetch, onSessionEnded, loop }: OpenSche
     async (choice: SchemeChoice) => {
       const request = ++latest.current;
       setSubject(choice);
+      setStatus("opening");
       begin(`Opening ${schemeTitle(choice)}`);
       const id = `open-scheme-${session.identity.revision}-${nextId.current++}`;
       const current = () => mounted.current && request === latest.current && session.current() === session.identity;
 
       let outcome: Outcome;
       try {
-        outcome = await runOpen(api, session.identity, choice, id);
+        outcome = await runOpen(api, session.identity, choice, id, current);
       } catch (error) {
         // A stale answer belongs to a session that is already gone. Drop it.
         outcome = error instanceof StaleSessionError ? { kind: "dropped" } : { kind: "failed", issue: loopIssue("Load", TEXT.unexpected), sources: [] };
@@ -202,20 +218,28 @@ export function useOpenScheme({ session, fetch, onSessionEnded, loop }: OpenSche
       // A session that ended has no current identity, so check the end before the identity.
       if (outcome.kind === "session-ended") return endedRef.current();
       if (outcome.kind === "dropped" || !current()) return;
-      if (outcome.kind === "failed") return stop("Load", outcome.issue, outcome.sources);
-      add(outcome.opened);
+      if (outcome.kind === "failed") {
+        setStatus("failed");
+        return stop("Load", outcome.issue, outcome.sources);
+      }
+      if (add(outcome.opened)) return setStatus("opened");
+      // The session list refused the id. Stop with a blocking issue, so the view does not stay on "Opening".
+      setStatus("failed");
+      stop("Act", loopIssue("Act", TEXT.repeatedId), outcome.opened.sources);
     },
     [api, session, begin, stop, add],
   );
 
   // A change of version reads that version again and adds a new proposal.
+  // After a failed open, a click on the same version tries again.
   const changeVersion = useCallback(
     (version: QuestionSetVersion) => {
-      if (!subject || subject.version === version) return;
+      if (!subject) return;
+      if (subject.version === version && status !== "failed") return;
       void open({ ...subject, version });
     },
-    [subject, open],
+    [subject, status, open],
   );
 
-  return { subject, open, changeVersion };
+  return { subject, status, open, changeVersion };
 }

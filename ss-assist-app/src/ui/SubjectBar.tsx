@@ -10,12 +10,14 @@ export type SubjectBarProps = {
   fetch: FetchLike;
   // The open scheme and its version, if any.
   subject?: SchemeChoice;
+  // True when the last open of the subject failed.
+  subjectFailed?: boolean;
   onOpen?: (choice: SchemeChoice) => void;
   onVersion?: (version: QuestionSetVersion) => void;
   onSessionEnded?: () => void;
 };
 
-export function SubjectBar({ session, fetch, subject, onOpen, onVersion, onSessionEnded }: SubjectBarProps) {
+export function SubjectBar({ session, fetch, subject, subjectFailed, onOpen, onVersion, onSessionEnded }: SubjectBarProps) {
   const [finding, setFinding] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
 
@@ -30,7 +32,7 @@ export function SubjectBar({ session, fetch, subject, onOpen, onVersion, onSessi
       <div className="subject-bar">
         <span className="subject-bar__label">Subject</span>
         {subject ? (
-          <SchemeChip subject={subject} onVersion={(version) => onVersion?.(version)} />
+          <SchemeChip subject={subject} failed={subjectFailed} onVersion={(version) => onVersion?.(version)} />
         ) : (
           <span className="subject-bar__empty">No subject yet</span>
         )}

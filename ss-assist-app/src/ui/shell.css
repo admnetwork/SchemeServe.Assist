@@ -215,6 +215,11 @@
   color: var(--muted);
 }
 
+.subject-chip__failed {
+  color: var(--danger-text);
+  font-weight: 700;
+}
+
 .subject-chip__versions {
   display: inline-flex;
   border: 1px solid var(--border);
@@ -240,7 +245,6 @@
   background: var(--accent);
   color: var(--accent-text);
   font-weight: 700;
-  cursor: default;
 }
 
 .small-button {

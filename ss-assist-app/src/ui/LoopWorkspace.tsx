@@ -73,6 +73,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onProposalCount,
         session={session}
         fetch={fetch}
         subject={scheme.subject}
+        subjectFailed={scheme.status === "failed"}
         onOpen={(choice) => void scheme.open(choice)}
         onVersion={scheme.changeVersion}
         onSessionEnded={onSessionEnded}
