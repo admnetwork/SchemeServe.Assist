@@ -35,3 +35,28 @@ secret-tool store --label='Cloudflare API token (SchemeServe sandpit)' service c
 `POST /apps/assist/api/act` takes `{message, sources}` as `application/json`. Another media type gets 415. A body above 256 KiB gets 413.
 
 Each source is a summary with only `name` (no more than 80 characters), `environment`, `path`, `readAt`, `size`, and an optional `fields` list. The browser builds each summary from fixed names and paths and from the field names and counts of a read. It never builds a summary from record values. Any other key gets 400.
+
+## Deploy by copy
+
+The Workers repo (`SchemeServe.CloudFlare.Workers`) deploys this package from `workers/ss-assist-app/`. Nic requests each real copy. Do not run the script into the Workers repo without that request.
+
+Run the script from this folder with Node 22:
+
+```bash
+npm run copy:workers -- <path-to-workers-repo>
+# or
+bash scripts/copy-to-workers.sh <path-to-workers-repo>
+```
+
+The script does these steps:
+
+1. It refuses the target if it is not the root of a git repository, has uncommitted changes, is not on branch `dev`, or has no `workers/` folder. It also refuses this repository or a folder in it.
+2. It copies this folder to `<repo>/workers/ss-assist-app/` with `rsync --delete`. It leaves out `node_modules/`, `dist/`, `.wrangler/`, `.dev.vars`, and `pnpm-lock.yaml`. It writes nothing outside `workers/ss-assist-app/`.
+3. In the copy, it runs `npx npm@11.6.2 install --package-lock-only` to write `package-lock.json`. The npm that Node 22 bundles (10.9.7) fails on vitest 5.1.0 with `Cannot read properties of null (reading 'edgesOut')`.
+4. In the copy, it runs `npm ci`, `npm test`, and `npm run build` with the bundled npm.
+5. From the Workers repo root, it runs `node --test tests/worker-logs.test.mjs`.
+6. It prints `git status --short` for the Workers repo and stops. Nic reviews the diff and commits it in the Workers repo. The script never commits, pushes, or switches branches.
+
+If a step fails, the script stops and leaves the copy in place for review.
+
+The copy includes `scripts/dev.mjs` and `scripts/dev-env.mjs`. They are for local dev only. In the Workers repo, `npm run dev` also looks for the `schemeserve-sandpit` keychain entry. Without that entry, it runs `wrangler dev --local` and the model is not available. A deploy does not use these scripts.
