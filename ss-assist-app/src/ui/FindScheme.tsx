@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { createApiClient, type ApiFailureKind } from "../client/api";
 import type { FetchLike } from "../client/auth";
-import { findSchemes, type QuestionSetVersion, type SchemeListItem } from "../client/schemes";
+import { findSchemes, schemeIdOf, type QuestionSetVersion, type SchemeListItem } from "../client/schemes";
 import { StaleSessionError, type Session } from "../client/session";
 
 // The choice that the panel gives to its owner. Task 3 reads the scheme and the question set from it.
@@ -20,9 +20,15 @@ const TEXT = {
   none: "No scheme matches.",
   full: "Showing 100 of more. Type more of the name.",
   ended: "Your session has ended.",
+  readFailed: "Assist could not read the schemes.",
+  noName: "No name",
 } as const;
 
-function failureText(kind: ApiFailureKind, status?: number): string {
+// A 403 on one scheme: CheckAccessAsync throws ForbidException (SchemeServe.BaseApi/Controllers/LoggedInUserController.cs:35-37),
+// which has status Forbidden (SchemeServe.Libs/SchemeServe.Core.Common/Exceptions/StatusCodeExceptions.cs:64-66).
+// SchemesController.cs:74 calls it for GET /schemes/{id}.
+function failureText(kind: ApiFailureKind, status: number | undefined, id: number | undefined): string {
+  if (kind === "http" && status === 403 && id !== undefined) return `You do not have access to scheme ${id}.`;
   switch (kind) {
     case "network":
       return "Assist could not connect to SchemeServe.";
@@ -30,13 +36,11 @@ function failureText(kind: ApiFailureKind, status?: number): string {
       return `SchemeServe returned an error (status ${status ?? "unknown"}).`;
     case "bad-json":
       return "SchemeServe sent an answer that Assist cannot read.";
-    case "bad-path":
-      return "Assist cannot search for this text. Remove the characters / \\ % and .. from it.";
     case "session-ended":
     case "signed-out":
       return TEXT.ended;
     default:
-      return "Assist could not read the schemes.";
+      return TEXT.readFailed;
   }
 }
 
@@ -75,7 +79,9 @@ export function FindScheme({ session, fetch, onOpen, onClose, onSessionEnded }: 
   async function submit(event: FormEvent) {
     event.preventDefault();
     if (text.trim() === "") return;
+    // A new search while one runs is allowed. The latest search wins.
     const request = ++latest.current;
+    const id = schemeIdOf(text);
     setSearch({ kind: "finding" });
     let next: Search;
     try {
@@ -84,11 +90,12 @@ export function FindScheme({ session, fetch, onOpen, onClose, onSessionEnded }: 
       if (!result.ok && (result.kind === "session-ended" || result.kind === "signed-out")) onSessionEnded?.();
       next = result.ok
         ? { kind: "done", items: result.data.items, full: result.data.full }
-        : { kind: "failed", message: failureText(result.kind, result.status) };
+        : { kind: "failed", message: failureText(result.kind, result.status, id) };
     } catch (error) {
-      // A stale answer belongs to a session that is already gone. Drop it.
-      if (error instanceof StaleSessionError || request !== latest.current) return;
-      next = { kind: "failed", message: "Assist could not read the schemes." };
+      if (request !== latest.current) return;
+      // A stale answer belongs to a session that is already gone. Its data is dropped,
+      // but the panel gets a final state, so it never stays on "Finding schemes".
+      next = { kind: "failed", message: error instanceof StaleSessionError ? TEXT.ended : TEXT.readFailed };
     }
     setSearch(next);
   }
@@ -128,7 +135,7 @@ export function FindScheme({ session, fetch, onOpen, onClose, onSessionEnded }: 
             {TEXT.hint}
           </span>
         </div>
-        <button type="submit" className="primary-button" disabled={search.kind === "finding"}>
+        <button type="submit" className="primary-button">
           Find
         </button>
       </form>
@@ -164,10 +171,10 @@ export function FindScheme({ session, fetch, onOpen, onClose, onSessionEnded }: 
               <button
                 type="button"
                 className="find-scheme__row"
-                aria-label={`Open ${item.name}, id ${item.schemeId}`}
+                aria-label={item.name ? `Open ${item.name}, id ${item.schemeId}` : `Open scheme ${item.schemeId}`}
                 onClick={() => onOpen({ schemeId: item.schemeId, name: item.name, version })}
               >
-                <span className="find-scheme__name">{item.name}</span>
+                <span className={item.name ? "find-scheme__name" : "find-scheme__name message__muted"}>{item.name || TEXT.noName}</span>
                 <span className="mono find-scheme__id">{item.schemeId}</span>
               </button>
             </li>

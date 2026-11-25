@@ -67,9 +67,11 @@ function encodeQuery(text: string): string {
   return encodeURIComponent(text).replace(/[!'()*]/g, (mark) => `%${mark.charCodeAt(0).toString(16).toUpperCase()}`);
 }
 
-function wholeNumber(text: string): number | undefined {
-  if (!/^[0-9]{1,10}$/.test(text)) return undefined;
-  const value = Number(text);
+// The scheme id in the text, when the text is a whole number in the range of a scheme id.
+export function schemeIdOf(text: string): number | undefined {
+  const trimmed = text.trim();
+  if (!/^[0-9]{1,10}$/.test(trimmed)) return undefined;
+  const value = Number(trimmed);
   return isId(value) ? value : undefined;
 }
 
@@ -79,7 +81,7 @@ export async function findSchemes(api: ApiClient, text: string): Promise<ApiResu
   const trimmed = text.trim();
   if (trimmed === "") return { ok: true, status: 0, data: { items: [], full: false } };
 
-  const id = wholeNumber(trimmed);
+  const id = schemeIdOf(trimmed);
   if (id !== undefined) {
     const result = await getScheme(api, id);
     if (!result.ok) {
