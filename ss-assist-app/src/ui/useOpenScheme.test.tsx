@@ -6,6 +6,7 @@ import { fakeAccessToken, fakeFetch, json } from "../../test/fake-fetch";
 import { openCookieSession } from "../client/cookie-session";
 import { failed, passed, type Check, type CheckInput } from "../domain/checks/types";
 import type { Issue } from "../domain/proposal";
+import { buildNameIndex } from "../domain/question-set/names";
 import { validateProposal } from "../domain/validate-proposal";
 import { buildSchemeProposal, useOpenScheme } from "./useOpenScheme";
 
@@ -69,7 +70,11 @@ describe("buildSchemeProposal, checks", () => {
 
   it("runs the checks after a successful parse and keeps the results in the proposal", () => {
     const opened = build(validSet());
-    expect(opened.proposal.action.checks?.map((result) => [result.id, result.state])).toEqual([["main-risk-group", "passed"]]);
+    expect(opened.proposal.action.checks?.map((result) => [result.id, result.state])).toEqual([
+      ["main-risk-group", "passed"],
+      ["unique-form-name", "passed"],
+      ["composite-suffix-conflict", "passed"],
+    ]);
     expect(validateProposal(opened.proposal)).toEqual([]);
   });
 
@@ -82,6 +87,14 @@ describe("buildSchemeProposal, checks", () => {
     expect([...(seen[0].savedNames ?? [])].sort()).toEqual(
       ["BasicPremiumTotal", "CoverTerm", "ShopName", "ShopType", "StockItems", "StockItems_Description", "StockItems_Value"].sort(),
     );
+  });
+
+  it("gives the name index of the opened set to the checks", () => {
+    const seen: CheckInput[] = [];
+    const opened = build(validSet(), 7, { ...CHOICE, version: "published" }, [recorder(seen)]);
+    if (!opened.questionSet) throw new Error("The set did not open.");
+    expect(seen[0].nameIndex.entries).toEqual(buildNameIndex(opened.questionSet).entries);
+    expect(seen[0].nameIndex.entries.map((entry) => entry.name)).toContain("StockItems_Value");
   });
 
   it("gives null savedNames for the published version", () => {
