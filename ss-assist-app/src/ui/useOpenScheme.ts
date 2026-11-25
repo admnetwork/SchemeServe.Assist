@@ -107,7 +107,8 @@ export function buildSchemeProposal(input: {
   // Every other user gets an empty list. SchemeServe.QuestionSetsApi/BLL/QuestionSetSerializerService.cs:144-153.
   // IsMasterUser is false for a user in a sub-account, also a sub-account of the owner.
   // SchemeServe.BaseApi/Models/LoggedInUser.cs:322. The session cannot tell these users apart.
-  // A saved set always has a risk group named Main, so an empty list never means "no risk groups".
+  // Core refuses a save with no risk group named Main (SchemeServe.QuestionSetsApi/BLL/QuestionSetsService.cs:346-350).
+  // So an empty list never means "no risk groups". A set from before that check is also shown as "not read".
   // An empty list is therefore always "not read", whatever the account.
   const riskGroupsRead = parsed.ok && parsed.set.riskGroups.length > 0;
   const notRead: string[] = [];

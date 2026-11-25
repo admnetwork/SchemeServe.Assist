@@ -375,11 +375,13 @@ describe("open a scheme, review findings", () => {
     const api = await start(routes({ [`${DEV}${path}`]: () => (failures-- > 0 ? json(status, {}) : good()) }));
     await openScheme();
     expect(await proposalPanel().findByText("Load failed")).toBeTruthy();
-    expect(chip().getByText("Not opened")).toBeTruthy();
+    const hint = chip().getByText("Not opened. Select a version to read it again.");
+    expect(chip().getByRole("button", { name: "Saved" }).getAttribute("aria-describedby")).toBe(hint.id);
     fireEvent.click(chip().getByRole("button", { name: "Saved" }));
     await proposalPanel().findByRole("heading", { name: `Proposal 1: Open ${SCHEME_NAME}` });
     expect(reads(api, path)).toHaveLength(2);
-    expect(chip().queryByText("Not opened")).toBeNull();
+    expect(chip().queryByText(/Not opened/)).toBeNull();
+    expect(chip().getByRole("button", { name: "Saved" }).hasAttribute("aria-describedby")).toBe(false);
   });
 
   it("does not read again on a click of the current version after a successful open", async () => {

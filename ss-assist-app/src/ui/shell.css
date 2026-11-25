@@ -247,6 +247,11 @@
   font-weight: 700;
 }
 
+/* A click on the pressed version reads again only after a failed open. */
+.subject-chip__version[aria-pressed="true"]:not([aria-describedby]) {
+  cursor: default;
+}
+
 .small-button {
   display: inline-flex;
   align-items: center;

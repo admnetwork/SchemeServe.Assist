@@ -1,3 +1,4 @@
+import { useId } from "react";
 import type { QuestionSetVersion } from "../client/schemes";
 import { VERSIONS, type SchemeChoice } from "./FindScheme";
 
@@ -11,11 +12,16 @@ type SchemeChipProps = {
 
 // The subject chip for a scheme: name, id in mono, and the version of the question set.
 export function SchemeChip({ subject, failed = false, onVersion }: SchemeChipProps) {
+  const failedId = useId();
   return (
     <div role="group" aria-label="Open scheme" className="subject-chip">
       <span className={subject.name ? "subject-chip__name" : "subject-chip__name subject-bar__empty"}>{subject.name || "No name"}</span>
       <span className="mono subject-chip__id">{subject.schemeId}</span>
-      {failed && <span className="subject-chip__failed">Not opened</span>}
+      {failed && (
+        <span id={failedId} className="subject-chip__failed">
+          Not opened. Select a version to read it again.
+        </span>
+      )}
       <span role="group" aria-label="Question set version" className="subject-chip__versions">
         {VERSIONS.map((choice) => (
           <button
@@ -23,7 +29,7 @@ export function SchemeChip({ subject, failed = false, onVersion }: SchemeChipPro
             type="button"
             className="subject-chip__version"
             aria-pressed={subject.version === choice.value}
-            title={failed ? "Read this version again" : undefined}
+            aria-describedby={failed ? failedId : undefined}
             onClick={() => onVersion(choice.value)}
           >
             {choice.label}
