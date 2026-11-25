@@ -182,6 +182,25 @@ describe("open a scheme", () => {
     expect(context.getByRole("button", { name: "Field names" })).toBeTruthy();
   });
 
+  it("starts the tree closed for another proposal after a page is open on the first", async () => {
+    await start();
+    await openScheme();
+    await proposalPanel().findByRole("heading", { name: `Proposal 1: Open ${SCHEME_NAME}` });
+    await openScheme("Synthetic marine", 66);
+    await proposalPanel().findByRole("heading", { name: "Proposal 2: Open Synthetic marine" });
+
+    fireEvent.click(contextPanel().getByRole("button", { name: "Pages and questions" }));
+    const tree = within(contextPanel().getByRole("list", { name: "Question-set pages" }));
+    fireEvent.click(tree.getAllByRole("button")[0]);
+    expect(screen.getByText("ShopName")).toBeTruthy();
+
+    // A reply link selects proposal 1 with no Load stage between, so the same part 1 stays mounted.
+    fireEvent.click(screen.getByRole("button", { name: "Proposal 1: 0 changes" }));
+    await proposalPanel().findByRole("heading", { name: `Proposal 1: Open ${SCHEME_NAME}` });
+    expect(contextPanel().getByRole("button", { name: "Pages and questions" }).getAttribute("aria-expanded")).toBe("false");
+    expect(screen.queryByText("ShopName")).toBeNull();
+  });
+
   it("sends a GET for each SchemeServe call", async () => {
     const api = await start();
     await openScheme();

@@ -85,8 +85,8 @@ describe("QuestionSetTree", () => {
     render(<QuestionSetTree set={set} />);
     const toggles = pageToggles();
     set.questionPages.forEach((page, index) => {
-      expect(toggles[index].textContent).toContain(page.pageTitle ?? "");
-      expect(toggles[index].textContent).toContain(page.questionPageId ?? "");
+      expect(toggles[index].querySelector(".qs-tree__title")?.textContent).toBe(page.pageTitle);
+      expect(toggles[index].querySelector("code")?.textContent).toBe(page.questionPageId);
     });
 
     openPage(0);
