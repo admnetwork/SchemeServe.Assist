@@ -251,6 +251,8 @@ Spec: [E1 evaluation](slice-1-domain-library.md#e1-evaluation).
 
 #### Task 13: Model output methods in the adapter
 
+**Status:** done, 2026-11-25. `ModelRequest.output` is `tools`, `response_format`, or `json`. `tools` and `response_format` take an optional `strict`, which the adapter sends only when it is set, so E1 can measure both settings. `tools` sends `tool_choice: "required"` and `parallel_tool_calls: false`. All three methods need a JSON object. A `finish_reason` other than `stop` or `tool_calls` is a `bad-reply`, and so is the platform error "JSON Mode couldn't be met". `ModelReply` has optional `value`, `promptTokens`, and `completionTokens`. Source: the GLM 5.3 model page and its `sync-output.json`, read 2026-11-25.
+
 **Description:** [Model Analysis](model-analysis.md#rules-for-glm-53-calls) rule 3 measures three output methods: `tools` with `tool_choice: required`, `response_format`, and plain JSON that code parses. Add an optional `output` to `ModelRequest` that selects one of them with a JSON schema. The reply gives the structured value for `tools` and `response_format`. With no `output`, the adapter works as now.
 
 **Acceptance criteria:**
