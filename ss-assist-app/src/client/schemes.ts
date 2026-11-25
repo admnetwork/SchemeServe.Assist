@@ -1,0 +1,118 @@
+import type { ApiClient, ApiResult } from "./api";
+
+// Read calls for schemes and question sets. Each function uses GET only.
+// Routes: SchemeServe.Core CrudController.cs:116-127 (list), SchemesController.cs:52-89 (one scheme),
+// QSA/Controllers/QuestionSetsController.cs:39-55 (published) and :69-85 (saved).
+
+// The largest page that Core gives. PageOptions.cs:25-50.
+export const SEARCH_SIZE = 100;
+
+// The largest value of a C# int. A longer number cannot be a scheme id, so it is a name.
+const MAX_ID = 2_147_483_647;
+
+export type QuestionSetVersion = "saved" | "published";
+
+// One row of the scheme list. SchemeServe.SchemesApi/Models/Schemes/SchemeListItem.cs:6-12
+// and SharedSchemeBaseItem in Models/Schemes/SharedScheme.cs:6-14. Core sends camelCase keys.
+export type SchemeListItem = {
+  schemeId: number;
+  name: string;
+  description?: string;
+  lcid?: number;
+  currencyCode?: string;
+  masterAccountId?: number;
+};
+
+// "full" is true when Core gave a whole page, so more schemes can match.
+export type SchemeSearch = { items: SchemeListItem[]; full: boolean };
+
+function isObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isId(value: unknown): value is number {
+  return typeof value === "number" && Number.isInteger(value) && value > 0 && value <= MAX_ID;
+}
+
+// One list item, or undefined when the shape is not a scheme. A null name becomes "".
+function toListItem(value: unknown): SchemeListItem | undefined {
+  if (!isObject(value) || !isId(value.schemeId)) return undefined;
+  if (value.name !== null && typeof value.name !== "string") return undefined;
+  const item: SchemeListItem = { schemeId: value.schemeId, name: value.name ?? "" };
+  if (typeof value.description === "string") item.description = value.description;
+  if (typeof value.lcid === "number") item.lcid = value.lcid;
+  if (typeof value.currencyCode === "string") item.currencyCode = value.currencyCode;
+  if (typeof value.masterAccountId === "number") item.masterAccountId = value.masterAccountId;
+  return item;
+}
+
+// Core sends PagedList<T> as an object, because of [JsonObject] on the class.
+// Keys: skip, size, sortBy, sortDirection, totalItemCount, items.
+// SchemeServe.Libs/SchemeServe.Core.Data/DataStructures/PagedList.cs:11-20
+// A list without items, or with one item that is not a scheme, gives undefined. No row is dropped.
+function toItems(data: unknown): SchemeListItem[] | undefined {
+  if (!isObject(data) || !Array.isArray(data.items)) return undefined;
+  const items: SchemeListItem[] = [];
+  for (const value of data.items) {
+    const item = toListItem(value);
+    if (!item) return undefined;
+    items.push(item);
+  }
+  return items;
+}
+
+// encodeURIComponent keeps ! ' ( ) *. The URL parser encodes ' in a query, so the client
+// would see a changed route and refuse it. Encode all five here.
+function encodeQuery(text: string): string {
+  return encodeURIComponent(text).replace(/[!'()*]/g, (mark) => `%${mark.charCodeAt(0).toString(16).toUpperCase()}`);
+}
+
+// The scheme id in the text, when the text is a whole number in the range of a scheme id.
+export function schemeIdOf(text: string): number | undefined {
+  const trimmed = text.trim();
+  if (!/^[0-9]{1,10}$/.test(trimmed)) return undefined;
+  const value = Number(trimmed);
+  return isId(value) ? value : undefined;
+}
+
+// A whole number reads one scheme by id. Core has no id filter on the list. CrudController.cs:116-127.
+// Other text is a name search: Search is Name LIKE %text%. SchemeQueryOptions.cs:6-22, SchemesDb.cs:98-103.
+export async function findSchemes(api: ApiClient, text: string): Promise<ApiResult<SchemeSearch>> {
+  const trimmed = text.trim();
+  if (trimmed === "") return { ok: true, status: 0, data: { items: [], full: false } };
+
+  const id = schemeIdOf(trimmed);
+  if (id !== undefined) {
+    const result = await getScheme(api, id);
+    if (!result.ok) {
+      // No scheme has this id. That is an empty result, not a failure.
+      if (result.kind === "http" && result.status === 404) return { ok: true, status: 404, data: { items: [], full: false } };
+      return result;
+    }
+    const item = toListItem(result.data);
+    if (!item) return { ok: false, kind: "bad-json", status: result.status };
+    return { ok: true, status: result.status, data: { items: [item], full: false } };
+  }
+
+  // "/schemes" is the root route of a service. The collection option adds the slash. See CallOptions in api.ts.
+  const result = await api.get(`/schemes?Search=${encodeQuery(trimmed)}&Size=${SEARCH_SIZE}`, { collection: true });
+  if (!result.ok) return result;
+  const items = toItems(result.data);
+  if (!items) return { ok: false, kind: "bad-json", status: result.status };
+  return { ok: true, status: result.status, data: { items, full: items.length >= SEARCH_SIZE } };
+}
+
+// The whole Scheme record. SchemeServe.SchemesApi/Models/Schemes/Scheme.cs:136-139.
+export async function getScheme(api: ApiClient, id: number): Promise<ApiResult<Record<string, unknown>>> {
+  if (!isId(id)) return { ok: false, kind: "bad-path" };
+  const result = await api.get(`/schemes/${id}`);
+  if (!result.ok) return result;
+  if (!isObject(result.data)) return { ok: false, kind: "bad-json", status: result.status };
+  return { ok: true, status: result.status, data: result.data };
+}
+
+// The raw question set JSON. The parser in domain/question-set checks its shape.
+export async function getQuestionSet(api: ApiClient, id: number, version: QuestionSetVersion): Promise<ApiResult<unknown>> {
+  if (!isId(id)) return { ok: false, kind: "bad-path" };
+  return api.get(`/questionsets/scheme/${id}/${version}`);
+}

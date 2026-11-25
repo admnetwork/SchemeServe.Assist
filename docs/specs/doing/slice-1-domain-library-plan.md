@@ -70,6 +70,8 @@ T1 and T2 can run in parallel. T6 to T9 can run in parallel after T5. T7 depends
 
 #### Task 2: Find a scheme
 
+**Status:** done, 2026-11-25. `isSafePath` keeps the strict checks for the route part. The query part may hold only unreserved characters, `=`, `&`, and valid `%XX` escapes, so a search for `24/7` reaches Core. A 404 on an id shows "No scheme matches.". A 403 shows "You do not have access to scheme {id}." (`LoggedInUserController.cs:35-37`). Find stays usable while a search runs, and the latest search wins. `FindScheme` calls `onOpen({ schemeId, name, version })`. Task 3 wires it.
+
 **Description:** Add `src/client/schemes.ts` with `findSchemes`, `getScheme`, and `getQuestionSet(api, id, version)`. Make "Open or find" in the subject bar active. It opens `FindScheme`, with a text box, the result rows, and the Saved or Published choice. A whole number opens `GET /schemes/{id}`. Other text calls `GET /schemes/?Search=&Size=100`.
 
 **Acceptance criteria:**

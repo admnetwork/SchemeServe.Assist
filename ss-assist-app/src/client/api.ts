@@ -45,23 +45,24 @@ function defaultFetch(url: string, init: RequestInit): Promise<Response> {
   return fetch(url, init);
 }
 
-// A path stays on the base. "//" can name another host. "..", "%2e", and "\" can step to another route.
+// The route part, before the first "?", stays on the base.
+// "//" can name another host. "..", "%2e", and "\" can step to another route.
 // "%2f", "%5c", and "%25" can hide "/", "\", or a second encoding. A fragment has no meaning to the API.
 // The URL parser removes tab, LF, and CR, so a control character or a space can hide "//" or "..".
-// The route part, before "?", has no "%" at all, so an escape cannot hide "/auth".
-// A query string is allowed, with percent escapes.
+// The route part has no "%" at all, so an escape cannot hide "/auth".
+const UNSAFE_ROUTE = /[\x00-\x20\x7f%\\#]|\/\/|\.\./;
+
+// The query part, after the first "?", holds only what encodeURIComponent makes from a value:
+// unreserved characters, "=" and "&" between pairs, and %XX escapes.
+// An escape such as %2F or %25 is safe here. The server decodes a query value once, as data,
+// after it chose the route from the path. So the escape cannot change the route. "#" and a raw "/" are refused.
+const SAFE_QUERY = /^(?:[A-Za-z0-9\-_.~=&]|%[0-9A-Fa-f]{2})*$/;
+
 export function isSafePath(path: string): boolean {
-  return (
-    typeof path === "string" &&
-    path.startsWith("/") &&
-    !/[\x00-\x20\x7f]/.test(path) &&
-    !path.includes("//") &&
-    !path.includes("..") &&
-    !path.split("?", 1)[0].includes("%") &&
-    !/%(?:2e|2f|5c|25)/i.test(path) &&
-    !path.includes("\\") &&
-    !path.includes("#")
-  );
+  if (typeof path !== "string") return false;
+  const query = path.indexOf("?");
+  const route = query === -1 ? path : path.slice(0, query);
+  return route.startsWith("/") && !UNSAFE_ROUTE.test(route) && (query === -1 || SAFE_QUERY.test(path.slice(query + 1)));
 }
 
 // The client never sends to /auth. auth.ts alone sends POST /auth/token and POST /auth/refresh.
@@ -77,7 +78,11 @@ export function urlFor(base: string, route: string): string | undefined {
   } catch {
     return undefined;
   }
-  if (url.origin !== base || url.pathname + url.search !== route) return undefined;
+  // The pathname must equal the route part, and the search must equal the query part, as given.
+  const query = route.indexOf("?");
+  const path = query === -1 ? route : route.slice(0, query);
+  const search = query === -1 ? "" : route.slice(query);
+  if (url.origin !== base || url.pathname !== path || url.search !== search) return undefined;
   return url.href;
 }
 
