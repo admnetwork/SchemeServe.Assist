@@ -1,0 +1,37 @@
+export type EnvironmentName = "dev" | "labs" | "beta" | "live";
+
+export type Environment = { name: EnvironmentName; base: string };
+
+// The only API bases that Assist may call.
+export const ENVIRONMENTS: Readonly<Record<EnvironmentName, Environment>> = {
+  dev: { name: "dev", base: "https://api.dev.schemeserve.com" },
+  labs: { name: "labs", base: "https://api.labs.schemeserve.com" },
+  beta: { name: "beta", base: "https://api.beta.schemeserve.com" },
+  live: { name: "live", base: "https://api.schemeserve.com" },
+};
+
+// Exact match only. A trailing slash, another scheme, or another case is not a known base.
+export function isKnownBase(base: string): boolean {
+  return Object.values(ENVIRONMENTS).some((environment) => environment.base === base);
+}
+
+// One tenant label, then an optional environment label, then schemeserve.com.
+// The tenant label is one DNS label: letters, digits, and hyphens, with no hyphen at either end.
+const HOST = /^([a-z0-9](?:[a-z0-9-]*[a-z0-9])?)\.(?:(dev|labs|beta)\.)?schemeserve\.com$/;
+
+const LABELLED = new Set<string>(["dev", "labs", "beta"]);
+
+// Map a SchemeServe hostname to its environment. Compare without case.
+// Return no result for any other host. This includes:
+// - a host with a port, because location.hostname never has one,
+// - a host with a trailing dot,
+// - nested labels such as a.b.schemeserve.com, because only one tenant label is allowed,
+// - dev.schemeserve.com, labs.schemeserve.com, and beta.schemeserve.com, because they have no tenant label.
+export function environmentFromHostname(host: string): EnvironmentName | undefined {
+  const match = HOST.exec(host.toLowerCase());
+  if (!match) return undefined;
+  const [, tenant, label] = match;
+  if (label === "dev" || label === "labs" || label === "beta") return label;
+  if (LABELLED.has(tenant)) return undefined;
+  return "live";
+}
