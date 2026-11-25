@@ -5,8 +5,10 @@ import type { QuestionSet } from "../../question-set/types";
 import type { CheckInput } from "../types";
 import { triggerTargetExists } from "./trigger-target-exists";
 
-function input(set: QuestionSet): CheckInput {
-  return { set, nameIndex: buildNameIndex(set), version: "saved", savedNames: new Set<string>(), riskGroupsRead: true };
+// The check does not read the name index. A test of a missing list gives the index of the valid set, because
+// buildNameIndex does not guard a missing list.
+function input(set: QuestionSet, indexSet: QuestionSet = set): CheckInput {
+  return { set, nameIndex: buildNameIndex(indexSet), version: "saved", savedNames: new Set<string>(), riskGroupsRead: true };
 }
 
 const PASSED = { state: "passed", findings: [] };
@@ -98,6 +100,6 @@ describe("trigger-target-exists", () => {
     set.questionPages[1] = raw as QuestionSet["questionPages"][number];
     const stock: unknown = { ...set.questionPages[0].questions[2], columns: undefined };
     set.questionPages[0].questions[2] = stock as QuestionSet["questionPages"][number]["questions"][number];
-    expect(triggerTargetExists.run(input(set))).toEqual(PASSED);
+    expect(triggerTargetExists.run(input(set, validSet()))).toEqual(PASSED);
   });
 });
