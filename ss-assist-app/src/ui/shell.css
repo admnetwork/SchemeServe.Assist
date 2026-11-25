@@ -161,17 +161,6 @@
   cursor: default;
 }
 
-/* Workspace placeholder. Task 8 builds the panels. */
-.workspace {
-  flex: 1;
-  padding: 20px;
-}
-
-.workspace__placeholder {
-  margin: 0;
-  color: var(--muted);
-}
-
 /* Cards, messages, and errors */
 .card {
   box-sizing: border-box;
