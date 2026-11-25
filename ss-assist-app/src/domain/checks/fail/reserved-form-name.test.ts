@@ -61,4 +61,15 @@ describe("reserved-form-name", () => {
       reason: "Assist did not read the last saved set. Core accepts a name that the saved set has, so Assist cannot find the names that Core refuses.",
     });
   });
+
+  it("passes for the generated names of a composite column of a multi-row question, because Core does not test generated names", () => {
+    // No entry of Core's list ends with a composite suffix, so this test reads the generated names through a
+    // reserved column name that savedNames exempts.
+    const set = setWithPages([question("Excess_1", "MultiPage", [column("Fire", "EmployersReferenceNumber")])]);
+    expect(buildNameIndex(set).entries.filter((entry) => entry.kind === "composite").map((entry) => entry.name)).toEqual([
+      "Excess_1_Fire_taxOfficeNumber",
+      "Excess_1_Fire_employersReferenceNumber",
+    ]);
+    expect(reservedFormName.run(input(set, new Set(["Excess_1_Fire"])))).toEqual(PASSED);
+  });
 });

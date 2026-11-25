@@ -61,4 +61,15 @@ describe("form-name-whitespace", () => {
       reason: "Assist did not read the last saved set. Core accepts a name that the saved set has, so Assist cannot find the names that Core refuses.",
     });
   });
+
+  it("passes for a generated name of a composite column with whitespace, because Core does not test generated names", () => {
+    // The column name is in savedNames, so only the generated names of the column hold new whitespace.
+    const set = setWithPages([question("Grid", "TableControl", [column("Tax Ref", "EmployersReferenceNumber")])]);
+    const index = buildNameIndex(set);
+    expect(index.entries.filter((entry) => entry.kind === "composite").map((entry) => entry.name)).toEqual([
+      "Grid_Tax Ref_taxOfficeNumber",
+      "Grid_Tax Ref_employersReferenceNumber",
+    ]);
+    expect(formNameWhitespace.run(input(set, new Set(["Grid", "Grid_Tax Ref"])))).toEqual(PASSED);
+  });
 });
