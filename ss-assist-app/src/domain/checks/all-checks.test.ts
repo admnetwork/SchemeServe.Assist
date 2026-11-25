@@ -3,7 +3,8 @@ import { question, validSet } from "../../../test/question-set-builder";
 import { buildNameIndex, formNames } from "../question-set/names";
 import type { QuestionSet } from "../question-set/types";
 import { ALL_CHECKS, runChecks } from "./run-checks";
-import type { CheckInput } from "./types";
+import { riskGroupExists } from "./warn/risk-group-exists";
+import type { CheckInput, Finding } from "./types";
 
 // Spec success criterion 5: one synthetic set with exactly one fault for each check gives exactly the expected findings.
 // The set starts from the valid fixture. The saved names come from the unchanged fixture, which stands for an earlier
@@ -50,11 +51,14 @@ function input(set: QuestionSet): CheckInput {
   return { set, nameIndex: buildNameIndex(set), version: "saved", savedNames: formNames(validSet()), riskGroupsRead: true };
 }
 
-// The state and the finding targets of each check, by id.
-function summary(set: QuestionSet): Record<string, { state: string; targets: string[] }> {
-  return Object.fromEntries(
-    runChecks(input(set), ALL_CHECKS).map((result) => [result.id, { state: result.state, targets: result.findings.map((f) => f.target) }]),
-  );
+// The state and the findings of each check, by id.
+function summary(set: QuestionSet): Record<string, { state: string; findings: Finding[] }> {
+  return Object.fromEntries(runChecks(input(set), ALL_CHECKS).map((result) => [result.id, { state: result.state, findings: result.findings }]));
+}
+
+// One failed result with one finding.
+function one(target: string, message: string): { state: string; findings: Finding[] } {
+  return { state: "failed", findings: [{ target, message }] };
 }
 
 describe("ALL_CHECKS on one set with one fault for each check", () => {
@@ -65,18 +69,39 @@ describe("ALL_CHECKS on one set with one fault for each check", () => {
 
   it("gives exactly one finding for each check, and no other finding", () => {
     expect(summary(oneFaultEachSet())).toEqual({
-      "main-risk-group": { state: "failed", targets: ["riskGroups"] },
-      "unique-form-name": { state: "failed", targets: ["ShopName"] },
-      "composite-suffix-conflict": { state: "failed", targets: ["Home"] },
-      "reserved-form-name": { state: "failed", targets: ["PolicyReference"] },
-      "form-name-whitespace": { state: "failed", targets: ["Shop Notes"] },
-      "control-type-known": { state: "failed", targets: ["Gadget"] },
-      "required-fields": { state: "failed", targets: ["riskGroups[1].colour"] },
-      "no-load-discount-on-page": { state: "failed", targets: ["Uplift"] },
-      "risk-group-exists": { state: "failed", targets: ["Premises"] },
-      "trigger-target-exists": { state: "failed", targets: ["questionPages[0].questionTriggers[1].targetQuestion"] },
-      "validator-target-exists": { state: "failed", targets: ["questionPages[0].validators[1].rules[0].testQuestionName"] },
+      "main-risk-group": one("riskGroups", 'No risk group has the name "Main".'),
+      "unique-form-name": one("ShopName", "The question at page 1, question 5 has the same name as the question at page 1, question 1."),
+      "composite-suffix-conflict": one(
+        "Home",
+        'Core generates the name "Home_Postcode" for "Home" at page 1, question 7. The question at page 1, question 6 has the same name.',
+      ),
+      "reserved-form-name": one("PolicyReference", "The question at page 1, question 8 has a name that Core reserves."),
+      "form-name-whitespace": one("Shop Notes", "The question at page 1, question 9 has a name with a whitespace character."),
+      "control-type-known": one("Gadget", "The question at page 1, question 10 has a control type that is not in Core's list."),
+      "required-fields": one("riskGroups[1].colour", "Risk group 2 has a colour that is not an RGB hex value, such as #336699."),
+      "no-load-discount-on-page": one(
+        "Uplift",
+        "The question at page 1, question 11 has the type TotalLoad. Core refuses this type on a page at publish, with a 500 error, after it writes the template row.",
+      ),
+      "risk-group-exists": one(
+        "Premises",
+        'The question at page 1, question 12 names the risk group "Buildings". No risk group has that name or report name, so at the next publish Core files the question under risk group 0, without an error.',
+      ),
+      "trigger-target-exists": one(
+        "questionPages[0].questionTriggers[1].targetQuestion",
+        'Question trigger 2 of page 1 targets "NoSuchQuestion". No question or column has that name, so Core removes the trigger at the next read, without an error.',
+      ),
+      "validator-target-exists": one(
+        "questionPages[0].validators[1].rules[0].testQuestionName",
+        'Rule 1 of validator 2 of page 1 tests "NoSuchAnswer". Page 1 has no question or column with that name, so Core removes the validator at the next read, without an error.',
+      ),
     });
+  });
+
+  it("matches a risk group by its report name, so the questions that name Main pass after the rename", () => {
+    const set = validSet();
+    set.riskGroups[0] = { ...set.riskGroups[0], name: "Primary", reportName: "Main" };
+    expect(riskGroupExists.run(input(set))).toEqual({ state: "passed", findings: [] });
   });
 
   it("covers every check in ALL_CHECKS", () => {
