@@ -11,6 +11,7 @@ export function makeStep(overrides: Partial<Step> = {}): Step {
     before: { priority: 1 },
     after: { priority: 2 },
     checks: [],
+    included: true,
     ...overrides,
   };
 }
@@ -20,6 +21,7 @@ export function makeProposal(overrides: Partial<Proposal> = {}): Proposal {
     id: "p1",
     title: "Echo",
     environment: "dev",
+    accountId: "1",
     context: {
       sources: [
         {

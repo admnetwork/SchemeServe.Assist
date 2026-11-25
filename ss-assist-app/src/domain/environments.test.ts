@@ -42,6 +42,8 @@ describe("environmentFromHostname", () => {
     ["acme.schemeserve.com", "live"],
     ["ACME.Dev.SchemeServe.com", "dev"],
     ["my-broker2.schemeserve.com", "live"],
+    ["www.schemeserve.com", "live"],
+    ["api.schemeserve.com", "live"],
   ])("maps %s to %s", (host, environment) => {
     expect(environmentFromHostname(host)).toBe(environment);
   });
@@ -69,6 +71,9 @@ describe("environmentFromHostname", () => {
     "-acme.schemeserve.com",
     "acme-.schemeserve.com",
     "ac_me.schemeserve.com",
+    "\u212Acme.schemeserve.com",
+    "acme.schemeserve.\u0130o",
+    "acm\u00e9.schemeserve.com",
   ])("returns no result for %j", (host) => {
     expect(environmentFromHostname(host)).toBeUndefined();
   });

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { makeProposal, makeStep } from "../../test/make-proposal";
-import type { Issue, Proposal } from "./proposal";
+import type { Issue, Proposal, Step } from "./proposal";
 import { validateProposal } from "./validate-proposal";
 
 function withSteps(steps: Proposal["change"]["steps"], overrides: Partial<Proposal> = {}): Proposal {
@@ -69,9 +69,56 @@ describe("validateProposal", () => {
       expect(ids(validateProposal(p))).toEqual(["validate:before:1"]);
     });
 
+    it.each(["update", "delete"] as const)("reports a %s step with an empty before", (operation) => {
+      const p = withSteps([makeStep({ operation, before: {} })]);
+      expect(ids(validateProposal(p))).toEqual(["validate:before:1"]);
+    });
+
+    it("reports an update step without the before key", () => {
+      const { before: _omit, ...rest } = makeStep();
+      const p = withSteps([rest as Step]);
+      expect(ids(validateProposal(p))).toEqual(["validate:before:1"]);
+    });
+
     it("accepts a create step without before", () => {
       const p = withSteps([makeStep({ operation: "create", before: null })]);
       expect(validateProposal(p)).toEqual([]);
+    });
+  });
+
+  describe("account", () => {
+    it("reports a step whose destination account differs from the proposal", () => {
+      const p = withSteps([makeStep({ destination: { environment: "dev", base: "https://api.dev.schemeserve.com", accountId: "2" } })]);
+      expect(ids(validateProposal(p))).toEqual(["validate:account:1"]);
+    });
+  });
+
+  describe("values outside the contract", () => {
+    it("reports an unknown environment and does not throw", () => {
+      const p = makeProposal({ environment: "qa" as Proposal["environment"] });
+      expect(ids(validateProposal(p))).toEqual(["validate:environment"]);
+    });
+
+    it("reports an unknown environment on a proposal with steps and does not throw", () => {
+      const env = "qa" as Proposal["environment"];
+      const p = withSteps([makeStep({ destination: { environment: env, base: "https://api.qa.schemeserve.com", accountId: "1" } })], { environment: env });
+      expect(() => validateProposal(p)).not.toThrow();
+      expect(ids(validateProposal(p))).toContain("validate:environment");
+      expect(ids(validateProposal(p))).toContain("validate:destination:1");
+    });
+
+    it("reports an unknown operation", () => {
+      const p = withSteps([makeStep({ operation: "replace" as Step["operation"], before: null })]);
+      expect(ids(validateProposal(p))).toEqual(["validate:operation:1"]);
+    });
+  });
+
+  describe("action issues", () => {
+    it("returns each blocking issue from the action", () => {
+      const p = makeProposal();
+      const block = { id: "i1", title: "Missing rate", reason: "No rate for band 3", blocking: true };
+      p.action.issues = [block, { id: "i2", title: "Note", reason: "A note only", blocking: false }];
+      expect(validateProposal(p)).toEqual([block]);
     });
   });
 
