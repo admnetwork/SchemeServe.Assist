@@ -209,10 +209,10 @@ describe("worker local dev mode", () => {
   it("still checks for labs on loopback", async () => {
     const { env, seen } = fakeEnv("labs");
     const response = await worker.fetch(get("http://localhost:5173/apps/assist/", null), env);
-    expect(response.status).not.toBe(200);
+    expect(response.status).toBe(404);
     expect(seen).toEqual([]);
     const api = await worker.fetch(get("http://localhost:5173/apps/assist/api/session", null), env);
-    expect(api.status).not.toBe(200);
+    expect(api.status).toBe(404);
   });
 
   it("still checks for dev on a non-loopback host", async () => {
@@ -231,7 +231,7 @@ describe("worker API", () => {
     const response = await worker.fetch(get(`${DEV}/apps/assist/api/session`), env);
     expect(response.status).toBe(200);
     expect(response.headers.get("Content-Type")).toContain("application/json");
-    expect(response.headers.get("Cache-Control")).toBe("no-store");
+    expect(response.headers.get("Cache-Control")).toBe("private, no-store");
     expect(response.headers.get("X-Content-Type-Options")).toBe("nosniff");
     expect(await response.json()).toEqual({ environment: "dev", accessGroup: "Administrators", userId: 42 });
     expect(seen).toEqual([]);
@@ -252,6 +252,46 @@ describe("worker API", () => {
       expect(await response.json()).toEqual({ error: "not_found" });
     }
     expect(seen).toEqual([]);
+  });
+});
+
+describe("worker cache headers", () => {
+  it("sets private, no-store and Vary: Cookie on HTML after a passed check", async () => {
+    const { env } = fakeEnv();
+    for (const path of ["/apps/assist/", "/apps/assist/index.html", "/apps/assist/cases/1"]) {
+      const response = await worker.fetch(get(`${DEV}${path}`), env);
+      expect(response.status).toBe(200);
+      expect(response.headers.get("Cache-Control")).toBe("private, no-store");
+      expect(response.headers.get("Vary")).toContain("Cookie");
+      expect(response.headers.get("Content-Security-Policy")).toBe(CSP_DEV);
+      expect(response.headers.get("X-Content-Type-Options")).toBe("nosniff");
+    }
+  });
+
+  it("sets private, no-store and Vary: Cookie on an API response", async () => {
+    const { env } = fakeEnv();
+    const response = await worker.fetch(get(`${DEV}/apps/assist/api/session`), env);
+    expect(response.headers.get("Cache-Control")).toBe("private, no-store");
+    expect(response.headers.get("Vary")).toContain("Cookie");
+    const missing = await worker.fetch(get(`${DEV}/apps/assist/api/act`), env);
+    expect(missing.headers.get("Cache-Control")).toBe("private, no-store");
+    expect(missing.headers.get("Vary")).toContain("Cookie");
+  });
+
+  it("lets a hashed file under /assets/ be cached privately", async () => {
+    const { env } = fakeEnv("dev", async () =>
+      new Response("x", { headers: { "Content-Type": "text/javascript", "Cache-Control": "public, max-age=0" } }),
+    );
+    const response = await worker.fetch(get(`${DEV}/apps/assist/assets/index-cs2PTc38.js`), env);
+    expect(response.headers.get("Cache-Control")).toBe("private, max-age=31536000, immutable");
+    expect(response.headers.get("Vary")).toContain("Cookie");
+    expect(response.headers.get("Content-Security-Policy")).toBe(CSP_DEV);
+  });
+
+  it("sets private, no-store on HTML that ASSETS serves for a path under /assets/", async () => {
+    const { env } = fakeEnv();
+    const response = await worker.fetch(get(`${DEV}/apps/assist/assets/missing.js`), env);
+    expect(response.headers.get("Cache-Control")).toBe("private, no-store");
   });
 });
 

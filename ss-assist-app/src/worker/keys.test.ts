@@ -39,6 +39,27 @@ describe("loadAccessConfig", () => {
     }
   });
 
+  it("accepts raw base64 with no armor lines for both key kinds", async () => {
+    const raw = (pem: string) => pem.split("\n").filter((line) => line && !line.startsWith("-----")).join("");
+    for (const field of ["publicKeyPem", "privateKeyPem"] as const) {
+      const value = JSON.parse(bundle(a, field === "publicKeyPem" ? "public" : "private")) as Record<string, string>;
+      value[field] = raw(value[field]!);
+      const config = await loadAccessConfig(keyEnv(JSON.stringify(value), "null"));
+      expect(config.keys[0]!.key.type).toBe("public");
+      expect(config.keys[0]!.key.usages).toEqual(["verify"]);
+    }
+  });
+
+  it("fails when the PEM kind does not match the field", async () => {
+    const swapped = [
+      { ...JSON.parse(bundle(a, "public")), publicKeyPem: a.privatePem },
+      { ...JSON.parse(bundle(a, "private")), privateKeyPem: a.publicPem },
+    ];
+    for (const value of swapped) {
+      await expect(loadAccessConfig(keyEnv(JSON.stringify(value), "null"))).rejects.toBeInstanceOf(KeyConfigError);
+    }
+  });
+
   it("keeps the validity window of each key in seconds", async () => {
     const config = await loadAccessConfig(
       keyEnv(bundle(a, "public", { notBefore: "2030-01-01T00:00:00Z", expiresAt: "2031-01-01T00:00:00Z" }), "null"),

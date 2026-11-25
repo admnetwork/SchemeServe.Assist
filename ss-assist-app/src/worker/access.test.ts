@@ -89,6 +89,17 @@ describe("checkAccess", () => {
     expect(await checkAccess(request("theme=dark"), ENV, config)).toMatchObject({ ok: false, status: 401 });
   });
 
+  it("answers 401 for two or more ss_access cookie entries", async () => {
+    const token = await signToken(a);
+    for (const cookie of [
+      `ss_access=${token}; ss_access=${token}`,
+      `ss_access=${token}; theme=dark; ss_access=other`,
+      `ss_access=; ss_access=${token}`,
+    ]) {
+      expect(await checkAccess(request(cookie), ENV, config)).toMatchObject({ ok: false, status: 401 });
+    }
+  });
+
   it("reads the token from the Cookie header only", async () => {
     const token = await signToken(a);
     const result = await checkAccess(request(undefined, { Authorization: `Bearer ${token}` }), ENV, config);
