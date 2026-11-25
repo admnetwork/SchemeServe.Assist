@@ -2,7 +2,7 @@ import { newNameCollisions } from "../checks/name-collisions";
 import { parseControlType, type ControlType } from "../question-set/control-types";
 import type { NameIndex } from "../question-set/names";
 import type { ParseIssue } from "../question-set/parse";
-import type { Question, QuestionSet } from "../question-set/types";
+import type { Question, QuestionOption, QuestionSet } from "../question-set/types";
 
 // One change to a question set, as the model proposes it for E1 and slice 2.
 // Spec: docs/specs/doing/slice-1-domain-library.md, "The one-change shape".
@@ -192,10 +192,15 @@ export type ChangeProblem =
   // Core refuses the new form name at the next save: the name or a name that Core generates for it exists.
   | { kind: "name-refused"; formName: string }
   | { kind: "unknown-control-type"; controlType: string }
-  // The new question has options, and its type is not a select type.
+  // The new question has a list with options, and its type is not a select type.
   | { kind: "field-not-allowed"; formName: string; field: "options" }
+  // Two options of the new question have the same key.
+  | { kind: "option-key-repeated"; formName: string; key: string }
   | { kind: "not-a-select-question"; formName: string }
-  | { kind: "no-options-list"; formName: string };
+  | { kind: "no-options-list"; formName: string }
+  // The added option has the key or the value of an option that the question has.
+  | { kind: "option-key-exists"; formName: string; key: string }
+  | { kind: "option-value-exists"; formName: string };
 
 // The types whose options a person chooses from. The read turns YesNo and YesNoDropDown into Radio and DropDown
 // (QSA/BLL/QuestionSetSerializerService.cs:589-603), so a read set holds only these two.
@@ -225,7 +230,31 @@ function checkAdd(change: AddQuestion, set: QuestionSet, nameIndex: NameIndex): 
   }
   if (newNameCollisions(nameIndex, formName, controlType).length > 0) problems.push({ kind: "name-refused", formName });
   if (parseControlType(controlType) === null) problems.push({ kind: "unknown-control-type", controlType });
-  else if (options !== undefined && !isSelect(controlType)) problems.push({ kind: "field-not-allowed", formName, field: "options" });
+  // An empty options list is allowed on any type, because the read gives a list to each question with no file lookup
+  // (QSA/BLL/QuestionSetSerializerService.cs:681-690). A list with options is allowed on a select type only.
+  else if (options !== undefined && options.length > 0 && !isSelect(controlType)) {
+    problems.push({ kind: "field-not-allowed", formName, field: "options" });
+  }
+  const keys = new Set<string>();
+  for (const { key } of options ?? []) {
+    if (keys.has(key)) problems.push({ kind: "option-key-repeated", formName, key });
+    keys.add(key);
+  }
+  return problems;
+}
+
+// Fold a value for a match: trim it, then change it to lower case.
+function foldValue(value: string | null): string {
+  return (value ?? "").trim().toLowerCase();
+}
+
+// The problems of an added option against the options of the question. A key is an identifier, so its match is
+// exact. A value is text that the person sees, so its match is after trim and case fold.
+function optionProblems(change: AddOption, options: readonly QuestionOption[]): ChangeProblem[] {
+  const { formName, option } = change;
+  const problems: ChangeProblem[] = [];
+  if (options.some((item) => item.key === option.key)) problems.push({ kind: "option-key-exists", formName, key: option.key });
+  if (options.some((item) => foldValue(item.value) === foldValue(option.value))) problems.push({ kind: "option-value-exists", formName });
   return problems;
 }
 
@@ -243,6 +272,7 @@ export function checkOneChange(change: OneChange, set: QuestionSet, nameIndex: N
   if (change.op === "add-option") {
     if (!isSelect(question.controlType)) return [{ kind: "not-a-select-question", formName: change.formName }];
     if (question.options === undefined) return [{ kind: "no-options-list", formName: change.formName }];
+    return optionProblems(change, question.options);
   }
   return [];
 }

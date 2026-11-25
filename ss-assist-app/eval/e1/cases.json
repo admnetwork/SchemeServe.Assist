@@ -39,6 +39,17 @@
           }
         ]
       }
+    },
+    "free": [
+      "question.formName",
+      "question.text",
+      "options.key"
+    ],
+    "accept": {
+      "controlType": [
+        "Radio",
+        "YesNo"
+      ]
     }
   },
   {
@@ -85,7 +96,10 @@
           }
         ]
       }
-    }
+    },
+    "free": [
+      "options.key"
+    ]
   },
   {
     "id": "e1-add-05",
@@ -122,7 +136,7 @@
   {
     "id": "e1-add-07",
     "kind": "add-question",
-    "request": "I need a required yes/no radio question that asks if the business sells alcohol. Put it after the main trade question.",
+    "request": "I need a required yes or no question that asks if the business sells alcohol. Put it after the main trade question.",
     "expected": {
       "op": "add-question",
       "page": "PageBusiness",
@@ -143,6 +157,17 @@
           }
         ]
       }
+    },
+    "free": [
+      "question.formName",
+      "question.text",
+      "options.key"
+    ],
+    "accept": {
+      "controlType": [
+        "Radio",
+        "YesNo"
+      ]
     }
   },
   {
@@ -201,7 +226,10 @@
           }
         ]
       }
-    }
+    },
+    "free": [
+      "options.key"
+    ]
   },
   {
     "id": "e1-add-11",
@@ -222,7 +250,7 @@
   {
     "id": "e1-add-12",
     "kind": "add-question",
-    "request": "Ask for the date the business started to trade. Use a required date picker named TradingStartDate, after the years trading question.",
+    "request": "Add a required DatePicker question TradingStartDate with the text \"Date the business started trading\", after YearsTrading.",
     "expected": {
       "op": "add-question",
       "page": "PageBusiness",
@@ -230,7 +258,7 @@
       "question": {
         "formName": "TradingStartDate",
         "controlType": "DatePicker",
-        "text": "Date the business started to trade",
+        "text": "Date the business started trading",
         "required": true
       }
     }
@@ -334,7 +362,10 @@
         "key": "Hotel",
         "value": "Hotel"
       }
-    }
+    },
+    "free": [
+      "option.key"
+    ]
   },
   {
     "id": "e1-option-02",
@@ -347,7 +378,10 @@
         "key": "Concrete",
         "value": "Concrete"
       }
-    }
+    },
+    "free": [
+      "option.key"
+    ]
   },
   {
     "id": "e1-option-03",
@@ -365,7 +399,7 @@
   {
     "id": "e1-option-04",
     "kind": "add-option",
-    "request": "The indemnity period also needs 36 months. Use the key 36.",
+    "request": "Add the option \"36 months\" to the indemnity period, with the key 36.",
     "expected": {
       "op": "add-option",
       "formName": "IndemnityPeriod",
@@ -386,7 +420,10 @@
         "key": "2500",
         "value": "2500"
       }
-    }
+    },
+    "free": [
+      "option.key"
+    ]
   },
   {
     "id": "e1-option-06",
