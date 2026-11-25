@@ -1,4 +1,5 @@
 import { canSend } from "./allowlist";
+import { identityClaims, isAccountId } from "./claims";
 import { ENVIRONMENTS, isEnvironmentName, type EnvironmentName } from "./environments";
 import { openSession, type Session } from "./session";
 import { bindToken } from "./token-access";
@@ -31,40 +32,9 @@ type TokenAnswer =
   | { ok: true; tokens: Tokens; userId: number; accountId: number }
   | { ok: false; kind: "bad-credentials" | "extra-step" | "network" | "unexpected" };
 
-// Core binds MasterAccountId with [Range(1, int.MaxValue)].
-// SchemeServe.BaseApi/Auth/Models/UserCredentials.cs:11-12
-const MAX_ACCOUNT_ID = 2147483647;
-
 function defaultFetch(url: string, init: RequestInit): Promise<Response> {
   // Call fetch as a plain function. The browser refuses it with another receiver.
   return fetch(url, init);
-}
-
-function isAccountId(value: unknown): value is number {
-  return typeof value === "number" && Number.isInteger(value) && value >= 1 && value <= MAX_ACCOUNT_ID;
-}
-
-// Read the claims of a token. The browser does not check the signature. Core checks it on each call.
-function claimsOf(token: string): Record<string, unknown> | undefined {
-  const parts = token.split(".");
-  if (parts.length !== 3) return undefined;
-  try {
-    const text = atob(parts[1].replace(/-/g, "+").replace(/_/g, "/"));
-    const bytes = Uint8Array.from(text, (char) => char.charCodeAt(0));
-    const claims: unknown = JSON.parse(new TextDecoder().decode(bytes));
-    return claims !== null && typeof claims === "object" ? (claims as Record<string, unknown>) : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
-// Core writes each id claim as a decimal string.
-// SchemeServe.BaseApi/Auth/Services/JwtTokenService.cs:496-498
-function idClaim(claims: Record<string, unknown>, name: string): number | undefined {
-  const value = claims[name];
-  if (typeof value !== "string" || !/^[1-9][0-9]*$/.test(value)) return undefined;
-  const id = Number(value);
-  return isAccountId(id) ? id : undefined;
 }
 
 function field(body: Record<string, unknown>, camel: string, pascal: string): unknown {
@@ -99,15 +69,13 @@ async function requestToken(send: FetchLike, url: string, init: RequestInit): Pr
   // No access token means that the account needs a further step, such as 2FA or a PIN.
   if (typeof access !== "string" || access === "") return { ok: false, kind: "extra-step" };
   if (typeof refresh !== "string" || refresh === "") return { ok: false, kind: "unexpected" };
-  const claims = claimsOf(access);
-  const userId = claims && idClaim(claims, "UserId");
-  const accountId = claims && idClaim(claims, "MasterAccountId");
-  if (userId === undefined || accountId === undefined) return { ok: false, kind: "unexpected" };
+  const ids = identityClaims(access);
+  if (ids === undefined) return { ok: false, kind: "unexpected" };
   return {
     ok: true,
     tokens: { access, refresh, expiry: typeof expiry === "string" ? expiry : undefined },
-    userId,
-    accountId,
+    userId: ids.userId,
+    accountId: ids.accountId,
   };
 }
 

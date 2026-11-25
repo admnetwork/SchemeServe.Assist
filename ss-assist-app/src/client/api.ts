@@ -105,7 +105,11 @@ export function createApiClient(session: Session, options: { fetch?: FetchLike }
 
     const first = await attempt<T>(identity, method, url, body);
     if (first.kind !== "unauthorized") return first.result;
-    if (!session.refresh) return first.result;
+    // A session without refresh, such as cookie mode, cannot get a new token. A 401 ends it.
+    if (!session.refresh) {
+      session.signOut();
+      return { ok: false, kind: "session-ended", status: 401 };
+    }
     // A failed refresh ends the session. Report that before the identity check.
     if (!(await session.refresh(first.token))) return { ok: false, kind: "session-ended" };
     session.assertCurrent(identity);
