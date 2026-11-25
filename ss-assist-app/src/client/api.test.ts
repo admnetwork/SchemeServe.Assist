@@ -104,6 +104,9 @@ describe("createApiClient", () => {
     "/users/a%5Cb",
     "/users/a%252e%252e",
     "/users/a%25",
+    "/%41uth/token",
+    "/aut%68/token",
+    "/users/a%20b",
   ])("refuses the path %j and sends nothing", async (path) => {
     const fake = fakeFetch(() => json(200, {}));
     const api = createApiClient(handSession(), { fetch: fake.fetch });
@@ -139,6 +142,13 @@ describe("createApiClient", () => {
     const api = createApiClient(handSession(), { fetch: fake.fetch });
     await api.get(path, { collection: true });
     expect(fake.calls[0].url).toBe(`https://api.dev.schemeserve.com${sent}`);
+  });
+
+  it("allows a percent escape in the query", async () => {
+    const fake = fakeFetch(() => json(200, []));
+    const api = createApiClient(handSession(), { fetch: fake.fetch });
+    expect((await api.get("/schemes/?name=a%20b")).ok).toBe(true);
+    expect(fake.calls[0].url).toBe("https://api.dev.schemeserve.com/schemes/?name=a%20b");
   });
 
   it("keeps a route that is not a collection as given", async () => {
