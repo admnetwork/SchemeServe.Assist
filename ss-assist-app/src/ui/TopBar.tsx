@@ -1,0 +1,55 @@
+import type { SessionIdentity } from "../client/session";
+import { EnvTag } from "./EnvTag";
+
+type TopBarProps = {
+  identity?: SessionIdentity;
+  userName?: string;
+  // Own mode only. Cookie mode has no sign-out in Assist.
+  onSignOut?: () => void;
+};
+
+function initials(name: string): string {
+  const parts = name.split(/\s+/).filter(Boolean);
+  return parts
+    .slice(0, 2)
+    .map((part) => part[0].toUpperCase())
+    .join("");
+}
+
+export function TopBar({ identity, userName, onSignOut }: TopBarProps) {
+  return (
+    <header className="top-bar">
+      <span className="top-bar__product">SchemeServe Assist</span>
+      {identity && <EnvTag environment={identity.environment} />}
+      <span className="spacer" />
+      {identity ? (
+        <>
+          <button type="button" className="bar-button" disabled>
+            <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" className="icon">
+              <path d="M4 12a8 8 0 108-8 8 8 0 00-6.500 3.400M4 4v4h4M12 8v4l3 2" />
+            </svg>
+            History, 0 proposals
+          </button>
+          <span className="top-bar__account">
+            <code className="mono">acct {identity.accountId}</code>
+          </span>
+          {userName !== undefined && (
+            <span className="top-bar__user">
+              <span className="avatar" aria-hidden="true">
+                {initials(userName)}
+              </span>
+              <span>{userName}</span>
+            </span>
+          )}
+          {onSignOut && (
+            <button type="button" className="bar-button" onClick={onSignOut}>
+              Sign out
+            </button>
+          )}
+        </>
+      ) : (
+        <span className="top-bar__muted">Not signed in</span>
+      )}
+    </header>
+  );
+}

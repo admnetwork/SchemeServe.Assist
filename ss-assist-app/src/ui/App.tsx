@@ -1,7 +1,222 @@
-export function App() {
+import { useCallback, useEffect, useState } from "react";
+import { createApiClient } from "../client/api";
+import type { FetchLike } from "../client/auth";
+import {
+  openCookieSession,
+  openCookieSessionFromPage,
+  SESSION_ENDED_MESSAGE,
+  type CookieSessionFailure,
+  type CookieSessionResult,
+} from "../client/cookie-session";
+import { isEnvironmentName, type EnvironmentName } from "../client/environments";
+import { StaleSessionError, type Session } from "../client/session";
+import { SignIn } from "./SignIn";
+import { SubjectBar } from "./SubjectBar";
+import { TopBar } from "./TopBar";
+
+const SESSION_ROUTE = "/apps/assist/api/session";
+
+const TEXT = {
+  noSession: "Sign in to SchemeServe first.",
+  noAccess: "You do not have access to SchemeServe Assist.",
+  checkFailed: "Assist could not check your access. Try again later.",
+  ownEnded: "Your session has ended. Sign in again.",
+  userFailed: "Assist could not read your SchemeServe user.",
+  mismatch: "This address and the session environment do not match.",
+} as const;
+
+const COOKIE_FAILURE_TEXT: Record<CookieSessionFailure, string> = {
+  "unknown-host": "This address is not a SchemeServe address.",
+  "no-cookie": TEXT.noSession,
+  "bad-token": "Your SchemeServe session is not valid. Sign in to SchemeServe again.",
+};
+
+type Page = { cookie: string; hostname: string };
+
+export type AppProps = {
+  // Tests give a fake. The page uses the browser fetch.
+  fetch?: FetchLike;
+  // Tests give the cookie and the hostname. The page reads document.cookie and location.hostname.
+  page?: Page;
+};
+
+type View =
+  | { kind: "checking" }
+  | { kind: "message"; text: string }
+  | { kind: "sign-in"; notice?: string }
+  | { kind: "workspace"; session: Session };
+
+// The user record values stay in React state only. Nothing writes them to storage.
+type User = { status: "loading" } | { status: "ready"; name: string } | { status: "failed" };
+
+type RouteAnswer = { kind: "local" } | { kind: "cookie"; environment: EnvironmentName } | { kind: "message"; text: string };
+
+function browserFetch(url: string, init: RequestInit): Promise<Response> {
+  return fetch(url, init);
+}
+
+// Ask the Worker which sign-in mode applies. The request goes to the same origin, with the cookie.
+async function askWorker(send: FetchLike): Promise<RouteAnswer> {
+  let response: Response;
+  try {
+    response = await send(SESSION_ROUTE, {
+      method: "GET",
+      credentials: "same-origin",
+      cache: "no-store",
+      headers: { accept: "application/json" },
+    });
+  } catch {
+    return { kind: "message", text: TEXT.checkFailed };
+  }
+  if (response.status === 401) return { kind: "message", text: TEXT.noSession };
+  if (response.status === 403) return { kind: "message", text: TEXT.noAccess };
+  if (response.status !== 200) return { kind: "message", text: TEXT.checkFailed };
+  let body: unknown;
+  try {
+    body = await response.json();
+  } catch {
+    return { kind: "message", text: TEXT.checkFailed };
+  }
+  if (body === null || typeof body !== "object") return { kind: "message", text: TEXT.checkFailed };
+  const record = body as Record<string, unknown>;
+  if (record.mode === "local") return { kind: "local" };
+  if (isEnvironmentName(record.environment)) return { kind: "cookie", environment: record.environment };
+  return { kind: "message", text: TEXT.checkFailed };
+}
+
+function text(value: unknown): string {
+  return typeof value === "string" ? value.trim() : "";
+}
+
+// "Firstname Surname", else "Username". Core may send camelCase or PascalCase.
+// SchemeServe.UsersApi/Controllers/UsersController.cs:130-139
+export function displayName(record: unknown): string | undefined {
+  if (record === null || typeof record !== "object") return undefined;
+  const fields = record as Record<string, unknown>;
+  const full = [text(fields.firstname ?? fields.Firstname), text(fields.surname ?? fields.Surname)]
+    .filter(Boolean)
+    .join(" ");
+  if (full) return full;
+  return text(fields.username ?? fields.Username) || undefined;
+}
+
+export function App({ fetch, page }: AppProps = {}) {
+  const send = fetch ?? browserFetch;
+  const [view, setView] = useState<View>({ kind: "checking" });
+  const [user, setUser] = useState<User>({ status: "loading" });
+
+  // Start: ask the Worker, then show the sign-in panel or open the cookie session.
+  useEffect(() => {
+    let active = true;
+    askWorker(send).then((answer) => {
+      if (!active) return;
+      if (answer.kind === "message") return setView(answer);
+      if (answer.kind === "local") return setView({ kind: "sign-in" });
+      const result: CookieSessionResult = page ? openCookieSession(page) : openCookieSessionFromPage();
+      if (!result.ok) return setView({ kind: "message", text: COOKIE_FAILURE_TEXT[result.kind] });
+      // The Worker and the page read the same hostname. A difference means that something is wrong.
+      if (result.session.identity.environment !== answer.environment) {
+        result.session.signOut();
+        return setView({ kind: "message", text: TEXT.mismatch });
+      }
+      setView({ kind: "workspace", session: result.session });
+    });
+    return () => {
+      active = false;
+    };
+    // Run once on start. The fetch and the page do not change during the life of the page.
+  }, []);
+
+  const sessionEnded = useCallback((session: Session) => {
+    session.signOut();
+    setView(
+      session.identity.mode === "own"
+        ? { kind: "sign-in", notice: TEXT.ownEnded }
+        : { kind: "message", text: SESSION_ENDED_MESSAGE },
+    );
+  }, []);
+
+  const session = view.kind === "workspace" ? view.session : undefined;
+
+  // After a session opens, read the user record for the name in the top bar.
+  useEffect(() => {
+    if (!session) return;
+    let active = true;
+    setUser({ status: "loading" });
+    createApiClient(session, { fetch }).get("/users/self").then(
+      (result) => {
+        if (!active) return;
+        if (result.ok) {
+          const name = displayName(result.data);
+          setUser(name ? { status: "ready", name } : { status: "failed" });
+        } else if (result.kind === "session-ended" || result.kind === "signed-out") {
+          sessionEnded(session);
+        } else {
+          setUser({ status: "failed" });
+        }
+      },
+      (error: unknown) => {
+        // A stale answer belongs to a session that is already gone. Drop it.
+        if (!active || error instanceof StaleSessionError) return;
+        setUser({ status: "failed" });
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, [session, fetch, sessionEnded]);
+
+  function signOut(current: Session) {
+    current.signOut();
+    setUser({ status: "loading" });
+    setView({ kind: "sign-in" });
+  }
+
+  if (view.kind === "workspace") {
+    const identity = view.session.identity;
+    return (
+      <div className="app">
+        <TopBar
+          identity={identity}
+          userName={user.status === "ready" ? user.name : undefined}
+          onSignOut={identity.mode === "own" ? () => signOut(view.session) : undefined}
+        />
+        <SubjectBar />
+        <main className="workspace">
+          {user.status === "failed" ? (
+            <p className="error" role="alert">
+              {TEXT.userFailed}
+            </p>
+          ) : (
+            <p className="workspace__placeholder">The conversation, context, and proposal panels come in a later task.</p>
+          )}
+        </main>
+      </div>
+    );
+  }
+
   return (
-    <main>
-      <h1>SchemeServe Assist</h1>
-    </main>
+    <div className="app">
+      <TopBar />
+      {view.kind === "sign-in" && (
+        <SignIn
+          fetch={fetch}
+          notice={view.notice}
+          onSignedIn={(signedIn) => setView({ kind: "workspace", session: signedIn })}
+        />
+      )}
+      {view.kind === "message" && (
+        <main className="message">
+          <p className="card message__text" role="alert">
+            {view.text}
+          </p>
+        </main>
+      )}
+      {view.kind === "checking" && (
+        <main className="message">
+          <p className="message__muted">Checking access</p>
+        </main>
+      )}
+    </div>
   );
 }

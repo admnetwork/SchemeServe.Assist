@@ -1,0 +1,161 @@
+/* Graphik is the SchemeServe face. Assist loads it from frontend.schemeserve.com,
+   as workers/dashboards/ui/src/styles/index.css does. The CSP allows that host in font-src.
+   The repo holds no font file. */
+@font-face {
+  font-family: "Graphik";
+  src: url("https://frontend.schemeserve.com/frontend/fonts/Graphik-Regular.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Graphik";
+  src: url("https://frontend.schemeserve.com/frontend/fonts/Graphik-Medium.woff2") format("woff2");
+  font-weight: 500;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Graphik";
+  src: url("https://frontend.schemeserve.com/frontend/fonts/Graphik-Semibold.woff2") format("woff2");
+  font-weight: 600;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Graphik";
+  src: url("https://frontend.schemeserve.com/frontend/fonts/Graphik-Bold.woff2") format("woff2");
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+/* Semantic tokens. Components use only these names. Values come from
+   design/handoff/assist-main-screen/ds/schemeserve/colors_and_type.css. */
+:root {
+  color-scheme: light;
+
+  --font-sans: "Graphik", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  /* A system mono stack. The CSP allows no font host other than frontend.schemeserve.com. */
+  --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+  --tracking-tight: -0.16px;
+
+  --surface: #ffffff;
+  --surface-page: #f7f7f7;
+  --surface-input: #ffffff;
+  --text: #434343;
+  --text-strong: #1c1b1d;
+  --muted: #696969;
+  --placeholder: #707070;
+  --border: #dedede;
+  --border-soft: #eeeeee;
+
+  --accent: #6a35d0;
+  --accent-hover: #5427aa;
+  --accent-text: #ffffff;
+  /* The border of a selected choice. #6a35d0 on --surface #ffffff is 6.9:1 (WCAG 1.4.11 needs 3:1). */
+  --selected: #6a35d0;
+  --focus: #6a35d0;
+  --focus-gap: #ffffff;
+
+  --danger: #dc2929;
+  --danger-surface: #fce5e5;
+  --danger-text: #8a1b1b;
+
+  /* The top bar is dark in both themes. */
+  --bar-surface: #1c1b1d;
+  --bar-text: #ffffff;
+  --bar-muted: #dedede;
+  --bar-border: #434343;
+  --avatar: #6a35d0;
+
+  /* Environment tags. Live has its own red tag. */
+  --tag-dev-surface: #d9e0f7;
+  --tag-dev-text: #1b2c8a;
+  --tag-labs-surface: #eae2f8;
+  --tag-labs-text: #3f1e80;
+  --tag-beta-surface: #fdeed8;
+  --tag-beta-text: #8a5500;
+  --tag-live-surface: #fce5e5;
+  --tag-live-text: #8a1b1b;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --surface: #201f21;
+    --surface-page: #1c1b1d;
+    --surface-input: #282729;
+    --text: #dedede;
+    --text-strong: #ffffff;
+    --muted: #cbcbcb;
+    --placeholder: #cbcbcb;
+    --border: #434343;
+    --border-soft: #282729;
+    --accent-hover: #885ed9;
+    /* #c2acec on --surface #201f21 is 8.1:1. The accent #6a35d0 there is only 2.4:1. */
+    --selected: #c2acec;
+    --focus: #c2acec;
+    --focus-gap: #1c1b1d;
+    --danger: #f28b8b;
+    --danger-surface: #3a1f1f;
+    --danger-text: #f6b3b3;
+  }
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --surface: #201f21;
+  --surface-page: #1c1b1d;
+  --surface-input: #282729;
+  --text: #dedede;
+  --text-strong: #ffffff;
+  --muted: #cbcbcb;
+  --placeholder: #cbcbcb;
+  --border: #434343;
+  --border-soft: #282729;
+  --accent-hover: #885ed9;
+  /* #c2acec on --surface #201f21 is 8.1:1. The accent #6a35d0 there is only 2.4:1. */
+  --selected: #c2acec;
+  --focus: #c2acec;
+  --focus-gap: #1c1b1d;
+  --danger: #f28b8b;
+  --danger-surface: #3a1f1f;
+  --danger-text: #f6b3b3;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--surface-page);
+  color: var(--text);
+  font-family: var(--font-sans);
+  font-size: 13px;
+  line-height: 1.4;
+  letter-spacing: var(--tracking-tight);
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Ids, tags, and codes are in mono everywhere. */
+.mono,
+code {
+  font-family: var(--font-mono);
+  letter-spacing: 0;
+}
+
+:where(a, button, input, select, textarea, [tabindex]):focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 4px var(--focus-gap);
+}
+
+input::placeholder,
+textarea::placeholder {
+  color: var(--placeholder);
+  opacity: 1;
+}

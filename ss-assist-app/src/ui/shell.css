@@ -1,0 +1,317 @@
+/* Layout and components of the shell. Colours come only from tokens.css. */
+
+.app {
+  min-height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+
+.spacer {
+  flex: 1;
+}
+
+.icon {
+  flex-shrink: 0;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* Top bar */
+.top-bar {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+  min-height: 56px;
+  padding: 0 20px;
+  background: var(--bar-surface);
+  color: var(--bar-text);
+}
+
+.top-bar__product {
+  font: 700 16px/1.3 var(--font-sans);
+}
+
+.top-bar__muted,
+.top-bar__account {
+  font-size: 12px;
+  color: var(--bar-muted);
+}
+
+.top-bar__account code {
+  font-size: 12px;
+  color: var(--bar-text);
+}
+
+.top-bar__user {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+}
+
+.avatar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: var(--avatar);
+  color: var(--bar-text);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.bar-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--bar-border);
+  border-radius: 5px;
+  background: transparent;
+  color: var(--bar-text);
+  font-family: var(--font-sans);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.bar-button:disabled {
+  color: var(--bar-muted);
+  cursor: default;
+}
+
+/* Environment tag */
+.env-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 5px;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+
+.env-tag--dev {
+  background: var(--tag-dev-surface);
+  color: var(--tag-dev-text);
+}
+
+.env-tag--labs {
+  background: var(--tag-labs-surface);
+  color: var(--tag-labs-text);
+}
+
+.env-tag--beta {
+  background: var(--tag-beta-surface);
+  color: var(--tag-beta-text);
+}
+
+.env-tag--live {
+  background: var(--tag-live-surface);
+  color: var(--tag-live-text);
+}
+
+/* Subject bar */
+.subject-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 8px 20px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+}
+
+.subject-bar__label {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text-strong);
+}
+
+.subject-bar__empty {
+  color: var(--muted);
+}
+
+.small-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 8px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--surface);
+  color: var(--text);
+  font-family: var(--font-sans);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.small-button:disabled {
+  color: var(--muted);
+  cursor: default;
+}
+
+/* Workspace placeholder. Task 8 builds the panels. */
+.workspace {
+  flex: 1;
+  padding: 20px;
+}
+
+.workspace__placeholder {
+  margin: 0;
+  color: var(--muted);
+}
+
+/* Cards, messages, and errors */
+.card {
+  box-sizing: border-box;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+}
+
+.message {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 30px;
+}
+
+.message__text {
+  margin: 0;
+  max-width: 420px;
+  padding: 25px;
+  font-size: 14px;
+  color: var(--text-strong);
+}
+
+.message__muted {
+  margin: 0;
+  color: var(--muted);
+}
+
+.notice {
+  margin: 0;
+  color: var(--text-strong);
+}
+
+.error {
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: 5px;
+  background: var(--danger-surface);
+  color: var(--danger-text);
+}
+
+/* Sign-in panel, artboard B01 */
+.sign-in {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 30px;
+}
+
+.sign-in__panel {
+  width: 380px;
+  max-width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 25px;
+}
+
+.sign-in__title {
+  margin: 0;
+  font: 700 20px/1.3 var(--font-sans);
+  color: var(--text-strong);
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.field__label {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text-strong);
+}
+
+.field__hint {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.input {
+  height: 38px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--surface-input);
+  color: var(--text-strong);
+  font-family: var(--font-sans);
+  font-size: 14px;
+}
+
+.input.mono {
+  font-family: var(--font-mono);
+}
+
+.env-choice {
+  display: flex;
+  gap: 6px;
+}
+
+.env-choice__option {
+  flex: 1;
+  display: inline-flex;
+  justify-content: center;
+  padding: 8px 4px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--surface);
+  cursor: pointer;
+}
+
+.env-choice__option[aria-checked="true"] {
+  /* Keep the size the same as a 1px border. */
+  padding: 7px 3px;
+  border: 2px solid var(--selected);
+}
+
+.primary-button {
+  display: inline-flex;
+  align-items: center;
+  height: 38px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 5px;
+  background: var(--accent);
+  color: var(--accent-text);
+  font-family: var(--font-sans);
+  font-size: 14px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.primary-button:hover:not(:disabled) {
+  background: var(--accent-hover);
+}
+
+.primary-button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
