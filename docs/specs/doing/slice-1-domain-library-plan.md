@@ -139,6 +139,8 @@ T13 depends on nothing in this slice and can start at once. T11 needs the name i
 
 #### Task 5: Check runner and the first check
 
+**Status:** done, 2026-11-25. Departure from the spec: `Check.run` returns a `CheckOutcome`, and `runChecks` adds the id, level, title, and source to make the `CheckResult`, so a check cannot report the wrong metadata. `validateProposal` adds a blocking `check:<id>` issue for each failed fail check, so the Confirm rule is in one place. A fail check that is not evaluated gives an issue that does not block, and its row uses the warning tokens. `savedNames` is in `useOpenScheme.ts`. Task 6 moves it to the domain.
+
 **Description:** Add `src/domain/checks/types.ts` and `run-checks.ts`. Add `action.checks?: CheckResult[]` to the proposal. `validateProposal` refuses a check result with an empty source. A failed fail check adds a blocking issue. A failed warn check adds an issue that does not block. Add `CheckList` to part 2. Add the first check, `main-risk-group`.
 
 **Acceptance criteria:**
