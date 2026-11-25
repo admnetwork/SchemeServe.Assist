@@ -103,17 +103,53 @@ describe("Workspace at 1440", () => {
   it("keeps every panel at or above its minimum when a divider is dragged", () => {
     renderWorkspace(1440);
     const conversation = divider("Resize conversation panel");
-    fireEvent.pointerDown(conversation, { clientX: 340, pointerId: 1, button: 0 });
-    fireEvent.pointerMove(conversation, { clientX: 360, pointerId: 1 });
+    fireEvent.pointerDown(conversation, { clientX: 340, pointerId: 1, button: 0, buttons: 1 });
+    fireEvent.pointerMove(conversation, { clientX: 360, pointerId: 1, buttons: 1 });
     expect(valueNow(conversation)).toBe(360);
-    fireEvent.pointerMove(conversation, { clientX: 0, pointerId: 1 });
+    fireEvent.pointerMove(conversation, { clientX: 0, pointerId: 1, buttons: 1 });
     expect(valueNow(conversation)).toBe(300);
-    fireEvent.pointerMove(conversation, { clientX: 3000, pointerId: 1 });
+    fireEvent.pointerMove(conversation, { clientX: 3000, pointerId: 1, buttons: 1 });
     // 1440 - 400 - 480 = 560.
     expect(valueNow(conversation)).toBe(560);
     fireEvent.pointerUp(conversation, { clientX: 3000, pointerId: 1 });
-    fireEvent.pointerMove(conversation, { clientX: 0, pointerId: 1 });
+    fireEvent.pointerMove(conversation, { clientX: 0, pointerId: 1, buttons: 1 });
     expect(valueNow(conversation)).toBe(560);
+  });
+
+  it("stops the drag when the pointer has no button down", () => {
+    renderWorkspace(1440);
+    const conversation = divider("Resize conversation panel");
+    fireEvent.pointerDown(conversation, { clientX: 340, pointerId: 1, button: 0, buttons: 1 });
+    fireEvent.pointerMove(conversation, { clientX: 360, pointerId: 1, buttons: 0 });
+    expect(valueNow(conversation)).toBe(340);
+  });
+
+  it("stops the drag when the divider loses the pointer capture", () => {
+    renderWorkspace(1440);
+    const conversation = divider("Resize conversation panel");
+    fireEvent.pointerDown(conversation, { clientX: 340, pointerId: 1, button: 0, buttons: 1 });
+    fireEvent.lostPointerCapture(conversation, { pointerId: 1 });
+    fireEvent.pointerMove(conversation, { clientX: 360, pointerId: 1, buttons: 1 });
+    expect(valueNow(conversation)).toBe(340);
+  });
+
+  it("names the panel that each divider controls", () => {
+    renderWorkspace(1440);
+    const conversationPanel = screen.getByRole("region", { name: "Conversation" });
+    const contextPanel = screen.getByRole("region", { name: "Context" });
+    expect(conversationPanel.id).not.toBe("");
+    expect(divider("Resize conversation panel").getAttribute("aria-controls")).toBe(conversationPanel.id);
+    expect(divider("Resize context panel").getAttribute("aria-controls")).toBe(contextPanel.id);
+  });
+
+  it("keeps the proposal at 480 or more at 1100 with large stored sizes", () => {
+    const { storage } = memoryStorage({ [PANEL_SIZES_KEY]: JSON.stringify({ conversation: 2000, context: 2000 }) });
+    renderWorkspace(1100, storage);
+    const conversation = valueNow(divider("Resize conversation panel"));
+    const context = valueNow(divider("Resize context panel"));
+    expect(conversation).toBeGreaterThanOrEqual(300);
+    expect(context).toBeGreaterThanOrEqual(320);
+    expect(1100 - conversation - context).toBeGreaterThanOrEqual(480);
   });
 });
 
@@ -137,6 +173,31 @@ describe("Workspace sizes in storage", () => {
       for (const item of Object.values(parsed)) expect(typeof item).toBe("number");
     }
     expect(JSON.parse(writes[writes.length - 1][1])).toEqual({ conversation: 340, context: 416 });
+  });
+
+  it("writes the sizes on pointer up, not on each move", () => {
+    const { storage, writes } = memoryStorage();
+    renderWorkspace(1440, storage);
+    const conversation = divider("Resize conversation panel");
+    fireEvent.pointerDown(conversation, { clientX: 340, pointerId: 1, button: 0, buttons: 1 });
+    fireEvent.pointerMove(conversation, { clientX: 350, pointerId: 1, buttons: 1 });
+    fireEvent.pointerMove(conversation, { clientX: 370, pointerId: 1, buttons: 1 });
+    expect(writes).toHaveLength(0);
+    fireEvent.pointerUp(conversation, { clientX: 370, pointerId: 1 });
+    expect(writes).toHaveLength(1);
+    expect(JSON.parse(writes[0][1])).toEqual({ conversation: 370, context: 400 });
+  });
+
+  it("writes the moved panel only and keeps the stored size of the other panel", () => {
+    const { storage, writes } = memoryStorage({
+      [PANEL_SIZES_KEY]: JSON.stringify({ conversation: 900, context: 400 }),
+    });
+    renderWorkspace(1440, storage);
+    // 900 does not fit: 1440 - 320 - 480 = 640. The context gets its minimum, 320.
+    const conversation = divider("Resize conversation panel");
+    expect(valueNow(conversation)).toBe(640);
+    press(conversation, "ArrowLeft");
+    expect(JSON.parse(writes[writes.length - 1][1])).toEqual({ conversation: 624, context: 400 });
   });
 
   it("falls back to the defaults when a read fails", () => {
