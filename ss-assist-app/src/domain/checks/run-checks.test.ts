@@ -78,13 +78,16 @@ describe("CheckOutcome", () => {
 });
 
 describe("ALL_CHECKS", () => {
-  it("holds the main risk group check and the name checks", () => {
+  it("holds the main risk group check, the name checks, and the type and field checks", () => {
     expect(ALL_CHECKS.map((item) => item.id)).toEqual([
       "main-risk-group",
       "unique-form-name",
       "composite-suffix-conflict",
       "reserved-form-name",
       "form-name-whitespace",
+      "control-type-known",
+      "required-fields",
+      "no-load-discount-on-page",
     ]);
   });
 
