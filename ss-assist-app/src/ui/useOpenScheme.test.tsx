@@ -74,6 +74,8 @@ describe("buildSchemeProposal, checks", () => {
       ["main-risk-group", "passed"],
       ["unique-form-name", "passed"],
       ["composite-suffix-conflict", "passed"],
+      ["reserved-form-name", "passed"],
+      ["form-name-whitespace", "passed"],
     ]);
     expect(validateProposal(opened.proposal)).toEqual([]);
   });

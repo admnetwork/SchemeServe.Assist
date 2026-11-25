@@ -34,10 +34,10 @@ describe("form-name-whitespace", () => {
   });
 
   it("fails for a <question>_<column> name of a multi-row question with whitespace", () => {
-    const set = setWithPages([question("Grid", "MultiPage", [column("Row"), column("Next Row")])]);
+    const set = setWithPages([question("Grid", "MultiPage", [column("Row"), column("Next\u00A0Row")])]);
     expect(formNameWhitespace.run(input(set))).toEqual({
       state: "failed",
-      findings: [{ target: "Grid_Next Row", message: "The column at page 1, question 1, column 2 has a name with a whitespace character." }],
+      findings: [{ target: "Grid_Next\u00A0Row", message: "The column at page 1, question 1, column 2 has a name with a whitespace character." }],
     });
   });
 
@@ -46,7 +46,7 @@ describe("form-name-whitespace", () => {
   });
 
   it("passes for a name with a character that JavaScript \\s accepts and .NET char.IsWhiteSpace does not", () => {
-    expect(formNameWhitespace.run(input(setWithPages([question("Zero﻿Width")])))).toEqual(PASSED);
+    expect(formNameWhitespace.run(input(setWithPages([question("Zero\uFEFFWidth")])))).toEqual(PASSED);
   });
 
   it("passes for a name with whitespace that is in savedNames", () => {
