@@ -203,7 +203,7 @@ export async function act(
     action: {
       method: { kind: "model", model: reply.model, task: "echo", durationMs: reply.durationMs },
       coverage: [],
-      evidence: [{ state: "mapped", quote: reply.text }],
+      evidence: [{ kind: "model-reply", quote: reply.text }],
       questions: [],
       issues: local ? [LOCAL_ACCOUNT_NOTE] : [],
     },

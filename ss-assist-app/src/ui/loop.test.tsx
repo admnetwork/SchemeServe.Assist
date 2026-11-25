@@ -38,7 +38,7 @@ function echo(_url: string, init: RequestInit): Response {
     action: {
       method: { kind: "model", model: MODEL, task: "echo", durationMs: 1234 },
       coverage: [],
-      evidence: [{ state: "mapped", quote: `Echo: ${body.message}` }],
+      evidence: [{ kind: "model-reply", quote: `Echo: ${body.message}` }],
       questions: [],
       issues: [],
     },

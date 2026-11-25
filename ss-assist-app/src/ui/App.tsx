@@ -105,6 +105,8 @@ export function App({ fetch, page }: AppProps = {}) {
   const send = fetch ?? browserFetch;
   const [view, setView] = useState<View>({ kind: "checking" });
   const [user, setUser] = useState<User>({ status: "loading" });
+  // The number of proposals in the loop of this session. Each new loop reports its own count.
+  const [proposalCount, setProposalCount] = useState(0);
 
   // Start: ask the Worker, then show the sign-in panel or open the cookie session.
   useEffect(() => {
@@ -180,6 +182,7 @@ export function App({ fetch, page }: AppProps = {}) {
         <TopBar
           identity={identity}
           userName={user.status === "ready" ? user.name : undefined}
+          proposalCount={proposalCount}
           onSignOut={identity.mode === "own" ? () => signOut(view.session) : undefined}
         />
         <SubjectBar />
@@ -194,6 +197,7 @@ export function App({ fetch, page }: AppProps = {}) {
           session={view.session}
           fetch={send}
           onSessionEnded={() => sessionEnded(view.session)}
+          onProposalCount={setProposalCount}
         />
       </div>
     );

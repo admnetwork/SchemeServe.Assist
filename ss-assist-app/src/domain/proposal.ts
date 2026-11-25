@@ -23,7 +23,9 @@ export type Coverage = {
 
 export type EvidenceState = "mapped" | "not mapped" | "needs clarification" | "not relevant" | "replaced";
 
-export type Evidence = {
+// A mapping item links a quote from a source to a target. It has a mapping state.
+export type MappingEvidence = {
+  kind?: "mapping";
   state: EvidenceState;
   quote: string;
   locator?: string;
@@ -32,6 +34,14 @@ export type Evidence = {
   conversion?: string;
   note?: string;
 };
+
+// The text of a model reply. It maps nothing, so it has no mapping state.
+export type ModelReplyEvidence = {
+  kind: "model-reply";
+  quote: string;
+};
+
+export type Evidence = MappingEvidence | ModelReplyEvidence;
 
 // An open question has no answer.
 export type Question = {

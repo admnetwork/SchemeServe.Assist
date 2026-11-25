@@ -67,6 +67,8 @@ function isSource(source: Record<string, unknown>): boolean {
 }
 
 function isEvidence(item: Record<string, unknown>): boolean {
+  if (item.kind === "model-reply") return isString(item.quote);
+  if (item.kind !== undefined && item.kind !== "mapping") return false;
   const texts = [item.locator, item.target, item.value, item.conversion, item.note];
   return isString(item.state) && isString(item.quote) && texts.every((text) => optional(text, isString));
 }

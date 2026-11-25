@@ -132,9 +132,9 @@ export function ProposalView({ proposal, number, session, readOnly }: ProposalVi
           <ul className="evidence-list" aria-label="Evidence">
             {proposal.action.evidence.map((item, index) => (
               <li key={index} className="evidence-item">
-                <span className="evidence-item__state">{item.state}</span>
+                <span className="evidence-item__state">{item.kind === "model-reply" ? "Model reply" : item.state}</span>
                 <p className="evidence-item__quote">{item.quote}</p>
-                {item.note && <p className="evidence-item__note">{item.note}</p>}
+                {item.kind !== "model-reply" && item.note && <p className="evidence-item__note">{item.note}</p>}
               </li>
             ))}
           </ul>
