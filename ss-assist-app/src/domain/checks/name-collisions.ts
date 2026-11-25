@@ -64,7 +64,8 @@ export type NewNameCollision = { name: string; pass: NamePass; existing: NameEnt
 // The question adds its name to both passes, and its generated names to the save check only. The result does not
 // depend on the place of the question, because each pass refuses a name that occurs twice anywhere.
 // Do not use byName alone: it holds a name that only one pass counts, and such a name can occur twice in a set that
-// Core accepts. Each match is case-sensitive.
+// Core accepts. The serializer pass also counts the calculation-page names in addedByCore. Each match is
+// case-sensitive.
 export function newNameCollisions(index: NameIndex, name: string, controlType: string): NewNameCollision[] {
   const generated = compositeSuffixes(controlType).map((suffix) => `${name}_${suffix}`);
   const passes: { pass: NamePass; names: readonly string[]; counts: (entry: NameEntry) => boolean }[] = [
@@ -74,7 +75,8 @@ export function newNameCollisions(index: NameIndex, name: string, controlType: s
   const found: NewNameCollision[] = [];
   for (const { pass, names, counts } of passes) {
     for (const newName of names) {
-      const existing = (index.byName.get(newName) ?? []).find(counts);
+      const added = pass === "serializer" ? index.addedByCore.filter((entry) => entry.name === newName) : [];
+      const existing = [...(index.byName.get(newName) ?? []), ...added].find(counts);
       if (existing) found.push({ name: newName, pass, existing });
     }
   }

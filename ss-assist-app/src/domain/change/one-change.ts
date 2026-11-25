@@ -2,7 +2,9 @@ import { newNameCollisions } from "../checks/name-collisions";
 import { parseControlType, type ControlType } from "../question-set/control-types";
 import type { NameIndex } from "../question-set/names";
 import type { ParseIssue } from "../question-set/parse";
+import { isReservedName } from "../question-set/reserved-names";
 import type { Question, QuestionOption, QuestionSet } from "../question-set/types";
+import { hasWhiteSpace } from "../question-set/whitespace";
 
 // One change to a question set, as the model proposes it for E1 and slice 2.
 // Spec: docs/specs/doing/slice-1-domain-library.md, "The one-change shape".
@@ -191,6 +193,10 @@ export type ChangeProblem =
   | { kind: "question-not-found"; formName: string }
   // Core refuses the new form name at the next save: the name or a name that Core generates for it exists.
   | { kind: "name-refused"; formName: string }
+  // Core refuses a new form name with whitespace or a reserved new form name (QuestionSetsService.cs:377-381,
+  // :397-401). A new name is never in savedNames, so the exemption for saved names does not apply.
+  | { kind: "name-has-whitespace"; formName: string }
+  | { kind: "name-reserved"; formName: string }
   | { kind: "unknown-control-type"; controlType: string }
   // The new question has a list with options, and its type is not a select type.
   | { kind: "field-not-allowed"; formName: string; field: "options" }
@@ -229,6 +235,8 @@ function checkAdd(change: AddQuestion, set: QuestionSet, nameIndex: NameIndex): 
     problems.push({ kind: "after-not-on-page", page: change.page, after: change.after });
   }
   if (newNameCollisions(nameIndex, formName, controlType).length > 0) problems.push({ kind: "name-refused", formName });
+  if (hasWhiteSpace(formName)) problems.push({ kind: "name-has-whitespace", formName });
+  if (isReservedName(formName)) problems.push({ kind: "name-reserved", formName });
   if (parseControlType(controlType) === null) problems.push({ kind: "unknown-control-type", controlType });
   // An empty options list is allowed on any type, because the read gives a list to each question with no file lookup
   // (QSA/BLL/QuestionSetSerializerService.cs:681-690). A list with options is allowed on a select type only.
@@ -260,8 +268,7 @@ function optionProblems(change: AddOption, options: readonly QuestionOption[]): 
 
 // The problems of a parsed change against the set. An empty list means that the change can apply.
 // nameIndex is buildNameIndex(set). The function does not apply the change.
-// It does not check whitespace or reserved names in a new form name. Slice 2 runs the full check list on the set
-// after the apply, and that list holds those checks.
+// It checks the change only, not the rest of the set. Slice 2 runs the full check list on the set after the apply.
 export function checkOneChange(change: OneChange, set: QuestionSet, nameIndex: NameIndex): ChangeProblem[] {
   if (change.op === "add-question") return checkAdd(change, set, nameIndex);
   const question = findQuestion(set, change.formName);
