@@ -53,6 +53,8 @@
   --accent: #6a35d0;
   --accent-hover: #5427aa;
   --accent-text: #ffffff;
+  /* The border of a selected choice. #6a35d0 on --surface #ffffff is 6.9:1 (WCAG 1.4.11 needs 3:1). */
+  --selected: #6a35d0;
   --focus: #6a35d0;
   --focus-gap: #ffffff;
 
@@ -91,6 +93,8 @@
     --border: #434343;
     --border-soft: #282729;
     --accent-hover: #885ed9;
+    /* #c2acec on --surface #201f21 is 8.1:1. The accent #6a35d0 there is only 2.4:1. */
+    --selected: #c2acec;
     --focus: #c2acec;
     --focus-gap: #1c1b1d;
     --danger: #f28b8b;
@@ -111,6 +115,8 @@
   --border: #434343;
   --border-soft: #282729;
   --accent-hover: #885ed9;
+  /* #c2acec on --surface #201f21 is 8.1:1. The accent #6a35d0 there is only 2.4:1. */
+  --selected: #c2acec;
   --focus: #c2acec;
   --focus-gap: #1c1b1d;
   --danger: #f28b8b;

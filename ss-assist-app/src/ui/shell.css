@@ -286,10 +286,10 @@
   cursor: pointer;
 }
 
-.env-choice__option[aria-pressed="true"] {
+.env-choice__option[aria-checked="true"] {
   /* Keep the size the same as a 1px border. */
   padding: 7px 3px;
-  border: 2px solid var(--accent);
+  border: 2px solid var(--selected);
 }
 
 .primary-button {

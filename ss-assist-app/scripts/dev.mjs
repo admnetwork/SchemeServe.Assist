@@ -25,13 +25,24 @@ const children = commands.map(([command, args]) =>
 
 let stopping = false;
 
+function running(child) {
+  return child.exitCode === null && child.signalCode === null;
+}
+
 function stopAll(code) {
   if (stopping) return;
   stopping = true;
   for (const child of children) {
-    if (child.exitCode === null && child.signalCode === null) child.kill("SIGTERM");
+    if (running(child)) child.kill("SIGTERM");
   }
   process.exitCode = code;
+}
+
+// A second signal means that the person wants to stop now. Kill any child that still runs.
+function killAll() {
+  for (const child of children) {
+    if (running(child)) child.kill("SIGKILL");
+  }
 }
 
 for (const child of children) {
@@ -43,5 +54,5 @@ for (const child of children) {
 }
 
 for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) {
-  process.on(signal, () => stopAll(0));
+  process.on(signal, () => (stopping ? killAll() : stopAll(0)));
 }

@@ -22,6 +22,7 @@ const TEXT = {
   checkFailed: "Assist could not check your access. Try again later.",
   ownEnded: "Your session has ended. Sign in again.",
   userFailed: "Assist could not read your SchemeServe user.",
+  mismatch: "This address and the session environment do not match.",
 } as const;
 
 const COOKIE_FAILURE_TEXT: Record<CookieSessionFailure, string> = {
@@ -116,7 +117,7 @@ export function App({ fetch, page }: AppProps = {}) {
       // The Worker and the page read the same hostname. A difference means that something is wrong.
       if (result.session.identity.environment !== answer.environment) {
         result.session.signOut();
-        return setView({ kind: "message", text: TEXT.checkFailed });
+        return setView({ kind: "message", text: TEXT.mismatch });
       }
       setView({ kind: "workspace", session: result.session });
     });

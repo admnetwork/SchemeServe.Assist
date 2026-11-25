@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { signIn, type FetchLike, type OwnSession, type SignInFailure } from "../client/auth";
 import type { EnvironmentName } from "../client/environments";
 import { EnvChoiceTag } from "./EnvTag";
@@ -36,6 +36,18 @@ export function SignIn({ fetch, notice, onSignedIn }: SignInProps) {
   const [accountId, setAccountId] = useState("");
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<SignInFailure | undefined>();
+  const passwordRef = useRef<HTMLInputElement>(null);
+  const choiceRefs = useRef<Partial<Record<EnvironmentName, HTMLButtonElement | null>>>({});
+
+  // Radio group keys: the arrow keys move the choice and the focus, and wrap at each end.
+  function moveChoice(event: KeyboardEvent<HTMLButtonElement>) {
+    const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[event.key];
+    if (step === undefined) return;
+    event.preventDefault();
+    const next = CHOICES[(CHOICES.indexOf(environment) + step + CHOICES.length) % CHOICES.length];
+    setEnvironment(next);
+    choiceRefs.current[next]?.focus();
+  }
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -46,8 +58,13 @@ export function SignIn({ fetch, notice, onSignedIn }: SignInProps) {
     setBusy(true);
     const result = await signIn(input, { fetch });
     setBusy(false);
-    if (result.ok) onSignedIn(result.session);
-    else setFailure(result.kind);
+    if (result.ok) {
+      onSignedIn(result.session);
+      return;
+    }
+    setFailure(result.kind);
+    // Keep the focus in the form, on the field that the person must type again.
+    passwordRef.current?.focus();
   }
 
   return (
@@ -59,21 +76,34 @@ export function SignIn({ fetch, notice, onSignedIn }: SignInProps) {
           <span className="field__label" id="environment-label">
             Environment
           </span>
-          <div className="env-choice" role="group" aria-labelledby="environment-label">
+          <div
+            className="env-choice"
+            role="radiogroup"
+            aria-labelledby="environment-label"
+            aria-describedby={environment === "live" ? "live-note" : undefined}
+          >
             {CHOICES.map((choice) => (
               <button
                 key={choice}
+                ref={(element) => {
+                  choiceRefs.current[choice] = element;
+                }}
                 type="button"
+                role="radio"
                 className="env-choice__option"
-                aria-pressed={choice === environment}
+                aria-checked={choice === environment}
+                tabIndex={choice === environment ? 0 : -1}
                 onClick={() => setEnvironment(choice)}
+                onKeyDown={moveChoice}
               >
                 <EnvChoiceTag environment={choice} />
               </button>
             ))}
           </div>
           {environment === "live" && (
-            <span className="field__hint">Live is read only. Assist can read and answer there, not write.</span>
+            <span className="field__hint" id="live-note">
+              Live is read only. Assist can read and answer there, not write.
+            </span>
           )}
         </div>
         <label className="field">
@@ -90,6 +120,7 @@ export function SignIn({ fetch, notice, onSignedIn }: SignInProps) {
           <span className="field__label">Password</span>
           <input
             className="input"
+            ref={passwordRef}
             type="password"
             autoComplete="current-password"
             value={password}
@@ -102,6 +133,7 @@ export function SignIn({ fetch, notice, onSignedIn }: SignInProps) {
             className="input mono"
             type="text"
             inputMode="numeric"
+            autoComplete="off"
             value={accountId}
             onChange={(event) => setAccountId(event.target.value)}
           />
