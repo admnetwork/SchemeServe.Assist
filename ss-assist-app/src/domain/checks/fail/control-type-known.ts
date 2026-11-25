@@ -1,3 +1,4 @@
+import { hasText } from "../../question-set/blank";
 import { parseControlType } from "../../question-set/control-types";
 import { failed, passed, type Check, type Finding } from "../types";
 
@@ -6,10 +7,6 @@ import { failed, passed, type Check, type Finding } from "../types";
 // (QuestionControlTypes.cs:685-699). The match ignores case (QuestionControlTypes.cs:628-637).
 // The converter runs for every column of every question, not only for a multi-row question.
 // A missing type is not reported here. required-fields reports it (TableColumn.cs:46-47, Question.cs:76-77).
-
-function hasText(value: string | null | undefined): value is string {
-  return typeof value === "string" && value.trim() !== "";
-}
 
 function isUnknown(value: string | null | undefined): boolean {
   return typeof value === "string" && parseControlType(value) === null;
@@ -33,7 +30,7 @@ export const controlTypeKnown: Check = {
           const target = hasText(question.formName) ? question.formName : `${path}.controlType`;
           findings.push({ target, message: `The question at ${place} ${MESSAGE}` });
         }
-        question.columns.forEach((column, columnIndex) => {
+        (question.columns ?? []).forEach((column, columnIndex) => {
           if (!isUnknown(column.controlType)) return;
           const target =
             hasText(question.formName) && hasText(column.formName)

@@ -1,3 +1,4 @@
+import { isBlank } from "../../question-set/blank";
 import type { Rule } from "../../question-set/types";
 import { capitalize } from "../name-collisions";
 import { failed, passed, type Check, type Finding } from "../types";
@@ -11,7 +12,7 @@ import { failed, passed, type Check, type Finding } from "../types";
 //
 // The rules that this check uses:
 // - [Required] on a string refuses null, "", and a string of white space (AllowEmptyStrings is false).
-//   String.trim removes the same characters as String.IsNullOrWhiteSpace, except U+FEFF, which .NET keeps.
+//   isBlank uses the .NET white space characters, as String.IsNullOrWhiteSpace does.
 // - [Required] on a list refuses null only. [RequiredCollection(mustHaveAtLeastOneEntry: true)] also refuses
 //   an empty list (RequiredCollectionAttribute.cs:25-53).
 // - [NotNull] refuses null only (SchemeServe.Libs/SchemeServe.Core.Data/Extensions/DataAttributeExtensions.cs:85-91).
@@ -38,11 +39,6 @@ const SOURCE = [
   "SchemeServe.BaseApi/Extensions/RequiredCollectionAttribute.cs:25-53",
   "SchemeServe.BaseApi/Extensions/HexValueAttribute.cs:9-14",
 ].join("; ");
-
-// A value that [Required] refuses on a string.
-function isBlank(value: string | null | undefined): boolean {
-  return typeof value !== "string" || value.trim() === "";
-}
 
 // A value that [Required] refuses on a list or an object. The types say that some of these are never null,
 // but a proposed set that did not come from the parser can hold null.
@@ -96,25 +92,25 @@ export const requiredFields: Check = {
         const owner = `the question at page ${pageIndex + 1}, question ${questionIndex + 1}`;
         found.add(isBlank(question.formName), `${path}.formName`, owner, "has no form name");
         found.add(isAbsent(question.controlType), `${path}.controlType`, owner, "has no control type");
-        question.columns.forEach((column, columnIndex) => {
+        (question.columns ?? []).forEach((column, columnIndex) => {
           const columnPath = `${path}.columns[${columnIndex}]`;
           const columnOwner = `the column at page ${pageIndex + 1}, question ${questionIndex + 1}, column ${columnIndex + 1}`;
           found.add(isBlank(column.formName), `${columnPath}.formName`, columnOwner, "has no form name");
           found.add(isAbsent(column.controlType), `${columnPath}.controlType`, columnOwner, "has no control type");
         });
-        question.modifiers.forEach((discount, index) => {
+        (question.modifiers ?? []).forEach((discount, index) => {
           found.add(isBlank(discount.riskGroup), `${path}.modifiers[${index}].riskGroup`, `discount ${index + 1} of ${owner}`, "has no risk group");
         });
-        question.charges.forEach((charge, index) => {
+        (question.charges ?? []).forEach((charge, index) => {
           found.add(isBlank(charge.riskGroup), `${path}.charges[${index}].riskGroup`, `charge ${index + 1} of ${owner}`, "has no risk group");
         });
       });
 
-      page.validators.forEach((validator, index) => {
+      (page.validators ?? []).forEach((validator, index) => {
         found.rules(validator.rules, `${pagePath}.validators[${index}]`, `validator ${index + 1} of ${pageOwner}`);
       });
 
-      page.questionTriggers.forEach((trigger, index) => {
+      (page.questionTriggers ?? []).forEach((trigger, index) => {
         const path = `${pagePath}.questionTriggers[${index}]`;
         const owner = `question trigger ${index + 1} of ${pageOwner}`;
         found.add(isAbsent(trigger.rules), `${path}.rules`, owner, "has no rule list");
@@ -123,7 +119,7 @@ export const requiredFields: Check = {
       });
     });
 
-    set.pageTriggers.forEach((trigger, index) => {
+    (set.pageTriggers ?? []).forEach((trigger, index) => {
       const path = `pageTriggers[${index}]`;
       const owner = `page trigger ${index + 1}`;
       found.add(isAbsent(trigger.rules), `${path}.rules`, owner, "has no rule list");
@@ -136,7 +132,7 @@ export const requiredFields: Check = {
       const owner = `risk group ${groupIndex + 1}`;
       found.add(isBlank(group.name), `${path}.name`, owner, "has no name");
       found.add(!isHexOrEmpty(group.colour), `${path}.colour`, owner, "has a colour that is not an RGB hex value, such as #336699");
-      group.modifiers.forEach((modifier, modifierIndex) => {
+      (group.modifiers ?? []).forEach((modifier, modifierIndex) => {
         const modifierPath = `${path}.modifiers[${modifierIndex}]`;
         const modifierOwner = `modifier ${modifierIndex + 1} of ${owner}`;
         found.add(isBlank(modifier.text), `${modifierPath}.text`, modifierOwner, "has no text");

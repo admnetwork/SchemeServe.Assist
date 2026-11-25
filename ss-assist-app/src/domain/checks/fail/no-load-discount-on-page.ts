@@ -1,3 +1,4 @@
+import { hasText } from "../../question-set/blank";
 import { loadOrDiscountType } from "../../question-set/control-types";
 import { failed, passed, type Check, type Finding } from "../types";
 
@@ -6,10 +7,6 @@ import { failed, passed, type Check, type Finding } from "../types";
 // publish ends with a 500 error after a part of it is written (QuestionSetsData.cs:575-576, :641-644).
 // PublishPage reads the questions of each page only, not the columns (QuestionSetsData.cs:557-559).
 // TableLoad and TableDiscount also fail control-type-known, because they are not in All.
-
-function hasText(value: string | null | undefined): value is string {
-  return typeof value === "string" && value.trim() !== "";
-}
 
 export const noLoadDiscountOnPage: Check = {
   id: "no-load-discount-on-page",
