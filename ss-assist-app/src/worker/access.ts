@@ -8,7 +8,8 @@ export const ALLOWED_GROUPS: readonly string[] = ["Administrators", "AdmSuperUse
 
 export type AccessEnv = { DEPLOYMENT_ENV: string };
 
-export type AccessAllowed = { ok: true; userId: number; accessGroup: string; environment: string };
+// accountId is the MasterAccountId claim, or null when the claim is absent or not a positive id.
+export type AccessAllowed = { ok: true; userId: number; accountId: number | null; accessGroup: string; environment: string };
 export type AccessDenied = { ok: false; status: 401 | 403; error: "unauthenticated" | "forbidden" };
 export type AccessResult = AccessAllowed | AccessDenied;
 
@@ -150,5 +151,6 @@ export async function checkAccess(
   const groups = accessGroup.split(/[,\s|]+/).filter(Boolean);
   if (!groups.some((group) => ALLOWED_GROUPS.includes(group))) return FORBIDDEN;
 
-  return { ok: true, userId, accessGroup, environment: env.DEPLOYMENT_ENV };
+  const accountId = positiveId(claims, ["MasterAccountId"]);
+  return { ok: true, userId, accountId, accessGroup, environment: env.DEPLOYMENT_ENV };
 }

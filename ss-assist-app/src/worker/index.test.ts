@@ -246,7 +246,7 @@ describe("worker API", () => {
 
   it("returns 404 JSON for any other API path", async () => {
     const { env, seen } = fakeEnv();
-    for (const path of ["/apps/assist/api", "/apps/assist/api/", "/apps/assist/api/act", "/apps/assist/api/session/x"]) {
+    for (const path of ["/apps/assist/api", "/apps/assist/api/", "/apps/assist/api/other", "/apps/assist/api/act/x", "/apps/assist/api/session/x"]) {
       const response = await worker.fetch(get(`${DEV}${path}`), env);
       expect(response.status).toBe(404);
       expect(await response.json()).toEqual({ error: "not_found" });

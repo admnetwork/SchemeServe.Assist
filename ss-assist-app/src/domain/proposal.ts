@@ -10,6 +10,8 @@ export type Source = {
   path: string;
   readAt: string;
   size: Record<string, number>;
+  // The field names that the read returned. Names only, never values.
+  fields?: string[];
 };
 
 // The coverage of one unit of a sliced job.
