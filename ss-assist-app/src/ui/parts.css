@@ -271,6 +271,15 @@
   border-color: var(--danger);
 }
 
+.check-row--not-evaluated {
+  border-color: var(--warning-text);
+  background: var(--warning-surface);
+}
+
+.check-row--not-evaluated .check-row__state {
+  color: var(--warning-text);
+}
+
 .check-row__head {
   display: flex;
   align-items: baseline;

@@ -1,5 +1,5 @@
 import { useId, useState } from "react";
-import type { CheckResult, CheckState } from "../domain/checks/types";
+import type { CheckLevel, CheckResult, CheckState } from "../domain/checks/types";
 
 const STATE_LABEL: Readonly<Record<CheckState, string>> = {
   passed: "Passed",
@@ -13,33 +13,39 @@ const STATE_CLASS: Readonly<Record<CheckState, string>> = {
   "not evaluated": "check-row--not-evaluated",
 };
 
+const LEVEL_LABEL: Readonly<Record<CheckLevel, string>> = { fail: "Fail", warn: "Warn" };
+
 function plural(count: number, word: string): string {
   return `${count} ${word}${count === 1 ? "" : "s"}`;
 }
 
-// One check in part 2. A failed row opens to its findings. A row that was not evaluated shows the reason.
+// One check in part 2. A failed row with findings opens to its findings. A row that was not evaluated shows the reason.
 function CheckRow({ result }: { result: CheckResult }) {
   const [open, setOpen] = useState(false);
   const findingsId = useId();
+  const titleId = useId();
   return (
     <li className={`check-row ${STATE_CLASS[result.state]}`}>
       <div className="check-row__head">
         <span className="check-row__state">{STATE_LABEL[result.state]}</span>
-        <span className="check-row__title">{result.title}</span>
-        <span className="check-row__level">{result.level}</span>
+        <span id={titleId} className="check-row__title">
+          {result.title}
+        </span>
+        <span className="check-row__level">{LEVEL_LABEL[result.level]}</span>
       </div>
       <code className="check-row__source mono">{result.source}</code>
-      {result.state === "not evaluated" && result.reason && <p className="check-row__reason">{result.reason}</p>}
-      {result.state === "failed" && (
+      {result.state === "not evaluated" && <p className="check-row__reason">{result.reason}</p>}
+      {result.state === "failed" && result.findings.length > 0 && (
         <>
           <button
             type="button"
             className="small-button check-row__toggle"
             aria-expanded={open}
             aria-controls={findingsId}
+            aria-describedby={titleId}
             onClick={() => setOpen((value) => !value)}
           >
-            {plural(result.findings.length, "finding")}
+            Show {plural(result.findings.length, "finding")}
           </button>
           <ul id={findingsId} className="check-row__findings" hidden={!open}>
             {result.findings.map((finding, index) => (
