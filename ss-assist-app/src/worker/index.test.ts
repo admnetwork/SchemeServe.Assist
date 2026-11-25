@@ -6,6 +6,10 @@ const CSP = [
   "connect-src 'self' https://api.dev.schemeserve.com https://api.labs.schemeserve.com https://api.beta.schemeserve.com https://api.schemeserve.com",
   "font-src 'self' https://frontend.schemeserve.com",
   "style-src 'self'",
+  "frame-ancestors 'none'",
+  "base-uri 'self'",
+  "object-src 'none'",
+  "form-action 'self'",
 ].join("; ");
 
 function fakeEnv(): { env: Env; seen: string[] } {

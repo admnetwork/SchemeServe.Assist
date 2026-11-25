@@ -47,6 +47,16 @@ const config = parse(source) as Table;
 const env = table(config, "env") ?? {};
 
 describe("wrangler.toml logs", () => {
+  it("defines exactly the known environments, so each one gets the logs check", () => {
+    expect(Object.keys(env).sort()).toEqual([...ENVIRONMENTS].sort());
+  });
+
+  // The Workers repo test reads only table headings. It rejects a dotted key
+  // or an inline table for the logs block.
+  it("writes the logs block under an [observability.logs] heading", () => {
+    expect(source).toMatch(/^\[observability\.logs\]\s*$/m);
+  });
+
   it("enables logs in the default configuration", () => {
     expect(() => assertLogsEnabled(config)).not.toThrow();
   });
