@@ -1,23 +1,38 @@
-export interface Env {
+import { ENVIRONMENTS, environmentFromHostname, isEnvironmentName } from "../domain/environments";
+import { checkAccess, isLocalDev, type AccessAllowed } from "./access";
+import { loadAccessConfig, type KeyEnv } from "./keys";
+import { session } from "./routes/session";
+
+export interface Env extends KeyEnv {
   ASSETS: { fetch(request: Request): Promise<Response> };
+  DEPLOYMENT_ENV: string;
 }
 
 const BASE_PATH = "/apps/assist";
+const API_PATH = `${BASE_PATH}/api`;
 
-const CONTENT_SECURITY_POLICY = [
-  "default-src 'self'",
-  "connect-src 'self' https://api.dev.schemeserve.com https://api.labs.schemeserve.com https://api.beta.schemeserve.com https://api.schemeserve.com",
-  "font-src 'self' https://frontend.schemeserve.com",
-  "style-src 'self'",
-  "frame-ancestors 'none'",
-  "base-uri 'self'",
-  "object-src 'none'",
-  "form-action 'self'",
-].join("; ");
+const DENIED_TEXT = {
+  401: "Sign in to SchemeServe first.",
+  403: "You do not have access to SchemeServe Assist.",
+} as const;
 
-function withSecurityHeaders(response: Response): Response {
+// connect-src holds 'self' and the given API bases only.
+function contentSecurityPolicy(bases: readonly string[]): string {
+  return [
+    "default-src 'self'",
+    `connect-src ${["'self'", ...bases].join(" ")}`,
+    "font-src 'self' https://frontend.schemeserve.com",
+    "style-src 'self'",
+    "frame-ancestors 'none'",
+    "base-uri 'self'",
+    "object-src 'none'",
+    "form-action 'self'",
+  ].join("; ");
+}
+
+function withSecurityHeaders(response: Response, bases: readonly string[]): Response {
   const headers = new Headers(response.headers);
-  headers.set("Content-Security-Policy", CONTENT_SECURITY_POLICY);
+  headers.set("Content-Security-Policy", contentSecurityPolicy(bases));
   headers.set("X-Content-Type-Options", "nosniff");
   // ASSETS sees the path without the prefix. A root-relative redirect from
   // ASSETS must get the prefix back, or it sends the browser out of the app.
@@ -32,6 +47,20 @@ function withSecurityHeaders(response: Response): Response {
   });
 }
 
+function json(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" },
+  });
+}
+
+function text(body: string, status: number): Response {
+  return new Response(body, {
+    status,
+    headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" },
+  });
+}
+
 // Vite builds with base /apps/assist/ into dist/, so dist/ holds the files
 // without the prefix. Remove the prefix before the ASSETS lookup.
 // Return null for a path outside /apps/assist.
@@ -41,15 +70,67 @@ function assetPath(pathname: string): string | null {
   return null;
 }
 
+function isApiPath(pathname: string): boolean {
+  return pathname === API_PATH || pathname.startsWith(`${API_PATH}/`);
+}
+
+function api(request: Request, pathname: string, access: AccessAllowed | "local"): Response {
+  if (pathname === `${API_PATH}/session`) {
+    if (request.method !== "GET") return json({ error: "method_not_allowed" }, 405);
+    return json(session(access));
+  }
+  return json({ error: "not_found" }, 404);
+}
+
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
     const path = assetPath(url.pathname);
     if (path === null) {
-      return withSecurityHeaders(new Response("Not found", { status: 404 }));
+      return withSecurityHeaders(text("Not found", 404), []);
     }
+
+    // Local dev mode skips the host check and the access check.
+    // The own-login panel picks the environment, so all four bases are allowed.
+    const local = isLocalDev(url, env);
+    let access: AccessAllowed | "local" = "local";
+    let bases: readonly string[] = Object.values(ENVIRONMENTS).map((environment) => environment.base);
+
+    if (!local) {
+      const environment = environmentFromHostname(url.hostname);
+      if (environment === undefined || !isEnvironmentName(env.DEPLOYMENT_ENV) || environment !== env.DEPLOYMENT_ENV) {
+        return withSecurityHeaders(text("Not found", 404), []);
+      }
+      bases = [ENVIRONMENTS[environment].base];
+
+      let result;
+      try {
+        result = await checkAccess(request, env, await loadAccessConfig(env));
+      } catch {
+        // The loader error holds no key text. Do not log it.
+        const body = isApiPath(url.pathname)
+          ? json({ error: "access_unavailable" }, 503)
+          : text("SchemeServe Assist is not available now.", 503);
+        return withSecurityHeaders(body, bases);
+      }
+      if (!result.ok) {
+        const body = isApiPath(url.pathname)
+          ? json({ error: result.error }, result.status)
+          : text(DENIED_TEXT[result.status], result.status);
+        return withSecurityHeaders(body, bases);
+      }
+      access = result;
+    }
+
+    if (isApiPath(url.pathname)) {
+      return withSecurityHeaders(api(request, url.pathname, access), bases);
+    }
+
+    // ASSETS needs no cookie. Remove it so that the token goes nowhere past this check.
     url.pathname = path;
-    const response = await env.ASSETS.fetch(new Request(url, request));
-    return withSecurityHeaders(response);
+    const headers = new Headers(request.headers);
+    headers.delete("Cookie");
+    const response = await env.ASSETS.fetch(new Request(url, { method: request.method, headers }));
+    return withSecurityHeaders(response, bases);
   },
 };

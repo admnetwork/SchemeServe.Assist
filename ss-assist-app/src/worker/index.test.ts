@@ -85,6 +85,17 @@ describe("worker assets", () => {
     expect(seen).toEqual(["/", "/assets/app.js"]);
   });
 
+  it("sends no Cookie header to ASSETS", async () => {
+    const cookies: (string | null)[] = [];
+    const { env } = fakeEnv("dev", async (request) => {
+      cookies.push(request.headers.get("Cookie"));
+      return new Response("ok");
+    });
+    const response = await worker.fetch(get(`${DEV}/apps/assist/`), env);
+    expect(response.status).toBe(200);
+    expect(cookies).toEqual([null]);
+  });
+
   it("adds the /apps/assist prefix to a root-relative ASSETS redirect", async () => {
     const { env } = fakeEnv("dev", async () => new Response(null, { status: 307, headers: { Location: "/" } }));
     const response = await worker.fetch(get(`${DEV}/apps/assist/index.html`), env);
