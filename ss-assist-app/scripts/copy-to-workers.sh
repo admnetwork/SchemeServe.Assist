@@ -60,34 +60,17 @@ if [[ -n "$(git -C "$target" ls-files -- workers/ss-assist-app)" ]]; then
   reset_command="$reset_command && git -C \"$target\" checkout -- workers/ss-assist-app"
 fi
 
-staging="$(mktemp -d)"
-on_exit() { rm -rf "$staging"; }
 on_fail() {
   echo "copy-to-workers: The run did not finish. The copy stays in $dest for review." >&2
   echo "copy-to-workers: To reset it, run: $reset_command" >&2
 }
-trap on_exit EXIT
 trap on_fail ERR
 trap 'on_fail; exit 130' INT
 trap 'on_fail; exit 143' TERM
 
-# Step 2: copy only the files that git tracks. The excludes are a second guard.
-# --delete applies only inside the destination folder.
-excludes=(
-  --exclude='/node_modules/'
-  --exclude='/dist/'
-  --exclude='/.wrangler/'
-  --exclude='/pnpm-lock.yaml'
-  --exclude='.dev.vars*'
-  --exclude='.env*'
-  --exclude='*.local.*'
-)
-git -C "$package_dir" ls-files -z -- . \
-  | rsync -a --from0 --files-from=- "${excludes[@]}" "$package_dir/" "$staging/"
-mkdir -p "$dest"
-rsync -a --delete "${excludes[@]}" "$staging/" "$dest/"
-# An excluded file in the destination is safe from --delete. Remove an old pnpm lockfile here.
-rm -f "$dest/pnpm-lock.yaml"
+# Step 2: copy only the files that git tracks, and leave out eval/. scripts/copy-files.sh holds the excludes,
+# which are a second guard. --delete applies only inside the destination folder.
+bash "$script_dir/copy-files.sh" "$package_dir" "$dest"
 
 # Step 3: write package-lock.json.
 # npm 10.9.7, which Node 22 bundles, fails on vitest 5.1.0 with "Cannot read properties of null (reading 'edgesOut')".

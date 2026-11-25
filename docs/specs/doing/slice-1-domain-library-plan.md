@@ -279,6 +279,8 @@ Spec: [E1 evaluation](slice-1-domain-library.md#e1-evaluation).
 
 #### Task 14: The E1 runner
 
+**Status:** done, 2026-11-25. `eval/worker.ts` with `eval/wrangler.toml` is a local eval Worker with no route, no workers.dev URL, and no preview URL. It calls the same `workersAiModel` as the act route. `eval/prompt.ts` builds a fixed system part with the `OneChange` JSON schema (`one-change-schema.ts`), then the curated E1 context, then the request. Its SHA-256 hash is the prompt hash. `eval/runner.ts` paces at least 3 s between calls and retries a 429. Only a value or a `bad-reply` marks a pair as done, so a resume calls a pair again after a setup or platform error. The run stops after 3 such errors in a row. The prompt hash is checked before the first call. `run-e1.mjs` loads the runner through Vite `ssrLoadModule`. `scripts/copy-files.sh` leaves `eval/` out of the Workers copy, and a test proves it. The five configurations are `tools` and `response_format`, each with `strict` off and on, and `json`. The GLM 5.3 schema gives no `strict` default for `response_format`.
+
 **Description:** Add a local eval Worker, `eval/worker.ts` with `eval/wrangler.toml`, that calls the same adapter as the act route. Add `eval/run-e1.mjs`, which sends each case to that Worker for each output method, paces the calls under 20 a minute, scores the replies with Task 12, and writes the results to `inputs/eval-runs/<date>/`. Nic runs it with `wrangler dev --remote`. The copy to the Workers repo leaves out `eval/`.
 
 **Acceptance criteria:**

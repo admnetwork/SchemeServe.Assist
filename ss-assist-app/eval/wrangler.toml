@@ -1,0 +1,16 @@
+# The local E1 eval Worker. Run it only with `wrangler dev --config eval/wrangler.toml --remote --port 8790`
+# (the eval:worker script). Do not deploy it. It has no route, no deploy environment, no workers.dev URL, and no
+# preview URL. scripts/copy-files.sh leaves eval/ out of the copy to the Workers repo.
+name = "ss-assist-eval-local"
+main = "worker.ts"
+compatibility_date = "2026-05-08"
+workers_dev = false
+preview_urls = false
+
+# The same AI binding and model as the main wrangler.toml. eval/config.test.ts checks that the model is the same.
+[ai]
+binding = "AI"
+
+[vars]
+AI_MODEL = "@cf/zai-org/glm-5.3"
+
