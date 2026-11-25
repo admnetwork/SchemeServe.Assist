@@ -11,6 +11,12 @@ Catalog of all pages in this wiki. Read this first when answering a query, then 
 * [Rewrite Brief](rewrite-brief.md) - Decisions, the load-act-apply contract, what carries over from ss-intent-assistant, what is dropped, the proposed slice order, and the open decisions for the SchemeServe Assist rewrite.
 * [Core Contract Questions](core-contract-questions.md) - SchemeServe API contract questions that the experiment could only probe or guess, now answerable from the SchemeServe.Core source, grouped by the slice that needs them.
 
+## Specs and plans
+
+* [Spec: Slice 0, the skeleton](specs/doing/slice-0-skeleton.md) - The Worker package, both sign-in modes, the session and environment binding, the model adapter, the proposal contract, the workspace frame, an echo loop, and a deploy to dev by copy.
+* [Plan: Slice 0, the skeleton](specs/doing/slice-0-skeleton-plan.md) - Ordered tasks with acceptance criteria and checkpoints for slice 0. The package, the access check, both sign-in modes, the frame, the echo loop, and the deploy by copy.
+* [Spec: Model Analysis](specs/doing/model-analysis.md) - Which model does which task in Assist, how Clef decision calls fit beside GLM 5.3 generative calls, the evaluation sets that measure each task, and the platform limits that shape slicing. Draft for Nic's review.
+
 ## Architecture & Structure
 
 * [AI Workflow](ai-workflow.md) - How the `.agent/` skills, commands, and hooks work together to drive AI-assisted development from spec to shipped PR.

@@ -29,17 +29,34 @@ Answer a question before the slice that depends on it. Write the answer under th
 Cite the file and line. Say whether the behaviour is documented, implemented, or still unknown.
 Remove nothing: an answered question stays here as the contract note.
 
-Questions 20, 21, 22, and 33 have answers from 2026-11-25. They cite Core at commit `247c7db`. The other questions have no answer yet.
+Questions 1, 3, 20, 21, 22, and 33 have answers from 2026-11-25. Question 2 has a partial answer. They cite Core at commit `247c7db`. The other questions have no answer yet.
 
 ## Session and access
 
 Needed by slice 0.
 
 1. Which CORS methods, headers, and exposed headers does each environment allow?
+    - **Answer: any origin, any method, and any header. Implemented.** Each API service has one default CORS policy: `AllowAnyMethod().AllowAnyOrigin().AllowAnyHeader()` (`SchemeServe.BaseApi/Startup.cs:295-301`). The policy is in the shared base, so it does not change by environment in the source.
+    - No exposed headers. A search of Core found no `WithExposedHeaders`. So the browser can read only the CORS-safelisted response headers.
+    - Still unknown: whether a gateway in front of an environment adds or changes CORS headers.
 2. Do labs and beta need a PIN or another step at sign-in? How does token refresh work there?
+    - **Partial answer from slice 0. Implemented.** `POST /auth/token` skips 2FA, the PIN, and the password change step. It calls the token service with `old` set to `true` (`SchemeServe.AuthApi/Controllers/AuthorisationController.cs:64`, `:83`). The `old` branch returns the full token (`SchemeServe.AuthApi/Services/JwtTokenServiceWithSitesApiAccess.cs:95-104`) before the password check (`:106`), the 2FA check (`:111-118`), and the PIN token (`:128`).
+    - The login query joins the account that the user typed for an `AdmSuperUsers` user, and the user's own account for other users (`SchemeServe.BaseApi/Auth/DAL/UserData.cs:66-76`).
+    - Assist uses own login with `/auth/token` on local dev only. The spec blocks other use before the change to `/auth/login`.
+    - Still unknown: the `/auth/login` steps on labs and beta, and how token refresh works there.
 3. Why does a collection route answer 307 without a trailing slash?
+    - **Answer: a courtesy redirect at the root of each service. Implemented.** When the request path equals `/` and the service's route prefix, the middleware answers 307 with `Location` set to the path, a `/`, and the query string (`SchemeServe.BaseApi/Middleware/CourtesyRedirect.cs:29-32`). It does not call the next handler.
+    - Each service passes its prefix to the base `Startup` (`SchemeServe.BaseApi/Startup.cs:74-80`). The prefixes are constants in `SchemeServe.Libs/SchemeServe.Core.Common/RoutePrefixes.cs`, for example `SchemesApi = "schemes"` at line 69.
+    - So only the root of each service redirects, such as `/schemes` to `/schemes/`. A deeper path without a trailing slash does not get this redirect.
 4. Which roles can read the insurer, lookup, and template lists?
 5. How is a tenant Admin hostname built?
+
+Note from slice 0: Core gives a guest token from the `Origin` header. Implemented.
+
+- The guest step runs only when a request has no token, no machine key, and no integer site id, and the path is not `/auth/refresh`.
+- If the `Origin` or the `Host` contains `localhost`, Core uses `acme.dev.schemeserve.com` as the origin (`SchemeServe.BaseApi/Middleware/OriginHeaderAuthentication.cs:67-74`).
+- If Core finds no token for the origin, it answers 404 "site-id or origin not found" (`:105-109`).
+- So a sign-in from `http://127.0.0.1` gets 404. Local dev serves the page on `localhost` for this reason.
 
 ## Question sets and risk groups
 
