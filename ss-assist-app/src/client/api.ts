@@ -48,7 +48,8 @@ function defaultFetch(url: string, init: RequestInit): Promise<Response> {
 // A path stays on the base. "//" can name another host. "..", "%2e", and "\" can step to another route.
 // "%2f", "%5c", and "%25" can hide "/", "\", or a second encoding. A fragment has no meaning to the API.
 // The URL parser removes tab, LF, and CR, so a control character or a space can hide "//" or "..".
-// A query string is allowed.
+// The route part, before "?", has no "%" at all, so an escape cannot hide "/auth".
+// A query string is allowed, with percent escapes.
 export function isSafePath(path: string): boolean {
   return (
     typeof path === "string" &&
@@ -56,6 +57,7 @@ export function isSafePath(path: string): boolean {
     !/[\x00-\x20\x7f]/.test(path) &&
     !path.includes("//") &&
     !path.includes("..") &&
+    !path.split("?", 1)[0].includes("%") &&
     !/%(?:2e|2f|5c|25)/i.test(path) &&
     !path.includes("\\") &&
     !path.includes("#")
