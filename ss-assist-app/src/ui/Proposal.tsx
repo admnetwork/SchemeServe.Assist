@@ -57,9 +57,9 @@ function SessionStrip({ items, current }: { items: SessionItem[]; current: strin
   );
 }
 
-type Stage = { name: string; status: string; done: boolean; current: boolean };
+export type Stage = { name: string; status: string; done: boolean; current: boolean };
 
-function LoopStrip({ stages }: { stages: Stage[] }) {
+export function LoopStrip({ stages }: { stages: Stage[] }) {
   return (
     <ol aria-label="The loop" className="loop-strip">
       {stages.map((stage, index) => (
@@ -117,7 +117,7 @@ export function ProposalView({ proposal, number, session, readOnly }: ProposalVi
   return (
     <article className="proposal">
       <header className="proposal__header">
-        <h1 className="proposal__title">
+        <h1 className="proposal__title" tabIndex={-1}>
           Proposal {number}: {proposal.title}
         </h1>
         <SessionStrip items={session} current={proposal.id} />
@@ -234,6 +234,52 @@ function MalformedProposal({ number, issues, proposal, readOnly }: { number: num
         ) : (
           <p className="confirm-box__reason">Nothing to confirm</p>
         )}
+      </Part>
+      <Part n={4} title="Result" subtitle="what happened">
+        <p className="proposal-part__text">Not run</p>
+      </Part>
+    </article>
+  );
+}
+
+// The proposal panel while a loop runs. It shows the stage that runs now.
+export function LoopProgress({ stage }: { stage: "Load" | "Act" }) {
+  const loading = stage === "Load";
+  const stages: Stage[] = [
+    { name: "Load", status: loading ? "reading" : "done", done: !loading, current: loading },
+    { name: "Act", status: loading ? "waiting" : "working", done: false, current: !loading },
+    { name: "Apply", status: "waiting", done: false, current: false },
+  ];
+  return (
+    <article className="proposal" aria-busy="true">
+      <header className="proposal__header">
+        <h1 className="proposal__title">Working on your message</h1>
+        <LoopStrip stages={stages} />
+      </header>
+    </article>
+  );
+}
+
+// The proposal panel after a loop stopped before it had a proposal. The issue blocks sign-off.
+// There is no proposal, so there is no Confirm button.
+export function LoopFailure({ stage, issue, readOnly }: { stage: "Load" | "Act"; issue: Issue; readOnly: boolean }) {
+  const stages: Stage[] = [
+    { name: "Load", status: stage === "Load" ? "stopped" : "done", done: stage !== "Load", current: stage === "Load" },
+    { name: "Act", status: stage === "Act" ? "stopped" : "not run", done: false, current: stage === "Act" },
+    { name: "Apply", status: "not run", done: false, current: false },
+  ];
+  return (
+    <article className="proposal">
+      <header className="proposal__header">
+        <h1 className="proposal__title">The loop stopped</h1>
+        <LoopStrip stages={stages} />
+      </header>
+      {readOnly && <Banner kind="read-only" />}
+      <Part n={2} title="Action" subtitle="how the change was produced">
+        <IssueList issues={[issue]} questions={0} />
+      </Part>
+      <Part n={3} title="Change" subtitle="the exact thing to sign off">
+        {readOnly ? <LiveChange /> : <p className="confirm-box__reason">Nothing to confirm</p>}
       </Part>
       <Part n={4} title="Result" subtitle="what happened">
         <p className="proposal-part__text">Not run</p>

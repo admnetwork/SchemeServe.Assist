@@ -209,7 +209,7 @@ export function Workspace(props: WorkspaceProps) {
               Conversation, {plural(props.messageCount, "message")}
             </button>
             {props.lastReply && (
-              <span className="dock__last">
+              <span className="dock__last" aria-live="polite">
                 <span className="dock__speaker">Assist:</span> {props.lastReply}
               </span>
             )}
