@@ -219,6 +219,8 @@ T1 ── T11 deploy by copy        T10 ── T12 docs
 
 #### Task 10: Echo loop end to end
 
+**Status:** done, 2026-11-25. `LoopWorkspace` holds `useLoop` above `Workspace`, so the draft survives the dock switch. Each send reads `/users/self` again and sends only field names and a count. The browser validates the proposal again, and refuses a repeated proposal id or a proposal for another environment as "Act failed". In local dev mode only, the act body carries the session environment, so own login on labs and beta works locally. Part 1 shows the sources that the browser read. The message list is a `role="log"` live region.
+
 **Description:** Connect the conversation and the composer. On send, load `/users/self` as a source, post the message and the source summary to `/api/act`, and show the proposal. The reply links to its proposal.
 
 **Acceptance criteria:**
