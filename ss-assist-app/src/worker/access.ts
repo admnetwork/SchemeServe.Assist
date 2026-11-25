@@ -54,7 +54,7 @@ function cookieToken(request: Request): string | null {
     .map((part) => part.trim())
     .filter((part) => part.startsWith("ss_access="));
   if (entries.length !== 1) return null;
-  const value = entries[0]!.slice("ss_access=".length);
+  const value = entries[0].slice("ss_access=".length);
   return value ? value : null;
 }
 
@@ -120,7 +120,7 @@ function positiveId(claims: Record<string, unknown>, names: string[]): number | 
       return Number(value);
     });
   if (!values.length) return null;
-  const first = values[0]!;
+  const first = values[0];
   const valid = values.every((value) => Number.isSafeInteger(value) && value > 0 && value <= 2147483647 && value === first);
   return valid ? first : null;
 }
