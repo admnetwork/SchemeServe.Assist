@@ -107,6 +107,18 @@ describe("createApiClient", () => {
     "/%41uth/token",
     "/aut%68/token",
     "/users/a%20b",
+    "/users/a%2fb?x=1",
+    "/users/%2e%2e?x=1",
+    "/users/../auth?x=1",
+    "/users\\self?x=1",
+    "//evil.test/x?x=1",
+    "/schemes/?next=/a",
+    "/schemes/?a=b#c",
+    "/schemes/?a=%2",
+    "/schemes/?a=%zz",
+    "/schemes/?a=b?c",
+    "/schemes/?a=b c",
+    "/schemes/?a='b'",
   ])("refuses the path %j and sends nothing", async (path) => {
     const fake = fakeFetch(() => json(200, {}));
     const api = createApiClient(handSession(), { fetch: fake.fetch });
@@ -136,7 +148,7 @@ describe("createApiClient", () => {
     ["/schemes/", "/schemes/"],
     ["/schemes?page=2", "/schemes/?page=2"],
     ["/schemes/?page=2", "/schemes/?page=2"],
-    ["/schemes?next=/a", "/schemes/?next=/a"],
+    ["/schemes?next=%2Fa", "/schemes/?next=%2Fa"],
   ])("ends the collection route %s with one slash", async (path, sent) => {
     const fake = fakeFetch(() => json(200, []));
     const api = createApiClient(handSession(), { fetch: fake.fetch });
@@ -150,6 +162,17 @@ describe("createApiClient", () => {
     expect((await api.get("/schemes/?name=a%20b")).ok).toBe(true);
     expect(fake.calls[0].url).toBe("https://api.dev.schemeserve.com/schemes/?name=a%20b");
   });
+
+  // The query part holds only the output of encodeURIComponent: unreserved characters, = and &, and %XX escapes.
+  it.each(["/schemes/?Search=24%2F7&Size=100", "/schemes/?Search=100%25&Size=100", "/schemes/?Search=a..b", "/schemes/?Search=a%5Cb%2e%2E"])(
+    "accepts the query in %s and keeps it unchanged",
+    async (path) => {
+      const fake = fakeFetch(() => json(200, []));
+      const api = createApiClient(handSession(), { fetch: fake.fetch });
+      expect((await api.get(path)).ok).toBe(true);
+      expect(fake.calls[0].url).toBe(`https://api.dev.schemeserve.com${path}`);
+    },
+  );
 
   it("keeps a route that is not a collection as given", async () => {
     const fake = fakeFetch(() => json(200, {}));

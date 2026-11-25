@@ -75,6 +75,18 @@ describe("findSchemes", () => {
     expect(new URL(fake.calls[0].url).searchParams.get("Search")).toBe("Owner's (test) & co!");
   });
 
+  it.each([
+    ["24/7", "24%2F7"],
+    ["100%", "100%25"],
+    ["Home/Contents", "Home%2FContents"],
+    ["a..b", "a..b"],
+    ["a\\b #1?", "a%5Cb%20%231%3F"],
+  ])("sends a search for %j as Search=%s", async (text, encoded) => {
+    const { api, fake } = client(() => json(200, page([])));
+    expect((await findSchemes(api, text)).ok).toBe(true);
+    expect(fake.calls[0].url).toBe(`${DEV}/schemes/?Search=${encoded}&Size=100`);
+  });
+
   it("treats a number too large for an id as a name", async () => {
     const { api, fake } = client(() => json(200, page([])));
     await findSchemes(api, "99999999999");

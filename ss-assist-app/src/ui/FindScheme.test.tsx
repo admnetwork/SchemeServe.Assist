@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { fakeAccessToken, fakeFetch, json, type FetchHandler } from "../../test/fake-fetch";
-import { openCookieSession } from "../client/cookie-session";
+import { deferred, fakeAccessToken, fakeFetch, json, type FetchHandler } from "../../test/fake-fetch";
+import { openCookieSession, SESSION_ENDED_MESSAGE } from "../client/cookie-session";
 import { SEARCH_SIZE } from "../client/schemes";
 import { App } from "./App";
 import { FindScheme } from "./FindScheme";
@@ -30,8 +30,9 @@ function renderPanel(handler: FetchHandler) {
   const api = fakeFetch(handler);
   const onOpen = vi.fn();
   const onClose = vi.fn();
-  render(<FindScheme session={devSession()} fetch={api.fetch} onOpen={onOpen} onClose={onClose} />);
-  return { api, onOpen, onClose };
+  const onSessionEnded = vi.fn();
+  render(<FindScheme session={devSession()} fetch={api.fetch} onOpen={onOpen} onClose={onClose} onSessionEnded={onSessionEnded} />);
+  return { api, onOpen, onClose, onSessionEnded };
 }
 
 function find(text: string) {
@@ -117,6 +118,68 @@ describe("FindScheme", () => {
     expect((await screen.findByRole("alert")).textContent).toBe("Assist could not connect to SchemeServe.");
   });
 
+  it("sends a search for 24/7 as Search=24%2F7", async () => {
+    const { api } = renderPanel(() => json(200, page([item(247, "Synthetic 24/7 cover")])));
+    find("24/7");
+    expect(await screen.findByRole("button", { name: "Open Synthetic 24/7 cover, id 247" })).toBeTruthy();
+    expect(api.calls.map((call) => call.url)).toEqual([`${DEV}/schemes/?Search=24%2F7&Size=100`]);
+  });
+
+  it("says that no scheme matches when no scheme has the id", async () => {
+    renderPanel(() => json(404, {}));
+    find("404");
+    expect(await screen.findByText("No scheme matches.")).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("says that the person has no access when Core refuses the id with 403", async () => {
+    renderPanel(() => json(403, {}));
+    find("77");
+    expect((await screen.findByRole("alert")).textContent).toBe("You do not have access to scheme 77.");
+    expect(screen.queryByText("No scheme matches.")).toBeNull();
+  });
+
+  it("names a scheme without a name by its id", async () => {
+    renderPanel(() => json(200, page([{ ...item(31), name: "" }])));
+    find("Synthetic");
+    expect(await screen.findByRole("button", { name: "Open scheme 31" })).toBeTruthy();
+  });
+
+  it("drops a late answer from an earlier search", async () => {
+    const first = deferred<Response>();
+    const { api } = renderPanel((url) => (url.includes("Search=alpha") ? first.promise : json(200, page([item(2, "Synthetic beta")]))));
+    find("alpha");
+    find("beta");
+    expect(await screen.findByRole("button", { name: "Open Synthetic beta, id 2" })).toBeTruthy();
+    first.resolve(json(200, page([item(1, "Synthetic alpha")])));
+    await waitFor(() => expect(api.calls).toHaveLength(2));
+    await new Promise((done) => setTimeout(done, 0));
+    expect(screen.queryByRole("button", { name: "Open Synthetic alpha, id 1" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Open Synthetic beta, id 2" })).toBeTruthy();
+  });
+
+  it("keeps Find usable and the focus in the panel while a search runs", async () => {
+    const held = deferred<Response>();
+    const { onClose } = renderPanel(() => held.promise);
+    const box = screen.getByLabelText("Scheme name or id");
+    find("Synthetic");
+    expect(await screen.findByText("Finding schemes")).toBeTruthy();
+    const button = screen.getByRole("button", { name: "Find" });
+    expect(button.hasAttribute("disabled")).toBe(false);
+    button.focus();
+    expect(document.activeElement).toBe(button);
+    fireEvent.keyDown(box, { key: "Escape" });
+    expect(onClose).toHaveBeenCalledTimes(1);
+    held.resolve(json(200, page([])));
+  });
+
+  it("calls onSessionEnded and leaves Finding schemes when the session ends", async () => {
+    const { onSessionEnded } = renderPanel(() => json(401, {}));
+    find("Synthetic");
+    await waitFor(() => expect(onSessionEnded).toHaveBeenCalledTimes(1));
+    expect(screen.queryByText("Finding schemes")).toBeNull();
+  });
+
   it("closes with the Close button and with Escape", () => {
     const { onClose } = renderPanel(() => json(200, page([])));
     fireEvent.click(screen.getByRole("button", { name: "Close" }));
@@ -131,6 +194,7 @@ describe("FindScheme", () => {
 });
 
 describe("Open or find in the subject bar", () => {
+  // The table key is the route without the query. A handler reads the query from the parsed URL.
   function routes(extra: Record<string, FetchHandler> = {}) {
     const table: Record<string, FetchHandler> = {
       [SESSION_URL]: () => json(200, { environment: "dev", accessGroup: "Administrators", userId: 42 }),
@@ -138,13 +202,25 @@ describe("Open or find in the subject bar", () => {
       ...extra,
     };
     return fakeFetch((url, init) => {
-      const handler = table[url];
+      const parsed = new URL(url, "https://assist.invalid");
+      const key = url.startsWith("/") ? parsed.pathname : parsed.origin + parsed.pathname;
+      const handler = table[key];
       return handler ? handler(url, init) : json(404, { error: "not_found" });
     });
   }
 
+  // The schemes list route. It answers only a search for the given text with Size=100.
+  function schemesRoute(search: string, items: unknown[]): Record<string, FetchHandler> {
+    return {
+      [`${DEV}/schemes/`]: (url) => {
+        const query = new URL(url).searchParams;
+        return query.get("Search") === search && query.get("Size") === "100" ? json(200, page(items)) : json(400, {});
+      },
+    };
+  }
+
   it("opens the panel, finds a scheme, and closes the panel on a choice", async () => {
-    const api = routes({ [`${DEV}/schemes/?Search=Synthetic&Size=100`]: () => json(200, page([item(55, "Synthetic cargo")])) });
+    const api = routes(schemesRoute("Synthetic", [item(55, "Synthetic cargo")]));
     render(<App fetch={api.fetch} page={PAGE} />);
     await screen.findByText("Test Person");
     const open = screen.getByRole("button", { name: "Open or find" });
@@ -173,8 +249,18 @@ describe("Open or find in the subject bar", () => {
     expect(open.getAttribute("aria-expanded")).toBe("false");
   });
 
+  it("shows the ended message when SchemeServe answers 401 in cookie mode", async () => {
+    const api = routes({ [`${DEV}/schemes/`]: () => json(401, {}) });
+    render(<App fetch={api.fetch} page={PAGE} />);
+    await screen.findByText("Test Person");
+    fireEvent.click(screen.getByRole("button", { name: "Open or find" }));
+    find("Synthetic");
+    expect(await screen.findByText(SESSION_ENDED_MESSAGE)).toBeTruthy();
+    expect(screen.queryByLabelText("Scheme name or id")).toBeNull();
+  });
+
   it("writes no scheme data to browser storage", async () => {
-    const api = routes({ [`${DEV}/schemes/?Search=Synthetic&Size=100`]: () => json(200, page([item(56, "Synthetic marine")])) });
+    const api = routes(schemesRoute("Synthetic", [item(56, "Synthetic marine")]));
     render(<App fetch={api.fetch} page={PAGE} />);
     await screen.findByText("Test Person");
     fireEvent.click(screen.getByRole("button", { name: "Open or find" }));
