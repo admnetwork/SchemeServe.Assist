@@ -37,3 +37,29 @@ export function choicesReply(text: string | null): { choices: { message: { conte
 export function platformError(status: number, message = `status ${status}`): Error {
   return Object.assign(new Error(message), { status });
 }
+
+// One tool call in the OpenAI-compatible shape. The arguments are a JSON string in that shape.
+// A test can give an object to check that the adapter also reads arguments as an object.
+export type FakeToolCall = { name: string; arguments: string | Record<string, unknown> };
+
+// The OpenAI-compatible chat completion shape with tool calls and no text.
+export function toolCallsReply(calls: FakeToolCall[]): {
+  choices: { message: { content: null; tool_calls: unknown[] } }[];
+} {
+  const toolCalls = calls.map((call, index) => ({
+    id: `call_${index}`,
+    type: "function",
+    function: { name: call.name, arguments: call.arguments },
+  }));
+  return { choices: [{ message: { content: null, tool_calls: toolCalls } }] };
+}
+
+// The traditional Workers AI shape: tool_calls at the top level, arguments as an object.
+export function traditionalToolCallsReply(calls: { name: string; arguments: unknown }[]): { tool_calls: unknown[] } {
+  return { tool_calls: calls.map((call) => ({ name: call.name, arguments: call.arguments })) };
+}
+
+// Add the token usage of the OpenAI-compatible shape to a reply.
+export function withUsage<T extends object>(reply: T, promptTokens: number, completionTokens: number): T & { usage: Record<string, number> } {
+  return { ...reply, usage: { prompt_tokens: promptTokens, completion_tokens: completionTokens, total_tokens: promptTokens + completionTokens } };
+}

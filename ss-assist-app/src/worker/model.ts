@@ -5,12 +5,57 @@
 // - Send no max_tokens, no max_completion_tokens, and no reasoning_effort. The model defaults apply.
 // - Read each reply strictly. A reply with no text is a bad-reply error, never a default.
 // - A ModelError message is a fixed sentence. It never holds platform text or model text.
+//
+// Output methods (rule 3). Sources, read on 2026-11-25:
+// - https://developers.cloudflare.com/workers-ai/models/glm-5.3/ (the input and output schema of GLM 5.3)
+// - https://developers.cloudflare.com/workers-ai/features/function-calling/traditional/
+// - https://developers.cloudflare.com/workers-ai/features/json-mode/
+// - The Base_Ai_Cf_Zai_Org_Glm_5_3 types in @cloudflare/workers-types 5.20261110.1 agree with the model page.
+// The GLM 5.3 schema is OpenAI-compatible:
+// - Input: tools[] of { type: "function", function: { name, description?, parameters?, strict? } },
+//   tool_choice "none" | "auto" | "required" | { type: "function", function: { name } },
+//   response_format { type: "json_schema", json_schema: { name, description?, schema?, strict? } }.
+// - Output: choices[0].message.content (string or null), choices[0].message.tool_calls[] of
+//   { id, type: "function", function: { name, arguments } } with arguments as a JSON string,
+//   and usage { prompt_tokens, completion_tokens, total_tokens }.
+// The main source is the sync-output.json schema of the model page. In it,
+// choices[].message.tool_calls[].function.arguments is a JSON string, and the value of
+// response_format is choices[].message.content. The reader expects these shapes first.
+// Two other pages give other shapes. The reader accepts them only as a fallback:
+// - The traditional function calling page shows tool_calls at the top level with arguments as an object.
+// - The JSON Mode page shows { response: <object> }. It does not list GLM 5.3.
+// The JSON Mode page also gives response_format.json_schema as the bare schema. The adapter sends
+// { name, schema, strict? } instead, because the GLM 5.3 input schema gives json_schema that form.
+// The JSON Mode page says that the platform error "JSON Mode couldn't be met" can occur. It maps to bad-reply.
+// strict is sent only when the caller sets it. Unset means the platform default, false.
 
 export type ChatMessage = { role: "system" | "user" | "assistant"; content: string };
 
-export type ModelRequest = { task: string; messages: ChatMessage[] };
+export type JsonSchema = Record<string, unknown>;
 
-export type ModelReply = { text: string; model: string; durationMs: number };
+// How the model gives a structured value:
+// - tools: one function tool with tool_choice "required". The value is the arguments of its one call.
+// - response_format: a json_schema response format. The value is the reply content.
+// - json: no platform feature. The prompt asks for JSON, and code parses the reply text strictly.
+// Each method gives a JSON object. Any other JSON value is a bad-reply error.
+export type ModelOutput =
+  | { method: "tools"; name: string; schema: JsonSchema; strict?: boolean }
+  | { method: "response_format"; name: string; schema: JsonSchema; strict?: boolean }
+  | { method: "json" };
+
+export type ModelRequest = { task: string; messages: ChatMessage[]; output?: ModelOutput };
+
+// text is the reply text. For the tools method, it is the tool call arguments as JSON text.
+// value is the parsed structured value. It is present only when the request has an output.
+// promptTokens and completionTokens are present only when the platform gives them.
+export type ModelReply = {
+  text: string;
+  value?: unknown;
+  model: string;
+  durationMs: number;
+  promptTokens?: number;
+  completionTokens?: number;
+};
 
 export interface Model {
   run(request: ModelRequest): Promise<ModelReply>;
@@ -45,17 +90,135 @@ function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+// The message of the first choice in the OpenAI-compatible shape, or undefined.
+function firstMessage(reply: Record<string, unknown>): Record<string, unknown> | undefined {
+  if (!Array.isArray(reply.choices)) return undefined;
+  const first: unknown = reply.choices[0];
+  const message = isObject(first) ? first.message : undefined;
+  return isObject(message) ? message : undefined;
+}
+
 // Workers AI chat models return { response } or the OpenAI-compatible { choices: [{ message: { content } }] }.
 // Return the text, or null for any other shape or for empty text.
 function replyText(reply: unknown): string | null {
   if (!isObject(reply)) return null;
   let text: unknown = reply.response;
-  if (text == null && Array.isArray(reply.choices)) {
-    const first: unknown = reply.choices[0];
-    const message = isObject(first) ? first.message : undefined;
-    text = isObject(message) ? message.content : undefined;
-  }
+  if (text == null) text = firstMessage(reply)?.content;
   return typeof text === "string" && text.trim() !== "" ? text : null;
+}
+
+// Parse JSON text strictly. No code fence and no other text is removed.
+// Return undefined when the text is not JSON.
+function parseJson(text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return undefined;
+  }
+}
+
+type Structured = { text: string; value: unknown };
+
+// A reply with choices[0].finish_reason other than "stop" or "tool_calls" is cut or filtered.
+// A missing finish_reason is allowed, because the fallback shapes have none.
+function finishedNormally(reply: unknown): boolean {
+  if (!isObject(reply) || !Array.isArray(reply.choices)) return true;
+  const first: unknown = reply.choices[0];
+  if (!isObject(first) || first.finish_reason === undefined) return true;
+  return first.finish_reason === "stop" || first.finish_reason === "tool_calls";
+}
+
+// The tools method. The reply must hold exactly one call, to the named function tool,
+// with arguments that are a JSON object. The arguments can be a JSON string or an object.
+function readToolCall(reply: unknown, name: string): Structured | null {
+  if (!isObject(reply)) return null;
+  const calls: unknown = firstMessage(reply)?.tool_calls ?? reply.tool_calls;
+  if (!Array.isArray(calls) || calls.length !== 1) return null;
+  const call: unknown = calls[0];
+  if (!isObject(call)) return null;
+  // The OpenAI-compatible call is { type: "function", function: { name, arguments } }.
+  // The traditional call is { name, arguments }.
+  let target: unknown = call;
+  if (call.type !== undefined || call.function !== undefined) {
+    if (call.type !== "function") return null;
+    target = call.function;
+  }
+  if (!isObject(target) || target.name !== name) return null;
+  const args = target.arguments;
+  if (typeof args === "string") {
+    const value = parseJson(args);
+    return isObject(value) ? { text: args, value } : null;
+  }
+  return isObject(args) ? { text: JSON.stringify(args), value: args } : null;
+}
+
+// The response_format method. The value is response as an object, or a strict parse of the reply text
+// that gives a JSON object.
+function readResponseFormat(reply: unknown): Structured | null {
+  if (isObject(reply) && isObject(reply.response)) {
+    return { text: JSON.stringify(reply.response), value: reply.response };
+  }
+  return readJsonText(reply);
+}
+
+// The json method. The value is a strict parse of the reply text, and it must be a JSON object.
+function readJsonText(reply: unknown): Structured | null {
+  const text = replyText(reply);
+  if (text === null) return null;
+  const value = parseJson(text);
+  return isObject(value) ? { text, value } : null;
+}
+
+function strictField(strict: boolean | undefined): { strict?: boolean } {
+  return strict === undefined ? {} : { strict };
+}
+
+// The inputs for env.AI. With no output, the inputs are only the messages.
+function requestInputs(messages: ChatMessage[], output: ModelOutput | undefined): Record<string, unknown> {
+  switch (output?.method) {
+    case "tools":
+      // parallel_tool_calls defaults to true. false asks for one call, which is what the reader requires.
+      return {
+        messages,
+        tools: [{ type: "function", function: { name: output.name, parameters: output.schema, ...strictField(output.strict) } }],
+        tool_choice: "required",
+        parallel_tool_calls: false,
+      };
+    case "response_format":
+      return {
+        messages,
+        response_format: { type: "json_schema", json_schema: { name: output.name, schema: output.schema, ...strictField(output.strict) } },
+      };
+    default:
+      return { messages };
+  }
+}
+
+function readReply(reply: unknown, output: ModelOutput | undefined): { text: string; value?: unknown } | null {
+  if (!finishedNormally(reply)) return null;
+  switch (output?.method) {
+    case "tools":
+      return readToolCall(reply, output.name);
+    case "response_format":
+      return readResponseFormat(reply);
+    case "json":
+      return readJsonText(reply);
+    default: {
+      const text = replyText(reply);
+      return text === null ? null : { text };
+    }
+  }
+}
+
+// The token usage of the OpenAI-compatible shape. Each count is present only when it is a whole number.
+function readUsage(reply: unknown): { promptTokens?: number; completionTokens?: number } {
+  const usage = isObject(reply) ? reply.usage : undefined;
+  if (!isObject(usage)) return {};
+  const count = (value: unknown): value is number => typeof value === "number" && Number.isInteger(value) && value >= 0;
+  return {
+    ...(count(usage.prompt_tokens) ? { promptTokens: usage.prompt_tokens } : {}),
+    ...(count(usage.completion_tokens) ? { completionTokens: usage.completion_tokens } : {}),
+  };
 }
 
 // Map a thrown platform error to a kind. Read only the status and the error text. Keep neither.
@@ -66,6 +229,7 @@ function errorKind(error: unknown): ModelErrorKind {
   const status = typeof record.status === "number" ? record.status : undefined;
   const name = typeof record.name === "string" ? record.name : "";
   const message = typeof record.message === "string" ? record.message : "";
+  if (/JSON Mode couldn'?t be met/i.test(message)) return "bad-reply";
   if (status === 429 || /\b(?:429|3040)\b|too many requests|rate limit|capacity/i.test(message)) return "rate-limited";
   if (status === 502 || status === 503 || status === 504) return "unavailable";
   if (name === "TimeoutError" || name === "AbortError" || /\b(?:502|503|504)\b|timed? ?out|unavailable/i.test(message)) return "unavailable";
@@ -74,7 +238,7 @@ function errorKind(error: unknown): ModelErrorKind {
 
 export function workersAiModel(env: ModelEnv, clock: () => number = Date.now): Model {
   return {
-    async run({ messages }: ModelRequest): Promise<ModelReply> {
+    async run({ messages, output }: ModelRequest): Promise<ModelReply> {
       const ai = env.AI;
       if (ai === undefined) throw new ModelError("no-binding");
       const model = env.AI_MODEL;
@@ -83,16 +247,16 @@ export function workersAiModel(env: ModelEnv, clock: () => number = Date.now): M
       const started = clock();
       let reply: unknown;
       try {
-        // Only messages. No output cap and no reasoning cap.
-        reply = await ai.run(model, { messages });
+        // No output cap and no reasoning cap, for each output method.
+        reply = await ai.run(model, requestInputs(messages, output));
       } catch (error) {
         throw new ModelError(errorKind(error));
       }
       const durationMs = Math.max(0, Math.round(clock() - started));
 
-      const text = replyText(reply);
-      if (text === null) throw new ModelError("bad-reply");
-      return { text, model, durationMs };
+      const read = readReply(reply, output);
+      if (read === null) throw new ModelError("bad-reply");
+      return { ...read, model, durationMs, ...readUsage(reply) };
     },
   };
 }
