@@ -138,7 +138,7 @@ describe("cookie mode", () => {
     expect(screen.getByRole("button", { name: "History, 0 proposals" }).hasAttribute("disabled")).toBe(true);
     expect(screen.getByText("Subject")).toBeTruthy();
     expect(screen.getByText("No subject yet")).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Open or find" }).hasAttribute("disabled")).toBe(true);
+    expect(screen.getByRole("button", { name: "Open or find" }).hasAttribute("disabled")).toBe(false);
     expect(screen.queryByRole("button", { name: "Sign out" })).toBeNull();
     const self = api.calls.find((call) => call.url === `${DEV}/users/self`)!;
     expect(header(self.init, "authorization")).toMatch(/^Bearer /);
