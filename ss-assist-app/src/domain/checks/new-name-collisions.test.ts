@@ -74,4 +74,17 @@ describe("newNameCollisions", () => {
       { name: "Alpha", pass: "serializer", existing: "Alpha", kind: "question" },
     ]);
   });
+
+  it("refuses a name of the calculation page that the serializer adds when the set has no calculation page", () => {
+    const set = setWithPages([question("Alpha")]);
+    expect(refused(set, "TotalPremium", "Money")).toEqual([
+      { name: "TotalPremium", pass: "serializer", existing: "TotalPremium", kind: "question" },
+    ]);
+  });
+
+  it("accepts a name of the calculation page when the set has a calculation page without that name", () => {
+    const set = setWithPages([question("Alpha")]);
+    const withPage = { ...set, questionPages: [...set.questionPages, { ...set.questionPages[0], questionPageId: "PageCalculation", questions: [] }] };
+    expect(refused(withPage, "TotalPremium", "Money")).toEqual([]);
+  });
 });

@@ -152,6 +152,23 @@ describe("checkOneChange", () => {
     expect(problems(add({ formName }))).toEqual([{ kind: "name-refused", formName }]);
   });
 
+  it.each([
+    ["a space", "Gamma Name"],
+    ["a tab", "Gamma\tName"],
+    ["a no-break space", "Gamma\u00A0Name"],
+  ])("finds a new form name with whitespace: %s", (_name, formName) => {
+    expect(problems(add({ formName }))).toEqual([{ kind: "name-has-whitespace", formName }]);
+  });
+
+  it("finds a new form name that Core reserves, with a case-sensitive match", () => {
+    expect(problems(add({ formName: "PolicyReference" }))).toEqual([{ kind: "name-reserved", formName: "PolicyReference" }]);
+    expect(problems(add({ formName: "policyreference" }))).toEqual([]);
+  });
+
+  it("finds a new form name that equals a name of the calculation page that Core adds", () => {
+    expect(problems(add({ formName: "IPT" }))).toEqual([{ kind: "name-refused", formName: "IPT" }]);
+  });
+
   it("finds a new composite question whose generated name exists", () => {
     const target = setWithPages([question("Alpha"), question("Site_Postcode")]);
     expect(problems(add({ formName: "Site", controlType: "Address" }), target)).toEqual([{ kind: "name-refused", formName: "Site" }]);
