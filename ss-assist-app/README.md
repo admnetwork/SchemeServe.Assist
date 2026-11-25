@@ -44,16 +44,18 @@ E1 measures one change to a question set on GLM 5.3. Spec: `docs/specs/doing/sli
 2. Start the local eval Worker in one terminal: `npm run eval:worker`. This runs `wrangler dev --config eval/wrangler.toml --remote --port 8790`. `--remote` needs a Cloudflare login (`npx wrangler login`). If the login has more than one account, set `CLOUDFLARE_ACCOUNT_ID` to the sandpit account. Each call uses the shared rate limit of the account and costs money.
 3. Start the run in a second terminal: `npm run eval:e1`.
 
-The run sends each of the 30 cases for each of five configurations: `tools:strict-off`, `tools:strict-on`, `response_format:strict-off`, `response_format:strict-on`, and `json`. The runner waits at least 3 s between calls, so 150 calls take about 8 minutes, plus the model time. A 429 adds a wait of 15 s, 30 s, 60 s, or 120 s before each retry.
+The run sends each of the 30 cases for each of five configurations: `tools:strict-off`, `tools:strict-on`, `response_format:strict-off`, `response_format:strict-on`, and `json`. The `strict-off` configurations send `strict: false`. For `response_format`, the GLM 5.3 input schema gives no default for `strict`, so `response_format:strict-off` may differ from the platform default. The runner waits at least 3 s between calls, so 150 calls take about 8 minutes, plus the model time. A 429 adds a wait of 15 s, 30 s, 60 s, or 120 s before each retry.
 
-Options, after `--`: `--methods json,tools:strict-on` (or a bare method name), `--interval-ms 4000` (3000 or more), `--out <folder>`, `--base <url on localhost>`. For example: `npm run eval:e1 -- --methods json`.
+Options, after `--`: `--methods json,tools:strict-on` (or a bare method name), `--interval-ms 4000` (3000 or more), `--max-setup-errors 5` (default 3), `--out <folder>`, `--base <url on localhost>`. For example: `npm run eval:e1 -- --methods json`.
 
 The results go to `inputs/eval-runs/<YYYY-MM-DD>/` in the repo root:
 
-- `e1.jsonl`: one line for each call result, with the model id, the method, the strict setting, the prompt hash, the duration, the tokens in and out, the 429 count, and the reply value or the error kind.
+- `e1.jsonl`: one line for each call result, with the model id, the method, the strict setting, the prompt hash, the duration of the final call and of each attempt, the tokens in and out, the 429 count, and the reply value or the error kind.
 - `summary.json`: for each configuration, the four measures with both denominators, the mean and p95 duration, the token totals, the 429 count, and the error counts.
 
-Git ignores `inputs/`. Never commit a results file. If a run stops, start `npm run eval:e1` again with the same folder. It skips each case and configuration that `e1.jsonl` holds, and it tries a final 429 again. The eval Worker has no route and no deploy environment. Do not deploy it.
+Only a reply value or a `bad-reply` is a model result. `rate-limited`, `unavailable`, `failed`, and `no-binding` are setup or platform errors. The runner records them, and it stops after 3 of them in a row, for example when the login has expired. `summary.json` scores a configuration only when each case has a model result.
+
+Git ignores `inputs/`. Never commit a results file. If a run stops, start `npm run eval:e1` again with the same folder. It skips each case and configuration that has a model result in `e1.jsonl`, and it calls the others again. Before the first call, it checks that the file has the prompt hash of `eval/prompt.ts`. The eval Worker has no route and no deploy environment. Do not deploy it.
 
 ## Deploy by copy
 

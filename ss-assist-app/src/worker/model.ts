@@ -27,7 +27,8 @@
 // The JSON Mode page also gives response_format.json_schema as the bare schema. The adapter sends
 // { name, schema, strict? } instead, because the GLM 5.3 input schema gives json_schema that form.
 // The JSON Mode page says that the platform error "JSON Mode couldn't be met" can occur. It maps to bad-reply.
-// strict is sent only when the caller sets it. Unset means the platform default, false.
+// strict is sent only when the caller sets it. The GLM 5.3 input schema (sync-input.json of the model page) gives
+// tools[].function.strict the default false. It gives no default for response_format.json_schema.strict.
 
 export type ChatMessage = { role: "system" | "user" | "assistant"; content: string };
 

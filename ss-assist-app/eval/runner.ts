@@ -5,7 +5,10 @@
 // - It waits at least intervalMs between the starts of two calls, so it stays under 20 calls a minute.
 // - On a 429 it waits with backoff and tries again, up to maxRetries times. The line records each 429.
 // - It appends one JSON line for each result as the result arrives.
-// - On a resume it skips each pair that has a line, unless that line is a final rate-limited error.
+// - Only a value or a bad-reply is a model result. rate-limited, unavailable, failed, and no-binding are setup or
+//   platform errors. The line records them, but the pair is not done, so a resume calls it again.
+// - It stops after maxSetupErrors setup errors in a row, for example when the login has expired.
+// - Before the first call it compares the prompt hash of eval/prompt.ts with the hash of the lines in the file.
 // - It stops when the eval Worker refuses a request or does not answer. The file keeps the lines so far.
 // Progress text holds counts only. It never holds request text or a reply.
 
@@ -17,6 +20,8 @@ import casesJson from "./e1/cases.json";
 import setJson from "./e1/question-set.json";
 import { scoreRun, type CaseScore, type E1Case, type E1Reply, type E1Totals } from "./e1/score";
 import type { E1CallResult, E1Method } from "./worker";
+
+export { e1PromptHash } from "./prompt";
 
 export type Configuration = { key: string; method: E1Method; strict?: boolean };
 
@@ -31,9 +36,11 @@ export const CONFIGURATIONS: readonly Configuration[] = [
 
 export const DEFAULT_BASE_URL = "http://localhost:8790";
 export const MIN_INTERVAL_MS = 3000;
+export const DEFAULT_MAX_SETUP_ERRORS = 3;
 
 // One line of the results file: the record of the eval Worker, the configuration, the number of 429 answers
-// before the result, and the number of calls for the pair.
+// before the result, the number of calls for the pair, and the duration that the eval Worker gave for each call.
+// durationMs is the duration of the final call.
 export type E1Line = Omit<E1CallResult, "promptHash" | "durationMs" | "model"> & {
   configuration: string;
   model: string | null;
@@ -41,6 +48,7 @@ export type E1Line = Omit<E1CallResult, "promptHash" | "durationMs" | "model"> &
   durationMs: number | null;
   rateLimited: number;
   attempts: number;
+  attemptDurationsMs: number[];
 };
 
 export type RunOptions = {
@@ -55,7 +63,11 @@ export type RunOptions = {
   // Append one line of text, with its final newline, to the results file.
   append: (text: string) => void | Promise<void>;
   progress: (text: string) => void;
+  // The prompt hash of eval/prompt.ts (e1PromptHash). Each line in the file and each answer must have it.
+  promptHash: string;
   intervalMs?: number;
+  // The number of setup errors in a row after which the run stops.
+  maxSetupErrors?: number;
   maxRetries?: number;
   backoffMs?: number;
 };
@@ -70,9 +82,14 @@ function pairKey(configuration: string, caseId: string): string {
   return `${configuration}\u0000${caseId}`;
 }
 
-// A pair is done when it has a line that is not a final rate-limited error.
+// A model result is a value or a bad-reply. Any other error is a setup or platform error, not a result of the model.
+export function isModelResult(line: { error?: ModelErrorKind }): boolean {
+  return line.error === undefined || line.error === "bad-reply";
+}
+
+// A pair is done when it has a line with a model result.
 function donePairs(lines: readonly E1Line[]): Set<string> {
-  return new Set(lines.filter((line) => line.error !== "rate-limited").map((line) => pairKey(line.configuration, line.caseId)));
+  return new Set(lines.filter(isModelResult).map((line) => pairKey(line.configuration, line.caseId)));
 }
 
 // Read the body of an eval Worker answer for the pair, or throw with fixed text.
@@ -89,11 +106,15 @@ export async function runE1(options: RunOptions): Promise<E1Line[]> {
   const intervalMs = Math.max(options.intervalMs ?? MIN_INTERVAL_MS, MIN_INTERVAL_MS);
   const maxRetries = options.maxRetries ?? 4;
   const backoffMs = options.backoffMs ?? 15_000;
+  const maxSetupErrors = options.maxSetupErrors ?? DEFAULT_MAX_SETUP_ERRORS;
   const url = `${options.baseUrl.replace(/\/+$/, "")}/e1`;
   const lines = [...options.existing];
   const done = donePairs(lines);
-  const hashes = new Set(lines.map((line) => line.promptHash).filter((hash): hash is string => hash !== null));
+  if (lines.some((line) => line.promptHash !== options.promptHash)) {
+    throw new Error("The results file holds lines of another prompt hash. Use a new output folder.");
+  }
   let lastStart: number | undefined;
+  let setupErrors = 0;
 
   const pace = async () => {
     if (lastStart !== undefined) {
@@ -120,6 +141,7 @@ export async function runE1(options: RunOptions): Promise<E1Line[]> {
       const body = { caseId: c.id, method: config.method, ...(config.strict === undefined ? {} : { strict: config.strict }) };
       let rateLimited = 0;
       let attempts = 0;
+      const attemptDurationsMs: number[] = [];
       let result: E1CallResult;
       for (;;) {
         await pace();
@@ -130,6 +152,10 @@ export async function runE1(options: RunOptions): Promise<E1Line[]> {
           throw new Error(`The eval Worker answered ${response.status}. The run stops.`);
         }
         result = readResult(parsed, c.id, config.method, response.status);
+        if (result.promptHash !== options.promptHash) {
+          throw new Error("The eval Worker gives another prompt hash than eval/prompt.ts. Restart npm run eval:worker.");
+        }
+        attemptDurationsMs.push(result.durationMs);
         if (result.error !== "rate-limited") break;
         rateLimited += 1;
         if (rateLimited > maxRetries) break;
@@ -137,15 +163,23 @@ export async function runE1(options: RunOptions): Promise<E1Line[]> {
         options.progress(`e1 ${config.key}: 429, retry ${rateLimited} of ${maxRetries} in ${Math.round(wait / 1000)} s`);
         await options.sleep(wait);
       }
-      if (hashes.size > 0 && !hashes.has(result.promptHash)) {
-        throw new Error("The results file holds lines of another prompt hash. Use a new output folder.");
-      }
-      hashes.add(result.promptHash);
-      const line: E1Line = { ...result, configuration: config.key, rateLimited, attempts };
+      const line: E1Line = { ...result, configuration: config.key, rateLimited, attempts, attemptDurationsMs };
       await options.append(`${JSON.stringify(line)}\n`);
       lines.push(line);
-      if (result.error !== "rate-limited") count += 1;
-      options.progress(`e1 ${config.key}: ${count}/${total}`);
+      if (isModelResult(line)) {
+        setupErrors = 0;
+        count += 1;
+        options.progress(`e1 ${config.key}: ${count}/${total}`);
+        continue;
+      }
+      setupErrors += 1;
+      options.progress(`e1 ${config.key}: ${count}/${total}, ${result.error ?? "failed"} error`);
+      if (setupErrors >= maxSetupErrors) {
+        const errors = setupErrors === 1 ? "1 error" : `${setupErrors} errors`;
+        throw new Error(
+          `The run stops after ${errors} in a row of kind ${result.error ?? "failed"}. Check the eval Worker and the Cloudflare login, then run again to resume.`,
+        );
+      }
     }
   }
   return lines;
@@ -176,17 +210,18 @@ export type ConfigurationSummary = {
   strict: boolean | null;
   models: string[];
   promptHashes: string[];
-  // The number of cases with a final line, and the number with none.
+  // The number of cases with a model result, and the number with none. complete is true when no case is missing.
   results: number;
   missing: number;
   complete: boolean;
-  // The scores of scoreRun. They are null until each case has a final line.
+  // The scores of scoreRun. They are null until each case has a model result.
   totals: E1Totals | null;
   scores: CaseScore[] | null;
   durationMs: DurationSummary;
   tokens: { prompt: number; completion: number; callsWithUsage: number };
   // Each 429 answer of each line, the superseded lines included.
   rateLimited429: number;
+  // The error kinds of the last line of each case. A setup error here means that the case is missing.
   errors: Partial<Record<ModelErrorKind, number>>;
 };
 
@@ -215,12 +250,13 @@ function replyOf(line: E1Line): E1Reply {
 function summarizeConfiguration(all: readonly E1Line[], config: Configuration, cases: readonly E1Case[], set: QuestionSet, nameIndex: NameIndex): ConfigurationSummary {
   const ids = new Set(cases.map((c) => c.id));
   const own = all.filter((line) => line.configuration === config.key && ids.has(line.caseId));
-  // The last line of each case is its final result.
-  const finals = new Map<string, E1Line>();
-  for (const line of own) finals.set(line.caseId, line);
-  const lines = [...finals.values()];
+  // The last line of each case is its final line. Only a final line with a model result is scored.
+  const lastLines = new Map<string, E1Line>();
+  for (const line of own) lastLines.set(line.caseId, line);
   const errors: Partial<Record<ModelErrorKind, number>> = {};
-  for (const { error } of lines) if (error !== undefined) errors[error] = (errors[error] ?? 0) + 1;
+  for (const { error } of lastLines.values()) if (error !== undefined) errors[error] = (errors[error] ?? 0) + 1;
+  const finals = new Map([...lastLines].filter(([, line]) => isModelResult(line)));
+  const lines = [...finals.values()];
   const complete = finals.size === cases.length;
   const run = complete ? scoreRun(cases, new Map(lines.map((line) => [line.caseId, replyOf(line)])), set, nameIndex) : null;
   const usage = lines.filter((line) => line.promptTokens !== undefined || line.completionTokens !== undefined);
@@ -258,7 +294,13 @@ export function loadE1(): { cases: E1Case[]; set: QuestionSet; nameIndex: NameIn
   return { cases: casesJson as E1Case[], set: parsed.set, nameIndex: buildNameIndex(parsed.set) };
 }
 
-export type RunArgs = { baseUrl: string; configurations: readonly Configuration[]; intervalMs: number; outDir: string | undefined };
+export type RunArgs = {
+  baseUrl: string;
+  configurations: readonly Configuration[];
+  intervalMs: number;
+  maxSetupErrors: number;
+  outDir: string | undefined;
+};
 
 const LOOPBACK = new Set(["localhost", "127.0.0.1", "[::1]"]);
 
@@ -274,18 +316,26 @@ function readBase(value: string): string {
   return value.replace(/\/+$/, "");
 }
 
+// The configurations of the names, in the order of the names. A repeated configuration is kept once.
 function readConfigurations(value: string): Configuration[] {
-  return value.split(",").flatMap((name) => {
+  const all = value.split(",").flatMap((name) => {
     const key = name.trim();
     const matches = CONFIGURATIONS.filter((config) => config.key === key || config.method === key);
     if (matches.length === 0) throw new Error(`--methods takes these names: ${CONFIGURATIONS.map((config) => config.key).join(", ")}, tools, response_format.`);
     return matches;
   });
+  return [...new Set(all)];
 }
 
-// Read the command line: --base <url>, --methods <names>, --interval-ms <ms>, --out <folder>.
+// Read the command line: --base <url>, --methods <names>, --interval-ms <ms>, --max-setup-errors <n>, --out <folder>.
 export function parseRunArgs(argv: readonly string[]): RunArgs {
-  const args: RunArgs = { baseUrl: DEFAULT_BASE_URL, configurations: CONFIGURATIONS, intervalMs: MIN_INTERVAL_MS, outDir: undefined };
+  const args: RunArgs = {
+    baseUrl: DEFAULT_BASE_URL,
+    configurations: CONFIGURATIONS,
+    intervalMs: MIN_INTERVAL_MS,
+    maxSetupErrors: DEFAULT_MAX_SETUP_ERRORS,
+    outDir: undefined,
+  };
   for (let index = 0; index < argv.length; index += 2) {
     const flag = argv[index];
     const value = argv[index + 1];
@@ -303,11 +353,17 @@ export function parseRunArgs(argv: readonly string[]): RunArgs {
         args.intervalMs = ms;
         break;
       }
+      case "--max-setup-errors": {
+        const count = Number(value);
+        if (!Number.isInteger(count) || count < 1) throw new Error("--max-setup-errors must be a whole number of 1 or more.");
+        args.maxSetupErrors = count;
+        break;
+      }
       case "--out":
         args.outDir = value;
         break;
       default:
-        throw new Error("Use --base, --methods, --interval-ms, or --out.");
+        throw new Error("Use --base, --methods, --interval-ms, --max-setup-errors, or --out.");
     }
   }
   return args;

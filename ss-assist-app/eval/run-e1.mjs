@@ -6,10 +6,13 @@
 //   --methods <names>    A comma list of tools:strict-off, tools:strict-on, response_format:strict-off,
 //                        response_format:strict-on, json, or a bare method name. Default: all five.
 //   --interval-ms <ms>   The least time between the starts of two calls. Default 3000, which is the least allowed.
+//   --max-setup-errors <n>  Stop after n setup errors in a row (rate-limited, unavailable, failed, no-binding).
+//                        Default 3.
 //   --out <folder>       The output folder. Default inputs/eval-runs/<YYYY-MM-DD>/ in the repo root.
 //
 // The output folder gets e1.jsonl (one line for each result, appended as it arrives) and summary.json.
-// A second run with the same folder resumes: it skips each case and configuration pair that e1.jsonl holds.
+// A second run with the same folder resumes: it skips each case and configuration pair that has a model result
+// (a value or a bad-reply) in e1.jsonl.
 // Git ignores inputs/. Never commit a results file.
 //
 // The core is eval/runner.ts. Node cannot import TypeScript with extensionless imports and JSON imports, so this
@@ -69,7 +72,9 @@ async function main() {
       sleep: (ms) => new Promise((done) => setTimeout(done, ms)),
       append: (text) => appendFileSync(resultsFile, text),
       progress: (text) => console.log(text),
+      promptHash: await runner.e1PromptHash(set),
       intervalMs: args.intervalMs,
+      maxSetupErrors: args.maxSetupErrors,
     });
 
     const summary = runner.summarize(lines, args.configurations, cases, set, nameIndex);

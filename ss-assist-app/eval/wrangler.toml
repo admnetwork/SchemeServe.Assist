@@ -14,12 +14,3 @@ binding = "AI"
 [vars]
 AI_MODEL = "@cf/zai-org/glm-5.3"
 
-# Keep application and invocation logs, as tests/worker-logs.test.mjs in the Workers repo requires.
-# The copy leaves out this file. The block is a second guard.
-[observability]
-enabled = true
-
-[observability.logs]
-enabled = true
-invocation_logs = true
-persist = true

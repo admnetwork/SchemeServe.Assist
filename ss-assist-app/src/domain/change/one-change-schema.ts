@@ -6,6 +6,7 @@ import { CONTROL_TYPES } from "../question-set/control-types";
 // The schema is a little stricter than parseOneChange, so that a strict output mode can use it:
 // - Each object allows no extra field and requires every field.
 // - A new question always has options. A question with no options has an empty list, which parseOneChange accepts.
+// - Each string that parseOneChange needs to be not empty has minLength 1. An option key also has it.
 // The root is an object with one variant for each op. update-question has one variant for each type of value.
 
 const text = { type: "string" } as const;
@@ -36,7 +37,7 @@ export const ONE_CHANGE_SCHEMA = {
   type: "object",
   anyOf: [
     object(
-      { op: { type: "string", enum: ["add-question"] }, page: name, after: { type: ["string", "null"] }, question },
+      { op: { type: "string", enum: ["add-question"] }, page: name, after: { anyOf: [name, { type: "null" }] }, question },
       "Add a new question to a page. after is the form name of the question before it, or null for the start of the page.",
     ),
     object(
