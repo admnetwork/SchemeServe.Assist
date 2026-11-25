@@ -6,14 +6,15 @@ import type { NameEntry, NameIndex } from "../question-set/names";
 // Each match is case-sensitive, as Core's HashSet<string> and List<string> with the default comparer are.
 
 // An entry whose name Core already holds, and the first entry with that name.
-export type Collision = { entry: NameEntry; first: NameEntry };
+// addedByCore is true when the entry is a question of the calculation page that the serializer adds.
+export type Collision = { entry: NameEntry; first: NameEntry; addedByCore: boolean };
 
-function collisions(entries: readonly NameEntry[]): Collision[] {
+function collisions(entries: readonly NameEntry[], added: ReadonlySet<NameEntry> = new Set()): Collision[] {
   const seen = new Map<string, NameEntry>();
   const found: Collision[] = [];
   for (const entry of entries) {
     const first = seen.get(entry.name);
-    if (first) found.push({ entry, first });
+    if (first) found.push({ entry, first, addedByCore: added.has(entry) });
     else seen.set(entry.name, entry);
   }
   return found;
@@ -28,8 +29,11 @@ export function saveCheckCollisions(index: NameIndex): Collision[] {
 
 // The duplicates that the serializer finds when it writes the template. One List holds each question name and the
 // column names of every question with columns, of any type. Generated names are not in it. SER:954-957, :1094-1105.
+// The list also holds the names of the calculation page that the serializer adds, after the names of the set.
+// SER:917-936. The index holds these names in addedByCore.
 export function serializerCollisions(index: NameIndex): Collision[] {
-  return collisions(index.entries.filter((entry) => entry.kind !== "composite"));
+  const added = index.addedByCore;
+  return collisions([...index.entries.filter((entry) => entry.kind !== "composite"), ...added], new Set(added));
 }
 
 // The place of an entry for a finding message. The numbers start at 1.

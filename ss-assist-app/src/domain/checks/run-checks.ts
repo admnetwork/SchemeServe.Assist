@@ -1,11 +1,19 @@
 import type { Issue } from "../proposal";
 import { compositeSuffixConflict } from "./fail/composite-suffix-conflict";
+import { formNameWhitespace } from "./fail/form-name-whitespace";
 import { mainRiskGroup } from "./fail/main-risk-group";
+import { reservedFormName } from "./fail/reserved-form-name";
 import { uniqueFormName } from "./fail/unique-form-name";
 import { notEvaluated, type Check, type CheckInput, type CheckOutcome, type CheckResult } from "./types";
 
 // Every check, in the order of the check list. Later tasks add their checks here.
-export const ALL_CHECKS: readonly Check[] = [mainRiskGroup, uniqueFormName, compositeSuffixConflict];
+export const ALL_CHECKS: readonly Check[] = [
+  mainRiskGroup,
+  uniqueFormName,
+  compositeSuffixConflict,
+  reservedFormName,
+  formNameWhitespace,
+];
 
 // Fixed text. The reason never holds the error message, because it can hold values from the set.
 const THREW = "The check stopped with an error, so Assist shows no result for it.";

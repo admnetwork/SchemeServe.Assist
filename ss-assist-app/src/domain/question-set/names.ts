@@ -1,3 +1,4 @@
+import { CALCULATION_PAGE_ID, CALCULATION_PAGE_NAMES } from "./calculation-page";
 import { compositeSuffixes, isMultiRow } from "./control-types";
 import type { QuestionSet } from "./types";
 
@@ -32,6 +33,10 @@ export type NameIndex = {
   entries: readonly NameEntry[];
   // The entries for each name, in the same order.
   byName: ReadonlyMap<string, readonly NameEntry[]>;
+  // The question entries of the calculation page that Core's serializer adds after the last page, when no page has
+  // the id PageCalculation (QSA/BLL/QuestionSetSerializerService.cs:924-936). Empty when a page has that id.
+  // Only the serializer's duplicate test reads these names, so they are not in entries or byName.
+  addedByCore: readonly NameEntry[];
 };
 
 // List every question name, every "<question>_<column>" name, and every generated name.
@@ -72,7 +77,24 @@ export function buildNameIndex(set: QuestionSet): NameIndex {
     if (list) list.push(entry);
     else byName.set(entry.name, [entry]);
   }
-  return { entries, byName };
+  return { entries, byName, addedByCore: addedCalculationEntries(set) };
+}
+
+// The entries of the calculation page that the serializer adds, in Core's order. See NameIndex.addedByCore.
+function addedCalculationEntries(set: QuestionSet): NameEntry[] {
+  if (set.questionPages.some((page) => page.questionPageId === CALCULATION_PAGE_ID)) return [];
+  const pageIndex = set.questionPages.length;
+  return CALCULATION_PAGE_NAMES.map((name, questionIndex) => ({
+    name,
+    kind: "question",
+    pageId: CALCULATION_PAGE_ID,
+    pageIndex,
+    questionIndex,
+    columnIndex: null,
+    owner: null,
+    suffix: null,
+    multiRow: false,
+  }));
 }
 
 // The form names of a set: each question form name and each "<question>_<column>" name, for every question type.

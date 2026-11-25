@@ -18,7 +18,7 @@ describe("unique-form-name", () => {
     expect(uniqueFormName.id).toBe("unique-form-name");
     expect(uniqueFormName.level).toBe("fail");
     expect(uniqueFormName.source).toBe(
-      "SchemeServe.QuestionSetsApi/BLL/QuestionSetsService.cs:383-395, :427-437; SchemeServe.QuestionSetsApi/BLL/QuestionSetSerializerService.cs:954-957, :1099-1102",
+      "SchemeServe.QuestionSetsApi/BLL/QuestionSetsService.cs:383-395, :427-437; SchemeServe.QuestionSetsApi/BLL/QuestionSetSerializerService.cs:924-936, :954-957, :1099-1102; SchemeServe.QuestionSetsApi/Models/QuestionSets/QuestionPage.cs:42-166",
     );
   });
 
@@ -83,5 +83,40 @@ describe("unique-form-name", () => {
   it("gives one finding for a second question with the name of a composite question, and none for its generated names", () => {
     const set = setWithPages([question("Home", "Address"), question("Home", "Address")]);
     expect(targets(set)).toEqual(["Home"]);
+  });
+
+  it("fails for a question with the name of a question that Core adds on the calculation page", () => {
+    const set = setWithPages([question("Alpha")], [question("IPT")]);
+    expect(uniqueFormName.run(input(set))).toEqual({
+      state: "failed",
+      findings: [
+        {
+          target: "IPT",
+          message:
+            'The question "IPT" that Core adds on the page "PageCalculation", because the set has no page with that id, has the same name as the question at page 2, question 1.',
+        },
+      ],
+    });
+  });
+
+  it("fails for each of the nine names of the calculation page", () => {
+    const names = ["BasicPremiumTotal", "PackageDiscount", "TotalPremiumNet", "IPT", "PolicyFee", "TotalPremium", "CommissionFromInsurer", "Commission", "DueFromBroker"];
+    expect(targets(setWithPages(names.map((name) => question(name))))).toEqual(names);
+  });
+
+  it("passes for a calculation-page name in another case, because Core's match is case-sensitive", () => {
+    expect(uniqueFormName.run(input(setWithPages([question("ipt")])))).toEqual({ state: "passed", findings: [] });
+  });
+
+  it("passes for a calculation-page name when the set has the page PageCalculation, because Core then adds no page", () => {
+    const set = setWithPages([question("Alpha")], [question("IPT")]);
+    set.questionPages[1] = { ...set.questionPages[1], questionPageId: "PageCalculation" };
+    expect(uniqueFormName.run(input(set))).toEqual({ state: "passed", findings: [] });
+  });
+
+  it("matches the page id PageCalculation with case, as Core does", () => {
+    const set = setWithPages([question("IPT")]);
+    set.questionPages[0] = { ...set.questionPages[0], questionPageId: "pagecalculation" };
+    expect(targets(set)).toEqual(["IPT"]);
   });
 });

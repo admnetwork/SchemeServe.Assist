@@ -70,6 +70,31 @@ describe("buildNameIndex", () => {
   });
 });
 
+describe("buildNameIndex, addedByCore", () => {
+  it("lists the nine calculation-page names after the last page when no page has the id PageCalculation", () => {
+    const index = buildNameIndex(setWithPages([question("Alpha")], [question("Beta")]));
+    expect(index.addedByCore.map(brief)).toEqual([
+      ["BasicPremiumTotal", "question", 2, 0, null],
+      ["PackageDiscount", "question", 2, 1, null],
+      ["TotalPremiumNet", "question", 2, 2, null],
+      ["IPT", "question", 2, 3, null],
+      ["PolicyFee", "question", 2, 4, null],
+      ["TotalPremium", "question", 2, 5, null],
+      ["CommissionFromInsurer", "question", 2, 6, null],
+      ["Commission", "question", 2, 7, null],
+      ["DueFromBroker", "question", 2, 8, null],
+    ]);
+    expect(index.addedByCore.every((entry) => entry.pageId === "PageCalculation" && !entry.multiRow)).toBe(true);
+  });
+
+  it("lists no added name when a page has the id PageCalculation, and keeps the added names out of entries and byName", () => {
+    expect(buildNameIndex(validSet()).addedByCore).toEqual([]);
+    const index = buildNameIndex(setWithPages([question("Alpha")]));
+    expect(index.entries.map((entry) => entry.name)).toEqual(["Alpha"]);
+    expect(index.byName.get("IPT")).toBeUndefined();
+  });
+});
+
 describe("formNames", () => {
   it("gives each question name and each <question>_<column> name, without generated names", () => {
     const set = setWithPages([question("Contact", "Client.Email"), question("OldTable", "Table", [column("Office")]), question("Grid", "TableControl", [column("Row")])]);
