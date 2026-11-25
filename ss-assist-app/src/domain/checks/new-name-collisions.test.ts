@@ -65,4 +65,13 @@ describe("newNameCollisions", () => {
       { name: "Grid_Row", pass: "serializer", existing: "Grid_Row", kind: "column" },
     ]);
   });
+
+  it("checks a new TableControl name like any other question name, because it has no generated names", () => {
+    const set = setWithPages([question("Alpha"), question("Grid", "TableControl", [column("Row")])]);
+    expect(refused(set, "Rows", "TableControl")).toEqual([]);
+    expect(refused(set, "Alpha", "TableControl")).toEqual([
+      { name: "Alpha", pass: "save-check", existing: "Alpha", kind: "question" },
+      { name: "Alpha", pass: "serializer", existing: "Alpha", kind: "question" },
+    ]);
+  });
 });

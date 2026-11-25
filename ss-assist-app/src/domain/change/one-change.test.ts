@@ -165,6 +165,24 @@ describe("checkOneChange", () => {
     expect(problems(add({ options: [{ key: "Y", value: "Yes" }] }))).toEqual([{ kind: "field-not-allowed", formName: "Gamma", field: "options" }]);
   });
 
+  it("allows an empty options list on any type, and a list with options on a select type only", () => {
+    expect(problems(add({ options: [] }))).toEqual([]);
+    expect(problems(add({ controlType: "DropDown", options: [] }))).toEqual([]);
+    expect(problems(add({ controlType: "YesNo" }))).toEqual([]);
+    expect(problems(add({ controlType: "YesNo", options: [{ key: "Y", value: "Yes" }] }))).toEqual([
+      { kind: "field-not-allowed", formName: "Gamma", field: "options" },
+    ]);
+  });
+
+  it("finds a new question whose options repeat a key", () => {
+    const options = [
+      { key: "A", value: "First" },
+      { key: "B", value: "Second" },
+      { key: "A", value: "Third" },
+    ];
+    expect(problems(add({ controlType: "Radio", options }))).toEqual([{ kind: "option-key-repeated", formName: "Gamma", key: "A" }]);
+  });
+
   it("finds no problem in a valid update-question", () => {
     expect(problems({ op: "update-question", formName: "Alpha", field: "text", value: "New" })).toEqual([]);
     expect(problems({ op: "update-question", formName: "Grid", field: "required", value: true })).toEqual([]);
@@ -188,6 +206,19 @@ describe("checkOneChange", () => {
 
   it("finds no problem in a valid add-option", () => {
     expect(problems({ op: "add-option", formName: "Choice", option: { key: "B", value: "B" } })).toEqual([]);
+  });
+
+  it("finds an added option whose key exists on the question, with a case-sensitive match", () => {
+    expect(problems({ op: "add-option", formName: "Choice", option: { key: "A", value: "Other" } })).toEqual([
+      { kind: "option-key-exists", formName: "Choice", key: "A" },
+    ]);
+    expect(problems({ op: "add-option", formName: "Choice", option: { key: "a", value: "Other" } })).toEqual([]);
+  });
+
+  it("finds an added option whose value exists on the question, after trim and case fold", () => {
+    expect(problems({ op: "add-option", formName: "Choice", option: { key: "B", value: " a " } })).toEqual([
+      { kind: "option-value-exists", formName: "Choice" },
+    ]);
   });
 
   it("finds an option added to a question that is not a select type", () => {
