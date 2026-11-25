@@ -6,8 +6,8 @@ The SchemeServe Assist Worker and its UI.
 
 1. Select Node 22: `nvm use 22`.
 2. Install the packages: `pnpm install --frozen-lockfile`.
-3. Start the servers: `pnpm dev`. This runs `wrangler dev` on `127.0.0.1:8788` and Vite on `127.0.0.1:5174`. Set `ASSIST_PORT` or `ASSIST_WORKER_PORT` to use other ports.
-4. Open `http://127.0.0.1:5174/apps/assist/`. Do not use `localhost`, because it may resolve to `::1`.
+3. Start the servers: `pnpm dev`. This runs `wrangler dev` on `127.0.0.1:8788` and Vite on `localhost:5174`. Set `ASSIST_PORT` or `ASSIST_WORKER_PORT` to use other ports.
+4. Open `http://localhost:5174/apps/assist/`. Use `localhost`, not `127.0.0.1`: Core answers 404 to a sign-in from an `Origin` it does not know, and it maps only an `Origin` with `localhost` to a dev site (`SchemeServe.BaseApi/Middleware/OriginHeaderAuthentication.cs:63-67`).
 
 Vite sends `/apps/assist/api/*` to `wrangler dev`. The Worker sees a loopback `http:` request, so it applies local dev mode and the page shows the sign-in panel.
 
