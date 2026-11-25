@@ -48,6 +48,8 @@ T1 ── T11 deploy by copy        T10 ── T12 docs
 
 #### Task 1: Package scaffold that serves a page
 
+**Status:** done, 2026-11-25. Review findings 2 and 4 move to Task 3: refuse a host whose environment is not `DEPLOYMENT_ENV`, and limit `connect-src` to that environment's API base.
+
 **Description:** Create `ss-assist-app/` with pnpm, TypeScript strict, Vite with base `/apps/assist/`, vitest, and `wrangler.toml` for dev, labs, beta, and live. The Worker serves the Vite build through `ASSETS` and sets the CSP and `nosniff` headers. The page shows "SchemeServe Assist".
 
 **Acceptance criteria:**
