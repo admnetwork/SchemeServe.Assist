@@ -5,7 +5,7 @@ import { parseQuestionSet } from "../question-set/parse";
 import type { QuestionSet } from "../question-set/types";
 import { validateProposal } from "../validate-proposal";
 import { ALL_CHECKS, checkIssues, runChecks } from "./run-checks";
-import { failed, notEvaluated, passed, type Check, type CheckInput, type CheckResult } from "./types";
+import { failed, notEvaluated, passed, type Check, type CheckInput, type CheckOutcome, type CheckResult } from "./types";
 
 function validSet(): QuestionSet {
   const parsed = parseQuestionSet(JSON.parse(validRaw));
@@ -65,6 +65,14 @@ describe("runChecks", () => {
   });
 });
 
+describe("CheckOutcome", () => {
+  it("requires a reason when the state is not evaluated", () => {
+    // @ts-expect-error A "not evaluated" outcome without a reason is not a CheckOutcome.
+    const outcome: CheckOutcome = { state: "not evaluated", findings: [] };
+    expect(outcome.state).toBe("not evaluated");
+  });
+});
+
 describe("ALL_CHECKS", () => {
   it("holds the main risk group check", () => {
     expect(ALL_CHECKS.map((item) => item.id)).toContain("main-risk-group");
@@ -91,8 +99,24 @@ describe("checkIssues", () => {
   it("adds a blocking issue for a failed fail check and an issue that does not block for a failed warn check", () => {
     expect(checkIssues(results).map((issue) => [issue.id, issue.blocking])).toEqual([
       ["check:fail-failed", true],
+      ["check:fail-not-evaluated", false],
       ["check:warn-failed", false],
     ]);
+  });
+
+  it("adds an issue that does not block for a fail check that was not evaluated", () => {
+    const issue = checkIssues(results).find((item) => item.id === "check:fail-not-evaluated");
+    expect(issue).toEqual({ id: "check:fail-not-evaluated", title: "Check not evaluated: A test check", reason: "Not read.", blocking: false });
+  });
+
+  it("adds no issue for a warn check that was not evaluated", () => {
+    const warn = runChecks(input(), [check({ id: "warn-not-evaluated", level: "warn", run: () => notEvaluated("Not read.") })]);
+    expect(checkIssues(warn)).toEqual([]);
+  });
+
+  it("says that Core changes the set at the next save for a failed warn check", () => {
+    const issue = checkIssues(results).find((item) => item.id === "check:warn-failed");
+    expect(issue?.reason).toContain("Core changes this set at the next save and shows no error.");
   });
 
   it("puts no finding message in the issue", () => {

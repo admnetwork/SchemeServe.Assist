@@ -189,6 +189,7 @@ describe("validateProposal", () => {
       ["a check result with an unknown level", withAction({ checks: [{ ...checkResult(), level: "info" }] })],
       ["a check finding whose message is not a string", withAction({ checks: [{ ...checkResult(), findings: [{ target: "t", message: 1 }] }] })],
       ["a check reason that is not a string", withAction({ checks: [{ ...checkResult(), reason: 1 }] })],
+      ["a check result that was not evaluated and has no reason", withAction({ checks: [{ ...checkResult(), state: "not evaluated" }] })],
     ];
 
     it.each(malformed)("reports %s and does not throw", (_name, value) => {
@@ -279,6 +280,42 @@ describe("validateProposal", () => {
       const p = makeProposal();
       p.action = { ...p.action, checks: [checkResult(), checkResult({ id: "b", state: "not evaluated", reason: "Not read." })] };
       expect(ids(validateProposal(p))).toEqual([]);
+    });
+
+    it("adds a blocking issue for a failed fail check when the action has no issue for it", () => {
+      const p = makeProposal();
+      p.action = { ...p.action, checks: [checkResult({ state: "failed", findings: [{ target: "riskGroups", message: "m" }] })] };
+      const issues = validateProposal(p);
+      expect(issues.map((issue) => [issue.id, issue.blocking])).toEqual([["check:main-risk-group", true]]);
+    });
+
+    it("adds a blocking issue for a failed fail check when the action issue for it does not block", () => {
+      const p = makeProposal();
+      p.action = {
+        ...p.action,
+        checks: [checkResult({ state: "failed", findings: [] })],
+        issues: [{ id: "check:main-risk-group", title: "t", reason: "r", blocking: false }],
+      };
+      expect(validateProposal(p).map((issue) => [issue.id, issue.blocking])).toEqual([["check:main-risk-group", true]]);
+    });
+
+    it("returns one blocking issue for a failed fail check when the action has a blocking issue for it", () => {
+      const p = makeProposal();
+      const own = { id: "check:main-risk-group", title: "Check failed", reason: "From the action.", blocking: true };
+      p.action = { ...p.action, checks: [checkResult({ state: "failed", findings: [] })], issues: [own] };
+      expect(validateProposal(p)).toEqual([own]);
+    });
+
+    it("adds no issue for a failed warn check or a fail check that was not evaluated", () => {
+      const p = makeProposal();
+      p.action = {
+        ...p.action,
+        checks: [
+          checkResult({ id: "w", level: "warn", state: "failed", findings: [] }),
+          checkResult({ id: "n", state: "not evaluated", reason: "Not read." }),
+        ],
+      };
+      expect(validateProposal(p)).toEqual([]);
     });
 
     it.each([

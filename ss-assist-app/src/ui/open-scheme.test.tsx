@@ -454,7 +454,7 @@ describe("open a scheme, checks", () => {
     await proposalPanel().findByRole("heading", { name: `Proposal 1: Open ${SCHEME_NAME}` });
     const row = within(checkRow(MAIN_TITLE));
     expect(row.getByText("Passed")).toBeTruthy();
-    expect(row.getByText("fail")).toBeTruthy();
+    expect(row.getByText("Fail")).toBeTruthy();
     expect(row.getByText(MAIN_SOURCE).className).toMatch(/\bmono\b/);
     expect(actionPart().queryByText("Blocks sign-off")).toBeNull();
   });
@@ -465,7 +465,7 @@ describe("open a scheme, checks", () => {
     await proposalPanel().findByRole("heading", { name: `Proposal 1: Open ${SCHEME_NAME}` });
     const row = within(checkRow(MAIN_TITLE));
     expect(row.getByText("Failed")).toBeTruthy();
-    const toggle = row.getByRole("button", { name: "1 finding" });
+    const toggle = row.getByRole("button", { name: "Show 1 finding" });
     expect(toggle.getAttribute("aria-expanded")).toBe("false");
     const message = row.getByText('No risk group has the name "Main".');
     expect(message.closest("[hidden]")).not.toBeNull();
@@ -485,6 +485,7 @@ describe("open a scheme, checks", () => {
     const row = within(checkRow(MAIN_TITLE));
     expect(row.getByText("Not evaluated")).toBeTruthy();
     expect(row.getByText("The risk groups were not read.")).toBeTruthy();
+    expect(actionPart().getByText(`Check not evaluated: ${MAIN_TITLE}`)).toBeTruthy();
     expect(actionPart().queryByText("Blocks sign-off")).toBeNull();
   });
 
