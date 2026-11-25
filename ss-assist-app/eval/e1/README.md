@@ -4,6 +4,7 @@ E1 measures one change to a question set from a request in words. Spec: `docs/sp
 
 - `question-set.json` is one synthetic question set. No name, label, or value comes from `inputs/`.
 - `cases.json` holds 30 cases. `cases.test.ts` checks the set and the cases.
+- This file is the one source of the scoring rules. Task 12 implements them in `score.ts`.
 
 ## The case shape
 
@@ -18,17 +19,72 @@ E1 measures one change to a question set from a request in words. Spec: `docs/sp
 
 ## Scoring rules
 
-Task 12 implements these rules in `score.ts`.
+Each rule applies to one reply for one case.
 
-- A free form name is not compared. The reply must still pass `checkOneChange`.
-- A free question text is not compared.
-- A free option key is not compared. It must be unique in its list.
-- An option value is always compared, after trim and case fold.
-- A control type in `accept.controlType` counts as correct. An accepted type with no options, such as `YesNo`, counts as correct with no options.
-- The reason of a `duplicate` reply is never compared.
+### Valid
+
+The reply parses with `parseOneChange`, and `checkOneChange` returns no problem.
+
+### Correct target
+
+- add-question: `page` and `after` match exactly. `after: null` means the start of the page.
+- update-question, add-option, and duplicate: the form name matches exactly, with case.
+- update-question: `field` must also match.
+
+### Correct after value
+
+Compare these fields of the operation. Do not compare a field that is in `free`.
+
+- `formName`: exactly.
+- `controlType`: after `parseControlType`, so case has no effect. When `accept.controlType` exists, any type in that list is correct.
+- `required`: exactly, as a boolean. This also applies to an update of `required`.
+- Text fields: the question `text`, and the update value for `text` and `helpText`. Compare after these steps:
+  1. Trim.
+  2. Fold the case.
+  3. Change each run of white space to one space.
+  4. Remove one final full stop.
+
+  `normalizeText` in `src/domain/change/one-change.ts` does these steps.
+- Options: compare the values as a set, each normalised as the text fields are. The order is not compared.
+  - Compare the keys exactly, unless `options.key` or `option.key` is in `free`.
+  - A free key must still be unique. `checkOneChange` enforces this with `option-key-repeated`.
+  - An expected question with no options matches a reply with `options` absent or `[]`.
+- An accepted `YesNo` is correct only with `options` absent or `[]`. A `YesNo` reply with options is not valid, because `checkOneChange` returns `field-not-allowed`. A `Radio` reply is compared with the expected option values.
+
+### Duplicate check
+
+- For a duplicate case: the reply is correct when its op is `duplicate` and its form name matches. The `reason` is never compared.
+- For any other case: the reply is correct when its op is not `duplicate`.
+
+### Totals
+
+Each measure is a count and a rate over the cases that it applies to.
+
+| Measure | Denominator |
+|---|---|
+| Valid | All 30 cases. |
+| Correct target | The cases where the reply is valid and its op equals the expected op. Also over all 30 cases, where a wrong or invalid reply counts as incorrect. |
+| Correct after value | The same two denominators as correct target. |
+| Duplicate check | All 30 cases: the 4 duplicate cases and the 26 other cases. |
+
+A report states both denominators for target and after value.
 
 ## Rules for a new case
 
-- The request states each compared field, or `free` and `accept` cover it. `cases.test.ts` checks the form name, the text, the option keys and values, and an updated text value.
+`cases.test.ts` checks these rules by whole-word text matches. Case and runs of white space have no effect.
+
+- The request states each compared field, or `free` and `accept` cover it. The test checks:
+  - the form name, the text, the option keys and values, and an updated text value
+  - `required` when it is true, for an add and for an update
+  - the control type when `accept` is absent, by its name or by a listed word such as "drop-down"
+  - the place of an added question: the `after` question by form name, by the words of its form name, or by its text. A question at the start needs the page and "start" or "first". The last question of a page may be named by the page and "end".
+- A field in `free` is not stated in the request. When `accept` exists, the request names none of the accepted types.
 - A request for a "yes or no" question accepts `Radio` with the values Yes and No, or `YesNo` with no options.
 - The expected change of each case that is not a duplicate passes `checkOneChange`.
+
+A reviewer checks what text cannot check:
+
+- that the words of the request mean the expected control type
+- that an optional question (`required: false`) is optional in the request
+- that the request names the target question of an update, an added option, or a duplicate in a way that has one meaning
+- that the request of a duplicate case asks for the question that `expected` names

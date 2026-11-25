@@ -202,6 +202,8 @@ export type ChangeProblem =
   | { kind: "field-not-allowed"; formName: string; field: "options" }
   // Two options of the new question have the same key.
   | { kind: "option-key-repeated"; formName: string; key: string }
+  // Two options of the new question have the same value after normalizeText.
+  | { kind: "option-value-repeated"; formName: string }
   | { kind: "not-a-select-question"; formName: string }
   | { kind: "no-options-list"; formName: string }
   // The added option has the key or the value of an option that the question has.
@@ -244,25 +246,29 @@ function checkAdd(change: AddQuestion, set: QuestionSet, nameIndex: NameIndex): 
     problems.push({ kind: "field-not-allowed", formName, field: "options" });
   }
   const keys = new Set<string>();
-  for (const { key } of options ?? []) {
+  const values = new Set<string>();
+  for (const { key, value } of options ?? []) {
     if (keys.has(key)) problems.push({ kind: "option-key-repeated", formName, key });
+    if (values.has(normalizeText(value))) problems.push({ kind: "option-value-repeated", formName });
     keys.add(key);
+    values.add(normalizeText(value));
   }
   return problems;
 }
 
-// Fold a value for a match: trim it, then change it to lower case.
-function foldValue(value: string | null): string {
-  return (value ?? "").trim().toLowerCase();
+// A text value for a match: trim it, fold the case, change each run of white space to one space, and remove one
+// final full stop. The E1 scorer compares text with the same steps (eval/e1/README.md).
+export function normalizeText(value: string | null): string {
+  return (value ?? "").trim().toLowerCase().replace(/\s+/g, " ").replace(/\.$/, "").trim();
 }
 
 // The problems of an added option against the options of the question. A key is an identifier, so its match is
-// exact. A value is text that the person sees, so its match is after trim and case fold.
+// exact. A value is text that the person sees, so its match is after normalizeText.
 function optionProblems(change: AddOption, options: readonly QuestionOption[]): ChangeProblem[] {
   const { formName, option } = change;
   const problems: ChangeProblem[] = [];
   if (options.some((item) => item.key === option.key)) problems.push({ kind: "option-key-exists", formName, key: option.key });
-  if (options.some((item) => foldValue(item.value) === foldValue(option.value))) problems.push({ kind: "option-value-exists", formName });
+  if (options.some((item) => normalizeText(item.value) === normalizeText(option.value))) problems.push({ kind: "option-value-exists", formName });
   return problems;
 }
 
