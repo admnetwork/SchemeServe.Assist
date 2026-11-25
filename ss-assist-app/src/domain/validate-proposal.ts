@@ -17,6 +17,24 @@ function hasValues(values: RecordValues | null | undefined): boolean {
   return typeof values === "object" && values !== null && !Array.isArray(values) && Object.keys(values).length > 0;
 }
 
+function isObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isObjectList(value: unknown): boolean {
+  return Array.isArray(value) && value.every(isObject);
+}
+
+// Check the structure that the other checks read. The input can be malformed JSON from the Worker.
+function hasShape(p: unknown): boolean {
+  if (!isObject(p)) return false;
+  const { context, action, change } = p;
+  if (!isObject(context) || !isObjectList(context.sources)) return false;
+  if (!isObject(action) || !isObjectList(action.questions) || !isObjectList(action.issues)) return false;
+  if (!isObject(change) || !isObjectList(change.steps)) return false;
+  return (change.steps as unknown[]).every((step) => isObject(step) && isObject(step.destination));
+}
+
 // Return each value that occurs more than once, in the order of its first repeat.
 function repeated<T>(values: T[]): T[] {
   const seen = new Set<T>();
@@ -31,17 +49,23 @@ function repeated<T>(values: T[]): T[] {
 // Check a proposal before the UI shows it as ready. An empty list means the proposal is ready.
 // The function never throws. A value outside the contract gives a blocking issue.
 export function validateProposal(p: Proposal): Issue[] {
-  // Key by issue id, so that two steps with the same number give one issue for each check.
+  if (!hasShape(p)) {
+    return [blocking("validate:shape", "The proposal is malformed", "A part, a list, or a step destination is missing or has the wrong type.")];
+  }
+
+  // A blocking issue from the action also keeps the proposal from ready.
+  // Action issues and validator issues are two groups. Remove repeated ids only inside each group.
+  const own = new Map<string, Issue>();
+  for (const issue of p.action.issues) {
+    if (issue.blocking && !own.has(issue.id)) own.set(issue.id, issue);
+  }
+
+  // Validator issue ids start with "validate:". Key by issue id, so that two steps with the same number give one issue for each check.
   const issues = new Map<string, Issue>();
   const add = (issue: Issue): void => {
     if (!issues.has(issue.id)) issues.set(issue.id, issue);
   };
   const steps = p.change.steps;
-
-  // A blocking issue from the action also keeps the proposal from ready.
-  for (const issue of p.action.issues) {
-    if (issue.blocking) add(issue);
-  }
 
   const knownEnvironment = isEnvironmentName(p.environment);
   if (!knownEnvironment) {
@@ -101,5 +125,5 @@ export function validateProposal(p: Proposal): Issue[] {
     add(blocking(`validate:duplicate-id:${id}`, `The id ${id} occurs more than once`, "Each source, question, and issue id must be unique."));
   }
 
-  return [...issues.values()];
+  return [...own.values(), ...issues.values()];
 }

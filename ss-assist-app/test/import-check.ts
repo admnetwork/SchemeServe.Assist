@@ -46,7 +46,7 @@ export function violations(file: string, source: string): string[] {
   };
 
   // Static imports and re-exports.
-  for (const match of source.matchAll(/\b(?:from|import)\s+(["'])([^"'\n]*)\1/g)) check(match[2]);
+  for (const match of source.matchAll(/\b(?:from|import)\s*(["'])([^"'\n]*)\1/g)) check(match[2]);
 
   // Dynamic imports. The argument must be a literal.
   for (const match of source.matchAll(/\bimport\s*\(/g)) {
