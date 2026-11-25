@@ -188,7 +188,7 @@ export function App({ fetch, page }: AppProps = {}) {
           proposalCount={proposalCount}
           onSignOut={identity.mode === "own" ? () => signOut(view.session) : undefined}
         />
-        <SubjectBar />
+        <SubjectBar session={view.session} fetch={send} onSessionEnded={() => sessionEnded(view.session)} />
         {user.status === "failed" && (
           <p className="error workspace-alert" role="alert">
             {TEXT.userFailed}
