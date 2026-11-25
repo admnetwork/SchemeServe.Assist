@@ -242,7 +242,7 @@ describe("echo loop errors", () => {
 
     const panel = proposalPanel();
     expect(await panel.findByText(message)).toBeTruthy();
-    expect(panel.getByText("Blocks sign-off")).toBeTruthy();
+    expect(actionPart().getByText("Blocks sign-off")).toBeTruthy();
     expect(panel.queryByRole("heading", { name: /^Proposal 1/ })).toBeNull();
     expect(panel.queryByRole("button", { name: /^Confirm/ })).toBeNull();
     expect(screen.queryByText(/is ready/)).toBeNull();
@@ -318,5 +318,146 @@ describe("echo loop state", () => {
     for (const [key] of setItem.mock.calls) expect(key).toBe(PANEL_SIZES_KEY);
     for (let i = 0; i < localStorage.length; i++) expect(localStorage.key(i)).toBe(PANEL_SIZES_KEY);
     expect(sessionStorage.length).toBe(0);
+  });
+});
+
+// A fake act route that changes the echo proposal before it answers.
+function echoWith(change: (proposal: Proposal) => Proposal): FetchHandler {
+  return async (url, init) => change((await echo(url, init).json()) as Proposal);
+}
+
+function respond(change: (proposal: Proposal) => Proposal): FetchHandler {
+  const make = echoWith(change);
+  return async (url, init) => json(200, await make(url, init));
+}
+
+function actionPart() {
+  return within(proposalPanel().getByRole("region", { name: "Action" }));
+}
+
+describe("echo loop review fixes", () => {
+  it("shows a proposal with a blocking action issue as not ready", async () => {
+    const blocked = respond((proposal) => ({
+      ...proposal,
+      action: { ...proposal.action, issues: [{ id: "x:block", title: "Synthetic block", reason: "A test issue.", blocking: true }] },
+    }));
+    await start(routes({ [ACT_URL]: blocked }));
+    await sendMessage("Echo this");
+    expect(await screen.findByText("Proposal 1 has an issue that blocks sign-off.")).toBeTruthy();
+    expect(actionPart().getByText("Blocks sign-off")).toBeTruthy();
+    expect(screen.queryByText(/is ready/)).toBeNull();
+  });
+
+  it("refuses a second proposal with the id of an earlier one", async () => {
+    await start(routes({ [ACT_URL]: respond((proposal) => ({ ...proposal, id: "same-id" })) }));
+    await sendMessage("First");
+    await proposalPanel().findByRole("heading", { name: "Proposal 1: First" });
+    await sendMessage("Second");
+    expect(await proposalPanel().findByText("Act failed")).toBeTruthy();
+    expect(screen.getAllByRole("button", { name: /^Proposal \d: / })).toHaveLength(1);
+  });
+
+  it("refuses a proposal for another environment", async () => {
+    await start(routes({ [ACT_URL]: respond((proposal) => ({ ...proposal, environment: "labs" })) }));
+    await sendMessage("Echo this");
+    expect(await proposalPanel().findByText("Act failed")).toBeTruthy();
+    expect(screen.queryByText(/is ready/)).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Proposal 1: / })).toBeNull();
+  });
+
+  it("shows in part 1 the sources that the browser read, not the sources in the reply", async () => {
+    const changed = respond((proposal) => ({
+      ...proposal,
+      context: {
+        sources: [{ ...proposal.context.sources[0], name: "Server source", size: { fields: 99 } }],
+        notRead: [],
+      },
+    }));
+    await start(routes({ [ACT_URL]: changed }));
+    await sendMessage("Echo this");
+    await proposalPanel().findByRole("heading", { name: "Proposal 1: Echo this" });
+    const context = within(screen.getByRole("region", { name: "Context" }));
+    expect(context.getByText("Signed-in user")).toBeTruthy();
+    expect(context.getByText("5 fields")).toBeTruthy();
+    expect(context.queryByText("Server source")).toBeNull();
+  });
+
+  it("shows an unexpected error as Act failed and does not stay running", async () => {
+    const broken = () => ({ get status(): number { throw new Error("synthetic failure"); } }) as unknown as Response;
+    await start(routes({ [ACT_URL]: broken }));
+    await sendMessage("Echo this");
+    expect(await proposalPanel().findByText("Act failed")).toBeTruthy();
+    expect(screen.queryByText("Working on your message")).toBeNull();
+  });
+
+  it("makes no ended call and no state update after unmount", async () => {
+    const opened = openCookieSession(PAGE);
+    if (!opened.ok) throw new Error("no session");
+    const held = deferred<Response>();
+    const api = routes({ [`${DEV}/users/self`]: () => held.promise });
+    const ended = vi.fn();
+    const errors = vi.spyOn(console, "error");
+    const view = render(<LoopWorkspace session={opened.session} fetch={api.fetch} onSessionEnded={ended} width={1440} />);
+    await sendMessage("Echo this");
+    await waitFor(() => expect(api.calls).toHaveLength(1));
+    view.unmount();
+    held.resolve(json(401, {}));
+    await new Promise((done) => setTimeout(done, 20));
+    expect(ended).not.toHaveBeenCalled();
+    expect(errors).not.toHaveBeenCalled();
+  });
+
+  it("marks the message list as a polite log", async () => {
+    await start();
+    const log = screen.getByRole("log");
+    expect(log.getAttribute("aria-live")).toBe("polite");
+  });
+
+  it("ignores Enter while an input method composes text", async () => {
+    const api = await start();
+    type("Echo this");
+    fireEvent.keyDown(composer(), { key: "Enter", keyCode: 229 });
+    await new Promise((done) => setTimeout(done, 20));
+    expect(actCalls(api)).toHaveLength(0);
+  });
+
+  it("sends once for two Enter events in a row", async () => {
+    const api = await start();
+    type("Echo this");
+    fireEvent.keyDown(composer(), { key: "Enter" });
+    fireEvent.keyDown(composer(), { key: "Enter" });
+    await proposalPanel().findByRole("heading", { name: "Proposal 1: Echo this" });
+    expect(actCalls(api)).toHaveLength(1);
+  });
+
+  it("moves focus to the proposal heading when a reply link is selected", async () => {
+    await start();
+    await sendMessage("First");
+    await proposalPanel().findByRole("heading", { name: "Proposal 1: First" });
+    await sendMessage("Second");
+    await proposalPanel().findByRole("heading", { name: "Proposal 2: Second" });
+    fireEvent.click(screen.getByRole("button", { name: "Proposal 1: 0 changes" }));
+    const heading = proposalPanel().getByRole("heading", { name: "Proposal 1: First" });
+    await waitFor(() => expect(document.activeElement).toBe(heading));
+    expect(heading.getAttribute("tabindex")).toBe("-1");
+  });
+
+  it("logs no user record value to the console", async () => {
+    const spies = (["log", "info", "warn", "error", "debug"] as const).map((name) => vi.spyOn(console, name));
+    await start();
+    await sendMessage("Echo this");
+    await proposalPanel().findByRole("heading", { name: "Proposal 1: Echo this" });
+    const logged = spies.flatMap((spy) => spy.mock.calls.flat()).map((arg) => String(arg)).join("\n");
+    for (const value of USER_VALUES) expect(logged).not.toContain(value);
+  });
+
+  it("shows no user record value outside the top bar", async () => {
+    await start();
+    await sendMessage("Echo this");
+    await proposalPanel().findByRole("heading", { name: "Proposal 1: Echo this" });
+    fireEvent.click(within(screen.getByRole("region", { name: "Context" })).getByRole("button", { name: "Field names" }));
+    const copy = document.body.cloneNode(true) as HTMLElement;
+    copy.querySelector(".top-bar")?.remove();
+    for (const value of USER_VALUES) expect(copy.textContent).not.toContain(value);
   });
 });
