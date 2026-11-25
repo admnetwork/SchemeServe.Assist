@@ -141,10 +141,10 @@ export async function act(
 
   if (!isJson(request)) return error(415, "unsupported_media_type", "The request must be application/json.");
 
-  let environment: EnvironmentName;
+  // Local dev mode takes the environment from the body, after the body is read. It is dev when the body has none.
+  let environment: EnvironmentName = "dev";
   let accountId: string;
   if (access === "local") {
-    environment = "dev";
     accountId = "0";
   } else {
     if (!isEnvironmentName(access.environment)) return error(500, "unknown_environment", "The Worker environment is not known.");
@@ -166,8 +166,14 @@ export async function act(
     return bad("The request body must be JSON.");
   }
   if (!isObject(body)) return bad("The request body must be an object with message and sources.");
-  if (Object.keys(body).some((key) => key !== "message" && key !== "sources"))
-    return bad("The request body can hold only message and sources.");
+  if (Object.keys(body).some((key) => key !== "message" && key !== "sources" && key !== "environment"))
+    return bad("The request body can hold only message, sources, and environment.");
+  // Only local dev mode uses the environment of the body. It has no ss_access token that names one.
+  // A deployed Worker ignores it and keeps the environment of DEPLOYMENT_ENV.
+  if (local && body.environment !== undefined) {
+    if (!isEnvironmentName(body.environment)) return bad("environment must be dev, labs, beta, or live.");
+    environment = body.environment;
+  }
   const { message } = body;
   if (typeof message !== "string" || !message.trim()) return bad("message must be text that is not empty.");
   if (message.length > MAX_MESSAGE_CHARS) return bad(`message can hold no more than ${MAX_MESSAGE_CHARS} characters.`);

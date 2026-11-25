@@ -87,9 +87,11 @@ export function userSource(record: Record<string, unknown>, environment: Source[
 }
 
 // The body of the act request. Only the keys that the Worker allows go out. The id stays in the browser.
-function actBody(message: string, sources: Source[]) {
+// A deployed Worker ignores the environment. Local dev mode uses it, because it has no ss_access token.
+function actBody(message: string, environment: Source["environment"], sources: Source[]) {
   return {
     message,
+    environment,
     sources: sources.map(({ name, environment, path, readAt, size, fields }) => ({ name, environment, path, readAt, size, fields })),
   };
 }
@@ -135,7 +137,7 @@ async function runLoop(
       cache: "no-store",
       redirect: "error",
       headers: { "content-type": "application/json", accept: "application/json" },
-      body: JSON.stringify(actBody(message, sources)),
+      body: JSON.stringify(actBody(message, identity.environment, sources)),
     });
   } catch {
     return failed("Act", TEXT.workerUnreachable, sources);
