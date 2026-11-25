@@ -15,11 +15,12 @@ All commands run in `ss-assist-app/`. Each task ends with `pnpm test` and `pnpm 
 
 ## Overview
 
-Slice 1 builds in three phases:
+Slice 1 builds in four phases:
 
 1. Open a scheme. The types and the parser carry the most risk, so they come first. Then find, open, and the tree. At the end of this phase, Nic opens a real scheme on dev.
 2. The checks. The runner and its UI come with the first check. Each later task adds a group of checks that shows in the UI at once.
-3. The docs.
+3. E1, the evaluation of one change. [Model Analysis](model-analysis.md#decisions) decision 3 puts E1 in this slice, and E1 gates slice 2. Added on 2026-11-25 at Nic's request.
+4. The docs, with the first E1 result.
 
 **Start condition.** Start after `fix/slice-0-echo-polish` merges to `main`. That branch changes `src/domain/proposal.ts` and `src/domain/validate-proposal.ts`, and Task 5 changes them too. Slice 0 Tasks 11 and 12 do not block slice 1.
 
@@ -40,10 +41,13 @@ T2 find a scheme ─────┘         │
                                                                 ├── T7 reserved and whitespace
                                                                 ├── T8 type and field checks
                                                                 └── T9 warn checks
-T3 to T9 ── T10 docs
+T1 + T6 ── T11 change schema and E1 cases ──┬── T12 E1 scorer ──┐
+            T13 model output methods ───────┴───────────────────┴── T14 E1 runner ── Nic runs E1
+T3 to T9, T14, the E1 run ── T10 docs
 ```
 
 T1 and T2 can run in parallel. T6 to T9 can run in parallel after T5. T7 depends on the name index from T6.
+T13 depends on nothing in this slice and can start at once. T11 needs the name index from T6. T12 and T13 can run in parallel.
 
 ## Task list
 
@@ -211,26 +215,94 @@ T1 and T2 can run in parallel. T6 to T9 can run in parallel after T5. T7 depends
 - [ ] Spec success criteria 1, 4, and 5 pass.
 - [ ] Nic opens two dev schemes and reviews part 2.
 
-### Phase 3: Docs
+### Phase 3: E1, the evaluation of one change
+
+Spec: [E1 evaluation](slice-1-domain-library.md#e1-evaluation).
+
+#### Task 11: The one-change schema and the E1 cases
+
+**Description:** Add `src/domain/change/one-change.ts` with the `OneChange` type and `parseOneChange(json)`, which never throws. Add `checkOneChange(change, set, nameIndex)`, which returns the problems of a parsed change against a set: a missing target, a new form name that exists, or a field that the operation does not allow. Add the E1 fixture set and the 30 cases in `eval/e1/`.
+
+**Acceptance criteria:**
+- [ ] `OneChange` covers the four operations in the spec: add a question, change a field of a question, add an option, and report a duplicate.
+- [ ] `checkOneChange` uses the name index from Task 6. It finds a missing page or question, an existing form name on an add, and a field that is not allowed.
+- [ ] `eval/e1/question-set.json` is synthetic and parses with `parseQuestionSet`. `eval/e1/cases.json` holds 30 cases in the spec's mix, and a test checks that each expected change passes `checkOneChange`, except the duplicate cases, which name a question that exists.
+
+**Verification:** `pnpm test`, `pnpm build`.
+**Dependencies:** Tasks 1 and 6.
+**Files likely touched:** `src/domain/change/one-change.ts`, its test, `eval/e1/question-set.json`, `eval/e1/cases.json`, `eval/e1/cases.test.ts`.
+**Estimated scope:** Medium.
+
+#### Task 12: The E1 scorer
+
+**Description:** Add `eval/e1/score.ts`. It takes the cases and the replies of one run, and returns the four measures for each case and in total. It never calls a model.
+
+**Acceptance criteria:**
+- [ ] For each case it records: valid (the reply parses and passes `checkOneChange`), correct target, correct after value, and, for a duplicate case, whether the reply named the right question.
+- [ ] Totals: valid proposal rate, target accuracy, after-value accuracy, and duplicate check accuracy, each as a count of the cases that apply and a rate.
+- [ ] Offline tests with written replies cover a correct reply, a reply that does not parse, a wrong target, a wrong value, a missed duplicate, and a false duplicate.
+
+**Verification:** `pnpm test`, `pnpm build`.
+**Dependencies:** Task 11.
+**Files likely touched:** `eval/e1/score.ts`, `eval/e1/score.test.ts`.
+**Estimated scope:** Small to medium.
+
+#### Task 13: Model output methods in the adapter
+
+**Description:** [Model Analysis](model-analysis.md#rules-for-glm-53-calls) rule 3 measures three output methods: `tools` with `tool_choice: required`, `response_format`, and plain JSON that code parses. Add an optional `output` to `ModelRequest` that selects one of them with a JSON schema. The reply gives the structured value for `tools` and `response_format`. With no `output`, the adapter works as now.
+
+**Acceptance criteria:**
+- [ ] With no `output`, the request to `env.AI` is unchanged. The existing tests pass without change.
+- [ ] For `tools` and `response_format`, the adapter sends the schema in the form the Workers AI docs give for the model, and reads the reply strictly. A reply with no structured value is a `bad-reply` error.
+- [ ] The adapter still sends no token cap and no reasoning setting. Tests use the fake AI binding.
+
+**Verification:** `pnpm test`, `pnpm build`. Read the Workers AI docs for GLM 5.3 function calling and JSON mode first, and cite them in a comment.
+**Dependencies:** None.
+**Files likely touched:** `src/worker/model.ts`, `src/worker/model.test.ts`, `test/fake-ai.ts`.
+**Estimated scope:** Small to medium.
+
+#### Task 14: The E1 runner
+
+**Description:** Add a local eval Worker, `eval/worker.ts` with `eval/wrangler.toml`, that calls the same adapter as the act route. Add `eval/run-e1.mjs`, which sends each case to that Worker for each output method, paces the calls under 20 a minute, scores the replies with Task 12, and writes the results to `inputs/eval-runs/<date>/`. Nic runs it with `wrangler dev --remote`. The copy to the Workers repo leaves out `eval/`.
+
+**Acceptance criteria:**
+- [ ] Each run records the model id, the output method, the prompt hash, the duration of each call, tokens in and out where the reply gives them, and each 429.
+- [ ] The eval Worker has no route and no deploy environment. `scripts/copy-to-workers.sh` leaves out `eval/`, and its test proves it.
+- [ ] An offline test runs the runner against the eval Worker with the fake AI binding and a fixed reply for each case, and checks the result file.
+- [ ] `README.md` has the run command for Nic.
+
+**Verification:** `pnpm test`, `pnpm build`. Manual: Nic runs E1 on GLM 5.3.
+**Dependencies:** Tasks 12 and 13.
+**Files likely touched:** `eval/worker.ts`, `eval/wrangler.toml`, `eval/prompt.ts`, `eval/run-e1.mjs`, its test, `scripts/copy-to-workers.sh`, `README.md`.
+**Estimated scope:** Medium.
+
+### Checkpoint: E1
+
+- [ ] Spec success criteria 10 and 11 pass offline.
+- [ ] Nic runs E1 on GLM 5.3 with all three output methods and saves the results in `inputs/eval-runs/`.
+
+### Phase 4: Docs
 
 #### Task 10: Docs
 
-**Description:** Record what slice 1 established.
+**Description:** Record what slice 1 established, and the first E1 result.
 
 **Acceptance criteria:**
 - [ ] `docs/core-contract-questions.md` has the answers to questions 6, 7, 8, and 9, with file and line, from the spec's "Facts from Core".
 - [ ] The slice table in `docs/rewrite-brief.md` says that apply and diff are in slice 2.
 - [ ] `docs/testing-patterns.md` describes the synthetic question-set fixtures and the rule that no fixture comes from `inputs/`.
+- [ ] `docs/model-results.md` records the E1 run: model, output method, the four measures, duration, cost, and the method to keep. It holds no case or client data.
+- [ ] `docs/index.md` lists the slice 1 spec and plan, and `docs/model-results.md`.
 
 **Verification:** `/harness-audit` reports no tier-1 drift.
-**Dependencies:** Tasks 3 to 9.
-**Files likely touched:** `docs/core-contract-questions.md`, `docs/rewrite-brief.md`, `docs/testing-patterns.md`.
+**Dependencies:** Tasks 3 to 9, Task 14, and Nic's E1 run.
+**Files likely touched:** `docs/core-contract-questions.md`, `docs/rewrite-brief.md`, `docs/testing-patterns.md`, `docs/model-results.md`, `docs/index.md`.
 **Estimated scope:** Small. Docs only.
 
 ### Checkpoint: Complete
 
 - [ ] All tests pass and the build is clean.
-- [ ] Spec success criteria 1 to 9 are met.
+- [ ] Spec success criteria 1 to 12 are met.
 
 ## Risks and mitigations
 
@@ -240,6 +312,8 @@ T1 and T2 can run in parallel. T6 to T9 can run in parallel after T5. T7 depends
 | Slice 0 changes to `proposal.ts` conflict with Task 5. | Medium | Start after `fix/slice-0-echo-polish` merges. |
 | The reserved list in Core changes. | Low | The list cites the Core commit. Task 7's test checks the length and the last entries. |
 | A large set slows the tree. | Medium | Pages start closed. The tree renders an open page only. |
+| The `OneChange` schema does not fit what slice 2 needs. | Medium | Slice 2 may extend the schema. The E1 cases and the scorer then change with it, and E1 runs again. |
+| A GLM 5.3 call for one case takes long, and 90 calls at 20 a minute take at least 5 minutes. | Low | The runner paces the calls, writes each result as it arrives, and can resume from the last case. |
 
 ## Open questions
 

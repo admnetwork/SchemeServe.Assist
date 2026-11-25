@@ -46,7 +46,9 @@ User stories:
 6. I change the version chip from Saved to Published. Assist reads that version and shows a new proposal.
 7. On a live hostname, the same flow works, because it only reads.
 
-Out of scope: any write, apply and diff, operations, Publish, the rules view, case work, a model call for this flow, and storage of the scheme or the question set.
+Out of scope: any write, apply and diff, Publish, the rules view, case work, a model call for this flow, and storage of the scheme or the question set.
+
+Slice 1 also builds E1, the evaluation of one change, because E1 gates slice 2. See [E1 evaluation](#e1-evaluation). E1 adds the shape of one change, not its apply.
 
 ## Decisions for this slice
 
@@ -55,6 +57,7 @@ Nic's answers on 2026-11-25:
 | Topic | Decision |
 |---|---|
 | Apply and diff | Move to slice 2, with its first operation. Slice 1 builds the types, the parser, the name index, and the checks. Update the brief's slice table in this slice. |
+| E1 | In this slice, as [Model Analysis](model-analysis.md#decisions) decision 3 requires. Added on 2026-11-25. The E1 scorer checks a proposed change against the set without an apply, so apply stays in slice 2. |
 | Version | Read either version. The open step offers Saved (default) and Published. A change of version reads that version again. |
 | Warn checks | Only where Core changes the set without an error. Source: Core file and line. See [The checks](#the-checks) for which of them a read set can show. |
 | Where the checks run | In the browser. The question set never goes to the Worker. The proposal method is `code`. The Worker keeps the model calls. This is a departure from "Act is Worker code" in the loop contract. It applies when Act needs no model. |
@@ -201,6 +204,55 @@ A failed fail check also adds a blocking issue. A failed warn check also adds an
 
 `validateProposal` adds one check: every `CheckResult` has a non-empty `source`.
 
+## E1 evaluation
+
+Source: [Model Analysis](model-analysis.md#evaluation-sets), rows E1 and "How a run works". E1 measures GLM 5.3 on the slice 2 task: propose one change to a question set from a request in words.
+
+### The one-change shape
+
+`src/domain/change/one-change.ts`. The model returns one JSON object. Code reads it strictly.
+
+| `op` | Fields | Meaning |
+|---|---|---|
+| `add-question` | `page` (page id), `after` (form name or `null` for the start), `question`: `formName`, `controlType`, `text`, `required`, optional `options` | Add a new question to a page. |
+| `update-question` | `formName`, `field` (`text`, `helpText`, `required`, `controlType`), `value` | Change one field of one question. |
+| `add-option` | `formName`, `option`: `key`, `value` | Add an option to a select question. |
+| `duplicate` | `formName`, `reason` | The request asks for a question that exists. Name it, and make no change. |
+
+`checkOneChange(change, set, nameIndex)` returns the problems of a change: the page or question does not exist, an added form name exists, the field is not allowed for the operation, or an option is added to a question that has no options. It uses the name index from Task 6. It does not apply the change. Slice 2 adds the apply, and may extend this shape.
+
+### The cases
+
+`eval/e1/question-set.json` is one synthetic set, written from Core's models and from the shape of the exports, with no name, label, or value from an export (Model Analysis decision 1). It has at least 4 pages, 40 questions, one table, and select questions with options.
+
+`eval/e1/cases.json` holds 30 cases. Each has an id, the request in words, and the expected change.
+
+| Kind | Cases |
+|---|---|
+| Add a question | 12 |
+| Change one field | 8 |
+| Add an option | 6 |
+| A request for a question that exists | 4 |
+
+### The scorer
+
+`eval/e1/score.ts` measures by coverage, for each case and in total:
+
+- **Valid proposal rate.** The reply parses as one change and `checkOneChange` finds no problem.
+- **Correct target.** The page and position, or the form name, equal the expected ones.
+- **Correct after value.** The new question, the field value, or the option equals the expected one. Text compares after trim and case fold.
+- **Duplicate check accuracy.** For the 4 duplicate cases, the reply is `duplicate` and names the right question. For the other 26, the reply is not `duplicate`.
+
+### The run
+
+1. `eval/worker.ts` is a local Worker with its own `eval/wrangler.toml`. It has no route and no deploy environment. It calls the same model adapter as the act route.
+2. `eval/run-e1.mjs` sends each case for each output method: `tools`, `response_format`, and plain JSON. It paces the calls under 20 a minute.
+3. Nic runs it with `wrangler dev --remote`, so the AI binding is real. An agent session does not run it.
+4. The results go to `inputs/eval-runs/<date>/`, which git ignores. Each run records the model id, the output method, the prompt hash, the duration of each call, tokens in and out, and each 429.
+5. The agent writes the summary in `docs/model-results.md`, with no case or client data.
+
+The model adapter gets an optional `output` setting for the three methods. With no setting it works as in slice 0. It still sends no token cap and no reasoning setting.
+
 ## Code style
 
 Same as slice 0. In addition:
@@ -249,7 +301,8 @@ Ask first:
 Never:
 
 - Write to SchemeServe, or send a non-GET call, in this slice.
-- Send the scheme or the question set to the Worker.
+- Send the scheme or the question set to the Worker. The E1 eval Worker is local only, and it reads only the synthetic E1 set.
+- Run E1 against the real AI binding from an agent session.
 - Store the scheme or the question set in browser storage.
 - Commit a file from `inputs/`, or build a fixture from one.
 - Call SchemeServe from an agent session.
@@ -265,6 +318,9 @@ Never:
 7. On a live hostname the flow works, and the client sends no call other than GET.
 8. `docs/core-contract-questions.md` has the answers to questions 6, 7, 8, and 9, with file and line.
 9. The brief's slice table says that apply and diff are in slice 2.
+10. The E1 cases, `checkOneChange`, and the scorer have offline tests that pass.
+11. The E1 runner runs offline against the fake AI binding in a test, and `eval/` is not in the copy to the Workers repo.
+12. A GLM 5.3 run of E1 records the valid proposal rate, the accuracy measures, the duration of each call, and the cost for each output method, in `docs/model-results.md`.
 
 ## Risks
 
