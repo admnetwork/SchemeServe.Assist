@@ -187,6 +187,8 @@ T1 ── T11 deploy by copy        T10 ── T12 docs
 
 #### Task 8: Workspace panels
 
+**Status:** done, 2026-11-25. `Workspace` takes `conversation`, `composer`, `lastReply`, `messageCount`, `context`, and `proposal`. Task 10 keeps the composer state outside `Workspace`, because the composer remounts when the width crosses 1100. Sizes are stored under `ss-assist.panel-sizes` on pointer up and key events only. The context rail with the source count is not built. Local dev now serves on `localhost`, because Core answers 404 to a sign-in from an `Origin` with `127.0.0.1`.
+
 **Description:** Add the three panels with drag dividers, the minimum widths, the sizes kept in `localStorage`, and the collapse at 1100, 800, and 640.
 
 **Acceptance criteria:**
