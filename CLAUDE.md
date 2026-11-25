@@ -78,7 +78,16 @@ Sibling repositories sit beside this one. `../SchemeServe.Home/AGENTS.md` lists 
 ## Common Commands
 
 ```bash
-# None yet. Add commands here when ss-assist-app/ has a package.json.
+# Run each command from ss-assist-app/. Wrangler and vitest need Node 22.
+# Run `nvm use 22` first. Do not pin the Node version in a file.
+# nvm is nvm.fish. From a zsh or bash shell, wrap the command:
+#   fish -c 'nvm use 22 >/dev/null; and pnpm test'
+pnpm install --frozen-lockfile   # install from the lockfile
+pnpm dev                         # vite dev server at http://localhost:5173/apps/assist/
+pnpm build                       # tsc --noEmit, then vite build
+pnpm test                        # vitest run, offline
+pnpm typecheck                   # tsc --noEmit
+npx wrangler deploy --env dev --dry-run   # check the config without a deploy
 ```
 
 
