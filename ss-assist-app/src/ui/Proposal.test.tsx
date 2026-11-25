@@ -99,6 +99,55 @@ describe("ProposalView", () => {
     expect(screen.getByText("Nothing to confirm")).toBeTruthy();
   });
 
+  it.each<[string, () => unknown]>([
+    ["no method", () => ({ ...makeProposal(), action: { ...makeProposal().action, method: undefined } })],
+    ["no evidence", () => ({ ...makeProposal(), action: { ...makeProposal().action, evidence: undefined } })],
+    ["result: {}", () => ({ ...makeProposal(), result: {} })],
+    ["an object quote", () => ({ ...makeProposal(), action: { ...makeProposal().action, evidence: [{ state: "mapped", quote: { text: "Hi" } }] } })],
+  ])("renders a proposal with %s as malformed", (_name, build) => {
+    render(<ProposalView proposal={build() as Proposal} number={1} session={session} readOnly={false} />);
+    expect(screen.getByText("The proposal is malformed")).toBeTruthy();
+    expect(enabledConfirmButtons()).toEqual([]);
+  });
+
+  it("shows a malformed proposal on live with the banner and the live part 3 text", () => {
+    render(<ProposalView proposal={{ environment: "live" } as Proposal} number={1} session={session} readOnly={false} />);
+    expect(screen.getByRole("status").textContent).toContain("Changes cannot be applied on live. This environment is read only.");
+    expect(within(part("Change")).getByText("No change can be signed off here")).toBeTruthy();
+    expect(screen.queryByText("Nothing to confirm")).toBeNull();
+  });
+
+  it("shows a malformed proposal in a read only session as live", () => {
+    render(<ProposalView proposal={null as unknown as Proposal} number={1} session={session} readOnly />);
+    expect(screen.getByText("The proposal is malformed")).toBeTruthy();
+    expect(screen.getByRole("status")).toBeTruthy();
+    expect(within(part("Change")).getByText("No change can be signed off here")).toBeTruthy();
+  });
+
+  it("in a read only session shows a proposal on dev with the banner and no Confirm button", () => {
+    render(<ProposalView proposal={makeProposal()} number={1} session={session} readOnly />);
+    expect(screen.getByRole("status").textContent).toContain("Changes cannot be applied on live. This environment is read only.");
+    expect(within(part("Change")).getByText("No change can be signed off here")).toBeTruthy();
+    expect(screen.queryAllByRole("button").filter((button) => /confirm/i.test(button.textContent ?? ""))).toEqual([]);
+  });
+
+  it("says that no issue blocks sign-off when every listed issue is non-blocking", () => {
+    const base = makeProposal();
+    const note = { id: "local:account", title: "Local account", reason: "Local dev mode.", blocking: false };
+    render(<ProposalView proposal={makeProposal({ action: { ...base.action, issues: [note, { ...note, title: "Second note" }] } })} number={1} session={session} readOnly={false} />);
+    const action = part("Action");
+    expect(within(action).getByText("Local account")).toBeTruthy();
+    expect(within(action).getByText("Second note")).toBeTruthy();
+    expect(within(action).getByText(/No issues block sign-off\./)).toBeTruthy();
+  });
+
+  it("names each session chip with its title", () => {
+    render(<ProposalView proposal={makeProposal()} number={1} session={[...session, { id: "p0", number: 2, title: "Earlier work" }]} readOnly={false} />);
+    const strip = screen.getByRole("group", { name: "This session" });
+    expect(within(strip).getByText("Echo").className).toContain("visually-hidden");
+    expect(within(strip).getByText("Earlier work")).toBeTruthy();
+  });
+
   it("on live shows the read only banner and no Confirm button", () => {
     render(<ProposalView proposal={liveProposal()} number={1} session={session} readOnly />);
     expect(screen.getByRole("status").textContent).toContain("Changes cannot be applied on live. This environment is read only.");

@@ -43,6 +43,16 @@ describe("SourceRow", () => {
     expect(screen.getByText("Email")).toBeTruthy();
   });
 
+  it("keeps the field names in the DOM, hidden, so aria-controls resolves when closed", () => {
+    render(<SourceRow source={userSource} />);
+    const toggle = screen.getByRole("button", { name: "Field names" });
+    const body = document.getElementById(toggle.getAttribute("aria-controls") ?? "");
+    expect(body).not.toBeNull();
+    expect(body?.hidden).toBe(true);
+    fireEvent.click(toggle);
+    expect(body?.hidden).toBe(false);
+  });
+
   it("says that the open source has no field names when the read gave none", () => {
     render(<SourceRow source={{ ...userSource, fields: undefined }} />);
     fireEvent.click(screen.getByRole("button", { name: "Field names" }));
