@@ -3,7 +3,7 @@ type: Standard
 title: Coding Standards
 description: Baseline coding standards for this project — principles, rule levels, and stack-specific conventions.
 tags: [standards]
-timestamp: 2026-11-25
+timestamp: 2026-11-25T00:00:00Z
 ---
 
 # Coding Standards
@@ -54,31 +54,104 @@ Optional guidance and stylistic preferences.
 
 ## Language & Types
 
-<!-- e.g. strictness settings, null/undefined vs. option-type policy, generics/any policy -->
+The project is TypeScript in `ss-assist-app/`. The rules below come from the slice 0 spec and the code. No linter runs. `tsc` and review enforce them.
+
+**Must**
+
+* Keep `strict: true` in `tsconfig.json`. `pnpm build` and `pnpm typecheck` run `tsc --noEmit`.
+* Do not use `any`. Use `unknown` for data from outside, and narrow it with a type guard, as `hasShape` in `src/domain/validate-proposal.ts` does.
+* Code in `src/domain` imports nothing from `src/client`, `src/worker`, or `src/ui`. `src/domain/imports.test.ts` checks this rule.
+* Do not use the non-null assertion `!` outside tests.
+* Pin each direct dependency in `package.json` to an exact version. The copy to the Workers repo installs with npm, and exact versions limit the drift from pnpm.
+* `package.json` scripts do not call `pnpm`, so that they also run under npm in the copy.
+
+**Should**
+
+* Use a union of string literals for a closed set, such as `ApiFailureKind` in `src/client/api.ts`. Do not use a TypeScript `enum`.
+* Mark a constant table `as const` or `Readonly`, as `src/domain/environments.ts` does.
 
 ## Naming
 
-<!-- e.g. casing conventions, file naming, naming things by domain concept vs. implementation detail -->
+**Should**
+
+* Name things by domain concept: `Proposal`, `Source`, `Step`, `Session`. Do not name them by implementation detail.
+* Name a module file in kebab-case, such as `validate-proposal.ts` and `cookie-session.ts`.
+* Name a React component file after the component, in PascalCase, such as `Proposal.tsx`. Name a hook file after the hook, such as `useLoop.ts`.
+* Name a test file after the file or the behaviour that it tests, with `.test` before the extension.
+* Name a CSS class in block, element, and modifier form, such as `panel--context` and `divider__grip`.
 
 ## Functions
 
-<!-- e.g. signature honesty (return type reflects failure modes), early-return policy, parameter-object thresholds -->
+**Should**
+
+* Make the return type show each failure. Each method of the client from `createApiClient` returns `ApiResult<T>`, which is `{ ok: true, ... }` or `{ ok: false, kind }`.
+* Take a dependency with an effect, such as `fetch` or storage, as a parameter or a prop. Tests then give a double. See [Testing Patterns](/docs/testing-patterns.md).
+* Return early when a check fails, as the client in `src/client/api.ts` does for each refusal.
 
 ## Error Handling
 
-<!-- e.g. how errors are represented and propagated, what must never be silently swallowed -->
+**Must**
+
+* Return a typed result for an expected failure, such as an unknown API base, a read-only session, or a 401. Examples: `ApiResult` in `src/client/api.ts`, `AccessResult` in `src/worker/access.ts`.
+* Throw only for a broken rule, such as a stale session. `assertCurrent` in `src/client/session.ts` throws `StaleSessionError`.
+* A validator returns issues and never throws. `validateProposal` returns a `validate:shape` issue for malformed input.
+* An error message that a person or a log can see holds fixed text only. It never holds a token, record values, platform text, or model text. See `ModelError` in `src/worker/model.ts`.
+
+**May**
+
+* A module may throw inside itself when its caller catches the error and maps it to a typed result. `src/worker/model.ts` throws `ModelError`, and `src/worker/routes/act.ts` catches it and returns a status and a body.
 
 ## Framework-Specific Rules
 
-<!-- fill in with this project's actual framework/library conventions (component patterns, state management, routing, styling) as they're established -->
+### React
+
+**Should**
+
+* Use function components and hooks. No global state library is in use.
+* Keep one main component in each file. A file may also hold small components that only it uses, as `Proposal.tsx` does.
+* Keep state that must survive a remount above the component that remounts. `LoopWorkspace` holds `useLoop` above `Workspace`, so the draft survives the dock switch.
+
+### Styling
+
+**Must**
+
+* Colours and fonts come from the tokens in `src/ui/tokens.css`. No other CSS file holds a hex or `rgb()` colour.
+* The CSP sets `style-src 'self'`. Do not add a `<style>` element or a stylesheet from another host.
+
+**Should**
+
+* Do not use the `style` prop. The one exception is a size that code computes. `Workspace.tsx` sets the panel widths this way.
+
+### Workers
+
+**Must**
+
+* The Worker never calls SchemeServe. See CLAUDE.md, Key Coding Rules.
+* Keep every model call behind the adapter in `src/worker/model.ts`.
+* Keep `wrangler.toml` valid for `dev`, `labs`, `beta`, and `live`. `src/worker/config.test.ts` checks it.
+
+### Comments and UI text
+
+**Must**
+
+* Write comments and UI text in the style of `.agent/skills/asd-ste100/SKILL.md`.
 
 ## Style
 
-<!-- e.g. destructuring, loop style, enum/union preferences, formatting/linting that isn't already enforced by tooling -->
+**Should**
+
+* Import a type with `import type` or an inline `type` marker, as `src/ui/Proposal.tsx` does.
+* Prefer a union of string literals to an `enum`. See Language & Types.
+* No formatter or linter is installed. Keep the style of the file that you change.
 
 ## Accessibility
 
-<!-- e.g. interactive-element, icon, and button conventions -->
+**Should**
+
+* Use a native `<button type="button">` for an action. A blocked action uses `disabled` and `aria-disabled="true"`, as `ConfirmBox.tsx` does.
+* Give each panel a landmark name with `aria-label`, as `Workspace.tsx` does.
+* Show a focus ring with `:focus-visible`. `tokens.css` sets it for each interactive element.
+* Announce a new message with a live region. The message list uses `role="log"`.
 
 ## Scope Exceptions
 

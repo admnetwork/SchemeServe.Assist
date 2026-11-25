@@ -84,10 +84,12 @@ Sibling repositories sit beside this one. `../SchemeServe.Home/AGENTS.md` lists 
 #   fish -c 'nvm use 22 >/dev/null; and pnpm test'
 pnpm install --frozen-lockfile   # install from the lockfile
 pnpm dev                         # wrangler dev and vite: http://localhost:5174/apps/assist/
+                                 # ASSIST_PORT (vite, 5174) and ASSIST_WORKER_PORT (wrangler, 8788) set other ports
 pnpm build                       # tsc --noEmit, then vite build
 pnpm test                        # vitest run, offline
 pnpm typecheck                   # tsc --noEmit
 npx wrangler deploy --env dev --dry-run   # check the config without a deploy
+pnpm copy:workers <path-to-workers-repo>  # deploy by copy. Run it only when Nic requests a copy.
 ```
 
 

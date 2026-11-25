@@ -258,6 +258,8 @@ T1 ── T11 deploy by copy        T10 ── T12 docs
 
 #### Task 12: Docs
 
+**Status:** done, 2026-11-25. CLAUDE.md lists the pnpm commands. Questions 1, 2, and 3 have answers, with a note on the guest token from `Origin`. Testing patterns and coding standards describe this stack. The three non-null `!` in `src/worker/` were removed, so the rule holds without an exception.
+
 **Description:** Record what slice 0 established.
 
 **Acceptance criteria:**

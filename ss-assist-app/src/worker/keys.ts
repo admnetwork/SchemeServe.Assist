@@ -58,7 +58,7 @@ async function digest(text: string): Promise<string> {
 function body(text: string, armored: RegExp): string {
   const match = armored.exec(text) ?? (text.includes("-----") ? null : RAW_BASE64.exec(text));
   if (!match) throw new Error();
-  return match[1]!;
+  return match[1];
 }
 
 async function importPublic(text: string, kind: "public" | "private"): Promise<CryptoKey> {
