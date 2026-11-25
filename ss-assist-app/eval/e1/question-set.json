@@ -1,0 +1,1161 @@
+{
+  "schemeId": 9001,
+  "questionSetId": 9101,
+  "masterAccountId": 1,
+  "questionPages": [
+    {
+      "questions": [
+        {
+          "cancellationCalculation": "ProRata",
+          "controlType": "Text",
+          "formName": "BusinessName",
+          "group": "Standard",
+          "required": true,
+          "resetIfHidden": false,
+          "showOnFirstPremiumQuote": true,
+          "showOnMtaQuote": true,
+          "showOnRenewalQuote": true,
+          "text": "Business name",
+          "helpText": "The name the business trades under.",
+          "uploadTypes": "",
+          "terms": [],
+          "charges": [],
+          "modifiers": [],
+          "columns": [],
+          "options": []
+        },
+        {
+          "cancellationCalculation": "ProRata",
+          "controlType": "Radio",
+          "formName": "TradingStyle",
+          "group": "Standard",
+          "required": true,
+          "resetIfHidden": false,
+          "showOnFirstPremiumQuote": true,
+          "showOnMtaQuote": true,
+          "showOnRenewalQuote": true,
+          "text": "Trading style",
+          "uploadTypes": "",
+          "terms": [],
+          "charges": [],
+          "modifiers": [],
+          "columns": [],
+          "options": [
+            {
+              "key": "SoleTrader",
+              "value": "Sole trader"
+            },
+            {
+              "key": "Partnership",
+              "value": "Partnership"
+            },
+            {
+              "key": "LimitedCompany",
+              "value": "Limited company"
+            }
+          ]
+        },
+        {
+          "cancellationCalculation": "ProRata",
+          "controlType": "Number",
+          "formName": "YearsTrading",
+          "group": "Standard",
+          "required": true,
+          "resetIfHidden": false,
+          "showOnFirstPremiumQuote": true,
+          "showOnMtaQuote": true,
+          "showOnRenewalQuote": true,
+          "text": "Years trading",
+          "uploadTypes": "",
+          "terms": [],
+          "charges": [],
+          "modifiers": [],
+          "columns": [],
+          "options": []
+        },
+        {
+          "cancellationCalculation": "ProRata",
+          "controlType": "DropDown",
+          "formName": "TradeCategory",
+          "group": "Standard",
+          "required": true,
+          "resetIfHidden": false,
+          "showOnFirstPremiumQuote": true,
+          "showOnMtaQuote": true,
+          "showOnRenewalQuote": true,
+          "text": "Main trade",
+          "riskGroup": "Main",
+          "uploadTypes": "",
+          "terms": [],
+          "charges": [],
+          "modifiers": [],
+          "columns": [],
+          "options": [
+            {
+              "key": "Retail",
+              "value": "Retail"
+            },
+            {
+              "key": "Office",
+              "value": "Office"
+            },
+            {
+              "key": "Workshop",
+              "value": "Workshop"
+            },
+            {
+              "key": "Restaurant",
+              "value": "Restaurant"
+            },
+            {
+              "key": "Salon",
+              "value": "Salon"
+            }
+          ]
+        },
+        {
+          "cancellationCalculation": "ProRata",
+          "controlType": "TextArea",
+          "formName": "TradeDescription",
+          "group": "Standard",
+          "required": false,
+          "resetIfHidden": false,
+          "showOnFirstPremiumQuote": true,
+          "showOnMtaQuote": true,
+          "showOnRenewalQuote": true,
+          "text": "Describe what the business does",
+          "uploadTypes": "",
+          "terms": [],
+          "charges": [],
+          "modifiers": [],
+          "columns": [],
+          "options": []
+        },
+        {
+          "cancellationCalculation": "ProRata",
+          "controlType": "Address",
+          "formName": "PremisesAddress",
+          "group": "Standard",
+          "required": true,
+          "resetIfHidden": false,
+          "showOnFirstPremiumQuote": true,
+          "showOnMtaQuote": true,
+          "showOnRenewalQuote": true,
+          "text": "Premises address",
+          "uploadTypes": "",
+          "terms": [],
+          "charges": [],
+          "modifiers": [],
+          "columns": [],
+          "options": []
+        },
+        {
+          "cancellationCalculation": "ProRata",
+          "controlType": "Text",
+          "formName": "ContactEmail",
+          "group": "Standard",
+          "required": true,
+          "resetIfHidden": false,
+          "showOnFirstPremiumQuote": true,
+          "showOnMtaQuote": true,
+          "showOnRenewalQuote": true,
+          "text": "Contact email address",
+          "uploadTypes": "",
+          "terms": [],
+          "charges": [],
+          "modifiers": [],
+          "columns": [],
+          "options": []
+        },
+        {
+          "cancellationCalculation": "ProRata",
+          "controlType": "Text",
+          "formName": "ContactPhone",
+          "group": "Standard",
+          "required": false,
+          "resetIfHidden": false,
+          "showOnFirstPremiumQuote": true,
+          "showOnMtaQuote": true,
+          "showOnRenewalQuote": true,
+          "text": "Contact phone number",
+          "uploadTypes": "",
+          "terms": [],
+          "charges": [],
+          "modifiers": [],
+          "columns": [],
+          "options": []
+        },
+        {
+          "cancellationCalculation": "ProRata",
+          "controlType": "Number",
+          "formName": "EmployeeCount",
+          "group": "Standard",
+          "required": true,
+          "resetIfHidden": false,
+          "showOnFirstPremiumQuote": true,
+          "showOnMtaQuote": true,
+          "showOnRenewalQuote": true,
+          "text": "Number of employees",
+          "uploadTypes": "",
+          "terms": [],
+          "charges": [],
+          "modifiers": [],
+          "columns": [],
+          "options": []
+        },
+        {
+          "cancellationCalculation": "ProRata",
+          "controlType": "Money",
+          "formName": "AnnualTurnover",
+          "group": "Standard",
+          "required": true,
+          "resetIfHidden": false,
+          "showOnFirstPremiumQuote": true,
+          "showOnMtaQuote": true,
+          "showOnRenewalQuote": true,
+          "text": "Annual turnover",
+          "uploadTypes": "",
+          "terms": [],
+          "charges": [],
+          "modifiers": [],
+          "columns": [],
+          "options": []
+        },
+        {
+          "cancellationCalculation": "ProRata",
+          "controlType": "Text",
+          "formName": "WebsiteAddress",
+          "group": "Standard",
+          "required": false,
+          "resetIfHidden": false,
+          "showOnFirstPremiumQuote": true,
+          "showOnMtaQuote": true,
+          "showOnRenewalQuote": true,
+          "text": "Website address",
+          "uploadTypes": "",
+          "terms": [],
+          "charges": [],
+          "modifiers": [],
+          "columns": [],
+          "options": []
+        }
+      ],
+      "showOnFirstPremiumQuote": true,
+      "showOnMtaQuote": true,
+      "showOnRenewalQuote": true,
+      "pageTitle": "About the business",
+      "questionPageId": "PageBusiness",
+      "stubTitle": "Business",
+      "validators": [],
+      "questionTriggers": [],
+      "isPostQuote": false,
+      "isCalculationPage": false,
+      "isUnwritingPage": false
+    },
+    {
+      "questions": [
+        {
+          "cancellationCalculation": "ProRata",
+          "controlType": "DropDown",
+          "formName": "BuildingType",
+          "group": "Standard",
+          "required": true,
+          "resetIfHidden": false,
+          "showOnFirstPremiumQuote": true,
+          "showOnMtaQuote": true,
+          "showOnRenewalQuote": true,
+          "text": "Building type",
+          "uploadTypes": "",
+          "terms": [],
+          "charges": [],
+          "modifiers": [],
+          "columns": [],
+          "options": [
+            {
+              "key": "Detached",
+              "value": "Detached"
+            },
+            {
+              "key": "SemiDetached",
+              "value": "Semi-detached"
+            },
+            {
+              "key": "Terraced",
+              "value": "Terraced"
+            },
+            {
+              "key": "Unit",
+              "value": "Unit on an estate"
+            }
+          ]
+        },
+        {
+          "cancellationCalculation": "ProRata",
+          "controlType": "Number",
+          "formName": "YearBuilt",
+          "group": "Standard",
+          "required": true,
+          "resetIfHidden": false,
+          "showOnFirstPremiumQuote": true,
+          "showOnMtaQuote": true,
+          "showOnRenewalQuote": true,
+          "text": "Year the building was built",
+          "uploadTypes": "",
+          "terms": [],
+          "charges": [],
+          "modifiers": [],
+          "columns": [],
+          "options": []
+        },
+        {
+          "cancellationCalculation": "ProRata",
+          "controlType": "Radio",
+          "formName": "WallConstruction",
+          "group": "Standard",
+          "required": true,
+          "resetIfHidden": false,
+          "showOnFirstPremiumQuote": true,
+          "showOnMtaQuote": true,
+          "showOnRenewalQuote": true,
+          "text": "Wall construction",
+          "uploadTypes": "",
+          "terms": [],
+          "charges": [],
+          "modifiers": [],
+          "columns": [],
+          "options": [
+            {
+              "key": "Brick",
+              "value": "Brick"
+            },
+            {
+              "key": "Stone",
+              "value": "Stone"
+            },
+            {
+              "key": "Timber",
+              "value": "Timber"
+            }
+          ]
+        },
+        {
+          "cancellationCalculation": "ProRata",
+          "controlType": "Radio",
+          "formName": "RoofConstruction",
+          "group": "Standard",
+          "required": true,
+          "resetIfHidden": false,
+          "showOnFirstPremiumQuote": true,
+          "showOnMtaQuote": true,
+          "showOnRenewalQuote": true,
+          "text": "Roof construction",
+          "uploadTypes": "",
+          "terms": [],
+          "charges": [],
+          "modifiers": [],
+          "columns": [],
+          "options": [
+            {
+              "key": "Tiled",
+              "value": "Tiled"
+            },
+            {
+              "key": "Slate",
+              "value": "Slate"
+            },
+            {
+              "key": "Flat",
+              "value": "Flat felt"
+            }
+          ]
+        },
+        {
+          "cancellationCalculation": "ProRata",
+          "controlType": "Radio",
+          "formName": "ListedBuilding",
+          "group": "Standard",
+          "required": true,
+          "resetIfHidden": false,
+          "showOnFirstPremiumQuote": true,
+          "showOnMtaQuote": true,
+          "showOnRenewalQuote": true,
+          "text": "Is the building listed?",
+          "uploadTypes": "",
+          "terms": [],
+          "charges": [],
+          "modifiers": [],
+          "columns": [],
+          "options": [
+            {
+              "key": "Yes",
+              "value": "Yes"
+            },
+            {
+              "key": "No",
+              "value": "No"
+            }
+          ]
+        },
+        {
+          "cancellationCalculation": "ProRata",
+          "controlType": "Number",
+          "formName": "FloorArea",
+          "group": "Standard",
+          "required": false,
+          "resetIfHidden": false,
+          "showOnFirstPremiumQuote": true,
+          "showOnMtaQuote": true,
+          "showOnRenewalQuote": true,
+          "text": "Floor area in square metres",
+          "uploadTypes": "",
+          "terms": [],
+          "charges": [],
+          "modifiers": [],
+          "columns": [],
+          "options": []
+        },
+        {
+          "cancellationCalculation": "ProRata",
+          "controlType": "DropDown",
+          "formName": "IntruderAlarm",
+          "group": "Standard",
+          "required": true,
+          "resetIfHidden": false,
+          "showOnFirstPremiumQuote": true,
+          "showOnMtaQuote": true,
+          "showOnRenewalQuote": true,
+          "text": "Intruder alarm",
+          "uploadTypes": "",
+          "terms": [],
+          "charges": [],
+          "modifiers": [],
+          "columns": [],
+          "options": [
+            {
+              "key": "None",
+              "value": "None"
+            },
+            {
+              "key": "Bells",
+              "value": "Bells only"
+            },
+            {
+              "key": "Monitored",
+              "value": "Monitored by a central station"
+            }
+          ]
+        },
+        {
+          "cancellationCalculation": "ProRata",
+          "controlType": "Radio",
+          "formName": "FireAlarm",
+          "group": "Standard",
+          "required": true,
+          "resetIfHidden": false,
+          "showOnFirstPremiumQuote": true,
+          "showOnMtaQuote": true,
+          "showOnRenewalQuote": true,
+          "text": "Is a fire alarm fitted?",
+          "uploadTypes": "",
+          "terms": [],
+          "charges": [],
+          "modifiers": [],
+          "columns": [],
+          "options": [
+            {
+              "key": "Yes",
+              "value": "Yes"
+            },
+            {
+              "key": "No",
+              "value": "No"
+            }
+          ]
+        },
+        {
+          "cancellationCalculation": "ProRata",
+          "controlType": "CheckBox",
+          "formName": "SprinklersFitted",
+          "group": "Standard",
+          "required": false,
+          "resetIfHidden": false,
+          "showOnFirstPremiumQuote": true,
+          "showOnMtaQuote": true,
+          "showOnRenewalQuote": true,
+          "text": "Sprinklers fitted",
+          "uploadTypes": "",
+          "terms": [],
+          "charges": [],
+          "modifiers": [],
+          "columns": [],
+          "options": []
+        },
+        {
+          "cancellationCalculation": "ProRata",
+          "controlType": "DropDown",
+          "formName": "OpeningHours",
+          "group": "Standard",
+          "required": true,
+          "resetIfHidden": false,
+          "showOnFirstPremiumQuote": true,
+          "showOnMtaQuote": true,
+          "showOnRenewalQuote": true,
+          "text": "Opening hours",
+          "uploadTypes": "",
+          "terms": [],
+          "charges": [],
+          "modifiers": [],
+          "columns": [],
+          "options": [
+            {
+              "key": "Daytime",
+              "value": "Daytime"
+            },
+            {
+              "key": "Evening",
+              "value": "Daytime and evening"
+            },
+            {
+              "key": "AllDay",
+              "value": "24 hours"
+            }
+          ]
+        },
+        {
+          "cancellationCalculation": "ProRata",
+          "controlType": "Radio",
+          "formName": "NearWater",
+          "group": "Standard",
+          "required": true,
+          "resetIfHidden": false,
+          "showOnFirstPremiumQuote": true,
+          "showOnMtaQuote": true,
+          "showOnRenewalQuote": true,
+          "text": "Is the premises within 400 metres of a river or the sea?",
+          "uploadTypes": "",
+          "terms": [],
+          "charges": [],
+          "modifiers": [],
+          "columns": [],
+          "options": [
+            {
+              "key": "Yes",
+              "value": "Yes"
+            },
+            {
+              "key": "No",
+              "value": "No"
+            }
+          ]
+        }
+      ],
+      "showOnFirstPremiumQuote": true,
+      "showOnMtaQuote": true,
+      "showOnRenewalQuote": true,
+      "pageTitle": "The premises",
+      "questionPageId": "PagePremises",
+      "stubTitle": "Premises",
+      "validators": [],
+      "questionTriggers": [],
+      "isPostQuote": false,
+      "isCalculationPage": false,
+      "isUnwritingPage": false
+    },
+    {
+      "questions": [
+        {
+          "cancellationCalculation": "ProRata",
+          "controlType": "InceptionDate",
+          "formName": "CoverStartDate",
+          "group": "Standard",
+          "required": true,
+          "resetIfHidden": false,
+          "showOnFirstPremiumQuote": true,
+          "showOnMtaQuote": true,
+          "showOnRenewalQuote": true,
+          "text": "Cover start date",
+          "uploadTypes": "",
+          "terms": [],
+          "charges": [],
+          "modifiers": [],
+          "columns": [],
+          "options": []
+        },
+        {
+          "cancellationCalculation": "ProRata",
+          "controlType": "Money",
+          "formName": "BuildingsSumInsured",
+          "group": "Standard",
+          "required": false,
+          "resetIfHidden": false,
+          "showOnFirstPremiumQuote": true,
+          "showOnMtaQuote": true,
+          "showOnRenewalQuote": true,
+          "text": "Buildings sum insured",
+          "riskGroup": "Main",
+          "uploadTypes": "",
+          "terms": [],
+          "charges": [],
+          "modifiers": [],
+          "columns": [],
+          "options": []
+        },
+        {
+          "cancellationCalculation": "ProRata",
+          "controlType": "Money",
+          "formName": "ContentsSumInsured",
+          "group": "Standard",
+          "required": true,
+          "resetIfHidden": false,
+          "showOnFirstPremiumQuote": true,
+          "showOnMtaQuote": true,
+          "showOnRenewalQuote": true,
+          "text": "Contents sum insured",
+          "riskGroup": "Main",
+          "uploadTypes": "",
+          "terms": [],
+          "charges": [],
+          "modifiers": [],
+          "columns": [],
+          "options": []
+        },
+        {
+          "cancellationCalculation": "ProRata",
+          "controlType": "Money",
+          "formName": "StockSumInsured",
+          "group": "Standard",
+          "required": false,
+          "resetIfHidden": false,
+          "showOnFirstPremiumQuote": true,
+          "showOnMtaQuote": true,
+          "showOnRenewalQuote": true,
+          "text": "Stock sum insured",
+          "riskGroup": "Main",
+          "uploadTypes": "",
+          "terms": [],
+          "charges": [],
+          "modifiers": [],
+          "columns": [],
+          "options": []
+        },
+        {
+          "cancellationCalculation": "ProRata",
+          "controlType": "Radio",
+          "formName": "BusinessInterruption",
+          "group": "Standard",
+          "required": true,
+          "resetIfHidden": false,
+          "showOnFirstPremiumQuote": true,
+          "showOnMtaQuote": true,
+          "showOnRenewalQuote": true,
+          "text": "Do you want business interruption cover?",
+          "uploadTypes": "",
+          "terms": [],
+          "charges": [],
+          "modifiers": [],
+          "columns": [],
+          "options": [
+            {
+              "key": "Yes",
+              "value": "Yes"
+            },
+            {
+              "key": "No",
+              "value": "No"
+            }
+          ]
+        },
+        {
+          "cancellationCalculation": "ProRata",
+          "controlType": "DropDown",
+          "formName": "IndemnityPeriod",
+          "group": "Standard",
+          "required": false,
+          "resetIfHidden": false,
+          "showOnFirstPremiumQuote": true,
+          "showOnMtaQuote": true,
+          "showOnRenewalQuote": true,
+          "text": "Indemnity period",
+          "uploadTypes": "",
+          "terms": [],
+          "charges": [],
+          "modifiers": [],
+          "columns": [],
+          "options": [
+            {
+              "key": "12",
+              "value": "12 months"
+            },
+            {
+              "key": "18",
+              "value": "18 months"
+            },
+            {
+              "key": "24",
+              "value": "24 months"
+            }
+          ]
+        },
+        {
+          "cancellationCalculation": "ProRata",
+          "controlType": "DropDown",
+          "formName": "PublicLiabilityLimit",
+          "group": "Standard",
+          "required": true,
+          "resetIfHidden": false,
+          "showOnFirstPremiumQuote": true,
+          "showOnMtaQuote": true,
+          "showOnRenewalQuote": true,
+          "text": "Public liability limit",
+          "uploadTypes": "",
+          "terms": [],
+          "charges": [],
+          "modifiers": [],
+          "columns": [],
+          "options": [
+            {
+              "key": "1000000",
+              "value": "1,000,000"
+            },
+            {
+              "key": "2000000",
+              "value": "2,000,000"
+            },
+            {
+              "key": "5000000",
+              "value": "5,000,000"
+            }
+          ]
+        },
+        {
+          "cancellationCalculation": "ProRata",
+          "controlType": "Radio",
+          "formName": "EmployersLiabilityCover",
+          "group": "Standard",
+          "required": true,
+          "resetIfHidden": false,
+          "showOnFirstPremiumQuote": true,
+          "showOnMtaQuote": true,
+          "showOnRenewalQuote": true,
+          "text": "Do you want employers liability cover?",
+          "uploadTypes": "",
+          "terms": [],
+          "charges": [],
+          "modifiers": [],
+          "columns": [],
+          "options": [
+            {
+              "key": "Yes",
+              "value": "Yes"
+            },
+            {
+              "key": "No",
+              "value": "No"
+            }
+          ]
+        },
+        {
+          "cancellationCalculation": "ProRata",
+          "controlType": "DropDown",
+          "formName": "PolicyExcess",
+          "group": "Standard",
+          "required": true,
+          "resetIfHidden": false,
+          "showOnFirstPremiumQuote": true,
+          "showOnMtaQuote": true,
+          "showOnRenewalQuote": true,
+          "text": "Policy excess",
+          "uploadTypes": "",
+          "terms": [],
+          "charges": [],
+          "modifiers": [],
+          "columns": [],
+          "options": [
+            {
+              "key": "250",
+              "value": "250"
+            },
+            {
+              "key": "500",
+              "value": "500"
+            },
+            {
+              "key": "1000",
+              "value": "1000"
+            }
+          ]
+        },
+        {
+          "cancellationCalculation": "ProRata",
+          "controlType": "TableControl",
+          "formName": "HighValueItems",
+          "group": "Standard",
+          "required": false,
+          "resetIfHidden": false,
+          "showOnFirstPremiumQuote": true,
+          "showOnMtaQuote": true,
+          "showOnRenewalQuote": true,
+          "text": "Items worth more than 5,000",
+          "riskGroup": "Main",
+          "uploadTypes": "",
+          "terms": [],
+          "charges": [],
+          "modifiers": [],
+          "columns": [
+            {
+              "formName": "ItemDescription",
+              "required": true,
+              "resetIfHidden": false,
+              "sum": false,
+              "controlType": "Text",
+              "defaultTime": "00:00:00",
+              "options": [],
+              "text": "Item description",
+              "showOnFirstPremiumQuote": true,
+              "showOnMtaQuote": true,
+              "showOnRenewalQuote": true,
+              "cancellationCalculation": "ProRata",
+              "uploadTypes": "",
+              "reOrdered": false
+            },
+            {
+              "formName": "ItemCategory",
+              "required": true,
+              "resetIfHidden": false,
+              "sum": false,
+              "controlType": "DropDown",
+              "defaultTime": "00:00:00",
+              "options": [
+                {
+                  "key": "Equipment",
+                  "value": "Equipment"
+                },
+                {
+                  "key": "Artwork",
+                  "value": "Artwork"
+                },
+                {
+                  "key": "Jewellery",
+                  "value": "Jewellery"
+                }
+              ],
+              "text": "Item category",
+              "showOnFirstPremiumQuote": true,
+              "showOnMtaQuote": true,
+              "showOnRenewalQuote": true,
+              "cancellationCalculation": "ProRata",
+              "uploadTypes": "",
+              "reOrdered": false
+            },
+            {
+              "formName": "ItemValue",
+              "required": true,
+              "resetIfHidden": false,
+              "sum": true,
+              "controlType": "Money",
+              "defaultTime": "00:00:00",
+              "options": [],
+              "text": "Item value",
+              "showOnFirstPremiumQuote": true,
+              "showOnMtaQuote": true,
+              "showOnRenewalQuote": true,
+              "cancellationCalculation": "ProRata",
+              "uploadTypes": "",
+              "reOrdered": false
+            }
+          ],
+          "options": []
+        }
+      ],
+      "showOnFirstPremiumQuote": true,
+      "showOnMtaQuote": true,
+      "showOnRenewalQuote": true,
+      "pageTitle": "Cover",
+      "questionPageId": "PageCover",
+      "stubTitle": "Cover",
+      "validators": [],
+      "questionTriggers": [],
+      "isPostQuote": false,
+      "isCalculationPage": false,
+      "isUnwritingPage": false
+    },
+    {
+      "questions": [
+        {
+          "cancellationCalculation": "ProRata",
+          "controlType": "Radio",
+          "formName": "PreviousClaims",
+          "group": "Standard",
+          "required": true,
+          "resetIfHidden": false,
+          "showOnFirstPremiumQuote": true,
+          "showOnMtaQuote": true,
+          "showOnRenewalQuote": true,
+          "text": "Any claims in the last five years?",
+          "uploadTypes": "",
+          "terms": [],
+          "charges": [],
+          "modifiers": [],
+          "columns": [],
+          "options": [
+            {
+              "key": "Yes",
+              "value": "Yes"
+            },
+            {
+              "key": "No",
+              "value": "No"
+            }
+          ]
+        },
+        {
+          "cancellationCalculation": "ProRata",
+          "controlType": "Number",
+          "formName": "ClaimsCount",
+          "group": "Standard",
+          "required": false,
+          "resetIfHidden": false,
+          "showOnFirstPremiumQuote": true,
+          "showOnMtaQuote": true,
+          "showOnRenewalQuote": true,
+          "text": "Number of claims",
+          "uploadTypes": "",
+          "terms": [],
+          "charges": [],
+          "modifiers": [],
+          "columns": [],
+          "options": []
+        },
+        {
+          "cancellationCalculation": "ProRata",
+          "controlType": "Money",
+          "formName": "ClaimsTotalValue",
+          "group": "Standard",
+          "required": false,
+          "resetIfHidden": false,
+          "showOnFirstPremiumQuote": true,
+          "showOnMtaQuote": true,
+          "showOnRenewalQuote": true,
+          "text": "Total value of the claims",
+          "uploadTypes": "",
+          "terms": [],
+          "charges": [],
+          "modifiers": [],
+          "columns": [],
+          "options": []
+        },
+        {
+          "cancellationCalculation": "ProRata",
+          "controlType": "Text",
+          "formName": "PreviousInsurer",
+          "group": "Standard",
+          "required": false,
+          "resetIfHidden": false,
+          "showOnFirstPremiumQuote": true,
+          "showOnMtaQuote": true,
+          "showOnRenewalQuote": true,
+          "text": "Previous insurer",
+          "uploadTypes": "",
+          "terms": [],
+          "charges": [],
+          "modifiers": [],
+          "columns": [],
+          "options": []
+        },
+        {
+          "cancellationCalculation": "ProRata",
+          "controlType": "Radio",
+          "formName": "InsuranceRefused",
+          "group": "Standard",
+          "required": true,
+          "resetIfHidden": false,
+          "showOnFirstPremiumQuote": true,
+          "showOnMtaQuote": true,
+          "showOnRenewalQuote": true,
+          "text": "Has an insurer ever refused cover?",
+          "uploadTypes": "",
+          "terms": [],
+          "charges": [],
+          "modifiers": [],
+          "columns": [],
+          "options": [
+            {
+              "key": "Yes",
+              "value": "Yes"
+            },
+            {
+              "key": "No",
+              "value": "No"
+            }
+          ]
+        },
+        {
+          "cancellationCalculation": "ProRata",
+          "controlType": "Radio",
+          "formName": "CriminalConvictions",
+          "group": "Standard",
+          "required": true,
+          "resetIfHidden": false,
+          "showOnFirstPremiumQuote": true,
+          "showOnMtaQuote": true,
+          "showOnRenewalQuote": true,
+          "text": "Any unspent criminal convictions?",
+          "uploadTypes": "",
+          "terms": [],
+          "charges": [],
+          "modifiers": [],
+          "columns": [],
+          "options": [
+            {
+              "key": "Yes",
+              "value": "Yes"
+            },
+            {
+              "key": "No",
+              "value": "No"
+            }
+          ]
+        },
+        {
+          "cancellationCalculation": "ProRata",
+          "controlType": "Radio",
+          "formName": "CountyCourtJudgements",
+          "group": "Standard",
+          "required": true,
+          "resetIfHidden": false,
+          "showOnFirstPremiumQuote": true,
+          "showOnMtaQuote": true,
+          "showOnRenewalQuote": true,
+          "text": "Any county court judgements?",
+          "uploadTypes": "",
+          "terms": [],
+          "charges": [],
+          "modifiers": [],
+          "columns": [],
+          "options": [
+            {
+              "key": "Yes",
+              "value": "Yes"
+            },
+            {
+              "key": "No",
+              "value": "No"
+            }
+          ]
+        },
+        {
+          "cancellationCalculation": "ProRata",
+          "controlType": "TextArea",
+          "formName": "AdditionalInformation",
+          "group": "Standard",
+          "required": false,
+          "resetIfHidden": false,
+          "showOnFirstPremiumQuote": true,
+          "showOnMtaQuote": true,
+          "showOnRenewalQuote": true,
+          "text": "Anything else the insurer should know",
+          "uploadTypes": "",
+          "terms": [],
+          "charges": [],
+          "modifiers": [],
+          "columns": [],
+          "options": []
+        }
+      ],
+      "showOnFirstPremiumQuote": true,
+      "showOnMtaQuote": true,
+      "showOnRenewalQuote": true,
+      "pageTitle": "Claims and history",
+      "questionPageId": "PageHistory",
+      "stubTitle": "History",
+      "validators": [],
+      "questionTriggers": [
+        {
+          "rules": [
+            {
+              "testQuestionName": "PreviousClaims",
+              "warningText": null,
+              "testValue": "Yes",
+              "testParameter": null,
+              "testParameterColumnIndex": 1,
+              "testType": "EQUAL",
+              "testValueType": "String",
+              "actionType": "DisplayTrigger"
+            }
+          ],
+          "action": "Show",
+          "targetQuestion": "ClaimsCount"
+        },
+        {
+          "rules": [
+            {
+              "testQuestionName": "PreviousClaims",
+              "warningText": null,
+              "testValue": "Yes",
+              "testParameter": null,
+              "testParameterColumnIndex": 1,
+              "testType": "EQUAL",
+              "testValueType": "String",
+              "actionType": "DisplayTrigger"
+            }
+          ],
+          "action": "Show",
+          "targetQuestion": "ClaimsTotalValue"
+        }
+      ],
+      "isPostQuote": false,
+      "isCalculationPage": false,
+      "isUnwritingPage": false
+    },
+    {
+      "questions": [
+        {
+          "cancellationCalculation": "ProRata",
+          "controlType": "Total",
+          "formName": "BasicPremiumTotal",
+          "group": "Calculation",
+          "required": false,
+          "resetIfHidden": false,
+          "showOnFirstPremiumQuote": true,
+          "showOnMtaQuote": true,
+          "showOnRenewalQuote": true,
+          "text": "Basic Premium Total",
+          "riskGroup": "Main",
+          "uploadTypes": "",
+          "terms": [],
+          "charges": [],
+          "modifiers": [],
+          "columns": [],
+          "options": [],
+          "defaultValue": "0"
+        }
+      ],
+      "showOnFirstPremiumQuote": false,
+      "showOnMtaQuote": false,
+      "showOnRenewalQuote": false,
+      "pageTitle": "Cover Details",
+      "questionPageId": "PageCalculation",
+      "stubTitle": "Cover Details",
+      "validators": [],
+      "questionTriggers": [],
+      "isPostQuote": false,
+      "isCalculationPage": true,
+      "isUnwritingPage": false
+    }
+  ],
+  "pageTriggers": [],
+  "riskGroups": [
+    {
+      "id": 1,
+      "name": "Main",
+      "position": 0,
+      "colour": null,
+      "defaultInsurer": 0,
+      "reportName": null,
+      "isAddOn": false,
+      "reportName_Active": false,
+      "reportName_AsTotal": false,
+      "modifiers": []
+    }
+  ]
+}
