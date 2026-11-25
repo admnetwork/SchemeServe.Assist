@@ -47,6 +47,23 @@ function withSecurityHeaders(response: Response, bases: readonly string[]): Resp
   });
 }
 
+// After a passed access check, the answer depends on the cookie. A shared cache must not keep it.
+// A hashed file under /assets/ may stay in the browser cache. HTML and API answers must not.
+function withPrivateCache(response: Response, immutable: boolean): Response {
+  const headers = new Headers(response.headers);
+  headers.set("Cache-Control", immutable ? "private, max-age=31536000, immutable" : "private, no-store");
+  const vary = headers.get("Vary");
+  if (!vary?.split(",").some((value) => value.trim().toLowerCase() === "cookie")) {
+    headers.set("Vary", vary ? `${vary}, Cookie` : "Cookie");
+  }
+  return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
+}
+
+function isHashedAsset(path: string, response: Response): boolean {
+  const type = response.headers.get("Content-Type") ?? "";
+  return path.startsWith("/assets/") && response.status === 200 && !type.toLowerCase().startsWith("text/html");
+}
+
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
     status,
@@ -123,7 +140,7 @@ export default {
     }
 
     if (isApiPath(url.pathname)) {
-      return withSecurityHeaders(api(request, url.pathname, access), bases);
+      return withSecurityHeaders(withPrivateCache(api(request, url.pathname, access), false), bases);
     }
 
     // ASSETS needs no cookie. Remove it so that the token goes nowhere past this check.
@@ -131,6 +148,6 @@ export default {
     const headers = new Headers(request.headers);
     headers.delete("Cookie");
     const response = await env.ASSETS.fetch(new Request(url, { method: request.method, headers }));
-    return withSecurityHeaders(response, bases);
+    return withSecurityHeaders(withPrivateCache(response, isHashedAsset(path, response)), bases);
   },
 };

@@ -38,14 +38,22 @@ function trustedOrigin(origin: string | null, env: AccessEnv): boolean {
   }
 }
 
+// Cookie rule. The browser client in Task 5 must use the same rule:
+// - Read the token from the Cookie header only.
+// - Split the header on ";" and trim each entry.
+// - An entry that starts with "ss_access=" is an ss_access entry.
+// - If there is no ss_access entry, or there are two or more, there is no token. The answer is 401.
+//   Two entries can come from different paths or domains, and the browser gives no way to know which one is correct.
+// - An empty value is no token.
 function cookieToken(request: Request): string | null {
   const header = request.headers.get("Cookie");
   if (header === null) return null;
-  const entry = header
+  const entries = header
     .split(";")
     .map((part) => part.trim())
-    .find((part) => part.startsWith("ss_access="));
-  const value = entry?.slice("ss_access=".length);
+    .filter((part) => part.startsWith("ss_access="));
+  if (entries.length !== 1) return null;
+  const value = entries[0]!.slice("ss_access=".length);
   return value ? value : null;
 }
 
