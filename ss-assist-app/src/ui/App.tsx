@@ -12,7 +12,6 @@ import { isEnvironmentName, type EnvironmentName } from "../client/environments"
 import { StaleSessionError, type Session } from "../client/session";
 import { LoopWorkspace } from "./LoopWorkspace";
 import { SignIn } from "./SignIn";
-import { SubjectBar } from "./SubjectBar";
 import { TopBar } from "./TopBar";
 
 const SESSION_ROUTE = "/apps/assist/api/session";
@@ -188,7 +187,6 @@ export function App({ fetch, page }: AppProps = {}) {
           proposalCount={proposalCount}
           onSignOut={identity.mode === "own" ? () => signOut(view.session) : undefined}
         />
-        <SubjectBar session={view.session} fetch={send} onSessionEnded={() => sessionEnded(view.session)} />
         {user.status === "failed" && (
           <p className="error workspace-alert" role="alert">
             {TEXT.userFailed}

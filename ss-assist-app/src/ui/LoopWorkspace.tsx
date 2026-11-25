@@ -7,7 +7,9 @@ import { Conversation } from "./Conversation";
 import { greetingText, NothingRead } from "./EmptyPanels";
 import { LoopFailure, LoopProgress, ProposalView, type SessionItem } from "./Proposal";
 import { EmptyProposal } from "./StartingPoints";
+import { SubjectBar } from "./SubjectBar";
 import { useLoop } from "./useLoop";
+import { useOpenScheme } from "./useOpenScheme";
 import { Workspace, type PanelStorage } from "./Workspace";
 
 export type LoopWorkspaceProps = {
@@ -21,10 +23,12 @@ export type LoopWorkspaceProps = {
   storage?: PanelStorage | null;
 };
 
-// The workspace with the echo loop. The loop state lives here, above Workspace,
-// so the draft and the messages stay when the composer moves to the dock and back.
+// The subject bar and the workspace with the loops of this session: the echo loop and open a scheme.
+// The loop state lives here, above Workspace, so the draft and the messages stay when the composer moves to the dock and back.
+// Both loops add to the one session list in useLoop.
 export function LoopWorkspace({ session, fetch, onSessionEnded, onProposalCount, width, storage }: LoopWorkspaceProps) {
   const loop = useLoop({ session, fetch, onSessionEnded });
+  const scheme = useOpenScheme({ session, fetch, onSessionEnded, loop });
   const { environment, readOnly } = session.identity;
   const { view } = loop;
 
@@ -54,7 +58,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onProposalCount,
   let context = <NothingRead />;
   let proposal = <EmptyProposal />;
   if (view.kind === "running") {
-    proposal = <LoopProgress stage={view.stage} />;
+    proposal = <LoopProgress stage={view.stage} title={view.title} />;
   } else if (view.kind === "failed") {
     context = <ContextPart context={{ sources: view.sources, notRead: [] }} />;
     proposal = <LoopFailure stage={view.stage} issue={view.issue} readOnly={readOnly} />;
@@ -64,23 +68,33 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onProposalCount,
   }
 
   return (
-    <Workspace
-      width={width}
-      storage={storage}
-      conversation={
-        <Conversation
-          environment={environment}
-          messages={loop.messages}
-          proposals={loop.proposals}
-          selected={shown?.proposal.id}
-          onSelect={select}
-        />
-      }
-      composer={<Composer draft={loop.draft} busy={loop.busy} onDraft={loop.setDraft} onSend={loop.send} />}
-      lastReply={lastReply}
-      messageCount={1 + loop.messages.length}
-      context={context}
-      proposal={<div ref={panel}>{proposal}</div>}
-    />
+    <>
+      <SubjectBar
+        session={session}
+        fetch={fetch}
+        subject={scheme.subject}
+        onOpen={(choice) => void scheme.open(choice)}
+        onVersion={scheme.changeVersion}
+        onSessionEnded={onSessionEnded}
+      />
+      <Workspace
+        width={width}
+        storage={storage}
+        conversation={
+          <Conversation
+            environment={environment}
+            messages={loop.messages}
+            proposals={loop.proposals}
+            selected={shown?.proposal.id}
+            onSelect={select}
+          />
+        }
+        composer={<Composer draft={loop.draft} busy={loop.busy} onDraft={loop.setDraft} onSend={loop.send} />}
+        lastReply={lastReply}
+        messageCount={1 + loop.messages.length}
+        context={context}
+        proposal={<div ref={panel}>{proposal}</div>}
+      />
+    </>
   );
 }

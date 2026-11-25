@@ -7,7 +7,7 @@ import { StaleSessionError, type Session } from "../client/session";
 // The choice that the panel gives to its owner. Task 3 reads the scheme and the question set from it.
 export type SchemeChoice = { schemeId: number; name: string; version: QuestionSetVersion };
 
-const VERSIONS: readonly { value: QuestionSetVersion; label: string }[] = [
+export const VERSIONS: readonly { value: QuestionSetVersion; label: string }[] = [
   { value: "saved", label: "Saved" },
   { value: "published", label: "Published" },
 ];

@@ -1,0 +1,221 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createApiClient, type ApiClient, type ApiFailureKind } from "../client/api";
+import type { FetchLike } from "../client/auth";
+import { getQuestionSet, getScheme, type QuestionSetVersion } from "../client/schemes";
+import { StaleSessionError, type Session, type SessionIdentity } from "../client/session";
+import type { Issue, Proposal, Source } from "../domain/proposal";
+import { parseQuestionSet } from "../domain/question-set/parse";
+import { summarizeQuestionSet } from "../domain/question-set/summary";
+import type { QuestionSet } from "../domain/question-set/types";
+import type { SchemeChoice } from "./FindScheme";
+import { fieldNames, loopIssue, type Loop, type OtherProposal } from "./useLoop";
+
+// The loop for "open a scheme". Load reads the scheme and the chosen version of the question set.
+// Act parses the set in the browser, with code. Apply has no steps.
+// Nothing here calls the Assist API or writes to browser storage. The parsed set stays in React state.
+
+const VERSION_LABEL: Readonly<Record<QuestionSetVersion, string>> = { saved: "saved", published: "published" };
+
+const TEXT = {
+  schemeUnreadable: "Assist could not read the scheme from SchemeServe.",
+  setUnreadable: "Assist could not read the question set from SchemeServe.",
+  unexpected: "Assist stopped because of an unexpected error.",
+  parseTitle: "The question set does not match Core's model",
+  riskGroupsNotRead: "Risk groups: Core returns them only to a user of the owning account",
+} as const;
+
+function failureReason(base: string, kind: ApiFailureKind, status: number | undefined): string {
+  if (kind === "http" && status !== undefined) return `${base} SchemeServe returned status ${status}.`;
+  if (kind === "network") return `${base} Assist could not connect to SchemeServe.`;
+  if (kind === "bad-json") return `${base} The answer is not JSON that Assist can read.`;
+  return base;
+}
+
+function isObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+export function schemeTitle(choice: SchemeChoice): string {
+  return choice.name || `scheme ${choice.schemeId}`;
+}
+
+// The question-set counts for the Source row. The keys are plural nouns, so the row can show "1 risk group".
+function setSize(set: QuestionSet): Record<string, number> {
+  const summary = summarizeQuestionSet(set);
+  return {
+    pages: summary.pages,
+    questions: summary.questions,
+    columns: summary.columns,
+    "question triggers": summary.questionTriggers,
+    "page triggers": summary.pageTriggers,
+    validators: summary.validators,
+    "risk groups": summary.riskGroups,
+  };
+}
+
+// The parse issues as one blocking issue. It names the place and the expected shape, never an input value.
+function parseIssue(issues: readonly { path: string; message: string }[]): Issue {
+  const first = issues[0];
+  const count = issues.length === 1 ? "1 place" : `${issues.length} places`;
+  const reason = first
+    ? `Assist found ${count} that do not match. The first is ${first.path}: ${first.message}.`
+    : "Assist could not read the question set.";
+  return { id: "open-scheme:parse", title: TEXT.parseTitle, reason, blocking: true };
+}
+
+export type OpenedScheme = OtherProposal;
+
+// Build the proposal for one open. The sources hold counts and field names only, never values.
+export function buildSchemeProposal(input: {
+  id: string;
+  identity: SessionIdentity;
+  choice: SchemeChoice;
+  scheme: Record<string, unknown>;
+  questionSet: unknown;
+  readAt: Date;
+}): OpenedScheme {
+  const { identity, choice, scheme, questionSet, readAt } = input;
+  const readAtText = readAt.toISOString();
+  const schemeFields = fieldNames(scheme);
+  const schemeSource: Source = {
+    id: "scheme",
+    name: "Scheme",
+    environment: identity.environment,
+    path: `/schemes/${choice.schemeId}`,
+    readAt: readAtText,
+    size: { fields: schemeFields.length },
+    fields: schemeFields,
+  };
+
+  const parsed = parseQuestionSet(questionSet);
+  const setSource: Source = {
+    id: "question-set",
+    name: `Question set, ${VERSION_LABEL[choice.version]}`,
+    environment: identity.environment,
+    path: `/questionsets/scheme/${choice.schemeId}/${choice.version}`,
+    readAt: readAtText,
+    // A set that does not parse has no counts.
+    size: parsed.ok ? setSize(parsed.set) : {},
+    fields: isObject(questionSet) ? fieldNames(questionSet) : [],
+  };
+
+  // Core gives the risk groups only to a master user of the account that owns the scheme.
+  // Every other user gets an empty list. SchemeServe.QuestionSetsApi/BLL/QuestionSetSerializerService.cs:144-153.
+  // The session does not know if the user is a master user, so the check uses the account only.
+  // The scheme record has MasterAccountId (SchemesApi/Models/Schemes/Scheme.cs:148). If it is missing, the owner is not known.
+  const notRead: string[] = [];
+  const owner = scheme.masterAccountId;
+  if (parsed.ok && parsed.set.riskGroups.length === 0 && owner !== identity.accountId) notRead.push(TEXT.riskGroupsNotRead);
+
+  const proposal: Proposal = {
+    id: input.id,
+    title: `Open ${schemeTitle(choice)}`,
+    environment: identity.environment,
+    accountId: String(identity.accountId),
+    context: { sources: [schemeSource, setSource], notRead },
+    action: {
+      method: { kind: "code" },
+      coverage: [],
+      evidence: [],
+      questions: [],
+      issues: parsed.ok ? [] : [parseIssue(parsed.issues)],
+    },
+    change: { steps: [] },
+    result: null,
+  };
+  const opened: OpenedScheme = { proposal, sources: proposal.context.sources };
+  if (parsed.ok) opened.questionSet = parsed.set;
+  return opened;
+}
+
+type Outcome =
+  | { kind: "opened"; opened: OpenedScheme }
+  | { kind: "failed"; issue: Issue; sources: Source[] }
+  | { kind: "session-ended" }
+  | { kind: "dropped" };
+
+function ended(kind: ApiFailureKind): boolean {
+  return kind === "session-ended" || kind === "signed-out";
+}
+
+// Load, then Act. Each SchemeServe call is a GET.
+async function runOpen(api: ApiClient, identity: SessionIdentity, choice: SchemeChoice, id: string): Promise<Outcome> {
+  const scheme = await getScheme(api, choice.schemeId);
+  if (!scheme.ok) {
+    if (ended(scheme.kind)) return { kind: "session-ended" };
+    return { kind: "failed", issue: loopIssue("Load", failureReason(TEXT.schemeUnreadable, scheme.kind, scheme.status)), sources: [] };
+  }
+  const set = await getQuestionSet(api, choice.schemeId, choice.version);
+  if (!set.ok) {
+    if (ended(set.kind)) return { kind: "session-ended" };
+    return { kind: "failed", issue: loopIssue("Load", failureReason(TEXT.setUnreadable, set.kind, set.status)), sources: [] };
+  }
+  const opened = buildSchemeProposal({ id, identity, choice, scheme: scheme.data, questionSet: set.data, readAt: new Date() });
+  return { kind: "opened", opened };
+}
+
+type OpenSchemeOptions = {
+  session: Session;
+  fetch: FetchLike;
+  onSessionEnded: () => void;
+  // The session list of useLoop. The open-scheme proposals join it. This hook keeps no second list.
+  loop: Pick<Loop, "begin" | "stop" | "add">;
+};
+
+export function useOpenScheme({ session, fetch, onSessionEnded, loop }: OpenSchemeOptions) {
+  const api = useMemo(() => createApiClient(session, { fetch }), [session, fetch]);
+  // The open scheme and its version. Its values stay in React state only.
+  const [subject, setSubject] = useState<SchemeChoice | undefined>(undefined);
+  // Only the last open counts. A result of an earlier open, or of an earlier version, is dropped.
+  const latest = useRef(0);
+  const nextId = useRef(1);
+  const mounted = useRef(false);
+  const endedRef = useRef(onSessionEnded);
+  endedRef.current = onSessionEnded;
+  const { begin, stop, add } = loop;
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      latest.current += 1;
+    };
+  }, []);
+
+  const open = useCallback(
+    async (choice: SchemeChoice) => {
+      const request = ++latest.current;
+      setSubject(choice);
+      begin(`Opening ${schemeTitle(choice)}`);
+      const id = `open-scheme-${session.identity.revision}-${nextId.current++}`;
+      const current = () => mounted.current && request === latest.current && session.current() === session.identity;
+
+      let outcome: Outcome;
+      try {
+        outcome = await runOpen(api, session.identity, choice, id);
+      } catch (error) {
+        // A stale answer belongs to a session that is already gone. Drop it.
+        outcome = error instanceof StaleSessionError ? { kind: "dropped" } : { kind: "failed", issue: loopIssue("Load", TEXT.unexpected), sources: [] };
+      }
+
+      if (!mounted.current) return;
+      // A session that ended has no current identity, so check the end before the identity.
+      if (outcome.kind === "session-ended") return endedRef.current();
+      if (outcome.kind === "dropped" || !current()) return;
+      if (outcome.kind === "failed") return stop("Load", outcome.issue, outcome.sources);
+      add(outcome.opened);
+    },
+    [api, session, begin, stop, add],
+  );
+
+  // A change of version reads that version again and adds a new proposal.
+  const changeVersion = useCallback(
+    (version: QuestionSetVersion) => {
+      if (!subject || subject.version === version) return;
+      void open({ ...subject, version });
+    },
+    [subject, open],
+  );
+
+  return { subject, open, changeVersion };
+}
