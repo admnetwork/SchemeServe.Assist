@@ -59,11 +59,16 @@ describe("App start", () => {
     const api = routes({ [SESSION_URL]: () => json(200, { mode: "local" }) });
     render(<App fetch={api.fetch} page={LOCAL_PAGE} />);
     await screen.findByRole("heading", { name: "Sign in" });
-    const choice = screen.getByRole("group", { name: "Environment" });
-    expect(within(choice).getByRole("button", { name: "DEV" }).getAttribute("aria-pressed")).toBe("true");
+    const choice = screen.getByRole("radiogroup", { name: "Environment" });
+    const dev = within(choice).getByRole("radio", { name: "DEV" });
+    expect(dev.getAttribute("aria-checked")).toBe("true");
+    expect(dev.tabIndex).toBe(0);
     for (const name of ["LABS", "BETA", "LIVE"]) {
-      expect(within(choice).getByRole("button", { name }).getAttribute("aria-pressed")).toBe("false");
+      const radio = within(choice).getByRole("radio", { name });
+      expect(radio.getAttribute("aria-checked")).toBe("false");
+      expect(radio.tabIndex).toBe(-1);
     }
+    expect((screen.getByLabelText("Account id") as HTMLInputElement).autocomplete).toBe("off");
     expect(screen.getByRole("button", { name: "Sign in to dev" })).toBeTruthy();
     expect(screen.queryByText("Live is read only. Assist can read and answer there, not write.")).toBeNull();
     expect(screen.getByText("Not signed in")).toBeTruthy();
@@ -142,6 +147,15 @@ describe("cookie mode", () => {
     expect(screen.queryByRole("heading", { name: "Sign in" })).toBeNull();
   });
 
+  it("shows a mismatch message when the Worker and the page differ on the environment", async () => {
+    const api = routes({
+      [SESSION_URL]: () => json(200, { environment: "labs", accessGroup: "Administrators", userId: 42 }),
+    });
+    render(<App fetch={api.fetch} page={cookiePage("acme.dev.schemeserve.com")} />);
+    expect(await screen.findByText("This address and the session environment do not match.")).toBeTruthy();
+    expect(api.calls).toHaveLength(1);
+  });
+
   it("sends no API call when the page has no ss_access cookie", async () => {
     const api = routes({
       [SESSION_URL]: () => json(200, { environment: "dev", accessGroup: "Administrators", userId: 42 }),
@@ -181,11 +195,30 @@ describe("own login", () => {
     const api = ownRoutes(LIVE);
     render(<App fetch={api.fetch} page={LOCAL_PAGE} />);
     await fillSignIn();
-    fireEvent.click(screen.getByRole("button", { name: "LIVE" }));
-    expect(screen.getByText("Live is read only. Assist can read and answer there, not write.")).toBeTruthy();
+    fireEvent.click(screen.getByRole("radio", { name: "LIVE" }));
+    const note = screen.getByText("Live is read only. Assist can read and answer there, not write.");
+    const group = screen.getByRole("radiogroup", { name: "Environment" });
+    expect(group.getAttribute("aria-describedby")).toBe(note.id);
     fireEvent.click(screen.getByRole("button", { name: "Sign in to live" }));
     expect(await screen.findByText("Ada Lovelace")).toBeTruthy();
     expect(screen.getByText("LIVE, read only")).toBeTruthy();
+  });
+
+  it("moves the environment choice with the arrow keys", async () => {
+    const api = ownRoutes(DEV);
+    render(<App fetch={api.fetch} page={LOCAL_PAGE} />);
+    await screen.findByRole("heading", { name: "Sign in" });
+    const dev = screen.getByRole("radio", { name: "DEV" });
+    fireEvent.keyDown(dev, { key: "ArrowRight" });
+    const labs = screen.getByRole("radio", { name: "LABS" });
+    expect(labs.getAttribute("aria-checked")).toBe("true");
+    expect(document.activeElement).toBe(labs);
+    expect(screen.getByRole("button", { name: "Sign in to labs" })).toBeTruthy();
+    fireEvent.keyDown(labs, { key: "ArrowLeft" });
+    fireEvent.keyDown(screen.getByRole("radio", { name: "DEV" }), { key: "ArrowLeft" });
+    const live = screen.getByRole("radio", { name: "LIVE" });
+    expect(live.getAttribute("aria-checked")).toBe("true");
+    expect(document.activeElement).toBe(live);
   });
 
   it("shows the failure in plain words and empties the password field", async () => {
@@ -195,6 +228,7 @@ describe("own login", () => {
     fireEvent.click(screen.getByRole("button", { name: "Sign in to dev" }));
     expect(await screen.findByText("The user name, password, or account id is not correct.")).toBeTruthy();
     expect((screen.getByLabelText("Password") as HTMLInputElement).value).toBe("");
+    expect(document.activeElement).toBe(screen.getByLabelText("Password"));
     expect((screen.getByLabelText("User name") as HTMLInputElement).value).toBe("ada.l");
   });
 
