@@ -290,15 +290,16 @@ Spec: [E1 evaluation](slice-1-domain-library.md#e1-evaluation).
 **Description:** Record what slice 1 established, and the first E1 result.
 
 **Acceptance criteria:**
-- [ ] `docs/core-contract-questions.md` has the answers to questions 6, 7, 8, and 9, with file and line, from the spec's "Facts from Core".
-- [ ] The slice table in `docs/rewrite-brief.md` says that apply and diff are in slice 2.
+- [x] `docs/core-contract-questions.md` has the answers to questions 6, 7, 8, and 9, with file and line. Done early on 2026-11-25, so that slice 2 can plan.
+- [x] The slice table in `docs/rewrite-brief.md` says that apply and diff are in slice 2, and that E1 is in slice 1. Done early on 2026-11-25.
+- [ ] `docs/core-contract-questions.md` question 9 still holds after Task 6. Check the path of `control-types.ts`.
 - [ ] `docs/testing-patterns.md` describes the synthetic question-set fixtures and the rule that no fixture comes from `inputs/`.
 - [ ] `docs/model-results.md` records the E1 run: model, output method, the four measures, duration, cost, and the method to keep. It holds no case or client data.
 - [ ] `docs/index.md` lists the slice 1 spec and plan, and `docs/model-results.md`.
 
 **Verification:** `/harness-audit` reports no tier-1 drift.
 **Dependencies:** Tasks 3 to 9, Task 14, and Nic's E1 run.
-**Files likely touched:** `docs/core-contract-questions.md`, `docs/rewrite-brief.md`, `docs/testing-patterns.md`, `docs/model-results.md`, `docs/index.md`.
+**Files likely touched:** `docs/testing-patterns.md`, `docs/model-results.md`, `docs/index.md`.
 **Estimated scope:** Small. Docs only.
 
 ### Checkpoint: Complete
