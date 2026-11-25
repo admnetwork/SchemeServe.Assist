@@ -44,8 +44,8 @@ function withoutToken(baseEnv) {
 // - With no token: wrangler runs with --local, and env.AI is absent.
 // --infer-origin-from-routes=false keeps the real loopback origin in request.url, so local dev mode applies.
 // The Vite child never gets a Cloudflare token.
-export function devCommands({ token, baseEnv, root, bin }) {
-  const args = ["dev", "--env", "dev", "--infer-origin-from-routes=false", "--ip", "127.0.0.1", "--port", "8787"];
+export function devCommands({ token, baseEnv, root, bin, workerPort = 8788 }) {
+  const args = ["dev", "--env", "dev", "--infer-origin-from-routes=false", "--ip", "127.0.0.1", "--port", String(workerPort)];
   let wranglerEnv;
   if (token) {
     wranglerEnv = {

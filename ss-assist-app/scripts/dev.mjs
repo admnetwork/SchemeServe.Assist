@@ -1,5 +1,6 @@
 // Local dev: start wrangler dev and the Vite dev server together.
-// Vite sends /apps/assist/api/* to wrangler dev on 127.0.0.1:8787 (see vite.config.ts).
+// Vite sends /apps/assist/api/* to wrangler dev on 127.0.0.1:8788 (see vite.config.ts).
+// ASSIST_PORT (Vite, default 5174) and ASSIST_WORKER_PORT (wrangler, default 8788) override the ports.
 // When one process stops, this script stops the other one and exits.
 import { spawn } from "node:child_process";
 import { mkdirSync } from "node:fs";
@@ -19,7 +20,7 @@ if (token) {
   console.log(NO_TOKEN_TEXT);
 }
 
-const children = devCommands({ token, baseEnv: process.env, root, bin }).map(({ command, args, env }) =>
+const children = devCommands({ token, baseEnv: process.env, root, bin, workerPort: Number(process.env.ASSIST_WORKER_PORT ?? 8788) }).map(({ command, args, env }) =>
   spawn(command, args, { cwd: root, env, stdio: "inherit", shell: process.platform === "win32" }),
 );
 

@@ -59,7 +59,7 @@ describe("devCommands", () => {
       "--ip",
       "127.0.0.1",
       "--port",
-      "8787",
+      "8788",
     ]);
     expect(wrangler.env).toMatchObject({
       PATH: "/usr/bin",
@@ -87,7 +87,7 @@ describe("devCommands", () => {
       "--ip",
       "127.0.0.1",
       "--port",
-      "8787",
+      "8788",
     ]);
     expect(wrangler.env).not.toHaveProperty("CLOUDFLARE_API_TOKEN");
     expect(wrangler.env).not.toHaveProperty("CLOUDFLARE_ACCOUNT_ID");
