@@ -50,13 +50,21 @@ bash scripts/copy-to-workers.sh <path-to-workers-repo>
 
 The script does these steps:
 
-1. It refuses the target if it is not the root of a git repository, has uncommitted changes, is not on branch `dev`, or has no `workers/` folder. It also refuses this repository or a folder in it.
-2. It copies this folder to `<repo>/workers/ss-assist-app/` with `rsync --delete`. It leaves out `node_modules/`, `dist/`, `.wrangler/`, `.dev.vars`, and `pnpm-lock.yaml`. It writes nothing outside `workers/ss-assist-app/`.
+1. It refuses the target if it is not the root of a git repository, has uncommitted changes, is not on branch `dev`, or has no `workers/` folder. It also refuses this repository or a folder in it. It refuses this folder if it has uncommitted or untracked changes, so the copy always matches a commit. It prints the commit that it copies.
+2. It copies only the files that git tracks in this folder to `<repo>/workers/ss-assist-app/`, with `rsync --delete`. As a second guard, it leaves out `node_modules/`, `dist/`, `.wrangler/`, `pnpm-lock.yaml`, `.dev.vars*`, `.env*`, and `*.local.*`. It writes nothing outside `workers/ss-assist-app/`.
 3. In the copy, it runs `npx npm@11.6.2 install --package-lock-only` to write `package-lock.json`. The npm that Node 22 bundles (10.9.7) fails on vitest 5.1.0 with `Cannot read properties of null (reading 'edgesOut')`.
 4. In the copy, it runs `npm ci`, `npm test`, and `npm run build` with the bundled npm.
 5. From the Workers repo root, it runs `node --test tests/worker-logs.test.mjs`.
 6. It prints `git status --short` for the Workers repo and stops. Nic reviews the diff and commits it in the Workers repo. The script never commits, pushes, or switches branches.
 
-If a step fails, the script stops and leaves the copy in place for review.
+If a step fails, or you stop the script, it leaves the copy in place for review. It prints the reset command:
+
+```bash
+git -C "<target>" clean -fdx -- workers/ss-assist-app && git -C "<target>" checkout -- workers/ss-assist-app
+```
+
+The `checkout` part applies only when the Workers repo already tracks `workers/ss-assist-app/`. Otherwise the script prints only the `clean` part.
+
+The copy includes `scripts/copy-to-workers.sh` and the `copy:workers` script in `package.json`, so that `package.json` stays identical. They do nothing useful in the Workers repo.
 
 The copy includes `scripts/dev.mjs` and `scripts/dev-env.mjs`. They are for local dev only. In the Workers repo, `npm run dev` also looks for the `schemeserve-sandpit` keychain entry. Without that entry, it runs `wrangler dev --local` and the model is not available. A deploy does not use these scripts.

@@ -47,18 +47,45 @@ dest="$target/workers/ss-assist-app"
 node_major="$(node -p 'process.versions.node.split(".")[0]')"
 (( node_major >= 22 )) || fail "Node 22 or later is necessary. The current version is $(node --version)."
 
-# From here on, a failed step leaves the copy in place for review.
-trap 'echo "copy-to-workers: A step failed. The copy stays in $dest. Run git -C $target status to see it." >&2' ERR
+# The copy must match a commit. Refuse uncommitted or untracked files in the source folder.
+if [[ -n "$(git -C "$package_dir" status --porcelain --untracked-files=all -- .)" ]]; then
+  fail "ss-assist-app/ has uncommitted or untracked changes. Commit or remove them first."
+fi
+commit="$(git -C "$package_dir" rev-parse --short HEAD)"
+echo "copy-to-workers: copy ss-assist-app/ at commit $commit"
 
-# Step 2: copy the package. --delete applies only inside the destination folder.
+# The reset command for a failed or stopped run. The checkout part applies only when the target tracks the folder.
+reset_command="git -C \"$target\" clean -fdx -- workers/ss-assist-app"
+if [[ -n "$(git -C "$target" ls-files -- workers/ss-assist-app)" ]]; then
+  reset_command="$reset_command && git -C \"$target\" checkout -- workers/ss-assist-app"
+fi
+
+staging="$(mktemp -d)"
+on_exit() { rm -rf "$staging"; }
+on_fail() {
+  echo "copy-to-workers: The run did not finish. The copy stays in $dest for review." >&2
+  echo "copy-to-workers: To reset it, run: $reset_command" >&2
+}
+trap on_exit EXIT
+trap on_fail ERR
+trap 'on_fail; exit 130' INT
+trap 'on_fail; exit 143' TERM
+
+# Step 2: copy only the files that git tracks. The excludes are a second guard.
+# --delete applies only inside the destination folder.
+excludes=(
+  --exclude='/node_modules/'
+  --exclude='/dist/'
+  --exclude='/.wrangler/'
+  --exclude='/pnpm-lock.yaml'
+  --exclude='.dev.vars*'
+  --exclude='.env*'
+  --exclude='*.local.*'
+)
+git -C "$package_dir" ls-files -z -- . \
+  | rsync -a --from0 --files-from=- "${excludes[@]}" "$package_dir/" "$staging/"
 mkdir -p "$dest"
-rsync -a --delete \
-  --exclude='/node_modules/' \
-  --exclude='/dist/' \
-  --exclude='/.wrangler/' \
-  --exclude='/.dev.vars' \
-  --exclude='/pnpm-lock.yaml' \
-  "$package_dir/" "$dest/"
+rsync -a --delete "${excludes[@]}" "$staging/" "$dest/"
 # An excluded file in the destination is safe from --delete. Remove an old pnpm lockfile here.
 rm -f "$dest/pnpm-lock.yaml"
 
