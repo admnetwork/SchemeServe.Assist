@@ -2,10 +2,12 @@ import { useEffect, useRef } from "react";
 import type { FetchLike } from "../client/auth";
 import type { Session } from "../client/session";
 import { Composer } from "./Composer";
-import { ContextPart } from "./ContextPart";
+import { ContextPart, type SourceBodies } from "./ContextPart";
 import { Conversation } from "./Conversation";
 import { greetingText, NothingRead } from "./EmptyPanels";
 import { LoopFailure, LoopProgress, ProposalView, type SessionItem } from "./Proposal";
+import { QUESTION_SET_SOURCE_ID } from "./useOpenScheme";
+import { QuestionSetTree } from "./QuestionSetTree";
 import { EmptyProposal } from "./StartingPoints";
 import { SubjectBar } from "./SubjectBar";
 import { useLoop } from "./useLoop";
@@ -63,7 +65,12 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onProposalCount,
     context = <ContextPart context={{ sources: view.sources, notRead: [] }} />;
     proposal = <LoopFailure stage={view.stage} issue={view.issue} readOnly={readOnly} />;
   } else if (shown) {
-    context = <ContextPart context={{ sources: shown.sources, notRead: shown.proposal.context.notRead }} />;
+    // The tree reads the parsed set from memory. A set that does not parse has none, so it shows no tree.
+    const bodies: SourceBodies = {};
+    if (shown.questionSet) {
+      bodies[QUESTION_SET_SOURCE_ID] = { label: "Pages and questions", body: <QuestionSetTree set={shown.questionSet} /> };
+    }
+    context = <ContextPart context={{ sources: shown.sources, notRead: shown.proposal.context.notRead }} bodies={bodies} />;
     proposal = <ProposalView proposal={shown.proposal} number={shown.number} session={items} readOnly={readOnly} />;
   }
 

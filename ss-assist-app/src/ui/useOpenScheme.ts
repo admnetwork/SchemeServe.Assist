@@ -67,6 +67,9 @@ function parseIssue(issues: readonly { path: string; message: string }[]): Issue
 export type OpenedScheme = OtherProposal & { riskGroupsRead: boolean };
 
 // The state of the last open. The chip shows "Not opened" after a failure.
+// The id of the question-set source. LoopWorkspace gives this source the tree as its body.
+export const QUESTION_SET_SOURCE_ID = "question-set";
+
 export type OpenStatus = "opening" | "opened" | "failed";
 
 // Build the proposal for one open. The sources hold counts and field names only, never values.
@@ -93,7 +96,7 @@ export function buildSchemeProposal(input: {
 
   const parsed = parseQuestionSet(questionSet);
   const setSource: Source = {
-    id: "question-set",
+    id: QUESTION_SET_SOURCE_ID,
     name: `Question set, ${VERSION_LABEL[choice.version]}`,
     environment: identity.environment,
     path: `/questionsets/scheme/${choice.schemeId}/${choice.version}`,
