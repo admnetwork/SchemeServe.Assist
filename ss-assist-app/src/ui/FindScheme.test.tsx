@@ -168,7 +168,7 @@ describe("FindScheme", () => {
     expect(button.hasAttribute("disabled")).toBe(false);
     button.focus();
     expect(document.activeElement).toBe(button);
-    fireEvent.keyDown(box, { key: "Escape" });
+    fireEvent.keyDown(button, { key: "Escape" });
     expect(onClose).toHaveBeenCalledTimes(1);
     held.resolve(json(200, page([])));
   });
