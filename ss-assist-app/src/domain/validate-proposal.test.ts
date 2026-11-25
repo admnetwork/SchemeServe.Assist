@@ -153,6 +153,8 @@ describe("validateProposal", () => {
       ["an evidence state that is not a string", withAction({ evidence: [{ state: 1, quote: "Hello" }] })],
       ["an evidence note that is not a string", withAction({ evidence: [{ state: "mapped", quote: "Hello", note: [] }] })],
       ["an evidence target that is not a string", withAction({ evidence: [{ state: "mapped", quote: "Hello", target: 3 }] })],
+      ["a model reply without a quote", withAction({ evidence: [{ kind: "model-reply" }] })],
+      ["an evidence item of an unknown kind", withAction({ evidence: [{ kind: "guess", quote: "Hello" }] })],
       ["a proposal without notRead", withContext({ notRead: undefined })],
       ["a notRead item that is not a string", withContext({ notRead: [{ text: "Rules" }] })],
       ["a source name that is not a string", withSource({ name: null })],
@@ -185,6 +187,12 @@ describe("validateProposal", () => {
     it("accepts a result with the three lists", () => {
       const p = makeProposal({ result: { steps: [{ n: 1, state: "done", newId: "R1" }], readBack: [], sideEffects: [] } });
       expect(ids(validateProposal(p))).toEqual([]);
+    });
+
+    it("accepts a model reply with no state", () => {
+      const p = makeProposal();
+      const q = makeProposal({ action: { ...p.action, evidence: [{ kind: "model-reply", quote: "You said hello." }] } });
+      expect(ids(validateProposal(q))).toEqual([]);
     });
 
     it("accepts a code method and optional evidence fields", () => {

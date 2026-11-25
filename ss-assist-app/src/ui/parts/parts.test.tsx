@@ -144,6 +144,32 @@ describe("ConfirmBox", () => {
     expect(onConfirm).toHaveBeenCalledTimes(1);
   });
 
+  it("keeps the space before the environment in one label element", () => {
+    render(<ConfirmBox count={0} environment="dev" state={{ kind: "blocked", reason: "Nothing to confirm" }} />);
+    const button = screen.getByRole("button", { name: "Confirm 0 changes on dev" });
+    // A flex button trims the end space of a text run before an element child. One label span keeps the space.
+    expect(button.children).toHaveLength(1);
+    expect(button.firstElementChild!.tagName).toBe("SPAN");
+    expect(button.textContent).toBe("Confirm 0 changes on dev");
+  });
+
+  it("shows the blocked button in neutral colours, with the reason next to it", () => {
+    render(<ConfirmBox count={0} environment="dev" state={{ kind: "blocked", reason: "Nothing to confirm" }} />);
+    const button = screen.getByRole("button", { name: "Confirm 0 changes on dev" }) as HTMLButtonElement;
+    expect(button.disabled).toBe(true);
+    expect(button.getAttribute("aria-disabled")).toBe("true");
+    expect(button.classList.contains("primary-button")).toBe(false);
+    expect(button.classList.contains("confirm-button--blocked")).toBe(true);
+    expect(screen.getByText("Nothing to confirm").parentElement).toBe(button.parentElement);
+  });
+
+  it("shows the enabled button with the accent class and no aria-disabled", () => {
+    render(<ConfirmBox count={2} environment="dev" state={{ kind: "enabled", onConfirm: () => {} }} />);
+    const button = screen.getByRole("button", { name: "Confirm 2 changes on dev" });
+    expect(button.classList.contains("primary-button")).toBe(true);
+    expect(button.hasAttribute("aria-disabled")).toBe(false);
+  });
+
   it("shows no button when confirmed", () => {
     render(<ConfirmBox count={2} environment="dev" state={{ kind: "confirmed" }} />);
     expect(screen.queryByRole("button")).toBeNull();

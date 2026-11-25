@@ -27,6 +27,17 @@ describe("TopBar", () => {
     expect(bar.children).toHaveLength(2);
   });
 
+  it.each([
+    [0, "History, 0 proposals"],
+    [1, "History, 1 proposal"],
+    [2, "History, 2 proposals"],
+  ])("names %i session proposals in the History button", (count, name) => {
+    render(<TopBar identity={IDENTITY} proposalCount={count} />);
+    const button = screen.getByRole("button", { name: /^History/ }) as HTMLButtonElement;
+    expect(button.textContent!.trim()).toBe(name);
+    expect(screen.getByRole("button", { name }).hasAttribute("disabled")).toBe(true);
+  });
+
   it("keeps the end group when nobody is signed in", () => {
     const { container } = render(<TopBar />);
     const end = container.querySelector(".top-bar > .top-bar__end") as HTMLElement;
