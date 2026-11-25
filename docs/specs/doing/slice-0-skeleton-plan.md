@@ -242,6 +242,8 @@ T1 ── T11 deploy by copy        T10 ── T12 docs
 
 #### Task 11: Copy script
 
+**Status:** done, 2026-11-25. Step 3 runs `npx npm@11.6.2`, because npm 10.9.7 (bundled with Node 22) fails on vitest 5.1.0 with `edgesOut`. The bundled npm 10.9.7 then runs `npm ci` from that lockfile. The script also refuses a target that is not a repository root. In a scratch clone at the Workers repo's `origin/dev`, all steps passed. On the Workers repo's local `main`, `worker-logs.test.mjs` fails on `workers/biscuits/wrangler.toml` without the copy. After review, the script copies only files that git tracks, refuses a source folder with uncommitted or untracked changes, and prints a reset command after a failure or a stop.
+
 **Description:** Add `scripts/copy-to-workers.sh` as the spec describes, and the `copy:workers` script. The script stops before any commit in the Workers repo.
 
 **Acceptance criteria:**
