@@ -29,7 +29,7 @@ Answer a question before the slice that depends on it. Write the answer under th
 Cite the file and line. Say whether the behaviour is documented, implemented, or still unknown.
 Remove nothing: an answered question stays here as the contract note.
 
-Questions 1, 3, 20, 21, 22, and 33 have answers from 2026-11-25. Question 2 has a partial answer. They cite Core at commit `247c7db`. The other questions have no answer yet.
+Questions 1, 3, 6, 7, 8, 9, 20, 21, 22, and 33 have answers from 2026-11-25. Question 2 has a partial answer. They cite Core at commit `247c7db`. The other questions have no answer yet.
 
 ## Session and access
 
@@ -62,10 +62,29 @@ Note from slice 0: Core gives a guest token from the `Origin` header. Implemente
 
 Needed by slices 1, 2, and 7.
 
+Answers cite Core at `247c7db46`. `QSA` is `SchemeServe.QuestionSetsApi`. `SER` is `QSA/BLL/QuestionSetSerializerService.cs`. `QSD` is `QSA/DAL/QuestionSetsData.cs`. `QCT` is `QSA/Models/SchemeServeObjects/QuestionControlTypes.cs`.
+
 6. Does the set save keep question ids, column ids, unknown fields, and order? Is there a concurrency token?
+    - **Answer: no ids, no unknown fields, order kept, no token. Implemented.**
+    - Question ids: the read does not set `QuestionId` (`SER:622-674`), and the save does not write it, because `QuestionFromXml` has no `QuestionId` property (`QSA/Models/SchemeServeObjects/QuestionFromXml.cs:21-111`). `formName` is the key. A column has no id. Its reference name is `<question>_<column>` (`SER:298-300`). A column with no form name gets a generated `TEMPID` name on read (`SER:829-833`).
+    - Unknown fields: the body uses the default Newtonsoft settings, which ignore an unknown member (`SchemeServe.BaseApi/Startup.cs:324-327`). The save writes only mapped properties (`SER:966-1003`). So Core drops an unknown field without an error.
+    - Order: the save keeps the list order (`SER:941`, `:952`, `:1097`). Exceptions: Core appends the calculation page if it is missing (`SER:933-936`). The read turns `YesNo` and `YesNoDropDown` into `Radio` and `DropDown` (`SER:589-603`, `:744-758`), and an unknown control type into `Text` (`SER:581-587`).
+    - Concurrency: none. The save copies the current blob to a timestamped backup, then overwrites it (`QSD:386-404`). The last save wins.
+    - The read also changes the set: it removes a trigger or a validator whose target is missing (`SER:139`, `:289-368`). So a set read and saved again loses those items without an error.
+    - Two save defects give 500 after Core writes the blob (`QSD:128-130`): a modifier with `InsurerValues` (`SER:1385-1386`, then `QSA/Models/SchemeServeObjects/TemplateParser.cs:280-285`), and a rule with test type `NotContains`, `Email`, or `DataType` (`SER:455-536`).
 7. `POST /riskgroups` and `riskGroups[]` in the set save: which one does publish write? Are existing ids kept? Does a rename keep the id? Does the save apply `defaultInsurer` on an existing group?
+    - **Answer: publish writes the groups, matched by name. Implemented.**
+    - The save writes only the template XML. Publish writes the risk groups through the RiskGroupsApi POST, PATCH, and DELETE calls (`QSD:467-531`). Those three routes are service-only (`SchemeServe.RiskGroupsApi/Controllers/RiskGroupsController.cs:157-173`), so Assist cannot call them.
+    - Publish matches a group by `Name` (`QSD:478`). The save writes `Id` as `RISKGROUP_ID_n` (`SER:1331-1334`), but the parser does not read it (`QSA/Models/SchemeServeObjects/TemplateParser.cs:143-154`).
+    - A rename posts a new group and deletes the old one, unless the old one is `Main` (`QSD:525-531`). So a rename does not keep the id.
+    - `defaultInsurer`: the save writes it (`SER:1330`), the parser reads it (`QSA/Models/SchemeServeObjects/TemplateParser.cs:153`), and publish sends a PATCH when it differs (`QSD:906-909`). So yes, on publish.
+    - Publish builds commission rates for a new group but never posts them (`QSD:503-518`).
+    - The read returns risk groups only to a master user of the owning account (`SER:144-153`). `IsMasterUser` is false for a sub-account user (`SchemeServe.BaseApi/Models/LoggedInUser.cs:322`). Every other user gets an empty list.
 8. Does the save read a modifier's target from `formName` or from `questionName`?
+    - **Answer: from `formName`. Implemented.** `RiskGroupModifier` has no `questionName` property (`QSA/Models/QuestionSets/RiskGroupModifier.cs:31-40`). The save writes `Name={formName}_{riskGroup}` and `QuestionName={formName}` (`SER:1351-1360`). The parser copies `QuestionName` into `FormName` (`QSA/Models/SchemeServeObjects/TemplateParser.cs:240-242`). Publish builds the target as `{formName}_{riskGroup}` (`QSD:682-686`).
 9. What is the full `QuestionControlType` enum? What is the `Field` data type?
+    - **Answer. Implemented.** The save accepts the values in `QuestionControlType.All` (`QCT:519-590`), matched without regard to case (`QCT:628-637`). An unknown value gives 400, "Cannot identify X as a QuestionControlType" (`QCT:685-699`). `Label`, `TableLoad`, and `TableDiscount` exist but are not in `All` (`QCT:304`, `:339-340`). Publish refuses `TotalLoad`, `TotalDiscount`, `TableLoad`, and `TableDiscount` on a page with 500 (`QSD:641-644`, `QCT:150-156`). Slice 1 Task 6 copies the list into `ss-assist-app/src/domain/question-set/control-types.ts`.
+    - `Field` is a value of `Rule.DataTypes`: String, Decimal, Boolean, Date, Field, Lookup (`QSA/Models/QuestionSets/Rule.cs:60-68`). The question-set read never sets `Field` (`SER:448`, `:524`, `:531`, `:881-899`). In QuoteApi, `Field` compares an answer with the answer that `TestField` names (`SchemeServe.QuoteApi/BLL/RuleEvaluationService.cs:172-179`).
 
 ## Cases and quotes
 
