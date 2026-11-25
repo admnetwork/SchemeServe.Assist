@@ -206,6 +206,8 @@ T13 depends on nothing in this slice and can start at once. T11 needs the name i
 
 #### Task 9: Warn checks
 
+**Status:** done, 2026-11-25. `risk-group-exists` checks page questions only. It matches `Name` or `ReportName`, with case, as `QuestionSetsData.cs:557-576` does. Core's API `TableColumn` has no risk group. Discounts and charges keep their risk group at save, and the quote matches them later (`CaseRecordCreationService.cs:1630`, `:1731`), so they are a candidate check for slice 5. `trigger-target-exists` and `validator-target-exists` copy Core's read-time removal exactly. A validator matches only names on its own page, and only bare column names. `all-checks.test.ts` holds one fault for each of the 11 checks and compares the full findings.
+
 **Description:** Add the checks `risk-group-exists`, `trigger-target-exists`, and `validator-target-exists`.
 
 **Acceptance criteria:**
