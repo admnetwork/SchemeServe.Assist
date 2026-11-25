@@ -10,12 +10,10 @@ import {
 } from "../client/cookie-session";
 import { isEnvironmentName, type EnvironmentName } from "../client/environments";
 import { StaleSessionError, type Session } from "../client/session";
-import { ComposerPlaceholder, Greeting, greetingText, NothingRead } from "./EmptyPanels";
+import { LoopWorkspace } from "./LoopWorkspace";
 import { SignIn } from "./SignIn";
-import { EmptyProposal } from "./StartingPoints";
 import { SubjectBar } from "./SubjectBar";
 import { TopBar } from "./TopBar";
-import { Workspace } from "./Workspace";
 
 const SESSION_ROUTE = "/apps/assist/api/session";
 
@@ -190,13 +188,12 @@ export function App({ fetch, page }: AppProps = {}) {
             {TEXT.userFailed}
           </p>
         )}
-        <Workspace
-          conversation={<Greeting environment={identity.environment} />}
-          composer={<ComposerPlaceholder />}
-          lastReply={greetingText(identity.environment)}
-          messageCount={1}
-          context={<NothingRead />}
-          proposal={<EmptyProposal />}
+        {/* A new session gets a new loop, so no message or proposal of an earlier session stays. */}
+        <LoopWorkspace
+          key={identity.revision}
+          session={view.session}
+          fetch={send}
+          onSessionEnded={() => sessionEnded(view.session)}
         />
       </div>
     );

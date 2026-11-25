@@ -247,6 +247,8 @@ describe("echo loop errors", () => {
     expect(panel.queryByRole("button", { name: /^Confirm/ })).toBeNull();
     expect(screen.queryByText(/is ready/)).toBeNull();
     expect(screen.queryByRole("button", { name: /^Proposal 1:/ })).toBeNull();
+    // The loop ended, so the next message can go.
+    type("Try again");
     expect(sendButton().hasAttribute("disabled")).toBe(false);
   });
 

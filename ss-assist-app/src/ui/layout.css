@@ -184,6 +184,39 @@
 }
 
 /* Messages and the composer */
+.messages {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.message-bubble--you .message-bubble__text {
+  background: var(--surface);
+}
+
+.proposal-link {
+  margin-top: 6px;
+  padding: 4px 10px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--text-strong);
+  font: 600 12px var(--font-sans);
+  cursor: pointer;
+}
+
+.proposal-link[aria-current="true"] {
+  border-color: var(--selected);
+}
+
+.proposal-link:focus-visible {
+  outline: 2px solid var(--selected);
+  outline-offset: 2px;
+}
+
 .message-bubble__speaker {
   margin-bottom: 4px;
   font-size: 12px;
