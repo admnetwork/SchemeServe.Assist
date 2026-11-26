@@ -116,3 +116,32 @@ describe("canSend with the write routes", () => {
     expect(canSend(dev, method, "/schemes/1")).toBe(false);
   });
 });
+
+// Task 15, part A: the reads for the main risk group insurer. Both are GET only.
+// GET /insurers/: InsurersApi/Controllers/InsurersController.cs:36. GET /riskgroups/scheme/{id}:
+// RiskGroupsApi/Controllers/RiskGroupsController.cs:43. Administrators has read on both
+// (BaseApi/PermissionsJson/Administrators.json:888, :1227). The risk group writes are ServiceAuthorise
+// (RiskGroupsController.cs:157-177), so Assist sends no write to either API.
+describe("canSend with the insurer reads", () => {
+  const reads = ["/insurers/?schemes=55&Skip=0&Size=100&SortBy=InsurerId&SortDirection=ASC", "/riskgroups/scheme/55"];
+
+  it.each(reads)("allows GET %s on dev and on live", (path) => {
+    expect(canSend(dev, "GET", path)).toBe(true);
+    expect(canSend(live, "GET", path)).toBe(true);
+  });
+
+  it.each<[string, string]>([
+    ["POST", "/insurers/"],
+    ["PUT", "/insurers/12"],
+    ["PATCH", "/insurers/12"],
+    ["DELETE", "/insurers/12"],
+    ["POST", "/insurers/12:uploadlogo"],
+    ["POST", "/riskgroups"],
+    ["POST", "/riskgroups/"],
+    ["PATCH", "/riskgroups/301"],
+    ["DELETE", "/riskgroups/301"],
+    ["POST", "/riskgroups/scheme/55"],
+  ])("refuses %s %s on dev", (method, path) => {
+    expect(canSend(dev, method, path)).toBe(false);
+  });
+});

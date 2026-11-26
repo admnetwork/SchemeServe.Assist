@@ -1,0 +1,7 @@
+[
+  { "insurerId": 1, "name": "Northgate Insurance" },
+  { "insurerId": 2, "name": "Harbour Legal Cover" },
+  { "insurerId": 3, "name": "Westmere Underwriting" },
+  { "insurerId": 4, "name": "Alder Mutual" },
+  { "insurerId": 5, "name": "Kestrel Specialty Risks" }
+]

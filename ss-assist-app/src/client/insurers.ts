@@ -1,0 +1,44 @@
+import type { SchemeInsurer } from "../domain/change/insurers";
+import type { ApiClient } from "./api";
+import { MAX_PAGE_SIZE, readAllPages, type PagedListResult } from "./paged-list";
+import { isId } from "./schemes";
+
+// Read the insurers of one scheme, with GET only. Source: ../SchemeServe.Core at 247c7db46.
+// Route: SchemeServe.InsurersApi/Controllers/InsurersController.cs:36-37, GET with InsurerQueryOptions from the query.
+// "insurers" is the root route of the service (SchemeServe.Libs/SchemeServe.Core.Common/RoutePrefixes.cs:48), so the
+// collection option adds the slash. InsurerQueryOptions.Schemes (InsurersApi/Models/InsurerQueryOptions.cs:9) keeps the
+// insurers that the SchemeInsurers table links to the scheme (InsurersApi/DAL/InsurersDb.cs:69-79).
+// The Mono editor reads the same route with no page size, so it shows at most 20 insurers. This read takes every page.
+// The pages sort by id, ascending: Core maps SortBy to the Dbo property InsurerId
+// (SchemeServe.BaseApi/Middleware/AttributeTranslationSupport.cs:14-59, InsurersData.cs:53, Insurer.cs:62).
+// Core's default direction is DESC (PageOptions.cs:49-50). With ASC, an insurer that is added during the read goes to
+// the end and does not move a later page. readAllPages also reads the first page again to find other changes.
+
+// The largest page that Core gives. PageOptions.cs:25.
+export const INSURER_PAGE_SIZE = MAX_PAGE_SIZE;
+
+// See PagedListResult in paged-list.ts. A short list is never given as a whole list.
+export type SchemeInsurersResult = PagedListResult<SchemeInsurer>;
+
+function isObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+// One list item, or undefined when the shape is not an insurer. Core sends camelCase keys. A null name becomes "".
+// InsurerListItem.cs:8, Insurer.cs:39.
+function toInsurer(value: unknown): SchemeInsurer | undefined {
+  if (!isObject(value) || !isId(value.insurerId)) return undefined;
+  if (value.name !== null && value.name !== undefined && typeof value.name !== "string") return undefined;
+  return { insurerId: value.insurerId, name: value.name ?? "" };
+}
+
+// Every insurer of the scheme, page by page. isCurrent stops the read when the caller no longer needs the list.
+export async function listSchemeInsurers(api: ApiClient, schemeId: number, isCurrent?: () => boolean): Promise<SchemeInsurersResult> {
+  if (!isId(schemeId)) return { ok: false, kind: "bad-path" };
+  return readAllPages(api, {
+    path: (skip) => `/insurers?schemes=${schemeId}&Skip=${skip}&Size=${INSURER_PAGE_SIZE}&SortBy=InsurerId&SortDirection=ASC`,
+    toItem: toInsurer,
+    idOf: (insurer) => insurer.insurerId,
+    isCurrent,
+  });
+}

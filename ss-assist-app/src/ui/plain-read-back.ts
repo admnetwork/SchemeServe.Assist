@@ -1,5 +1,5 @@
 import type { QuestionSet } from "../domain/question-set/types";
-import { FIELD_LABELS, findPage, OTHER_VALUE, PAGE_FIELD_LABELS, pageName, plainOf, plainValue, questionName } from "./plain-values";
+import { FIELD_LABELS, findPage, OTHER_VALUE, PAGE_FIELD_LABELS, pageName, plainOf, plainValue, questionName, RISK_GROUP_FIELD_LABELS } from "./plain-values";
 
 // The read-back rows of part 4 in plain words, for the view with Debug off. Debug shows the paths and the raw values.
 
@@ -15,10 +15,18 @@ export function plainCell(value: unknown): string {
 // or "Page1 / ShopType / options[Retail] / value". Form names and page ids hold no white space, so " / " splits it.
 // A field that has no plain label shows as "Another setting". Debug shows the path.
 export function readBackFieldLabel(display: string, set: QuestionSet): string {
+  // A risk group: "riskGroups[Main] / defaultInsurer", as displayOf writes it. A risk group name can hold white space.
+  const group = /^riskGroups\[(.*)\](?: \/ (.+))?$/.exec(display);
+  if (group) {
+    const field = group[2];
+    const label = field === undefined ? "The whole risk group" : (RISK_GROUP_FIELD_LABELS[field] ?? "Another setting");
+    return `Risk group ${group[1]} / ${label}`;
+  }
   const parts = display.split(" / ");
   if (parts.length === 1) {
     // Fixed text, such as the row for a response that Assist cannot read, has white space. A field name has none.
     if (/\s/.test(display)) return display;
+    if (display === "riskGroupOrder") return "The order of the risk groups";
     return display === "order" ? "The order of the pages" : "A setting of the question set";
   }
   const [pageId, second, third, fourth] = parts;

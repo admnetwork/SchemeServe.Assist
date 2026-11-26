@@ -61,35 +61,75 @@ describe("the rule for required on a new question", () => {
   });
 });
 
+// Synthetic insurers of the scheme. The valid fixture has the risk groups Main (no insurer) and Contents (insurer 5).
+const INSURERS = {
+  status: "loaded",
+  list: [
+    { insurerId: 5, name: "Harbour Mutual" },
+    { insurerId: 7, name: "Northgate Insurance" },
+  ],
+} as const;
+
 describe("oneChangeMessages", () => {
-  it("puts the fixed part first as the system message, then the set, the shortlist, and the request", () => {
+  it("puts the fixed part first as the system message, then the set, the risk groups, the insurers, the shortlist, and the request", () => {
     const request = "Add a vehicle make question after ShopName.";
-    const context = curatedContext(validSet(), LOOKUPS, request);
-    const messages = oneChangeMessages(context.pages, context.lookups.shortlist, request);
+    const context = curatedContext(validSet(), LOOKUPS, request, INSURERS);
+    const messages = oneChangeMessages(context, request);
     expect(messages).toHaveLength(2);
     expect(messages[0]).toEqual({ role: "system", content: oneChangeFixedPart() });
     expect(messages[1]).toEqual({
       role: "user",
       content:
         `The question set:\n${JSON.stringify(context.pages)}\n\n` +
+        `The risk groups, each with the name of its insurer (null when it has none or Assist cannot name it):\n` +
+        `${JSON.stringify([{ name: "Main", insurer: null }, { name: "Contents", insurer: "Harbour Mutual" }])}\n\n` +
+        `The insurers of the scheme:\n${JSON.stringify(["Harbour Mutual", "Northgate Insurance"])}\n\n` +
         `The data lookups whose names share a word with the request:\n${JSON.stringify([{ id: "41", name: "Vehicle Makes" }])}\n\n` +
         `The request:\n${request}`,
     });
   });
 
+  it("says that the insurers are not read, and sends no insurer id, when the list is not loaded", () => {
+    const context = curatedContext(validSet(), [], "Set the insurer.", { status: "failed" });
+    const user = oneChangeMessages(context, "Set the insurer.")[1]?.content ?? "";
+    expect(user).toContain("The insurers of the scheme:\nThe insurer list is not loaded yet. Give the insurer name as the request gives it.\n\n");
+    for (const key of ["insurerId", "defaultInsurer"]) expect(user).not.toContain(key);
+  });
+
   it("does not send the lookup counts to the model", () => {
     const context = curatedContext(validSet(), LOOKUPS, "Add a vehicle make question.");
-    const user = oneChangeMessages(context.pages, context.lookups.shortlist, "Add a vehicle make question.")[1]?.content ?? "";
+    const user = oneChangeMessages(context, "Add a vehicle make question.")[1]?.content ?? "";
     expect(user).not.toContain('"sent"');
     expect(user).not.toContain('"total"');
   });
 
   it("keeps the same prefix for each request on one set, so cached input applies", () => {
-    const pages = curatedContext(validSet(), [], "x").pages;
-    const one = oneChangeMessages(pages, [], "Request one.");
-    const two = oneChangeMessages(pages, [], "Request two.");
+    const context = curatedContext(validSet(), [], "x", INSURERS);
+    const one = oneChangeMessages(context, "Request one.");
+    const two = oneChangeMessages(context, "Request two.");
     expect(one[0]).toEqual(two[0]);
     const prefix = (content: string | undefined) => (content ?? "").slice(0, (content ?? "").lastIndexOf("Request"));
     expect(prefix(one[1]?.content)).toBe(prefix(two[1]?.content));
+  });
+});
+
+// Plan: docs/specs/doing/slice-2-scheme-edit-plan.md, Task 15.
+describe("the rules for the risk group insurer", () => {
+  const rules = () => oneChangeFixedPart().slice(oneChangeFixedPart().indexOf("Rules:"));
+
+  it("asks for the exact risk group name and the insurer name of the request, and never an insurer id", () => {
+    expect(rules()).toContain('"risk-group.set-insurer"');
+    expect(rules()).toMatch(/"riskGroup" is the exact name of a risk group in the list/);
+    expect(rules()).toMatch(/"insurerName" is the name of the insurer as the request gives it/);
+    expect(rules()).toMatch(/never give an insurer id/i);
+  });
+
+  it("makes a request to clear an insurer a change with an empty insurer name, which Assist blocks", () => {
+    expect(rules()).toMatch(/Assist cannot clear the insurer of a risk group/);
+    expect(rules()).toContain('"insurerName": ""');
+  });
+
+  it("lets the model use only the listed risk group names", () => {
+    expect(rules()).toMatch(/risk group names/);
   });
 });

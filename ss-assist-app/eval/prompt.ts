@@ -8,12 +8,14 @@
 //
 // Order of the text:
 // 1. The system message: the task, the JSON schema of one change, and the rules. It is the same for each case.
-// 2. The user message: the curated pages of the E1 set, which are the same for each case, then the shortlist of the
-//    data lookups for the request, then the request. The shortlist comes from shortlistLookups
+// 2. The user message: the curated pages of the E1 set, then its risk groups with the names of their insurers, then
+//    the names of the E1 insurers, which are the same for each case, then the shortlist of the data lookups for the
+//    request, then the request. The shortlist comes from shortlistLookups
 //    (docs/specs/doing/slice-2-scheme-edit.md, "Lookup questions (decided)", point 2).
 // The prompt is the same for each output method, so all five configurations have one prompt hash.
 
-import { contextLookups, curatedContext } from "../src/domain/change/context";
+import { contextInsurance, contextLookups, curatedContext } from "../src/domain/change/context";
+import type { InsurerList } from "../src/domain/change/insurers";
 import type { DataLookup } from "../src/domain/change/lookups";
 import type { QuestionSet } from "../src/domain/question-set/types";
 import type { ChatMessage } from "../src/worker/model";
@@ -33,16 +35,17 @@ function pagesText(set: QuestionSet): string {
 }
 
 // The messages for one request. lookups is the full loaded list. Only its shortlist for the request goes to the model.
-export function e1Messages(set: QuestionSet, lookups: readonly DataLookup[], request: string): ChatMessage[] {
-  const context = curatedContext(set, lookups, request);
-  return oneChangeMessages(context.pages, context.lookups.shortlist, request);
+// insurers is the E1 insurer list (e1/insurers.json).
+export function e1Messages(set: QuestionSet, lookups: readonly DataLookup[], request: string, insurers: InsurerList): ChatMessage[] {
+  return oneChangeMessages(curatedContext(set, lookups, request, insurers), request);
 }
 
-// The SHA-256, as hex, of the fixed part (which holds the schema), the curated pages, and the full list of lookups. The
-// shortlist of each request comes from that list, so a change to the list changes the hash. A run records it, so that
-// two runs with different prompts are never compared as one.
-export async function e1PromptHash(set: QuestionSet, lookups: readonly DataLookup[]): Promise<string> {
-  const bytes = new TextEncoder().encode(`${fixedPart()}\n${pagesText(set)}\n${JSON.stringify(contextLookups(lookups))}`);
+// The SHA-256, as hex, of the fixed part (which holds the schema), the curated pages, the risk groups and the insurer
+// names, and the full list of lookups. The shortlist of each request comes from that list, so a change to the list
+// changes the hash. A run records it, so that two runs with different prompts are never compared as one.
+export async function e1PromptHash(set: QuestionSet, lookups: readonly DataLookup[], insurers: InsurerList): Promise<string> {
+  const insurance = JSON.stringify(contextInsurance(set, insurers));
+  const bytes = new TextEncoder().encode(`${fixedPart()}\n${pagesText(set)}\n${insurance}\n${JSON.stringify(contextLookups(lookups))}`);
   const digest = await crypto.subtle.digest("SHA-256", bytes);
   return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
 }
