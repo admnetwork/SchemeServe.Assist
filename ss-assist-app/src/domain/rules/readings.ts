@@ -325,6 +325,135 @@ export const FORMULA_POLICY_DATE: Reading = {
     'The spec says that Policy.InceptionDate comes from the case record (docs/specs/doing/slice-3-rules-view.md, "The formula subset"). The case record has one inception date, and no source says that it is the inception date of the policy.',
 };
 
+// Assumption. See rule-test/operators.ts compare.
+export const CONDITION_OPERATORS: Reading = {
+  id: "condition-operators",
+  topic: "Operators of a condition",
+  reading:
+    "The value of the condition is on the left and the test value is on the right. Equal_To is =, Not_Equal_To is <>, Greater_Than is >, Greater_Than_Or_EqualTo is >=, Less_Than is <, and Less_Than_Or_Equal_To is <=. They use the rule of reading FORMULA_TWO_READINGS. Contains is true when the value holds the test value, and Not_Contains is its opposite. Contains and Not_Contains read a number as its decimal text, and use the two readings of case. A test value with no value reads as an empty text. An operator that is not one of the 13 is not evaluated.",
+  basis: "assumption",
+  source:
+    "RA/Models/RuleCondition.cs:15-30 gives the names of the 13 operators only. The rule engine is in the legacy library, and Core has no source for it. Question 23 in docs/core-contract-questions.md, on case, is open.",
+};
+
+// Assumption. See rule-test/operators.ts regularExpression and NET_ONLY_CONSTRUCTS.
+export const REGULAR_EXPRESSION_ENGINE: Reading = {
+  id: "regular-expression-engine",
+  topic: "Regular_Expression",
+  reading:
+    "The test value is a pattern. The condition is true when the pattern matches the value at any position, as .NET Regex.IsMatch does. Assist uses the JavaScript engine, with the two readings of case. A pattern with a construct that .NET and JavaScript read differently is not evaluated: inline options, atomic groups, named groups in quotes, balancing groups, conditionals, comments, class subtraction, Unicode categories, the anchors \\A, \\Z, \\z, and \\G, lookbehind, the escapes \\a and \\e, an escape of a letter that .NET does not know, a quantifier after a quantifier, a ] at the start of a class, and a group number with named groups. A shorthand such as \\d or \\w on a value outside ASCII, $ on a value that ends with a line end, and . on a value with a carriage return are also not evaluated. A pattern that does not compile is not evaluated.",
+  basis: "assumption",
+  source:
+    "No source says whether the platform uses Regex.IsMatch, or which RegexOptions it sets. The construct list comes from the .NET and JavaScript regular expression references. Lookbehind is in both engines, but Assist does not prove that both read it the same.",
+};
+
+// Assumption. See rule-test/operators.ts operatorReason.
+export const FILE_AND_LIST_OPERATORS: Reading = {
+  id: "file-and-list-operators",
+  topic: "In_File, Not_In_File, In_Sanctions_Data, and Contained_In_List",
+  reading:
+    "In_File, Not_In_File, and In_Sanctions_Data need data that Assist cannot read, so they are not evaluated. Contained_In_List is not evaluated, because no source gives the form of the list in the test value.",
+  basis: "assumption",
+  source:
+    'Query C on dev, scheme 71616, 2026-11-25, shows In_File and In_Sanctions_Data in use. docs/specs/doing/slice-3-rules-view.md, "The rule test" and "operators.ts". No source gives the list separator of Contained_In_List.',
+};
+
+// Assumption. See rule-test/conditions.ts.
+export const ALWAYS_RUN: Reading = {
+  id: "always-run",
+  topic: "Always Run",
+  reading: "An Always Run condition is true. Its operator and its test value have no effect.",
+  basis: "assumption",
+  source: "The type name. Query D1 on dev, scheme 71616, shows only empty parameters on Always Run.",
+};
+
+// Assumption, from the spec. See rule-test/conditions.ts.
+export const GET_ANSWER: Reading = {
+  id: "get-answer",
+  topic: "Get Answer",
+  reading:
+    "Get Answer compares the answer that QuestionName names with the test value. When TestValueHidden has a value, the condition is not evaluated.",
+  basis: "assumption",
+  source:
+    'Query D1 on dev, scheme 71616: QuestionName on 257 uses, TestValueHidden on 16. The purpose of TestValueHidden is not known. docs/specs/doing/slice-3-rules-view.md, "Assist\'s reading of the rules".',
+};
+
+// Assumption. See rule-test/conditions.ts.
+export const CONDITION_EMPTY_ANSWER: Reading = {
+  id: "condition-empty-answer",
+  topic: "A condition on an answer with no value",
+  reading:
+    "A condition on an answer that the case does not hold, or on an answer with no value, is not evaluated. Assist does not read it as an empty text or as 0.",
+  basis: "assumption",
+  source: "Core can return an answer with a null value (CA/Models/Answer.cs:8-44). No source says how the platform reads it in a condition.",
+};
+
+// Assumption. See rule-test/conditions.ts parametersOf.
+export const CONDITION_PARAMETERS: Reading = {
+  id: "condition-parameters",
+  topic: "Parameters of a condition",
+  reading:
+    "A condition reads only the parameters that have a value. A parameter with a value that its type does not use makes the condition not evaluated. Two different values of one parameter also make it not evaluated.",
+  basis: "assumption",
+  source:
+    "Query D1 on dev, scheme 71616: a type stores empty rows for the parameters that it does not use. No source says what the platform does with a value in such a row.",
+};
+
+// Assumption. See rule-test/conditions.ts.
+export const ROW_COLUMN_BY_NAME: Reading = {
+  id: "row-column-by-name",
+  topic: "Get Multipage Child (by name), Get Table Column (by name)",
+  reading:
+    "QuestionName is the parent and ColumnName is the child. The value of row n is the answer <QuestionName>_<ColumnName>_Row#n.",
+  basis: "assumption",
+  source:
+    'The experiment\'s dev reads, for Get Multipage Child (by name). Get Table Column (by name) has the same parameters in query D1. The cell names: QuoteApi/BLL/MultiRowIterator.cs:112. docs/specs/doing/slice-3-rules-view.md, "Assist\'s reading of the rules".',
+};
+
+// Assumption. See rule-test/conditions.ts.
+export const COLUMN_INDEX: Reading = {
+  id: "column-index",
+  topic: "Get Table Column, Get Multipage",
+  reading:
+    "QuestionName is the table, and ColumnIndex is the column in question-set order. Assist works out two readings: the first column is 0, and the first column is 1. When the two readings differ, the condition is not evaluated.",
+  basis: "assumption",
+  source:
+    'The experiment\'s dev reads. No source gives the base of ColumnIndex. docs/specs/doing/slice-3-rules-view.md, "Assist\'s reading of the rules".',
+};
+
+// Assumption, from the spec. See rule-test/conditions.ts combineRows.
+export const MULTI_ROW_READINGS: Reading = {
+  id: "multi-row-readings",
+  topic: "Rows of a multi-row answer",
+  reading:
+    "A condition on a column of a multi-row question works out two readings: true when any row matches, and true when every row matches. The rows are the rows that are not deleted. When the two readings differ, the condition is not evaluated. A question with no rows is not evaluated, because the two readings differ.",
+  basis: "assumption",
+  source:
+    'docs/specs/doing/slice-3-rules-view.md, "Two readings, one outcome". The rows: QuoteApi/BLL/MultiRowIterator.cs:83-87, :100-115.',
+};
+
+// Source. See rule-test/conditions.ts, Table Row Count.
+export const ROW_COUNT_MISSING: Reading = {
+  id: "row-count-missing",
+  topic: "Table Row Count",
+  reading:
+    "Table Row Count reads the answer <QuestionName>_RowCount, the count of rows that are not deleted. When the case has no such answer, the condition is not evaluated.",
+  basis: "source",
+  source:
+    "CaseRecordCreationService.cs:1236-1239 stores the count. With no count answer, QuoteApi/BLL/MultiRowIterator.cs:89-90 walks rows 0 to 99 by trial, so the count that the platform uses is not known.",
+};
+
+// Assumption. See rule-test/conditions.ts, Formula.
+export const FORMULA_BOOLEAN_TEST_VALUE: Reading = {
+  id: "formula-boolean-test-value",
+  topic: "A true or false formula result",
+  reading:
+    "When a formula gives true or false, a test value of true or false in any case reads as true or false. Each other test value with such a result is not evaluated.",
+  basis: "assumption",
+  source:
+    'The test value is True or true on 790 of 797 formula conditions of scheme 71616 on dev. docs/specs/doing/slice-3-rules-view.md, "The formula subset". .NET bool.Parse ignores case, but no source says that the platform uses it.',
+};
+
 export const READINGS: readonly Reading[] = [
   NO_DELETED_MARKER,
   SCOPE_GROUPS,
@@ -355,4 +484,16 @@ export const READINGS: readonly Reading[] = [
   FORMULA_EMPTY_ANSWER,
   FORMULA_ROW_COLUMN,
   FORMULA_POLICY_DATE,
+  CONDITION_OPERATORS,
+  REGULAR_EXPRESSION_ENGINE,
+  FILE_AND_LIST_OPERATORS,
+  ALWAYS_RUN,
+  GET_ANSWER,
+  CONDITION_EMPTY_ANSWER,
+  CONDITION_PARAMETERS,
+  ROW_COLUMN_BY_NAME,
+  COLUMN_INDEX,
+  MULTI_ROW_READINGS,
+  ROW_COUNT_MISSING,
+  FORMULA_BOOLEAN_TEST_VALUE,
 ];

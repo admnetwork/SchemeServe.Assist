@@ -262,7 +262,7 @@ function order(op: CompareOperator, sign: number): boolean {
 const sign = <T extends number | string>(a: T, b: T): number => (a < b ? -1 : a > b ? 1 : 0);
 
 // The text of a value for the text reading. A number gives its shortest decimal form, such as 500 or 0.5.
-const asText = (value: FormulaValue): string => (value.kind === "text" ? value.value : String(value.value));
+export const asText = (value: FormulaValue): string => (value.kind === "text" ? value.value : String(value.value));
 
 const yesNo = (value: boolean) => (value ? "true" : "false");
 
