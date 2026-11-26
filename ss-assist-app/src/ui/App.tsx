@@ -10,6 +10,7 @@ import {
 } from "../client/cookie-session";
 import { isEnvironmentName, type EnvironmentName } from "../client/environments";
 import { StaleSessionError, type Session } from "../client/session";
+import { DebugProvider, hasSuperUserGroup } from "./debug";
 import { LoopWorkspace } from "./LoopWorkspace";
 import { SignIn } from "./SignIn";
 import { TopBar } from "./TopBar";
@@ -49,7 +50,10 @@ type View =
 // The user record values stay in React state only. Nothing writes them to storage.
 type User = { status: "loading" } | { status: "ready"; name: string } | { status: "failed" };
 
-type RouteAnswer = { kind: "local" } | { kind: "cookie"; environment: EnvironmentName } | { kind: "message"; text: string };
+type RouteAnswer =
+  | { kind: "local" }
+  | { kind: "cookie"; environment: EnvironmentName; superUser: boolean }
+  | { kind: "message"; text: string };
 
 function browserFetch(url: string, init: RequestInit): Promise<Response> {
   return fetch(url, init);
@@ -80,7 +84,9 @@ async function askWorker(send: FetchLike): Promise<RouteAnswer> {
   if (body === null || typeof body !== "object") return { kind: "message", text: TEXT.checkFailed };
   const record = body as Record<string, unknown>;
   if (record.mode === "local") return { kind: "local" };
-  if (isEnvironmentName(record.environment)) return { kind: "cookie", environment: record.environment };
+  if (isEnvironmentName(record.environment)) {
+    return { kind: "cookie", environment: record.environment, superUser: hasSuperUserGroup(record.accessGroup) };
+  }
   return { kind: "message", text: TEXT.checkFailed };
 }
 
@@ -107,6 +113,9 @@ export function App({ fetch, page }: AppProps = {}) {
   // The number of proposals in the loop of this session. A sign-out or an ended session sets it to 0,
   // so that the first render of the next session does not show the count of the earlier session.
   const [proposalCount, setProposalCount] = useState(0);
+  // The Debug switch shows only in local dev mode and for an AdmSuperUsers session.
+  // Own login opens only in local dev mode, so the Worker's answer decides for both sign-in modes.
+  const [debugAvailable, setDebugAvailable] = useState(false);
 
   // Start: ask the Worker, then show the sign-in panel or open the cookie session.
   useEffect(() => {
@@ -114,7 +123,10 @@ export function App({ fetch, page }: AppProps = {}) {
     askWorker(send).then((answer) => {
       if (!active) return;
       if (answer.kind === "message") return setView(answer);
-      if (answer.kind === "local") return setView({ kind: "sign-in" });
+      if (answer.kind === "local") {
+        setDebugAvailable(true);
+        return setView({ kind: "sign-in" });
+      }
       const result: CookieSessionResult = page ? openCookieSession(page) : openCookieSessionFromPage();
       if (!result.ok) return setView({ kind: "message", text: COOKIE_FAILURE_TEXT[result.kind] });
       // The Worker and the page read the same hostname. A difference means that something is wrong.
@@ -122,6 +134,7 @@ export function App({ fetch, page }: AppProps = {}) {
         result.session.signOut();
         return setView({ kind: "message", text: TEXT.mismatch });
       }
+      setDebugAvailable(answer.superUser);
       setView({ kind: "workspace", session: result.session });
     });
     return () => {
@@ -177,55 +190,60 @@ export function App({ fetch, page }: AppProps = {}) {
     setView({ kind: "sign-in" });
   }
 
-  if (view.kind === "workspace") {
-    const identity = view.session.identity;
+  // One provider for every view, so the Debug state does not reset when the view changes.
+  return <DebugProvider available={debugAvailable}>{renderView()}</DebugProvider>;
+
+  function renderView() {
+    if (view.kind === "workspace") {
+      const identity = view.session.identity;
+      return (
+        <div className="app">
+          <TopBar
+            identity={identity}
+            userName={user.status === "ready" ? user.name : undefined}
+            proposalCount={proposalCount}
+            onSignOut={identity.mode === "own" ? () => signOut(view.session) : undefined}
+          />
+          {user.status === "failed" && (
+            <p className="error workspace-alert" role="alert">
+              {TEXT.userFailed}
+            </p>
+          )}
+          {/* A new session gets a new loop, so no message or proposal of an earlier session stays. */}
+          <LoopWorkspace
+            key={identity.revision}
+            session={view.session}
+            fetch={send}
+            onSessionEnded={() => sessionEnded(view.session)}
+            onProposalCount={setProposalCount}
+          />
+        </div>
+      );
+    }
+
     return (
       <div className="app">
-        <TopBar
-          identity={identity}
-          userName={user.status === "ready" ? user.name : undefined}
-          proposalCount={proposalCount}
-          onSignOut={identity.mode === "own" ? () => signOut(view.session) : undefined}
-        />
-        {user.status === "failed" && (
-          <p className="error workspace-alert" role="alert">
-            {TEXT.userFailed}
-          </p>
+        <TopBar />
+        {view.kind === "sign-in" && (
+          <SignIn
+            fetch={fetch}
+            notice={view.notice}
+            onSignedIn={(signedIn) => setView({ kind: "workspace", session: signedIn })}
+          />
         )}
-        {/* A new session gets a new loop, so no message or proposal of an earlier session stays. */}
-        <LoopWorkspace
-          key={identity.revision}
-          session={view.session}
-          fetch={send}
-          onSessionEnded={() => sessionEnded(view.session)}
-          onProposalCount={setProposalCount}
-        />
+        {view.kind === "message" && (
+          <main className="message">
+            <p className="card message__text" role="alert">
+              {view.text}
+            </p>
+          </main>
+        )}
+        {view.kind === "checking" && (
+          <main className="message">
+            <p className="message__muted">Checking access</p>
+          </main>
+        )}
       </div>
     );
   }
-
-  return (
-    <div className="app">
-      <TopBar />
-      {view.kind === "sign-in" && (
-        <SignIn
-          fetch={fetch}
-          notice={view.notice}
-          onSignedIn={(signedIn) => setView({ kind: "workspace", session: signedIn })}
-        />
-      )}
-      {view.kind === "message" && (
-        <main className="message">
-          <p className="card message__text" role="alert">
-            {view.text}
-          </p>
-        </main>
-      )}
-      {view.kind === "checking" && (
-        <main className="message">
-          <p className="message__muted">Checking access</p>
-        </main>
-      )}
-    </div>
-  );
 }

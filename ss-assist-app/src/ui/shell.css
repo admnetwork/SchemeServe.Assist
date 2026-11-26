@@ -133,6 +133,14 @@
   cursor: default;
 }
 
+/* A toggle in the top bar, such as Debug, when it is on. */
+.bar-button[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--accent-text);
+  font-weight: 700;
+}
+
 /* Environment tag */
 .env-tag {
   display: inline-flex;
