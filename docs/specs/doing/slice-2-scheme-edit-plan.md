@@ -428,6 +428,8 @@ Spec: [Additions from the Mono editor review](slice-2-scheme-edit.md#additions-f
 
 #### Task 20: Remove modifier insurer values
 
+**Status:** not reachable, 2026-11-26. Core cannot read a set whose modifiers hold insurer values: the parser calls `Add` on a null dictionary (`TemplateParser.cs:359-368`, `QuestionFromXml.cs:9-19`, `:61`). Every read goes through that parser (`QSD:107`, `:215`, `:221`, `:361`, `:374`). So the base never holds them, and the code-made removal could never run. It was built and reverted (commits `e7550e7` and `256c643`, reverted on the branch `feat/slice-2-remove-insurer-values`). The fail check stays. Its header comment records the finding.
+
 **Description:** When `modifier-insurer-values` fails, offer a code-made proposal that removes the insurer values from each modifier. It shows the before values in part 3. The person confirms it like any change.
 
 **Acceptance criteria:**
