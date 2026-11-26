@@ -13,6 +13,7 @@ import { buildNameIndex, formNames } from "../domain/question-set/names";
 import type { QuestionSet } from "../domain/question-set/types";
 import { DUPLICATE_ISSUE_ID } from "../domain/validate-proposal";
 import { removeEffects } from "../domain/change/remove-effects";
+import { orderNote } from "./change-order";
 import { problemText } from "./change-problems";
 import { describeChange, NO_CHANGE, REMOVE_TEXT, type PlainChange } from "./plain-change";
 import type { OpenSchemeRef } from "./useLoop";
@@ -105,6 +106,9 @@ export type SchemeEditInput = {
   // The curated context that went to the Worker. Part 1 shows its lookup counts.
   context: CuratedContext;
   reply: ChangeReply;
+  // The place of the change in the list of the reply: change n of `of`. Part 2 then has a note that more changes
+  // follow, or that this is the last one. Absent for a reply with one change.
+  order?: { n: number; of: number };
 };
 
 // The plain words of the proposal for the view with Debug off. The proposal contract has no field for them.
@@ -255,6 +259,8 @@ function act(input: SchemeEditInput): Act {
 export function buildSchemeEditProposal(input: SchemeEditInput): SchemeEdit {
   const { base, reply, identity, context } = input;
   const result = act(input);
+  const note = input.order ? orderNote(input.order.n, input.order.of) : undefined;
+  const issues = note ? [...result.issues, note] : result.issues;
   const proposal: Proposal = {
     id: input.id,
     title: titleOf(input.request),
@@ -266,7 +272,7 @@ export function buildSchemeEditProposal(input: SchemeEditInput): SchemeEdit {
       coverage: [],
       evidence: result.evidence,
       questions: [],
-      issues: result.issues,
+      issues,
       ...(result.checks ? { checks: result.checks } : {}),
     },
     change: { steps: result.steps },

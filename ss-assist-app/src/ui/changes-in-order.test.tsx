@@ -60,6 +60,7 @@ const TEXT = {
   retired: "Assist does not know if an earlier save landed. Assist did not make change 2 of 2.",
   doesNotApply: "Change 2 of 3 does not apply to the question set. Assist did not make change 3 of 3.",
   firstDoesNotApply: "Change 1 of 2 does not apply to the question set. Assist did not make change 2 of 2.",
+  saved: "SchemeServe saved change 1 of 2, and the read-back matches.",
 } as const;
 
 type QuestionSetJson = { questionPages: { questionPageId: string; questions: Record<string, unknown>[] }[] } & Record<string, unknown>;
@@ -198,22 +199,28 @@ describe("changes in order", () => {
     expect(part("Action").getByText(TEXT.next)).toBeTruthy();
     expect(confirmButton().disabled).toBe(false);
 
-    await confirmAndWait();
-    expect(stepResult(1).getByText("done")).toBeTruthy();
-    expect(stepResult(1).getByText(TEXT.matches)).toBeTruthy();
+    fireEvent.click(confirmButton());
     // The first save holds the new page and no question on it.
+    // Proposal 2 comes with no typing and no new model call. The panel shows it.
+    await proposal(3);
     expect(posts(api)).toHaveLength(1);
     expect(pageOf(sentSet(posts(api)[0]), "PageClaims")?.questions).toEqual([]);
-
-    // Proposal 2 comes with no typing and no new model call.
-    await proposal(3);
     expect(actCalls(api)).toHaveLength(1);
     expect(part("Action").getByText("Change 2 of 2")).toBeTruthy();
     expect(part("Action").getByText(TEXT.last)).toBeTruthy();
+    expect(messages().getByText(TEXT.saved)).toBeTruthy();
     expect(messages().getByText("Proposal 3 is ready.")).toBeTruthy();
     // Proposal 2 needs its own Confirm. Nothing saves before it.
     expect(posts(api)).toHaveLength(1);
     expect(confirmButton().disabled).toBe(false);
+
+    // Proposal 1 keeps its result.
+    fireEvent.click(screen.getByRole("button", { name: "Proposal 2: 1 change" }));
+    await proposal(2);
+    expect(stepResult(1).getByText("done")).toBeTruthy();
+    expect(stepResult(1).getByText(TEXT.matches)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Proposal 3: 1 change" }));
+    await proposal(3);
 
     const before = api.calls.length;
     await confirmAndWait();
@@ -239,7 +246,7 @@ describe("changes in order", () => {
     const api = await start(server({ [ACT_URL]: acts([ADD_PAGE, ADD_QUESTION], [UPDATE_REQUIRED]) }));
     request();
     await proposal(2);
-    await confirmAndWait();
+    fireEvent.click(confirmButton());
     await proposal(3);
     expect(posts(api)).toHaveLength(1);
 
@@ -359,7 +366,7 @@ describe("changes in order", () => {
     request();
     await proposal(2);
     expect(part("Action").getByText("Change 1 of 3")).toBeTruthy();
-    await confirmAndWait();
+    fireEvent.click(confirmButton());
     await proposal(3);
     expect(part("Action").getByText("Change 2 of 3")).toBeTruthy();
     expect(part("Action").getByText("Assist cannot apply the change")).toBeTruthy();
