@@ -3,7 +3,7 @@ import { fakeFetch, json, type FetchHandler } from "../../test/fake-fetch";
 import { createApiClient, type ApiClient } from "./api";
 import { openSession, StaleSessionError, type Session } from "./session";
 import { bindToken } from "./token-access";
-import { findSchemes, getQuestionSet, getQuestionSetById, getScheme, listQuestionSetVersions, SEARCH_SIZE, type QuestionSetVersion } from "./schemes";
+import { addInsurerPatch, findSchemes, getQuestionSet, getQuestionSetById, getScheme, listQuestionSetVersions, SEARCH_SIZE, type QuestionSetVersion } from "./schemes";
 
 const DEV = "https://api.dev.schemeserve.com";
 
@@ -243,5 +243,16 @@ describe("the scheme calls", () => {
     await getQuestionSet(api, 1, "published");
     expect(fake.calls).toHaveLength(5);
     expect(new Set(fake.calls.map((call) => call.init.method))).toEqual(new Set(["GET"]));
+  });
+});
+
+describe("addInsurerPatch", () => {
+  it("gives one JSON Patch add operation on /insurers/- with the insurer id, and nothing else", () => {
+    expect(addInsurerPatch(12)).toEqual([{ op: "add", path: "/insurers/-", value: 12 }]);
+    expect(JSON.stringify(addInsurerPatch(12))).toBe('[{"op":"add","path":"/insurers/-","value":12}]');
+  });
+
+  it.each([0, -1, 1.5, 2_147_483_648, Number.NaN])("gives no body for the insurer id %s", (id) => {
+    expect(addInsurerPatch(id)).toBeUndefined();
   });
 });

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { fakeFetch, json, type FetchHandler } from "../../test/fake-fetch";
 import { createApiClient, type ApiClient } from "./api";
-import { INSURER_PAGE_SIZE, listSchemeInsurers } from "./insurers";
+import { INSURER_PAGE_SIZE, listAccountInsurers, listSchemeInsurers } from "./insurers";
 import { openSession, StaleSessionError, type Session } from "./session";
 import { bindToken } from "./token-access";
 
@@ -188,6 +188,46 @@ describe("listSchemeInsurers", () => {
       return json(200, page(0, items(1, 100), 150));
     });
     expect(await listSchemeInsurers(api, SCHEME_ID, () => current)).toEqual({ ok: false, kind: "stopped" });
+    expect(fake.calls).toHaveLength(1);
+  });
+});
+
+describe("listAccountInsurers", () => {
+  it("reads every page of the account's insurers with GET and no schemes key, and keeps only the id and the name", async () => {
+    const all = items(1, 150);
+    const { api, fake } = client((url) => {
+      const skip = skipOf(url);
+      return json(200, page(skip, all.slice(skip, skip + INSURER_PAGE_SIZE), all.length));
+    });
+    const result = await listAccountInsurers(api);
+    if (!result.ok) throw new Error("The list does not load.");
+    expect(result.data).toHaveLength(150);
+    expect(result.data[149]).toEqual({ insurerId: 150, name: "Synthetic insurer 150" });
+    expect(fake.calls.map((call) => skipOf(call.url))).toEqual([0, 100, 0]);
+    for (const call of fake.calls) {
+      const url = new URL(call.url);
+      expect(url.origin + url.pathname).toBe(`${DEV}/insurers/`);
+      // With no Schemes option, Core gives every insurer of the master account that is not deleted (InsurersDb.cs:56-57).
+      expect(url.searchParams.has("schemes")).toBe(false);
+      expect(url.searchParams.get("Size")).toBe(String(INSURER_PAGE_SIZE));
+      expect(url.searchParams.get("SortBy")).toBe("InsurerId");
+      expect(url.searchParams.get("SortDirection")).toBe("ASC");
+      expect(call.init.method).toBe("GET");
+    }
+  });
+
+  it("gives incomplete, and keeps no insurer, for a list that does not join", async () => {
+    const { api } = client(() => json(200, page(0, items(1, 40), 150)));
+    expect(await listAccountInsurers(api)).toEqual({ ok: false, kind: "incomplete", status: 200 });
+  });
+
+  it("stops before the next page when the caller is no longer current", async () => {
+    let current = true;
+    const { api, fake } = client(() => {
+      current = false;
+      return json(200, page(0, items(1, 100), 150));
+    });
+    expect(await listAccountInsurers(api, () => current)).toEqual({ ok: false, kind: "stopped" });
     expect(fake.calls).toHaveLength(1);
   });
 });
