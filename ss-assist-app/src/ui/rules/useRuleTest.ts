@@ -1,28 +1,29 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createApiClient, type ApiClient, type ApiFailureKind } from "../../client/api";
 import type { FetchLike } from "../../client/auth";
-import { caseRecordPath, getAnswers, getCaseEndorsements, getCaseRecord, getLatestCaseRecord, getMatrix, parseCaseId } from "../../client/cases";
+import { caseRecordPath, getAnswers, getCaseEndorsements, getMatrix, parseCaseId } from "../../client/cases";
 import type { IsCurrent } from "../../client/library";
-import { getScheme } from "../../client/schemes";
 import { StaleSessionError, type Session, type SessionIdentity } from "../../client/session";
 import type { Source } from "../../domain/proposal";
 import { caseRiskGroupIds, matrixInsurerIds, recordText, type CaseRead } from "../../domain/rule-test/case";
 import type { AgentAnswers } from "../../domain/formula/evaluate";
 import { runRuleTest, type RuleTestResult } from "../../domain/rule-test/run";
-import { failureReason, plural } from "../text";
+import { OPEN_CASE_TEXT, recordFailure, type OpenCase, type OpenCaseResult, type OpenOptions } from "../case/useOpenCase";
+import { plural } from "../text";
 import type { OpenSchemeRef } from "../useLoop";
 import type { RulesData } from "./useRules";
 
-// The Load of the rule test. The person gives the case id that the SchemeServe case screen shows.
-// Assist reads the list of the case records of that case and takes the latest record. Then it reads that record and
-// checks that the case is on the scheme of the rules. Only then does it read the answers, the matrix, and the endorsements.
+// The Load of the rule test. The test reads the one open case of the workspace (useOpenCase).
+// The case id box opens a case through useOpenCase, which reads the latest record of the case, its history, and its
+// referrals. A case on a scheme other than the scheme of the rules is refused and not opened.
+// Then the test reads the answers, the matrix, and the endorsements of the latest record.
 // The case and its parts stay in React state only. Nothing here writes to browser storage.
 // The Source record holds counts and field names only, never an answer value.
 
 export const CASE_SOURCE_ID = "case";
 
 export const RULE_TEST_TEXT = {
-  invalidId: "Enter the case id as a whole number, such as 790312.",
+  invalidId: OPEN_CASE_TEXT.invalidId,
   unexpected: "Assist stopped because of an unexpected error.",
 } as const;
 
@@ -60,6 +61,8 @@ export type CaseView =
   | { kind: "other-scheme"; caseId: number; caseRecordId: number; schemeId: number; schemeName: string | null }
   | {
       kind: "loaded";
+      // The open of the case in useOpenCase that the test read.
+      openId: string;
       // The case id that the person gave. read.record is the latest case record of that case.
       caseId: number;
       // The number of case records of the case in the list.
@@ -85,83 +88,17 @@ export function defaultInsurer(matrixInsurers: readonly number[] | null): number
   return matrixInsurers !== null && matrixInsurers.length === 1 ? matrixInsurers[0] : null;
 }
 
-function schemeNameOf(record: Record<string, unknown>): string | null {
-  return typeof record.name === "string" && record.name.trim() !== "" ? record.name : null;
-}
-
-// The reason of a failed read of a route of the case record. Core gives 403 when the record belongs to a site other
-// than the site of the signed-in user (BaseApi/Controllers/CrudController.cs:48-58,
-// SchemeServe.Libs/SchemeServe.Core.Auth/Authorisation/CrudOperationAuthHandler.cs:43-47). Core gives 403 for other
-// reasons too, so the text says "may".
-function recordFailure(base: string, kind: ApiFailureKind, status: number | undefined): string {
-  if (kind === "http" && status === 403) return `${base} SchemeServe returned status 403: the record may belong to another site.`;
-  return failureReason(base, kind, status);
-}
-
-// The reason of a failed read of the list. Core gives 403 for the whole list when the user may not read one item
-// (BaseApi/Controllers/CrudController.cs:116-127).
-function listFailure(base: string, kind: ApiFailureKind, status: number | undefined): string {
-  if (kind === "http" && status === 403) return `${base} SchemeServe returned status 403: a record of the case may belong to another site.`;
-  return failureReason(base, kind, status);
-}
-
 // The line that says which case record Assist used.
 export function recordLine(caseId: number, caseRecordId: number, records: number): string {
   const which = records === 1 ? "the only record" : `the latest of ${records} records`;
   return `Case ${caseId}, record ${caseRecordId} (${which})`;
 }
 
-// Load. Each SchemeServe call is a GET. A read that is no longer current sends no further call.
-export async function loadCase(
-  api: ApiClient,
-  identity: SessionIdentity,
-  caseId: number,
-  scheme: OpenSchemeRef,
-  isCurrent: IsCurrent,
-): Promise<Outcome> {
-  const latest = await getLatestCaseRecord(api, caseId, isCurrent);
-  if (!latest.ok && ended(latest.kind)) return { kind: "session-ended" };
-  if (!isCurrent() || (!latest.ok && latest.kind === "dropped")) return { kind: "dropped" };
-  if (!latest.ok) {
-    return {
-      kind: "failed",
-      caseId,
-      text: listFailure(`Assist could not read the case records of case ${caseId}.`, latest.kind as ApiFailureKind, latest.status),
-    };
-  }
-  const { caseRecordId, count, unread } = latest.data;
-  if (caseRecordId === null) {
-    const text =
-      unread > 0
-        ? `Assist could not read the ${plural(unread, "case record", "case records")} that SchemeServe listed for case ${caseId}.`
-        : `Case ${caseId} has no case record that your site can read.`;
-    return { kind: "failed", caseId, text };
-  }
-
-  const recordRead = await getCaseRecord(api, caseRecordId);
-  if (!recordRead.ok && ended(recordRead.kind)) return { kind: "session-ended" };
-  if (!isCurrent()) return { kind: "dropped" };
-  if (!recordRead.ok) {
-    return {
-      kind: "failed",
-      caseId,
-      text: recordFailure(`Assist could not read record ${caseRecordId} of case ${caseId}.`, recordRead.kind, recordRead.status),
-    };
-  }
-  const { record, fields } = recordRead.data;
-  // The list chose the record by its caseId. The record itself must name the same case.
-  if (record.values.CaseId !== caseId) {
-    return { kind: "failed", caseId, text: `Record ${caseRecordId} is not a record of case ${caseId}. Assist stopped the read.` };
-  }
-
-  // A case on another scheme: read only the name of that scheme, so that the refusal can name it.
-  if (record.schemeId !== scheme.schemeId) {
-    const other = await getScheme(api, record.schemeId);
-    if (!other.ok && ended(other.kind)) return { kind: "session-ended" };
-    if (!isCurrent()) return { kind: "dropped" };
-    return { kind: "other-scheme", caseId, caseRecordId, schemeId: record.schemeId, schemeName: other.ok ? schemeNameOf(other.data) : null };
-  }
-
+// Load the parts of the open case that the test needs. Each SchemeServe call is a GET. The caller checks that the
+// case is on the scheme of the rules. A read that is no longer current sends no further call.
+export async function loadCase(api: ApiClient, identity: SessionIdentity, openCase: OpenCase, isCurrent: IsCurrent): Promise<Outcome> {
+  const { caseId, record, fields, records: count } = openCase;
+  const { caseRecordId } = record;
   const [answersRead, matrixRead, endorsementsRead] = await Promise.all([
     getAnswers(api, caseRecordId),
     getMatrix(api, caseRecordId),
@@ -177,12 +114,8 @@ export async function loadCase(
     };
   }
 
-  const notRead: string[] = [];
-  if (unread > 0) {
-    notRead.push(
-      `Case records of case ${caseId}: Assist could not read ${unread} of the items that SchemeServe listed. Record ${caseRecordId} may not be the latest record.`,
-    );
-  }
+  // The not-read lines of the open come first, such as the list items that Assist could not read.
+  const notRead: string[] = [...openCase.notRead];
   const { answers, unread: unnamed } = answersRead.data;
   if (unnamed > 0) notRead.push(`${plural(unnamed, "answer", "answers")} of case ${caseId} not read: no question name.`);
   const matrix = matrixRead.ok ? matrixRead.data : null;
@@ -222,6 +155,7 @@ export async function loadCase(
   const matrixInsurers = matrix ? matrixInsurerIds(matrix) : null;
   return {
     kind: "loaded",
+    openId: openCase.openId,
     caseId,
     records: count,
     read,
@@ -239,12 +173,21 @@ type RuleTestOptions = {
   onSessionEnded: () => void;
   // The scheme of the rules view. A case belongs to one open of the scheme. A new open clears it.
   scheme: OpenSchemeRef | undefined;
+  // The open case of the workspace, and the open of useOpenCase.
+  openCase: OpenCase | undefined;
+  open: (caseId: number, options: OpenOptions) => Promise<OpenCaseResult>;
+  // True while the rules view shows. Only then does the test read the parts of a case that another control opened.
+  active: boolean;
 };
 
-export function useRuleTest({ session, fetch, onSessionEnded, scheme }: RuleTestOptions) {
+export function useRuleTest({ session, fetch, onSessionEnded, scheme, openCase, open, active }: RuleTestOptions) {
   const api = useMemo(() => createApiClient(session, { fetch }), [session, fetch]);
   // The case of one open of the scheme. React state only.
-  const [state, setState] = useState<{ openId: string; view: CaseView } | undefined>(undefined);
+  // caseOpenId is the open of the workspace case when the test set an invalid, failed, or other-scheme view.
+  // A later open of a case replaces such a view. The same open does not.
+  const [state, setState] = useState<{ openId: string; view: CaseView; caseOpenId?: string } | undefined>(undefined);
+  const openCaseIdRef = useRef(openCase?.openId);
+  openCaseIdRef.current = openCase?.openId;
   const latest = useRef(0);
   const mounted = useRef(false);
   const openIdRef = useRef(scheme?.openId);
@@ -262,36 +205,82 @@ export function useRuleTest({ session, fetch, onSessionEnded, scheme }: RuleTest
 
   const view: CaseView = state && scheme && state.openId === scheme.openId ? state.view : { kind: "none" };
 
-  // preset holds the choices of a request in words. They replace the default choices of the loaded case.
-  const readCase = useCallback(
-    async (text: string, preset?: Partial<TestChoices>) => {
-      if (!scheme) return;
-      const openId = scheme.openId;
-      const request = ++latest.current;
-      const caseId = parseCaseId(text);
-      if (caseId === null) {
-        setState({ openId, view: { kind: "invalid" } });
-        return;
-      }
-      setState({ openId, view: { kind: "reading", caseId } });
+  // Read the parts of an open case for the test, and set the view of the scheme open. preset holds the choices of a
+  // request in words. They replace the default choices of the loaded case.
+  const readParts = useCallback(
+    async (target: OpenCase, schemeOpenId: string, request: number, preset?: Partial<TestChoices>) => {
       const current = () =>
-        mounted.current && request === latest.current && openIdRef.current === openId && session.current() === session.identity;
-
+        mounted.current && request === latest.current && openIdRef.current === schemeOpenId && session.current() === session.identity;
       let outcome: Outcome;
       try {
-        outcome = await loadCase(api, session.identity, caseId, scheme, current);
+        outcome = await loadCase(api, session.identity, target, current);
       } catch (error) {
         // A stale answer belongs to a session that is already gone. Drop it.
-        outcome = error instanceof StaleSessionError ? { kind: "dropped" } : { kind: "failed", caseId, text: RULE_TEST_TEXT.unexpected };
+        outcome = error instanceof StaleSessionError ? { kind: "dropped" } : { kind: "failed", caseId: target.caseId, text: RULE_TEST_TEXT.unexpected };
       }
       if (!mounted.current) return;
       if (outcome.kind === "session-ended") return endedRef.current();
       if (outcome.kind === "dropped" || !current()) return;
-      const view: CaseView = outcome.kind === "loaded" && preset ? { ...outcome, choices: { ...outcome.choices, ...preset } } : outcome;
-      setState({ openId, view });
+      const next: CaseView = outcome.kind === "loaded" && preset ? { ...outcome, choices: { ...outcome.choices, ...preset } } : outcome;
+      // The view belongs to this open of the case, so the effect below does not read the same case again.
+      setState({ openId: schemeOpenId, view: next, caseOpenId: target.openId });
     },
-    [api, session, scheme],
+    [api, session],
   );
+
+  // The case id box: open the case through useOpenCase. A case on another scheme is refused and not opened.
+  const readCase = useCallback(
+    async (text: string, preset?: Partial<TestChoices>) => {
+      if (!scheme) return;
+      const schemeOpenId = scheme.openId;
+      const request = ++latest.current;
+      const before = openCaseIdRef.current;
+      const caseId = parseCaseId(text);
+      if (caseId === null) {
+        setState({ openId: schemeOpenId, view: { kind: "invalid" }, caseOpenId: before });
+        return;
+      }
+      setState({ openId: schemeOpenId, view: { kind: "reading", caseId } });
+      const current = () => mounted.current && request === latest.current && openIdRef.current === schemeOpenId;
+
+      let result: OpenCaseResult;
+      try {
+        result = await open(caseId, { openSchemeId: scheme.schemeId, otherScheme: "refuse" });
+      } catch {
+        result = { kind: "failed", caseId, text: RULE_TEST_TEXT.unexpected };
+      }
+      if (result.kind === "dropped" || !current()) return;
+      // A failed open closes the workspace case. A refusal keeps the case that was open before.
+      if (result.kind === "failed") {
+        setState({ openId: schemeOpenId, view: result });
+        return;
+      }
+      if (result.kind === "other-scheme") {
+        setState({ openId: schemeOpenId, view: result, caseOpenId: before });
+        return;
+      }
+      await readParts(result.openCase, schemeOpenId, request, preset);
+    },
+    [scheme, open, readParts],
+  );
+
+  // A case that another control opened, such as the "Case id" box of the find panel. While the rules view shows,
+  // the test reads it when the test has no case, when its case belongs to an earlier open, or when an invalid, failed,
+  // or other-scheme view came before this open. A case on another scheme stays out of the test.
+  const viewKind = view.kind;
+  const viewOpenId = view.kind === "loaded" ? view.openId : undefined;
+  const viewCaseOpenId = state && scheme && state.openId === scheme.openId ? state.caseOpenId : undefined;
+  useEffect(() => {
+    if (!active || !scheme || !openCase || openCase.record.schemeId !== scheme.schemeId) return;
+    const replace =
+      viewKind === "none" ||
+      (viewKind === "loaded" && viewOpenId !== openCase.openId) ||
+      ((viewKind === "invalid" || viewKind === "failed" || viewKind === "other-scheme") && viewCaseOpenId !== openCase.openId);
+    if (!replace) return;
+    const request = ++latest.current;
+    setState({ openId: scheme.openId, view: { kind: "reading", caseId: openCase.caseId } });
+    void readParts(openCase, scheme.openId, request);
+  }, [active, scheme, openCase, viewKind, viewOpenId, viewCaseOpenId, readParts]);
 
   // A change of the status or the insurer to test. It changes only the loaded case of the current open.
   const choose = useCallback((choices: Partial<TestChoices>) => {

@@ -142,6 +142,9 @@ function routes(extra: Record<string, FetchHandler> = {}) {
     [`${DEV}${CASE_PATH}/answers`]: () => json(200, answers()),
     [`${DEV}${CASE_PATH}/matrix`]: () => json(200, matrix()),
     [`${DEV}${CASE_PATH}/endorsements`]: () => json(200, caseEndorsements()),
+    // Slice 4 Task 2: the open of a case also reads its history and the referrals of its latest record.
+    [`${DEV}/cases/${CASE_ID}/history`]: () => json(200, { skip: 0, size: 100, sortBy: null, sortDirection: "DESC", totalItemCount: 0, items: [] }),
+    [`${DEV}${CASE_PATH}/referrals`]: () => json(200, []),
     ...extra,
   };
   return fakeFetch((url, init) => {
@@ -220,10 +223,18 @@ describe("open a case on the Test tab", () => {
     const calls = caseCalls(api);
     expect(calls[0].url).toBe(`${LIST_URL}?Cases=${CASE_ID}&Skip=0&Size=100`);
     const paths = calls.slice(1).map((call) => new URL(call.url).pathname);
+    // Slice 4 Task 2: the case id box opens the case as the workspace case, so the open also reads the history and the referrals.
     expect(paths).toEqual(
-      expect.arrayContaining([CASE_PATH, `${CASE_PATH}/answers`, `${CASE_PATH}/matrix`, `${CASE_PATH}/endorsements`]),
+      expect.arrayContaining([
+        CASE_PATH,
+        `/cases/${CASE_ID}/history`,
+        `${CASE_PATH}/referrals`,
+        `${CASE_PATH}/answers`,
+        `${CASE_PATH}/matrix`,
+        `${CASE_PATH}/endorsements`,
+      ]),
     );
-    expect(paths).toHaveLength(4);
+    expect(paths).toHaveLength(6);
     expect(calls.every((call) => call.init.method === "GET")).toBe(true);
     expect(proposalPanel().getByText(`Case ${CASE_ID}, record ${RECORD_ID} (the latest of 2 records)`)).toBeTruthy();
   });
@@ -446,6 +457,149 @@ describe("open a case on the Test tab", () => {
     enterCase(String(CASE_ID));
     expect(await proposalPanel().findByText(`Assist could not read record ${RECORD_ID} of case ${CASE_ID}. SchemeServe returned status 404.`)).toBeTruthy();
     expect(proposalPanel().queryByRole("group", { name: "Test inputs" })).toBeNull();
+  });
+});
+
+// Slice 4 Task 2. The rule test reads the one open case of the workspace.
+describe("the rule test on the open case", () => {
+  function openCaseFromFind(text: string) {
+    fireEvent.click(screen.getByRole("button", { name: "Open or find" }));
+    // The Test tab has its own "Case id" box, so look only in the find panel.
+    const find = within(document.getElementById("find-scheme") as HTMLElement);
+    fireEvent.change(find.getByLabelText("Case id"), { target: { value: text } });
+    fireEvent.click(find.getByRole("button", { name: "Open case" }));
+  }
+
+  function pathCalls(api: ReturnType<typeof routes>, path: string) {
+    return caseCalls(api).filter((call) => new URL(call.url).pathname === path);
+  }
+
+  it("tests a case that Open or find opened, and reads its record only once", async () => {
+    const api = await start();
+    await openScheme();
+    openCaseFromFind(String(CASE_ID));
+    await proposalPanel().findByRole("heading", { name: `Case ${CASE_ID}: no proposal open` });
+    fireEvent.click(screen.getByRole("button", { name: "Proposal 1: 0 changes" }));
+    fireEvent.click(contextPanel().getByRole("button", { name: "Rules" }));
+    await proposalPanel().findByRole("heading", { name: `Rules of ${SCHEME_NAME}: no proposal open` });
+    fireEvent.click(proposalPanel().getByRole("tab", { name: "Test on a case" }));
+    const inputs = within(await proposalPanel().findByRole("group", { name: "Test inputs" }));
+    expect(inputs.getByText(String(CASE_ID))).toBeTruthy();
+    expect(pathCalls(api, CASE_PATH)).toHaveLength(1);
+    expect(pathCalls(api, "/cases/caserecords/")).toHaveLength(1);
+    expect(pathCalls(api, `${CASE_PATH}/answers`)).toHaveLength(1);
+  });
+
+  // A case on the other scheme, for the refusal of the case id box.
+  const OTHER_CASE_ID = 620009;
+  const OTHER_RECORD_ID = 790009;
+
+  function twoCaseRoutes() {
+    return routes({
+      [LIST_URL]: (url) =>
+        new URL(url).searchParams.get("Cases") === String(OTHER_CASE_ID)
+          ? json(200, recordList([listItem(OTHER_RECORD_ID, OTHER_CASE_ID)]))
+          : json(200, recordList()),
+      [`${DEV}/cases/caserecords/${OTHER_RECORD_ID}`]: () =>
+        json(200, caseRecord({ caseId: OTHER_CASE_ID, caseRecordId: OTHER_RECORD_ID, schemeId: OTHER_SCHEME_ID })),
+    });
+  }
+
+  async function backToTestTab() {
+    fireEvent.click(screen.getByRole("button", { name: "Proposal 1: 0 changes" }));
+    fireEvent.click(contextPanel().getByRole("button", { name: "Rules" }));
+    await proposalPanel().findByRole("heading", { name: `Rules of ${SCHEME_NAME}: no proposal open` });
+    fireEvent.click(proposalPanel().getByRole("tab", { name: "Test on a case" }));
+  }
+
+  it("keeps the open case when the case id box refuses a case on another scheme", async () => {
+    await start(twoCaseRoutes());
+    await openScheme();
+    openCaseFromFind(String(CASE_ID));
+    await proposalPanel().findByRole("heading", { name: `Case ${CASE_ID}: no proposal open` });
+    await backToTestTab();
+    await proposalPanel().findByRole("group", { name: "Test inputs" });
+    enterCase(String(OTHER_CASE_ID));
+    await proposalPanel().findByRole("button", { name: `Open ${OTHER_SCHEME_NAME} and read its rules` });
+    const chip = within(screen.getByRole("group", { name: "Open case" }));
+    expect(chip.getByText(String(CASE_ID))).toBeTruthy();
+    expect(chip.getByText(`record ${RECORD_ID}`)).toBeTruthy();
+  });
+
+  it("replaces an invalid id on the Test tab with a case that Open or find opens later", async () => {
+    await start();
+    await openTestTab();
+    enterCase("abc");
+    expect(proposalPanel().getByText("Enter the case id as a whole number, such as 790312.")).toBeTruthy();
+    openCaseFromFind(String(CASE_ID));
+    await proposalPanel().findByRole("heading", { name: `Case ${CASE_ID}: no proposal open` });
+    await backToTestTab();
+    const inputs = within(await proposalPanel().findByRole("group", { name: "Test inputs" }));
+    expect(inputs.getByText(String(CASE_ID))).toBeTruthy();
+  });
+
+  it("replaces a refusal on the Test tab with a case that Open or find opens later", async () => {
+    await start(twoCaseRoutes());
+    await openTestTab();
+    enterCase(String(OTHER_CASE_ID));
+    await proposalPanel().findByRole("button", { name: `Open ${OTHER_SCHEME_NAME} and read its rules` });
+    openCaseFromFind(String(CASE_ID));
+    await proposalPanel().findByRole("heading", { name: `Case ${CASE_ID}: no proposal open` });
+    await backToTestTab();
+    const inputs = within(await proposalPanel().findByRole("group", { name: "Test inputs" }));
+    expect(inputs.getByText(String(CASE_ID))).toBeTruthy();
+  });
+
+  it("replaces a failed read on the Test tab with a case that Open or find opens later", async () => {
+    await start(
+      routes({
+        [LIST_URL]: (url) =>
+          new URL(url).searchParams.get("Cases") === String(OTHER_CASE_ID) ? json(403, {}) : json(200, recordList()),
+      }),
+    );
+    await openTestTab();
+    enterCase(String(OTHER_CASE_ID));
+    await proposalPanel().findByText(new RegExp(`^Assist could not read the case records of case ${OTHER_CASE_ID}`));
+    openCaseFromFind(String(CASE_ID));
+    await proposalPanel().findByRole("heading", { name: `Case ${CASE_ID}: no proposal open` });
+    await backToTestTab();
+    const inputs = within(await proposalPanel().findByRole("group", { name: "Test inputs" }));
+    expect(inputs.getByText(String(CASE_ID))).toBeTruthy();
+  });
+
+  it("reads the answers once when they give 403 through the case id box", async () => {
+    const api = await start(routes({ [`${DEV}${CASE_PATH}/answers`]: () => json(403, {}) }));
+    await openTestTab();
+    enterCase(String(CASE_ID));
+    await proposalPanel().findByText(new RegExp(`^Assist could not read the answers of record ${RECORD_ID}`));
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(pathCalls(api, `${CASE_PATH}/answers`)).toHaveLength(1);
+  });
+
+  it("reads the answers once when they give 403 for a case that Open or find opened", async () => {
+    const api = await start(routes({ [`${DEV}${CASE_PATH}/answers`]: () => json(403, {}) }));
+    await openScheme();
+    openCaseFromFind(String(CASE_ID));
+    await proposalPanel().findByRole("heading", { name: `Case ${CASE_ID}: no proposal open` });
+    fireEvent.click(screen.getByRole("button", { name: "Proposal 1: 0 changes" }));
+    fireEvent.click(contextPanel().getByRole("button", { name: "Rules" }));
+    await proposalPanel().findByRole("heading", { name: `Rules of ${SCHEME_NAME}: no proposal open` });
+    fireEvent.click(proposalPanel().getByRole("tab", { name: "Test on a case" }));
+    await proposalPanel().findByText(new RegExp(`^Assist could not read the answers of record ${RECORD_ID}`));
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(pathCalls(api, `${CASE_PATH}/answers`)).toHaveLength(1);
+  });
+
+  it("keeps the case open after the person leaves the rules view", async () => {
+    await start();
+    await openTestTab();
+    enterCase(String(CASE_ID));
+    await proposalPanel().findByRole("group", { name: "Test inputs" });
+    fireEvent.click(screen.getByRole("button", { name: "Proposal 1: 0 changes" }));
+    await proposalPanel().findByRole("heading", { name: `Proposal 1: Open ${SCHEME_NAME}` });
+    const chip = within(screen.getByRole("group", { name: "Open case" }));
+    expect(chip.getByText(String(CASE_ID))).toBeTruthy();
+    expect(chip.getByText(`record ${RECORD_ID}`)).toBeTruthy();
   });
 });
 

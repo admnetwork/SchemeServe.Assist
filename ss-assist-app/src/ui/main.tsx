@@ -10,6 +10,7 @@ import "./rules/rules.css";
 import "./rules/rule-words.css";
 import "./rules/rules-view.css";
 import "./rules/rule-test.css";
+import "./case/case.css";
 
 // The Worker's CSP blocks inline scripts, so the stored theme applies here, before React renders.
 applyStoredTheme();

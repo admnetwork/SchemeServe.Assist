@@ -73,7 +73,9 @@ export type LoopView =
   // The rules view of the open scheme. It has no proposal. useRules holds the rules.
   | { kind: "rules" }
   // The compare of two versions of the open scheme's question set. It has no proposal. useCompareVersions holds it.
-  | { kind: "compare" };
+  | { kind: "compare" }
+  // The open case. It has no proposal. useOpenCase holds the case.
+  | { kind: "case" };
 
 type Outcome =
   | { kind: "proposal"; proposal: Proposal; sources: Source[]; ready: boolean }
@@ -365,7 +367,36 @@ export function useLoop({ session, fetch, onSessionEnded }: LoopOptions) {
     setView({ kind: "compare" });
   }, []);
 
-  return { messages, draft, setDraft, proposals, view, busy, send, select, begin, stop, add, say, leftOut, setIncluded, showRules, showCompare };
+  // The case view takes the proposal column. With a reply, the conversation says what was read.
+  const showCase = useCallback(
+    (reply?: string) => {
+      if (!mounted.current) return;
+      viewToken.current += 1;
+      setView({ kind: "case" });
+      if (reply !== undefined) say("assist", reply);
+    },
+    [say],
+  );
+
+  return {
+    messages,
+    draft,
+    setDraft,
+    proposals,
+    view,
+    busy,
+    send,
+    select,
+    begin,
+    stop,
+    add,
+    say,
+    leftOut,
+    setIncluded,
+    showRules,
+    showCompare,
+    showCase,
+  };
 }
 
 export type Loop = ReturnType<typeof useLoop>;

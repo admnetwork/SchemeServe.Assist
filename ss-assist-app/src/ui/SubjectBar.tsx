@@ -1,5 +1,7 @@
-import { useRef, useState } from "react";
+import { useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import type { FetchLike } from "../client/auth";
+import { parseCaseId } from "../client/cases";
+import { OPEN_CASE_TEXT } from "./case/useOpenCase";
 import type { QuestionSetVersion } from "../client/schemes";
 import type { Session } from "../client/session";
 import { FindScheme, type SchemeChoice } from "./FindScheme";
@@ -12,10 +14,12 @@ export type SubjectBarProps = {
   subject?: SchemeChoice;
   // True when the last open of the subject failed.
   subjectFailed?: boolean;
-  // The case that the rule test read, if any: the case id and the id of the case record that Assist used.
+  // The open case of the workspace, if any: the case id and the id of its latest case record.
   // The chip shows the ids only.
   openCase?: { caseId: number; caseRecordId: number };
   onOpen?: (choice: SchemeChoice) => void;
+  // Opens a case by its case id. With it, the find panel has a "Case id" box. Until the find panel of slice 4 Task 4.
+  onOpenCase?: (caseId: number) => void;
   onVersion?: (version: QuestionSetVersion) => void;
   // Opens the compare of two versions of the question set. Absent when no scheme is open.
   onCompare?: () => void;
@@ -29,7 +33,8 @@ export type SubjectBarProps = {
 };
 
 export function SubjectBar(props: SubjectBarProps) {
-  const { session, fetch, subject, subjectFailed, openCase, onOpen, onVersion, onCompare, compareOff = false, onSessionEnded } = props;
+  const { session, fetch, subject, subjectFailed, openCase, onOpen, onOpenCase, onVersion, onCompare, compareOff = false, onSessionEnded } =
+    props;
   const [ownFinding, setOwnFinding] = useState(false);
   const controlled = props.finding !== undefined && props.onFinding !== undefined;
   const finding = controlled ? props.finding === true : ownFinding;
@@ -90,8 +95,84 @@ export function SubjectBar(props: SubjectBarProps) {
               onOpen?.(choice);
             }}
           />
+          {onOpenCase && (
+            <OpenCaseById
+              onClose={close}
+              onOpen={(caseId) => {
+                close();
+                onOpenCase(caseId);
+              }}
+            />
+          )}
         </div>
       )}
     </>
+  );
+}
+
+const CASE_TEXT = {
+  title: "Open a case",
+  field: "Case id",
+  hint: "The case id that the SchemeServe case screen shows.",
+  invalid: OPEN_CASE_TEXT.invalidId,
+} as const;
+
+// The "Case id" box of the find panel. An id that is not a whole number sends no call, and the panel stays open.
+function OpenCaseById({ onOpen, onClose }: { onOpen: (caseId: number) => void; onClose: () => void }) {
+  const [text, setText] = useState("");
+  const [invalid, setInvalid] = useState(false);
+
+  function submit(event: FormEvent) {
+    event.preventDefault();
+    const caseId = parseCaseId(text);
+    if (caseId === null) {
+      setInvalid(true);
+      return;
+    }
+    onOpen(caseId);
+  }
+
+  function closeOnEscape(event: KeyboardEvent) {
+    if (event.key !== "Escape") return;
+    event.preventDefault();
+    onClose();
+  }
+
+  return (
+    <section className="card find-scheme" aria-labelledby="find-case-title" onKeyDown={closeOnEscape}>
+      <h2 className="find-scheme__title" id="find-case-title">
+        {CASE_TEXT.title}
+      </h2>
+      <form className="find-scheme__form" onSubmit={submit}>
+        <div className="field find-scheme__field">
+          <label className="field__label" htmlFor="find-case-id">
+            {CASE_TEXT.field}
+          </label>
+          <input
+            id="find-case-id"
+            className="input mono"
+            inputMode="numeric"
+            autoComplete="off"
+            aria-describedby="find-case-hint"
+            value={text}
+            onChange={(event) => {
+              setText(event.target.value);
+              setInvalid(false);
+            }}
+          />
+          <span className="field__hint" id="find-case-hint">
+            {CASE_TEXT.hint}
+          </span>
+        </div>
+        <button type="submit" className="primary-button">
+          Open case
+        </button>
+      </form>
+      {invalid && (
+        <p className="error" role="alert">
+          {CASE_TEXT.invalid}
+        </p>
+      )}
+    </section>
   );
 }

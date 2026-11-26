@@ -8,6 +8,8 @@ import {
   type CaseMatrix,
   type CaseRecord,
 } from "../domain/rule-test/case";
+import { parseCaseHistory, type ParsedHistory } from "../domain/case/history";
+import { parseReferrals, type ParsedReferrals } from "../domain/case/referrals";
 import type { ApiClient, ApiResult } from "./api";
 import { LIBRARY_PAGE_SIZE, readEveryPage, type IsCurrent, type PagedResult } from "./library";
 import { isId } from "./schemes";
@@ -24,6 +26,7 @@ import { isId } from "./schemes";
 // - GET /cases/caserecords/{id}/answers: CaseRecordsController.cs:54-74. A bare list, no paging.
 // - GET /cases/caserecords/{id}/matrix: CaseRecordsController.cs:97-112.
 // - GET /cases/caserecords/{id}/endorsements: CaseRecordsController.cs:76-95, paged (CA/DAL/CaseRecordsDb.cs:95-119).
+// - GET /cases/{id}/history and GET /cases/caserecords/{id}/referrals: see getCaseHistory and getReferrals.
 // Each function refuses an id that is not a whole number from 1, and then sends no call.
 // The values stay in memory with the caller. Nothing here writes to browser storage.
 
@@ -149,4 +152,38 @@ export function getCaseEndorsements(
     },
     isCurrent,
   );
+}
+
+// The largest page of the history. PageOptions.MAX_SIZE is 100 (Core.Data/DataStructures/PageOptions.cs:25).
+export const HISTORY_PAGE_SIZE = 100;
+
+export function caseHistoryPath(caseId: number): string {
+  return `/cases/${caseId}/history`;
+}
+
+export function referralsPath(caseRecordId: number): string {
+  return `${caseRecordPath(caseRecordId)}/referrals`;
+}
+
+// The first page of GET /cases/{id}/history (CA/Controllers/CasesController.cs:102-127), with no SortBy.
+// Core gives 403 when one record of the case fails the access check (CasesController.cs:116-122).
+// parseCaseHistory sorts the page newest first. Its latest is null when the page is not the whole history.
+// A page that is not a PagedList is bad-json. An item that does not parse stays a problem of the page.
+export async function getCaseHistory(api: ApiClient, caseId: number): Promise<ApiResult<ParsedHistory>> {
+  if (!isId(caseId)) return { ok: false, kind: "bad-path" };
+  const result = await api.get(`${caseHistoryPath(caseId)}?Skip=0&Size=${HISTORY_PAGE_SIZE}`);
+  if (!result.ok) return result;
+  const parsed = parseCaseHistory(result.data);
+  return parsed.page ? { ok: true, status: result.status, data: parsed } : badJson(result.status);
+}
+
+// GET /cases/caserecords/{id}/referrals (CA/Controllers/CaseRecordsController.cs:134-143): a bare list.
+// Core returns only the referrals at or below the user's referral authority level (CA/DAL/CaseRecordsDb.cs:487-519).
+// A response that is not a list is bad-json. The reasons stay in memory with the caller.
+export async function getReferrals(api: ApiClient, caseRecordId: number): Promise<ApiResult<ParsedReferrals>> {
+  if (!isId(caseRecordId)) return { ok: false, kind: "bad-path" };
+  const result = await api.get(referralsPath(caseRecordId));
+  if (!result.ok) return result;
+  if (!Array.isArray(result.data)) return badJson(result.status);
+  return { ok: true, status: result.status, data: parseReferrals(result.data) };
 }

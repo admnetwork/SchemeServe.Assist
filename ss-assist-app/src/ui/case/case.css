@@ -1,0 +1,78 @@
+/* The open case, artboard C03. */
+.case-value {
+  color: var(--text-strong);
+  overflow-wrap: anywhere;
+}
+
+.case-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--surface);
+  font-size: 13px;
+}
+
+.case-summary__mark {
+  align-self: flex-start;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text-strong);
+}
+
+.case-summary__fields {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 20px;
+  margin: 0;
+}
+
+.case-summary__field {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.case-summary__field dt {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.case-summary__field dd {
+  margin: 0;
+}
+
+.case-history,
+.case-referrals__list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.case-history__row,
+.case-referrals__item {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  font-size: 12px;
+}
+
+.case-history__latest,
+.case-referrals__level {
+  color: var(--muted);
+}
+
+.case-referrals p {
+  margin: 0;
+}
+
+/* The "Case id" box sits below the scheme search in the find panel. */
+.find-scheme-layer > .find-scheme + .find-scheme {
+  margin-top: 10px;
+}
