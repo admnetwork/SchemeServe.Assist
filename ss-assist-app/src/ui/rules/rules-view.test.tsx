@@ -62,6 +62,7 @@ function rule(ruleId: number, fields: Record<string, unknown> = {}): Record<stri
 // - Pending: one rule. One rule with a null status. One rule that does not parse.
 // Words: 101 has a Set Answer action with no parameters, so it has no words. 105 has two conditions.
 // 106 has a Formula condition, which has no words until the formula subset is built.
+// 107 has a Get Answer condition with words and a Formula condition with no words.
 function fixture(): unknown[] {
   return [
     rule(108, { priority: 60 }),
@@ -71,7 +72,7 @@ function fixture(): unknown[] {
     rule(102, { priority: 20 }),
     rule(105, { priority: 30, conditions: [getAnswer(1051), rowCount(1052)] }),
     rule(106, { priority: 40, conditions: [formula(1061)] }),
-    rule(107, { priority: 50 }),
+    rule(107, { priority: 50, conditions: [getAnswer(1071), formula(1072)] }),
     rule(201, { caseRecordType: "Renewal" }),
     rule(301, { insurerId: MUTUAL, priority: 5 }),
     rule(401, { insurerId: RE, caseRecordType: "First Premium", enabled: false }),
@@ -515,12 +516,43 @@ describe("the words and the rule open in place", () => {
     await start();
     await openScheme();
     await openRules();
+    // Each condition and action shows: words when code has them, the raw form when it has none.
+    const parts = (ruleId: number) =>
+      within(row(ruleId).getByRole("list", { name: "Each part of the rule" }))
+        .getAllByRole("listitem")
+        .map((item) => item.textContent);
     const first = row(101);
-    expect(first.getByText("No wording from code. Raw form:")).toBeTruthy();
+    expect(first.getByText("No wording from code for 1 part of this rule.")).toBeTruthy();
     expect(first.getByLabelText("Raw form").textContent).toBe("Set Answer");
+    expect(parts(101)).toEqual(["C1The answer to “Shop type” is Yes", "A1Set Answer"]);
     const formulaRow = row(106);
-    expect(formulaRow.getByText("No wording from code. Raw form:")).toBeTruthy();
+    expect(formulaRow.getByText("No wording from code for 1 part of this rule.")).toBeTruthy();
     expect(formulaRow.getByLabelText("Raw form").textContent).toBe(`Formula   ${FORMULA}   Equal_To   true`);
+    expect(parts(106)).toEqual([`C1Formula   ${FORMULA}   Equal_To   true`, "A1Refers the case to an underwriter"]);
+  });
+
+  it("shows every condition and action of a row with one worded and one unworded condition", async () => {
+    await start();
+    await openScheme();
+    await openRules();
+    fireEvent.click(status("Quotation").getByRole("button", { name: "2 more rules in this group" }));
+    const mixed = row(107);
+    expect(mixed.getByText("No wording from code for 1 part of this rule.")).toBeTruthy();
+    const items = within(mixed.getByRole("list", { name: "Each part of the rule" })).getAllByRole("listitem");
+    expect(items.map((item) => item.textContent)).toEqual([
+      "C1The answer to “Shop type” is Yes",
+      `C2Formula   ${FORMULA}   Equal_To   true`,
+      "A1Refers the case to an underwriter",
+    ]);
+    expect(mixed.getAllByLabelText("Raw form").map((element) => element.textContent)).toEqual([`Formula   ${FORMULA}   Equal_To   true`]);
+
+    // With Raw form on, each worded part also shows its raw form under its words.
+    fireEvent.click(proposalPanel().getByRole("checkbox", { name: "Raw form" }));
+    expect(row(107).getAllByLabelText("Raw form").map((element) => element.textContent)).toEqual([
+      "Get Answer   ShopType   Equal_To   Yes",
+      `Formula   ${FORMULA}   Equal_To   true`,
+      "Refer   Synthetic referral reason",
+    ]);
   });
 
   it("opens a rule in place with each condition and action in words, the raw form under each, the assumption, and where it runs", async () => {

@@ -179,3 +179,18 @@
   outline: 2px solid var(--focus);
   outline-offset: 2px;
 }
+
+/* The parts of a row with no summary: each condition and action, in words or in its raw form. */
+.rule-row__parts {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.rule-row__part {
+  display: flex;
+  gap: 8px;
+}

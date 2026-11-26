@@ -146,7 +146,7 @@ export function RuleDetail({
       ) : (
         <>
           <p className="rule-detail__note">
-            {`position ${position} of ${running} at ${rule.caseRecordStatus ?? ""}, in the group ${groupText(item, insurerNames)}`}
+            {`position ${position} of ${running} at ${rule.caseRecordStatus ?? "no status"}, in the group ${groupText(item, insurerNames)}`}
           </p>
           <Neighbours item={item} statusOrder={statusOrder} questionTexts={questionTexts} />
         </>

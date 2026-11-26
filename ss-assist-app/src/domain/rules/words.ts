@@ -62,7 +62,8 @@ function apply<T>(template: Template<T> | undefined, parameters: readonly RulePa
 }
 
 // The operator and the test value, after the subject. Null for an unknown operator, and for an empty test value
-// with an operator other than Equal_To, Not_Equal_To, or In_Sanctions_Data.
+// with an operator other than Equal_To, Not_Equal_To, or In_Sanctions_Data. In_Sanctions_Data words only an empty
+// test value, because its phrase has no place for the value.
 const OPERATOR_PHRASES: Readonly<Record<RuleOperator, (v: string) => Words>> = {
   Equal_To: (v) => [text(" is "), value(v)],
   Not_Equal_To: (v) => [text(" is not "), value(v)],
@@ -83,7 +84,7 @@ function comparison(condition: RuleCondition): Words | null {
   if (!condition.operator.known) return null;
   const operator = condition.operator.name;
   const testValue = condition.testValue ?? "";
-  if (operator === "In_Sanctions_Data") return OPERATOR_PHRASES.In_Sanctions_Data("");
+  if (operator === "In_Sanctions_Data") return testValue.trim() === "" ? OPERATOR_PHRASES.In_Sanctions_Data("") : null;
   if (testValue.trim() === "") {
     if (operator === "Equal_To") return [text(" is empty")];
     if (operator === "Not_Equal_To") return [text(" is not empty")];
@@ -172,6 +173,13 @@ function setTo(subject: Words, to: string | undefined): ActionPhrases | null {
   return { full: words, short: words };
 }
 
+// "<lead><value>, question <question>". It states the stored values and gives the question no role.
+function storedValues(lead: string, stored: string | undefined, name: string | undefined, names: QuestionTexts): ActionPhrases | null {
+  if (!stored || !name) return null;
+  const words = [text(lead), value(stored), text(", question "), question(name, names)];
+  return { full: words, short: words };
+}
+
 // "True" or "False" in any case, as yes or no. Another value gives undefined.
 function yesNo(raw: string | undefined): "yes" | "no" | null | undefined {
   if (raw === undefined) return null;
@@ -197,7 +205,7 @@ const ACTIONS: Readonly<Record<string, { known: readonly string[]; phrases: (p: 
     known: ["QuestionName", "AnswerValue"],
     phrases: (p, names) => {
       const name = p.get("QuestionName");
-      return name ? setTo([text("the answer to "), question(name, names)], p.get("AnswerValue")) : null;
+      return name ? setTo([question(name, names)], p.get("AnswerValue")) : null;
     },
   },
   "Include Endorsement": {
@@ -219,19 +227,14 @@ const ACTIONS: Readonly<Record<string, { known: readonly string[]; phrases: (p: 
     },
   },
   // QuestionName1 has a value on 9 of 13 uses. Its purpose is not known, so it is not in known.
+  // No source says what QuestionName does in Set Cover or Set Fee, so the words state the stored values only.
   "Set Cover": {
     known: ["QuestionName", "Cover"],
-    phrases: (p, names) => {
-      const name = p.get("QuestionName");
-      return name ? setTo([text("the cover of "), question(name, names)], p.get("Cover")) : null;
-    },
+    phrases: (p, names) => storedValues("sets cover to ", p.get("Cover"), p.get("QuestionName"), names),
   },
   "Set Fee": {
     known: ["QuestionName", "Fee"],
-    phrases: (p, names) => {
-      const name = p.get("QuestionName");
-      return name ? setTo([text("the fee of "), question(name, names)], p.get("Fee")) : null;
-    },
+    phrases: (p, names) => storedValues("sets a fee of ", p.get("Fee"), p.get("QuestionName"), names),
   },
   "Set Risk Group Commission": {
     known: ["RiskGroup", "Commission"],
@@ -254,10 +257,11 @@ const ACTIONS: Readonly<Record<string, { known: readonly string[]; phrases: (p: 
       const send = yesNo(p.get("SendEmail"));
       const visible = yesNo(p.get("Visible"));
       if (!name || send === undefined || visible === undefined) return null;
-      const short = [text("generates document "), value(name)];
+      const document = [text("generates document "), value(name)];
+      const short = send === "yes" ? [...document, text(", sends email")] : document;
       const template = p.get("EmailTemplateSystemName");
       const full = [
-        ...short,
+        ...document,
         ...(template ? [text(", with email template "), value(template)] : []),
         ...(send ? [text(`, send email ${send}`)] : []),
         ...(visible ? [text(`, visible ${visible}`)] : []),
@@ -316,8 +320,7 @@ export function ruleSummary(rule: Rule, names: QuestionTexts): Words | null {
   return capitalize([...did, text(", with no condition")]);
 }
 
-// The raw form, as the admin "Editing Rules" screen shows it: the type, each non-empty parameter value in the order of
-// the response, the operator, and the test value. Parts are three spaces apart. It is for mono text.
+// The raw form: the type, each non-empty parameter value in the order of the response, the operator, and the test value. Parts are three spaces apart. It is for mono text.
 export const RAW_GAP = "   ";
 
 function rawValues(parameters: readonly RuleParameter[]): string[] {

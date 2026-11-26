@@ -1,8 +1,9 @@
 import { useId, useState } from "react";
 import type { RuleInRunOrder } from "../../domain/rules/run-order";
 import type { Rule } from "../../domain/rules/types";
-import { actionRaw, actionWords, conditionRaw, conditionWords, ruleSummary, type QuestionTexts } from "../../domain/rules/words";
+import { actionRaw, actionWords, conditionRaw, conditionWords, ruleSummary, type QuestionTexts, type Words } from "../../domain/rules/words";
 import { Chevron } from "../icons";
+import { plural } from "../text";
 import { insurerLabel, type InsurerNames } from "./insurer-label";
 import { RuleDetail } from "./RuleDetail";
 import { WordsText } from "./WordsText";
@@ -15,12 +16,9 @@ function actionTypes(rule: Rule): string[] {
   return [...new Set(rule.actions.map((a) => a.actionTypeName ?? `Type ${a.actionTypeId}`))];
 }
 
-// The raw form of each condition and action. With onlyWithoutWords, only the parts that have no words.
-function rawForms(rule: Rule, names: QuestionTexts, onlyWithoutWords: boolean): string[] {
-  return [
-    ...rule.conditions.filter((c) => !onlyWithoutWords || conditionWords(c, names) === null).map(conditionRaw),
-    ...rule.actions.filter((a) => !onlyWithoutWords || actionWords(a, names) === null).map(actionRaw),
-  ];
+// The raw form of each condition and action.
+function rawForms(rule: Rule): string[] {
+  return [...rule.conditions.map(conditionRaw), ...rule.actions.map(actionRaw)];
 }
 
 function RawForms({ forms }: { forms: readonly string[] }) {
@@ -39,8 +37,30 @@ function Selector({ value, empty }: { value: string | null; empty: string }) {
   return <span className="rule-chip">{value === null ? empty : <code>{value}</code>}</span>;
 }
 
+// One condition or action of a rule with no summary: its words, or its raw form when code has no words.
+// With showRaw, a part with words also shows its raw form under the words.
+function PartLine({ label, words, raw, showRaw }: { label: string; words: Words | null; raw: string; showRaw: boolean }) {
+  return (
+    <li className="rule-row__part">
+      <span className="rule-detail__label">{label}</span>
+      <span className="rule-detail__body">
+        {words !== null && (
+          <span>
+            <WordsText words={words} />
+          </span>
+        )}
+        {(words === null || showRaw) && (
+          <code className="rule-raw" aria-label="Raw form">
+            {raw}
+          </code>
+        )}
+      </span>
+    </li>
+  );
+}
+
 // The summary in words. With showRaw, the raw form of each condition and action follows it.
-// A rule with no summary always shows the raw form of the parts that have no words.
+// A rule with no summary lists each condition and action, so that no part of the rule is left out.
 function Summary({ rule, names, showRaw }: { rule: Rule; names: QuestionTexts; showRaw: boolean }) {
   const summary = ruleSummary(rule, names);
   if (summary !== null) {
@@ -49,14 +69,32 @@ function Summary({ rule, names, showRaw }: { rule: Rule; names: QuestionTexts; s
         <p>
           <WordsText words={summary} />
         </p>
-        {showRaw && <RawForms forms={rawForms(rule, names, false)} />}
+        {showRaw && <RawForms forms={rawForms(rule)} />}
       </div>
     );
   }
+  const conditions = rule.conditions.map((condition, index) => ({
+    key: `c${condition.conditionId}`,
+    label: `C${index + 1}`,
+    words: conditionWords(condition, names),
+    raw: conditionRaw(condition),
+  }));
+  const actions = rule.actions.map((action, index) => ({
+    key: `a${action.actionId}`,
+    label: `A${index + 1}`,
+    words: actionWords(action, names),
+    raw: actionRaw(action),
+  }));
+  const parts = [...conditions, ...actions];
+  const missing = parts.filter((part) => part.words === null).length;
   return (
     <div className="rule-row__summary">
-      <p className="rule-row__none">No wording from code. Raw form:</p>
-      <RawForms forms={rawForms(rule, names, !showRaw)} />
+      <p className="rule-row__none">{`No wording from code for ${plural(missing, "part", "parts")} of this rule.`}</p>
+      <ul className="rule-row__parts" aria-label="Each part of the rule">
+        {parts.map((part) => (
+          <PartLine key={part.key} label={part.label} words={part.words} raw={part.raw} showRaw={showRaw} />
+        ))}
+      </ul>
     </div>
   );
 }

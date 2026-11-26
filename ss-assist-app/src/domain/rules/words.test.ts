@@ -157,6 +157,22 @@ describe("conditionWords", () => {
     );
   });
 
+  it("gives no words for In_Sanctions_Data with a test value, because the words would leave the value out", () => {
+    expect(conditionWords(condition("Get Answer", { QuestionName: "SynthFlatRoof" }, "In_Sanctions_Data", "list"), NAMES)).toBeNull();
+  });
+
+  it("states only the stored values in the short form of Set Cover, Set Fee, and Set Answer", () => {
+    const flatRoof = condition("Get Answer", { QuestionName: "SynthFlatRoof" });
+    const actions = [
+      action("Set Cover", { QuestionName: "SynthLimit", Cover: "5000" }),
+      action("Set Fee", { QuestionName: "SynthFee", Fee: "35.00" }),
+      action("Set Answer", { QuestionName: "SynthFlatRoof", AnswerValue: "No" }),
+    ];
+    expect(text(ruleSummary(rule([flatRoof], actions), NAMES))).toBe(
+      "Sets cover to 5000, question “Limit of cover”, sets a fee of 35.00, question “Admin fee” and sets “Flat roof?” to No when the answer to “Flat roof?” is Yes",
+    );
+  });
+
   it("words an empty test value for Equal_To and Not_Equal_To, and gives no words for another operator", () => {
     expect(text(conditionWords(condition("Get Answer", { QuestionName: "SynthFlatRoof" }, "Equal_To", ""), NAMES))).toBe("The answer to “Flat roof?” is empty");
     expect(text(conditionWords(condition("Get Answer", { QuestionName: "SynthFlatRoof" }, "Not_Equal_To", null), NAMES))).toBe(
@@ -179,7 +195,7 @@ describe("actionWords", () => {
 
   it("words a Set Answer action", () => {
     const words = actionWords(action("Set Answer", { QuestionName: "SynthFlatRoof", AnswerValue: "No", AuthLevel: "", Fee: "", Rate: "", Reason: "" }), NAMES);
-    expect(text(words)).toBe("Sets the answer to “Flat roof?” to No");
+    expect(text(words)).toBe("Sets “Flat roof?” to No");
   });
 
   it("words an Include Endorsement and a Remove Endorsement action", () => {
@@ -191,13 +207,13 @@ describe("actionWords", () => {
 
   it("words a Set Cover action, and gives no words when QuestionName1 has a value", () => {
     expect(text(actionWords(action("Set Cover", { QuestionName: "SynthLimit", Cover: "5000", QuestionName1: "" }), NAMES))).toBe(
-      "Sets the cover of “Limit of cover” to 5000",
+      "Sets cover to 5000, question “Limit of cover”",
     );
     expect(actionWords(action("Set Cover", { QuestionName: "SynthLimit", Cover: "5000", QuestionName1: "SynthOther" }), NAMES)).toBeNull();
   });
 
   it("words a Set Fee action", () => {
-    expect(text(actionWords(action("Set Fee", { QuestionName: "SynthFee", Fee: "35.00" }), NAMES))).toBe("Sets the fee of “Admin fee” to 35.00");
+    expect(text(actionWords(action("Set Fee", { QuestionName: "SynthFee", Fee: "35.00" }), NAMES))).toBe("Sets a fee of 35.00, question “Admin fee”");
   });
 
   it("words the two risk group commission actions", () => {
@@ -217,6 +233,14 @@ describe("actionWords", () => {
       "Generates document Schedule",
     );
     expect(actionWords(action("Generate Document", { DocumentName: "Schedule", SendEmail: "maybe" }), NAMES)).toBeNull();
+  });
+
+  it("keeps the email in the short form of a Generate Document action that sends one", () => {
+    const send = action("Generate Document", { DocumentName: "Schedule", SendEmail: "true" });
+    const noSend = action("Generate Document", { DocumentName: "Schedule", SendEmail: "False" });
+    const flatRoof = condition("Get Answer", { QuestionName: "SynthFlatRoof" });
+    expect(text(ruleSummary(rule([flatRoof], [send]), NAMES))).toBe("Generates document Schedule, sends email when the answer to “Flat roof?” is Yes");
+    expect(text(ruleSummary(rule([flatRoof], [noSend]), NAMES))).toBe("Generates document Schedule when the answer to “Flat roof?” is Yes");
   });
 
   it("gives no words for an action type that query D does not list, a type with no name, or a missing parameter", () => {
