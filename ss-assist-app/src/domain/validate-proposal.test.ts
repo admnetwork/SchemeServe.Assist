@@ -290,6 +290,22 @@ describe("validateProposal", () => {
       expect(issues.map((issue) => [issue.id, issue.blocking])).toEqual([["check:main-risk-group", true]]);
     });
 
+    it("gives the issue for a failed fail check a plain title and reason", () => {
+      const p = makeProposal();
+      p.action = { ...p.action, checks: [checkResult({ state: "failed", findings: [] })] };
+      const [issue] = validateProposal(p);
+      expect([issue.title, issue.reason]).toEqual([`A check found a problem: ${checkResult().title}`, "This problem blocks sign-off. See the check above."]);
+    });
+
+    it("accepts check notes as a list of strings, and refuses another type", () => {
+      const p = makeProposal();
+      p.action = { ...p.action, checkNotes: ["Two checks apply to the saved version only."] };
+      expect(ids(validateProposal(p))).toEqual([]);
+      const bad = makeProposal();
+      bad.action = { ...bad.action, checkNotes: [1] as unknown as string[] };
+      expect(ids(validateProposal(bad))).toEqual(["validate:shape"]);
+    });
+
     it("adds a blocking issue for a failed fail check when the action issue for it does not block", () => {
       const p = makeProposal();
       p.action = {

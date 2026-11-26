@@ -2,53 +2,118 @@
 import { cleanup, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import type { CheckResult } from "../domain/checks/types";
-import { CheckList } from "./CheckList";
+import { CheckList, checkSummary } from "./CheckList";
+import { DebugProvider } from "./debug";
 
-const META = { level: "fail", source: "Core.cs:1", title: "A synthetic check" } as const;
-const finding = { target: "riskGroups", message: "A synthetic finding." };
+const SOURCE = "SchemeServe.QuestionSetsApi/BLL/Synthetic.cs:1";
+const META = { level: "fail", source: SOURCE } as const;
+const finding = { target: "Premises", message: "The question Premises has a synthetic fault." };
+
+function result(id: string, overrides: Partial<CheckResult> = {}): CheckResult {
+  return { ...META, id, title: `Check ${id}`, state: "passed", findings: [], ...overrides } as CheckResult;
+}
+
+const PROBLEM = result("problem", { state: "failed", findings: [finding] });
+const NOTE = result("note", { level: "warn", state: "failed", findings: [finding, { ...finding, target: "Other" }] });
+const REASON = "The risk groups are visible only to a user of the account that owns the scheme.";
+const NOT_RUN = result("not-run", { state: "not evaluated", reason: REASON });
+const PASSED = result("passed");
 
 function row(title: string): HTMLElement {
-  const item = within(screen.getByRole("list", { name: "Checks" })).getByText(title).closest("li");
+  const item = screen.getByText(title).closest("li");
   if (!item) throw new Error("no check row");
   return item;
 }
 
+function renderWithDebug(results: CheckResult[], debug: boolean) {
+  const storage = { getItem: () => String(debug), setItem: () => {} };
+  render(
+    <DebugProvider available storage={storage}>
+      <CheckList results={results} />
+    </DebugProvider>,
+  );
+}
+
 afterEach(cleanup);
 
-describe("CheckList", () => {
-  it("names each toggle with the count and describes it with the check title", () => {
-    const results: CheckResult[] = [
-      { ...META, id: "a", title: "Check A", state: "failed", findings: [finding] },
-      { ...META, id: "b", title: "Check B", state: "failed", findings: [finding, finding] },
-    ];
-    render(<CheckList results={results} />);
-    const one = within(row("Check A")).getByRole("button", { name: "Show 1 finding" });
-    const two = within(row("Check B")).getByRole("button", { name: "Show 2 findings" });
-    expect(document.getElementById(one.getAttribute("aria-describedby") ?? "")?.textContent).toBe("Check A");
-    expect(document.getElementById(two.getAttribute("aria-describedby") ?? "")?.textContent).toBe("Check B");
-  });
-
-  it("shows the level as Fail or Warn", () => {
-    render(
-      <CheckList
-        results={[
-          { ...META, id: "a", title: "Check A", state: "passed", findings: [] },
-          { ...META, id: "b", title: "Check B", level: "warn", state: "passed", findings: [] },
-        ]}
-      />,
+describe("checkSummary", () => {
+  it("counts the checks that passed, the problems, the notes, and the checks that did not run", () => {
+    expect(checkSummary([PASSED, PASSED, PROBLEM, NOTE, { ...NOTE, id: "note-2" }, NOT_RUN])).toBe(
+      "6 checks: 2 passed, 1 problem, 2 notes, 1 not run.",
     );
-    expect(within(row("Check A")).getByText("Fail")).toBeTruthy();
-    expect(within(row("Check B")).getByText("Warn")).toBeTruthy();
   });
 
-  it("shows no toggle for a failed result with zero findings", () => {
-    render(<CheckList results={[{ ...META, id: "a", state: "failed", findings: [] }]} />);
-    expect(within(row(META.title)).queryByRole("button")).toBeNull();
-    expect(within(row(META.title)).getByText("Failed")).toBeTruthy();
+  it("leaves out a count of zero, except the count of the checks that passed", () => {
+    expect(checkSummary(Array.from({ length: 11 }, (_, index) => result(`c${index}`)))).toBe("11 checks: 11 passed.");
+    expect(checkSummary([...Array.from({ length: 10 }, (_, index) => result(`c${index}`)), NOTE])).toBe("11 checks: 10 passed, 1 note.");
+    expect(checkSummary([PROBLEM])).toBe("1 check: 0 passed, 1 problem.");
+  });
+});
+
+describe("CheckList", () => {
+  it("lists only the checks with a problem, a note, or no run, each with its state in plain words", () => {
+    render(<CheckList results={[PASSED, PROBLEM, NOTE, NOT_RUN]} />);
+    const list = screen.getByRole("list", { name: "Checks to read" });
+    expect(list.querySelectorAll(":scope > li")).toHaveLength(3);
+    expect(within(row("Check problem")).getByText("Problem")).toBeTruthy();
+    expect(within(row("Check note")).getByText("Note")).toBeTruthy();
+    expect(within(row("Check not-run")).getByText("Not run")).toBeTruthy();
+    expect(within(list).queryByText("Check passed")).toBeNull();
   });
 
-  it("marks a row that was not evaluated with its own class", () => {
-    render(<CheckList results={[{ ...META, id: "a", state: "not evaluated", findings: [], reason: "Not read." }]} />);
-    expect(row(META.title).className).toMatch(/\bcheck-row--not-evaluated\b/);
+  it("shows the findings of a row, open, with the message", () => {
+    render(<CheckList results={[NOTE]} />);
+    expect(within(row("Check note")).getAllByText(finding.message)).toHaveLength(2);
+    expect(within(row("Check note")).queryByRole("button")).toBeNull();
+  });
+
+  it("shows the reason of a check that did not run", () => {
+    render(<CheckList results={[NOT_RUN]} />);
+    expect(within(row("Check not-run")).getByText(REASON)).toBeTruthy();
+  });
+
+  it("marks only a problem as a block on sign-off", () => {
+    render(<CheckList results={[PROBLEM, NOTE, NOT_RUN]} />);
+    expect(within(row("Check problem")).getByText("Blocks sign-off")).toBeTruthy();
+    expect(screen.getAllByText("Blocks sign-off")).toHaveLength(1);
+  });
+
+  it("puts the checks that passed in a closed list, Show all checks", () => {
+    render(<CheckList results={[PASSED, PROBLEM]} />);
+    const details = screen.getByText("Show all checks").closest("details");
+    if (!details) throw new Error("no closed list");
+    expect(details.open).toBe(false);
+    const passed = within(details).getByRole("list", { name: "Checks that passed" });
+    expect(within(passed).getByText("Check passed")).toBeTruthy();
+    expect(within(passed).getByText("Passed")).toBeTruthy();
+    expect(within(details).queryByText("Check problem")).toBeNull();
+  });
+
+  it("shows no list of checks to read when every check passed", () => {
+    render(<CheckList results={[PASSED]} />);
+    expect(screen.queryByRole("list", { name: "Checks to read" })).toBeNull();
+    expect(screen.getByText("Show all checks")).toBeTruthy();
+  });
+
+  it("shows each note of the check list", () => {
+    render(<CheckList results={[PASSED]} notes={["Two checks apply to the saved version only."]} />);
+    expect(screen.getByText("Two checks apply to the saved version only.")).toBeTruthy();
+  });
+
+  it("with Debug off, shows no source, no check id, and no finding target", () => {
+    renderWithDebug([PASSED, PROBLEM], false);
+    expect(screen.queryByText(SOURCE)).toBeNull();
+    expect(screen.queryByText("problem")).toBeNull();
+    expect(screen.queryByText("Premises")).toBeNull();
+    expect(document.body.textContent).not.toContain(".cs:");
+  });
+
+  it("with Debug on, shows the check id and the source on each row, and the finding target", () => {
+    renderWithDebug([PASSED, PROBLEM], true);
+    expect(within(row("Check problem")).getByText(SOURCE).className).toMatch(/\bmono\b/);
+    expect(within(row("Check problem")).getByText("problem").className).toMatch(/\bmono\b/);
+    expect(within(row("Check problem")).getByText("Premises").className).toMatch(/\bmono\b/);
+    expect(within(row("Check passed")).getByText(SOURCE)).toBeTruthy();
+    expect(within(row("Check passed")).getByText("passed")).toBeTruthy();
   });
 });

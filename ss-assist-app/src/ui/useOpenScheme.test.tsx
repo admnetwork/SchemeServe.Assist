@@ -105,6 +105,22 @@ describe("buildSchemeProposal, checks", () => {
     expect(seen[0].nameIndex.entries.map((entry) => entry.name)).toContain("StockItems_Value");
   });
 
+  it("leaves out the two saved-only checks on the published version, and adds a note", () => {
+    const opened = build(validSet(), 7, { ...CHOICE, version: "published" });
+    const ids = opened.proposal.action.checks?.map((result) => result.id) ?? [];
+    expect(ids).toHaveLength(9);
+    expect(ids).not.toContain("reserved-form-name");
+    expect(ids).not.toContain("form-name-whitespace");
+    expect(opened.proposal.action.checkNotes).toEqual(["Two checks apply to the saved version only."]);
+    expect(validateProposal(opened.proposal)).toEqual([]);
+  });
+
+  it("runs every check on the saved version, and adds no check note", () => {
+    const opened = build(validSet());
+    expect(opened.proposal.action.checks).toHaveLength(11);
+    expect(opened.proposal.action.checkNotes).toBeUndefined();
+  });
+
   it("gives null savedNames for the published version", () => {
     const seen: CheckInput[] = [];
     build(validSet(), 7, { ...CHOICE, version: "published" }, [recorder(seen)]);

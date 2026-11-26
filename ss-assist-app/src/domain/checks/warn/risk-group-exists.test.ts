@@ -49,7 +49,8 @@ describe("risk-group-exists", () => {
         {
           target: "Extra",
           message:
-            'The question at page 1, question 5 names the risk group "Buildings". No risk group has that name or report name, so at the next publish Core files the question under risk group 0, without an error.',
+            'The question Extra names the risk group "Buildings", but the scheme has no risk group with that name or report name. ' +
+            "When the scheme is published, the question has no risk group.",
         },
       ],
     });
@@ -81,7 +82,7 @@ describe("risk-group-exists", () => {
     expect(riskGroupExists.run(input({ ...setWithRiskGroup("Buildings"), riskGroups: [] }, false))).toEqual({
       state: "not evaluated",
       findings: [],
-      reason: "The risk groups were not read.",
+      reason: "The risk groups are visible only to a user of the account that owns the scheme.",
     });
   });
 });
