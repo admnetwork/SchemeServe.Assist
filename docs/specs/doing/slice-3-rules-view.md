@@ -161,6 +161,7 @@ Sources for the checks:
 | Endorsement library | `GET /endorsements?Schemes={id}`, paged. Items have `identifier`, `title`, `insurerId`, `type`. | `EndorsementsApi/Controllers/EndorsementsController.cs:30-35`, `Models/EndorsementLibs.cs:39-58` |
 | Document templates | `GET /documenttemplates?Schemes={id}`, paged. Items have `name`, `insurerId`, `limitedToType`, `limitedToStatus`. | `DocumentTemplatesApi/Controllers/DocumentTemplateController.cs:47-49`, `DocumentTemplateListItem.cs:25-43` |
 | Insurers of the scheme | `insurers` on the scheme record. | `SchemesApi/Models/Schemes/Scheme.cs:104` |
+| Insurer name | `GET /insurers/{id}` gives `name`. | `InsurersApi/Controllers/InsurersController.cs:61-65`, `Models/Insurer.cs:39` |
 | Lookups | Lookups belong to an account, not a scheme. `GET /datalookups?search=`. | `DataLookupsApi/Controllers/DataLookupsController.cs:57-58` |
 
 The rule engine is in the legacy library, which has no source in Core (`QuoteApi/SchemeServe.QuoteApi.csproj:26`). `QuoteApi/BLL/RuleEvaluationService.cs` evaluates question-set validators and triggers, not scheme rules.
@@ -308,7 +309,7 @@ The import rule stays: `domain` imports nothing from the other parts.
 
 ### domain/rules
 
-- `parse.ts`: `parseRules(json): { rules: Rule[]; problems: Problem[] }`. A rule with a wrong field type is a problem, not a dropped rule. A missing `conditions` or `actions` is an empty list (`Rule.cs:71-72`). A child with a `deletedDate` or `deletedById` that is set is left out, and the count shows in "What was not read". Phase 1 confirms which field marks a deleted child, from the saved dev response.
+- `parse.ts`: `parseRules(json): { rules: Rule[]; problems: Problem[] }`. A rule with a wrong field type is a problem that names the rule. The rule stays out of the view, and "Not read" counts it. No rule is dropped silently. A missing `conditions` or `actions` is an empty list (`Rule.cs:71-72`). Core's list gives no marker for a deleted child. The saved `GET /rules?Schemes=76344` response from dev, 2026-11-26, has no audit field on any condition, action, or parameter. So Assist cannot leave a deleted condition out. The readings say so, and the Debug view shows it.
 - `run-order.ts`: `rulesInRunOrder(rules, status)` returns the rules of that status in the four scope groups, by priority, then by id. Each rule that shares its priority with another rule in its group has a tie mark.
 - `words.ts`: plain words from code, for an underwriter. `conditionWords(condition, names)` and `actionWords(action, names)` return a string or null. `names` maps a form name to its question text, from the Published set. When the text is not found, the words use the form name in mono. Null means "no wording from code". The UI then shows the raw form only.
 - `search.ts`: one lower-case text for each rule, from its id, its selectors, its raw conditions and actions, and its words.
@@ -396,7 +397,7 @@ A false condition decides the rule even when another condition is not evaluated.
 
 - vitest. Tests sit beside the code.
 - Fixtures are synthetic. A fixture copies the shape of the saved dev responses, never their values. No fixture comes from `inputs/`.
-- `domain/rules`: parse with each missing and wrong field, and with a deleted child. Run order with all four scope groups and a tie. Words for each supported type, and null for an unsupported one.
+- `domain/rules`: parse with each missing and wrong field. Run order with all four scope groups and a tie. Words for each supported type, and null for an unsupported one.
 - `domain/formula`: one test for each form in the subset table, one for each refusal, and a test that a refused formula is never partly evaluated.
 - `domain/rule-test`: each condition evaluator. Each operator with both readings, including a case where they differ. A `Set Answer` that makes a later rule fire. A question that stops the run, and the run again with the answer. A switched-off rule that the person includes.
 - `domain/checks/rules`: each check with a passing, a failing, and a "not run" test.
@@ -457,7 +458,7 @@ Never:
 | A reading is wrong, for example the conditions combine in another way. | High | Each reading is named in the Debug view. Success criterion 7 tests the readings on real cases. A wrong reading changes in one place. |
 | The formula subset reads too few formulas. | Medium | The count in the view measures it. Phase 2 starts from the formulas of scheme 71616. |
 | The rules list is large, such as 1,000 rules in one response. | Low | One call. Rows render in groups. Measure the time on dev. |
-| A deleted condition shows as live. | Medium | Phase 1 confirms the marker from the saved dev response before the view counts conditions. |
+| A deleted condition shows as live. | Low | Core's list gives no marker. Query D found 1 of 2,070 conditions on scheme 71616. The readings say so. |
 | The list gives 403 because one rule fails the access check. | Medium | Show the 403 with Core's reason. Do not read rules one at a time. |
 | The model picks the wrong view action. | Medium | Code checks every id against the context. Each control stays visible and editable after the action. E5 measures the rate before the UI calls the model. |
 | A request asks for a write, such as "add the run-off rules". | Medium | The kind list has no write. The reply says that the write comes in a later slice, and shows the read-only list. |
@@ -466,7 +467,7 @@ Never:
 
 Nic or the underwriters answer these. None blocks phase 1 from its start.
 
-1. Save the response of `GET /rules?Schemes=71616` on dev in `inputs/`. It shows the field that marks a deleted condition, and it gives the formulas for the subset. Phase 1 needs it before the parse task.
+1. Save the response of `GET /rules?Schemes=71616` on dev in `inputs/`. It gives the formulas for the subset. Phase 2 needs it before the formula parser. The response for scheme 76344, saved on 2026-11-26, answered the question of the deleted marker: there is none.
 2. Save the responses of `/cases/caserecords/{id}`, `/answers`, and `/matrix` for one dev case on scheme 71616 in `inputs/`. They confirm that the case `type` and `status` labels match the rule labels, such as `First Premium` and `On Cover`. Phase 2 needs them before the facts task.
 3. Does an Administrator get 403 on `GET /rules/{id}`? Not needed by this slice. Record the answer when one call shows it.
 4. The threshold of `insurer-few-rules`: a quarter of the median. Nic or the underwriters may choose another.
