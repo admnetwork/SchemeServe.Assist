@@ -58,7 +58,15 @@ export function saveIssuesOf(text: string | undefined): SaveIssue[] {
   const body = parseJson(text);
   if (!isObject(body)) return [CANNOT_READ];
   // An "errors" value of another shape falls back to the JSON in "title".
-  return issuesOf(body.errors) ?? (typeof body.title === "string" ? issuesOf(parseJson(body.title)) : undefined) ?? [CANNOT_READ];
+  const fromErrors = issuesOf(body.errors);
+  if (fromErrors) return fromErrors;
+  if (typeof body.title !== "string") return [CANNOT_READ];
+  const title = parseJson(body.title);
+  if (title !== undefined) return issuesOf(title) ?? [CANNOT_READ];
+  // A title that is not JSON is Core's message as plain text, such as "Duplicate Question Name Detected"
+  // (QSA/BLL/QuestionSetSerializerService.cs:956, :1101).
+  const plain = body.title.trim();
+  return plain === "" ? [CANNOT_READ] : [{ message: plain }];
 }
 
 // Save sends the whole set. Core returns the saved set, read again (QSA/DAL/QuestionSetsData.cs:123-131).

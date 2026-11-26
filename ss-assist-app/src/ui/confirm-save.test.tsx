@@ -26,7 +26,7 @@ const SAVE_URL = `${DEV}/questionsets/scheme/${SCHEME_ID}/`;
 const TEXT = {
   changed: "The saved set changed after the load.",
   publishNext: "Publish comes in the next task",
-  unknown: "Assist did not get a clear answer from SchemeServe. The save may have landed. Load the scheme again to see the saved set.",
+  unknown: "Assist did not get a clear answer from SchemeServe. SchemeServe may have saved the set. Load the scheme again to see the saved set.",
   refused: "SchemeServe refused the save. Nothing was saved.",
   matches: "SchemeServe saved the set. The read-back matches the new set.",
   matchesAllowed: "SchemeServe saved the set. The read-back matches the new set. 1 difference is a known change that SchemeServe makes on a save.",
@@ -239,6 +239,11 @@ describe("Confirm and save", () => {
     await proposalPanel().findByRole("heading", { name: `Proposal 3: Open ${SCHEME_NAME}` });
     expect(reads).toBe(3);
     expect(posts(api)).toEqual([]);
+
+    // After the person used it, Load again does not show on that proposal.
+    fireEvent.click(screen.getByRole("button", { name: "Proposal 2: 2 changes" }));
+    await proposalPanel().findByRole("heading", { name: `Proposal 2: ${REQUEST}` });
+    expect(part("Result").queryByRole("button", { name: "Load again" })).toBeNull();
   });
 
   it("shows Core's errors as failed for a 400, and sends the save once", async () => {

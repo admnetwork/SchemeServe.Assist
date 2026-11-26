@@ -17,7 +17,8 @@ export const SAVE_TEXT = {
   rereadFailed: "Assist could not read the saved set again, so it did not save.",
   notSent: "Assist did not send the save, because this session cannot write now. Nothing was saved.",
   refused: "SchemeServe refused the save. Nothing was saved.",
-  unknown: "Assist did not get a clear answer from SchemeServe. The save may have landed. Load the scheme again to see the saved set.",
+  unknown: "Assist did not get a clear answer from SchemeServe. SchemeServe may have saved the set. Load the scheme again to see the saved set.",
+  timeout: "SchemeServe did not answer within 2 minutes. SchemeServe may have saved the set. Load the scheme again to see the saved set.",
   matches: "SchemeServe saved the set. The read-back matches the new set.",
   differs: "SchemeServe saved the set, but the read-back does not match the new set. Each difference is in the table below.",
   publishNext: "Publish comes in the next task",
@@ -85,6 +86,7 @@ export async function saveStep({ api, pending, isCurrentBase, onSaved }: SaveSte
   if (!saved.ok) {
     if (saved.kind === "invalid") return { state: "failed", message: refusedText(saved.issues) };
     if (NOT_SENT.has(saved.kind)) return { state: "not run", message: SAVE_TEXT.notSent };
+    if (saved.kind === "timeout") return { state: "outcome unknown", message: SAVE_TEXT.timeout, loadAgain: true };
     return { state: "outcome unknown", message: SAVE_TEXT.unknown, loadAgain: true };
   }
 

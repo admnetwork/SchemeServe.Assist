@@ -9,7 +9,7 @@ import type { QuestionSet } from "../domain/question-set/types";
 import { validateProposal } from "../domain/validate-proposal";
 import { publishStep, saveStep, type PendingSave } from "./save-step";
 import { buildSchemeEditProposal, withLookups, type OpenBase, type SchemeEditReply } from "./scheme-edit-proposal";
-import type { StepRun } from "./useConfirm";
+import type { StepFn } from "./useConfirm";
 import { ACT_ROUTE, loopIssue, type Loop } from "./useLoop";
 
 // The scheme-edit loop. Spec: docs/specs/doing/slice-2-scheme-edit.md, "The loop", Load and Act.
@@ -238,14 +238,17 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, isOpenBase
 
   // The step functions of a proposal, in the order of its steps. Only the Confirm handler calls this.
   const stepRuns = useCallback(
-    (id: string): StepRun[] | undefined => {
+    (id: string): StepFn[] | undefined => {
       const save = pending.current.get(id);
       if (!save || !canConfirm(id)) return undefined;
       const onSaved = (set: QuestionSet, raw: unknown) => {
         replaceBase(save.base, set, raw);
         if (mounted.current) setSavedSets((current) => new Map(current).set(id, set));
       };
-      return [() => saveStep({ api, pending: save, isCurrentBase: isOpenBase, onSaved }), publishStep];
+      return [
+        { operation: "question-set.save", run: () => saveStep({ api, pending: save, isCurrentBase: isOpenBase, onSaved }) },
+        { operation: "question-set.publish", run: publishStep },
+      ];
     },
     [api, canConfirm, replaceBase, isOpenBase],
   );

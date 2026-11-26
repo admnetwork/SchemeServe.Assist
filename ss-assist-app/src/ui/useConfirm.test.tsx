@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { deferred } from "../../test/fake-fetch";
 import { makeProposal, makeStep } from "../../test/make-proposal";
 import type { Proposal, ReadBackRow } from "../domain/proposal";
-import { RUNNER_TEXT, runSteps, useConfirm, type StepOutcome, type StepRun } from "./useConfirm";
+import { RUNNER_TEXT, runSteps, useConfirm, type StepFn, type StepOutcome, type StepRun } from "./useConfirm";
 
 // The step runner. Plan: docs/specs/doing/slice-2-scheme-edit-plan.md, "Architecture decisions" and Task 9.
 
@@ -28,6 +28,14 @@ function done(message = "Saved"): StepRun {
 
 const ALL_INCLUDED = () => true;
 
+// The step functions of twoSteps, which has two "update" steps. The second is done when a test gives none.
+function fns(first: StepRun, second: StepRun = done()): StepFn[] {
+  return [
+    { operation: "update", run: first },
+    { operation: "update", run: second },
+  ];
+}
+
 describe("runSteps", () => {
   it("runs the included steps in order and records one result for each step", async () => {
     const order: number[] = [];
@@ -39,7 +47,7 @@ describe("runSteps", () => {
       order.push(2);
       return { state: "done", message: "Second" };
     };
-    const run = await runSteps(twoSteps().change.steps, [first, second], ALL_INCLUDED);
+    const run = await runSteps(twoSteps().change.steps, fns(first, second), ALL_INCLUDED);
     expect(order).toEqual([1, 2]);
     expect(run.result.steps).toEqual([
       { n: 1, state: "done", message: "First" },
@@ -52,7 +60,7 @@ describe("runSteps", () => {
 
   it("gives a step that the person left out the state not run, and does not call it", async () => {
     const second = done();
-    const run = await runSteps(twoSteps().change.steps, [done(), second], (step) => step.n !== 2);
+    const run = await runSteps(twoSteps().change.steps, fns(done(), second), (step) => step.n !== 2);
     expect(second).not.toHaveBeenCalled();
     expect(run.result.steps[1]).toEqual({ n: 2, state: "not run", message: RUNNER_TEXT.leftOut });
   });
@@ -60,7 +68,7 @@ describe("runSteps", () => {
   it("gives a step that depends on a step that is not done the state not run, and does not call it", async () => {
     const second = done();
     const failed: StepRun = async () => ({ state: "failed", message: "Refused" });
-    const run = await runSteps(twoSteps().change.steps, [failed, second], ALL_INCLUDED);
+    const run = await runSteps(twoSteps().change.steps, fns(failed, second), ALL_INCLUDED);
     expect(second).not.toHaveBeenCalled();
     expect(run.result.steps).toEqual([
       { n: 1, state: "failed", message: "Refused" },
@@ -73,7 +81,7 @@ describe("runSteps", () => {
     const throws: StepRun = async () => {
       throw new Error("boom");
     };
-    const run = await runSteps(twoSteps().change.steps, [throws, second], ALL_INCLUDED);
+    const run = await runSteps(twoSteps().change.steps, fns(throws, second), ALL_INCLUDED);
     expect(second).not.toHaveBeenCalled();
     expect(run.result.steps).toEqual([
       { n: 1, state: "outcome unknown", message: RUNNER_TEXT.unexpected },
@@ -82,15 +90,33 @@ describe("runSteps", () => {
     expect(run.loadAgain).toBe(true);
   });
 
-  it("gives a step with no function the state not run", async () => {
-    const run = await runSteps(twoSteps().change.steps, [done()], ALL_INCLUDED);
-    expect(run.result.steps[1]).toEqual({ n: 2, state: "not run", message: RUNNER_TEXT.noRun });
+  it("runs no step when the count of step functions does not match the steps", async () => {
+    const first = done();
+    const run = await runSteps(twoSteps().change.steps, [{ operation: "update", run: first }], ALL_INCLUDED);
+    expect(first).not.toHaveBeenCalled();
+    expect(run.result.steps).toEqual([
+      { n: 1, state: "not run", message: RUNNER_TEXT.mismatch },
+      { n: 2, state: "not run", message: RUNNER_TEXT.mismatch },
+    ]);
+  });
+
+  it("runs no step when the operation of a step function does not match its step", async () => {
+    const first = done();
+    const second = done();
+    const runs: StepFn[] = [
+      { operation: "update", run: first },
+      { operation: "question-set.publish", run: second },
+    ];
+    const run = await runSteps(twoSteps().change.steps, runs, ALL_INCLUDED);
+    expect(first).not.toHaveBeenCalled();
+    expect(second).not.toHaveBeenCalled();
+    expect(run.result.steps.map((step) => step.message)).toEqual([RUNNER_TEXT.mismatch, RUNNER_TEXT.mismatch]);
   });
 
   it("keeps the read-back rows, the read-back result, and the offer to load again", async () => {
     const rows: ReadBackRow[] = [{ field: "Page1 / ShopName / text", intended: "A", readBack: "B", matches: false }];
     const first: StepRun = async () => ({ state: "failed", message: "Differs", check: "differs", readBack: rows, loadAgain: true });
-    const run = await runSteps(twoSteps().change.steps, [first, done()], ALL_INCLUDED);
+    const run = await runSteps(twoSteps().change.steps, fns(first, done()), ALL_INCLUDED);
     expect(run.result.steps[0]).toEqual({ n: 1, state: "failed", message: "Differs", check: "differs" });
     expect(run.result.readBack).toEqual(rows);
     expect(run.loadAgain).toBe(true);
@@ -105,8 +131,8 @@ describe("useConfirm", () => {
     const proposal = twoSteps();
 
     await act(async () => {
-      void result.current.confirm(proposal, [first, done()], ALL_INCLUDED);
-      void result.current.confirm(proposal, [first, done()], ALL_INCLUDED);
+      void result.current.confirm(proposal, fns(first, done()), ALL_INCLUDED);
+      void result.current.confirm(proposal, fns(first, done()), ALL_INCLUDED);
     });
     expect(first).toHaveBeenCalledTimes(1);
     expect(result.current.runs.get(proposal.id)).toEqual({ kind: "running" });
@@ -118,7 +144,7 @@ describe("useConfirm", () => {
     expect(result.current.runs.get(proposal.id)).toMatchObject({ kind: "finished", run: { result: { steps: [{ n: 1, state: "done" }, { n: 2 }] } } });
 
     await act(async () => {
-      await result.current.confirm(proposal, [first, done()], ALL_INCLUDED);
+      await result.current.confirm(proposal, fns(first, done()), ALL_INCLUDED);
     });
     rerender();
     expect(first).toHaveBeenCalledTimes(1);
@@ -128,8 +154,8 @@ describe("useConfirm", () => {
     const first = done();
     const { result } = renderHook(() => useConfirm());
     await act(async () => {
-      await result.current.confirm(twoSteps({ id: "p1" }), [first], ALL_INCLUDED);
-      await result.current.confirm(twoSteps({ id: "p2" }), [first], ALL_INCLUDED);
+      await result.current.confirm(twoSteps({ id: "p1" }), fns(first), ALL_INCLUDED);
+      await result.current.confirm(twoSteps({ id: "p2" }), fns(first), ALL_INCLUDED);
     });
     expect(first).toHaveBeenCalledTimes(2);
   });
@@ -139,7 +165,7 @@ describe("useConfirm", () => {
     const { result } = renderHook(() => useConfirm());
     const live = twoSteps({ environment: "live" });
     await act(async () => {
-      expect(await result.current.confirm(live, [first], ALL_INCLUDED)).toBeUndefined();
+      expect(await result.current.confirm(live, fns(first), ALL_INCLUDED)).toBeUndefined();
     });
     expect(first).not.toHaveBeenCalled();
     expect(result.current.runs.size).toBe(0);
@@ -152,11 +178,11 @@ describe("useConfirm", () => {
     const { result } = renderHook(() => useConfirm());
 
     await act(async () => {
-      void result.current.confirm(twoSteps({ id: "p1" }), [first], ALL_INCLUDED);
+      void result.current.confirm(twoSteps({ id: "p1" }), fns(first), ALL_INCLUDED);
     });
     expect(result.current.running).toBe(true);
     await act(async () => {
-      expect(await result.current.confirm(twoSteps({ id: "p2" }), [other], ALL_INCLUDED)).toBeUndefined();
+      expect(await result.current.confirm(twoSteps({ id: "p2" }), fns(other), ALL_INCLUDED)).toBeUndefined();
     });
     expect(other).not.toHaveBeenCalled();
     expect(result.current.runs.has("p2")).toBe(false);
@@ -166,7 +192,7 @@ describe("useConfirm", () => {
     });
     expect(result.current.running).toBe(false);
     await act(async () => {
-      await result.current.confirm(twoSteps({ id: "p2" }), [other], ALL_INCLUDED);
+      await result.current.confirm(twoSteps({ id: "p2" }), fns(other), ALL_INCLUDED);
     });
     expect(other).toHaveBeenCalledTimes(1);
   });
@@ -178,7 +204,7 @@ describe("useConfirm", () => {
       action: { ...makeProposal().action, issues: [{ id: "x", title: "Blocked", reason: "Blocked", blocking: true }] },
     });
     await act(async () => {
-      expect(await result.current.confirm(blocked, [first], ALL_INCLUDED)).toBeUndefined();
+      expect(await result.current.confirm(blocked, fns(first), ALL_INCLUDED)).toBeUndefined();
     });
     expect(first).not.toHaveBeenCalled();
     expect(result.current.runs.size).toBe(0);

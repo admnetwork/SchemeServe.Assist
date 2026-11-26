@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { FetchLike } from "../client/auth";
 import type { Session } from "../client/session";
 import { Composer } from "./Composer";
@@ -48,6 +48,8 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onProposalCount,
   });
   // The runs of Confirm live here, above Workspace, so a result stays when the person selects another proposal.
   const confirmer = useConfirm();
+  // The proposals whose Load again the person used. Part 4 then hides it.
+  const [loadedAgain, setLoadedAgain] = useState<ReadonlySet<string>>(() => new Set());
   const { environment, readOnly } = session.identity;
   const { view } = loop;
 
@@ -123,7 +125,13 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onProposalCount,
     // One run at a time. A proposal from an older base would undo a later save.
     const waitReason = confirmer.running ? SAVE_TEXT.wait : onConfirm && !edit.isCurrent(proposalId) ? SAVE_TEXT.olderBase : undefined;
     const shownScheme = shown.scheme;
-    const onLoadAgain = shownScheme ? () => void scheme.open({ ...shownScheme, version: "saved" }) : undefined;
+    const onLoadAgain =
+      shownScheme && !loadedAgain.has(proposalId)
+        ? () => {
+            setLoadedAgain((current) => new Set(current).add(proposalId));
+            void scheme.open({ ...shownScheme, version: "saved" });
+          }
+        : undefined;
     proposal = (
       <ProposalView
         proposal={shownProposal}

@@ -106,6 +106,22 @@ describe("saveStep", () => {
     expect(onSaved).toHaveBeenCalledWith(pending.newSet, asJson(pending.newSet));
   });
 
+  it("gives outcome unknown and Load again when the save takes too long", async () => {
+    const pending = pendingSave();
+    const { fake, api } = await ownApi((url) => {
+      if (url === SAVED_URL) return json(200, asJson(pending.base.set));
+      throw new DOMException("The operation timed out.", "TimeoutError");
+    });
+    const outcome = await saveStep({ api, pending, isCurrentBase: () => true, onSaved: vi.fn() });
+    expect(outcome).toEqual({ state: "outcome unknown", message: SAVE_TEXT.timeout, loadAgain: true });
+    expect(SAVE_TEXT.timeout).toContain("may have saved");
+    expect(writes(fake)).toHaveLength(1);
+  });
+
+  it("says that SchemeServe may have saved the set when the outcome is unknown", () => {
+    expect(SAVE_TEXT.unknown).toBe("Assist did not get a clear answer from SchemeServe. SchemeServe may have saved the set. Load the scheme again to see the saved set.");
+  });
+
   it("sends no call for a proposal from an older base", async () => {
     const pending = pendingSave();
     const { fake, api } = await ownApi(() => json(200, asJson(pending.base.set)));

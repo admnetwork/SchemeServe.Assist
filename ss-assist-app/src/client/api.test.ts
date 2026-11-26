@@ -364,6 +364,24 @@ describe("401 and refresh", () => {
     expect(fake.calls.filter((call) => call.init.method === "POST" && !call.url.includes("/auth/"))).toHaveLength(1);
   });
 
+  it("puts a time limit on a write only", async () => {
+    const fake = fakeFetch(() => json(200, {}));
+    const api = createApiClient(handSession(), { fetch: fake.fetch });
+    await api.get("/a");
+    await api.post("/questionsets/scheme/1/", {});
+    expect(fake.calls[0].init.signal).toBeUndefined();
+    expect(fake.calls[1].init.signal).toBeInstanceOf(AbortSignal);
+  });
+
+  it("gives the kind timeout when a write takes too long", async () => {
+    const fake = fakeFetch(() => {
+      throw new DOMException("The operation timed out.", "TimeoutError");
+    });
+    const api = createApiClient(handSession(), { fetch: fake.fetch });
+    expect(await api.post("/questionsets/scheme/1/", {}, { errorBody: true })).toEqual({ ok: false, kind: "timeout" });
+    expect(fake.calls).toHaveLength(1);
+  });
+
   it("ends the session when the refresh fails", async () => {
     const { fake, session } = await ownSession("dev", (url) => {
       if (url.endsWith("/auth/token")) return tokenResponse();
