@@ -8,7 +8,7 @@ timestamp: 2026-11-26T00:00:00Z
 
 # Spec: Slice 2, scheme edit
 
-Status: approved by Nic, 2026-11-25. Plan Task 11 brought the text up to date with the build on 2026-11-26.
+Status: approved by Nic, 2026-11-25. Plan Task 11 brought the text up to date with the build on 2026-11-26. Done on 2026-11-26: Nic signed off on labs, except the insurers. Plan Task 25 part B, the add of an insurer to a scheme, is blocked by Core request [R12](../../core-issues/r12-scheme-patch-not-implemented.md).
 Source: slice 2 in [Rewrite Brief](../../rewrite-brief.md#slice-order). Core facts cite `../SchemeServe.Core` at commit `247c7db46`.
 Depends on: [Slice 1](../done/slice-1-domain-library.md), including its E1 evaluation, and [Model Analysis](model-analysis.md).
 

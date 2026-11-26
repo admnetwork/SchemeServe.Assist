@@ -4,7 +4,7 @@ import { CALCULATION_PAGE_ID, CALCULATION_PAGE_NAMES } from "../question-set/cal
 import type { Question, QuestionOption, QuestionPage, QuestionSet, Rule } from "../question-set/types";
 import { compareReadBack } from "./read-back";
 
-// The read-back compare. Spec: docs/specs/doing/slice-2-scheme-edit.md, "domain/change".
+// The read-back compare. Spec: docs/specs/done/slice-2-scheme-edit.md, "domain/change".
 // Each allowance accepts two values: the value that Assist sent, and the form that Core makes of it on save or on
 // read. Each allowance has two tests below. The Core sources are in read-back.ts.
 
@@ -836,7 +836,7 @@ describe("compareReadBack after a save, for the template id", () => {
 });
 
 // The published read-back compares the published set with the set that the save of step 1 returned.
-// Plan: docs/specs/doing/slice-2-scheme-edit-plan.md, Task 10. The Core sources are in read-back.ts.
+// Plan: docs/specs/done/slice-2-scheme-edit-plan.md, Task 10. The Core sources are in read-back.ts.
 describe("compareReadBack after a publish", () => {
   // The publish response gave the id 3002 for the new template row.
   const PUBLISHED_3002 = { kind: "publish", publishedId: 3002 } as const;

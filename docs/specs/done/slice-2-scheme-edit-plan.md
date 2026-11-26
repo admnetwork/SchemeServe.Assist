@@ -330,7 +330,7 @@ T8 needs T1, T4, and T7. Its manual check also needs Nic's acceptance of the E1 
 
 **Verification:** `/harness-audit` reports no tier-1 drift.
 **Dependencies:** Tasks 1 to 10.
-**Files likely touched:** `docs/core-contract-questions.md`, `docs/model-results.md`, `docs/specs/doing/slice-2-scheme-edit.md`.
+**Files likely touched:** `docs/core-contract-questions.md`, `docs/model-results.md`, `docs/specs/done/slice-2-scheme-edit.md`.
 **Estimated scope:** Small. Docs only.
 
 ### Phase 6: Review the Mono question set editor
@@ -462,7 +462,7 @@ Nic tested slice 2 on labs on 2026-11-26. He signed off every part except the in
 
 #### Task 25: Add an insurer to the scheme
 
-**Status:** part A done, 2026-11-26. Part A holds every part of the task except the write:
+**Status:** part A done, 2026-11-26. Part B is blocked by Core request [R12](../../core-issues/r12-scheme-patch-not-implemented.md). On dev on 2026-11-26, the PATCH on scheme 72154 gave 500 `NotImplementedException`: every `PATCH /schemes/{id}` calls `SchemeSettingsService.Update`, which only throws (`SchemesService.cs:107`, `SchemeSettingsService.cs:53-56`). No other route adds an insurer to an existing scheme. The block now says "SchemeServe's API cannot add an insurer to a scheme yet. Add the insurer in SchemeServe, then ask again." Nic closed slice 2 without part B on 2026-11-26. Part A holds every part of the task except the write:
 - The operation `scheme.add-insurer` with `insurerName`. `parseOneChange` reads it strictly, and the schema has a strict variant for it.
 - `checkOneChange` blocks these cases: an empty name; no match or more than one match in the account list; an account list or a scheme list that is not complete; an insurer on the scheme already; and another scheme insurer with the same name. The block for no match says that Assist cannot create an insurer.
 - When a Saved set opens, Assist reads every page of `GET /insurers/` with no `schemes=` key, with GET only. A list that does not join gives "incomplete", and Assist keeps none of it. Only an add waits for this list.
@@ -501,14 +501,14 @@ Left for part B:
 
 ### Checkpoint: Complete
 
-Nic signed off slice 2 on labs on 2026-11-26, except the insurers. Task 25 and its manual check close the slice.
+Nic signed off slice 2 on labs on 2026-11-26, except the insurers. Nic closed the slice on 2026-11-26 with Task 25 part B blocked by R12. The open items move with R12: Task 25 part B, the E1 run with the Task 25 prompt hash (when 10 new cases are ready), and a manual check of `risk-group.set-insurer` on a labs scheme with an insurer that is on the scheme already.
 
 - [x] All tests pass and the build is clean.
-- [ ] Spec success criteria 1 to 10 are met. All except the insurer change, which waits for Task 25.
-- [ ] Task 14 report is written, and Nic has decided what to borrow.
+- [x] Spec success criteria 1 to 10 are met, except the insurer change. Nic signed off on labs on 2026-11-26.
+- [x] Task 14 report is written, and Nic has decided what to borrow. Phase 7 holds his choices.
 - [x] Tasks 15 to 20 are done. Task 21 is done or moved to a later slice.
 - [x] Tasks 22 and 23 are done.
-- [ ] Task 25 is done, and Nic adds an insurer and sets it on `Main` on labs.
+- [ ] Task 25 is done, and Nic adds an insurer and sets it on `Main` on labs. Part A is done. Part B is blocked by R12.
 
 ## Risks and mitigations
 
@@ -518,10 +518,10 @@ Nic signed off slice 2 on labs on 2026-11-26, except the insurers. Task 25 and i
 | E1 shows a low valid rate for a new operation. | High | The E1 checkpoint gates Task 8's manual check. Nic can drop an operation from the prompt before the UI calls the model. |
 | Task 8 grows past 5 files. | Medium | Split `validateProposal` and the `Operation` change into their own task. |
 | A partial publish on dev. | Medium | Nic tests Publish on a dev scheme that he can repair. Step 2 says that Publish may be partial. |
-| The scheme PATCH casts each insurer value with `(int)op.value` (`SchemesService.cs:113-122`). If Core reads the JSON number as a `long`, the cast throws, and the PATCH gives 500. | High | Open question 1. Task 25 does not start its UI work until Nic saves one PATCH response from labs. |
+| The scheme PATCH casts each insurer value with `(int)op.value` (`SchemesService.cs:113-122`). If Core reads the JSON number as a `long`, the cast throws, and the PATCH gives 500. | High | Not reached: the PATCH fails earlier, at `SchemesService.cs:107`. R12 asks Core to check the cast too. |
 | The scheme PATCH also writes the whole scheme and its settings again (`SchemesService.cs:105-107`). | Medium | The body holds one `add` operation only. The read-back compares the insurer ids. Task 25 records the other fields of the scheme read before and after in Debug. |
 
 ## Open questions
 
-1. Does `PATCH /schemes/{id}` with `[{ "op": "add", "path": "/insurers/-", "value": <id> }]` add the insurer, or does the cast in `SchemesService.cs:113-122` give 500? Nic decided on 2026-11-26 to run it on dev, scheme 72154. The Postman collection `inputs/assist-slice-2-add-insurer.postman_collection.json` holds the reads before and after, the PATCH, and an undo. Nic saves each response in `inputs/`.
+1. Does `PATCH /schemes/{id}` with `[{ "op": "add", "path": "/insurers/-", "value": <id> }]` add the insurer, or does the cast in `SchemesService.cs:113-122` give 500? Nic decided on 2026-11-26 to run it on dev, scheme 72154. The Postman collection `inputs/assist-slice-2-add-insurer.postman_collection.json` holds the reads before and after, the PATCH, and an undo. Nic saves each response in `inputs/`. **Answered on 2026-11-26:** neither. The PATCH gives 500 `NotImplementedException` from `SchemeSettingsService.cs:55` before the insurer code runs. See [R12](../../core-issues/r12-scheme-patch-not-implemented.md).
 2. `AdmSuperUsers.json` has no `/schemes` entry. Can an `AdmSuperUsers` user PATCH a scheme? The same question is open for the insurer read.

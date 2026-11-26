@@ -27,7 +27,7 @@ describe("oneChangeFixedPart", () => {
   });
 });
 
-// Plan: docs/specs/doing/slice-2-scheme-edit-plan.md, Task 23.
+// Plan: docs/specs/done/slice-2-scheme-edit-plan.md, Task 23.
 describe("the rules for changes in order", () => {
   const rules = () => oneChangeFixedPart().slice(oneChangeFixedPart().indexOf("Rules:"));
 
@@ -133,7 +133,7 @@ describe("oneChangeMessages", () => {
   });
 });
 
-// Plan: docs/specs/doing/slice-2-scheme-edit-plan.md, Task 15.
+// Plan: docs/specs/done/slice-2-scheme-edit-plan.md, Task 15.
 describe("the rules for the risk group insurer", () => {
   const rules = () => oneChangeFixedPart().slice(oneChangeFixedPart().indexOf("Rules:"));
 
@@ -154,7 +154,7 @@ describe("the rules for the risk group insurer", () => {
   });
 });
 
-// Plan: docs/specs/doing/slice-2-scheme-edit-plan.md, Task 25.
+// Plan: docs/specs/done/slice-2-scheme-edit-plan.md, Task 25.
 describe("the rules for the add of an insurer to the scheme", () => {
   const rules = () => oneChangeFixedPart().slice(oneChangeFixedPart().indexOf("Rules:"));
 

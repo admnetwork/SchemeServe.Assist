@@ -2,7 +2,7 @@ import type { ApiClient, ApiFailureKind } from "./api";
 import { isId } from "./schemes";
 
 // The edit lock of the question set editor. Each call is an entry in WRITE_ROUTES in allowlist.ts.
-// Plan: docs/specs/doing/slice-2-scheme-edit-plan.md, Task 21. Contract: docs/core-contract-questions.md, question 47.
+// Plan: docs/specs/done/slice-2-scheme-edit-plan.md, Task 21. Contract: docs/core-contract-questions.md, question 47.
 // The lock tells the Mono editor that another user edits the scheme. Core's save and publish do not check it.
 
 // The interface name that the Mono editor sends (../SchemeServe.Frontend.Mono/apps/questionseteditor/src/App/index.tsx:297-301).

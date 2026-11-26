@@ -374,7 +374,7 @@ describe("act logging", () => {
   });
 });
 
-// The scheme-edit task. Spec: docs/specs/doing/slice-2-scheme-edit.md, "worker" and "Contracts".
+// The scheme-edit task. Spec: docs/specs/done/slice-2-scheme-edit.md, "worker" and "Contracts".
 // All names and values are synthetic.
 
 const EDIT_REQUEST = "Add a vehicle make question after ShopName.";
@@ -406,7 +406,7 @@ describe("POST /apps/assist/api/act, task scheme-edit", () => {
     expect(ai.calls).toHaveLength(1);
   });
 
-  // Plan: docs/specs/doing/slice-2-scheme-edit-plan.md, Task 23.
+  // Plan: docs/specs/done/slice-2-scheme-edit-plan.md, Task 23.
   it("returns more than one change in the order of the model reply", async () => {
     const addPage = { op: "add-page", page: { questionPageId: "PageClaims", pageTitle: "Claims", stubTitle: "Claims", showOnFirstPremiumQuote: true, showOnMtaQuote: true, showOnRenewalQuote: true }, after: null };
     const addQuestion = {

@@ -1,8 +1,8 @@
 import type { Issue, StepResult } from "../domain/proposal";
 import { RUNNER_TEXT } from "./useConfirm";
 
-// The plain words for changes in order. Spec: docs/specs/doing/slice-2-scheme-edit.md, "Add a page, and changes in
-// order". Plan: docs/specs/doing/slice-2-scheme-edit-plan.md, Task 23.
+// The plain words for changes in order. Spec: docs/specs/done/slice-2-scheme-edit.md, "Add a page, and changes in
+// order". Plan: docs/specs/done/slice-2-scheme-edit-plan.md, Task 23.
 // One request can give more than one change. Each proposal holds one change. Assist shows the next change only after
 // the person confirms the proposal before it and its save passes the read-back. When that does not occur, the
 // conversation says why, and the later changes do not run.

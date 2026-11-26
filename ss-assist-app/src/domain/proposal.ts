@@ -67,7 +67,7 @@ export type Method =
   | { kind: "model"; model: string; task: string; durationMs: number };
 
 // question-set.save and question-set.publish are the two steps of a scheme edit.
-// Spec: docs/specs/doing/slice-2-scheme-edit.md, "Contracts". scheme.add-insurer adds an account insurer to the scheme
+// Spec: docs/specs/done/slice-2-scheme-edit.md, "Contracts". scheme.add-insurer adds an account insurer to the scheme
 // (plan Task 25).
 export type Operation = "create" | "update" | "delete" | "question-set.save" | "question-set.publish" | "scheme.add-insurer";
 

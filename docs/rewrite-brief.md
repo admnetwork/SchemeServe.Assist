@@ -338,6 +338,8 @@ Proposed features:
 
 Adding an insurer is a copy inside one scheme with an id mapping. It is a smaller form of the scheme copy, so it comes first.
 
+No route attaches an insurer to an existing scheme today. `PATCH /schemes/{id}` always gives 500, so feature 1 waits for [R12](/docs/core-issues/r12-scheme-patch-not-implemented.md). A scheme copy is not affected: `POST /schemes/` takes the insurer ids of the new scheme in its body. The experiment did this on dev on 2026-10-21.
+
 ### Requests for Core
 
 These are the backend changes that the needs above depend on. None is in Assist's scope.

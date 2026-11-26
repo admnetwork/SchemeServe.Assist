@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { droppedText, holdDecision, orderNote, runDecision, saveDropReason } from "./change-order";
 import { RUNNER_TEXT } from "./useConfirm";
 
-// The plain words for changes in order. Plan: docs/specs/doing/slice-2-scheme-edit-plan.md, Task 23.
+// The plain words for changes in order. Plan: docs/specs/done/slice-2-scheme-edit-plan.md, Task 23.
 
 describe("orderNote", () => {
   it("gives no note for a request with one change", () => {

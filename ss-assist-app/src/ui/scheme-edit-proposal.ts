@@ -21,7 +21,7 @@ import { describeChange, NO_CHANGE, REMOVE_TEXT, type PlainChange } from "./plai
 import { NO_INSURER } from "./plain-values";
 import type { OpenSchemeRef } from "./useLoop";
 
-// The proposal of a scheme edit. Spec: docs/specs/doing/slice-2-scheme-edit.md, "The loop" and "Contracts".
+// The proposal of a scheme edit. Spec: docs/specs/done/slice-2-scheme-edit.md, "The loop" and "Contracts".
 // The Worker returns the change of the model only. The browser applies it to a copy of the base set, runs every
 // check on the new set, and diffs the two sets. Each before and after value comes from a set, never from model text.
 
@@ -67,16 +67,17 @@ const INSURERS_NOT_READ_LINE = "Insurers: Assist could not read all the insurers
 export const ACCOUNT_INSURERS_SOURCE_ID = "account-insurers";
 const ACCOUNT_INSURERS_NOT_READ_LINE = "Account insurers: Assist could not read all the insurers of this account, so no change can add an insurer";
 
-// Plan: docs/specs/doing/slice-2-scheme-edit-plan.md, Task 25, part A. Assist does not send the PATCH that adds an
-// insurer to a scheme until Nic checks on labs that Core's cast of the value works (plan open question 1). Until then,
-// each add proposal with steps holds this blocking issue, so Confirm stays blocked. Part B removes this issue and
-// ADD_INSURER_AVAILABLE.
+// Plan: docs/specs/done/slice-2-scheme-edit-plan.md, Task 25. Core cannot add an insurer to an existing scheme:
+// PATCH /schemes/{id} always calls SchemeSettingsService.Update, which throws NotImplementedException
+// (SchemesApi/BLL/SchemesService.cs:107, SchemesApi/BLL/SchemeSettingsService.cs:53-56). Nic saw the 500 on dev on
+// 2026-11-26. See docs/core-issues/r12-scheme-patch-not-implemented.md. Each add proposal with steps holds this
+// blocking issue, so Confirm stays blocked. When R12 ships, part B removes this issue and ADD_INSURER_AVAILABLE.
 export const ADD_INSURER_AVAILABLE = false;
 export const ADD_INSURER_NOT_AVAILABLE: Issue = {
   id: "scheme-edit:add-insurer-not-available",
   title: "Assist cannot add an insurer yet",
   reason:
-    "Assist does not send the add of an insurer to SchemeServe yet. Its route is not checked on labs. Add the insurer in SchemeServe, then send the request again.",
+    "SchemeServe's API cannot add an insurer to a scheme yet. Add the insurer in SchemeServe, then ask again.",
   blocking: true,
 };
 
@@ -315,7 +316,7 @@ function insurerNames(insurers: InsurersRead | undefined): string[] {
   return insurers?.status === "loaded" ? insurers.list.map((insurer) => insurer.name) : [];
 }
 
-// Part 2 and part 3 of an add of an account insurer to the scheme. Plan: docs/specs/doing/slice-2-scheme-edit-plan.md,
+// Part 2 and part 3 of an add of an account insurer to the scheme. Plan: docs/specs/done/slice-2-scheme-edit-plan.md,
 // Task 25. checkOneChange has passed, so both lists are loaded and the name resolves. The names before come from the
 // scheme's list, and the added name from the account's list, never from the model. The add writes the scheme, so the
 // proposal has one step, no question set save, no Publish, and no check of the set.

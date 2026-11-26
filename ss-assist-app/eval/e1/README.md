@@ -1,6 +1,6 @@
 # E1 cases
 
-E1 measures one change to a question set from a request in words. Spec: `docs/specs/done/slice-1-domain-library.md`, section "E1 evaluation". Slice 2 Task 3 added the cases for the slice 2 operations (`docs/specs/doing/slice-2-scheme-edit-plan.md`). Task 22 added the add-page cases. Task 23 added the cases with a list of changes in order. Task 15 added the risk group insurer cases. Task 25 added the cases that add an insurer to the scheme and the cases of a request that names no insurer.
+E1 measures one change to a question set from a request in words. Spec: `docs/specs/done/slice-1-domain-library.md`, section "E1 evaluation". Slice 2 Task 3 added the cases for the slice 2 operations (`docs/specs/done/slice-2-scheme-edit-plan.md`). Task 22 added the add-page cases. Task 23 added the cases with a list of changes in order. Task 15 added the risk group insurer cases. Task 25 added the cases that add an insurer to the scheme and the cases of a request that names no insurer.
 
 - `question-set.json` is one synthetic question set. No name, label, or value comes from `inputs/`. It has one lookup question, `TradeCode`. It has two risk groups: `Main` with no insurer, and `Legal Expenses` with the insurer 2.
 - `lookups.json` holds 15 synthetic data lookups, each with `dataLookupId` and `displayName` only, as `listDataLookups` gives them. No name comes from `inputs/`.

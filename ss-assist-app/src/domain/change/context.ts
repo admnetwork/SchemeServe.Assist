@@ -3,7 +3,7 @@ import { insurerById, type InsurerList } from "./insurers";
 import { shortlistLookups, type DataLookup } from "./lookups";
 
 // The curated context: the part of a question set and of the data lookups that the act route sends to the model.
-// Spec: docs/specs/doing/slice-2-scheme-edit.md, "Decisions for this slice" (context sent to the Worker) and
+// Spec: docs/specs/done/slice-2-scheme-edit.md, "Decisions for this slice" (context sent to the Worker) and
 // "Lookup questions (decided)", point 2.
 //
 // It holds page ids, titles, and post-quote marks, and for each question only the fields below. For each risk group,

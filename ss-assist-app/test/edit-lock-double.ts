@@ -1,7 +1,7 @@
 import { json, type FetchHandler } from "./fake-fetch";
 
 // The edit lock routes of a SchemeServe double, for the tests of the Confirm run. Core gives the lock to the caller
-// and answers 202 to its release. Plan: docs/specs/doing/slice-2-scheme-edit-plan.md, Task 21.
+// and answers 202 to its release. Plan: docs/specs/done/slice-2-scheme-edit-plan.md, Task 21.
 // Contract: docs/core-contract-questions.md, question 47. All values are synthetic.
 
 // Base64 of "question-set-editor_55_42", as Core makes it (InterfaceAccessService.cs:157-158).

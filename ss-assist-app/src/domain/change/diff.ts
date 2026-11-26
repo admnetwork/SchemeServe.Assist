@@ -1,6 +1,6 @@
 import type { QuestionOption, QuestionPage, QuestionSet, RiskGroup } from "../question-set/types";
 
-// The differences between two question sets. Spec: docs/specs/doing/slice-2-scheme-edit.md, "domain/change".
+// The differences between two question sets. Spec: docs/specs/done/slice-2-scheme-edit.md, "domain/change".
 // diffSets works on any two sets, not only on a set that applyChange made. The read-back compare also uses it.
 // Each value in an entry comes from one of the two sets, never from the change. An empty result means that the two
 // sets are equal as JSON.

@@ -54,7 +54,7 @@ describe("e1Messages sends the production prompt", () => {
     for (const key of ["group", "cancellationCalculation", "columns", "schemeId", "defaultInsurer", "insurerId", "modifiers"]) expect(user, key).not.toContain(`"${key}"`);
   });
 
-  // Plan: docs/specs/doing/slice-2-scheme-edit-plan.md, Task 15. The model needs the names to set an insurer.
+  // Plan: docs/specs/done/slice-2-scheme-edit-plan.md, Task 15. The model needs the names to set an insurer.
   it("sends each risk group name with the name of its insurer, and the names of the E1 insurers", () => {
     const user = e1Messages(set, lookups, "Any request.", insurers, accountInsurers)[1]?.content ?? "";
     expect(user).toContain(JSON.stringify(contextInsurance(set, insurers).riskGroups));
@@ -147,7 +147,7 @@ describe("e1PromptHash", () => {
   it("is the fixed hash of the prompt that the act route sends, so that a change to the prompt is never silent", async () => {
     // E1 sends the messages of the scheme-edit act task. A change to the fixed part, the schema, the curated context,
     // the E1 set, or the E1 lookups changes this hash, and E1 must then run again. The accepted run of 2026-11-26
-    // (docs/specs/doing/slice-2-scheme-edit-plan.md, Task 3) had hash 8260fdd4…6376, with 5 fields for each question.
+    // (docs/specs/done/slice-2-scheme-edit-plan.md, Task 3) had hash 8260fdd4…6376, with 5 fields for each question.
     // Task 7 ran E1 with hash 287e4c85…79b6, the curated context with 11 fields for each question.
     // Task 22 added the op add-page, its rules, and the post-quote mark of each page: E1 scored 52/52 with hash
     // 2e93b263…9bdc. Task 23 wrapped the changes in a list and added the rules for changes in order: E1 ran with hash

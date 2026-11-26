@@ -14,7 +14,7 @@ import {
 } from "./scheme-edit-proposal";
 
 // The add of an account insurer to the scheme in the browser: the proposal and its plain words. Plan:
-// docs/specs/doing/slice-2-scheme-edit-plan.md, Task 25, part A. Part A has no write: Confirm stays blocked with a plain
+// docs/specs/done/slice-2-scheme-edit-plan.md, Task 25, part A. Part A has no write: Confirm stays blocked with a plain
 // reason until Nic checks the PATCH on labs (plan open question 1). All names and ids are synthetic.
 
 const SCHEME_ID = 55;
@@ -124,7 +124,7 @@ describe("the proposal of an add of an insurer to the scheme", () => {
     expect(ADD_INSURER_NOT_AVAILABLE).toMatchObject({ id: "scheme-edit:add-insurer-not-available", blocking: true });
     expect(ADD_INSURER_NOT_AVAILABLE.title).toBe("Assist cannot add an insurer yet");
     expect(ADD_INSURER_NOT_AVAILABLE.reason).toBe(
-      "Assist does not send the add of an insurer to SchemeServe yet. Its route is not checked on labs. Add the insurer in SchemeServe, then send the request again.",
+      "SchemeServe's API cannot add an insurer to a scheme yet. Add the insurer in SchemeServe, then ask again.",
     );
   });
 

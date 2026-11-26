@@ -476,7 +476,7 @@ describe("scoreCase", () => {
   });
 });
 
-// Changes in order. README.md, "A list of changes". Plan: docs/specs/doing/slice-2-scheme-edit-plan.md, Task 23.
+// Changes in order. README.md, "A list of changes". Plan: docs/specs/done/slice-2-scheme-edit-plan.md, Task 23.
 describe("scoreCase with a list of changes", () => {
   it("scores the expected list as correct on every measure", () => {
     for (const id of ["e1-order-01", "e1-order-02", "e1-order-03"]) {
@@ -715,7 +715,7 @@ describe("scoreRun", () => {
   });
 });
 
-// Plan: docs/specs/doing/slice-2-scheme-edit-plan.md, Task 15. README.md, "Correct target" and "Correct after value".
+// Plan: docs/specs/done/slice-2-scheme-edit-plan.md, Task 15. README.md, "Correct target" and "Correct after value".
 describe("scoreCase for risk-group.set-insurer", () => {
   it("scores the expected change as correct on every measure", () => {
     for (const id of ["e1-insurer-01", "e1-insurer-02", "e1-insurer-03"]) {
@@ -758,7 +758,7 @@ describe("scoreCase for risk-group.set-insurer", () => {
   });
 });
 
-// Plan: docs/specs/doing/slice-2-scheme-edit-plan.md, Task 25.
+// Plan: docs/specs/done/slice-2-scheme-edit-plan.md, Task 25.
 describe("scoreCase for scheme.add-insurer", () => {
   it("scores the add of an account insurer as correct, with the name as code matches it", () => {
     expect(score("e1-add-insurer-01", correct(caseOf("e1-add-insurer-01")))).toMatchObject({ valid: true, opMatches: true, target: true, afterValue: true });

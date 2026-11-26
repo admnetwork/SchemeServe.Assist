@@ -6,7 +6,7 @@ import { makeProposal, makeStep } from "../../test/make-proposal";
 import type { Proposal, ReadBackRow } from "../domain/proposal";
 import { RUNNER_TEXT, runSteps, useConfirm, type RunNotes, type StepFn, type StepOutcome, type StepRun } from "./useConfirm";
 
-// The step runner. Plan: docs/specs/doing/slice-2-scheme-edit-plan.md, "Architecture decisions" and Task 9.
+// The step runner. Plan: docs/specs/done/slice-2-scheme-edit-plan.md, "Architecture decisions" and Task 9.
 
 afterEach(cleanup);
 
@@ -211,7 +211,7 @@ describe("useConfirm", () => {
   });
 });
 
-// The cleanup of a run, such as the release of the edit lock. Plan: docs/specs/doing/slice-2-scheme-edit-plan.md, Task 21.
+// The cleanup of a run, such as the release of the edit lock. Plan: docs/specs/done/slice-2-scheme-edit-plan.md, Task 21.
 describe("useConfirm with a cleanup", () => {
   it("calls the cleanup once after the last step, and does not wait for it to show the result", async () => {
     const order: string[] = [];

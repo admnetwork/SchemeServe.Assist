@@ -8,8 +8,8 @@ import { SEARCH_SIZE } from "../client/schemes";
 import type { OneChange } from "../domain/change/one-change";
 import { App } from "./App";
 
-// Changes in order. Spec: docs/specs/doing/slice-2-scheme-edit.md, "Add a page, and changes in order".
-// Plan: docs/specs/doing/slice-2-scheme-edit-plan.md, Task 23. All names and values are synthetic.
+// Changes in order. Spec: docs/specs/done/slice-2-scheme-edit.md, "Add a page, and changes in order".
+// Plan: docs/specs/done/slice-2-scheme-edit-plan.md, Task 23. All names and values are synthetic.
 // One request gives an ordered list of changes. Assist shows a proposal for the first change. After its Confirm and a
 // save that passes its read-back, Assist applies the next change to the saved set and shows its proposal, with no new
 // model call. Each proposal needs its own Confirm.

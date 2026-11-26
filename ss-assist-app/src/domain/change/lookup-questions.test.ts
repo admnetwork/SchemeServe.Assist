@@ -6,7 +6,7 @@ import { applyChange } from "./apply";
 import { diffSets } from "./diff";
 import { checkOneChange, parseOneChange, type AddQuestion, type OneChange, type UpdateQuestion } from "./one-change";
 
-// Lookup questions. Spec: docs/specs/doing/slice-2-scheme-edit.md, "Lookup questions (decided)".
+// Lookup questions. Spec: docs/specs/done/slice-2-scheme-edit.md, "Lookup questions (decided)".
 // Core keeps fileLookup only for FileLookup, DataLookupCascade, and TextValidationFromLookup
 // (QSA/BLL/QuestionSetSerializerService.cs:108-113).
 

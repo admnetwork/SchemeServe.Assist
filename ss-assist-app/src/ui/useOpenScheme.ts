@@ -397,7 +397,7 @@ export function useOpenScheme({ session, fetch, onSessionEnded, loop }: OpenSche
   }, []);
 
   // After a save that passes its read-back, the set that Core returned becomes the base, so the next request starts
-  // from it. Plan: docs/specs/doing/slice-2-scheme-edit-plan.md, "Architecture decisions". The base changes only
+  // from it. Plan: docs/specs/done/slice-2-scheme-edit-plan.md, "Architecture decisions". The base changes only
   // while it is still the base that the save used. Returns the new base, or undefined when another open replaced it.
   const replaceBase = useCallback(
     (used: OpenBase, set: QuestionSet, raw: unknown): OpenBase | undefined => {

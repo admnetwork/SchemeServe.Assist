@@ -11,7 +11,7 @@ import { problemText } from "./change-problems";
 import { buildSchemeEditProposal, diffValues, PUBLISH_COMMENT, type ChangeReply, type EditBase } from "./scheme-edit-proposal";
 
 // The proposal of a scheme edit, built in the browser from the base set and the change in the act reply.
-// Spec: docs/specs/doing/slice-2-scheme-edit.md, "The loop" and "Contracts". All names and values are synthetic.
+// Spec: docs/specs/done/slice-2-scheme-edit.md, "The loop" and "Contracts". All names and values are synthetic.
 
 const MODEL = "@cf/zai-org/glm-5.3";
 const SCHEME_ID = 55;
@@ -382,7 +382,7 @@ describe("buildSchemeEditProposal", () => {
     ]);
   });
 
-  // Plan: docs/specs/doing/slice-2-scheme-edit-plan.md, Task 23.
+  // Plan: docs/specs/done/slice-2-scheme-edit-plan.md, Task 23.
   it("adds a note that is not blocking with the place of the change in the order, when the request gave more than one", () => {
     const editBase = base();
     const request = "Change the shop questions.";

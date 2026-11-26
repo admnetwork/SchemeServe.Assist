@@ -9,7 +9,7 @@ import type { OneChange } from "../domain/change/one-change";
 import { App } from "./App";
 
 // The risk group insurer change in the UI, from the request to the read-back of the risk group record after Publish.
-// Plan: docs/specs/doing/slice-2-scheme-edit-plan.md, Task 15. The valid fixture has the risk groups Main
+// Plan: docs/specs/done/slice-2-scheme-edit-plan.md, Task 15. The valid fixture has the risk groups Main
 // (defaultInsurer 0) and Contents (defaultInsurer 5). All names and ids are synthetic.
 
 const SESSION_URL = "/apps/assist/api/session";

@@ -147,7 +147,7 @@ function add(overrides: Partial<Extract<OneChange, { op: "add-question" }>["ques
   return { op: "add-question", page, after, question: { formName: "Gamma", controlType: "Text", text: "Gamma text", required: true, ...overrides } };
 }
 
-// The act reply holds an ordered list of changes. Plan: docs/specs/doing/slice-2-scheme-edit-plan.md, Task 23.
+// The act reply holds an ordered list of changes. Plan: docs/specs/done/slice-2-scheme-edit-plan.md, Task 23.
 describe("parseChanges", () => {
   const addPage = { op: "add-page", page: { questionPageId: "PageClaims", pageTitle: "Claims", stubTitle: "Claims" }, after: null };
   const onNewPage = { ...addQuestion, page: "PageClaims", after: null };

@@ -7,8 +7,8 @@ import { SEARCH_SIZE } from "../client/schemes";
 import type { OneChange } from "../domain/change/one-change";
 import { App } from "./App";
 
-// The edit lock of the question set editor in the Confirm run. Spec: docs/specs/doing/slice-2-scheme-edit.md, row
-// "Edit lock". Plan: docs/specs/doing/slice-2-scheme-edit-plan.md, Task 21. Contract: docs/core-contract-questions.md,
+// The edit lock of the question set editor in the Confirm run. Spec: docs/specs/done/slice-2-scheme-edit.md, row
+// "Edit lock". Plan: docs/specs/done/slice-2-scheme-edit-plan.md, Task 21. Contract: docs/core-contract-questions.md,
 // question 47. All names and values are synthetic.
 
 const SESSION_URL = "/apps/assist/api/session";

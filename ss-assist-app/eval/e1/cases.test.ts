@@ -142,7 +142,7 @@ describe("the E1 question set", () => {
     expect(set.riskGroups.map((group) => group.name)).toContain("Main");
   });
 
-  // Plan: docs/specs/doing/slice-2-scheme-edit-plan.md, Task 15.
+  // Plan: docs/specs/done/slice-2-scheme-edit-plan.md, Task 15.
   it("has Main with no insurer and a second risk group whose insurer is on the E1 list", () => {
     const groups = e1Set().riskGroups;
     expect(groups.map((group) => [group.name, group.defaultInsurer])).toEqual([
@@ -208,7 +208,7 @@ describe("the E1 cases", () => {
     expect(kinds.map(count)).toEqual([16, 14, 4, 6, 4, 4, 4, 4, 4, 1, 3]);
   });
 
-  // Plan: docs/specs/doing/slice-2-scheme-edit-plan.md, Task 25.
+  // Plan: docs/specs/done/slice-2-scheme-edit-plan.md, Task 25.
   it("has cases for an add, an add followed by a set, and a request that names no insurer, for the set and for the add", () => {
     const changes = cases.flatMap(changesOf);
     const adds = changes.flatMap((item) => (item.op === "scheme.add-insurer" && item.insurerName !== "" ? [item] : []));
@@ -239,7 +239,7 @@ describe("the E1 cases", () => {
     expect(accountInsurerList.length).toBeGreaterThan(insurerList.length);
   });
 
-  // Plan: docs/specs/doing/slice-2-scheme-edit-plan.md, Task 15.
+  // Plan: docs/specs/done/slice-2-scheme-edit-plan.md, Task 15.
   it("has insurer cases for Main, a name in another case, a risk group other than Main, and a request to clear the insurer", () => {
     const insurerCases = cases.filter((c) => c.kind === "risk-group.set-insurer");
     const changes = insurerCases.flatMap(changesOf).flatMap((item) => (item.op === "risk-group.set-insurer" ? [item] : []));
@@ -257,7 +257,7 @@ describe("the E1 cases", () => {
     expect(clear.map((c) => [c.blocked, changesOf(c)[0]])).toEqual([["insurer-clear-not-allowed", { op: "risk-group.clear-insurer", riskGroup: "Main" }]]);
   });
 
-  // Plan: docs/specs/doing/slice-2-scheme-edit-plan.md, Task 23.
+  // Plan: docs/specs/done/slice-2-scheme-edit-plan.md, Task 23.
   it("has in-order cases for a page and a question on it, two changes to one question, and a request for one change", () => {
     const lists = cases.filter((c) => c.kind === "in-order").map(changesOf);
     const pageThenQuestion = lists.some(

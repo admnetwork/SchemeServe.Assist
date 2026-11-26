@@ -18,7 +18,7 @@ import { PUBLISH_TEXT, publishStep } from "./save-step";
 import { buildSchemeEditProposal, isStepIncluded, PUBLISH_REQUIRED, type EditBase, type InsurersRead } from "./scheme-edit-proposal";
 
 // The risk group insurer change in the browser: the proposal, the plain words, and the read-back after Publish.
-// Plan: docs/specs/doing/slice-2-scheme-edit-plan.md, Task 15. The valid fixture has the risk groups Main
+// Plan: docs/specs/done/slice-2-scheme-edit-plan.md, Task 15. The valid fixture has the risk groups Main
 // (defaultInsurer 0) and Contents (defaultInsurer 5). All names and ids are synthetic.
 
 const SCHEME_ID = 55;

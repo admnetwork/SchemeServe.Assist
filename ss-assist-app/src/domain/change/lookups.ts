@@ -1,6 +1,6 @@
 import { parseControlType, type ControlType } from "../question-set/control-types";
 
-// The data lookups that a lookup question can use. Spec: docs/specs/doing/slice-2-scheme-edit.md,
+// The data lookups that a lookup question can use. Spec: docs/specs/done/slice-2-scheme-edit.md,
 // "Lookup questions (decided)". Source: ../SchemeServe.Core at 247c7db46.
 
 // One data lookup: its id and its name, with the field names of

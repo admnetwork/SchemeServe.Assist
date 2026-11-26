@@ -201,7 +201,7 @@ describe("ONE_CHANGE_SCHEMA", () => {
 });
 
 // The reply of the model is an object with an ordered list of changes, because strict mode needs an object at the top.
-// Plan: docs/specs/doing/slice-2-scheme-edit-plan.md, Task 23.
+// Plan: docs/specs/done/slice-2-scheme-edit-plan.md, Task 23.
 describe("CHANGES_SCHEMA", () => {
   it("is an object with one field, changes, a list of the one-change variants", () => {
     expect(CHANGES_SCHEMA).toEqual({

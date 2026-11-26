@@ -12,8 +12,8 @@ import worker, { type Env } from "../worker/index";
 import { App } from "./App";
 import { PANEL_SIZES_KEY } from "./Workspace";
 
-// The scheme-edit proposal in the UI. Spec: docs/specs/doing/slice-2-scheme-edit.md, "The loop" and "Contracts".
-// Plan: docs/specs/doing/slice-2-scheme-edit-plan.md, Task 8. All names and values are synthetic.
+// The scheme-edit proposal in the UI. Spec: docs/specs/done/slice-2-scheme-edit.md, "The loop" and "Contracts".
+// Plan: docs/specs/done/slice-2-scheme-edit-plan.md, Task 8. All names and values are synthetic.
 
 const SESSION_URL = "/apps/assist/api/session";
 const ACT_URL = "/apps/assist/api/act";

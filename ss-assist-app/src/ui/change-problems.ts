@@ -57,7 +57,7 @@ export function problemText(problem: ApplyProblem): string {
       return `The question ${shown(problem.formName)} has an option with the key ${shown(problem.key)}.`;
     case "option-value-exists":
       return `Another option of the question ${shown(problem.formName)} has that value.`;
-    // Spec: docs/specs/doing/slice-2-scheme-edit.md, "Lookup questions (decided)", point 6.
+    // Spec: docs/specs/done/slice-2-scheme-edit.md, "Lookup questions (decided)", point 6.
     case "lookup-required":
       return `The question ${shown(problem.formName)} needs a data lookup. Name the lookup to use.`;
     case "lookup-not-allowed":
@@ -76,7 +76,7 @@ export function problemText(problem: ApplyProblem): string {
       return `The question set has no page with the id ${shown(problem.after)}.`;
     case "page-after-post-quote":
       return `Assist cannot add the page ${shown(problem.page)} after ${shown(problem.after)}, because a page that shows after the quote comes before that place. A new page goes before the pages that show after the quote.`;
-    // Plan: docs/specs/doing/slice-2-scheme-edit-plan.md, Task 15. The insurer name is the name that the model gave.
+    // Plan: docs/specs/done/slice-2-scheme-edit-plan.md, Task 15. The insurer name is the name that the model gave.
     case "risk-group-not-found":
       return `The question set has no risk group with the name ${shown(problem.riskGroup)}.`;
     case "risk-group-repeated":
@@ -94,7 +94,7 @@ export function problemText(problem: ApplyProblem): string {
       return `More than one insurer of this scheme has the name ${shown(problem.insurerName)}. Assist cannot tell which one to use.`;
     case "insurer-not-on-scheme":
       return `The new insurer of the risk group ${shown(problem.riskGroup)} is not one of this scheme's insurers.`;
-    // Plan: docs/specs/doing/slice-2-scheme-edit-plan.md, Task 25. The add of an account insurer to the scheme.
+    // Plan: docs/specs/done/slice-2-scheme-edit-plan.md, Task 25. The add of an account insurer to the scheme.
     case "account-insurers-not-read":
       return "Assist could not read all the insurers of this account, so it cannot add an insurer to the scheme.";
     case "scheme-insurers-not-read":

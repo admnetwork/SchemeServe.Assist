@@ -8,7 +8,7 @@ import { SEARCH_SIZE } from "../client/schemes";
 import type { OneChange } from "../domain/change/one-change";
 import { App } from "./App";
 
-// The add of an account insurer to the scheme in the UI. Plan: docs/specs/doing/slice-2-scheme-edit-plan.md, Task 25,
+// The add of an account insurer to the scheme in the UI. Plan: docs/specs/done/slice-2-scheme-edit-plan.md, Task 25,
 // part A. Part A shows the proposal, but Confirm stays blocked until Nic checks the PATCH on labs, so no write goes out.
 // The valid fixture has the risk groups Main (defaultInsurer 0) and Contents (defaultInsurer 5). All names and ids are
 // synthetic.
@@ -187,7 +187,7 @@ describe("the add of an insurer to the scheme, part A", () => {
     // Confirm is blocked with the reason of part A. Nothing writes.
     expect(confirmButton().disabled).toBe(true);
     expect(part("Change").getByText("Assist cannot add an insurer yet")).toBeTruthy();
-    expect(part("Action").getByText(/Its route is not checked on labs\./)).toBeTruthy();
+    expect(part("Action").getByText(/SchemeServe's API cannot add an insurer to a scheme yet\./)).toBeTruthy();
     fireEvent.click(confirmButton());
     expect(api.calls.filter((call) => call.url.startsWith(DEV) && (call.init.method ?? "GET") !== "GET")).toEqual([]);
   });

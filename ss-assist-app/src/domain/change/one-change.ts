@@ -12,7 +12,7 @@ import { isLookupType } from "./lookups";
 
 // One change to a question set, as the model proposes it for E1 and slice 2.
 // Spec: docs/specs/done/slice-1-domain-library.md, "The one-change shape", and
-// docs/specs/doing/slice-2-scheme-edit.md, "The operations". The shape has no apply.
+// docs/specs/done/slice-2-scheme-edit.md, "The operations". The shape has no apply.
 
 export type NewOption = { key: string; value: string };
 
@@ -96,7 +96,7 @@ export type AddPage = {
   after: string | null;
 };
 
-// Set the insurer of one risk group. Plan: docs/specs/doing/slice-2-scheme-edit-plan.md, Task 15. riskGroup is the
+// Set the insurer of one risk group. Plan: docs/specs/done/slice-2-scheme-edit-plan.md, Task 15. riskGroup is the
 // exact name of a risk group in the set. insurerName is the name of the insurer as the request gives it. The model
 // never gives an insurer id: code finds the id in the scheme's loaded insurer list (resolveInsurer in insurers.ts).
 // An empty name is read, so that code can block it with a plain reason: the request names no insurer.
@@ -106,7 +106,7 @@ export type SetInsurer = { op: "risk-group.set-insurer"; riskGroup: string; insu
 // this change. It is its own op, so that its reason differs from the reason of a request that names no insurer.
 export type ClearInsurer = { op: "risk-group.clear-insurer"; riskGroup: string };
 
-// Add an insurer of the account to the scheme. Plan: docs/specs/doing/slice-2-scheme-edit-plan.md, Task 25.
+// Add an insurer of the account to the scheme. Plan: docs/specs/done/slice-2-scheme-edit-plan.md, Task 25.
 // insurerName is the name as the request gives it. Code finds the id in the account's loaded insurer list. The change
 // writes the scheme, not the question set. An empty name is read, so that code can block it with a plain reason.
 export type AddInsurer = { op: "scheme.add-insurer"; insurerName: string };
@@ -344,7 +344,7 @@ export function parseOneChange(json: unknown): ParseOneChangeResult {
 export type ParseChangesResult = { ok: true; changes: OneChange[] } | { ok: false; issues: ParseIssue[] };
 
 // Read the reply of the model: an object with an ordered list of one or more changes. Plan:
-// docs/specs/doing/slice-2-scheme-edit-plan.md, Task 23. parseOneChange reads each change strictly, and each issue
+// docs/specs/done/slice-2-scheme-edit-plan.md, Task 23. parseOneChange reads each change strictly, and each issue
 // path starts at the place of its change, such as "$.changes[1].op". It never throws.
 export function parseChanges(json: unknown): ParseChangesResult {
   try {
@@ -596,7 +596,7 @@ function sameNameOnScheme(name: string, schemeInsurers: InsurerList): boolean {
   return match.ok || match.reason === "repeated";
 }
 
-// The problems of an add of an account insurer to the scheme. Plan: docs/specs/doing/slice-2-scheme-edit-plan.md,
+// The problems of an add of an account insurer to the scheme. Plan: docs/specs/done/slice-2-scheme-edit-plan.md,
 // Task 25.
 // - The name must name one insurer of the account's loaded list (resolveInsurer). Assist cannot create an insurer.
 //   Core's list holds the insurers of the user's master account that are not deleted (InsurersApi/DAL/InsurersDb.cs:56-57).

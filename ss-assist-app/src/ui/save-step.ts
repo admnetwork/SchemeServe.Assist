@@ -12,8 +12,8 @@ import type { QuestionSet } from "../domain/question-set/types";
 import type { OpenBase } from "./scheme-edit-proposal";
 import type { RunNotes, StepOutcome } from "./useConfirm";
 
-// The steps of a scheme edit. Spec: docs/specs/doing/slice-2-scheme-edit.md, "The loop", Apply.
-// Plan: docs/specs/doing/slice-2-scheme-edit-plan.md, Task 9 (save) and Task 10 (publish). The step runner in
+// The steps of a scheme edit. Spec: docs/specs/done/slice-2-scheme-edit.md, "The loop", Apply.
+// Plan: docs/specs/done/slice-2-scheme-edit-plan.md, Task 9 (save) and Task 10 (publish). The step runner in
 // useConfirm calls them after Confirm.
 
 // The results of the steps in plain words.
@@ -49,15 +49,15 @@ function refusedText(issues: readonly SaveIssue[]): string {
 }
 
 // The check of the risk group record after Publish, for a risk group insurer change: the name of the risk group and
-// the insurer id that the saved set gives it. Plan: docs/specs/doing/slice-2-scheme-edit-plan.md, Task 15.
+// the insurer id that the saved set gives it. Plan: docs/specs/done/slice-2-scheme-edit-plan.md, Task 15.
 export type InsurerCheck = { riskGroup: string; insurerId: number };
 
 // What step 1 needs to save: the open base that the proposal used, and the new set. In memory only.
 // insurerCheck is present only for a risk group insurer change. Step 2 then reads the risk group records.
 export type PendingSave = { base: OpenBase; newSet: QuestionSet; insurerCheck?: InsurerCheck };
 
-// The edit lock of the question set editor. Spec: docs/specs/doing/slice-2-scheme-edit.md, row "Edit lock".
-// Plan: docs/specs/doing/slice-2-scheme-edit-plan.md, Task 21. Contract: docs/core-contract-questions.md, question 47.
+// The edit lock of the question set editor. Spec: docs/specs/done/slice-2-scheme-edit.md, row "Edit lock".
+// Plan: docs/specs/done/slice-2-scheme-edit-plan.md, Task 21. Contract: docs/core-contract-questions.md, question 47.
 // The plain texts show in part 4. The Debug texts show only with Debug on.
 export const LOCK_TEXT = {
   // Another user holds the lock. The Mono editor never releases its lock, so the lock can stay after that user

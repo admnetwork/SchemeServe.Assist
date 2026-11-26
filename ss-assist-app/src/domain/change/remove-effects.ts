@@ -1,6 +1,6 @@
 import type { QuestionPage, QuestionSet } from "../question-set/types";
 
-// The triggers and validators that name a removed question. Spec: docs/specs/doing/slice-2-scheme-edit.md,
+// The triggers and validators that name a removed question. Spec: docs/specs/done/slice-2-scheme-edit.md,
 // "The operations", remove-question. Source: ../SchemeServe.Core at 247c7db46. SER is
 // SchemeServe.QuestionSetsApi/BLL/QuestionSetSerializerService.cs.
 // - Core removes a question trigger whose target is the question, on the next read (SER:288-326). The match is exact.

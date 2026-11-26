@@ -14,7 +14,7 @@ import { describeChange, type PlainChange } from "./plain-change";
 import type { OpenBase } from "./scheme-edit-proposal";
 import { failureReason } from "./text";
 
-// Compare two versions of the question set of the open scheme. Plan: docs/specs/doing/slice-2-scheme-edit-plan.md,
+// Compare two versions of the question set of the open scheme. Plan: docs/specs/done/slice-2-scheme-edit-plan.md,
 // Task 18. Each SchemeServe call is a GET with the session of the browser. Nothing writes, and nothing here changes
 // the open scheme or the base of a scheme edit. The sets and the diff stay in React state only.
 
