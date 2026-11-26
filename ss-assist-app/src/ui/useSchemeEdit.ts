@@ -448,7 +448,7 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
     (id: string): { steps: StepFn[]; cleanup: RunCleanup } | undefined => {
       const save = pending.current.get(id);
       if (!save || !canConfirm(id)) return undefined;
-      const lock = createEditLock(api, save.base.schemeId);
+      const lock = createEditLock(api, { schemeId: save.base.schemeId, userId: session.identity.userId });
       // What step 1 gave: the set that the save returned, and the base that it became. Step 2 compares the published
       // set with that set.
       let savedSet: QuestionSet | undefined;
@@ -499,7 +499,7 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
       ];
       return { steps, cleanup: lock.release };
     },
-    [api, canConfirm, replaceBase, isOpenBase, retireBase],
+    [api, session, canConfirm, replaceBase, isOpenBase, retireBase],
   );
 
   // After the Confirm run of a proposal: show the next change of its queue, or drop the queue and say why. The next

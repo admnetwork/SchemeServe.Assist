@@ -1,5 +1,5 @@
 import type { ApiClient, ApiFailureKind, ApiResult } from "../client/api";
-import { releaseEditLock, takeEditLock, type EditLock, type TakeLockResult } from "../client/edit-lock";
+import { releaseEditLock, takeEditLock, type EditLock, type LockOwner, type TakeLockResult } from "../client/edit-lock";
 import { publishQuestionSet, saveQuestionSet, type SaveIssue, type SaveResult } from "../client/question-sets";
 import { listSchemeRiskGroups } from "../client/risk-groups";
 import { getQuestionSet } from "../client/schemes";
@@ -60,18 +60,27 @@ export type PendingSave = { base: OpenBase; newSet: QuestionSet; insurerCheck?: 
 // Plan: docs/specs/doing/slice-2-scheme-edit-plan.md, Task 21. Contract: docs/core-contract-questions.md, question 47.
 // The plain texts show in part 4. The Debug texts show only with Debug on.
 export const LOCK_TEXT = {
-  held: "Another user is editing this scheme in SchemeServe. Try again when they finish.",
+  // Another user holds the lock. The Mono editor never releases its lock, so the lock can stay after that user
+  // closes the editor (Mono App/index.tsx:311-316).
+  held: "Another user has this scheme open in the SchemeServe question set editor, or had it open recently. Try again later.",
   notSent: "Assist did not ask for the edit lock, because this session cannot write now. Nothing was saved.",
-  timeout: "SchemeServe did not answer the request for the edit lock within 2 minutes. Assist did not save. Nothing was saved.",
-  failed: "Assist could not take the edit lock of the scheme in SchemeServe. Assist did not save. Nothing was saved.",
+  timeout: "SchemeServe did not answer the request for the edit lock within 2 minutes. Nothing was saved.",
+  failed: "Assist could not take the edit lock of the scheme in SchemeServe. Nothing was saved.",
+  // After a take that may have landed. Assist has no lock id then, and it does not make one to release the lock.
+  mayStay: "SchemeServe may have given you the edit lock. If so, the lock stays until it ends by itself.",
+  forbidden:
+    "You do not have permission to use the edit lock of the question set editor in SchemeServe. Nothing was saved. An administrator can give you this permission.",
   notReleased: (minutes?: number) =>
     minutes === undefined
       ? "Assist could not release the edit lock. It ends by itself after the time that SchemeServe sets."
       : `Assist could not release the edit lock. It ends by itself after ${minutes} ${minutes === 1 ? "minute" : "minutes"}.`,
   debugTaken: (expiry?: string) =>
     `Edit lock: SchemeServe gave the lock${expiry === undefined ? "" : ` until ${expiry}`}. ` +
-    "If you have this scheme open in the SchemeServe question set editor, SchemeServe extended that lock, and the release ends it too.",
-  debugNone: "Edit lock: SchemeServe answered 200 with no body. It has no lock set up for the question set editor, so no lock applied.",
+    "If you have this scheme open in the SchemeServe question set editor, SchemeServe extended that lock, and the release ends it too. " +
+    "Until that editor refreshes its lock, another user can open the scheme in the editor, and you can both edit it.",
+  debugNone:
+    "Edit lock: SchemeServe answered 200 with no body, so no lock applied. " +
+    "SchemeServe gives this answer when no lock is set up for the question set editor, or when it could not delete an expired lock.",
   debugHeld: "Edit lock: SchemeServe answered 423. Another user holds the lock. Assist does not read the body, which gives only the user id of that user.",
   debugFailed: (failure: string, status?: number) =>
     `Edit lock: the request for the lock failed (${failure}${status === undefined ? "" : `, status ${status}`}).`,
@@ -98,25 +107,35 @@ function minutesLeft(expiry: string | undefined, now: number): number | undefine
   return Number.isFinite(left) && left > 0 ? Math.ceil(left / 60_000) : undefined;
 }
 
-// A failure of the take after the send may have left a lock that Assist has no id for. A 4xx comes before Core writes
-// the lock: from the permission check, the model check, or the check that the user may see the scheme
-// (InterfaceAccessController.cs:23, InterfaceAccessService.cs:41).
+// A failure of the take after the send may have left a lock that Assist has no id for. A 4xx, 401 included, comes
+// before Core writes the lock: from the sign-in check, the permission check, the model check, or the check that the
+// user may see the scheme (InterfaceAccessController.cs:23, InterfaceAccessService.cs:41, :195-196).
 function mayHaveLanded(failure: ApiFailureKind | "bad-reply", status: number | undefined): boolean {
   if (failure !== "bad-reply" && NOT_SENT.has(failure)) return false;
-  return !(failure === "http" && status !== undefined && status >= 400 && status < 500);
+  return !(status !== undefined && status >= 400 && status < 500);
 }
 
 // The lock of one Confirm run, for one scheme. Decisions (plan Task 21):
-// - Release after every take that gave a lock. Core gives the same reply for a new lock and for the lock of this user
-//   with a new expiry (InterfaceAccessService.cs:63-75, :152-168, DAL/InterfaceAccessData.cs:40, :67), so Assist cannot
-//   tell them apart. The lock belongs to the user, not to a tab (DAL/InterfaceAccessData.cs:37). So the release also
-//   ends a lock that this user holds in a Mono editor tab. That tab takes a new lock at its next refresh
-//   (InterfaceAccessService.cs:108-113, Mono App/index.tsx:378-395).
+// - Release after every take that gave a lock (Nic's decision). Core gives the same reply for a new lock and for the
+//   lock of this user with a new expiry (InterfaceAccessService.cs:63-75, :152-168, DAL/InterfaceAccessData.cs:40, :67),
+//   so Assist cannot tell them apart. The lock belongs to the user, not to a tab (DAL/InterfaceAccessData.cs:37). So
+//   the release also deletes a lock that this user holds in a Mono editor tab. That tab refreshes only when 30 seconds
+//   or less of its lock remain (Mono App/index.tsx:380-386), so up to the lock length later, at most 60 minutes
+//   (Models/InterfaceAccessConfiguration.cs:17-18). If no other user opens the scheme first, the refresh makes a new
+//   lock (InterfaceAccessService.cs:108-113). If another user opens it in Mono first, that user takes the lock, the
+//   refresh of the first tab gets 423 (InterfaceAccessController.cs:55-58), and Mono ignores the status
+//   (Mono App/index.tsx:384-391). Both users can then edit the scheme. debugTaken says so.
+// - A take that may have landed with no lock id (timeout, 5xx, a body with no id) is not released. Assist does not
+//   make an id. The plain text says that the lock may stay until it ends by itself.
+// - A 200 with no body is "no lock applied". It can also come from an expired lock that Core could not delete
+//   (InterfaceAccessService.cs:46-57). Assist cannot tell the causes apart, so it goes on in both cases.
+// - A release goes out only for the id of the scheme and the user of this run (releaseEditLock).
 // - No refresh. The lock length is 1 to 60 minutes (Models/InterfaceAccessConfiguration.cs:17-18), and a run can last
 //   more than 4 minutes (two writes of up to 2 minutes each, and reads). But Core's save and publish do not check the
 //   lock: SchemeServe.QuestionSetsApi has no reference to it. A lock that ends during the run lets the Mono editor open
 //   the scheme. It cannot stop or change the run, so a refresh is not necessary.
-export function createEditLock(api: ApiClient, schemeId: number, now: () => number = Date.now): EditLockHolder {
+export function createEditLock(api: ApiClient, owner: LockOwner, now: () => number = Date.now): EditLockHolder {
+  const { schemeId } = owner;
   let lock: EditLock | undefined;
   const debugNotes: string[] = [];
   let released = false;
@@ -143,14 +162,18 @@ export function createEditLock(api: ApiClient, schemeId: number, now: () => numb
       return { ok: false, outcome: { state: "not run", message: LOCK_TEXT.held } };
     }
     debugNotes.push(LOCK_TEXT.debugFailed(result.failure, result.status));
-    if (mayHaveLanded(result.failure, result.status)) debugNotes.push(LOCK_TEXT.debugNoId);
+    const landed = mayHaveLanded(result.failure, result.status);
+    if (landed) debugNotes.push(LOCK_TEXT.debugNoId);
+    // A 403 is the permission check of the take (InterfaceAccessController.cs:23, Administrators.json:946-963).
     const message =
       result.failure !== "bad-reply" && NOT_SENT.has(result.failure)
         ? LOCK_TEXT.notSent
-        : result.failure === "timeout"
-          ? LOCK_TEXT.timeout
-          : LOCK_TEXT.failed;
-    return { ok: false, outcome: { state: "not run", message } };
+        : result.failure === "http" && result.status === 403
+          ? LOCK_TEXT.forbidden
+          : result.failure === "timeout"
+            ? LOCK_TEXT.timeout
+            : LOCK_TEXT.failed;
+    return { ok: false, outcome: { state: "not run", message: landed ? `${message} ${LOCK_TEXT.mayStay}` : message } };
   }
 
   // The release call starts before the first await, so it goes out at once. It never throws.
@@ -160,7 +183,7 @@ export function createEditLock(api: ApiClient, schemeId: number, now: () => numb
     released = true;
     let result: Awaited<ReturnType<typeof releaseEditLock>>;
     try {
-      result = await releaseEditLock(api, held.accessId);
+      result = await releaseEditLock(api, held.accessId, owner);
     } catch {
       result = { ok: false, kind: "network" };
     }

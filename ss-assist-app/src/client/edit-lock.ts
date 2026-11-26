@@ -15,8 +15,10 @@ export type TakeLockResult =
   // Core gave the lock to this user: a new lock, or the lock of this user with a new expiry. The reply is the same
   // for both (InterfaceAccessService.cs:63-75), so Assist cannot tell them apart.
   | { kind: "taken"; lock: EditLock }
-  // 200 with no body: Core has no lock set up for the interface name, and no lock applies
-  // (InterfaceAccessService.cs:28-32, InterfaceAccessController.cs:30-33).
+  // 200 with no body: no lock applies. Core gives it when no lock is set up for the interface name
+  // (InterfaceAccessService.cs:28-32, InterfaceAccessController.cs:30-33). It also gives it when it finds an expired
+  // lock and cannot delete it, for example when another request deleted it first (InterfaceAccessService.cs:46-57).
+  // Assist cannot tell the two causes apart.
   | { kind: "none" }
   // 423: another user holds the lock (InterfaceAccessController.cs:35-38). The body gives only the user id of that
   // user, and the client reads no error body other than a 400 (api.ts), so it is not read.
@@ -53,10 +55,26 @@ export async function takeEditLock(api: ApiClient, schemeId: number): Promise<Ta
   return { kind: "taken", lock: typeof expiry === "string" ? { accessId: body.accessId, expiry } : { accessId: body.accessId } };
 }
 
+// The scheme and the user of one Confirm run.
+export type LockOwner = { schemeId: number; userId: number };
+
+// True when the id decodes to the id that Core makes for this interface, scheme, and user:
+// "question-set-editor_{schemeId}_{userId}" (InterfaceAccessService.cs:157-158, InterfaceAccessRequestHelper.cs:36-41).
+function isIdOf(accessId: string, owner: LockOwner): boolean {
+  let decoded: string;
+  try {
+    decoded = atob(accessId);
+  } catch {
+    return false;
+  }
+  return decoded === `${EDIT_LOCK_INTERFACE}_${owner.schemeId}_${owner.userId}`;
+}
+
 // Release the lock. Core answers 202, or 404 when the id is bad or another user holds the lock now
-// (InterfaceAccessController.cs:63-76, InterfaceAccessService.cs:118-150). No body.
-export async function releaseEditLock(api: ApiClient, accessId: string): Promise<ReleaseLockResult> {
-  if (!ACCESS_ID.test(accessId)) return { ok: false, kind: "bad-id" };
+// (InterfaceAccessController.cs:63-76, InterfaceAccessService.cs:118-150). No body. Core releases the lock that the id
+// names (InterfaceAccessService.cs:120-147), so Assist sends only the id of the scheme and the user of this run.
+export async function releaseEditLock(api: ApiClient, accessId: string, owner: LockOwner): Promise<ReleaseLockResult> {
+  if (!ACCESS_ID.test(accessId) || !isIdOf(accessId, owner)) return { ok: false, kind: "bad-id" };
   const result = await api.post(`/interfaceaccess/access/${accessId}:release`);
   if (result.ok) return { ok: true };
   return result.status === undefined ? { ok: false, kind: result.kind } : { ok: false, kind: result.kind, status: result.status };

@@ -18,19 +18,21 @@ export const MAX_ID = 2_147_483_647;
 // POST /interfaceaccess/access/{accessId}:release (InterfaceAccessController.cs:63-76). The access id is Base64
 // (InterfaceAccessService.cs:157-158, InterfaceAccessRequestHelper.cs:36-41). The pattern refuses "/", so the id stays
 // one path segment. Assist does not use refresh (:43-61), so it is not here.
-export const WRITE_ROUTES: readonly Readonly<{ method: "POST"; pattern: RegExp }>[] = Object.freeze([
-  Object.freeze({ method: "POST", pattern: /^\/questionsets\/scheme\/([1-9][0-9]{0,9})\/$/ }),
-  Object.freeze({ method: "POST", pattern: /^\/questionsets\/scheme\/([1-9][0-9]{0,9}):publish$/ }),
-  Object.freeze({ method: "POST", pattern: /^\/interfaceaccess\/access$/ }),
-  Object.freeze({ method: "POST", pattern: /^\/interfaceaccess\/access\/(?:[A-Za-z0-9+]{1,256}={0,2}):release$/ }),
+// A route with id true captures the id in group 1, and the id must be at most MAX_ID. A route with id false has no
+// capture group. allowlist.test.ts checks that each route with a capture group has id true.
+export const WRITE_ROUTES: readonly Readonly<{ method: "POST"; pattern: RegExp; id: boolean }>[] = Object.freeze([
+  Object.freeze({ method: "POST", pattern: /^\/questionsets\/scheme\/([1-9][0-9]{0,9})\/$/, id: true }),
+  Object.freeze({ method: "POST", pattern: /^\/questionsets\/scheme\/([1-9][0-9]{0,9}):publish$/, id: true }),
+  Object.freeze({ method: "POST", pattern: /^\/interfaceaccess\/access$/, id: false }),
+  Object.freeze({ method: "POST", pattern: /^\/interfaceaccess\/access\/(?:[A-Za-z0-9+]{1,256}={0,2}):release$/, id: false }),
 ]);
 
-// A route with no captured id, such as the edit lock take, needs only the pattern.
 function isWriteRoute(method: string, path: string): boolean {
   return WRITE_ROUTES.some((route) => {
     if (route.method !== method) return false;
     const match = route.pattern.exec(path);
-    return match !== null && (match[1] === undefined || Number(match[1]) <= MAX_ID);
+    if (match === null) return false;
+    return !route.id || (match[1] !== undefined && Number(match[1]) <= MAX_ID);
   });
 }
 
