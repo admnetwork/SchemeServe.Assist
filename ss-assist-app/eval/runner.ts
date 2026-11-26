@@ -1,5 +1,5 @@
 // The core of the E1 runner. eval/run-e1.mjs gives it the real fetch, clock, sleep, and file. A test gives doubles.
-// Spec: docs/specs/doing/slice-1-domain-library.md, "The run".
+// Spec: docs/specs/done/slice-1-domain-library.md, "The run".
 //
 // For each configuration and each case, the runner posts { caseId, method, strict } to the eval Worker.
 // - It waits at least intervalMs between the starts of two calls, so it stays under 20 calls a minute.

@@ -8,7 +8,7 @@ timestamp: 2026-11-25T00:00:00Z
 
 # Spec: Slice 0, the skeleton
 
-Status: approved by Nic, 2026-11-25.
+Status: approved by Nic, 2026-11-25. Complete, 2026-11-25. Moved to `done/`.
 Source: slice 0 in [Rewrite Brief](../../rewrite-brief.md#slice-order). Frame and components: `design/README.md`.
 
 - [Objective](#objective)

@@ -9,7 +9,7 @@ timestamp: 2026-11-26T00:00:00Z
 # Spec stub: Scheme context and checks design
 
 Status: idea. Nic asked for this stub on 2026-11-26, after his dev test of slice 1 phase 5. Not planned yet.
-Sources: design `A02` and `B02` in `design/handoff/assist-main-screen/`, [Plan: Slice 1](../doing/slice-1-domain-library-plan.md) Tasks 15 to 19.
+Sources: design `A02` and `B02` in `design/handoff/assist-main-screen/`, [Plan: Slice 1](../done/slice-1-domain-library-plan.md) Tasks 15 to 19.
 
 ## Why
 
@@ -43,4 +43,4 @@ The build follows A02 where it can. The items below were decided during the buil
 
 ## Not in scope
 
-The checks themselves, their rules, and their Core sources. Those stay in [Spec: Slice 1](../doing/slice-1-domain-library.md).
+The checks themselves, their rules, and their Core sources. Those stay in [Spec: Slice 1](../done/slice-1-domain-library.md).

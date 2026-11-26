@@ -8,7 +8,7 @@ timestamp: 2026-11-25T00:00:00Z
 
 # Spec: Slice 1, the domain library
 
-Status: approved by Nic, 2026-11-25.
+Status: approved by Nic, 2026-11-25. Complete, 2026-11-26. Moved to `done/`.
 Source: slice 1 in [Rewrite Brief](../../rewrite-brief.md#slice-order). Core facts cite Core at commit `247c7db46`.
 
 - [Objective](#objective)
@@ -57,7 +57,7 @@ Nic's answers on 2026-11-25:
 | Topic | Decision |
 |---|---|
 | Apply and diff | Move to slice 2, with its first operation. Slice 1 builds the types, the parser, the name index, and the checks. Update the brief's slice table in this slice. |
-| E1 | In this slice, as [Model Analysis](model-analysis.md#decisions) decision 3 requires. Added on 2026-11-25. The E1 scorer checks a proposed change against the set without an apply, so apply stays in slice 2. |
+| E1 | In this slice, as [Model Analysis](../doing/model-analysis.md#decisions) decision 3 requires. Added on 2026-11-25. The E1 scorer checks a proposed change against the set without an apply, so apply stays in slice 2. |
 | Version | Read either version. The open step offers Saved (default) and Published. A change of version reads that version again. |
 | Warn checks | Only where Core changes the set without an error. Source: Core file and line. See [The checks](#the-checks) for which of them a read set can show. |
 | Where the checks run | In the browser. The question set never goes to the Worker. The proposal method is `code`. The Worker keeps the model calls. This is a departure from "Act is Worker code" in the loop contract. It applies when Act needs no model. |
@@ -206,7 +206,7 @@ A failed fail check also adds a blocking issue. A failed warn check also adds an
 
 ## E1 evaluation
 
-Source: [Model Analysis](model-analysis.md#evaluation-sets), rows E1 and "How a run works". E1 measures GLM 5.3 on the slice 2 task: propose one change to a question set from a request in words.
+Source: [Model Analysis](../doing/model-analysis.md#evaluation-sets), rows E1 and "How a run works". E1 measures GLM 5.3 on the slice 2 task: propose one change to a question set from a request in words.
 
 ### The one-change shape
 

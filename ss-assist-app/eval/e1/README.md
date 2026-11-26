@@ -1,6 +1,6 @@
 # E1 cases
 
-E1 measures one change to a question set from a request in words. Spec: `docs/specs/doing/slice-1-domain-library.md`, section "E1 evaluation".
+E1 measures one change to a question set from a request in words. Spec: `docs/specs/done/slice-1-domain-library.md`, section "E1 evaluation".
 
 - `question-set.json` is one synthetic question set. No name, label, or value comes from `inputs/`.
 - `cases.json` holds 30 cases. `cases.test.ts` checks the set and the cases.

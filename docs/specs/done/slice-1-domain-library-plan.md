@@ -8,7 +8,7 @@ timestamp: 2026-11-25T00:00:00Z
 
 # Plan: Slice 1, the domain library
 
-Status: approved by Nic, 2026-11-25.
+Status: approved by Nic, 2026-11-25. Complete, 2026-11-26. Moved to `done/`.
 Spec: [Slice 1, the domain library](slice-1-domain-library.md). The plan of record is this file. `/build` reads it directly.
 
 All commands run in `ss-assist-app/`. Each task ends with `pnpm test` and `pnpm build` passing.
@@ -19,7 +19,7 @@ Slice 1 builds in four phases:
 
 1. Open a scheme. The types and the parser carry the most risk, so they come first. Then find, open, and the tree. At the end of this phase, Nic opens a real scheme on dev.
 2. The checks. The runner and its UI come with the first check. Each later task adds a group of checks that shows in the UI at once.
-3. E1, the evaluation of one change. [Model Analysis](model-analysis.md#decisions) decision 3 puts E1 in this slice, and E1 gates slice 2. Added on 2026-11-25 at Nic's request.
+3. E1, the evaluation of one change. [Model Analysis](../doing/model-analysis.md#decisions) decision 3 puts E1 in this slice, and E1 gates slice 2. Added on 2026-11-25 at Nic's request.
 4. The docs, with the first E1 result.
 
 **Start condition.** Start after `fix/slice-0-echo-polish` merges to `main`. That branch changes `src/domain/proposal.ts` and `src/domain/validate-proposal.ts`, and Task 5 changes them too. Slice 0 Tasks 11 and 12 do not block slice 1.
@@ -265,7 +265,7 @@ Spec: [E1 evaluation](slice-1-domain-library.md#e1-evaluation).
 
 **Status:** done, 2026-11-25. `ModelRequest.output` is `tools`, `response_format`, or `json`. `tools` and `response_format` take an optional `strict`, which the adapter sends only when it is set, so E1 can measure both settings. `tools` sends `tool_choice: "required"` and `parallel_tool_calls: false`. All three methods need a JSON object. A `finish_reason` other than `stop` or `tool_calls` is a `bad-reply`, and so is the platform error "JSON Mode couldn't be met". `ModelReply` has optional `value`, `promptTokens`, and `completionTokens`. Source: the GLM 5.3 model page and its `sync-output.json`, read 2026-11-25.
 
-**Description:** [Model Analysis](model-analysis.md#rules-for-glm-53-calls) rule 3 measures three output methods: `tools` with `tool_choice: required`, `response_format`, and plain JSON that code parses. Add an optional `output` to `ModelRequest` that selects one of them with a JSON schema. The reply gives the structured value for `tools` and `response_format`. With no `output`, the adapter works as now.
+**Description:** [Model Analysis](../doing/model-analysis.md#rules-for-glm-53-calls) rule 3 measures three output methods: `tools` with `tool_choice: required`, `response_format`, and plain JSON that code parses. Add an optional `output` to `ModelRequest` that selects one of them with a JSON schema. The reply gives the structured value for `tools` and `response_format`. With no `output`, the adapter works as now.
 
 **Acceptance criteria:**
 - [ ] With no `output`, the request to `env.AI` is unchanged. The existing tests pass without change.
@@ -399,7 +399,7 @@ Nic tested phases 1 and 2 on dev on 2026-11-26. Find worked, including names wit
 
 **Verification:** `pnpm test`, `pnpm build`. Manual: scheme 71616 on dev shows no risk-group finding.
 **Dependencies:** None.
-**Files likely touched:** `src/domain/checks/warn/risk-group-exists.ts`, its test, `src/domain/checks/all-checks.test.ts`, `docs/specs/doing/slice-1-domain-library.md`.
+**Files likely touched:** `src/domain/checks/warn/risk-group-exists.ts`, its test, `src/domain/checks/all-checks.test.ts`, `docs/specs/done/slice-1-domain-library.md`.
 **Estimated scope:** Small.
 
 #### Task 19: Theme control
