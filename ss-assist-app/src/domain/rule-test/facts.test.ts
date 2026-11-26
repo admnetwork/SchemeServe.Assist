@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { MATRIX_OTHER_INSURER, READINGS } from "../rules/readings";
 import type { CaseRead } from "./case";
 import { caseFacts, type TestInputs } from "./facts";
 
@@ -100,6 +101,22 @@ describe("caseFacts", () => {
     expect(facts.matrixRowValue("Stock", "Value", 1, "cover")).toEqual({ kind: "known", value: 100 });
     expect(facts.matrixValue("NoSuchQuestion", "cover")).toEqual({ kind: "missing" });
     expect(facts.matrixValue("Split", "cover")).toEqual({ kind: "conflict" });
+  });
+
+  it("leaves out a matrix question under a named insurer other than the test insurer, as reading MATRIX_OTHER_INSURER says", () => {
+    const base = read();
+    const group = { riskGroupId: 1900, insurerId: 0, questions: [
+      { name: "Excess", insurerId: 41, cover: 250, result: 0, rate: null, rows: [] },
+      { name: "Excess", insurerId: 42, cover: 500, result: 0, rate: null, rows: [] },
+    ] };
+    const withExcess = read({ matrix: { riskGroups: [...(base.matrix?.riskGroups ?? []), group] } });
+    expect(caseFacts(withExcess, inputs({ insurerId: 41 })).matrixValue("Excess", "cover")).toEqual({ kind: "known", value: 250 });
+    expect(caseFacts(withExcess, inputs({ insurerId: 42 })).matrixValue("Excess", "cover")).toEqual({ kind: "known", value: 500 });
+    // With no test insurer, both questions apply, and they give two values.
+    expect(caseFacts(withExcess, inputs({ insurerId: null })).matrixValue("Excess", "cover")).toEqual({ kind: "conflict" });
+    expect(READINGS).toContain(MATRIX_OTHER_INSURER);
+    expect(MATRIX_OTHER_INSURER.basis).toBe("assumption");
+    expect(MATRIX_OTHER_INSURER.source).toMatch(/MatrixQuestions\.cs:95-96/);
   });
 
   it("gives not-read for a matrix value when Assist did not read the matrix", () => {
