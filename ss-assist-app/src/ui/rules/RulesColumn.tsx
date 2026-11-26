@@ -7,7 +7,8 @@ import type { QuestionTexts } from "../../domain/rules/words";
 import { Chevron } from "../icons";
 import { LoopStrip, type Stage } from "../Proposal";
 import { plural } from "../text";
-import { RuleRow, type InsurerNames } from "./RuleRow";
+import type { InsurerNames } from "./insurer-label";
+import { RuleRow } from "./RuleRow";
 import type { RulesData } from "./useRules";
 
 // The rules view, artboard R01. It takes the proposal column when no proposal is open.

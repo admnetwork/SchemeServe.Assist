@@ -2,7 +2,7 @@ import { ALL_CONDITIONS } from "../../domain/rules/readings";
 import type { RuleInRunOrder, ScopeGroup } from "../../domain/rules/run-order";
 import { actionRaw, actionWords, conditionRaw, conditionWords, ruleSummary, type QuestionTexts, type Words } from "../../domain/rules/words";
 import { plural } from "../text";
-import { insurerLabel, type InsurerNames } from "./RuleRow";
+import { insurerLabel, type InsurerNames } from "./insurer-label";
 import { WordsText } from "./WordsText";
 
 // The rule open in place, artboards R02 and R04: each condition and action in words with the raw form under it,

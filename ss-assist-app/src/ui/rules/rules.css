@@ -168,8 +168,9 @@
   gap: 6px;
 }
 
+/* 64px is the open button 22px + gap 6px + run position 30px + gap 6px. */
 .rule-row__body {
-  padding-left: 36px;
+  padding-left: 64px;
   gap: 6px 14px;
 }
 
@@ -250,16 +251,10 @@
   white-space: nowrap;
 }
 
-.rule-row__tie {
-  margin: 0;
-  padding-left: 36px;
-  font-size: 12px;
-  color: var(--warning-text);
-}
-
 /* Below 640 the selector chips wrap under the id. Design note "rulesview" in canvas.json, narrow width item 3.
    The ::after item takes a full line, so the chips start a new line. The ::before item indents them
-   by the width of the run position, so they line up with the id and with the conditions and actions.
+   by the width of the open button, a gap, and the run position (22px + 6px + 30px), so they line up with the id
+   and with the summary and the action kinds.
    The empty line of ::after adds a second row gap, so each row gap is 3px, half of the normal 6px. */
 .workspace.narrow .rule-row__head {
   row-gap: 3px;
@@ -280,7 +275,7 @@
   content: "";
   order: 2;
   flex: none;
-  width: 30px;
+  width: 58px;
 }
 
 /* A long selector or type wraps in its chip. It never pushes the row wider than the column. */

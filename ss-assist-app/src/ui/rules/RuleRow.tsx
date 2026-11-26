@@ -3,20 +3,12 @@ import type { RuleInRunOrder } from "../../domain/rules/run-order";
 import type { Rule } from "../../domain/rules/types";
 import { actionRaw, actionWords, conditionRaw, conditionWords, ruleSummary, type QuestionTexts } from "../../domain/rules/words";
 import { Chevron } from "../icons";
+import { insurerLabel, type InsurerNames } from "./insurer-label";
 import { RuleDetail } from "./RuleDetail";
 import { WordsText } from "./WordsText";
 
 // One rule in the rules view, as artboards R01, R02, and R04 show it: the selectors, the summary in words,
 // and the action kinds. A press on the toggle opens the rule in place.
-
-export type InsurerNames = ReadonlyMap<number, string>;
-
-// The insurer selector of a rule. Insurer 0 is any insurer (reading ANY_INSURER).
-// A named insurer whose name Assist did not read shows its id.
-export function insurerLabel(insurerId: number, names: InsurerNames): string {
-  if (insurerId === 0) return "Any insurer";
-  return names.get(insurerId) ?? `Insurer ${insurerId}`;
-}
 
 // The action type names, once each, in the order of the rule.
 function actionTypes(rule: Rule): string[] {
