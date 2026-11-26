@@ -44,6 +44,16 @@ To view a page, serve the handoff folder with a local web server and open a `.dc
 | `R08` | Rules view on live |
 | `R09a`, `R09b` | Narrow width: R02 and R06 |
 | `R10a`, `R10b` | Dark theme: R02 and R06 |
+| `C01` | Find, the case records of the open scheme |
+| `C02` | Find, client name search |
+| `C03` | Case open, with its four sources in Context |
+| `C04` | Status proposal |
+| `C05` | Status proposal on labs, a referred case to On Cover |
+| `C06`, `C07` | Status result: done, then held |
+| `C08` | Typed request, and a typed "yes" that Assist refuses |
+| `C09` | Case open on live |
+| `C10a`, `C10b` | Narrow width: C01 and C04 |
+| `C11a`, `C11b` | Dark theme: C03 and C04 |
 
 ## The rules handoff
 
@@ -100,7 +110,7 @@ The build follows the rules in `docs/rewrite-brief.md` in these places.
 | `A05` | Rules removed, and existing rules changed in place. | The API cannot delete a rule or save its filing fields. Show create, and edits to condition and action rows only. A new rule can take a priority at create. |
 | `A05` | Selectors named A to D. | The real selectors: insurer, record type, status. |
 | `A06`, `A07` | A premium from a dry run "on the platform" before the quote exists. | The platform returns no premium before create. Show valid or not valid, and "Premium after create". |
-| `A06` | A status named "Quoted". | Use real statuses: Quotation, User Saved, Pending, On Cover, Invited. |
+| `A06` | A status named "Quoted". | Use real statuses: Quotation, User Saved, Pending, On Cover. Invited is the admin screens' name for Pending ("Pending / Invited"). |
 | `A07`, `B02` | Consequences marked "will run". | The list comes from Assist's rule test. Mark it as Assist's reading. Keep "may run" for what the test cannot evaluate. |
 | `A09` | Change 3 ran after change 2 had no answer. | Stop at an unknown outcome. Check it before any later change runs. |
 | `A03`, `A09` | "Held" used for two things. | Held means the platform accepted the step and the record is not in the intended state. A change that was left out shows "Not run". |
@@ -113,6 +123,21 @@ The build follows the rules in `docs/rewrite-brief.md` in these places.
 | `R02`, `R04` | "Fires when both conditions are true." | Core stores no AND or OR between conditions. All conditions true is Assist's assumption. The slice 3 spec decides how the view says so. |
 | `R02` | A `Refer` action with its message only. | A `Refer` also has an `AuthLevel` parameter on 762 of 762 uses (query D). Show it. |
 | None | A deleted condition under a live rule. | Query D found one on dev. The list route returns it. The slice 3 spec decides how Assist finds and ignores it. |
+| `C01` to `C11b`, `B02` | A client name on a case record row, the case chip, the summary card, and the model's reply. | A case record holds `clientId` only. Show a client name only after a client search read it. Elsewhere show the client id. |
+| `C02`, `B02` | "N case records" on each client row. | The client list has no count. Show the count only for the picked client, after its records are read. |
+| `C02` | No mark on a client's records on another scheme. | Mark them. A client's records can be on other schemes. |
+| `B02` | "Showing the first 50 clients". | One page of 100. |
+| `B02` | "No case has the id N on this scheme". | The case id lookup is not limited to the open scheme. A case on another scheme opens that scheme. |
+| `C07`, `B02` | Each referral reason names its rule, and the held result says which rule Assist misread. | `GET /cases/caserecords/{id}/referrals` gives the reason and the authority level, with no rule id. Show no rule id, and make no rule comparison. |
+| `C05`, `C08` | A referred case with documents and an email marked "Would run", and "Referrals: none read". | Core sends no document or email for a referred record. Read the referrals of the case, and mark the documents and emails as not sent while the case is referred. |
+| `B02` | "Ends the case" and "Draft" notes labelled a platform fact. `on-cover-from-status` labelled an underwriter convention. | The first two are assumptions. `on-cover-from-status` comes from Core. Use the source of each warning in the slice 4 spec. |
+| `C04`, `C10b`, `C11b` | The Confirm box says only "On beta these emails are real". | Use the full text of `C05`: emails go to the scheme's own recipients. |
+| `C01` to `C09` | The model id `ss-assist-large-2`. | Show the real model id. |
+| `C01` to `C11b`, `B02` | `SCH-19644`, `CAS-790312`, and a client shown by `CL-118402`. | Show the number. Show `clientRef` as a field, not as a source name. |
+| `B02` | "After Invited", and "Status: Invited". | Invited is Pending. Show "Pending (Invited)", and send `Pending`. |
+| `B02` | A failed state with "409 StatusChangeNotAllowed ... locked by another user". | Show Core's real error. That message is invented. |
+| `C06`, `C07`, `B02` | "Check the case screen for documents" labelled a platform fact. | It is Assist's words. Use the assistant style. |
+| `C04`, `B02` | "If it does, the platform holds the case and sends nothing", in the platform style. | It is Assist's reading. Use the assistant style. |
 
 Not drawn, so the first spec that needs each must decide it: History opened, Publish enabled and its result, a stopped build and its resume.
 
