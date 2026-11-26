@@ -512,8 +512,11 @@ describe("the rules view at a narrow width", () => {
     await openRules();
     expect(screen.queryByRole("region", { name: "Context" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Open context panel: 2 sources" }));
-    expect(within(contextPanel().getByRole("list", { name: "Sources" })).getAllByRole("listitem")).toHaveLength(2);
+    expect(contextPanel().getByText(RULES_PATH)).toBeTruthy();
+    expect(contextPanel().getByText("Insurers on the scheme")).toBeTruthy();
 
+    // Below 1100 the reply links are in the dock.
+    fireEvent.click(screen.getByRole("button", { name: /^Conversation, \d+ messages$/ }));
     fireEvent.click(screen.getByRole("button", { name: "Proposal 1: 0 changes" }));
     await proposalPanel().findByRole("heading", { name: `Proposal 1: Open ${SCHEME_NAME}` });
     expect(screen.queryByRole("button", { name: /^Open context panel/ })).toBeNull();

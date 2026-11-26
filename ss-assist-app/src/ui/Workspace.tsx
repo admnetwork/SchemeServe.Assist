@@ -1,5 +1,6 @@
-import { useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Divider } from "./Divider";
+import { PanelIcon } from "./icons";
 
 // The one key for the panel sizes. The value holds two numbers and nothing else.
 export const PANEL_SIZES_KEY = "ss-assist.panel-sizes";
@@ -9,6 +10,10 @@ export const MIN_SIZES = { conversation: 300, context: 320, proposal: 480 } as c
 
 // Collapse points, from the design README "The frame". They apply to the width of the workspace, not the window.
 const DOCK_BELOW = 1100;
+// With the rules view open, Context collapses to its rail first. Design note "rulesview" in canvas.json, artboard R09a.
+const RAIL_BELOW = 1000;
+// The width of the Context rail in layout.css.
+const RAIL_WIDTH = 44;
 const STACK_BELOW = 800;
 const NARROW_BELOW = 640;
 
@@ -31,6 +36,8 @@ export type WorkspaceProps = {
   lastReply?: string;
   messageCount: number;
   context: ReactNode;
+  // The rules view gives its source count. Below 1000 Context then shows as a rail, and one press opens it over the view.
+  contextRail?: { sources: number };
   proposal: ReactNode;
   // Tests give a width. The page measures the workspace element.
   width?: number;
@@ -111,17 +118,48 @@ function useWidth(given: number | undefined) {
   return { ref, width: given ?? measured ?? FALLBACK_WIDTH };
 }
 
+// The Context rail, artboard R09a: the part number, a button that opens Context over the view, and the source count.
+function ContextRail({ id, sources, open, onToggle }: { id: string; sources: number; open: boolean; onToggle: () => void }) {
+  const count = plural(sources, "source");
+  return (
+    <div className="context-rail">
+      <span className="part-number">1</span>
+      <button
+        type="button"
+        className="context-rail__button"
+        aria-label={`Open context panel: ${count}`}
+        aria-expanded={open}
+        aria-controls={id}
+        onClick={onToggle}
+      >
+        <PanelIcon />
+      </button>
+      <span className="context-rail__label" aria-hidden="true">
+        Context, {count}
+      </span>
+    </div>
+  );
+}
+
 export function Workspace(props: WorkspaceProps) {
   const { ref, width } = useWidth(props.width);
   const [storage] = useState(() => (props.storage === undefined ? browserStorage() : props.storage));
   const [sizes, setSizes] = useState<Sizes>(() => readSizes(storage));
   const [dockOpen, setDockOpen] = useState(false);
+  const [railOpen, setRailOpen] = useState(false);
   const conversationId = useId();
   const contextId = useId();
 
   const docked = width < DOCK_BELOW;
   const stacked = width < STACK_BELOW;
   const narrow = width < NARROW_BELOW;
+  // The rail replaces the Context panel at every width below 1000, also where Context stacks without the rules view.
+  const railed = props.contextRail !== undefined && width < RAIL_BELOW;
+
+  // Each new rail starts closed.
+  useEffect(() => {
+    if (!railed) setRailOpen(false);
+  }, [railed]);
 
   // Fit the kept sizes into the width now. The kept sizes change only when the person moves a divider.
   const conversationWidth = docked
@@ -145,8 +183,10 @@ export function Workspace(props: WorkspaceProps) {
     .filter(Boolean)
     .join(" ");
 
+  const contextClass = railed ? "panel panel--context-over" : stacked ? "panel panel--context-stacked" : "panel panel--context";
+  const contextStyle = railed ? { width: clamp(sizes.context, MIN_SIZES.context, width - RAIL_WIDTH) } : stacked ? undefined : { width: contextWidth };
   const contextPanel = (
-    <section id={contextId} aria-label="Context" className={stacked ? "panel panel--context-stacked" : "panel panel--context"} style={stacked ? undefined : { width: contextWidth }}>
+    <section id={contextId} aria-label="Context" className={contextClass} style={contextStyle}>
       <div className="panel__header">
         <span className="part-number">1</span>
         <h2 className="panel__title">Context</h2>
@@ -178,7 +218,11 @@ export function Workspace(props: WorkspaceProps) {
             />
           </>
         )}
-        {!stacked && (
+        {railed && props.contextRail && (
+          <ContextRail id={contextId} sources={props.contextRail.sources} open={railOpen} onToggle={() => setRailOpen((open) => !open)} />
+        )}
+        {railed && railOpen && contextPanel}
+        {!railed && !stacked && (
           <>
             {contextPanel}
             <Divider
@@ -193,7 +237,7 @@ export function Workspace(props: WorkspaceProps) {
           </>
         )}
         <section aria-label="Proposal" className="panel panel--proposal">
-          {stacked && contextPanel}
+          {!railed && stacked && contextPanel}
           <div className="panel__body panel__body--proposal">{props.proposal}</div>
         </section>
       </div>
