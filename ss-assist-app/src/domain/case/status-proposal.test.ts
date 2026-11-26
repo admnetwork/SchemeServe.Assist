@@ -1,0 +1,95 @@
+import { describe, expect, it } from "vitest";
+import { validateProposal } from "../validate-proposal";
+import { buildStatusProposal, type StatusRecord } from "./status-proposal";
+import { TARGET_STATUSES } from "./statuses";
+
+// A synthetic latest record. No value comes from inputs/.
+const RECORD: StatusRecord = { caseId: 910001, caseRecordId: 900101, status: "Quotation", referred: false };
+const DEV = { environment: "dev", accountId: 7 } as const;
+
+describe("buildStatusProposal", () => {
+  it.each(TARGET_STATUSES)("gives one step to %s that validateProposal accepts", (target) => {
+    const p = buildStatusProposal(RECORD, target, DEV);
+    expect(p.change.steps).toEqual([
+      {
+        n: 1,
+        operation: "case.set-status",
+        target: "case 910001, case record 900101",
+        destination: { environment: "dev", base: "https://api.dev.schemeserve.com", accountId: "7" },
+        before: { status: "Quotation" },
+        after: { status: target },
+        checks: [],
+        included: true,
+      },
+    ]);
+    expect(p.environment).toBe("dev");
+    expect(p.accountId).toBe("7");
+    expect(p.action.method).toEqual({ kind: "code" });
+    expect(p.id).toBe(`case-status:900101:${target}`);
+    expect(validateProposal(p)).toEqual([]);
+  });
+
+  it.each(["labs", "beta"] as const)("gives the step on %s with that base", (environment) => {
+    const p = buildStatusProposal(RECORD, "User Saved", { environment, accountId: 7 });
+    expect(p.change.steps[0].destination).toEqual({ environment, base: `https://api.${environment}.schemeserve.com`, accountId: "7" });
+    expect(validateProposal(p)).toEqual([]);
+  });
+
+  it("gives no step on live, because live is read-only", () => {
+    const p = buildStatusProposal(RECORD, "User Saved", { environment: "live", accountId: 7 });
+    expect(p.change.steps).toEqual([]);
+    expect(p.action.issues.map((issue) => issue.id)).toContain("case-status:live");
+    expect(validateProposal(p)).toEqual([]);
+  });
+
+  it("gives the seven status warnings as warn checks, and a shown warning does not block", () => {
+    const p = buildStatusProposal({ ...RECORD, referred: true }, "On Cover", { environment: "beta", accountId: 7 });
+    const checks = p.action.checks ?? [];
+    expect(checks).toHaveLength(7);
+    expect(checks.every((check) => check.level === "warn")).toBe(true);
+    expect(checks.filter((check) => check.state === "failed").map((check) => check.id)).toEqual(["referred-to-on-cover", "emails-are-real"]);
+    expect(validateProposal(p)).toEqual([]);
+  });
+
+  it("gives rule-test-open as not evaluated, because the proposal has no consequences block yet", () => {
+    const p = buildStatusProposal(RECORD, "User Saved", DEV);
+    expect(p.action.checks?.find((check) => check.id === "rule-test-open")?.state).toBe("not evaluated");
+  });
+
+  it("refuses a target that is not a target status, with no step and a blocking issue", () => {
+    for (const target of ["Imminent", "Error", "on cover", "Invited", "Pending (Invited)", ""]) {
+      const p = buildStatusProposal(RECORD, target, DEV);
+      expect(p.change.steps).toEqual([]);
+      const issues = validateProposal(p);
+      expect(issues.map((issue) => issue.id)).toEqual(["case-status:unknown-target"]);
+    }
+  });
+
+  it("takes before from the record's status for each target", () => {
+    for (const status of ["Draft", "On Cover", "Imminent", "More Info"]) {
+      for (const target of TARGET_STATUSES) {
+        expect(buildStatusProposal({ ...RECORD, status }, target, DEV).change.steps[0].before).toEqual({ status });
+      }
+    }
+  });
+
+  it("takes no before value from model text: extra fields from a model reply are ignored", () => {
+    // A model reply can name a status before the change. The builder reads only the record's fields.
+    const fromModel = { kind: "set-status", caseId: 910001, before: "Draft", status: "Draft", target: "User Saved" };
+    const record = { ...fromModel, ...RECORD } as StatusRecord;
+    const p = buildStatusProposal(record, fromModel.target, DEV);
+    expect(p.change.steps[0].before).toEqual({ status: "Quotation" });
+    expect(JSON.stringify(p)).not.toContain('"Draft"');
+  });
+
+  it("gives another proposal id for another target, so Confirm state of one target never applies to another", () => {
+    const ids = TARGET_STATUSES.map((target) => buildStatusProposal(RECORD, target, DEV).id);
+    expect(new Set(ids).size).toBe(TARGET_STATUSES.length);
+  });
+
+  it("does not change the record", () => {
+    const record = Object.freeze({ ...RECORD });
+    buildStatusProposal(record, "Draft", DEV);
+    expect(record).toEqual(RECORD);
+  });
+});

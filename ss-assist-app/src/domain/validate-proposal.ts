@@ -1,8 +1,21 @@
+import { isTargetStatus } from "./case/statuses";
 import { ENVIRONMENTS, isEnvironmentName } from "./environments";
 import type { CheckLevel, CheckState } from "./checks/types";
 import type { Issue, Operation, Proposal, RecordValues } from "./proposal";
 
-const OPERATIONS: ReadonlySet<string> = new Set<Operation>(["create", "update", "delete", "question-set.save", "question-set.publish", "scheme.add-insurer"]);
+const OPERATIONS: ReadonlySet<string> = new Set<Operation>([
+  "create",
+  "update",
+  "delete",
+  "question-set.save",
+  "question-set.publish",
+  "scheme.add-insurer",
+  "case.set-status",
+]);
+
+// "create, update, ..., or case.set-status", for the reason of an unknown operation.
+const OPERATION_NAMES = [...OPERATIONS];
+const OPERATION_WORDS = `${OPERATION_NAMES.slice(0, -1).join(", ")}, or ${OPERATION_NAMES[OPERATION_NAMES.length - 1]}`;
 
 // The id of the issue that a scheme-edit proposal holds for a duplicate change: the request asks for a question that
 // exists. A proposal with this issue must have no steps. Spec: docs/specs/done/slice-2-scheme-edit.md, "Contracts".
@@ -10,7 +23,8 @@ export const DUPLICATE_ISSUE_ID = "scheme-edit:duplicate";
 
 // These operations change an existing record, so the step must hold the record's values before the change.
 // A create makes a new record, so it has no before values. scheme.add-insurer changes the scheme's insurer list.
-const CHANGES_EXISTING: ReadonlySet<string> = new Set<Operation>(["update", "delete", "scheme.add-insurer"]);
+// case.set-status changes the status of a case record.
+const CHANGES_EXISTING: ReadonlySet<string> = new Set<Operation>(["update", "delete", "scheme.add-insurer", "case.set-status"]);
 
 function blocking(id: string, title: string, reason: string): Issue {
   return { id, title, reason, blocking: true };
@@ -32,6 +46,21 @@ function isObjectList(value: unknown): value is Record<string, unknown>[] {
 
 function isString(value: unknown): value is string {
   return typeof value === "string";
+}
+
+// A status step sets one field: the status, as one of the labels that Core accepts.
+function isStatusAfter(after: RecordValues | null): boolean {
+  if (!isObject(after)) return false;
+  const keys = Object.keys(after);
+  return keys.length === 1 && keys[0] === "status" && isString(after.status) && isTargetStatus(after.status);
+}
+
+// A status step holds one field before the change: the status text from the record. The text can be a status that
+// Assist cannot set, such as Imminent.
+function isStatusBefore(before: RecordValues | null): boolean {
+  if (!isObject(before)) return false;
+  const keys = Object.keys(before);
+  return keys.length === 1 && keys[0] === "status" && isString(before.status);
 }
 
 function isStringList(value: unknown): boolean {
@@ -219,7 +248,7 @@ export function validateProposal(p: Proposal): Issue[] {
         blocking(
           `validate:operation:${step.n}`,
           `Step ${step.n} has an unknown operation`,
-          `The operation ${String(step.operation)} is not create, update, delete, question-set.save, or question-set.publish.`,
+          `The operation ${String(step.operation)} is not ${OPERATION_WORDS}.`,
         ),
       );
     } else if (CHANGES_EXISTING.has(step.operation) && !hasValues(step.before)) {
@@ -252,6 +281,28 @@ export function validateProposal(p: Proposal): Issue[] {
           `validate:publish-depends:${step.n}`,
           `Step ${step.n} publishes without a save`,
           "A publish step must depend on a save step in the same proposal.",
+        ),
+      );
+    }
+  }
+
+  // A status step sets one target label. The UI and the write send this label.
+  for (const step of steps) {
+    if (step.operation === "case.set-status" && hasValues(step.before) && !isStatusBefore(step.before)) {
+      add(
+        blocking(
+          `validate:status-before:${step.n}`,
+          `Step ${step.n} has no status before the change`,
+          "A status step must show only the status text from the record before the change.",
+        ),
+      );
+    }
+    if (step.operation === "case.set-status" && !isStatusAfter(step.after)) {
+      add(
+        blocking(
+          `validate:status-after:${step.n}`,
+          `Step ${step.n} sets no known status`,
+          "A status step must set the status to one of the labels that Core accepts.",
         ),
       );
     }

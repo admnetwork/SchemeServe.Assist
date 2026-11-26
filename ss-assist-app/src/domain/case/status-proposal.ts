@@ -1,0 +1,69 @@
+import { runStatusChecks } from "../checks/case/run-status-checks";
+import type { StatusCheckResult } from "../checks/case/types";
+import { ENVIRONMENTS, type EnvironmentName } from "../environments";
+import type { Issue, Proposal, Step } from "../proposal";
+import type { CaseRecordRow } from "./record-list";
+import { isTargetStatus } from "./statuses";
+
+// The status proposal. Spec: docs/specs/doing/slice-4-case-status.md, "Module structure". Plan Task 8.
+// The proposal has one step that sets the status of the latest record of a case.
+// before is the record's status. after is the target label. Neither comes from model text.
+
+// The fields of the latest record that the proposal reads. A CaseRecordRow has them.
+export type StatusRecord = Pick<CaseRecordRow, "caseId" | "caseRecordId" | "status" | "referred">;
+
+// Where the change goes. A SessionIdentity has these fields.
+export type StatusSession = Readonly<{ environment: EnvironmentName; accountId: number }>;
+
+const TEXT = {
+  unknownTargetTitle: "Assist cannot set this status",
+  unknownTargetReason:
+    "Core accepts only Quotation, Cancelled, Declined, Draft, Lapsed, More Info, NTU, On Cover, Pending, and User Saved.",
+  liveTitle: "Live is read-only",
+  liveReason: "Assist does not change a status on live.",
+} as const;
+
+// Build the proposal for one status change. It never changes the record. A target that is not a target status gives
+// no step and a blocking issue. On live the proposal has no step. The seven status warnings show in part 2.
+export function buildStatusProposal(record: StatusRecord, target: string, session: StatusSession): Proposal {
+  const { caseId, caseRecordId, status, referred } = record;
+  const { environment } = session;
+  const accountId = String(session.accountId);
+  const issues: Issue[] = [];
+  let steps: Step[] = [];
+  let checks: StatusCheckResult[] | undefined;
+
+  if (!isTargetStatus(target)) {
+    issues.push({ id: "case-status:unknown-target", title: TEXT.unknownTargetTitle, reason: TEXT.unknownTargetReason, blocking: true });
+  } else {
+    checks = runStatusChecks({ caseRecordId, status, referred, target, environment });
+    if (environment === "live") {
+      issues.push({ id: "case-status:live", title: TEXT.liveTitle, reason: TEXT.liveReason, blocking: false });
+    } else {
+      steps = [
+        {
+          n: 1,
+          operation: "case.set-status",
+          target: `case ${caseId}, case record ${caseRecordId}`,
+          destination: { environment, base: ENVIRONMENTS[environment].base, accountId },
+          before: { status },
+          after: { status: target },
+          checks: [],
+          included: true,
+        },
+      ];
+    }
+  }
+
+  return {
+    // The target is in the id, so the Confirm state of one target never applies to another target.
+    id: isTargetStatus(target) ? `case-status:${caseRecordId}:${target}` : `case-status:${caseRecordId}:unknown-target`,
+    title: isTargetStatus(target) ? `Set case ${caseId} to ${target}` : `Set the status of case ${caseId}`,
+    environment,
+    accountId,
+    context: { sources: [], notRead: [] },
+    action: { method: { kind: "code" }, coverage: [], evidence: [], questions: [], issues, ...(checks ? { checks } : {}) },
+    change: { steps },
+    result: null,
+  };
+}

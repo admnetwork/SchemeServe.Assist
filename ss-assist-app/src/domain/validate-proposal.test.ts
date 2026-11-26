@@ -446,10 +446,41 @@ describe("validateProposal, scheme-edit steps", () => {
     expect(ids(validateProposal(withSteps(steps)))).toEqual(["validate:shape"]);
   });
 
-  it("names the five operations when it refuses an unknown operation", () => {
+  it("names every operation when it refuses an unknown operation", () => {
     const p = withSteps([makeStep({ operation: "replace" as Step["operation"], before: null })]);
     expect(validateProposal(p)[0].reason).toBe(
-      "The operation replace is not create, update, delete, question-set.save, or question-set.publish.",
+      "The operation replace is not create, update, delete, question-set.save, question-set.publish, scheme.add-insurer, or case.set-status.",
     );
+  });
+});
+
+describe("validateProposal, case.set-status steps", () => {
+  const step = (overrides: Partial<Step> = {}): Step =>
+    makeStep({ operation: "case.set-status", target: "case 910001, case record 900101", before: { status: "Quotation" }, after: { status: "User Saved" }, ...overrides });
+
+  it("accepts a step with the record's status before and a target label after", () => {
+    expect(validateProposal(withSteps([step()]))).toEqual([]);
+  });
+
+  it("blocks a step with no before values", () => {
+    expect(ids(validateProposal(withSteps([step({ before: null })])))).toEqual(["validate:before:1"]);
+  });
+
+  it.each([null, {}, { status: "Imminent" }, { status: "on cover" }, { status: 3 }, { status: "Draft", extra: 1 }])(
+    "blocks a step whose after is not one target label: %j",
+    (after) => {
+      expect(ids(validateProposal(withSteps([step({ after: after as Step["after"] })])))).toEqual(["validate:status-after:1"]);
+    },
+  );
+
+  it.each([{ status: 3 }, { status: null }, { state: "Quotation" }, { status: "Quotation", extra: 1 }])(
+    "blocks a step whose before is not one status text: %j",
+    (before) => {
+      expect(ids(validateProposal(withSteps([step({ before: before as Step["before"] })])))).toEqual(["validate:status-before:1"]);
+    },
+  );
+
+  it("accepts a before status that Assist cannot set, because it comes from the record", () => {
+    expect(validateProposal(withSteps([step({ before: { status: "Imminent" } })]))).toEqual([]);
   });
 });
