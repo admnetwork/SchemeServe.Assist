@@ -158,7 +158,7 @@ T8 needs T1, T4, and T7. Its manual check also needs Nic's acceptance of the E1 
 
 #### Task 3: E1 cases for the new operations
 
-**Status:** done, 2026-11-26. An agent session ran E1 at Nic's request: `response_format` with strict on scored 48/48. See [Model Results](../../model-results.md#e1-with-the-slice-2-operations-2026-11-26). E1 has 48 cases: 30 from slice 1 and 18 new (remove 4, update-option 4, infoText 2, quote-type flags 4, lookups 4). `eval/e1/lookups.json` holds 15 synthetic lookups, and the prompt gets a shortlist from `shortlistLookups`. `ONE_CHANGE_SCHEMA` has 12 strict variants, because strict mode allows no optional field. It uses the same keywords and depth as the schema that scored 30 of 30, but it is about 7,400 characters, not 4,400. `summary.json` gives valid, target, and after value for each case group. The default methods leave out `tools:strict-on`. Prompt hash `8260fdd4e159144a971a0a21f3751322e19ebf4ac115ee7cffa49f5779536376`. A review probe found no wrong reply that scores as correct.
+**Status:** done, 2026-11-26. An agent session ran E1 at Nic's request: `response_format` with strict on scored 48/48. See [Model Results](../../model-results.md#e1-with-the-slice-2-operations-2026-11-26). E1 has 48 cases: 30 from slice 1 and 18 new (remove 4, update-option 4, infoText 2, quote-type flags 4, lookups 4). `eval/e1/lookups.json` holds 15 synthetic lookups, and the prompt gets a shortlist from `shortlistLookups`. `ONE_CHANGE_SCHEMA` has 12 strict variants, because strict mode allows no optional field. It uses the same keywords and depth as the schema that scored 30 of 30, but it is about 7,400 characters, not 4,400. `summary.json` gives valid, target, and after value for each case group. The default methods leave out `tools:strict-on`. Prompt hash `8260fdd4e159144a971a0a21f3751322e19ebf4ac115ee7cffa49f5779536376` for the first slice 2 run. After Task 7, E1 sends the production context, with prompt hash `287e4c8529e46bc1d9259d9113735d485225ea2a87473eeef51cea7f930f79b6`. A review probe found no wrong reply that scores as correct.
 
 **Description:** Add cases to `eval/e1/cases.json` for the new operations: 4 for `remove-question`, 4 for `update-option`, and 2 for `infoText`. Extend the scorer rules in `eval/e1/README.md` and `score.ts` for them. Nic then runs E1 with all cases.
 
@@ -198,6 +198,8 @@ T8 needs T1, T4, and T7. Its manual check also needs Nic's acceptance of the E1 
 **Estimated scope:** Small.
 
 #### Task 7: The scheme-edit act task
+
+**Status:** done, 2026-11-26. The fixed prompt is in `src/worker/prompts/one-change.ts`, and E1 imports it. E1 also builds its messages with `curatedContext`, so it measures what production sends: 48/48 with `response_format` strict on, prompt hash `287e4c85…79b6`. The act body is `{ task: "scheme-edit", request, context }`, checked strictly. The reply is `{ change, model, durationMs, issues }`. A JSON object that fails `parseOneChange` gives a blocking issue. A reply that is not JSON, or a finish other than `stop`, gives 502 `bad-reply`, and Task 8 shows retry advice for it. The body limit is 10 MiB for every task, read as a stream. A prompt estimated above the 1,048,576-token window gives 413 `too_large_for_model` with no model call. The E1 act body is 12,486 bytes. Still open: measure the largest dev set that Nic opens.
 
 **Description:** Add `src/domain/change/context.ts` with `curatedContext(set)`. Add the `scheme-edit` task to `src/worker/routes/act.ts`. The route calls GLM 5.3 through the adapter with the prompt in `src/worker/prompts/one-change.ts`, parses the reply with `parseOneChange`, and returns the change, the model id, and the duration. It does not apply the change. The output method is `response_format` with `strict: true`, from the first E1 run.
 
@@ -290,10 +292,35 @@ T8 needs T1, T4, and T7. Its manual check also needs Nic's acceptance of the E1 
 **Files likely touched:** `docs/core-contract-questions.md`, `docs/model-results.md`, `docs/specs/doing/slice-2-scheme-edit.md`.
 **Estimated scope:** Small. Docs only.
 
+### Phase 6: Review the Mono question set editor
+
+#### Task 14: Review the Mono question set editor
+
+**Status:** to do. Nic added this task on 2026-11-26.
+
+**Description:** The Mono repo has a new question set editor, `apps/questionseteditor` in `../SchemeServe.Frontend.Mono`. Assist does not need or want all of its features. But some of its features may be worth borrowing, in particular the question search and the way it edits the insurer of the main risk group, which the experiment struggled with. Read the editor, read only, and write a short report of what Assist should borrow, as design, not code.
+
+Start points:
+- `apps/questionseteditor/src/App/index.tsx` for the question search ("Search for a question..." in the page header).
+- `apps/questionseteditor/src/components/RiskGroupEditor/RiskGroups/EditRiskGroupModal/`, with `GeneralTab`, for the risk group and its insurer.
+- The page list with "Edit pages" and "Edit risk groups", the question rows with form name and control type, the version choice with "Compare", and the "Get quote" action.
+
+**Acceptance criteria:**
+- [ ] A report in `docs/` lists each editor feature that the review looked at, what it does, and a recommendation for Assist: borrow, adapt, or leave out, with the reason.
+- [ ] For the question search, the report says how it matches (text, form name, or both), and whether Assist's question-set tree or its proposals should use the same rule.
+- [ ] For the main risk group insurer, the report says which fields and API calls the editor uses, with file and line in the Mono repo and the matching Core contract in `../SchemeServe.Core`. It says what Assist would need to support it, for example a new operation or a risk-group change in a later slice.
+- [ ] No file in the Mono repo changes. No code is copied. The report describes designs in Assist's own words.
+
+**Verification:** Nic reads the report and decides what goes into a later slice.
+**Dependencies:** None. It can run at any time, and it does not block Tasks 7 to 11.
+**Files likely touched:** a new report in `docs/`, `docs/index.md`.
+**Estimated scope:** Small. Read and write only.
+
 ### Checkpoint: Complete
 
 - [ ] All tests pass and the build is clean.
 - [ ] Spec success criteria 1 to 10 are met.
+- [ ] Task 14 report is written, and Nic has decided what to borrow.
 
 ## Risks and mitigations
 
