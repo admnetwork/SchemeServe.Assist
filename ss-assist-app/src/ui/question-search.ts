@@ -25,7 +25,9 @@ export type PageMatch = {
   whole: boolean;
   // The matching questions by question index, in page order.
   questions: ReadonlyMap<number, ColumnFilter>;
-  // The matching page title, questions, and columns.
+  // The rows that the tree shows as matches. When the title matches, each question and column of the page counts.
+  // Else each matching question counts with each column that it shows, and each matching column counts.
+  // A question that shows only for its matching columns does not count.
   count: number;
 };
 
@@ -37,6 +39,7 @@ function lower(values: readonly (string | null | undefined)[]): Fields {
 
 // Each field that the search reads: the form name, the plain text, the Core control type, and the type label
 // that the tree shows. A column also gives its full "<question>_<column>" name.
+// The label is the text that the tree shows, so a null type matches "No type". This is intentional.
 export function buildQuestionSearchIndex(set: QuestionSet): QuestionSearchIndex {
   const pages = set.questionPages.map((page) => ({
     title: (page.pageTitle ?? "").toLowerCase(),
@@ -69,7 +72,7 @@ export function searchQuestionSet(index: QuestionSearchIndex, text: string): Rea
   const result = new Map<number, PageMatch>();
   index.pages.forEach((page, pageIndex) => {
     const whole = page.title.includes(term);
-    let count = whole ? 1 : 0;
+    let count = 0;
     const questions = new Map<number, ColumnFilter>();
     page.questions.forEach((question, questionIndex) => {
       const own = matches(question.fields, term);
@@ -77,7 +80,8 @@ export function searchQuestionSet(index: QuestionSearchIndex, text: string): Rea
       question.columns.forEach((fields, columnIndex) => {
         if (matches(fields, term)) columns.add(columnIndex);
       });
-      count += (own ? 1 : 0) + columns.size;
+      if (whole || own) count += 1 + question.columns.length;
+      else count += columns.size;
       if (own) questions.set(questionIndex, "all");
       else if (columns.size > 0) questions.set(questionIndex, columns);
     });
@@ -86,8 +90,9 @@ export function searchQuestionSet(index: QuestionSearchIndex, text: string): Rea
   return result;
 }
 
-// The text of the live status under the search box.
+// The text of the count under the search box. A page whose title matches can have no questions,
+// so a count of 0 on a page that shows says so.
 export function matchSummary(matchCount: number, pageCount: number): string {
-  if (matchCount === 0) return "No question matches";
+  if (pageCount === 0) return "No question matches";
   return `${matchCount} ${matchCount === 1 ? "match" : "matches"} on ${pageCount} ${pageCount === 1 ? "page" : "pages"}`;
 }

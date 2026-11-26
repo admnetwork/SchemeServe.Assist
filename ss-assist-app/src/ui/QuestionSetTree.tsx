@@ -1,4 +1,4 @@
-import { memo, useId, useMemo, useState, type KeyboardEvent } from "react";
+import { memo, useDeferredValue, useEffect, useId, useMemo, useState, type KeyboardEvent } from "react";
 import type { Question, QuestionOption, QuestionPage, QuestionSet } from "../domain/question-set/types";
 import { controlTypeLabel } from "./control-type-labels";
 import { plainText } from "./plain-text";
@@ -183,6 +183,8 @@ function anyShown(pages: IndexedPage[], matches: Matches): boolean {
 
 // The search index of each loaded set. The WeakMap builds it once for each set, also when the tree mounts again.
 // It holds scheme configuration in memory only, and it goes when the set goes.
+// The cache key is the set object. A loaded set must not change after it is loaded: a change in place would leave
+// the index out of date. A new set, for example the set that Core returns after a save, is a new object.
 const searchIndexes = new WeakMap<QuestionSet, QuestionSearchIndex>();
 
 function searchIndexFor(set: QuestionSet): QuestionSearchIndex {
@@ -194,6 +196,9 @@ function searchIndexFor(set: QuestionSet): QuestionSearchIndex {
   return index;
 }
 
+// The pause in the typing, in milliseconds, before the live region announces the count.
+const ANNOUNCE_PAUSE_MS = 400;
+
 const SEARCH_TEXT = {
   label: "Search the questions",
   placeholder: "Search form names, question text, types, page titles",
@@ -202,7 +207,14 @@ const SEARCH_TEXT = {
 // The search box of the tree, in the form of the rules view search, artboard R02.
 // The search is view state only. It never changes the set or a proposal, and it calls nothing.
 // Escape clears the search text. When the box is already empty, Escape goes on to the parent.
+// The visible count changes on each keystroke. The live region gets the count only after a pause in the typing,
+// so that a screen reader does not announce each keystroke. The live region stays in the DOM, also when empty.
 function QuestionSearch({ text, onText, summary }: { text: string; onText: (text: string) => void; summary: string }) {
+  const [announced, setAnnounced] = useState("");
+  useEffect(() => {
+    const timer = setTimeout(() => setAnnounced(summary), ANNOUNCE_PAUSE_MS);
+    return () => clearTimeout(timer);
+  }, [text, summary]);
   function clearOnEscape(event: KeyboardEvent<HTMLInputElement>) {
     if (event.key !== "Escape" || text === "") return;
     event.preventDefault();
@@ -228,8 +240,11 @@ function QuestionSearch({ text, onText, summary }: { text: string; onText: (text
           onKeyDown={clearOnEscape}
         />
       </label>
-      <p className="qs-search__status" role="status" aria-live="polite">
+      <p className="qs-search__count" aria-hidden="true">
         {summary}
+      </p>
+      <p className="qs-search__live visually-hidden" role="status" aria-live="polite">
+        {announced}
       </p>
     </div>
   );
@@ -244,7 +259,9 @@ function QuestionSearch({ text, onText, summary }: { text: string; onText: (text
 export const QuestionSetTree = memo(function QuestionSetTree({ set }: { set: QuestionSet }) {
   const { debug } = useDebug();
   const [text, setText] = useState("");
-  const term = text.trim().toLowerCase();
+  // The input shows each keystroke at once. The filter of a large set follows when React has time.
+  const deferredText = useDeferredValue(text);
+  const term = deferredText.trim().toLowerCase();
   // The index builds on the first search of the set, not at open. A keystroke reads the index only.
   const matches = useMemo(() => (term === "" ? null : searchQuestionSet(searchIndexFor(set), term)), [set, term]);
   const indexed = set.questionPages.map((page, index) => ({ page, index }));

@@ -879,13 +879,15 @@
   color: var(--placeholder);
 }
 
-.qs-search__status {
+/* The visible count. It is hidden from screen readers, because .qs-search__live announces it.
+   An empty count takes no space. The live region is a separate element that stays in the DOM. */
+.qs-search__count {
   margin: 0;
   font-size: 11px;
   color: var(--muted);
 }
 
-.qs-search__status:empty {
+.qs-search__count:empty {
   display: none;
 }
 
@@ -906,6 +908,11 @@
   margin: 0;
   padding: 0;
   list-style: none;
+}
+
+/* The flex display would override the hidden attribute of a page list with no match. */
+.qs-tree__pages[hidden] {
+  display: none;
 }
 
 .qs-tree__group {
