@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import answersRaw from "../../../test/fixtures/case/answers.json?raw";
 import { validSet } from "../../../test/question-set-builder";
 import { parseAnswers } from "../rule-test/case";
-import { answerNames, answerRows, searchAnswers } from "./answers";
+import { answerNames, answerRows, searchAnswers, type AnswerNames } from "./answers";
 
 // Slice 4 Task 3: the answers of a case with the question text of the Published set. Synthetic data only.
 
@@ -24,7 +24,7 @@ function byName(name: string) {
 
 describe("answerRows", () => {
   it("gives the question text of a question form name", () => {
-    expect(byName("ShopName")).toEqual({ name: "ShopName", text: "Shop name", value: "Synthetic Corner Shop" });
+    expect(byName("ShopName")).toEqual({ name: "ShopName", text: "Shop name", value: "Synthetic Corner Shop", deleted: false });
   });
 
   it("keeps the <Parent>_<Child>_Row#<n> name of a table cell, and gives the parent text, the row, and the column text", () => {
@@ -32,6 +32,7 @@ describe("answerRows", () => {
       name: "StockItems_Description_Row#0",
       text: "Stock items, row 0, Description",
       value: "Synthetic shelving",
+      deleted: false,
     });
   });
 
@@ -54,6 +55,59 @@ describe("answerRows", () => {
 
   it("keeps the order of the answers", () => {
     expect(rows().map((row) => row.name)).toEqual(answersFixture.map((item) => item.questionName));
+  });
+});
+
+// A table with row 0 kept and row 1 deleted. Core flags a deleted row with "<Parent>_DeletedTableRow_Row#<n>".
+const DELETED_ROW_ANSWERS = [
+  { questionName: "StockItems_Description_Row#0", value: "Synthetic shelving" },
+  { questionName: "StockItems_DeletedTableRow_Row#0", value: "false" },
+  { questionName: "StockItems_Description_Row#1", value: "Synthetic old till" },
+  { questionName: "StockItems_Value_Row#1", value: "900" },
+  { questionName: "StockItems_DeletedTableRow_Row#1", value: "True" },
+  { questionName: "OtherItems_Description_Row#1", value: "Synthetic other" },
+  { questionName: "ShopName", value: "Synthetic Corner Shop" },
+];
+
+describe("answerRows for a deleted table row", () => {
+  function deletedNames(names: AnswerNames | null) {
+    return answerRows(DELETED_ROW_ANSWERS, names)
+      .filter((row) => row.deleted)
+      .map((row) => row.name);
+  }
+
+  it("marks the deleted-row flag and each cell of a row that Core flags as deleted", () => {
+    expect(deletedNames(answerNames(validSet(), plain))).toEqual([
+      "StockItems_Description_Row#1",
+      "StockItems_Value_Row#1",
+      "StockItems_DeletedTableRow_Row#1",
+    ]);
+  });
+
+  it("marks the deleted row when Assist has no question set", () => {
+    expect(deletedNames(null)).toEqual(["StockItems_Description_Row#1", "StockItems_Value_Row#1", "StockItems_DeletedTableRow_Row#1"]);
+  });
+
+  it("matches the flag name and its value without case, as Core does", () => {
+    const rows = answerRows(
+      [
+        { questionName: "stockitems_deletedtablerow_row#2", value: " TRUE " },
+        { questionName: "StockItems_Value_Row#2", value: "10" },
+      ],
+      null,
+    );
+    expect(rows.map((row) => row.deleted)).toEqual([true, true]);
+  });
+
+  it("keeps every row, its order, and the row 0 numbering", () => {
+    const rows = answerRows(DELETED_ROW_ANSWERS, answerNames(validSet(), plain));
+    expect(rows.map((row) => row.name)).toEqual(DELETED_ROW_ANSWERS.map((item) => item.questionName));
+    expect(rows.find((row) => row.name === "StockItems_Description_Row#1")?.text).toBe("Stock items, row 1, Description");
+  });
+
+  it("finds a deleted cell with the search", () => {
+    const rows = answerRows(DELETED_ROW_ANSWERS, null);
+    expect(searchAnswers(rows, "old till").map((row) => row.name)).toEqual(["StockItems_Description_Row#1"]);
   });
 });
 
