@@ -436,7 +436,8 @@ export type ChangeProblem =
   | { kind: "scheme-insurers-not-read" }
   | { kind: "insurer-not-in-account"; insurerName: string }
   | { kind: "account-insurer-name-repeated"; insurerName: string }
-  | { kind: "insurer-already-on-scheme"; insurerName: string };
+  | { kind: "insurer-already-on-scheme"; insurerName: string }
+  | { kind: "insurer-name-on-scheme"; insurerName: string };
 
 // The types whose options a person chooses from. The read turns YesNo and YesNoDropDown into Radio and DropDown
 // (QSA/BLL/QuestionSetSerializerService.cs:589-603), so a read set holds only these two.
@@ -589,12 +590,19 @@ function checkSetInsurer(change: SetInsurer, set: QuestionSet, insurers: Insurer
   return problems;
 }
 
+// True when the loaded scheme list has an insurer with the name, with the match of resolveInsurer.
+function sameNameOnScheme(name: string, schemeInsurers: InsurerList): boolean {
+  const match = resolveInsurer(name, schemeInsurers);
+  return match.ok || match.reason === "repeated";
+}
+
 // The problems of an add of an account insurer to the scheme. Plan: docs/specs/doing/slice-2-scheme-edit-plan.md,
 // Task 25.
 // - The name must name one insurer of the account's loaded list (resolveInsurer). Assist cannot create an insurer.
 //   Core's list holds the insurers of the user's master account that are not deleted (InsurersApi/DAL/InsurersDb.cs:56-57).
 // - The scheme's list must be loaded, because part 3 shows its names before and after, and the insurer must not be on
-//   it. Core adds a scheme insurer with no check for a row that exists (InsurersApi/DAL/SchemeInsurersData.cs:28-36).
+//   it. No other scheme insurer may have the same name, because a later set of the insurer could then not tell the two
+//   apart. Core adds a scheme insurer with no check for a row that exists (InsurersApi/DAL/SchemeInsurersData.cs:28-36).
 // An empty name gives only its own problem.
 function checkAddInsurer(change: AddInsurer, schemeInsurers: InsurerList | undefined, accountInsurers: InsurerList | undefined): ChangeProblem[] {
   const { insurerName } = change;
@@ -608,6 +616,9 @@ function checkAddInsurer(change: AddInsurer, schemeInsurers: InsurerList | undef
   }
   if (schemeInsurers?.status !== "loaded") problems.push({ kind: "scheme-insurers-not-read" });
   else if (match.ok && insurerById(match.insurer.insurerId, schemeInsurers) !== undefined) problems.push({ kind: "insurer-already-on-scheme", insurerName });
+  // A scheme insurer with another id and the same name (one or more): after the add, resolveInsurer would find more than
+  // one insurer with the name, so each later set of that insurer would be blocked as "repeated".
+  else if (match.ok && sameNameOnScheme(match.insurer.name, schemeInsurers)) problems.push({ kind: "insurer-name-on-scheme", insurerName });
   return problems;
 }
 

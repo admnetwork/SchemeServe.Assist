@@ -105,6 +105,8 @@ export function problemText(problem: ApplyProblem): string {
       return `More than one insurer of this account has the name ${shown(problem.insurerName)}. Assist cannot tell which one to add.`;
     case "insurer-already-on-scheme":
       return `The insurer ${shown(problem.insurerName)} is already on this scheme. Assist has nothing to add.`;
+    case "insurer-name-on-scheme":
+      return `This scheme has another insurer with the name ${shown(problem.insurerName)}. After the add, Assist could not tell the two apart.`;
     case "risk-group-other-change":
       return `The change of the risk group ${shown(problem.riskGroup)} changes more than its insurer. Assist does not save it.`;
     case "apply-failed":
