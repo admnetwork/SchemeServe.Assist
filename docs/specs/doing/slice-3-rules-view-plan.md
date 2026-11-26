@@ -149,9 +149,9 @@ T4, T6, and T9 can run in parallel after T3. T10 depends only on Task 4 for word
 **Description:** Add `getEndorsementLibrary` and `getDocumentTemplates` in `src/client/library.ts`. Each reads every page and returns the items with the count that Core reported. A difference is a problem in "Not read", never a silent cut. Read both in `useRules` as sources. Add `missing-manual-twin` and `missing-reference`. `missing-reference` checks endorsement identifiers, document names, insurer ids, and question names. Lookup names stay out, with the reason in the check.
 
 **Acceptance criteria:**
-- [ ] A test walks three pages with a fake `fetch`, and a test with a short count reports the difference.
-- [ ] Each check has a passing, a failing, and a "not run" test, where the source was not read.
-- [ ] `missing-manual-twin` does not run when the library holds no twin pair.
+- [x] A test walks three pages with a fake `fetch`, and a test with a short count reports the difference.
+- [x] Each check has a passing, a failing, and a "not run" test, where the source was not read.
+- [x] `missing-manual-twin` does not run when the library holds no twin pair.
 
 **Verification:** `pnpm test`, `pnpm build`.
 **Dependencies:** Task 6.
@@ -165,7 +165,7 @@ T4, T6, and T9 can run in parallel after T3. T10 depends only on Task 4 for word
 **Acceptance criteria:**
 - [x] `two-document-rules` fails for two switched-on rules at one status, in overlapping scopes, with the same document and recipient kind. It passes when the scopes do not overlap.
 - [x] `insurer-few-rules` fails for an insurer with 12 rules beside two with over 100. It does not run with fewer than two named insurers.
-- [ ] All six checks show in the Warnings tab. Spec success criterion 4.
+- [x] All six checks show in the Warnings tab. Spec success criterion 4.
 
 **Verification:** `pnpm test`, `pnpm build`.
 **Dependencies:** Task 6.
@@ -187,7 +187,7 @@ T4, T6, and T9 can run in parallel after T3. T10 depends only on Task 4 for word
 
 ### Checkpoint: The rules view
 
-- [ ] `pnpm test` and `pnpm build` pass.
+- [x] `pnpm test` and `pnpm build` pass.
 - [ ] Spec success criteria 2, 3, 4, and 6 pass on dev and live.
 - [ ] Nic shows the view to James or Ben. Their notes go here.
 - [ ] Review with Nic before phase 2.
