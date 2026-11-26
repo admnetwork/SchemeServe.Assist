@@ -1,16 +1,18 @@
+import { applyChange, type ApplyProblem } from "../../src/domain/change/apply";
 import {
-  checkOneChange,
   normalizeText,
+  parseChanges,
   parseOneChange,
   QUOTE_TYPE_FLAGS,
-  type ChangeProblem,
   type LoadedLookups,
   type NewOption,
+  type NewPage,
   type NewQuestion,
   type OneChange,
 } from "../../src/domain/change/one-change";
 import { parseControlType } from "../../src/domain/question-set/control-types";
 import type { NameIndex } from "../../src/domain/question-set/names";
+// nameIndex stays in the signatures for the callers. applyChange builds the index of each set that it checks.
 import type { ParseIssue } from "../../src/domain/question-set/parse";
 import type { QuestionSet } from "../../src/domain/question-set/types";
 import type { ModelErrorKind } from "../../src/worker/model";
@@ -18,9 +20,9 @@ import type { ModelErrorKind } from "../../src/worker/model";
 // The E1 scorer. README.md in this folder is the one source of the scoring rules.
 // It never calls a model. It compares each reply with the expected change of its case, and counts the totals.
 
-export type FreeField = "question.formName" | "question.text" | "options.key" | "option.key";
+export type FreeField = "question.formName" | "question.text" | "options.key" | "option.key" | "page.questionPageId";
 
-// One case of cases.json.
+// One case of cases.json. expected is one change, or for a case of the kind "in-order" a list of changes in order.
 export type E1Case = {
   id: string;
   kind: string;
@@ -30,26 +32,30 @@ export type E1Case = {
   accept?: { controlType: string[] };
 };
 
-// The reply of one run for one case: the structured value (ModelReply.value), or the kind of the ModelError.
+// The reply of one run for one case: the structured value (ModelReply.value), or the kind of the ModelError. The value
+// is the reply of the model: an object with a list of changes (CHANGES_SCHEMA).
 export type E1Reply = { value: unknown } | { error: ModelErrorKind };
 
 // The score of one reply. issues and problems hold identifiers and fixed text only.
-// expectedOp is the op of the expected change. The totals group the cases by it.
-// parsed is true when the reply parses with parseOneChange, even when checkOneChange finds problems.
-// opMatches is true when the reply is valid and its op equals the expected op.
+// expectedOp is the op of the first expected change. The totals group the cases by it.
+// parsed is true when the reply parses with parseChanges, even when checkOneChange finds problems.
+// count is true when the reply has as many changes as the case expects.
+// opMatches is true when the reply is valid, the count is correct, and the op of each change equals the expected op.
 export type CaseScore = {
   id: string;
   kind: string;
   expectedOp: OneChange["op"];
   error?: ModelErrorKind;
   parsed: boolean;
+  count: boolean;
   valid: boolean;
   opMatches: boolean;
   target: boolean;
   afterValue: boolean;
   duplicateCheck: boolean;
   issues: ParseIssue[];
-  problems: ChangeProblem[];
+  // The problems of the first change that does not apply. "apply-failed" is a failed internal step of applyChange.
+  problems: ApplyProblem[];
 };
 
 // A count of correct cases, of the cases that the measure applies to. rate is in 0..1, or null when `of` is 0.
@@ -92,7 +98,19 @@ function sameTarget(reply: OneChange, expected: OneChange): boolean {
     case "update-option":
       // The key names the option, so it is part of the target.
       return reply.op === "update-option" && reply.formName === expected.formName && reply.key === expected.key;
+    case "add-page":
+      // The place of the new page. after: null means the start of the set.
+      return reply.op === "add-page" && reply.after === expected.after;
   }
+}
+
+// The fields of a new page: the id exactly unless it is free, the title and the short title as text, and the flags.
+function samePage(reply: NewPage, expected: NewPage, rules: Rules): boolean {
+  if (!rules.free.has("page.questionPageId") && reply.questionPageId !== expected.questionPageId) return false;
+  if (normalizeText(reply.pageTitle) !== normalizeText(expected.pageTitle)) return false;
+  if (normalizeText(reply.stubTitle) !== normalizeText(expected.stubTitle)) return false;
+  // A flag that a page leaves out is true.
+  return QUOTE_TYPE_FLAGS.every((flag) => (reply[flag] ?? true) === (expected[flag] ?? true));
 }
 
 // The control type of the reply is the expected type, or a type in accept. The match ignores case.
@@ -160,38 +178,126 @@ function sameAfterValue(reply: OneChange, expected: OneChange, rules: Rules): bo
     case "duplicate":
       // The op has formName and reason. The README never compares the reason.
       return reply.op === "duplicate" && reply.formName === expected.formName;
+    case "add-page":
+      // As for add-question, the after value does not compare the place.
+      return reply.op === "add-page" && samePage(reply.page, expected.page, rules);
   }
 }
 
-function expectedChange(c: E1Case): OneChange {
-  const parsed = parseOneChange(c.expected);
+function expectedItem(json: unknown): OneChange {
+  const parsed = parseOneChange(json);
   if (!parsed.ok) throw new Error("The expected change of a case does not parse.");
   return parsed.change;
 }
 
+// The expected changes of a case, in order. A case with one expected change gives a list of one.
+function expectedChanges(c: E1Case): OneChange[] {
+  const list = Array.isArray(c.expected) ? c.expected : [c.expected];
+  if (list.length === 0) throw new Error("A case expects no change.");
+  return list.map(expectedItem);
+}
+
+// The reply of the model that holds the expected changes of the case. The tests give it as a correct reply.
+export function expectedReply(c: E1Case): { changes: unknown[] } {
+  return { changes: Array.isArray(c.expected) ? [...c.expected] : [c.expected] };
+}
+
+// The identifiers that earlier changes of the list added: the expected id and the id of the reply, for a free page id
+// or a free form name. A later expected change that names an added page or question is compared through this map.
+type Renames = Map<string, string>;
+
+function rename(id: string, renames: Renames): string {
+  return renames.get(id) ?? id;
+}
+
+// The expected change, with each page id and form name that an earlier change added given as the reply named it.
+function renamed(expected: OneChange, renames: Renames): OneChange {
+  if (renames.size === 0) return expected;
+  switch (expected.op) {
+    case "add-question":
+      return { ...expected, page: rename(expected.page, renames), after: expected.after === null ? null : rename(expected.after, renames) };
+    case "add-page":
+      return { ...expected, after: expected.after === null ? null : rename(expected.after, renames) };
+    default:
+      return { ...expected, formName: rename(expected.formName, renames) };
+  }
+}
+
+// After a change of the list, record the id that the reply gave to a page or a question that the change adds.
+function recordRename(reply: OneChange, expected: OneChange, renames: Renames): void {
+  if (reply.op === "add-page" && expected.op === "add-page") renames.set(expected.page.questionPageId, reply.page.questionPageId);
+  if (reply.op === "add-question" && expected.op === "add-question") renames.set(expected.question.formName, reply.question.formName);
+}
+
+// The problems of the first change of the list that does not apply. Each change is checked on the set after the
+// changes before it, so a change can name a page or a question that an earlier change adds. applyChange runs
+// checkOneChange on that set.
+function listProblems(changes: readonly OneChange[], set: QuestionSet, lookups: LoadedLookups): ApplyProblem[] {
+  let current = set;
+  for (const change of changes) {
+    const applied = applyChange(current, change, lookups);
+    if (!applied.ok) return applied.problems;
+    current = applied.set;
+  }
+  return [];
+}
+
+// The duplicate check of a list. For a case that expects a duplicate: the count is correct, and each change is a
+// duplicate of the expected question where the case expects one, and is not a duplicate elsewhere. For any other
+// case: no change of the reply is a duplicate. For one change, this is the rule of README.md.
+function duplicateCheckOf(changes: readonly OneChange[], expected: readonly OneChange[]): boolean {
+  if (!expected.some((item) => item.op === "duplicate")) return changes.every((change) => change.op !== "duplicate");
+  if (changes.length !== expected.length) return false;
+  return expected.every((item, index) => {
+    const change = changes[index];
+    if (change === undefined) return false;
+    return item.op === "duplicate" ? change.op === "duplicate" && change.formName === item.formName : change.op !== "duplicate";
+  });
+}
+
 // Score one reply against its case. A reply that is an error, or that does not parse, is incorrect on every measure.
 // lookups holds the ids of the E1 lookups (lookupIds of lookups.json), which checkOneChange takes.
-export function scoreCase(c: E1Case, reply: E1Reply, set: QuestionSet, nameIndex: NameIndex, lookups: LoadedLookups): CaseScore {
-  const expected = expectedChange(c);
-  const none = { id: c.id, kind: c.kind, expectedOp: expected.op, parsed: false, valid: false, opMatches: false, target: false, afterValue: false, duplicateCheck: false };
+// A list scores the count first. Then target and after value compare each change with the expected change at the same
+// place, in order. README.md, "A list of changes".
+export function scoreCase(c: E1Case, reply: E1Reply, set: QuestionSet, _nameIndex: NameIndex, lookups: LoadedLookups): CaseScore {
+  const expected = expectedChanges(c);
+  // expectedChanges gives at least one change.
+  const expectedOp = expected[0].op;
+  const none = { id: c.id, kind: c.kind, expectedOp, parsed: false, count: false, valid: false, opMatches: false, target: false, afterValue: false, duplicateCheck: false };
   if ("error" in reply) return { ...none, error: reply.error, issues: [], problems: [] };
-  const parsed = parseOneChange(reply.value);
+  const parsed = parseChanges(reply.value);
   if (!parsed.ok) return { ...none, issues: parsed.issues, problems: [] };
-  const change = parsed.change;
-  const problems = checkOneChange(change, set, nameIndex, lookups);
+  const changes = parsed.changes;
+  const problems = listProblems(changes, set, lookups);
   const valid = problems.length === 0;
+  const count = changes.length === expected.length;
   const rules: Rules = { free: new Set(c.free ?? []), accept: c.accept?.controlType ?? [] };
-  const duplicateCheck = expected.op === "duplicate" ? change.op === "duplicate" && change.formName === expected.formName : change.op !== "duplicate";
+  const renames: Renames = new Map();
+  let ops = count;
+  let target = count;
+  let afterValue = count;
+  if (count) {
+    changes.forEach((change, index) => {
+      const item = expected[index];
+      if (item === undefined) return;
+      const want = renamed(item, renames);
+      ops &&= change.op === want.op;
+      target &&= sameTarget(change, want);
+      afterValue &&= sameAfterValue(change, want, rules);
+      recordRename(change, item, renames);
+    });
+  }
   return {
     id: c.id,
     kind: c.kind,
-    expectedOp: expected.op,
+    expectedOp,
     parsed: true,
+    count,
     valid,
-    opMatches: valid && change.op === expected.op,
-    target: valid && sameTarget(change, expected),
-    afterValue: valid && sameAfterValue(change, expected, rules),
-    duplicateCheck,
+    opMatches: valid && ops,
+    target: valid && target,
+    afterValue: valid && afterValue,
+    duplicateCheck: duplicateCheckOf(changes, expected),
     issues: [],
     problems,
   };

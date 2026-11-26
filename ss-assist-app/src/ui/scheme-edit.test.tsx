@@ -56,7 +56,7 @@ function page(items: unknown[], size = SEARCH_SIZE) {
 }
 
 function editReply(change: OneChange | null, issues: unknown[] = []) {
-  return { change, model: MODEL, durationMs: 1500, issues };
+  return { changes: change === null ? [] : [change], model: MODEL, durationMs: 1500, issues };
 }
 
 // The table key is the route without the query.
@@ -184,7 +184,7 @@ afterEach(() => {
 
 describe("the scheme-edit proposal", () => {
   it("runs the whole path: open a Saved set, load lookups, send a request, get a change, see parts 1 to 3", async () => {
-    const act = workerAct([{ reply: choicesReply(JSON.stringify(UPDATE_REQUIRED)) }]);
+    const act = workerAct([{ reply: choicesReply(JSON.stringify({ changes: [UPDATE_REQUIRED] })) }]);
     const api = await start(routes({ ...SUPER_USER, [ACT_URL]: act.handler }));
     await openScheme();
     expect(api.calls.filter((call) => call.url.startsWith(`${DEV}/datalookups/`))).toHaveLength(1);
@@ -210,10 +210,10 @@ describe("the scheme-edit proposal", () => {
     expect(action.getByText(/"op": "update-question"/)).toBeTruthy();
     expect(action.getByText(/14 checks: 14 passed\./)).toBeTruthy();
 
-    // Part 3: step 1 with its diff row, step 2 with its include control, and a blocked Confirm.
+    // Part 3: step 1 with its diff row, and step 2 with its include control in the Confirm box.
     const change = part("Change");
     const steps = within(change.getByRole("list", { name: "Changes" })).getAllByRole("listitem", { name: /^Step/ });
-    expect(steps).toHaveLength(2);
+    expect(steps).toHaveLength(1);
     const save = within(steps[0]);
     expect(save.getByText("Save the question set")).toBeTruthy();
     expect(save.getByText(`scheme ${SCHEME_ID}, saved question set`).tagName).toBe("CODE");
@@ -221,8 +221,8 @@ describe("the scheme-edit proposal", () => {
     expect(row.getByText("Page1 / ShopName / required").tagName).toBe("CODE");
     expect(row.getAllByRole("cell").map((cell) => cell.textContent)).toEqual(["Page1 / ShopName / required", "true", "false"]);
     expect(save.queryByRole("checkbox")).toBeNull();
-    const publish = within(steps[1]);
-    expect(publish.getByText("Publish the saved set")).toBeTruthy();
+    const publish = within(change.getByRole("group", { name: "Step 2: Publish the saved set" }));
+    expect(publish.getByText("Step 2 of 2: publish")).toBeTruthy();
     expect(publish.getByText(`scheme ${SCHEME_ID}, published question set`).tagName).toBe("CODE");
     expect(publish.getByText("Depends on step 1")).toBeTruthy();
     expect(publish.getByText("Main, Contents")).toBeTruthy();
@@ -326,12 +326,12 @@ describe("the scheme-edit proposal", () => {
     debugOn();
     const title = "Step 1 cannot save: Assist did not read the risk groups";
     expect(part("Action").getByText(title)).toBeTruthy();
-    expect(part("Change").getAllByRole("listitem", { name: /^Step/ })).toHaveLength(2);
+    expect(part("Change").getAllByRole("listitem", { name: /^Step/ })).toHaveLength(1);
     expect(confirmButton().disabled).toBe(true);
     expect(part("Change").getByText(title)).toBeTruthy();
     expect(screen.getByText("Proposal 2 has an issue that blocks sign-off.")).toBeTruthy();
     // An empty list of risk groups shows a word, not a blank cell.
-    const groups = within(part("Change").getByRole("listitem", { name: /^Step 2/ }));
+    const groups = within(part("Change").getByRole("group", { name: "Step 2: Publish the saved set" }));
     expect(groups.getByText("Risk groups after").nextElementSibling?.textContent).toBe("None");
   });
 
@@ -461,6 +461,8 @@ describe("the scheme-edit proposal", () => {
     ["500", () => json(500, { error: "x", message: "x" }), "The Assist server did not return a change."],
     ["a body that is not JSON", () => new Response("not json", { status: 200 }), "The Assist server sent a reply that Assist cannot read."],
     ["a body of the wrong shape", () => json(200, { change: UPDATE_REQUIRED }), "The Assist server sent a reply that Assist cannot read."],
+    ["a reply of one change with no list", () => json(200, { change: UPDATE_REQUIRED, model: MODEL, durationMs: 1, issues: [] }), "The Assist server sent a reply that Assist cannot read."],
+    ["a list with a change that does not parse", () => json(200, { changes: [UPDATE_REQUIRED, { op: "rename-question" }], model: MODEL, durationMs: 1, issues: [] }), "The Assist server sent a reply that Assist cannot read."],
     [
       "a network failure",
       () => {

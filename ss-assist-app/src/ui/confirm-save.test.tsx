@@ -22,14 +22,18 @@ const REQUEST = "Make the shop name optional.";
 const UPDATE_REQUIRED: OneChange = { op: "update-question", formName: "ShopName", field: "required", value: false };
 const SAVED_URL = `${DEV}/questionsets/scheme/${SCHEME_ID}/saved`;
 const SAVE_URL = `${DEV}/questionsets/scheme/${SCHEME_ID}/`;
+const PUBLISH_URL = `${DEV}/questionsets/scheme/${SCHEME_ID}:publish`;
+const PUBLISHED_URL = `${DEV}/questionsets/scheme/${SCHEME_ID}/published`;
+// Step 1 and step 2 after a Confirm with step 2 included.
+const FULL_RUN = [`GET ${SAVED_URL}`, `POST ${SAVE_URL}`, `POST ${PUBLISH_URL}`, `GET ${PUBLISHED_URL}`];
 
 const TEXT = {
   changed: "The saved set changed after the load.",
-  publishNext: "Publish comes in the next task",
   unknown: "Assist did not get a clear answer from SchemeServe. SchemeServe may have saved the set. Load the scheme again to see the saved set.",
   refused: "SchemeServe refused the save. Nothing was saved.",
-  matches: "SchemeServe saved the set. The read-back matches the new set.",
+  // The saved set has a template id, as after a publish. The save response leaves it out: a known change.
   matchesAllowed: "SchemeServe saved the set. The read-back matches the new set. 1 difference is a known change that SchemeServe makes on a save.",
+  matchesTwo: "SchemeServe saved the set. The read-back matches the new set. 2 differences are known changes that SchemeServe makes on a save.",
   differs: "SchemeServe saved the set, but the read-back does not match the new set. Each difference is in the table below.",
   leftOut: "You left out this step.",
   otherOpen: "You opened another scheme or version. Send the request again.",
@@ -39,6 +43,14 @@ const TEXT = {
 } as const;
 
 type QuestionSetJson = { questionPages: { questions: Record<string, unknown>[] }[] } & Record<string, unknown>;
+
+// Core's save response: a saved read just after the file write. It reads the file, so it gives the template id 0,
+// which JSON leaves out (QSA/DAL/QuestionSetsData.cs:126-130, :221, QSA/Models/QuestionSets/QuestionSet.cs:16-17).
+function savedReply(body: unknown): QuestionSetJson {
+  const set = JSON.parse(String(body)) as QuestionSetJson;
+  delete set.questionSetId;
+  return set;
+}
 
 function validSet(): QuestionSetJson {
   return JSON.parse(validRaw) as QuestionSetJson;
@@ -61,22 +73,31 @@ function page(items: unknown[], size = SEARCH_SIZE) {
 }
 
 function editReply(change: OneChange) {
-  return { change, model: MODEL, durationMs: 1500, issues: [] };
+  return { changes: [change], model: MODEL, durationMs: 1500, issues: [] };
 }
 
 // A small SchemeServe double. The saved set is state: a save replaces it, unless a test gives its own handler.
+// Publish writes a new template row with a new id. After it, the saved read gives the published template, because
+// its row is newer than the saved file (QSA/DAL/QuestionSetsData.cs:213-217).
 function server(extra: Record<string, FetchHandler> = {}, base = DEV, environment: "dev" | "live" = "dev") {
-  let saved: unknown = validSet();
+  let saved: Record<string, unknown> = validSet();
+  let published: Record<string, unknown> = validSet();
+  let nextId = 3002;
   const table: Record<string, FetchHandler> = {
     [SESSION_URL]: () => json(200, { environment, accessGroup: "Administrators", userId: 42 }),
     [`${base}/users/self`]: () => json(200, { firstname: "Test", surname: "Person" }),
     [`${base}/schemes/`]: () => json(200, page([scheme()])),
     [`${base}/schemes/${SCHEME_ID}`]: () => json(200, scheme()),
     [`${base}/questionsets/scheme/${SCHEME_ID}/saved`]: (_url, init) => (init.method === "GET" ? json(200, saved) : json(405, {})),
-    [`${base}/questionsets/scheme/${SCHEME_ID}/published`]: () => json(200, validSet()),
+    [`${base}/questionsets/scheme/${SCHEME_ID}/published`]: () => json(200, published),
     [`${base}/questionsets/scheme/${SCHEME_ID}/`]: (_url, init) => {
-      saved = JSON.parse(String(init.body));
+      saved = savedReply(init.body);
       return json(200, saved);
+    },
+    [`${base}/questionsets/scheme/${SCHEME_ID}:publish`]: () => {
+      published = { ...saved, questionSetId: nextId++ };
+      saved = published;
+      return json(200, published);
     },
     [`${base}/datalookups/`]: () => json(200, page([], 100)),
     [ACT_URL]: () => json(200, editReply(UPDATE_REQUIRED)),
@@ -127,8 +148,9 @@ function callsAfter(api: { calls: FetchCall[] }, count: number): string[] {
   return api.calls.slice(count).filter((call) => call.url.startsWith(DEV)).map((call) => `${call.init.method ?? "GET"} ${call.url}`);
 }
 
+// The saves. Publish is step 2, and src/ui/publish.test.tsx tests it.
 function posts(api: { calls: FetchCall[] }): FetchCall[] {
-  return api.calls.filter((call) => call.init.method === "POST" && call.url.startsWith("https://"));
+  return api.calls.filter((call) => call.init.method === "POST" && call.url === SAVE_URL);
 }
 
 async function proposalReady() {
@@ -158,7 +180,7 @@ afterEach(() => {
 });
 
 describe("Confirm and save", () => {
-  it("reads the saved set again, then saves, and sends nothing else", async () => {
+  it("reads the saved set again, then saves, then publishes, and sends nothing else", async () => {
     const api = await start();
     await openScheme();
     await proposalReady();
@@ -167,7 +189,7 @@ describe("Confirm and save", () => {
 
     await confirmAndWait();
 
-    expect(callsAfter(api, before)).toEqual([`GET ${SAVED_URL}`, `POST ${SAVE_URL}`]);
+    expect(callsAfter(api, before)).toEqual(FULL_RUN);
     const sent = JSON.parse(String(posts(api)[0].init.body)) as QuestionSetJson;
     const expected = validSet();
     questionIn(expected, "ShopName").required = false;
@@ -178,17 +200,16 @@ describe("Confirm and save", () => {
     expect(new Headers(posts(api)[0].init.headers).get("authorization")).toMatch(/^Bearer /);
   });
 
-  it("marks step 1 done with the read-back result, and step 2 not run", async () => {
+  it("marks step 1 done with the read-back result, then runs step 2", async () => {
     await start();
     await openScheme();
     await proposalReady();
     await confirmAndWait();
 
     expect(stepResult(1).getByText("done")).toBeTruthy();
-    expect(stepResult(1).getByText(TEXT.matches)).toBeTruthy();
+    expect(stepResult(1).getByText(TEXT.matchesAllowed)).toBeTruthy();
     expect(stepResult(1).getByText("Read-back: matches")).toBeTruthy();
-    expect(stepResult(2).getByText("not run")).toBeTruthy();
-    expect(stepResult(2).getByText(TEXT.publishNext)).toBeTruthy();
+    expect(stepResult(2).getByText("done")).toBeTruthy();
     expect(part("Result").queryByRole("button", { name: "Load again" })).toBeNull();
     // Confirm is gone. The box says Confirmed.
     expect(part("Change").queryByRole("button", { name: /^Confirm/ })).toBeNull();
@@ -199,7 +220,7 @@ describe("Confirm and save", () => {
     const api = await start(
       server({
         [SAVE_URL]: (_url, init) => {
-          const back = JSON.parse(String(init.body)) as QuestionSetJson;
+          const back = savedReply(init.body);
           // Core does not return the question id (read-back allowance).
           delete questionIn(back, "BasicPremiumTotal").questionId;
           return json(200, back);
@@ -210,7 +231,7 @@ describe("Confirm and save", () => {
     await proposalReady();
     await confirmAndWait();
     expect(stepResult(1).getByText("done")).toBeTruthy();
-    expect(stepResult(1).getByText(TEXT.matchesAllowed)).toBeTruthy();
+    expect(stepResult(1).getByText(TEXT.matchesTwo)).toBeTruthy();
     expect(posts(api)).toHaveLength(1);
   });
 
@@ -335,7 +356,7 @@ describe("Confirm and save", () => {
     await start(
       server({
         [SAVE_URL]: (_url, init) => {
-          const back = JSON.parse(String(init.body)) as QuestionSetJson;
+          const back = savedReply(init.body);
           questionIn(back, "ShopName").text = "Business name";
           questionIn(back, "ShopType").text = "Kind of shop";
           return json(200, back);
@@ -372,11 +393,11 @@ describe("Confirm and save", () => {
     });
     await waitFor(() => expect(posts(api)).toHaveLength(1));
     await act(async () => {
-      held.resolve(json(200, JSON.parse(String(posts(api)[0].init.body))));
+      held.resolve(json(200, savedReply(posts(api)[0].init.body)));
     });
     await part("Result").findByRole("list", { name: "Results" });
 
-    expect(callsAfter(api, before)).toEqual([`GET ${SAVED_URL}`, `POST ${SAVE_URL}`]);
+    expect(callsAfter(api, before)).toEqual(FULL_RUN);
   });
 
   it("allows one Confirm run at a time, and blocks a proposal from an older base after the save", async () => {
@@ -400,7 +421,7 @@ describe("Confirm and save", () => {
     act(() => confirmButton().click());
 
     await act(async () => {
-      held.resolve(json(200, JSON.parse(String(posts(api)[0].init.body))));
+      held.resolve(json(200, savedReply(posts(api)[0].init.body)));
     });
     // After the save, proposal 2 starts from an older base. It is blocked before any call.
     await waitFor(() => expect(part("Change").getByText(TEXT.olderBase)).toBeTruthy());
@@ -470,7 +491,7 @@ describe("Confirm and save", () => {
 
     const before = api.calls.length;
     await confirmAndWait();
-    expect(callsAfter(api, before)).toEqual([`GET ${SAVED_URL}`, `POST ${SAVE_URL}`]);
+    expect(callsAfter(api, before)).toEqual(FULL_RUN);
     expect(stepResult(1).getByText("done")).toBeTruthy();
     expect(api.calls.filter((call) => call.url.startsWith(`${DEV}/datalookups/`))).toHaveLength(1);
   });

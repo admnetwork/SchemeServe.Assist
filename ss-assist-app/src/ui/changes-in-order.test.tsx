@@ -1,0 +1,574 @@
+// @vitest-environment jsdom
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import validRaw from "../../test/fixtures/question-sets/valid.json?raw";
+import { deferred, fakeAccessToken, fakeFetch, json, type FetchCall, type FetchHandler } from "../../test/fake-fetch";
+import { SEARCH_SIZE } from "../client/schemes";
+import type { OneChange } from "../domain/change/one-change";
+import { App } from "./App";
+
+// Changes in order. Spec: docs/specs/doing/slice-2-scheme-edit.md, "Add a page, and changes in order".
+// Plan: docs/specs/doing/slice-2-scheme-edit-plan.md, Task 23. All names and values are synthetic.
+// One request gives an ordered list of changes. Assist shows a proposal for the first change. After its Confirm and a
+// save that passes its read-back, Assist applies the next change to the saved set and shows its proposal, with no new
+// model call. Each proposal needs its own Confirm.
+
+const SESSION_URL = "/apps/assist/api/session";
+const ACT_URL = "/apps/assist/api/act";
+const DEV = "https://api.dev.schemeserve.com";
+const LIVE = "https://api.schemeserve.com";
+const MODEL = "@cf/zai-org/glm-5.3";
+const SCHEME_ID = 55;
+const SCHEME_NAME = "Synthetic cargo";
+const REQUEST = "Add a Claims page with a question about recent claims.";
+// The title of the proposal for change 2 of 2.
+const LATER = `${REQUEST} (change 2 of 2)`;
+const SAVED_URL = `${DEV}/questionsets/scheme/${SCHEME_ID}/saved`;
+const SAVE_URL = `${DEV}/questionsets/scheme/${SCHEME_ID}/`;
+const PUBLISH_URL = `${DEV}/questionsets/scheme/${SCHEME_ID}:publish`;
+const PUBLISHED_URL = `${DEV}/questionsets/scheme/${SCHEME_ID}/published`;
+
+const ADD_PAGE: OneChange = {
+  op: "add-page",
+  page: { questionPageId: "PageClaims", pageTitle: "Claims", stubTitle: "Claims", showOnFirstPremiumQuote: true, showOnMtaQuote: true, showOnRenewalQuote: true },
+  after: "Page1",
+};
+const ADD_QUESTION: OneChange = {
+  op: "add-question",
+  page: "PageClaims",
+  after: null,
+  question: {
+    formName: "ClaimsLastFiveYears",
+    controlType: "Radio",
+    text: "Has the client had a claim in the last five years?",
+    required: true,
+    options: [
+      { key: "Yes", value: "Yes" },
+      { key: "No", value: "No" },
+    ],
+    showOnFirstPremiumQuote: true,
+    showOnMtaQuote: true,
+    showOnRenewalQuote: true,
+  },
+};
+const UPDATE_REQUIRED: OneChange = { op: "update-question", formName: "ShopName", field: "required", value: false };
+
+const TEXT = {
+  next: "Assist shows the next change after you confirm this one and the save passes.",
+  last: "Assist made this change from the set that the save of change 1 of 2 returned. This is the last change of your request.",
+  // The saved set has a template id, as after a publish. The save response leaves it out: a known change.
+  matches: "SchemeServe saved the set. The read-back matches the new set. 1 difference is a known change that SchemeServe makes on a save.",
+  failed: "The save of change 1 of 2 failed. Assist did not make a proposal for change 2 of 2.",
+  publishFailed: "The publish of change 1 of 2 failed. Assist did not make a proposal for change 2 of 2.",
+  publishUnknown: "Assist does not know if the publish of change 1 of 2 landed. Assist did not make a proposal for change 2 of 2.",
+  unknown: "Assist does not know if the save of change 1 of 2 landed. Assist did not make a proposal for change 2 of 2.",
+  notRun: "The save of change 1 of 2 did not run. Assist did not make a proposal for change 2 of 2.",
+  otherOpen: "You opened the scheme again, or another scheme or version. Assist did not make a proposal for change 2 of 2.",
+  otherSave: "Another change saved the question set first. Assist did not make a proposal for change 2 of 2.",
+  retired: "Assist does not know if an earlier save landed. Assist did not make a proposal for change 2 of 2.",
+  doesNotApply: "Change 2 of 3 does not apply to the question set. Assist did not make a proposal for change 3 of 3.",
+  live: "Live is read-only. Assist did not make a proposal for change 2 of 2.",
+  noSave: "Change 1 of 2 needs no save, so Assist made a proposal for change 2 of 2 from the same question set.",
+  sameSet: "Assist made this change from the same question set as change 1 of 2. This is the last change of your request.",
+  skipNote: "This change needs no save, so Assist shows the next change now.",
+  dropNote: "Assist does not make a proposal for the later changes. The conversation says why.",
+  firstDoesNotApply: "Change 1 of 2 does not apply to the question set. Assist did not make a proposal for change 2 of 2.",
+  saved: "SchemeServe saved change 1 of 2 (proposal 2), and the read-back matches.",
+} as const;
+
+type QuestionSetJson = { questionPages: { questionPageId: string; questions: Record<string, unknown>[] }[] } & Record<string, unknown>;
+
+// Core's save response: a saved read just after the file write. It reads the file, so it gives the template id 0,
+// which JSON leaves out (QSA/DAL/QuestionSetsData.cs:126-130, :221, QSA/Models/QuestionSets/QuestionSet.cs:16-17).
+function savedReply(body: unknown): QuestionSetJson {
+  const set = JSON.parse(String(body)) as QuestionSetJson;
+  delete set.questionSetId;
+  return set;
+}
+
+function validSet(): QuestionSetJson {
+  return JSON.parse(validRaw) as QuestionSetJson;
+}
+
+function scheme() {
+  return { schemeId: SCHEME_ID, name: SCHEME_NAME, description: "Test only", lcid: 2057, currencyCode: "GBP", masterAccountId: 7 };
+}
+
+function page(items: unknown[], size = SEARCH_SIZE) {
+  return { skip: 0, size, sortBy: null, sortDirection: 0, totalItemCount: items.length, items };
+}
+
+function editReply(changes: OneChange[]) {
+  return { changes, model: MODEL, durationMs: 1500, issues: [] };
+}
+
+// The act route gives each reply in turn, then the last one again.
+function acts(...replies: OneChange[][]): FetchHandler {
+  let index = 0;
+  return () => json(200, editReply(replies[Math.min(index++, replies.length - 1)] ?? []));
+}
+
+// A small SchemeServe double. The saved set is state: a save replaces it, unless a test gives its own handler.
+// Publish writes a new template row with a new id. After it, the saved read gives the published template, because
+// its row is newer than the saved file (QSA/DAL/QuestionSetsData.cs:213-217).
+function server(extra: Record<string, FetchHandler> = {}, base = DEV, environment: "dev" | "live" = "dev") {
+  let saved: Record<string, unknown> = validSet();
+  let published: Record<string, unknown> = validSet();
+  let nextId = 3002;
+  const table: Record<string, FetchHandler> = {
+    [SESSION_URL]: () => json(200, { environment, accessGroup: "Administrators", userId: 42 }),
+    [`${base}/users/self`]: () => json(200, { firstname: "Test", surname: "Person" }),
+    [`${base}/schemes/`]: () => json(200, page([scheme()])),
+    [`${base}/schemes/${SCHEME_ID}`]: () => json(200, scheme()),
+    [`${base}/questionsets/scheme/${SCHEME_ID}/saved`]: (_url, init) => (init.method === "GET" ? json(200, saved) : json(405, {})),
+    [`${base}/questionsets/scheme/${SCHEME_ID}/published`]: () => json(200, published),
+    [`${base}/questionsets/scheme/${SCHEME_ID}/`]: (_url, init) => {
+      saved = savedReply(init.body);
+      return json(200, saved);
+    },
+    [`${base}/questionsets/scheme/${SCHEME_ID}:publish`]: () => {
+      published = { ...saved, questionSetId: nextId++ };
+      saved = published;
+      return json(200, published);
+    },
+    [`${base}/datalookups/`]: () => json(200, page([], 100)),
+    [ACT_URL]: acts([ADD_PAGE, ADD_QUESTION]),
+    ...extra,
+  };
+  return fakeFetch((url, init) => {
+    const parsed = new URL(url, "https://assist.invalid");
+    const key = url.startsWith("/") ? parsed.pathname : parsed.origin + parsed.pathname;
+    const handler = table[key];
+    return handler ? handler(url, init) : json(404, { error: "not_found" });
+  });
+}
+
+async function start(api = server(), hostname = "acme.dev.schemeserve.com") {
+  render(<App fetch={api.fetch} page={{ cookie: `ss_access=${fakeAccessToken()}`, hostname }} />);
+  await screen.findByText("Test Person");
+  await openScheme();
+  return api;
+}
+
+async function openScheme() {
+  fireEvent.click(screen.getByRole("button", { name: "Open or find" }));
+  fireEvent.change(screen.getByLabelText("Scheme name or id"), { target: { value: "Synthetic" } });
+  fireEvent.click(screen.getByRole("button", { name: "Find" }));
+  fireEvent.click(await screen.findByRole("button", { name: `Open ${SCHEME_NAME}, id ${SCHEME_ID}` }));
+  await proposalPanel().findByRole("heading", { name: `Proposal 1: Open ${SCHEME_NAME}` });
+}
+
+function request(text = REQUEST) {
+  fireEvent.change(screen.getByLabelText("Message to Assist"), { target: { value: text } });
+  fireEvent.click(screen.getByRole("button", { name: "Send" }));
+}
+
+async function proposal(n: number, title = REQUEST) {
+  await proposalPanel().findByRole("heading", { name: `Proposal ${n}: ${title}` });
+}
+
+function proposalPanel() {
+  return within(screen.getByRole("region", { name: "Proposal" }));
+}
+
+function part(name: "Action" | "Change" | "Result") {
+  return within(proposalPanel().getByRole("region", { name }));
+}
+
+function confirmButton() {
+  return part("Change").getByRole("button", { name: /^Confirm/ }) as HTMLButtonElement;
+}
+
+async function confirmAndWait() {
+  fireEvent.click(confirmButton());
+  await part("Result").findByRole("list", { name: "Results" });
+}
+
+function stepResult(n: number) {
+  return within(part("Result").getByRole("listitem", { name: new RegExp(`^Step ${n}:`) }));
+}
+
+function messages() {
+  return within(screen.getByRole("log", { name: "Messages" }));
+}
+
+// The saves. Publish is step 2 of each proposal, and publishes() counts it.
+function posts(api: { calls: FetchCall[] }): FetchCall[] {
+  return api.calls.filter((call) => call.init.method === "POST" && call.url === SAVE_URL);
+}
+
+function publishes(api: { calls: FetchCall[] }): FetchCall[] {
+  return api.calls.filter((call) => call.init.method === "POST" && call.url === PUBLISH_URL);
+}
+
+function actCalls(api: { calls: FetchCall[] }): FetchCall[] {
+  return api.calls.filter((call) => call.url === ACT_URL);
+}
+
+function sentSet(call: FetchCall | undefined): QuestionSetJson {
+  return JSON.parse(String(call?.init.body)) as QuestionSetJson;
+}
+
+function pageOf(set: QuestionSetJson, id: string) {
+  return set.questionPages.find((item) => item.questionPageId === id);
+}
+
+beforeEach(() => {
+  localStorage.clear();
+  sessionStorage.clear();
+});
+
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+  localStorage.clear();
+  sessionStorage.clear();
+});
+
+describe("changes in order", () => {
+  it("gives proposal 1 for the page, then after Confirm and the save, proposal 2 for the question on the new page, which saves after its own Confirm", async () => {
+    const api = await start();
+    request();
+    await proposal(2);
+    expect(part("Action").getByText("Change 1 of 2")).toBeTruthy();
+    expect(part("Action").getByText(TEXT.next)).toBeTruthy();
+    expect(confirmButton().disabled).toBe(false);
+
+    fireEvent.click(confirmButton());
+    // The first save holds the new page and no question on it.
+    // Proposal 2 comes with no typing and no new model call. The panel shows it.
+    await proposal(3, LATER);
+    expect(posts(api)).toHaveLength(1);
+    expect(pageOf(sentSet(posts(api)[0]), "PageClaims")?.questions).toEqual([]);
+    expect(actCalls(api)).toHaveLength(1);
+    expect(part("Action").getByText("Change 2 of 2")).toBeTruthy();
+    expect(part("Action").getByText(TEXT.last)).toBeTruthy();
+    expect(messages().getByText(TEXT.saved)).toBeTruthy();
+    expect(messages().getByText("Proposal 3 is ready.")).toBeTruthy();
+    // Proposal 2 needs its own Confirm. Nothing saves before it.
+    expect(posts(api)).toHaveLength(1);
+    expect(confirmButton().disabled).toBe(false);
+
+    // Proposal 1 keeps its result.
+    fireEvent.click(screen.getByRole("button", { name: "Proposal 2: 1 change" }));
+    await proposal(2);
+    expect(stepResult(1).getByText("done")).toBeTruthy();
+    expect(stepResult(1).getByText(TEXT.matches)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Proposal 3: 1 change" }));
+    await proposal(3, LATER);
+
+    const before = api.calls.length;
+    await confirmAndWait();
+    // The saved set changed with the publish of proposal 2. The check of the saved set still passes, because the base
+    // is the published set that Assist read back.
+    expect(api.calls.slice(before).filter((call) => call.url.startsWith(DEV)).map((call) => `${call.init.method ?? "GET"} ${call.url}`)).toEqual([
+      `GET ${SAVED_URL}`,
+      `POST ${SAVE_URL}`,
+      `POST ${PUBLISH_URL}`,
+      `GET ${PUBLISHED_URL}`,
+    ]);
+    expect(stepResult(1).getByText("done")).toBeTruthy();
+    expect(stepResult(2).getByText("done")).toBeTruthy();
+    const second = sentSet(posts(api)[1]);
+    expect(pageOf(second, "PageClaims")?.questions.map((question) => question.formName)).toEqual(["ClaimsLastFiveYears"]);
+    expect(posts(api)).toHaveLength(2);
+    expect(actCalls(api)).toHaveLength(1);
+  });
+
+  it("shows no order note for a reply with one change", async () => {
+    await start(server({ [ACT_URL]: acts([UPDATE_REQUIRED]) }));
+    request("Make the shop name optional.");
+    await proposal(2, "Make the shop name optional.");
+    expect(part("Action").queryByText(/^Change 1 of/)).toBeNull();
+  });
+
+  it("never saves the later change for a typed yes", async () => {
+    const api = await start(server({ [ACT_URL]: acts([ADD_PAGE, ADD_QUESTION], [UPDATE_REQUIRED]) }));
+    request();
+    await proposal(2);
+    fireEvent.click(confirmButton());
+    await proposal(3, LATER);
+    expect(posts(api)).toHaveLength(1);
+
+    request("yes");
+    await proposal(4, "yes");
+    // The typed yes is a new request. It saves nothing.
+    expect(posts(api)).toHaveLength(1);
+  });
+
+  it("drops the later change when the save of the first change fails, and says why", async () => {
+    const api = await start(server({ [SAVE_URL]: () => json(400, { title: "One or more validation errors occurred.", errors: { Page: ["Refused."] } }) }));
+    request();
+    await proposal(2);
+    await confirmAndWait();
+    expect(stepResult(1).getByText("failed")).toBeTruthy();
+    expect(await messages().findByText(TEXT.failed)).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: `Proposal 3: ${LATER}` })).toBeNull();
+    expect(posts(api)).toHaveLength(1);
+    expect(actCalls(api)).toHaveLength(1);
+  });
+
+  it("drops the later change when the read-back does not match", async () => {
+    const api = await start(
+      server({
+        [SAVE_URL]: (_url, init) => {
+          const back = savedReply(init.body);
+          back.questionPages = back.questionPages.filter((item) => item.questionPageId !== "PageClaims");
+          return json(200, back);
+        },
+      }),
+    );
+    request();
+    await proposal(2);
+    await confirmAndWait();
+    expect(stepResult(1).getByText("failed")).toBeTruthy();
+    expect(await messages().findByText(TEXT.failed)).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: `Proposal 3: ${LATER}` })).toBeNull();
+    expect(posts(api)).toHaveLength(1);
+  });
+
+  it("drops the later change when the outcome of the first save is unknown", async () => {
+    const api = await start(server({ [SAVE_URL]: () => json(500, {}) }));
+    request();
+    await proposal(2);
+    await confirmAndWait();
+    expect(stepResult(1).getByText("outcome unknown")).toBeTruthy();
+    expect(await messages().findByText(TEXT.unknown)).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: `Proposal 3: ${LATER}` })).toBeNull();
+    expect(posts(api)).toHaveLength(1);
+  });
+
+  it("drops the later change when the first save does not run because the saved set changed", async () => {
+    let reads = 0;
+    const api = await start(
+      server({
+        [SAVED_URL]: () => {
+          reads += 1;
+          const set = validSet();
+          if (reads > 1) (set.questionPages[0]?.questions[0] ?? {}).text = "Trading name";
+          return json(200, set);
+        },
+      }),
+    );
+    request();
+    await proposal(2);
+    await confirmAndWait();
+    expect(stepResult(1).getByText("not run")).toBeTruthy();
+    expect(await messages().findByText(TEXT.notRun)).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: `Proposal 3: ${LATER}` })).toBeNull();
+    expect(posts(api)).toEqual([]);
+  });
+
+  it("drops the later change when the person opens another version, and says why", async () => {
+    const api = await start();
+    request();
+    await proposal(2);
+    fireEvent.click(within(screen.getByRole("group", { name: "Open scheme" })).getByRole("button", { name: "Published" }));
+    await proposalPanel().findByRole("heading", { name: `Proposal 3: Open ${SCHEME_NAME}` });
+    expect(await messages().findByText(TEXT.otherOpen)).toBeTruthy();
+    expect(posts(api)).toEqual([]);
+  });
+
+  it("drops the later change when another proposal saves the question set first", async () => {
+    const other = "Make the shop name optional.";
+    const api = await start(server({ [ACT_URL]: acts([ADD_PAGE, ADD_QUESTION], [UPDATE_REQUIRED]) }));
+    request();
+    await proposal(2);
+    request(other);
+    await proposal(3, other);
+    await confirmAndWait();
+    expect(stepResult(1).getByText("done")).toBeTruthy();
+    expect(await messages().findByText(TEXT.otherSave)).toBeTruthy();
+    expect(posts(api)).toHaveLength(1);
+    // Proposal 2 starts from the earlier load, so its Confirm is blocked.
+    fireEvent.click(screen.getByRole("button", { name: "Proposal 2: 1 change" }));
+    await proposal(2);
+    expect(confirmButton().disabled).toBe(true);
+  });
+
+  it("drops the later change when another save of the same load has an unknown outcome", async () => {
+    const other = "Make the shop name optional.";
+    const api = await start(server({ [ACT_URL]: acts([ADD_PAGE, ADD_QUESTION], [UPDATE_REQUIRED]), [SAVE_URL]: () => json(500, {}) }));
+    request();
+    await proposal(2);
+    request(other);
+    await proposal(3, other);
+    await confirmAndWait();
+    expect(stepResult(1).getByText("outcome unknown")).toBeTruthy();
+    expect(await messages().findByText(TEXT.retired)).toBeTruthy();
+    expect(posts(api)).toHaveLength(1);
+  });
+
+  it("shows a later change that no longer applies with the reason and no steps, and drops the rest", async () => {
+    const onMissingPage: OneChange = { ...ADD_QUESTION, page: "PageMissing" } as OneChange;
+    const third: OneChange = { op: "add-option", formName: "ClaimsLastFiveYears", option: { key: "Unsure", value: "Not sure" } };
+    const api = await start(server({ [ACT_URL]: acts([ADD_PAGE, onMissingPage, third]) }));
+    request();
+    await proposal(2);
+    expect(part("Action").getByText("Change 1 of 3")).toBeTruthy();
+    fireEvent.click(confirmButton());
+    await proposal(3, `${REQUEST} (change 2 of 3)`);
+    expect(part("Action").getByText("Change 2 of 3")).toBeTruthy();
+    expect(part("Action").getByText("Assist cannot apply the change")).toBeTruthy();
+    expect(part("Change").getByText("No changes.")).toBeTruthy();
+    expect(part("Change").queryByRole("button", { name: /^Confirm/ })?.hasAttribute("disabled") ?? true).toBe(true);
+    expect(await messages().findByText(TEXT.doesNotApply)).toBeTruthy();
+    await act(async () => {});
+    expect(screen.queryByRole("heading", { name: `Proposal 4: ${REQUEST} (change 3 of 3)` })).toBeNull();
+    expect(posts(api)).toHaveLength(1);
+    expect(actCalls(api)).toHaveLength(1);
+  });
+
+  it("drops the later changes when the first change does not apply", async () => {
+    const onMissingPage: OneChange = { ...ADD_QUESTION, page: "PageMissing" } as OneChange;
+    const api = await start(server({ [ACT_URL]: acts([onMissingPage, ADD_PAGE]) }));
+    request();
+    await proposal(2);
+    expect(part("Action").getByText("Assist cannot apply the change")).toBeTruthy();
+    expect(await messages().findByText(TEXT.firstDoesNotApply)).toBeTruthy();
+    await waitFor(() => expect(posts(api)).toEqual([]));
+  });
+  // Review finding 1: the open base changes while the save of change 1 is still going.
+  it("says that the save passed and that the person opened another version, when the open comes during the save", async () => {
+    const held = deferred<Response>();
+    let body = "";
+    const api = await start(
+      server({
+        [SAVE_URL]: (_url, init) => {
+          body = String(init.body);
+          return held.promise;
+        },
+        // The publish of the saved set passes, so only the open changes what Assist does next.
+        [PUBLISH_URL]: () => json(200, { ...savedReply(body), questionSetId: 3002 }),
+        [PUBLISHED_URL]: () => json(200, { ...savedReply(body), questionSetId: 3002 }),
+      }),
+    );
+    request();
+    await proposal(2);
+    fireEvent.click(confirmButton());
+    await waitFor(() => expect(posts(api)).toHaveLength(1));
+    fireEvent.click(within(screen.getByRole("group", { name: "Open scheme" })).getByRole("button", { name: "Published" }));
+    await proposalPanel().findByRole("heading", { name: `Proposal 3: Open ${SCHEME_NAME}` });
+    await act(async () => held.resolve(json(200, savedReply(body))));
+    expect(await messages().findByText(TEXT.otherOpen)).toBeTruthy();
+    expect(messages().getByText(TEXT.saved)).toBeTruthy();
+    expect(messages().queryByText(TEXT.otherSave)).toBeNull();
+    expect(posts(api)).toHaveLength(1);
+    expect(screen.queryByRole("heading", { name: /change 2 of 2/ })).toBeNull();
+  });
+
+  it("drops the later change on live, where the session is read-only, and says why", async () => {
+    const api = await start(server({}, LIVE, "live"), "acme.schemeserve.com");
+    request();
+    await proposal(2);
+    expect(await messages().findByText(TEXT.live)).toBeTruthy();
+    // The note of change 1 matches the conversation: no proposal follows.
+    expect(part("Action").getByText(TEXT.dropNote)).toBeTruthy();
+    expect(part("Action").queryByText(TEXT.next)).toBeNull();
+    expect(api.calls.filter((call) => call.url.startsWith(`${LIVE}/`)).every((call) => call.init.method === "GET")).toBe(true);
+  });
+
+  it("gives one save and one proposal for change 2 after a double click on Confirm", async () => {
+    const api = await start();
+    request();
+    await proposal(2);
+    const button = confirmButton();
+    fireEvent.click(button);
+    fireEvent.click(button);
+    await proposal(3, LATER);
+    await act(async () => {});
+    expect(posts(api)).toHaveLength(1);
+    expect(messages().getAllByText("Proposal 3 is ready.")).toHaveLength(1);
+    expect(messages().queryByText("Proposal 4 is ready.")).toBeNull();
+  });
+
+  // Task 10: the next proposal waits for step 2 to end, whatever its result, so that two writes never overlap.
+  it("shows the next change only after the publish of step 2 ends", async () => {
+    const held = deferred<Response>();
+    let published: unknown;
+    const api = await start(
+      server({
+        [PUBLISH_URL]: () => held.promise,
+        [PUBLISHED_URL]: () => json(200, published),
+      }),
+    );
+    request();
+    await proposal(2);
+    fireEvent.click(confirmButton());
+    await waitFor(() => expect(publishes(api)).toHaveLength(1));
+    await act(async () => {});
+
+    // The save passed, but the publish has no answer yet. No later proposal shows, and nothing says that it is ready.
+    expect(posts(api)).toHaveLength(1);
+    expect(screen.queryByRole("heading", { name: /change 2 of 2/ })).toBeNull();
+    expect(messages().queryByText("Proposal 3 is ready.")).toBeNull();
+    expect(messages().queryByText(TEXT.saved)).toBeNull();
+
+    published = { ...sentSet(posts(api)[0]), questionSetId: 3002 };
+    await act(async () => held.resolve(json(200, published)));
+    await proposal(3, LATER);
+    expect(messages().getByText("Proposal 3 is ready.")).toBeTruthy();
+    expect(publishes(api)).toHaveLength(1);
+    fireEvent.click(screen.getByRole("button", { name: "Proposal 2: 1 change" }));
+    await proposal(2);
+    expect(stepResult(2).getByText("done")).toBeTruthy();
+  });
+
+  // Review finding O4: after an included publish that is not "done", the next save would stop at the check of the saved
+  // set, so the later changes do not run.
+  it.each<[string, Record<string, FetchHandler>, string, string]>([
+    ["an unknown outcome", { [PUBLISH_URL]: () => json(500, {}) }, "outcome unknown", TEXT.publishUnknown],
+    [
+      "a read-back that does not match",
+      { [PUBLISHED_URL]: () => json(200, { ...validSet(), questionSetId: 3002 }) },
+      "failed",
+      TEXT.publishFailed,
+    ],
+  ])("says that the save passed, then drops the later change, after a publish with %s", async (_name, extra, state, reason) => {
+    const api = await start(server(extra));
+    request();
+    await proposal(2);
+    await confirmAndWait();
+    expect(stepResult(2).getByText(state)).toBeTruthy();
+    expect(await messages().findByText(reason)).toBeTruthy();
+    expect(messages().getByText(TEXT.saved)).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: /change 2 of 2/ })).toBeNull();
+    expect(messages().queryByText("Proposal 3 is ready.")).toBeNull();
+    expect(publishes(api)).toHaveLength(1);
+    expect(posts(api)).toHaveLength(1);
+  });
+
+  it("shows the next change when the person left out step 2", async () => {
+    const api = await start();
+    request();
+    await proposal(2);
+    fireEvent.click(part("Change").getByRole("checkbox", { name: "Include step 2" }));
+    fireEvent.click(confirmButton());
+    await proposal(3, LATER);
+    expect(messages().getByText(TEXT.saved)).toBeTruthy();
+    expect(publishes(api)).toEqual([]);
+  });
+
+  // Review finding 3: a change that needs no save leaves the saved set as the open base.
+  it("after a change that needs no save, shows the next change at once on the same set, and says so", async () => {
+    const duplicate: OneChange = { op: "duplicate", formName: "ShopName", reason: "The set asks for the shop name." };
+    const api = await start(server({ [ACT_URL]: acts([duplicate, UPDATE_REQUIRED]) }));
+    request();
+    await proposal(3, LATER);
+    expect(messages().getByText(TEXT.noSave)).toBeTruthy();
+    expect(part("Action").getByText("Change 2 of 2")).toBeTruthy();
+    expect(part("Action").getByText(TEXT.sameSet)).toBeTruthy();
+    expect(posts(api)).toEqual([]);
+    expect(actCalls(api)).toHaveLength(1);
+    expect(confirmButton().disabled).toBe(false);
+    await confirmAndWait();
+    expect(stepResult(1).getByText("done")).toBeTruthy();
+    expect(posts(api)).toHaveLength(1);
+
+    // The note of change 1 says that the next change shows now, as it did.
+    fireEvent.click(screen.getByRole("button", { name: /^Proposal 2:/ }));
+    await proposal(2);
+    expect(part("Action").getByText(TEXT.skipNote)).toBeTruthy();
+    expect(part("Action").queryByText(TEXT.next)).toBeNull();
+  });
+});

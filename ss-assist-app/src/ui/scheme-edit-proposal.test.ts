@@ -8,7 +8,7 @@ import type { QuestionSet } from "../domain/question-set/types";
 import { DUPLICATE_ISSUE_ID, validateProposal } from "../domain/validate-proposal";
 import type { DiffEntry } from "../domain/change/diff";
 import { problemText } from "./change-problems";
-import { buildSchemeEditProposal, diffValues, PUBLISH_COMMENT, type EditBase, type SchemeEditReply } from "./scheme-edit-proposal";
+import { buildSchemeEditProposal, diffValues, PUBLISH_COMMENT, type ChangeReply, type EditBase } from "./scheme-edit-proposal";
 
 // The proposal of a scheme edit, built in the browser from the base set and the change in the act reply.
 // Spec: docs/specs/doing/slice-2-scheme-edit.md, "The loop" and "Contracts". All names and values are synthetic.
@@ -46,7 +46,7 @@ function base(overrides: Partial<EditBase> = {}): EditBase {
   };
 }
 
-function reply(change: OneChange | null, overrides: Partial<SchemeEditReply> = {}): SchemeEditReply {
+function reply(change: OneChange | null, overrides: Partial<ChangeReply> = {}): ChangeReply {
   return {
     change,
     model: MODEL,
@@ -382,6 +382,66 @@ describe("buildSchemeEditProposal", () => {
     ]);
   });
 
+  // Plan: docs/specs/doing/slice-2-scheme-edit-plan.md, Task 23.
+  it("adds a note that is not blocking with the place of the change in the order, when the request gave more than one", () => {
+    const editBase = base();
+    const request = "Change the shop questions.";
+    const input = {
+      id: "scheme-edit-1",
+      identity: { environment: "dev" as const, accountId: 7 },
+      request,
+      base: editBase,
+      context: curatedContext(editBase.set, editBase.lookups ?? [], request),
+      reply: reply(UPDATE_REQUIRED),
+    };
+    const first = buildSchemeEditProposal({ ...input, order: { n: 1, of: 2 } }).proposal;
+    expect(first.action.issues).toContainEqual({
+      id: "scheme-edit:order",
+      title: "Change 1 of 2",
+      reason: "Assist shows the next change after you confirm this one and the save passes.",
+      blocking: false,
+    });
+    expect(validateProposal(first)).toEqual([]);
+    expect(first.change.steps).toHaveLength(2);
+    expect(issueIds(buildSchemeEditProposal(input).proposal)).not.toContain("scheme-edit:order");
+    expect(issueIds(buildSchemeEditProposal({ ...input, order: { n: 1, of: 1 } }).proposal)).not.toContain("scheme-edit:order");
+  });
+
+  it("keeps the order note on a later change that does not apply, beside the reason", () => {
+    const editBase = base();
+    const request = "Change the shop questions.";
+    const missing: OneChange = { op: "remove-question", formName: "NoSuchQuestion" };
+    const { proposal } = buildSchemeEditProposal({
+      id: "scheme-edit-2",
+      identity: { environment: "dev", accountId: 7 },
+      request,
+      base: editBase,
+      context: curatedContext(editBase.set, editBase.lookups ?? [], request),
+      reply: reply(missing),
+      order: { n: 2, of: 2 },
+    });
+    expect(proposal.change.steps).toEqual([]);
+    expect(issueIds(proposal)).toEqual(["apply:1:question-not-found", "scheme-edit:order"]);
+  });
+
+  // Review finding 5: a later proposal names its place in the order.
+  it("adds the place in the order to the title of a later proposal, and keeps the title within 80 characters", () => {
+    const editBase = base();
+    const input = (request: string) => ({
+      id: "scheme-edit-3",
+      identity: { environment: "dev" as const, accountId: 7 },
+      request,
+      base: editBase,
+      context: curatedContext(editBase.set, editBase.lookups ?? [], request),
+      reply: reply(UPDATE_REQUIRED),
+    });
+    expect(buildSchemeEditProposal({ ...input("Change the shop questions."), order: { n: 1, of: 2 } }).proposal.title).toBe("Change the shop questions.");
+    expect(buildSchemeEditProposal({ ...input("Change the shop questions."), order: { n: 2, of: 2 } }).proposal.title).toBe("Change the shop questions. (change 2 of 2)");
+    const long = buildSchemeEditProposal({ ...input("x".repeat(100)), order: { n: 2, of: 3 } }).proposal.title;
+    expect(long.length).toBe(80);
+    expect(long.endsWith("… (change 2 of 3)")).toBe(true);
+  });
+
   it("names the proposal after the first line of the request", () => {
     expect(build(UPDATE_REQUIRED, { request: "Make the shop name optional\nThanks" }).proposal.title).toBe("Make the shop name optional");
   });
@@ -411,5 +471,15 @@ describe("problemText", () => {
     const long = "A".repeat(100);
     expect(problemText({ kind: "question-not-found", formName: long })).toBe(`The question set has no question with the form name ${"A".repeat(80)}….`);
     expect(problemText({ kind: "question-not-found", formName: "A".repeat(80) })).toBe(`The question set has no question with the form name ${"A".repeat(80)}.`);
+  });
+
+  it("gives a reason for each problem of add-page, with the page ids only", () => {
+    expect(problemText({ kind: "page-id-exists", page: "Page1" })).toBe("The question set has a page with the id Page1.");
+    expect(problemText({ kind: "page-id-has-whitespace", page: "Page 2" })).toBe("The page id Page 2 has white space. Assist does not add a page id with white space.");
+    expect(problemText({ kind: "page-id-reserved", page: "PageCalculation" })).toBe("SchemeServe keeps the page id PageCalculation for its own page. Assist does not add it.");
+    expect(problemText({ kind: "after-page-not-found", after: "PageMissing" })).toBe("The question set has no page with the id PageMissing.");
+    expect(problemText({ kind: "page-after-post-quote", page: "PageClaims", after: "PageUnderwriting" })).toBe(
+      "Assist cannot add the page PageClaims after PageUnderwriting, because a page that shows after the quote comes before that place. A new page goes before the pages that show after the quote.",
+    );
   });
 });

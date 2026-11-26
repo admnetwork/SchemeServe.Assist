@@ -5,9 +5,9 @@ import { shortlistLookups, type DataLookup } from "./lookups";
 // Spec: docs/specs/doing/slice-2-scheme-edit.md, "Decisions for this slice" (context sent to the Worker) and
 // "Lookup questions (decided)", point 2.
 //
-// It holds page ids and titles, and for each question only the fields below. It holds no risk group, modifier,
-// trigger, validator, rate, or other field of the set. For the lookups, it holds the shortlist for the request, with
-// ids and names only, and the counts for part 1. The browser builds it. The Worker reads it with readCuratedContext.
+// It holds page ids, titles, and post-quote marks, and for each question only the fields below. It holds no risk
+// group, modifier, trigger, validator, rate, or other field of the set. For the lookups, it holds the shortlist for
+// the request, with ids and names only, and the counts for part 1. The browser builds it. The Worker reads it with readCuratedContext.
 // Each field is always present. A text that the set does not hold is null.
 
 export type ContextOption = { key: string | null; value: string | null };
@@ -26,7 +26,9 @@ export type ContextQuestion = {
   options: ContextOption[];
 };
 
-export type ContextPage = { id: string | null; title: string | null; questions: ContextQuestion[] };
+// postQuote marks a page that shows after the quote. The model needs it to place a new page before those pages
+// (QSA/BLL/QuestionSetSerializerService.cs:135-138, :1407-1414).
+export type ContextPage = { id: string | null; title: string | null; postQuote: boolean; questions: ContextQuestion[] };
 
 // One data lookup as the model sees it. id is the text that fileLookup takes.
 export type ContextLookup = { id: string; name: string };
@@ -49,6 +51,7 @@ export function curatedContext(set: QuestionSet, lookups: readonly DataLookup[],
     pages: set.questionPages.map((page) => ({
       id: page.questionPageId,
       title: page.pageTitle,
+      postQuote: page.isPostQuote,
       questions: page.questions.map((question) => ({
         formName: question.formName,
         controlType: question.controlType,
@@ -118,7 +121,7 @@ function count(value: unknown, at: string): number {
 }
 
 const CONTEXT_KEYS = ["pages", "lookups"] as const;
-const PAGE_KEYS = ["id", "title", "questions"] as const;
+const PAGE_KEYS = ["id", "title", "postQuote", "questions"] as const;
 const QUESTION_KEYS = [
   "formName",
   "controlType",
@@ -161,6 +164,7 @@ function readPage(value: unknown, at: string): ContextPage {
   return {
     id: textOrNull(fields.id, `${at} id`),
     title: textOrNull(fields.title, `${at} title`),
+    postQuote: flag(fields.postQuote, `${at} postQuote`),
     questions: list(fields.questions, `${at} questions`).map((question, index) => readQuestion(question, `${at} question ${index + 1}`)),
   };
 }

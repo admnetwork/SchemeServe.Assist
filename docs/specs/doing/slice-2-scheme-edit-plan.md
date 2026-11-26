@@ -264,6 +264,8 @@ T8 needs T1, T4, and T7. Its manual check also needs Nic's acceptance of the E1 
 
 #### Task 22: Add a page
 
+**Status:** done, 2026-11-26. `add-page` takes `questionPageId`, `pageTitle`, `stubTitle`, the three quote-type flags, and `after`. `checkOneChange` refuses an id that exists, an id with white space, `PageCalculation` and `PageUnderwriting`, a missing `after` page, and a place at or after a post-quote page. A new page with no questions saves, reads back, and publishes in Core, and the read-back needs no allowance. The curated context marks each page `postQuote`. E1 scored 52/52 with prompt hash `2e93b263…9bdc`. For later: add a post-quote page and an "at the end" case to E1, and decide whether a request for a post-quote page gets a blocking issue.
+
 **Description:** Nic's request of 2026-11-26. Add the operation `add-page` to the one-change shape, the strict schema, `checkOneChange`, `applyChange`, `diffSets`, and `compareReadBack`. Read Core first for the page fields that a save needs and for Core's page defaults (`QuestionPage.cs`, and the serializer save and read of a page), with file and line. Extend E1 with cases for it, and run E1 again.
 
 **Acceptance criteria:**
@@ -275,6 +277,8 @@ T8 needs T1, T4, and T7. Its manual check also needs Nic's acceptance of the E1 
 **Estimated scope:** Small to medium.
 
 #### Task 23: Changes in order
+
+**Status:** done, 2026-11-26. The act reply is `{ changes: OneChange[], model, durationMs, issues }`. `parseChanges` reads each item strictly. Assist shows proposal 1. After its save passes the read-back, Assist builds the next proposal from the saved set with no model call, and the person types nothing more. A change with no steps (for example a duplicate) leads at once to the next change on the same set. If a save does not pass, the person leaves it out, opens another scheme or version, or a later change no longer applies, Assist drops the later changes and says why in the conversation. The order note in part 2 comes from that decision. Every Task 9 rule holds for each later proposal. Nic's decision on 2026-11-26: a new question is not required unless the request says that it must be answered (prompt rule 8). E1 scored 55/55 with prompt hash `6d332460…8f1f`.
 
 **Description:** Nic's request of 2026-11-26. One request can give an ordered list of changes, for example a new page and then a question on it. The schema returns a list. Assist shows a proposal for the first change. After its save passes the read-back, Assist applies the next change to the saved set, runs the checks, and shows its proposal. The person types nothing more.
 
@@ -288,6 +292,8 @@ T8 needs T1, T4, and T7. Its manual check also needs Nic's acceptance of the E1 
 **Estimated scope:** Medium.
 
 #### Task 10: Publish
+
+**Status:** done, 2026-11-26. Publish sits in the Confirm box as "Step 2 of 2: publish", as design A02 shows, with an include control. One Confirm runs GET saved, POST save, POST publish, GET published, and nothing else. The published read is compared with the set that the save returned. The publish allowance accepts only the `questionSetId` that the publish response gives. Every error after the send gives "outcome unknown", says that SchemeServe may have published part of the set, and offers to read the Published set. No retry, and the base is not retired, because a later publish republishes the whole file. After a publish whose read-back matches, the published read becomes the base, because Core's saved read then returns the published row (`QSD:213-217`). In a request with several changes, the next proposal waits for the whole run, and the later changes drop when an included publish does not end "done". This task also fixed a Task 9 bug: after any publish, the loaded set carries `questionSetId` and Core's save response leaves it out, so a correct save showed "failed". The save read-back now allows that, and the test doubles drop the id as Core does. Known limits for the Task 11 docs: Core's saved read compares a local time with a UTC time (`QSD:213`), which may give a false "failed" for an hour after a publish in summer time, depending on the host's time zone; an `AdmSuperUsers` user from another master account may get a false "failed" on the publish read-back; GET reads have no timeout.
 
 **Description:** Add step 2 to the runner. Part 3 shows the include control on step 2, and the risk group names before and after. When step 2 is included and step 1 is "done", the runner publishes, reads the Published set, and compares it with the returned set of step 1.
 

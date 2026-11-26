@@ -11,7 +11,7 @@
 import type { DataLookup } from "../src/domain/change/lookups";
 import { parseQuestionSet } from "../src/domain/question-set/parse";
 import type { QuestionSet } from "../src/domain/question-set/types";
-import { ONE_CHANGE_SCHEMA } from "../src/domain/change/one-change-schema";
+import { CHANGES_SCHEMA } from "../src/domain/change/one-change-schema";
 import { ModelError, workersAiModel, type ModelEnv, type ModelErrorKind, type ModelOutput } from "../src/worker/model";
 import casesJson from "./e1/cases.json";
 import lookupsJson from "./e1/lookups.json";
@@ -88,7 +88,7 @@ const SETS: Readonly<Record<string, EvalSet>> = {
     name: "E1",
     cases,
     outputName: E1_OUTPUT_NAME,
-    schema: ONE_CHANGE_SCHEMA,
+    schema: CHANGES_SCHEMA,
     messages: (request) => e1Messages(set, lookups, request),
     promptHash: () => e1PromptHash(set, lookups),
   },

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { column, question, setWithPages } from "../../../test/question-set-builder";
 import { buildNameIndex } from "../question-set/names";
 import type { QuestionSet } from "../question-set/types";
-import { checkOneChange, parseOneChange, type OneChange } from "./one-change";
+import { checkOneChange, parseChanges, parseOneChange, type OneChange } from "./one-change";
 
 const addQuestion = {
   op: "add-question",
@@ -45,7 +45,7 @@ describe("parseOneChange", () => {
   it("gives an issue for an unknown op", () => {
     expect(parseOneChange({ op: "delete-question", formName: "Alpha" })).toEqual({
       ok: false,
-      issues: [{ path: "$.op", message: "expected one of: add-question, update-question, remove-question, add-option, update-option, duplicate" }],
+      issues: [{ path: "$.op", message: "expected one of: add-question, update-question, remove-question, add-option, update-option, duplicate, add-page" }],
     });
   });
 
@@ -146,6 +146,60 @@ function problems(change: OneChange, target = set()) {
 function add(overrides: Partial<Extract<OneChange, { op: "add-question" }>["question"]>, page = "Page1", after: string | null = "Alpha"): OneChange {
   return { op: "add-question", page, after, question: { formName: "Gamma", controlType: "Text", text: "Gamma text", required: true, ...overrides } };
 }
+
+// The act reply holds an ordered list of changes. Plan: docs/specs/doing/slice-2-scheme-edit-plan.md, Task 23.
+describe("parseChanges", () => {
+  const addPage = { op: "add-page", page: { questionPageId: "PageClaims", pageTitle: "Claims", stubTitle: "Claims" }, after: null };
+  const onNewPage = { ...addQuestion, page: "PageClaims", after: null };
+
+  it("reads the changes in order and keeps every field", () => {
+    expect(parseChanges({ changes: [addPage, onNewPage] })).toEqual({ ok: true, changes: [addPage, onNewPage] });
+  });
+
+  it("reads a list of one change", () => {
+    expect(parseChanges({ changes: [addQuestion] })).toEqual({ ok: true, changes: [addQuestion] });
+  });
+
+  it("refuses an empty list", () => {
+    expect(parseChanges({ changes: [] })).toEqual({ ok: false, issues: [{ path: "$.changes", message: "expected a list with at least one change" }] });
+  });
+
+  it("reads each item strictly, and gives the place of the item in each issue path", () => {
+    const result = parseChanges({ changes: [addPage, { ...onNewPage, riskGroup: "Main" }] });
+    expect(result).toEqual({ ok: false, issues: [{ path: "$.changes[1]", message: "has a field that the op does not allow" }] });
+  });
+
+  it("refuses an item with an unknown op", () => {
+    const result = parseChanges({ changes: [{ op: "rename-question", formName: "Alpha" }] });
+    expect(result.ok).toBe(false);
+    expect(result.ok ? [] : result.issues.map((issue) => issue.path)).toEqual(["$.changes[0].op"]);
+  });
+
+  it.each<[string, unknown]>([
+    ["one change with no list", addQuestion],
+    ["null", null],
+    ["a list", [addQuestion]],
+    ["changes that is not a list", { changes: addQuestion }],
+    ["an extra field", { changes: [addQuestion], reason: "x" }],
+  ])("refuses %s", (_name, json) => {
+    expect(parseChanges(json).ok).toBe(false);
+  });
+
+  it("gives fixed text only in each issue, with no value from the input", () => {
+    const result = parseChanges({ changes: [{ op: "rename-question", formName: "SecretName" }], secret: "SecretValue" });
+    expect(JSON.stringify(result)).not.toContain("Secret");
+  });
+
+  it("never throws, also for a getter that throws", () => {
+    const json = Object.defineProperty({}, "changes", {
+      enumerable: true,
+      get() {
+        throw new Error("boom");
+      },
+    });
+    expect(parseChanges(json)).toEqual({ ok: false, issues: [{ path: "$", message: "could not be read" }] });
+  });
+});
 
 describe("checkOneChange", () => {
   it("finds no problem in a valid add-question", () => {

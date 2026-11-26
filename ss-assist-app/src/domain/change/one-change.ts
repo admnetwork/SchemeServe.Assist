@@ -72,9 +72,31 @@ export type UpdateOption = { op: "update-option"; formName: string; key: string;
 // The request asks for a question that exists. The change names it and changes nothing.
 export type Duplicate = { op: "duplicate"; formName: string; reason: string };
 
-export type OneChange = AddQuestion | UpdateQuestion | RemoveQuestion | AddOption | UpdateOption | Duplicate;
+// A new question page. The field names are Core's (QSA/Models/QuestionSets/QuestionPage.cs:20-34). A flag that the
+// change leaves out is true, as for a question. Core's XML read also defaults each page flag to true
+// (QSA/Models/SchemeServeObjects/TemplateParser.cs:118-120). A false flag skips the page for that quote type
+// (SchemeServe.QuoteApi/DAL/ValidationData.cs:72-76). The shape has no isPostQuote, so a new page is never a post-quote
+// page.
+export type NewPage = {
+  questionPageId: string;
+  pageTitle: string;
+  // The short title.
+  stubTitle: string;
+  showOnFirstPremiumQuote?: boolean;
+  showOnMtaQuote?: boolean;
+  showOnRenewalQuote?: boolean;
+};
 
-export const OPS = ["add-question", "update-question", "remove-question", "add-option", "update-option", "duplicate"] as const;
+export type AddPage = {
+  op: "add-page";
+  page: NewPage;
+  // The questionPageId of the page that comes before the new page, or null for the start of the set.
+  after: string | null;
+};
+
+export type OneChange = AddQuestion | UpdateQuestion | RemoveQuestion | AddOption | UpdateOption | Duplicate | AddPage;
+
+export const OPS = ["add-question", "update-question", "remove-question", "add-option", "update-option", "duplicate", "add-page"] as const;
 export const UPDATE_FIELDS: readonly UpdateField[] = ["text", "helpText", "infoText", "required", "controlType", ...QUOTE_TYPE_FLAGS, "fileLookup"];
 
 export type ParseOneChangeResult = { ok: true; change: OneChange } | { ok: false; issues: ParseIssue[] };
@@ -114,10 +136,10 @@ class Reader {
     return "";
   }
 
-  // A form name that is not empty, or null.
-  after(value: unknown, path: string): string | null {
+  // A form name or a page id that is not empty, or null.
+  after(value: unknown, path: string, kind: "form name" | "page id" = "form name"): string | null {
     if (value === null || (typeof value === "string" && value.length > 0)) return value;
-    this.issue(path, "expected a form name or null");
+    this.issue(path, `expected a ${kind} or null`);
     return null;
   }
 
@@ -153,6 +175,21 @@ class Reader {
       return question;
     }
     return { ...question, options: fields.options.map((option, index) => this.option(option, `${path}.options[${index}]`)) };
+  }
+
+  page(value: unknown, path: string): NewPage {
+    const fields = this.object(value, path, ["questionPageId", "pageTitle", "stubTitle", ...QUOTE_TYPE_FLAGS]);
+    if (fields === null) return { questionPageId: "", pageTitle: "", stubTitle: "" };
+    const page: NewPage = {
+      questionPageId: this.string(fields.questionPageId, `${path}.questionPageId`, true),
+      pageTitle: this.string(fields.pageTitle, `${path}.pageTitle`, true),
+      stubTitle: this.string(fields.stubTitle, `${path}.stubTitle`, true),
+    };
+    // Each flag is optional. A flag that is present must be true or false.
+    for (const flag of QUOTE_TYPE_FLAGS) {
+      if (flag in fields) page[flag] = this.boolean(fields[flag], `${path}.${flag}`);
+    }
+    return page;
   }
 
   update(fields: Fields): UpdateQuestion | null {
@@ -227,6 +264,12 @@ class Reader {
         if (fields === null) return null;
         return { op, formName: this.string(fields.formName, "$.formName", true), reason: this.string(fields.reason, "$.reason") };
       }
+      case "add-page": {
+        const fields = this.object(json, "$", ["op", "page", "after"]);
+        if (fields === null) return null;
+        const page = this.page(fields.page, "$.page");
+        return { op, page, after: this.after(fields.after, "$.after", "page id") };
+      }
     }
   }
 }
@@ -243,6 +286,33 @@ export function parseOneChange(json: unknown): ParseOneChangeResult {
   }
   if (change === null || reader.issues.length > 0) return { ok: false, issues: reader.issues };
   return { ok: true, change };
+}
+
+export type ParseChangesResult = { ok: true; changes: OneChange[] } | { ok: false; issues: ParseIssue[] };
+
+// Read the reply of the model: an object with an ordered list of one or more changes. Plan:
+// docs/specs/doing/slice-2-scheme-edit-plan.md, Task 23. parseOneChange reads each change strictly, and each issue
+// path starts at the place of its change, such as "$.changes[1].op". It never throws.
+export function parseChanges(json: unknown): ParseChangesResult {
+  try {
+    if (!isRecord(json)) return { ok: false, issues: [{ path: "$", message: "expected an object" }] };
+    if (Object.keys(json).some((key) => key !== "changes")) return { ok: false, issues: [{ path: "$", message: "has a field that is not changes" }] };
+    const { changes } = json;
+    if (!Array.isArray(changes) || changes.length === 0) {
+      return { ok: false, issues: [{ path: "$.changes", message: "expected a list with at least one change" }] };
+    }
+    const issues: ParseIssue[] = [];
+    const parsed: OneChange[] = [];
+    changes.forEach((item, index) => {
+      const result = parseOneChange(item);
+      if (result.ok) parsed.push(result.change);
+      else issues.push(...result.issues.map((issue) => ({ ...issue, path: `$.changes[${index}]${issue.path.slice(1)}` })));
+    });
+    return issues.length > 0 ? { ok: false, issues } : { ok: true, changes: parsed };
+  } catch {
+    // A getter or a proxy in the input can throw. Fixed text only.
+    return { ok: false, issues: [{ path: "$", message: "could not be read" }] };
+  }
 }
 
 // One problem of a parsed change against a set. A problem holds identifiers from the change only, never text.
@@ -288,7 +358,13 @@ export type ChangeProblem =
   // The fileLookup is not the id of a lookup in the full loaded list.
   | { kind: "lookup-not-found"; formName: string; fileLookup: string }
   // The change sets a fileLookup, and Assist could not read the list of lookups.
-  | { kind: "lookups-not-read"; formName: string };
+  | { kind: "lookups-not-read"; formName: string }
+  // add-page. page is the id of the new page. after is the id of the page before it. See checkAddPage.
+  | { kind: "page-id-exists"; page: string }
+  | { kind: "page-id-has-whitespace"; page: string }
+  | { kind: "page-id-reserved"; page: string }
+  | { kind: "after-page-not-found"; after: string }
+  | { kind: "page-after-post-quote"; page: string; after: string };
 
 // The types whose options a person chooses from. The read turns YesNo and YesNoDropDown into Radio and DropDown
 // (QSA/BLL/QuestionSetSerializerService.cs:589-603), so a read set holds only these two.
@@ -364,6 +440,45 @@ function checkAdd(change: AddQuestion, set: QuestionSet, nameIndex: NameIndex, l
   return problems;
 }
 
+// The page ids that Core gives a meaning. The match is case-sensitive, as Core's is.
+// - PageCalculation: Core computes IsCalculationPage from it (QSA/Models/QuestionSets/QuestionPage.cs:42). The save
+//   adds Core's own calculation page when no page has it (QSA/BLL/QuestionSetSerializerService.cs:924-936), and writes
+//   the risk groups into it (SER:1315-1405).
+// - PageUnderwriting: Core computes IsUnwritingPage from it (QuestionPage.cs:43). Core's new set gives it to the
+//   Endorsements page (QSA/Models/QuestionSets/QuestionSetInput.cs:72-77).
+export const RESERVED_PAGE_IDS: readonly string[] = [CALCULATION_PAGE_ID, "PageUnderwriting"];
+
+// The problems of a new page. Source: ../SchemeServe.Core at 247c7db46. SER is
+// QSA/BLL/QuestionSetSerializerService.cs.
+// - An id that exists: Core does not check at save (QSA/BLL/QuestionSetsService.cs:341-474 checks form names only).
+//   But the quote keys the pages by id in a Dictionary, and Add throws on a repeat id
+//   (SchemeServe.QuoteApi/DAL/ValidationData.cs:79, SchemeServe.QuoteApi/Models/Validation/TriggersAndValidation.cs:16).
+//   The save also finds a page trigger's page by the first page with the id (SER:1437-1450, :1468-1477), and the read
+//   gives each page every trigger that names its id (QSA/Models/SchemeServeObjects/TemplateParser.cs:196-221). The
+//   match is exact, as these are.
+// - An id with whitespace: [Required] refuses an id that is only white space (QuestionPage.cs:31-32). Core has no
+//   rule for white space inside an id. Assist refuses it, as the spec decides ("Add a page, and changes in order"),
+//   with the white space test that Core uses for a form name (QuestionSetsService.cs:397).
+// - A reserved id: see RESERVED_PAGE_IDS.
+// - The position: the save writes a post-quote page to PostQuotePages and each other page to QuestionPages
+//   (SER:1407-1414). The read gives the question pages first, then the post-quote pages (SER:135-138). A new page is
+//   not a post-quote page, so a place after any post-quote page reads back in another place.
+function checkAddPage(change: AddPage, set: QuestionSet): ChangeProblem[] {
+  const problems: ChangeProblem[] = [];
+  const { questionPageId: id } = change.page;
+  const pages = set.questionPages;
+  if (pages.some((page) => page.questionPageId === id)) problems.push({ kind: "page-id-exists", page: id });
+  if (hasWhiteSpace(id)) problems.push({ kind: "page-id-has-whitespace", page: id });
+  if (RESERVED_PAGE_IDS.includes(id)) problems.push({ kind: "page-id-reserved", page: id });
+  if (change.after === null) return problems;
+  const afterIndex = pages.findIndex((page) => page.questionPageId === change.after);
+  if (afterIndex === -1) problems.push({ kind: "after-page-not-found", after: change.after });
+  else if (pages.slice(0, afterIndex + 1).some((page) => page.isPostQuote)) {
+    problems.push({ kind: "page-after-post-quote", page: id, after: change.after });
+  }
+  return problems;
+}
+
 // A text value for a match: trim it, fold the case, change each run of white space to one space, and remove one
 // final full stop. The E1 scorer compares text with the same steps (eval/e1/README.md).
 export function normalizeText(value: string | null): string {
@@ -387,6 +502,7 @@ function optionProblems(change: AddOption, options: readonly QuestionOption[]): 
 // sets a fileLookup gets the problem lookups-not-read.
 export function checkOneChange(change: OneChange, set: QuestionSet, nameIndex: NameIndex, lookups?: LoadedLookups): ChangeProblem[] {
   if (change.op === "add-question") return checkAdd(change, set, nameIndex, lookups);
+  if (change.op === "add-page") return checkAddPage(change, set);
   const found = findQuestion(set, change.formName);
   if (found === undefined) return [{ kind: "question-not-found", formName: change.formName }];
   const { question, page } = found;

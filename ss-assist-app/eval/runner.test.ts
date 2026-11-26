@@ -7,7 +7,7 @@ import { FakeAi, choicesReply, platformError, toolCallsReply, withUsage, type Fa
 import casesJson from "./e1/cases.json";
 import lookupsJson from "./e1/lookups.json";
 import setJson from "./e1/question-set.json";
-import type { E1Case } from "./e1/score";
+import { expectedReply, type E1Case } from "./e1/score";
 import { E1_OUTPUT_NAME, e1PromptHash } from "./prompt";
 import {
   CONFIGURATIONS,
@@ -58,9 +58,9 @@ function configuration(key: string): Configuration {
   return found;
 }
 
-// The fixed correct reply of the fake AI binding for one case: the expected change, in the shape of the method.
+// The fixed correct reply of the fake AI binding for one case: the expected changes, in the shape of the method.
 function correctReply(c: E1Case, config: Configuration): FakeAiStep {
-  const text = JSON.stringify(c.expected);
+  const text = JSON.stringify(expectedReply(c));
   const reply = config.method === "tools" ? toolCallsReply([{ name: E1_OUTPUT_NAME, arguments: text }]) : choicesReply(text);
   return { reply: withUsage(reply, 1000, 50) };
 }
@@ -119,7 +119,7 @@ describe("runE1 against the eval Worker with the fake AI binding", () => {
       expect(line.promptHash).toMatch(/^[0-9a-f]{64}$/);
       expect(typeof line.durationMs).toBe("number");
       expect(line.error).toBeUndefined();
-      expect(line.value).toEqual(cases.find((c) => c.id === line.caseId)?.expected);
+      expect(line.value).toEqual(expectedReply(cases.find((c) => c.id === line.caseId) as E1Case));
     }
     const strictOn = lines.find((line) => line.configuration === "tools:strict-on");
     expect(strictOn).toMatchObject({ method: "tools", strict: true });
@@ -309,7 +309,7 @@ describe("runE1 against the eval Worker with the fake AI binding", () => {
   it("stops when the file holds lines of another prompt hash", async () => {
     const list = cases.slice(0, 2);
     const json = configuration("json");
-    const old: E1Line = { caseId: list[0]?.id ?? "", configuration: "json", method: "json", strict: null, model: MODEL, promptHash: "0".repeat(64), durationMs: 1, rateLimited: 0, attempts: 1, attemptDurationsMs: [1], value: list[0]?.expected };
+    const old: E1Line = { caseId: list[0]?.id ?? "", configuration: "json", method: "json", strict: null, model: MODEL, promptHash: "0".repeat(64), durationMs: 1, rateLimited: 0, attempts: 1, attemptDurationsMs: [1], value: expectedReply(list[0] as E1Case) };
     const run = harness(correctSteps([json], list.slice(1)), `${JSON.stringify(old)}\n`);
     await expect(runE1(run.options({ cases: list, configurations: [json] }))).rejects.toThrow(/prompt hash/);
     expect(readLines(run.state.file)).toHaveLength(1);
@@ -341,7 +341,7 @@ describe("summarize", () => {
       expect(totals?.duplicateCheck.duplicateCases.overAll).toEqual({ count: 4, of: 4, rate: 1 });
       // The summary that run-e1.mjs writes holds the totals of each case group.
       expect(totals?.groups["e1-lookup"]?.valid).toEqual({ count: 4, of: 4, rate: 1 });
-      expect(Object.keys(totals?.groups ?? {})).toHaveLength(9);
+      expect(Object.keys(totals?.groups ?? {})).toHaveLength(11);
     }
     expect(summary.configurations.find((item) => item.configuration === "tools:strict-on")).toMatchObject({ method: "tools", strict: true });
     expect(summary.configurations.find((item) => item.configuration === "json")).toMatchObject({ method: "json", strict: null });
@@ -349,14 +349,14 @@ describe("summarize", () => {
 
   it("gives the mean and the nearest-rank p95 of the durations", () => {
     const list = cases.slice(0, 20);
-    const lines: E1Line[] = list.map((c, index) => ({ caseId: c.id, configuration: "json", method: "json", strict: null, model: MODEL, promptHash: "a".repeat(64), durationMs: (index + 1) * 100, rateLimited: 0, attempts: 1, attemptDurationsMs: [(index + 1) * 100], value: c.expected }));
+    const lines: E1Line[] = list.map((c, index) => ({ caseId: c.id, configuration: "json", method: "json", strict: null, model: MODEL, promptHash: "a".repeat(64), durationMs: (index + 1) * 100, rateLimited: 0, attempts: 1, attemptDurationsMs: [(index + 1) * 100], value: expectedReply(c) }));
     const summary = summarize(lines, [configuration("json")], list, set, nameIndex, ids);
     expect(summary.configurations[0]?.durationMs).toEqual({ mean: 1050, p95: 1900, count: 20 });
   });
 
   it("does not score a configuration with missing cases, and counts the missing cases", () => {
     const list = cases.slice(0, 3);
-    const lines: E1Line[] = [{ caseId: list[0]?.id ?? "", configuration: "json", method: "json", strict: null, model: MODEL, promptHash: "a".repeat(64), durationMs: 5, rateLimited: 1, attempts: 2, attemptDurationsMs: [5, 5], value: list[0]?.expected }];
+    const lines: E1Line[] = [{ caseId: list[0]?.id ?? "", configuration: "json", method: "json", strict: null, model: MODEL, promptHash: "a".repeat(64), durationMs: 5, rateLimited: 1, attempts: 2, attemptDurationsMs: [5, 5], value: expectedReply(list[0] as E1Case) }];
     const summary = summarize(lines, [configuration("json")], list, set, nameIndex, ids);
     expect(summary.configurations[0]).toMatchObject({ complete: false, missing: 2, results: 1, totals: null, rateLimited429: 1 });
   });

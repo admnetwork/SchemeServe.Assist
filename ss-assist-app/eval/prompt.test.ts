@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { contextLookups, curatedContext } from "../src/domain/change/context";
 import { shortlistLookups, type DataLookup } from "../src/domain/change/lookups";
-import { ONE_CHANGE_SCHEMA } from "../src/domain/change/one-change-schema";
+import { CHANGES_SCHEMA } from "../src/domain/change/one-change-schema";
 import { OPS, QUOTE_TYPE_FLAGS } from "../src/domain/change/one-change";
 import { parseQuestionSet } from "../src/domain/question-set/parse";
 import type { QuestionSet } from "../src/domain/question-set/types";
@@ -91,8 +91,8 @@ describe("e1Messages", () => {
 
   it("states the task, the schema, and the rules in the fixed part", () => {
     const fixed = fixedPart();
-    expect(fixed).toContain(JSON.stringify(ONE_CHANGE_SCHEMA));
-    expect(fixed).toMatch(/exactly one change/i);
+    expect(fixed).toContain(JSON.stringify(CHANGES_SCHEMA));
+    expect(fixed).toMatch(/more than one change only when the request asks for more than one/i);
     expect(fixed).toMatch(/duplicate/);
     expect(fixed).toMatch(/PascalCase/);
     expect(fixed).toMatch(/white ?space/i);
@@ -105,6 +105,13 @@ describe("e1Messages", () => {
       expect(rules, word).toContain(word);
     }
     expect(rules).toMatch(/never invent a lookup id/i);
+  });
+
+  it("describes add-page: the page fields, the place, the reserved page ids, and the post-quote pages", () => {
+    const rules = fixedPart().slice(fixedPart().indexOf("Rules:"));
+    for (const word of ['"add-page"', "questionPageId", "pageTitle", "stubTitle", "PageCalculation", "PageUnderwriting", "postQuote"]) {
+      expect(rules, word).toContain(word);
+    }
   });
 });
 
@@ -120,8 +127,12 @@ describe("e1PromptHash", () => {
     // E1 sends the messages of the scheme-edit act task. A change to the fixed part, the schema, the curated context,
     // the E1 set, or the E1 lookups changes this hash, and E1 must then run again. The accepted run of 2026-11-26
     // (docs/specs/doing/slice-2-scheme-edit-plan.md, Task 3) had hash 8260fdd4…6376, with 5 fields for each question.
-    // This hash is for the curated context with 11 fields for each question. E1 has not run with it yet.
-    expect(await e1PromptHash(set, lookups)).toBe("287e4c8529e46bc1d9259d9113735d485225ea2a87473eeef51cea7f930f79b6");
+    // Task 7 ran E1 with hash 287e4c85…79b6, the curated context with 11 fields for each question.
+    // Task 22 added the op add-page, its rules, and the post-quote mark of each page: E1 scored 52/52 with hash
+    // 2e93b263…9bdc. Task 23 wrapped the changes in a list and added the rules for changes in order: E1 ran with hash
+    // 41395002…36ea. This hash adds rule 8, a new question is not required unless the request says that it must be
+    // answered (Nic's decision of 2026-11-26). E1 has not run with it yet.
+    expect(await e1PromptHash(set, lookups)).toBe("6d3324602fddbd1797e07c74f591a4eb4d3831d33d618a5cc6445f19a2d68f1f");
   });
 
   it("changes when the loaded lookups change, because the shortlists then change", async () => {

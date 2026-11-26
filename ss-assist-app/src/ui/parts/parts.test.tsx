@@ -4,7 +4,7 @@ import type { ReactElement } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Source } from "../../domain/proposal";
 import { Banner } from "./Banner";
-import { ConfirmBox, TYPED_REPLY_NOTE } from "./ConfirmBox";
+import { ConfirmBox, TYPED_REPLY_NOTE, type PublishInBox } from "./ConfirmBox";
 import { DebugProvider } from "../debug";
 import { IssueRow } from "./IssueRow";
 import { formatDuration, MethodBadge } from "./MethodBadge";
@@ -222,6 +222,99 @@ describe("ConfirmBox", () => {
     render(<ConfirmBox count={2} environment="dev" state={{ kind: "confirmed" }} />);
     expect(screen.queryByRole("button")).toBeNull();
     expect(screen.getByText("Confirmed")).toBeTruthy();
+  });
+});
+
+// Design A02: for scheme work, the box holds "Step 1 of 2: save" with the button, then "Step 2 of 2: publish".
+// One Confirm runs both. Step 2 has its own choice to include or leave out. Plan Task 10.
+describe("ConfirmBox with Save and Publish", () => {
+  const SAVE = "Saves 1 change to the saved question set on dev. New quotes do not use the saved set until it is published.";
+  const PUBLISH = "Publish puts the saved set in use for new quotes on dev.";
+
+  function publish(overrides: Partial<PublishInBox> = {}): PublishInBox {
+    return {
+      text: PUBLISH,
+      included: true,
+      locked: false,
+      onInclude: () => {},
+      state: { label: "Included", kind: "included" },
+      ...overrides,
+    };
+  }
+
+  function stepTwo() {
+    return within(screen.getByRole("group", { name: "Step 2: Publish the saved set" }));
+  }
+
+  it("shows step 1 with the Confirm button, then step 2 with its include control, in one box", () => {
+    const onConfirm = vi.fn();
+    const { container } = render(
+      <ConfirmBox count={2} unit="step" environment="dev" state={{ kind: "enabled", onConfirm }} save={SAVE} publish={publish()} />,
+    );
+    const box = container.querySelector(".confirm-box");
+    expect(screen.getByText("Step 1 of 2: save")).toBeTruthy();
+    expect(screen.getByText(SAVE)).toBeTruthy();
+    const button = screen.getByRole("button", { name: "Confirm 2 steps on dev" });
+    expect(box?.contains(button)).toBe(true);
+    expect(stepTwo().getByText("Step 2 of 2: publish")).toBeTruthy();
+    expect(stepTwo().getByText(PUBLISH)).toBeTruthy();
+    expect(stepTwo().getByText("Included")).toBeTruthy();
+    const include = stepTwo().getByRole("checkbox", { name: "Include step 2" }) as HTMLInputElement;
+    expect(include.checked).toBe(true);
+    expect(box?.contains(include)).toBe(true);
+    // Step 2 comes after the button and the note, as in A02.
+    expect(button.compareDocumentPosition(include) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // Publish has no button of its own. One Confirm runs both steps.
+    expect(screen.getAllByRole("button")).toHaveLength(1);
+    fireEvent.click(button);
+    expect(onConfirm).toHaveBeenCalledTimes(1);
+  });
+
+  it("gives the include choice to onInclude", () => {
+    const onInclude = vi.fn();
+    render(<ConfirmBox count={2} unit="step" environment="dev" state={{ kind: "enabled", onConfirm: () => {} }} save={SAVE} publish={publish({ onInclude })} />);
+    fireEvent.click(stepTwo().getByRole("checkbox", { name: "Include step 2" }));
+    expect(onInclude).toHaveBeenCalledWith(false);
+  });
+
+  it("shows a left-out step 2 with its state", () => {
+    render(
+      <ConfirmBox
+        count={1}
+        unit="step"
+        environment="dev"
+        state={{ kind: "enabled", onConfirm: () => {} }}
+        save={SAVE}
+        publish={publish({ included: false, state: { label: "Left out", kind: "left-out" } })}
+      />,
+    );
+    expect((stepTwo().getByRole("checkbox", { name: "Include step 2" }) as HTMLInputElement).checked).toBe(false);
+    expect(stepTwo().getByText("Left out")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Confirm 1 step on dev" })).toBeTruthy();
+  });
+
+  it("keeps both steps after Confirm, with the include control locked and the result of step 2", () => {
+    render(
+      <ConfirmBox
+        count={2}
+        unit="step"
+        environment="dev"
+        state={{ kind: "confirmed" }}
+        save={SAVE}
+        publish={publish({ locked: true, state: { label: "Outcome unknown", kind: "outcome-unknown" } })}
+      />,
+    );
+    expect(screen.queryByRole("button")).toBeNull();
+    expect(screen.getByText("Confirmed")).toBeTruthy();
+    expect(screen.getByText("Step 1 of 2: save")).toBeTruthy();
+    expect((stepTwo().getByRole("checkbox", { name: "Include step 2" }) as HTMLInputElement).disabled).toBe(true);
+    expect(stepTwo().getByText("Outcome unknown")).toBeTruthy();
+  });
+
+  it("shows the reason of a blocked Confirm next to the button", () => {
+    render(<ConfirmBox count={2} unit="step" environment="dev" state={{ kind: "blocked", reason: "Wait" }} save={SAVE} publish={publish()} />);
+    const button = screen.getByRole("button", { name: "Confirm 2 steps on dev" });
+    expect(screen.getByText("Wait").parentElement).toBe(button.parentElement);
   });
 });
 

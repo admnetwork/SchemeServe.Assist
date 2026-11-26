@@ -1,7 +1,8 @@
 // POST /apps/assist/api/act. The Act stage of the loop. The body names the task:
 // - No task: the echo task. The route calls the model once and returns a Proposal that passes validateProposal.
-// - task "scheme-edit": the route calls the model once for one change to a question set, and returns the parsed change.
-//   It does not apply the change. The browser applies it, runs the checks, and builds the proposal.
+// - task "scheme-edit": the route calls the model once for an ordered list of changes to a question set, and returns
+//   the parsed changes. It does not apply them. The browser applies each change, runs the checks, and builds one
+//   proposal for each change, in order (docs/specs/doing/slice-2-scheme-edit-plan.md, Task 23).
 //   Spec: docs/specs/doing/slice-2-scheme-edit.md, "worker" and "Contracts".
 // - task "rules-request": the route calls the model once for one view action on the rules view, and returns the parsed
 //   ViewRequest. The body holds the request text and the curated context only: no rule body, case, or answer.
@@ -11,8 +12,8 @@
 import { isEnvironmentName } from "../../domain/environments";
 import type { EnvironmentName } from "../../domain/environments";
 import { readCuratedContext } from "../../domain/change/context";
-import { ONE_CHANGE_SCHEMA } from "../../domain/change/one-change-schema";
-import { parseOneChange, type OneChange } from "../../domain/change/one-change";
+import { CHANGES_SCHEMA } from "../../domain/change/one-change-schema";
+import { parseChanges, type OneChange } from "../../domain/change/one-change";
 import type { Issue, Proposal, Source } from "../../domain/proposal";
 import { validateProposal } from "../../domain/validate-proposal";
 import { isLocalDev, type AccessAllowed, type AccessEnv } from "../access";
@@ -25,9 +26,10 @@ import { VIEW_REQUEST_SCHEMA } from "../../domain/rules/view-request-schema";
 
 export type ActResult = { status: number; body: unknown };
 
-// The reply of the scheme-edit task. change is null when the model reply is not one change, and issues then holds
-// one blocking issue. model and durationMs come from the model call.
-export type SchemeEditReply = { change: OneChange | null; model: string; durationMs: number; issues: Issue[] };
+// The reply of the scheme-edit task. changes holds one or more changes, in the order that they must apply. It is empty
+// when the model reply is not a list of changes that parseChanges reads, and issues then holds one blocking issue.
+// model and durationMs come from the model call.
+export type SchemeEditReply = { changes: OneChange[]; model: string; durationMs: number; issues: Issue[] };
 
 // The reply of the rules-request task. request is null when the model reply is not one ViewRequest, and issues then
 // holds one blocking issue. The Worker parses the reply. It does not run checkViewRequest, because the rule ids and the
@@ -67,7 +69,7 @@ const SYSTEM_PROMPT =
 const UNREADABLE_CHANGE: Issue = {
   id: "act:unreadable-change",
   title: "The model did not give a change that Assist can read",
-  reason: "The reply of the model is not one change in the expected form. Nothing changes. Send the request again, or say it in other words.",
+  reason: "The reply of the model is not a list of changes in the expected form. Nothing changes. Send the request again, or say it in other words.",
   blocking: true,
 };
 
@@ -322,14 +324,15 @@ async function schemeEdit(body: Record<string, unknown>, model: Model): Promise<
     task: "scheme-edit",
     messages,
     // The method of the accepted E1 run (docs/model-results.md, "Choices"). No token cap and no reasoning setting.
-    output: { method: "response_format", name: ONE_CHANGE_OUTPUT_NAME, schema: ONE_CHANGE_SCHEMA, strict: true },
+    output: { method: "response_format", name: ONE_CHANGE_OUTPUT_NAME, schema: CHANGES_SCHEMA, strict: true },
   });
   if ("status" in reply) return reply;
 
-  const parsed = parseOneChange(reply.value);
+  // An empty list or one change that does not parse gives the blocking issue, and no change goes back.
+  const parsed = parseChanges(reply.value);
   const result: SchemeEditReply = parsed.ok
-    ? { change: parsed.change, model: reply.model, durationMs: reply.durationMs, issues: [] }
-    : { change: null, model: reply.model, durationMs: reply.durationMs, issues: [UNREADABLE_CHANGE] };
+    ? { changes: parsed.changes, model: reply.model, durationMs: reply.durationMs, issues: [] }
+    : { changes: [], model: reply.model, durationMs: reply.durationMs, issues: [UNREADABLE_CHANGE] };
   return { status: 200, body: result };
 }
 

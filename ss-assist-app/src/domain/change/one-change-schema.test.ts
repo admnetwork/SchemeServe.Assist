@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { CONTROL_TYPES } from "../question-set/control-types";
 import { LOOKUP_TYPES } from "./lookups";
-import { ONE_CHANGE_SCHEMA } from "./one-change-schema";
-import { OPS, QUOTE_TYPE_FLAGS, UPDATE_FIELDS, parseOneChange } from "./one-change";
+import { CHANGES_SCHEMA, ONE_CHANGE_SCHEMA } from "./one-change-schema";
+import { OPS, QUOTE_TYPE_FLAGS, UPDATE_FIELDS, parseChanges, parseOneChange } from "./one-change";
 
 type Schema = Record<string, unknown>;
 
@@ -105,6 +105,9 @@ describe("ONE_CHANGE_SCHEMA", () => {
     expect(keys("add-option")).toEqual([["formName", "op", "option"]]);
     expect(keys("update-option")).toEqual([["formName", "key", "op", "value"]]);
     expect(keys("duplicate")).toEqual([["formName", "op", "reason"]]);
+    expect(keys("add-page")).toEqual([["after", "op", "page"]]);
+    const page = props(props(variantsOf("add-page")[0] ?? {}).page ?? {});
+    expect(Object.keys(page).sort()).toEqual(["pageTitle", "questionPageId", "stubTitle", ...QUOTE_TYPE_FLAGS].sort());
     for (const variant of variantsOf("update-question")) {
       // Only a change of the control type to a lookup type carries fileLookup beside its field.
       const lookup = (props(variant).value?.enum as string[] | undefined)?.every((type) => (LOOKUP_TYPES as readonly string[]).includes(type)) ?? false;
@@ -183,8 +186,46 @@ describe("ONE_CHANGE_SCHEMA", () => {
     for (const field of ["required", ...QUOTE_TYPE_FLAGS]) expect(props(updateOf(field)).value?.type, field).toBe("boolean");
   });
 
+  it("gives add-page a page id, a title, and a short title that are not empty, the three flags, and after as a page id or null", () => {
+    const [variant] = variantsOf("add-page");
+    const page = props(props(variant ?? {}).page ?? {});
+    for (const field of ["questionPageId", "pageTitle", "stubTitle"]) expect(page[field], field).toEqual({ type: "string", minLength: 1 });
+    for (const flag of QUOTE_TYPE_FLAGS) expect(page[flag]?.type, flag).toBe("boolean");
+    expect(props(variant ?? {}).after).toEqual({ anyOf: [{ type: "string", minLength: 1 }, { type: "null" }] });
+  });
+
   it("gives the three text fields of update-question one variant with a string value", () => {
     expect(props(updateOf("infoText")).field?.enum).toEqual(["text", "helpText", "infoText"]);
     expect(props(updateOf("infoText")).value).toEqual({ type: "string" });
+  });
+});
+
+// The reply of the model is an object with an ordered list of changes, because strict mode needs an object at the top.
+// Plan: docs/specs/doing/slice-2-scheme-edit-plan.md, Task 23.
+describe("CHANGES_SCHEMA", () => {
+  it("is an object with one field, changes, a list of the one-change variants", () => {
+    expect(CHANGES_SCHEMA).toEqual({
+      type: "object",
+      properties: { changes: { type: "array", items: ONE_CHANGE_SCHEMA } },
+      required: ["changes"],
+      additionalProperties: false,
+    });
+  });
+
+  it("allows only values that parseChanges reads, for each variant", () => {
+    for (const variant of variants()) {
+      const value = { changes: [sample(variant), sample(variant)] };
+      expect(parseChanges(value), JSON.stringify(value)).toEqual({ ok: true, changes: value.changes });
+    }
+  });
+
+  it("uses only the keywords that the strict E1 run of 2026-11-26 accepted", () => {
+    const allowed = new Set(["type", "description", "properties", "required", "additionalProperties", "anyOf", "enum", "items", "minLength"]);
+    expect([...keywords(CHANGES_SCHEMA)].filter((key) => !allowed.has(key))).toEqual([]);
+  });
+
+  it("nests objects no more than 4 deep", () => {
+    // The root, the variant, the new question, and its option.
+    expect(depth(CHANGES_SCHEMA)).toBeLessThanOrEqual(4);
   });
 });

@@ -788,3 +788,109 @@ describe("compareReadBack", () => {
     });
   });
 });
+
+// A set loaded after a publish has the template id. The save response reads the saved file and leaves it out.
+// The Core sources are in read-back.ts, savedIdPasses.
+describe("compareReadBack after a save, for the template id", () => {
+  it("passes a returned set with no id when the sent set had one", () => {
+    const sent: QuestionSet = { ...validSet(), questionSetId: 2001 };
+    const returned = structuredClone(sent);
+    delete returned.questionSetId;
+
+    expect(compareReadBack(sent, asJson(returned))).toEqual({ matches: true, rows: [], allowed: 1 });
+  });
+
+  it("passes the same id", () => {
+    const sent = { ...validSet(), questionSetId: 2001 };
+
+    expect(compareReadBack(sent, asJson(sent))).toEqual({ matches: true, rows: [], allowed: 0 });
+  });
+
+  it("gives a mismatch row for an id that changes to another number", () => {
+    const sent = { ...validSet(), questionSetId: 2001 };
+    const returned = { ...structuredClone(sent), questionSetId: 2002 };
+
+    expect(compareReadBack(sent, asJson(returned)).rows.map((row) => row.field)).toEqual(["questionSetId"]);
+  });
+
+  it("gives a mismatch row for an id that only the returned set has", () => {
+    const sent = validSet();
+    delete sent.questionSetId;
+    const returned = { ...structuredClone(sent), questionSetId: 2001 };
+
+    expect(compareReadBack(sent, asJson(returned)).rows.map((row) => row.field)).toEqual(["questionSetId"]);
+  });
+});
+
+// The published read-back compares the published set with the set that the save of step 1 returned.
+// Plan: docs/specs/doing/slice-2-scheme-edit-plan.md, Task 10. The Core sources are in read-back.ts.
+describe("compareReadBack after a publish", () => {
+  // The publish response gave the id 3002 for the new template row.
+  const PUBLISHED_3002 = { kind: "publish", publishedId: 3002 } as const;
+
+  it("gives a mismatch row for a template id that is not the id of the publish response", () => {
+    const saved = { ...validSet(), questionSetId: 2001 };
+    const published = { ...structuredClone(saved), questionSetId: 3003 };
+
+    expect(compareReadBack(saved, asJson(published), PUBLISHED_3002).rows.map((row) => row.field)).toEqual(["questionSetId"]);
+  });
+
+  it("gives a mismatch row for a new template id when the publish response gave no id", () => {
+    const saved = { ...validSet(), questionSetId: 2001 };
+    const published = { ...structuredClone(saved), questionSetId: 3002 };
+
+    expect(compareReadBack(saved, asJson(published), { kind: "publish", publishedId: undefined }).rows.map((row) => row.field)).toEqual([
+      "questionSetId",
+    ]);
+  });
+
+  it("passes a published set that has the id of the new template row", () => {
+    const saved = validSet();
+    delete saved.questionSetId;
+    const published = { ...structuredClone(saved), questionSetId: 3002 };
+
+    expect(compareReadBack(saved, asJson(published), PUBLISHED_3002)).toEqual({ matches: true, rows: [], allowed: 1 });
+  });
+
+  it("passes a new template id in place of the id that the saved set had", () => {
+    const saved = { ...validSet(), questionSetId: 2001 };
+    const published = { ...structuredClone(saved), questionSetId: 3002 };
+
+    expect(compareReadBack(saved, asJson(published), PUBLISHED_3002)).toEqual({ matches: true, rows: [], allowed: 1 });
+  });
+
+  it("passes the same id", () => {
+    const saved = { ...validSet(), questionSetId: 2001 };
+
+    expect(compareReadBack(saved, asJson(saved), PUBLISHED_3002)).toEqual({ matches: true, rows: [], allowed: 0 });
+  });
+
+  it.each<[string, unknown]>([
+    ["no id", undefined],
+    ["the id 0", 0],
+  ])("gives a mismatch row for a published set with %s", (_name, id) => {
+    const saved = { ...validSet(), questionSetId: 2001 };
+    const published = { ...(asJson(saved) as Record<string, unknown>), questionSetId: id };
+
+    expect(compareReadBack(saved, JSON.parse(JSON.stringify(published)), PUBLISHED_3002).rows.map((row) => row.field)).toEqual(["questionSetId"]);
+  });
+
+  it("does not accept a new template id after a save", () => {
+    const saved = { ...validSet(), questionSetId: 2001 };
+    const returned = { ...structuredClone(saved), questionSetId: 3002 };
+
+    expect(compareReadBack(saved, asJson(returned)).rows.map((row) => row.field)).toEqual(["questionSetId"]);
+  });
+
+  it("still gives a mismatch row for any other difference", () => {
+    const saved = validSet();
+    const published = { ...structuredClone(saved), questionSetId: 3002 };
+    questionIn(published, "ShopName").text = "Business name";
+
+    expect(compareReadBack(saved, asJson(published), PUBLISHED_3002)).toEqual({
+      matches: false,
+      rows: [{ field: "Page1 / ShopName / text", intended: "Shop name", readBack: "Business name", matches: false }],
+      allowed: 1,
+    });
+  });
+});

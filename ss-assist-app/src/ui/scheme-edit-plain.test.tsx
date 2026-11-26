@@ -27,12 +27,22 @@ const LOOKUPS = [
 ];
 const UPDATE_REQUIRED: OneChange = { op: "update-question", formName: "ShopName", field: "required", value: false };
 const PUBLISH_PLAIN =
-  "Publish puts the saved set in use for new quotes on dev. The published set gets the 2 risk groups of the saved set, and loses each other risk group except Main.";
+  "Publish puts the saved set in use for new quotes on dev. The published set gets the 2 risk groups of the saved set, and loses each other risk group except Main. " +
+  "Assist publishes only after the save passes its read-back. Leave out this step to save only.";
+const SAVE_PLAIN = "Saves 1 change to the saved question set on dev. New quotes do not use the saved set until it is published.";
 const PUBLISH_TEXT =
   "Publish creates a template row, writes the pages, and deletes each risk group, except Main, that the set does not hold. " +
   "Assist did not read the published set, so it shows no risk groups before.";
 
 type QuestionSetJson = { questionPages: { questions: Record<string, unknown>[] }[] } & Record<string, unknown>;
+
+// Core's save response: a saved read just after the file write. It reads the file, so it gives the template id 0,
+// which JSON leaves out (QSA/DAL/QuestionSetsData.cs:126-130, :221, QSA/Models/QuestionSets/QuestionSet.cs:16-17).
+function savedReply(body: unknown): QuestionSetJson {
+  const set = JSON.parse(String(body)) as QuestionSetJson;
+  delete set.questionSetId;
+  return set;
+}
 
 function validSet(): QuestionSetJson {
   return JSON.parse(validRaw) as QuestionSetJson;
@@ -48,22 +58,27 @@ function page(items: unknown[], size = SEARCH_SIZE) {
 
 type ServerOptions = { change?: OneChange; superUser?: boolean; extra?: Record<string, FetchHandler>; waitFor?: string };
 
-// A small SchemeServe double. A save returns the set that it got.
+// A small SchemeServe double. A save returns the set that it got. Publish copies the saved set to the published set.
 function server({ change = UPDATE_REQUIRED, superUser = false, extra = {} }: ServerOptions = {}) {
   let saved: unknown = validSet();
+  let published: unknown = validSet();
   const table: Record<string, FetchHandler> = {
     [SESSION_URL]: () => json(200, { environment: "dev", accessGroup: superUser ? "AdmSuperUsers" : "Administrators", userId: 42 }),
     [`${DEV}/users/self`]: () => json(200, { firstname: "Test", surname: "Person" }),
     [`${DEV}/schemes/`]: () => json(200, page([scheme()])),
     [`${DEV}/schemes/${SCHEME_ID}`]: () => json(200, scheme()),
     [`${DEV}/questionsets/scheme/${SCHEME_ID}/saved`]: () => json(200, saved),
-    [`${DEV}/questionsets/scheme/${SCHEME_ID}/published`]: () => json(200, validSet()),
+    [`${DEV}/questionsets/scheme/${SCHEME_ID}/published`]: () => json(200, published),
     [SAVE_URL]: (_url, init) => {
-      saved = JSON.parse(String(init.body));
+      saved = savedReply(init.body);
       return json(200, saved);
     },
+    [`${DEV}/questionsets/scheme/${SCHEME_ID}:publish`]: () => {
+      published = saved;
+      return json(200, published);
+    },
     [`${DEV}/datalookups/`]: () => json(200, page(LOOKUPS, 100)),
-    [ACT_URL]: () => json(200, { change, model: MODEL, durationMs: 1500, issues: [] }),
+    [ACT_URL]: () => json(200, { changes: [change], model: MODEL, durationMs: 1500, issues: [] }),
     ...extra,
   };
   return fakeFetch((url, init) => {
@@ -103,6 +118,17 @@ function part(name: "Action" | "Change" | "Result") {
 
 function stepCard(n: number) {
   return within(part("Change").getByRole("listitem", { name: new RegExp(`^Step ${n}:`) }));
+}
+
+// Step 2 sits in the Confirm box, as design A02 shows.
+function publishInBox() {
+  return within(part("Change").getByRole("group", { name: "Step 2: Publish the saved set" }));
+}
+
+function confirmBox(): HTMLElement {
+  const box = part("Change").getByRole("button", { name: /^Confirm/ }).closest(".confirm-box");
+  if (!(box instanceof HTMLElement)) throw new Error("No Confirm box");
+  return box;
 }
 
 // One change card in step 1: its head, its lead sentence, the lines of its Before and After boxes, the notes under
@@ -213,7 +239,7 @@ describe("the scheme-edit proposal with Debug off", () => {
     await proposalFor({ change });
     expect(changeCards()).toEqual([expected]);
     expect(within(stepCard(1).getByRole("list", { name: "Changes in plain words" })).getByRole("heading", { name: "Shop details" })).toBeTruthy();
-    expect(stepCard(2).getByText(PUBLISH_PLAIN)).toBeTruthy();
+    expect(publishInBox().getByText(PUBLISH_PLAIN)).toBeTruthy();
     expectNoTechnicalDetail();
   });
 
@@ -266,22 +292,53 @@ describe("the scheme-edit proposal with Debug off", () => {
     expect(save.getByText("Saved question set")).toBeTruthy();
     expect(save.getByText("Checks passed")).toBeTruthy();
 
-    const publish = stepCard(2);
-    expect(publish.getByText("Publish the saved set")).toBeTruthy();
-    expect(publish.getByText("Published question set")).toBeTruthy();
-    expect(publish.getByText("Depends on step 1")).toBeTruthy();
+    // Step 2 is not a card in the list. It sits in the Confirm box.
+    expect(within(part("Change").getByRole("list", { name: "Changes" })).getAllByRole("listitem", { name: /^Step/ })).toHaveLength(1);
+    expect(part("Change").queryByRole("listitem", { name: /^Step 2/ })).toBeNull();
+  });
+
+  it("shows Publish as step 2 in the Confirm box, with its include control and plain words, as design A02 does", async () => {
+    await proposalFor();
+    const box = within(confirmBox());
+    expect(box.getByText("Step 1 of 2: save")).toBeTruthy();
+    expect(box.getByText(SAVE_PLAIN)).toBeTruthy();
+    expect(box.getByRole("button", { name: "Confirm 2 steps on dev" })).toBeTruthy();
+
+    const publish = publishInBox();
+    expect(confirmBox().contains(part("Change").getByRole("group", { name: "Step 2: Publish the saved set" }))).toBe(true);
+    expect(publish.getByText("Step 2 of 2: publish")).toBeTruthy();
+    expect(publish.getByText(PUBLISH_PLAIN)).toBeTruthy();
     expect(publish.getByText("Included")).toBeTruthy();
+    // With Debug off, no target and no technical note shows.
+    expect(publish.queryByText(`scheme ${SCHEME_ID}, published question set`)).toBeNull();
+    expect(publish.queryByText(PUBLISH_TEXT)).toBeNull();
+
     const include = publish.getByRole("checkbox", { name: "Include step 2" }) as HTMLInputElement;
+    expect(include.checked).toBe(true);
     fireEvent.click(include);
+    expect(include.checked).toBe(false);
     expect(publish.getByText("Left out")).toBeTruthy();
     expect(publish.queryByText("Included")).toBeNull();
+    expect(box.getByRole("button", { name: "Confirm 1 step on dev" })).toBeTruthy();
+    fireEvent.click(include);
+    expect(box.getByRole("button", { name: "Confirm 2 steps on dev" })).toBeTruthy();
+  });
+
+  it("shows the result of step 2 in the Confirm box after Confirm, and locks the include control", async () => {
+    await proposalFor();
+    fireEvent.click(part("Change").getByRole("button", { name: /^Confirm/ }));
+    await part("Result").findByRole("list", { name: "Results" });
+    await act(async () => {});
+    expect(part("Change").getByText("Confirmed")).toBeTruthy();
+    expect(publishInBox().getByText("Done")).toBeTruthy();
+    expect((publishInBox().getByRole("checkbox", { name: "Include step 2" }) as HTMLInputElement).disabled).toBe(true);
   });
 
   it("shows the result of each step in its card after Confirm, and the read-back in plain words", async () => {
     await proposalFor({
       extra: {
         [SAVE_URL]: (_url, init) => {
-          const back = JSON.parse(String(init.body)) as QuestionSetJson;
+          const back = savedReply(init.body);
           back.questionPages[0].questions[0].text = "Business name";
           return json(200, back);
         },
@@ -293,7 +350,7 @@ describe("the scheme-edit proposal with Debug off", () => {
 
     expect(part("Change").getByText("what was signed off")).toBeTruthy();
     expect(stepCard(1).getByText("Failed")).toBeTruthy();
-    expect(stepCard(2).getByText("Not run")).toBeTruthy();
+    expect(publishInBox().getByText("Not run")).toBeTruthy();
     const summary = within(part("Result").getByRole("list", { name: "Result summary" }));
     expect(summary.getAllByRole("listitem").map((item) => item.textContent)).toEqual(["Failed: 1 step", "Not run: 1 step"]);
     const table = within(part("Result").getByRole("table", { name: "Read-back differences" }));
@@ -321,8 +378,9 @@ describe("the scheme-edit proposal with Debug on", () => {
     // The change card stays beside the raw diff.
     expect(changeCards()).toEqual([card({ head: "Change question Shop name (ShopName)", before: ["Required: yes"], after: ["Required: no"] })]);
 
-    const publish = stepCard(2);
+    const publish = publishInBox();
     expect(publish.getByText(`scheme ${SCHEME_ID}, published question set`).tagName).toBe("CODE");
+    expect(publish.getByText("Depends on step 1")).toBeTruthy();
     expect(publish.getByText("Main, Contents")).toBeTruthy();
     expect(publish.getByText("Not read")).toBeTruthy();
     expect(publish.getByText(PUBLISH_TEXT)).toBeTruthy();

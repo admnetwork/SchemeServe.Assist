@@ -51,6 +51,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onProposalCount,
     fetch,
     loop,
     base: scheme.editBase,
+    currentBase: scheme.currentBase,
     isOpenBase: scheme.isOpenBase,
     replaceBase: scheme.replaceBase,
     retireBase: scheme.retireBase,
@@ -187,7 +188,11 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onProposalCount,
     const onConfirm = edit.canConfirm(proposalId)
       ? () => {
           const runs = edit.stepRuns(proposalId);
-          if (runs) void confirmer.confirm(shownProposal, runs, (step) => step.included && !leftOut?.has(step.n));
+          if (!runs) return;
+          // After the run, the next change of the request shows, or the conversation says why it does not.
+          void confirmer.confirm(shownProposal, runs, (step) => step.included && !leftOut?.has(step.n)).then((run) => {
+            if (run) void edit.afterRun(proposalId, run);
+          });
         }
       : undefined;
     // One run at a time. A proposal from an older base would undo a later save.
@@ -212,6 +217,8 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onProposalCount,
             void scheme.open({ ...shownScheme, version: "saved" });
           }
         : undefined;
+    // After a publish with an unknown outcome, the person can read the Published set. It is a read, and writes nothing.
+    const onReadPublished = shownScheme ? () => void scheme.open({ ...shownScheme, version: "published" }) : undefined;
     proposal = (
       <ProposalView
         proposal={shownProposal}
@@ -223,6 +230,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onProposalCount,
         onConfirm={onConfirm}
         progress={confirmer.runs.get(proposalId)}
         onLoadAgain={onLoadAgain}
+        onReadPublished={onReadPublished}
         waitReason={waitReason}
         plain={shown.plain}
         fieldLabel={fieldLabel}
