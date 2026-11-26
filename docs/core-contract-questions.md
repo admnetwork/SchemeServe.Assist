@@ -30,7 +30,7 @@ Answer a question before the slice that depends on it. Write the answer under th
 Cite the file and line. Say whether the behaviour is documented, implemented, or still unknown.
 Remove nothing: an answered question stays here as the contract note.
 
-Questions 1, 3, 6, 7, 8, 9, 20, 21, and 22 have answers from 2026-11-25. Questions 2 and 33 have partial answers from 2026-11-25. Questions 45, 46, and 47 have answers from 2026-11-26. Slice 2 added the save half of questions 6 and 7, and the read half of question 6, on 2026-11-26. Slice 3 added partial answers to questions 4, 40, 41, 42, 43, and 44, a note to question 47 in [Cases and quotes](#cases-and-quotes), and the result of query D2 with the saved rules lists, on 2026-11-26. All answers cite Core at commit `247c7db`. The other questions have no answer yet.
+Questions 1, 3, 6, 7, 8, 9, 20, 21, and 22 have answers from 2026-11-25. Questions 2 and 33 have partial answers from 2026-11-25. Questions 45, 46, and 47 have answers from 2026-11-26. Slice 2 added the save half of questions 6 and 7, and the read half of question 6, on 2026-11-26. Slice 3 added partial answers to questions 4, 40, 41, 43, and 44 on 2026-11-26. Query D1 and the saved rules list of scheme 71616 give a partial answer to question 42. Slice 3 also added a note to question 47 in [Rule runs and panels](#rule-runs-and-panels), the case record question, not the edit lock question. It also added the saved rules lists to the result of query D2. All answers cite Core at commit `247c7db`. The other questions have no answer yet.
 
 ## Session and access
 
@@ -191,10 +191,14 @@ Needed by slices 3, 5, and 8. Found on 2026-11-25. Questions 41 to 44 are for th
     - Assist reads a subset of the language. The subset comes from the grounding corpus and from the formulas in the saved `GET /rules?Schemes=71616` response from dev, 2026-11-26. The subset reads 795 of the 797 formulas of that scheme. [Slice 3, the formula subset](specs/doing/slice-3-rules-view.md#the-formula-subset) lists each form with its count.
     - Forms in use on scheme 71616 that the corpus does not list: `[RiskGroup_N.Insurer.Name]`, a bare question reference, `[Record].HasEndorsement("X")`, and `Policy.*` and `Agent.*` references.
     - A `Formula` condition holds the formula in the parameter `FormulaOne` (query D1). The test value is `True` or `true` on 790 of the 797 formula conditions. This supports the reading that the condition compares the formula result with the test value.
-    - Still unknown: how the platform compares a number with a text, whether it ignores case, how it orders text and dates, and whether `+` joins two texts. Nic decided a rule for each one for the rule test. The readings in `ss-assist-app/src/domain/rules/readings.ts` mark each one as an assumption.
+    - Still unknown: how the platform compares a number with a text, whether it ignores case, how it orders text and dates, and whether `+` joins two texts. The rule test handles each one in a different way. The readings are in `ss-assist-app/src/domain/rules/readings.ts`.
+      - A number or a text: Nic decided the rule on 2026-11-26 (`FORMULA_TWO_READINGS`). See [Slice 3, two readings, one outcome](specs/doing/slice-3-rules-view.md#assists-reading-of-the-rules).
+      - Case of text: the rule test works out two readings, exact case and case ignored. When they differ, the comparison is not evaluated (`FORMULA_TWO_READINGS`). Question 23 stays open.
+      - Order of text and dates: assumptions (`FORMULA_TEXT_ORDER`, `FORMULA_DATES`).
+      - `+` on two texts: still open. Assist does not join two texts (`FORMULA_ARITHMETIC`).
 42. What are the parameters of each condition type and action type? The grounding corpus has tables of the type ids (`inputs/02-SchemeServe-Build-Configuration-Standards-v23.md`, "Rule Condition Type IDs" and "Rule Action Type IDs"). Query B confirms them.
-    - **Partial answer from query D1, 2026-11-26.** The parameter names of each type in use on scheme 71616 are in the D1 table under [Queries for Nic to run](#queries-for-nic-to-run). A type stores a row for a parameter that it does not use, with an empty value.
-    - The saved `GET /rules?Schemes=71616` response from dev, 2026-11-26, gives each parameter as `name`, `value`, and `parameterValueId` (`SchemeServe.RulesApi/Models/ParameterValue.cs:16-20`, `SchemeServe.RulesApi/DAL/RulesDb.cs:280-288`).
+    - **Partial answer from query D1 and the saved rules list of scheme 71616, 2026-11-26.** The parameter names of each type in use on scheme 71616 are in the D1 table under [Queries for Nic to run](#queries-for-nic-to-run). A type stores a row for a parameter that it does not use, with an empty value.
+    - The saved `GET /rules?Schemes=71616` response from dev, 2026-11-26, gives each parameter as `name`, `value`, and `parameterValueId` (`SchemeServe.RulesApi/Models/ParameterValue.cs:16-20` for `name` and `value`, `:51-54` for `parameterValueId`, `SchemeServe.RulesApi/DAL/RulesDb.cs:280-288`).
     - Still unknown: the parameters of `Set Rate`, `Set Excess`, `Send Email`, and the other types that scheme 71616 does not use. The purpose of `TestValueHidden` on `Get Answer` is not known.
 43. In which order do rules run? The grounding corpus gives the order of the four scopes. The experiment recorded priority, then rule id, within a status, and that rating runs before the rules. Core sorts the list by priority only.
     - **Partial answer from slice 3. Not in the source.** Core sorts the list by `Priority` only, and gives no order for two rules with the same priority (`SchemeServe.RulesApi/DAL/RulesDb.cs:187`). The rule engine is in the legacy library (question 41).
@@ -205,7 +209,7 @@ Needed by slices 3, 5, and 8. Found on 2026-11-25. Questions 41 to 44 are for th
     - **Partial answer from slice 3. Implemented for the reads.** The rule test reads these facts from routes other than the case record:
       - Cover, result, and rate, and the insurer of each risk group: `GET /cases/caserecords/{id}/matrix` (`SchemeServe.CasesApi/Controllers/CaseRecordsController.cs:97-111`, `SchemeServe.CasesApi/Models/MatrixRiskGroup.cs:10-14`, `SchemeServe.CasesApi/Models/MatrixQuestions.cs:13-27`). The answers route has no cover, result, or rate (`SchemeServe.CasesApi/Models/Answer.cs:8-44`).
       - The name of a risk group's insurer, for `[RiskGroup_N.Insurer.Name]`: `GET /insurers/{id}` (question 4).
-      - The endorsements of the case, for `.HasEndorsement`: `GET /cases/caserecords/{id}/endorsements` (`CaseRecordsController.cs:76-95`). Deleted rows are in the list (question 45).
+      - The endorsements of the case, for `.HasEndorsement`: `GET /cases/caserecords/{id}/endorsements` (`CaseRecordsController.cs:76-90`). Deleted rows are in the list (question 45).
       - Whether the case is referred: `referred` on the case record (`SchemeServe.CasesApi/Models/CaseRecord.cs:79`). A rule can need it for an email action without "(Even if Referred)".
     - Facts that Assist cannot read: `Agent.*` references, which the rule test asks the person for, and the data of `In_File`, `Not_In_File`, and `In_Sanctions_Data`, which the rule test does not evaluate. No source gives the list form of `Contained_In_List`.
 45. Is `totalItemCount` of `GET /cases/caserecords/{id}/endorsements` the count of all endorsements on the case?
@@ -225,7 +229,7 @@ Needed by slices 3, 5, and 8. Found on 2026-11-25. Questions 41 to 44 are for th
     - `SortBy=EndorsementId` gives a 500 on this route. Seen on dev, 2026-11-26. The table variable already has an `EndorsementId` column (`CaseRecordsDb.cs:216-218`). Core adds the `SortBy` column to it again (`CaseRecordsDb.cs:208-211`), so the SQL fails on a duplicate column. See [R10](/docs/core-issues/r10-case-records-sort-duplicate-column.md).
     - With no `SortBy`, Core sorts by `ORDER BY 1`, the first column (`SchemeServe.Libs/SchemeServe.Core.Data/DataMapper/Db.cs:418-424`). The first column is `EndorsementId`, so the default order is by case record id.
     - Assist sends no `SortBy` and no `SortDirection`. It reads every page, keeps the items of that case id, and takes the largest `caseRecordId`. See `getLatestCaseRecord` in `ss-assist-app/src/client/cases.ts`.
-    - Note from slice 3, 2026-11-26: a case id sent as a case record id gives 403, not 404. Nic saw this on dev, when the Test tab sent the case id to `GET /cases/caserecords/{id}`. The id named a case record of another site. Core finds the record, then checks access, and the access check fails (`SchemeServe.BaseApi/Controllers/CrudController.cs:48-58`, `SchemeServe.Libs/SchemeServe.Core.Auth/Authorisation/CrudOperationAuthHandler.cs:43-47`). So the Test tab takes the case id and reads the case record list first.
+    - Note from slice 3, 2026-11-26: a case id sent as a case record id gives 403, not 404. Nic saw this on dev, when the Test tab sent the case id to `GET /cases/caserecords/{id}`. Core reads the record by id with no site filter (`SchemeServe.CasesApi/DAL/CaseRecordsDb.cs:78-92`). Then Core checks access, and the check fails for a record of another site (`SchemeServe.BaseApi/Controllers/CrudController.cs:48-58`, `SchemeServe.Libs/SchemeServe.Core.Auth/Authorisation/CrudOperationAuthHandler.cs:43-47`). So the id probably named a case record of another site. This is inferred from the 403. No saved response shows the record. So the Test tab takes the case id and reads the case record list first.
 
 ## Edit lock
 
@@ -323,7 +327,7 @@ Result on dev, scheme 71616, 2026-11-25: 2,070 conditions in 33 type and operato
 **Query D: the parameters of each condition and action type.** It must prove three things on one scheme:
 
 1. The parameter names that each condition type and action type uses. The rule-in-words text and the rule test in slice 3 read the parameters by name.
-2. Whether a live rule holds deleted conditions, actions, or parameters. The list route does not filter them (`SchemeServe.RulesApi/DAL/RulesDb.cs:209-228`, `:247-266`, `:280-288`). If deleted rows occur, Assist must ignore them, and needs a field in the response to do so.
+2. Whether a live rule holds deleted conditions, actions, or parameters. The list route does not filter them (`SchemeServe.RulesApi/DAL/RulesDb.cs:209-228`, `:247-266`, `:280-288`). If deleted rows occur, Assist must ignore them, and needs a field in the response to do so. Slice 3 found no such field. See the D2 result below.
 3. How many conditions and actions each rule has, to size the rule detail view.
 
 It returns names and counts only, never a parameter value, because a value can hold an email address or other personal data.
