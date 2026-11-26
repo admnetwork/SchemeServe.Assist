@@ -8,6 +8,10 @@ import {
   NULL_RECORD_TYPE,
   NULL_STATUS,
   DOCUMENT_NAME_PARAMETER,
+  INSURER_ADD,
+  INSURER_RUN_OFF,
+  RULE_MATCH,
+  COMPARE_READS_ON_RULES,
   OVERLAPPING_SCOPES,
   PRIORITY_IN_GROUP,
   READINGS,
@@ -83,5 +87,15 @@ describe("READINGS", () => {
     expect(OVERLAPPING_SCOPES.reading).toMatch(/A null record type overlaps only All and null \(reading NULL_RECORD_TYPE\)\./);
     expect(DOCUMENT_NAME_PARAMETER.basis).toBe("assumption");
     expect(DOCUMENT_NAME_PARAMETER.source).toMatch(/D1/);
+  });
+
+  it("lists the readings of the comparison and the insurer change", () => {
+    for (const reading of [RULE_MATCH, COMPARE_READS_ON_RULES, INSURER_RUN_OFF, INSURER_ADD]) expect(READINGS).toContain(reading);
+    expect(RULE_MATCH.basis).toBe("source");
+    expect(RULE_MATCH.source).toMatch(/slice-3-rules-view\.md/);
+    expect(RULE_MATCH.reading).toMatch(/Insurer and the ids are not part of the match/);
+    expect(COMPARE_READS_ON_RULES.basis).toBe("assumption");
+    expect(INSURER_RUN_OFF.basis).toBe("assumption");
+    expect(INSURER_ADD.basis).toBe("assumption");
   });
 });
