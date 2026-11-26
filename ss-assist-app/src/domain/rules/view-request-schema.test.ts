@@ -72,7 +72,7 @@ describe("VIEW_REQUEST_SCHEMA", () => {
     expect(keys("compare-schemes")).toEqual(["kind", "otherSchemeId"]);
     expect(keys("insurer-change", "run-off")).toEqual(["from", "kind", "mode"]);
     expect(keys("insurer-change", "add")).toEqual(["from", "kind", "mode", "to"]);
-    expect(keys("test")).toEqual(["caseRecordId", "includeOff", "includeRuleId", "insurer", "kind", "status"]);
+    expect(keys("test")).toEqual(["caseId", "includeOff", "includeRuleId", "insurer", "kind", "status"]);
     expect(keys("open-warnings")).toEqual(["checkId", "kind"]);
     expect(keys("not-understood")).toEqual(["kind", "reason"]);
   });
@@ -86,7 +86,7 @@ describe("VIEW_REQUEST_SCHEMA", () => {
   it("leaves the optional fields of filter and test out of required, because a filter null clears a control", () => {
     const required = (kind: string) => variants.find((variant) => kindOf(variant) === kind)!.required.sort();
     expect(required("filter")).toEqual(["kind"]);
-    expect(required("test")).toEqual(["caseRecordId", "kind"]);
+    expect(required("test")).toEqual(["caseId", "kind"]);
     expect(required("search")).toEqual(["kind", "text"]);
     expect(required("not-understood")).toEqual(["kind", "reason"]);
   });

@@ -22,7 +22,7 @@ function idsFromText(request: ViewRequest): number[] {
     case "compare-schemes":
       return [request.otherSchemeId];
     case "test":
-      return [request.caseRecordId, ...(request.includeRuleId === undefined ? [] : [request.includeRuleId])];
+      return [request.caseId, ...(request.includeRuleId === undefined ? [] : [request.includeRuleId])];
     default:
       return [];
   }

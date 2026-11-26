@@ -30,7 +30,7 @@ const VALID: Record<ViewRequest["kind"], unknown> = {
   "compare-insurers": { kind: "compare-insurers", left: 41, right: 42 },
   "compare-schemes": { kind: "compare-schemes", otherSchemeId: 56 },
   "insurer-change": { kind: "insurer-change", from: 41, mode: "run-off" },
-  test: { kind: "test", caseRecordId: 900001, status: "Quotation", insurer: 42, includeOff: true, includeRuleId: 3 },
+  test: { kind: "test", caseId: 900001, status: "Quotation", insurer: 42, includeOff: true, includeRuleId: 3 },
   "open-warnings": { kind: "open-warnings", checkId: "include-without-remove" },
   "not-understood": { kind: "not-understood", reason: "The request asks for a write." },
 };
@@ -43,7 +43,7 @@ const REQUIRED: Record<ViewRequest["kind"], string> = {
   "compare-insurers": "right",
   "compare-schemes": "otherSchemeId",
   "insurer-change": "mode",
-  test: "caseRecordId",
+  test: "caseId",
   "open-warnings": "kind",
   "not-understood": "reason",
 };
@@ -96,11 +96,11 @@ describe("parseViewRequest", () => {
     expect(parseViewRequest({ kind: "filter", text: "   " }).ok).toBe(false);
   });
 
-  it("refuses an id that is not a safe integer, and a case record id of 0", () => {
+  it("refuses an id that is not a safe integer, and a case id of 0", () => {
     expect(parseViewRequest({ kind: "open-rule", ruleId: 2 ** 53 }).ok).toBe(false);
     expect(parseViewRequest({ kind: "open-rule", ruleId: -1 }).ok).toBe(false);
-    expect(parseViewRequest({ kind: "test", caseRecordId: 0 }).ok).toBe(false);
-    expect(parseViewRequest({ kind: "test", caseRecordId: 1 }).ok).toBe(true);
+    expect(parseViewRequest({ kind: "test", caseId: 0 }).ok).toBe(false);
+    expect(parseViewRequest({ kind: "test", caseId: 1 }).ok).toBe(true);
   });
 
   it("accepts a not-understood reason of 300 characters and refuses a longer one", () => {
@@ -183,9 +183,9 @@ describe("checkViewRequest", () => {
     ["a run-off of any insurer", { kind: "insurer-change", from: 0, mode: "run-off" }],
     ["an add to an insurer that is not in the context", { kind: "insurer-change", from: 41, to: 99, mode: "add" }],
     ["an add from and to one insurer", { kind: "insurer-change", from: 41, to: 41, mode: "add" }],
-    ["a test status that is not in the context", { kind: "test", caseRecordId: 900001, status: "Lapsed" }],
-    ["a test insurer that is not in the context", { kind: "test", caseRecordId: 900001, insurer: 99 }],
-    ["a test rule id that is not in the context", { kind: "test", caseRecordId: 900001, includeRuleId: 99 }],
+    ["a test status that is not in the context", { kind: "test", caseId: 900001, status: "Lapsed" }],
+    ["a test insurer that is not in the context", { kind: "test", caseId: 900001, insurer: 99 }],
+    ["a test rule id that is not in the context", { kind: "test", caseId: 900001, includeRuleId: 99 }],
   ])("refuses %s, and gives a not-understood request with a reason", (_name, value) => {
     const result = checkViewRequest(parsed(value), context);
     expect(result.ok).toBe(false);
