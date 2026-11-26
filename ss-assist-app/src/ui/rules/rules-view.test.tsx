@@ -767,6 +767,13 @@ describe("the Update rules starting point", () => {
     expect(card("Update rules").textContent).not.toContain("Comes in a later slice");
   });
 
+  it("says what the rules view does and what it reads", async () => {
+    await start();
+    const text = card("Update rules").textContent;
+    expect(text).toContain("See every rule of a scheme in run order, its warnings, and test the rules on a case.");
+    expect(text).toContain("Reads the rules, the insurers, the Published set, the endorsement library, and the document templates");
+  });
+
   it("asks for a scheme, opens it, and shows its rules view with one rules read", async () => {
     const api = await start();
     fireEvent.click(card("Update rules"));
