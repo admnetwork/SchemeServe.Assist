@@ -29,8 +29,9 @@ Catalog of all pages in this wiki. Read this first when answering a query, then 
 
 ## Core requests
 
-* [Core Requests](core-issues/README.md) - The index of backend changes that Assist asks of SchemeServe.Core, R1 to R9, with a link to the detail of each.
+* [Core Requests](core-issues/README.md) - The index of backend changes that Assist asks of SchemeServe.Core, R1 to R10, with a link to the detail of each.
 * [R9: Rules list returns deleted children](core-issues/r9-rules-list-deleted-children.md) - A Core request stub. GET /rules returns deleted conditions, actions, and parameters with no marker, so the list queries must leave them out.
+* [R10: Case records list fails on a sort column](core-issues/r10-case-records-sort-duplicate-column.md) - A Core request stub. GET /cases/caserecords/ returns 500 when SortBy names a column that its table variable already has, such as EndorsementId.
 
 ## Architecture & Structure
 

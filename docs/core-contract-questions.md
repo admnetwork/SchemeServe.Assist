@@ -3,7 +3,7 @@ type: Reference
 title: Core Contract Questions
 description: SchemeServe API contract questions that the experiment could only probe or guess, now answerable from the SchemeServe.Core source, grouped by the slice that needs them.
 tags: [api, reference]
-timestamp: 2026-11-25T00:00:00Z
+timestamp: 2026-11-26T00:00:00Z
 ---
 
 # Core Contract Questions
@@ -180,8 +180,10 @@ Needed by slices 3, 5, and 8. Found on 2026-11-25. Questions 41 to 44 are for th
 47. How does Assist find the case record of a case id that the SchemeServe case screen shows?
     - **Answer: implemented.** `GET /cases/caserecords/?Cases=<id>` filters on the policy id, which is the case id (`SchemeServe.CasesApi/Models/CaseRecordsSearch.cs:57`, `SchemeServe.CasesApi/DAL/CaseRecordsDb.cs:288-291`). The list holds only the records of the signed-in site (`CaseRecordsDb.cs:227-230`).
     - Each item is a `CaseRecord` (`SchemeServe.CasesApi/Models/CaseRecord.cs:69-117`). `caseRecordId` is the `EndorsementId`, and `caseId` is the `PolicyId` (`SchemeServe.CasesApi/BLL/CaseRecordsTranslationService.cs:37`, `:39`).
-    - `totalItemCount` counts the whole list (`CaseRecordsDb.cs:339`). `SortBy` must name a property of `DboCaseRecord`, such as `EndorsementId` (`CaseRecordsDb.cs:208`, `SchemeServe.Libs/SchemeServe.Core.Data/DataMapper/Db.cs:381-402`).
-    - Assist reads every page, keeps the items of that case id, and takes the largest `caseRecordId`. See `getLatestCaseRecord` in `ss-assist-app/src/client/cases.ts`.
+    - `totalItemCount` counts the whole list (`CaseRecordsDb.cs:339`).
+    - `SortBy=EndorsementId` gives a 500 on this route. Seen on dev, 2026-11-26. The table variable already has an `EndorsementId` column (`CaseRecordsDb.cs:216-218`). Core adds the `SortBy` column to it again (`CaseRecordsDb.cs:208-211`), so the SQL fails on a duplicate column. See [R10](/docs/core-issues/r10-case-records-sort-duplicate-column.md).
+    - With no `SortBy`, Core sorts by `ORDER BY 1`, the first column (`SchemeServe.Libs/SchemeServe.Core.Data/DataMapper/Db.cs:418-424`). The first column is `EndorsementId`, so the default order is by case record id.
+    - Assist sends no `SortBy` and no `SortDirection`. It reads every page, keeps the items of that case id, and takes the largest `caseRecordId`. See `getLatestCaseRecord` in `ss-assist-app/src/client/cases.ts`.
 
 ## Queries for Nic to run
 
