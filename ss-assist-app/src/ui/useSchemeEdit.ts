@@ -53,11 +53,33 @@ async function settledNow<T>(promise: Promise<T>): Promise<T | undefined> {
   return value === waiting ? undefined : (value as T);
 }
 
-// True when the change sets the insurer of a risk group. Only the proposal of such a change waits for the insurer read.
+// True when the change sets the insurer of a risk group or adds an insurer to the scheme. Only the proposal of such a
+// change waits for the read of the scheme's insurers.
 // Known limit: a change that follows at once on the same set, after a change that needs no save, does not wait. If the
 // insurer read has not finished then, its proposal says that Assist could not read the insurers.
 function needsInsurers(change: OneChange | null | undefined): boolean {
-  return change?.op === "risk-group.set-insurer";
+  return change?.op === "risk-group.set-insurer" || change?.op === "scheme.add-insurer";
+}
+
+// True when the change adds an insurer to the scheme. Only the proposal of such a change waits for the read of the
+// account's insurers (plan Task 25).
+function needsAccountInsurers(change: OneChange | null | undefined): boolean {
+  return change?.op === "scheme.add-insurer";
+}
+
+// The two insurer reads of an open, when the change needs them. Each read that the change does not need is the read
+// as it is now, or undefined while it goes on. A change of the open base stops the wait: the result is then "changed".
+async function insurerReads(
+  open: OpenBase,
+  change: OneChange | null | undefined,
+  stopped: Promise<"changed">,
+): Promise<{ insurers: InsurersRead | undefined; accountInsurers: InsurersRead | undefined } | "changed"> {
+  const reads = Promise.all([
+    needsInsurers(change) ? open.insurers : settledNow(open.insurers),
+    needsAccountInsurers(change) ? open.accountInsurers : settledNow(open.accountInsurers),
+  ]);
+  const result = await Promise.race([reads, stopped]);
+  return result === "changed" ? "changed" : { insurers: result[0], accountInsurers: result[1] };
 }
 
 function isObject(value: unknown): value is Record<string, unknown> {
@@ -359,6 +381,7 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
       const read = await Promise.race([openBase.lookups, changed]);
       // The insurer names go into the context only when their read has finished. No request waits for them here.
       const insurersNow = read === "changed" ? undefined : await settledNow(openBase.insurers);
+      const accountInsurersNow = read === "changed" ? undefined : await settledNow(openBase.accountInsurers);
       stopWait.current = undefined;
       if (!mounted.current) return;
       if (read === "changed") {
@@ -368,16 +391,16 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
         }
         return drop();
       }
-      let base = withLookups(openBase, read, identity.environment, insurersNow);
+      let base = withLookups(openBase, read, identity.environment, insurersNow, accountInsurersNow);
       if (!current()) {
         running.current = false;
         return setBusy(false);
       }
       if (!isOpenBase(openBase)) return drop();
 
-      // The context holds the fields that the spec decision table lists, the risk group and insurer names, and the
-      // lookup shortlist. No other part of the set goes out.
-      const context = curatedContext(base.set, base.lookups ?? [], text, base.insurers);
+      // The context holds the fields that the spec decision table lists, the risk group and insurer names, the account
+      // insurer names, and the lookup shortlist. No other part of the set goes out.
+      const context = curatedContext(base.set, base.lookups ?? [], text, base.insurers, base.accountInsurers);
       let outcome: Outcome;
       try {
         outcome = await runAct(fetch, text, context);
@@ -394,23 +417,24 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
       if (outcome.kind === "failed") return stop("Act", loopIssue("Act", outcome.reason), base.sources);
 
       const { changes, model, durationMs, issues } = outcome.reply;
-      // A risk group insurer change needs the insurer list to find the id. Only then does the proposal wait for the
-      // read. A change of the open base stops the wait.
-      if (needsInsurers(changes[0]) && base.insurers === undefined) {
+      // A risk group insurer change needs the scheme's insurer list to find the id. An add of an insurer also needs the
+      // account's insurer list. Only then does the proposal wait for the reads. A change of the open base stops the wait.
+      const first = changes[0];
+      if ((needsInsurers(first) && base.insurers === undefined) || (needsAccountInsurers(first) && base.accountInsurers === undefined)) {
         // The composer stays busy, so no second request starts during the wait.
         running.current = true;
         setBusy(true);
         const stopped = new Promise<"changed">((resolve) => {
           stopWait.current = () => resolve("changed");
         });
-        const insurers: InsurersRead | "changed" = await Promise.race([openBase.insurers, stopped]);
+        const reads = await insurerReads(openBase, first, stopped);
         stopWait.current = undefined;
         running.current = false;
         if (!mounted.current) return;
         setBusy(false);
         if (!current()) return;
-        if (insurers === "changed" || !isOpenBase(openBase)) return drop();
-        base = withLookups(openBase, read, identity.environment, insurers);
+        if (reads === "changed" || !isOpenBase(openBase)) return drop();
+        base = withLookups(openBase, read, identity.environment, reads.insurers, reads.accountInsurers);
       }
 
       // Proposal 1 holds change 1 on the open base. The other changes wait for its save.
@@ -541,16 +565,13 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
       // The lookups of the base are the read of its open. The promise is already settled. The insurer read of the open
       // is awaited only when a later change sets an insurer.
       const read = await next.lookups;
-      let insurers: InsurersRead | undefined;
-      if (needsInsurers(queue.changes[0])) {
-        // A change of the open base, such as a new open, stops the wait. decide() then drops the later changes.
-        const stopped = new Promise<"changed">((resolve) => {
-          stopQueueWait.current = () => resolve("changed");
-        });
-        const waited = await Promise.race([next.insurers, stopped]);
-        stopQueueWait.current = undefined;
-        insurers = waited === "changed" ? undefined : waited;
-      } else insurers = await settledNow(next.insurers);
+      // A change of the open base, such as a new open, stops the wait. decide() then drops the later changes.
+      const stopped = new Promise<"changed">((resolve) => {
+        stopQueueWait.current = () => resolve("changed");
+      });
+      const reads = await insurerReads(next, queue.changes[0], stopped);
+      stopQueueWait.current = undefined;
+      const { insurers, accountInsurers } = reads === "changed" ? { insurers: undefined, accountInsurers: undefined } : reads;
       if (!mounted.current || session.current() !== identity) return;
       const again = decide();
       if (again.kind === "drop") return drop(again);
@@ -559,7 +580,7 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
       const [change, ...rest] = queue.changes;
       present({
         request: queue.request,
-        base: withLookups(next, read, identity.environment, insurers),
+        base: withLookups(next, read, identity.environment, insurers, accountInsurers),
         openBase: next,
         context: queue.context,
         model: queue.model,

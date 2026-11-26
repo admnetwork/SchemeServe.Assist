@@ -108,6 +108,7 @@ const OPERATION_LABEL: Readonly<Record<Operation, string>> = {
   delete: "Delete",
   "question-set.save": "Save the question set",
   "question-set.publish": "Publish the saved set",
+  "scheme.add-insurer": "Add an insurer to the scheme",
 };
 
 // The reason on a blocked Confirm when no problem blocks it and Assist has no way to apply the proposal.
@@ -181,8 +182,9 @@ type PlainStepRowProps = {
 // One save step of a scheme edit as a card, as B02 "Change row" shows it: the number, the operation, the state, where
 // it lands, and the change in plain words. After Confirm the result takes the place of the state, as in A10.
 // Debug adds the target, the raw diff with its paths, and the notes with page ids.
-// The build differs from B02 in one place: "Lands on" names the question set, not the scheme id and page id, so that no
-// id shows with Debug off. Publish is not a card: it is step 2 in the Confirm box, as A02 shows.
+// The build differs from B02 in one place: "Lands on" names the question set, or the scheme insurers for an add of an
+// insurer, not the scheme id and page id, so that no id shows with Debug off. Publish is not a card: it is step 2 in
+// the Confirm box, as A02 shows.
 function PlainStepRow({ step, included, notIncluded, plain, debug, result }: PlainStepRowProps) {
   const label = OPERATION_LABEL[step.operation] ?? step.operation;
   const state = result ? RESULT_LABEL[result.state] : notIncluded ? "Not included" : included ? "Included" : "Left out";
@@ -201,7 +203,7 @@ function PlainStepRow({ step, included, notIncluded, plain, debug, result }: Pla
       <div className="step-row__lands">
         <span className="step-row__lands-label">Lands on</span>
         <EnvTag environment={step.destination.environment} />
-        <span>Saved question set</span>
+        <span>{step.operation === "scheme.add-insurer" ? "Scheme insurers" : "Saved question set"}</span>
         {debug && <code className="step-row__target">{step.target}</code>}
       </div>
       {step.dependsOn && step.dependsOn.length > 0 && <p className="step-row__depends">Depends on step {step.dependsOn.join(", ")}</p>}

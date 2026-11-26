@@ -448,6 +448,7 @@ describe("POST /apps/assist/api/act, task scheme-edit", () => {
           `The question set:\n${JSON.stringify(editContext().pages)}\n\n` +
           `The risk groups, each with the name of its insurer (null when it has none or Assist cannot name it):\n${JSON.stringify(editContext().riskGroups)}\n\n` +
           `The insurers of the scheme:\nThe insurer list is not loaded yet. Give the insurer name as the request gives it.\n\n` +
+          `The insurers of the account, which Assist can add to the scheme:\nThe account insurer list is not loaded yet. Give the insurer name as the request gives it.\n\n` +
           `The data lookups whose names share a word with the request:\n${JSON.stringify([{ id: "41", name: "Vehicle Makes" }])}\n\n` +
           `The request:\n${EDIT_REQUEST}`,
       },
@@ -522,6 +523,7 @@ describe("POST /apps/assist/api/act, task scheme-edit", () => {
     ["a risk group with its modifiers", editBody({ context: { ...editContext(), riskGroups: [{ name: "Main", insurer: null, modifiers: [] }] } })],
     ["a risk group with an insurer id", editBody({ context: { ...editContext(), riskGroups: [{ name: "Main", insurer: 7 }] } })],
     ["insurer ids", editBody({ context: { ...editContext(), insurers: { read: true, names: [], ids: [7] } } })],
+    ["account insurer ids", editBody({ context: { ...editContext(), accountInsurers: { read: true, names: [], ids: [12] } } })],
     [
       "a question with a risk group",
       editBody({ context: { ...editContext(), pages: [{ ...editContext().pages[0], questions: [{ ...editContext().pages[0]!.questions[0], riskGroup: "Main" }] }] } }),

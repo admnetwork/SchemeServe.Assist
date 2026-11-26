@@ -6,6 +6,7 @@ import { CHANGES_SCHEMA } from "../src/domain/change/one-change-schema";
 import { OPS, QUOTE_TYPE_FLAGS } from "../src/domain/change/one-change";
 import { parseQuestionSet } from "../src/domain/question-set/parse";
 import type { QuestionSet } from "../src/domain/question-set/types";
+import accountInsurersJson from "./e1/account-insurers.json";
 import insurersJson from "./e1/insurers.json";
 import lookupsJson from "./e1/lookups.json";
 import setJson from "./e1/question-set.json";
@@ -24,6 +25,7 @@ function e1Set(): QuestionSet {
 const set = e1Set();
 const lookups = lookupsJson as DataLookup[];
 const insurers: InsurerList = { status: "loaded", list: insurersJson as SchemeInsurer[] };
+const accountInsurers: InsurerList = { status: "loaded", list: accountInsurersJson as SchemeInsurer[] };
 
 async function sha256(text: string): Promise<string> {
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
@@ -33,19 +35,19 @@ async function sha256(text: string): Promise<string> {
 // The curated pages of the E1 set, as the act route sends them. They do not depend on the request.
 const pagesText = JSON.stringify(curatedContext(set, lookups, "").pages);
 // The risk groups and the insurer names of the E1 set. They do not depend on the request either.
-const insuranceText = JSON.stringify(contextInsurance(set, insurers));
+const insuranceText = JSON.stringify(contextInsurance(set, insurers, accountInsurers));
 
 describe("e1Messages sends the production prompt", () => {
   it.each(["Make the business name optional.", "Point the trade code question at the Trade Codes 2024 lookup."])(
     "gives the messages of the act route for %s",
     (request) => {
-      const context = curatedContext(set, lookups, request, insurers);
-      expect(e1Messages(set, lookups, request, insurers)).toEqual(oneChangeMessages(context, request));
+      const context = curatedContext(set, lookups, request, insurers, accountInsurers);
+      expect(e1Messages(set, lookups, request, insurers, accountInsurers)).toEqual(oneChangeMessages(context, request));
     },
   );
 
   it("sends the help text, the info text, the quote-type flags, and the lookup of each question", () => {
-    const user = e1Messages(set, lookups, "Any request.", insurers)[1]?.content ?? "";
+    const user = e1Messages(set, lookups, "Any request.", insurers, accountInsurers)[1]?.content ?? "";
     for (const key of ["helpText", "infoText", "showOnFirstPremiumQuote", "showOnMtaQuote", "showOnRenewalQuote", "fileLookup"]) {
       expect(user, key).toContain(`"${key}"`);
     }
@@ -54,15 +56,22 @@ describe("e1Messages sends the production prompt", () => {
 
   // Plan: docs/specs/doing/slice-2-scheme-edit-plan.md, Task 15. The model needs the names to set an insurer.
   it("sends each risk group name with the name of its insurer, and the names of the E1 insurers", () => {
-    const user = e1Messages(set, lookups, "Any request.", insurers)[1]?.content ?? "";
+    const user = e1Messages(set, lookups, "Any request.", insurers, accountInsurers)[1]?.content ?? "";
     expect(user).toContain(JSON.stringify(contextInsurance(set, insurers).riskGroups));
     for (const insurer of insurers.status === "loaded" ? insurers.list : []) expect(user).toContain(JSON.stringify(insurer.name));
+  });
+
+  // Plan Task 25. The model needs the account insurer names to give an add.
+  it("sends the names of the E1 account insurers, and no id", () => {
+    const user = e1Messages(set, lookups, "Any request.", insurers, accountInsurers)[1]?.content ?? "";
+    expect(user).toContain(JSON.stringify(contextInsurance(set, insurers, accountInsurers).accountInsurers.names));
+    expect(user).not.toContain("insurerId");
   });
 });
 
 describe("e1Messages", () => {
   it("puts the fixed part first as the system message, then the context and the request", () => {
-    const messages = e1Messages(set, lookups, "Make the business name optional.", insurers);
+    const messages = e1Messages(set, lookups, "Make the business name optional.", insurers, accountInsurers);
     expect(messages).toHaveLength(2);
     expect(messages[0]).toEqual({ role: "system", content: fixedPart() });
     expect(messages[1]?.role).toBe("user");
@@ -74,7 +83,7 @@ describe("e1Messages", () => {
 
   it("sends the shortlist of the request after the set and before the request, with each id as text and each name", () => {
     const request = "Point the trade code question at the Trade Codes 2024 lookup.";
-    const user = e1Messages(set, lookups, request, insurers)[1]?.content ?? "";
+    const user = e1Messages(set, lookups, request, insurers, accountInsurers)[1]?.content ?? "";
     const shortlist = shortlistLookups(lookups, request).lookups;
     expect(shortlist.length).toBeGreaterThan(1);
     expect(contextLookups(shortlist)).toEqual(shortlist.map((lookup) => ({ id: String(lookup.dataLookupId), name: lookup.displayName })));
@@ -90,12 +99,12 @@ describe("e1Messages", () => {
   it("sends an empty list when no lookup shares a word with the request", () => {
     const request = "Change the text of YearBuilt.";
     expect(shortlistLookups(lookups, request).sent).toBe(0);
-    expect(e1Messages(set, lookups, request, insurers)[1]?.content).toContain("\n[]\n");
+    expect(e1Messages(set, lookups, request, insurers, accountInsurers)[1]?.content).toContain("\n[]\n");
   });
 
   it("keeps the same prefix for each request, so cached input applies", () => {
-    const one = e1Messages(set, lookups, "Request one.", insurers);
-    const two = e1Messages(set, lookups, "Request two.", insurers);
+    const one = e1Messages(set, lookups, "Request one.", insurers, accountInsurers);
+    const two = e1Messages(set, lookups, "Request two.", insurers, accountInsurers);
     expect(one[0]).toEqual(two[0]);
     const prefix = (content: string | undefined) => (content ?? "").slice(0, (content ?? "").lastIndexOf("Request"));
     expect(prefix(one[1]?.content)).toBe(prefix(two[1]?.content));
@@ -129,10 +138,10 @@ describe("e1Messages", () => {
 
 describe("e1PromptHash", () => {
   it("is the SHA-256 of the fixed part and the context, as hex", async () => {
-    const hash = await e1PromptHash(set, lookups, insurers);
+    const hash = await e1PromptHash(set, lookups, insurers, accountInsurers);
     expect(hash).toMatch(/^[0-9a-f]{64}$/);
     expect(hash).toBe(await sha256(`${fixedPart()}\n${pagesText}\n${insuranceText}\n${JSON.stringify(contextLookups(lookups))}`));
-    expect(await e1PromptHash(set, lookups, insurers)).toBe(hash);
+    expect(await e1PromptHash(set, lookups, insurers, accountInsurers)).toBe(hash);
   });
 
   it("is the fixed hash of the prompt that the act route sends, so that a change to the prompt is never silent", async () => {
@@ -144,18 +153,24 @@ describe("e1PromptHash", () => {
     // 2e93b263…9bdc. Task 23 wrapped the changes in a list and added the rules for changes in order: E1 ran with hash
     // 41395002…36ea. This hash adds rule 8, a new question is not required unless the request says that it must be
     // answered (Nic's decision of 2026-11-26): hash 6d332460…8f1f, E1 55/55. Task 15 adds the op
-    // risk-group.set-insurer, its rules, the risk group names with their insurer names, and the E1 insurers. E1 has not
-    // run with this hash yet.
-    expect(await e1PromptHash(set, lookups, insurers)).toBe("236cac2e45cb2cd209eceb79c0f787136461c20df2e1c3da51cffbcc0010ea1d");
+    // risk-group.set-insurer, its rules, the risk group names with their insurer names, and the E1 insurers: hash
+    // 236cac2e…ea1d, E1 59/59. Task 25 adds the ops scheme.add-insurer and risk-group.clear-insurer, rules 23 to 26,
+    // and the E1 account insurer names. E1 has not run with this hash yet.
+    expect(await e1PromptHash(set, lookups, insurers, accountInsurers)).toBe("6cc499ea37f9018a8afa9e25c9c01809f12c83a6495337f05d358525d7edcc52");
   });
 
   it("changes when the insurer list changes", async () => {
     const fewer: InsurerList = { status: "loaded", list: insurers.status === "loaded" ? insurers.list.slice(1) : [] };
-    expect(await e1PromptHash(set, lookups, fewer)).not.toBe(await e1PromptHash(set, lookups, insurers));
+    expect(await e1PromptHash(set, lookups, fewer, accountInsurers)).not.toBe(await e1PromptHash(set, lookups, insurers, accountInsurers));
+  });
+
+  it("changes when the account insurer list changes", async () => {
+    const fewer: InsurerList = { status: "loaded", list: accountInsurers.status === "loaded" ? accountInsurers.list.slice(1) : [] };
+    expect(await e1PromptHash(set, lookups, insurers, fewer)).not.toBe(await e1PromptHash(set, lookups, insurers, accountInsurers));
   });
 
   it("changes when the loaded lookups change, because the shortlists then change", async () => {
-    expect(await e1PromptHash(set, lookups.slice(1), insurers)).not.toBe(await e1PromptHash(set, lookups, insurers));
+    expect(await e1PromptHash(set, lookups.slice(1), insurers, accountInsurers)).not.toBe(await e1PromptHash(set, lookups, insurers, accountInsurers));
   });
 });
 

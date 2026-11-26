@@ -21,6 +21,7 @@ import { parseQuestionSet } from "../src/domain/question-set/parse";
 import type { QuestionSet } from "../src/domain/question-set/types";
 import type { ModelErrorKind } from "../src/worker/model";
 import casesJson from "./e1/cases.json";
+import accountInsurersJson from "./e1/account-insurers.json";
 import insurersJson from "./e1/insurers.json";
 import lookupsJson from "./e1/lookups.json";
 import setJson from "./e1/question-set.json";
@@ -319,7 +320,8 @@ function summarizeConfiguration<Totals, Score>(
 }
 
 // Score each configuration with scoreRun. The summary holds identifiers, counts, and fixed text only.
-// lookups holds the ids of the E1 lookups, and insurers the E1 insurer list, which checkOneChange takes.
+// lookups holds the ids of the E1 lookups, insurers the E1 insurer list of the scheme, and accountInsurers the E1 insurer
+// list of the account, which checkOneChange takes.
 export function summarize(
   lines: readonly E1Line[],
   configurations: readonly Configuration[],
@@ -328,8 +330,9 @@ export function summarize(
   nameIndex: NameIndex,
   lookups: LoadedLookups,
   insurers: InsurerList,
+  accountInsurers: InsurerList,
 ): E1Summary {
-  const score: Scorer<E1Totals, CaseScore> = (replies) => scoreRun(cases, replies, set, nameIndex, lookups, insurers);
+  const score: Scorer<E1Totals, CaseScore> = (replies) => scoreRun(cases, replies, set, nameIndex, lookups, insurers, accountInsurers);
   return { cases: cases.length, configurations: configurations.map((config) => summarizeConfiguration(lines, config, cases, score)) };
 }
 
@@ -342,16 +345,25 @@ export function summarizeE5(lines: readonly E1Line[], configurations: readonly C
   return { cases: cases.length, configurations: configurations.map((config) => summarizeConfiguration(lines, config, cases, score)) };
 }
 
-export type E1Input = { cases: E1Case[]; set: QuestionSet; nameIndex: NameIndex; lookups: DataLookup[]; lookupIds: ReadonlySet<string>; insurers: InsurerList };
+export type E1Input = {
+  cases: E1Case[];
+  set: QuestionSet;
+  nameIndex: NameIndex;
+  lookups: DataLookup[];
+  lookupIds: ReadonlySet<string>;
+  insurers: InsurerList;
+  accountInsurers: InsurerList;
+};
 
 // The bundled E1 cases, set, lookups, and insurers, for run-e1.mjs. lookups goes to the prompt, and lookupIds to the
-// scorer. insurers goes to both.
+// scorer. insurers and accountInsurers go to both.
 export function loadE1(): E1Input {
   const parsed = parseQuestionSet(setJson);
   if (!parsed.ok) throw new Error("The E1 question set does not parse.");
   const lookups = lookupsJson as DataLookup[];
   const insurers: InsurerList = { status: "loaded", list: insurersJson as SchemeInsurer[] };
-  return { cases: casesJson as E1Case[], set: parsed.set, nameIndex: buildNameIndex(parsed.set), lookups, lookupIds: lookupIds(lookups), insurers };
+  const accountInsurers: InsurerList = { status: "loaded", list: accountInsurersJson as SchemeInsurer[] };
+  return { cases: casesJson as E1Case[], set: parsed.set, nameIndex: buildNameIndex(parsed.set), lookups, lookupIds: lookupIds(lookups), insurers, accountInsurers };
 }
 
 export type E5Input = { cases: E5Case[]; context: E5Context };
@@ -484,9 +496,9 @@ export async function runCommand(args: RunArgs, outDir: string, io: CommandIo): 
   };
   let summary: E1Summary | E5Summary;
   if (args.set === "e1") {
-    const { cases, set, nameIndex, lookups, lookupIds: ids, insurers } = loadE1();
-    const lines = await run(cases, await e1PromptHash(set, lookups, insurers));
-    summary = summarize(lines, args.configurations, cases, set, nameIndex, ids, insurers);
+    const { cases, set, nameIndex, lookups, lookupIds: ids, insurers, accountInsurers } = loadE1();
+    const lines = await run(cases, await e1PromptHash(set, lookups, insurers, accountInsurers));
+    summary = summarize(lines, args.configurations, cases, set, nameIndex, ids, insurers, accountInsurers);
   } else {
     const { cases, context } = loadE5();
     const lines = await run(cases, await e5PromptHash(context.worker as RulesRequestContext));

@@ -42,3 +42,16 @@ export async function listSchemeInsurers(api: ApiClient, schemeId: number, isCur
     isCurrent,
   });
 }
+
+// Every insurer of the account, page by page, for the add of an insurer to a scheme. Plan: slice 2, Task 25.
+// With no Schemes option, Core gives every insurer of the user's master account that is not deleted
+// (InsurersApi/DAL/InsurersDb.cs:56-57). The read has the same page rules as listSchemeInsurers. A list that does not
+// join gives "incomplete", and Assist keeps none of it.
+export async function listAccountInsurers(api: ApiClient, isCurrent?: () => boolean): Promise<SchemeInsurersResult> {
+  return readAllPages(api, {
+    path: (skip) => `/insurers?Skip=${skip}&Size=${INSURER_PAGE_SIZE}&SortBy=InsurerId&SortDirection=ASC`,
+    toItem: toInsurer,
+    idOf: (insurer) => insurer.insurerId,
+    isCurrent,
+  });
+}

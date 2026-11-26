@@ -127,7 +127,7 @@ describe("the proposal of a risk group insurer change", () => {
     expect(reasons({ ...SET_MAIN, insurerName: "Alder Mutual" })).toEqual(["This scheme has no insurer with the name Alder Mutual. Name one of the scheme's insurers."]);
     const twice: InsurersRead = { ...INSURERS, list: [...INSURERS.list, { insurerId: 8, name: "Northgate Insurance" }] };
     expect(reasons(SET_MAIN, twice)).toEqual(["More than one insurer of this scheme has the name northgate insurance. Assist cannot tell which one to use."]);
-    expect(reasons({ ...SET_MAIN, insurerName: "" })).toEqual(["Assist cannot clear the insurer of the risk group Main. Name the insurer to set."]);
+    expect(reasons({ ...SET_MAIN, insurerName: "" })).toEqual(["The request names no insurer. Name one insurer."]);
   });
 
   it("blocks a risk group that the set does not hold", () => {

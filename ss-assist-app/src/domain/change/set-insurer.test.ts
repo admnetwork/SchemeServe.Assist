@@ -123,8 +123,8 @@ describe("checkOneChange for risk-group.set-insurer", () => {
     expect(check(setInsurer, INSURERS, set)).toEqual([{ kind: "risk-group-repeated", riskGroup: "Main" }]);
   });
 
-  it("refuses an empty insurer name, because Assist does not clear an insurer", () => {
-    expect(check({ ...setInsurer, insurerName: " " })).toEqual([{ kind: "insurer-name-empty", riskGroup: "Main" }]);
+  it("refuses an empty insurer name, because the request names no insurer", () => {
+    expect(check({ ...setInsurer, insurerName: " " })).toEqual([{ kind: "insurer-name-empty" }]);
   });
 
   it("refuses a name that is not on the list, and a name that two insurers have", () => {

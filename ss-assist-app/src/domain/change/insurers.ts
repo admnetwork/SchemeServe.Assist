@@ -39,3 +39,17 @@ export function insurerById(id: number, insurers: InsurerList | undefined): Sche
   if (id === 0 || insurers === undefined || insurers.status !== "loaded") return undefined;
   return insurers.list.find((insurer) => insurer.insurerId === id);
 }
+
+// The account insurer that an add names, from the loaded account list, or undefined when the name does not resolve.
+// Plan: slice 2, Task 25. The id comes from the list, never from the model.
+export function addedInsurer(name: string, accountInsurers: InsurerList | undefined): SchemeInsurer | undefined {
+  const match = resolveInsurer(name, accountInsurers);
+  return match.ok ? match.insurer : undefined;
+}
+
+// The scheme's insurer list with the added insurer at the end. A list that is not loaded, or that holds the id already,
+// stays the same. E1 uses it to check a set that follows an add in the same request.
+export function withAddedInsurer(insurers: InsurerList, insurer: SchemeInsurer): InsurerList {
+  if (insurers.status !== "loaded" || insurers.list.some((item) => item.insurerId === insurer.insurerId)) return insurers;
+  return { status: "loaded", list: [...insurers.list, insurer] };
+}

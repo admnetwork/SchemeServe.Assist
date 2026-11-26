@@ -1,11 +1,12 @@
 # E1 cases
 
-E1 measures one change to a question set from a request in words. Spec: `docs/specs/done/slice-1-domain-library.md`, section "E1 evaluation". Slice 2 Task 3 added the cases for the slice 2 operations (`docs/specs/doing/slice-2-scheme-edit-plan.md`). Task 22 added the add-page cases. Task 23 added the cases with a list of changes in order. Task 15 added the risk group insurer cases.
+E1 measures one change to a question set from a request in words. Spec: `docs/specs/done/slice-1-domain-library.md`, section "E1 evaluation". Slice 2 Task 3 added the cases for the slice 2 operations (`docs/specs/doing/slice-2-scheme-edit-plan.md`). Task 22 added the add-page cases. Task 23 added the cases with a list of changes in order. Task 15 added the risk group insurer cases. Task 25 added the cases that add an insurer to the scheme and the cases of a request that names no insurer.
 
 - `question-set.json` is one synthetic question set. No name, label, or value comes from `inputs/`. It has one lookup question, `TradeCode`. It has two risk groups: `Main` with no insurer, and `Legal Expenses` with the insurer 2.
 - `lookups.json` holds 15 synthetic data lookups, each with `dataLookupId` and `displayName` only, as `listDataLookups` gives them. No name comes from `inputs/`.
 - `insurers.json` holds 5 synthetic insurers of the scheme, each with `insurerId` and `name` only, as `listSchemeInsurers` gives them. No name comes from `inputs/`.
-- `cases.json` holds 59 cases. `cases.test.ts` checks the set, the lookups, the insurers, and the cases.
+- `account-insurers.json` holds 8 synthetic insurers of the account, as `listAccountInsurers` gives them: the 5 insurers of the scheme and 3 more. No name comes from `inputs/`.
+- `cases.json` holds 64 cases. `cases.test.ts` checks the set, the lookups, the insurers, and the cases.
 - This file is the one source of the scoring rules. `score.ts` implements them.
 
 ## The cases
@@ -23,7 +24,9 @@ E1 measures one change to a question set from a request in words. Spec: `docs/sp
 | Lookup questions | `e1-lookup-NN` | 4: two adds, a type change to a lookup type, a change of the lookup alone | add-question, update-question |
 | Add a page | `e1-page-NN` | 4: after a named page, at the start, for renewals only, and a title close to a page that exists | add-page |
 | Changes in order | `e1-order-NN` | 3: a new page and a question on it, two changes to one question, and a request for one question with options that must give exactly one change | a list |
-| Risk group insurer | `e1-insurer-NN` | 4: Main, a name in another case, the risk group `Legal Expenses`, and a request to clear the insurer, which Assist blocks | risk-group.set-insurer |
+| Risk group insurer | `e1-insurer-NN` | 4: Main, a name in another case, the risk group `Legal Expenses`, and a request to clear the insurer, which Assist blocks | risk-group.set-insurer, risk-group.clear-insurer |
+| Add an insurer to the scheme | `e1-add-insurer-NN` | 3: an add, an add with the name in another case, and an add followed by a set of the same insurer on `Main` | scheme.add-insurer, a list |
+| A request that names no insurer | `e1-no-insurer-NN` | 2: a set and an add with an empty `insurerName`, which Assist blocks | risk-group.set-insurer, scheme.add-insurer |
 
 The first 30 cases are the slice 1 cases. The slice 2 cases use looser words. The shortlist of each lookup case holds more than one lookup, and one request names its lookup by a near name.
 
@@ -37,11 +40,13 @@ The prompt hash covers the fixed part, the context of the set, and the full list
 
 ## The insurers
 
-The user message holds each risk group name with the name of its insurer, and the names of the E1 insurers, as the act route sends them. It holds no insurer id. The scorer gives `checkOneChange` the same list, so code finds the insurer id by the name, as the browser does.
+The user message holds each risk group name with the name of its insurer, the names of the E1 insurers, and the names of the E1 account insurers, as the act route sends them. It holds no insurer id. The scorer gives `checkOneChange` the same lists, so code finds the insurer id by the name, as the browser does.
 
-The prompt hash also covers the risk groups and the insurer names. A change to `insurers.json` or to the risk groups of the set changes the hash.
+After an add of an insurer applies, the scorer adds that account insurer to the scheme's list for the later changes of the reply (`nextInsurers` in `score.ts`). In the browser, the later proposal reads the scheme's insurers again after the add.
 
-The current prompt hash is `236cac2e45cb2cd209eceb79c0f787136461c20df2e1c3da51cffbcc0010ea1d`. It adds the op `risk-group.set-insurer`, prompt rules 22 and 23, the risk groups, and the insurer names. E1 scored 59/59 with it on 2026-11-26 (see `docs/model-results.md`). `eval/prompt.test.ts` checks it.
+The prompt hash also covers the risk groups and the insurer names. A change to `insurers.json`, to `account-insurers.json`, or to the risk groups of the set changes the hash.
+
+The current prompt hash is `6cc499ea37f9018a8afa9e25c9c01809f12c83a6495337f05d358525d7edcc52`. It adds the ops `scheme.add-insurer` and `risk-group.clear-insurer`, prompt rules 23 to 26, and the account insurer names. E1 has not run with it yet. The hash before it, `236cac2e…ea1d`, added the op `risk-group.set-insurer`, prompt rules 22 and 23, the risk groups, and the insurer names. E1 scored 59/59 with that hash on 2026-11-26 (see `docs/model-results.md`). `eval/prompt.test.ts` checks the current hash.
 
 ## The case shape
 
@@ -53,7 +58,7 @@ The current prompt hash is `236cac2e45cb2cd209eceb79c0f787136461c20df2e1c3da51cf
 | `expected` | The expected change, in the shape of `OneChange` (`src/domain/change/one-change.ts`). An `in-order` case gives a list of one or more changes, in the order that they must apply. |
 | `free` | Optional. The fields of `expected` that the request does not determine: `question.formName`, `question.text`, `options.key`, `option.key`, `page.questionPageId`. In a list, a free field applies to each change with that field. |
 | `accept` | Optional. `controlType` lists the control types that are equal in meaning to the expected one. |
-| `blocked` | Optional. The problem kind that the expected change gives, for a request that Assist must block. `e1-insurer-04` asks to clear an insurer, so it expects an empty `insurerName` and the problem `insurer-name-empty`. |
+| `blocked` | Optional. The problem kind that the expected change gives, for a request that Assist must block. `e1-insurer-04` asks to clear an insurer, so it expects the op `risk-group.clear-insurer` and the problem `insurer-clear-not-allowed`. Each `e1-no-insurer` case names no insurer, so it expects an empty `insurerName` and the problem `insurer-name-empty`. |
 
 ## Scoring rules
 
@@ -76,7 +81,8 @@ For a case with `blocked`, the reply is valid when it gives problems, and each p
 - update-question: `field` must also match. So `helpText` in place of `infoText`, or one quote-type flag in place of another, is a wrong target.
 - update-option: `key` must also match exactly, because the key names the option.
 - add-page: `after` matches exactly. `after: null` means the start of the question set.
-- risk-group.set-insurer: `riskGroup` matches exactly, with case, because Publish matches a risk group by its exact name.
+- risk-group.set-insurer and risk-group.clear-insurer: `riskGroup` matches exactly, with case, because Publish matches a risk group by its exact name.
+- scheme.add-insurer: the target is the open scheme, so the op alone is the target.
 - `e1-lookup-03` changes only the lookup of a lookup question, so it expects `field: "fileLookup"`. Prompt rule 17 asks for this field. A `controlType` update to the same type with a `fileLookup` has the wrong field, so its target is wrong.
 
 ### Correct after value
@@ -110,6 +116,8 @@ Compare these fields of the operation. Do not compare a field that is in `free`.
 - The after value of update-question, remove-question, add-option, and update-option also needs the target. So for these ops, after-value accuracy is never higher than target accuracy.
 - The after value of add-question does not compare `page` and `after`.
 - risk-group.set-insurer: `riskGroup` exactly, and `insurerName` as code matches it: trim it and fold the case. A reply with another insurer name from `insurers.json` is valid, and its after value is wrong. A reply with a name that is not in `insurers.json` is not valid. The after value also needs the target.
+- risk-group.clear-insurer: `riskGroup` exactly. The op has no other field.
+- scheme.add-insurer: `insurerName` as code matches it: trim it and fold the case. A reply with another account insurer that is not on the scheme is valid, and its after value is wrong. A reply with a name that is not in `account-insurers.json`, or with an insurer that is on the scheme already, is not valid.
 - add-page: the page id exactly, unless `page.questionPageId` is in `free`. A free page id must still pass `checkOneChange`, so it must not equal a page id that exists. The title and the short title as text fields. The three quote-type flags as booleans, and a flag that the page leaves out is true. The after value does not compare `after`.
 
 ### A list of changes
@@ -141,10 +149,10 @@ Each measure is a count and a rate over the cases that it applies to.
 
 | Measure | Denominator |
 |---|---|
-| Valid | All 59 cases. |
-| Correct target | The cases where the reply is valid, its count is correct, and each op equals the expected op. Also over all 59 cases, where a wrong or invalid reply counts as incorrect. |
+| Valid | All 64 cases. |
+| Correct target | The cases where the reply is valid, its count is correct, and each op equals the expected op. Also over all 64 cases, where a wrong or invalid reply counts as incorrect. |
 | Correct after value | The same two denominators as correct target. |
-| Duplicate check | The cases where the reply parses. Also over all 59 cases, where a reply with no parsed op counts as incorrect. Each is split into the 4 duplicate cases and the 55 other cases. |
+| Duplicate check | The cases where the reply parses. Also over all 64 cases, where a reply with no parsed op counts as incorrect. Each is split into the 4 duplicate cases and the 60 other cases. |
 
 A report states both denominators for target, after value, and the duplicate check.
 The totals group the cases by the op of the first expected change.
@@ -168,7 +176,7 @@ The totals group the cases by the op of the first expected change.
 - A request for a new page states the title, the short title, and the page id unless `free` holds it. It states the place: the page before it by its id, its title, or its short title, or "start" or "first" for the start of the question set.
 - The expected change of each case that is not a duplicate passes `checkOneChange` with the ids of `lookups.json`. In a list, each change passes on the set after the changes before it.
 - An `in-order` case states each change of the list. A change on a page that an earlier change adds names that page by its title.
-- A request for a risk group insurer names the risk group, and the insurer unless it asks to clear the insurer. Case has no effect. The expected change of a case with `blocked` gives exactly that problem kind.
+- A request for a risk group insurer names the risk group, and the insurer unless it asks to clear the insurer or names no insurer. A request to add an insurer names the insurer unless it names no insurer. Case has no effect. The expected change of a case with `blocked` gives exactly that problem kind.
 
 A reviewer checks what text cannot check:
 

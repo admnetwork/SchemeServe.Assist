@@ -31,6 +31,7 @@ function openBase(set: QuestionSet = validSet()): OpenBase {
     unknownFields: [],
     lookups: Promise.resolve({ ok: false }),
     insurers: Promise.resolve({ status: "failed" }),
+    accountInsurers: Promise.resolve({ status: "failed" }),
     scheme: { schemeId: SCHEME_ID, name: "Synthetic cargo", insurerIds: null, openId: "open-1" },
   };
 }

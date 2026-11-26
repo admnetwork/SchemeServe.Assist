@@ -6,6 +6,7 @@ import { parseQuestionSet } from "../src/domain/question-set/parse";
 import type { QuestionSet } from "../src/domain/question-set/types";
 import { FakeAi, choicesReply, platformError, toolCallsReply, withUsage, type FakeAiStep } from "../test/fake-ai";
 import casesJson from "./e1/cases.json";
+import accountInsurersJson from "./e1/account-insurers.json";
 import insurersJson from "./e1/insurers.json";
 import lookupsJson from "./e1/lookups.json";
 import setJson from "./e1/question-set.json";
@@ -52,7 +53,8 @@ const nameIndex = buildNameIndex(set);
 const lookups = lookupsJson as DataLookup[];
 const ids = lookupIds(lookups);
 const insurers: InsurerList = { status: "loaded", list: insurersJson as SchemeInsurer[] };
-const promptHash = await e1PromptHash(set, lookups, insurers);
+const accountInsurers: InsurerList = { status: "loaded", list: accountInsurersJson as SchemeInsurer[] };
+const promptHash = await e1PromptHash(set, lookups, insurers, accountInsurers);
 const n = cases.length;
 
 function configuration(key: string): Configuration {
@@ -214,7 +216,7 @@ describe("runE1 against the eval Worker with the fake AI binding", () => {
     expect(lines).toHaveLength(2);
     expect(lines[1]).toMatchObject({ rateLimited: 0, attempts: 1 });
 
-    const summary = summarize(lines, [json], list, set, nameIndex, ids, insurers);
+    const summary = summarize(lines, [json], list, set, nameIndex, ids, insurers, accountInsurers);
     expect(summary.configurations[0]).toMatchObject({ rateLimited429: 2, complete: true, errors: {} });
     expect(summary.configurations[0]?.totals?.valid.rate).toBe(1);
   });
@@ -238,7 +240,7 @@ describe("runE1 against the eval Worker with the fake AI binding", () => {
     const resumed = harness([], run.state.file);
     await runE1(resumed.options({ cases: list, configurations: [json] }));
     expect(resumed.ai.calls).toHaveLength(0);
-    const summary = summarize(readLines(resumed.state.file), [json], list, set, nameIndex, ids, insurers);
+    const summary = summarize(readLines(resumed.state.file), [json], list, set, nameIndex, ids, insurers, accountInsurers);
     expect(summary.configurations[0]).toMatchObject({ complete: true, missing: 0, errors: { "bad-reply": 1 } });
   });
 
@@ -251,13 +253,13 @@ describe("runE1 against the eval Worker with the fake AI binding", () => {
     expect(run.ai.calls).toHaveLength(3);
     const lines = readLines(run.state.file);
     expect(lines).toEqual([0, 1, 2].map(() => expect.objectContaining({ error: "failed" })));
-    const partial = summarize(lines, [json], list, set, nameIndex, ids, insurers);
+    const partial = summarize(lines, [json], list, set, nameIndex, ids, insurers, accountInsurers);
     expect(partial.configurations[0]).toMatchObject({ complete: false, missing: 4, totals: null });
 
     const resumed = harness(correctSteps([json], list), run.state.file);
     await runE1(resumed.options({ cases: list, configurations: [json] }));
     expect(resumed.ai.calls).toHaveLength(4);
-    const summary = summarize(readLines(resumed.state.file), [json], list, set, nameIndex, ids, insurers);
+    const summary = summarize(readLines(resumed.state.file), [json], list, set, nameIndex, ids, insurers, accountInsurers);
     expect(summary.configurations[0]).toMatchObject({ complete: true, missing: 0, errors: {} });
     expect(summary.configurations[0]?.totals?.valid.rate).toBe(1);
   });
@@ -268,7 +270,7 @@ describe("runE1 against the eval Worker with the fake AI binding", () => {
     const run = harness([{ error: platformError(503) }, ...correctSteps([json], list.slice(1))]);
     await runE1(run.options({ cases: list, configurations: [json] }));
     expect(readLines(run.state.file)[0]).toMatchObject({ error: "unavailable" });
-    const summary = summarize(readLines(run.state.file), [json], list, set, nameIndex, ids, insurers);
+    const summary = summarize(readLines(run.state.file), [json], list, set, nameIndex, ids, insurers, accountInsurers);
     expect(summary.configurations[0]).toMatchObject({ complete: false, missing: 1, totals: null });
     const resumed = harness(correctSteps([json], list.slice(0, 1)), run.state.file);
     await runE1(resumed.options({ cases: list, configurations: [json] }));
@@ -325,7 +327,7 @@ describe("summarize", () => {
   it("scores each configuration with scoreRun: 100% for the fixed correct replies", async () => {
     const run = harness(correctSteps(CONFIGURATIONS, cases));
     await runE1(run.options());
-    const summary = summarize(readLines(run.state.file), CONFIGURATIONS, cases, set, nameIndex, ids, insurers);
+    const summary = summarize(readLines(run.state.file), CONFIGURATIONS, cases, set, nameIndex, ids, insurers, accountInsurers);
 
     const all = { count: n, of: n, rate: 1 };
     expect(summary.cases).toBe(n);
@@ -344,7 +346,7 @@ describe("summarize", () => {
       expect(totals?.duplicateCheck.duplicateCases.overAll).toEqual({ count: 4, of: 4, rate: 1 });
       // The summary that run-e1.mjs writes holds the totals of each case group.
       expect(totals?.groups["e1-lookup"]?.valid).toEqual({ count: 4, of: 4, rate: 1 });
-      expect(Object.keys(totals?.groups ?? {})).toHaveLength(12);
+      expect(Object.keys(totals?.groups ?? {})).toHaveLength(14);
     }
     expect(summary.configurations.find((item) => item.configuration === "tools:strict-on")).toMatchObject({ method: "tools", strict: true });
     expect(summary.configurations.find((item) => item.configuration === "json")).toMatchObject({ method: "json", strict: null });
@@ -353,21 +355,21 @@ describe("summarize", () => {
   it("gives the mean and the nearest-rank p95 of the durations", () => {
     const list = cases.slice(0, 20);
     const lines: E1Line[] = list.map((c, index) => ({ caseId: c.id, configuration: "json", method: "json", strict: null, model: MODEL, promptHash: "a".repeat(64), durationMs: (index + 1) * 100, rateLimited: 0, attempts: 1, attemptDurationsMs: [(index + 1) * 100], value: expectedReply(c) }));
-    const summary = summarize(lines, [configuration("json")], list, set, nameIndex, ids, insurers);
+    const summary = summarize(lines, [configuration("json")], list, set, nameIndex, ids, insurers, accountInsurers);
     expect(summary.configurations[0]?.durationMs).toEqual({ mean: 1050, p95: 1900, count: 20 });
   });
 
   it("does not score a configuration with missing cases, and counts the missing cases", () => {
     const list = cases.slice(0, 3);
     const lines: E1Line[] = [{ caseId: list[0]?.id ?? "", configuration: "json", method: "json", strict: null, model: MODEL, promptHash: "a".repeat(64), durationMs: 5, rateLimited: 1, attempts: 2, attemptDurationsMs: [5, 5], value: expectedReply(list[0] as E1Case) }];
-    const summary = summarize(lines, [configuration("json")], list, set, nameIndex, ids, insurers);
+    const summary = summarize(lines, [configuration("json")], list, set, nameIndex, ids, insurers, accountInsurers);
     expect(summary.configurations[0]).toMatchObject({ complete: false, missing: 2, results: 1, totals: null, rateLimited429: 1 });
   });
 
   it("counts the error kinds of the final lines", () => {
     const list = cases.slice(0, 2);
     const lines: E1Line[] = list.map((c) => ({ caseId: c.id, configuration: "json", method: "json", strict: null, model: MODEL, promptHash: "a".repeat(64), durationMs: 5, rateLimited: 0, attempts: 1, attemptDurationsMs: [5], error: "bad-reply" }));
-    const summary = summarize(lines, [configuration("json")], list, set, nameIndex, ids, insurers);
+    const summary = summarize(lines, [configuration("json")], list, set, nameIndex, ids, insurers, accountInsurers);
     expect(summary.configurations[0]?.errors).toEqual({ "bad-reply": 2 });
     expect(summary.configurations[0]?.totals?.valid).toEqual({ count: 0, of: 2, rate: 0 });
   });
@@ -380,6 +382,7 @@ describe("loadE1", () => {
     expect(loaded.lookups).toEqual(lookups);
     expect(loaded.lookupIds).toEqual(ids);
     expect(loaded.insurers).toEqual(insurers);
+    expect(loaded.accountInsurers).toEqual(accountInsurers);
   });
 });
 

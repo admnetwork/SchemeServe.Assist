@@ -462,6 +462,27 @@ Nic tested slice 2 on labs on 2026-11-26. He signed off every part except the in
 
 #### Task 25: Add an insurer to the scheme
 
+**Status:** part A done, 2026-11-26. Part A holds every part of the task except the write:
+- The operation `scheme.add-insurer` with `insurerName`. `parseOneChange` reads it strictly, and the schema has a strict variant for it.
+- `checkOneChange` blocks these cases: an empty name; no match or more than one match in the account list; an account list or a scheme list that is not complete; an insurer on the scheme already; and another scheme insurer with the same name. The block for no match says that Assist cannot create an insurer.
+- When a Saved set opens, Assist reads every page of `GET /insurers/` with no `schemes=` key, with GET only. A list that does not join gives "incomplete", and Assist keeps none of it. Only an add waits for this list.
+- The curated context sends the account insurer names after the scheme insurer names, and never an id.
+- Part 3 shows one step, "Add an insurer to the scheme". Before is the scheme's insurer names, and after is the same names with the added name. Both come from the Core lists. On live, the proposal has no steps.
+- Prompt rules 23 to 26. A request to clear an insurer now gives the new op `risk-group.clear-insurer`, which code always blocks. The reason is in the spec, "Clear and empty insurer names". A request that names no insurer gives an empty `insurerName`. Both `risk-group.set-insurer` and `scheme.add-insurer` then block with "The request names no insurer. Name one insurer." An add followed by a set comes as two changes in order.
+- `addInsurerPatch` in `src/client/schemes.ts` gives the PATCH body with one `add` operation and nothing else. A test proves it. Nothing calls it yet.
+- E1 has 64 cases: 2 adds, an add followed by a set, and a set and an add that name no insurer. The new prompt hash is `6cc499ea…dc52`. E1 has not run with it.
+
+Confirm stays blocked by `ADD_INSURER_NOT_AVAILABLE` in `src/ui/scheme-edit-proposal.ts` until Nic answers open question 1. So an add followed by a set drops the set, and the conversation says why.
+
+Left for part B:
+1. Remove `ADD_INSURER_AVAILABLE` and `ADD_INSURER_NOT_AVAILABLE`.
+2. Add the step function: GET the scheme, PATCH with `addInsurerPatch`, GET the scheme again, and read the scheme's insurers again. Then let Confirm run it.
+3. Add the read-back: it passes only when the scheme read after the PATCH holds the new id and every id that it held before. A failed read gives "outcome unknown".
+4. Make the set that follows an add use the insurer list that Assist read again after the add.
+5. Check whether the scheme PATCH needs an entry in `WRITE_ROUTES`, with its Core citation.
+6. Show the other scheme fields before and after the PATCH in Debug.
+7. Run E1 with the new prompt hash.
+
 **Description:** Add the operation `scheme.add-insurer`. It takes `insurerName`. Code resolves the name against every insurer of the account (`GET /insurers/` with no `schemes=` key, all pages). The model never gives an id. After Confirm, the calls are, in this order: GET the scheme, PATCH `/schemes/{id}` with one JSON Patch `add` operation on `/insurers/-` whose value is the insurer id, GET the scheme again, and read the scheme's insurers again. Core has no other route that adds a scheme insurer (`SchemesService.cs:109-125`, `SchemeInsurersData.cs:28-36`). Administrators have U on `/schemes/{id}` (`Administrators.json:1280-1281`). The change needs no question set save, no edit lock, and no Publish. One request can give the add and then `risk-group.set-insurer` as two changes in order (Task 23). Each change is its own proposal with its own Confirm. The second proposal resolves the name against the insurer list that Assist read again after the add. Also add a prompt rule for a request that names no insurer: the model gives the operation with `insurerName: ""`, and a check blocks it with the reason "The request names no insurer. Name one insurer."
 
 **Acceptance criteria:**

@@ -2,9 +2,9 @@ import type { SessionIdentity } from "../client/session";
 import { applyChange } from "../domain/change/apply";
 import type { CuratedContext } from "../domain/change/context";
 import { diffSets, type DiffEntry } from "../domain/change/diff";
-import type { InsurerList, SchemeInsurer } from "../domain/change/insurers";
+import { addedInsurer, type InsurerList, type SchemeInsurer } from "../domain/change/insurers";
 import { lookupIds, type DataLookup } from "../domain/change/lookups";
-import type { OneChange } from "../domain/change/one-change";
+import type { AddInsurer, OneChange } from "../domain/change/one-change";
 import { pageLabel } from "../domain/checks/plain-words";
 import { ALL_CHECKS, checkIssues, runChecks } from "../domain/checks/run-checks";
 import type { CheckResult } from "../domain/checks/types";
@@ -18,6 +18,7 @@ import { removeEffects } from "../domain/change/remove-effects";
 import { orderNote } from "./change-order";
 import { problemText } from "./change-problems";
 import { describeChange, NO_CHANGE, REMOVE_TEXT, type PlainChange } from "./plain-change";
+import { NO_INSURER } from "./plain-values";
 import type { OpenSchemeRef } from "./useLoop";
 
 // The proposal of a scheme edit. Spec: docs/specs/doing/slice-2-scheme-edit.md, "The loop" and "Contracts".
@@ -63,6 +64,22 @@ export const PUBLISH_REQUIRED =
 
 const INSURERS_NOT_READ_LINE = "Insurers: Assist could not read all the insurers of this scheme, so no change can set an insurer";
 
+export const ACCOUNT_INSURERS_SOURCE_ID = "account-insurers";
+const ACCOUNT_INSURERS_NOT_READ_LINE = "Account insurers: Assist could not read all the insurers of this account, so no change can add an insurer";
+
+// Plan: docs/specs/doing/slice-2-scheme-edit-plan.md, Task 25, part A. Assist does not send the PATCH that adds an
+// insurer to a scheme until Nic checks on labs that Core's cast of the value works (plan open question 1). Until then,
+// each add proposal with steps holds this blocking issue, so Confirm stays blocked. Part B removes this issue and
+// ADD_INSURER_AVAILABLE.
+export const ADD_INSURER_AVAILABLE = false;
+export const ADD_INSURER_NOT_AVAILABLE: Issue = {
+  id: "scheme-edit:add-insurer-not-available",
+  title: "Assist cannot add an insurer yet",
+  reason:
+    "Assist does not send the add of an insurer to SchemeServe yet. Its route is not checked on labs. Add the insurer in SchemeServe, then send the request again.",
+  blocking: true,
+};
+
 // The result of the lookup read of an open. The list holds ids and names only.
 export type LookupsRead = { ok: true; list: readonly DataLookup[]; readAt: string } | { ok: false };
 
@@ -73,18 +90,21 @@ export type InsurersRead = { status: "loaded"; list: readonly SchemeInsurer[]; r
 
 // The open Saved set. The open shows before the lookups finish, so the lookups are a promise. A scheme edit waits
 // for it. It never builds a context without the lookups. scheme is the open scheme for the scheme row of part 1.
-// The insurers are also a promise. They stay in memory only, as the rest of the base does.
-export type OpenBase = Omit<EditBase, "lookups" | "insurers"> & {
+// The insurers of the scheme and of the account are also promises. They stay in memory only, as the rest of the base
+// does.
+export type OpenBase = Omit<EditBase, "lookups" | "insurers" | "accountInsurers"> & {
   lookups: Promise<LookupsRead>;
   insurers: Promise<InsurersRead>;
+  accountInsurers: Promise<InsurersRead>;
   scheme: OpenSchemeRef;
 };
 
 // The base of a scheme edit with the lookup read: a source with the count, or a not read line and no list.
 // insurers is the insurer read of the open, when it finished: a source with the count, or a not read line. Undefined
-// when it did not finish yet. Only a risk group insurer change waits for it.
-export function withLookups(open: OpenBase, read: LookupsRead, environment: Source["environment"], insurers?: InsurersRead): EditBase {
-  const { lookups: _promise, insurers: _insurers, scheme: _scheme, ...rest } = open;
+// when it did not finish yet. Only a risk group insurer change and an add of an insurer wait for it. accountInsurers is
+// the read of the account's insurers, with the same rules. Only an add of an insurer waits for it.
+export function withLookups(open: OpenBase, read: LookupsRead, environment: Source["environment"], insurers?: InsurersRead, accountInsurers?: InsurersRead): EditBase {
+  const { lookups: _promise, insurers: _insurers, accountInsurers: _account, scheme: _scheme, ...rest } = open;
   const sources = [...open.sources];
   const notRead = [...open.notRead];
   if (read.ok) {
@@ -109,12 +129,24 @@ export function withLookups(open: OpenBase, read: LookupsRead, environment: Sour
       fields: ["insurerId", "name"],
     });
   } else if (insurers !== undefined) notRead.push(INSURERS_NOT_READ_LINE);
+  if (accountInsurers?.status === "loaded") {
+    sources.push({
+      id: ACCOUNT_INSURERS_SOURCE_ID,
+      name: "Account insurers",
+      environment,
+      path: "/insurers",
+      readAt: accountInsurers.readAt,
+      size: { insurers: accountInsurers.list.length },
+      fields: ["insurerId", "name"],
+    });
+  } else if (accountInsurers !== undefined) notRead.push(ACCOUNT_INSURERS_NOT_READ_LINE);
   return {
     ...rest,
     sources,
     notRead,
     ...(read.ok ? { lookups: read.list } : {}),
     ...(insurers === undefined ? {} : { insurers }),
+    ...(accountInsurers === undefined ? {} : { accountInsurers }),
   };
 }
 
@@ -135,6 +167,9 @@ export type EditBase = {
   // The insurer read of the open. Undefined when it did not finish. A risk group insurer change is refused unless the
   // list is loaded.
   insurers?: InsurersRead;
+  // The read of the account's insurers. Undefined when it did not finish. An add of an insurer is refused unless the
+  // list is loaded.
+  accountInsurers?: InsurersRead;
 };
 
 // The reply of the act route for the scheme-edit task: the changes in the order that they must apply. See
@@ -275,6 +310,59 @@ function steps(input: SchemeEditInput, newSet: QuestionSet, values: { before: Re
 
 type Act = { evidence: Evidence[]; issues: Issue[]; checks?: CheckResult[]; steps: Step[]; plain?: PlainEdit; newSet?: QuestionSet; insurerCheck?: InsurerCheck };
 
+// The insurer names of a loaded list, in its order.
+function insurerNames(insurers: InsurersRead | undefined): string[] {
+  return insurers?.status === "loaded" ? insurers.list.map((insurer) => insurer.name) : [];
+}
+
+// Part 2 and part 3 of an add of an account insurer to the scheme. Plan: docs/specs/doing/slice-2-scheme-edit-plan.md,
+// Task 25. checkOneChange has passed, so both lists are loaded and the name resolves. The names before come from the
+// scheme's list, and the added name from the account's list, never from the model. The add writes the scheme, so the
+// proposal has one step, no question set save, no Publish, and no check of the set.
+function actAddInsurer(input: SchemeEditInput, change: AddInsurer, evidence: Evidence[]): Act {
+  const { base, identity } = input;
+  const insurer = addedInsurer(change.insurerName, base.accountInsurers);
+  // checkOneChange returns a problem for a name that does not resolve, so the act does not get here.
+  if (insurer === undefined) return { evidence, issues: [blocking("apply:1:apply-failed", TEXT.applyTitle, problemText({ kind: "apply-failed" }))], steps: [] };
+  const before = insurerNames(base.insurers);
+  const after = [...before, insurer.name];
+  const plain: PlainEdit = {
+    change: {
+      groups: [
+        {
+          page: "The scheme",
+          items: [
+            {
+              kind: "add",
+              action: "Add insurer",
+              subject: insurer.name,
+              text: `Add the insurer ${insurer.name} to the scheme.`,
+              rows: [{ label: "Insurers", before: before.length === 0 ? NO_INSURER : before.join(", "), after: after.join(", ") }],
+              details: [],
+            },
+          ],
+        },
+      ],
+      pages: 0,
+      questions: 0,
+    },
+  };
+  // Live is read-only, so a proposal on live has no steps.
+  if (identity.environment === "live") return { evidence, issues: [], steps: [], plain };
+  const step: Step = {
+    n: 1,
+    operation: "scheme.add-insurer",
+    target: `scheme ${base.schemeId}, insurers`,
+    destination: { environment: identity.environment, base: ENVIRONMENTS[identity.environment].base, accountId: String(identity.accountId) },
+    before: { insurers: before },
+    after: { insurers: after },
+    checks: [],
+    included: true,
+  };
+  const issues = ADD_INSURER_AVAILABLE ? [] : [ADD_INSURER_NOT_AVAILABLE];
+  return { evidence, issues, steps: [step], plain };
+}
+
 // The record check after Publish: the risk group and the insurer id that the new set gives it.
 function insurerCheckOf(change: OneChange, set: QuestionSet): InsurerCheck | undefined {
   if (change.op !== "risk-group.set-insurer") return undefined;
@@ -289,11 +377,12 @@ function act(input: SchemeEditInput): Act {
   if (change === null) return { evidence: [], issues: [blocking("act:unreadable-change", TEXT.unreadableTitle, TEXT.unreadableReason)], steps: [] };
 
   const evidence: Evidence[] = [{ kind: "model-reply", quote: JSON.stringify(change, null, 2) }];
-  const applied = applyChange(base.set, change, base.lookups ? lookupIds(base.lookups) : undefined, base.insurers);
+  const applied = applyChange(base.set, change, base.lookups ? lookupIds(base.lookups) : undefined, base.insurers, base.accountInsurers);
   if (!applied.ok) {
     const issues = applied.problems.map((problem, index) => blocking(`apply:${index + 1}:${problem.kind}`, TEXT.applyTitle, problemText(problem)));
     return { evidence, issues, steps: [] };
   }
+  if (change.op === "scheme.add-insurer") return actAddInsurer(input, change, evidence);
   if (change.op === "duplicate") {
     const issue: Issue = { id: DUPLICATE_ISSUE_ID, title: `The question ${change.formName} exists`, reason: TEXT.duplicateReason, blocking: false };
     return { evidence, issues: [issue], steps: [], plain: { change: NO_CHANGE, modelReason: change.reason } };

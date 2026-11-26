@@ -9,7 +9,7 @@ import { shortlistLookups, type DataLookup } from "./lookups";
 // It holds page ids, titles, and post-quote marks, and for each question only the fields below. For each risk group,
 // it holds the name and the name of its insurer only (plan Task 15, Nic's decision of 2026-11-26). It holds no other
 // risk group field, and no modifier, trigger, validator, rate, or other field of the set. For the insurers, it holds
-// the names of the scheme's insurers and no id. For the lookups, it holds the shortlist for the request, with ids and
+// the names of the scheme's insurers and of the account's insurers, and no id (plan Task 25). For the lookups, it holds the shortlist for the request, with ids and
 // names only, and the counts for part 1. The browser builds it. The Worker reads it with readCuratedContext.
 // Each field is always present. A text that the set does not hold is null.
 
@@ -47,25 +47,44 @@ export type ContextRiskGroup = { name: string | null; insurer: string | null };
 // read all of it, or the read did not finish before the request. A risk group insurer change is then blocked in code.
 export type ContextInsurers = { read: boolean; names: string[] };
 
-export type CuratedContext = { pages: ContextPage[]; riskGroups: ContextRiskGroup[]; insurers: ContextInsurers; lookups: ContextLookups };
+// accountInsurers holds the names of every insurer of the account, so that the model can name an insurer to add to the
+// scheme (plan Task 25). It has the same shape and rules as insurers.
+export type CuratedContext = {
+  pages: ContextPage[];
+  riskGroups: ContextRiskGroup[];
+  insurers: ContextInsurers;
+  accountInsurers: ContextInsurers;
+  lookups: ContextLookups;
+};
 
 // The lookups for the model: the id as text and the name of each lookup. No row and no column goes to the model.
 export function contextLookups(lookups: readonly DataLookup[]): ContextLookup[] {
   return lookups.map((lookup) => ({ id: String(lookup.dataLookupId), name: lookup.displayName }));
 }
 
-// The risk groups and the insurer names for the model. A name comes from the loaded list, never an id.
-export function contextInsurance(set: QuestionSet, insurers: InsurerList | undefined): Pick<CuratedContext, "riskGroups" | "insurers"> {
+// The insurer names of a list, or read false with no names when the list is not loaded.
+function insurerNames(insurers: InsurerList | undefined): ContextInsurers {
+  return insurers?.status === "loaded" ? { read: true, names: insurers.list.map((insurer) => insurer.name) } : { read: false, names: [] };
+}
+
+// The risk groups and the insurer names for the model. A name comes from a loaded list, never an id.
+export function contextInsurance(
+  set: QuestionSet,
+  insurers: InsurerList | undefined,
+  accountInsurers?: InsurerList,
+): Pick<CuratedContext, "riskGroups" | "insurers" | "accountInsurers"> {
   const loaded = insurers?.status === "loaded" ? insurers : undefined;
   return {
     riskGroups: set.riskGroups.map((group) => ({ name: group.name, insurer: insurerById(group.defaultInsurer, loaded)?.name ?? null })),
-    insurers: loaded ? { read: true, names: loaded.list.map((insurer) => insurer.name) } : { read: false, names: [] },
+    insurers: insurerNames(loaded),
+    accountInsurers: insurerNames(accountInsurers),
   };
 }
 
 // Build the curated context of a set for one request. lookups is the full loaded list. Only its shortlist for the
-// request goes into the context. insurers is the scheme's insurer list, or undefined when its read did not finish.
-export function curatedContext(set: QuestionSet, lookups: readonly DataLookup[], request: string, insurers?: InsurerList): CuratedContext {
+// request goes into the context. insurers is the scheme's insurer list, and accountInsurers the account's insurer list.
+// Each is undefined when its read did not finish.
+export function curatedContext(set: QuestionSet, lookups: readonly DataLookup[], request: string, insurers?: InsurerList, accountInsurers?: InsurerList): CuratedContext {
   const shortlist = shortlistLookups(lookups, request);
   return {
     pages: set.questionPages.map((page) => ({
@@ -86,7 +105,7 @@ export function curatedContext(set: QuestionSet, lookups: readonly DataLookup[],
         options: (question.options ?? []).map((option) => ({ key: option.key, value: option.value })),
       })),
     })),
-    ...contextInsurance(set, insurers),
+    ...contextInsurance(set, insurers, accountInsurers),
     lookups: { shortlist: contextLookups(shortlist.lookups), sent: shortlist.sent, total: shortlist.total },
   };
 }
@@ -141,7 +160,7 @@ function count(value: unknown, at: string): number {
   return value;
 }
 
-const CONTEXT_KEYS = ["pages", "riskGroups", "insurers", "lookups"] as const;
+const CONTEXT_KEYS = ["pages", "riskGroups", "insurers", "accountInsurers", "lookups"] as const;
 const RISK_GROUP_KEYS = ["name", "insurer"] as const;
 const INSURERS_KEYS = ["read", "names"] as const;
 const PAGE_KEYS = ["id", "title", "postQuote", "questions"] as const;
@@ -214,11 +233,12 @@ function readRiskGroups(value: unknown): ContextRiskGroup[] {
   });
 }
 
-function readInsurers(value: unknown): ContextInsurers {
-  const fields = exact(value, INSURERS_KEYS, "context insurers");
-  const read = flag(fields.read, "context insurers read");
-  const names = list(fields.names, "context insurers names").map((name, index) => text(name, `context insurer ${index + 1}`));
-  if (!read && names.length > 0) throw new Refusal("context insurers names must be empty when read is false.");
+// at is "context insurers" or "context account insurers".
+function readInsurers(value: unknown, at = "context insurers"): ContextInsurers {
+  const fields = exact(value, INSURERS_KEYS, at);
+  const read = flag(fields.read, `${at} read`);
+  const names = list(fields.names, `${at} names`).map((name, index) => text(name, `${at} name ${index + 1}`));
+  if (!read && names.length > 0) throw new Refusal(`${at} names must be empty when read is false.`);
   return { read, names };
 }
 
@@ -229,13 +249,14 @@ export function readCuratedContext(value: unknown): ReadContextResult {
     const pages = list(fields.pages, "context pages").map((page, index) => readPage(page, `context page ${index + 1}`));
     const riskGroups = readRiskGroups(fields.riskGroups);
     const insurers = readInsurers(fields.insurers);
+    const accountInsurers = readInsurers(fields.accountInsurers, "context account insurers");
     // An insurer name of a risk group comes from the list, so it needs a read list that holds it.
     riskGroups.forEach((group, index) => {
       if (group.insurer !== null && !(insurers.read && insurers.names.includes(group.insurer))) {
         throw new Refusal(`context risk group ${index + 1} insurer must be a name of the read insurer list.`);
       }
     });
-    return { ok: true, context: { pages, riskGroups, insurers, lookups: readLookups(fields.lookups) } };
+    return { ok: true, context: { pages, riskGroups, insurers, accountInsurers, lookups: readLookups(fields.lookups) } };
   } catch (caught) {
     if (caught instanceof Refusal) return { ok: false, message: caught.message };
     // A getter or a proxy in the input can throw. Fixed text only.

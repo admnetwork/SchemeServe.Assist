@@ -255,7 +255,8 @@ describe("the risk group insurer change", () => {
   it("sends the risk group names with their insurer names, and the scheme's insurer names, with no id", async () => {
     const api = await start();
     await openScheme();
-    await waitFor(() => expect(api.calls.filter((call) => call.url.startsWith(INSURERS_URL))).toHaveLength(1));
+    // Two reads: the scheme's insurers, and the account's insurers (plan Task 25).
+    await waitFor(() => expect(api.calls.filter((call) => call.url.startsWith(INSURERS_URL))).toHaveLength(2));
     await act(async () => {});
     await proposalReady();
     const raw = String(api.calls.find((call) => call.url === ACT_URL)?.init.body);
