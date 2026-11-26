@@ -51,6 +51,7 @@ function ScopeGroupSection({
   statusOrder,
   insurerNames,
   questionTexts,
+  showRaw,
 }: {
   group: ScopeGroupRules;
   showOff: boolean;
@@ -58,6 +59,7 @@ function ScopeGroupSection({
   statusOrder: readonly RuleInRunOrder[];
   insurerNames: InsurerNames;
   questionTexts: QuestionTexts;
+  showRaw: boolean;
 }) {
   const [open, setOpen] = useState(startOpen);
   const [all, setAll] = useState(false);
@@ -88,6 +90,7 @@ function ScopeGroupSection({
                 statusOrder={statusOrder}
                 insurerNames={insurerNames}
                 questionTexts={questionTexts}
+                showRaw={showRaw}
               />
             ))}
           </ul>
@@ -108,12 +111,14 @@ function StatusSection({
   startOpen,
   insurerNames,
   questionTexts,
+  showRaw,
 }: {
   group: StatusGroup;
   showOff: boolean;
   startOpen: boolean;
   insurerNames: InsurerNames;
   questionTexts: QuestionTexts;
+  showRaw: boolean;
 }) {
   const [open, setOpen] = useState(startOpen);
   // The scope groups are in run order, from 1 to 4, so the rules of the status in run order are the groups in a row.
@@ -152,6 +157,7 @@ function StatusSection({
               statusOrder={statusOrder}
               insurerNames={insurerNames}
               questionTexts={questionTexts}
+              showRaw={showRaw}
             />
           ))}
       </div>
@@ -166,6 +172,8 @@ function problemText(problem: RuleProblem): string {
 
 function RulesTab({ data }: { data: RulesData }) {
   const [showOff, setShowOff] = useState(false);
+  // Off by default. When on, each row also shows the raw form of each condition and action. React state only.
+  const [showRaw, setShowRaw] = useState(false);
   const groups = useMemo(() => statusGroups(data.rules), [data.rules]);
   const off = groups.statuses.reduce((sum, group) => sum + group.off, 0);
   const shown = groups.statuses.reduce((sum, group) => sum + group.on + (showOff ? group.off : 0), 0);
@@ -174,6 +182,12 @@ function RulesTab({ data }: { data: RulesData }) {
   return (
     <div className="rules-tab">
       <p className="rules-tab__summary">{summaryLine(data)}</p>
+      <div className="rules-toolbar">
+        <label className="rules-toolbar__check">
+          <input type="checkbox" checked={showRaw} onChange={(event) => setShowRaw(event.target.checked)} />
+          Raw form
+        </label>
+      </div>
       {off > 0 && (
         <p className="rules-tab__hidden">
           {showOff ? `${plural(off, "switched-off rule", "switched-off rules")} shown.` : `${plural(off, "switched-off rule", "switched-off rules")} hidden.`}{" "}
@@ -213,6 +227,7 @@ function RulesTab({ data }: { data: RulesData }) {
           startOpen={index === 0}
           insurerNames={data.insurerNames}
           questionTexts={data.questionTexts}
+          showRaw={showRaw}
         />
       ))}
     </div>

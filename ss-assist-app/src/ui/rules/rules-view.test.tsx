@@ -629,7 +629,7 @@ describe("the Raw form control", () => {
   function rawForms(ruleId: number): string[] {
     return row(ruleId)
       .queryAllByLabelText("Raw form")
-      .filter((element) => !element.closest("section"))
+      .filter((element) => !element.closest(`[aria-label="Rule ${ruleId} in words"]`))
       .map((element) => element.textContent ?? "");
   }
 

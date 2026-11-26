@@ -23,12 +23,24 @@ function actionTypes(rule: Rule): string[] {
   return [...new Set(rule.actions.map((a) => a.actionTypeName ?? `Type ${a.actionTypeId}`))];
 }
 
-// The raw form of each condition and action that has no words. The row shows these when the summary is null.
-function rawWithoutWords(rule: Rule, names: QuestionTexts): string[] {
+// The raw form of each condition and action. With onlyWithoutWords, only the parts that have no words.
+function rawForms(rule: Rule, names: QuestionTexts, onlyWithoutWords: boolean): string[] {
   return [
-    ...rule.conditions.filter((c) => conditionWords(c, names) === null).map(conditionRaw),
-    ...rule.actions.filter((a) => actionWords(a, names) === null).map(actionRaw),
+    ...rule.conditions.filter((c) => !onlyWithoutWords || conditionWords(c, names) === null).map(conditionRaw),
+    ...rule.actions.filter((a) => !onlyWithoutWords || actionWords(a, names) === null).map(actionRaw),
   ];
+}
+
+function RawForms({ forms }: { forms: readonly string[] }) {
+  return (
+    <>
+      {forms.map((raw, index) => (
+        <code key={index} className="rule-raw" aria-label="Raw form">
+          {raw}
+        </code>
+      ))}
+    </>
+  );
 }
 
 // "rule 104", "rules 102 and 104", "rules 101, 102 and 104".
@@ -46,23 +58,24 @@ function Selector({ value, empty }: { value: string | null; empty: string }) {
   return <span className="rule-chip">{value === null ? empty : <code>{value}</code>}</span>;
 }
 
-function Summary({ rule, names }: { rule: Rule; names: QuestionTexts }) {
+// The summary in words. With showRaw, the raw form of each condition and action follows it.
+// A rule with no summary always shows the raw form of the parts that have no words.
+function Summary({ rule, names, showRaw }: { rule: Rule; names: QuestionTexts; showRaw: boolean }) {
   const summary = ruleSummary(rule, names);
   if (summary !== null) {
     return (
-      <p className="rule-row__summary">
-        <WordsText words={summary} />
-      </p>
+      <div className="rule-row__summary">
+        <p>
+          <WordsText words={summary} />
+        </p>
+        {showRaw && <RawForms forms={rawForms(rule, names, false)} />}
+      </div>
     );
   }
   return (
     <div className="rule-row__summary">
       <p className="rule-row__none">No wording from code. Raw form:</p>
-      {rawWithoutWords(rule, names).map((raw, index) => (
-        <code key={index} className="rule-raw" aria-label="Raw form">
-          {raw}
-        </code>
-      ))}
+      <RawForms forms={rawForms(rule, names, !showRaw)} />
     </div>
   );
 }
@@ -72,12 +85,14 @@ export function RuleRow({
   statusOrder,
   insurerNames,
   questionTexts,
+  showRaw,
 }: {
   item: RuleInRunOrder;
   // Every rule at the status of this rule, in run order. The open rule reads its neighbours from it.
   statusOrder: readonly RuleInRunOrder[];
   insurerNames: InsurerNames;
   questionTexts: QuestionTexts;
+  showRaw: boolean;
 }) {
   const { rule, position, tieWith } = item;
   const [open, setOpen] = useState(false);
@@ -115,7 +130,7 @@ export function RuleRow({
         {rule.enabled ? <span className="rule-chip rule-chip--on">On</span> : <span className="rule-chip rule-chip--off">Off</span>}
       </div>
       <div className="rule-row__body">
-        <Summary rule={rule} names={questionTexts} />
+        <Summary rule={rule} names={questionTexts} showRaw={showRaw} />
         <span className="rule-row__types" aria-label="Action kinds">
           {kinds.length === 0 ? (
             <span className="rule-row__none">no action</span>
