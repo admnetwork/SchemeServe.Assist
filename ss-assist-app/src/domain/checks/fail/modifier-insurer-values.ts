@@ -1,0 +1,36 @@
+import { failed, notEvaluated, passed, type Check, type Finding } from "../types";
+
+// Core cannot save a risk group modifier with insurer values. The failure occurs at save, before the write:
+// 1. For a non-empty list, the save sets InsurerId and Value as attributes of the modifier Question element, not of
+//    each InsurerValue element (QuestionSetSerializerService.cs:1379-1389).
+// 2. The save parses the XML into a TemplateParser before it writes the file (QuestionSetsData.cs:125-128,
+//    QuestionSetSerializerService.cs:903-910). The parser maps each attribute of a Question element to a property of QuestionFromXml.
+//    QuestionFromXml has no InsurerId property, so the parser throws an ArgumentException (TemplateParser.cs:280-284).
+// 3. The exception handler gives 500 for this exception (SchemeServe.BaseApi/Middleware/ExceptionWriter.cs:145-149).
+// So Core does not write the file. A null or empty list gives no InsurerValues element, and the save passes.
+
+const EFFECT = "Core cannot read the XML that its save makes for them, so the save gives a 500 error before it writes the set.";
+
+export const modifierInsurerValues: Check = {
+  id: "modifier-insurer-values",
+  level: "fail",
+  source:
+    "SchemeServe.QuestionSetsApi/BLL/QuestionSetSerializerService.cs:1379-1389, " +
+    "SchemeServe.QuestionSetsApi/Models/SchemeServeObjects/TemplateParser.cs:280-284, " +
+    "SchemeServe.QuestionSetsApi/DAL/QuestionSetsData.cs:125-128",
+  title: "No risk group modifier has insurer values",
+  run: ({ set, riskGroupsRead }) => {
+    if (!riskGroupsRead) return notEvaluated("The risk groups were not read.");
+    const findings: Finding[] = [];
+    (set.riskGroups ?? []).forEach((group, groupIndex) => {
+      (group.modifiers ?? []).forEach((modifier, modifierIndex) => {
+        if ((modifier.insurerValues ?? []).length === 0) return;
+        findings.push({
+          target: `riskGroups[${groupIndex}].modifiers[${modifierIndex}].insurerValues`,
+          message: `Modifier ${modifierIndex + 1} of risk group ${groupIndex + 1} has insurer values. ${EFFECT}`,
+        });
+      });
+    });
+    return findings.length === 0 ? passed() : failed(findings);
+  },
+};

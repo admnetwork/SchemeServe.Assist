@@ -3,9 +3,11 @@ import { compositeSuffixConflict } from "./fail/composite-suffix-conflict";
 import { controlTypeKnown } from "./fail/control-type-known";
 import { formNameWhitespace } from "./fail/form-name-whitespace";
 import { mainRiskGroup } from "./fail/main-risk-group";
+import { modifierInsurerValues } from "./fail/modifier-insurer-values";
 import { noLoadDiscountOnPage } from "./fail/no-load-discount-on-page";
 import { requiredFields } from "./fail/required-fields";
 import { reservedFormName } from "./fail/reserved-form-name";
+import { ruleTestType } from "./fail/rule-test-type";
 import { uniqueFormName } from "./fail/unique-form-name";
 import { riskGroupExists } from "./warn/risk-group-exists";
 import { triggerTargetExists } from "./warn/trigger-target-exists";
@@ -22,6 +24,8 @@ export const ALL_CHECKS: readonly Check[] = [
   controlTypeKnown,
   requiredFields,
   noLoadDiscountOnPage,
+  ruleTestType,
+  modifierInsurerValues,
   riskGroupExists,
   triggerTargetExists,
   validatorTargetExists,

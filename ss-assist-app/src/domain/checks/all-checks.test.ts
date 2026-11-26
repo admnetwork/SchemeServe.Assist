@@ -20,6 +20,8 @@ function oneFaultEachSet(): QuestionSet {
   set.riskGroups[0] = { ...set.riskGroups[0], name: "Primary", reportName: "Main" };
   // required-fields: a colour that is not an RGB hex value.
   set.riskGroups[1] = { ...set.riskGroups[1], colour: "blue" };
+  // modifier-insurer-values: a modifier with insurer values.
+  set.riskGroups[1].modifiers[0] = { ...set.riskGroups[1].modifiers[0], insurerValues: [{ insurerId: 5, value: 10.5 }] };
 
   page.questions.push(
     // unique-form-name: a second question with the name of question 1.
@@ -44,6 +46,8 @@ function oneFaultEachSet(): QuestionSet {
   // validator-target-exists: a validator rule that tests a missing name.
   const rule = page.validators[0].rules[0];
   page.validators.push({ rules: [{ ...rule, testQuestionName: "NoSuchAnswer" }] });
+  // rule-test-type: a page trigger rule with a test type that Core cannot read. trigger-target-exists does not read rules.
+  set.pageTriggers[0] = { ...set.pageTriggers[0], rules: [{ ...set.pageTriggers[0].rules[0], testType: "EMAIL" }] };
   return set;
 }
 
@@ -83,6 +87,14 @@ describe("ALL_CHECKS on one set with one fault for each check", () => {
         "Uplift",
         "The question at page 1, question 11 has the type TotalLoad. Core refuses this type on a page at publish, with a 500 error, after it writes the template row.",
       ),
+      "rule-test-type": one(
+        "pageTriggers[0].rules[0].testType",
+        "Rule 1 of page trigger 1 has the test type EMAIL. Core writes this test type at save but has no read for it. The save gives a 500 error after it writes the set, and each later read of the saved set fails.",
+      ),
+      "modifier-insurer-values": one(
+        "riskGroups[1].modifiers[0].insurerValues",
+        "Modifier 1 of risk group 2 has insurer values. Core cannot read the XML that its save makes for them, so the save gives a 500 error before it writes the set.",
+      ),
       "risk-group-exists": one(
         "Premises",
         'The question at page 1, question 12 names the risk group "Buildings". No risk group has that name or report name, so at the next publish Core files the question under risk group 0, without an error.',
@@ -106,6 +118,6 @@ describe("ALL_CHECKS on one set with one fault for each check", () => {
 
   it("covers every check in ALL_CHECKS", () => {
     expect(Object.keys(summary(oneFaultEachSet())).sort()).toEqual(ALL_CHECKS.map((check) => check.id).sort());
-    expect(ALL_CHECKS).toHaveLength(11);
+    expect(ALL_CHECKS).toHaveLength(13);
   });
 });

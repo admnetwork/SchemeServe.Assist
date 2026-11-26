@@ -275,7 +275,7 @@
           "formName": "ClaimsFreeDiscount",
           "isRate": true,
           "isFee": false,
-          "insurerValues": [{ "insurerId": 5, "value": 10.5 }],
+          "insurerValues": null,
           "cancellationCalculation": "ProRata",
           "type": "Discount"
         }

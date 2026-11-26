@@ -53,6 +53,8 @@ T8 needs T1, T4, and T7. Its manual check also needs Nic's acceptance of the E1 
 
 #### Task 1: The two new fail checks
 
+**Status:** done, 2026-11-26. The modifier insurer-value save fails at save, before the write: the `TemplateParser` constructor throws on the `InsurerId` attribute of the modifier element (`TemplateParser.cs:280-284`, reached from `QuestionSetsData.cs:125-128`), and the handler gives 500. Core does not write the file. `rule-test-type` matches the Display names `NOT_CONTAINS`, `EMAIL`, and `DATATYPE`. It also fails on a trigger whose target is missing, on purpose, although the read skips that trigger's rules. The valid fixture's modifier now has `insurerValues: null`, so it passes all 13 checks. Task 11 updates the spec table source.
+
 **Description:** First read Core to confirm where the modifier insurer-value defect fails: at save, at the read after save, or at Publish. Record the result with file and line in the check's source. Then add `rule-test-type` and `modifier-insurer-values` as fail checks, and add them to the list that `runChecks` takes.
 
 **Acceptance criteria:**
