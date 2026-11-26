@@ -385,9 +385,38 @@ T4, T6, and T9 can run in parallel after T3. T10 depends only on Task 4 for word
 **Files likely touched:** `docs/core-contract-questions.md`, `docs/model-results.md`, `docs/index.md`.
 **Estimated scope:** Small.
 
+### Phase 5: A comparison that a person can read
+
+Nic tested Task 20 on dev on 2026-11-26: "Compare China with Accelerant" on scheme 71616. The result was correct and hard to read. It gave two flat lists of 202 and 128 lines. Each line gave a rule id and the same fixed reason. Two causes: `ruleKey` matches all or nothing, so a rule that differs in one value shows as two unrelated lines; and the lines do not use `ruleSummary`. The group also does not follow the design language of the rules view. Nic approved this task on 2026-11-26.
+
+#### Task 22: A readable comparison and run-off list
+
+**Description:** All code, with no model and no prompt change. In `src/domain/rules/compare.ts`, add a pair key: the status, the record type, the sorted condition types with their test question or subject, and the sorted action types, with no values. Two rules with the same pair key and different `ruleKey` are a pair that differs in a value. When more than one candidate has the pair key, match by the most conditions in common, then by run order. Each rule is in at most one pair. For each pair, list only the values that differ, each in words. `ComparisonGroup` then shows, in this order:
+1. A summary line: the count of the same, of the pairs that differ in a value, and of the rules under one insurer only, for each insurer.
+2. The pairs that differ in a value. Each row names the rule in words and shows each differing value side by side, under the two insurer names.
+3. The rules under one insurer only, one group for each insurer. Each line says in words what the rule does, from `ruleSummary`. The rule id is a small link that opens the rule. The lines are grouped by status in run order, and each status group is collapsed, with its count.
+4. The rules that are the same: a count, and an expand that lists them in words.
+
+The run-off and the other insurer-change lists use the same line: the rule in words, the id as a link, and the reason. They do not repeat one fixed text on every line.
+
+Follow the design language of the rules view: `design/handoff/assist-main-screen/R01-rules-view.dc.html`, `R04-rules-by-insurer.dc.html`, `A05-rules-update.dc.html`, and the components in `B02-components.dc.html`. Use the existing tokens and classes of the rules view. Add no new colour.
+
+**Acceptance criteria:**
+- [ ] `pairRules` has tests: a pair that differs in one value; two candidates, matched by the most conditions in common, then by run order; a rule in at most one pair; and a rule with no candidate stays "only under". The counts of the summary add up to the switched-on rules of each insurer.
+- [ ] A differing value shows in words. A condition value uses the words of `conditionWords`, and an action parameter shows its name and its value. Raw text shows only in Debug.
+- [ ] No line of the comparison or the run-off repeats one fixed reason. Each line says what the rule does.
+- [ ] The status groups and the same-rules list are collapsed at first, and each one shows its count. Each control can be reached with the keyboard.
+- [ ] The group follows the listed designs in light and dark, and at 1000 px and below.
+- [ ] A test with 1,000 synthetic rules shows the group in under 200 ms in the test environment.
+
+**Verification:** `pnpm test`, `pnpm build`. Manual: Nic compares China with Accelerant, and asks for a run-off of China, on scheme 71616 on dev.
+**Dependencies:** Task 20.
+**Files likely touched:** `src/domain/rules/compare.ts`, `src/domain/rules/insurer-change.ts`, `src/ui/rules/request-text.ts`, `src/ui/rules/ComparisonGroup.tsx`, the rules view styles, tests.
+**Estimated scope:** Medium. Split the domain pairing and the UI into two tasks if it grows past 8 files.
+
 ### Checkpoint: Complete
 
-- [ ] Spec success criteria 1 to 11 pass, or Nic recorded why one was dropped.
+- [ ] Spec success criteria 1 to 11 pass, or Nic recorded why one was dropped. Task 22 and its manual check are part of criterion 11.
 - [ ] Ready to move to `done/`.
 
 ## Risks and mitigations
