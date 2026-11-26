@@ -402,6 +402,23 @@ Nic tested phases 1 and 2 on dev on 2026-11-26. Find worked, including names wit
 **Files likely touched:** `src/domain/checks/warn/risk-group-exists.ts`, its test, `src/domain/checks/all-checks.test.ts`, `docs/specs/doing/slice-1-domain-library.md`.
 **Estimated scope:** Small.
 
+#### Task 19: Theme control
+
+**Status:** done, 2026-11-26. `src/ui/theme.tsx` keeps the choice in `localStorage` and sets `data-theme` on the root element. The top bar shows three toggle buttons for System, Light, and Dark beside the Debug switch, and `main.tsx` applies the stored theme before React renders.
+
+**Description:** Nic asked on 2026-11-26 why he could not see a light and dark toggle. The design has none, and the theme follows the system. Add a theme control to the top bar, beside the Debug switch, for every user. The choices are System (the default), Light, and Dark. The choice stays in `localStorage` under `ss-assist.theme`.
+
+**Acceptance criteria:**
+- [ ] The control shows for every user, in the top bar beside the Debug switch, in light and dark.
+- [ ] Light and Dark set `data-theme` on the root element. System removes it. A test proves each.
+- [ ] The choice survives a reload (storage double). With storage that throws, the page works and the theme is System.
+- [ ] No flash of the wrong theme on load (inline script or early apply), and the CSP still holds.
+
+**Verification:** `pnpm test`, `pnpm build`. Manual: choose each theme, reload, and check that the choice stays.
+**Dependencies:** Task 15.
+**Files likely touched:** `src/ui/theme.tsx`, its test, `src/ui/TopBar.tsx`, its test, `src/ui/App.tsx`, `src/ui/main.tsx`, `src/ui/shell.css`.
+**Estimated scope:** Small.
+
 ### Checkpoint: Dev test feedback
 
 - [ ] Nic opens scheme 71616 with Saved and with Published, with Debug off and on, and compares part 1 with design A02.

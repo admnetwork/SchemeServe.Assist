@@ -13,6 +13,7 @@ import { StaleSessionError, type Session } from "../client/session";
 import { DebugProvider, hasSuperUserGroup } from "./debug";
 import { LoopWorkspace } from "./LoopWorkspace";
 import { SignIn } from "./SignIn";
+import { ThemeProvider } from "./theme";
 import { TopBar } from "./TopBar";
 
 const SESSION_ROUTE = "/apps/assist/api/session";
@@ -190,8 +191,12 @@ export function App({ fetch, page }: AppProps = {}) {
     setView({ kind: "sign-in" });
   }
 
-  // One provider for every view, so the Debug state does not reset when the view changes.
-  return <DebugProvider available={debugAvailable}>{renderView()}</DebugProvider>;
+  // One provider for every view, so the Debug state and the theme do not reset when the view changes.
+  return (
+    <ThemeProvider>
+      <DebugProvider available={debugAvailable}>{renderView()}</DebugProvider>
+    </ThemeProvider>
+  );
 
   function renderView() {
     if (view.kind === "workspace") {
