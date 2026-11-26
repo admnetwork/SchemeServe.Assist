@@ -1,5 +1,7 @@
 // Readers for the case parsers. Each parser checks the JSON of one Core response and never throws.
 // The style follows src/domain/rules/parse.ts.
+// These readers keep the good items and report each bad one, because the UI shows one page and names each left-out
+// item. client/paged-list.ts rejects the whole list, because its callers need every item of every page.
 
 // A place where the JSON does not match Core's model. The path starts at "$", such as "$.items[3].status".
 // The message names the expected shape. It never holds a value from the input.
@@ -57,11 +59,11 @@ export function list<T>(item: Reader<T>): Reader<T[]> {
     }
     const out: T[] = [];
     let valid = true;
-    value.forEach((entry: unknown, index) => {
-      const read = item(entry, `${path}[${index}]`, issues);
+    for (let index = 0; index < value.length; index += 1) {
+      const read = item(value[index], `${path}[${index}]`, issues);
       if (read === INVALID) valid = false;
       else out.push(read);
-    });
+    }
     return valid ? out : INVALID;
   };
 }
@@ -121,12 +123,13 @@ export function readItems<T>(
 ): { items: T[]; problems: CaseProblem[] } {
   const items: T[] = [];
   const problems: CaseProblem[] = [];
-  entries.forEach((entry: unknown, index) => {
+  for (let index = 0; index < entries.length; index += 1) {
+    const entry: unknown = entries[index];
     const issues: CaseIssue[] = [];
     const read = item(entry, `${path}[${index}]`, issues);
     if (read === INVALID) problems.push({ index, id: readableId(entry, idKey), issues });
     else items.push(read);
-  });
+  }
   return { items, problems };
 }
 
