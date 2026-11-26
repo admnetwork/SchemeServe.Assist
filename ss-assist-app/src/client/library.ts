@@ -89,7 +89,8 @@ export type Walk<T> = {
   totalIsPageCount?: boolean;
   // The id property of the item, also the SortBy value. Core maps it to the Dbo property of the same name
   // (SchemeServe.BaseApi/Middleware/AttributeTranslationSupport.cs:14-59).
-  sortBy: string;
+  // Omit it for a route that fails with a SortBy. The walk then sends no SortBy and no SortDirection.
+  sortBy?: string;
   toItem: (value: unknown) => T | undefined;
   idOf: (item: T) => number;
 };
@@ -103,7 +104,8 @@ export async function readEveryPage<T>(api: ApiClient, walk: Walk<T>, isCurrent:
   let reported = 0;
   for (;;) {
     if (offset > 0 && !isCurrent()) return { ok: false, kind: "dropped" };
-    const path = `${walk.route}?${walk.filter}Skip=${offset}&Size=${LIBRARY_PAGE_SIZE}&SortBy=${walk.sortBy}&SortDirection=ASC`;
+    const sort = walk.sortBy === undefined ? "" : `&SortBy=${walk.sortBy}&SortDirection=ASC`;
+    const path = `${walk.route}?${walk.filter}Skip=${offset}&Size=${LIBRARY_PAGE_SIZE}${sort}`;
     const result = await api.get(path, { collection: walk.collection });
     if (!result.ok) return result;
     const page = toPage(result.data);
