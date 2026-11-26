@@ -191,11 +191,11 @@ The standalone app deploys through `../SchemeServe.CloudFlare.Workers`. Its rule
 
 | Concern | Workers repo rule |
 |---|---|
-| Folder | `workers/ss-assist-app`, deployed as `ss-assist-app-dev`, `-labs`, `-beta`, `-live`. |
+| Folder | `workers/ss-assist-app`, deployed as `ss-assist-ui-dev`, `-labs`, `-beta`, `-live`. A deployed Worker name is `api` or `ui`, never `app`. |
 | Packages | npm with a committed `package-lock.json`. Each folder stands alone. No pnpm. |
 | Config | `wrangler.toml` only. A repo test rejects other formats. Each environment needs logs enabled with invocation logs. |
 | Routes | `*.<env>.schemeserve.com/apps/assist` and `/apps/assist/*`. `workers_dev` and `preview_urls` are false. |
-| Deploy | Cloudflare Workers Builds. A push to `dev`, `labs`, `beta`, or `main` deploys that environment. `main` is live. |
+| Deploy | CircleCI, from `main` only. Dev deploys automatically after a merge. Labs, beta, and live each need an approval. Live also waits for labs. |
 | Account | One Cloudflare account for all four environments. Workers AI use is shared with every other Worker. |
 | Access | The Worker must enforce access on the server. The launcher's check is display only. |
 | Launcher | Add an entry to `workers/schemeserve-apps/app_manifest.json`. |

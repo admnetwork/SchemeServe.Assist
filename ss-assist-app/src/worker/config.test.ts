@@ -96,7 +96,7 @@ describe("logs rule regression detection", () => {
 
 describe("wrangler.toml worker settings", () => {
   it("names the Worker and its entry", () => {
-    expect(config.name).toBe("ss-assist-app");
+    expect(config.name).toBe("ss-assist-ui");
     expect(config.main).toBe("src/worker/index.ts");
     expect(config.compatibility_date).toBe("2026-05-08");
   });
@@ -121,7 +121,7 @@ describe("wrangler.toml worker settings", () => {
       const host = environment === "live" ? "*.schemeserve.com" : `*.${environment}.schemeserve.com`;
 
       it("has the environment name", () => {
-        expect(settings.name).toBe(`ss-assist-app-${environment}`);
+        expect(settings.name).toBe(`ss-assist-ui-${environment}`);
       });
 
       it("routes /apps/assist and /apps/assist/*", () => {

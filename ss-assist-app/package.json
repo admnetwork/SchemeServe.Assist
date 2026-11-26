@@ -7,6 +7,8 @@
     "build": "tsc --noEmit && vite build",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
+    "build:dev": "npm run build && wrangler deploy --env dev --dry-run --outdir .wrangler/ci-dev",
+    "deploy:dev": "wrangler deploy --env dev",
     "copy:workers": "bash scripts/copy-to-workers.sh",
     "eval:worker": "wrangler dev --config eval/wrangler.toml --remote --port 8790",
     "eval:e1": "node eval/run-e1.mjs"

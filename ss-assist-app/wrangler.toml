@@ -1,4 +1,4 @@
-name = "ss-assist-app"
+name = "ss-assist-ui"
 main = "src/worker/index.ts"
 compatibility_date = "2026-05-08"
 workers_dev = false
@@ -24,7 +24,7 @@ invocation_logs = true
 persist = true
 
 [env.dev]
-name = "ss-assist-app-dev"
+name = "ss-assist-ui-dev"
 
 [[env.dev.routes]]
 pattern = "*.dev.schemeserve.com/apps/assist"
@@ -62,7 +62,7 @@ store_id = "e21dcfc04fb34214a9b2c20d1a731d33"
 secret_name = "SS-JWT-ISSUER-DEV"
 
 [env.labs]
-name = "ss-assist-app-labs"
+name = "ss-assist-ui-labs"
 
 [[env.labs.routes]]
 pattern = "*.labs.schemeserve.com/apps/assist"
@@ -100,7 +100,7 @@ store_id = "e21dcfc04fb34214a9b2c20d1a731d33"
 secret_name = "SS-JWT-ISSUER-LABS"
 
 [env.beta]
-name = "ss-assist-app-beta"
+name = "ss-assist-ui-beta"
 
 [[env.beta.routes]]
 pattern = "*.beta.schemeserve.com/apps/assist"
@@ -138,7 +138,7 @@ store_id = "e21dcfc04fb34214a9b2c20d1a731d33"
 secret_name = "SS-JWT-ISSUER-BETA"
 
 [env.live]
-name = "ss-assist-app-live"
+name = "ss-assist-ui-live"
 
 [[env.live.routes]]
 pattern = "*.schemeserve.com/apps/assist"
