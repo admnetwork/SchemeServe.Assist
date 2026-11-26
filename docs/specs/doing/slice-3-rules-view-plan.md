@@ -241,9 +241,9 @@ T4, T6, and T9 can run in parallel after T3. T10 depends only on Task 4 for word
 **Description:** Add `src/domain/rule-test/operators.ts` with `compare`, and `conditions.ts` with one evaluator for each of the eight supported condition types. Each returns true, false, not evaluated with a reason, or a question. `In_File` and `In_Sanctions_Data` are "not evaluated". `Regular_Expression` refuses a .NET-only construct. A multi-row condition applies the any-row and every-row readings. Each assumption goes in `READINGS`.
 
 **Acceptance criteria:**
-- [ ] Each operator has a test with both readings, including one where they differ.
-- [ ] Each condition type has a true, a false, and a not-evaluated test. `Get Answer` with a `TestValueHidden` value is not evaluated.
-- [ ] An unsupported type gives "not evaluated" with its type name.
+- [x] Each operator has a test with the two readings of case, including one where they differ. Only the readings of case can differ. When both sides are numbers, the numbers decide. An ordered operator (`<`, `>`, `<=`, `>=`) between a value that reads as a number and a value that does not, such as an empty text, is not evaluated.
+- [x] Each condition type has a true, a false, and a not-evaluated test. `Get Answer` with a `TestValueHidden` value is not evaluated.
+- [x] An unsupported type gives "not evaluated" with its type name.
 
 **Verification:** `pnpm test`, `pnpm build`.
 **Dependencies:** Task 11, Task 12.
@@ -252,7 +252,7 @@ T4, T6, and T9 can run in parallel after T3. T10 depends only on Task 4 for word
 
 #### Task 14: Run and actions
 
-**Description:** Add `src/domain/rule-test/actions.ts` and `run.ts`. `runRuleTest(rules, facts, inputs)` selects the rules that apply, walks them in run order, decides each rule with `ruleFires`, applies `Set Answer` to the working state, and adds each other action to the combined result. It returns the trace, the combined result, the coverage, and any questions. The trace shows no tie mark.
+**Description:** Add `src/domain/rule-test/actions.ts` and `run.ts`. `runRuleTest(rules, facts, inputs)` selects the rules that apply, walks them in run order, decides each rule with `ruleFires`, applies `Set Answer` to the working state, and adds each other action to the combined result. It returns the trace, the combined result, the coverage, and any questions. The trace shows no tie mark. Task 14 supplies `ConditionContext.columns` from the Published set: the child form names of each table or multi-page question, in question-set order.
 
 **Acceptance criteria:**
 - [ ] A `Set Answer` that makes a later rule fire has a test. The trace names the rule that set the value.

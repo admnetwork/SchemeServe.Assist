@@ -205,7 +205,7 @@ Each rule of reading below has a source or is marked as an assumption. The Debug
 | Formula condition | The formula in `FormulaOne` gives a value. The condition compares that value with `testValue` through the operator. | Query D1 shows the parameter shape. |
 | Get Answer | Compares the answer that `QuestionName` names with `testValue`. When `TestValueHidden` has a value, the condition is not evaluated. | Query D1. The purpose of `TestValueHidden` is not known. |
 | Get Multipage Child (by name) | `QuestionName` is the parent, `ColumnName` the child. | The experiment's dev reads. |
-| Get Table Column, Get Multipage | `QuestionName` is the table, `ColumnIndex` the column, in question-set order. | The experiment's dev reads. |
+| Get Table Column, Get Multipage | `QuestionName` is the table, `ColumnIndex` the column, in question-set order. The first column is 0. | The experiment's dev reads. |
 | Referred cases | An email action without "(Even if Referred)" may not send when the case is referred. The result says "may not send". | The action names. |
 | Switched-off rules in the checks | The rule checks read switched-on rules only. A switched-off rule gets no warning. It does not count as a match for another rule, such as an earlier remove. The `RULE_CHECKS_READ_ON_RULES` reading records the assumption. | The six checks do not say it for `same-rule-two-types` and `include-without-remove`. `include-without-remove` compares run order, and a switched-off rule has no run position. `two-document-rules` and `insurer-few-rules` name switched-on rules. |
 | Document actions | Each of the four document action types names its document in `DocumentName`. The action type name gives the recipient kind: `Generate Document` is document only, and `Generate document and send to agent`, `to client`, and `to client and agent` name the recipient. The `DOCUMENT_NAME_PARAMETER` reading records the assumption. | Query D1 shows `DocumentName` on `Generate Document` only. Scheme 71616 uses none of the other three types. Query B gives the four type names. |
@@ -216,7 +216,9 @@ Each rule of reading below has a source or is marked as an assumption. The Debug
 |---|---|
 | Case of text (question 23) | Exact case, and case ignored. |
 | Rows of a multi-row answer | True when any row matches, and true when every row matches. |
-| A number or a text (question 41) | Not two readings. Nic decided this rule on 2026-11-26. When both sides parse as numbers, compare as numbers only. When one side is not a number, compare as text. The operators `<`, `>`, `<=`, and `>=` between a number and a text that is not a number give "not evaluated". |
+| A number or a text (question 41) | Not two readings. Nic decided this rule on 2026-11-26. When both sides parse as numbers, compare as numbers only. When one side is not a number, compare as text. The operators `<`, `>`, `<=`, and `>=` between a value that reads as a number and a value that does not, such as an empty text, give "not evaluated". |
+| A formula result of true or false (question 23) | Not two readings. Nic decided this rule on 2026-11-26. A test value of true or false in any case reads as true or false. Assist does not compare the result text, `True` or `False`, with the test value with exact case. The `FORMULA_BOOLEAN_TEST_VALUE` reading records it. |
+| The base of `ColumnIndex` | Not two readings. Nic decided this rule on 2026-11-26. The first column is 0. 47 of 76 `ColumnIndex` conditions on scheme 71616 use index 0. The `COLUMN_INDEX` reading records it. |
 
 ## The six checks
 
@@ -291,7 +293,7 @@ ss-assist-app/src/
     evaluate.ts         # evaluate(tree, facts): a value, or "not evaluated" with the reason
   domain/rule-test/
     facts.ts            # caseFacts(record, answers, matrix): the working answers and values
-    operators.ts        # compare(operator, left, right): true, false, or not evaluated, with both readings
+    operators.ts        # compare(operator, left, right): true, false, or not evaluated, with the two readings of case
     conditions.ts       # one evaluator for each supported condition type
     actions.ts          # the effect of each action on the working state and on the result
     run.ts              # runRuleTest(rules, facts, inputs): trace, combined result, coverage, questions
@@ -343,7 +345,7 @@ The import rule stays: `domain` imports nothing from the other parts.
 ### domain/rule-test
 
 - `facts.ts`: the working answers come from `/answers`. Cover, result, and rate come from `/matrix`. The record type, status, inception date, and now come from the test inputs and the case record. A `Set Answer` changes the working answer and records the rule that set it.
-- `operators.ts`: `compare(operator, left, right)` applies the two-readings rule. `In_File` and `In_Sanctions_Data` give "not evaluated". `Regular_Expression` uses the JavaScript engine, and gives "not evaluated" for a pattern with a .NET-only construct.
+- `operators.ts`: `compare(operator, left, right)` applies the two readings of case, and Nic's rule for a number or a text. `In_File` and `In_Sanctions_Data` give "not evaluated". `Regular_Expression` uses the JavaScript engine, and gives "not evaluated" for a pattern with a .NET-only construct.
 - `conditions.ts`: one evaluator for each supported type. Each returns true, false, not evaluated with a reason, or a question for the person.
 - `actions.ts`: `Set Answer` changes the working state. Every other action adds a line to the combined result. An action type with no line shows "would run" with its type name.
 - `run.ts`: `runRuleTest(rules, facts, inputs)` walks the rules in run order. When a condition needs an answer to a question, the run stops and returns the questions. With the answers in `inputs`, it runs again from the start.
@@ -420,7 +422,7 @@ A false condition decides the rule even when another condition is not evaluated.
 - Fixtures are synthetic. A fixture copies the shape of the saved dev responses, never their values. No fixture comes from `inputs/`.
 - `domain/rules`: parse with each missing and wrong field. Run order with all four scope groups and a tie. Words for each supported type, and null for an unsupported one.
 - `domain/formula`: one test for each form in the subset table, one for each refusal, and a test that a refused formula is never partly evaluated.
-- `domain/rule-test`: each condition evaluator. Each operator with both readings, including a case where they differ. A `Set Answer` that makes a later rule fire. A question that stops the run, and the run again with the answer. A switched-off rule that the person includes.
+- `domain/rule-test`: each condition evaluator. Each operator with the two readings of case, including a case where they differ. Only the readings of case can differ. When both sides are numbers, the numbers decide. A `Set Answer` that makes a later rule fire. A question that stops the run, and the run again with the answer. A switched-off rule that the person includes.
 - `domain/checks/rules`: each check with a passing, a failing, and a "not run" test.
 - `client`: each read with a fake `fetch`: the path, the method, and the page walk with a count that differs.
 - `ui`: the view with the fixture: grouping, filters, search, an open rule, the warnings, and a live session. The test: a question, a result, and a case on another scheme.

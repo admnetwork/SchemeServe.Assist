@@ -262,14 +262,14 @@ function order(op: CompareOperator, sign: number): boolean {
 const sign = <T extends number | string>(a: T, b: T): number => (a < b ? -1 : a > b ? 1 : 0);
 
 // The text of a value for the text reading. A number gives its shortest decimal form, such as 500 or 0.5.
-const asText = (value: FormulaValue): string => (value.kind === "text" ? value.value : String(value.value));
+export const asText = (value: FormulaValue): string => (value.kind === "text" ? value.value : String(value.value));
 
 const yesNo = (value: boolean) => (value ? "true" : "false");
 
 const isOrdered = (op: CompareOperator) => op !== "=" && op !== "<>";
 
 const numberWords = (value: FormulaValue, number: number | undefined) =>
-  value.kind === "number" ? "a number" : number === undefined ? "a text that is not a number" : "a text";
+  value.kind === "number" ? "a number" : number === undefined ? "a text that is not a number" : "a text that reads as a number";
 
 // Compare two values. Task 13's operators use the same rule.
 // Reading FORMULA_TWO_READINGS: when both sides read as numbers, they compare as numbers only. Otherwise they
@@ -290,8 +290,8 @@ export function compareValues(op: CompareOperator, left: FormulaValue, right: Fo
   const a = asNumber(left);
   const b = asNumber(right);
   if (a !== undefined && b !== undefined) return bool(order(op, sign(a, b)));
-  // A number and a text that is not a number have no order that a source gives.
-  if (isOrdered(op) && (left.kind === "number" || right.kind === "number")) {
+  // A value that reads as a number and a value that does not, such as an empty text, have no order that a source gives.
+  if (isOrdered(op) && (a !== undefined || b !== undefined)) {
     return notEvaluated(`The operator ${op} cannot order ${numberWords(left, a)} with ${numberWords(right, b)}.`);
   }
   // Reading FORMULA_TEXT_ORDER for the text readings.
