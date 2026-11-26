@@ -9,6 +9,7 @@ import { LoopFailure, LoopProgress, ProposalView, type SessionItem } from "./Pro
 import { QuestionSetTree } from "./QuestionSetTree";
 import { EmptyProposal } from "./StartingPoints";
 import { SubjectBar } from "./SubjectBar";
+import { useConfirm } from "./useConfirm";
 import { useLoop } from "./useLoop";
 import { useOpenScheme } from "./useOpenScheme";
 import { useSchemeEdit } from "./useSchemeEdit";
@@ -36,7 +37,16 @@ const TEXT = {
 export function LoopWorkspace({ session, fetch, onSessionEnded, onProposalCount, width, storage }: LoopWorkspaceProps) {
   const loop = useLoop({ session, fetch, onSessionEnded });
   const scheme = useOpenScheme({ session, fetch, onSessionEnded, loop });
-  const edit = useSchemeEdit({ session, fetch, loop, base: scheme.editBase, isOpenBase: scheme.isOpenBase });
+  const edit = useSchemeEdit({
+    session,
+    fetch,
+    loop,
+    base: scheme.editBase,
+    isOpenBase: scheme.isOpenBase,
+    replaceBase: scheme.replaceBase,
+  });
+  // The runs of Confirm live here, above Workspace, so a result stays when the person selects another proposal.
+  const confirmer = useConfirm();
   const { environment, readOnly } = session.identity;
   const { view } = loop;
 
@@ -47,7 +57,8 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onProposalCount,
 
   // The tree reads the parsed set from memory. A set that does not parse has none, so it shows no tree.
   // useMemo keeps the same element while the set is the same, so a composer keystroke does not render the tree.
-  const questionSet = shown?.questionSet;
+  // After a save that passed, the tree of that proposal shows the set that Core returned.
+  const questionSet = (shown && edit.savedSets.get(shown.proposal.id)) ?? shown?.questionSet;
   const tree = useMemo(() => (questionSet ? <QuestionSetTree set={questionSet} /> : undefined), [questionSet]);
   const schemeOfShown = shown?.scheme;
   const schemeSource = schemeOfShown ? { ...schemeOfShown, set: questionSet, tree } : undefined;
@@ -98,15 +109,29 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onProposalCount,
       />
     );
     // The include choices live in useLoop, so they stay when the person selects another proposal and comes back.
-    const proposalId = shown.proposal.id;
+    const shownProposal = shown.proposal;
+    const proposalId = shownProposal.id;
+    const leftOut = loop.leftOut.get(proposalId);
+    // Only the Confirm button runs the steps. The step functions are made when the person selects it.
+    const onConfirm = edit.canConfirm(proposalId)
+      ? () => {
+          const runs = edit.stepRuns(proposalId);
+          if (runs) void confirmer.confirm(shownProposal, runs, (step) => step.included && !leftOut?.has(step.n));
+        }
+      : undefined;
+    const shownScheme = shown.scheme;
+    const onLoadAgain = shownScheme ? () => void scheme.open({ ...shownScheme, version: "saved" }) : undefined;
     proposal = (
       <ProposalView
-        proposal={shown.proposal}
+        proposal={shownProposal}
         number={shown.number}
         session={items}
         readOnly={readOnly}
-        leftOut={loop.leftOut.get(proposalId)}
+        leftOut={leftOut}
         onInclude={(n, included) => loop.setIncluded(proposalId, n, included)}
+        onConfirm={onConfirm}
+        progress={confirmer.runs.get(proposalId)}
+        onLoadAgain={onLoadAgain}
       />
     );
   }

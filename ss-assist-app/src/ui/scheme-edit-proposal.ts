@@ -97,7 +97,8 @@ export type SchemeEditInput = {
 };
 
 // The proposal, and the plain lines for part 1 that the proposal contract has no field for.
-export type SchemeEdit = { proposal: Proposal; contextNotes: string[] };
+// newSet is the set that step 1 saves. It is present only when the proposal has steps. It stays in memory only.
+export type SchemeEdit = { proposal: Proposal; contextNotes: string[]; newSet?: QuestionSet };
 
 function blocking(id: string, title: string, reason: string): Issue {
   return { id, title, reason, blocking: true };
@@ -210,7 +211,7 @@ function steps(input: SchemeEditInput, newSet: QuestionSet, values: { before: Re
   return [save, publish];
 }
 
-type Act = { evidence: Evidence[]; issues: Issue[]; checks?: CheckResult[]; steps: Step[] };
+type Act = { evidence: Evidence[]; issues: Issue[]; checks?: CheckResult[]; steps: Step[]; newSet?: QuestionSet };
 
 // Part 2 and part 3 from the change. Each before and after value comes from the base set or the new set.
 function act(input: SchemeEditInput): Act {
@@ -241,7 +242,7 @@ function act(input: SchemeEditInput): Act {
   if (!base.riskGroupsRead) issues.unshift(blocking("scheme-edit:risk-groups-not-read", TEXT.riskGroupsTitle, TEXT.riskGroupsReason));
   const values = diffValues(entries);
   if (values.repeated.length > 0) issues.unshift(blocking("scheme-edit:repeated-path", TEXT.repeatedTitle, TEXT.repeatedReason));
-  return { evidence, issues, checks, steps: steps(input, applied.set, values, checks) };
+  return { evidence, issues, checks, steps: steps(input, applied.set, values, checks), newSet: applied.set };
 }
 
 // Build the proposal of one scheme edit. It never calls the network. The caller validates the proposal.
@@ -267,5 +268,5 @@ export function buildSchemeEditProposal(input: SchemeEditInput): SchemeEdit {
   };
   const { sent, total } = context.lookups;
   const contextNotes = base.lookups ? [`Lookups: ${count(sent)} of ${count(total)} sent, matched by words in the request`] : [];
-  return { proposal, contextNotes };
+  return result.newSet ? { proposal, contextNotes, newSet: result.newSet } : { proposal, contextNotes };
 }

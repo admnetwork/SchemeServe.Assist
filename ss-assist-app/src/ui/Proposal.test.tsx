@@ -275,7 +275,13 @@ describe("ProposalView Confirm and part 4", () => {
 
   it.each(["dev", "labs", "beta"] as const)("enables Confirm on %s for a valid proposal with steps and a handler", (environment) => {
     const onConfirm = vi.fn();
-    const proposal = makeProposal({ environment, change: { steps } });
+    const base = makeProposal();
+    const destination = { environment, base: `https://api.${environment}.schemeserve.com`, accountId: "1" };
+    const proposal = makeProposal({
+      environment,
+      context: { ...base.context, sources: base.context.sources.map((source) => ({ ...source, environment })) },
+      change: { steps: steps.map((step) => ({ ...step, destination })) },
+    });
     render(<ProposalView proposal={proposal} number={1} session={session} readOnly={false} onConfirm={onConfirm} />);
     fireEvent.click(screen.getByRole("button", { name: `Confirm 2 changes on ${environment}` }));
     expect(onConfirm).toHaveBeenCalledTimes(1);
