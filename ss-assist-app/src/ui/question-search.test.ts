@@ -2,7 +2,8 @@
 import { describe, expect, it } from "vitest";
 import validRaw from "../../test/fixtures/question-sets/valid.json?raw";
 import { parseQuestionSet } from "../domain/question-set/parse";
-import type { Question, QuestionSet, TableColumn } from "../domain/question-set/types";
+import { largeSearchSet } from "../../test/question-set-builder";
+import type { QuestionSet } from "../domain/question-set/types";
 import { buildQuestionSearchIndex, matchSummary, searchQuestionSet, type PageMatch } from "./question-search";
 
 // The synthetic fixture, parsed. Each test gets its own copy.
@@ -87,12 +88,21 @@ describe("searchQuestionSet", () => {
     expect(search(validSet(), "nameshop")).toEqual(new Map());
   });
 
-  it("counts each matching page title, question, and column", () => {
+  it("counts the rows that show: each row of a page whose title matches, else each matching question and column", () => {
     const set = validSet();
-    // The title "Shop details" and the questions ShopName and ShopType.
-    expect(search(set, "shop")?.get(0)?.count).toBe(3);
-    // The Value column only.
+    // The title "Shop details" matches, so the whole page shows: 4 questions and 2 columns.
+    expect(search(set, "shop")?.get(0)?.count).toBe(6);
+    // The Value column only. Its question shows for context and does not count.
     expect(search(set, "money")?.get(0)?.count).toBe(1);
+    // The question StockItems matches, so it and its 2 columns show.
+    expect(search(set, "stock items")?.get(0)?.count).toBe(3);
+  });
+
+  it("matches the No type label of a column with a null type, as the tree shows it", () => {
+    const set = validSet();
+    const table = set.questionPages[0].questions[2];
+    set.questionPages[0].questions[2] = { ...table, columns: [{ ...table.columns[0], controlType: null }, table.columns[1]] };
+    expect(shape(search(set, "no type")?.get(0))).toEqual({ whole: false, questions: [[2, [0]]] });
   });
 
   it("does not change the set", () => {
@@ -111,34 +121,9 @@ describe("matchSummary", () => {
   });
 });
 
-// A large synthetic set: 60 pages of 80 questions. Each fourth question is a table with 4 columns.
-function largeSet(): QuestionSet {
-  const base = validSet();
-  const template = base.questionPages[0];
-  const textQuestion = template.questions[0];
-  const table = template.questions[2];
-  const column: TableColumn = table.columns[0];
-  const pages = Array.from({ length: 60 }, (_, p) => ({
-    ...template,
-    pageTitle: `Synthetic page ${p}`,
-    questionPageId: `Page${p}`,
-    questions: Array.from({ length: 80 }, (_, q): Question => {
-      const name = `P${p}Q${q}`;
-      if (q % 4 !== 3) return { ...textQuestion, formName: name, text: `Synthetic question ${p} ${q}` };
-      return {
-        ...table,
-        formName: name,
-        text: `Synthetic table ${p} ${q}`,
-        columns: Array.from({ length: 4 }, (_, c) => ({ ...column, formName: `Col${c}`, text: `Synthetic column ${c}` })),
-      };
-    }),
-  }));
-  return { ...base, questionPages: pages };
-}
-
 describe("search speed on a large set", () => {
   it("runs each search well inside a small time budget once the index is built", () => {
-    const set = largeSet();
+    const set = largeSearchSet();
     const index = buildQuestionSearchIndex(set);
     const queries = ["s", "sy", "syn", "synthetic", "p59q79", "p30q3_col2", "table", "money", "zzz", "Synthetic page 4"];
     let slowest = 0;

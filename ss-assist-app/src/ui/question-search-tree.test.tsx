@@ -2,6 +2,8 @@
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import validRaw from "../../test/fixtures/question-sets/valid.json?raw";
+import { largeSearchSet } from "../../test/question-set-builder";
+import partsCss from "./parts.css?raw";
 import { parseQuestionSet } from "../domain/question-set/parse";
 import type { QuestionSet } from "../domain/question-set/types";
 import { DebugProvider } from "./debug";
@@ -64,7 +66,15 @@ function shownNames() {
   return Array.from(document.querySelectorAll(".qs-tree__form-name")).map((code) => code.textContent);
 }
 
+// The visible count under the search box. It changes on each keystroke.
 function status() {
+  const count = document.querySelector(".qs-search__count");
+  if (!count) throw new Error("No count shows.");
+  return count;
+}
+
+// The live region that a screen reader announces. It changes after a pause in the typing.
+function announced() {
   return screen.getByRole("status");
 }
 
@@ -73,7 +83,47 @@ describe("question search in the tree", () => {
     render(tree(validSet()));
     expect(box().getAttribute("type")).toBe("search");
     expect(status().textContent).toBe("");
-    expect(status().getAttribute("aria-live")).toBe("polite");
+    expect(announced().textContent).toBe("");
+    expect(announced().getAttribute("aria-live")).toBe("polite");
+    // The visible count is not announced a second time.
+    expect(status().getAttribute("aria-hidden")).toBe("true");
+  });
+
+  it("announces the count after a pause of 400 ms in the typing, and keeps the live region in the DOM", () => {
+    vi.useFakeTimers();
+    try {
+      render(tree(validSet()));
+      const region = announced();
+      type("s");
+      act(() => {
+        vi.advanceTimersByTime(300);
+      });
+      type("shopt");
+      expect(status().textContent).toBe("1 match on 1 page");
+      act(() => {
+        vi.advanceTimersByTime(300);
+      });
+      // 300 ms after the last keystroke: no announcement yet.
+      expect(announced().textContent).toBe("");
+      act(() => {
+        vi.advanceTimersByTime(100);
+      });
+      expect(announced().textContent).toBe("1 match on 1 page");
+      type("nothing like this");
+      act(() => {
+        vi.advanceTimersByTime(400);
+      });
+      expect(announced().textContent).toBe("No question matches");
+      type("");
+      act(() => {
+        vi.advanceTimersByTime(400);
+      });
+      expect(announced().textContent).toBe("");
+      // The same element stays, so a screen reader keeps the region.
+      expect(announced()).toBe(region);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("opens each page with a match and shows only the matching questions", () => {
@@ -89,6 +139,8 @@ describe("question search in the tree", () => {
     render(tree(validSet()));
     type("StockItems_Value");
     expect(shownNames()).toEqual(["StockItems", "Value"]);
+    // The question shows for context only. The column is the match.
+    expect(status().textContent).toBe("1 match on 1 page");
   });
 
   it("shows the whole page when its title matches", () => {
@@ -96,6 +148,8 @@ describe("question search in the tree", () => {
     type("shop details");
     expect(toggles()[0].getAttribute("aria-expanded")).toBe("true");
     expect(shownNames()).toEqual(["ShopName", "ShopType", "StockItems", "Description", "Value", "CoverTerm"]);
+    // The count is the rows that show: 4 questions and 2 columns.
+    expect(status().textContent).toBe("6 matches on 1 page");
   });
 
   it("hides the pages with no match and says No question matches when nothing matches", () => {
@@ -190,5 +244,31 @@ describe("question search in the tree", () => {
     render(tree(set));
     for (const value of ["s", "Shop", "StockItems_Value", ""]) type(value);
     expect(JSON.stringify(set)).toBe(before);
+  });
+
+  it("hides a page list with no match, because the flex display of the list would override the hidden attribute", () => {
+    expect(partsCss).toMatch(/\.qs-tree__pages\[hidden\]\s*\{[^}]*display:\s*none/);
+    render(tree(validSet()));
+    type("nothing like this");
+    const list = screen.getByRole("list", { name: "Pages before the quotation", hidden: true });
+    expect(list.hidden).toBe(true);
+  });
+
+  it("keeps the live region in the DOM with no rule that removes it while it is empty", () => {
+    expect(partsCss).not.toMatch(/\.qs-search__live:empty/);
+    render(tree(validSet()));
+    expect(announced().classList.contains("visually-hidden")).toBe(true);
+  });
+
+  it("shows the first letter of a search on a large set inside a generous time budget", () => {
+    render(tree(largeSearchSet()));
+    const start = performance.now();
+    type("p");
+    const elapsed = performance.now() - start;
+    expect((box() as HTMLInputElement).value).toBe("p");
+    // "p" matches each page title and each form name, so each of the 60 pages opens.
+    expect(toggles()).toHaveLength(60);
+    // The budget is generous so that a slow CI machine passes. It covers the index build and the render of the set.
+    expect(elapsed).toBeLessThan(8000);
   });
 });
