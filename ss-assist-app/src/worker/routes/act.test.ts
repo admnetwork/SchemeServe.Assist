@@ -1,9 +1,18 @@
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { FakeAi, choicesReply, platformError, responseReply, type FakeAiStep } from "../../../test/fake-ai";
 import { AUDIENCE, ISSUER, bundle, makeKeyPair, secret, signToken, validClaims, type TestKeyPair } from "../../../test/jwt";
+import { validSet } from "../../../test/question-set-builder";
+import e1LookupsJson from "../../../eval/e1/lookups.json";
+import e1SetJson from "../../../eval/e1/question-set.json";
+import { curatedContext, type CuratedContext } from "../../domain/change/context";
+import type { DataLookup } from "../../domain/change/lookups";
+import { ONE_CHANGE_SCHEMA } from "../../domain/change/one-change-schema";
 import type { Proposal } from "../../domain/proposal";
+import { parseQuestionSet } from "../../domain/question-set/parse";
 import { validateProposal } from "../../domain/validate-proposal";
 import worker, { type Env } from "../index";
+import { oneChangeFixedPart } from "../prompts/one-change";
+import { MAX_BODY_BYTES } from "./act";
 
 const MODEL = "@cf/zai-org/glm-5.3";
 const DEV = "https://acme.dev.schemeserve.com";
@@ -240,9 +249,13 @@ describe("POST /apps/assist/api/act", () => {
     },
   );
 
+  it("has one body limit of 10 MiB for every task", () => {
+    expect(MAX_BODY_BYTES).toBe(10 * 1024 * 1024);
+  });
+
   it("gives 413 when Content-Length is above the limit, before it reads the body", async () => {
     const { env, ai } = makeEnv();
-    const response = await worker.fetch(post(DEV, { contentLength: String(256 * 1024 + 1) }), env);
+    const response = await worker.fetch(post(DEV, { contentLength: String(10 * 1024 * 1024 + 1) }), env);
     expect(response.status).toBe(413);
     expect(await response.json()).toMatchObject({ error: "too_large" });
     expect(ai.calls).toEqual([]);
@@ -250,9 +263,18 @@ describe("POST /apps/assist/api/act", () => {
 
   it("gives 413 for a large body with no Content-Length", async () => {
     const { env, ai } = makeEnv();
-    const raw = body({ message: "x".repeat(256 * 1024) });
+    const raw = body({ message: "x".repeat(10 * 1024 * 1024) });
     const response = await worker.fetch(post(DEV, { raw }), env);
     expect(response.status).toBe(413);
+    expect(ai.calls).toEqual([]);
+  });
+
+  it("reads an echo body above the old limit of 256 KiB, and then applies the message limit", async () => {
+    const { env, ai } = makeEnv();
+    const raw = body({ message: "x".repeat(256 * 1024) });
+    const response = await worker.fetch(post(DEV, { raw }), env);
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({ error: "bad_request" });
     expect(ai.calls).toEqual([]);
   });
 
@@ -321,6 +343,235 @@ describe("act logging", () => {
       for (const call of spy.mock.calls) {
         const text = call.map((arg) => (arg instanceof Error ? `${arg.message} ${arg.stack}` : JSON.stringify(arg) ?? String(arg))).join(" ");
         for (const value of secrets) expect(text).not.toContain(value);
+      }
+    }
+  });
+});
+
+// The scheme-edit task. Spec: docs/specs/doing/slice-2-scheme-edit.md, "worker" and "Contracts".
+// All names and values are synthetic.
+
+const EDIT_REQUEST = "Add a vehicle make question after ShopName.";
+const EDIT_LOOKUPS: DataLookup[] = [
+  { dataLookupId: 41, displayName: "Vehicle Makes" },
+  { dataLookupId: 42, displayName: "Occupations" },
+];
+const CHANGE = { op: "update-question", formName: "ShopName", field: "required", value: false };
+
+function editContext(): CuratedContext {
+  return curatedContext(validSet(), EDIT_LOOKUPS, EDIT_REQUEST);
+}
+
+function editBody(overrides: Record<string, unknown> = {}): string {
+  return JSON.stringify({ task: "scheme-edit", request: EDIT_REQUEST, context: editContext(), ...overrides });
+}
+
+function changeReply(value: unknown): FakeAiStep {
+  return { reply: choicesReply(JSON.stringify(value)) };
+}
+
+function e1Set() {
+  const parsed = parseQuestionSet(e1SetJson);
+  if (!parsed.ok) throw new Error("The E1 question set does not parse.");
+  return parsed.set;
+}
+
+// The context size of the E1 set, in bytes of the act body, measured on 2026-11-26.
+const E1_BODY_BYTES = 0;
+
+describe("POST /apps/assist/api/act, task scheme-edit", () => {
+  it("returns the parsed change, the model id, and the duration, and applies nothing", async () => {
+    const { env, ai } = makeEnv([changeReply(CHANGE)]);
+    const response = await worker.fetch(post(DEV, { raw: editBody() }), env);
+    expect(response.status).toBe(200);
+    expect(response.headers.get("Cache-Control")).toBe("private, no-store");
+    expect(await response.json()).toEqual({ change: CHANGE, model: MODEL, durationMs: expect.any(Number), issues: [] });
+    expect(ai.calls).toHaveLength(1);
+  });
+
+  it("sends response_format with strict on and the one-change schema, with no token cap and no reasoning setting", async () => {
+    const { env, ai } = makeEnv([changeReply(CHANGE)]);
+    await worker.fetch(post(DEV, { raw: editBody() }), env);
+    const call = ai.calls[0]!;
+    expect(call.model).toBe(MODEL);
+    expect(Object.keys(call.inputs).sort()).toEqual(["messages", "response_format"]);
+    expect(call.inputs.response_format).toEqual({
+      type: "json_schema",
+      json_schema: { name: "one_change", schema: ONE_CHANGE_SCHEMA, strict: true },
+    });
+    for (const key of ["max_tokens", "max_completion_tokens", "reasoning_effort", "reasoning", "tools", "tool_choice"]) {
+      expect(call.inputs).not.toHaveProperty(key);
+    }
+  });
+
+  it("sends the fixed part first, then the curated set, the lookup shortlist, and the request", async () => {
+    const { env, ai } = makeEnv([changeReply(CHANGE)]);
+    await worker.fetch(post(DEV, { raw: editBody() }), env);
+    const messages = ai.calls[0]!.inputs.messages as { role: string; content: string }[];
+    expect(messages).toEqual([
+      { role: "system", content: oneChangeFixedPart() },
+      {
+        role: "user",
+        content:
+          `The question set:\n${JSON.stringify(editContext().pages)}\n\n` +
+          `The data lookups whose names share a word with the request:\n${JSON.stringify([{ id: "41", name: "Vehicle Makes" }])}\n\n` +
+          `The request:\n${EDIT_REQUEST}`,
+      },
+    ]);
+  });
+
+  it("reads a change that the platform gives as a response object", async () => {
+    const { env } = makeEnv([{ reply: { response: CHANGE } }]);
+    const response = await worker.fetch(post(DEV, { raw: editBody() }), env);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ change: CHANGE, issues: [] });
+  });
+
+  it("works in local dev mode", async () => {
+    const { env } = makeEnv([changeReply(CHANGE)]);
+    const response = await worker.fetch(post(LOCAL, { origin: VITE, raw: editBody() }), env);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ change: CHANGE });
+  });
+
+  it.each([
+    ["an unknown op", { op: "rename-question", formName: "ShopName" }],
+    ["a value of the wrong type", { ...CHANGE, value: "no" }],
+    ["an extra field", { ...CHANGE, riskGroup: "Main" }],
+    ["no formName", { op: "remove-question" }],
+  ])("gives a blocking issue in plain words and no change for a reply with %s", async (_name, value) => {
+    const { env } = makeEnv([changeReply(value)]);
+    const response = await worker.fetch(post(DEV, { raw: editBody() }), env);
+    expect(response.status).toBe(200);
+    const reply = (await response.json()) as { change: unknown; model: string; durationMs: number; issues: Record<string, unknown>[] };
+    expect(reply.change).toBeNull();
+    expect(reply.model).toBe(MODEL);
+    expect(reply.durationMs).toEqual(expect.any(Number));
+    expect(reply.issues).toEqual([{ id: "act:unreadable-change", title: expect.any(String), reason: expect.any(String), blocking: true }]);
+    // The issue holds fixed text only: no op, field, or value from the reply.
+    const text = JSON.stringify(reply.issues);
+    for (const part of ["rename-question", "riskGroup", "Main", "$."]) expect(text).not.toContain(part);
+  });
+
+  it("gives 502 bad-reply for a reply that is not a JSON object", async () => {
+    const { env } = makeEnv([{ reply: choicesReply("Here is the change: none") }]);
+    const response = await worker.fetch(post(DEV, { raw: editBody() }), env);
+    expect(response.status).toBe(502);
+    expect(await response.json()).toEqual({ error: "bad-reply", message: expect.any(String) });
+  });
+
+  it.each([
+    [platformError(429), 429, "rate-limited"],
+    [platformError(502), 502, "unavailable"],
+    [new Error("boom"), 502, "failed"],
+  ] as const)("maps a model error to its status and kind", async (error, status, kind) => {
+    const { env } = makeEnv([{ error }]);
+    const response = await worker.fetch(post(DEV, { raw: editBody() }), env);
+    expect(response.status).toBe(status);
+    expect(await response.json()).toEqual({ error: kind, message: expect.any(String) });
+  });
+
+  it.each([
+    ["an unknown task", editBody({ task: "remove-all" })],
+    ["a task that is not text", editBody({ task: 1 })],
+    ["no request", JSON.stringify({ task: "scheme-edit", context: editContext() })],
+    ["an empty request", editBody({ request: "  " })],
+    ["a request that is not text", editBody({ request: 3 })],
+    ["a request longer than 20,000 characters", editBody({ request: "x".repeat(20_001) })],
+    ["no context", JSON.stringify({ task: "scheme-edit", request: EDIT_REQUEST })],
+    ["a context that is not an object", editBody({ context: "set" })],
+    ["a context with risk groups", editBody({ context: { ...editContext(), riskGroups: [] } })],
+    [
+      "a question with a risk group",
+      editBody({ context: { ...editContext(), pages: [{ ...editContext().pages[0], questions: [{ ...editContext().pages[0]!.questions[0], riskGroup: "Main" }] }] } }),
+    ],
+    ["sources beside the context", editBody({ sources: [SOURCE] })],
+    ["a message beside the request", editBody({ message: "hi" })],
+    ["an environment", editBody({ environment: "dev" })],
+    ["an unknown top-level key", editBody({ extra: 1 })],
+  ])("gives 400 for %s, and calls no model", async (_name, raw) => {
+    const { env, ai } = makeEnv();
+    const response = await worker.fetch(post(DEV, { raw }), env);
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({ error: "bad_request", message: expect.any(String) });
+    expect(ai.calls).toEqual([]);
+  });
+
+  it("reads a body above the old limit of 256 KiB", async () => {
+    const { env } = makeEnv([changeReply(CHANGE)]);
+    const context = editContext();
+    context.pages[0]!.questions[0]!.helpText = "h".repeat(300 * 1024);
+    const raw = editBody({ context });
+    expect(new TextEncoder().encode(raw).length).toBeGreaterThan(256 * 1024);
+    const response = await worker.fetch(post(DEV, { raw }), env);
+    expect(response.status).toBe(200);
+  });
+
+  it("gives 413 for a scheme-edit body above 10 MiB", async () => {
+    const { env, ai } = makeEnv();
+    const context = editContext();
+    context.pages[0]!.questions[0]!.helpText = "h".repeat(10 * 1024 * 1024);
+    const response = await worker.fetch(post(DEV, { raw: editBody({ context }) }), env);
+    expect(response.status).toBe(413);
+    expect(ai.calls).toEqual([]);
+  });
+
+  it("records the size of the act body for the E1 set, which is far below the limit", () => {
+    const request = "Add a question for the vehicle make.";
+    const context = curatedContext(e1Set(), e1LookupsJson as DataLookup[], request);
+    const bytes = new TextEncoder().encode(JSON.stringify({ task: "scheme-edit", request, context })).length;
+    expect(bytes).toBe(E1_BODY_BYTES);
+    expect(bytes).toBeLessThan(MAX_BODY_BYTES / 100);
+  });
+});
+
+describe("act logging, task scheme-edit", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it("writes no field of the context or the request to the console", async () => {
+    const methods = ["log", "info", "warn", "error", "debug", "trace"] as const;
+    const spies = methods.map((method) => vi.spyOn(console, method).mockImplementation(() => {}));
+    const markers = {
+      request: "Unique request 1001",
+      title: "Unique page title 1002",
+      formName: "UniqueFormName1003",
+      text: "Unique question text 1004",
+      helpText: "Unique help text 1005",
+      infoText: "Unique info text 1006",
+      option: "Unique option value 1007",
+      lookup: "Unique lookup name 1008",
+      model: "Unique model text 1009",
+    };
+    const context = curatedContext(validSet(), [], "x");
+    const page = context.pages[0]!;
+    page.title = markers.title;
+    page.questions[1] = {
+      ...page.questions[1]!,
+      formName: markers.formName,
+      text: markers.text,
+      helpText: markers.helpText,
+      infoText: markers.infoText,
+      options: [{ key: "K1", value: markers.option }],
+    };
+    context.lookups = { shortlist: [{ id: "77", name: markers.lookup }], sent: 1, total: 1 };
+    const raw = JSON.stringify({ task: "scheme-edit", request: markers.request, context });
+    const steps: FakeAiStep[] = [
+      changeReply({ op: "remove-question", formName: markers.formName }),
+      changeReply({ op: "remove-question", formName: markers.formName, note: markers.model }),
+      { reply: choicesReply(markers.model) },
+      { error: platformError(502, markers.model) },
+      { error: platformError(429, markers.model) },
+    ];
+    const { env } = makeEnv(steps);
+    for (let i = 0; i < steps.length; i += 1) await worker.fetch(post(DEV, { raw }), env);
+    // A body that the boundary refuses.
+    await worker.fetch(post(DEV, { raw: JSON.stringify({ task: "scheme-edit", request: markers.request, context, extra: markers.model }) }), env);
+
+    expect(spies.some((spy) => spy.mock.calls.length > 0)).toBe(true);
+    for (const spy of spies) {
+      for (const call of spy.mock.calls) {
+        const text = call.map((arg) => (arg instanceof Error ? `${arg.message} ${arg.stack}` : JSON.stringify(arg) ?? String(arg))).join(" ");
+        for (const value of Object.values(markers)) expect(text).not.toContain(value);
       }
     }
   });

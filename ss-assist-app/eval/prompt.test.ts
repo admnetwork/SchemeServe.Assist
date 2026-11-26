@@ -114,6 +114,12 @@ describe("e1PromptHash", () => {
     expect(await e1PromptHash(set, lookups)).toBe(hash);
   });
 
+  it("is the hash of the accepted E1 run, so that the shared fixed part still matches the measured prompt", async () => {
+    // docs/specs/doing/slice-2-scheme-edit-plan.md, Task 3. The act route sends the same fixed part. A change to the
+    // fixed part, the schema, the E1 set, or the E1 lookups changes this hash, and E1 must then run again.
+    expect(await e1PromptHash(set, lookups)).toBe("8260fdd4e159144a971a0a21f3751322e19ebf4ac115ee7cffa49f5779536376");
+  });
+
   it("changes when the loaded lookups change, because the shortlists then change", async () => {
     expect(await e1PromptHash(set, lookups.slice(1))).not.toBe(await e1PromptHash(set, lookups));
   });
