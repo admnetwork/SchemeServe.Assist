@@ -211,6 +211,7 @@ Each rule of reading below has a source or is marked as an assumption. The Debug
 | Document actions | Each of the four document action types names its document in `DocumentName`. The action type name gives the recipient kind: `Generate Document` is document only, and `Generate document and send to agent`, `to client`, and `to client and agent` name the recipient. The `DOCUMENT_NAME_PARAMETER` reading records the assumption. | Query D1 shows `DocumentName` on `Generate Document` only. Scheme 71616 uses none of the other three types. Query B gives the four type names. |
 
 **Two readings, one outcome.** Some open questions have two possible readings. For each one, the evaluator works out both. When both give the same outcome, it shows that outcome. When they differ, the condition is not evaluated, and the reason names the open question. It never chooses one reading.
+The row for a number or a text is a rule that Nic decided. It is not two readings.
 
 | Open question | Readings |
 |---|---|
@@ -291,7 +292,7 @@ ss-assist-app/src/
     evaluate.ts         # evaluate(tree, facts): a value, or "not evaluated" with the reason
   domain/rule-test/
     facts.ts            # caseFacts(record, answers, matrix): the working answers and values
-    operators.ts        # compare(operator, left, right): true, false, or not evaluated, with both readings
+    operators.ts        # compare(operator, left, right): true, false, or not evaluated, with the two readings of case
     conditions.ts       # one evaluator for each supported condition type
     actions.ts          # the effect of each action on the working state and on the result
     run.ts              # runRuleTest(rules, facts, inputs): trace, combined result, coverage, questions
@@ -343,7 +344,7 @@ The import rule stays: `domain` imports nothing from the other parts.
 ### domain/rule-test
 
 - `facts.ts`: the working answers come from `/answers`. Cover, result, and rate come from `/matrix`. The record type, status, inception date, and now come from the test inputs and the case record. A `Set Answer` changes the working answer and records the rule that set it.
-- `operators.ts`: `compare(operator, left, right)` applies the two-readings rule. `In_File` and `In_Sanctions_Data` give "not evaluated". `Regular_Expression` uses the JavaScript engine, and gives "not evaluated" for a pattern with a .NET-only construct.
+- `operators.ts`: `compare(operator, left, right)` applies the two readings of case, and Nic's rule for a number or a text. `In_File` and `In_Sanctions_Data` give "not evaluated". `Regular_Expression` uses the JavaScript engine, and gives "not evaluated" for a pattern with a .NET-only construct.
 - `conditions.ts`: one evaluator for each supported type. Each returns true, false, not evaluated with a reason, or a question for the person.
 - `actions.ts`: `Set Answer` changes the working state. Every other action adds a line to the combined result. An action type with no line shows "would run" with its type name.
 - `run.ts`: `runRuleTest(rules, facts, inputs)` walks the rules in run order. When a condition needs an answer to a question, the run stops and returns the questions. With the answers in `inputs`, it runs again from the start.
@@ -420,7 +421,7 @@ A false condition decides the rule even when another condition is not evaluated.
 - Fixtures are synthetic. A fixture copies the shape of the saved dev responses, never their values. No fixture comes from `inputs/`.
 - `domain/rules`: parse with each missing and wrong field. Run order with all four scope groups and a tie. Words for each supported type, and null for an unsupported one.
 - `domain/formula`: one test for each form in the subset table, one for each refusal, and a test that a refused formula is never partly evaluated.
-- `domain/rule-test`: each condition evaluator. Each operator with both readings, including a case where they differ. A `Set Answer` that makes a later rule fire. A question that stops the run, and the run again with the answer. A switched-off rule that the person includes.
+- `domain/rule-test`: each condition evaluator. Each operator with the two readings of case, including a case where they differ. Only the readings of case can differ. When both sides are numbers, the numbers decide. A `Set Answer` that makes a later rule fire. A question that stops the run, and the run again with the answer. A switched-off rule that the person includes.
 - `domain/checks/rules`: each check with a passing, a failing, and a "not run" test.
 - `client`: each read with a fake `fetch`: the path, the method, and the page walk with a count that differs.
 - `ui`: the view with the fixture: grouping, filters, search, an open rule, the warnings, and a live session. The test: a question, a result, and a case on another scheme.

@@ -241,7 +241,7 @@ T4, T6, and T9 can run in parallel after T3. T10 depends only on Task 4 for word
 **Description:** Add `src/domain/rule-test/operators.ts` with `compare`, and `conditions.ts` with one evaluator for each of the eight supported condition types. Each returns true, false, not evaluated with a reason, or a question. `In_File` and `In_Sanctions_Data` are "not evaluated". `Regular_Expression` refuses a .NET-only construct. A multi-row condition applies the any-row and every-row readings. Each assumption goes in `READINGS`.
 
 **Acceptance criteria:**
-- [ ] Each operator has a test with both readings, including one where they differ.
+- [ ] Each operator has a test with the two readings of case, including one where they differ. Only the readings of case can differ. When both sides are numbers, the numbers decide.
 - [ ] Each condition type has a true, a false, and a not-evaluated test. `Get Answer` with a `TestValueHidden` value is not evaluated.
 - [ ] An unsupported type gives "not evaluated" with its type name.
 
