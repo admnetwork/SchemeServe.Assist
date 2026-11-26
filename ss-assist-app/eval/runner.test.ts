@@ -677,7 +677,7 @@ describe("runCommand, the eval:e6 command offline", () => {
     const lines: E1Line[] = [];
     const run = harness(steps);
     lines.push(...(await runE6(run.options({ cases: [one!, two!], configurations: [CLEF_CONFIGURATION], promptHash: e6Hash }))));
-    const summary = summarizeE6(lines, [CLEF_CONFIGURATION], e6Cases);
+    const summary = summarizeE6(lines, [CLEF_CONFIGURATION], [one!, two!]);
     expect((summary.configurations[0] as unknown as E6ClefItem).totals).toEqual({ status: { count: 1, of: 2, rate: 0.5 } });
   });
 

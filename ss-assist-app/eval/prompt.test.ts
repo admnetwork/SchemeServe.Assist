@@ -247,4 +247,10 @@ describe("e6PromptHash", () => {
     expect(hash).toMatch(/^[0-9a-f]{64}$/);
     expect(hash).toBe(await sha256(`${e6FixedPart()}\n${JSON.stringify({ instructions, answers })}`));
   });
+
+  it("is the fixed hash of the prompts that the case-request and case-status act tasks send, so that a change is never silent", async () => {
+    // A change to the fixed part, the CaseRequest schema, or the Clef instructions and answers changes this hash.
+    // E6 must then run again.
+    expect(await e6PromptHash()).toBe("3c75069b843528cc1d97afd3572d755bfc9829d2f989fa0adfd4259b60965cf5");
+  });
 });

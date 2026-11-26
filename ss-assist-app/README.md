@@ -75,6 +75,18 @@ E5 uses the runner, the configurations, the options, and the line format of E1. 
 
 The results go to the same folder as E1: `e5.jsonl` holds one line for each call result, and `e5-summary.json` holds, for each configuration, the E5 measures (parsed, valid, kind, fields with both denominators, wrong action, and each group), the mean and p95 duration, the token totals, the 429 count, and the error counts. A second run with the same folder resumes from `e5.jsonl`.
 
+## Run E6
+
+E6 measures a request in words on cases. GLM 5.3 gives the whole `CaseRequest`, and Clef gives the status alone. Spec: `docs/specs/doing/slice-4-case-status.md`, "Requests in words". The cases and the scoring rules are in `eval/e6/README.md`. Nic runs it at the E6 checkpoint of the slice 4 plan.
+
+1. Select Node 22: `nvm use 22`.
+2. Start the local eval Worker in one terminal: `pnpm eval:worker`. The same Worker answers E6 at `/e6`.
+3. Start the run in a second terminal: `pnpm eval:e6`.
+
+E6 uses the runner, the options, and the line format of E1. For a GLM configuration, it sends the messages of the `case-request` act task with the model part of each case context: `today`, `schemeId`, and `caseId`. `environment` and `canWrite` never go to the model. The configuration `clef` sends the request text of each status case to Clef (`@cf/cloudflare/clef`) with the decision of the `case-status` act task. Its line holds the label of Clef's choice as the value, and the confidence. The default run sends the 30 cases for each of the four GLM configurations, then the 12 status cases to Clef, so 132 calls take about 7 minutes, plus the model time. For the act route's method and Clef only: `pnpm eval:e6 --methods response_format:strict-on,clef`. The name `clef` is valid with E6 only.
+
+The results go to the same folder as E1: `e6.jsonl` holds one line for each call result. `e6-summary.json` holds, for each GLM configuration, the checked score (kind and fields), the model score before the check, the refused count, the wrong actions, the status-only score, and each group. For `clef`, it holds the status-only score. It also holds the durations, the token totals, the 429 count, and the error counts. A second run with the same folder resumes from `e6.jsonl`.
+
 ## Deploy by copy
 
 The Workers repo (`SchemeServe.CloudFlare.Workers`) deploys this package from `workers/ss-assist-app/`. CircleCI deploys it from `main` only, as the Workers `ss-assist-ui-dev`, `-labs`, `-beta`, and `-live`. A deployed Worker name is `api` or `ui`, never `app`. One Worker serves the UI and the API. Dev deploys automatically after a merge to `main`. Labs, beta, and live each need an approval in CircleCI. Nic requests each real copy. Do not run the script into the Workers repo without that request.
@@ -104,6 +116,6 @@ git -C "<target>" clean -fdx -- workers/ss-assist-app && git -C "<target>" check
 
 The `checkout` part applies only when the Workers repo already tracks `workers/ss-assist-app/`. Otherwise the script prints only the `clean` part.
 
-The copy includes `scripts/copy-to-workers.sh`, `scripts/copy-files.sh`, and the `copy:workers`, `eval:worker`, `eval:e1`, and `eval:e5` scripts in `package.json`, so that `package.json` stays identical. They do nothing useful in the Workers repo.
+The copy includes `scripts/copy-to-workers.sh`, `scripts/copy-files.sh`, and the `copy:workers`, `eval:worker`, `eval:e1`, `eval:e5`, and `eval:e6` scripts in `package.json`, so that `package.json` stays identical. They do nothing useful in the Workers repo.
 
 The copy includes `scripts/dev.mjs` and `scripts/dev-env.mjs`. They are for local dev only. In the Workers repo, `npm run dev` also looks for the `schemeserve-sandpit` keychain entry. Without that entry, it runs `wrangler dev --local` and the model is not available. A deploy does not use these scripts.
