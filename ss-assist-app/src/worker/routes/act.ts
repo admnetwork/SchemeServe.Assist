@@ -365,7 +365,6 @@ function runModel(model: Model, request: ModelRequest): Promise<ModelReply | Act
   return runCall(() => model.run(request));
 }
 
-
 // The scheme-edit task. The body holds exactly task, request, and context.
 async function schemeEdit(body: Record<string, unknown>, model: Model): Promise<ActResult> {
   if (Object.keys(body).some((key) => key !== "task" && key !== "request" && key !== "context"))
