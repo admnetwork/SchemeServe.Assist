@@ -46,3 +46,35 @@ export function PanelIcon() {
     </svg>
   );
 }
+
+// The row facts of the question-set tree, in the forms of the Mono editor icons. The text label of each fact is
+// beside the icon, so the icon stays decorative.
+const FACT_PATHS = {
+  // An asterisk.
+  required: "M12 5v14M6 8.5l12 7M18 8.5l-12 7",
+  // A lightning bolt.
+  hasTriggers: "M13 3L5 14h6l-1 7 8-11h-6z",
+  // Two links of a chain.
+  usedInTrigger: "M10 14a4 4 0 005.7 0l3-3a4 4 0 00-5.7-5.7l-1 1M14 10a4 4 0 00-5.7 0l-3 3a4 4 0 005.7 5.7l1-1",
+  // A shield with a tick.
+  hasValidators: "M12 3l7 3v5c0 4.5-3 8-7 10-4-2-7-5.5-7-10V6zM9 12l2 2 4-4",
+} as const;
+
+export type FactIconName = keyof typeof FACT_PATHS;
+
+export function FactIcon({ name }: { name: FactIconName }) {
+  return (
+    <svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" className="icon qs-tree__fact-icon">
+      <path d={FACT_PATHS[name]} />
+    </svg>
+  );
+}
+
+// Two sheets: copy. After a copy, a tick.
+export function CopyIcon({ done }: { done: boolean }) {
+  return (
+    <svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" className="icon">
+      <path d={done ? "M5 12.5l4.5 4.5L19 7.5" : "M9 9h10v11H9zM15 9V4H5v11h4"} />
+    </svg>
+  );
+}

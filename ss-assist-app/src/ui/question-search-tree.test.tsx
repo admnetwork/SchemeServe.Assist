@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import validRaw from "../../test/fixtures/question-sets/valid.json?raw";
 import { largeSearchSet } from "../../test/question-set-builder";
@@ -45,12 +45,10 @@ function tree(set: QuestionSet, debug = false) {
   );
 }
 
-function pages() {
-  return within(screen.getByRole("group", { name: "Question-set pages" }));
-}
-
-function toggles() {
-  return pages().queryAllByRole("button");
+// The page toggles that show, in DOM order. A page or a list with no match is hidden.
+// A selector reads them, because each open row also has a copy button, and a role query of a large set is slow.
+function toggles(): HTMLElement[] {
+  return Array.from(document.querySelectorAll<HTMLElement>(".qs-tree__toggle")).filter((toggle) => !toggle.closest("[hidden]"));
 }
 
 function box() {
@@ -138,7 +136,7 @@ describe("question search in the tree", () => {
   it("shows only the matching column of a table, under its question", () => {
     render(tree(validSet()));
     type("StockItems_Value");
-    expect(shownNames()).toEqual(["StockItems", "Value"]);
+    expect(shownNames()).toEqual(["StockItems", "StockItems_Value"]);
     // The question shows for context only. The column is the match.
     expect(status().textContent).toBe("1 match on 1 page");
   });
@@ -147,7 +145,7 @@ describe("question search in the tree", () => {
     render(tree(validSet()));
     type("shop details");
     expect(toggles()[0].getAttribute("aria-expanded")).toBe("true");
-    expect(shownNames()).toEqual(["ShopName", "ShopType", "StockItems", "Description", "Value", "CoverTerm"]);
+    expect(shownNames()).toEqual(["ShopName", "ShopType", "StockItems", "StockItems_Description", "StockItems_Value", "CoverTerm"]);
     // The count is the rows that show: 4 questions and 2 columns.
     expect(status().textContent).toBe("6 matches on 1 page");
   });

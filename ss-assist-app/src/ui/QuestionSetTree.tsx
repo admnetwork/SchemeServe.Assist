@@ -1,9 +1,24 @@
-import { memo, useDeferredValue, useEffect, useId, useMemo, useState, type KeyboardEvent } from "react";
+import {
+  createContext,
+  memo,
+  useCallback,
+  useContext,
+  useDeferredValue,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type MouseEvent,
+} from "react";
+import { buildNameIndex } from "../domain/question-set/names";
+import { buildRowFacts, factsOf, type RowFacts, type RowFactsIndex } from "../domain/question-set/row-facts";
 import type { Question, QuestionOption, QuestionPage, QuestionSet } from "../domain/question-set/types";
 import { controlTypeLabel } from "./control-type-labels";
 import { plainText } from "./plain-text";
 import { useDebug } from "./debug";
-import { Chevron, PageIcon, QuestionIcon } from "./icons";
+import { Chevron, CopyIcon, FactIcon, PageIcon, QuestionIcon, type FactIconName } from "./icons";
 import { isCorePage, questionCount } from "./question-counts";
 import {
   buildQuestionSearchIndex,
@@ -17,18 +32,83 @@ import {
 // The note on the tag of a page that SchemeServe generates.
 const CORE_PAGE_NOTE = "SchemeServe generates this page. The admin screen does not show it.";
 
+// The clipboard that the copy button writes to. The tree uses navigator.clipboard when no clipboard is given.
+// Null means that the page has no clipboard, for example on an insecure connection.
+export type ClipboardWriter = { writeText(text: string): Promise<void> };
+
+// The time in milliseconds that a copy button shows its tick and the tree shows "Copied".
+const COPY_NOTE_MS = 2000;
+
+// Copy the name, show the result, and return true when the copy worked.
+type CopyName = (name: string) => Promise<boolean>;
+const CopyContext = createContext<CopyName | null>(null);
+
+// The facts that a row shows, in the order of the Mono editor. Each label is the text for screen readers and the tool tip.
+// "Used in another rule" covers question trigger rules, page trigger rules, and validators of other rows.
+const FACTS: readonly { name: FactIconName & keyof RowFacts; label: string }[] = [
+  { name: "required", label: "Required" },
+  { name: "hasValidators", label: "Has validators" },
+  { name: "hasTriggers", label: "Has triggers" },
+  { name: "usedInTrigger", label: "Used in another rule" },
+];
+
+// The icons of the facts of a row. The text label beside each icon carries the meaning.
+// The tool tip is on the icon, which screen readers do not read, so a screen reader speaks the label once.
+function Facts({ facts }: { facts: RowFacts }) {
+  const shown = FACTS.filter(({ name }) => facts[name]);
+  if (shown.length === 0) return null;
+  return (
+    <span className="qs-tree__facts">
+      {shown.map(({ name, label }) => (
+        <span key={name} className="qs-tree__fact">
+          <span className="qs-tree__fact-mark" aria-hidden="true" title={label}>
+            <FactIcon name={name} />
+          </span>
+          <span className="visually-hidden">{label}</span>
+        </span>
+      ))}
+    </span>
+  );
+}
+
+// The button that copies the exact form name. The tree says the result in its live region.
+// The click stops at the button, so it never reaches a page toggle or the search.
+function CopyButton({ name }: { name: string }) {
+  const copy = useContext(CopyContext);
+  const [done, setDone] = useState(false);
+  useEffect(() => {
+    if (!done) return;
+    const timer = setTimeout(() => setDone(false), COPY_NOTE_MS);
+    return () => clearTimeout(timer);
+  }, [done]);
+  if (!copy) return null;
+  const label = `Copy the form name ${name}`;
+  async function onClick(event: MouseEvent<HTMLButtonElement>) {
+    event.stopPropagation();
+    if (copy && (await copy(name))) setDone(true);
+  }
+  return (
+    <button type="button" className="qs-tree__copy" aria-label={label} title={label} onClick={onClick}>
+      <CopyIcon done={done} />
+    </button>
+  );
+}
+
 type LineProps = {
   formName: string | null;
+  // The name that the copy button copies: the form name, or "<question>_<column>" for a column. Null shows no button.
+  copyName: string | null;
+  facts: RowFacts;
   controlType: string | null;
   options: readonly QuestionOption[] | null | undefined;
   text: string | null | undefined;
 };
 
-// One question or one column: the text, the form name in mono, and the type label on the right.
+// One question or one column: the text, the form name in mono, the copy button, the fact icons, and the type label.
 // The text is plain text from plainText. React writes it as a text node, so it never renders as HTML.
 // An empty text shows the form name as the label.
 // memo keeps a line from parsing its text again when its page renders for another reason.
-const Line = memo(function Line({ formName, controlType, options, text }: LineProps) {
+const Line = memo(function Line({ formName, copyName, facts, controlType, options, text }: LineProps) {
   const plain = plainText(text);
   const label = plain || formName;
   return (
@@ -47,6 +127,8 @@ const Line = memo(function Line({ formName, controlType, options, text }: LinePr
         </code>
       ) : null}
       {!formName && <span className="qs-tree__none">No form name</span>}
+      {copyName && <CopyButton name={copyName} />}
+      <Facts facts={facts} />
       <span className="qs-tree__spacer" />
       <span className="qs-tree__type">{controlTypeLabel(controlType, options)}</span>
     </div>
@@ -55,20 +137,47 @@ const Line = memo(function Line({ formName, controlType, options, text }: LinePr
 
 // A table or multi-page question also lists its columns, one level deeper. Any question with columns shows them.
 // During a search, the filter limits the list to the matching columns. Each column keeps its index as the key.
-function QuestionRow({ question, columnFilter = "all" }: { question: Question; columnFilter?: ColumnFilter }) {
+type QuestionRowProps = {
+  question: Question;
+  columnFilter?: ColumnFilter;
+  facts: RowFactsIndex;
+  pageIndex: number;
+  questionIndex: number;
+};
+
+function QuestionRow({ question, columnFilter = "all", facts, pageIndex, questionIndex }: QuestionRowProps) {
   const columns = question.columns
     .map((column, index) => ({ column, index }))
     .filter(({ index }) => columnFilter === "all" || columnFilter.has(index));
   return (
     <li className="qs-tree__question">
-      <Line formName={question.formName} controlType={question.controlType} options={question.options} text={question.text} />
+      <Line
+        formName={question.formName}
+        copyName={question.formName}
+        facts={factsOf(facts, pageIndex, questionIndex)}
+        controlType={question.controlType}
+        options={question.options}
+        text={question.text}
+      />
       {columns.length > 0 && (
         <ol className="qs-tree__columns" aria-label={`Columns of ${question.formName ?? "the question"}`}>
-          {columns.map(({ column, index }) => (
+          {columns.map(({ column, index }) => {
+            // A column shows and copies its full "<question>_<column>" name, the name that triggers and the name index use.
+            // When the question has no form name, the column shows its own form name and has no copy button.
+            const fullName = question.formName !== null && column.formName !== null ? `${question.formName}_${column.formName}` : null;
+            return (
             <li key={index} className="qs-tree__column">
-              <Line formName={column.formName} controlType={column.controlType} options={column.options} text={column.text} />
+              <Line
+                formName={fullName ?? column.formName}
+                copyName={fullName}
+                facts={factsOf(facts, pageIndex, questionIndex, index)}
+                controlType={column.controlType}
+                options={column.options}
+                text={column.text}
+              />
             </li>
-          ))}
+            );
+          })}
         </ol>
       )}
     </li>
@@ -96,7 +205,9 @@ function shownQuestions(page: QuestionPage, match: PageMatch | undefined): Shown
 // During a search, a page with a match opens. The person can close it. A new search result opens it again.
 // The open state from before the search stays, so an empty search shows the page as before.
 // A page with no match stays in the DOM but hidden, so it keeps that state.
-function PageRow({ page, match, hidden }: { page: QuestionPage; match?: PageMatch; hidden: boolean }) {
+type PageRowProps = { page: QuestionPage; pageIndex: number; facts: RowFactsIndex; match?: PageMatch; hidden: boolean };
+
+function PageRow({ page, pageIndex, facts, match, hidden }: PageRowProps) {
   const [openBefore, setOpenBefore] = useState(false);
   // The search result at which the person closed the page. Each new search text gives a new result.
   const [closedAt, setClosedAt] = useState<PageMatch | null>(null);
@@ -151,7 +262,14 @@ function PageRow({ page, match, hidden }: { page: QuestionPage; match?: PageMatc
         {open && !hidden && (
           <ol className="qs-tree__questions">
             {shownQuestions(page, match).map(({ question, index, columnFilter }) => (
-              <QuestionRow key={index} question={question} columnFilter={columnFilter} />
+              <QuestionRow
+                key={index}
+                question={question}
+                columnFilter={columnFilter}
+                facts={facts}
+                pageIndex={pageIndex}
+                questionIndex={index}
+              />
             ))}
           </ol>
         )}
@@ -167,11 +285,20 @@ type Matches = ReadonlyMap<number, PageMatch> | null;
 
 // The pages in Core's order, with their index in the set as the key.
 // During a search, a page with no match is hidden. A list with no match in it is hidden too.
-function PageList({ label, pages, matches }: { label: string; pages: IndexedPage[]; matches: Matches }) {
+type PageListProps = { label: string; pages: IndexedPage[]; matches: Matches; facts: RowFactsIndex };
+
+function PageList({ label, pages, matches, facts }: PageListProps) {
   return (
     <ol className="qs-tree__pages" aria-label={label} hidden={!anyShown(pages, matches)}>
       {pages.map(({ page, index }) => (
-        <PageRow key={index} page={page} match={matches?.get(index)} hidden={matches !== null && !matches.has(index)} />
+        <PageRow
+          key={index}
+          page={page}
+          pageIndex={index}
+          facts={facts}
+          match={matches?.get(index)}
+          hidden={matches !== null && !matches.has(index)}
+        />
       ))}
     </ol>
   );
@@ -194,6 +321,38 @@ function searchIndexFor(set: QuestionSet): QuestionSearchIndex {
     searchIndexes.set(set, index);
   }
   return index;
+}
+
+// The row facts of each loaded set, cached in the same way as the search index and with the same rule.
+// The tree builds the name index of the set here, because it gets the set only.
+const rowFactsCache = new WeakMap<QuestionSet, RowFactsIndex>();
+
+function rowFactsFor(set: QuestionSet): RowFactsIndex {
+  let facts = rowFactsCache.get(set);
+  if (!facts) {
+    facts = buildRowFacts(set, buildNameIndex(set));
+    rowFactsCache.set(set, facts);
+  }
+  return facts;
+}
+
+type CopyNote = { text: string; failed: boolean };
+
+function copiedNote(name: string): CopyNote {
+  return { text: `Copied ${name}`, failed: false };
+}
+
+function failedNote(name: string): CopyNote {
+  return { text: `Assist cannot copy ${name}. Select the form name and copy it.`, failed: true };
+}
+
+// The pause in milliseconds before the tree sets the same note again. See showNote.
+const REANNOUNCE_MS = 100;
+
+function defaultClipboard(): ClipboardWriter | null {
+  if (typeof navigator === "undefined") return null;
+  // navigator.clipboard is undefined on an insecure connection.
+  return (navigator.clipboard as Clipboard | undefined) ?? null;
 }
 
 // The pause in the typing, in milliseconds, before the live region announces the count.
@@ -256,8 +415,57 @@ function QuestionSearch({ text, onText, summary }: { text: string; onText: (text
 // The set reference does not change, so memo keeps the tree from a render on each composer keystroke.
 // A change of Debug renders the tree again through the context.
 // The search filters the pages that the tree shows. With Debug off, the generated pages do not count as matches.
-export const QuestionSetTree = memo(function QuestionSetTree({ set }: { set: QuestionSet }) {
+// The copy button of a row copies the form name. The tree says the result in a polite live region.
+// A note of a copy is for screen readers only, because the tick on the button shows the result. It goes after a short time.
+// A note of a failed copy shows, and stays until the next copy or a new set.
+type QuestionSetTreeProps = { set: QuestionSet; clipboard?: ClipboardWriter | null };
+
+export const QuestionSetTree = memo(function QuestionSetTree({ set, clipboard }: QuestionSetTreeProps) {
   const { debug } = useDebug();
+  const facts = rowFactsFor(set);
+  const [copyNote, setCopyNote] = useState<CopyNote | null>(null);
+  // The refs keep the copy function the same across renders, so a line does not render again for it.
+  const clipboardRef = useRef(clipboard);
+  clipboardRef.current = clipboard;
+  const shownNoteRef = useRef(copyNote);
+  shownNoteRef.current = copyNote;
+  const reannounceRef = useRef<ReturnType<typeof setTimeout>>();
+  // A live region does not announce the same text again. When the note is already shown, the tree clears it and
+  // sets it again after a short pause, so that a second copy of the same name is announced too.
+  const showNote = useCallback((note: CopyNote) => {
+    clearTimeout(reannounceRef.current);
+    if (shownNoteRef.current?.text !== note.text) {
+      setCopyNote(note);
+      return;
+    }
+    setCopyNote(null);
+    reannounceRef.current = setTimeout(() => setCopyNote(note), REANNOUNCE_MS);
+  }, []);
+  const copy = useCallback(async (name: string) => {
+    const writer = clipboardRef.current === undefined ? defaultClipboard() : clipboardRef.current;
+    let note = failedNote(name);
+    if (writer) {
+      try {
+        await writer.writeText(name);
+        note = copiedNote(name);
+      } catch {
+        // The browser refused the write. The note says so.
+      }
+    }
+    showNote(note);
+    return !note.failed;
+  }, [showNote]);
+  useEffect(() => {
+    if (!copyNote || copyNote.failed) return;
+    const timer = setTimeout(() => setCopyNote(null), COPY_NOTE_MS);
+    return () => clearTimeout(timer);
+  }, [copyNote]);
+  // A note of a failed copy is about the set that the tree showed. A new set clears it.
+  useEffect(() => {
+    clearTimeout(reannounceRef.current);
+    setCopyNote(null);
+  }, [set]);
+  useEffect(() => () => clearTimeout(reannounceRef.current), []);
   const [text, setText] = useState("");
   // The input shows each keystroke at once. The filter of a large set follows when React has time.
   const deferredText = useDeferredValue(text);
@@ -278,20 +486,25 @@ export const QuestionSetTree = memo(function QuestionSetTree({ set }: { set: Que
     );
   }
   return (
-    <div className="qs-tree-view">
-      <QuestionSearch text={text} onText={setText} summary={summary} />
-      <div className="qs-tree" role="group" aria-label="Question-set pages">
-        {before.length > 0 && <PageList label="Pages before the quotation" pages={before} matches={matches} />}
-        {after.length > 0 && (
-          <>
-            <h3 className="qs-tree__group" hidden={!anyShown(after, matches)}>
-              Post quotation
-            </h3>
-            <PageList label="Post quotation pages" pages={after} matches={matches} />
-          </>
-        )}
-        {core.length > 0 && <PageList label="Pages that SchemeServe generates" pages={core} matches={matches} />}
+    <CopyContext.Provider value={copy}>
+      <div className="qs-tree-view">
+        <QuestionSearch text={text} onText={setText} summary={summary} />
+        <p className={copyNote?.failed ? "qs-tree__copy-status qs-tree__copy-status--failed" : "qs-tree__copy-status visually-hidden"} aria-live="polite">
+          {copyNote?.text ?? ""}
+        </p>
+        <div className="qs-tree" role="group" aria-label="Question-set pages">
+          {before.length > 0 && <PageList label="Pages before the quotation" pages={before} matches={matches} facts={facts} />}
+          {after.length > 0 && (
+            <>
+              <h3 className="qs-tree__group" hidden={!anyShown(after, matches)}>
+                Post quotation
+              </h3>
+              <PageList label="Post quotation pages" pages={after} matches={matches} facts={facts} />
+            </>
+          )}
+          {core.length > 0 && <PageList label="Pages that SchemeServe generates" pages={core} matches={matches} facts={facts} />}
+        </div>
       </div>
-    </div>
+    </CopyContext.Provider>
   );
 });

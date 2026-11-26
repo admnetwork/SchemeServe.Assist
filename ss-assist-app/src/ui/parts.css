@@ -1037,6 +1037,52 @@
   font-style: italic;
 }
 
+/* The copy button and the fact icons of a row. They do not shrink, so they stay visible in a narrow panel. */
+.qs-tree__copy {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.qs-tree__copy:hover {
+  background: var(--surface-page);
+  color: var(--text-strong);
+}
+
+.qs-tree__facts {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 4px;
+}
+
+.qs-tree__fact,
+.qs-tree__fact-mark {
+  display: inline-flex;
+  color: var(--muted);
+}
+
+/* The note of the last copy. A polite live region, so it stays in the DOM, also when empty.
+   A note of a copy also has .visually-hidden, so only the note of a failed copy takes space. */
+.qs-tree__copy-status {
+  margin: 0;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.qs-tree__copy-status--failed {
+  color: var(--danger-text);
+}
+
 .source-row--not-read {
   border-style: dashed;
 }
