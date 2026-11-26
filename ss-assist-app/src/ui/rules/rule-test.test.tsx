@@ -9,7 +9,7 @@ import { NO_INSURER_REASON } from "../../domain/rule-test/run";
 import { App } from "../App";
 import { PANEL_SIZES_KEY } from "../Workspace";
 
-// The Test on a case tab. Task 12: open a case by its case record id. Task 15: run the test, and show the trace and
+// The Test on a case tab. Task 12: open a case by its case id, at its latest case record. Task 15: run the test, and show the trace and
 // the combined result. Synthetic data only. No value comes from inputs/.
 
 const SESSION_URL = "/apps/assist/api/session";
@@ -22,8 +22,12 @@ const OTHER_SCHEME_NAME = "Synthetic marine";
 const MUTUAL = 41;
 const RE = 42;
 const INSURER_NAMES: Record<number, string> = { [MUTUAL]: "Synthetic Mutual", [RE]: "Synthetic Re" };
-const CASE_ID = 790001;
-const CASE_PATH = `/cases/caserecords/${CASE_ID}`;
+// The case id that the SchemeServe case screen shows, and the id of its latest case record.
+const CASE_ID = 620001;
+const RECORD_ID = 790001;
+const OLDER_RECORD_ID = 789500;
+const CASE_PATH = `/cases/caserecords/${RECORD_ID}`;
+const LIST_URL = `${DEV}/cases/caserecords/`;
 // Answer values that must never reach browser storage.
 const ANSWER_VALUE = "Synthetic answer value 5512";
 const ROW_VALUE = "Synthetic row value 8821";
@@ -64,10 +68,10 @@ function caseRecord(fields: Record<string, unknown> = {}) {
     inceptionDate: "2026-01-01T00:00:00",
     expiryDate: "2026-12-31T00:00:00",
     questionSetId: 9,
-    caseId: 3,
+    caseId: CASE_ID,
     caseRecordRiskGroups: [{ riskGroupId: 1721, paymentFlow: 0 }],
     tags: [],
-    caseRecordId: CASE_ID,
+    caseRecordId: RECORD_ID,
     clientId: 5,
     schemeId: SCHEME_ID,
     agentId: 6,
@@ -79,6 +83,16 @@ function caseRecord(fields: Record<string, unknown> = {}) {
   };
 }
 
+// One item of GET /cases/caserecords/?Cases={id} (CasesApi/Models/CaseRecord.cs:69-117).
+function listItem(caseRecordId: number, caseId = CASE_ID) {
+  return { caseRecordId, caseId, schemeId: SCHEME_ID, status: "On Cover", type: "First Premium", masterAccountId: 7 };
+}
+
+// The list of the case records of a case. Core counts the whole list in totalItemCount (CaseRecordsDb.cs:339).
+function recordList(items: unknown[] = [listItem(OLDER_RECORD_ID), listItem(RECORD_ID)]) {
+  return { skip: 0, size: 100, sortBy: "EndorsementId", sortDirection: "ASC", totalItemCount: items.length, items };
+}
+
 function answers() {
   return [
     { questionId: 1, questionName: "ShopType", value: ANSWER_VALUE, questionType: "DropDown" },
@@ -88,7 +102,7 @@ function answers() {
 
 function matrix(insurerIds: number[] = [RE]) {
   return {
-    caseRecordId: CASE_ID,
+    caseRecordId: RECORD_ID,
     riskGroups: insurerIds.map((insurerId, index) => ({
       riskGroupId: 1721 + index,
       insurerId,
@@ -104,7 +118,7 @@ function matrix(insurerIds: number[] = [RE]) {
 }
 
 function caseEndorsements() {
-  return page([{ caseRecordId: CASE_ID, title: "Synthetic", body: "<p>Synthetic</p>", identifier: "SYN1A", endorsementType: 1, endorsementLibId: 3, endorsementId: 11 }]);
+  return page([{ caseRecordId: RECORD_ID, title: "Synthetic", body: "<p>Synthetic</p>", identifier: "SYN1A", endorsementType: 1, endorsementLibId: 3, endorsementId: 11 }]);
 }
 
 function routes(extra: Record<string, FetchHandler> = {}) {
@@ -123,6 +137,7 @@ function routes(extra: Record<string, FetchHandler> = {}) {
     [`${DEV}/insurers/${RE}`]: () => json(200, { insurerId: RE, name: INSURER_NAMES[RE] }),
     [`${DEV}/endorsements/`]: () => json(200, page([])),
     [`${DEV}/documenttemplates/`]: () => json(200, page([])),
+    [LIST_URL]: () => json(200, recordList()),
     [`${DEV}${CASE_PATH}`]: () => json(200, caseRecord()),
     [`${DEV}${CASE_PATH}/answers`]: () => json(200, answers()),
     [`${DEV}${CASE_PATH}/matrix`]: () => json(200, matrix()),
@@ -167,7 +182,7 @@ async function openTestTab() {
 }
 
 function enterCase(text: string) {
-  fireEvent.change(proposalPanel().getByLabelText("Case record id"), { target: { value: text } });
+  fireEvent.change(proposalPanel().getByLabelText("Case id"), { target: { value: text } });
   fireEvent.click(proposalPanel().getByRole("button", { name: "Read the case" }));
 }
 
@@ -197,25 +212,86 @@ afterEach(() => {
 });
 
 describe("open a case on the Test tab", () => {
-  it("reads the case record, its answers, its matrix, and its endorsements with GET", async () => {
+  it("reads the records of the case id, then the latest record, its answers, its matrix, and its endorsements with GET", async () => {
     const api = await start();
     await openTestTab();
     enterCase(String(CASE_ID));
     await proposalPanel().findByRole("group", { name: "Test inputs" });
-    const paths = caseCalls(api).map((call) => new URL(call.url).pathname);
+    const calls = caseCalls(api);
+    const first = new URL(calls[0].url);
+    expect(first.pathname).toBe("/cases/caserecords/");
+    expect(first.searchParams.get("Cases")).toBe(String(CASE_ID));
+    const paths = calls.slice(1).map((call) => new URL(call.url).pathname);
     expect(paths).toEqual(
       expect.arrayContaining([CASE_PATH, `${CASE_PATH}/answers`, `${CASE_PATH}/matrix`, `${CASE_PATH}/endorsements`]),
     );
     expect(paths).toHaveLength(4);
-    expect(caseCalls(api).every((call) => call.init.method === "GET")).toBe(true);
+    expect(calls.every((call) => call.init.method === "GET")).toBe(true);
+    expect(proposalPanel().getByText(`Case ${CASE_ID}, record ${RECORD_ID} (the latest of 2 records)`)).toBeTruthy();
   });
 
-  it("sends no call for a case record id that is not a whole number", async () => {
+  it("ignores a record of another case in the list", async () => {
+    const other = RECORD_ID + 500;
+    const api = await start(routes({ [LIST_URL]: () => json(200, recordList([listItem(RECORD_ID), listItem(other, CASE_ID + 1)])) }));
+    await openTestTab();
+    enterCase(String(CASE_ID));
+    await proposalPanel().findByRole("group", { name: "Test inputs" });
+    expect(proposalPanel().getByText(`Case ${CASE_ID}, record ${RECORD_ID} (the only record)`)).toBeTruthy();
+    expect(caseCalls(api).some((call) => call.url.includes(String(other)))).toBe(false);
+  });
+
+  it("reads every page of the records of the case, and takes the latest record from the last page", async () => {
+    const LATEST = 900150;
+    const first = Array.from({ length: 100 }, (_, index) => listItem(900001 + index));
+    const second = Array.from({ length: 50 }, (_, index) => listItem(900101 + index));
+    const latestPath = `/cases/caserecords/${LATEST}`;
+    const api = await start(
+      routes({
+        [LIST_URL]: (url) => {
+          const skip = Number(new URL(url).searchParams.get("Skip"));
+          const items = skip === 0 ? first : skip === 100 ? second : [];
+          return json(200, { skip, size: 100, sortBy: "EndorsementId", sortDirection: "ASC", totalItemCount: 150, items });
+        },
+        [`${DEV}${latestPath}`]: () => json(200, caseRecord({ caseRecordId: LATEST })),
+        [`${DEV}${latestPath}/answers`]: () => json(200, answers()),
+        [`${DEV}${latestPath}/matrix`]: () => json(200, matrix()),
+        [`${DEV}${latestPath}/endorsements`]: () => json(200, caseEndorsements()),
+      }),
+    );
+    await openTestTab();
+    enterCase(String(CASE_ID));
+    await proposalPanel().findByRole("group", { name: "Test inputs" });
+    const lists = caseCalls(api).filter((call) => new URL(call.url).pathname === "/cases/caserecords/");
+    expect(lists.map((call) => new URL(call.url).searchParams.get("Skip"))).toEqual(["0", "100"]);
+    expect(proposalPanel().getByText(`Case ${CASE_ID}, record ${LATEST} (the latest of 150 records)`)).toBeTruthy();
+  });
+
+  it("says that the case has no case record that the site can read, and reads no record", async () => {
+    const api = await start(routes({ [LIST_URL]: () => json(200, recordList([])) }));
+    await openTestTab();
+    enterCase(String(CASE_ID));
+    expect(await proposalPanel().findByText(`Case ${CASE_ID} has no case record that your site can read.`)).toBeTruthy();
+    expect(caseCalls(api)).toHaveLength(1);
+    expect(proposalPanel().queryByRole("group", { name: "Test inputs" })).toBeNull();
+  });
+
+  it("says plainly that a record of another site gives 403", async () => {
+    await start(routes({ [`${DEV}${CASE_PATH}`]: () => json(403, {}) }));
+    await openTestTab();
+    enterCase(String(CASE_ID));
+    expect(
+      await proposalPanel().findByText(
+        `Assist could not read record ${RECORD_ID} of case ${CASE_ID}. SchemeServe returned status 403: the record belongs to another site.`,
+      ),
+    ).toBeTruthy();
+  });
+
+  it("sends no call for a case id that is not a whole number", async () => {
     const api = await start();
     await openTestTab();
     for (const text of ["abc", "1.5", "-4", "0", ""]) {
       enterCase(text);
-      expect(proposalPanel().getByText("Enter the case record id as a whole number, such as 790312.")).toBeTruthy();
+      expect(proposalPanel().getByText("Enter the case id as a whole number, such as 790312.")).toBeTruthy();
     }
     expect(caseCalls(api)).toHaveLength(0);
   });
@@ -228,7 +304,8 @@ describe("open a case on the Test tab", () => {
     const chip = within(screen.getByRole("group", { name: "Open case" }));
     expect(chip.getByText("Case")).toBeTruthy();
     expect(chip.getByText(String(CASE_ID))).toBeTruthy();
-    expect(contextPanel().getByText(`Case ${CASE_ID}`)).toBeTruthy();
+    expect(chip.getByText(`record ${RECORD_ID}`)).toBeTruthy();
+    expect(contextPanel().getByText(`Case ${CASE_ID}, record ${RECORD_ID}`)).toBeTruthy();
     // The API path shows only with Debug on (decision D4 of 2026-11-26).
     expect(contextPanel().queryByText(CASE_PATH)).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Debug" }));
@@ -280,7 +357,7 @@ describe("open a case on the Test tab", () => {
     expect(refusal.getByRole("button", { name: `Open ${OTHER_SCHEME_NAME} and read its rules` })).toBeTruthy();
     // No test runs: no test inputs, and no read of the answers, the matrix, or the endorsements.
     expect(proposalPanel().queryByRole("group", { name: "Test inputs" })).toBeNull();
-    expect(caseCalls(api).map((call) => new URL(call.url).pathname)).toEqual([CASE_PATH]);
+    expect(caseCalls(api).map((call) => new URL(call.url).pathname)).toEqual(["/cases/caserecords/", CASE_PATH]);
     expect(screen.queryByRole("group", { name: "Open case" })).toBeNull();
   });
 
@@ -303,7 +380,7 @@ describe("open a case on the Test tab", () => {
     await proposalPanel().findByRole("group", { name: "Test inputs" });
     for (const [key] of setItem.mock.calls) expect(key).toBe(PANEL_SIZES_KEY);
     const stored = storedValues().join("\n");
-    for (const value of [ANSWER_VALUE, ROW_VALUE, String(CASE_ID), "First Premium", "On Cover", "BuildingSI", "SYN1A", "caseRecordId"]) {
+    for (const value of [ANSWER_VALUE, ROW_VALUE, String(RECORD_ID), String(CASE_ID), "First Premium", "On Cover", "BuildingSI", "SYN1A", "caseRecordId"]) {
       expect(stored).not.toContain(value);
     }
   });
@@ -325,7 +402,7 @@ describe("open a case on the Test tab", () => {
     await start(routes({ [`${DEV}${CASE_PATH}`]: () => json(404, {}) }));
     await openTestTab();
     enterCase(String(CASE_ID));
-    expect(await proposalPanel().findByText(`Assist could not read case ${CASE_ID}. SchemeServe returned status 404.`)).toBeTruthy();
+    expect(await proposalPanel().findByText(`Assist could not read record ${RECORD_ID} of case ${CASE_ID}. SchemeServe returned status 404.`)).toBeTruthy();
     expect(proposalPanel().queryByRole("group", { name: "Test inputs" })).toBeNull();
   });
 });
@@ -482,7 +559,7 @@ describe("run the test on the Test tab", () => {
     );
     expect(line).toBeTruthy();
     const text = screen.getByRole("log", { name: "Messages" }).textContent ?? "";
-    for (const value of [SET_VALUE, ANSWER_VALUE, REFER_REASON, String(CASE_ID), "SYN2B"]) expect(text).not.toContain(value);
+    for (const value of [SET_VALUE, ANSWER_VALUE, REFER_REASON, String(RECORD_ID), String(CASE_ID), "SYN2B"]) expect(text).not.toContain(value);
   });
 
   it("clears the old result when an input changes", async () => {
@@ -573,7 +650,7 @@ describe("run the test on the Test tab", () => {
     await proposalPanel().findByRole("region", { name: "Trace" });
     for (const [key] of setItem.mock.calls) expect(key).toBe(PANEL_SIZES_KEY);
     const stored = storedValues().join("\n");
-    for (const value of [SET_VALUE, ANSWER_VALUE, REFER_REASON, "SYN2B", String(CASE_ID)]) expect(stored).not.toContain(value);
+    for (const value of [SET_VALUE, ANSWER_VALUE, REFER_REASON, "SYN2B", String(RECORD_ID), String(CASE_ID)]) expect(stored).not.toContain(value);
   });
 });
 
