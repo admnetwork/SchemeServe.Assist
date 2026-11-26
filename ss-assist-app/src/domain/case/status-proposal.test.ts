@@ -25,6 +25,7 @@ describe("buildStatusProposal", () => {
     expect(p.environment).toBe("dev");
     expect(p.accountId).toBe("7");
     expect(p.action.method).toEqual({ kind: "code" });
+    expect(p.id).toBe(`case-status:900101:${target}`);
     expect(validateProposal(p)).toEqual([]);
   });
 
@@ -79,6 +80,11 @@ describe("buildStatusProposal", () => {
     const p = buildStatusProposal(record, fromModel.target, DEV);
     expect(p.change.steps[0].before).toEqual({ status: "Quotation" });
     expect(JSON.stringify(p)).not.toContain('"Draft"');
+  });
+
+  it("gives another proposal id for another target, so Confirm state of one target never applies to another", () => {
+    const ids = TARGET_STATUSES.map((target) => buildStatusProposal(RECORD, target, DEV).id);
+    expect(new Set(ids).size).toBe(TARGET_STATUSES.length);
   });
 
   it("does not change the record", () => {

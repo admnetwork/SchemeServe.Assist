@@ -446,10 +446,10 @@ describe("validateProposal, scheme-edit steps", () => {
     expect(ids(validateProposal(withSteps(steps)))).toEqual(["validate:shape"]);
   });
 
-  it("names the five operations when it refuses an unknown operation", () => {
+  it("names every operation when it refuses an unknown operation", () => {
     const p = withSteps([makeStep({ operation: "replace" as Step["operation"], before: null })]);
     expect(validateProposal(p)[0].reason).toBe(
-      "The operation replace is not create, update, delete, question-set.save, or question-set.publish.",
+      "The operation replace is not create, update, delete, question-set.save, question-set.publish, scheme.add-insurer, or case.set-status.",
     );
   });
 });
@@ -472,4 +472,15 @@ describe("validateProposal, case.set-status steps", () => {
       expect(ids(validateProposal(withSteps([step({ after: after as Step["after"] })])))).toEqual(["validate:status-after:1"]);
     },
   );
+
+  it.each([{ status: 3 }, { status: null }, { state: "Quotation" }, { status: "Quotation", extra: 1 }])(
+    "blocks a step whose before is not one status text: %j",
+    (before) => {
+      expect(ids(validateProposal(withSteps([step({ before: before as Step["before"] })])))).toEqual(["validate:status-before:1"]);
+    },
+  );
+
+  it("accepts a before status that Assist cannot set, because it comes from the record", () => {
+    expect(validateProposal(withSteps([step({ before: { status: "Imminent" } })]))).toEqual([]);
+  });
 });
