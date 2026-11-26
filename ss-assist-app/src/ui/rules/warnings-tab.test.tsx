@@ -1,0 +1,157 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { afterEach, describe, expect, it } from "vitest";
+import type { Rule, RuleAction } from "../../domain/rules/types";
+import { RulesColumn } from "./RulesColumn";
+import type { RulesData } from "./useRules";
+
+// Synthetic rules. No value comes from inputs/.
+function refer(reason: string): RuleAction {
+  return { actionId: 1, actionTypeId: 6, actionTypeName: "Refer", parameters: [{ parameterValueId: 1, name: "Reason", value: reason }] };
+}
+
+function include(identifier: string): RuleAction {
+  return {
+    actionId: 2,
+    actionTypeId: 3,
+    actionTypeName: "Include Endorsement",
+    parameters: [{ parameterValueId: 2, name: "EndorsementValue", value: identifier }],
+  };
+}
+
+function rule(ruleId: number, fields: Partial<Rule> = {}): Rule {
+  return {
+    ruleId,
+    schemeId: 55,
+    insurerId: 0,
+    enabled: true,
+    priority: ruleId,
+    caseRecordType: "All",
+    caseRecordStatus: "Quotation",
+    masterAccountId: 7,
+    conditions: [],
+    actions: [refer("Synthetic reason")],
+    ...fields,
+  };
+}
+
+// - Quotation, scope group 1: rules 1 to 5, then rule 7, which includes SYN84A with no remove. Rule 7 is the 6th row.
+// - Quotation, scope group 2: rules 11 and 12, the same rule under First Premium and Renewal.
+// - Pending: rule 30, which includes SYN09 with no remove. The Pending group starts closed.
+function warningRules(): Rule[] {
+  return [
+    rule(1),
+    rule(2),
+    rule(3),
+    rule(4),
+    rule(5),
+    rule(7, { priority: 99, actions: [include("SYN84A")] }),
+    rule(11, { caseRecordType: "First Premium", actions: [refer("Synthetic duplicate")] }),
+    rule(12, { caseRecordType: "Renewal", actions: [refer("Synthetic duplicate")] }),
+    rule(30, { caseRecordStatus: "Pending", actions: [include("SYN09")] }),
+  ];
+}
+
+function data(rules: Rule[]): RulesData {
+  return {
+    scheme: { schemeId: 55, name: "Synthetic cargo", insurerIds: [], openId: "open-1" },
+    total: rules.length,
+    rules,
+    problems: [],
+    insurerNames: new Map(),
+    sources: [],
+    notRead: [],
+  };
+}
+
+function show(rules: Rule[] = warningRules()) {
+  render(<RulesColumn data={data(rules)} />);
+}
+
+function openWarnings(count: number) {
+  fireEvent.click(screen.getByRole("tab", { name: `Warnings, ${count}` }));
+  return within(screen.getByRole("tabpanel"));
+}
+
+function check(title: string) {
+  const item = screen.getByText(title).closest("li");
+  if (!item) throw new Error(`No check row for ${title}`);
+  return within(item);
+}
+
+afterEach(cleanup);
+
+describe("the warnings of the rules view", () => {
+  it("counts the warnings in the summary line and on the tab", () => {
+    show();
+    expect(screen.getByText("9 rules: 1 insurer scope, 3 record types, 2 statuses. 0 switched off. 4 warnings.")).toBeTruthy();
+    expect(screen.getByRole("tab", { name: "Warnings, 4" })).toBeTruthy();
+  });
+
+  it("shows each check with its state, its source, and its findings, and says that a warning never blocks", () => {
+    show();
+    const panel = openWarnings(4);
+    expect(panel.getByText("4 warnings. 2 checks: 0 passed, 2 notes. A warning never blocks anything.")).toBeTruthy();
+
+    const same = check("The same rule under two record types");
+    expect(same.getByText("Note")).toBeTruthy();
+    expect(same.getByText(/^Underwriter convention: one rule under All, with a formula on the record type\./)).toBeTruthy();
+    expect(same.getByText(/^Rule 11 under First Premium has the same insurer, status, conditions, and actions as rule 12 under Renewal\./)).toBeTruthy();
+    expect(same.getByText(/^Rule 12 under Renewal has the same/)).toBeTruthy();
+
+    const include = check("An Include Endorsement with no earlier remove");
+    expect(include.getByText("Note")).toBeTruthy();
+    expect(include.getByText(/^Underwriter convention, bespoke schemes\./)).toBeTruthy();
+    expect(include.getByText(/^Rule 7 includes endorsement SYN84A at Quotation\./)).toBeTruthy();
+    expect(include.getByText(/^Rule 30 includes endorsement SYN09 at Pending\./)).toBeTruthy();
+
+    expect(screen.queryByText("Blocks sign-off")).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Confirm/ })).toBeNull();
+  });
+
+  it("gives each rule that a finding names a control that opens the rule", () => {
+    show();
+    openWarnings(4);
+    const same = check("The same rule under two record types");
+    expect(same.getAllByRole("button", { name: "Open rule 11" })).toHaveLength(2);
+    expect(same.getAllByRole("button", { name: "Open rule 12" })).toHaveLength(2);
+  });
+
+  it("opens a rule on the Rules tab, in a closed status group, and past the first rows of a group", () => {
+    show();
+    openWarnings(4);
+    fireEvent.click(screen.getByRole("button", { name: "Open rule 30" }));
+    expect(screen.getByRole("tab", { name: "Rules" }).getAttribute("aria-selected")).toBe("true");
+    const pending = screen.getByRole("listitem", { name: "Rule 30" });
+    expect(pending.getAttribute("aria-current")).toBe("true");
+
+    openWarnings(4);
+    fireEvent.click(screen.getByRole("button", { name: "Open rule 7" }));
+    const seventh = screen.getByRole("listitem", { name: "Rule 7" });
+    expect(seventh.getAttribute("aria-current")).toBe("true");
+    expect(screen.getByRole("listitem", { name: "Rule 30" }).getAttribute("aria-current")).toBeNull();
+
+    openWarnings(4);
+    fireEvent.click(screen.getAllByRole("button", { name: "Open rule 12" })[0]);
+    expect(screen.getByRole("listitem", { name: "Rule 12" }).getAttribute("aria-current")).toBe("true");
+  });
+
+  it("shows the count of its warnings on each rule row", () => {
+    show();
+    expect(within(screen.getByRole("listitem", { name: "Rule 1" })).queryByText(/warning/)).toBeNull();
+    openWarnings(4);
+    fireEvent.click(screen.getAllByRole("button", { name: "Open rule 11" })[0]);
+    expect(within(screen.getByRole("listitem", { name: "Rule 11" })).getByText("1 warning")).toBeTruthy();
+    expect(within(screen.getByRole("listitem", { name: "Rule 12" })).getByText("1 warning")).toBeTruthy();
+  });
+
+  it("shows the checks that passed when no rule gives a warning", () => {
+    show([rule(1), rule(2)]);
+    const panel = openWarnings(0);
+    expect(panel.getByText("0 warnings. 2 checks: 2 passed. A warning never blocks anything.")).toBeTruthy();
+    const passed = within(panel.getByRole("list", { name: "Checks that passed" }));
+    expect(passed.getByText("The same rule under two record types")).toBeTruthy();
+    expect(passed.getByText("An Include Endorsement with no earlier remove")).toBeTruthy();
+    expect(passed.getAllByText("Passed")).toHaveLength(2);
+  });
+});
