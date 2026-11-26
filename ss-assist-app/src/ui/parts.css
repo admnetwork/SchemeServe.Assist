@@ -936,3 +936,251 @@
   gap: 6px;
   padding: 0 12px 10px 34px;
 }
+
+/* A plain line inside the scheme source row, such as the lookup shortlist count. */
+.scheme-source__note {
+  margin: 0;
+  padding: 0 12px 10px 34px;
+  font-size: 12px;
+  color: var(--text);
+}
+
+/* The scheme-edit proposal in plain words, design A02, A04, A10, and B02. */
+
+/* Summary tiles of part 3, as in A04. */
+.change-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.change-tile {
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--surface);
+}
+
+.change-tile__n {
+  display: block;
+  font: 700 22px/1.2 var(--font-sans);
+  color: var(--text-strong);
+}
+
+.change-tile__label {
+  display: block;
+  font-size: 12px;
+  color: var(--text);
+}
+
+/* The step card head: the number badge, the operation, and the state at the right edge. */
+.step-row__n {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 4px;
+  box-sizing: border-box;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--surface-page);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text-strong);
+}
+
+.step-row__head:has(> .step-row__state) {
+  align-items: center;
+}
+
+.step-row__state {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+  white-space: nowrap;
+}
+
+.step-row__state .step-row__include {
+  margin-left: 0;
+}
+
+.step-row__lands {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--text-strong);
+}
+
+.step-row__lands-label {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--muted);
+}
+
+.step-row__plain {
+  margin: 0;
+  color: var(--text);
+}
+
+/* The Debug detail of a step: the raw diff or the risk groups, and the notes. */
+.step-row__debug {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--border);
+}
+
+/* A plain state label: included, left out, not included, or the result of the step. */
+.state-label {
+  padding: 1px 8px;
+  border-radius: 5px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-strong);
+}
+
+.state-label--included {
+  background: var(--info-surface);
+  color: var(--info-text);
+}
+
+.state-label--left-out,
+.state-label--not-included {
+  background: var(--blocked-surface);
+  color: var(--muted);
+}
+
+.state-label--done {
+  background: var(--success-surface);
+  color: var(--success-text);
+}
+
+.state-label--failed,
+.state-label--outcome-unknown {
+  background: var(--danger-surface);
+  color: var(--danger-text);
+}
+
+.state-label--held,
+.state-label--not-run {
+  background: var(--warning-surface);
+  color: var(--warning-text);
+}
+
+/* The check result of a step, as the "Validation passed" badge of A02. */
+.check-pill {
+  align-self: flex-start;
+  padding: 1px 8px;
+  border-radius: 999px;
+  font-size: 12px;
+}
+
+.check-pill--passed {
+  background: var(--success-surface);
+  color: var(--success-text);
+}
+
+.check-pill--failed {
+  background: var(--danger-surface);
+  color: var(--danger-text);
+}
+
+/* The changes of step 1, grouped by page. */
+.plain-change,
+.plain-change__items,
+.plain-change__details {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.plain-change {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.plain-change__page {
+  margin: 0 0 6px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--muted);
+}
+
+.plain-change__items {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.plain-change__item {
+  padding: 8px 10px;
+  border: 1px solid var(--border-soft);
+  border-radius: 5px;
+  background: var(--surface-page);
+}
+
+.plain-change__text {
+  margin: 0;
+  color: var(--text-strong);
+  overflow-wrap: anywhere;
+}
+
+.plain-change__details {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-top: 4px;
+  font-size: 12px;
+  color: var(--text);
+}
+
+.plain-change__detail {
+  overflow-wrap: anywhere;
+}
+
+/* The count of the steps in each state, in part 4, as in A09. */
+.result-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* Words of the model, labelled, as the B02 part "Assist's words". */
+.assist-says {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 12px;
+  border-left: 3px solid var(--accent);
+  border-radius: 5px;
+  background: var(--surface-page);
+}
+
+.assist-says__label {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--muted);
+}
+
+.assist-says__text {
+  margin: 0;
+  color: var(--text-strong);
+  overflow-wrap: anywhere;
+}
+
+/* Below 640, as in A12a: the tiles take two columns, and the state of a step wraps under its head. */
+.workspace.narrow .change-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+
+.workspace.narrow .step-row__state { margin-left: 0; }

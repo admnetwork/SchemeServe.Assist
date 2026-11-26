@@ -123,7 +123,11 @@ function expectNoTechnicalDetail() {
     expect(region.querySelector(".source-row__fields")).toBeNull();
   }
   // The question-set tree in part 1 shows page ids and form names, as A02 does. Parts 2 to 4 show neither ids nor paths.
-  const parts = proposal.textContent ?? "";
+  // A check finding names a page by its title and page id, by the slice 1 rule in src/domain/checks/plain-words.ts,
+  // so the scan leaves out the check list.
+  const copy = proposal.cloneNode(true) as HTMLElement;
+  copy.querySelector(".check-list-part")?.remove();
+  const parts = copy.textContent ?? "";
   for (const internal of ["Model reply", `scheme ${SCHEME_ID}`, "Page1", "Risk groups before", "Risk groups after", "Main, Contents", "question-set.save"]) {
     expect(parts).not.toContain(internal);
   }

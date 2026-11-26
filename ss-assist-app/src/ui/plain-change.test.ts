@@ -75,16 +75,16 @@ describe("describeChange", () => {
         page: "Page1",
         after: "CoverTerm",
         question: {
-          formName: "Notes",
+          formName: "ShopNotes",
           controlType: "TextArea",
-          text: "Notes",
+          text: "Shop notes",
           required: false,
           showOnFirstPremiumQuote: false,
           showOnMtaQuote: false,
           showOnRenewalQuote: false,
         },
       });
-      expect(onlyItem(plain).text).toBe("Add question Notes (Long text) to Shop details, after Cover term. Not shown on any quote type. Not required.");
+      expect(onlyItem(plain).text).toBe("Add question Shop notes (Long text) to Shop details, after Cover term. Not shown on any quote type. Not required.");
     });
 
     it("names the lookup by its name, not its id", () => {

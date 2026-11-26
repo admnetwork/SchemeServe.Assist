@@ -212,7 +212,7 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, isOpenBase
       if (outcome.kind === "failed") return stop("Act", loopIssue("Act", outcome.reason), base.sources);
 
       const id = `scheme-edit-${identity.revision}-${nextId.current++}`;
-      const { proposal, contextNotes, newSet } = buildSchemeEditProposal({ id, identity, request: text, base, context, reply: outcome.reply });
+      const { proposal, contextNotes, plain, newSet } = buildSchemeEditProposal({ id, identity, request: text, base, context, reply: outcome.reply });
       // A proposal outside the contract never shows as a proposal.
       const shape = validateProposal(proposal).find((issue) => issue.id === "validate:shape");
       if (shape) return stop("Act", shape, base.sources);
@@ -223,6 +223,7 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, isOpenBase
         riskGroupsRead: base.riskGroupsRead,
         scheme: openBase.scheme,
         contextNotes,
+        plain,
       });
       if (!added) return stop("Act", loopIssue("Act", TEXT.repeatedId), base.sources);
       if (newSet && proposal.change.steps.length > 0) pending.current.set(id, { base: openBase, newSet });

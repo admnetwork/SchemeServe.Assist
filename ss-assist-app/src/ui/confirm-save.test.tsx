@@ -352,8 +352,8 @@ describe("Confirm and save", () => {
     const table = within(part("Result").getByRole("table", { name: "Read-back differences" }));
     const rows = table.getAllByRole("row").slice(1);
     expect(rows.map((row) => within(row).getAllByRole("cell").map((cell) => cell.textContent))).toEqual([
-      ["Page1 / ShopName / text", "Shop name", "Business name"],
-      ["Page1 / ShopType / text", "Shop type", "Kind of shop"],
+      ["Shop details / Shop name (ShopName) / Question text", "Shop name", "Business name"],
+      ["Shop details / Shop type (ShopType) / Question text", "Shop type", "Kind of shop"],
     ]);
     expect(stepResult(2).getByText("not run")).toBeTruthy();
   });
@@ -464,8 +464,7 @@ describe("Confirm and save", () => {
     request(next);
     await proposalPanel().findByRole("heading", { name: `Proposal 3: ${next}` });
     // The value before comes from the saved set, not from the set of the first open.
-    const row = within(part("Change").getByRole("row", { name: /Page1 \/ ShopName \/ required/ }));
-    expect(row.getAllByRole("cell").map((cell) => cell.textContent)).toEqual(["Page1 / ShopName / required", "false", "true"]);
+    expect(within(part("Change").getByRole("list", { name: "Changes in plain words" })).getByText("Required: no → yes")).toBeTruthy();
 
     const before = api.calls.length;
     await confirmAndWait();

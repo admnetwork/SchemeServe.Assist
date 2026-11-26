@@ -7,6 +7,7 @@ import { ContextPart } from "./ContextPart";
 import { Conversation } from "./Conversation";
 import { greetingText, NothingRead } from "./EmptyPanels";
 import { LoopFailure, LoopProgress, ProposalView, type SessionItem } from "./Proposal";
+import { readBackFieldLabel } from "./plain-change";
 import { QuestionSetTree } from "./QuestionSetTree";
 import { RuleTest } from "./rules/RuleTest";
 import { RulesColumn } from "./rules/RulesColumn";
@@ -191,6 +192,9 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onProposalCount,
           : !edit.isCurrent(proposalId)
             ? SAVE_TEXT.olderBase
             : undefined;
+    // The read-back rows name a field by its path. The set of the proposal gives each page title and question text.
+    const labelSet = questionSet;
+    const fieldLabel = labelSet ? (field: string) => readBackFieldLabel(field, labelSet) : undefined;
     const shownScheme = shown.scheme;
     const onLoadAgain =
       shownScheme && !loadedAgain.has(proposalId)
@@ -211,6 +215,8 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onProposalCount,
         progress={confirmer.runs.get(proposalId)}
         onLoadAgain={onLoadAgain}
         waitReason={waitReason}
+        plain={shown.plain}
+        fieldLabel={fieldLabel}
       />
     );
   }
