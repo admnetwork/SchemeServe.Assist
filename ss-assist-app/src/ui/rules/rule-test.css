@@ -83,3 +83,428 @@
   font-weight: 700;
   color: var(--text-strong);
 }
+
+/* Task 15: the run, the coverage, the trace, and the combined result, artboard R06. */
+.rule-test__run {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.rule-test__result,
+.rule-test__section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.rule-test__title {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text-strong);
+}
+
+.rule-test__heading {
+  margin: 4px 0 0;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text-strong);
+}
+
+.rule-test__heading-note {
+  font-weight: 400;
+  color: var(--muted);
+}
+
+.rule-test__not-applied {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 12px;
+}
+
+/* The label on every result. It is text, so it does not depend on colour. */
+.reading-label {
+  display: inline-flex;
+  align-self: flex-start;
+  align-items: center;
+  gap: 5px;
+  margin: 0;
+  padding: 3px 9px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--info-surface);
+  color: var(--info-text);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.reading-label svg {
+  flex-shrink: 0;
+}
+
+.coverage__line {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text-strong);
+}
+
+.coverage__bar {
+  height: 8px;
+  margin-top: 4px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--border-soft);
+}
+
+.coverage__fill {
+  height: 8px;
+  background: var(--accent);
+}
+
+.trace-filter {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.trace-filter__choice {
+  padding: 4px 9px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--text-strong);
+  font-family: var(--font-sans);
+  font-size: 12px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.trace-filter__choice[aria-pressed="true"] {
+  border-color: var(--selected);
+  background: var(--surface-page);
+  font-weight: 700;
+}
+
+.trace-list,
+.combined__lines {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.trace-row {
+  display: flex;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--surface);
+}
+
+.trace-row__icon {
+  padding-top: 2px;
+  color: var(--muted);
+}
+
+.trace-row--fired .trace-row__icon {
+  color: var(--success);
+}
+
+.trace-row--not-evaluated .trace-row__icon,
+.trace-row--question .trace-row__icon {
+  color: var(--warning-text);
+}
+
+.trace-row__main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.trace-row__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.trace-row__rule {
+  padding: 0 2px;
+  border: 0;
+  background: transparent;
+  color: var(--text-strong);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.trace-row__summary {
+  flex: 1 1 12em;
+  min-width: 0;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-strong);
+}
+
+/* The outcome is a word in a badge. The colour only repeats it. */
+.trace-outcome {
+  padding: 1px 8px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.trace-outcome--fired {
+  border-color: var(--success);
+  background: var(--success-surface);
+  color: var(--success-text);
+}
+
+.trace-outcome--not-fired {
+  background: var(--surface-page);
+  color: var(--text);
+}
+
+.trace-outcome--not-evaluated,
+.trace-outcome--question {
+  background: var(--warning-surface);
+  color: var(--warning-text);
+}
+
+.trace-row__why,
+.trace-row__links {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 12px;
+  color: var(--text);
+}
+
+.trace-row__why {
+  flex-direction: row;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.trace-row__why-label {
+  color: var(--muted);
+}
+
+.trace-row__conditions {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.trace-row__condition {
+  display: flex;
+  gap: 6px;
+}
+
+.combined {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--surface);
+}
+
+.combined__group {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  padding: 6px 12px;
+  font-size: 12px;
+}
+
+.combined__group + .combined__group {
+  border-top: 1px solid var(--border-soft);
+}
+
+.combined__label {
+  flex: 0 0 11em;
+  font-weight: 700;
+  color: var(--text-strong);
+}
+
+.combined__none {
+  color: var(--muted);
+}
+
+.combined__lines {
+  flex: 1 1 16em;
+  min-width: 0;
+}
+
+.combined-line__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+}
+
+.combined-line__parameter,
+.combined-line__from {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.combined-line__note {
+  margin: 2px 0 0;
+  color: var(--text);
+}
+
+.combined-line__send--may-not {
+  color: var(--warning-text);
+}
+
+/* The Debug view: the readings of the rules. */
+.rules-readings {
+  margin-top: 16px;
+  overflow-x: auto;
+}
+
+.rules-readings__title {
+  margin: 0 0 6px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text-strong);
+}
+
+.rules-readings__table {
+  border-collapse: collapse;
+  font-size: 12px;
+}
+
+.rules-readings__table th,
+.rules-readings__table td {
+  padding: 4px 6px;
+  border: 1px solid var(--border-soft);
+  text-align: left;
+  vertical-align: top;
+}
+
+.trace-row__condition-body {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* Task 16: the include controls of artboard R07, and the question and the answers of artboard R05. */
+.rule-test__include {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  flex-basis: 100%;
+  min-width: 0;
+}
+
+.rule-test__include-row,
+.rule-test__include-form,
+.rule-test__answer,
+.rule-test__answered {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  min-width: 0;
+}
+
+.rule-test__include-form,
+.rule-test__answer {
+  gap: 8px;
+}
+
+.rule-test__answers {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.rule-test__value {
+  width: 16em;
+  max-width: 100%;
+  padding: 4px 8px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--surface-page);
+  color: var(--text);
+  font-size: 13px;
+}
+
+.switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.switch__control {
+  position: relative;
+  flex-shrink: 0;
+  width: 34px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: var(--muted);
+  cursor: pointer;
+}
+
+.switch__control[aria-checked="true"] {
+  background: var(--accent);
+}
+
+.switch__knob {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--surface);
+}
+
+.switch__control[aria-checked="true"] .switch__knob {
+  background: var(--accent-text);
+}
+
+.switch__control[aria-checked="true"] .switch__knob {
+  left: 16px;
+}
+
+.switch__text {
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-strong);
+}
+
+.trace-row__included {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--info-text);
+}

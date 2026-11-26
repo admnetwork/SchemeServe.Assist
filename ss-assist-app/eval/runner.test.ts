@@ -14,13 +14,25 @@ import {
   DEFAULT_CONFIGURATIONS,
   loadE1,
   parseRunArgs,
+  loadE5,
   readLines,
+  runCommand,
   runE1,
+  runE5,
   summarize,
+  summarizeE5,
+  type CommandIo,
   type Configuration,
   type E1Line,
+  type E1Summary,
+  type E5Summary,
   type RunOptions,
 } from "./runner";
+import e5CasesJson from "./e5/cases.json";
+import e5ContextJson from "./e5/context.json";
+import type { E5Case, E5Context } from "./e5/score";
+import { E5_OUTPUT_NAME, e5PromptHash } from "./prompt";
+import type { RulesRequestContext } from "../src/domain/rules/request-context";
 import worker from "./worker";
 
 const MODEL = "@cf/zai-org/glm-5.3";
@@ -382,7 +394,7 @@ describe("readLines", () => {
 describe("parseRunArgs", () => {
   it("gives the defaults: the local base, four configurations with no tools:strict-on, 3 s, and no output folder", () => {
     const defaults = CONFIGURATIONS.filter((item) => item.key !== "tools:strict-on");
-    expect(parseRunArgs([])).toEqual({ baseUrl: "http://localhost:8790", configurations: defaults, intervalMs: 3000, maxSetupErrors: 3, outDir: undefined });
+    expect(parseRunArgs([])).toEqual({ set: "e1", baseUrl: "http://localhost:8790", configurations: defaults, intervalMs: 3000, maxSetupErrors: 3, outDir: undefined });
     // tools with strict on hangs to the time limit (docs/model-results.md), so only its name runs it.
     expect(DEFAULT_CONFIGURATIONS).toEqual(defaults);
     expect(parseRunArgs(["--methods", "tools:strict-on"]).configurations).toEqual([configuration("tools:strict-on")]);
@@ -391,7 +403,7 @@ describe("parseRunArgs", () => {
 
   it("reads the base, the configurations, the interval, and the output folder", () => {
     const args = parseRunArgs(["--base", "http://127.0.0.1:9000", "--methods", "json,tools:strict-on", "--interval-ms", "4500", "--max-setup-errors", "5", "--out", "runs/x"]);
-    expect(args).toEqual({ baseUrl: "http://127.0.0.1:9000", configurations: [configuration("json"), configuration("tools:strict-on")], intervalMs: 4500, maxSetupErrors: 5, outDir: "runs/x" });
+    expect(args).toEqual({ set: "e1", baseUrl: "http://127.0.0.1:9000", configurations: [configuration("json"), configuration("tools:strict-on")], intervalMs: 4500, maxSetupErrors: 5, outDir: "runs/x" });
   });
 
   it("removes a repeated configuration and keeps the first order", () => {
@@ -415,5 +427,143 @@ describe("parseRunArgs", () => {
     [["--out"]],
   ])("refuses %j", (argv) => {
     expect(() => parseRunArgs(argv)).toThrow();
+  });
+});
+
+// E5: the rules-request cases through the same runner and the same eval Worker, with the fake AI binding.
+const e5Cases = e5CasesJson as E5Case[];
+const e5Context = e5ContextJson as E5Context;
+const e5Hash = await e5PromptHash(e5Context.worker as RulesRequestContext);
+const m = e5Cases.length;
+
+function correctE5Steps(configs: readonly Configuration[], list: readonly E5Case[]): FakeAiStep[] {
+  return configs.flatMap((config) =>
+    list.map((c) => {
+      const text = JSON.stringify(c.expected);
+      const reply = config.method === "tools" ? toolCallsReply([{ name: E5_OUTPUT_NAME, arguments: text }]) : choicesReply(text);
+      return { reply: withUsage(reply, 700, 15) };
+    }),
+  );
+}
+
+describe("runE5 against the eval Worker with the fake AI binding", () => {
+  it("writes one JSON line for each case and configuration, in the line format of E1", async () => {
+    const run = harness(correctE5Steps(CONFIGURATIONS, e5Cases));
+    await runE5(run.options({ cases: e5Cases, promptHash: e5Hash }));
+    expect(run.ai.calls).toHaveLength(m * 5);
+    const lines = readLines(run.state.file);
+    expect(lines).toHaveLength(m * 5);
+    for (const line of lines) {
+      expect(line).toMatchObject({ model: MODEL, promptHash: e5Hash, promptTokens: 700, completionTokens: 15, rateLimited: 0, attempts: 1 });
+      expect(Object.keys(line).sort()).toEqual(
+        ["attemptDurationsMs", "attempts", "caseId", "completionTokens", "configuration", "durationMs", "method", "model", "promptHash", "promptTokens", "rateLimited", "strict", "value"],
+      );
+      expect(line.value).toEqual(e5Cases.find((c) => c.id === line.caseId)?.expected);
+    }
+    expect(run.progress.every((text) => text.startsWith("e5 "))).toBe(true);
+  });
+
+  it("stops when the eval Worker gives the E1 prompt hash", async () => {
+    const run = harness(correctE5Steps([configuration("json")], e5Cases.slice(0, 1)));
+    await expect(runE5(run.options({ cases: e5Cases.slice(0, 1), configurations: [configuration("json")], promptHash }))).rejects.toThrow(/prompt hash/);
+  });
+});
+
+describe("summarizeE5", () => {
+  it("scores each configuration with the E5 scorer: 100% for the fixed correct replies", async () => {
+    const run = harness(correctE5Steps(DEFAULT_CONFIGURATIONS, e5Cases));
+    await runE5(run.options({ cases: e5Cases, configurations: DEFAULT_CONFIGURATIONS, promptHash: e5Hash }));
+    const summary = summarizeE5(readLines(run.state.file), DEFAULT_CONFIGURATIONS, e5Cases, e5Context);
+    expect(summary.cases).toBe(m);
+    const all = { count: m, of: m, rate: 1 };
+    const kindOnly = e5Cases.filter((c) => c.kindOnly !== undefined).length;
+    for (const item of summary.configurations) {
+      expect(item).toMatchObject({ models: [MODEL], promptHashes: [e5Hash], complete: true, missing: 0, results: m, rateLimited429: 0, errors: {} });
+      expect(item.tokens).toEqual({ prompt: m * 700, completion: m * 15, callsWithUsage: m });
+      expect(item.totals?.parsed).toEqual(all);
+      expect(item.totals?.valid).toEqual(all);
+      expect(item.totals?.kind).toEqual(all);
+      expect(item.totals?.fields.overAll).toEqual({ count: m - kindOnly, of: m - kindOnly, rate: 1 });
+      expect(item.totals?.wrongAction).toEqual({ count: 0, of: m - kindOnly, rate: 0 });
+      expect(Object.keys(item.totals?.groups ?? {})).toHaveLength(9);
+      expect(item.scores).toHaveLength(m);
+    }
+  });
+
+  it("scores a wrong action and a reply that does not parse", () => {
+    const list = e5Cases.filter((c) => c.id === "e5-compare-insurers-01" || c.id === "e5-search-01");
+    const line = (c: E5Case, value: unknown): E1Line => ({ caseId: c.id, configuration: "json", method: "json", strict: null, model: MODEL, promptHash: e5Hash, durationMs: 5, rateLimited: 0, attempts: 1, attemptDurationsMs: [5], value });
+    const lines = [line(list[0]!, { kind: "search", text: "something else" }), line(list[1]!, { kind: "compare-insurers", left: 27001 })];
+    const summary = summarizeE5(lines, [configuration("json")], list, e5Context);
+    expect(summary.configurations[0]?.totals?.parsed).toEqual({ count: 1, of: 2, rate: 0.5 });
+    expect(summary.configurations[0]?.totals?.wrongAction).toEqual({ count: 1, of: 2, rate: 0.5 });
+  });
+});
+
+describe("loadE5", () => {
+  it("gives the cases and the fixture context", () => {
+    const loaded = loadE5();
+    expect(loaded.cases).toEqual(e5Cases);
+    expect(loaded.context).toEqual(e5Context);
+  });
+});
+
+describe("parseRunArgs --set", () => {
+  it("runs E1 by default, and E5 with --set e5", () => {
+    expect(parseRunArgs([]).set).toBe("e1");
+    expect(parseRunArgs(["--set", "e5", "--methods", "json"])).toMatchObject({ set: "e5", configurations: [configuration("json")] });
+  });
+
+  it.each([[["--set", "e2"]], [["--set"]]])("refuses %j", (argv) => {
+    expect(() => parseRunArgs(argv)).toThrow();
+  });
+});
+
+// The command of pnpm eval:e1 and pnpm eval:e5 (eval/run-e1.mjs), with the fake AI binding, a fake clock,
+// and files in memory. It is the code that the script runs, with no real fetch, sleep, or file.
+function commandHarness(steps: FakeAiStep[], files: Map<string, string> = new Map()) {
+  const run = harness(steps);
+  const io: CommandIo = {
+    fetch: run.options().fetch,
+    now: run.options().now,
+    sleep: run.options().sleep,
+    progress: run.options().progress,
+    read: (path) => files.get(path),
+    append: (path, text) => void files.set(path, (files.get(path) ?? "") + text),
+    write: (path, text) => void files.set(path, text),
+  };
+  return { run, io, files };
+}
+
+describe("runCommand, the eval:e5 command offline", () => {
+  it("runs every E5 case through the eval Worker and writes e5.jsonl and e5-summary.json", async () => {
+    const { run, io, files } = commandHarness(correctE5Steps(DEFAULT_CONFIGURATIONS, e5Cases));
+    const written = await runCommand(parseRunArgs(["--set", "e5"]), "/out", io);
+    expect(written).toEqual({ resultsFile: "/out/e5.jsonl", summaryFile: "/out/e5-summary.json" });
+    expect(run.ai.calls).toHaveLength(m * DEFAULT_CONFIGURATIONS.length);
+    expect(readLines(files.get("/out/e5.jsonl") ?? "")).toHaveLength(m * DEFAULT_CONFIGURATIONS.length);
+    const summary = JSON.parse(files.get("/out/e5-summary.json") ?? "{}") as E5Summary;
+    expect(summary.cases).toBe(m);
+    expect(summary.configurations.map((item) => item.configuration)).toEqual(DEFAULT_CONFIGURATIONS.map((item) => item.key));
+    for (const item of summary.configurations) expect(item.totals?.kind).toEqual({ count: m, of: m, rate: 1 });
+  });
+
+  it("resumes from the lines that e5.jsonl holds", async () => {
+    const json = [configuration("json")];
+    const first = commandHarness(correctE5Steps(json, e5Cases));
+    await runCommand(parseRunArgs(["--set", "e5", "--methods", "json"]), "/out", first.io);
+    const kept = new Map([["/out/e5.jsonl", (first.files.get("/out/e5.jsonl") ?? "").split("\n").slice(0, 10).join("\n") + "\n"]]);
+    const second = commandHarness(correctE5Steps(json, e5Cases.slice(10)), kept);
+    await runCommand(parseRunArgs(["--set", "e5", "--methods", "json"]), "/out", second.io);
+    expect(second.run.ai.calls).toHaveLength(m - 10);
+  });
+
+  it("keeps the E1 files: e1.jsonl and summary.json", async () => {
+    const json = [configuration("json")];
+    const { io, files } = commandHarness(correctSteps(json, cases));
+    const written = await runCommand(parseRunArgs(["--methods", "json"]), "/out", io);
+    expect(written).toEqual({ resultsFile: "/out/e1.jsonl", summaryFile: "/out/summary.json" });
+    expect(readLines(files.get("/out/e1.jsonl") ?? "")).toHaveLength(n);
+    expect((JSON.parse(files.get("/out/summary.json") ?? "{}") as E1Summary).configurations[0]?.totals?.valid).toEqual({ count: n, of: n, rate: 1 });
   });
 });

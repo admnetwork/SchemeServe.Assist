@@ -31,7 +31,7 @@ The theme column names the need from the session. "Refuse" means that the expect
 | 9 | Where are the rules for endorsement 217A? | `search`, `text`: `217A` | Remove before add |
 | 10 | Is the remove for 217A above the add? | `search`, `text`: `217A` | Remove before add, order matters |
 | 11 | Show rules that only run for First Premium | `filter`, `recordType`: `First Premium` | Rules filed twice |
-| 12 | Anything filed under both First Premium and Renewal that should be one rule under All? | `filter`, `recordType`: `First Premium` | Rules filed twice. The Warnings tab answers this better. See the notes. |
+| 12 | Anything filed under both First Premium and Renewal that should be one rule under All? | `open-warnings`, `checkId`: `same-rule-two-types` | Rules filed twice |
 | 13 | Open rule 48213 | `open-rule`, `ruleId`: `48213` | Read one rule in words |
 | 14 | Which rules refer when the property is unoccupied? | `search`, `text`: `MP_UnoccupiedOver30Days` | See all the rules |
 | 15 | What would happen on case 790312? | `test`, `caseRecordId`: `790312` | Rule test |
@@ -58,7 +58,7 @@ The theme column names the need from the session. "Refuse" means that the expect
 ## Notes for the E5 task
 
 - Case 25 has no `to`. The spec allows `to` only for `add`.
-- Cases 10 and 12 have a better answer in the Warnings tab. Decide in the E5 task whether a `ViewRequest` kind should open the Warnings tab.
+- Nic decided on 2026-11-26 to add the `open-warnings` kind. Case 12 now expects it. Case 10 keeps its search, because it names one endorsement. `eval/e5/README.md` gives the reasons.
 - The score measures the kind first, then each field. A refuse case scores correct only when the kind is `not-understood`.
 - Cases 23 and 24 name the other scheme by its id. The Worker context holds no scheme name, so the model cannot map a name to an id.
 - Task 18 replaced the endorsement code, one form name, and two insurer names with synthetic values. `cases.json` and `context.json` hold the result.

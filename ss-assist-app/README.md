@@ -32,21 +32,27 @@ secret-tool store --label='Cloudflare API token (SchemeServe sandpit)' service c
 
 ## The act route
 
-`POST /apps/assist/api/act` takes `{message, sources}` as `application/json`. Another media type gets 415. A body above 256 KiB gets 413.
+`POST /apps/assist/api/act` takes a JSON body as `application/json`. Another media type gets 415. A body above 10 MiB gets 413. The body has one of three shapes:
 
-Each source is a summary with only `name` (no more than 80 characters), `environment`, `path`, `readAt`, `size`, and an optional `fields` list. The browser builds each summary from fixed names and paths and from the field names and counts of a read. It never builds a summary from record values. Any other key gets 400.
+- Echo: `{message, sources}`, with no `task`. The route returns a proposal.
+- Scheme edit: `{task: "scheme-edit", request, context}`. `context` is the curated question set and the lookup shortlist. The route returns the parsed change, or null with one blocking issue.
+- Rules request: `{task: "rules-request", request, context}`. `context` holds only `schemeId`, `insurers` (`id` and `name`), `recordTypes`, `statuses`, and `formNames`. The route returns the parsed view request, or null with one blocking issue. The browser parses it again and runs `checkViewRequest`.
+
+Any other key, at any level, gets 400. A prompt that is too large for the model window gets 413.
+
+In the echo body, each source is a summary with only `name` (no more than 80 characters), `environment`, `path`, `readAt`, `size`, and an optional `fields` list. The browser builds each summary from fixed names and paths and from the field names and counts of a read. It never builds a summary from record values. Any other key gets 400.
 
 ## Run E1
 
 E1 measures one change to a question set on GLM 5.3. Spec: `docs/specs/done/slice-1-domain-library.md`, "The run". Nic runs it, or an agent session with Nic's approval. See `docs/model-results.md`.
 
 1. Select Node 22: `nvm use 22`.
-2. Start the local eval Worker in one terminal: `npm run eval:worker`. This runs `wrangler dev --config eval/wrangler.toml --remote --port 8790`. `--remote` needs a Cloudflare login (`npx wrangler login`). If the login has more than one account, set `CLOUDFLARE_ACCOUNT_ID` to the sandpit account. Each call uses the shared rate limit of the account and costs money.
-3. Start the run in a second terminal: `npm run eval:e1`.
+2. Start the local eval Worker in one terminal: `pnpm eval:worker`. This runs `wrangler dev --config eval/wrangler.toml --remote --port 8790`. `--remote` needs a Cloudflare login (`npx wrangler login`). If the login has more than one account, set `CLOUDFLARE_ACCOUNT_ID` to the sandpit account. Each call uses the shared rate limit of the account and costs money.
+3. Start the run in a second terminal: `pnpm eval:e1`.
 
 The run sends each of the 30 cases for each of five configurations: `tools:strict-off`, `tools:strict-on`, `response_format:strict-off`, `response_format:strict-on`, and `json`. The `strict-off` configurations send `strict: false`. For `response_format`, the GLM 5.3 input schema gives no default for `strict`, so `response_format:strict-off` may differ from the platform default. The runner waits at least 3 s between calls, so 150 calls take about 8 minutes, plus the model time. A 429 adds a wait of 15 s, 30 s, 60 s, or 120 s before each retry.
 
-Options, after `--`: `--methods json,tools:strict-on` (or a bare method name), `--interval-ms 4000` (3000 or more), `--max-setup-errors 5` (default 3), `--out <folder>`, `--base <url on localhost>`. For example: `npm run eval:e1 -- --methods json`.
+Options: `--methods json,tools:strict-on` (or a bare method name), `--interval-ms 4000` (3000 or more), `--max-setup-errors 5` (default 3), `--out <folder>`, `--base <url on localhost>`. For example: `pnpm eval:e1 --methods json`.
 
 The results go to `inputs/eval-runs/<YYYY-MM-DD>/` in the repo root:
 
@@ -55,7 +61,19 @@ The results go to `inputs/eval-runs/<YYYY-MM-DD>/` in the repo root:
 
 Only a reply value or a `bad-reply` is a model result. `rate-limited`, `unavailable`, `failed`, and `no-binding` are setup or platform errors. The runner records them, and it stops after 3 of them in a row, for example when the login has expired. `summary.json` scores a configuration only when each case has a model result.
 
-Git ignores `inputs/`. Never commit a results file. If a run stops, start `npm run eval:e1` again with the same folder. It skips each case and configuration that has a model result in `e1.jsonl`, and it calls the others again. Before the first call, it checks that the file has the prompt hash of `eval/prompt.ts`. The eval Worker has no route and no deploy environment. Do not deploy it.
+Git ignores `inputs/`. Never commit a results file. If a run stops, start `pnpm eval:e1` again with the same folder. It skips each case and configuration that has a model result in `e1.jsonl`, and it calls the others again. Before the first call, it checks that the file has the prompt hash of `eval/prompt.ts`. The eval Worker has no route and no deploy environment. Do not deploy it.
+
+## Run E5
+
+E5 measures one view action from a request in words on the rules view. Spec: `docs/specs/doing/slice-3-rules-view.md`, "Requests in words". The cases and the scoring rules are in `eval/e5/README.md`. Nic runs it at the E5 checkpoint of the slice 3 plan.
+
+1. Select Node 22: `nvm use 22`.
+2. Start the local eval Worker in one terminal: `pnpm eval:worker`. The same Worker answers E1 at `/e1` and E5 at `/e5`.
+3. Start the run in a second terminal: `pnpm eval:e5`.
+
+E5 uses the runner, the configurations, the options, and the line format of E1. It sends the messages of the `rules-request` act task with the `worker` part of `eval/e5/context.json`. The `browser` part never goes to the model. The default run sends the 45 cases for each of four configurations, so 180 calls take about 9 minutes, plus the model time. For the method of the act route only: `pnpm eval:e5 --methods response_format:strict-on`. If `response_format:strict-on` stops the run, start it again with `--methods json`.
+
+The results go to the same folder as E1: `e5.jsonl` holds one line for each call result, and `e5-summary.json` holds, for each configuration, the E5 measures (parsed, valid, kind, fields with both denominators, wrong action, and each group), the mean and p95 duration, the token totals, the 429 count, and the error counts. A second run with the same folder resumes from `e5.jsonl`.
 
 ## Deploy by copy
 
@@ -86,6 +104,6 @@ git -C "<target>" clean -fdx -- workers/ss-assist-app && git -C "<target>" check
 
 The `checkout` part applies only when the Workers repo already tracks `workers/ss-assist-app/`. Otherwise the script prints only the `clean` part.
 
-The copy includes `scripts/copy-to-workers.sh`, `scripts/copy-files.sh`, and the `copy:workers`, `eval:worker`, and `eval:e1` scripts in `package.json`, so that `package.json` stays identical. They do nothing useful in the Workers repo.
+The copy includes `scripts/copy-to-workers.sh`, `scripts/copy-files.sh`, and the `copy:workers`, `eval:worker`, `eval:e1`, and `eval:e5` scripts in `package.json`, so that `package.json` stays identical. They do nothing useful in the Workers repo.
 
 The copy includes `scripts/dev.mjs` and `scripts/dev-env.mjs`. They are for local dev only. In the Workers repo, `npm run dev` also looks for the `schemeserve-sandpit` keychain entry. Without that entry, it runs `wrangler dev --local` and the model is not available. A deploy does not use these scripts.

@@ -4,10 +4,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import validRaw from "../../../test/fixtures/question-sets/valid.json?raw";
 import { fakeAccessToken, fakeFetch, json, type FetchHandler } from "../../../test/fake-fetch";
 import { SEARCH_SIZE } from "../../client/schemes";
+import { READINGS } from "../../domain/rules/readings";
+import { NO_INSURER_REASON } from "../../domain/rule-test/run";
 import { App } from "../App";
 import { PANEL_SIZES_KEY } from "../Workspace";
 
-// The Test on a case tab, Task 12: open a case by its case record id. Synthetic data only. No value comes from inputs/.
+// The Test on a case tab. Task 12: open a case by its case record id. Task 15: run the test, and show the trace and
+// the combined result. Synthetic data only. No value comes from inputs/.
 
 const SESSION_URL = "/apps/assist/api/session";
 const DEV = "https://api.dev.schemeserve.com";
@@ -324,5 +327,477 @@ describe("open a case on the Test tab", () => {
     enterCase(String(CASE_ID));
     expect(await proposalPanel().findByText(`Assist could not read case ${CASE_ID}. SchemeServe returned status 404.`)).toBeTruthy();
     expect(proposalPanel().queryByRole("group", { name: "Test inputs" })).toBeNull();
+  });
+});
+
+// Task 15. The rules of the run, at the status Quotation. Rule 201 sets ShopType, and rule 202 reads the set value.
+// Rule 204 has a condition type that Assist does not evaluate, and it may set ShopType again.
+const SET_VALUE = "Synthetic bakery";
+const REFER_REASON = "Synthetic referral";
+const DECLINE_REASON = "Synthetic decline";
+const LABEL = "Assist's reading of the rules, not a platform run.";
+let rawId = 1000;
+
+function rawCondition(type: string, parameters: Record<string, string>, testValue = "", operator = "Equal_To") {
+  return {
+    conditionId: rawId++,
+    conditionTypeId: 1,
+    conditionTypeName: type,
+    operator,
+    testValue,
+    parameters: Object.entries(parameters).map(([name, value], index) => ({ parameterValueId: index + 1, name, value })),
+  };
+}
+
+function rawAction(type: string, parameters: Record<string, string> = {}) {
+  return {
+    actionId: rawId++,
+    actionTypeId: 1,
+    actionTypeName: type,
+    parameters: Object.entries(parameters).map(([name, value], index) => ({ parameterValueId: index + 1, name, value })),
+  };
+}
+
+const alwaysRun = () => rawCondition("Always Run", {});
+
+function runRules(): unknown[] {
+  return [
+    rule(201, { priority: 1, conditions: [alwaysRun()], actions: [rawAction("Set Answer", { QuestionName: "ShopType", AnswerValue: SET_VALUE })] }),
+    rule(202, {
+      priority: 2,
+      conditions: [rawCondition("Get Answer", { QuestionName: "ShopType" }, SET_VALUE)],
+      actions: [rawAction("Refer", { Reason: REFER_REASON, AuthLevel: "1" })],
+    }),
+    rule(203, {
+      priority: 3,
+      conditions: [rawCondition("Get Answer", { QuestionName: "ShopType" }, "Synthetic florist")],
+      actions: [rawAction("Decline", { Reason: DECLINE_REASON })],
+    }),
+    rule(204, {
+      priority: 4,
+      conditions: [rawCondition("Sales Type", {})],
+      actions: [rawAction("Set Answer", { QuestionName: "ShopType", AnswerValue: "Synthetic other" })],
+    }),
+    rule(205, { priority: 5, conditions: [alwaysRun()], actions: [rawAction("Include Endorsement", { EndorsementValue: "SYN2B" })] }),
+    rule(206, { priority: 6, conditions: [alwaysRun()], actions: [rawAction("Send Email", { EmailTemplate: "Synthetic template" })] }),
+    rule(102, { caseRecordStatus: "On Cover" }),
+  ];
+}
+
+function runRoutes(extra: Record<string, FetchHandler> = {}) {
+  return routes({
+    [`${DEV}/rules/`]: () => json(200, runRules()),
+    [`${DEV}${CASE_PATH}`]: () => json(200, caseRecord({ status: "Quotation" })),
+    ...extra,
+  });
+}
+
+async function readCaseForRun(api = runRoutes()) {
+  await start(api);
+  await openTestTab();
+  enterCase(String(CASE_ID));
+  await proposalPanel().findByRole("group", { name: "Test inputs" });
+  return api;
+}
+
+function runTest() {
+  fireEvent.click(proposalPanel().getByRole("button", { name: "Run the test" }));
+}
+
+function trace() {
+  return within(proposalPanel().getByRole("region", { name: "Trace" }));
+}
+
+function combined() {
+  return within(proposalPanel().getByRole("region", { name: "Combined result" }));
+}
+
+function traceRow(ruleId: number) {
+  return within(trace().getByRole("listitem", { name: `Rule ${ruleId}` }));
+}
+
+function conversation() {
+  return within(screen.getByRole("region", { name: "Conversation" }));
+}
+
+describe("run the test on the Test tab", () => {
+  it("shows the coverage line, and the trace in run order with an outcome in words for each rule", async () => {
+    await readCaseForRun();
+    runTest();
+    expect(proposalPanel().getByText("Coverage: 5 of 6 rules evaluated. 1 not evaluated.")).toBeTruthy();
+    const rows = trace().getAllByRole("listitem");
+    expect(rows.map((row) => row.getAttribute("aria-label"))).toEqual(["Rule 201", "Rule 202", "Rule 203", "Rule 204", "Rule 205", "Rule 206"]);
+    // The outcome is text, so colour is never the only signal.
+    expect(traceRow(201).getByText("Fired")).toBeTruthy();
+    expect(traceRow(202).getByText("Fired")).toBeTruthy();
+    expect(traceRow(203).getByText("Did not fire")).toBeTruthy();
+    expect(traceRow(204).getByText("Not evaluated")).toBeTruthy();
+    expect(traceRow(204).getByText("Assist does not evaluate the condition type Sales Type.")).toBeTruthy();
+    // Rule 202 reads the answer that rule 201 set.
+    expect(traceRow(202).getByText(/rule 201 set in this run/)).toBeTruthy();
+  });
+
+  it("shows the label on the trace and on the combined result", async () => {
+    await readCaseForRun();
+    runTest();
+    expect(trace().getByText(LABEL)).toBeTruthy();
+    expect(combined().getByText(LABEL)).toBeTruthy();
+  });
+
+  it("filters the trace by outcome", async () => {
+    await readCaseForRun();
+    runTest();
+    expect(trace().getByRole("button", { name: "All, 6 rules" }).getAttribute("aria-pressed")).toBe("true");
+    fireEvent.click(trace().getByRole("button", { name: "Did not fire, 1" }));
+    expect(trace().getAllByRole("listitem").map((row) => row.getAttribute("aria-label"))).toEqual(["Rule 203"]);
+    fireEvent.click(trace().getByRole("button", { name: "Not evaluated, 1" }));
+    expect(trace().getAllByRole("listitem").map((row) => row.getAttribute("aria-label"))).toEqual(["Rule 204"]);
+    fireEvent.click(trace().getByRole("button", { name: "Fired, 4" }));
+    expect(trace().getAllByRole("listitem")).toHaveLength(4);
+  });
+
+  it("names the rule of each line of the combined result, with replacement and email send status", async () => {
+    await readCaseForRun();
+    runTest();
+    const referrals = within(combined().getByRole("region", { name: "Referrals" }));
+    expect(referrals.getByText(REFER_REASON)).toBeTruthy();
+    expect(referrals.getByRole("button", { name: "Open rule 202" })).toBeTruthy();
+    expect(within(combined().getByRole("region", { name: "Declines" })).getByText("none")).toBeTruthy();
+    const answersSet = within(combined().getByRole("region", { name: "Answers set" }));
+    expect(answersSet.getByText(SET_VALUE)).toBeTruthy();
+    expect(answersSet.getByText("May be replaced by rule 204 (not evaluated).")).toBeTruthy();
+    const added = within(combined().getByRole("region", { name: "Endorsements added" }));
+    expect(added.getByText("SYN2B")).toBeTruthy();
+    expect(added.getByRole("button", { name: "Open rule 205" })).toBeTruthy();
+    const emails = within(combined().getByRole("region", { name: "Emails" }));
+    expect(emails.getByText("May not send")).toBeTruthy();
+    expect(emails.getByText(/Rule 202 of this test refers the case\./)).toBeTruthy();
+  });
+
+  it("adds one line made by code to the conversation, with counts only", async () => {
+    await readCaseForRun();
+    runTest();
+    const line = conversation().getByText(
+      "This is my reading of the rules, not a platform run. 6 rules apply: 4 would fire, 1 would not fire, and 1 is not evaluated.",
+    );
+    expect(line).toBeTruthy();
+    const text = screen.getByRole("log", { name: "Messages" }).textContent ?? "";
+    for (const value of [SET_VALUE, ANSWER_VALUE, REFER_REASON, String(CASE_ID), "SYN2B"]) expect(text).not.toContain(value);
+  });
+
+  it("clears the old result when an input changes", async () => {
+    await readCaseForRun();
+    runTest();
+    expect(proposalPanel().getByRole("region", { name: "Trace" })).toBeTruthy();
+    fireEvent.change(proposalPanel().getByLabelText("Status to test"), { target: { value: "On Cover" } });
+    expect(proposalPanel().queryByRole("region", { name: "Trace" })).toBeNull();
+    expect(proposalPanel().queryByRole("region", { name: "Combined result" })).toBeNull();
+  });
+
+  it("opens the rule on the Rules tab from a rule id in the trace", async () => {
+    await readCaseForRun();
+    runTest();
+    fireEvent.click(traceRow(203).getByRole("button", { name: "Open rule 203" }));
+    expect(proposalPanel().getByRole("tab", { name: "Rules" }).getAttribute("aria-selected")).toBe("true");
+    await waitFor(() => expect(proposalPanel().getByRole("listitem", { name: "Rule 203" }).getAttribute("aria-current")).toBe("true"));
+  });
+
+  it("refuses a run with no insurer and points to the insurer control", async () => {
+    const rules = [...runRules(), rule(207, { insurerId: MUTUAL, conditions: [alwaysRun()] })];
+    await readCaseForRun(
+      runRoutes({ [`${DEV}/rules/`]: () => json(200, rules), [`${DEV}${CASE_PATH}/matrix`]: () => json(200, matrix([MUTUAL, RE])) }),
+    );
+    runTest();
+    const refusal = within(proposalPanel().getByRole("alert"));
+    expect(refusal.getByText(NO_INSURER_REASON)).toBeTruthy();
+    fireEvent.click(refusal.getByRole("button", { name: "Choose the insurer" }));
+    expect(document.activeElement).toBe(proposalPanel().getByLabelText("Insurer"));
+    expect(proposalPanel().queryByRole("region", { name: "Trace" })).toBeNull();
+  });
+
+  it("shows that the run stopped at a question, and which rule", async () => {
+    const rules = [
+      ...runRules().slice(0, 2),
+      rule(210, { priority: 3, conditions: [rawCondition("Formula", { FormulaOne: '[Agent.Group] = "A"' }, "true")] }),
+    ];
+    await readCaseForRun(runRoutes({ [`${DEV}/rules/`]: () => json(200, rules) }));
+    runTest();
+    expect(proposalPanel().getByText(/The run stopped at rule 210\./)).toBeTruthy();
+    expect(traceRow(210).getByText("Needs an answer")).toBeTruthy();
+    expect(proposalPanel().queryByRole("region", { name: "Combined result" })).toBeNull();    // The counts of the conversation line add up to the rules that apply.
+    expect(
+      conversation().getByText(
+        "This is my reading of the rules, not a platform run. 3 rules apply: 2 would fire, 0 would not fire, 0 are not evaluated, and 1 needs an answer.",
+      ),
+    ).toBeTruthy();
+  });
+
+  it("shows the case value that each condition read in the trace, and keeps it out of storage and the conversation", async () => {
+    await readCaseForRun();
+    runTest();
+    const row = trace().getByRole("listitem", { name: "Rule 203" });
+    expect(row.textContent).toContain(`The answer to “Shop type” is ${SET_VALUE}, which is not Synthetic florist.`);
+    expect(traceRow(202).getByText(SET_VALUE)).toBeTruthy();
+    for (const [key] of setItem.mock.calls) expect(key).toBe(PANEL_SIZES_KEY);
+    expect(storedValues().join("\n")).not.toContain(SET_VALUE);
+    expect(screen.getByRole("log", { name: "Messages" }).textContent).not.toContain(SET_VALUE);
+  });
+
+  it("shows the first 8 rows of the trace, and starts again at 8 rows after a filter change or a new run", async () => {
+    const many = Array.from({ length: 10 }, (_, index) => rule(301 + index, { priority: index + 1, conditions: [alwaysRun()] }));
+    await readCaseForRun(runRoutes({ [`${DEV}/rules/`]: () => json(200, many) }));
+    runTest();
+    expect(trace().getAllByRole("listitem")).toHaveLength(8);
+    fireEvent.click(trace().getByRole("button", { name: "2 more rules: 2 fired, 0 did not fire, 0 not evaluated" }));
+    expect(trace().getAllByRole("listitem")).toHaveLength(10);
+    fireEvent.click(trace().getByRole("button", { name: "Fired, 10" }));
+    expect(trace().getAllByRole("listitem")).toHaveLength(10);
+    fireEvent.click(trace().getByRole("button", { name: "All, 10 rules" }));
+    expect(trace().getAllByRole("listitem")).toHaveLength(8);
+    fireEvent.click(trace().getByRole("button", { name: /^2 more rules/ }));
+    expect(trace().getAllByRole("listitem")).toHaveLength(10);
+    runTest();
+    expect(trace().getAllByRole("listitem")).toHaveLength(8);
+  });
+
+  it("hides the coverage bar from assistive technology, because the coverage line says the same", async () => {
+    await readCaseForRun();
+    runTest();
+    expect(proposalPanel().queryByRole("img", { name: /Coverage/ })).toBeNull();
+    expect(proposalPanel().getByText("Coverage: 5 of 6 rules evaluated. 1 not evaluated.")).toBeTruthy();
+  });
+
+  it("keeps the result out of browser storage", async () => {
+    await readCaseForRun();
+    runTest();
+    await proposalPanel().findByRole("region", { name: "Trace" });
+    for (const [key] of setItem.mock.calls) expect(key).toBe(PANEL_SIZES_KEY);
+    const stored = storedValues().join("\n");
+    for (const value of [SET_VALUE, ANSWER_VALUE, REFER_REASON, "SYN2B", String(CASE_ID)]) expect(stored).not.toContain(value);
+  });
+});
+
+// Task 16. A question from the run, the answer, and the include controls of artboards R05 and R07.
+const AGENT_VALUE = "Synthetic agent group 7";
+
+function questionRules(): unknown[] {
+  return [
+    ...runRules().slice(0, 2),
+    rule(210, {
+      priority: 3,
+      conditions: [rawCondition("Formula", { FormulaOne: `[Agent.Group] = "${AGENT_VALUE}"` }, "true")],
+      actions: [rawAction("Decline", { Reason: DECLINE_REASON })],
+    }),
+    rule(211, { priority: 4, conditions: [alwaysRun()] }),
+  ];
+}
+
+function questionCard(n: number) {
+  return within(proposalPanel().getByRole("group", { name: `Assist asks, question ${n}` }));
+}
+
+function answerQuestion(n: number, value: string) {
+  fireEvent.change(questionCard(n).getByLabelText("Value of Agent.Group"), { target: { value } });
+  fireEvent.click(questionCard(n).getByRole("button", { name: "Use this answer" }));
+}
+
+function includeGroup() {
+  return within(proposalPanel().getByRole("group", { name: "Also include" }));
+}
+
+function chooseRule(text: string) {
+  fireEvent.click(includeGroup().getByRole("switch", { name: "One rule you choose" }));
+  fireEvent.change(includeGroup().getByLabelText("Rule id to include"), { target: { value: text } });
+  fireEvent.click(includeGroup().getByRole("button", { name: "Include the rule" }));
+}
+
+// Rule 250 is switched off and runs between rule 301 and rule 302 by its priority. Rule 251 is also switched off.
+function offRules(): unknown[] {
+  return [
+    rule(301, { priority: 10, conditions: [alwaysRun()] }),
+    rule(250, { priority: 15, enabled: false, conditions: [alwaysRun()], actions: [rawAction("Decline", { Reason: DECLINE_REASON })] }),
+    rule(302, { priority: 20, conditions: [alwaysRun()] }),
+    rule(251, { priority: 30, enabled: false, conditions: [alwaysRun()] }),
+  ];
+}
+
+function traceIds(): (string | null)[] {
+  return trace()
+    .getAllByRole("listitem")
+    .map((row) => row.getAttribute("aria-label"));
+}
+
+describe("a question from the run", () => {
+  it("asks with the question card when an Agent condition stops the run, and completes the run with the answer", async () => {
+    await readCaseForRun(runRoutes({ [`${DEV}/rules/`]: () => json(200, questionRules()) }));
+    runTest();
+    expect(proposalPanel().getByText("1 open. One answer applies to the whole test.")).toBeTruthy();
+    expect(questionCard(1).getByText(/The run stopped at rule 210\./)).toBeTruthy();
+    expect(proposalPanel().queryByText(/Assist does not ask for this answer yet/)).toBeNull();
+    expect(proposalPanel().queryByRole("region", { name: "Combined result" })).toBeNull();
+
+    answerQuestion(1, AGENT_VALUE);
+    // The answer runs the test again at once. The run completes.
+    expect(proposalPanel().queryByRole("group", { name: "Assist asks, question 1" })).toBeNull();
+    expect(proposalPanel().getByText("Coverage: 4 of 4 rules evaluated. 0 not evaluated.")).toBeTruthy();
+    expect(traceRow(210).getByText("Fired")).toBeTruthy();
+    expect(traceRow(211).getByText("Fired")).toBeTruthy();
+    expect(within(combined().getByRole("region", { name: "Declines" })).getByText(DECLINE_REASON)).toBeTruthy();
+    const answered = within(proposalPanel().getByRole("group", { name: "Your answers" }));
+    expect(answered.getByText("Your answer to question 1, used for the whole test:")).toBeTruthy();
+    expect(answered.getByText(AGENT_VALUE)).toBeTruthy();
+  });
+
+  it("keeps the answer out of the conversation line and out of browser storage", async () => {
+    await readCaseForRun(runRoutes({ [`${DEV}/rules/`]: () => json(200, questionRules()) }));
+    runTest();
+    answerQuestion(1, AGENT_VALUE);
+    expect(
+      conversation().getByText("This is my reading of the rules, not a platform run. 4 rules apply: 4 would fire, 0 would not fire, and 0 are not evaluated."),
+    ).toBeTruthy();
+    expect(screen.getByRole("log", { name: "Messages" }).textContent).not.toContain(AGENT_VALUE);
+    for (const [key] of setItem.mock.calls) expect(key).toBe(PANEL_SIZES_KEY);
+    expect(storedValues().join("\n")).not.toContain(AGENT_VALUE);
+  });
+
+  it("runs the test again from the case with Change answer, with no working state of the earlier run", async () => {
+    await readCaseForRun(runRoutes({ [`${DEV}/rules/`]: () => json(200, questionRules()) }));
+    runTest();
+    answerQuestion(1, AGENT_VALUE);
+    expect(traceRow(210).getByText("Fired")).toBeTruthy();
+
+    fireEvent.click(proposalPanel().getByRole("button", { name: "Change answer to question 1" }));
+    // The old result is gone. The run stops at the question again.
+    expect(traceRow(210).getByText("Needs an answer")).toBeTruthy();
+    expect(proposalPanel().queryByRole("region", { name: "Combined result" })).toBeNull();
+
+    answerQuestion(1, "Synthetic other group");
+    expect(traceRow(210).getByText("Did not fire")).toBeTruthy();
+    expect(within(combined().getByRole("region", { name: "Declines" })).getByText("none")).toBeTruthy();
+    // Rule 202 reads the answer that rule 201 set in this run only, not in the earlier runs.
+    expect(traceRow(202).getByText("rule 201", { exact: false }).textContent).toContain("which rule 201 set in this run");
+    expect(traceRow(202).queryByText(/rule 201, rule 201/)).toBeNull();
+    expect(proposalPanel().queryByText(AGENT_VALUE)).toBeNull();
+  });
+
+  it("moves focus to the answers after an answer, and to the reopened input, with the old value, after Change answer", async () => {
+    await readCaseForRun(runRoutes({ [`${DEV}/rules/`]: () => json(200, questionRules()) }));
+    runTest();
+    answerQuestion(1, AGENT_VALUE);
+    await waitFor(() => expect(document.activeElement).toBe(proposalPanel().getByRole("group", { name: "Your answers" })));
+    fireEvent.click(proposalPanel().getByRole("button", { name: "Change answer to question 1" }));
+    const input = questionCard(1).getByLabelText("Value of Agent.Group") as HTMLInputElement;
+    await waitFor(() => expect(document.activeElement).toBe(input));
+    expect(input.value).toBe(AGENT_VALUE);
+  });
+
+  it("keeps the number of each question in the order it was first asked", async () => {
+    const rules = [
+      ...questionRules(),
+      rule(212, { priority: 5, conditions: [rawCondition("Formula", { FormulaOne: '[Agent.Team] = "Synthetic team"' }, "true")] }),
+    ];
+    await readCaseForRun(runRoutes({ [`${DEV}/rules/`]: () => json(200, rules) }));
+    runTest();
+    expect(proposalPanel().getByRole("heading", { name: /Questions from the run/ })).toBeTruthy();
+    answerQuestion(1, AGENT_VALUE);
+    fireEvent.change(questionCard(2).getByLabelText("Value of Agent.Team"), { target: { value: "Synthetic team" } });
+    fireEvent.click(questionCard(2).getByRole("button", { name: "Use this answer" }));
+    expect(traceRow(212).getByText("Fired")).toBeTruthy();
+    fireEvent.click(proposalPanel().getByRole("button", { name: "Change answer to question 1" }));
+    expect(questionCard(1).getByLabelText("Value of Agent.Group")).toBeTruthy();
+    const answered = within(proposalPanel().getByRole("group", { name: "Your answers" }));
+    expect(answered.getByText("Your answer to question 2, used for the whole test:")).toBeTruthy();
+    expect(answered.queryByText("Your answer to question 1, used for the whole test:")).toBeNull();
+  });
+
+  it("does not use an empty answer", async () => {
+    await readCaseForRun(runRoutes({ [`${DEV}/rules/`]: () => json(200, questionRules()) }));
+    runTest();
+    fireEvent.change(questionCard(1).getByLabelText("Value of Agent.Group"), { target: { value: "  " } });
+    expect((questionCard(1).getByRole("button", { name: "Use this answer" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+});
+
+describe("include switched-off rules in the test", () => {
+  it("runs one switched-off rule that the person chooses at its own run position, marked Included by you", async () => {
+    await readCaseForRun(runRoutes({ [`${DEV}/rules/`]: () => json(200, offRules()) }));
+    runTest();
+    expect(traceIds()).toEqual(["Rule 301", "Rule 302"]);
+
+    chooseRule("250");
+    // A change of an include choice clears the old result.
+    expect(proposalPanel().queryByRole("region", { name: "Trace" })).toBeNull();
+    expect(includeGroup().getByText("250")).toBeTruthy();
+    expect(includeGroup().getByRole("button", { name: "Change rule" })).toBeTruthy();
+
+    runTest();
+    expect(traceIds()).toEqual(["Rule 301", "Rule 250", "Rule 302"]);
+    expect(traceRow(250).getByText("Included by you")).toBeTruthy();
+    expect(traceRow(250).getByText("Included by you. This rule is switched off on the scheme.")).toBeTruthy();
+    expect(traceRow(250).getByText("Runs at position 2 by its priority 15, between rule 301 and rule 302.")).toBeTruthy();
+    expect(traceRow(301).queryByText("Included by you")).toBeNull();
+    expect(proposalPanel().getByText("2 rules that are on, plus 1 switched-off rule that you included.")).toBeTruthy();
+    fireEvent.click(trace().getByRole("button", { name: "Included by you, 1" }));
+    expect(traceIds()).toEqual(["Rule 250"]);
+  });
+
+  it("runs every switched-off rule at the status with the switch", async () => {
+    await readCaseForRun(runRoutes({ [`${DEV}/rules/`]: () => json(200, offRules()) }));
+    fireEvent.click(includeGroup().getByRole("switch", { name: "Switched-off rules at this status" }));
+    expect(includeGroup().getByRole("switch", { name: "Switched-off rules at this status" }).getAttribute("aria-checked")).toBe("true");
+    // A click on the visible text also toggles the switch.
+    fireEvent.click(includeGroup().getByText("Switched-off rules at this status"));
+    expect(includeGroup().getByRole("switch", { name: "Switched-off rules at this status" }).getAttribute("aria-checked")).toBe("false");
+    fireEvent.click(includeGroup().getByText("Switched-off rules at this status"));
+    runTest();
+    expect(traceIds()).toEqual(["Rule 301", "Rule 250", "Rule 302", "Rule 251"]);
+    expect(proposalPanel().getByText("2 rules that are on, plus 2 switched-off rules that you included.")).toBeTruthy();
+  });
+
+  it("shows why a chosen rule is not in the test, next to the include control", async () => {
+    await readCaseForRun(runRoutes({ [`${DEV}/rules/`]: () => json(200, [...offRules(), rule(260, { enabled: false, caseRecordStatus: "Pending" })]) }));
+    chooseRule("999");
+    runTest();
+    expect(includeGroup().getByText("Rule 999 is not in this test. No rule of the scheme has the id 999.")).toBeTruthy();
+    fireEvent.click(includeGroup().getByRole("button", { name: "Change rule" }));
+    fireEvent.change(includeGroup().getByLabelText("Rule id to include"), { target: { value: "260" } });
+    fireEvent.click(includeGroup().getByRole("button", { name: "Include the rule" }));
+    runTest();
+    expect(includeGroup().getByText(/^Rule 260 is not in this test\. The rule is at the status Pending/)).toBeTruthy();
+  });
+
+  it("says that a chosen rule that is switched on runs without an include", async () => {
+    await readCaseForRun(runRoutes({ [`${DEV}/rules/`]: () => json(200, offRules()) }));
+    chooseRule("301");
+    expect(includeGroup().getByText("Rule 301 is switched on. It is in the test without an include.")).toBeTruthy();
+  });
+
+  it("refuses a rule id that is not a whole number", async () => {
+    await readCaseForRun(runRoutes({ [`${DEV}/rules/`]: () => json(200, offRules()) }));
+    chooseRule("abc");
+    expect(includeGroup().getByText("Enter the rule id as a whole number.")).toBeTruthy();
+    expect(includeGroup().queryByRole("button", { name: "Change rule" })).toBeNull();
+  });
+
+  it("stops including the chosen rule when the person turns the switch off", async () => {
+    await readCaseForRun(runRoutes({ [`${DEV}/rules/`]: () => json(200, offRules()) }));
+    chooseRule("250");
+    fireEvent.click(includeGroup().getByRole("switch", { name: "One rule you choose" }));
+    runTest();
+    expect(traceIds()).toEqual(["Rule 301", "Rule 302"]);
+  });
+});
+
+describe("the Debug view of the rules", () => {
+  it("lists READINGS", async () => {
+    await start(
+      routes({ [SESSION_URL]: () => json(200, { environment: "dev", accessGroup: "AdmSuperUsers", userId: 42 }) }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Debug" }));
+    await openScheme();
+    fireEvent.click(contextPanel().getByRole("button", { name: "Rules" }));
+    await proposalPanel().findByRole("heading", { name: `Rules of ${SCHEME_NAME}: no proposal open` });
+    const readings = within(proposalPanel().getByRole("table", { name: "Readings" }));
+    for (const reading of READINGS) expect(readings.getByText(reading.id)).toBeTruthy();
   });
 });

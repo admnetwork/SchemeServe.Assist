@@ -6,9 +6,12 @@ import type { IsCurrent } from "../../client/library";
 import { getScheme } from "../../client/schemes";
 import { StaleSessionError, type Session, type SessionIdentity } from "../../client/session";
 import type { Source } from "../../domain/proposal";
-import { caseRiskGroupIds, matrixInsurerIds, type CaseRead } from "../../domain/rule-test/case";
+import { caseRiskGroupIds, matrixInsurerIds, recordText, type CaseRead } from "../../domain/rule-test/case";
+import type { AgentAnswers } from "../../domain/formula/evaluate";
+import { runRuleTest, type RuleTestResult } from "../../domain/rule-test/run";
 import { failureReason, plural } from "../text";
 import type { OpenSchemeRef } from "../useLoop";
+import type { RulesData } from "./useRules";
 
 // The Load of the rule test: the case record, its answers, its matrix, and its endorsements.
 // Assist first reads the record and checks that the case is on the scheme of the rules. Only then does it read the rest.
@@ -22,8 +25,30 @@ export const RULE_TEST_TEXT = {
   unexpected: "Assist stopped because of an unexpected error.",
 } as const;
 
-// The status and the insurer of the test. The person can change both.
-export type TestChoices = { status: string | null; insurerId: number | null };
+// The inputs of the test that the person chooses. React state only: an Agent answer is never stored.
+export type TestChoices = {
+  status: string | null;
+  insurerId: number | null;
+  // Include every switched-off rule at the status.
+  includeSwitchedOff: boolean;
+  // One switched-off rule that the person chooses, or null.
+  includeRuleId: number | null;
+  // The answers of the person to Agent questions, by field name, in the order of the answers.
+  // One answer applies to the whole test.
+  agentAnswers: AgentAnswers;
+  // The Agent fields in the order that the runs first asked them. The number of a question is its place here.
+  questionOrder: readonly string[];
+  // The old answers of the questions that the person reopened with Change answer. The input starts with this value.
+  reopened: AgentAnswers;
+};
+
+export const NO_CHOICES: Omit<TestChoices, "status" | "insurerId"> = {
+  includeSwitchedOff: false,
+  includeRuleId: null,
+  agentAnswers: new Map(),
+  questionOrder: [],
+  reopened: new Map(),
+};
 
 export type CaseView =
   | { kind: "none" }
@@ -40,6 +65,8 @@ export type CaseView =
       // The named insurers of the matrix, or null when Assist did not read the matrix.
       matrixInsurers: number[] | null;
       choices: TestChoices;
+      // The result of the last run with the current choices, or null. A change of a choice clears it.
+      result: RuleTestResult | null;
     };
 
 type Outcome = Exclude<CaseView, { kind: "none" } | { kind: "invalid" } | { kind: "reading" }> | { kind: "session-ended" } | { kind: "dropped" };
@@ -140,7 +167,8 @@ export async function loadCase(
     source,
     notRead,
     matrixInsurers,
-    choices: { status: record.status, insurerId: defaultInsurer(matrixInsurers) },
+    choices: { ...NO_CHOICES, status: recordText(record, "Status"), insurerId: defaultInsurer(matrixInsurers) },
+    result: null,
   };
 }
 
@@ -206,9 +234,39 @@ export function useRuleTest({ session, fetch, onSessionEnded, scheme }: RuleTest
   const choose = useCallback((choices: Partial<TestChoices>) => {
     setState((old) => {
       if (!old || old.view.kind !== "loaded") return old;
-      return { ...old, view: { ...old.view, choices: { ...old.view.choices, ...choices } } };
+      return { ...old, view: { ...old.view, choices: { ...old.view.choices, ...choices }, result: null } };
     });
   }, []);
 
-  return { view, readCase, choose };
+  // Act: run the test on the loaded case with the current choices and the change, if any. Code only, in the browser.
+  // It sends no call. Each run starts from the case read again, so a run keeps no working state of an earlier run.
+  // It returns the result, or null when no case is loaded or no status is chosen.
+  const run = useCallback(
+    (data: RulesData, change?: Partial<TestChoices>): RuleTestResult | null => {
+      if (!state || !scheme || state.openId !== scheme.openId || state.view.kind !== "loaded") return null;
+      const { read, choices: before } = state.view;
+      const choices = change ? { ...before, ...change } : before;
+      if (choices.status === null) return null;
+      const result = runRuleTest(data.rules, read, {
+        status: choices.status,
+        insurerId: choices.insurerId,
+        insurerName: choices.insurerId === null ? null : (data.insurerNames.get(choices.insurerId) ?? null),
+        now: new Date(),
+        columns: data.columns,
+        agentAnswers: choices.agentAnswers,
+        includeSwitchedOff: choices.includeSwitchedOff,
+        includeRuleIds: choices.includeRuleId === null ? [] : [choices.includeRuleId],
+      });
+      const asked = result.questions.filter((field) => !choices.questionOrder.includes(field));
+      const after = asked.length > 0 ? { ...choices, questionOrder: [...choices.questionOrder, ...asked] } : choices;
+      const openId = state.openId;
+      // The result belongs to this case and these choices only.
+      const same = (view: CaseView) => view.kind === "loaded" && view.read === read && view.choices === before;
+      setState((old) => (old && old.openId === openId && same(old.view) ? { ...old, view: { ...old.view, choices: after, result } as CaseView } : old));
+      return result;
+    },
+    [state, scheme],
+  );
+
+  return { view, readCase, choose, run };
 }

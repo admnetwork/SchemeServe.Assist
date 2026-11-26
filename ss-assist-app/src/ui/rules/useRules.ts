@@ -21,6 +21,7 @@ import type { DocumentTemplateItem, LibraryEndorsement } from "../../domain/rule
 import { parseRules, type RuleProblem } from "../../domain/rules/parse";
 import { questionTextIndex } from "../../domain/rules/question-text";
 import type { QuestionTexts } from "../../domain/rules/words";
+import { columnsOf, type RuleTestInputs } from "../../domain/rule-test/run";
 import { plainText } from "../plain-text";
 import type { Rule } from "../../domain/rules/types";
 import { failureReason, plural } from "../text";
@@ -70,6 +71,9 @@ export type RulesData = {
   // Empty when Assist did not read the set. The words then use the form names.
   questionTexts: QuestionTexts;
   checkSources: RuleCheckSources;
+  // The child form names of each table or multi-page question of the Published set, for the rule test.
+  // Undefined when Assist did not read the set. Scheme configuration only, in React state.
+  columns?: RuleTestInputs["columns"];
   sources: Source[];
   notRead: string[];
 };
@@ -135,12 +139,12 @@ function publishedNotRead(reason: string): string {
 }
 
 type PublishedRead =
-  | { kind: "read"; source: Source; texts: QuestionTexts; nameIndex: NameIndex }
+  | { kind: "read"; source: Source; texts: QuestionTexts; nameIndex: NameIndex; columns: RuleTestInputs["columns"] }
   | { kind: "not-read"; text: string }
   | { kind: "session-ended" };
 
 // The Published question set, for the question text of the rule words. Cases run on the published set.
-// The set stays in this function. Only the question texts by form name leave it, in React state.
+// The set stays in this function. Only the question texts and the column names by form name leave it, in React state.
 async function readPublishedSet(api: ApiClient, identity: SessionIdentity, schemeId: number): Promise<PublishedRead> {
   const result = await getQuestionSet(api, schemeId, "published");
   if (!result.ok) {
@@ -155,6 +159,7 @@ async function readPublishedSet(api: ApiClient, identity: SessionIdentity, schem
     kind: "read",
     texts: questionTextIndex(parsed.set, plainText),
     nameIndex: buildNameIndex(parsed.set),
+    columns: columnsOf(parsed.set),
     source: {
       id: PUBLISHED_SET_SOURCE_ID,
       name: "Question set, published",
@@ -307,7 +312,9 @@ export async function loadRules(
   if (!isCurrent()) return { kind: "dropped" };
   let questionTexts: QuestionTexts = new Map();
   let nameIndex: NameIndex | null = null;
+  let columns: RuleTestInputs["columns"];
   if (published.kind === "read") {
+    columns = published.columns;
     sources.push(published.source);
     questionTexts = published.texts;
     nameIndex = published.nameIndex;
@@ -337,7 +344,7 @@ export async function loadRules(
 
   return {
     kind: "loaded",
-    data: { scheme, total: list.length, rules: parsed.rules, problems: parsed.problems, insurerNames, questionTexts, checkSources, sources, notRead },
+    data: { scheme, total: list.length, rules: parsed.rules, problems: parsed.problems, insurerNames, questionTexts, checkSources, columns, sources, notRead },
   };
 }
 

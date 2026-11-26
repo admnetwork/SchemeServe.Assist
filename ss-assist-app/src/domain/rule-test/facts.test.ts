@@ -9,12 +9,17 @@ function read(fields: Partial<CaseRead> = {}): CaseRead {
     record: {
       caseRecordId: 1,
       schemeId: 55,
-      status: "On Cover",
-      type: "First Premium",
-      inceptionDate: "2026-01-01T00:00:00",
-      expiryDate: "2026-12-31T00:00:00",
       riskGroupIds: [1721],
-      referred: false,
+      values: {
+        CaseRecordId: 1,
+        SchemeId: 55,
+        Status: "On Cover",
+        Type: "First Premium",
+        InceptionDate: "2026-01-01T00:00:00",
+        ExpiryDate: "2026-12-31T00:00:00",
+        Referred: false,
+        TotalPremium: 1250.5,
+      },
     },
     answers: [
       { questionName: "ShopType", value: "Bakery" },
@@ -170,6 +175,14 @@ describe("caseFacts", () => {
     expect(facts.now()).toEqual(NOW);
   });
 
+  it("gives each other field of the case record from the case read, and missing when the record does not hold it", () => {
+    const facts = caseFacts(read(), inputs());
+    expect(facts.record("TotalPremium")).toEqual({ kind: "known", value: 1250.5 });
+    expect(facts.record("Referred")).toEqual({ kind: "known", value: false });
+    expect(facts.record("CaseRecordId")).toEqual({ kind: "known", value: 1 });
+    expect(facts.record("RenewalDueDate")).toEqual({ kind: "missing" });
+  });
+
   it("gives the test insurer's name for a risk group on the case only", () => {
     expect(caseFacts(read(), inputs()).riskGroupInsurerName(1721)).toEqual({ kind: "known", value: "Synthetic Re" });
     expect(caseFacts(read(), inputs()).riskGroupInsurerName(9999)).toEqual({ kind: "missing" });
@@ -199,5 +212,111 @@ describe("caseFacts", () => {
     expect(source.answers[0]).toEqual({ questionName: "ShopType", value: "Bakery" });
     // A second facts object starts from the case again.
     expect(caseFacts(source, inputs()).answer("ShopType")).toEqual({ kind: "known", value: "Bakery" });
+  });
+
+  it("adds and removes an endorsement in the working state, and records the rule", () => {
+    const facts = caseFacts(read(), inputs());
+    facts.includeEndorsement("090A", 48300);
+    facts.removeEndorsement("084A", 48301);
+    expect(facts.hasEndorsement("090A")).toEqual({ kind: "known", value: true });
+    expect(facts.hasEndorsement("084A")).toEqual({ kind: "known", value: false });
+    expect(facts.endorsementChangedBy("090A")).toEqual([48300]);
+    expect(facts.endorsementChangedBy("084A")).toEqual([48301]);
+    expect(facts.endorsementChangedBy("061A")).toEqual([]);
+    // The last change wins.
+    facts.includeEndorsement("084A", 48302);
+    expect(facts.hasEndorsement("084A")).toEqual({ kind: "known", value: true });
+  });
+
+  it("applies the two readings of case to an endorsement change", () => {
+    const facts = caseFacts(read(), inputs());
+    // abc1 is on the case. A remove of ABC1 removes it only when case is ignored.
+    facts.removeEndorsement("ABC1", 48303);
+    expect(facts.hasEndorsement("abc1")).toEqual({ kind: "conflict" });
+    expect(facts.hasEndorsement("ABC1")).toEqual({ kind: "known", value: false });
+  });
+
+  it("knows an added endorsement when Assist did not read the endorsements of the case", () => {
+    const facts = caseFacts(read({ endorsements: null }), inputs());
+    facts.includeEndorsement("090A", 48300);
+    expect(facts.hasEndorsement("090A")).toEqual({ kind: "known", value: true });
+    expect(facts.hasEndorsement("084A")).toEqual({ kind: "not-read" });
+  });
+
+  it("makes an answer and an endorsement unknown with a reason, until a rule sets them again", () => {
+    const facts = caseFacts(read(), inputs());
+    facts.setAnswerUnknown("ShopType", "Rule 48304 may set ShopType.");
+    facts.setEndorsementUnknown("084A", "Rule 48304 may remove 084A.");
+    expect(facts.answer("ShopType")).toEqual({ kind: "not-read", reason: "Rule 48304 may set ShopType." });
+    expect(facts.hasEndorsement("084A")).toEqual({ kind: "not-read", reason: "Rule 48304 may remove 084A." });
+    expect(facts.hasEndorsement("084a")).toEqual({ kind: "not-read", reason: "Rule 48304 may remove 084A." });
+    facts.setAnswer("ShopType", "Butcher", 48305);
+    facts.includeEndorsement("084A", 48305);
+    expect(facts.answer("ShopType")).toEqual({ kind: "known", value: "Butcher" });
+    expect(facts.hasEndorsement("084A")).toEqual({ kind: "known", value: true });
+  });
+
+  it("gives an unknown row count when a rule may set the count answer", () => {
+    const facts = caseFacts(read(), inputs());
+    facts.setAnswerUnknown("Stock_RowCount", "Rule 48306 may set Stock_RowCount.");
+    expect(facts.rowCount("Stock")).toEqual({ kind: "not-read", reason: "Rule 48306 may set Stock_RowCount." });
+  });
+
+  it("does not read an unknown <Parent>_DeletedRowCount as 0", () => {
+    const facts = caseFacts(read(), inputs());
+    // The case holds Stock_Extra_RowCount and no Stock_Extra_DeletedRowCount.
+    expect(facts.rowIndexes("Stock_Extra")).toEqual({ kind: "known", value: [0] });
+    facts.setAnswerUnknown("Stock_Extra_DeletedRowCount", "Rule 48307 may set Stock_Extra_DeletedRowCount.");
+    expect(facts.rowIndexes("Stock_Extra")).toEqual({ kind: "not-read", reason: "Rule 48307 may set Stock_Extra_DeletedRowCount." });
+  });
+
+  it("makes the matrix values of one question unknown, with the reason and the rule", () => {
+    const facts = caseFacts(read(), inputs());
+    facts.setMatrixUnknown("BuildingSI", "Rule 48308 may change BuildingSI.", 48308);
+    facts.setMatrixUnknown("Stock", "Rule 48309 may change Stock.", 48309);
+    expect(facts.matrixValue("BuildingSI", "cover")).toEqual({ kind: "not-read", reason: "Rule 48308 may change BuildingSI." });
+    expect(facts.matrixValue("BuildingSI", "rate")).toEqual({ kind: "not-read", reason: "Rule 48308 may change BuildingSI." });
+    expect(facts.matrixRowValue("Stock_Value", 0, "cover")).toEqual({ kind: "not-read", reason: "Rule 48309 may change Stock." });
+    expect(facts.matrixValue("Split", "cover").kind).not.toBe("not-read");
+    expect(facts.matrixChangedBy("BuildingSI", "cover")).toEqual([48308]);
+    expect(facts.matrixChangedBy("Stock_Value", "cover")).toEqual([48309]);
+    expect(facts.matrixChangedBy("Split", "cover")).toEqual([]);
+  });
+
+  it("makes every later result value unknown after an action that can change the totals", () => {
+    const facts = caseFacts(read(), inputs());
+    facts.setResultsUnknown("Rule 48310 may change the totals.", 48310);
+    expect(facts.matrixValue("BuildingSI", "result")).toEqual({ kind: "not-read", reason: "Rule 48310 may change the totals." });
+    expect(facts.matrixRowValue("Stock_Value", 0, "result")).toEqual({ kind: "not-read", reason: "Rule 48310 may change the totals." });
+    expect(facts.matrixValue("BuildingSI", "cover")).toEqual({ kind: "known", value: 10000 });
+    expect(facts.matrixChangedBy("BuildingSI", "result")).toEqual([48310]);
+    expect(facts.matrixChangedBy("BuildingSI", "cover")).toEqual([]);
+  });
+
+  it("tells an observer each fact name that it reads", () => {
+    const answers: string[] = [];
+    const endorsements: string[] = [];
+    const matrix: string[] = [];
+    const facts = caseFacts(read(), inputs(), {
+      answer: (name) => answers.push(name),
+      endorsement: (identifier) => endorsements.push(identifier),
+      matrix: (name, field) => matrix.push(`${name}|${field}`),
+    });
+    facts.rowCount("Stock");
+    expect(answers).toEqual(["Stock_RowCount"]);
+    answers.length = 0;
+    facts.rowIndexes("Stock");
+    expect(answers).toEqual([
+      "Stock_RowCount",
+      "Stock_DeletedRowCount",
+      "Stock_DeletedTableRow_Row#0",
+      "Stock_DeletedTableRow_Row#1",
+      "Stock_DeletedTableRow_Row#2",
+    ]);
+    facts.hasEndorsement("084A");
+    facts.matrixValue("BuildingSI", "cover");
+    facts.matrixRowValue("Stock_Value", 0, "rate");
+    expect(endorsements).toEqual(["084A"]);
+    expect(matrix).toEqual(["BuildingSI|cover", "Stock_Value|rate"]);
   });
 });

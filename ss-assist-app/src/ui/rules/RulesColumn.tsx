@@ -3,6 +3,8 @@ import { runRuleChecks, warningCount, warningsByRule, warningsOnRules } from "..
 import { formulaCount } from "../../domain/rules/formula-words";
 import { DEFAULT_RULES_VIEW_STATE, revealRule, type RulesViewState } from "../../domain/rules/filter";
 import { summarizeRules } from "../../domain/rules/summary";
+import { READINGS } from "../../domain/rules/readings";
+import { useDebug } from "../debug";
 import { LoopStrip, type Stage } from "../Proposal";
 import { plural } from "../text";
 import { RuleMarksProvider, warningsLabel } from "./rule-marks";
@@ -57,9 +59,46 @@ function RulesTab({
   );
 }
 
+// The Debug view: each reading of the rules that the view and the rule test use, with its basis and its source.
+function ReadingsTable() {
+  const titleId = useId();
+  return (
+    <section className="rules-readings" aria-labelledby={titleId}>
+      <h2 id={titleId} className="rules-readings__title">
+        Readings, {READINGS.length}
+      </h2>
+      <table className="rules-readings__table" aria-label="Readings">
+        <thead>
+          <tr>
+            <th scope="col">Id</th>
+            <th scope="col">Topic</th>
+            <th scope="col">Reading</th>
+            <th scope="col">Basis</th>
+            <th scope="col">Source</th>
+          </tr>
+        </thead>
+        <tbody>
+          {READINGS.map((reading) => (
+            <tr key={reading.id}>
+              <td>
+                <code>{reading.id}</code>
+              </td>
+              <td>{reading.topic}</td>
+              <td>{reading.reading}</td>
+              <td>{reading.basis}</td>
+              <td>{reading.source}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </section>
+  );
+}
+
 // test is the content of the Test on a case tab. LoopWorkspace gives it, because the case also shows in the subject bar.
 export function RulesColumn({ data, test }: { data: RulesData; test?: ReactNode }) {
   const [tab, setTab] = useState<TabId>("rules");
+  const { debug } = useDebug();
   // One plain object for the search, the grouping, the filters, and the raw form. React state only.
   const [view, setView] = useState<RulesViewState>(DEFAULT_RULES_VIEW_STATE);
   const baseId = useId();
@@ -77,23 +116,26 @@ export function RulesColumn({ data, test }: { data: RulesData; test?: ReactNode 
     focusPending.current = null;
     return true;
   }, []);
+  // A rule id in a finding or in the trace opens the Rules tab, selects the row, and opens the rule in place.
+  // When the search, a filter, or the Show control hides the rule, the view changes only that part, so the rule shows.
+  const openRule = useCallback(
+    (ruleId: number) => {
+      const rule = data.rules.find((item) => item.ruleId === ruleId);
+      if (rule) setView((state) => revealRule(state, rule, ruleMatchesSearch(rule, state.text, data)));
+      focusPending.current = ruleId;
+      setSelectedRuleId(ruleId);
+      setTab("rules");
+    },
+    [data],
+  );
   const marks = useMemo(
-    () => ({ warnings: warningsByRule(results), findings: warningsOnRules(results), selectedRuleId, takeFocus }),
-    [results, selectedRuleId, takeFocus],
+    () => ({ warnings: warningsByRule(results), findings: warningsOnRules(results), selectedRuleId, takeFocus, openRule }),
+    [results, selectedRuleId, takeFocus, openRule],
   );
   // A change on a control ends the selection, as a tab click does.
   const changeView = (state: RulesViewState) => {
     setSelectedRuleId(null);
     setView(state);
-  };
-  // A rule id in a finding opens the Rules tab, selects the row, and opens the rule in place.
-  // When the search, a filter, or the Show control hides the rule, the view changes only that part, so the rule shows.
-  const openRule = (ruleId: number) => {
-    const rule = data.rules.find((item) => item.ruleId === ruleId);
-    if (rule) setView((state) => revealRule(state, rule, ruleMatchesSearch(rule, state.text, data)));
-    focusPending.current = ruleId;
-    setSelectedRuleId(ruleId);
-    setTab("rules");
   };
   const stages: Stage[] = [
     { name: "Load", status: `${plural(data.sources.length, "source", "sources")} read`, done: true, current: false },
@@ -136,6 +178,7 @@ export function RulesColumn({ data, test }: { data: RulesData; test?: ReactNode 
           {tab === "test" && test}
         </RuleMarksProvider>
       </div>
+      {debug && <ReadingsTable />}
     </article>
   );
 }

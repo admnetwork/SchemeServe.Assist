@@ -609,9 +609,9 @@ describe("the words and the rule open in place", () => {
     await openScheme();
     await openRules();
     fireEvent.click(status("Quotation").getByRole("button", { name: "2 more rules in this group" }));
-    expect(row(108).getByText("Refers when the record type is First Premium or the answer to “Shop type” is Bakery")).toBeTruthy();
+    expect(row(108).getByText("Refers when the record's type is First Premium or the answer to “Shop type” is Bakery")).toBeTruthy();
     const c1 = within(openRule(108).getByRole("listitem", { name: "Condition C1" }));
-    expect(c1.getByText("The record type is First Premium or the answer to “Shop type” is Bakery")).toBeTruthy();
+    expect(c1.getByText("The record's type is First Premium or the answer to “Shop type” is Bakery")).toBeTruthy();
     expect(c1.getByLabelText("Raw form").textContent).toBe(`Formula   ${READABLE_FORMULA}   Equal_To   true`);
   });
 
@@ -765,6 +765,13 @@ describe("the Update rules starting point", () => {
       "Update rules",
     ]);
     expect(card("Update rules").textContent).not.toContain("Comes in a later slice");
+  });
+
+  it("says what the rules view does and what it reads", async () => {
+    await start();
+    const text = card("Update rules").textContent;
+    expect(text).toContain("See every rule of a scheme in run order, its warnings, and test the rules on a case.");
+    expect(text).toContain("Reads the rules, the insurers, the Published set, the endorsement library, and the document templates");
   });
 
   it("asks for a scheme, opens it, and shows its rules view with one rules read", async () => {

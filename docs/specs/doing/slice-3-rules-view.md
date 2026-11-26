@@ -116,8 +116,11 @@ Phase 3. GLM 5.3 maps a typed request to one `ViewRequest`. Code validates it, t
 | `compare-schemes` | `otherSchemeId` | Reads the other scheme's rules, then lists the rules of each scheme with no match in the other. |
 | `insurer-change` | `from`, `to` (insurer ids, `to` only for `add`), `mode`: `run-off` or `add` | Lists the rules under `from` that the change would touch, and for `add`, the rules that `to` lacks. Each line has its reason. Read-only. |
 | `test` | `caseRecordId`, optional `status`, `insurer`, `includeOff`, `includeRuleId` | Fills the test inputs and runs the test. |
+| `open-warnings` | optional `checkId` (one of the six check ids in [The six checks](#the-six-checks)) | Opens the Warnings tab. When `checkId` is present, the view scrolls to that check and expands it. |
 | `not-understood` | `reason` | Shows the reason. Sets nothing. |
 
+- Nic decided on 2026-11-26 to add `open-warnings`, so that a request for the warnings has one meaning. Before this kind, no kind opened the Warnings tab. The expected answer of such a request was a search or a filter, and neither one finds what a check finds.
+- `checkId` is optional. A request such as "show me the warnings" names no check. A request about one pattern, such as one rule under two record types, names the check that finds it. The parser refuses a `checkId` that is not one of the six check ids.
 - The Worker gets the request text and a curated context: the scheme id, the insurer ids and names, the record types and statuses in use, and the question form names. No rule body, case, or answer goes to the Worker.
 - An id in a `ViewRequest` that is not in the context makes the request `not-understood`.
 - The match of two rules is code: same status, same record type, the same conditions by type, operator, test value, and parameters, and the same actions. Insurer and rule id are left out of the match.
@@ -205,7 +208,7 @@ Each rule of reading below has a source or is marked as an assumption. The Debug
 | Formula condition | The formula in `FormulaOne` gives a value. The condition compares that value with `testValue` through the operator. | Query D1 shows the parameter shape. |
 | Get Answer | Compares the answer that `QuestionName` names with `testValue`. When `TestValueHidden` has a value, the condition is not evaluated. | Query D1. The purpose of `TestValueHidden` is not known. |
 | Get Multipage Child (by name) | `QuestionName` is the parent, `ColumnName` the child. | The experiment's dev reads. |
-| Get Table Column, Get Multipage | `QuestionName` is the table, `ColumnIndex` the column, in question-set order. | The experiment's dev reads. |
+| Get Table Column, Get Multipage | `QuestionName` is the table, `ColumnIndex` the column, in question-set order. The first column is 0. | The experiment's dev reads. |
 | Referred cases | An email action without "(Even if Referred)" may not send when the case is referred. The result says "may not send". | The action names. |
 | Switched-off rules in the checks | The rule checks read switched-on rules only. A switched-off rule gets no warning. It does not count as a match for another rule, such as an earlier remove. The `RULE_CHECKS_READ_ON_RULES` reading records the assumption. | The six checks do not say it for `same-rule-two-types` and `include-without-remove`. `include-without-remove` compares run order, and a switched-off rule has no run position. `two-document-rules` and `insurer-few-rules` name switched-on rules. |
 | Document actions | Each of the four document action types names its document in `DocumentName`. The action type name gives the recipient kind: `Generate Document` is document only, and `Generate document and send to agent`, `to client`, and `to client and agent` name the recipient. The `DOCUMENT_NAME_PARAMETER` reading records the assumption. | Query D1 shows `DocumentName` on `Generate Document` only. Scheme 71616 uses none of the other three types. Query B gives the four type names. |
@@ -216,7 +219,10 @@ Each rule of reading below has a source or is marked as an assumption. The Debug
 |---|---|
 | Case of text (question 23) | Exact case, and case ignored. |
 | Rows of a multi-row answer | True when any row matches, and true when every row matches. |
-| A number or a text | Compare as numbers when both sides parse as numbers, and compare as text. |
+| A number or a text (question 41) | Not two readings. Nic decided this rule on 2026-11-26. When both sides parse as numbers, compare as numbers only. When one side is not a number, compare as text. The operators `<`, `>`, `<=`, and `>=` between a value that reads as a number and a text that is not empty and does not read as a number give "not evaluated". An empty text follows the next row. |
+| An empty test value | Not two readings. Nic decided this rule on 2026-11-26. An empty test value compares as text with a number or a text. The rule covers the test value only. In a condition, an empty case value against a test value that reads as a number is not evaluated, as the row above says. A formula comparison with `""` on either side compares as text. Each value is `>=` the empty text. Each value that is not empty is `>` it. No value is `<` it. Only an empty value is `<=` it. `=` and `<>` compare as text. So a number compares as text too: `"500" > ""` is true. The case readings cannot differ. The alternative is that the platform reads an empty text as 0. Assist does not use it. On scheme 71616, 95 of 191 conditions with `<`, `>`, `<=`, or `>=` and all 16 Table Row Count conditions have an empty test value. The `EMPTY_TEST_VALUE` reading records it. |
+| A formula result of true or false (question 23) | Not two readings. Nic decided this rule on 2026-11-26. A test value of true or false in any case reads as true or false. Assist does not compare the result text, `True` or `False`, with the test value with exact case. The `FORMULA_BOOLEAN_TEST_VALUE` reading records it. |
+| The base of `ColumnIndex` | Not two readings. Nic decided this rule on 2026-11-26. The first column is 0. 47 of 76 `ColumnIndex` conditions on scheme 71616 use index 0. The `COLUMN_INDEX` reading records it. |
 
 ## The six checks
 
@@ -238,14 +244,14 @@ Lookup names stay out of check 4 until the parameter that names a lookup is know
 
 The formula language is in the legacy library. Assist supports a subset from the grounding corpus and from the formulas of scheme 71616 on dev. The parser either reads a whole formula or refuses it. It never reads part of a formula.
 
-The 71616 response, saved on 2026-11-26, has 797 formulas. The corpus subset alone reads 616 (77.3%). Nic added the last four forms in the table on 2026-11-26. With them, the subset reads 794 (99.6%). Counts of forms only: no formula text is copied here.
+The 71616 response, saved on 2026-11-26, has 797 formulas. The corpus subset alone reads 616 (77.3%). Nic added the last four forms in the table on 2026-11-26. With them, the subset reads 794 (99.6%). Nic added each `Record.*` field of the case record on 2026-11-26. With it, the subset reads 795 (99.7%). Counts of forms only: no formula text is copied here.
 
 | Form | Example | Reading |
 |---|---|---|
 | Answer reference | `[MP_BuildingSI_Value]`, `[Name_DateValue]` | The answer from `/answers` |
 | Matrix reference | `[MP_BuildingSI_Cover]`, `_Result`, `_Rate` | The value from `/matrix` |
 | Row reference | `[Property_SumInsured_Row#0_Cover]` | The row cell |
-| Record reference | `[Record.Type]`, `[Record.Status]`, `[Record.InceptionDate]` | The test inputs and the case record |
+| Record reference | `[Record.Type]`, `[Record.Status]`, `[Record.InceptionDate]`, `[Record.TotalPremium]`, and each other field of the case record | `Status` comes from the test inputs. Each other field comes from `GET /cases/caserecords/{id}` (`CA/Models/CaseRecord.cs:14-32`, `:69-117`). The `FORMULA_RECORD_FIELDS` reading records it. |
 | Now | `[Now]` | The time of the test |
 | Risk group insurer | `[RiskGroup_1721.Insurer.Name]`. 170 uses. | The name of the test insurer, from `GET /insurers/{id}`, when risk group `1721` is on the case. Rules under any insurer use it to pick an insurer by formula. |
 | Bare question reference | `[MP_Trade]`. 29 uses. | The answer from `/answers`. The corpus says that a bare name usually fails or reads the wrong value, so this is an assumption in the readings. |
@@ -257,10 +263,10 @@ The 71616 response, saved on 2026-11-26, has 797 formulas. The corpus subset alo
 
 A reference with a suffix that is not in the table, a `Policy.*` field other than `InceptionDate`, a function or method not in the table, and any text that does not parse, give "not evaluated". `.Days`, with 1 use, is not in the subset.
 A known suffix in another case, such as `_result`, is refused, with 1 formula on 71616. No source says whether the platform ignores the case of a suffix. This question is open for Nic.
-Only `Record.Type`, `Record.Status`, and `Record.InceptionDate` are in the subset. The parser refuses each other `Record.*` field, with 1 formula on 71616. Whether to add other `Record.*` fields is open for Nic.
+Each field of the case record that `GET /cases/caserecords/{id}` returns is in the subset, with exact case. Nic decided this rule on 2026-11-26. `rule-test/record-fields.ts` holds the fields, their JSON keys, and their kinds. A date field reads as a date, a number field as a number, and a text field as a text. A field that the case record does not hold, and a list field, give "not evaluated". The parser refuses a name that is not a field of the case record, so a wrong name never reads as a value. `AccountId` and `SharedToMasterAccountId` are `JsonIgnore`, so the parser refuses them (`CA/Models/CaseRecord.cs:115-116`). The one `Record.*` formula that the parser refused on 71616 now parses.
 `<>`, `OR`, `<`, `>`, and `>=` occur in the 71616 formulas. `<=` does not occur, and the parser accepts it because the corpus operators include it.
 The formula test value is `True` or `true` on 790 of 797 conditions. This supports the reading that the formula result is compared with `testValue`.
-The rules view counts the formulas that parse: "Formula wording: 794 of 797 formulas read". This count is the measure of the subset.
+The rules view counts the formulas that parse: "Formula wording: 795 of 797 formulas read". This count is the measure of the subset.
 
 ## Tech stack
 
@@ -290,8 +296,9 @@ ss-assist-app/src/
     parse.ts            # parseFormula(text): an expression tree, or a refusal with the position
     evaluate.ts         # evaluate(tree, facts): a value, or "not evaluated" with the reason
   domain/rule-test/
+    record-fields.ts    # the fields of the case record: the Record name, the JSON key, the kind, and the words
     facts.ts            # caseFacts(record, answers, matrix): the working answers and values
-    operators.ts        # compare(operator, left, right): true, false, or not evaluated, with both readings
+    operators.ts        # compare(operator, left, right): true, false, or not evaluated, with the two readings of case
     conditions.ts       # one evaluator for each supported condition type
     actions.ts          # the effect of each action on the working state and on the result
     run.ts              # runRuleTest(rules, facts, inputs): trace, combined result, coverage, questions
@@ -331,6 +338,8 @@ The import rule stays: `domain` imports nothing from the other parts.
 - `compare.ts`: `ruleKey(rule)` is a stable text of the status, the record type, and the sorted conditions and actions with their non-empty parameters. It leaves out the insurer and the ids. `compareRuleSets(left, right)` returns the rules on each side with no equal key on the other side.
 - `view-request.ts`: `parseViewRequest` reads the model's JSON strictly. `checkViewRequest` refuses an insurer id, scheme id, rule id, or status that is not in the context.
 - `insurer-change.ts`: for `run-off`, the rules under `from`, by status. For `add`, the rules under `from` with no equal key under `to`. Each line has a reason in words.
+- `request-context.ts`: `RulesRequestContext` holds the Worker context of a request in words. `readRulesRequestContext` reads it strictly and refuses any other field.
+- `view-request-schema.ts`: `VIEW_REQUEST_SCHEMA` is the JSON schema of one `ViewRequest`. The prompt and the output methods of the adapter use it.
 
 ### domain/formula
 
@@ -340,8 +349,8 @@ The import rule stays: `domain` imports nothing from the other parts.
 
 ### domain/rule-test
 
-- `facts.ts`: the working answers come from `/answers`. Cover, result, and rate come from `/matrix`. The record type, status, inception date, and now come from the test inputs and the case record. A `Set Answer` changes the working answer and records the rule that set it.
-- `operators.ts`: `compare(operator, left, right)` applies the two-readings rule. `In_File` and `In_Sanctions_Data` give "not evaluated". `Regular_Expression` uses the JavaScript engine, and gives "not evaluated" for a pattern with a .NET-only construct.
+- `facts.ts`: the working answers come from `/answers`. Cover, result, and rate come from `/matrix`. The status and now come from the test inputs. Each other `Record.*` field comes from the case record. A `Set Answer` changes the working answer and records the rule that set it.
+- `operators.ts`: `compare(operator, left, right)` applies the two readings of case, and Nic's rule for a number or a text. `In_File` and `In_Sanctions_Data` give "not evaluated". `Regular_Expression` uses the JavaScript engine, and gives "not evaluated" for a pattern with a .NET-only construct.
 - `conditions.ts`: one evaluator for each supported type. Each returns true, false, not evaluated with a reason, or a question for the person.
 - `actions.ts`: `Set Answer` changes the working state. Every other action adds a line to the combined result. An action type with no line shows "would run" with its type name.
 - `run.ts`: `runRuleTest(rules, facts, inputs)` walks the rules in run order. When a condition needs an answer to a question, the run stops and returns the questions. With the answers in `inputs`, it runs again from the start.
@@ -359,7 +368,7 @@ The import rule stays: `domain` imports nothing from the other parts.
 
 ### worker
 
-- `routes/act.ts`: a new task, `rules-request`. The body holds the request text and the curated context in [Requests in words](#requests-in-words). The Worker calls GLM 5.3 through the adapter and returns the model's JSON, the model id, and the duration. The browser parses and checks it.
+- `routes/act.ts`: a new task, `rules-request`. The body holds the request text and the curated context in [Requests in words](#requests-in-words). The Worker calls GLM 5.3 through the adapter. It parses the reply with `parseViewRequest`. It returns the request, the model id, and the duration. If the reply does not parse, it returns null and one blocking issue. The browser parses the request again and runs `checkViewRequest`.
 - The Worker stores nothing from the body, and logs no field of the context.
 
 ### ui/rules
@@ -368,10 +377,11 @@ The import rule stays: `domain` imports nothing from the other parts.
 - Rows render in groups. A group shows its first rows and "N more rules in this group". A search or a filter shows every match.
 - A search or a filter shows every match, with no "N more" control. This is different from artboard `R02`, which shows "3 more matching rules at this status". A person who searches must see every rule that matches, so no match is hidden behind a control.
 - The Debug view adds the raw rule JSON fields, the API paths, the readings table, and the formula count.
-- The case in the rule test is different from artboard `R06` in three ways:
+- The case in the rule test is different from artboard `R06` in four ways:
   - The subject bar chip and the Context row say "Case N", with the case record id. They do not show a client name, because the case record holds only a client id.
   - The Context row of the case shows counts and field names only. It does not list answer values, because a `Source` record never holds a value.
   - The Load stage of the loop strip counts the sources of the rules view. It does not count the case.
+  - The combined result shows each `Set Answer` line separately. When a later rule sets the same answer, the earlier line says "Replaced by rule N." `R06` shows the two values on one merged line. Separate lines keep one rule for each line, so each line names the rule that caused it.
 
 ## The loop
 
@@ -404,13 +414,16 @@ Same as slice 1. In addition:
 ```ts
 // Assumption: a rule fires when every condition is true. Core stores no AND or OR (RuleCondition.cs:32-43).
 export function ruleFires(outcomes: readonly ConditionOutcome[]): RuleOutcome {
+  if (outcomes.length === 0) return { kind: "not evaluated", reason: NO_CONDITION_REASON };
   if (outcomes.some((o) => o.kind === "false")) return { kind: "did not fire" };
-  const open = outcomes.find((o) => o.kind !== "true");
+  const fields = outcomes.flatMap((o) => (o.kind === "question" ? o.fields : []));
+  if (fields.length > 0) return { kind: "question", fields: [...new Set(fields)] };
+  const open = outcomes.find((o) => o.kind === "not evaluated");
   return open ? { kind: "not evaluated", reason: open.reason } : { kind: "fired" };
 }
 ```
 
-A false condition decides the rule even when another condition is not evaluated. Under the all-true assumption, the rule cannot fire.
+A false condition decides the rule even when another condition is not evaluated or needs an answer. Under the all-true assumption, the rule cannot fire. With no false condition, a question comes before "not evaluated", because the answer of the person can decide the rule. A rule with no condition is not evaluated, because no source says whether the platform runs it. The `ALL_CONDITIONS` reading records these rules.
 
 ## Testing strategy
 
@@ -418,7 +431,7 @@ A false condition decides the rule even when another condition is not evaluated.
 - Fixtures are synthetic. A fixture copies the shape of the saved dev responses, never their values. No fixture comes from `inputs/`.
 - `domain/rules`: parse with each missing and wrong field. Run order with all four scope groups and a tie. Words for each supported type, and null for an unsupported one.
 - `domain/formula`: one test for each form in the subset table, one for each refusal, and a test that a refused formula is never partly evaluated.
-- `domain/rule-test`: each condition evaluator. Each operator with both readings, including a case where they differ. A `Set Answer` that makes a later rule fire. A question that stops the run, and the run again with the answer. A switched-off rule that the person includes.
+- `domain/rule-test`: each condition evaluator. Each operator with the two readings of case, including a case where they differ. Only the readings of case can differ. When both sides are numbers, the numbers decide. A `Set Answer` that makes a later rule fire. A question that stops the run, and the run again with the answer. A switched-off rule that the person includes.
 - `domain/checks/rules`: each check with a passing, a failing, and a "not run" test.
 - `client`: each read with a fake `fetch`: the path, the method, and the page walk with a count that differs.
 - `ui`: the view with the fixture: grouping, filters, search, an open rule, the warnings, and a live session. The test: a question, a result, and a case on another scheme.

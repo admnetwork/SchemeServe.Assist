@@ -18,6 +18,8 @@ import type { DataLookup } from "../src/domain/change/lookups";
 import type { QuestionSet } from "../src/domain/question-set/types";
 import type { ChatMessage } from "../src/worker/model";
 import { ONE_CHANGE_OUTPUT_NAME, oneChangeFixedPart, oneChangeMessages } from "../src/worker/prompts/one-change";
+import type { RulesRequestContext } from "../src/domain/rules/request-context";
+import { RULES_REQUEST_OUTPUT_NAME, rulesRequestFixedPart, rulesRequestMessages } from "../src/worker/prompts/rules-request";
 
 // The name of the tool for the tools method, and of the schema for the response_format method.
 export const E1_OUTPUT_NAME = ONE_CHANGE_OUTPUT_NAME;
@@ -41,6 +43,29 @@ export function e1Messages(set: QuestionSet, lookups: readonly DataLookup[], req
 // two runs with different prompts are never compared as one.
 export async function e1PromptHash(set: QuestionSet, lookups: readonly DataLookup[]): Promise<string> {
   const bytes = new TextEncoder().encode(`${fixedPart()}\n${pagesText(set)}\n${JSON.stringify(contextLookups(lookups))}`);
+  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+// The E5 prompt: the messages for one case.
+// The messages come from src/worker/prompts/rules-request.ts with the worker part of eval/e5/context.json, as the
+// rules-request act task builds them. The browser part of the fixture never goes to the model.
+// The prompt is the same for each output method, so all configurations of one run have one prompt hash.
+
+// The name of the tool for the tools method, and of the schema for the response_format method.
+export const E5_OUTPUT_NAME = RULES_REQUEST_OUTPUT_NAME;
+
+// The fixed part of the E5 prompt: the system message.
+export const e5FixedPart = rulesRequestFixedPart;
+
+// The messages for one request on the fixture context.
+export function e5Messages(context: RulesRequestContext, request: string): ChatMessage[] {
+  return rulesRequestMessages(context, request);
+}
+
+// The SHA-256, as hex, of the fixed part (which holds the schema) and the worker context.
+export async function e5PromptHash(context: RulesRequestContext): Promise<string> {
+  const bytes = new TextEncoder().encode(`${e5FixedPart()}\n${JSON.stringify(context)}`);
   const digest = await crypto.subtle.digest("SHA-256", bytes);
   return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
 }

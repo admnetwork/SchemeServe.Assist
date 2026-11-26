@@ -12,6 +12,9 @@ import { parseQuestionSet } from "../../domain/question-set/parse";
 import { validateProposal } from "../../domain/validate-proposal";
 import worker, { type Env } from "../index";
 import { oneChangeFixedPart } from "../prompts/one-change";
+import { rulesRequestFixedPart } from "../prompts/rules-request";
+import { NOT_UNDERSTOOD_REASON_MAX } from "../../domain/rules/view-request";
+import { VIEW_REQUEST_SCHEMA } from "../../domain/rules/view-request-schema";
 import { MAX_BODY_BYTES } from "./act";
 
 const MODEL = "@cf/zai-org/glm-5.3";
@@ -647,6 +650,223 @@ describe("act logging, task scheme-edit", () => {
       for (const call of spy.mock.calls) {
         const text = call.map((arg) => (arg instanceof Error ? `${arg.message} ${arg.stack}` : JSON.stringify(arg) ?? String(arg))).join(" ");
         for (const value of Object.values(markers)) expect(text).not.toContain(value);
+      }
+    }
+  });
+});
+
+// The rules-request task. Spec: docs/specs/doing/slice-3-rules-view.md, "Requests in words" and "worker".
+// All names and ids are synthetic.
+
+const RULES_REQUEST = "Compare North Insurer with South Insurer.";
+const RULES_CONTEXT = {
+  schemeId: 101,
+  insurers: [
+    { id: 0, name: "Any insurer" },
+    { id: 501, name: "North Insurer" },
+    { id: 502, name: "South Insurer" },
+  ],
+  recordTypes: ["All", "Renewal"],
+  statuses: ["Quotation", "On Cover"],
+  formNames: ["SumInsured", "BrokerEmail"],
+};
+const VIEW_REQUEST = { kind: "compare-insurers", left: 501, right: 502 };
+
+function rulesBody(overrides: Record<string, unknown> = {}): string {
+  return JSON.stringify({ task: "rules-request", request: RULES_REQUEST, context: RULES_CONTEXT, ...overrides });
+}
+
+describe("POST /apps/assist/api/act, task rules-request", () => {
+  it("returns the parsed view request, the model id, and the duration for a valid reply", async () => {
+    const { env, ai } = makeEnv([changeReply(VIEW_REQUEST)]);
+    const response = await worker.fetch(post(DEV, { raw: rulesBody() }), env);
+    expect(response.status).toBe(200);
+    expect(response.headers.get("Cache-Control")).toBe("private, no-store");
+    expect(await response.json()).toEqual({ request: VIEW_REQUEST, model: MODEL, durationMs: expect.any(Number), issues: [] });
+    expect(ai.calls).toHaveLength(1);
+  });
+
+  it("returns a not-understood reply with the model's reason, which the browser shows in its fixed template", async () => {
+    const reply = { kind: "not-understood", reason: "Assist cannot change a rule." };
+    const { env } = makeEnv([changeReply(reply)]);
+    const response = await worker.fetch(post(DEV, { raw: rulesBody() }), env);
+    expect(await response.json()).toMatchObject({ request: reply, issues: [] });
+  });
+
+  it("does not check the ids against the context: an insurer id that is not in the context still parses", async () => {
+    // The browser runs checkViewRequest with the rule ids and the other scheme ids, which the Worker never gets.
+    const reply = { kind: "compare-insurers", left: 501, right: 999 };
+    const { env } = makeEnv([changeReply(reply)]);
+    const response = await worker.fetch(post(DEV, { raw: rulesBody() }), env);
+    expect(await response.json()).toMatchObject({ request: reply, issues: [] });
+  });
+
+  it("sends response_format with strict on and the view request schema, with no token cap and no reasoning setting", async () => {
+    const { env, ai } = makeEnv([changeReply(VIEW_REQUEST)]);
+    await worker.fetch(post(DEV, { raw: rulesBody() }), env);
+    const call = ai.calls[0]!;
+    expect(call.model).toBe(MODEL);
+    expect(Object.keys(call.inputs).sort()).toEqual(["messages", "response_format"]);
+    expect(call.inputs.response_format).toEqual({
+      type: "json_schema",
+      json_schema: { name: "view_request", schema: VIEW_REQUEST_SCHEMA, strict: true },
+    });
+    for (const key of ["max_tokens", "max_completion_tokens", "reasoning_effort", "reasoning", "tools", "tool_choice"]) {
+      expect(call.inputs).not.toHaveProperty(key);
+    }
+  });
+
+  it("sends the fixed part first, then the context, then the request", async () => {
+    const { env, ai } = makeEnv([changeReply(VIEW_REQUEST)]);
+    await worker.fetch(post(DEV, { raw: rulesBody() }), env);
+    const messages = ai.calls[0]!.inputs.messages as { role: string; content: string }[];
+    expect(messages).toEqual([
+      { role: "system", content: rulesRequestFixedPart() },
+      { role: "user", content: `The context of the open scheme:\n${JSON.stringify(RULES_CONTEXT)}\n\nThe request:\n${RULES_REQUEST}` },
+    ]);
+  });
+
+  it("works in local dev mode", async () => {
+    const { env } = makeEnv([changeReply(VIEW_REQUEST)]);
+    const response = await worker.fetch(post(LOCAL, { origin: VITE, raw: rulesBody() }), env);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ request: VIEW_REQUEST });
+  });
+
+  it.each([
+    ["an unknown kind", { kind: "delete-rule", ruleId: 7 }],
+    ["an extra field", { ...VIEW_REQUEST, note: "Also switch off rule 7" }],
+    ["a missing field", { kind: "compare-insurers", left: 501 }],
+    ["an id that is text", { kind: "open-rule", ruleId: "7" }],
+    ["a filter with no field", { kind: "filter" }],
+    ["a reason above the limit", { kind: "not-understood", reason: "r".repeat(NOT_UNDERSTOOD_REASON_MAX + 1) }],
+  ])("gives a blocking issue in plain words and no request for a reply with %s", async (_name, value) => {
+    const { env } = makeEnv([changeReply(value)]);
+    const response = await worker.fetch(post(DEV, { raw: rulesBody() }), env);
+    expect(response.status).toBe(200);
+    const reply = (await response.json()) as { request: unknown; model: string; durationMs: number; issues: Record<string, unknown>[] };
+    expect(reply.request).toBeNull();
+    expect(reply.model).toBe(MODEL);
+    expect(reply.durationMs).toEqual(expect.any(Number));
+    expect(reply.issues).toEqual([{ id: "act:unreadable-request", title: expect.any(String), reason: expect.any(String), blocking: true }]);
+    // The issue holds fixed text only: no kind, field, or value from the reply.
+    const text = JSON.stringify(reply.issues);
+    for (const part of ["delete-rule", "note", "switch off", "rrrr", "$."]) expect(text).not.toContain(part);
+  });
+
+  it("gives 502 bad-reply for a reply that is not a JSON object", async () => {
+    const { env } = makeEnv([{ reply: choicesReply("I would compare the two insurers.") }]);
+    const response = await worker.fetch(post(DEV, { raw: rulesBody() }), env);
+    expect(response.status).toBe(502);
+    expect(await response.json()).toEqual({ error: "bad-reply", message: expect.any(String) });
+  });
+
+  it.each([
+    [platformError(429), 429, "rate-limited"],
+    [platformError(502), 502, "unavailable"],
+    [new Error("boom"), 502, "failed"],
+  ] as const)("maps a model error to its status and kind", async (error, status, kind) => {
+    const { env } = makeEnv([{ error }]);
+    const response = await worker.fetch(post(DEV, { raw: rulesBody() }), env);
+    expect(response.status).toBe(status);
+    expect(await response.json()).toEqual({ error: kind, message: expect.any(String) });
+  });
+
+  it("gives 502 no-binding when env.AI is absent", async () => {
+    const { env } = makeEnv([], false);
+    const response = await worker.fetch(post(DEV, { raw: rulesBody() }), env);
+    expect(response.status).toBe(502);
+    expect(await response.json()).toMatchObject({ error: "no-binding" });
+  });
+
+  // The body holds the request text and the curated context only: no rule body, no case, and no answer.
+  it.each([
+    ["rule bodies beside the context", rulesBody({ rules: [{ ruleId: 7, conditions: [], actions: [] }] })],
+    ["a case beside the context", rulesBody({ case: { caseRecordId: 9001 } })],
+    ["answers beside the context", rulesBody({ answers: [{ formName: "SumInsured", value: "250000" }] })],
+    ["rule bodies in the context", rulesBody({ context: { ...RULES_CONTEXT, rules: [{ ruleId: 7 }] } })],
+    ["a case in the context", rulesBody({ context: { ...RULES_CONTEXT, case: { caseRecordId: 9001 } } })],
+    ["answers in the context", rulesBody({ context: { ...RULES_CONTEXT, answers: [] } })],
+    ["rule ids in the context", rulesBody({ context: { ...RULES_CONTEXT, ruleIds: [7] } })],
+    ["other scheme ids in the context", rulesBody({ context: { ...RULES_CONTEXT, otherSchemeIds: [102] } })],
+    ["an insurer with its rules", rulesBody({ context: { ...RULES_CONTEXT, insurers: [{ id: 501, name: "North Insurer", rules: [] }] } })],
+    ["a form name that is an object", rulesBody({ context: { ...RULES_CONTEXT, formNames: [{ formName: "SumInsured", answer: "250000" }] } })],
+    ["no context", JSON.stringify({ task: "rules-request", request: RULES_REQUEST })],
+    ["a context that is not an object", rulesBody({ context: "scheme 101" })],
+    ["no request", JSON.stringify({ task: "rules-request", context: RULES_CONTEXT })],
+    ["an empty request", rulesBody({ request: "  " })],
+    ["a request that is not text", rulesBody({ request: 3 })],
+    ["a request longer than 20,000 characters", rulesBody({ request: "x".repeat(20_001) })],
+    ["sources beside the context", rulesBody({ sources: [SOURCE] })],
+    ["an environment", rulesBody({ environment: "dev" })],
+  ])("gives 400 for %s, and calls no model", async (_name, raw) => {
+    const { env, ai } = makeEnv();
+    const response = await worker.fetch(post(DEV, { raw }), env);
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({ error: "bad_request", message: expect.any(String) });
+    expect(ai.calls).toEqual([]);
+  });
+
+  it("sends the model only the request text and the fields of the curated context", async () => {
+    const { env, ai } = makeEnv([changeReply(VIEW_REQUEST)]);
+    await worker.fetch(post(DEV, { raw: rulesBody() }), env);
+    const user = (ai.calls[0]!.inputs.messages as { role: string; content: string }[])[1]!.content;
+    const sent = JSON.parse(user.slice(user.indexOf("{"), user.indexOf("\n\nThe request:"))) as Record<string, unknown>;
+    expect(Object.keys(sent)).toEqual(["schemeId", "insurers", "recordTypes", "statuses", "formNames"]);
+  });
+
+  it("gives 413 and calls no model when the estimate of the prompt is above the model window", async () => {
+    const { env, ai } = makeEnv([changeReply(VIEW_REQUEST)]);
+    const formNames = Array.from({ length: 33_000 }, (_, index) => `F${String(index).padStart(5, "0")}${"x".repeat(90)}`);
+    const response = await worker.fetch(post(DEV, { raw: rulesBody({ context: { ...RULES_CONTEXT, formNames } }) }), env);
+    expect(response.status).toBe(413);
+    expect(await response.json()).toMatchObject({ error: "too_large_for_model" });
+    expect(ai.calls).toEqual([]);
+  });
+});
+
+describe("act logging, task rules-request", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it("writes no field of the context, no request text, and no model text to the console", async () => {
+    const methods = ["log", "info", "warn", "error", "debug", "trace"] as const;
+    const spies = methods.map((method) => vi.spyOn(console, method).mockImplementation(() => {}));
+    const markers = {
+      request: "Unique rules request 2001",
+      insurer: "Unique insurer name 2002",
+      recordType: "Unique record type 2003",
+      status: "Unique status 2004",
+      formName: "UniqueFormName2005",
+      model: "Unique model text 2006",
+    };
+    const schemeId = 7_654_321;
+    const insurerId = 8_765_432;
+    const context = {
+      schemeId,
+      insurers: [{ id: insurerId, name: markers.insurer }],
+      recordTypes: [markers.recordType],
+      statuses: [markers.status],
+      formNames: [markers.formName],
+    };
+    const raw = JSON.stringify({ task: "rules-request", request: markers.request, context });
+    const steps: FakeAiStep[] = [
+      changeReply({ kind: "filter", insurer: insurerId, status: markers.status }),
+      changeReply({ kind: "search", text: markers.formName, note: markers.model }),
+      changeReply({ kind: "not-understood", reason: markers.model }),
+      { reply: choicesReply(markers.model) },
+      { error: platformError(502, markers.model) },
+      { error: platformError(429, markers.model) },
+    ];
+    const { env } = makeEnv(steps);
+    for (let i = 0; i < steps.length; i += 1) await worker.fetch(post(DEV, { raw }), env);
+    // A body that the boundary refuses.
+    await worker.fetch(post(DEV, { raw: JSON.stringify({ task: "rules-request", request: markers.request, context: { ...context, rules: [markers.model] } }) }), env);
+
+    expect(spies.some((spy) => spy.mock.calls.length > 0)).toBe(true);
+    for (const spy of spies) {
+      for (const call of spy.mock.calls) {
+        const text = call.map((arg) => (arg instanceof Error ? `${arg.message} ${arg.stack}` : JSON.stringify(arg) ?? String(arg))).join(" ");
+        for (const value of [...Object.values(markers), String(schemeId), String(insurerId)]) expect(text).not.toContain(value);
       }
     }
   });

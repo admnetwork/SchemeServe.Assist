@@ -94,7 +94,7 @@ T4, T6, and T9 can run in parallel after T3. T10 depends only on Task 4 for word
 
 **Acceptance criteria:**
 - [x] A test with a fake `fetch` proves the call: `GET /rules/?Schemes=<id>`, and one `GET /insurers/<id>` for each insurer of the scheme. A 403 shows Core's reason in a `LoopFailure` and does not retry.
-- [ ] The view on the fixture shows the groups, the order, the tie note, and the hidden count of `R01`. A live session shows the same view.
+- [x] The view on the fixture shows the groups, the order, the tie note, and the hidden count of `R01`. A live session shows the same view. Nic checked scheme 71616 on dev on 2026-11-26: 1,003 rules, 237 switched off. The tie note was removed later at Nic's request.
 - [x] Nothing new goes to browser storage. A test proves it.
 
 **Verification:** `pnpm test`, `pnpm build`. Manual: Nic opens the rules of scheme 71616 on dev. The counts match query A: 1,003 rules, 237 switched off. Spec success criterion 2.
@@ -188,8 +188,12 @@ T4, T6, and T9 can run in parallel after T3. T10 depends only on Task 4 for word
 ### Checkpoint: The rules view
 
 - [x] `pnpm test` and `pnpm build` pass.
-- [ ] Spec success criteria 2, 3, 4, and 6 pass on dev and live.
-- [ ] Nic shows the view to James or Ben. Their notes go here.
+- [ ] Spec success criteria 2, 3, 4, and 6 pass on dev and live. Done on dev on 2026-11-26: criterion 2 (the 71616 counts), and Nic read three rules of 71616 against the admin screen (Task 4). Open on dev: criterion 3 (the search check, Task 5), criterion 4 (the six checks show), and criterion 6. Open: all four criteria on live. The narrow window check of Task 9 is also open.
+- [x] Nic shows the view to James or Ben. Their notes go here.
+  - 2026-11-26, Ben, from a screenshot in Slack: the large gain is a request that adds a targeted new rule to any site in any environment, so that rules do not need manual entry on the admin page. Rules are the hardest part of a scheme to copy or move, so the other parts follow from them. In time, a scheme specification could give proposals for each part: question set, rating, rules, endorsements, and documents. Proposals only, with a person's approval. Live stays read-only in this project. Ben will send examples later.
+  - Questions for James and Ben:
+    - Does the platform ignore the case of a formula suffix? One formula on 71616 uses a known suffix in another case. It is probably old data.
+    - Does an empty test value compare as text?
 - [ ] Review with Nic before phase 2.
 
 ### Phase 2: The rule test
@@ -213,9 +217,9 @@ T4, T6, and T9 can run in parallel after T3. T10 depends only on Task 4 for word
 **Description:** Add `src/domain/formula/evaluate.ts`. `evaluate(tree, facts)` returns a value with a kind, or "not evaluated" with the reason. `Facts` gives an answer, a matrix value, a row cell, a record field, a risk group's insurer name, the case's endorsement identifiers, and now. A reference that `Facts` cannot give is "not evaluated". `Agent.*` gives a question for the person. Number and text comparisons use the two-readings rule from the spec.
 
 **Acceptance criteria:**
-- [ ] Each operator and function of Task 10 has a test with numbers, text, and dates.
-- [ ] A comparison where case changes the result is "not evaluated", with the reason that names question 23.
-- [ ] Division by zero and a wrong kind give "not evaluated", never an exception.
+- [x] Each operator and function of Task 10 has a test with numbers, text, and dates.
+- [x] A comparison where case changes the result is "not evaluated", with the reason that names question 23.
+- [x] Division by zero and a wrong kind give "not evaluated", never an exception.
 
 **Verification:** `pnpm test`, `pnpm build`.
 **Dependencies:** Task 10.
@@ -241,9 +245,9 @@ T4, T6, and T9 can run in parallel after T3. T10 depends only on Task 4 for word
 **Description:** Add `src/domain/rule-test/operators.ts` with `compare`, and `conditions.ts` with one evaluator for each of the eight supported condition types. Each returns true, false, not evaluated with a reason, or a question. `In_File` and `In_Sanctions_Data` are "not evaluated". `Regular_Expression` refuses a .NET-only construct. A multi-row condition applies the any-row and every-row readings. Each assumption goes in `READINGS`.
 
 **Acceptance criteria:**
-- [ ] Each operator has a test with both readings, including one where they differ.
-- [ ] Each condition type has a true, a false, and a not-evaluated test. `Get Answer` with a `TestValueHidden` value is not evaluated.
-- [ ] An unsupported type gives "not evaluated" with its type name.
+- [x] Each operator has a test with the two readings of case, including one where they differ. Only the readings of case can differ. When both sides are numbers, the numbers decide. An ordered operator (`<`, `>`, `<=`, `>=`) between a value that reads as a number and a value that does not, such as an empty text, is not evaluated.
+- [x] Each condition type has a true, a false, and a not-evaluated test. `Get Answer` with a `TestValueHidden` value is not evaluated.
+- [x] An unsupported type gives "not evaluated" with its type name.
 
 **Verification:** `pnpm test`, `pnpm build`.
 **Dependencies:** Task 11, Task 12.
@@ -252,12 +256,12 @@ T4, T6, and T9 can run in parallel after T3. T10 depends only on Task 4 for word
 
 #### Task 14: Run and actions
 
-**Description:** Add `src/domain/rule-test/actions.ts` and `run.ts`. `runRuleTest(rules, facts, inputs)` selects the rules that apply, walks them in run order, decides each rule with `ruleFires`, applies `Set Answer` to the working state, and adds each other action to the combined result. It returns the trace, the combined result, the coverage, and any questions. The trace shows no tie mark.
+**Description:** Add `src/domain/rule-test/actions.ts` and `run.ts`. `runRuleTest(rules, facts, inputs)` selects the rules that apply, walks them in run order, decides each rule with `ruleFires`, applies `Set Answer` to the working state, and adds each other action to the combined result. It returns the trace, the combined result, the coverage, and any questions. The trace shows no tie mark. Task 14 supplies `ConditionContext.columns` from the Published set: the child form names of each table or multi-page question, in question-set order.
 
 **Acceptance criteria:**
-- [ ] A `Set Answer` that makes a later rule fire has a test. The trace names the rule that set the value.
-- [ ] A false condition decides a rule even when another condition is not evaluated. A test proves it.
-- [ ] An email action without "(Even if Referred)" on a referred case shows "may not send".
+- [x] A `Set Answer` that makes a later rule fire has a test. The trace names the rule that set the value.
+- [x] A false condition decides a rule even when another condition is not evaluated. A test proves it.
+- [x] An email action without "(Even if Referred)" on a referred case shows "may not send".
 
 **Verification:** `pnpm test`, `pnpm build`.
 **Dependencies:** Task 13.
@@ -269,9 +273,9 @@ T4, T6, and T9 can run in parallel after T3. T10 depends only on Task 4 for word
 **Description:** Show the result of `R06` on the Test tab: the coverage line, the trace with fired, did not fire, and not evaluated rows with reasons, a filter by outcome, and the combined result with the rule that caused each line. Each result carries "Assist's reading of the rules, not a platform run." The conversation gets one line made by code.
 
 **Acceptance criteria:**
-- [ ] The trace on a fixture case matches the `R06` states. Colour is never the only signal for an outcome.
-- [ ] The label "Assist's reading of the rules, not a platform run." shows on the trace and on the combined result. A test proves it.
-- [ ] The Debug view lists `READINGS`.
+- [x] The trace on a fixture case matches the `R06` states. Colour is never the only signal for an outcome.
+- [x] The label "Assist's reading of the rules, not a platform run." shows on the trace and on the combined result. A test proves it.
+- [x] The Debug view lists `READINGS`.
 
 **Verification:** `pnpm test`, `pnpm build`. Manual: Nic runs the test on a dev case.
 **Dependencies:** Task 14.
@@ -283,8 +287,8 @@ T4, T6, and T9 can run in parallel after T3. T10 depends only on Task 4 for word
 **Description:** Show a question from the run with the existing question card, as in `R05`. One answer applies to the whole test, and "Change answer" runs the test again. Add the include controls of `R07`: the switched-off rules at the status, and one rule that the person chooses. An included rule is marked "Included by you" in the trace.
 
 **Acceptance criteria:**
-- [ ] An `Agent` condition stops the run with a question. With the answer, the run completes. A test proves both.
-- [ ] One switched-off rule, included, runs at its own run position. A test proves it.
+- [x] An `Agent` condition stops the run with a question. With the answer, the run completes. A test proves both.
+- [x] One switched-off rule, included, runs at its own run position. A test proves it.
 
 **Verification:** `pnpm test`, `pnpm build`.
 **Dependencies:** Task 15.
@@ -332,9 +336,9 @@ T4, T6, and T9 can run in parallel after T3. T10 depends only on Task 4 for word
 **Description:** Add the `rules-request` task to `src/worker/routes/act.ts` with its prompt in `src/worker/prompts/rules-request.ts`. The fixed part of the prompt goes first. Extend the E1 runner so that `pnpm eval:e5` runs the E5 cases through the local Worker and writes the scores.
 
 **Acceptance criteria:**
-- [ ] With the fake AI binding: a valid reply, a reply that does not parse, and a model error each have a test.
-- [ ] A test proves that the body holds no rule body, case, or answer, and that the Worker logs no context field.
-- [ ] `pnpm eval:e5` runs offline against the fake binding in a test.
+- [x] With the fake AI binding: a valid reply, a reply that does not parse, and a model error each have a test.
+- [x] A test proves that the body holds no rule body, case, or answer, and that the Worker logs no context field.
+- [x] `pnpm eval:e5` runs offline against the fake binding in a test.
 
 **Verification:** `pnpm test`, `pnpm build`. Manual: Nic runs E5 with `wrangler dev --remote`.
 **Dependencies:** Task 18.
@@ -348,7 +352,7 @@ T4, T6, and T9 can run in parallel after T3. T10 depends only on Task 4 for word
 
 #### Task 20: Requests in the UI
 
-**Description:** With the rules view open, the composer sends the request with the curated context to `/api/act`. The browser checks the `ViewRequest` and runs it: it sets `RulesViewState`, opens a rule, fills the test inputs, or shows a comparison or an insurer-change list as a group with counts. For `compare-schemes`, it reads the other scheme's rules first. The reply comes from a fixed template for each kind. A request for a write gets the reply that the write comes in a later slice.
+**Description:** With the rules view open, the composer sends the request with the curated context to `/api/act`. The browser checks the `ViewRequest` and runs it: it sets `RulesViewState`, opens a rule, fills the test inputs, opens the Warnings tab, or shows a comparison or an insurer-change list as a group with counts. For `open-warnings` with a `checkId`, the Warnings tab scrolls to that check and expands it. For `compare-schemes`, it reads the other scheme's rules first. The reply comes from a fixed template for each kind. A request for a write gets the reply that the write comes in a later slice.
 
 **Acceptance criteria:**
 - [ ] With the fake model, each kind sets the view as expected. Each control stays editable after it.
@@ -357,7 +361,7 @@ T4, T6, and T9 can run in parallel after T3. T10 depends only on Task 4 for word
 
 **Verification:** `pnpm test`, `pnpm build`. Manual: Nic compares two insurers and asks for a run-off on scheme 71616 on dev.
 **Dependencies:** Task 19, the E5 checkpoint, Task 5, Task 16.
-**Files likely touched:** `src/ui/rules/useRulesRequest.ts`, `src/ui/rules/RulesView.tsx`, `src/ui/LoopWorkspace.tsx`, `src/ui/rules/ComparisonGroup.tsx`, tests.
+**Files likely touched:** `src/ui/rules/useRulesRequest.ts`, `src/ui/rules/RulesView.tsx`, `src/ui/LoopWorkspace.tsx`, `src/ui/rules/ComparisonGroup.tsx`, `src/ui/rules/WarningsTab.tsx`, tests.
 **Estimated scope:** Medium.
 
 ### Checkpoint: Requests in words
@@ -396,4 +400,4 @@ T4, T6, and T9 can run in parallel after T3. T10 depends only on Task 4 for word
 
 ## Open questions
 
-1. Core's list gives no marker for a deleted condition. Should Nic raise a Core request, R9, for the list to leave deleted children out? It is one line in `RulesDb.cs:209-228`.
+1. Core's list gives no marker for a deleted condition. Should Nic raise a Core request, R9, for the list to leave deleted children out? It is one line in `RulesDb.cs:209-228`. Nic decided on 2026-11-26 to record it as a stub: see [R9](/docs/core-issues/r9-rules-list-deleted-children.md). It is not raised yet.

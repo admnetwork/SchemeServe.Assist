@@ -14,7 +14,9 @@ import type { Rule, RuleAction, RuleCondition, RuleOperator, RuleParameter } fro
 // - "question": the plain question text from the Published set. The UI shows it in quotes.
 // - "name": a form name with no question text. The UI shows it in mono.
 // - "value": a value from the rule, such as a test value or an endorsement identifier.
-export type WordPart = { kind: "text" | "question" | "name" | "value"; text: string };
+// - "case": a value that the rule test read from the case. Only the trace of the rule test makes this kind
+//   (src/ui/rules/read-words.ts). The UI shows it in mono, in the record style.
+export type WordPart = { kind: "text" | "question" | "name" | "value" | "case"; text: string };
 export type Words = readonly WordPart[];
 
 // Form name to plain question text, from the Published set. See question-text.ts.
@@ -64,7 +66,7 @@ function apply<T>(template: Template<T> | undefined, parameters: readonly RulePa
 }
 
 // The operator and the test value, after the subject. Null for an unknown operator, and for an empty test value
-// with an operator other than Equal_To, Not_Equal_To, or In_Sanctions_Data. In_Sanctions_Data words only an empty
+// with an operator that EMPTY_PHRASES does not word. In_Sanctions_Data words only an empty
 // test value, because its phrase has no place for the value.
 const OPERATOR_PHRASES: Readonly<Record<RuleOperator, (v: string) => Words>> = {
   Equal_To: (v) => [text(" is "), value(v)],
@@ -82,47 +84,102 @@ const OPERATOR_PHRASES: Readonly<Record<RuleOperator, (v: string) => Words>> = {
   In_Sanctions_Data: () => [text(" is in the sanctions data")],
 };
 
-function comparison(condition: RuleCondition): Words | null {
+// The opposite phrases, for a condition that is false. Each says what the value is not.
+const NEGATED_PHRASES: Readonly<Record<RuleOperator, (v: string) => Words>> = {
+  Equal_To: OPERATOR_PHRASES.Not_Equal_To,
+  Not_Equal_To: OPERATOR_PHRASES.Equal_To,
+  Greater_Than: (v) => [text(" is not over "), value(v)],
+  Greater_Than_Or_EqualTo: OPERATOR_PHRASES.Less_Than,
+  Less_Than: (v) => [text(" is not under "), value(v)],
+  Less_Than_Or_Equal_To: OPERATOR_PHRASES.Greater_Than,
+  Contains: OPERATOR_PHRASES.Not_Contains,
+  Not_Contains: OPERATOR_PHRASES.Contains,
+  Regular_Expression: (v) => [text(" does not match the pattern "), value(v)],
+  Contained_In_List: (v) => [text(" is not in the list "), value(v)],
+  In_File: OPERATOR_PHRASES.Not_In_File,
+  Not_In_File: OPERATOR_PHRASES.In_File,
+  In_Sanctions_Data: () => [text(" is not in the sanctions data")],
+};
+
+// The phrases for an empty test value. They state the effect under reading EMPTY_TEST_VALUE: each value is
+// after the empty text, except an empty value. The negated phrases say why the outcome is false.
+const EMPTY = [text(" is empty")];
+const NOT_EMPTY = [text(" is not empty")];
+const EMPTY_PHRASES: Partial<Record<RuleOperator, Words>> = {
+  Equal_To: EMPTY,
+  Not_Equal_To: NOT_EMPTY,
+  Greater_Than: NOT_EMPTY,
+  Greater_Than_Or_EqualTo: [text(" is any value (always true)")],
+  Less_Than: [text(" is never true")],
+  Less_Than_Or_Equal_To: EMPTY,
+};
+const NEGATED_EMPTY_PHRASES: Partial<Record<RuleOperator, Words>> = {
+  Equal_To: NOT_EMPTY,
+  Not_Equal_To: EMPTY,
+  Greater_Than: EMPTY,
+  Greater_Than_Or_EqualTo: [text(" is never false")],
+  Less_Than: [text(" is any value (always false)")],
+  Less_Than_Or_Equal_To: NOT_EMPTY,
+};
+
+// The operator and the test value, after the subject. With negated, the phrase says what the value is not.
+export function comparisonWords(condition: RuleCondition, negated = false): Words | null {
   if (!condition.operator.known) return null;
   const operator = condition.operator.name;
+  const phrases = negated ? NEGATED_PHRASES : OPERATOR_PHRASES;
   const testValue = condition.testValue ?? "";
-  if (operator === "In_Sanctions_Data") return testValue.trim() === "" ? OPERATOR_PHRASES.In_Sanctions_Data("") : null;
-  if (testValue.trim() === "") {
-    if (operator === "Equal_To") return [text(" is empty")];
-    if (operator === "Not_Equal_To") return [text(" is not empty")];
-    return null;
-  }
-  return OPERATOR_PHRASES[operator](testValue);
+  if (operator === "In_Sanctions_Data") return testValue.trim() === "" ? phrases.In_Sanctions_Data("") : null;
+  // The rule test reads a test value of spaces as that text, not as empty, so these words do not either.
+  if (testValue === "") return (negated ? NEGATED_EMPTY_PHRASES : EMPTY_PHRASES)[operator] ?? null;
+  // An ordered operator with a test value of spaces has no phrase that states its effect.
+  if (testValue.trim() === "" && operator !== "Equal_To" && operator !== "Not_Equal_To") return null;
+  return phrases[operator](testValue);
 }
+
+const comparison = (condition: RuleCondition) => comparisonWords(condition);
 
 function withComparison(subject: Words | null, condition: RuleCondition): Words | null {
   const rest = comparison(condition);
   return subject === null || rest === null ? null : [...subject, ...rest];
 }
 
+// The subject of a condition: what the condition compares. Null when the parameters give no subject.
+type Subject = (p: ReadonlyMap<string, string>, names: QuestionTexts) => Words | null;
+
 // "the answer to <column> in <question>". The column text is the text of "<question>_<column>".
-const byColumnName: Template<RuleCondition> = {
-  known: ["QuestionName", "ColumnName"],
-  words: (p, condition, names) => {
-    const parent = p.get("QuestionName");
-    const child = p.get("ColumnName");
-    if (!parent || !child) return null;
-    const column = names.get(`${parent}_${child}`);
-    const columnPart: WordPart = column ? { kind: "question", text: column } : { kind: "name", text: child };
-    return withComparison([text("the answer to "), columnPart, text(" in "), question(parent, names)], condition);
-  },
+const columnNameSubject: Subject = (p, names) => {
+  const parent = p.get("QuestionName");
+  const child = p.get("ColumnName");
+  if (!parent || !child) return null;
+  const column = names.get(`${parent}_${child}`);
+  const columnPart: WordPart = column ? { kind: "question", text: column } : { kind: "name", text: child };
+  return [text("the answer to "), columnPart, text(" in "), question(parent, names)];
 };
 
 // "the answer in column index <n> of <question>". The index base is not known, so the words give the index only.
-const byColumnIndex: Template<RuleCondition> = {
-  known: ["QuestionName", "ColumnIndex"],
-  words: (p, condition, names) => {
-    const table = p.get("QuestionName");
-    const index = p.get("ColumnIndex");
-    if (!table || !index) return null;
-    return withComparison([text("the answer in column index "), value(index), text(" of "), question(table, names)], condition);
-  },
+const columnIndexSubject: Subject = (p, names) => {
+  const table = p.get("QuestionName");
+  const index = p.get("ColumnIndex");
+  if (!table || !index) return null;
+  return [text("the answer in column index "), value(index), text(" of "), question(table, names)];
 };
+
+const answerSubject: Subject = (p, names) => {
+  const name = p.get("QuestionName");
+  return name ? [text("the answer to "), question(name, names)] : null;
+};
+
+const rowCountSubject: Subject = (p, names) => {
+  const name = p.get("QuestionName");
+  return name ? [text("the number of rows in "), question(name, names)] : null;
+};
+
+function compared(known: readonly string[], subject: Subject): Template<RuleCondition> {
+  return { known, words: (p, condition, names) => withComparison(subject(p, names), condition) };
+}
+
+const byColumnName = compared(["QuestionName", "ColumnName"], columnNameSubject);
+const byColumnIndex = compared(["QuestionName", "ColumnIndex"], columnIndexSubject);
 
 // Reading FORMULA_RESULT: the formula gives a value, and the condition compares it with the test value.
 // A formula that gives true or false, with Equal_To true, shows the formula words alone. Not_Equal_To true says
@@ -150,27 +207,34 @@ const formula: Template<RuleCondition> = {
 // The words start in lower case, so that the summary can join them. conditionWords adds the capital.
 const CONDITIONS: Readonly<Record<string, Template<RuleCondition>>> = {
   // TestValueHidden is not in known: its purpose is not known, so a value gives no words (spec, Get Answer reading).
-  "Get Answer": {
-    known: ["QuestionName"],
-    words: (p, condition, names) => {
-      const name = p.get("QuestionName");
-      return name ? withComparison([text("the answer to "), question(name, names)], condition) : null;
-    },
-  },
+  "Get Answer": compared(["QuestionName"], answerSubject),
   "Get Multipage Child (by name)": byColumnName,
   "Get Table Column (by name)": byColumnName,
   "Get Table Column": byColumnIndex,
   "Get Multipage": byColumnIndex,
-  "Table Row Count": {
-    known: ["QuestionName"],
-    words: (p, condition, names) => {
-      const name = p.get("QuestionName");
-      return name ? withComparison([text("the number of rows in "), question(name, names)], condition) : null;
-    },
-  },
+  "Table Row Count": compared(["QuestionName"], rowCountSubject),
   "Always Run": { known: [], words: () => [text("always true")] },
   Formula: formula,
 };
+
+// The subjects of the condition types that compare one value of the case. The trace words the value with them.
+const SUBJECTS: Readonly<Record<string, { known: readonly string[]; subject: Subject }>> = {
+  "Get Answer": { known: ["QuestionName"], subject: answerSubject },
+  "Get Multipage Child (by name)": { known: ["QuestionName", "ColumnName"], subject: columnNameSubject },
+  "Get Table Column (by name)": { known: ["QuestionName", "ColumnName"], subject: columnNameSubject },
+  "Get Table Column": { known: ["QuestionName", "ColumnIndex"], subject: columnIndexSubject },
+  "Get Multipage": { known: ["QuestionName", "ColumnIndex"], subject: columnIndexSubject },
+  "Table Row Count": { known: ["QuestionName"], subject: rowCountSubject },
+};
+
+// The subject of a condition with a capital, such as "The answer to “Shop type”". Null for a type with no subject.
+export function conditionSubject(condition: RuleCondition, names: QuestionTexts): Words | null {
+  const type = condition.conditionTypeName;
+  const entry = type !== null && Object.hasOwn(SUBJECTS, type) ? SUBJECTS[type] : undefined;
+  if (!entry) return null;
+  const words = apply({ known: entry.known, words: (p) => entry.subject(p, names) }, condition.parameters, condition, names);
+  return words === null ? null : capitalize(words);
+}
 
 const ALWAYS_RUN = "Always Run";
 

@@ -14,8 +14,8 @@ const STARTING_POINTS = [
   },
   {
     title: "Update rules",
-    example: "“Apply the 2027 young driver loadings from this table.”",
-    reads: "Reads every rule of the scheme",
+    example: "See every rule of a scheme in run order, its warnings, and test the rules on a case.",
+    reads: "Reads the rules, the insurers, the Published set, the endorsement library, and the document templates",
   },
   {
     title: "Copy a scheme between environments",

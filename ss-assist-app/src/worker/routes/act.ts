@@ -4,6 +4,9 @@
 //   the parsed changes. It does not apply them. The browser applies each change, runs the checks, and builds one
 //   proposal for each change, in order (docs/specs/doing/slice-2-scheme-edit-plan.md, Task 23).
 //   Spec: docs/specs/doing/slice-2-scheme-edit.md, "worker" and "Contracts".
+// - task "rules-request": the route calls the model once for one view action on the rules view, and returns the parsed
+//   ViewRequest. The body holds the request text and the curated context only: no rule body, case, or answer.
+//   Spec: docs/specs/doing/slice-3-rules-view.md, "Requests in words" and "worker".
 // It logs no request body, no field of the context, no model text, and no token. It stores nothing.
 
 import { isEnvironmentName } from "../../domain/environments";
@@ -16,6 +19,10 @@ import { validateProposal } from "../../domain/validate-proposal";
 import { isLocalDev, type AccessAllowed, type AccessEnv } from "../access";
 import { ModelError, type ChatMessage, type Model, type ModelReply, type ModelRequest } from "../model";
 import { ONE_CHANGE_OUTPUT_NAME, oneChangeMessages } from "../prompts/one-change";
+import { RULES_REQUEST_OUTPUT_NAME, rulesRequestMessages } from "../prompts/rules-request";
+import { readRulesRequestContext } from "../../domain/rules/request-context";
+import { parseViewRequest, type ViewRequest } from "../../domain/rules/view-request";
+import { VIEW_REQUEST_SCHEMA } from "../../domain/rules/view-request-schema";
 
 export type ActResult = { status: number; body: unknown };
 
@@ -23,6 +30,11 @@ export type ActResult = { status: number; body: unknown };
 // when the model reply is not a list of changes that parseChanges reads, and issues then holds one blocking issue.
 // model and durationMs come from the model call.
 export type SchemeEditReply = { changes: OneChange[]; model: string; durationMs: number; issues: Issue[] };
+
+// The reply of the rules-request task. request is null when the model reply is not one ViewRequest, and issues then
+// holds one blocking issue. The Worker parses the reply. It does not run checkViewRequest, because the rule ids and the
+// other scheme ids are not in its context. The browser parses the reply again and checks it before it runs it.
+export type RulesRequestReply = { request: ViewRequest | null; model: string; durationMs: number; issues: Issue[] };
 
 // One body limit for every task. Slice 0 sized 256 KiB for the echo body, which holds no scheme data.
 // The curated context of a large question set can be larger. Nic chose one limit of 10 MiB for all tasks on
@@ -58,6 +70,13 @@ const UNREADABLE_CHANGE: Issue = {
   id: "act:unreadable-change",
   title: "The model did not give a change that Assist can read",
   reason: "The reply of the model is not a list of changes in the expected form. Nothing changes. Send the request again, or say it in other words.",
+  blocking: true,
+};
+
+const UNREADABLE_REQUEST: Issue = {
+  id: "act:unreadable-request",
+  title: "The model did not give a view action that Assist can read",
+  reason: "The reply of the model is not one view action in the expected form. Nothing changes. Send the request again, or say it in other words.",
   blocking: true,
 };
 
@@ -196,8 +215,9 @@ export async function act(
   }
   if (!isObject(body)) return bad("The request body must be an object with message and sources.");
   if (body.task !== undefined) {
-    if (body.task !== "scheme-edit") return bad("task must be scheme-edit, or absent for the echo task.");
-    return schemeEdit(body, model);
+    if (body.task === "scheme-edit") return schemeEdit(body, model);
+    if (body.task === "rules-request") return rulesRequest(body, model);
+    return bad("task must be scheme-edit or rules-request, or absent for the echo task.");
   }
   if (Object.keys(body).some((key) => key !== "message" && key !== "sources" && key !== "environment"))
     return bad("The request body can hold only message, sources, and environment.");
@@ -313,5 +333,36 @@ async function schemeEdit(body: Record<string, unknown>, model: Model): Promise<
   const result: SchemeEditReply = parsed.ok
     ? { changes: parsed.changes, model: reply.model, durationMs: reply.durationMs, issues: [] }
     : { changes: [], model: reply.model, durationMs: reply.durationMs, issues: [UNREADABLE_CHANGE] };
+  return { status: 200, body: result };
+}
+
+// The rules-request task. The body holds exactly task, request, and context. The context holds only the fields of
+// RulesRequestContext, so a rule body, a case, or an answer gives 400.
+async function rulesRequest(body: Record<string, unknown>, model: Model): Promise<ActResult> {
+  if (Object.keys(body).some((key) => key !== "task" && key !== "request" && key !== "context"))
+    return bad("The rules-request body can hold only task, request, and context.");
+  const { request } = body;
+  if (typeof request !== "string" || !request.trim()) return bad("request must be text that is not empty.");
+  if (request.length > MAX_MESSAGE_CHARS) return bad(`request can hold no more than ${MAX_MESSAGE_CHARS} characters.`);
+  const read = readRulesRequestContext(body.context);
+  if (!read.ok) return bad(read.message);
+
+  const messages = rulesRequestMessages(read.context, request);
+  if (estimatedTokens(messages) > MODEL_WINDOW_TOKENS) {
+    return error(413, "too_large_for_model", "The context of the scheme is too large for one model call.");
+  }
+  const reply = await runModel(model, {
+    task: "rules-request",
+    messages,
+    // The method of the accepted E1 run (docs/model-results.md, "Choices"), until E5 gives its own choice.
+    // No token cap and no reasoning setting.
+    output: { method: "response_format", name: RULES_REQUEST_OUTPUT_NAME, schema: VIEW_REQUEST_SCHEMA, strict: true },
+  });
+  if ("status" in reply) return reply;
+
+  const parsed = parseViewRequest(reply.value);
+  const result: RulesRequestReply = parsed.ok
+    ? { request: parsed.request, model: reply.model, durationMs: reply.durationMs, issues: [] }
+    : { request: null, model: reply.model, durationMs: reply.durationMs, issues: [UNREADABLE_REQUEST] };
   return { status: 200, body: result };
 }

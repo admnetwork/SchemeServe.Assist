@@ -5,11 +5,21 @@ import {
   BARE_QUESTION_REFERENCE,
   ANY_RECORD_TYPE,
   EXACT_CASE_SELECTORS,
+  FORMULA_ARITHMETIC,
+  FORMULA_DATES,
+  FORMULA_EMPTY_ANSWER,
+  FORMULA_LOGIC,
+  FORMULA_POLICY_DATE,
   FORMULA_RESULT,
+  FORMULA_ROW_COLUMN,
+  FORMULA_TEXT_AS_NUMBER,
+  FORMULA_TEXT_ORDER,
+  FORMULA_TWO_READINGS,
   NO_DELETED_MARKER,
   NULL_RECORD_TYPE,
   NULL_STATUS,
   DOCUMENT_NAME_PARAMETER,
+  EMPTY_TEST_VALUE,
   INSURER_ADD,
   INSURER_RUN_OFF,
   RULE_MATCH,
@@ -110,5 +120,49 @@ describe("READINGS", () => {
     expect(FORMULA_RESULT.source).toMatch(/D1/);
     expect(BARE_QUESTION_REFERENCE.basis).toBe("assumption");
     expect(BARE_QUESTION_REFERENCE.reading).toMatch(/answer to that question/);
+  });
+
+  it("records Nic's decision that an empty test value compares as text, and names the alternative", () => {
+    expect(READINGS).toContain(EMPTY_TEST_VALUE);
+    expect(EMPTY_TEST_VALUE.basis).toBe("assumption");
+    expect(EMPTY_TEST_VALUE.source).toMatch(/Nic decided .* on 2026-11-26/);
+    expect(EMPTY_TEST_VALUE.reading).toMatch(/compares as text/);
+    expect(EMPTY_TEST_VALUE.reading).toMatch(/reads an empty text as 0/);
+    expect(EMPTY_TEST_VALUE.reading).toMatch(/test value only/);
+  });
+
+  it("lists the readings of the formula evaluator", () => {
+    const evaluator = [
+      FORMULA_TWO_READINGS,
+      FORMULA_TEXT_AS_NUMBER,
+      FORMULA_TEXT_ORDER,
+      FORMULA_DATES,
+      FORMULA_ARITHMETIC,
+      FORMULA_LOGIC,
+      FORMULA_EMPTY_ANSWER,
+      FORMULA_ROW_COLUMN,
+      FORMULA_POLICY_DATE,
+    ];
+    for (const reading of evaluator) expect(READINGS).toContain(reading);
+    expect(FORMULA_TWO_READINGS.source).toMatch(/slice-3-rules-view\.md/);
+    expect(FORMULA_TWO_READINGS.source).toMatch(/Nic decided .* on 2026-11-26/);
+    expect(FORMULA_TWO_READINGS.reading).toMatch(/question 23/);
+    expect(FORMULA_TWO_READINGS.reading).toMatch(/question 41/);
+    expect(FORMULA_TWO_READINGS.reading).toMatch(/compare as numbers only/);
+    expect(FORMULA_TWO_READINGS.reading).toMatch(/EMPTY_TEST_VALUE/);
+    for (const reading of evaluator) expect(reading.basis).toBe("assumption");
+    expect(FORMULA_TEXT_AS_NUMBER.reading).toMatch(/thousands separator/);
+    expect(FORMULA_DATES.reading).toMatch(/year-month-day/);
+    expect(FORMULA_DATES.reading).toMatch(/UTC/);
+    expect(FORMULA_DATES.reading).toMatch(/\[Now\] is the time of the test/);
+    expect(FORMULA_ARITHMETIC.reading).toMatch(/division by zero/i);
+    expect(FORMULA_LOGIC.reading).toMatch(/IF/);
+    expect(FORMULA_ROW_COLUMN.reading).toMatch(/Cover, Result, or Rate/);
+    expect(FORMULA_POLICY_DATE.reading).toMatch(/Policy\.InceptionDate/);
+    expect(FORMULA_POLICY_DATE.reading).toMatch(/record inception date/);
+    expect(FORMULA_POLICY_DATE.reading).toMatch(/adjustment or a renewal/);
+    expect(FORMULA_POLICY_DATE.reading).toMatch(/open for Nic/);
+    expect(FORMULA_ARITHMETIC.reading).toMatch(/join two texts/);
+    expect(FORMULA_ARITHMETIC.reading).toMatch(/question 41/);
   });
 });

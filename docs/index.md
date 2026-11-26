@@ -27,6 +27,11 @@ Catalog of all pages in this wiki. Read this first when answering a query, then 
 * [Spec stub: Scheme context and checks design](specs/idea/scheme-context-design.md) - A stub to revisit the design of the open-scheme view, part 1 Context and part 2 Checks, after slice 1. It lists what the build added or changed beside design A02 and B02, and the questions for a design pass.
 * [Spec stub: E1 with harder requests](specs/idea/e1-hard-requests.md) - A stub for an evaluation set of harder one-change requests, in the words that underwriters use, so that Assist can measure accuracy where E1 is saturated.
 
+## Core requests
+
+* [Core Requests](core-issues/README.md) - The index of backend changes that Assist asks of SchemeServe.Core, R1 to R9, with a link to the detail of each.
+* [R9: Rules list returns deleted children](core-issues/r9-rules-list-deleted-children.md) - A Core request stub. GET /rules returns deleted conditions, actions, and parameters with no marker, so the list queries must leave them out.
+
 ## Architecture & Structure
 
 * [AI Workflow](ai-workflow.md) - How the `.agent/` skills, commands, and hooks work together to drive AI-assisted development from spec to shipped PR.

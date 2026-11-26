@@ -109,11 +109,12 @@ export const TIES: Reading = {
     "An underwriter observed on 2026-11-26 that rules run in the order that the admin \"Editing Rules\" screen shows. No Core source confirms the order by rule id. Core's list sorts by priority only (RA/DAL/RulesDb.cs:187).",
 };
 
-// Assumption. See words.ts and the open rule in src/ui/rules/RuleDetail.tsx.
+// Assumption. See words.ts, the open rule in src/ui/rules/RuleDetail.tsx, and rule-test/run.ts ruleFires.
 export const ALL_CONDITIONS: Reading = {
   id: "all-conditions",
   topic: "Conditions",
-  reading: "A rule fires when every condition is true.",
+  reading:
+    "A rule fires when every condition is true. A false condition decides the rule: the rule does not fire, also when another condition is not evaluated or needs an answer. With no false condition, a condition that needs an answer makes the rule a question, because the answer can decide it. Otherwise a condition that is not evaluated makes the rule not evaluated. A rule with no condition is not evaluated, because no source says whether the platform runs it.",
   basis: "assumption",
   source:
     "Core stores no AND or OR between conditions, and no order of conditions (RA/Models/RuleCondition.cs:32-43). One corpus screenshot shows AND.",
@@ -229,6 +230,342 @@ export const MATRIX_OTHER_INSURER: Reading = {
     "CA/Models/MatrixQuestions.cs:95-96 gives each matrix question an insurerId, and leaves it out when it is 0. No Core file or saved response says how the platform picks a value for one insurer.",
 };
 
+// Assumption, decided by Nic. See formula/evaluate.ts compareValues and rule-test/facts.ts hasEndorsement.
+export const FORMULA_TWO_READINGS: Reading = {
+  id: "formula-two-readings",
+  topic: "Numbers, text, and case in a comparison",
+  reading:
+    "When both sides of a comparison read as numbers (reading FORMULA_TEXT_AS_NUMBER), they compare as numbers only. The formula language is open question 41. When one side is not a number, the sides compare as text. When the test value is an empty text, or a formula compares with the empty text \"\", the sides compare as text (reading EMPTY_TEST_VALUE). The operators <, >, <=, and >= between a value that reads as a number and a text that is not empty and does not read as a number are not evaluated. A text comparison works out two readings: exact case, and case ignored. When the two readings differ, the comparison is not evaluated, and the reason names open question 23. Assist never chooses one reading of case.",
+  basis: "assumption",
+  source:
+    'Nic decided the rule for numbers and text on 2026-11-26. The rule for case: docs/specs/doing/slice-3-rules-view.md, "Two readings, one outcome". Questions 23 and 41 in docs/core-contract-questions.md are open.',
+};
+
+// Assumption, decided by Nic. See formula/evaluate.ts compareValues.
+export const EMPTY_TEST_VALUE: Reading = {
+  id: "empty-test-value",
+  topic: "An empty test value",
+  reading:
+    'An empty test value compares as text with a number or a text. The rule covers the test value only. In a condition, an empty case value against a test value that reads as a number keeps the rule of reading FORMULA_TWO_READINGS and is not evaluated. A formula comparison with the empty text "" on either side compares as text. Each text that is not empty is after the empty text. So each value is >= the empty text, and each value that is not empty is > it. No value is < the empty text, and only an empty value is <= it. = and <> compare as text. The case readings cannot differ. The alternative reading is that the platform reads an empty text as 0. Assist does not use that reading.',
+  basis: "assumption",
+  source:
+    'Nic decided the rule for an empty test value on 2026-11-26: the platform compares it as text. On scheme 71616, 95 of 191 conditions with <, >, <=, or >= and all 16 Table Row Count conditions have an empty test value. docs/specs/doing/slice-3-rules-view.md, "Two readings, one outcome".',
+};
+
+// Assumption. See formula/evaluate.ts textNumber and asText.
+export const FORMULA_TEXT_AS_NUMBER: Reading = {
+  id: "formula-text-as-number",
+  topic: "A text as a number",
+  reading:
+    "A text is a number when, with no space at the start or end, it is digits with an optional minus sign and an optional decimal part. A text with a thousands separator, such as 1,000, is not a number. Arithmetic, MIN, MAX, and FLOOR read such a text as a number. For the text reading of a comparison, a number becomes its shortest decimal text, such as 500 or 0.5.",
+  basis: "assumption",
+  source:
+    "The legacy library holds the formula language, and Core has no source for it (question 41 in docs/core-contract-questions.md). Answers from /answers are texts.",
+};
+
+// Assumption. See formula/evaluate.ts compare.
+export const FORMULA_TEXT_ORDER: Reading = {
+  id: "formula-text-order",
+  topic: "Order of text",
+  reading:
+    "The operators <, >, <=, and >= order two texts by their character codes, from the first character. The case-ignored reading orders the lower-case texts in the same way.",
+  basis: "assumption",
+  source: "No source says how the platform orders text. A .NET culture order can differ from a character code order.",
+};
+
+// Assumption. See formula/evaluate.ts parseDate, dateLiteral, and the now reference.
+export const FORMULA_DATES: Reading = {
+  id: "formula-dates",
+  topic: "Dates in a formula",
+  reading:
+    "A date text is in the form year-month-day, with an optional time and an optional zone. A text with no zone is UTC. A date literal, such as #2026-11-01#, is midnight UTC. A _DateValue answer and a date field of the case record, such as Record.InceptionDate, are read as dates. Any other date text is not evaluated. Two dates compare by time. A date does not compare with a number or a text, and arithmetic on a date is not evaluated. [Now] is the time of the test, from the test inputs.",
+  basis: "assumption",
+  source:
+    "Core returns record dates in the form year-month-day with a time and no zone (rule-test/case.ts). No source gives the time zone of the platform or the form of a _DateValue answer. Near midnight in British Summer Time, a comparison with [Now] can differ by one hour.",
+};
+
+// Assumption. See formula/evaluate.ts arithmetic.
+export const FORMULA_ARITHMETIC: Reading = {
+  id: "formula-arithmetic",
+  topic: "Arithmetic in a formula",
+  reading:
+    "+, -, *, /, MIN, MAX, and FLOOR use binary floating-point numbers. A division by zero, or a result that is not a finite number, is not evaluated. Arithmetic on a text that is not a number, a date, or true or false is not evaluated. Assist does not join two texts with +, but a platform engine may join them. This is open with question 41.",
+  basis: "assumption",
+  source:
+    "No source says whether the platform uses decimal or binary numbers, what it does on a division by zero, or whether + joins two texts. Question 41 in docs/core-contract-questions.md is open.",
+};
+
+// Assumption. See formula/evaluate.ts logic and call.
+export const FORMULA_LOGIC: Reading = {
+  id: "formula-logic",
+  topic: "AND, OR, and IF",
+  reading:
+    "A false side decides AND, and a true side decides OR, also when the other side is not evaluated. A side that is not true or false stops AND and OR. IF evaluates its test, then only the value that the test chooses.",
+  basis: "assumption",
+  source:
+    "No source says whether the platform evaluates both sides of AND and OR, or both values of IF. If the platform evaluates both and one fails, the outcome can differ.",
+};
+
+// Assumption. See formula/evaluate.ts answerValue.
+export const FORMULA_EMPTY_ANSWER: Reading = {
+  id: "formula-empty-answer",
+  topic: "An answer with no value",
+  reading: "A formula reference to an answer with no value is not evaluated. Assist does not read it as an empty text or as 0.",
+  basis: "assumption",
+  source: "Core can return an answer with a null value (CA/Models/Answer.cs:8-44). No source says how the platform reads it in a formula.",
+};
+
+// Assumption. See formula/evaluate.ts reference, the row case.
+export const FORMULA_ROW_COLUMN: Reading = {
+  id: "formula-row-column",
+  topic: "Row cells in a formula",
+  reading:
+    "In [Name_Row#N_Column], a column of Cover, Result, or Rate reads the matrix value of the cell. A column of Value reads the answer <Name>_Row#N as a text, and DateValue reads it as a date. Any other column is not evaluated.",
+  basis: "assumption",
+  source:
+    'The spec gives [Property_SumInsured_Row#0_Cover] as the only example (docs/specs/doing/slice-3-rules-view.md, "The formula subset"). No source says what a column such as [Parent_Row#0_Child] holds.',
+};
+
+// Source for the fields, assumption for the empty fields. See rule-test/record-fields.ts and formula/evaluate.ts
+// reference, the record case. Nic decided on 2026-11-26 to add each field of the case record to the subset.
+export const FORMULA_RECORD_FIELDS: Reading = {
+  id: "formula-record-fields",
+  topic: "Record fields in a formula",
+  reading:
+    "[Record.<Field>] reads a field of the case record, with exact case. [Record.Status] is the status of the test, from the test inputs. A date field reads as a date, a number field as a number, a text field as a text, and Referred as true or false. A list field, CaseRecordRiskGroups or Tags, is not evaluated. A field that the case record does not hold is not evaluated. A name that is not a field of the case record is refused, so a wrong name never reads as a value.",
+  basis: "assumption",
+  source:
+    "The fields and their types: SchemeServe.CasesApi/Models/CaseRecord.cs:14-32, :69-117. AccountId and SharedToMasterAccountId are JsonIgnore (:115-116). Core leaves RenewalDueDate and the ModifiedLast and Deleted fields out when they hold the default value (:82-113). Assist does not read a left-out field as 0 or as a default date. No source says how the platform names a Record field, or whether it ignores the case of a field name.",
+};
+
+// Assumption. See formula/evaluate.ts reference, the policy case.
+export const FORMULA_POLICY_DATE: Reading = {
+  id: "formula-policy-date",
+  topic: "Policy inception date",
+  reading:
+    "[Policy.InceptionDate] reads the record inception date. On an adjustment or a renewal, the record inception date can differ from the policy inception date. This is open for Nic.",
+  basis: "assumption",
+  source:
+    'The spec says that Policy.InceptionDate comes from the case record (docs/specs/doing/slice-3-rules-view.md, "The formula subset"). The case record has one inception date, and no source says that it is the inception date of the policy.',
+};
+
+// Assumption. See rule-test/operators.ts compare.
+export const CONDITION_OPERATORS: Reading = {
+  id: "condition-operators",
+  topic: "Operators of a condition",
+  reading:
+    "The value of the condition is on the left and the test value is on the right. Equal_To is =, Not_Equal_To is <>, Greater_Than is >, Greater_Than_Or_EqualTo is >=, Less_Than is <, and Less_Than_Or_Equal_To is <=. They use the rule of reading FORMULA_TWO_READINGS. Contains is true when the value holds the test value, and Not_Contains is its opposite. Contains and Not_Contains read a number as its decimal text, and use the two readings of case. A test value with no value reads as an empty text. An operator that is not one of the 13 is not evaluated. Open question 23 also asks in which direction a validator fires. That half is open too: no source confirms that the condition value is on the left.",
+  basis: "assumption",
+  source:
+    "RA/Models/RuleCondition.cs:15-30 gives the names of the 13 operators only. The rule engine is in the legacy library, and Core has no source for it. Question 23 in docs/core-contract-questions.md, on case, is open.",
+};
+
+// Assumption. See rule-test/operators.ts regularExpression and NET_ONLY_CONSTRUCTS.
+export const REGULAR_EXPRESSION_ENGINE: Reading = {
+  id: "regular-expression-engine",
+  topic: "Regular_Expression",
+  reading:
+    "The test value is a pattern. The condition is true when the pattern matches the value at any position, as .NET Regex.IsMatch does. Assist uses the JavaScript engine, with the two readings of case. A pattern with a construct that .NET and JavaScript read differently is not evaluated: inline options, atomic groups, named groups in quotes, balancing groups, conditionals, comments, class subtraction, Unicode categories, the anchors \\A, \\Z, \\z, and \\G, lookbehind, the escapes \\a and \\e, an escape of a letter that .NET does not know, a quantifier after a quantifier, a ] at the start of a class, and a group number with named groups. A shorthand such as \\d or \\w on a value outside ASCII, $ on a value that ends with a line end, and . on a value with a carriage return are also not evaluated. A nested quantifier, such as (a+)+, and a repeated group with an alternation, such as (a|b)*, are not evaluated. Such a pattern can take a very long time to match, and JavaScript cannot stop a match in the browser. A pattern that does not compile is not evaluated.",
+  basis: "assumption",
+  source:
+    "No source says whether the platform uses Regex.IsMatch, or which RegexOptions it sets. The construct list comes from the .NET and JavaScript regular expression references. Lookbehind is in both engines, but Assist does not prove that both read it the same.",
+};
+
+// Assumption. See rule-test/operators.ts operatorReason.
+export const FILE_AND_LIST_OPERATORS: Reading = {
+  id: "file-and-list-operators",
+  topic: "In_File, Not_In_File, In_Sanctions_Data, and Contained_In_List",
+  reading:
+    "In_File, Not_In_File, and In_Sanctions_Data need data that Assist cannot read, so they are not evaluated. Contained_In_List is not evaluated, because no source gives the form of the list in the test value.",
+  basis: "assumption",
+  source:
+    'Query C on dev, scheme 71616, 2026-11-25, shows In_File and In_Sanctions_Data in use. docs/specs/doing/slice-3-rules-view.md, "The rule test" and "operators.ts". No source gives the list separator of Contained_In_List.',
+};
+
+// Assumption. See rule-test/conditions.ts.
+export const ALWAYS_RUN: Reading = {
+  id: "always-run",
+  topic: "Always Run",
+  reading: "An Always Run condition is true. Its operator and its test value have no effect.",
+  basis: "assumption",
+  source: "The type name. Query D1 on dev, scheme 71616, shows only empty parameters on Always Run.",
+};
+
+// Assumption, from the spec. See rule-test/conditions.ts.
+export const GET_ANSWER: Reading = {
+  id: "get-answer",
+  topic: "Get Answer",
+  reading:
+    "Get Answer compares the answer that QuestionName names with the test value. When TestValueHidden has a value, the condition is not evaluated.",
+  basis: "assumption",
+  source:
+    'Query D1 on dev, scheme 71616: QuestionName on 257 uses, TestValueHidden on 16. The purpose of TestValueHidden is not known. docs/specs/doing/slice-3-rules-view.md, "Assist\'s reading of the rules".',
+};
+
+// Assumption. See rule-test/conditions.ts.
+export const CONDITION_EMPTY_ANSWER: Reading = {
+  id: "condition-empty-answer",
+  topic: "A condition on an answer with no value",
+  reading:
+    "A condition on an answer that the case does not hold, or on an answer with no value, is not evaluated. Assist does not read it as an empty text or as 0.",
+  basis: "assumption",
+  source: "Core can return an answer with a null value (CA/Models/Answer.cs:8-44). No source says how the platform reads it in a condition.",
+};
+
+// Assumption. See rule-test/conditions.ts parametersOf.
+export const CONDITION_PARAMETERS: Reading = {
+  id: "condition-parameters",
+  topic: "Parameters of a condition",
+  reading:
+    "A condition reads only the parameters that have a value. A parameter with a value that its type does not use makes the condition not evaluated. Two different values of one parameter also make it not evaluated.",
+  basis: "assumption",
+  source:
+    "Query D1 on dev, scheme 71616: a type stores empty rows for the parameters that it does not use. No source says what the platform does with a value in such a row.",
+};
+
+// Assumption. See rule-test/conditions.ts.
+export const ROW_COLUMN_BY_NAME: Reading = {
+  id: "row-column-by-name",
+  topic: "Get Multipage Child (by name), Get Table Column (by name)",
+  reading:
+    "QuestionName is the parent and ColumnName is the child. The value of row n is the answer <QuestionName>_<ColumnName>_Row#n.",
+  basis: "assumption",
+  source:
+    'The experiment\'s dev reads, for Get Multipage Child (by name). Get Table Column (by name) has the same parameters in query D1. The cell names: QuoteApi/BLL/MultiRowIterator.cs:112. docs/specs/doing/slice-3-rules-view.md, "Assist\'s reading of the rules".',
+};
+
+// Assumption. See rule-test/conditions.ts.
+export const COLUMN_INDEX: Reading = {
+  id: "column-index",
+  topic: "Get Table Column, Get Multipage",
+  reading:
+    "QuestionName is the table, and ColumnIndex is the column in question-set order. The first column is 0. An index with no column is not evaluated.",
+  basis: "assumption",
+  source:
+    'Nic decided on 2026-11-26. Evidence: 47 of 76 ColumnIndex conditions on scheme 71616 on dev use index 0. No Core source gives the base of ColumnIndex. The order: the experiment\'s dev reads. docs/specs/doing/slice-3-rules-view.md, "Two readings, one outcome".',
+};
+
+// Assumption, from the spec. See rule-test/conditions.ts combineRows.
+export const MULTI_ROW_READINGS: Reading = {
+  id: "multi-row-readings",
+  topic: "Rows of a multi-row answer",
+  reading:
+    "A condition on a column of a multi-row question works out two readings: true when any row matches, and true when every row matches. The rows are the rows that are not deleted. When the two readings differ, the condition is not evaluated. A question with no rows is not evaluated, because the two readings differ.",
+  basis: "assumption",
+  source:
+    'docs/specs/doing/slice-3-rules-view.md, "Two readings, one outcome". The rows: QuoteApi/BLL/MultiRowIterator.cs:83-87, :100-115.',
+};
+
+// Source. See rule-test/conditions.ts, Table Row Count.
+export const ROW_COUNT_MISSING: Reading = {
+  id: "row-count-missing",
+  topic: "Table Row Count",
+  reading:
+    "Table Row Count reads the answer <QuestionName>_RowCount, the count of rows that are not deleted. When the case has no such answer, the condition is not evaluated.",
+  basis: "assumption",
+  source:
+    "Core stores the count when it writes the case (QuoteApi/BLL/CaseRecordCreationService.cs:1236-1239). With no count answer, the quote API walks rows 0 to 99 by trial when it writes the case (QuoteApi/BLL/MultiRowIterator.cs:89-90). That is the case-write path, not the rule engine. The rule engine is in the legacy library, and Core has no source for it (question 36 in docs/core-contract-questions.md). So no source says how a rule counts the rows.",
+};
+
+// Assumption. See rule-test/conditions.ts, Formula.
+export const FORMULA_BOOLEAN_TEST_VALUE: Reading = {
+  id: "formula-boolean-test-value",
+  topic: "A true or false formula result",
+  reading:
+    "When a formula gives true or false, a test value of true or false in any case reads as true or false. Each other test value with such a result is not evaluated. The other reading compares the text of the result, True or False, with the test value with exact case. Under that reading, a test value of true does not match. Assist does not use that reading. Case is open question 23.",
+  basis: "assumption",
+  source:
+    'Nic decided on 2026-11-26. The test value is True or true on 790 of 797 formula conditions of scheme 71616 on dev. docs/specs/doing/slice-3-rules-view.md, "The formula subset". .NET bool.Parse ignores case, but no source says that the platform uses it.',
+};
+
+// Source: the spec. See rule-test/run.ts scopeOf and runRuleTest.
+export const RULES_THAT_APPLY: Reading = {
+  id: "rules-that-apply",
+  topic: "Rules that apply to a test",
+  reading:
+    "A rule applies to a test when its caseRecordStatus is the test status, its caseRecordType is All or the case type, its insurerId is 0 or the test insurer, and it is switched on (enabled). A switched-off rule that the person includes also applies, and runs at its own run position.",
+  basis: "source",
+  source:
+    'docs/specs/doing/slice-3-rules-view.md, "Assist\'s reading of the rules", "Rules that apply to a test", and user story 10. The four selectors: RA/Models/Rule.cs:21-27, :37-38.',
+};
+
+// Assumption. See rule-test/run.ts scopeOf.
+export const TEST_WITHOUT_RECORD_TYPE: Reading = {
+  id: "test-without-record-type",
+  topic: "A case with no record type",
+  reading:
+    "When the case record has no record type, a rule under a named record type is not evaluated, unless a false condition decides it. A rule under All applies.",
+  basis: "assumption",
+  source:
+    "Core allows null for the record type of a case (CA/Models/CaseRecord.cs:14-32). No source says which rules the platform runs on such a case.",
+};
+
+// Source: the spec. See rule-test/run.ts runRuleTest and NO_INSURER_REASON.
+export const TEST_NEEDS_INSURER: Reading = {
+  id: "test-needs-insurer",
+  topic: "The insurer of a test",
+  reading:
+    "When the test has no insurer, and a switched-on or included rule at the test status is under a named insurer, Assist does not run the test. It asks the person to choose the insurer. When every such rule is under any insurer, the test runs.",
+  basis: "source",
+  source:
+    'docs/specs/doing/slice-3-rules-view.md, "Decisions for this slice", "Insurer for the test": when the case does not give exactly one insurer, the person chooses from the scheme\'s insurers.',
+};
+
+// Assumption. See rule-test/actions.ts matrixEffects and answerMatrix, and rule-test/facts.ts setMatrixUnknown.
+export const MATRIX_AFTER_ACTIONS: Reading = {
+  id: "matrix-after-actions",
+  topic: "Matrix values after an action",
+  reading:
+    "Assist does not work out a new rating during the test. After a Set Cover, Set Fee, or Set Rate, the cover, result, and rate of each question in QuestionName and QuestionName1 are unknown for the later rules, with the cells of a multi-row question. After a Set Answer of a question, the matrix values of that question and every result value are unknown, because a changed answer can change the totals. After a Set Cover, Set Fee, Set Rate, Set Excess, or commission action, every result value is unknown. After a commission action, every rate and cover whose name holds the RiskGroup id as one part between underscores is unknown, such as CommissionFromInsurer_<id>_Rate. With no RiskGroup, every rate and cover is unknown. A rule that is not evaluated has the same effect. A later condition that reads such a value is not evaluated, and its reason names the rule. A mark on a question also marks each matrix name whose text before the first underscore is that question, as Core keys a multi-row question. So Assist can mark more values than the action changes. This errs toward unknown.",
+  basis: "assumption",
+  source:
+    "The matrix values come from the last rating of the case (GET /cases/caserecords/{id}/matrix, CA/Models/MatrixQuestions.cs:13-84). Core keys a multi-row question by the text before the first underscore (CA/Models/Matrix.cs:79). No source says whether the platform rates again between rules, or what a later rule reads after such an action. No source gives the form of a commission matrix name. The two forms in the reading come from the code review of Task 14.",
+};
+
+// Assumption. See rule-test/actions.ts applyNotEvaluatedActions.
+export const NOT_EVALUATED_ACTIONS: Reading = {
+  id: "not-evaluated-actions",
+  topic: "A rule that is not evaluated",
+  reading:
+    "A rule that is not evaluated applies no action, and its actions are not in the combined result. Each answer that its Set Answer may change, and each endorsement that it may include or remove, becomes unknown for the later rules. A later condition that reads such a fact is not evaluated, and its reason names the rule. A change to the value that the fact already has does not make the fact unknown. A Refer of such a rule makes an email action \"may not send\".",
+  basis: "assumption",
+  source:
+    'The spec does not say how later rules see the actions of a rule that is not evaluated. Assist never shows a guess as an outcome (docs/specs/doing/slice-3-rules-view.md, "Boundaries"), so a fact that such a rule may change is not known.',
+};
+
+// Assumption. See rule-test/actions.ts setAnswerProblem.
+export const SET_ANSWER_VALUE: Reading = {
+  id: "set-answer-value",
+  topic: "Set Answer",
+  reading:
+    "Set Answer sets the answer that QuestionName names to the text in AnswerValue, for the later rules. When AnswerValue is empty, or holds a reference in [ ], such as ##[Name]##, Assist does not know the new value, so the answer becomes unknown for the later rules. Set Answer from Lookup Next and Delete also makes its answer unknown, because Assist does not read the lookup.",
+  basis: "assumption",
+  source:
+    'Query D1 on dev, scheme 71616: QuestionName and AnswerValue on 140 Set Answer actions. The saved GET /rules?Schemes=71616 response from dev holds 8 AnswerValue texts with a reference in [ ], and 2 with no value. No source says how the platform reads them.',
+};
+
+// Assumption. See rule-test/run.ts markReplaced and rule-test/actions.ts.
+export const COMBINED_RESULT: Reading = {
+  id: "combined-result",
+  topic: "The combined result",
+  reading:
+    "The combined result lists each action of each rule that fired, in run order, with its rule and its parameters from the rule record. A later Set Answer of the same question replaces an earlier one: the last Set Answer wins. A later Include Endorsement or Remove Endorsement of the same identifier, with exact case, replaces an earlier one. A later rule that is not evaluated, and that may change the same answer or identifier, may replace the line, and the line says so. Assist does not combine any other action: every Refer, Decline, document, email, Set Cover, Set Fee, Set Rate, Set Excess, commission, and other action is listed. When one rule sets two values for one answer, or includes and removes one identifier, the fact becomes unknown, because Core stores no order of the actions of a rule.",
+  basis: "assumption",
+  source:
+    'Core stores no order of conditions, actions, or parameters (docs/specs/doing/slice-3-rules-view.md, "Facts from Core", RA/Models/RuleAction.cs:47-55). No source says how the platform combines two actions of the same kind.',
+};
+
+// Assumption, from the spec. See rule-test/actions.ts isEmailAction and rule-test/run.ts markEmails.
+export const REFERRED_EMAIL: Reading = {
+  id: "referred-email",
+  topic: "Email actions on a referred case",
+  reading:
+    'An action type whose name holds Email is an email action. An email action without "(Even if Referred)" may not send when the case is referred, when a rule of the test refers it, or when a rule that is not evaluated may refer it. The result says "may not send". A document action that sends to the agent or the client is not an email action in this reading.',
+  basis: "assumption",
+  source:
+    'The action names in query B: Send Email, Send Email (Even if Referred), Send Email Template, Send Email Template (Even if Referred), and Send Welcome Email (username and password). docs/specs/doing/slice-3-rules-view.md, "Assist\'s reading of the rules", "Referred cases". The referral of the case: CA/Models/CaseRecord.cs:64-66, :79.',
+};
+
 export const READINGS: readonly Reading[] = [
   NO_DELETED_MARKER,
   SCOPE_GROUPS,
@@ -250,4 +587,35 @@ export const READINGS: readonly Reading[] = [
   FORMULA_RESULT,
   BARE_QUESTION_REFERENCE,
   MATRIX_OTHER_INSURER,
+  FORMULA_TWO_READINGS,
+  EMPTY_TEST_VALUE,
+  FORMULA_TEXT_AS_NUMBER,
+  FORMULA_TEXT_ORDER,
+  FORMULA_DATES,
+  FORMULA_ARITHMETIC,
+  FORMULA_LOGIC,
+  FORMULA_EMPTY_ANSWER,
+  FORMULA_ROW_COLUMN,
+  FORMULA_RECORD_FIELDS,
+  FORMULA_POLICY_DATE,
+  CONDITION_OPERATORS,
+  REGULAR_EXPRESSION_ENGINE,
+  FILE_AND_LIST_OPERATORS,
+  ALWAYS_RUN,
+  GET_ANSWER,
+  CONDITION_EMPTY_ANSWER,
+  CONDITION_PARAMETERS,
+  ROW_COLUMN_BY_NAME,
+  COLUMN_INDEX,
+  MULTI_ROW_READINGS,
+  ROW_COUNT_MISSING,
+  FORMULA_BOOLEAN_TEST_VALUE,
+  RULES_THAT_APPLY,
+  NOT_EVALUATED_ACTIONS,
+  SET_ANSWER_VALUE,
+  COMBINED_RESULT,
+  REFERRED_EMAIL,
+  TEST_WITHOUT_RECORD_TYPE,
+  TEST_NEEDS_INSURER,
+  MATRIX_AFTER_ACTIONS,
 ];
