@@ -10,7 +10,7 @@ timestamp: 2026-11-25T00:00:00Z
 
 Status: approved by Nic, 2026-11-25.
 Source: slice 2 in [Rewrite Brief](../../rewrite-brief.md#slice-order). Core facts cite `../SchemeServe.Core` at commit `247c7db46`.
-Depends on: [Slice 1](slice-1-domain-library.md), including its E1 evaluation, and [Model Analysis](model-analysis.md).
+Depends on: [Slice 1](../done/slice-1-domain-library.md), including its E1 evaluation, and [Model Analysis](model-analysis.md).
 
 - [Objective](#objective)
 - [Decisions for this slice](#decisions-for-this-slice)
