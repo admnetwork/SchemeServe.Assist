@@ -5,6 +5,7 @@ import { parseQuestionSet } from "../src/domain/question-set/parse";
 import { RULES_REQUEST_CONTEXT_KEYS, readRulesRequestContext } from "../src/domain/rules/request-context";
 import { MAX_BODY_BYTES } from "../src/worker/routes/act";
 import { accepts, variantOf } from "../test/view-request-schema-check";
+import e1AccountInsurersJson from "./e1/account-insurers.json";
 import e1InsurersJson from "./e1/insurers.json";
 import e1LookupsJson from "./e1/lookups.json";
 import e1SetJson from "./e1/question-set.json";
@@ -45,7 +46,7 @@ describe("E1 fixture and the act route", () => {
     const parsed = parseQuestionSet(e1SetJson);
     if (!parsed.ok) throw new Error("The E1 question set does not parse.");
     const request = "Add a question for the vehicle make.";
-    const context = curatedContext(parsed.set, e1LookupsJson as DataLookup[], request, { status: "loaded", list: e1InsurersJson });
+    const context = curatedContext(parsed.set, e1LookupsJson as DataLookup[], request, { status: "loaded", list: e1InsurersJson }, { status: "loaded", list: e1AccountInsurersJson });
     const bytes = new TextEncoder().encode(JSON.stringify({ task: "scheme-edit", request, context })).length;
     expect(bytes).toBe(E1_BODY_BYTES);
     expect(bytes).toBeLessThan(MAX_BODY_BYTES / 100);

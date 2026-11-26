@@ -930,11 +930,65 @@
   },
   {
     "id": "e1-insurer-04",
-    "kind": "risk-group.set-insurer",
+    "kind": "risk-group.clear-insurer",
     "request": "Remove the insurer from the Main risk group, so that it has no insurer.",
+    "expected": {
+      "op": "risk-group.clear-insurer",
+      "riskGroup": "Main"
+    },
+    "blocked": "insurer-clear-not-allowed"
+  },
+  {
+    "id": "e1-add-insurer-01",
+    "kind": "scheme.add-insurer",
+    "request": "Add Fernhill Casualty to this scheme.",
+    "expected": {
+      "op": "scheme.add-insurer",
+      "insurerName": "Fernhill Casualty"
+    }
+  },
+  {
+    "id": "e1-add-insurer-02",
+    "kind": "scheme.add-insurer",
+    "request": "can you put copperleaf insurance on the list of insurers for this scheme",
+    "expected": {
+      "op": "scheme.add-insurer",
+      "insurerName": "Copperleaf Insurance"
+    }
+  },
+  {
+    "id": "e1-add-insurer-03",
+    "kind": "in-order",
+    "request": "Add Brightwater Marine to this scheme and make it the insurer of the Main risk group.",
+    "expected": [
+      {
+        "op": "scheme.add-insurer",
+        "insurerName": "Brightwater Marine"
+      },
+      {
+        "op": "risk-group.set-insurer",
+        "riskGroup": "Main",
+        "insurerName": "Brightwater Marine"
+      }
+    ]
+  },
+  {
+    "id": "e1-no-insurer-01",
+    "kind": "risk-group.set-insurer",
+    "request": "Change the insurer of the Main risk group.",
     "expected": {
       "op": "risk-group.set-insurer",
       "riskGroup": "Main",
+      "insurerName": ""
+    },
+    "blocked": "insurer-name-empty"
+  },
+  {
+    "id": "e1-no-insurer-02",
+    "kind": "scheme.add-insurer",
+    "request": "Add an insurer to this scheme.",
+    "expected": {
+      "op": "scheme.add-insurer",
       "insurerName": ""
     },
     "blocked": "insurer-name-empty"

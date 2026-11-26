@@ -70,10 +70,20 @@ const INSURERS = {
   ],
 } as const;
 
+// Synthetic insurers of the account. They hold the insurers of the scheme and more. Plan Task 25.
+const ACCOUNT = {
+  status: "loaded",
+  list: [
+    { insurerId: 5, name: "Harbour Mutual" },
+    { insurerId: 7, name: "Northgate Insurance" },
+    { insurerId: 12, name: "Fernhill Casualty" },
+  ],
+} as const;
+
 describe("oneChangeMessages", () => {
   it("puts the fixed part first as the system message, then the set, the risk groups, the insurers, the shortlist, and the request", () => {
     const request = "Add a vehicle make question after ShopName.";
-    const context = curatedContext(validSet(), LOOKUPS, request, INSURERS);
+    const context = curatedContext(validSet(), LOOKUPS, request, INSURERS, ACCOUNT);
     const messages = oneChangeMessages(context, request);
     expect(messages).toHaveLength(2);
     expect(messages[0]).toEqual({ role: "system", content: oneChangeFixedPart() });
@@ -84,6 +94,7 @@ describe("oneChangeMessages", () => {
         `The risk groups, each with the name of its insurer (null when it has none or Assist cannot name it):\n` +
         `${JSON.stringify([{ name: "Main", insurer: null }, { name: "Contents", insurer: "Harbour Mutual" }])}\n\n` +
         `The insurers of the scheme:\n${JSON.stringify(["Harbour Mutual", "Northgate Insurance"])}\n\n` +
+        `The insurers of the account, which Assist can add to the scheme:\n${JSON.stringify(["Harbour Mutual", "Northgate Insurance", "Fernhill Casualty"])}\n\n` +
         `The data lookups whose names share a word with the request:\n${JSON.stringify([{ id: "41", name: "Vehicle Makes" }])}\n\n` +
         `The request:\n${request}`,
     });
@@ -94,6 +105,15 @@ describe("oneChangeMessages", () => {
     const user = oneChangeMessages(context, "Set the insurer.")[1]?.content ?? "";
     expect(user).toContain("The insurers of the scheme:\nThe insurer list is not loaded yet. Give the insurer name as the request gives it.\n\n");
     for (const key of ["insurerId", "defaultInsurer"]) expect(user).not.toContain(key);
+  });
+
+  it("says that the account insurers are not read, and sends no id, when the account list is not loaded", () => {
+    const context = curatedContext(validSet(), [], "Add an insurer.", INSURERS, { status: "incomplete" });
+    const user = oneChangeMessages(context, "Add an insurer.")[1]?.content ?? "";
+    expect(user).toContain(
+      "The insurers of the account, which Assist can add to the scheme:\nThe account insurer list is not loaded yet. Give the insurer name as the request gives it.\n\n",
+    );
+    expect(user).not.toContain("insurerId");
   });
 
   it("does not send the lookup counts to the model", () => {
@@ -124,12 +144,34 @@ describe("the rules for the risk group insurer", () => {
     expect(rules()).toMatch(/never give an insurer id/i);
   });
 
-  it("makes a request to clear an insurer a change with an empty insurer name, which Assist blocks", () => {
+  it("makes a request to clear an insurer the op risk-group.clear-insurer, which Assist blocks", () => {
     expect(rules()).toMatch(/Assist cannot clear the insurer of a risk group/);
-    expect(rules()).toContain('"insurerName": ""');
+    expect(rules()).toMatch(/clear or remove the insurer of a risk group, give "risk-group\.clear-insurer" for that risk group/);
   });
 
   it("lets the model use only the listed risk group names", () => {
     expect(rules()).toMatch(/risk group names/);
+  });
+});
+
+// Plan: docs/specs/doing/slice-2-scheme-edit-plan.md, Task 25.
+describe("the rules for the add of an insurer to the scheme", () => {
+  const rules = () => oneChangeFixedPart().slice(oneChangeFixedPart().indexOf("Rules:"));
+
+  it("asks for scheme.add-insurer with the insurer name of the request, when the request asks to add an insurer to the scheme", () => {
+    expect(rules()).toMatch(/"scheme\.add-insurer" adds one insurer of the account to the scheme/);
+    expect(rules()).toMatch(/Assist cannot create an insurer/);
+  });
+
+  it("asks for an add and then a set as two changes in order, with the same insurer name", () => {
+    expect(rules()).toMatch(/give two changes in this order: "scheme\.add-insurer", then "risk-group\.set-insurer" with the same insurer name/);
+  });
+
+  it("asks for an empty insurer name when the request names no insurer, for the set and for the add", () => {
+    expect(rules()).toMatch(/names no insurer, give "risk-group\.set-insurer" or "scheme\.add-insurer" with "insurerName": ""/);
+  });
+
+  it("names the account insurers in the task", () => {
+    expect(oneChangeFixedPart()).toMatch(/the insurers of the account/);
   });
 });
