@@ -27,7 +27,9 @@ Slice 3 builds in four phases:
 ## Facts found while planning
 
 - **No deleted marker in the list.** Nic saved `GET /rules?Schemes=76344` from dev on 2026-11-26. No condition, action, or parameter in it has an audit field. This matches Core's list types (`RA/Models/RuleCondition.cs:71-79`). So Assist cannot find a deleted condition in the list. Query D found 1 deleted condition under a live rule on scheme 71616. Task 1 records this as a reading, and the view says so. The spec changes in the same way.
-- **The saved response has no formula.** Scheme 76344 has 20 rules, with `Get Multipage Child (by name)` and `Get Answer` conditions only. Task 10 needs the formulas of scheme 71616.
+- **The 76344 response has no formula.** Scheme 76344 has 20 rules, with `Get Multipage Child (by name)` and `Get Answer` conditions only.
+- **The 71616 formulas.** Nic saved `GET /rules?Schemes=71616` on 2026-11-26. It has 1,003 rules and 797 formulas. The corpus subset reads 77.3%. Nic added four forms the same day: `[RiskGroup_N.Insurer.Name]`, bare question references, `[Record].HasEndorsement("X")`, and `Policy.*` and `Agent.*`. With them, the subset reads 99.9%. The spec's formula subset lists them with their counts.
+- **The deleted condition is in the list.** The 71616 list holds 2,071 conditions. Query D counts 2,070 live ones.
 - **Insurer names.** `GET /insurers/{id}` returns the insurer with its `name`. Administrators have R on it (`InsurersApi/Controllers/InsurersController.cs:61-65`, `Models/Insurer.cs:39`, `Administrators.json:888-895`).
 
 ## Architecture decisions
@@ -46,13 +48,13 @@ T1 rule types and parser ── T2 run order ── T3 open the rules view ─�
                                                                      ├── T6 rule check runner and two checks ──┬── T7 library, templates, two checks
                                                                      │                                         └── T8 two document rules, few rules
                                                                      └── T9 narrow width
-T10 formula parser (needs the 71616 response) ── T11 formula evaluator ──┐
+T10 formula parser ── T11 formula evaluator ──┐
 T3 ── T12 open a case on the Test tab ─────────────────────────────────┼── T13 operators and conditions ── T14 run and actions ── T15 trace UI ── T16 questions and included rules
 T1 ── T17 compare, insurer change, ViewRequest ── T18 E5 cases and scorer ── T19 worker task and E5 runner ── Nic runs E5 ── T20 requests in the UI
 All ── T21 docs
 ```
 
-T4, T6, and T9 can run in parallel after T3. T10 and T11 do not depend on phase 1, and can start once Nic saves the 71616 response. T17 needs only T1.
+T4, T6, and T9 can run in parallel after T3. T10 depends only on Task 4 for words. T11 depends only on T10. T17 needs only T1.
 
 ## Task list
 
@@ -187,7 +189,6 @@ T4, T6, and T9 can run in parallel after T3. T10 and T11 do not depend on phase 
 
 - [ ] `pnpm test` and `pnpm build` pass.
 - [ ] Spec success criteria 2, 3, 4, and 6 pass on dev and live.
-- [ ] Nic saves `GET /rules?Schemes=71616` in `inputs/` for Task 10.
 - [ ] Nic shows the view to James or Ben. Their notes go here.
 - [ ] Review with Nic before phase 2.
 
@@ -195,21 +196,21 @@ T4, T6, and T9 can run in parallel after T3. T10 and T11 do not depend on phase 
 
 #### Task 10: Formula parser
 
-**Description:** Write a small offline script, kept out of the package, that lists the operator, function, method, and reference forms in the 71616 formulas. Record the counts here, with no formula text. Then add `src/domain/formula/lexer.ts` and `parse.ts` for the subset in the spec, plus each form that the counts show in at least 1% of formulas, if the corpus supports it. `<>`, `OR`, `<=`, and `>=` stay in only if the counts show them. `parseFormula` returns a tree or a refusal with the position. Words for a parsed `Formula` condition come from the tree. The rules view shows the count: "Formula wording: N of M formulas read".
+**Description:** Add `src/domain/formula/lexer.ts` and `parse.ts` for the subset in the spec, including the four forms that Nic added on 2026-11-26. The form counts are in "Facts found while planning" and in the spec. `parseFormula` returns a tree or a refusal with the position. Words for a parsed `Formula` condition come from the tree. The rules view shows the count: "Formula wording: N of M formulas read".
 
 **Acceptance criteria:**
 - [ ] Each form in the subset has a test, and each refusal has a test. No refused formula gives a partial tree.
-- [ ] The count on scheme 71616 is at least 95%. Spec success criterion 5. If it is lower, stop and review the subset with Nic.
+- [ ] The count on scheme 71616 is at least 95%, and the planning measure was 99.9%. Spec success criterion 5. If it is lower, stop and review the subset with Nic.
 - [ ] Fixtures are synthetic formulas with the same forms. No formula text from `inputs/` is in a test or a commit.
 
 **Verification:** `pnpm test`, `pnpm build`. Manual: Nic reads the count on dev.
-**Dependencies:** Task 4, and the 71616 response.
+**Dependencies:** Task 4.
 **Files likely touched:** `src/domain/formula/lexer.ts`, `parse.ts`, `src/domain/rules/words.ts`, tests.
 **Estimated scope:** Medium.
 
 #### Task 11: Formula evaluator
 
-**Description:** Add `src/domain/formula/evaluate.ts`. `evaluate(tree, facts)` returns a value with a kind, or "not evaluated" with the reason. `Facts` gives an answer, a matrix value, a row cell, a record field, and now. A reference that `Facts` cannot give is "not evaluated". Number and text comparisons use the two-readings rule from the spec.
+**Description:** Add `src/domain/formula/evaluate.ts`. `evaluate(tree, facts)` returns a value with a kind, or "not evaluated" with the reason. `Facts` gives an answer, a matrix value, a row cell, a record field, a risk group's insurer name, the case's endorsement identifiers, and now. A reference that `Facts` cannot give is "not evaluated". `Agent.*` gives a question for the person. Number and text comparisons use the two-readings rule from the spec.
 
 **Acceptance criteria:**
 - [ ] Each operator and function of Task 10 has a test with numbers, text, and dates.
@@ -223,14 +224,14 @@ T4, T6, and T9 can run in parallel after T3. T10 and T11 do not depend on phase 
 
 #### Task 12: Open a case on the Test tab
 
-**Description:** Add `getCaseRecord`, `getAnswers`, and `getMatrix` in `src/client/cases.ts`. Add `src/domain/rule-test/facts.ts` with `caseFacts`. On the Test tab, the person enters a case record id. Assist reads the three routes, and the case shows in the subject bar and in Context, as in `R06`. A case on another scheme refuses the test, names the scheme, and offers one control that opens that scheme. The test inputs show the record type from the case, the status to test, with the case status as default, and the insurer from `/matrix` when exactly one exists, or a choice of the scheme's insurers.
+**Description:** Add `getCaseRecord`, `getAnswers`, `getMatrix`, and `getCaseEndorsements` in `src/client/cases.ts`. `getCaseEndorsements` reads every page. Add `src/domain/rule-test/facts.ts` with `caseFacts`. On the Test tab, the person enters a case record id. Assist reads the three routes, and the case shows in the subject bar and in Context, as in `R06`. A case on another scheme refuses the test, names the scheme, and offers one control that opens that scheme. The test inputs show the record type from the case, the status to test, with the case status as default, and the insurer from `/matrix` when exactly one exists, or a choice of the scheme's insurers.
 
 **Acceptance criteria:**
-- [ ] A fake `fetch` test proves the three calls, and that an id that is not a whole number sends no call.
+- [ ] A fake `fetch` test proves the four calls, and that an id that is not a whole number sends no call.
 - [ ] A case on another scheme shows the refusal and the control. A test proves that no test runs.
 - [ ] The case, its answers, and its matrix are not in browser storage. Spec success criterion 8.
 
-**Verification:** `pnpm test`, `pnpm build`. Manual: Nic opens a dev case on scheme 71616 and checks that its type and status labels match the rule labels. Nic saves the three responses in `inputs/`, as spec open question 2 asks.
+**Verification:** `pnpm test`, `pnpm build`. Manual: Nic opens a dev case on scheme 71616 and checks that its type and status labels match the rule labels. Nic saves the four responses in `inputs/`, as spec open question 2 asks.
 **Dependencies:** Task 3.
 **Files likely touched:** `src/client/cases.ts`, `src/domain/rule-test/facts.ts`, `src/ui/rules/RuleTest.tsx`, `src/ui/rules/useRuleTest.ts`, `src/ui/SubjectBar.tsx`, tests.
 **Estimated scope:** Medium.

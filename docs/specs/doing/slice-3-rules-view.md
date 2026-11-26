@@ -151,6 +151,7 @@ Cases:
 |---|---|---|
 | Case record | `GET /cases/caserecords/{id}`: `schemeId`, `status`, `type`, `inceptionDate`, `expiryDate`, `agentId`, `caseRecordRiskGroups`, `tags`, and others. No insurer. | `CA/Models/CaseRecord.cs:14-32`, `:69-117` |
 | Answers | `GET /cases/caserecords/{id}/answers`: `questionId`, `questionName`, `value`, `questionType`. Multi-page and table answers come one row for each cell, named `<Parent>_<Child>_Row#<n>`. No cover, result, or rate. | `CA/Controllers/CaseRecordsController.cs:54-74`, `CA/Models/Answer.cs:8-44` |
+| Case endorsements | `GET /cases/caserecords/{id}/endorsements`, paged, 100 a page. Items have `identifier`. For `.HasEndorsement`. | `CaseRecordsController.cs:76-95`, `CA/Models/Endorsement.cs:8-50` |
 | Cover, result, rate, insurer | `GET /cases/caserecords/{id}/matrix`: risk groups with `insurerId`, and questions with `value`, `rate`, `result`. | `CaseRecordsController.cs:97-131`, `CA/Models/MatrixRiskGroup.cs:10-51`, `MatrixQuestions.cs:13-84` |
 | Access | Administrators have R on these routes. | `Administrators.json:571-602` |
 
@@ -231,7 +232,9 @@ Lookup names stay out of check 4 until the parameter that names a lookup is know
 
 ## The formula subset
 
-The formula language is in the legacy library. Assist supports a subset from the grounding corpus. The parser either reads a whole formula or refuses it. It never reads part of a formula.
+The formula language is in the legacy library. Assist supports a subset from the grounding corpus and from the formulas of scheme 71616 on dev. The parser either reads a whole formula or refuses it. It never reads part of a formula.
+
+The 71616 response, saved on 2026-11-26, has 797 formulas. The corpus subset alone reads 616 (77.3%). Nic added the last four forms in the table on 2026-11-26. With them, the subset reads 796 (99.9%). Counts of forms only: no formula text is copied here.
 
 | Form | Example | Reading |
 |---|---|---|
@@ -240,13 +243,18 @@ The formula language is in the legacy library. Assist supports a subset from the
 | Row reference | `[Property_SumInsured_Row#0_Cover]` | The row cell |
 | Record reference | `[Record.Type]`, `[Record.Status]`, `[Record.InceptionDate]` | The test inputs and the case record |
 | Now | `[Now]` | The time of the test |
+| Risk group insurer | `[RiskGroup_1721.Insurer.Name]`. 170 uses. | The name of the test insurer, from `GET /insurers/{id}`, when risk group `1721` is on the case. Rules under any insurer use it to pick an insurer by formula. |
+| Bare question reference | `[MP_Trade]`. 29 uses. | The answer from `/answers`. The corpus says that a bare name usually fails or reads the wrong value, so this is an assumption in the readings. |
+| Endorsement method | `[Record].HasEndorsement("084A")`. 21 uses. | True when the case has an endorsement with that identifier, from `GET /cases/caserecords/{id}/endorsements`. The test's own adds and removes change it. |
+| Policy and agent | `[Policy.InceptionDate]`, `[Agent.AccountRef]`. 19 uses. | `Policy.InceptionDate` comes from the case record. `Agent.*` is asked with the question card. |
 | Literals | `"Yes"`, `'Renewal'`, `500000`, `#2026-11-01#` | Text, number, date |
-| Operators | `+ - * /`, `( )`, `=`, `<`, `>`, `<=`, `>=`, `<>`, `AND`, `OR` | Arithmetic, comparison, logic |
+| Operators | `+ - * /`, `( )`, `=`, `<`, `>`, `<=`, `>=`, `<>`, `AND`, `OR` | Arithmetic, comparison, logic. `OR` has 945 uses on 71616. |
 | Functions | `IF(c, a, b)`, `MIN`, `MAX`, `FLOOR` | As named |
 
-A reference with a suffix that is not in the table, a reference to `Agent.*` or `Policy.*`, a function or method not in the table, and any text that does not parse, give "not evaluated".
-`<>`, `OR`, `<=`, and `>=` are not in the corpus samples. Phase 2 confirms them against the formulas of scheme 71616 before the parser accepts them.
-The rules view counts the formulas that parse: "Formula wording: 790 of 796 formulas read". This count is the measure of the subset.
+A reference with a suffix that is not in the table, a `Policy.*` field other than `InceptionDate`, a function or method not in the table, and any text that does not parse, give "not evaluated". `.Days`, with 1 use, is not in the subset.
+`<>`, `OR`, `<`, `>`, and `>=` occur in the 71616 formulas. `<=` does not occur, and the parser accepts it because the corpus operators include it.
+The formula test value is `True` or `true` on 790 of 797 conditions. This supports the reading that the formula result is compared with `testValue`.
+The rules view counts the formulas that parse: "Formula wording: 796 of 797 formulas read". This count is the measure of the subset.
 
 ## Tech stack
 
@@ -467,8 +475,8 @@ Never:
 
 Nic or the underwriters answer these. None blocks phase 1 from its start.
 
-1. Save the response of `GET /rules?Schemes=71616` on dev in `inputs/`. It gives the formulas for the subset. Phase 2 needs it before the formula parser. The response for scheme 76344, saved on 2026-11-26, answered the question of the deleted marker: there is none.
-2. Save the responses of `/cases/caserecords/{id}`, `/answers`, and `/matrix` for one dev case on scheme 71616 in `inputs/`. They confirm that the case `type` and `status` labels match the rule labels, such as `First Premium` and `On Cover`. Phase 2 needs them before the facts task.
+1. Answered on 2026-11-26. Nic saved `GET /rules?Schemes=71616` and `GET /rules?Schemes=76344` from dev. Neither has a deleted marker. The 71616 list holds 2,071 conditions, and query D counts 2,070 live ones, so the list returns the deleted condition. The formula subset now comes from the 71616 formulas.
+2. Save the responses of `/cases/caserecords/{id}`, `/answers`, `/matrix`, and `/endorsements` for one dev case on scheme 71616 in `inputs/`. They confirm that the case `type` and `status` labels match the rule labels, such as `First Premium` and `On Cover`. Phase 2 needs them before the facts task.
 3. Does an Administrator get 403 on `GET /rules/{id}`? Not needed by this slice. Record the answer when one call shows it.
 4. The threshold of `insurer-few-rules`: a quarter of the median. Nic or the underwriters may choose another.
 5. E5 needs real requests. Can James and Ben write ten each, in their own words, for the view, the test, a comparison, and a run-off? Phase 3 needs them before the E5 task.
