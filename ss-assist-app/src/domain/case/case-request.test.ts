@@ -83,9 +83,19 @@ describe("parseCaseRequest", () => {
     expect(parsed({ kind: "propose-status", status: "Pending" })).toEqual({ kind: "propose-status", status: "Pending" });
   });
 
-  it("refuses a status that is not a target", () => {
+  it("refuses a status that is not a target in propose-status", () => {
     for (const status of ["Imminent", "Error", "on cover", "OnCover", "Pending (Invited)", "", 3, null]) {
       expect(parseCaseRequest({ kind: "propose-status", status }).ok).toBe(false);
+    }
+  });
+
+  it("accepts the read-only statuses in a list request, because a list is a read", () => {
+    const request = { kind: "list-scheme-cases", statuses: ["Quotation", "Error", "Imminent"] };
+    expect(parsed(request)).toEqual(request);
+  });
+
+  it("refuses a status that Core does not have in a list request", () => {
+    for (const status of ["on cover", "OnCover", "Pending (Invited)", "", 3, null]) {
       expect(parseCaseRequest({ kind: "list-scheme-cases", statuses: [status] }).ok).toBe(false);
     }
   });

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { CASE_REQUEST_KINDS } from "./case-request";
 import { CASE_REQUEST_SCHEMA } from "./case-request-schema";
-import { CASE_DATE_TYPES, CASE_TYPES, TARGET_STATUSES } from "./statuses";
+import { CASE_DATE_TYPES, CASE_TYPES, READ_ONLY_STATUSES, TARGET_STATUSES } from "./statuses";
 
 type Variant = { type: string; description?: string; properties: Record<string, Record<string, unknown>>; required: string[]; additionalProperties: boolean };
 
@@ -39,9 +39,9 @@ describe("CASE_REQUEST_SCHEMA", () => {
     expect(required("none")).toEqual(["kind", "reason"]);
   });
 
-  it("gives the status, type, and date type fields the labels of Core", () => {
+  it("gives the list all 12 statuses, the status proposal the 10 targets, and the type and date type fields the labels of Core", () => {
     const list = variant("list-scheme-cases").properties;
-    expect(list.statuses).toEqual({ type: "array", items: { type: "string", enum: [...TARGET_STATUSES] } });
+    expect(list.statuses).toEqual({ type: "array", items: { type: "string", enum: [...TARGET_STATUSES, ...READ_ONLY_STATUSES] } });
     expect(list.types).toEqual({ type: "array", items: { type: "string", enum: [...CASE_TYPES] } });
     expect(list.dateType).toEqual({ type: "string", enum: [...CASE_DATE_TYPES] });
     expect(variant("propose-status").properties.status).toEqual({ type: "string", enum: [...TARGET_STATUSES] });
