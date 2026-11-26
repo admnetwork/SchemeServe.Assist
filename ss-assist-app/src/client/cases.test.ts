@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { fakeFetch, json, type FetchHandler } from "../../test/fake-fetch";
+import { isReferred } from "../domain/rule-test/case";
 import { createApiClient, type ApiClient } from "./api";
 import {
   CASE_ENDORSEMENTS_PAGE_SIZE,
@@ -163,12 +164,7 @@ describe("the case reads", () => {
         record: {
           caseRecordId: CASE_ID,
           schemeId: 55,
-          status: "On Cover",
-          type: "First Premium",
-          inceptionDate: "2026-01-01T00:00:00",
-          expiryDate: "2026-12-31T00:00:00",
           riskGroupIds: [1721],
-          referred: false,
           values: {
             LCID: 2057,
             Status: "On Cover",
@@ -195,10 +191,10 @@ describe("the case reads", () => {
   it("keeps referred from the record, and reads a value that is not true or false as false", async () => {
     const referred = client(() => json(200, record({ referred: true })));
     const result = await getCaseRecord(referred.api, CASE_ID);
-    expect(result.ok && result.data.record.referred).toBe(true);
+    expect(result.ok && isReferred(result.data.record)).toBe(true);
     const odd = client(() => json(200, record({ referred: "yes" })));
     const oddResult = await getCaseRecord(odd.api, CASE_ID);
-    expect(oddResult.ok && oddResult.data.record.referred).toBe(false);
+    expect(oddResult.ok && isReferred(oddResult.data.record)).toBe(false);
   });
 
   it("keeps each case record field of its own kind, and leaves out a value of another kind", async () => {

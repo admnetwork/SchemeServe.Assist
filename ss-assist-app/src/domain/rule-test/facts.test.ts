@@ -9,12 +9,7 @@ function read(fields: Partial<CaseRead> = {}): CaseRead {
     record: {
       caseRecordId: 1,
       schemeId: 55,
-      status: "On Cover",
-      type: "First Premium",
-      inceptionDate: "2026-01-01T00:00:00",
-      expiryDate: "2026-12-31T00:00:00",
       riskGroupIds: [1721],
-      referred: false,
       values: {
         CaseRecordId: 1,
         SchemeId: 55,

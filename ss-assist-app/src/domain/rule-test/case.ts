@@ -8,18 +8,24 @@ import { readRecordValues, RECORD_FIELDS, type RecordValues } from "./record-fie
 export type CaseRecord = {
   caseRecordId: number;
   schemeId: number;
-  status: string | null;
-  type: string | null;
-  inceptionDate: string | null;
-  expiryDate: string | null;
   // The risk groups of caseRecordRiskGroups (CA/Models/CaseRecord.cs:30, CaseRecordRiskGroup.cs:8-11).
   riskGroupIds: number[];
-  // True when the case has a referral that is not deleted (CA/Models/CaseRecord.cs:64-66, :79).
-  // The rule test needs it for an email action without "(Even if Referred)". A value that is not true is false.
-  referred: boolean;
-  // The value of each field that is not a list, for [Record.<Field>]. See record-fields.ts.
+  // Each scalar field of the case record, by its [Record.<Field>] name, in memory only (record-fields.ts).
+  // The status, the type, the dates, and the referral come from here only, through recordText and isReferred.
   values: RecordValues;
 };
+
+// The text of a text or date field of the record, or null when the record does not hold a text.
+export function recordText(record: CaseRecord, field: "Status" | "Type" | "InceptionDate" | "ExpiryDate"): string | null {
+  const value = record.values[field];
+  return typeof value === "string" ? value : null;
+}
+
+// True when the case has a referral that is not deleted (CA/Models/CaseRecord.cs:64-66, :79).
+// The rule test needs it for an email action without "(Even if Referred)". A value that is not true is false.
+export function isReferred(record: CaseRecord): boolean {
+  return record.values.Referred === true;
+}
 
 // One row of GET /cases/caserecords/{id}/answers (CA/Controllers/CaseRecordsController.cs:54-74, CA/Models/Answer.cs:8-44).
 // A multi-page or table answer comes as one row for each cell, named <Parent>_<Child>_Row#<n>. Rows start at 0
@@ -95,17 +101,7 @@ export function parseCaseRecord(data: unknown): CaseRecord | undefined {
   const riskGroupIds = [
     ...new Set(groups.flatMap((group) => (isObject(group) && isId(group.riskGroupId) ? [group.riskGroupId] : []))),
   ];
-  return {
-    caseRecordId,
-    schemeId,
-    status: text(values.Status),
-    type: text(values.Type),
-    inceptionDate: text(values.InceptionDate),
-    expiryDate: text(values.ExpiryDate),
-    riskGroupIds,
-    referred: values.Referred === true,
-    values,
-  };
+  return { caseRecordId, schemeId, riskGroupIds, values };
 }
 
 // The answers, and the count of items with no text question name. Undefined when the data is not a list.

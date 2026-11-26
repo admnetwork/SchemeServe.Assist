@@ -17,7 +17,7 @@ import {
   type MadeUnknown,
   type ResultLine,
 } from "./actions";
-import type { CaseRead } from "./case";
+import { isReferred, recordText, type CaseRead } from "./case";
 import { evaluateConditionRead, type ConditionContext, type ConditionOutcome, type ConditionRead } from "./conditions";
 import { caseFacts, type MatrixField, type TestInputs } from "./facts";
 
@@ -211,7 +211,7 @@ export function columnsOf(set: Pick<QuestionSet, "questionPages">): (table: stri
 const EMPTY_COVERAGE: Coverage = { rules: 0, fired: 0, didNotFire: 0, notEvaluated: 0, questions: 0, notReached: 0 };
 
 export function runRuleTest(rules: readonly Rule[], read: CaseRead, inputs: RuleTestInputs): RuleTestResult {
-  const recordType = read.record.type;
+  const recordType = recordText(read.record, "Type");
   const chosen = new Set(inputs.includeRuleIds ?? []);
   const included = (rule: Rule) => !rule.enabled && (inputs.includeSwitchedOff === true || chosen.has(rule.ruleId));
 
@@ -321,6 +321,6 @@ export function runRuleTest(rules: readonly Rule[], read: CaseRead, inputs: Rule
   }
 
   markReplaced(combined, open);
-  markEmails(combined, read.record.referred, referRules, mayReferRules);
+  markEmails(combined, isReferred(read.record), referRules, mayReferRules);
   return { trace, combined, coverage, questions, stoppedAt, includedRuleIds, notApplied, refused: null };
 }

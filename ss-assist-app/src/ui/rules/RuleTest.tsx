@@ -2,6 +2,7 @@ import { createContext, useContext, useEffect, useId, useRef, useState, type For
 import { QuestionCard } from "../parts/QuestionCard";
 import { plural } from "../text";
 import { NO_INSURER_REASON, type RuleTestResult } from "../../domain/rule-test/run";
+import { recordText } from "../../domain/rule-test/case";
 import { compareStatus } from "../../domain/rules/status-groups";
 import { CombinedResult } from "./CombinedResult";
 import { insurerLabel } from "./insurer-label";
@@ -217,7 +218,7 @@ function TestInputs({
   const insurerSelectId = useId();
   const { record } = view.read;
   const { status, insurerId } = view.choices;
-  const statuses = statusOptions(data, record.status);
+  const statuses = statusOptions(data, recordText(record, "Status"));
   const insurers = insurerOptions(data, view.matrixInsurers);
   return (
     <div role="group" aria-label="Test inputs" className="rule-test__inputs">
@@ -227,7 +228,7 @@ function TestInputs({
       </div>
       <div className="rule-test__input">
         <span className="rule-test__name">Record type, from the case</span>
-        <code>{record.type ?? TEXT.noType}</code>
+        <code>{recordText(record, "Type") ?? TEXT.noType}</code>
       </div>
       <div className="rule-test__input">
         <label htmlFor={statusId} className="rule-test__name">
