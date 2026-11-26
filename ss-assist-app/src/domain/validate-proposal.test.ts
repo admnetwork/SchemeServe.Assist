@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { makeProposal, makeStep } from "../../test/make-proposal";
 import type { CheckResult } from "./checks/types";
 import type { Issue, Proposal, Step } from "./proposal";
-import { validateProposal } from "./validate-proposal";
+import { DUPLICATE_ISSUE_ID, validateProposal } from "./validate-proposal";
 
 function withSteps(steps: Proposal["change"]["steps"], overrides: Partial<Proposal> = {}): Proposal {
   return makeProposal({ change: { steps }, ...overrides });
@@ -361,5 +361,90 @@ describe("validateProposal", () => {
     expect(found).toContain("validate:destination:1");
     expect(found).toContain("validate:before:1");
     expect(found).toContain("validate:duplicate-step:1");
+  });
+});
+
+// The scheme-edit steps. Spec: docs/specs/doing/slice-2-scheme-edit.md, "Contracts".
+describe("validateProposal, scheme-edit steps", () => {
+  function save(overrides: Partial<Step> = {}): Step {
+    return makeStep({
+      n: 1,
+      operation: "question-set.save",
+      target: "scheme 55, saved question set",
+      before: { "Page1 / ShopName / required": true },
+      after: { "Page1 / ShopName / required": false },
+      ...overrides,
+    });
+  }
+
+  function publish(overrides: Partial<Step> = {}): Step {
+    return makeStep({
+      n: 2,
+      operation: "question-set.publish",
+      target: "scheme 55, published question set",
+      before: null,
+      after: { riskGroups: ["Main"] },
+      dependsOn: [1],
+      ...overrides,
+    });
+  }
+
+  function duplicateIssue(): Issue {
+    return { id: DUPLICATE_ISSUE_ID, title: "The question ShopName exists", reason: "Assist makes no change.", blocking: false };
+  }
+
+  it("accepts a save step and a publish step that depends on it", () => {
+    expect(validateProposal(withSteps([save(), publish()]))).toEqual([]);
+  });
+
+  it("accepts a save step with after values only, as for an added question", () => {
+    expect(validateProposal(withSteps([save({ before: {}, after: { "Page1 / HasWebsite": { formName: "HasWebsite" } } })]))).toEqual([]);
+  });
+
+  it("accepts a save step with before values only, as for a removed question", () => {
+    expect(validateProposal(withSteps([save({ before: { "Page1 / ShopName": { formName: "ShopName" } }, after: null })]))).toEqual([]);
+  });
+
+  it.each([
+    ["null before and after", { before: null, after: null }],
+    ["empty before and after", { before: {}, after: {} }],
+  ])("refuses a save step with %s", (_name, values) => {
+    const issues = validateProposal(withSteps([save(values)]));
+    expect(ids(issues)).toEqual(["validate:save-values:1"]);
+    expect(issues[0].blocking).toBe(true);
+  });
+
+  it.each<[string, Step[]]>([
+    ["no dependsOn", [save(), publish({ dependsOn: undefined })]],
+    ["an empty dependsOn", [save(), publish({ dependsOn: [] })]],
+    ["a dependsOn on a step that does not exist", [save(), publish({ dependsOn: [3] })]],
+    ["a dependsOn on a step that is not a save", [makeStep({ n: 1 }), publish()]],
+    ["no save step in the proposal", [publish({ n: 1, dependsOn: [1] })]],
+  ])("refuses a publish step with %s", (_name, steps) => {
+    const issues = validateProposal(withSteps(steps));
+    const publishStep = steps.find((step) => step.operation === "question-set.publish");
+    expect(ids(issues)).toEqual([`validate:publish-depends:${publishStep?.n}`]);
+    expect(issues[0].blocking).toBe(true);
+  });
+
+  it("accepts a proposal with a duplicate change and no steps", () => {
+    const p = makeProposal();
+    p.action = { ...p.action, issues: [duplicateIssue()] };
+    expect(validateProposal(p)).toEqual([]);
+  });
+
+  it("refuses a proposal with a duplicate change and a step", () => {
+    const p = withSteps([save(), publish()]);
+    p.action = { ...p.action, issues: [duplicateIssue()] };
+    const issues = validateProposal(p);
+    expect(ids(issues)).toEqual(["validate:duplicate-steps"]);
+    expect(issues[0].blocking).toBe(true);
+  });
+
+  it("names the five operations when it refuses an unknown operation", () => {
+    const p = withSteps([makeStep({ operation: "replace" as Step["operation"], before: null })]);
+    expect(validateProposal(p)[0].reason).toBe(
+      "The operation replace is not create, update, delete, question-set.save, or question-set.publish.",
+    );
   });
 });
