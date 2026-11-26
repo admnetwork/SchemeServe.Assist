@@ -612,7 +612,7 @@ describe("compareReadBack", () => {
       const returned = structuredClone(sent);
       Object.assign(questionIn(returned, "ShopName"), { controlType: "Radio", options: [{ key: "Yes", value: "Yes" }] });
 
-      expect(compareReadBack(sent, asJson(returned)).rows.map((row) => row.field)).toEqual(["Page1 / ShopName / options"]);
+      expect(compareReadBack(sent, asJson(returned)).rows.map((row) => row.field)).toEqual(["Page1 / ShopName / options[Yes]"]);
     });
 
     it("does not accept the group Calculation for a Text question that Assist sent in All", () => {
