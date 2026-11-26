@@ -222,7 +222,8 @@ export function useRuleTest({ session, fetch, onSessionEnded, scheme, openCase, 
       if (outcome.kind === "session-ended") return endedRef.current();
       if (outcome.kind === "dropped" || !current()) return;
       const next: CaseView = outcome.kind === "loaded" && preset ? { ...outcome, choices: { ...outcome.choices, ...preset } } : outcome;
-      setState({ openId: schemeOpenId, view: next });
+      // The view belongs to this open of the case, so the effect below does not read the same case again.
+      setState({ openId: schemeOpenId, view: next, caseOpenId: target.openId });
     },
     [api, session],
   );
