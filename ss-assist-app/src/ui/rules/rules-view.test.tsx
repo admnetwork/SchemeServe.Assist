@@ -417,3 +417,70 @@ describe("the rules view", () => {
     }
   });
 });
+
+describe("the Update rules starting point", () => {
+  function cards() {
+    return proposalPanel()
+      .getAllByRole("button")
+      .filter((button) => button.classList.contains("starting-point"));
+  }
+
+  function card(title: string) {
+    const found = cards().find((button) => button.textContent?.startsWith(title));
+    if (!found) throw new Error(`No card ${title}`);
+    return found;
+  }
+
+  it("is the only active starting point", async () => {
+    await start();
+    const all = cards();
+    expect(all).toHaveLength(6);
+    expect(all.filter((button) => !button.hasAttribute("disabled")).map((button) => button.textContent?.slice(0, 12))).toEqual([
+      "Update rules",
+    ]);
+    expect(card("Update rules").textContent).not.toContain("Comes in a later slice");
+  });
+
+  it("asks for a scheme, opens it, and shows its rules view with one rules read", async () => {
+    const api = await start();
+    fireEvent.click(card("Update rules"));
+    fireEvent.change(screen.getByLabelText("Scheme name or id"), { target: { value: String(SCHEME_ID) } });
+    fireEvent.click(screen.getByRole("button", { name: "Find" }));
+    fireEvent.click(await screen.findByRole("button", { name: `Open ${SCHEME_NAME}, id ${SCHEME_ID}` }));
+    await proposalPanel().findByRole("heading", { name: `Rules of ${SCHEME_NAME}: no proposal open` });
+    expect(reads(api, `/schemes/${SCHEME_ID}`).length).toBeGreaterThan(0);
+    expect(reads(api, RULES_PATH)).toHaveLength(1);
+    expect(reads(api, `/insurers/${MUTUAL}`)).toHaveLength(1);
+
+    // The open-scheme proposal is still in the conversation, and the person can select it.
+    fireEvent.click(screen.getByRole("button", { name: "Proposal 1: 0 changes" }));
+    await proposalPanel().findByRole("heading", { name: `Proposal 1: Open ${SCHEME_NAME}` });
+  });
+
+  it("leaves the empty workspace and reads no rules when the person closes the search", async () => {
+    const api = await start();
+    fireEvent.click(card("Update rules"));
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    expect(screen.queryByLabelText("Scheme name or id")).toBeNull();
+    expect(proposalPanel().getByRole("heading", { name: "What must happen?" })).toBeTruthy();
+    expect(api.calls.filter((call) => call.url.startsWith(`${DEV}/rules`))).toHaveLength(0);
+  });
+
+  it("leaves the empty workspace and reads no rules when the search fails", async () => {
+    const api = await start(routes({ [`${DEV}/schemes/`]: () => json(500, {}) }));
+    fireEvent.click(card("Update rules"));
+    fireEvent.change(screen.getByLabelText("Scheme name or id"), { target: { value: "Synthetic" } });
+    fireEvent.click(screen.getByRole("button", { name: "Find" }));
+    await screen.findByText("SchemeServe returned an error (status 500).");
+    expect(proposalPanel().getByRole("heading", { name: "What must happen?" })).toBeTruthy();
+    expect(api.calls.filter((call) => call.url.startsWith(`${DEV}/rules`))).toHaveLength(0);
+  });
+
+  it("keeps Open or find in the subject bar as an open with no rules view", async () => {
+    const api = await start();
+    fireEvent.click(card("Update rules"));
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    await openScheme();
+    expect(api.calls.filter((call) => call.url.startsWith(`${DEV}/rules`))).toHaveLength(0);
+  });
+});
