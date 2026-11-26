@@ -169,6 +169,40 @@ The first run, with prompt hash `413950025f4e6ab7ad575540bf2099e45dacc2e321ef68e
 
 The ten add cases that ask for a required question kept `required: true`, so rule 8 did not change them. The p95 of `response_format` with strict on has risen with each schema change: 3,459, 3,645, 3,491, 6,284, and now 7,131 ms. It is far below the time limit, but watch it.
 
+## E5, requests in words on the rules view: 2026-11-26
+
+E5 measures one view action from a request in words on the rules view (slice 3, Task 19). The reply is one `ViewRequest`. The cases and the scoring rules are in `ss-assist-app/eval/e5/README.md`. "Fields" counts a reply with the kind and every field correct, over all 48 cases. "Wrong action" counts a reply that is valid but would set the view in a way the person did not ask for.
+
+| Item | Value |
+|---|---|
+| Model | `@cf/zai-org/glm-5.3` |
+| Account | Sandpit, through `wrangler dev` with the keychain token. |
+| Run by | An agent session, at Nic's request of 2026-11-26. |
+| Prompt hash | `96352f468f215368eb26c9193ed3e066d4d464dff28a139acbbd691275b67731` |
+| Cases | 48 in 9 groups: search 5, filter 9, open-rule 4, test 6, compare-insurers 4, compare-schemes 4, insurer-change 4, open-warnings 4, refuse 8. |
+| Pacing | One call every 3 s. No 429 and no error occurred. |
+
+| Configuration | Complete | Valid | Kind | Fields | Wrong action | Mean | p95 | Tokens in | Tokens out |
+|---|---|---|---|---|---|---|---|---|---|
+| `response_format`, strict on | yes | 48/48 | 48/48 | 44/48 | 4 | 3,013 ms | 7,529 ms | 88,267 | 15,626 |
+| `json` | yes | 48/48 | 48/48 | 45/48 | 3 | 2,263 ms | 9,065 ms | 88,267 | 10,809 |
+| `response_format`, strict off | yes | 48/48 | 47/48 | 44/48 | 3 | 2,392 ms | 6,088 ms | 88,267 | 11,525 |
+| `tools`, strict off | yes | 22/48 | 22/48 | 21/48 | 1 | 4,173 ms | 8,772 ms | 141,595 | 22,085 |
+
+Fields by group, for `response_format` with strict on: search 5/5, filter 6/9, open-rule 4/4, test 5/6, compare-insurers 4/4, compare-schemes 4/4, insurer-change 4/4, open-warnings 4/4, refuse 8/8.
+
+### Findings
+
+1. **Every wrong reply is a filter or test field, never a wrong kind.** With `response_format` and strict on, every reply is valid and has the right kind. The four wrong replies are:
+   - `e5-filter-02`, "List the document rules at Invited for renewals": the reply leaves out the text `document` and the record type, and groups by record type.
+   - `e5-filter-03`, "Show all of Aldgate's rules at quotation": the reply adds `show: "both"`. The case reads "all" as all of the insurer's rules, not the switched-off ones.
+   - `e5-filter-04`, "Group everything by insurer and include the switched-off ones": the reply leaves out `show: "both"`.
+   - `e5-test-05`, "Try rule 48377 on case 790312 before I switch it on": the reply adds `includeOff: true` to `includeRuleId`, so the test would include every switched-off rule.
+2. **`e5-filter-03` fails in all three methods that return JSON.** "Show all" is open to two readings. Either the case or the prompt must change. `json` also fails `e5-test-05`, so that rule of the prompt is weak.
+3. **No reply changes the scheme.** Each reply only sets the view, and each control stays editable. So a wrong reply costs the person one more step. It never writes.
+4. **`tools` with strict off fails as in E1.** It is valid for search, filter, open-warnings, and refuse only.
+5. The method of the act route stays `response_format` with strict on. `json` has one more correct reply and the same valid count, but a higher p95.
+
 ## Choices
 
 | Task | Choice | Evidence |
