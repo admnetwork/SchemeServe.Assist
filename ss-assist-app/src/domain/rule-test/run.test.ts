@@ -90,6 +90,10 @@ function read(fields: Partial<CaseRead["record"]> = {}): CaseRead {
           questions: [
             { name: "BuildingSI", insurerId: 0, cover: 10000, result: 50, rate: 0.5, rows: [] },
             { name: "Contents", insurerId: 0, cover: 2000, result: 20, rate: 1, rows: [] },
+            { name: "TotalPremium", insurerId: 0, cover: 0, result: 500, rate: null, rows: [] },
+            { name: "CommissionFromInsurer_1721", insurerId: 0, cover: 1, result: 0, rate: 10, rows: [] },
+            { name: "Commission_1721_IndexLevel0", insurerId: 0, cover: 1, result: 0, rate: 5, rows: [] },
+            { name: "CommissionFromInsurer_1800", insurerId: 0, cover: 1, result: 0, rate: 7, rows: [] },
             {
               name: "Stock",
               insurerId: 0,
@@ -641,6 +645,86 @@ describe("runRuleTest: the fact names that a rule reads", () => {
       { questionName: "Stock_DeletedTableRow_Row#0", setBy: [130] },
     ]);
     expect(entry(result, 132).usedSetAnswers).toEqual([]);
+  });
+});
+
+describe("runRuleTest: totals and commission after an action", () => {
+  const above = (reference: string) => formula(`[${reference}] > 0`);
+
+  it.each([
+    ["that fired", [always()]],
+    ["that is not evaluated", [unsupported()]],
+  ] as const)("makes the rates and covers of the risk group unknown after a commission action of a rule %s", (_, conditions) => {
+    const result = run([
+      rule(100, { priority: 1, conditions: [...conditions], actions: [action("Set Risk Group Commission", { RiskGroup: "1721", Commission: "15" })] }),
+      rule(101, { priority: 2, conditions: [above("CommissionFromInsurer_1721_Rate")] }),
+      rule(102, { priority: 3, conditions: [above("Commission_1721_IndexLevel0_Rate")] }),
+      rule(103, { priority: 4, conditions: [above("Commission_1721_IndexLevel0_Cover")] }),
+      rule(104, { priority: 5, conditions: [above("CommissionFromInsurer_1800_Rate")] }),
+      rule(105, { priority: 6, conditions: [above("Contents_Cover")] }),
+    ]);
+    for (const id of [101, 102, 103]) {
+      expect(entry(result, id).outcome).toEqual({ kind: "not evaluated", reason: expect.stringMatching(/Rule 100/) });
+    }
+    expect(entry(result, 101).usedMatrixChanges).toEqual([{ question: "CommissionFromInsurer_1721", field: "rate", changedBy: [100] }]);
+    expect(entry(result, 104).outcome).toEqual({ kind: "fired" });
+    expect(entry(result, 105).outcome).toEqual({ kind: "fired" });
+  });
+
+  it("makes every rate and cover unknown after a commission action with no RiskGroup", () => {
+    const result = run([
+      rule(100, { priority: 1, actions: [action("Set Risk Group Insurer Commission", { Commission: "15" })] }),
+      rule(101, { priority: 2, conditions: [above("CommissionFromInsurer_1800_Rate")] }),
+      rule(102, { priority: 3, conditions: [above("Contents_Cover")] }),
+    ]);
+    expect(entry(result, 101).outcome).toEqual({ kind: "not evaluated", reason: expect.stringMatching(/Rule 100/) });
+    expect(entry(result, 102).outcome).toEqual({ kind: "not evaluated", reason: expect.stringMatching(/Rule 100/) });
+  });
+
+  it.each([
+    ["that fired", [always()]],
+    ["that is not evaluated", [unsupported()]],
+  ] as const)("makes every later result unknown after a Set Answer of a rule %s", (_, conditions) => {
+    const result = run([
+      rule(100, { priority: 1, conditions: [...conditions], actions: [setAnswer("ShopType", "Butcher")] }),
+      rule(101, { priority: 2, conditions: [above("TotalPremium_Result")] }),
+    ]);
+    expect(entry(result, 101).outcome).toEqual({ kind: "not evaluated", reason: expect.stringMatching(/Rule 100/) });
+    expect(entry(result, 101).usedMatrixChanges).toEqual([{ question: "TotalPremium", field: "result", changedBy: [100] }]);
+  });
+
+  it("makes every later result unknown after a Set Excess", () => {
+    const result = run([
+      rule(100, { priority: 1, actions: [action("Set Excess", { QuestionName: "BuildingSI", Excess: "250" })] }),
+      rule(101, { priority: 2, conditions: [above("TotalPremium_Result")] }),
+    ]);
+    expect(entry(result, 101).outcome).toEqual({ kind: "not evaluated", reason: expect.stringMatching(/Rule 100/) });
+  });
+
+  it("records the commission, Set Answer, and name rules in the reading", () => {
+    expect(MATRIX_AFTER_ACTIONS.reading).toMatch(/RiskGroup/);
+    expect(MATRIX_AFTER_ACTIONS.reading).toMatch(/Set Excess/);
+    expect(MATRIX_AFTER_ACTIONS.reading).toMatch(/After a Set Answer of a question, the matrix values of that question and every result value are unknown/);
+    expect(MATRIX_AFTER_ACTIONS.reading).toMatch(/first underscore/);
+  });
+});
+
+describe("runRuleTest: the insurer check and the record type", () => {
+  it("runs with no insurer when the only named-insurer rule at the status is for another record type", () => {
+    const result = run([rule(1), rule(2, { insurerId: 41, caseRecordType: "Renewal" })], { insurerId: null });
+    expect(result.refused).toBeNull();
+    expect(result.trace.map((item) => item.rule.ruleId)).toEqual([1]);
+  });
+
+  it("refuses with no insurer when the case has no record type and a named-insurer rule is under a named record type", () => {
+    const result = run([rule(1), rule(2, { insurerId: 41, caseRecordType: "Renewal" })], { insurerId: null }, { type: null });
+    expect(result.refused).toMatch(/Choose the insurer/);
+  });
+
+  it("gives no notApplied reasons for a refused test", () => {
+    const result = run([rule(1), rule(2, { insurerId: 41 })], { insurerId: null, includeRuleIds: [999] });
+    expect(result.refused).toMatch(/Choose the insurer/);
+    expect(result.notApplied).toEqual([]);
   });
 });
 
