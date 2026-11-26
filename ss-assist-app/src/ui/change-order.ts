@@ -11,6 +11,8 @@ export const ORDER_NOTE_ID = "scheme-edit:order";
 
 export const ORDER_TEXT = {
   next: "Assist shows the next change after you confirm this one and the save passes.",
+  nextNow: "This change needs no save, so Assist shows the next change now.",
+  noneLater: "Assist does not make a proposal for the later changes. The conversation says why.",
   last: "This is the last change of your request.",
   saved: (n: number, of: number, proposal: number) => `SchemeServe saved change ${n} of ${of} (proposal ${proposal}), and the read-back matches.`,
   from: (n: number, of: number) => `Assist made this change from the set that the save of change ${n - 1} of ${of} returned.`,
@@ -33,10 +35,12 @@ export const ORDER_TEXT = {
 
 // The note of part 2 for change n of a request with `of` changes. It does not block sign-off. A request with one change
 // gets no note. afterSave is false when the change before it needed no save, so this change uses the same set.
-export function orderNote(n: number, of: number, afterSave = true): Issue | undefined {
+// next is what Assist does with the later changes (holdDecision), so the note says what occurs next.
+export function orderNote(n: number, of: number, afterSave = true, next: HoldDecision["kind"] = "hold"): Issue | undefined {
   if (of <= 1) return undefined;
   const from = afterSave ? ORDER_TEXT.from(n, of) : ORDER_TEXT.fromSame(n, of);
-  const parts = [...(n > 1 ? [from] : []), n < of ? ORDER_TEXT.next : ORDER_TEXT.last];
+  const later = next === "skip" ? ORDER_TEXT.nextNow : next === "drop" ? ORDER_TEXT.noneLater : ORDER_TEXT.next;
+  const parts = [...(n > 1 ? [from] : []), n < of ? later : ORDER_TEXT.last];
   return { id: ORDER_NOTE_ID, title: `Change ${n} of ${of}`, reason: parts.join(" "), blocking: false };
 }
 
@@ -83,8 +87,8 @@ export function holdDecision(input: {
   if (input.environment === "live") return { kind: "drop", reason: ORDER_TEXT.live };
   if (input.readOnly) return { kind: "drop", reason: ORDER_TEXT.readOnly };
   if (!input.applies) return { kind: "drop", reason: ORDER_TEXT.doesNotApply(n, of) };
-  if (input.steps === 0) return { kind: "skip" };
   if (input.blocked) return { kind: "drop", reason: ORDER_TEXT.blocked(n, of) };
+  if (input.steps === 0) return { kind: "skip" };
   return { kind: "hold" };
 }
 

@@ -304,7 +304,7 @@ export function useOpenScheme({ session, fetch, onSessionEnded, loop }: OpenSche
         stop("Load", outcome.issue, outcome.sources);
         return undefined;
       }
-      if (add(outcome.opened)) {
+      if (add(outcome.opened) !== undefined) {
         const { opened } = outcome;
         // A scheme edit applies to the Saved version only, so only its open reads the lookups, after the open shows.
         if (choice.version === "saved" && opened.questionSet) {

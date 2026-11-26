@@ -7,7 +7,7 @@ import { parseOneChange, type OneChange } from "../domain/change/one-change";
 import type { Issue } from "../domain/proposal";
 import type { QuestionSet } from "../domain/question-set/types";
 import { validateProposal } from "../domain/validate-proposal";
-import { droppedText, holdDecision, ORDER_TEXT, runDecision, type RunDecision } from "./change-order";
+import { droppedText, holdDecision, ORDER_NOTE_ID, ORDER_TEXT, orderNote, runDecision, type RunDecision } from "./change-order";
 import { publishStep, SAVE_TEXT, saveStep, type PendingSave } from "./save-step";
 import { buildSchemeEditProposal, withLookups, type EditBase, type OpenBase, type SchemeEditReply } from "./scheme-edit-proposal";
 import type { ConfirmRun, StepFn } from "./useConfirm";
@@ -121,11 +121,12 @@ async function runAct(send: FetchLike, request: string, context: CuratedContext)
   return reply ? { kind: "reply", reply } : { kind: "failed", reason: TEXT.unreadableReply };
 }
 
-// The changes that wait for the save of one proposal. n is the place of the change of that proposal, and of is the
-// count of the changes of the request. proposal is the number of that proposal in this session. changes holds the
-// changes after it, in order. base is the open base of the
-// proposal. next is the base that its save gave. saving is true after its save step started, so that its own save does
-// not count as a change of the base.
+// The changes that wait for the save of one proposal.
+// - n is the place of the change of that proposal. of is the count of the changes of the request.
+// - proposal is the number of that proposal in this session.
+// - changes holds the changes after it, in order.
+// - base is the open base of the proposal. next is the base that its save gave.
+// - saving is true after its save step started, so that its own save does not count as a change of the base.
 type Queue = {
   request: string;
   context: CuratedContext;
@@ -241,13 +242,28 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
       const reply = { change, model: input.model, durationMs: input.durationMs, issues: input.issues };
       const order = of > 1 ? { n, of, afterSave: input.afterSave } : undefined;
       const built = buildSchemeEditProposal({ id, identity, request: input.request, base, context: input.context, reply, order });
-      const { proposal, contextNotes, plain, newSet } = built;
+      const { contextNotes, plain, newSet } = built;
       // A proposal outside the contract never shows as a proposal.
-      const shape = validateProposal(proposal).find((issue) => issue.id === "validate:shape");
+      const shape = validateProposal(built.proposal).find((issue) => issue.id === "validate:shape");
       if (shape) {
         stop("Act", shape, base.sources);
         return undefined;
       }
+      // Decide what occurs to the later changes before the proposal shows, so that its order note says it.
+      const steps = built.proposal.change.steps.length;
+      const decision = holdDecision({
+        environment: identity.environment,
+        readOnly: identity.readOnly,
+        applies: !built.proposal.action.issues.some((issue) => issue.id.startsWith("apply:") || issue.id === "act:unreadable-change"),
+        steps,
+        blocked: validateProposal(built.proposal).length > 0,
+        n,
+        of,
+      });
+      const note = order && rest.length > 0 ? orderNote(n, of, input.afterSave, decision.kind) : undefined;
+      const proposal = note
+        ? { ...built.proposal, action: { ...built.proposal.action, issues: built.proposal.action.issues.map((issue) => (issue.id === ORDER_NOTE_ID ? note : issue)) } }
+        : built.proposal;
       const number = add({
         proposal,
         sources: proposal.context.sources,
@@ -261,18 +277,8 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
         stop("Act", loopIssue("Act", TEXT.repeatedId), base.sources);
         return undefined;
       }
-      const steps = proposal.change.steps.length;
       if (newSet && steps > 0) pending.current.set(id, { base: used, newSet });
       if (rest.length === 0) return undefined;
-      const decision = holdDecision({
-        environment: identity.environment,
-        readOnly: identity.readOnly,
-        applies: !proposal.action.issues.some((issue) => issue.id.startsWith("apply:") || issue.id === "act:unreadable-change"),
-        steps,
-        blocked: validateProposal(proposal).length > 0,
-        n,
-        of,
-      });
       if (decision.kind === "drop") {
         say("assist", droppedText(decision.reason, n, of));
         return undefined;

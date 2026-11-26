@@ -65,6 +65,8 @@ const TEXT = {
   live: "Live is read-only. Assist did not make a proposal for change 2 of 2.",
   noSave: "Change 1 of 2 needs no save, so Assist made a proposal for change 2 of 2 from the same question set.",
   sameSet: "Assist made this change from the same question set as change 1 of 2. This is the last change of your request.",
+  skipNote: "This change needs no save, so Assist shows the next change now.",
+  dropNote: "Assist does not make a proposal for the later changes. The conversation says why.",
   firstDoesNotApply: "Change 1 of 2 does not apply to the question set. Assist did not make a proposal for change 2 of 2.",
   saved: "SchemeServe saved change 1 of 2 (proposal 2), and the read-back matches.",
 } as const;
@@ -425,6 +427,9 @@ describe("changes in order", () => {
     request();
     await proposal(2);
     expect(await messages().findByText(TEXT.live)).toBeTruthy();
+    // The note of change 1 matches the conversation: no proposal follows.
+    expect(part("Action").getByText(TEXT.dropNote)).toBeTruthy();
+    expect(part("Action").queryByText(TEXT.next)).toBeNull();
     expect(api.calls.filter((call) => call.url.startsWith(`${LIVE}/`)).every((call) => call.init.method === "GET")).toBe(true);
   });
 
@@ -457,5 +462,11 @@ describe("changes in order", () => {
     await confirmAndWait();
     expect(stepResult(1).getByText("done")).toBeTruthy();
     expect(posts(api)).toHaveLength(1);
+
+    // The note of change 1 says that the next change shows now, as it did.
+    fireEvent.click(screen.getByRole("button", { name: /^Proposal 2:/ }));
+    await proposal(2);
+    expect(part("Action").getByText(TEXT.skipNote)).toBeTruthy();
+    expect(part("Action").queryByText(TEXT.next)).toBeNull();
   });
 });

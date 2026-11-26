@@ -38,6 +38,29 @@ describe("orderNote after a change that needed no save", () => {
   });
 });
 
+// The note says what Assist does next: hold, skip, or drop (the re-review of Task 23).
+describe("orderNote with the decision", () => {
+  it("keeps the text about the next change for a hold", () => {
+    expect(orderNote(1, 2, true, "hold")?.reason).toBe("Assist shows the next change after you confirm this one and the save passes.");
+  });
+
+  it("says that the next change shows now for a skip", () => {
+    expect(orderNote(1, 2, true, "skip")?.reason).toBe("This change needs no save, so Assist shows the next change now.");
+  });
+
+  it("says that the later changes get no proposal for a drop", () => {
+    expect(orderNote(2, 3, true, "drop")?.reason).toBe(
+      "Assist made this change from the set that the save of change 1 of 3 returned. Assist does not make a proposal for the later changes. The conversation says why.",
+    );
+  });
+
+  it("says that it is the last change for the last change, whatever the decision", () => {
+    expect(orderNote(2, 2, true, "drop")?.reason).toBe(
+      "Assist made this change from the set that the save of change 1 of 2 returned. This is the last change of your request.",
+    );
+  });
+});
+
 describe("holdDecision", () => {
   const ready = { environment: "dev", readOnly: false, applies: true, steps: 2, blocked: false, n: 1, of: 2 };
 
@@ -63,6 +86,10 @@ describe("holdDecision", () => {
 
   it("drops the later changes when an issue blocks sign-off", () => {
     expect(holdDecision({ ...ready, blocked: true })).toEqual({ kind: "drop", reason: "Change 1 of 2 has an issue that blocks sign-off." });
+  });
+
+  it("drops the later changes for a blocked change with no steps, and does not go on", () => {
+    expect(holdDecision({ ...ready, steps: 0, blocked: true })).toEqual({ kind: "drop", reason: "Change 1 of 2 has an issue that blocks sign-off." });
   });
 });
 
