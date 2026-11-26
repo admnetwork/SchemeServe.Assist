@@ -5,6 +5,8 @@ import { failed, passed, type Check, type Finding } from "../types";
 // (QuestionSetSerializerService.cs:1285, :1307, :1432). The read has no case for NOT_CONTAINS, EMAIL, or DATATYPE,
 // and throws "Unhandled Test Type" (SER:455-536). The save reads the set again after it writes the file, so the save
 // gives a 500 error, and each later read of the saved set fails until someone repairs the file.
+// The read skips the rules of a trigger whose target is missing (TemplateParser.cs:200, :485-488, :562). So for
+// such a trigger the save can pass. This check still fails on it, on purpose: the safe answer is to block the save.
 
 const UNREAD_TYPES: ReadonlySet<ComparisonType> = new Set<ComparisonType>(["NOT_CONTAINS", "EMAIL", "DATATYPE"]);
 

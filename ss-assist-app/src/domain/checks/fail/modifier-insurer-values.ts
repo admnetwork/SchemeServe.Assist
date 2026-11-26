@@ -4,7 +4,7 @@ import { failed, notEvaluated, passed, type Check, type Finding } from "../types
 // 1. For a non-empty list, the save sets InsurerId and Value as attributes of the modifier Question element, not of
 //    each InsurerValue element (QuestionSetSerializerService.cs:1379-1389).
 // 2. The save parses the XML into a TemplateParser before it writes the file (QuestionSetsData.cs:125-128,
-//    SER:903-910). The parser maps each attribute of a Question element to a property of QuestionFromXml.
+//    QuestionSetSerializerService.cs:903-910). The parser maps each attribute of a Question element to a property of QuestionFromXml.
 //    QuestionFromXml has no InsurerId property, so the parser throws an ArgumentException (TemplateParser.cs:280-284).
 // 3. The exception handler gives 500 for this exception (SchemeServe.BaseApi/Middleware/ExceptionWriter.cs:145-149).
 // So Core does not write the file. A null or empty list gives no InsurerValues element, and the save passes.
