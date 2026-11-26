@@ -10,7 +10,7 @@ import {
 } from "./case-request";
 
 // A synthetic curated context. No value comes from inputs/.
-const context: CaseRequestContext = { environment: "dev", schemeId: 55, caseId: 900001 };
+const context: CaseRequestContext = { environment: "dev", canWrite: true, schemeId: 55, caseId: 900001 };
 
 // One valid request of each kind, with every field.
 const VALID: Record<CaseRequest["kind"], Record<string, unknown>> = {
@@ -165,6 +165,16 @@ describe("checkCaseRequest", () => {
     expect(result.request.kind).toBe("none");
     for (const kind of CASE_REQUEST_KINDS.filter((item) => item !== "propose-status")) {
       expect(checkCaseRequest(parsed(VALID[kind]), live).ok).toBe(true);
+    }
+  });
+
+  it("refuses a propose-status when the session cannot write, and accepts the other kinds", () => {
+    const readOnly: CaseRequestContext = { ...context, canWrite: false };
+    const result = checkCaseRequest(parsed(VALID["propose-status"]), readOnly);
+    expect(result.ok).toBe(false);
+    expect(result.request.kind).toBe("none");
+    for (const kind of CASE_REQUEST_KINDS.filter((item) => item !== "propose-status")) {
+      expect(checkCaseRequest(parsed(VALID[kind]), readOnly).ok).toBe(true);
     }
   });
 
