@@ -319,6 +319,8 @@ T8 needs T1, T4, and T7. Its manual check also needs Nic's acceptance of the E1 
 
 #### Task 11: Docs
 
+**Status:** done, 2026-11-26. `docs/core-contract-questions.md` has the save half of questions 6 and 7 and the read half of question 6, each citation checked in Core at `247c7db`. It corrects an earlier line that put the modifier failure after the write. Its status line now lists questions 45 and 46. `docs/model-results.md` already had every E1 run and the choice. One stale sentence changed. The spec has two new sections: "Read-back allowances", a table of each allowance in `compareReadBack` with its Core source, and "Known limits", with the limits from the status lines of Tasks 9, 10, 15, 16, 18, 21, and 24. The spec text for the loop, the contracts, the operations, the new checks, the module structure, and success criterion 9 now matches the build. The two lists of allowances agree. One citation in a code comment is off by one: `read-back.ts` cites `QSD:129` for the read after the save, and the line is `:130`. The code was not changed. No new doc, so `docs/index.md` and the brief's slice table did not change.
+
 **Description:** Record what slice 2 established.
 
 **Acceptance criteria:**

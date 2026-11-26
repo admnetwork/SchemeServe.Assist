@@ -30,7 +30,7 @@ Answer a question before the slice that depends on it. Write the answer under th
 Cite the file and line. Say whether the behaviour is documented, implemented, or still unknown.
 Remove nothing: an answered question stays here as the contract note.
 
-Questions 1, 3, 6, 7, 8, 9, 20, 21, 22, and 33 have answers from 2026-11-25. Question 2 has a partial answer. They cite Core at commit `247c7db`. Question 47 has an answer from 2026-11-26. The other questions have no answer yet.
+Questions 1, 3, 6, 7, 8, 9, 20, 21, and 22 have answers from 2026-11-25. Questions 2 and 33 have partial answers from 2026-11-25. Questions 45, 46, and 47 have answers from 2026-11-26. Slice 2 added the save half of questions 6 and 7, and the read half of question 6, on 2026-11-26. All answers cite Core at commit `247c7db`. The other questions have no answer yet.
 
 ## Session and access
 
@@ -72,7 +72,16 @@ Answers cite Core at `247c7db46`. `QSA` is `SchemeServe.QuestionSetsApi`. `SER` 
     - Order: the save keeps the list order (`SER:941`, `:952`, `:1097`). Exceptions: Core appends the calculation page if it is missing (`SER:933-936`). The read turns `YesNo` and `YesNoDropDown` into `Radio` and `DropDown` (`SER:589-603`, `:744-758`), and an unknown control type into `Text` (`SER:581-587`).
     - Concurrency: none. The save copies the current blob to a timestamped backup, then overwrites it (`QSD:386-404`). The last save wins.
     - The read also changes the set: it removes a trigger or a validator whose target is missing (`SER:139`, `:289-368`). So a set read and saved again loses those items without an error.
-    - Two save defects give 500 after Core writes the blob (`QSD:128-130`): a modifier with `InsurerValues` (`SER:1385-1386`, then `QSA/Models/SchemeServeObjects/TemplateParser.cs:280-285`), and a rule with test type `NotContains`, `Email`, or `DataType` (`SER:455-536`).
+    - Save half, from slice 2 (plan Task 1), 2026-11-26. This replaces an earlier line that said both defects below give 500 after the write. That line was wrong for the modifier defect.
+    - The save path is `CreateQuestionSet` (`QSD:123-131`). In order:
+      1. `QuestionSetsService` validates the input first. A failure gives 400 with a JSON object of form name to a list of errors (`QSA/BLL/QuestionSetsService.cs:341-472`, the throw at `:470`). The validation also gives the text `" "` to a question that is not a `Spacer` and has empty text (`:459-463`).
+      2. Core converts the set to XML and parses the XML into a `TemplateParser` (`QSD:125-126`, `SER:903-910`).
+      3. Core writes the file `qbuilding.xml`, after a copy of the old file to a backup (`QSD:128`, `:386-404`).
+      4. Core reads the saved set again and returns it (`QSD:130`). So the response shows each change that the save and the read make.
+    - Modifier insurer values fail at save, before the write. The save writes `InsurerId` and `Value` as attributes of the modifier element, not of each `InsurerValue` element (`SER:1379-1389`). The parse of step 2 maps each attribute of that element to a property of `QuestionFromXml`. `QuestionFromXml` has no `InsurerId` property, so the parser throws an `ArgumentException` (`QSA/Models/SchemeServeObjects/TemplateParser.cs:280-284`). The exception writer gives 500 for it (`SchemeServe.BaseApi/Middleware/ExceptionWriter.cs:145-149`). Core does not write the file.
+    - A rule with the test type `NotContains`, `Email`, or `DataType` fails after the write. The save writes the test type as its display name: `NOT_CONTAINS`, `EMAIL`, or `DATATYPE` (`SER:1285`, `:1307`, `:1432`). The read of step 4 has no case for these names and throws "Unhandled Test Type" (`SER:455-536`, the throw at `:536`). So Core writes the file, then answers 500. Each later read of the saved set fails until someone repairs the file.
+    - Read half, from slice 2 (plan Task 20), 2026-11-26. Core cannot read a set whose modifiers hold insurer values. For an `InsurerValues` element with a child, the parser calls `Add` on the `InsurerValues` dictionary (`TemplateParser.cs:359-368`). The constructor of `QuestionFromXml` does not create that dictionary (`QSA/Models/SchemeServeObjects/QuestionFromXml.cs:9-19`, `:61`), so the call throws. Every read of a set goes through this parser (`QSD:107`, `:215`, `:221`, `:361`, `:374`). So a set that Assist loads never holds insurer values, and a scheme whose file holds them fails at open with Core's error.
+    - Assist guards both save defects with the fail checks `rule-test-type` and `modifier-insurer-values`. See [Slice 2, the new checks](specs/doing/slice-2-scheme-edit.md#the-new-checks).
 7. `POST /riskgroups` and `riskGroups[]` in the set save: which one does publish write? Are existing ids kept? Does a rename keep the id? Does the save apply `defaultInsurer` on an existing group?
     - **Answer: publish writes the groups, matched by name. Implemented.**
     - The save writes only the template XML. Publish writes the risk groups through the RiskGroupsApi POST, PATCH, and DELETE calls (`QSD:467-531`). Those three routes are service-only (`SchemeServe.RiskGroupsApi/Controllers/RiskGroupsController.cs:157-173`), so Assist cannot call them.
@@ -81,6 +90,9 @@ Answers cite Core at `247c7db46`. `QSA` is `SchemeServe.QuestionSetsApi`. `SER` 
     - `defaultInsurer`: the save writes it (`SER:1330`), the parser reads it (`QSA/Models/SchemeServeObjects/TemplateParser.cs:153`), and publish sends a PATCH when it differs (`QSD:906-909`). So yes, on publish.
     - Publish builds commission rates for a new group but never posts them (`QSD:503-518`).
     - The read returns risk groups only to a master user of the owning account (`SER:144-153`). `IsMasterUser` is false for a sub-account user (`SchemeServe.BaseApi/Models/LoggedInUser.cs:322`). Every other user gets an empty list.
+    - Save half, from slice 2, 2026-11-26. The save changes no risk group record. It writes each risk group, with its `defaultInsurer` and its report name, into the XML only (`SER:1330-1337`), and the save path calls no risk group route (`QSD:123-131`). A null report name is written as the name (`SER:1337`). The body needs at least one risk group (`QSA/Models/QuestionSets/QuestionSetInput.cs:21-22`).
+    - So a change to `defaultInsurer` reaches the risk group record only at Publish. Publish takes the first record with the same name, with an exact match (`QSD:478`), and patches it (`QSD:484-485`, `:906-909`). Publish also deletes each record, except `Main`, that no risk group of the set matched by name (`QSD:523-532`). So a save with an empty or partial list, followed by a Publish, deletes risk groups.
+    - Assist uses this for `risk-group.set-insurer`: Publish is required for that change, and after Publish Assist reads `GET /riskgroups/scheme/{id}` and compares the first record with the name. See [Slice 2, additions from the Mono editor review](specs/doing/slice-2-scheme-edit.md#additions-from-the-mono-editor-review).
 8. Does the save read a modifier's target from `formName` or from `questionName`?
     - **Answer: from `formName`. Implemented.** `RiskGroupModifier` has no `questionName` property (`QSA/Models/QuestionSets/RiskGroupModifier.cs:31-40`). The save writes `Name={formName}_{riskGroup}` and `QuestionName={formName}` (`SER:1351-1360`). The parser copies `QuestionName` into `FormName` (`QSA/Models/SchemeServeObjects/TemplateParser.cs:240-242`). Publish builds the target as `{formName}_{riskGroup}` (`QSD:682-686`).
 9. What is the full `QuestionControlType` enum? What is the `Field` data type?
@@ -201,6 +213,7 @@ Needed by slice 2, Tasks 19 and 21. Found on 2026-11-26 at Core commit `247c7db`
       - The `accessId` encodes the interface name, the object id, and the owner id (`InterfaceAccessService.cs:157-158`, `../SchemeServe.Frontend.Mono/apps/questionseteditor/src/actions/index.js:62`).
     - The Mono editor takes the lock when it opens a scheme, and refreshes it when less than 30 seconds remain (`App/index.tsx:378-395`). It defines a release but never calls it (`App/index.tsx:311-316`). So a lock stays until it expires after the editor closes.
     - Effect on Task 19: Assist cannot read the lock without a write to the lock store. A check before Confirm would take the lock for the signed-in user, or extend it. Task 19 needs a decision before code. One option is to merge Task 19 into Task 21: take the lock after Confirm, stop on 423, and release it on every path.
+    - Outcome, 2026-11-26: Nic chose that option. Task 21 replaced Task 19. Assist takes the lock after Confirm, just before the read of the saved set, and releases it on every path. See plan Task 21 in [Plan: Slice 2](specs/doing/slice-2-scheme-edit-plan.md#task-21-take-the-edit-lock) and the known limits in [Slice 2](specs/doing/slice-2-scheme-edit.md#known-limits).
 
 ## Queries for Nic to run
 

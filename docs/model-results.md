@@ -197,4 +197,4 @@ The prompt hash covers the rules, the schema, the context, and the lookups. It d
 | Slice 2, propose one change | GLM 5.3 with `response_format` and `strict: true`. | 30/30 in the first run, 48/48 with the slice 2 operations and the larger schema, 48/48 with the production context, 52/52 with `add-page`, 55/55 with changes in order, and 59/59 with the risk group insurer. The platform enforces the schema. `json` is the fallback, with the same score. |
 | Do not use | `tools` with GLM 5.3, strict on or off. | Strict off sends nested values as text. Strict on hangs to the time limit. |
 
-E1 gates slice 2. On both runs, GLM 5.3 passes the gate with the chosen method. Nic accepted the second run on 2026-11-26 for the slice 2 UI. He also asked for a harder set, because underwriters' requests will be harder: see [E1 with harder requests](specs/idea/e1-hard-requests.md).
+E1 gates slice 2. On each of the six runs above, GLM 5.3 passes the gate with the chosen method. Nic accepted the second run on 2026-11-26 for the slice 2 UI. He also asked for a harder set, because underwriters' requests will be harder: see [E1 with harder requests](specs/idea/e1-hard-requests.md).
