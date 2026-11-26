@@ -99,7 +99,7 @@ describe("the proposal of a risk group insurer change", () => {
     const { proposal, plain } = build(SET_MAIN);
     expect(plain?.publishRequired).toBe(PUBLISH_REQUIRED);
     expect(PUBLISH_REQUIRED).toBe(
-      "This change needs Publish. SchemeServe changes the risk group record, and so the quote, only when it publishes the set. You cannot leave out this step.",
+      "This change needs Publish. SchemeServe changes the risk group record, and so the quote, only when it publishes the set. Publish publishes the whole saved set, with each earlier change that was saved and not published. You cannot leave out this step.",
     );
     const publish = step(proposal, 2);
     expect(isStepIncluded(publish, new Set([2]), plain)).toBe(true);
@@ -163,8 +163,9 @@ describe("insurerLabel", () => {
     expect(insurerLabel(77, list)).toBe("77, not in this scheme's insurer list");
   });
 
-  it("gives the id with a note when the list is not loaded", () => {
-    expect(insurerLabel(7, { status: "failed" })).toBe("7, not in this scheme's insurer list");
+  it("gives the id with another note when the list is not loaded", () => {
+    expect(insurerLabel(7, { status: "failed" })).toBe("7, insurer list not read");
+    expect(insurerLabel(7, undefined)).toBe("7, insurer list not read");
     expect(insurerLabel(0, undefined)).toBe("No insurer");
   });
 });
@@ -256,7 +257,8 @@ describe("publishStep with the risk group check", () => {
       readBack: [{ field: "riskGroups[Main] / defaultInsurer", intended: 7, readBack: 0, matches: false }],
     });
     expect(PUBLISH_TEXT.recordDiffers).toBe(
-      "SchemeServe published the set, but the risk group record does not have the new insurer. The difference is in the table below.",
+      "SchemeServe published the set, but the risk group record does not have the new insurer. The difference is in the table below. " +
+        "To set the insurer, publish the set in SchemeServe, or make another change with Publish included. A request for the same insurer gives no change, because the saved set has it already.",
     );
   });
 
@@ -291,5 +293,17 @@ describe("publishStep with the risk group check", () => {
     const { fake, saved, client } = await api(() => json(200, []));
     await publishStep({ api: client, schemeId: SCHEME_ID, saved, onPublished: vi.fn() });
     expect(calls(fake)).toEqual([`POST ${PUBLISH_URL}`, `GET ${PUBLISHED_URL}`]);
+  });
+});
+
+describe("describeChange for a risk group field other than the insurer", () => {
+  it("shows the field by its name, and does not read it as an insurer", () => {
+    const before = validSet();
+    const after = structuredClone(before);
+    after.riskGroups[0]!.colour = "#000000";
+    const change = describeChange({ entries: diffSets(before, after), before, after, insurers: INSURERS });
+    const row = change.groups[0]?.items[0]?.rows[0];
+    expect(row?.label).toBe("colour");
+    expect(row?.after).toBe("#000000");
   });
 });

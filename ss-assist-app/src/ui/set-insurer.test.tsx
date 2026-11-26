@@ -31,7 +31,8 @@ const INSURERS = [
   { insurerId: 7, name: "Northgate Insurance" },
 ];
 const PUBLISH_REQUIRED =
-  "This change needs Publish. SchemeServe changes the risk group record, and so the quote, only when it publishes the set. You cannot leave out this step.";
+  "This change needs Publish. SchemeServe changes the risk group record, and so the quote, only when it publishes the set. " +
+  "Publish publishes the whole saved set, with each earlier change that was saved and not published. You cannot leave out this step.";
 
 type QuestionSetJson = { riskGroups: { name: string; defaultInsurer: number }[] } & Record<string, unknown>;
 
@@ -127,6 +128,14 @@ function part(name: "Action" | "Change" | "Result") {
 
 function confirmButton() {
   return part("Change").getByRole("button", { name: /^Confirm/ }) as HTMLButtonElement;
+}
+
+// Opens the scheme again while a wait goes on. The new open is a new base.
+async function openAgain() {
+  fireEvent.click(screen.getByRole("button", { name: "Open or find" }));
+  fireEvent.change(screen.getByLabelText("Scheme name or id"), { target: { value: "Synthetic" } });
+  fireEvent.click(screen.getByRole("button", { name: "Find" }));
+  fireEvent.click(await screen.findByRole("button", { name: `Open ${SCHEME_NAME}, id ${SCHEME_ID}` }));
 }
 
 function includePublish() {
@@ -273,5 +282,59 @@ describe("the risk group insurer change", () => {
     expect(includePublish().checked).toBe(true);
     expect(includePublish().disabled).toBe(true);
     expect(part("Change").getByText(PUBLISH_REQUIRED)).toBeTruthy();
+  });
+
+  it("with Debug on, keeps the include control of a required Publish disabled, and Publish runs", async () => {
+    const api = await start(server({ [SESSION_URL]: () => json(200, { environment: "dev", accessGroup: "AdmSuperUsers", userId: 42 }) }));
+    await openScheme();
+    await proposalReady();
+    fireEvent.click(screen.getByRole("button", { name: "Debug" }));
+    expect(includePublish().disabled).toBe(true);
+    fireEvent.click(includePublish());
+    expect(includePublish().checked).toBe(true);
+    const before = api.calls.length;
+    await confirmAndWait();
+    expect(callsAfter(api, before)).toContain(`POST ${PUBLISH_URL}`);
+    expect(stepResult(2).getByText("done")).toBeTruthy();
+  });
+
+  it("drops the request when the person opens the scheme again during the insurer wait", async () => {
+    const insurers = deferred<Response>();
+    const api = await start(server({ [INSURERS_URL]: () => insurers.promise }));
+    await openScheme();
+    request();
+    await waitFor(() => expect(api.calls.filter((call) => call.url === ACT_URL)).toHaveLength(1));
+    await act(async () => {});
+    await openAgain();
+    expect(await screen.findByText("You opened another scheme or version. Send the request again.")).toBeTruthy();
+    insurers.resolve(json(200, page(INSURERS, 100)));
+    await act(async () => {});
+    expect(proposalPanel().queryByRole("heading", { name: new RegExp(`^Proposal \\d+: ${REQUEST}`) })).toBeNull();
+    expect(api.calls.filter((call) => call.init.method === "POST" && call.url.startsWith(DEV))).toEqual([]);
+  });
+
+  it("drops a later insurer change when the person opens the scheme again while it waits for the insurer list", async () => {
+    const insurers = deferred<Response>();
+    const api = await start(server({ [INSURERS_URL]: () => insurers.promise, [ACT_URL]: () => json(200, editReply(UPDATE_REQUIRED, SET_MAIN)) }));
+    await openScheme();
+    // The first change is not an insurer change, so it does not wait for the insurer list.
+    await proposalReady(2, "Make the shop name optional, then set the Main insurer to Northgate Insurance.");
+    await confirmAndWait();
+    await act(async () => {});
+    expect(proposalPanel().queryByRole("heading", { name: /^Proposal 3: / })).toBeNull();
+    await openAgain();
+    expect(await screen.findByText(/You opened the scheme again, or another scheme or version\./)).toBeTruthy();
+    insurers.resolve(json(200, page(INSURERS, 100)));
+    await act(async () => {});
+    expect(screen.queryByRole("heading", { name: /\(change 2 of 2\)$/ })).toBeNull();
+    expect(api.calls.filter((call) => call.url.startsWith(RISK_GROUPS_URL))).toEqual([]);
+  });
+
+  it("does not wait for the insurer list when the next change is not an insurer change", async () => {
+    const insurers = deferred<Response>();
+    await start(server({ [INSURERS_URL]: () => insurers.promise, [ACT_URL]: () => json(200, editReply(UPDATE_REQUIRED, SET_MAIN)) }));
+    await openScheme();
+    await proposalReady(2, "Make the shop name optional, then set the Main insurer to Northgate Insurance.");
+    expect(confirmButton().disabled).toBe(false);
   });
 });

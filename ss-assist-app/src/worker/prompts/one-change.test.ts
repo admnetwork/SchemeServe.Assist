@@ -92,7 +92,7 @@ describe("oneChangeMessages", () => {
   it("says that the insurers are not read, and sends no insurer id, when the list is not loaded", () => {
     const context = curatedContext(validSet(), [], "Set the insurer.", { status: "failed" });
     const user = oneChangeMessages(context, "Set the insurer.")[1]?.content ?? "";
-    expect(user).toContain("The insurers of the scheme:\nAssist could not read the insurers of this scheme.\n\n");
+    expect(user).toContain("The insurers of the scheme:\nThe insurer list is not loaded yet. Give the insurer name as the request gives it.\n\n");
     for (const key of ["insurerId", "defaultInsurer"]) expect(user).not.toContain(key);
   });
 

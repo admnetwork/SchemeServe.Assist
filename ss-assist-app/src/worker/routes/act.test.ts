@@ -460,7 +460,7 @@ describe("POST /apps/assist/api/act, task scheme-edit", () => {
         content:
           `The question set:\n${JSON.stringify(editContext().pages)}\n\n` +
           `The risk groups, each with the name of its insurer (null when it has none or Assist cannot name it):\n${JSON.stringify(editContext().riskGroups)}\n\n` +
-          `The insurers of the scheme:\nAssist could not read the insurers of this scheme.\n\n` +
+          `The insurers of the scheme:\nThe insurer list is not loaded yet. Give the insurer name as the request gives it.\n\n` +
           `The data lookups whose names share a word with the request:\n${JSON.stringify([{ id: "41", name: "Vehicle Makes" }])}\n\n` +
           `The request:\n${EDIT_REQUEST}`,
       },

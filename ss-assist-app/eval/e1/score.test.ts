@@ -751,7 +751,7 @@ describe("scoreCase for risk-group.set-insurer", () => {
     expect(score("e1-insurer-04", value(set))).toMatchObject({ valid: false, target: false, afterValue: false });
   });
 
-  it("does not score a valid reply without the insurer list", () => {
-    expect(scoreCase(caseOf("e1-insurer-01"), correct(caseOf("e1-insurer-01")), set, nameIndex, lookups)).toMatchObject({ valid: false, problems: [{ kind: "insurers-not-read", riskGroup: "Main" }] });
+  it("does not score a valid reply when the insurer list is not read", () => {
+    expect(scoreCase(caseOf("e1-insurer-01"), correct(caseOf("e1-insurer-01")), set, nameIndex, lookups, { status: "failed" })).toMatchObject({ valid: false, problems: [{ kind: "insurers-not-read", riskGroup: "Main" }] });
   });
 });

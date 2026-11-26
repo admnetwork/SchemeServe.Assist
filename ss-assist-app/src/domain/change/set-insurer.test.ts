@@ -280,6 +280,16 @@ describe("curatedContext with the insurers", () => {
     ]);
   });
 
+  it("is refused by readCuratedContext when a risk group names an insurer that is not in the names, or the list is not read", () => {
+    const wire = () => JSON.parse(JSON.stringify(curatedContext(validSet(), [], "Set the insurer.", INSURERS))) as { riskGroups: { insurer: string | null }[]; insurers: { read: boolean; names: string[] } };
+    const unknown = wire();
+    unknown.riskGroups[0]!.insurer = "Alder Mutual";
+    expect(readCuratedContext(unknown).ok).toBe(false);
+    const notRead = wire();
+    notRead.insurers = { read: false, names: [] };
+    expect(readCuratedContext(notRead).ok).toBe(false);
+  });
+
   it("is read back by readCuratedContext after a JSON round trip, and refuses an insurer id in a risk group", () => {
     const value = JSON.parse(JSON.stringify(curatedContext(validSet(), [], "Set the insurer.", INSURERS))) as Record<string, unknown>;
     expect(readCuratedContext(value)).toEqual({ ok: true, context: value });

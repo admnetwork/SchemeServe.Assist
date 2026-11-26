@@ -743,6 +743,19 @@ describe("compareReadBack", () => {
       expect(compareReadBack(sent, asJson(returned)).rows.map((row) => row.field)).toEqual(["Page1 / StockItems / columns"]);
     });
 
+    it("pairs two risk groups with the same name by their order, so the allowances still apply to each", () => {
+      const sent = validSet();
+      sent.riskGroups[1]!.name = "Main";
+      sent.riskGroups[1]!.reportName = null;
+      sent.riskGroups[1]!.position = 7;
+      const returned = structuredClone(sent);
+      returned.riskGroups[1]!.reportName = "Main";
+      returned.riskGroups[1]!.position = 1;
+      expect(compareReadBack(sent, asJson(returned))).toMatchObject({ matches: true, allowed: 2 });
+      returned.riskGroups[1]!.defaultInsurer = 9;
+      expect(compareReadBack(sent, asJson(returned)).rows.map((row) => row.field)).toEqual(["riskGroups[Main] / defaultInsurer"]);
+    });
+
     it("does not accept a risk group position that is not its place in the list", () => {
       const sent = validSet();
       const returned = structuredClone(sent);
