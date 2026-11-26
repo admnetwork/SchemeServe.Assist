@@ -1,11 +1,16 @@
-import { useId, useState, type FormEvent } from "react";
+import { useId, useRef, useState, type FormEvent, type RefObject } from "react";
+import { NO_INSURER_REASON, type RuleTestResult } from "../../domain/rule-test/run";
 import { compareStatus } from "../../domain/rules/status-groups";
+import { CombinedResult } from "./CombinedResult";
 import { insurerLabel } from "./insurer-label";
+import { ReadingLabel } from "./ReadingLabel";
+import { RuleTrace } from "./RuleTrace";
+import { coverageLine, evaluatedCount } from "./test-text";
 import type { RulesData } from "./useRules";
 import { RULE_TEST_TEXT, type CaseView, type TestChoices } from "./useRuleTest";
 
-// The Test on a case tab, artboard R06. Task 12 opens a case and shows the test inputs.
-// The run, the trace, and the combined result come in later tasks. Nothing here changes the case or the scheme.
+// The Test on a case tab, artboard R06. Task 12 opens a case and shows the test inputs. Task 15 runs the test and shows
+// the coverage, the trace, and the combined result. Nothing here changes the case or the scheme.
 
 const TEXT = {
   idLabel: "Case record id",
@@ -17,7 +22,12 @@ const TEXT = {
   fromMatrix: "From the matrix of the case.",
   matrixNotRead: "Assist did not read the matrix of the case. Choose the insurer to test.",
   noInsurer: "The matrix of the case names no insurer. Choose the insurer to test.",
-  notBuilt: "Assist does not run the rules yet. A later step adds the trace and the combined result.",
+  run: "Run the test",
+  readingOnly: "Reading only. The test changes nothing on the case or the scheme.",
+  chooseStatusFirst: "Choose a status to run the test.",
+  notRun: "Run the test to see the trace and the combined result.",
+  chooseInsurerControl: "Choose the insurer",
+  combinedAfterStop: "The combined result shows when the run completes.",
 } as const;
 
 export type RuleTestProps = {
@@ -25,6 +35,8 @@ export type RuleTestProps = {
   view: CaseView;
   onRead: (text: string) => void;
   onChoose: (choices: Partial<TestChoices>) => void;
+  // Runs the test with the current inputs. A change of an input clears the result.
+  onRun: () => void;
   // Opens the scheme of a case on another scheme, and reads its rules. It uses the scheme open path of the subject bar.
   onOpenScheme: (schemeId: number, name: string | null) => void;
 };
@@ -49,7 +61,19 @@ export function insurerOptions(data: RulesData, matrixInsurers: readonly number[
   return [...new Set([...(data.scheme.insurerIds ?? []), ...(matrixInsurers ?? [])])];
 }
 
-function TestInputs({ data, view, onChoose }: { data: RulesData; view: Extract<CaseView, { kind: "loaded" }>; onChoose: RuleTestProps["onChoose"] }) {
+type LoadedView = Extract<CaseView, { kind: "loaded" }>;
+
+function TestInputs({
+  data,
+  view,
+  onChoose,
+  insurerRef,
+}: {
+  data: RulesData;
+  view: LoadedView;
+  onChoose: RuleTestProps["onChoose"];
+  insurerRef: RefObject<HTMLSelectElement>;
+}) {
   const hintId = useId();
   const statusId = useId();
   const insurerSelectId = useId();
@@ -85,6 +109,7 @@ function TestInputs({ data, view, onChoose }: { data: RulesData; view: Extract<C
           Insurer
         </label>
         <select
+          ref={insurerRef}
           id={insurerSelectId}
           className="rules-filter__select"
           value={insurerId === null ? "" : String(insurerId)}
@@ -129,12 +154,124 @@ function OtherScheme({
   );
 }
 
+// Coverage: the line, the share as a bar, and the share in per cent. The line says what the bar shows, so the bar
+// is hidden from assistive technology.
+function CoverageBar({ result }: { result: RuleTestResult }) {
+  const { coverage } = result;
+  const line = coverageLine(coverage);
+  const share = coverage.rules === 0 ? 0 : Math.round((evaluatedCount(coverage) / coverage.rules) * 100);
+  return (
+    <div className="coverage">
+      <div className="coverage__line">
+        <span>{line}</span>
+        {coverage.rules > 0 && <span>{share}%</span>}
+      </div>
+      {coverage.rules > 0 && (
+        <div aria-hidden="true" className="coverage__bar">
+          <div className="coverage__fill" style={{ width: `${share}%` }} />
+        </div>
+      )}
+    </div>
+  );
+}
+
+function TestResult({ data, view, result, onChooseInsurer }: { data: RulesData; view: LoadedView; result: RuleTestResult; onChooseInsurer: () => void }) {
+  if (result.refused !== null) {
+    return (
+      <div role="alert" className="rule-test__refusal">
+        <p>{result.refused}</p>
+        {result.refused === NO_INSURER_REASON && (
+          <button type="button" className="small-button" onClick={onChooseInsurer}>
+            {TEXT.chooseInsurerControl}
+          </button>
+        )}
+      </div>
+    );
+  }
+  return (
+    <div className="rule-test__result">
+      <p className="rule-test__title">
+        What the rules would do on case <code>{view.read.record.caseRecordId}</code> at <code>{view.choices.status}</code>
+      </p>
+      <ReadingLabel />
+      {result.notApplied.length > 0 && (
+        <ul className="rule-test__not-applied" aria-label="Rules not in this test">
+          {result.notApplied.map((item) => (
+            <li key={item.ruleId}>
+              Rule {item.ruleId} is not in this test. {item.reason}
+            </li>
+          ))}
+        </ul>
+      )}
+      {result.stoppedAt !== null && (
+        <p role="status" className="rule-test__stopped">
+          The run stopped at rule {result.stoppedAt}. The rule needs an answer to{" "}
+          {result.questions.map((field, index) => (
+            <span key={field}>
+              {index > 0 && ", "}
+              <code>{field}</code>
+            </span>
+          ))}
+          . Assist does not ask for this answer yet.
+        </p>
+      )}
+      <CoverageBar result={result} />
+      {result.trace.length > 0 && <RuleTrace result={result} names={data.questionTexts} />}
+      {result.stoppedAt === null ? (
+        <CombinedResult lines={result.combined} fired={result.coverage.fired} />
+      ) : (
+        <p className="rule-test__note">{TEXT.combinedAfterStop}</p>
+      )}
+    </div>
+  );
+}
+
+function RunControl({
+  data,
+  view,
+  onRun,
+  insurerRef,
+}: {
+  data: RulesData;
+  view: LoadedView;
+  onRun: () => void;
+  insurerRef: RefObject<HTMLSelectElement>;
+}) {
+  const { result, choices } = view;
+  return (
+    <>
+      <div className="rule-test__run">
+        <button type="button" className="small-button" disabled={choices.status === null} onClick={onRun}>
+          {TEXT.run}
+        </button>
+        <span className="rule-test__note">{choices.status === null ? TEXT.chooseStatusFirst : TEXT.readingOnly}</span>
+      </div>
+      {result === null ? (
+        <p className="rule-test__note">{TEXT.notRun}</p>
+      ) : (
+        <TestResult data={data} view={view} result={result} onChooseInsurer={() => insurerRef.current?.focus()} />
+      )}
+    </>
+  );
+}
+
+// The inputs and the run share the ref of the insurer control, so that a refusal for no insurer can focus it.
+function LoadedTest({ data, view, onChoose, onRun }: { data: RulesData; view: LoadedView; onChoose: RuleTestProps["onChoose"]; onRun: () => void }) {
+  const insurerRef = useRef<HTMLSelectElement>(null);
+  return (
+    <>
+      <TestInputs data={data} view={view} onChoose={onChoose} insurerRef={insurerRef} />
+      <RunControl data={data} view={view} onRun={onRun} insurerRef={insurerRef} />
+    </>
+  );
+}
+
 function caseIdOf(view: CaseView): string {
   if (view.kind === "loaded") return String(view.read.record.caseRecordId);
   return "caseRecordId" in view ? String(view.caseRecordId) : "";
 }
 
-export function RuleTest({ data, view, onRead, onChoose, onOpenScheme }: RuleTestProps) {
+export function RuleTest({ data, view, onRead, onChoose, onRun, onOpenScheme }: RuleTestProps) {
   // The typed id. It starts from the case of this open, so a return to the tab keeps it.
   const [text, setText] = useState(() => caseIdOf(view));
   const submit = (event: FormEvent) => {
@@ -171,8 +308,7 @@ export function RuleTest({ data, view, onRead, onChoose, onOpenScheme }: RuleTes
       {view.kind === "other-scheme" && <OtherScheme data={data} view={view} onOpenScheme={onOpenScheme} />}
       {view.kind === "loaded" && (
         <>
-          <TestInputs data={data} view={view} onChoose={onChoose} />
-          <p className="rule-test__note">{TEXT.notBuilt}</p>
+          <LoadedTest data={data} view={view} onChoose={onChoose} onRun={onRun} />
         </>
       )}
     </div>

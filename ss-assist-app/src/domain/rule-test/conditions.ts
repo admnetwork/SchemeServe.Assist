@@ -11,6 +11,17 @@ import { compare, operatorReason, type Comparison } from "./operators";
 
 export type ConditionOutcome = Comparison | { kind: "question"; fields: string[] };
 
+// The case value that a condition read, for a condition that is true or false. The UI shows it in the trace.
+// It stays in React state only: never in storage, a Source record, the conversation, or a log.
+// For a multi-row condition, rows holds the rows that decided the outcome, and total counts every row.
+export type ConditionRead =
+  | { kind: "answer"; value: string }
+  | { kind: "row count"; value: number }
+  | { kind: "formula"; value: string }
+  | { kind: "rows"; rows: { row: number; value: string }[]; total: number };
+
+type Seen = (read: ConditionRead) => void;
+
 export type ConditionContext = {
   // The answers of the person to Agent questions, by field name.
   answers?: AgentAnswers;
@@ -67,11 +78,12 @@ function answerText(fact: Fact<string | null>, what: string): string | NotEvalua
 const testValue = (condition: RuleCondition): FormulaValue => text(condition.testValue ?? "");
 
 // Reading GET_ANSWER.
-function getAnswer(condition: RuleCondition, facts: Facts, parameters: Parameters): ConditionOutcome {
+function getAnswer(condition: RuleCondition, facts: Facts, parameters: Parameters, _context: ConditionContext, seen: Seen): ConditionOutcome {
   const name = required(parameters, "QuestionName");
   if (isNotEvaluated(name)) return name;
   const value = answerText(facts.answer(name), name);
   if (isNotEvaluated(value)) return value;
+  seen({ kind: "answer", value });
   return compare(condition.operator, text(value), testValue(condition));
 }
 
@@ -109,26 +121,33 @@ function rowsOf(facts: Facts, parent: string): number[] | NotEvaluated {
 }
 
 // Reading ROW_COLUMN_BY_NAME: the cell of row n is the answer <parent>_<child>_Row#n.
-function columnRows(condition: RuleCondition, facts: Facts, parent: string, child: string): Comparison {
+function columnRows(condition: RuleCondition, facts: Facts, parent: string, child: string, seen: Seen): Comparison {
   const rows = rowsOf(facts, parent);
   if (isNotEvaluated(rows)) return rows;
-  const outcomes = rows.map((row) => {
+  const cells = rows.map((row) => {
     const value = answerText(facts.rowAnswer(`${parent}_${child}`, row), `${parent}_${child}_Row#${row}`);
-    return isNotEvaluated(value) ? value : compare(condition.operator, text(value), testValue(condition));
+    const outcome = isNotEvaluated(value) ? value : compare(condition.operator, text(value), testValue(condition));
+    return { row, value, outcome };
   });
-  return combineRows(outcomes, parent);
+  const result = combineRows(cells.map((cell) => cell.outcome), parent);
+  // The rows that decided the outcome: the rows with the same outcome as the condition.
+  const deciding = cells.flatMap(({ row, value, outcome }) =>
+    outcome.kind === result.kind && typeof value === "string" ? [{ row, value }] : [],
+  );
+  seen({ kind: "rows", rows: deciding, total: rows.length });
+  return result;
 }
 
-function byColumnName(condition: RuleCondition, facts: Facts, parameters: Parameters): ConditionOutcome {
+function byColumnName(condition: RuleCondition, facts: Facts, parameters: Parameters, _context: ConditionContext, seen: Seen): ConditionOutcome {
   const parent = required(parameters, "QuestionName");
   if (isNotEvaluated(parent)) return parent;
   const child = required(parameters, "ColumnName");
   if (isNotEvaluated(child)) return child;
-  return columnRows(condition, facts, parent, child);
+  return columnRows(condition, facts, parent, child, seen);
 }
 
 // Reading COLUMN_INDEX: the first column is 0. Nic decided on 2026-11-26.
-function byColumnIndex(condition: RuleCondition, facts: Facts, parameters: Parameters, context: ConditionContext): ConditionOutcome {
+function byColumnIndex(condition: RuleCondition, facts: Facts, parameters: Parameters, context: ConditionContext, seen: Seen): ConditionOutcome {
   const table = required(parameters, "QuestionName");
   if (isNotEvaluated(table)) return table;
   const indexText = required(parameters, "ColumnIndex");
@@ -138,16 +157,17 @@ function byColumnIndex(condition: RuleCondition, facts: Facts, parameters: Param
   if (columns === undefined) return notEvaluated(`Assist did not read the column order of ${table} in the Published question set.`);
   const child = columns[Number(indexText)];
   if (child === undefined) return notEvaluated(`${table} has no column at ColumnIndex ${indexText}. The first column is 0.`);
-  return columnRows(condition, facts, table, child);
+  return columnRows(condition, facts, table, child, seen);
 }
 
 // Reading ROW_COUNT_MISSING.
-function tableRowCount(condition: RuleCondition, facts: Facts, parameters: Parameters): ConditionOutcome {
+function tableRowCount(condition: RuleCondition, facts: Facts, parameters: Parameters, _context: ConditionContext, seen: Seen): ConditionOutcome {
   const name = required(parameters, "QuestionName");
   if (isNotEvaluated(name)) return name;
   const count = facts.rowCount(name);
   switch (count.kind) {
     case "known":
+      seen({ kind: "row count", value: count.value });
       return compare(condition.operator, { kind: "number", value: count.value }, testValue(condition));
     case "missing":
       return notEvaluated(
@@ -161,13 +181,28 @@ function tableRowCount(condition: RuleCondition, facts: Facts, parameters: Param
 }
 
 // Reading FORMULA_RESULT, and FORMULA_BOOLEAN_TEST_VALUE for a result of true or false.
-function formula(condition: RuleCondition, facts: Facts, parameters: Parameters, context: ConditionContext): ConditionOutcome {
+// A formula result as text: a date as YYYY-MM-DD, true or false in lower case.
+function valueText(value: FormulaValue): string {
+  switch (value.kind) {
+    case "number":
+      return String(value.value);
+    case "text":
+      return value.value;
+    case "date":
+      return new Date(value.value).toISOString().slice(0, 10);
+    case "boolean":
+      return value.value ? "true" : "false";
+  }
+}
+
+function formula(condition: RuleCondition, facts: Facts, parameters: Parameters, context: ConditionContext, seen: Seen): ConditionOutcome {
   const source = required(parameters, "FormulaOne");
   if (isNotEvaluated(source)) return source;
   const parsed = parseFormula(source);
   if (!parsed.ok) return notEvaluated(`Assist cannot read the formula: ${parsed.refusal.message}`);
   const value = evaluate(parsed.tree, facts, context.answers);
   if (value.kind === "not evaluated" || value.kind === "question") return value;
+  seen({ kind: "formula", value: valueText(value) });
   if (value.kind !== "boolean") return compare(condition.operator, value, testValue(condition));
   const test = (condition.testValue ?? "").trim().toLowerCase();
   if (test !== "true" && test !== "false") {
@@ -178,7 +213,7 @@ function formula(condition: RuleCondition, facts: Facts, parameters: Parameters,
 
 type Evaluator = {
   used: readonly string[];
-  run: (condition: RuleCondition, facts: Facts, parameters: Parameters, context: ConditionContext) => ConditionOutcome;
+  run: (condition: RuleCondition, facts: Facts, parameters: Parameters, context: ConditionContext, seen: Seen) => ConditionOutcome;
   // False for a type that ignores its operator. Reading ALWAYS_RUN.
   operator: boolean;
 };
@@ -202,6 +237,23 @@ export const SUPPORTED_CONDITION_TYPES: readonly string[] = Object.keys(EVALUATO
 
 // The outcome of one condition on the facts of one case.
 export function evaluateCondition(condition: RuleCondition, facts: Facts, context: ConditionContext = {}): ConditionOutcome {
+  return evaluateConditionRead(condition, facts, context).outcome;
+}
+
+// The outcome, and for a condition that is true or false, the case value that it read. Null when it read no value.
+export function evaluateConditionRead(
+  condition: RuleCondition,
+  facts: Facts,
+  context: ConditionContext = {},
+): { outcome: ConditionOutcome; read: ConditionRead | null } {
+  const seen: { read: ConditionRead | null } = { read: null };
+  const outcome = evaluateOutcome(condition, facts, context, (value) => {
+    seen.read = value;
+  });
+  return { outcome, read: outcome.kind === "true" || outcome.kind === "false" ? seen.read : null };
+}
+
+function evaluateOutcome(condition: RuleCondition, facts: Facts, context: ConditionContext, seen: Seen): ConditionOutcome {
   try {
     const type = condition.conditionTypeName;
     if (type === null || type.trim() === "") return notEvaluated("The condition has no type name.");
@@ -212,7 +264,7 @@ export function evaluateCondition(condition: RuleCondition, facts: Facts, contex
     // An operator that is never evaluated stops the condition before Assist reads a fact or asks a question.
     const reason = evaluator.operator ? operatorReason(condition.operator) : null;
     if (reason !== null) return notEvaluated(reason);
-    return evaluator.run(condition, facts, parameters, context);
+    return evaluator.run(condition, facts, parameters, context, seen);
   } catch {
     return notEvaluated("Assist could not evaluate this condition.");
   }

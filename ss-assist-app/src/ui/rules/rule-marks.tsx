@@ -2,7 +2,7 @@ import { createContext, useContext, type ReactNode } from "react";
 import type { RuleWarning } from "../../domain/checks/rules/run-rule-checks";
 
 // The marks that the rule checks put on the rules of the rules view: the count of warnings on each rule,
-// and the rule that the person selected from a finding on the Warnings tab.
+// and the rule that the person selected from a finding on the Warnings tab or from the trace of the rule test.
 // A context keeps them out of the props of each group between the column and the row.
 
 export type RuleMarks = {
@@ -15,9 +15,11 @@ export type RuleMarks = {
   // True once for each selection: the row of the selected rule takes the focus only on the first call.
   // So a row that mounts again, for example in a group that opens again, does not take the focus.
   takeFocus: (ruleId: number) => boolean;
+  // Opens the Rules tab, selects the rule, and opens it in place. The Warnings tab and the trace of the rule test use it.
+  openRule: (ruleId: number) => void;
 };
 
-const NO_MARKS: RuleMarks = { warnings: new Map(), findings: new Map(), selectedRuleId: null, takeFocus: () => false };
+const NO_MARKS: RuleMarks = { warnings: new Map(), findings: new Map(), selectedRuleId: null, takeFocus: () => false, openRule: () => {} };
 
 const RuleMarksContext = createContext<RuleMarks>(NO_MARKS);
 

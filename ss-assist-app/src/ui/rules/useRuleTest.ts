@@ -7,8 +7,10 @@ import { getScheme } from "../../client/schemes";
 import { StaleSessionError, type Session, type SessionIdentity } from "../../client/session";
 import type { Source } from "../../domain/proposal";
 import { caseRiskGroupIds, matrixInsurerIds, type CaseRead } from "../../domain/rule-test/case";
+import { runRuleTest, type RuleTestResult } from "../../domain/rule-test/run";
 import { failureReason, plural } from "../text";
 import type { OpenSchemeRef } from "../useLoop";
+import type { RulesData } from "./useRules";
 
 // The Load of the rule test: the case record, its answers, its matrix, and its endorsements.
 // Assist first reads the record and checks that the case is on the scheme of the rules. Only then does it read the rest.
@@ -40,6 +42,8 @@ export type CaseView =
       // The named insurers of the matrix, or null when Assist did not read the matrix.
       matrixInsurers: number[] | null;
       choices: TestChoices;
+      // The result of the last run with the current choices, or null. A change of a choice clears it.
+      result: RuleTestResult | null;
     };
 
 type Outcome = Exclude<CaseView, { kind: "none" } | { kind: "invalid" } | { kind: "reading" }> | { kind: "session-ended" } | { kind: "dropped" };
@@ -141,6 +145,7 @@ export async function loadCase(
     notRead,
     matrixInsurers,
     choices: { status: record.status, insurerId: defaultInsurer(matrixInsurers) },
+    result: null,
   };
 }
 
@@ -206,9 +211,32 @@ export function useRuleTest({ session, fetch, onSessionEnded, scheme }: RuleTest
   const choose = useCallback((choices: Partial<TestChoices>) => {
     setState((old) => {
       if (!old || old.view.kind !== "loaded") return old;
-      return { ...old, view: { ...old.view, choices: { ...old.view.choices, ...choices } } };
+      return { ...old, view: { ...old.view, choices: { ...old.view.choices, ...choices }, result: null } };
     });
   }, []);
 
-  return { view, readCase, choose };
+  // Act: run the test on the loaded case with the current choices. Code only, in the browser. It sends no call.
+  // It returns the result, or null when no case is loaded or no status is chosen.
+  const run = useCallback(
+    (data: RulesData): RuleTestResult | null => {
+      if (!state || !scheme || state.openId !== scheme.openId || state.view.kind !== "loaded") return null;
+      const { read, choices } = state.view;
+      if (choices.status === null) return null;
+      const result = runRuleTest(data.rules, read, {
+        status: choices.status,
+        insurerId: choices.insurerId,
+        insurerName: choices.insurerId === null ? null : (data.insurerNames.get(choices.insurerId) ?? null),
+        now: new Date(),
+        columns: data.columns,
+      });
+      const openId = state.openId;
+      // The result belongs to this case and these choices only.
+      const same = (view: CaseView) => view.kind === "loaded" && view.read === read && view.choices === choices;
+      setState((old) => (old && old.openId === openId && same(old.view) ? { ...old, view: { ...old.view, result } as CaseView } : old));
+      return result;
+    },
+    [state, scheme],
+  );
+
+  return { view, readCase, choose, run };
 }

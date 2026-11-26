@@ -54,7 +54,7 @@ function renderRow(width: number, warnings = 0) {
       contextRail={{ sources: 2, notRead: 0 }}
       proposal={
         <ul className="rule-list">
-          <RuleMarksProvider marks={{ warnings: new Map(warnings > 0 ? [[9101, warnings]] : []), findings: new Map(), selectedRuleId: null, takeFocus: () => false }}>
+          <RuleMarksProvider marks={{ warnings: new Map(warnings > 0 ? [[9101, warnings]] : []), findings: new Map(), selectedRuleId: null, takeFocus: () => false, openRule: () => {} }}>
             <RuleRow item={row} statusOrder={[row]} insurerNames={new Map([[41, "Synthetic Mutual"]])} questionTexts={new Map()} showRaw={false} />
           </RuleMarksProvider>
         </ul>

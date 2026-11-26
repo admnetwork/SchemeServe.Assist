@@ -372,10 +372,11 @@ The import rule stays: `domain` imports nothing from the other parts.
 - Rows render in groups. A group shows its first rows and "N more rules in this group". A search or a filter shows every match.
 - A search or a filter shows every match, with no "N more" control. This is different from artboard `R02`, which shows "3 more matching rules at this status". A person who searches must see every rule that matches, so no match is hidden behind a control.
 - The Debug view adds the raw rule JSON fields, the API paths, the readings table, and the formula count.
-- The case in the rule test is different from artboard `R06` in three ways:
+- The case in the rule test is different from artboard `R06` in four ways:
   - The subject bar chip and the Context row say "Case N", with the case record id. They do not show a client name, because the case record holds only a client id.
   - The Context row of the case shows counts and field names only. It does not list answer values, because a `Source` record never holds a value.
   - The Load stage of the loop strip counts the sources of the rules view. It does not count the case.
+  - The combined result shows each `Set Answer` line separately. When a later rule sets the same answer, the earlier line says "Replaced by rule N." `R06` shows the two values on one merged line. Separate lines keep one rule for each line, so each line names the rule that caused it.
 
 ## The loop
 
