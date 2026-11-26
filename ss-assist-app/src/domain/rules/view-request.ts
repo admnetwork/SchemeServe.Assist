@@ -26,7 +26,8 @@ export type InsurerChangeRequest =
   | { kind: "insurer-change"; mode: "add"; from: number; to: number };
 export type TestRequest = {
   kind: "test";
-  caseRecordId: number;
+  // The case id that the SchemeServe case screen shows. The Test tab reads the latest case record of that case.
+  caseId: number;
   status?: string;
   insurer?: number;
   includeOff?: boolean;
@@ -146,7 +147,7 @@ class Reader {
 
 // Each optional field of a filter.
 const FILTER_KEYS = ["text", "insurer", "recordType", "status", "show", "groupBy"] as const;
-const TEST_KEYS = ["caseRecordId", "status", "insurer", "includeOff", "includeRuleId"] as const;
+const TEST_KEYS = ["caseId", "status", "insurer", "includeOff", "includeRuleId"] as const;
 
 function readFilter(r: Reader, fields: Fields): FilterRequest {
   r.only(FILTER_KEYS);
@@ -163,7 +164,7 @@ function readFilter(r: Reader, fields: Fields): FilterRequest {
 
 function readTest(r: Reader): TestRequest {
   r.only(TEST_KEYS);
-  const request: TestRequest = { kind: "test", caseRecordId: r.id("caseRecordId", 1) };
+  const request: TestRequest = { kind: "test", caseId: r.id("caseId", 1) };
   if (r.has("status")) request.status = r.text("status");
   if (r.has("insurer")) request.insurer = r.id("insurer");
   if (r.has("includeOff")) request.includeOff = r.boolean("includeOff");

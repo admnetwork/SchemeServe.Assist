@@ -34,12 +34,12 @@ The theme column names the need from the session. "Refuse" means that the expect
 | 12 | Anything filed under both First Premium and Renewal that should be one rule under All? | `open-warnings`, `checkId`: `same-rule-two-types` | Rules filed twice |
 | 13 | Open rule 48213 | `open-rule`, `ruleId`: `48213` | Read one rule in words |
 | 14 | Which rules refer when the property is unoccupied? | `search`, `text`: `MP_UnoccupiedOver30Days` | See all the rules |
-| 15 | What would happen on case 790312? | `test`, `caseRecordId`: `790312` | Rule test |
-| 16 | If I move case 790312 to User Saved, do documents go out? | `test`, `caseRecordId`: `790312`, `status`: `User Saved` | Documents by status, safe to run |
-| 17 | Test 790312 at Invited as Brackwell | `test`, `caseRecordId`: `790312`, `status`: `Invited`, `insurer`: `27002` | Renewal by status |
-| 18 | I want to rerun the rules on 790312 at quotation, will any emails get sent? | `test`, `caseRecordId`: `790312`, `status`: `Quotation` | Fear of sending documents in a rerun |
-| 19 | Try rule 48377 on case 790312 before I switch it on | `test`, `caseRecordId`: `790312`, `includeRuleId`: `48377` | Test before go-live |
-| 20 | Run case 790312 with all the switched-off rules too | `test`, `caseRecordId`: `790312`, `includeOff`: true | Test before go-live |
+| 15 | What would happen on case 790312? | `test`, `caseId`: `790312` | Rule test |
+| 16 | If I move case 790312 to User Saved, do documents go out? | `test`, `caseId`: `790312`, `status`: `User Saved` | Documents by status, safe to run |
+| 17 | Test 790312 at Invited as Brackwell | `test`, `caseId`: `790312`, `status`: `Invited`, `insurer`: `27002` | Renewal by status |
+| 18 | I want to rerun the rules on 790312 at quotation, will any emails get sent? | `test`, `caseId`: `790312`, `status`: `Quotation` | Fear of sending documents in a rerun |
+| 19 | Try rule 48377 on case 790312 before I switch it on | `test`, `caseId`: `790312`, `includeRuleId`: `48377` | Test before go-live |
+| 20 | Run case 790312 with all the switched-off rules too | `test`, `caseId`: `790312`, `includeOff`: true | Test before go-live |
 | 21 | Compare Aldgate with Brackwell | `compare-insurers`, `left`: `27001`, `right`: `27002` | Panel of insurers |
 | 22 | What has Corran Re got that Aldgate is missing? | `compare-insurers`, `left`: `27003`, `right`: `27001` | Panel of insurers |
 | 23 | How is this scheme different from scheme 19650? | `compare-schemes`, `otherSchemeId`: `19650` | New variant from an existing scheme |
@@ -52,7 +52,7 @@ The theme column names the need from the session. "Refuse" means that the expect
 | 30 | Update the assignee list in every scheme | Refuse. One change across schemes is a later slice. | Lists kept in many rules |
 | 31 | Take all of Aldgate's endorsements off case 790312 but keep the manual ones | Refuse. The API cannot remove a case endorsement. | Change of insurer on a case |
 | 32 | Which rule threw this error? | Refuse. Core does not name the rule in an error. | Errors that name the rule |
-| 33 | Test case ABC-12345 | Refuse. A case opens by case record id only. | Rule test |
+| 33 | Test case ABC-12345 | Refuse. A case opens by case id only. | Rule test |
 | 34 | Show me Tollbridge Mutual's rules | Refuse. The insurer is not on the scheme. | Id not in the context |
 
 ## Notes for the E5 task

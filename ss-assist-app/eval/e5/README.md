@@ -84,7 +84,7 @@ An error reply, or a reply that does not parse, is incorrect on every measure. I
 `cases.test.ts` checks these rules:
 
 - The expected request parses with `parseViewRequest` with no change, and `checkViewRequest` accepts it on the fixture context.
-- The request text names each id that the Worker context does not hold: the rule id of `open-rule`, the other scheme id of `compare-schemes`, and the case record id and the included rule id of `test`.
+- The request text names each id that the Worker context does not hold: the rule id of `open-rule`, the other scheme id of `compare-schemes`, and the case id and the included rule id of `test`.
 - A search by form name uses a form name of `formNames`.
 
 A reviewer checks what a test cannot check:

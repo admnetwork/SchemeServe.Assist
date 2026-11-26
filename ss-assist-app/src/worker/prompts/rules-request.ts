@@ -35,7 +35,7 @@ const RULES = [
   '5. "compare-insurers" lists the rules of each of two insurers with no match under the other. left and right are two different insurer ids. Never use 0 there.',
   '6. "compare-schemes" compares the open scheme with one other scheme. Use it only when the request gives the id of the other scheme. It is never the id of the open scheme.',
   '7. "insurer-change" lists the rules that a change of insurer touches. mode "run-off" with from: the insurer that stops. mode "add" with from and to: the new insurer to takes the rules of the insurer from.',
-  '8. "test" runs the rules on one case. Use it only when the request gives the case record id, which is a number. status, insurer, includeOff, and includeRuleId are optional. includeOff true also runs the switched-off rules. includeRuleId is a rule id that the request gives.',
+  '8. "test" runs the rules on one case. Use it only when the request gives the case id, which is a number. caseId is that number. status, insurer, includeOff, and includeRuleId are optional. includeOff true also runs the switched-off rules. includeRuleId is a rule id that the request gives.',
   '9. "open-warnings" opens the Warnings tab. The tab shows the results of six checks on the rules. Use it when the request asks for the warnings, or for a problem that one check finds across the rules.',
   '10. Give checkId only when the request asks about one check. Each check id and what it finds:',
   '- "same-rule-two-types" finds the same rule under two named record types, where one rule under All can do the work.',

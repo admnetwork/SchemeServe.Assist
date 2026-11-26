@@ -115,7 +115,7 @@ Phase 3. GLM 5.3 maps a typed request to one `ViewRequest`. Code validates it, t
 | `compare-insurers` | `left`, `right` (insurer ids of the scheme) | Lists the rules of one insurer with no match under the other, by status, record type, conditions, and actions. |
 | `compare-schemes` | `otherSchemeId` | Reads the other scheme's rules, then lists the rules of each scheme with no match in the other. |
 | `insurer-change` | `from`, `to` (insurer ids, `to` only for `add`), `mode`: `run-off` or `add` | Lists the rules under `from` that the change would touch, and for `add`, the rules that `to` lacks. Each line has its reason. Read-only. |
-| `test` | `caseRecordId`, optional `status`, `insurer`, `includeOff`, `includeRuleId` | Fills the test inputs and runs the test. |
+| `test` | `caseId`, the case id that the SchemeServe case screen shows, optional `status`, `insurer`, `includeOff`, `includeRuleId` | Fills the test inputs and runs the test. |
 | `open-warnings` | optional `checkId` (one of the six check ids in [The six checks](#the-six-checks)) | Opens the Warnings tab. When `checkId` is present, the view scrolls to that check and expands it. |
 | `not-understood` | `reason` | Shows the reason. Sets nothing. |
 
