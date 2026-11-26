@@ -383,6 +383,8 @@ Nic tested phases 1 and 2 on dev on 2026-11-26. Find worked, including names wit
 
 #### Task 18: A blank risk group is correct
 
+**Status:** done, 2026-11-26. `risk-group-exists` uses `isBlank`, so a null, empty, or white-space-only risk group gives no finding. A non-blank unknown name still does.
+
 **Description:** `risk-group-exists` treats a risk group that is null, empty, or white space only as "no group", and gives no finding for it. Core files such a question under group 0, and Nic confirmed that this result is intended: a rule or a rating file formula fills it. A name that is not blank and matches no group stays a finding.
 
 **Acceptance criteria:**

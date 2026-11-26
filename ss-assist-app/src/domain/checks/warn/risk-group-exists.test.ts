@@ -33,9 +33,10 @@ describe("risk-group-exists", () => {
     expect(riskGroupExists.run(input(setWithRiskGroup("Contents cover")))).toEqual(PASSED);
   });
 
-  it("skips a null or empty risk group, because Core treats it as no group", () => {
-    expect(riskGroupExists.run(input(setWithRiskGroup(null)))).toEqual(PASSED);
-    expect(riskGroupExists.run(input(setWithRiskGroup("")))).toEqual(PASSED);
+  it("skips a blank risk group, because a rule or a rating file formula fills it", () => {
+    for (const riskGroup of [null, "", " ", "   ", "\t", "\u00a0"]) {
+      expect(riskGroupExists.run(input(setWithRiskGroup(riskGroup)))).toEqual(PASSED);
+    }
     const set = validSet();
     set.questionPages[0].questions.push({ ...question("Extra"), riskGroup: undefined });
     expect(riskGroupExists.run(input(set))).toEqual(PASSED);
@@ -59,8 +60,8 @@ describe("risk-group-exists", () => {
     expect(riskGroupExists.run(input(setWithRiskGroup("contents cover"))).state).toBe("failed");
   });
 
-  it("fails for a risk group of white space only, because Core skips only null and empty", () => {
-    expect(riskGroupExists.run(input(setWithRiskGroup(" "))).state).toBe("failed");
+  it("fails for a name with text around white space that matches no group", () => {
+    expect(riskGroupExists.run(input(setWithRiskGroup(" Buildings "))).state).toBe("failed");
   });
 
   it("does not check a discount or a charge, because Core resolves their risk group at quote time", () => {

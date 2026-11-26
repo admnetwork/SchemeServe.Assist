@@ -1,12 +1,16 @@
-import { hasText } from "../../question-set/blank";
+import { hasText, isBlank } from "../../question-set/blank";
 import type { QuestionSet } from "../../question-set/types";
 import { capitalize } from "../name-collisions";
 import { failed, notEvaluated, passed, type Check, type Finding } from "../types";
 
 // At publish, Core looks up the risk group of each page question by name. A group matches when its Name or its
-// ReportName equals the value. The match is case-sensitive (C# string ==). A null or empty value means no group,
-// and Core skips the lookup. A value of white space only is not skipped. When no group matches, Core files the
-// question under risk group 0 and gives no error (QuestionSetsData.cs:557-576).
+// ReportName equals the value. The match is case-sensitive (C# string ==). Core skips the lookup for a null or empty
+// value (QuestionSetsData.cs:562-566). A value of white space only is looked up. When no group matches, Core files the
+// question under risk group 0 and gives no error (QuestionSetsData.cs:576).
+//
+// A blank value (null, empty, or white space only) is not a finding. Core files such a question under risk group 0.
+// Nic confirmed on 2026-11-26 that this result is intended, because a rule or a rating file formula fills it.
+// A value that is not blank and matches no group is a finding.
 //
 // Not checked here:
 // - A column. TableColumn has no RiskGroup property in Core (QSA/Models/QuestionSets/TableColumn.cs).
@@ -26,9 +30,9 @@ function groupNames(set: QuestionSet): ReadonlySet<string> {
   return names;
 }
 
-// True when Core's lookup runs for the value and finds no group.
+// True when the value is not blank and no group has it as its name or report name.
 function isMissing(value: string | null | undefined, names: ReadonlySet<string>): value is string {
-  return typeof value === "string" && value !== "" && !names.has(value);
+  return !isBlank(value) && !names.has(value as string);
 }
 
 export const riskGroupExists: Check = {
