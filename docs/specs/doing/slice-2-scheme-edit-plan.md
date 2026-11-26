@@ -389,6 +389,8 @@ Spec: [Additions from the Mono editor review](slice-2-scheme-edit.md#additions-f
 
 #### Task 17: Question row details
 
+**Status:** done, 2026-11-26. Each question and column row shows icons for Required, Has validators, Has triggers, and Used in another rule. Each icon has a tooltip and one spoken label. The facts come from the set and the name index, built once for each set object (`domain/question-set/row-facts.ts`). A trigger target matches exactly (`SER:297-308`). A validator rule matches the names of its own page first, exactly (`SER:357`). "Used in another rule" counts question triggers, page triggers, and validators of other rows. It leaves out the rules of a Mono hidden trigger (`HIDDEN_TRIGGER_VALUE`), which tests its own row. A column row shows and copies `<question>_<column>`. The copy result goes to a polite live region. A failed copy says so and tells the person to select and copy the name. Bare column names in trigger targets and trigger rules, and `_RowCount` names, mark no row.
+
 **Description:** Each tree row shows icons for required, has triggers, is used in a trigger, and has validators, and a button that copies the form name. A column row copies its full `<question>_<column>` name.
 
 **Acceptance criteria:**
