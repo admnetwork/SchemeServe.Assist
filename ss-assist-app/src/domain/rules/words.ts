@@ -1,0 +1,337 @@
+// Plain words for a rule, from fixed templates in code. The words are for an underwriter.
+// They take the rule and the question texts of the Published set only. No case and no answer reaches them.
+// Null means "no wording from code". The UI then shows the raw form only. Assist does not guess.
+//
+// Parameter names come from query D1 on dev, scheme 71616, 2026-11-26 (docs/core-contract-questions.md, Query D).
+// A type stores empty rows for the parameters that it does not use, so the words skip an empty parameter.
+// A non-empty parameter that a template does not know gives null, because the words would leave out its meaning.
+import type { Rule, RuleAction, RuleCondition, RuleOperator, RuleParameter } from "./types";
+
+// One part of the words.
+// - "text": template text.
+// - "question": the plain question text from the Published set. The UI shows it in quotes.
+// - "name": a form name with no question text. The UI shows it in mono.
+// - "value": a value from the rule, such as a test value or an endorsement identifier.
+export type WordPart = { kind: "text" | "question" | "name" | "value"; text: string };
+export type Words = readonly WordPart[];
+
+// Form name to plain question text, from the Published set. See question-text.ts.
+export type QuestionTexts = ReadonlyMap<string, string>;
+
+const text = (value: string): WordPart => ({ kind: "text", text: value });
+const value = (value: string): WordPart => ({ kind: "value", text: value });
+
+// The question text of a form name, or the form name as a name part.
+function question(name: string, names: QuestionTexts): WordPart {
+  const found = names.get(name);
+  return found ? { kind: "question", text: found } : { kind: "name", text: name };
+}
+
+// The words as one string. Question text is in curly quotes.
+export function wordsText(words: Words): string {
+  return words.map((part) => (part.kind === "question" ? `“${part.text}”` : part.text)).join("");
+}
+
+function capitalize(words: Words): Words {
+  const [first, ...rest] = words;
+  if (!first || first.kind !== "text" || first.text === "") return words;
+  return [{ ...first, text: first.text[0].toUpperCase() + first.text.slice(1) }, ...rest];
+}
+
+// The non-empty parameters by name. Null when one name has two different non-empty values.
+function filled(parameters: readonly RuleParameter[]): Map<string, string> | null {
+  const map = new Map<string, string>();
+  for (const parameter of parameters) {
+    if (parameter.name === null || parameter.value === null || parameter.value.trim() === "") continue;
+    const before = map.get(parameter.name);
+    if (before !== undefined && before !== parameter.value) return null;
+    map.set(parameter.name, parameter.value);
+  }
+  return map;
+}
+
+// A template knows the parameter names that it may read. Each other non-empty parameter gives null.
+type Template<T> = { known: readonly string[]; words: (p: ReadonlyMap<string, string>, item: T, names: QuestionTexts) => Words | null };
+
+function apply<T>(template: Template<T> | undefined, parameters: readonly RuleParameter[], item: T, names: QuestionTexts): Words | null {
+  if (!template) return null;
+  const p = filled(parameters);
+  if (p === null) return null;
+  for (const name of p.keys()) if (!template.known.includes(name)) return null;
+  return template.words(p, item, names);
+}
+
+// The operator and the test value, after the subject. Null for an unknown operator, and for an empty test value
+// with an operator other than Equal_To, Not_Equal_To, or In_Sanctions_Data.
+const OPERATOR_PHRASES: Readonly<Record<RuleOperator, (v: string) => Words>> = {
+  Equal_To: (v) => [text(" is "), value(v)],
+  Not_Equal_To: (v) => [text(" is not "), value(v)],
+  Greater_Than: (v) => [text(" is over "), value(v)],
+  Greater_Than_Or_EqualTo: (v) => [text(" is "), value(v), text(" or over")],
+  Less_Than: (v) => [text(" is under "), value(v)],
+  Less_Than_Or_Equal_To: (v) => [text(" is "), value(v), text(" or under")],
+  Contains: (v) => [text(" contains "), value(v)],
+  Not_Contains: (v) => [text(" does not contain "), value(v)],
+  Regular_Expression: (v) => [text(" matches the pattern "), value(v)],
+  Contained_In_List: (v) => [text(" is in the list "), value(v)],
+  In_File: (v) => [text(" is in the file "), value(v)],
+  Not_In_File: (v) => [text(" is not in the file "), value(v)],
+  In_Sanctions_Data: () => [text(" is in the sanctions data")],
+};
+
+function comparison(condition: RuleCondition): Words | null {
+  if (!condition.operator.known) return null;
+  const operator = condition.operator.name;
+  const testValue = condition.testValue ?? "";
+  if (operator === "In_Sanctions_Data") return OPERATOR_PHRASES.In_Sanctions_Data("");
+  if (testValue.trim() === "") {
+    if (operator === "Equal_To") return [text(" is empty")];
+    if (operator === "Not_Equal_To") return [text(" is not empty")];
+    return null;
+  }
+  return OPERATOR_PHRASES[operator](testValue);
+}
+
+function withComparison(subject: Words | null, condition: RuleCondition): Words | null {
+  const rest = comparison(condition);
+  return subject === null || rest === null ? null : [...subject, ...rest];
+}
+
+// "the answer to <column> in <question>". The column text is the text of "<question>_<column>".
+const byColumnName: Template<RuleCondition> = {
+  known: ["QuestionName", "ColumnName"],
+  words: (p, condition, names) => {
+    const parent = p.get("QuestionName");
+    const child = p.get("ColumnName");
+    if (!parent || !child) return null;
+    const column = names.get(`${parent}_${child}`);
+    const columnPart: WordPart = column ? { kind: "question", text: column } : { kind: "name", text: child };
+    return withComparison([text("the answer to "), columnPart, text(" in "), question(parent, names)], condition);
+  },
+};
+
+// "the answer in column index <n> of <question>". The index base is not known, so the words give the index only.
+const byColumnIndex: Template<RuleCondition> = {
+  known: ["QuestionName", "ColumnIndex"],
+  words: (p, condition, names) => {
+    const table = p.get("QuestionName");
+    const index = p.get("ColumnIndex");
+    if (!table || !index) return null;
+    return withComparison([text("the answer in column index "), value(index), text(" of "), question(table, names)], condition);
+  },
+};
+
+// The supported condition types of the slice 3 spec. Formula has no template until the formula subset (Task 10).
+// The words start in lower case, so that the summary can join them. conditionWords adds the capital.
+const CONDITIONS: Readonly<Record<string, Template<RuleCondition>>> = {
+  // TestValueHidden is not in known: its purpose is not known, so a value gives no words (spec, Get Answer reading).
+  "Get Answer": {
+    known: ["QuestionName"],
+    words: (p, condition, names) => {
+      const name = p.get("QuestionName");
+      return name ? withComparison([text("the answer to "), question(name, names)], condition) : null;
+    },
+  },
+  "Get Multipage Child (by name)": byColumnName,
+  "Get Table Column (by name)": byColumnName,
+  "Get Table Column": byColumnIndex,
+  "Get Multipage": byColumnIndex,
+  "Table Row Count": {
+    known: ["QuestionName"],
+    words: (p, condition, names) => {
+      const name = p.get("QuestionName");
+      return name ? withComparison([text("the number of rows in "), question(name, names)], condition) : null;
+    },
+  },
+  "Always Run": { known: [], words: () => [text("always true")] },
+};
+
+const ALWAYS_RUN = "Always Run";
+
+function lowerConditionWords(condition: RuleCondition, names: QuestionTexts): Words | null {
+  if (condition.conditionTypeName === null) return null;
+  return apply(CONDITIONS[condition.conditionTypeName], condition.parameters, condition, names);
+}
+
+export function conditionWords(condition: RuleCondition, names: QuestionTexts): Words | null {
+  const words = lowerConditionWords(condition, names);
+  return words === null ? null : capitalize(words);
+}
+
+// An action template gives the full words for the open rule and a short form for the summary.
+type ActionPhrases = { full: Words; short: Words };
+
+function authority(p: ReadonlyMap<string, string>): Words {
+  const level = p.get("AuthLevel");
+  return level ? [text(", at authority level "), value(level)] : [];
+}
+
+function setTo(subject: Words, to: string | undefined): ActionPhrases | null {
+  if (!to) return null;
+  const words = [text("sets "), ...subject, text(" to "), value(to)];
+  return { full: words, short: words };
+}
+
+// "True" or "False" in any case, as yes or no. Another value gives undefined.
+function yesNo(raw: string | undefined): "yes" | "no" | null | undefined {
+  if (raw === undefined) return null;
+  const lower = raw.toLowerCase();
+  if (lower === "true") return "yes";
+  if (lower === "false") return "no";
+  return undefined;
+}
+
+// The action types that query D lists, with their parameters. Set Rate, Set Excess, and Send Email are not
+// in this list: scheme 71616 does not use them, so their parameter names are not known.
+// The Reason of Refer and Decline shows in the raw form only.
+const ACTIONS: Readonly<Record<string, { known: readonly string[]; phrases: (p: ReadonlyMap<string, string>, names: QuestionTexts) => ActionPhrases | null }>> = {
+  Refer: {
+    known: ["Reason", "AuthLevel"],
+    phrases: (p) => ({ full: [text("refers the case to an underwriter"), ...authority(p)], short: [text("refers")] }),
+  },
+  Decline: {
+    known: ["Reason", "AuthLevel"],
+    phrases: (p) => ({ full: [text("declines the case"), ...authority(p)], short: [text("declines")] }),
+  },
+  "Set Answer": {
+    known: ["QuestionName", "AnswerValue"],
+    phrases: (p, names) => {
+      const name = p.get("QuestionName");
+      return name ? setTo([text("the answer to "), question(name, names)], p.get("AnswerValue")) : null;
+    },
+  },
+  "Include Endorsement": {
+    known: ["EndorsementValue"],
+    phrases: (p) => {
+      const id = p.get("EndorsementValue");
+      if (!id) return null;
+      const words = [text("adds endorsement "), value(id)];
+      return { full: words, short: words };
+    },
+  },
+  "Remove Endorsement": {
+    known: ["EndorsementValue"],
+    phrases: (p) => {
+      const id = p.get("EndorsementValue");
+      if (!id) return null;
+      const words = [text("removes endorsement "), value(id)];
+      return { full: words, short: words };
+    },
+  },
+  // QuestionName1 has a value on 9 of 13 uses. Its purpose is not known, so it is not in known.
+  "Set Cover": {
+    known: ["QuestionName", "Cover"],
+    phrases: (p, names) => {
+      const name = p.get("QuestionName");
+      return name ? setTo([text("the cover of "), question(name, names)], p.get("Cover")) : null;
+    },
+  },
+  "Set Fee": {
+    known: ["QuestionName", "Fee"],
+    phrases: (p, names) => {
+      const name = p.get("QuestionName");
+      return name ? setTo([text("the fee of "), question(name, names)], p.get("Fee")) : null;
+    },
+  },
+  "Set Risk Group Commission": {
+    known: ["RiskGroup", "Commission"],
+    phrases: (p) => {
+      const group = p.get("RiskGroup");
+      return group ? setTo([text("the commission of risk group "), value(group)], p.get("Commission")) : null;
+    },
+  },
+  "Set Risk Group Insurer Commission": {
+    known: ["RiskGroup", "Commission"],
+    phrases: (p) => {
+      const group = p.get("RiskGroup");
+      return group ? setTo([text("the insurer commission of risk group "), value(group)], p.get("Commission")) : null;
+    },
+  },
+  "Generate Document": {
+    known: ["DocumentName", "EmailTemplateSystemName", "SendEmail", "Visible"],
+    phrases: (p) => {
+      const name = p.get("DocumentName");
+      const send = yesNo(p.get("SendEmail"));
+      const visible = yesNo(p.get("Visible"));
+      if (!name || send === undefined || visible === undefined) return null;
+      const short = [text("generates document "), value(name)];
+      const template = p.get("EmailTemplateSystemName");
+      const full = [
+        ...short,
+        ...(template ? [text(", with email template "), value(template)] : []),
+        ...(send ? [text(`, send email ${send}`)] : []),
+        ...(visible ? [text(`, visible ${visible}`)] : []),
+      ];
+      return { full, short };
+    },
+  },
+};
+
+function actionPhrases(action: RuleAction, names: QuestionTexts): ActionPhrases | null {
+  if (action.actionTypeName === null) return null;
+  const template = ACTIONS[action.actionTypeName];
+  if (!template) return null;
+  const p = filled(action.parameters);
+  if (p === null) return null;
+  for (const name of p.keys()) if (!template.known.includes(name)) return null;
+  return template.phrases(p, names);
+}
+
+export function actionWords(action: RuleAction, names: QuestionTexts): Words | null {
+  const phrases = actionPhrases(action, names);
+  return phrases === null ? null : capitalize(phrases.full);
+}
+
+// "a", "a and b", "a, b and c".
+function joinList(items: readonly Words[]): Words {
+  const out: WordPart[] = [];
+  items.forEach((item, index) => {
+    if (index > 0) out.push(text(index === items.length - 1 ? " and " : ", "));
+    out.push(...item);
+  });
+  return out;
+}
+
+// The rule in one line: the actions, then "when" and the conditions.
+// Reading ALL_CONDITIONS: the conditions join with "and". An Always Run condition adds nothing beside another condition.
+// Null when one condition or one action has no words, so the summary never leaves a part out.
+export function ruleSummary(rule: Rule, names: QuestionTexts): Words | null {
+  const actions: Words[] = [];
+  for (const action of rule.actions) {
+    const phrases = actionPhrases(action, names);
+    if (phrases === null) return null;
+    actions.push(phrases.short);
+  }
+  const clauses: Words[] = [];
+  let alwaysRun = false;
+  for (const condition of rule.conditions) {
+    const words = lowerConditionWords(condition, names);
+    if (words === null) return null;
+    if (condition.conditionTypeName === ALWAYS_RUN) alwaysRun = true;
+    else clauses.push(words);
+  }
+  const did = actions.length === 0 ? [text("takes no action")] : joinList(actions);
+  if (clauses.length > 0) return capitalize([...did, text(" when "), ...joinList(clauses)]);
+  if (alwaysRun) return capitalize([text("always "), ...did]);
+  return capitalize([...did, text(", with no condition")]);
+}
+
+// The raw form, as the admin "Editing Rules" screen shows it: the type, each non-empty parameter value in the order of
+// the response, the operator, and the test value. Parts are three spaces apart. It is for mono text.
+export const RAW_GAP = "   ";
+
+function rawValues(parameters: readonly RuleParameter[]): string[] {
+  return parameters.flatMap((p) => (p.value === null || p.value.trim() === "" ? [] : [p.value]));
+}
+
+export function conditionRaw(condition: RuleCondition): string {
+  const type = condition.conditionTypeName ?? `Type ${condition.conditionTypeId}`;
+  const operator = condition.operator.known ? condition.operator.name : condition.operator.text;
+  const test = condition.testValue === null || condition.testValue.trim() === "" ? [] : [condition.testValue];
+  return [type, ...rawValues(condition.parameters), operator, ...test].join(RAW_GAP);
+}
+
+export function actionRaw(action: RuleAction): string {
+  const type = action.actionTypeName ?? `Type ${action.actionTypeId}`;
+  return [type, ...rawValues(action.parameters)].join(RAW_GAP);
+}

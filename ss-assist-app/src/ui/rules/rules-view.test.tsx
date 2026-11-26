@@ -598,7 +598,7 @@ describe("the words and the rule open in place", () => {
     await openScheme();
     await openRules();
     expect(row(102).getByText("Refers when the answer to “Shop type” is Yes")).toBeTruthy();
-    expect(proposalPanel().container.querySelector("b, img")).toBeNull();
+    expect(screen.getByRole("region", { name: "Proposal" }).querySelector("b, img")).toBeNull();
   });
 
   it("shows the Published set as Not read when the read fails, and words the rules with form names", async () => {

@@ -1,8 +1,9 @@
 import { useId, useMemo, useState } from "react";
 import type { RuleProblem } from "../../domain/rules/parse";
-import type { ScopeGroup } from "../../domain/rules/run-order";
+import type { RuleInRunOrder, ScopeGroup } from "../../domain/rules/run-order";
 import { statusGroups, type ScopeGroupRules, type StatusGroup } from "../../domain/rules/status-groups";
 import { summarizeRules } from "../../domain/rules/summary";
+import type { QuestionTexts } from "../../domain/rules/words";
 import { Chevron } from "../icons";
 import { LoopStrip, type Stage } from "../Proposal";
 import { plural } from "../text";
@@ -47,12 +48,16 @@ function ScopeGroupSection({
   group,
   showOff,
   startOpen,
+  statusOrder,
   insurerNames,
+  questionTexts,
 }: {
   group: ScopeGroupRules;
   showOff: boolean;
   startOpen: boolean;
+  statusOrder: readonly RuleInRunOrder[];
   insurerNames: InsurerNames;
+  questionTexts: QuestionTexts;
 }) {
   const [open, setOpen] = useState(startOpen);
   const [all, setAll] = useState(false);
@@ -77,7 +82,13 @@ function ScopeGroupSection({
         {open && shown.length > 0 && (
           <ul className="rule-list">
             {shown.map((item) => (
-              <RuleRow key={item.rule.ruleId} item={item} insurerNames={insurerNames} />
+              <RuleRow
+                key={item.rule.ruleId}
+                item={item}
+                statusOrder={statusOrder}
+                insurerNames={insurerNames}
+                questionTexts={questionTexts}
+              />
             ))}
           </ul>
         )}
@@ -96,13 +107,17 @@ function StatusSection({
   showOff,
   startOpen,
   insurerNames,
+  questionTexts,
 }: {
   group: StatusGroup;
   showOff: boolean;
   startOpen: boolean;
   insurerNames: InsurerNames;
+  questionTexts: QuestionTexts;
 }) {
   const [open, setOpen] = useState(startOpen);
+  // The scope groups are in run order, from 1 to 4, so the rules of the status in run order are the groups in a row.
+  const statusOrder = useMemo(() => group.groups.flatMap((scope) => scope.rules), [group]);
   const bodyId = useId();
   const firstWithRules = group.groups.findIndex((scope) => visibleRules(scope, showOff).length > 0);
   const counts =
@@ -134,7 +149,9 @@ function StatusSection({
               group={scope}
               showOff={showOff}
               startOpen={index === firstWithRules}
+              statusOrder={statusOrder}
               insurerNames={insurerNames}
+              questionTexts={questionTexts}
             />
           ))}
       </div>
@@ -195,6 +212,7 @@ function RulesTab({ data }: { data: RulesData }) {
           showOff={showOff}
           startOpen={index === 0}
           insurerNames={data.insurerNames}
+          questionTexts={data.questionTexts}
         />
       ))}
     </div>

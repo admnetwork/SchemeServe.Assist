@@ -109,6 +109,16 @@ export const TIES: Reading = {
     "The experiment recorded it. No source confirms it. Core's list sorts by priority only, so ties have no defined order (RA/DAL/RulesDb.cs:187).",
 };
 
+// Assumption. See words.ts and the open rule in src/ui/rules/RuleDetail.tsx.
+export const ALL_CONDITIONS: Reading = {
+  id: "all-conditions",
+  topic: "Conditions",
+  reading: "A rule fires when every condition is true.",
+  basis: "assumption",
+  source:
+    "Core stores no AND or OR between conditions, and no order of conditions (RA/Models/RuleCondition.cs:32-43). One corpus screenshot shows AND.",
+};
+
 export const READINGS: readonly Reading[] = [
   NO_DELETED_MARKER,
   SCOPE_GROUPS,
@@ -119,4 +129,5 @@ export const READINGS: readonly Reading[] = [
   NULL_RECORD_TYPE,
   NULL_STATUS,
   TIES,
+  ALL_CONDITIONS,
 ];

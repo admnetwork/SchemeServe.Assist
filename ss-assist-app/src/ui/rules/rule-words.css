@@ -1,0 +1,160 @@
+/* The rule words, the raw form, and the rule open in place. Artboards R02 and R04.
+   A separate file keeps rules.css free for the narrow-width work of Task 9. */
+
+.rule-row__toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 20px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--surface);
+  color: var(--text-strong);
+  cursor: pointer;
+}
+
+.rule-row__toggle:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.rule-row__summary {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin: 0;
+  font-size: 13px;
+  color: var(--text-strong);
+}
+
+.rule-row__summary p {
+  margin: 0;
+}
+
+.rule-raw {
+  display: block;
+  padding: 4px 8px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--surface-page);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--text-strong);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.rule-detail {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 4px;
+  padding: 10px 12px;
+  border-top: 1px solid var(--border-soft);
+  background: var(--surface-page);
+}
+
+.rule-detail__heading {
+  margin: 4px 0 0;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text-strong);
+}
+
+.rule-detail__count,
+.rule-detail__note,
+.rule-detail__none {
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--muted);
+}
+
+.rule-detail__note {
+  margin: 0;
+}
+
+.rule-assumption {
+  padding: 0 5px;
+  border: 1px solid var(--warning-text);
+  border-radius: 5px;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--warning-text);
+}
+
+.rule-detail__list,
+.rule-near {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.rule-detail__part {
+  display: flex;
+  gap: 8px;
+}
+
+.rule-detail__label {
+  padding-top: 2px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.rule-detail__body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.rule-detail__words {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--text-strong);
+}
+
+.rule-near {
+  gap: 0;
+  padding: 3px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--surface);
+}
+
+.rule-near__row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 8px;
+  border-radius: 5px;
+  font-size: 12px;
+}
+
+.rule-near__row--self {
+  font-weight: 700;
+  outline: 1px solid var(--selected);
+}
+
+.rule-near__id {
+  color: var(--muted);
+}
+
+.rule-near__words {
+  flex: 1;
+  min-width: 0;
+}
+
+.rule-near__self {
+  font-size: 11px;
+  color: var(--selected);
+}
