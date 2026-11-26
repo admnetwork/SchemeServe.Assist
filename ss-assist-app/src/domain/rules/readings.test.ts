@@ -134,11 +134,12 @@ describe("READINGS", () => {
       FORMULA_POLICY_DATE,
     ];
     for (const reading of evaluator) expect(READINGS).toContain(reading);
-    expect(FORMULA_TWO_READINGS.basis).toBe("source");
     expect(FORMULA_TWO_READINGS.source).toMatch(/slice-3-rules-view\.md/);
+    expect(FORMULA_TWO_READINGS.source).toMatch(/Nic decided .* on 2026-11-26/);
     expect(FORMULA_TWO_READINGS.reading).toMatch(/question 23/);
-    expect(FORMULA_TWO_READINGS.reading).toMatch(/as numbers/);
-    for (const reading of evaluator.slice(1)) expect(reading.basis).toBe("assumption");
+    expect(FORMULA_TWO_READINGS.reading).toMatch(/question 41/);
+    expect(FORMULA_TWO_READINGS.reading).toMatch(/compare as numbers only/);
+    for (const reading of evaluator) expect(reading.basis).toBe("assumption");
     expect(FORMULA_TEXT_AS_NUMBER.reading).toMatch(/thousands separator/);
     expect(FORMULA_DATES.reading).toMatch(/year-month-day/);
     expect(FORMULA_DATES.reading).toMatch(/UTC/);
@@ -147,5 +148,10 @@ describe("READINGS", () => {
     expect(FORMULA_LOGIC.reading).toMatch(/IF/);
     expect(FORMULA_ROW_COLUMN.reading).toMatch(/Cover, Result, or Rate/);
     expect(FORMULA_POLICY_DATE.reading).toMatch(/Policy\.InceptionDate/);
+    expect(FORMULA_POLICY_DATE.reading).toMatch(/record inception date/);
+    expect(FORMULA_POLICY_DATE.reading).toMatch(/adjustment or a renewal/);
+    expect(FORMULA_POLICY_DATE.reading).toMatch(/open for Nic/);
+    expect(FORMULA_ARITHMETIC.reading).toMatch(/join two texts/);
+    expect(FORMULA_ARITHMETIC.reading).toMatch(/question 41/);
   });
 });

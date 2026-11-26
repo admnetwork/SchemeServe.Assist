@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Fact, Facts, MatrixField, RecordField } from "../rule-test/facts";
-import { evaluate, type Evaluation } from "./evaluate";
+import { compareValues, evaluate, type Evaluation } from "./evaluate";
 import { parseFormula, type FormulaNode } from "./parse";
 
 // Synthetic facts. No value comes from inputs/.
@@ -141,8 +141,9 @@ describe("evaluate: references", () => {
     expectNotEvaluated(run('[Record].HasEndorsement("084a")', data), /question 23/);
   });
 
-  it("does not evaluate [Policy.InceptionDate], because the facts give no policy inception date", () => {
-    expectNotEvaluated(run("[Policy.InceptionDate]", { record: { InceptionDate: "2026-01-01" } }), /Policy\.InceptionDate/);
+  it("reads [Policy.InceptionDate] from the record inception date", () => {
+    expect(run("[Policy.InceptionDate]", { record: { InceptionDate: "2026-01-01T00:00:00" } })).toEqual(date(2026, 1, 1));
+    expectNotEvaluated(run("[Policy.InceptionDate]"), /InceptionDate/);
   });
 
   it("gives a question for the person for an Agent reference, and the answer when the person gave one", () => {
@@ -228,14 +229,43 @@ describe("evaluate: comparisons with numbers", () => {
     expect(run("[SynthSum_Value] <= 500", data)).toEqual({ kind: "boolean", value: true });
   });
 
-  it("does not evaluate a comparison where a number and a text give two results, and names the open question", () => {
-    // As numbers, 500 > 1000000 is false. As text, "500" > "1000000" is true.
-    expectNotEvaluated(run("[SynthSum_Value] > 1000000", { answers: { SynthSum: "500" } }), /as numbers.*as text/i);
-    expectNotEvaluated(run("[SynthSum_Value] = 500", { answers: { SynthSum: "500.0" } }), /question 41/);
+  it("compares as numbers only when both sides read as numbers, a decision of Nic on 2026-11-26", () => {
+    // As text, "500" > "1000000" is true. Both sides read as numbers, so only the number reading applies.
+    expect(run("[SynthSum_Value] > 1000000", { answers: { SynthSum: "500" } })).toEqual({ kind: "boolean", value: false });
+    expect(run("[SynthSum_Value] = 500", { answers: { SynthSum: "500.0" } })).toEqual({ kind: "boolean", value: true });
+    const data = { answers: { SynthA: "500", SynthB: "1000" } };
+    expect(run("[SynthA_Value] < [SynthB_Value]", data)).toEqual({ kind: "boolean", value: true });
+    expect(run("[SynthA_Value] = [SynthB_Value]", data)).toEqual({ kind: "boolean", value: false });
   });
 
-  it("compares a text that is not a number with a number as text only", () => {
+  it("exports the comparison for the condition operators", () => {
+    expect(compareValues("=", { kind: "text", value: "500.0" }, { kind: "number", value: 500 })).toEqual({ kind: "boolean", value: true });
+    expectNotEvaluated(compareValues("=", { kind: "text", value: "checked" }, { kind: "text", value: "Checked" }), /open question 23/);
+    expectNotEvaluated(compareValues(">", { kind: "text", value: "None" }, { kind: "number", value: 1 }), /not a number/);
+  });
+
+  it("compares a text that is not a number with a number as text only for = and <>", () => {
     expect(run("[SynthSum_Value] = 500", { answers: { SynthSum: "None" } })).toEqual({ kind: "boolean", value: false });
+    expect(run("[SynthSum_Value] <> 500", { answers: { SynthSum: "None" } })).toEqual({ kind: "boolean", value: true });
+  });
+
+  it("does not evaluate <, >, <=, or >= between a number and a text that is not a number", () => {
+    const data = { answers: { SynthSum: "None" }, matrix: { SynthA: { cover: 500 } } };
+    for (const op of ["<", ">", "<=", ">="]) {
+      expectNotEvaluated(run(`[SynthSum_Value] ${op} 500`, data), /cannot order a text that is not a number with a number/);
+      expectNotEvaluated(run(`500 ${op} [SynthSum_Value]`, data), /cannot order a number with a text that is not a number/);
+      expectNotEvaluated(run(`[SynthA_Cover] ${op} "None"`, data), /not a number/);
+    }
+  });
+
+  it("names the open questions in a reason without a file path", () => {
+    const textCase = run('"Yes" = "yes"');
+    expectNotEvaluated(textCase, /open question 23/);
+    const endorsement = run('[Record].HasEndorsement("084a")', { endorsements: { "084a": { kind: "conflict" } } });
+    expectNotEvaluated(endorsement, /open question 23/);
+    for (const result of [textCase, endorsement]) {
+      if (result.kind === "not evaluated") expect(result.reason).not.toMatch(/docs\/|\.md/);
+    }
   });
 
   it("compares two matrix numbers as numbers only", () => {
