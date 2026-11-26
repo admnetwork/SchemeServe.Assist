@@ -23,6 +23,7 @@ import {
   INSURER_ADD,
   INSURER_RUN_OFF,
   RULE_MATCH,
+  RULE_PAIR,
   COMPARE_READS_ON_RULES,
   OVERLAPPING_SCOPES,
   PRIORITY_IN_GROUP,
@@ -110,6 +111,12 @@ describe("READINGS", () => {
     expect(INSURER_RUN_OFF.basis).toBe("assumption");
     expect(INSURER_ADD.basis).toBe("assumption");
     expect(INSURER_ADD.reading).toMatch(/under the new insurer or under any insurer/);
+  });
+
+  it("lists the reading of the pairs that differ in a value as an assumption, after the match of equal rules", () => {
+    expect(READINGS.indexOf(RULE_PAIR)).toBe(READINGS.indexOf(RULE_MATCH) + 1);
+    expect(RULE_PAIR.basis).toBe("assumption");
+    expect(RULE_PAIR.reading).toMatch(/most conditions in common, then the first in run order/);
   });
 
   it("lists the formula readings as assumptions", () => {
