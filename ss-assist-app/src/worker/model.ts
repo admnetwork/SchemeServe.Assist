@@ -1,5 +1,6 @@
-// The one model adapter. All model calls go through a Model.
-// workersAiModel calls Workers AI through env.AI. A second provider can implement Model later.
+// The one model adapter. All model calls go through a Model or a Decider.
+// workersAiModel makes the generative calls, and workersAiDecider makes the Clef decision calls (decision.ts).
+// Both call Workers AI through env.AI. A second provider can implement Model later.
 //
 // Rules (docs/specs/doing/model-analysis.md, "Rules for GLM 5.3 calls"):
 // - Send no max_tokens, no max_completion_tokens, and no reasoning_effort. The model defaults apply.
@@ -29,6 +30,8 @@
 // The JSON Mode page says that the platform error "JSON Mode couldn't be met" can occur. It maps to bad-reply.
 // strict is sent only when the caller sets it. The GLM 5.3 input schema (sync-input.json of the model page) gives
 // tools[].function.strict the default false. It gives no default for response_format.json_schema.strict.
+
+import { decisionInputs, readDecisionReply, type DecisionReply, type DecisionRequest } from "./decision";
 
 export type ChatMessage = { role: "system" | "user" | "assistant"; content: string };
 
@@ -62,13 +65,20 @@ export interface Model {
   run(request: ModelRequest): Promise<ModelReply>;
 }
 
-export type ModelErrorKind = "rate-limited" | "unavailable" | "no-binding" | "bad-reply" | "failed";
+// A decision call that reads a probability for each answer of a fixed list. See decision.ts.
+export interface Decider {
+  decide(request: DecisionRequest): Promise<DecisionReply>;
+}
+
+export type ModelErrorKind = "rate-limited" | "unavailable" | "no-binding" | "bad-reply" | "bad-request" | "too-large" | "failed";
 
 const ERROR_TEXT: Readonly<Record<ModelErrorKind, string>> = {
   "rate-limited": "The model has too many requests now. Try again in a minute.",
   unavailable: "The model is not available now. Try again later.",
   "no-binding": "The model is not available here. Local dev needs a Cloudflare token in the keychain.",
   "bad-reply": "The model sent a reply that Assist cannot read.",
+  "bad-request": "Assist built a model request that the model does not accept.",
+  "too-large": "The context is too large for the model.",
   failed: "The model call failed.",
 };
 
@@ -258,6 +268,34 @@ export function workersAiModel(env: ModelEnv, clock: () => number = Date.now): M
       const read = readReply(reply, output);
       if (read === null) throw new ModelError("bad-reply");
       return { ...read, model, durationMs, ...readUsage(reply) };
+    },
+  };
+}
+
+// The Clef decision call. Code checks and measures the inputs before the call (decision.ts).
+// A 429, 502, or 504 gives rate-limited or unavailable, which the caller shows as a blocking issue.
+// The adapter does not retry, and it never picks a default answer.
+// Clef has no output cap and no reasoning setting, so the inputs are only model, state, and questions.
+export function workersAiDecider(env: ModelEnv, clock: () => number = Date.now): Decider {
+  return {
+    async decide(request: DecisionRequest): Promise<DecisionReply> {
+      const ai = env.AI;
+      if (ai === undefined) throw new ModelError("no-binding");
+      const built = decisionInputs(request);
+      if ("refused" in built) throw new ModelError(built.refused);
+
+      const started = clock();
+      let reply: unknown;
+      try {
+        reply = await ai.run(request.model, built.inputs);
+      } catch (error) {
+        throw new ModelError(errorKind(error));
+      }
+      const durationMs = Math.max(0, Math.round(clock() - started));
+
+      const read = readDecisionReply(reply, Object.keys(request.answers));
+      if (read === null) throw new ModelError("bad-reply");
+      return { ...read, model: request.model, durationMs };
     },
   };
 }

@@ -63,3 +63,25 @@ export function traditionalToolCallsReply(calls: { name: string; arguments: unkn
 export function withUsage<T extends object>(reply: T, promptTokens: number, completionTokens: number): T & { usage: Record<string, number> } {
   return { ...reply, usage: { prompt_tokens: promptTokens, completion_tokens: completionTokens, total_tokens: promptTokens + completionTokens } };
 }
+
+// A Clef reply for one choice question, in the shape of the Clef output schema:
+// { model, answers: { <question id>: { type: "choice", choice, probabilities, confidence } }, usage }.
+// choice defaults to the label with the highest probability. confidence defaults to that probability.
+export function clefChoiceReply(
+  probabilities: Record<string, number>,
+  options: { questionId?: string; model?: string; choice?: string; confidence?: number; inputTokens?: number } = {},
+): { model: string; answers: Record<string, unknown>; usage: { input_tokens: number; output_tokens: number } } {
+  const labels = Object.keys(probabilities);
+  const top = labels.reduce((best, label) => (probabilities[label]! > probabilities[best]! ? label : best), labels[0] ?? "");
+  const answer = {
+    type: "choice",
+    choice: options.choice ?? top,
+    probabilities,
+    confidence: options.confidence ?? probabilities[top] ?? 0,
+  };
+  return {
+    model: options.model ?? "clef",
+    answers: { [options.questionId ?? "answer"]: answer },
+    usage: { input_tokens: options.inputTokens ?? 120, output_tokens: 0 },
+  };
+}
