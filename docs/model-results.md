@@ -10,6 +10,7 @@ timestamp: 2026-11-26T00:00:00Z
 
 - [How to read this page](#how-to-read-this-page)
 - [E1, one change: 2026-11-26](#e1-one-change-2026-11-26)
+- [E1 with the slice 2 operations: 2026-11-26](#e1-with-the-slice-2-operations-2026-11-26)
 - [Choices](#choices)
 
 ## How to read this page
@@ -59,11 +60,55 @@ Cost is not computed here. The run used about 86,000 tokens in and 5,500 tokens 
 3. **`tools` with strict on does not finish.** 6 of 12 calls stopped at the provider limit of about 235 s with `unavailable`, on different cases, in two separate runs. The other configurations ran in the same period with no error. So the platform was available, and the hang comes from this configuration. The run was stopped after 12 calls to save time and cost. It can resume from case 6.
 4. **E1 does not separate the good methods.** The three complete methods all score 100%, so E1 is saturated for GLM 5.3. A harder set is needed to measure accuracy between methods. Examples: requests in looser words, larger sets, and near-duplicates that are not duplicates.
 
+## E1 with the slice 2 operations: 2026-11-26
+
+| Item | Value |
+|---|---|
+| Model | `@cf/zai-org/glm-5.3` |
+| Account | Sandpit, through `wrangler dev` with the keychain token. Not the production account. |
+| Run by | An agent session, at Nic's request of 2026-11-26. |
+| Prompt hash | `8260fdd4e159144a971a0a21f3751322e19ebf4ac115ee7cffa49f5779536376` |
+| Cases | 48: the 30 of the first run, and 18 new. The new cases cover remove a question 4, change an option 4, info text 2, quote-type flags 4, and lookup questions 4. One synthetic question set and 15 synthetic data lookups. |
+| Schema | 12 strict variants, about 7,400 characters. The first run had 6 variants, about 4,400 characters. |
+| Pacing | One call every 6 s, 10 a minute. No 429 occurred. |
+
+`tools` with strict on was not run, because it hung in the first run.
+
+### Measures
+
+Each measure is over all 48 cases. A reply that fails or does not parse counts as incorrect.
+
+| Configuration | Complete | Valid | Target | After value | Duplicate (4) | Other (44) |
+|---|---|---|---|---|---|---|
+| `response_format`, strict on | yes | 48/48 | 48/48 | 48/48 | 4/4 | 44/44 |
+| `response_format`, strict off | yes | 48/48 | 48/48 | 48/48 | 4/4 | 44/44 |
+| `json` | yes | 48/48 | 48/48 | 48/48 | 4/4 | 44/44 |
+| `tools`, strict off | yes | 22/48 | 22/48 | 22/48 | 4/4 | 18/44 |
+
+The three complete methods score 100% in each case group: add 12, update 8, add an option 6, duplicate 4, remove 4, change an option 4, info text 2, quote-type flags 4, and lookups 4.
+`tools` with strict off scores 0 on every add, every add of an option, and every flag case, and 2 of 4 on lookups. These are the cases with a nested object or a boolean.
+
+### Duration and tokens
+
+| Configuration | Mean | p95 | Tokens in | Tokens out |
+|---|---|---|---|---|
+| `response_format`, strict on | 1,713 ms | 3,645 ms | 192,189 | 10,453 |
+| `response_format`, strict off | 1,558 ms | 3,494 ms | 192,189 | 9,746 |
+| `json` | 1,801 ms | 4,809 ms | 192,189 | 11,308 |
+| `tools`, strict off | 1,866 ms | 3,481 ms | 307,869 | 9,711 |
+
+### Findings
+
+1. **The larger strict schema works.** `response_format` with strict on scores 48 of 48. Its p95 rose from 3,459 ms to 3,645 ms, a small change. No call hung, and no call was refused.
+2. **The new operations and fields are correct on every case.** This includes the lookup case that names its lookup by a near name, and the cases that must choose between two similar lookups.
+3. **`tools` with strict off still sends the wrong shape.** The failures are the same kind as in the first run: nested values and booleans as text.
+4. **E1 is still saturated.** Three methods score 100%. E1 shows that GLM 5.3 handles each kind of change. It does not measure the accuracy gap between methods, or the effect of harder requests. A harder set stays a separate piece of work.
+
 ## Choices
 
 | Task | Choice | Evidence |
 |---|---|---|
-| Slice 2, propose one change | GLM 5.3 with `response_format` and `strict: true`. | 30/30 on every measure, the lowest p95, and the platform enforces the schema. `json` is the fallback, with the same score. |
+| Slice 2, propose one change | GLM 5.3 with `response_format` and `strict: true`. | 30/30 in the first run, and 48/48 with the slice 2 operations and the larger schema. The platform enforces the schema. `json` is the fallback, with the same score. |
 | Do not use | `tools` with GLM 5.3, strict on or off. | Strict off sends nested values as text. Strict on hangs to the time limit. |
 
-E1 gates slice 2. On this run, GLM 5.3 passes the gate with the chosen method.
+E1 gates slice 2. On both runs, GLM 5.3 passes the gate with the chosen method. Nic's acceptance of the second run gates the model call in the slice 2 UI.
