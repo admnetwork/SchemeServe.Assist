@@ -79,6 +79,8 @@ describe("buildSchemeProposal, checks", () => {
       ["control-type-known", "passed"],
       ["required-fields", "passed"],
       ["no-load-discount-on-page", "passed"],
+      ["rule-test-type", "passed"],
+      ["modifier-insurer-values", "passed"],
       ["risk-group-exists", "passed"],
       ["trigger-target-exists", "passed"],
       ["validator-target-exists", "passed"],
