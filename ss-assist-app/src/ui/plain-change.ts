@@ -64,6 +64,9 @@ export type DescribeInput = {
   lookups?: readonly DataLookup[];
   // The scheme's insurer list, to name an insurer. Undefined when its read did not finish.
   insurers?: InsurerList;
+  // False leaves out the lines about the effects of a removed question, and does not work them out. Those lines
+  // describe a change still to apply. The compare of two versions describes a change that already exists. Default true.
+  removeEffects?: boolean;
 };
 
 const SET_GROUP = "The question set";
@@ -223,7 +226,7 @@ function riskGroupRow(entry: DiffEntry, insurers: InsurerList | undefined): Plai
 }
 
 // One group for each page, in the order of the entries. One item for each question, page, or set change.
-export function describeChange({ entries, before, after, lookups, insurers }: DescribeInput): PlainChange {
+export function describeChange({ entries, before, after, lookups, insurers, removeEffects: withEffects = true }: DescribeInput): PlainChange {
   const sets: Sets = { before, after, lookups };
   const groups = new Map<string, PlainGroup>();
   const items = new Map<string, PlainItem>();
@@ -309,7 +312,7 @@ export function describeChange({ entries, before, after, lookups, insurers }: De
         subject,
         text: `Remove question ${subject} from ${pageOf(before, pageId)}.`,
         rows: [],
-        details: formName === null ? [] : removeEffects(before, formName).map((effect) => effectLine(effect, before.questionPages)),
+        details: formName === null || !withEffects ? [] : removeEffects(before, formName).map((effect) => effectLine(effect, before.questionPages)),
       });
       continue;
     }

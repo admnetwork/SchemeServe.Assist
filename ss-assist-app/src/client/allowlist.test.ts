@@ -145,3 +145,27 @@ describe("canSend with the insurer reads", () => {
     expect(canSend(dev, method, path)).toBe(false);
   });
 });
+
+// The obsolete route GET questionsets/scheme/{id}/{fileName} can save a set: for the default file, a missing file
+// makes Core save a new one (QSA/Controllers/QuestionSetsController.cs:139-155, QSA/DAL/QuestionSetsData.cs:345-356).
+describe("canSend with the question set file route", () => {
+  it.each(["/questionsets/scheme/12/saved", "/questionsets/scheme/12/published", "/questionsets/scheme/12", "/questionsets/305"])(
+    "allows GET %s",
+    (path) => {
+      expect(canSend(dev, "GET", path)).toBe(true);
+      expect(canSend(live, "GET", path)).toBe(true);
+    },
+  );
+
+  it.each([
+    "/questionsets/scheme/12/qbuilding.xml",
+    "/questionsets/scheme/12/qbuilding_2026-11-03 10-00_a.tester.xml",
+    "/QuestionSets/Scheme/12/qbuilding.xml",
+    "/questionsets/scheme/12/saved.xml",
+    "/questionsets/scheme/12/qbuilding.xml?x=1",
+    "/questionsets/scheme/12/a/b",
+  ])("refuses GET %s on dev and on live", (path) => {
+    expect(canSend(dev, "GET", path)).toBe(false);
+    expect(canSend(live, "GET", path)).toBe(false);
+  });
+});

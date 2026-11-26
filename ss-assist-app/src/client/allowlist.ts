@@ -38,11 +38,26 @@ export function canWrite(session: WriteScope): boolean {
   );
 }
 
+// The obsolete route GET questionsets/scheme/{id}/{fileName} can save a set. For the default file, Core saves a new
+// set when the file is missing (QSA/Controllers/QuestionSetsController.cs:139-155, QSA/DAL/QuestionSetsData.cs:345-356).
+// So a GET under questionsets/scheme/{id}/ may name only "saved" or "published". Core routes ignore case.
+const SCHEME_SET_ROUTE = /^\/questionsets\/scheme\/[^/]+\/(.+)$/i;
+
+function isDeniedRead(path: string): boolean {
+  const query = path.indexOf("?");
+  const route = query === -1 ? path : path.slice(0, query);
+  const match = SCHEME_SET_ROUTE.exec(route);
+  if (match === null) return false;
+  const version = match[1].toLowerCase();
+  return version !== "saved" && version !== "published";
+}
+
 // A call goes only to a known base. POST to an exact auth route needs nothing more.
+// A GET goes out unless isDeniedRead refuses it.
 // Any other call that is not GET must match WRITE_ROUTES and also needs canWrite.
 export function canSend(session: WriteScope, method: string, path: string): boolean {
   if (!isKnownBase(session.base)) return false;
-  if (method === "GET") return true;
+  if (method === "GET") return !isDeniedRead(path);
   if (method === "POST" && AUTH_ROUTES.has(path)) return true;
   return isWriteRoute(method, path) && canWrite(session);
 }

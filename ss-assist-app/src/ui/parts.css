@@ -1464,3 +1464,45 @@
   gap: 8px;
   margin-top: 8px;
 }
+
+/* The compare of two versions of the question set. It takes the proposal column and has no steps. */
+.compare__lead,
+.compare__note,
+.compare__status {
+  margin: 0 0 12px;
+  color: var(--text);
+}
+
+.compare__status:empty {
+  display: none;
+}
+
+.compare__choices {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.compare__choice {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.compare__label {
+  color: var(--muted);
+}
+
+.compare__choice .rules-filter__select {
+  max-width: 100%;
+}
+
+.compare__status--failed {
+  padding: 8px 10px;
+  border-radius: 5px;
+  background: var(--danger-surface);
+  color: var(--danger-text);
+}
