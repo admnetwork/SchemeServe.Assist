@@ -3,12 +3,13 @@ import { cleanup, fireEvent, render, screen, within } from "@testing-library/rea
 import { afterEach, describe, expect, it } from "vitest";
 import validRaw from "../../test/fixtures/question-sets/valid.json?raw";
 import { parseQuestionSet } from "../domain/question-set/parse";
-import type { QuestionSet } from "../domain/question-set/types";
+import type { QuestionPage, QuestionSet } from "../domain/question-set/types";
 import { QuestionSetTree } from "./QuestionSetTree";
 
 afterEach(cleanup);
 
 // The synthetic fixture, parsed. Each test gets its own copy.
+// Its pages: Page1 (4 questions), PageCalculation (1 question), PageUnderwriting (post quote, 0 questions).
 function validSet(): QuestionSet {
   const parsed = parseQuestionSet(JSON.parse(validRaw));
   if (!parsed.ok) throw new Error("The valid fixture does not parse.");
@@ -16,7 +17,7 @@ function validSet(): QuestionSet {
 }
 
 function tree() {
-  return within(screen.getByRole("list", { name: "Question-set pages" }));
+  return within(screen.getByRole("group", { name: "Question-set pages" }));
 }
 
 function pageToggles() {
@@ -35,6 +36,11 @@ function rowsOf(toggle: HTMLElement): HTMLElement[] {
   return list ? Array.from(list.children).filter((child): child is HTMLElement => child instanceof HTMLElement) : [];
 }
 
+// A page that is not a calculation or underwriting page.
+function plainPage(set: QuestionSet, overrides: Partial<QuestionPage>): QuestionPage {
+  return { ...set.questionPages[0], isCalculationPage: false, isUnwritingPage: false, isPostQuote: false, ...overrides };
+}
+
 describe("QuestionSetTree", () => {
   it("shows each page closed, with its title, page id in mono, and question count", () => {
     render(<QuestionSetTree set={validSet()} />);
@@ -48,13 +54,47 @@ describe("QuestionSetTree", () => {
     expect(within(toggles[2]).getByText("0 questions")).toBeTruthy();
   });
 
+  it("shows the calculation and underwriting pages with a tag", () => {
+    render(<QuestionSetTree set={validSet()} />);
+    const toggles = pageToggles();
+    expect(within(toggles[0]).queryByText("Calculation")).toBeNull();
+    expect(within(toggles[0]).queryByText("Underwriting")).toBeNull();
+    expect(within(toggles[1]).getByText("PageCalculation")).toBeTruthy();
+    expect(within(toggles[1]).getByText("Calculation")).toBeTruthy();
+    expect(within(toggles[2]).getByText("PageUnderwriting")).toBeTruthy();
+    expect(within(toggles[2]).getByText("Underwriting")).toBeTruthy();
+    expect(screen.queryByText("System page")).toBeNull();
+  });
+
+  it("lists the post-quote pages under a Post quotation heading, each group in Core's order", () => {
+    const set = validSet();
+    set.questionPages = [
+      plainPage(set, { questionPageId: "PageA", pageTitle: "Page A" }),
+      plainPage(set, { questionPageId: "PageB", pageTitle: "Page B", isPostQuote: true }),
+      plainPage(set, { questionPageId: "PageC", pageTitle: "Page C" }),
+      plainPage(set, { questionPageId: "PageD", pageTitle: "Page D", isPostQuote: true }),
+    ];
+    render(<QuestionSetTree set={set} />);
+    const heading = tree().getByRole("heading", { name: "Post quotation" });
+    const before = within(tree().getByRole("list", { name: "Pages before the quotation" }));
+    const after = within(tree().getByRole("list", { name: "Post quotation pages" }));
+    expect(before.getAllByRole("button").map((button) => button.querySelector("code")?.textContent)).toEqual(["PageA", "PageC"]);
+    expect(after.getAllByRole("button").map((button) => button.querySelector("code")?.textContent)).toEqual(["PageB", "PageD"]);
+    expect(heading.compareDocumentPosition(after.getAllByRole("button")[0]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("shows no Post quotation heading when no page is post quote", () => {
+    const set = validSet();
+    set.questionPages = [plainPage(set, {})];
+    render(<QuestionSetTree set={set} />);
+    expect(tree().queryByRole("heading", { name: "Post quotation" })).toBeNull();
+  });
+
   it("keeps the questions of a closed page out of the DOM", () => {
     render(<QuestionSetTree set={validSet()} />);
     expect(screen.queryByText("ShopName")).toBeNull();
-    expect(screen.queryByText("BasicPremiumTotal")).toBeNull();
     openPage(0);
     expect(screen.getByText("ShopName")).toBeTruthy();
-    expect(screen.queryByText("BasicPremiumTotal")).toBeNull();
     openPage(0);
     expect(screen.queryByText("ShopName")).toBeNull();
   });
@@ -71,39 +111,32 @@ describe("QuestionSetTree", () => {
     expect(body?.hidden).toBe(false);
   });
 
-  it("lists the questions of an open page with form name in mono, control type, and text", () => {
+  it("lists each question as text, then form name in mono, then the type label", () => {
     render(<QuestionSetTree set={validSet()} />);
     openPage(0);
-    const first = rowsOf(pageToggles()[0])[0];
+    const rows = rowsOf(pageToggles()[0]);
+    const first = rows[0];
+    const parts = Array.from(first.querySelectorAll(".qs-tree__label, .qs-tree__form-name, .qs-tree__type")).map((part) => part.textContent);
+    expect(parts).toEqual(["Shop name", "ShopName", "Text"]);
     expect(within(first).getByText("ShopName").tagName).toBe("CODE");
-    expect(within(first).getByText("Text")).toBeTruthy();
-    expect(within(first).getByText("Shop name")).toBeTruthy();
+    expect(within(rows[1]).getByText("List")).toBeTruthy();
+    expect(within(rows[2]).getByText("Table")).toBeTruthy();
+    // A type with no label shows its Core name.
+    expect(within(rows[3]).getByText("TermChoice")).toBeTruthy();
   });
 
-  it("keeps the order of pages, questions, and columns from the parsed set", () => {
+  it("lists the columns of a table one level deeper, in the same form", () => {
     const set = validSet();
     render(<QuestionSetTree set={set} />);
-    const toggles = pageToggles();
-    set.questionPages.forEach((page, index) => {
-      expect(toggles[index].querySelector(".qs-tree__title")?.textContent).toBe(page.pageTitle);
-      expect(toggles[index].querySelector("code")?.textContent).toBe(page.questionPageId);
-    });
-
     openPage(0);
-    const rows = rowsOf(toggles[0]);
-    const questions = set.questionPages[0].questions;
-    expect(rows).toHaveLength(questions.length);
-    questions.forEach((question, index) => {
-      expect(rows[index].querySelector("code")?.textContent).toBe(question.formName);
-    });
-
-    const table = rows[2];
-    const columns = Array.from(table.querySelectorAll("ol > li code")).map((code) => code.textContent);
-    expect(columns).toEqual(["Description", "Value"]);
-    expect(within(table).getByText("Money")).toBeTruthy();
+    const table = rowsOf(pageToggles()[0])[2];
+    const columns = within(within(table).getByRole("list", { name: "Columns of StockItems" })).getAllByRole("listitem");
+    expect(columns.map((column) => column.querySelector("code")?.textContent)).toEqual(["Description", "Value"]);
+    expect(within(columns[1]).getByText("Money")).toBeTruthy();
+    expect(within(columns[1]).getByText("Value", { selector: ".qs-tree__label" })).toBeTruthy();
   });
 
-  it("lists the columns of a multi-page question and marks a column with no control type", () => {
+  it("lists the columns of a multi-page question and shows No type for a column with a null type", () => {
     const set = validSet();
     const question = set.questionPages[0].questions[0];
     set.questionPages[0].questions[0] = {
@@ -115,19 +148,45 @@ describe("QuestionSetTree", () => {
     render(<QuestionSetTree set={set} />);
     openPage(0);
     const row = rowsOf(pageToggles()[0])[0];
-    expect(within(row).getByText("MultiPage")).toBeTruthy();
+    expect(within(row).getByText("Repeating section")).toBeTruthy();
     expect(within(row).getByText("DriverName").tagName).toBe("CODE");
     expect(within(row).getByText("Driver name")).toBeTruthy();
-    expect(within(row).getByText("No control type")).toBeTruthy();
+    expect(within(row).getByText("No type")).toBeTruthy();
   });
 
-  it("shows question text that holds HTML as plain text", () => {
+  it("shows question text that holds HTML as plain text, with no element from the text in the DOM", () => {
     const set = validSet();
-    set.questionPages[0].questions[0] = { ...set.questionPages[0].questions[0], text: "<b>Shop</b> name" };
+    set.questionPages[0].questions[0] = {
+      ...set.questionPages[0].questions[0],
+      text: '<b id="planted">Can you confirm</b> &amp; <img src="x"> agree?',
+    };
     const { container } = render(<QuestionSetTree set={set} />);
     openPage(0);
-    expect(screen.getByText("<b>Shop</b> name")).toBeTruthy();
-    expect(container.querySelector("b")).toBeNull();
+    const label = rowsOf(pageToggles()[0])[0].querySelector(".qs-tree__label");
+    expect(label?.textContent).toBe("Can you confirm & agree?");
+    expect(label?.getAttribute("title")).toBe("Can you confirm & agree?");
+    expect(label?.children).toHaveLength(0);
+    expect(container.querySelector("b, img, #planted")).toBeNull();
+    expect(document.getElementById("planted")).toBeNull();
+  });
+
+  it("puts the full plain text of a long question in the title", () => {
+    const set = validSet();
+    const long = `Please ${"confirm the details ".repeat(20)}now`;
+    set.questionPages[0].questions[0] = { ...set.questionPages[0].questions[0], text: `<p>${long}</p>` };
+    render(<QuestionSetTree set={set} />);
+    openPage(0);
+    const label = rowsOf(pageToggles()[0])[0].querySelector(".qs-tree__label");
+    expect(label?.getAttribute("title")).toBe(long.replace(/\s+/g, " ").trim());
+  });
+
+  it("shows the form name as the label when the text is empty", () => {
+    const set = validSet();
+    set.questionPages[0].questions[0] = { ...set.questionPages[0].questions[0], text: "<br> " };
+    render(<QuestionSetTree set={set} />);
+    openPage(0);
+    const row = rowsOf(pageToggles()[0])[0];
+    expect(row.querySelector(".qs-tree__label")?.textContent).toBe("ShopName");
   });
 
   it("shows a placeholder for a page with no title or id and a question with no form name or text", () => {
@@ -139,7 +198,7 @@ describe("QuestionSetTree", () => {
     expect(within(pageToggles()[0]).getByText("No page id")).toBeTruthy();
     openPage(0);
     const row = rowsOf(pageToggles()[0])[0];
-    expect(within(row).getByText("No form name")).toBeTruthy();
     expect(within(row).getByText("No text")).toBeTruthy();
+    expect(within(row).getByText("No form name")).toBeTruthy();
   });
 });

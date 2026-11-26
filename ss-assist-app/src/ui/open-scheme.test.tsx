@@ -20,6 +20,8 @@ const OTHER_ACCOUNT = 99;
 const SCHEME_ID = 55;
 const SCHEME_NAME = "Synthetic cargo";
 const COUNTS = "3 pages, 5 questions, 2 columns, 1 question trigger, 1 page trigger, 1 validator, 2 risk groups";
+// The counts in the head of the source row. The calculation and underwriting pages count.
+const SHOWN_COUNTS = "3 pages, 5 questions";
 const RISK_GROUPS_NOT_READ = "Risk groups: Core returns them only to a user of the owning account";
 // Form names and texts from the synthetic fixture. None of them may reach storage or the Worker.
 const SET_VALUES = ["ShopName", "StockItems", "BasicPremiumTotal", "Shop name", "Stock items"];
@@ -136,7 +138,7 @@ afterEach(() => {
 });
 
 describe("open a scheme", () => {
-  it("runs from Open or find to a proposal with the scheme and question-set sources", async () => {
+  it("runs from Open or find to a proposal with one source row for the scheme", async () => {
     const api = await start();
     await openScheme();
 
@@ -147,13 +149,20 @@ describe("open a scheme", () => {
     expect(panel.getByRole("button", { name: /^Confirm/ }).hasAttribute("disabled")).toBe(true);
     expect(panel.getByText("Not run")).toBeTruthy();
 
+    // One row: name, environment tag, id in mono, time read, and the counts. It is open in place.
     const context = contextPanel();
-    expect(context.getByText("Scheme")).toBeTruthy();
-    expect(context.getByText(`/schemes/${SCHEME_ID}`)).toBeTruthy();
-    expect(context.getByText("Question set, saved")).toBeTruthy();
-    expect(context.getByText(`/questionsets/scheme/${SCHEME_ID}/saved`)).toBeTruthy();
-    expect(context.getByText(COUNTS)).toBeTruthy();
-    expect(context.getByText("6 fields")).toBeTruthy();
+    const sources = context.getByRole("list", { name: "Sources" });
+    expect(Array.from(sources.children)).toHaveLength(1);
+    const row = within(context.getByRole("listitem", { name: `Scheme ${SCHEME_NAME}` }));
+    const head = row.getByRole("button", { name: new RegExp(SCHEME_NAME) });
+    expect(head.getAttribute("aria-expanded")).toBe("true");
+    expect(within(head).getByText(SCHEME_NAME)).toBeTruthy();
+    expect(within(head).getByText("DEV")).toBeTruthy();
+    expect(within(head).getByText(String(SCHEME_ID)).tagName).toBe("CODE");
+    expect(within(head).getByText(/^read \d\d:\d\d:\d\d$/)).toBeTruthy();
+    expect(within(head).getByText(SHOWN_COUNTS)).toBeTruthy();
+    expect(row.getByRole("group", { name: "Question-set pages" })).toBeTruthy();
+    expect(context.queryByRole("button", { name: "Pages and questions" })).toBeNull();
     expect(context.queryByText(RISK_GROUPS_NOT_READ)).toBeNull();
 
     // The chip shows the name, the id in mono, and the version.
@@ -166,20 +175,46 @@ describe("open a scheme", () => {
     expect(reads(api, `/questionsets/scheme/${SCHEME_ID}/saved`)).toHaveLength(1);
   });
 
+  it("shows no API path, read list, or field names when Debug is off", async () => {
+    await start(routes({ [SESSION_URL]: () => json(200, { environment: "dev", accessGroup: "AdmSuperUsers", userId: 42 }) }));
+    await openScheme();
+    await proposalPanel().findByRole("heading", { name: `Proposal 1: Open ${SCHEME_NAME}` });
+    const context = contextPanel();
+    expect(context.queryByText(`/schemes/${SCHEME_ID}`)).toBeNull();
+    expect(context.queryByText(`/questionsets/scheme/${SCHEME_ID}/saved`)).toBeNull();
+    expect(context.queryByText("Question set, saved")).toBeNull();
+    expect(context.queryByRole("button", { name: "Field names" })).toBeNull();
+    expect(context.queryByText(COUNTS)).toBeNull();
+  });
+
+  it("shows each read with its API path, read time, counts, and field names when Debug is on", async () => {
+    await start(routes({ [SESSION_URL]: () => json(200, { environment: "dev", accessGroup: "AdmSuperUsers", userId: 42 }) }));
+    await openScheme();
+    await proposalPanel().findByRole("heading", { name: `Proposal 1: Open ${SCHEME_NAME}` });
+    fireEvent.click(screen.getByRole("button", { name: "Debug" }));
+    const reads = within(contextPanel().getByRole("list", { name: "Reads" }));
+    expect(reads.getByText("Scheme")).toBeTruthy();
+    expect(reads.getByText(`/schemes/${SCHEME_ID}`)).toBeTruthy();
+    expect(reads.getByText("Question set, saved")).toBeTruthy();
+    expect(reads.getByText(`/questionsets/scheme/${SCHEME_ID}/saved`)).toBeTruthy();
+    expect(reads.getAllByText(/^read \d\d:\d\d:\d\d$/)).toHaveLength(2);
+    expect(reads.getByText(COUNTS)).toBeTruthy();
+    expect(reads.getByText("6 fields")).toBeTruthy();
+    expect(reads.getAllByRole("button", { name: "Field names" })).toHaveLength(2);
+    // The head counts stay the same.
+    expect(contextPanel().getByText(SHOWN_COUNTS)).toBeTruthy();
+  });
+
   it("shows the question set as a tree of pages in part 1", async () => {
     await start();
     await openScheme();
     await proposalPanel().findByRole("heading", { name: `Proposal 1: Open ${SCHEME_NAME}` });
-    const context = contextPanel();
-    fireEvent.click(context.getByRole("button", { name: "Pages and questions" }));
-    const tree = within(context.getByRole("list", { name: "Question-set pages" }));
+    const tree = within(contextPanel().getByRole("group", { name: "Question-set pages" }));
     const pages = tree.getAllByRole("button");
     expect(pages.map((page) => page.getAttribute("aria-expanded"))).toEqual(["false", "false", "false"]);
     expect(tree.queryByText("ShopName")).toBeNull();
     fireEvent.click(pages[0]);
     expect(tree.getByText("ShopName")).toBeTruthy();
-    // The scheme source keeps its field names.
-    expect(context.getByRole("button", { name: "Field names" })).toBeTruthy();
   });
 
   it("starts the tree closed for another proposal after a page is open on the first", async () => {
@@ -189,15 +224,14 @@ describe("open a scheme", () => {
     await openScheme("Synthetic marine", 66);
     await proposalPanel().findByRole("heading", { name: "Proposal 2: Open Synthetic marine" });
 
-    fireEvent.click(contextPanel().getByRole("button", { name: "Pages and questions" }));
-    const tree = within(contextPanel().getByRole("list", { name: "Question-set pages" }));
+    const tree = within(contextPanel().getByRole("group", { name: "Question-set pages" }));
     fireEvent.click(tree.getAllByRole("button")[0]);
     expect(screen.getByText("ShopName")).toBeTruthy();
 
     // A reply link selects proposal 1 with no Load stage between, so the same part 1 stays mounted.
     fireEvent.click(screen.getByRole("button", { name: "Proposal 1: 0 changes" }));
     await proposalPanel().findByRole("heading", { name: `Proposal 1: Open ${SCHEME_NAME}` });
-    expect(contextPanel().getByRole("button", { name: "Pages and questions" }).getAttribute("aria-expanded")).toBe("false");
+    expect(contextPanel().getByRole("listitem", { name: `Scheme ${SCHEME_NAME}` })).toBeTruthy();
     expect(screen.queryByText("ShopName")).toBeNull();
   });
 
@@ -279,9 +313,10 @@ describe("open a scheme, failures", () => {
     expect(actionPart().getByText(/\$\.questionPages/)).toBeTruthy();
     // The reason names the place, never the input value.
     expect(actionPart().queryByText(/ShopName/)).toBeNull();
-    expect(contextPanel().queryByRole("button", { name: "Pages and questions" })).toBeNull();
-    expect(screen.queryByRole("list", { name: "Question-set pages", hidden: true })).toBeNull();
-    expect(contextPanel().getByText(`/questionsets/scheme/${SCHEME_ID}/saved`)).toBeTruthy();
+    expect(screen.queryByRole("group", { name: "Question-set pages", hidden: true })).toBeNull();
+    // The row stays, with no counts.
+    expect(contextPanel().getByRole("listitem", { name: `Scheme ${SCHEME_NAME}` })).toBeTruthy();
+    expect(contextPanel().queryByText(SHOWN_COUNTS)).toBeNull();
     expect(contextPanel().queryByText(COUNTS)).toBeNull();
     expect(screen.getByText("Proposal 1 has an issue that blocks sign-off.")).toBeTruthy();
   });
@@ -317,7 +352,7 @@ describe("open a scheme, version change", () => {
     fireEvent.click(chip().getByRole("button", { name: "Published" }));
     await proposalPanel().findByRole("heading", { name: `Proposal 2: Open ${SCHEME_NAME}` });
     expect(reads(api, `/questionsets/scheme/${SCHEME_ID}/published`)).toHaveLength(1);
-    expect(contextPanel().getByText("Question set, published")).toBeTruthy();
+    expect(contextPanel().getByRole("listitem", { name: `Scheme ${SCHEME_NAME}` })).toBeTruthy();
     expect(chip().getByRole("button", { name: "Published" }).getAttribute("aria-pressed")).toBe("true");
     const strip = proposalPanel().getByRole("group", { name: "This session" });
     expect(within(strip).getAllByText(/^Proposal \d$/)).toHaveLength(2);

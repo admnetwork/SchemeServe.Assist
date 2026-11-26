@@ -50,8 +50,7 @@ describe("QuestionSetTree renders", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Open Synthetic cargo, id 55" }));
     await screen.findByRole("heading", { name: "Proposal 1: Open Synthetic cargo" });
 
-    fireEvent.click(screen.getByRole("button", { name: "Pages and questions" }));
-    const tree = within(screen.getByRole("list", { name: "Question-set pages" }));
+    const tree = within(screen.getByRole("group", { name: "Question-set pages" }));
     fireEvent.click(tree.getAllByRole("button")[0]);
     expect(screen.getByText("ShopName")).toBeTruthy();
 
