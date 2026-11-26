@@ -65,7 +65,7 @@ function isRecord(value: unknown): value is Fields {
 const DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
 
 // A calendar date as YYYY-MM-DD that exists, such as 2028-02-29 and not 2026-02-30.
-function isDate(value: unknown): value is string {
+export function isCalendarDate(value: unknown): value is string {
   if (typeof value !== "string") return false;
   const match = DATE.exec(value);
   if (!match) return false;
@@ -105,7 +105,7 @@ class Reader {
 
   date(key: string): string {
     const value = this.fields[key];
-    if (isDate(value)) return value;
+    if (isCalendarDate(value)) return value;
     this.issue(key, "expected a date as YYYY-MM-DD");
     return "";
   }

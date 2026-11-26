@@ -1,8 +1,10 @@
-// The core of the E1 and E5 runner. eval/run-e1.mjs gives it the real fetch, clock, sleep, and file. A test gives doubles.
+// The core of the E1, E5, and E6 runner. eval/run-e1.mjs gives it the real fetch, clock, sleep, and file. A test gives doubles.
 // Spec: docs/specs/done/slice-1-domain-library.md, "The run". E5: docs/specs/doing/slice-3-rules-view-plan.md, Task 19.
+// E6: docs/specs/doing/slice-4-case-status-plan.md, Task 15.
 //
-// For each configuration and each case, the runner posts { caseId, method, strict } to the eval Worker, at /e1 or /e5.
-// E1 and E5 have the same configurations, the same line format, and the same summary format. Only the scorer differs.
+// For each configuration and each case, the runner posts { caseId, method, strict } to the eval Worker, at /e1, /e5, or
+// /e6. The sets have the same GLM configurations, the same line format, and the same summary format. Only the scorer
+// differs. E6 also has the Clef configuration, which runs on the status cases only and gives the status-only score.
 // - It waits at least intervalMs between the starts of two calls, so it stays under 20 calls a minute.
 // - On a 429 it waits with backoff and tries again, up to maxRetries times. The line records each 429.
 // - It appends one JSON line for each result as the result arrives.
@@ -31,15 +33,26 @@ import e5ContextJson from "./e5/context.json";
 import { scoreRun as scoreE5Run, viewRequestContext, type CaseScore as E5CaseScore, type E5Case, type E5Context, type E5Totals } from "./e5/score";
 import type { RulesRequestContext } from "../src/domain/rules/request-context";
 import { e1PromptHash, e5PromptHash } from "./prompt";
-import type { E1CallResult, E1Method } from "./worker";
+import e6CasesJson from "./e6/cases.json";
+import {
+  scoreRun as scoreE6Run,
+  scoreStatusRun,
+  type CaseScore as E6CaseScore,
+  type E6Case,
+  type E6Totals,
+  type Measure,
+  type StatusScore,
+} from "./e6/score";
+import { e6PromptHash } from "./prompt";
+import type { E1CallResult, EvalMethod } from "./worker";
 
-export { e1PromptHash, e5PromptHash };
+export { e1PromptHash, e5PromptHash, e6PromptHash };
 
 // The evaluation sets that the runner runs. Each one has its path on the eval Worker.
-export const EVAL_SETS = ["e1", "e5"] as const;
+export const EVAL_SETS = ["e1", "e5", "e6"] as const;
 export type EvalSet = (typeof EVAL_SETS)[number];
 
-export type Configuration = { key: string; method: E1Method; strict?: boolean };
+export type Configuration = { key: string; method: EvalMethod; strict?: boolean };
 
 // The five configurations. A strict setting of false is sent, so that each line states the setting.
 export const CONFIGURATIONS: readonly Configuration[] = [
@@ -53,6 +66,14 @@ export const CONFIGURATIONS: readonly Configuration[] = [
 // The configurations of a run with no --methods. tools with strict on hangs to the time limit of about 235 s
 // (docs/model-results.md), so only its name in --methods runs it.
 export const DEFAULT_CONFIGURATIONS: readonly Configuration[] = CONFIGURATIONS.filter((config) => config.key !== "tools:strict-on");
+
+// The Clef decision call of E6: one of the 10 target statuses for each status case. Only E6 has it.
+export const CLEF_CONFIGURATION: Configuration = { key: "clef", method: "clef" };
+
+// The configurations of a run with no --methods, for each set. E6 runs GLM 5.3 and Clef.
+function defaultConfigurations(evalSet: EvalSet): readonly Configuration[] {
+  return evalSet === "e6" ? [...DEFAULT_CONFIGURATIONS, CLEF_CONFIGURATION] : DEFAULT_CONFIGURATIONS;
+}
 
 export const DEFAULT_BASE_URL = "http://localhost:8790";
 export const MIN_INTERVAL_MS = 3000;
@@ -123,7 +144,7 @@ function donePairs(lines: readonly E1Line[]): Set<string> {
 }
 
 // Read the body of an eval Worker answer for the pair, or throw with fixed text.
-function readResult(body: unknown, caseId: string, method: E1Method, status: number): E1CallResult {
+function readResult(body: unknown, caseId: string, method: EvalMethod, status: number): E1CallResult {
   const kind = isObject(body) ? ERROR_KINDS.find((item) => item === body.error) : undefined;
   const ok = status === 200 ? isObject(body) && body.error === undefined : kind !== undefined;
   if (!ok || !isObject(body) || body.caseId !== caseId || body.method !== method || typeof body.promptHash !== "string") {
@@ -139,6 +160,11 @@ export function runE1(options: RunOptions): Promise<E1Line[]> {
 // The E5 run. The lines have the format of E1Line.
 export function runE5(options: RunOptions): Promise<E1Line[]> {
   return runSet("e5", options);
+}
+
+// The E6 run. The lines have the format of E1Line. A Clef line also has confidence.
+export function runE6(options: RunOptions): Promise<E1Line[]> {
+  return runSet("e6", options);
 }
 
 async function runSet(evalSet: EvalSet, options: RunOptions): Promise<E1Line[]> {
@@ -245,7 +271,7 @@ export type DurationSummary = { mean: number | null; p95: number | null; count: 
 
 export type ConfigurationSummary<Totals = E1Totals, Score = CaseScore> = {
   configuration: string;
-  method: E1Method;
+  method: EvalMethod;
   strict: boolean | null;
   models: string[];
   promptHashes: string[];
@@ -355,6 +381,46 @@ export function summarizeE5(lines: readonly E1Line[], configurations: readonly C
   return { cases: cases.length, configurations: configurations.map((config) => summarizeConfiguration(lines, config, cases, score)) };
 }
 
+// The totals of a GLM configuration of E6: the checked score, the model score before the check, the refused count, and
+// the status-only score of the same replies.
+export type E6GlmTotals = E6Totals & { status: Measure };
+
+// The totals of the Clef configuration of E6: the status-only score.
+export type E6ClefTotals = { status: Measure };
+
+export type E6Summary = {
+  cases: number;
+  // The status cases: the cases of the Clef configuration and the denominator of each status-only score.
+  statusCases: number;
+  configurations: (ConfigurationSummary<E6GlmTotals, E6CaseScore> | ConfigurationSummary<E6ClefTotals, StatusScore>)[];
+};
+
+// The status cases of E6: the cases with the expected kind propose-status.
+export function statusCasesOf(cases: readonly E6Case[]): E6Case[] {
+  return cases.filter((c) => c.expected.kind === "propose-status");
+}
+
+// Score each configuration of an E6 run. A GLM configuration takes all cases and the E6 scorer. The Clef configuration
+// takes the status cases and the status-only scorer.
+export function summarizeE6(lines: readonly E1Line[], configurations: readonly Configuration[], cases: readonly E6Case[]): E6Summary {
+  const statusCases = statusCasesOf(cases);
+  const glm: Scorer<E6GlmTotals, E6CaseScore> = (replies) => {
+    const run = scoreE6Run(cases, replies);
+    return { totals: { ...run.totals, status: run.status.totals }, cases: run.cases };
+  };
+  const clef: Scorer<E6ClefTotals, StatusScore> = (replies) => {
+    const run = scoreStatusRun(statusCases, replies);
+    return { totals: { status: run.totals }, cases: run.cases };
+  };
+  return {
+    cases: cases.length,
+    statusCases: statusCases.length,
+    configurations: configurations.map((config) =>
+      config.method === "clef" ? summarizeConfiguration(lines, config, statusCases, clef) : summarizeConfiguration(lines, config, cases, glm),
+    ),
+  };
+}
+
 export type E1Input = {
   cases: E1Case[];
   set: QuestionSet;
@@ -383,6 +449,13 @@ export function loadE5(): E5Input {
   return { cases: e5CasesJson as E5Case[], context: e5ContextJson as E5Context };
 }
 
+export type E6Input = { cases: E6Case[] };
+
+// The bundled E6 cases, for run-e1.mjs.
+export function loadE6(): E6Input {
+  return { cases: e6CasesJson as E6Case[] };
+}
+
 export type RunArgs = {
   set: EvalSet;
   baseUrl: string;
@@ -408,18 +481,21 @@ function readBase(value: string): string {
 
 // The configurations of the names, in the order of the names. A repeated configuration is kept once.
 function readConfigurations(value: string): Configuration[] {
+  const known = [...CONFIGURATIONS, CLEF_CONFIGURATION];
   const all = value.split(",").flatMap((name) => {
     const key = name.trim();
-    const matches = CONFIGURATIONS.filter((config) => config.key === key || config.method === key);
-    if (matches.length === 0) throw new Error(`--methods takes these names: ${CONFIGURATIONS.map((config) => config.key).join(", ")}, tools, response_format.`);
+    const matches = known.filter((config) => config.key === key || config.method === key);
+    if (matches.length === 0) throw new Error(`--methods takes these names: ${known.map((config) => config.key).join(", ")}, tools, response_format.`);
     return matches;
   });
   return [...new Set(all)];
 }
 
-// Read the command line: --set <e1 or e5>, --base <url>, --methods <names>, --interval-ms <ms>,
-// --max-setup-errors <n>, --out <folder>.
+// Read the command line: --set <e1, e5, or e6>, --base <url>, --methods <names>, --interval-ms <ms>,
+// --max-setup-errors <n>, --out <folder>. With no --methods, the configurations are the defaults of the set.
+// The name clef is valid with --set e6 only.
 export function parseRunArgs(argv: readonly string[]): RunArgs {
+  let methods: Configuration[] | undefined;
   const args: RunArgs = {
     set: "e1",
     baseUrl: DEFAULT_BASE_URL,
@@ -443,7 +519,7 @@ export function parseRunArgs(argv: readonly string[]): RunArgs {
         args.baseUrl = readBase(value);
         break;
       case "--methods":
-        args.configurations = readConfigurations(value);
+        methods = readConfigurations(value);
         break;
       case "--interval-ms": {
         const ms = Number(value);
@@ -464,6 +540,8 @@ export function parseRunArgs(argv: readonly string[]): RunArgs {
         throw new Error("Use --set, --base, --methods, --interval-ms, --max-setup-errors, or --out.");
     }
   }
+  if (methods?.includes(CLEF_CONFIGURATION) && args.set !== "e6") throw new Error("--methods clef needs --set e6.");
+  args.configurations = methods ?? defaultConfigurations(args.set);
   return args;
 }
 
@@ -481,18 +559,19 @@ function filesOf(evalSet: EvalSet, outDir: string): { resultsFile: string; summa
   return { resultsFile: `${dir}/${evalSet}.jsonl`, summaryFile: `${dir}/${evalSet === "e1" ? "summary.json" : `${evalSet}-summary.json`}` };
 }
 
-// The command of pnpm eval:e1 and pnpm eval:e5. It runs the set of args against the eval Worker, appends each
-// line to the results file, and writes the summary. A second run with the same folder resumes.
+// The command of pnpm eval:e1, pnpm eval:e5, and pnpm eval:e6. It runs the set of args against the eval Worker, appends
+// each line to the results file, and writes the summary. A second run with the same folder resumes.
+// E6 runs the GLM configurations on all cases first, then Clef on the status cases. Both append to e6.jsonl.
 export async function runCommand(args: RunArgs, outDir: string, io: CommandIo): Promise<{ resultsFile: string; summaryFile: string }> {
   const files = filesOf(args.set, outDir);
   const existing = readLines(io.read(files.resultsFile) ?? "");
-  const run = (cases: readonly { id: string }[], promptHash: string) => {
-    io.progress(`${args.set}: ${args.configurations.length} configurations, ${cases.length} cases, results in ${outDir}`);
+  const run = (cases: readonly { id: string }[], promptHash: string, configurations = args.configurations, lines: readonly E1Line[] = existing) => {
+    io.progress(`${args.set}: ${configurations.length} configurations, ${cases.length} cases, results in ${outDir}`);
     const options: RunOptions = {
       baseUrl: args.baseUrl,
-      configurations: args.configurations,
+      configurations,
       cases,
-      existing,
+      existing: lines,
       fetch: io.fetch,
       now: io.now,
       sleep: io.sleep,
@@ -502,10 +581,18 @@ export async function runCommand(args: RunArgs, outDir: string, io: CommandIo): 
       intervalMs: args.intervalMs,
       maxSetupErrors: args.maxSetupErrors,
     };
-    return args.set === "e1" ? runE1(options) : runE5(options);
+    return runSet(args.set, options);
   };
-  let summary: E1Summary | E5Summary;
-  if (args.set === "e1") {
+  let summary: E1Summary | E5Summary | E6Summary;
+  if (args.set === "e6") {
+    const { cases } = loadE6();
+    const hash = await e6PromptHash();
+    const glm = args.configurations.filter((config) => config.method !== "clef");
+    const clef = args.configurations.filter((config) => config.method === "clef");
+    let lines = glm.length === 0 ? existing : await run(cases, hash, glm);
+    if (clef.length > 0) lines = await run(statusCasesOf(cases), hash, clef, lines);
+    summary = summarizeE6(lines, args.configurations, cases);
+  } else if (args.set === "e1") {
     const { cases, set, nameIndex, lookups, lookupIds: ids, insurers, accountInsurers } = loadE1();
     const lines = await run(cases, await e1PromptHash(set, lookups, insurers, accountInsurers));
     summary = summarize(lines, args.configurations, cases, set, nameIndex, ids, insurers, accountInsurers);

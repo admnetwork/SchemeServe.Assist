@@ -112,4 +112,5 @@ A reviewer checks what a test cannot check:
 ## Notes for later tasks
 
 - Task 16: `to` is a calendar date and includes the whole day. The list code must convert `to` to the end of that day, or to the start of the next day, before it calls Core.
+- Task 16: a 413 from `/api/act` has three error codes. `too_large` is the body size limit. `too_large_for_model` is the GLM 5.3 estimate of the prompt. `too-large` is the Clef window, from the case-status task. Task 16 must map all three.
 - Task 15: the runner gives the highest-probability answer of Clef as `{ value: "<label>" }`. The runner gives Clef the 10 labels of `TARGET_STATUSES`, not the picker text. So Clef gives "Pending", not "Pending (Invited)".

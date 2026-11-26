@@ -1,19 +1,22 @@
-// The E1 and E5 runner. Run it with Node 22 from ss-assist-app/: pnpm eval:e1 [options], or
-// pnpm eval:e5 [options]. Start the eval Worker first: pnpm eval:worker. See README.md, "Run E1" and "Run E5".
+// The E1, E5, and E6 runner. Run it with Node 22 from ss-assist-app/: pnpm eval:e1 [options], pnpm eval:e5 [options],
+// or pnpm eval:e6 [options]. Start the eval Worker first: pnpm eval:worker. See README.md, "Run E1", "Run E5", and
+// "Run E6".
 //
 // Options:
-//   --set <name>         e1 or e5. Default e1. pnpm eval:e5 gives --set e5.
+//   --set <name>         e1, e5, or e6. Default e1. pnpm eval:e5 gives --set e5, and pnpm eval:e6 gives --set e6.
 //   --base <url>         The eval Worker. Default http://localhost:8790. Only an http URL on localhost.
 //   --methods <names>    A comma list of tools:strict-off, tools:strict-on, response_format:strict-off,
 //                        response_format:strict-on, json, or a bare method name. Default: all but
-//                        tools:strict-on, which hangs. Name it to run it.
+//                        tools:strict-on, which hangs. Name it to run it. With --set e6, the name clef
+//                        runs Clef on the status cases. The E6 default is the GLM default and clef.
 //   --interval-ms <ms>   The least time between the starts of two calls. Default 3000, which is the least allowed.
 //   --max-setup-errors <n>  Stop after n setup errors in a row (rate-limited, unavailable, failed, no-binding).
 //                        Default 3.
 //   --out <folder>       The output folder. Default inputs/eval-runs/<YYYY-MM-DD>/ in the repo root.
 //
-// The output folder gets e1.jsonl (one line for each result, appended as it arrives) and summary.json for E1, or
-// e5.jsonl and e5-summary.json for E5. The line and summary formats are the same for both sets.
+// The output folder gets e1.jsonl (one line for each result, appended as it arrives) and summary.json for E1,
+// e5.jsonl and e5-summary.json for E5, or e6.jsonl and e6-summary.json for E6. The line and summary formats are the
+// same for each set.
 // A second run with the same folder resumes: it skips each case and configuration pair that has a model result
 // (a value or a bad-reply) in the .jsonl file of the set.
 // Git ignores inputs/. Never commit a results file.

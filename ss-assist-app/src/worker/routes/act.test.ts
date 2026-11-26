@@ -1,5 +1,5 @@
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import { FakeAi, choicesReply, platformError, responseReply, type FakeAiStep } from "../../../test/fake-ai";
+import { FakeAi, choicesReply, clefChoiceReply, platformError, responseReply, type FakeAiStep } from "../../../test/fake-ai";
 import { AUDIENCE, ISSUER, bundle, makeKeyPair, secret, signToken, validClaims, type TestKeyPair } from "../../../test/jwt";
 import { validSet } from "../../../test/question-set-builder";
 import { curatedContext, type CuratedContext } from "../../domain/change/context";
@@ -13,7 +13,13 @@ import { oneChangeFixedPart } from "../prompts/one-change";
 import { rulesRequestFixedPart } from "../prompts/rules-request";
 import { NOT_UNDERSTOOD_REASON_MAX } from "../../domain/rules/view-request";
 import { VIEW_REQUEST_SCHEMA } from "../../domain/rules/view-request-schema";
-import { MAX_BODY_BYTES } from "./act";
+import { CASE_REQUEST_SCHEMA } from "../../domain/case/case-request-schema";
+import { TARGET_STATUSES, type TargetStatus } from "../../domain/case/statuses";
+import { CLEF } from "../decision";
+import { ModelError, workersAiModel, type Decider } from "../model";
+import { caseRequestFixedPart } from "../prompts/case-request";
+import { CASE_STATUS_ANSWER_IDS } from "../prompts/case-status";
+import { MAX_BODY_BYTES, act } from "./act";
 
 const MODEL = "@cf/zai-org/glm-5.3";
 const DEV = "https://acme.dev.schemeserve.com";
@@ -855,6 +861,344 @@ describe("act logging, task rules-request", () => {
       for (const call of spy.mock.calls) {
         const text = call.map((arg) => (arg instanceof Error ? `${arg.message} ${arg.stack}` : JSON.stringify(arg) ?? String(arg))).join(" ");
         for (const value of [...Object.values(markers), String(schemeId), String(insurerId)]) expect(text).not.toContain(value);
+      }
+    }
+  });
+});
+
+// The case-request task. Spec: docs/specs/doing/slice-4-case-status.md, "Requests in words" and "worker".
+// All names and ids are synthetic.
+
+const CASE_REQUEST = "Put case 913377 on cover";
+const CASE_CONTEXT = { today: "2026-11-26", schemeId: 9901, caseId: 912345 };
+const CASE_REPLY = { kind: "propose-status", caseId: 913377, status: "On Cover" };
+
+function caseBody(overrides: Record<string, unknown> = {}): string {
+  return JSON.stringify({ task: "case-request", request: CASE_REQUEST, context: CASE_CONTEXT, ...overrides });
+}
+
+// Bodies that hold data the Worker must never get: an answer, a record list, or a client name from a search result.
+// The same list applies to the case-request task and the case-status task.
+function caseDataBodies(build: (overrides: Record<string, unknown>) => string, context: Record<string, unknown> | undefined): [string, string][] {
+  const inContext = (extra: Record<string, unknown>): [string, string][] =>
+    context === undefined ? [] : [[`${Object.keys(extra)[0]} in the context`, build({ context: { ...context, ...extra } })]];
+  return [
+    ["answers beside the request", build({ answers: [{ formName: "SumInsured", value: "250000" }] })],
+    ["a record list beside the request", build({ records: [{ caseRecordId: 9001, status: "Quotation" }] })],
+    ["client names beside the request", build({ clients: [{ clientId: 41, clientRef: "CAL001", name: "Calloway Lettings Ltd" }] })],
+    ["a case beside the request", build({ case: { caseId: 912345, status: "Quotation" } })],
+    ...inContext({ answers: [] }),
+    ...inContext({ records: [] }),
+    ...inContext({ clients: [{ name: "Calloway Lettings Ltd" }] }),
+    ...inContext({ clientName: "Calloway Lettings Ltd" }),
+    ...inContext({ status: "Quotation" }),
+    ["sources beside the request", build({ sources: [SOURCE] })],
+    ["an environment", build({ environment: "dev" })],
+    ["no request", build({ request: undefined })],
+    ["an empty request", build({ request: "  " })],
+    ["a request that is not text", build({ request: 3 })],
+    ["a request longer than 20,000 characters", build({ request: "x".repeat(20_001) })],
+  ];
+}
+
+describe("POST /apps/assist/api/act, task case-request", () => {
+  it("returns the parsed CaseRequest, the model id, and the duration for a valid reply", async () => {
+    const { env, ai } = makeEnv([changeReply(CASE_REPLY)]);
+    const response = await worker.fetch(post(DEV, { raw: caseBody() }), env);
+    expect(response.status).toBe(200);
+    expect(response.headers.get("Cache-Control")).toBe("private, no-store");
+    expect(await response.json()).toEqual({ request: CASE_REPLY, model: MODEL, durationMs: expect.any(Number), issues: [] });
+    expect(ai.calls).toHaveLength(1);
+  });
+
+  it("does not run checkCaseRequest: the browser checks the request against its own state", async () => {
+    // No case is open and the request names none. checkCaseRequest refuses this in the browser, not in the Worker.
+    const reply = { kind: "propose-status", status: "NTU" };
+    const { env } = makeEnv([changeReply(reply)]);
+    const response = await worker.fetch(post(DEV, { raw: caseBody({ context: { ...CASE_CONTEXT, caseId: null } }) }), env);
+    expect(await response.json()).toMatchObject({ request: reply, issues: [] });
+  });
+
+  it("sends response_format with strict on and the CaseRequest schema, with no token cap and no reasoning setting", async () => {
+    const { env, ai } = makeEnv([changeReply(CASE_REPLY)]);
+    await worker.fetch(post(DEV, { raw: caseBody() }), env);
+    const call = ai.calls[0]!;
+    expect(call.model).toBe(MODEL);
+    expect(Object.keys(call.inputs).sort()).toEqual(["messages", "response_format"]);
+    expect(call.inputs.response_format).toEqual({
+      type: "json_schema",
+      json_schema: { name: "case_request", schema: CASE_REQUEST_SCHEMA, strict: true },
+    });
+    for (const key of ["max_tokens", "max_completion_tokens", "reasoning_effort", "reasoning", "tools", "tool_choice"]) {
+      expect(call.inputs).not.toHaveProperty(key);
+    }
+  });
+
+  it("sends the fixed part first, then the context, then the request", async () => {
+    const { env, ai } = makeEnv([changeReply(CASE_REPLY)]);
+    await worker.fetch(post(DEV, { raw: caseBody() }), env);
+    expect(ai.calls[0]!.inputs.messages).toEqual([
+      { role: "system", content: caseRequestFixedPart() },
+      { role: "user", content: `The context:\n${JSON.stringify(CASE_CONTEXT)}\n\nThe request:\n${CASE_REQUEST}` },
+    ]);
+  });
+
+  it("sends the model only the request text, today, the open scheme id, and the open case id", async () => {
+    const { env, ai } = makeEnv([changeReply(CASE_REPLY)]);
+    await worker.fetch(post(DEV, { raw: caseBody() }), env);
+    const user = (ai.calls[0]!.inputs.messages as { role: string; content: string }[])[1]!.content;
+    const sent = JSON.parse(user.slice(user.indexOf("{"), user.indexOf("\n\nThe request:"))) as Record<string, unknown>;
+    expect(sent).toEqual(CASE_CONTEXT);
+  });
+
+  it("works in local dev mode", async () => {
+    const { env } = makeEnv([changeReply(CASE_REPLY)]);
+    const response = await worker.fetch(post(LOCAL, { origin: VITE, raw: caseBody() }), env);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ request: CASE_REPLY });
+  });
+
+  it.each([
+    ["an unknown kind", { kind: "quote-case", caseId: 913377 }],
+    ["an extra field", { ...CASE_REPLY, note: "Also email the broker" }],
+    ["a missing field", { kind: "open-case" }],
+    ["the picker text as a status", { kind: "propose-status", status: "Pending (Invited)" }],
+    ["a read-only status as a target", { kind: "propose-status", status: "Imminent" }],
+    ["a case id that is text", { kind: "open-case", caseId: "913377" }],
+    ["a date that does not exist", { kind: "list-scheme-cases", from: "2026-02-30" }],
+  ])("gives a blocking issue in plain words and no request for a reply with %s", async (_name, value) => {
+    const { env } = makeEnv([changeReply(value)]);
+    const response = await worker.fetch(post(DEV, { raw: caseBody() }), env);
+    expect(response.status).toBe(200);
+    const reply = (await response.json()) as { request: unknown; model: string; durationMs: number; issues: Record<string, unknown>[] };
+    expect(reply.request).toBeNull();
+    expect(reply.model).toBe(MODEL);
+    expect(reply.durationMs).toEqual(expect.any(Number));
+    expect(reply.issues).toEqual([{ id: "act:unreadable-case-request", title: expect.any(String), reason: expect.any(String), blocking: true }]);
+    // The issue holds fixed text only: no kind, field, or value from the reply.
+    const text = JSON.stringify(reply.issues);
+    for (const part of ["quote-case", "note", "email the broker", "Invited", "Imminent", "913377", "2026-02-30", "$."]) expect(text).not.toContain(part);
+  });
+
+  it("gives 502 bad-reply for a reply that is not a JSON object", async () => {
+    const { env } = makeEnv([{ reply: choicesReply("I would put the case on cover.") }]);
+    const response = await worker.fetch(post(DEV, { raw: caseBody() }), env);
+    expect(response.status).toBe(502);
+    expect(await response.json()).toEqual({ error: "bad-reply", message: expect.any(String) });
+  });
+
+  it.each([
+    [platformError(429), 429, "rate-limited"],
+    [platformError(502), 502, "unavailable"],
+    [new Error("boom"), 502, "failed"],
+  ] as const)("maps a model error to its status and kind", async (error, status, kind) => {
+    const { env } = makeEnv([{ error }]);
+    const response = await worker.fetch(post(DEV, { raw: caseBody() }), env);
+    expect(response.status).toBe(status);
+    expect(await response.json()).toEqual({ error: kind, message: expect.any(String) });
+  });
+
+  it("gives 502 no-binding when env.AI is absent", async () => {
+    const { env } = makeEnv([], false);
+    const response = await worker.fetch(post(DEV, { raw: caseBody() }), env);
+    expect(response.status).toBe(502);
+    expect(await response.json()).toMatchObject({ error: "no-binding" });
+  });
+
+  it.each([
+    ...caseDataBodies(caseBody, CASE_CONTEXT),
+    ["no context", JSON.stringify({ task: "case-request", request: CASE_REQUEST })],
+    ["a context that is not an object", caseBody({ context: "case 912345" })],
+    ["a context with no today", caseBody({ context: { schemeId: 9901, caseId: null } })],
+  ])("gives 400 for %s, and calls no model", async (_name, raw) => {
+    const { env, ai } = makeEnv();
+    const response = await worker.fetch(post(DEV, { raw }), env);
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({ error: "bad_request", message: expect.any(String) });
+    expect(ai.calls).toEqual([]);
+  });
+});
+
+// The case-status task: Clef picks one of the 10 target statuses from the request text alone.
+// Spec: docs/specs/doing/slice-4-case-status.md, "Decisions for this slice", E6 status choice.
+
+const STATUS_REQUEST = "set it back to user saved";
+
+function statusBody(overrides: Record<string, unknown> = {}): string {
+  return JSON.stringify({ task: "case-status", request: STATUS_REQUEST, ...overrides });
+}
+
+// Clef probabilities over the 10 answer ids, with most weight on one label.
+function statusProbabilities(top: TargetStatus, weight = 0.82): Record<string, number> {
+  const rest = (1 - weight) / (TARGET_STATUSES.length - 1);
+  return Object.fromEntries(TARGET_STATUSES.map((label) => [CASE_STATUS_ANSWER_IDS[label], label === top ? weight : rest]));
+}
+
+describe("POST /apps/assist/api/act, task case-status", () => {
+  it("returns the label of Clef's choice, the confidence, the probability of each label, the model id, and the duration", async () => {
+    const { env, ai } = makeEnv([{ reply: clefChoiceReply(statusProbabilities("User Saved")) }]);
+    const response = await worker.fetch(post(DEV, { raw: statusBody() }), env);
+    expect(response.status).toBe(200);
+    expect(response.headers.get("Cache-Control")).toBe("private, no-store");
+    const reply = (await response.json()) as Record<string, unknown>;
+    expect(reply).toEqual({
+      status: "User Saved",
+      confidence: 0.82,
+      probabilities: expect.any(Object),
+      model: CLEF,
+      durationMs: expect.any(Number),
+    });
+    const probabilities = reply.probabilities as Record<string, number>;
+    expect(Object.keys(probabilities)).toEqual([...TARGET_STATUSES]);
+    expect(probabilities["User Saved"]).toBe(0.82);
+    expect(ai.calls).toHaveLength(1);
+  });
+
+  it("gives the label with spaces and never the picker text", async () => {
+    const { env } = makeEnv([{ reply: clefChoiceReply(statusProbabilities("Pending")) }]);
+    const reply = (await (await worker.fetch(post(DEV, { raw: statusBody({ request: "set the open case to invited" }) }), env)).json()) as { status: string };
+    expect(reply.status).toBe("Pending");
+  });
+
+  it("sends Clef the request text as the state and the 10 answer ids, with no output cap and no reasoning setting", async () => {
+    const { env, ai } = makeEnv([{ reply: clefChoiceReply(statusProbabilities("User Saved")) }]);
+    await worker.fetch(post(DEV, { raw: statusBody() }), env);
+    const call = ai.calls[0]!;
+    expect(call.model).toBe(CLEF);
+    expect(Object.keys(call.inputs).sort()).toEqual(["model", "questions", "state"]);
+    expect(call.inputs.state).toBe(STATUS_REQUEST);
+    const questions = call.inputs.questions as Record<string, { criteria: Record<string, unknown> }>;
+    expect(Object.keys(questions.answer!.criteria)).toEqual(Object.values(CASE_STATUS_ANSWER_IDS));
+  });
+
+  it("works in local dev mode", async () => {
+    const { env } = makeEnv([{ reply: clefChoiceReply(statusProbabilities("NTU")) }]);
+    const response = await worker.fetch(post(LOCAL, { origin: VITE, raw: statusBody() }), env);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ status: "NTU" });
+  });
+
+  it.each([
+    ["a choice that is not an answer id", clefChoiceReply(statusProbabilities("NTU"), { choice: "On Cover" })],
+    ["a label with a space as a key", clefChoiceReply({ ...statusProbabilities("NTU"), "On Cover": 0 })],
+    ["a missing answer", { model: "clef", answers: {}, usage: { input_tokens: 10, output_tokens: 0 } }],
+    ["text", choicesReply("User Saved")],
+  ])("gives 502 bad-reply for a Clef reply with %s", async (_name, reply) => {
+    const { env } = makeEnv([{ reply }]);
+    const response = await worker.fetch(post(DEV, { raw: statusBody() }), env);
+    expect(response.status).toBe(502);
+    expect(await response.json()).toEqual({ error: "bad-reply", message: expect.any(String) });
+  });
+
+  it.each([
+    [platformError(429), 429, "rate-limited"],
+    [platformError(504), 502, "unavailable"],
+    [new Error("boom"), 502, "failed"],
+  ] as const)("maps a model error to its status and kind", async (error, status, kind) => {
+    const { env } = makeEnv([{ error }]);
+    const response = await worker.fetch(post(DEV, { raw: statusBody() }), env);
+    expect(response.status).toBe(status);
+    expect(await response.json()).toEqual({ error: kind, message: expect.any(String) });
+  });
+
+  it("gives 502 no-binding when env.AI is absent", async () => {
+    const { env } = makeEnv([], false);
+    const response = await worker.fetch(post(DEV, { raw: statusBody() }), env);
+    expect(response.status).toBe(502);
+    expect(await response.json()).toMatchObject({ error: "no-binding" });
+  });
+
+  // too-large and bad-request come from code before the call. They are Assist faults, not platform faults.
+  it("gives 413 too-large and calls no model when the state may not fit the Clef window", async () => {
+    // Each control character is 6 bytes of JSON text, so 20,000 of them pass the request limit and not the window.
+    const { env, ai } = makeEnv([]);
+    const response = await worker.fetch(post(DEV, { raw: statusBody({ request: `a${"\u0001".repeat(19_999)}` }) }), env);
+    expect(response.status).toBe(413);
+    expect(await response.json()).toEqual({ error: "too-large", message: expect.any(String) });
+    expect(ai.calls).toEqual([]);
+  });
+
+  it("gives 500 bad-request when the decider refuses the request that Assist built", async () => {
+    const { env } = makeEnv([]);
+    const decider: Decider = { decide: async () => { throw new ModelError("bad-request"); } };
+    const result = await act(post(LOCAL, { origin: VITE, raw: statusBody() }), env, "local", workersAiModel(env), decider);
+    expect(result).toEqual({ status: 500, body: { error: "bad-request", message: expect.any(String) } });
+  });
+
+  it.each([
+    ...caseDataBodies(statusBody, undefined),
+    ["a context", statusBody({ context: CASE_CONTEXT })],
+    ["a model", statusBody({ model: "@cf/cloudflare/clef-flash" })],
+  ])("gives 400 for %s, and calls no model", async (_name, raw) => {
+    const { env, ai } = makeEnv();
+    const response = await worker.fetch(post(DEV, { raw }), env);
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({ error: "bad_request", message: expect.any(String) });
+    expect(ai.calls).toEqual([]);
+  });
+
+  it.each([
+    ["case-request", () => caseBody()],
+    ["case-status", () => statusBody()],
+  ])("gives 401 for task %s with no ss_access cookie, and calls no model", async (_task, build) => {
+    const { env, ai } = makeEnv([{ reply: clefChoiceReply(statusProbabilities("NTU")) }]);
+    const response = await worker.fetch(post(DEV, { cookie: null, raw: build() }), env);
+    expect(response.status).toBe(401);
+    expect(ai.calls).toEqual([]);
+  });
+
+  it("refuses an unknown task and names the case tasks", async () => {
+    const { env, ai } = makeEnv();
+    const response = await worker.fetch(post(DEV, { raw: JSON.stringify({ task: "case-quote", request: "x" }) }), env);
+    expect(response.status).toBe(400);
+    expect(((await response.json()) as { message: string }).message).toMatch(/case-request/);
+    expect(ai.calls).toEqual([]);
+  });
+});
+
+describe("act logging, tasks case-request and case-status", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it("writes no field of the context, no request text, and no model text to the console", async () => {
+    const methods = ["log", "info", "warn", "error", "debug", "trace"] as const;
+    const spies = methods.map((method) => vi.spyOn(console, method).mockImplementation(() => {}));
+    const markers = {
+      request: "Unique case request for Calloway 3001",
+      today: "2031-07-19",
+      model: "Unique model text 3002",
+    };
+    const schemeId = 7_654_321;
+    const caseId = 8_765_432;
+    const context = { today: markers.today, schemeId, caseId };
+    const caseRaw = JSON.stringify({ task: "case-request", request: markers.request, context });
+    const statusRaw = JSON.stringify({ task: "case-status", request: markers.request });
+    const caseSteps: FakeAiStep[] = [
+      changeReply({ kind: "open-case", caseId }),
+      changeReply({ kind: "none", reason: markers.model }),
+      changeReply({ kind: "search-clients", text: markers.model, note: markers.model }),
+      { reply: choicesReply(markers.model) },
+      { error: platformError(502, markers.model) },
+      { error: platformError(429, markers.model) },
+    ];
+    const statusSteps: FakeAiStep[] = [
+      { reply: clefChoiceReply(statusProbabilities("On Cover")) },
+      { reply: { model: markers.model, answers: { answer: { choice: markers.model } } } },
+      { error: platformError(504, markers.model) },
+      { error: new Error(markers.model) },
+    ];
+    const { env } = makeEnv([...caseSteps, ...statusSteps]);
+    for (let i = 0; i < caseSteps.length; i += 1) await worker.fetch(post(DEV, { raw: caseRaw }), env);
+    for (let i = 0; i < statusSteps.length; i += 1) await worker.fetch(post(DEV, { raw: statusRaw }), env);
+    // Bodies that the boundary refuses, and a state that does not fit.
+    await worker.fetch(post(DEV, { raw: JSON.stringify({ task: "case-request", request: markers.request, context: { ...context, clientName: markers.model } }) }), env);
+    await worker.fetch(post(DEV, { raw: JSON.stringify({ task: "case-status", request: markers.request, answers: [markers.model] }) }), env);
+    await worker.fetch(post(DEV, { raw: JSON.stringify({ task: "case-status", request: `${markers.request}${"\u0001".repeat(19_000)}` }) }), env);
+
+    expect(spies.some((spy) => spy.mock.calls.length > 0)).toBe(true);
+    for (const spy of spies) {
+      for (const call of spy.mock.calls) {
+        const text = call.map((arg) => (arg instanceof Error ? `${arg.message} ${arg.stack}` : JSON.stringify(arg) ?? String(arg))).join(" ");
+        for (const value of [...Object.values(markers), "Calloway", String(schemeId), String(caseId)]) expect(text).not.toContain(value);
       }
     }
   });

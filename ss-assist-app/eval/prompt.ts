@@ -23,6 +23,11 @@ import type { ChatMessage } from "../src/worker/model";
 import { ONE_CHANGE_OUTPUT_NAME, oneChangeFixedPart, oneChangeMessages } from "../src/worker/prompts/one-change";
 import type { RulesRequestContext } from "../src/domain/rules/request-context";
 import { RULES_REQUEST_OUTPUT_NAME, rulesRequestFixedPart, rulesRequestMessages } from "../src/worker/prompts/rules-request";
+import type { CaseRequestModelContext } from "../src/domain/case/case-request-context";
+import type { DecisionRequest } from "../src/worker/decision";
+import { CASE_REQUEST_OUTPUT_NAME, caseRequestFixedPart, caseRequestMessages } from "../src/worker/prompts/case-request";
+import { caseStatusDecision } from "../src/worker/prompts/case-status";
+import type { E6Case, E6Context } from "./e6/score";
 
 // The name of the tool for the tools method, and of the schema for the response_format method.
 export const E1_OUTPUT_NAME = ONE_CHANGE_OUTPUT_NAME;
@@ -71,6 +76,42 @@ export function e5Messages(context: RulesRequestContext, request: string): ChatM
 // The SHA-256, as hex, of the fixed part (which holds the schema) and the worker context.
 export async function e5PromptHash(context: RulesRequestContext): Promise<string> {
   const bytes = new TextEncoder().encode(`${e5FixedPart()}\n${JSON.stringify(context)}`);
+  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+// The E6 prompt: the messages for one case, and the Clef decision for one case.
+// The messages come from src/worker/prompts/case-request.ts with the model part of the case context (today, schemeId,
+// caseId), as the case-request act task builds them. environment and canWrite never go to the model. Only the scorer's
+// check uses them. The Clef decision comes from src/worker/prompts/case-status.ts, as the case-status act task builds it.
+
+// The name of the tool for the tools method, and of the schema for the response_format method.
+export const E6_OUTPUT_NAME = CASE_REQUEST_OUTPUT_NAME;
+
+// The fixed part of the E6 prompt: the system message.
+export const e6FixedPart = caseRequestFixedPart;
+
+// The context that the model sees, from the fixture context of a case.
+export function e6ModelContext(context: E6Context): CaseRequestModelContext {
+  return { today: context.today, schemeId: context.schemeId, caseId: context.caseId };
+}
+
+// The GLM 5.3 messages for one case.
+export function e6Messages(c: Pick<E6Case, "request" | "context">): ChatMessage[] {
+  return caseRequestMessages(e6ModelContext(c.context), c.request);
+}
+
+// The Clef decision for one case. The state is the request text alone.
+export function e6StatusDecision(c: Pick<E6Case, "request">): DecisionRequest {
+  return caseStatusDecision(c.request);
+}
+
+// The SHA-256, as hex, of the GLM fixed part (which holds the schema) and the fixed part of the Clef decision (the
+// instructions and the answers). The context of each case is in cases.json. One hash covers both models, so that the
+// GLM lines and the Clef lines of one run share one results file.
+export async function e6PromptHash(): Promise<string> {
+  const { instructions, answers } = caseStatusDecision("");
+  const bytes = new TextEncoder().encode(`${e6FixedPart()}\n${JSON.stringify({ instructions, answers })}`);
   const digest = await crypto.subtle.digest("SHA-256", bytes);
   return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
 }

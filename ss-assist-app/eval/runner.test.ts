@@ -4,7 +4,7 @@ import { lookupIds, type DataLookup } from "../src/domain/change/lookups";
 import { buildNameIndex } from "../src/domain/question-set/names";
 import { parseQuestionSet } from "../src/domain/question-set/parse";
 import type { QuestionSet } from "../src/domain/question-set/types";
-import { FakeAi, choicesReply, platformError, toolCallsReply, withUsage, type FakeAiStep } from "../test/fake-ai";
+import { FakeAi, choicesReply, clefChoiceReply, platformError, toolCallsReply, withUsage, type FakeAiStep } from "../test/fake-ai";
 import casesJson from "./e1/cases.json";
 import accountInsurersJson from "./e1/account-insurers.json";
 import insurersJson from "./e1/insurers.json";
@@ -13,6 +13,7 @@ import setJson from "./e1/question-set.json";
 import { expectedReply, type E1Case } from "./e1/score";
 import { E1_OUTPUT_NAME, e1PromptHash } from "./prompt";
 import {
+  CLEF_CONFIGURATION,
   CONFIGURATIONS,
   DEFAULT_CONFIGURATIONS,
   loadE1,
@@ -22,15 +23,25 @@ import {
   runCommand,
   runE1,
   runE5,
+  runE6,
+  loadE6,
   summarize,
   summarizeE5,
+  summarizeE6,
   type CommandIo,
   type Configuration,
   type E1Line,
   type E1Summary,
   type E5Summary,
+  type E6Summary,
   type RunOptions,
 } from "./runner";
+import e6CasesJson from "./e6/cases.json";
+import type { E6Case } from "./e6/score";
+import { E6_OUTPUT_NAME, e6PromptHash } from "./prompt";
+import { TARGET_STATUSES, type TargetStatus } from "../src/domain/case/statuses";
+import { CLEF } from "../src/worker/decision";
+import { CASE_STATUS_ANSWER_IDS } from "../src/worker/prompts/case-status";
 import e5CasesJson from "./e5/cases.json";
 import e5ContextJson from "./e5/context.json";
 import type { E5Case, E5Context } from "./e5/score";
@@ -572,5 +583,120 @@ describe("runCommand, the eval:e5 command offline", () => {
     expect(written).toEqual({ resultsFile: "/out/e1.jsonl", summaryFile: "/out/summary.json" });
     expect(readLines(files.get("/out/e1.jsonl") ?? "")).toHaveLength(n);
     expect((JSON.parse(files.get("/out/summary.json") ?? "{}") as E1Summary).configurations[0]?.totals?.valid).toEqual({ count: n, of: n, rate: 1 });
+  });
+});
+
+// E6: GLM 5.3 on the whole request, and Clef on the status alone, through the same runner and eval Worker.
+const e6Cases = e6CasesJson as E6Case[];
+const e6StatusCases = e6Cases.filter((c) => c.expected.kind === "propose-status");
+const e6Hash = await e6PromptHash();
+const k = e6Cases.length;
+const s = e6StatusCases.length;
+
+// The fixed correct GLM reply of one case. For a refusal case, the reply is the request that the words mean, so the
+// check refuses it and the refused count is the number of refusal cases.
+function correctE6Steps(configs: readonly Configuration[], list: readonly E6Case[]): FakeAiStep[] {
+  return configs.flatMap((config) =>
+    list.map((c) => {
+      const text = JSON.stringify(c.refused ?? c.expected);
+      const reply = config.method === "tools" ? toolCallsReply([{ name: E6_OUTPUT_NAME, arguments: text }]) : choicesReply(text);
+      return { reply: withUsage(reply, 600, 20) };
+    }),
+  );
+}
+
+// The Clef reply of one status case, with most weight on the label of the expected status, or on another label.
+function clefStep(c: E6Case, label?: TargetStatus): FakeAiStep {
+  if (c.expected.kind !== "propose-status") throw new Error("Not a status case.");
+  const top = label ?? c.expected.status;
+  const rest = 0.2 / (TARGET_STATUSES.length - 1);
+  return { reply: clefChoiceReply(Object.fromEntries(TARGET_STATUSES.map((item) => [CASE_STATUS_ANSWER_IDS[item], item === top ? 0.8 : rest])), { inputTokens: 250 }) };
+}
+
+type E6GlmItem = { configuration: string; totals: { kind: unknown; fields: { overAll: unknown }; model: { kind: unknown; fields: { overAll: unknown } }; refused: unknown; wrongAction: unknown; status: unknown } };
+type E6ClefItem = { configuration: string; models: string[]; totals: { status: unknown } };
+
+describe("parseRunArgs --set e6", () => {
+  it("runs the four default GLM configurations and Clef by default", () => {
+    expect(parseRunArgs(["--set", "e6"]).configurations).toEqual([...DEFAULT_CONFIGURATIONS, CLEF_CONFIGURATION]);
+    expect(CLEF_CONFIGURATION).toEqual({ key: "clef", method: "clef" });
+  });
+
+  it("takes clef in --methods for E6 only", () => {
+    expect(parseRunArgs(["--set", "e6", "--methods", "clef"]).configurations).toEqual([CLEF_CONFIGURATION]);
+    expect(parseRunArgs(["--methods", "json,clef", "--set", "e6"]).configurations).toEqual([configuration("json"), CLEF_CONFIGURATION]);
+    expect(() => parseRunArgs(["--methods", "clef"])).toThrow(/e6/);
+    expect(() => parseRunArgs(["--set", "e5", "--methods", "clef"])).toThrow(/e6/);
+  });
+
+  it("keeps the E1 and E5 defaults with no Clef", () => {
+    expect(parseRunArgs(["--set", "e5"]).configurations).toEqual(DEFAULT_CONFIGURATIONS);
+  });
+});
+
+describe("runCommand, the eval:e6 command offline", () => {
+  it("runs GLM 5.3 on every E6 case and Clef on every status case, and writes e6.jsonl and e6-summary.json", async () => {
+    const steps = [...correctE6Steps(DEFAULT_CONFIGURATIONS, e6Cases), ...e6StatusCases.map((c) => clefStep(c))];
+    const { run, io, files } = commandHarness(steps);
+    const written = await runCommand(parseRunArgs(["--set", "e6"]), "/out", io);
+    expect(written).toEqual({ resultsFile: "/out/e6.jsonl", summaryFile: "/out/e6-summary.json" });
+    expect(run.ai.calls).toHaveLength(k * DEFAULT_CONFIGURATIONS.length + s);
+    expect(run.ai.calls.slice(-s).every((item) => item.model === CLEF)).toBe(true);
+
+    const lines = readLines(files.get("/out/e6.jsonl") ?? "");
+    expect(lines).toHaveLength(k * DEFAULT_CONFIGURATIONS.length + s);
+    expect(lines.every((line) => line.promptHash === e6Hash)).toBe(true);
+    const clefLines = lines.filter((line) => line.configuration === "clef");
+    expect(clefLines.map((line) => line.caseId)).toEqual(e6StatusCases.map((c) => c.id));
+    for (const line of clefLines) expect(line).toMatchObject({ method: "clef", model: CLEF, promptTokens: 250, confidence: 0.8 });
+
+    const summary = JSON.parse(files.get("/out/e6-summary.json") ?? "{}") as E6Summary;
+    expect(summary.cases).toBe(k);
+    expect(summary.statusCases).toBe(s);
+    expect(summary.configurations.map((item) => item.configuration)).toEqual([...DEFAULT_CONFIGURATIONS.map((item) => item.key), "clef"]);
+    const all = { count: k, of: k, rate: 1 };
+    const refusals = e6Cases.filter((c) => c.refused !== undefined).length;
+    for (const item of summary.configurations.slice(0, -1) as unknown as E6GlmItem[]) {
+      // The checked score, the model score before the check, the refused count, and the status-only score.
+      expect(item.totals.kind, item.configuration).toEqual(all);
+      expect(item.totals.fields.overAll, item.configuration).toEqual(all);
+      expect(item.totals.model.kind, item.configuration).toEqual(all);
+      expect(item.totals.model.fields.overAll, item.configuration).toEqual(all);
+      expect(item.totals.refused, item.configuration).toEqual({ count: refusals, of: k, rate: refusals / k });
+      expect(item.totals.wrongAction, item.configuration).toEqual({ count: 0, of: k, rate: 0 });
+      expect(item.totals.status, item.configuration).toEqual({ count: s, of: s, rate: 1 });
+    }
+    const clef = summary.configurations.at(-1) as unknown as E6ClefItem;
+    expect(clef.models).toEqual([CLEF]);
+    expect(clef.totals).toEqual({ status: { count: s, of: s, rate: 1 } });
+  });
+
+  it("scores a wrong Clef label as wrong", async () => {
+    const [one, two] = e6StatusCases;
+    const steps = [clefStep(one!), clefStep(two!, one!.expected.kind === "propose-status" && one!.expected.status === "Draft" ? "NTU" : "Draft")];
+    const lines: E1Line[] = [];
+    const run = harness(steps);
+    lines.push(...(await runE6(run.options({ cases: [one!, two!], configurations: [CLEF_CONFIGURATION], promptHash: e6Hash }))));
+    const summary = summarizeE6(lines, [CLEF_CONFIGURATION], [one!, two!]);
+    expect((summary.configurations[0] as unknown as E6ClefItem).totals).toEqual({ status: { count: 1, of: 2, rate: 0.5 } });
+  });
+
+  it("does not score Clef until each status case has a model result", () => {
+    const summary = summarizeE6([], [CLEF_CONFIGURATION], e6Cases);
+    expect(summary.configurations[0]).toMatchObject({ complete: false, missing: s, totals: null });
+  });
+
+  it("resumes from the lines that e6.jsonl holds, for GLM and for Clef", async () => {
+    const methods = ["--set", "e6", "--methods", "json,clef"];
+    const first = commandHarness([...correctE6Steps([configuration("json")], e6Cases), ...e6StatusCases.map((c) => clefStep(c))]);
+    await runCommand(parseRunArgs(methods), "/out", first.io);
+    const kept = new Map([["/out/e6.jsonl", (first.files.get("/out/e6.jsonl") ?? "").split("\n").slice(0, 10).join("\n") + "\n"]]);
+    const second = commandHarness([...correctE6Steps([configuration("json")], e6Cases.slice(10)), ...e6StatusCases.map((c) => clefStep(c))], kept);
+    await runCommand(parseRunArgs(methods), "/out", second.io);
+    expect(second.run.ai.calls).toHaveLength(k - 10 + s);
+  });
+
+  it("loads the E6 cases", () => {
+    expect(loadE6().cases).toEqual(e6Cases);
   });
 });

@@ -5,7 +5,7 @@ import { shortlistLookups, type DataLookup } from "../src/domain/change/lookups"
 import { CHANGES_SCHEMA } from "../src/domain/change/one-change-schema";
 import { parseQuestionSet } from "../src/domain/question-set/parse";
 import type { QuestionSet } from "../src/domain/question-set/types";
-import { FakeAi, choicesReply, platformError, toolCallsReply, withUsage, type FakeAiStep } from "../test/fake-ai";
+import { FakeAi, choicesReply, clefChoiceReply, platformError, toolCallsReply, withUsage, type FakeAiStep } from "../test/fake-ai";
 import casesJson from "./e1/cases.json";
 import accountInsurersJson from "./e1/account-insurers.json";
 import insurersJson from "./e1/insurers.json";
@@ -21,6 +21,19 @@ import { E5_OUTPUT_NAME, e5PromptHash } from "./prompt";
 import type { RulesRequestContext } from "../src/domain/rules/request-context";
 import { VIEW_REQUEST_SCHEMA } from "../src/domain/rules/view-request-schema";
 import { rulesRequestMessages } from "../src/worker/prompts/rules-request";
+import { CASE_REQUEST_SCHEMA } from "../src/domain/case/case-request-schema";
+import { TARGET_STATUSES, type TargetStatus } from "../src/domain/case/statuses";
+import { CLEF, decisionInputs, type DecisionRequest } from "../src/worker/decision";
+import { CASE_STATUS_ANSWER_IDS } from "../src/worker/prompts/case-status";
+import e6CasesJson from "./e6/cases.json";
+import type { E6Case } from "./e6/score";
+import { E6_OUTPUT_NAME, e6Messages, e6PromptHash, e6StatusDecision } from "./prompt";
+
+function decisionInputsOf(request: DecisionRequest): Record<string, unknown> {
+  const built = decisionInputs(request);
+  if (!("inputs" in built)) throw new Error("The decision is refused.");
+  return built.inputs;
+}
 
 const MODEL = "@cf/zai-org/glm-5.3";
 const insurers: InsurerList = { status: "loaded", list: insurersJson as SchemeInsurer[] };
@@ -193,6 +206,83 @@ describe("eval worker, POST /e5", () => {
   it("refuses an E5 case id on /e1", async () => {
     const { env, ai } = makeEnv([]);
     expect((await call(env, post({ caseId: e5First.id, method: "json" }))).status).toBe(400);
+    expect(ai.calls).toHaveLength(0);
+  });
+});
+
+describe("eval worker, POST /e6", () => {
+  const e6Cases = e6CasesJson as E6Case[];
+  const statusCase = e6Cases.find((c) => c.expected.kind === "propose-status")!;
+  const listCase = e6Cases.find((c) => c.expected.kind === "list-scheme-cases")!;
+
+  function statusReply(top: TargetStatus): FakeAiStep {
+    const rest = 0.1 / (TARGET_STATUSES.length - 1);
+    const probabilities = Object.fromEntries(TARGET_STATUSES.map((label) => [CASE_STATUS_ANSWER_IDS[label], label === top ? 0.9 : rest]));
+    return { reply: clefChoiceReply(probabilities, { inputTokens: 300 }) };
+  }
+
+  it("calls GLM 5.3 with the case-request prompt of the case context and returns the record of the call", async () => {
+    const reply = withUsage(choicesReply(JSON.stringify(listCase.expected)), 800, 30);
+    const { env, ai } = makeEnv([{ reply }]);
+    const { status, body } = await call(env, post({ caseId: listCase.id, method: "response_format", strict: true }, "/e6"));
+    expect(status).toBe(200);
+    expect(body).toMatchObject({ caseId: listCase.id, method: "response_format", strict: true, model: MODEL, promptTokens: 800, completionTokens: 30, value: listCase.expected });
+    expect(body.promptHash).toBe(await e6PromptHash());
+
+    const inputs = ai.calls[0]?.inputs ?? {};
+    expect(ai.calls[0]?.model).toBe(MODEL);
+    expect(inputs.response_format).toEqual({ type: "json_schema", json_schema: { name: E6_OUTPUT_NAME, schema: CASE_REQUEST_SCHEMA, strict: true } });
+    expect(inputs.messages).toEqual(e6Messages(listCase));
+    for (const key of ["max_tokens", "max_completion_tokens", "reasoning_effort"]) expect(inputs).not.toHaveProperty(key);
+  });
+
+  it("sends the tools method with the CaseRequest schema", async () => {
+    const { env, ai } = makeEnv([{ reply: toolCallsReply([{ name: E6_OUTPUT_NAME, arguments: JSON.stringify(listCase.expected) }]) }]);
+    const { status, body } = await call(env, post({ caseId: listCase.id, method: "tools", strict: false }, "/e6"));
+    expect(status).toBe(200);
+    expect(body.value).toEqual(listCase.expected);
+    expect(ai.calls[0]?.inputs.tools).toEqual([{ type: "function", function: { name: E6_OUTPUT_NAME, parameters: CASE_REQUEST_SCHEMA, strict: false } }]);
+  });
+
+  it("calls Clef for the clef method and returns the label of its choice, not the answer id", async () => {
+    const { env, ai } = makeEnv([statusReply("On Cover")]);
+    const { status, body } = await call(env, post({ caseId: statusCase.id, method: "clef" }, "/e6"));
+    expect(status).toBe(200);
+    expect(body).toMatchObject({ caseId: statusCase.id, method: "clef", strict: null, model: CLEF, promptTokens: 300, value: "On Cover", confidence: 0.9 });
+    expect(body.promptHash).toBe(await e6PromptHash());
+    expect(ai.calls[0]?.model).toBe(CLEF);
+    expect(ai.calls[0]?.inputs).toEqual(decisionInputsOf(e6StatusDecision(statusCase)));
+  });
+
+  it("answers 502 with the error kind for a Clef reply that it cannot read, and holds no model text", async () => {
+    const { env } = makeEnv([{ reply: { model: "clef", answers: { answer: { choice: "Secret text" } } } }]);
+    const { status, body } = await call(env, post({ caseId: statusCase.id, method: "clef" }, "/e6"));
+    expect(status).toBe(502);
+    expect(body).toMatchObject({ caseId: statusCase.id, method: "clef", model: CLEF, error: "bad-reply" });
+    expect(JSON.stringify(body)).not.toContain("Secret text");
+  });
+
+  it("answers 429 for a rate-limited Clef call", async () => {
+    const { env } = makeEnv([{ error: platformError(429) }]);
+    const { status, body } = await call(env, post({ caseId: statusCase.id, method: "clef" }, "/e6"));
+    expect(status).toBe(429);
+    expect(body).toMatchObject({ error: "rate-limited" });
+  });
+
+  it.each([
+    ["an E5 case id", { caseId: "e5-search-01", method: "json" }],
+    ["clef with strict", { caseId: "e6-status-01", method: "clef", strict: true }],
+    ["an extra key", { caseId: "e6-status-01", method: "json", context: {} }],
+  ])("answers 400 for %s and calls no model", async (_name, body) => {
+    const { env, ai } = makeEnv([]);
+    expect((await call(env, post(body, "/e6"))).status).toBe(400);
+    expect(ai.calls).toHaveLength(0);
+  });
+
+  it("refuses the clef method on /e1 and /e5", async () => {
+    const { env, ai } = makeEnv([]);
+    expect((await call(env, post({ caseId: first.id, method: "clef" }))).status).toBe(400);
+    expect((await call(env, post({ caseId: "e5-search-01", method: "clef" }, "/e5"))).status).toBe(400);
     expect(ai.calls).toHaveLength(0);
   });
 });

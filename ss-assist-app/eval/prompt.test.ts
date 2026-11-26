@@ -15,6 +15,11 @@ import { e1Messages, e1PromptHash, e5FixedPart, e5Messages, e5PromptHash, fixedP
 import e5ContextJson from "./e5/context.json";
 import type { RulesRequestContext } from "../src/domain/rules/request-context";
 import { rulesRequestFixedPart, rulesRequestMessages } from "../src/worker/prompts/rules-request";
+import { caseRequestFixedPart, caseRequestMessages } from "../src/worker/prompts/case-request";
+import { caseStatusDecision } from "../src/worker/prompts/case-status";
+import e6CasesJson from "./e6/cases.json";
+import type { E6Case } from "./e6/score";
+import { e6FixedPart, e6Messages, e6PromptHash, e6StatusDecision } from "./prompt";
 
 function e1Set(): QuestionSet {
   const parsed = parseQuestionSet(setJson);
@@ -207,5 +212,45 @@ describe("e5PromptHash", () => {
   it("changes when the context changes", async () => {
     const context = e5ContextJson.worker as RulesRequestContext;
     expect(await e5PromptHash({ ...context, statuses: context.statuses.slice(1) })).not.toBe(await e5PromptHash(context));
+  });
+});
+
+// E6: the case-request prompt for GLM 5.3, and the case-status decision for Clef.
+describe("e6Messages sends the production prompt", () => {
+  const e6Cases = e6CasesJson as E6Case[];
+
+  it("gives the messages of the case-request act task for the model part of the case context", () => {
+    for (const c of e6Cases) {
+      const { today, schemeId, caseId } = c.context;
+      expect(e6Messages(c), c.id).toEqual(caseRequestMessages({ today, schemeId, caseId }, c.request));
+    }
+    expect(e6FixedPart()).toBe(caseRequestFixedPart());
+  });
+
+  it("sends no browser field of the case context: no environment and no canWrite", () => {
+    for (const c of e6Cases) {
+      const user = e6Messages(c)[1]?.content ?? "";
+      for (const key of ["environment", "canWrite"]) expect(user, c.id).not.toContain(key);
+    }
+  });
+
+  it("gives Clef the decision of the case-status act task for the request", () => {
+    const c = e6Cases.find((item) => item.expected.kind === "propose-status")!;
+    expect(e6StatusDecision(c)).toEqual(caseStatusDecision(c.request));
+  });
+});
+
+describe("e6PromptHash", () => {
+  it("is the SHA-256 of the fixed part and the fixed part of the Clef decision, as hex", async () => {
+    const { instructions, answers } = caseStatusDecision("");
+    const hash = await e6PromptHash();
+    expect(hash).toMatch(/^[0-9a-f]{64}$/);
+    expect(hash).toBe(await sha256(`${e6FixedPart()}\n${JSON.stringify({ instructions, answers })}`));
+  });
+
+  it("is the fixed hash of the prompts that the case-request and case-status act tasks send, so that a change is never silent", async () => {
+    // A change to the fixed part, the CaseRequest schema, or the Clef instructions and answers changes this hash.
+    // E6 must then run again.
+    expect(await e6PromptHash()).toBe("9ae2720eb549f673d595e62ef7ee252feaa3d873e3cec7373ad7fdcdb324fdc0");
   });
 });
