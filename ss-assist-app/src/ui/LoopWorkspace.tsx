@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { FetchLike } from "../client/auth";
 import type { Session } from "../client/session";
+import type { SchemeChoice } from "./FindScheme";
 import { Composer } from "./Composer";
 import { ContextPart } from "./ContextPart";
 import { Conversation } from "./Conversation";
@@ -34,6 +35,24 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onProposalCount,
   const scheme = useOpenScheme({ session, fetch, onSessionEnded, loop });
   const rules = useRules({ session, fetch, onSessionEnded, loop });
   const { environment, readOnly } = session.identity;
+  // The find panel of the subject bar. The "Update rules" starting point opens it with the purpose "rules":
+  // the pick then opens the scheme as usual and shows its rules view. "Open or find" opens it with the purpose "open".
+  const [finding, setFinding] = useState(false);
+  const findPurpose = useRef<"open" | "rules">("open");
+  function onFinding(open: boolean) {
+    if (open) findPurpose.current = "open";
+    setFinding(open);
+  }
+  function findForRules() {
+    findPurpose.current = "rules";
+    setFinding(true);
+  }
+  async function openChoice(choice: SchemeChoice) {
+    const purpose = findPurpose.current;
+    findPurpose.current = "open";
+    const opened = await scheme.open(choice);
+    if (purpose === "rules" && opened) await rules.open(opened);
+  }
   const { view } = loop;
 
   const replies = loop.messages.filter((message) => message.speaker === "assist");
@@ -70,7 +89,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onProposalCount,
   });
 
   let context = <NothingRead />;
-  let proposal = <EmptyProposal />;
+  let proposal = <EmptyProposal onRules={findForRules} />;
   if (view.kind === "running") {
     proposal = <LoopProgress stage={view.stage} title={view.title} />;
   } else if (view.kind === "failed") {
@@ -99,9 +118,11 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onProposalCount,
         fetch={fetch}
         subject={scheme.subject}
         subjectFailed={scheme.status === "failed"}
-        onOpen={(choice) => void scheme.open(choice)}
+        onOpen={(choice) => void openChoice(choice)}
         onVersion={scheme.changeVersion}
         onSessionEnded={onSessionEnded}
+        finding={finding}
+        onFinding={onFinding}
       />
       <Workspace
         width={width}

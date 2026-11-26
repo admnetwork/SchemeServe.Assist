@@ -12,7 +12,7 @@ import { summarizeQuestionSet } from "../domain/question-set/summary";
 import type { QuestionSet } from "../domain/question-set/types";
 import type { SchemeChoice } from "./FindScheme";
 import { failureReason } from "./text";
-import { fieldNames, loopIssue, type Loop, type OtherProposal } from "./useLoop";
+import { fieldNames, loopIssue, type Loop, type OpenSchemeRef, type OtherProposal } from "./useLoop";
 
 // The loop for "open a scheme". Load reads the scheme and the chosen version of the question set.
 // Act parses the set and runs the checks in the browser, with code. Apply has no steps.
@@ -244,7 +244,8 @@ export function useOpenScheme({ session, fetch, onSessionEnded, loop }: OpenSche
   }, []);
 
   const open = useCallback(
-    async (choice: SchemeChoice) => {
+    // It gives the open scheme when the open added its proposal, else undefined.
+    async (choice: SchemeChoice): Promise<OpenSchemeRef | undefined> => {
       const request = ++latest.current;
       setSubject(choice);
       setStatus("opening");
@@ -260,18 +261,26 @@ export function useOpenScheme({ session, fetch, onSessionEnded, loop }: OpenSche
         outcome = error instanceof StaleSessionError ? { kind: "dropped" } : { kind: "failed", issue: loopIssue("Load", TEXT.unexpected), sources: [] };
       }
 
-      if (!mounted.current) return;
+      if (!mounted.current) return undefined;
       // A session that ended has no current identity, so check the end before the identity.
-      if (outcome.kind === "session-ended") return endedRef.current();
-      if (outcome.kind === "dropped" || !current()) return;
+      if (outcome.kind === "session-ended") {
+        endedRef.current();
+        return undefined;
+      }
+      if (outcome.kind === "dropped" || !current()) return undefined;
       if (outcome.kind === "failed") {
         setStatus("failed");
-        return stop("Load", outcome.issue, outcome.sources);
+        stop("Load", outcome.issue, outcome.sources);
+        return undefined;
       }
-      if (add(outcome.opened)) return setStatus("opened");
+      if (add(outcome.opened)) {
+        setStatus("opened");
+        return outcome.opened.scheme;
+      }
       // The session list refused the id. Stop with a blocking issue, so the view does not stay on "Opening".
       setStatus("failed");
       stop("Act", loopIssue("Act", TEXT.repeatedId), outcome.opened.sources);
+      return undefined;
     },
     [api, session, begin, stop, add],
   );
