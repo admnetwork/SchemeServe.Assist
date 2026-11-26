@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { contextLookups } from "../src/domain/change/context";
 import { shortlistLookups, type DataLookup } from "../src/domain/change/lookups";
-import { ONE_CHANGE_SCHEMA } from "../src/domain/change/one-change-schema";
+import { CHANGES_SCHEMA } from "../src/domain/change/one-change-schema";
 import { parseQuestionSet } from "../src/domain/question-set/parse";
 import type { QuestionSet } from "../src/domain/question-set/types";
 import { FakeAi, choicesReply, platformError, toolCallsReply, withUsage, type FakeAiStep } from "../test/fake-ai";
@@ -51,7 +51,7 @@ describe("eval worker, POST /e1", () => {
 
     const inputs = ai.calls[0]?.inputs ?? {};
     expect(ai.calls[0]?.model).toBe(MODEL);
-    expect(inputs.tools).toEqual([{ type: "function", function: { name: E1_OUTPUT_NAME, parameters: ONE_CHANGE_SCHEMA, strict: true } }]);
+    expect(inputs.tools).toEqual([{ type: "function", function: { name: E1_OUTPUT_NAME, parameters: CHANGES_SCHEMA, strict: true } }]);
     expect(inputs.tool_choice).toBe("required");
     const messages = inputs.messages as { role: string; content: string }[];
     expect(messages[0]?.role).toBe("system");
@@ -77,7 +77,7 @@ describe("eval worker, POST /e1", () => {
     expect(status).toBe(200);
     expect(body).toMatchObject({ method: "response_format", strict: null, value: first.expected });
     expect(body).not.toHaveProperty("promptTokens");
-    expect(ai.calls[0]?.inputs.response_format).toEqual({ type: "json_schema", json_schema: { name: E1_OUTPUT_NAME, schema: ONE_CHANGE_SCHEMA } });
+    expect(ai.calls[0]?.inputs.response_format).toEqual({ type: "json_schema", json_schema: { name: E1_OUTPUT_NAME, schema: CHANGES_SCHEMA } });
   });
 
   it("sends only the messages for the json method", async () => {

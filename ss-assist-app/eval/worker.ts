@@ -9,7 +9,7 @@
 import type { DataLookup } from "../src/domain/change/lookups";
 import { parseQuestionSet } from "../src/domain/question-set/parse";
 import type { QuestionSet } from "../src/domain/question-set/types";
-import { ONE_CHANGE_SCHEMA } from "../src/domain/change/one-change-schema";
+import { CHANGES_SCHEMA } from "../src/domain/change/one-change-schema";
 import { ModelError, workersAiModel, type ModelEnv, type ModelErrorKind, type ModelOutput } from "../src/worker/model";
 import casesJson from "./e1/cases.json";
 import lookupsJson from "./e1/lookups.json";
@@ -77,7 +77,7 @@ function readBody(body: unknown): CallRequest | string {
 
 function outputOf(method: E1Method, strict: boolean | null): ModelOutput {
   if (method === "json") return { method };
-  return { method, name: E1_OUTPUT_NAME, schema: ONE_CHANGE_SCHEMA, ...(strict === null ? {} : { strict }) };
+  return { method, name: E1_OUTPUT_NAME, schema: CHANGES_SCHEMA, ...(strict === null ? {} : { strict }) };
 }
 
 async function callModel(env: EvalEnv, { c, method, strict }: CallRequest): Promise<Response> {

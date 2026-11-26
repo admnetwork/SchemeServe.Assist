@@ -61,7 +61,7 @@ function page(items: unknown[], size = SEARCH_SIZE) {
 }
 
 function editReply(change: OneChange) {
-  return { change, model: MODEL, durationMs: 1500, issues: [] };
+  return { changes: [change], model: MODEL, durationMs: 1500, issues: [] };
 }
 
 // A small SchemeServe double. The saved set is state: a save replaces it, unless a test gives its own handler.

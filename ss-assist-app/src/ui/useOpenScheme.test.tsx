@@ -171,7 +171,7 @@ describe("useOpenScheme, repeated id", () => {
     });
     const begin = vi.fn();
     const stop = vi.fn<(stage: "Load" | "Act", issue: Issue, sources: unknown[]) => void>();
-    const add = vi.fn(() => false);
+    const add = vi.fn((): number | undefined => undefined);
     const session = devSession();
     const { result } = renderHook(() =>
       useOpenScheme({ session, fetch: api.fetch, onSessionEnded: () => {}, loop: { begin, stop, add } }),

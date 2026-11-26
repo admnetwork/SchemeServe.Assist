@@ -795,5 +795,107 @@
     "free": [
       "page.questionPageId"
     ]
+  },
+  {
+    "id": "e1-order-01",
+    "kind": "in-order",
+    "request": "Add a page called Security measures, with the short title Security, after The premises page. Then add a required yes or no question at the start of that new page that asks \"Is the alarm monitored around the clock?\"",
+    "expected": [
+      {
+        "op": "add-page",
+        "page": {
+          "questionPageId": "PageSecurityMeasures",
+          "pageTitle": "Security measures",
+          "stubTitle": "Security"
+        },
+        "after": "PagePremises"
+      },
+      {
+        "op": "add-question",
+        "page": "PageSecurityMeasures",
+        "after": null,
+        "question": {
+          "formName": "AlarmMonitored",
+          "controlType": "Radio",
+          "text": "Is the alarm monitored around the clock?",
+          "required": true,
+          "options": [
+            {
+              "key": "Yes",
+              "value": "Yes"
+            },
+            {
+              "key": "No",
+              "value": "No"
+            }
+          ]
+        }
+      }
+    ],
+    "free": [
+      "page.questionPageId",
+      "question.formName",
+      "options.key"
+    ],
+    "accept": {
+      "controlType": [
+        "Radio",
+        "YesNo"
+      ]
+    }
+  },
+  {
+    "id": "e1-order-02",
+    "kind": "in-order",
+    "request": "Change the text of FloorArea to \"Floor area in square feet\", and make FloorArea required.",
+    "expected": [
+      {
+        "op": "update-question",
+        "formName": "FloorArea",
+        "field": "text",
+        "value": "Floor area in square feet"
+      },
+      {
+        "op": "update-question",
+        "formName": "FloorArea",
+        "field": "required",
+        "value": true
+      }
+    ]
+  },
+  {
+    "id": "e1-order-03",
+    "kind": "in-order",
+    "request": "Add a DropDown question RoofAge after RoofConstruction with the text \"How old is the roof?\" and the options Under 10 years, 10 to 25 years, and Over 25 years.",
+    "expected": [
+      {
+        "op": "add-question",
+        "page": "PagePremises",
+        "after": "RoofConstruction",
+        "question": {
+          "formName": "RoofAge",
+          "controlType": "DropDown",
+          "text": "How old is the roof?",
+          "required": false,
+          "options": [
+            {
+              "key": "Under10",
+              "value": "Under 10 years"
+            },
+            {
+              "key": "From10To25",
+              "value": "10 to 25 years"
+            },
+            {
+              "key": "Over25",
+              "value": "Over 25 years"
+            }
+          ]
+        }
+      }
+    ],
+    "free": [
+      "options.key"
+    ]
   }
 ]

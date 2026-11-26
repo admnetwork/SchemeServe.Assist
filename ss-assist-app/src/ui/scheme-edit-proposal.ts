@@ -13,6 +13,7 @@ import { buildNameIndex, formNames } from "../domain/question-set/names";
 import type { QuestionSet } from "../domain/question-set/types";
 import { DUPLICATE_ISSUE_ID } from "../domain/validate-proposal";
 import { removeEffects } from "../domain/change/remove-effects";
+import { orderNote } from "./change-order";
 import { problemText } from "./change-problems";
 import { describeChange, NO_CHANGE, REMOVE_TEXT, type PlainChange } from "./plain-change";
 import type { OpenSchemeRef } from "./useLoop";
@@ -89,8 +90,13 @@ export type EditBase = {
   lookups?: readonly DataLookup[];
 };
 
-// The reply of the act route for the scheme-edit task. See SchemeEditReply in src/worker/routes/act.ts.
-export type SchemeEditReply = { change: OneChange | null; model: string; durationMs: number; issues: Issue[] };
+// The reply of the act route for the scheme-edit task: the changes in the order that they must apply. See
+// SchemeEditReply in src/worker/routes/act.ts.
+export type SchemeEditReply = { changes: OneChange[]; model: string; durationMs: number; issues: Issue[] };
+
+// The part of the reply for one proposal: one change of the list, or null when the reply has no change that Assist can
+// read. model and durationMs are those of the one model call.
+export type ChangeReply = { change: OneChange | null; model: string; durationMs: number; issues: Issue[] };
 
 export type SchemeEditInput = {
   id: string;
@@ -99,7 +105,11 @@ export type SchemeEditInput = {
   base: EditBase;
   // The curated context that went to the Worker. Part 1 shows its lookup counts.
   context: CuratedContext;
-  reply: SchemeEditReply;
+  reply: ChangeReply;
+  // The place of the change in the list of the reply: change n of `of`. Part 2 then has a note that more changes
+  // follow, or that this is the last one. A later proposal also names its place in its title. afterSave is false when
+  // the change before it needed no save. Absent for a reply with one change.
+  order?: { n: number; of: number; afterSave?: boolean };
 };
 
 // The plain words of the proposal for the view with Debug off. The proposal contract has no field for them.
@@ -115,10 +125,11 @@ function blocking(id: string, title: string, reason: string): Issue {
   return { id, title, reason, blocking: true };
 }
 
-// The first line of the request that has text, cut to the title length.
-function titleOf(request: string): string {
+// The first line of the request that has text, cut so that the title with the suffix fits the title length.
+function titleOf(request: string, suffix = ""): string {
   const line = request.split(/\r?\n/).find((part) => part.trim() !== "")?.trim() ?? "";
-  return line.length <= MAX_TITLE_CHARS ? line : `${line.slice(0, MAX_TITLE_CHARS - 1).trimEnd()}…`;
+  const room = MAX_TITLE_CHARS - suffix.length;
+  return `${line.length <= room ? line : `${line.slice(0, room - 1).trimEnd()}…`}${suffix}`;
 }
 
 function count(value: number): string {
@@ -250,9 +261,13 @@ function act(input: SchemeEditInput): Act {
 export function buildSchemeEditProposal(input: SchemeEditInput): SchemeEdit {
   const { base, reply, identity, context } = input;
   const result = act(input);
+  const { order } = input;
+  const note = order ? orderNote(order.n, order.of, order.afterSave) : undefined;
+  const suffix = order && order.n > 1 ? ` (change ${order.n} of ${order.of})` : "";
+  const issues = note ? [...result.issues, note] : result.issues;
   const proposal: Proposal = {
     id: input.id,
-    title: titleOf(input.request),
+    title: titleOf(input.request, suffix),
     environment: identity.environment,
     accountId: String(identity.accountId),
     context: { sources: base.sources, notRead: base.notRead },
@@ -261,7 +276,7 @@ export function buildSchemeEditProposal(input: SchemeEditInput): SchemeEdit {
       coverage: [],
       evidence: result.evidence,
       questions: [],
-      issues: result.issues,
+      issues,
       ...(result.checks ? { checks: result.checks } : {}),
     },
     change: { steps: result.steps },

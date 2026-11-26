@@ -50,6 +50,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onProposalCount,
     fetch,
     loop,
     base: scheme.editBase,
+    currentBase: scheme.currentBase,
     isOpenBase: scheme.isOpenBase,
     replaceBase: scheme.replaceBase,
     retireBase: scheme.retireBase,
@@ -178,7 +179,11 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onProposalCount,
     const onConfirm = edit.canConfirm(proposalId)
       ? () => {
           const runs = edit.stepRuns(proposalId);
-          if (runs) void confirmer.confirm(shownProposal, runs, (step) => step.included && !leftOut?.has(step.n));
+          if (!runs) return;
+          // After the run, the next change of the request shows, or the conversation says why it does not.
+          void confirmer.confirm(shownProposal, runs, (step) => step.included && !leftOut?.has(step.n)).then((run) => {
+            if (run) void edit.afterRun(proposalId, run);
+          });
         }
       : undefined;
     // One run at a time. A proposal from an older base would undo a later save.

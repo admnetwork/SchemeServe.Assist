@@ -278,6 +278,8 @@ T8 needs T1, T4, and T7. Its manual check also needs Nic's acceptance of the E1 
 
 #### Task 23: Changes in order
 
+**Status:** done, 2026-11-26. The act reply is `{ changes: OneChange[], model, durationMs, issues }`. `parseChanges` reads each item strictly. Assist shows proposal 1. After its save passes the read-back, Assist builds the next proposal from the saved set with no model call, and the person types nothing more. A change with no steps (for example a duplicate) leads at once to the next change on the same set. If a save does not pass, the person leaves it out, opens another scheme or version, or a later change no longer applies, Assist drops the later changes and says why in the conversation. The order note in part 2 comes from that decision. Every Task 9 rule holds for each later proposal. Nic's decision on 2026-11-26: a new question is not required unless the request says that it must be answered (prompt rule 8). E1 scored 55/55 with prompt hash `6d332460…8f1f`.
+
 **Description:** Nic's request of 2026-11-26. One request can give an ordered list of changes, for example a new page and then a question on it. The schema returns a list. Assist shows a proposal for the first change. After its save passes the read-back, Assist applies the next change to the saved set, runs the checks, and shows its proposal. The person types nothing more.
 
 **Acceptance criteria:**

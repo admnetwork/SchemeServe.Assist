@@ -13,6 +13,7 @@ timestamp: 2026-11-26T00:00:00Z
 - [E1 with the slice 2 operations: 2026-11-26](#e1-with-the-slice-2-operations-2026-11-26)
 - [E1 with the production context: 2026-11-26](#e1-with-the-production-context-2026-11-26)
 - [E1 with add-page: 2026-11-26](#e1-with-add-page-2026-11-26)
+- [E1 with changes in order: 2026-11-26](#e1-with-changes-in-order-2026-11-26)
 - [Choices](#choices)
 
 ## How to read this page
@@ -146,11 +147,33 @@ Task 22 added the operation `add-page`, four E1 cases for it, prompt rules 16 to
 
 The p95 of `response_format` with strict on rose from 3,491 ms to 6,284 ms. The schema now has more variants. This is far below the time limit of about 230 s, but watch it as the schema grows. The E1 set has no post-quote page, so E1 does not yet measure the rule that keeps a new page before the post-quote pages. `checkOneChange` blocks a wrong place.
 
+## E1 with changes in order: 2026-11-26
+
+Task 23 made the reply an ordered list of changes (`CHANGES_SCHEMA`, an object with a `changes` array of the same variants). It added prompt rules for when to give more than one change, and three E1 cases: a page and then a question on it, two field changes on one question, and a request for one change that must give exactly one. The scorer now checks the count, then each change in order on the set after the changes before it.
+
+The first run, with prompt hash `413950025f4e6ab7ad575540bf2099e45dacc2e321ef68ee92545361d18636ea`, scored 55/55 on valid and target, but 54/55 on after value for both methods. In `e1-order-03` the request does not say whether an answer is required, and the model set `required: true` in both methods. The prompt had no rule for that default. Nic decided on 2026-11-26 that a new question is not required unless the request says that it must be answered. Prompt rule 8 now says so.
+
+| Item | Value |
+|---|---|
+| Model | `@cf/zai-org/glm-5.3` |
+| Account | Sandpit, through `wrangler dev` with the keychain token. |
+| Run by | An agent session, at Nic's request of 2026-11-26. |
+| Prompt hash | `6d3324602fddbd1797e07c74f591a4eb4d3831d33d618a5cc6445f19a2d68f1f` |
+| Cases | 55: the 52 of the last run, and 3 with changes in order. |
+| Pacing | One call every 6 s. No 429 occurred. |
+
+| Configuration | Complete | Valid | Target | After value | Duplicate (4) | Mean | p95 | Tokens in | Tokens out |
+|---|---|---|---|---|---|---|---|---|---|
+| `response_format`, strict on | yes | 55/55 | 55/55 | 55/55 | 4/4 | 2,800 ms | 7,131 ms | 347,846 | 11,882 |
+| `json` | yes | 55/55 | 55/55 | 55/55 | 4/4 | 1,995 ms | 5,651 ms | 347,846 | 13,564 |
+
+The ten add cases that ask for a required question kept `required: true`, so rule 8 did not change them. The p95 of `response_format` with strict on has risen with each schema change: 3,459, 3,645, 3,491, 6,284, and now 7,131 ms. It is far below the time limit, but watch it.
+
 ## Choices
 
 | Task | Choice | Evidence |
 |---|---|---|
-| Slice 2, propose one change | GLM 5.3 with `response_format` and `strict: true`. | 30/30 in the first run, 48/48 with the slice 2 operations and the larger schema, 48/48 with the production context, and 52/52 with `add-page`. The platform enforces the schema. `json` is the fallback, with the same score. |
+| Slice 2, propose one change | GLM 5.3 with `response_format` and `strict: true`. | 30/30 in the first run, 48/48 with the slice 2 operations and the larger schema, 48/48 with the production context, 52/52 with `add-page`, and 55/55 with changes in order. The platform enforces the schema. `json` is the fallback, with the same score. |
 | Do not use | `tools` with GLM 5.3, strict on or off. | Strict off sends nested values as text. Strict on hangs to the time limit. |
 
 E1 gates slice 2. On both runs, GLM 5.3 passes the gate with the chosen method. Nic accepted the second run on 2026-11-26 for the slice 2 UI. He also asked for a harder set, because underwriters' requests will be harder: see [E1 with harder requests](specs/idea/e1-hard-requests.md).
