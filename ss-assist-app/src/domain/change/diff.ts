@@ -33,7 +33,8 @@ export type DiffEntry = { kind: DiffKind; path: DiffPath; before: unknown; after
 // question. When the items that are in both sets have a different order, the list gives one changed entry for
 // "order" on its owner: the set, the page, or the question. Its before and after values are the ids of those items
 // in the order of each set. An insert or a remove alone does not change the order. The order entry comes before
-// the entries of the items. A question that goes to another page gives a removed entry and an added entry,
+// the entries of the items. For the set, the order entry of the pages comes before the page entries, and the other
+// set fields come last. A question that goes to another page gives a removed entry and an added entry,
 // because the diff matches questions on the same page only.
 const ORDER = "order";
 
@@ -199,7 +200,8 @@ function pageEntries(before: readonly QuestionPage[], after: readonly QuestionPa
   );
 }
 
-// The differences from before to after. The order is page order, then question order, then the set fields.
+// The differences from before to after. The order entry of the pages, if any, comes first. Then come the page
+// entries in page order, each with its question entries in question order. The other set fields come last.
 export function diffSets(before: QuestionSet, after: QuestionSet): DiffEntry[] {
   return [...pageEntries(before.questionPages, after.questionPages), ...fieldEntries(before, after, SET_LOCATION, "questionPages")];
 }

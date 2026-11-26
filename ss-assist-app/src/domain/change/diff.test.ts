@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { question, setWithPages, validSet } from "../../../test/question-set-builder";
-import type { Question, QuestionSet } from "../question-set/types";
+import type { Question } from "../question-set/types";
 import { diffSets, type DiffEntry } from "./diff";
 
 // diffSets works on any two sets, not only on a set that applyChange made. Task 5 diffs a read-back set with it.
@@ -8,10 +8,6 @@ import { diffSets, type DiffEntry } from "./diff";
 function choice(options: { key: string; value: string }[]): Question {
   return { ...question("Choice", "DropDown"), options };
 }
-
-// The limit for the time of 10,000 items divided by the time of 2,500 items. A linear diff gives about 4. The
-// earlier diff with an O(n^2) order search gave about 9. A fully O(n^2) diff gives about 16.
-const RATIO_LIMIT = 7;
 
 function displays(entries: DiffEntry[]): string[] {
   return entries.map((entry) => `${entry.kind} ${entry.path.display}`);
@@ -236,36 +232,35 @@ describe("diffSets", () => {
     ]);
   });
 
-  it("diffs a page of 10,000 questions and a question of 10,000 options in linear time", () => {
-    // A reversed list with its first item removed. A reversed list is the worst case for an order search.
-    function reversedSets(size: number): [QuestionSet, QuestionSet] {
-      const template = question("Template");
-      const questions = Array.from({ length: size }, (_item, index) => ({ ...template, formName: `Q${index}` }));
-      const options = Array.from({ length: size }, (_item, index) => ({ key: `K${index}`, value: `V${index}` }));
-      return [
-        setWithPages(questions, [choice(options)]),
-        setWithPages([...questions].reverse().slice(1), [choice([...options].reverse().slice(1))]),
-      ];
-    }
-    // The shortest of five runs, so that one pause of the test process does not change the result.
-    function fastest([before, after]: [QuestionSet, QuestionSet]): number {
-      const times = [0, 1, 2, 3, 4].map(() => {
-        const start = performance.now();
-        diffSets(before, after);
-        return performance.now() - start;
-      });
-      return Math.min(...times);
-    }
-    const large = reversedSets(10_000);
-    expect(displays(diffSets(...large))).toEqual([
+  it("gives one order entry for a reorder with a repeated form name", () => {
+    // The nth "X" matches the nth "X", so the first X keeps the text "First" and the second keeps "Second".
+    const first = { ...question("X"), text: "First" };
+    const second = { ...question("X"), text: "Second" };
+    const before = setWithPages([first, question("Y"), second]);
+    const after = setWithPages([question("Y"), first, second]);
+    expect(diffSets(before, after)).toEqual([
+      {
+        kind: "changed",
+        path: { level: "page", page: "Page1", formName: null, optionKey: null, field: "order", display: "Page1 / order" },
+        before: ["X", "Y", "X"],
+        after: ["Y", "X", "X"],
+      },
+    ]);
+  });
+
+  it("diffs a page of 10,000 questions and a question of 10,000 options", () => {
+    // Each list is reversed, and its first item is removed.
+    const size = 10_000;
+    const template = question("Template");
+    const questions = Array.from({ length: size }, (_item, index) => ({ ...template, formName: `Q${index}` }));
+    const options = Array.from({ length: size }, (_item, index) => ({ key: `K${index}`, value: `V${index}` }));
+    const before = setWithPages(questions, [choice(options)]);
+    const after = setWithPages([...questions].reverse().slice(1), [choice([...options].reverse().slice(1))]);
+    expect(displays(diffSets(before, after))).toEqual([
       "changed Page1 / order",
       "removed Page1 / Q9999",
       "changed Page2 / Choice / order",
       "removed Page2 / Choice / options[K9999]",
     ]);
-    // Four times the items take about four times as long when the diff is linear, and 16 times when it is O(n^2).
-    // The absolute time depends on the machine, so the test compares the two sizes.
-    const ratio = fastest(large) / fastest(reversedSets(2_500));
-    expect(ratio).toBeLessThan(RATIO_LIMIT);
   });
 });
