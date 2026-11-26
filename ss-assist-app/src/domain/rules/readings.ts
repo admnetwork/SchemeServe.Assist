@@ -1,6 +1,6 @@
 // Assist's reading of the rules. The platform cannot test rules, so the rules view and the rule test
 // use these readings. Each reading has a source, or its basis is "assumption".
-// The Debug view lists READINGS. See "Assist's reading of the rules" in docs/specs/doing/slice-3-rules-view.md.
+// The Debug view lists READINGS. See "Assist's reading of the rules" in docs/specs/done/slice-3-rules-view.md.
 
 export type Reading = {
   id: string;
@@ -32,7 +32,7 @@ export const SCOPE_GROUPS: Reading = {
     "Rules at one status run in four scope groups: 1 any insurer and All, 2 any insurer and a named record type, 3 a named insurer and All, 4 a named insurer and a named record type.",
   basis: "source",
   source:
-    'The four groups: grounding corpus, product/domain/studio/rules-and-referrals.md, "Rule ordering". The split by status: docs/specs/doing/slice-3-rules-view.md, "Assist\'s reading of the rules".',
+    'The four groups: grounding corpus, product/domain/studio/rules-and-referrals.md, "Rule ordering". The split by status: docs/specs/done/slice-3-rules-view.md, "Assist\'s reading of the rules".',
 };
 
 // Source: Core's list sorts by priority only. See run-order.ts rulesInRunOrder.
@@ -150,7 +150,7 @@ export const RULE_CHECKS_READ_ON_RULES: Reading = {
     "The rule checks read switched-on rules only. A switched-off rule gets no warning, and it does not count as a match for another rule, such as an earlier remove.",
   basis: "assumption",
   source:
-    'The spec does not say it for same-rule-two-types and include-without-remove. include-without-remove compares run order, and a switched-off rule has no run position (reading TIES). The spec names switched-on rules for two-document-rules and insurer-few-rules. docs/specs/doing/slice-3-rules-view.md, "The six checks".',
+    'The spec does not say it for same-rule-two-types and include-without-remove. include-without-remove compares run order, and a switched-off rule has no run position (reading TIES). The spec names switched-on rules for two-document-rules and insurer-few-rules. docs/specs/done/slice-3-rules-view.md, "The six checks".',
 };
 
 // Source: the reading of the rules that apply to a test. See run-order.ts scopesOverlap.
@@ -161,7 +161,7 @@ export const OVERLAPPING_SCOPES: Reading = {
     "The scopes of two rules overlap when some case can get both rules: insurer 0 or the same insurer on one side, and All or the same record type on one side. Any insurer overlaps every insurer, and All overlaps every record type. A null record type overlaps only All and null (reading NULL_RECORD_TYPE).",
   basis: "source",
   source:
-    'A rule applies to a case when its insurerId is 0 or the test insurer, and its caseRecordType is All or the case type. docs/specs/doing/slice-3-rules-view.md, "Assist\'s reading of the rules", the four selectors.',
+    'A rule applies to a case when its insurerId is 0 or the test insurer, and its caseRecordType is All or the case type. docs/specs/done/slice-3-rules-view.md, "Assist\'s reading of the rules", the four selectors.',
 };
 
 // Assumption. See rules/document-actions.ts, read by checks/rules/two-document-rules.ts and missing-reference.ts.
@@ -183,7 +183,7 @@ export const RULE_MATCH: Reading = {
     "Two rules are equal when they have the same status, the same record type, the same conditions by type, operator, test value, and parameters, and the same actions by type and parameters. Insurer and the ids are not part of the match. The order of conditions, actions, and parameters is not part of the match, and an empty parameter is left out. The switch and the priority are not part of the match.",
   basis: "source",
   source:
-    'docs/specs/doing/slice-3-rules-view.md, "Requests in words" and the compare.ts entry in "Module structure". Core stores no order of conditions or actions (RA/Models/RuleCondition.cs:32-43). A type stores empty rows for the parameters that it does not use (query D1).',
+    'docs/specs/done/slice-3-rules-view.md, "Requests in words" and the compare.ts entry in "Module structure". Core stores no order of conditions or actions (RA/Models/RuleCondition.cs:32-43). A type stores empty rows for the parameters that it does not use (query D1).',
 };
 
 // Assumption. See compare.ts pairKey and pairRules.
@@ -194,7 +194,7 @@ export const RULE_PAIR: Reading = {
     "Two rules with no equal rule are a pair that differs in a value when they have the same status, the same record type, the same condition types on the same questions, columns, and formulas, and the same action types. The operator, the test value, and the other parameters are values. A rule takes the free candidate with the most conditions in common, then the first in run order. A rule with two or more conditions needs at least one condition in common. Each rule is in at most one pair. The left rules choose in run order, one at a time, so the pairs can change when the two sides change places.",
   basis: "assumption",
   source:
-    "docs/specs/doing/slice-3-rules-view-plan.md, Task 22. No source says which two rules of two insurers are the same rule with another value.",
+    "docs/specs/done/slice-3-rules-view-plan.md, Task 22. No source says which two rules of two insurers are the same rule with another value.",
 };
 
 // Assumption. See compare.ts switchedOnRulesOf and pairRules, and insurer-change.ts.
@@ -216,7 +216,7 @@ export const INSURER_RUN_OFF: Reading = {
     "A run-off of an insurer touches each switched-on rule under that insurer. Assist lists each such rule by status. Assist does not say what the change to each rule is.",
   basis: "assumption",
   source:
-    'docs/specs/doing/slice-3-rules-view.md, user story 17 and the insurer-change.ts entry in "Module structure". No source says which rules a run-off changes, or how.',
+    'docs/specs/done/slice-3-rules-view.md, user story 17 and the insurer-change.ts entry in "Module structure". No source says which rules a run-off changes, or how.',
 };
 
 // Assumption. See insurer-change.ts.
@@ -227,7 +227,7 @@ export const INSURER_ADD: Reading = {
     "A new insurer needs each switched-on rule of the old insurer that has no equal switched-on rule under the new insurer or under any insurer (reading RULE_MATCH). A rule under any insurer (insurerId 0) already applies to the new insurer (reading ANY_INSURER). Assist lists each such rule by status.",
   basis: "assumption",
   source:
-    'docs/specs/doing/slice-3-rules-view.md, user story 17 and the insurer-change.ts entry in "Module structure". No source says that a new insurer needs every rule of the old insurer.',
+    'docs/specs/done/slice-3-rules-view.md, user story 17 and the insurer-change.ts entry in "Module structure". No source says that a new insurer needs every rule of the old insurer.',
 };
 
 // Assumption. See the Formula template in rules/words.ts.
@@ -238,7 +238,7 @@ export const FORMULA_RESULT: Reading = {
     "The formula in FormulaOne gives a value. The condition compares that value with the test value through the operator.",
   basis: "assumption",
   source:
-    'Query D1 on dev, scheme 71616, shows FormulaOne as the only parameter of a Formula condition. The test value is True or true on 790 of 797 formula conditions of the scheme. docs/specs/doing/slice-3-rules-view.md, "The formula subset".',
+    'Query D1 on dev, scheme 71616, shows FormulaOne as the only parameter of a Formula condition. The test value is True or true on 790 of 797 formula conditions of the scheme. docs/specs/done/slice-3-rules-view.md, "The formula subset".',
 };
 
 // Assumption. See formula/parse.ts readReference and rules/formula-words.ts.
@@ -249,7 +249,7 @@ export const BARE_QUESTION_REFERENCE: Reading = {
     "A formula reference with no suffix of the subset, such as [SynthTrade], gives the answer to that question. A bare name that is not a question of the Published set gives no words.",
   basis: "assumption",
   source:
-    'The grounding corpus says that a bare name usually fails or reads the wrong value. The spec counts 29 bare references on scheme 71616 on dev. The parser reads 28 in the 794 formulas that it reads, after it refuses a known suffix in another case. docs/specs/doing/slice-3-rules-view.md, "The formula subset".',
+    'The grounding corpus says that a bare name usually fails or reads the wrong value. The spec counts 29 bare references on scheme 71616 on dev. The parser reads 28 in the 794 formulas that it reads, after it refuses a known suffix in another case. docs/specs/done/slice-3-rules-view.md, "The formula subset".',
 };
 
 // Assumption: no source says which matrix questions apply to which insurer. See forInsurer in src/domain/rule-test/facts.ts.
@@ -271,7 +271,7 @@ export const FORMULA_TWO_READINGS: Reading = {
     "When both sides of a comparison read as numbers (reading FORMULA_TEXT_AS_NUMBER), they compare as numbers only. The formula language is open question 41. When one side is not a number, the sides compare as text. When the test value is an empty text, or a formula compares with the empty text \"\", the sides compare as text (reading EMPTY_TEST_VALUE). The operators <, >, <=, and >= between a value that reads as a number and a text that is not empty and does not read as a number are not evaluated. A text comparison works out two readings: exact case, and case ignored. When the two readings differ, the comparison is not evaluated, and the reason names open question 23. Assist never chooses one reading of case.",
   basis: "assumption",
   source:
-    'Nic decided the rule for numbers and text on 2026-11-26. The rule for case: docs/specs/doing/slice-3-rules-view.md, "Two readings, one outcome". Questions 23 and 41 in docs/core-contract-questions.md are open.',
+    'Nic decided the rule for numbers and text on 2026-11-26. The rule for case: docs/specs/done/slice-3-rules-view.md, "Two readings, one outcome". Questions 23 and 41 in docs/core-contract-questions.md are open.',
 };
 
 // Assumption, decided by Nic. See formula/evaluate.ts compareValues.
@@ -282,7 +282,7 @@ export const EMPTY_TEST_VALUE: Reading = {
     'An empty test value compares as text with a number or a text. The rule covers the test value only. In a condition, an empty case value against a test value that reads as a number keeps the rule of reading FORMULA_TWO_READINGS and is not evaluated. A formula comparison with the empty text "" on either side compares as text. Each text that is not empty is after the empty text. So each value is >= the empty text, and each value that is not empty is > it. No value is < the empty text, and only an empty value is <= it. = and <> compare as text. The case readings cannot differ. The alternative reading is that the platform reads an empty text as 0. Assist does not use that reading.',
   basis: "assumption",
   source:
-    'Nic decided the rule for an empty test value on 2026-11-26: the platform compares it as text. On scheme 71616, 95 of 191 conditions with <, >, <=, or >= and all 16 Table Row Count conditions have an empty test value. docs/specs/doing/slice-3-rules-view.md, "Two readings, one outcome".',
+    'Nic decided the rule for an empty test value on 2026-11-26: the platform compares it as text. On scheme 71616, 95 of 191 conditions with <, >, <=, or >= and all 16 Table Row Count conditions have an empty test value. docs/specs/done/slice-3-rules-view.md, "Two readings, one outcome".',
 };
 
 // Assumption. See formula/evaluate.ts textNumber and asText.
@@ -356,7 +356,7 @@ export const FORMULA_ROW_COLUMN: Reading = {
     "In [Name_Row#N_Column], a column of Cover, Result, or Rate reads the matrix value of the cell. A column of Value reads the answer <Name>_Row#N as a text, and DateValue reads it as a date. Any other column is not evaluated.",
   basis: "assumption",
   source:
-    'The spec gives [Property_SumInsured_Row#0_Cover] as the only example (docs/specs/doing/slice-3-rules-view.md, "The formula subset"). No source says what a column such as [Parent_Row#0_Child] holds.',
+    'The spec gives [Property_SumInsured_Row#0_Cover] as the only example (docs/specs/done/slice-3-rules-view.md, "The formula subset"). No source says what a column such as [Parent_Row#0_Child] holds.',
 };
 
 // Source for the fields, assumption for the empty fields. See rule-test/record-fields.ts and formula/evaluate.ts
@@ -379,7 +379,7 @@ export const FORMULA_POLICY_DATE: Reading = {
     "[Policy.InceptionDate] reads the record inception date. On an adjustment or a renewal, the record inception date can differ from the policy inception date. This is open for Nic.",
   basis: "assumption",
   source:
-    'The spec says that Policy.InceptionDate comes from the case record (docs/specs/doing/slice-3-rules-view.md, "The formula subset"). The case record has one inception date, and no source says that it is the inception date of the policy.',
+    'The spec says that Policy.InceptionDate comes from the case record (docs/specs/done/slice-3-rules-view.md, "The formula subset"). The case record has one inception date, and no source says that it is the inception date of the policy.',
 };
 
 // Assumption. See rule-test/operators.ts compare.
@@ -412,7 +412,7 @@ export const FILE_AND_LIST_OPERATORS: Reading = {
     "In_File, Not_In_File, and In_Sanctions_Data need data that Assist cannot read, so they are not evaluated. Contained_In_List is not evaluated, because no source gives the form of the list in the test value.",
   basis: "assumption",
   source:
-    'Query C on dev, scheme 71616, 2026-11-25, shows In_File and In_Sanctions_Data in use. docs/specs/doing/slice-3-rules-view.md, "The rule test" and "operators.ts". No source gives the list separator of Contained_In_List.',
+    'Query C on dev, scheme 71616, 2026-11-25, shows In_File and In_Sanctions_Data in use. docs/specs/done/slice-3-rules-view.md, "The rule test" and "operators.ts". No source gives the list separator of Contained_In_List.',
 };
 
 // Assumption. See rule-test/conditions.ts.
@@ -432,7 +432,7 @@ export const GET_ANSWER: Reading = {
     "Get Answer compares the answer that QuestionName names with the test value. When TestValueHidden has a value, the condition is not evaluated.",
   basis: "assumption",
   source:
-    'Query D1 on dev, scheme 71616: QuestionName on 257 uses, TestValueHidden on 16. The purpose of TestValueHidden is not known. docs/specs/doing/slice-3-rules-view.md, "Assist\'s reading of the rules".',
+    'Query D1 on dev, scheme 71616: QuestionName on 257 uses, TestValueHidden on 16. The purpose of TestValueHidden is not known. docs/specs/done/slice-3-rules-view.md, "Assist\'s reading of the rules".',
 };
 
 // Assumption. See rule-test/conditions.ts.
@@ -465,7 +465,7 @@ export const ROW_COLUMN_BY_NAME: Reading = {
     "QuestionName is the parent and ColumnName is the child. The value of row n is the answer <QuestionName>_<ColumnName>_Row#n.",
   basis: "assumption",
   source:
-    'The experiment\'s dev reads, for Get Multipage Child (by name). Get Table Column (by name) has the same parameters in query D1. The cell names: QuoteApi/BLL/MultiRowIterator.cs:112. docs/specs/doing/slice-3-rules-view.md, "Assist\'s reading of the rules".',
+    'The experiment\'s dev reads, for Get Multipage Child (by name). Get Table Column (by name) has the same parameters in query D1. The cell names: QuoteApi/BLL/MultiRowIterator.cs:112. docs/specs/done/slice-3-rules-view.md, "Assist\'s reading of the rules".',
 };
 
 // Assumption. See rule-test/conditions.ts.
@@ -476,7 +476,7 @@ export const COLUMN_INDEX: Reading = {
     "QuestionName is the table, and ColumnIndex is the column in question-set order. The first column is 0. An index with no column is not evaluated.",
   basis: "assumption",
   source:
-    'Nic decided on 2026-11-26. Evidence: 47 of 76 ColumnIndex conditions on scheme 71616 on dev use index 0. No Core source gives the base of ColumnIndex. The order: the experiment\'s dev reads. docs/specs/doing/slice-3-rules-view.md, "Two readings, one outcome".',
+    'Nic decided on 2026-11-26. Evidence: 47 of 76 ColumnIndex conditions on scheme 71616 on dev use index 0. No Core source gives the base of ColumnIndex. The order: the experiment\'s dev reads. docs/specs/done/slice-3-rules-view.md, "Two readings, one outcome".',
 };
 
 // Assumption, from the spec. See rule-test/conditions.ts combineRows.
@@ -487,7 +487,7 @@ export const MULTI_ROW_READINGS: Reading = {
     "A condition on a column of a multi-row question works out two readings: true when any row matches, and true when every row matches. The rows are the rows that are not deleted. When the two readings differ, the condition is not evaluated. A question with no rows makes the condition false, so the rule does not fire. Nic decided this on 2026-11-26.",
   basis: "assumption",
   source:
-    'docs/specs/doing/slice-3-rules-view.md, "Two readings, one outcome". The rows: QuoteApi/BLL/MultiRowIterator.cs:83-87, :100-115.',
+    'docs/specs/done/slice-3-rules-view.md, "Two readings, one outcome". The rows: QuoteApi/BLL/MultiRowIterator.cs:83-87, :100-115.',
 };
 
 // Source. See rule-test/conditions.ts, Table Row Count.
@@ -509,7 +509,7 @@ export const FORMULA_BOOLEAN_TEST_VALUE: Reading = {
     "When a formula gives true or false, a test value of true or false in any case reads as true or false. Each other test value with such a result is not evaluated. The other reading compares the text of the result, True or False, with the test value with exact case. Under that reading, a test value of true does not match. Assist does not use that reading. Case is open question 23.",
   basis: "assumption",
   source:
-    'Nic decided on 2026-11-26. The test value is True or true on 790 of 797 formula conditions of scheme 71616 on dev. docs/specs/doing/slice-3-rules-view.md, "The formula subset". .NET bool.Parse ignores case, but no source says that the platform uses it.',
+    'Nic decided on 2026-11-26. The test value is True or true on 790 of 797 formula conditions of scheme 71616 on dev. docs/specs/done/slice-3-rules-view.md, "The formula subset". .NET bool.Parse ignores case, but no source says that the platform uses it.',
 };
 
 // Source: the spec. See rule-test/run.ts scopeOf and runRuleTest.
@@ -520,7 +520,7 @@ export const RULES_THAT_APPLY: Reading = {
     "A rule applies to a test when its caseRecordStatus is the test status, its caseRecordType is All or the case type, its insurerId is 0 or the test insurer, and it is switched on (enabled). A switched-off rule that the person includes also applies, and runs at its own run position.",
   basis: "source",
   source:
-    'docs/specs/doing/slice-3-rules-view.md, "Assist\'s reading of the rules", "Rules that apply to a test", and user story 10. The four selectors: RA/Models/Rule.cs:21-27, :37-38.',
+    'docs/specs/done/slice-3-rules-view.md, "Assist\'s reading of the rules", "Rules that apply to a test", and user story 10. The four selectors: RA/Models/Rule.cs:21-27, :37-38.',
 };
 
 // Assumption. See rule-test/run.ts scopeOf.
@@ -542,7 +542,7 @@ export const TEST_NEEDS_INSURER: Reading = {
     "When the test has no insurer, and a switched-on or included rule at the test status is under a named insurer, Assist does not run the test. It asks the person to choose the insurer. When every such rule is under any insurer, the test runs.",
   basis: "source",
   source:
-    'docs/specs/doing/slice-3-rules-view.md, "Decisions for this slice", "Insurer for the test": when the case does not give exactly one insurer, the person chooses from the scheme\'s insurers.',
+    'docs/specs/done/slice-3-rules-view.md, "Decisions for this slice", "Insurer for the test": when the case does not give exactly one insurer, the person chooses from the scheme\'s insurers.',
 };
 
 // Assumption. See rule-test/actions.ts matrixEffects and answerMatrix, and rule-test/facts.ts setMatrixUnknown.
@@ -564,7 +564,7 @@ export const NOT_EVALUATED_ACTIONS: Reading = {
     "A rule that is not evaluated applies no action, and its actions are not in the combined result. Each answer that its Set Answer may change, and each endorsement that it may include or remove, becomes unknown for the later rules. A later condition that reads such a fact is not evaluated, and its reason names the rule. A change to the value that the fact already has does not make the fact unknown. A Refer of such a rule makes an email action \"may not send\".",
   basis: "assumption",
   source:
-    'The spec does not say how later rules see the actions of a rule that is not evaluated. Assist never shows a guess as an outcome (docs/specs/doing/slice-3-rules-view.md, "Boundaries"), so a fact that such a rule may change is not known.',
+    'The spec does not say how later rules see the actions of a rule that is not evaluated. Assist never shows a guess as an outcome (docs/specs/done/slice-3-rules-view.md, "Boundaries"), so a fact that such a rule may change is not known.',
 };
 
 // Assumption. See rule-test/actions.ts setAnswerProblem.
@@ -586,7 +586,7 @@ export const COMBINED_RESULT: Reading = {
     "The combined result lists each action of each rule that fired, in run order, with its rule and its parameters from the rule record. A later Set Answer of the same question replaces an earlier one: the last Set Answer wins. A later Include Endorsement or Remove Endorsement of the same identifier, with exact case, replaces an earlier one. A later rule that is not evaluated, and that may change the same answer or identifier, may replace the line, and the line says so. Assist does not combine any other action: every Refer, Decline, document, email, Set Cover, Set Fee, Set Rate, Set Excess, commission, and other action is listed. When one rule sets two values for one answer, or includes and removes one identifier, the fact becomes unknown, because Core stores no order of the actions of a rule.",
   basis: "assumption",
   source:
-    'Core stores no order of conditions, actions, or parameters (docs/specs/doing/slice-3-rules-view.md, "Facts from Core", RA/Models/RuleAction.cs:47-55). No source says how the platform combines two actions of the same kind.',
+    'Core stores no order of conditions, actions, or parameters (docs/specs/done/slice-3-rules-view.md, "Facts from Core", RA/Models/RuleAction.cs:47-55). No source says how the platform combines two actions of the same kind.',
 };
 
 // Assumption, from the spec. See rule-test/actions.ts isEmailAction and rule-test/run.ts markEmails.
@@ -597,7 +597,7 @@ export const REFERRED_EMAIL: Reading = {
     'An action type whose name holds Email is an email action. An email action without "(Even if Referred)" may not send when the case is referred, when a rule of the test refers it, or when a rule that is not evaluated may refer it. The result says "may not send". A document action that sends to the agent or the client is not an email action in this reading.',
   basis: "assumption",
   source:
-    'The action names in query B: Send Email, Send Email (Even if Referred), Send Email Template, Send Email Template (Even if Referred), and Send Welcome Email (username and password). docs/specs/doing/slice-3-rules-view.md, "Assist\'s reading of the rules", "Referred cases". The referral of the case: CA/Models/CaseRecord.cs:64-66, :79.',
+    'The action names in query B: Send Email, Send Email (Even if Referred), Send Email Template, Send Email Template (Even if Referred), and Send Welcome Email (username and password). docs/specs/done/slice-3-rules-view.md, "Assist\'s reading of the rules", "Referred cases". The referral of the case: CA/Models/CaseRecord.cs:64-66, :79.',
 };
 
 export const READINGS: readonly Reading[] = [

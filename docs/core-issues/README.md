@@ -9,15 +9,15 @@ timestamp: 2026-11-26T00:00:00Z
 # Core Requests
 
 Each request is a backend change that an Assist feature depends on. None is in Assist's scope.
-R1 to R8 have their detail in the [Rewrite Brief](/docs/rewrite-brief.md#requests-for-core) table.
-A request from R9 on has its own file in this directory.
+R1 and R4 to R8 have their detail in the [Rewrite Brief](/docs/rewrite-brief.md#requests-for-core) table.
+R2, R3, and each request from R9 on have their own file in this directory.
 Give the next request the next free number.
 
 | Id | Change | Detail | Status |
 |---|---|---|---|
 | R1 | A rule run with no side effects on a case record. | Rewrite Brief | - |
-| R2 | `PATCH /rules/{id}` saves the rule row. A delete or a working disable. | Rewrite Brief | - |
-| R3 | Accept `InsurerId` 0 on `POST /rules` on every environment. | Rewrite Brief | - |
+| R2 | `PATCH /rules/{id}` saves the rule row. A delete or a working disable. | [R2](/docs/core-issues/r2-rule-patch-skips-row.md) | Stub. Not raised yet. |
+| R3 | Accept `InsurerId` 0 on `POST /rules` on every environment. | [R3](/docs/core-issues/r3-rule-post-insurer-zero.md) | Stub. The fix is on a branch, not merged. |
 | R4 | An automatic or manual flag on a case record's endorsement. | Rewrite Brief | - |
 | R5 | Generate documents without a new referral after a referral is cleared. | Rewrite Brief | - |
 | R6 | Name the rule in an error and in the referral text. | Rewrite Brief | - |

@@ -1,5 +1,5 @@
 // The curated context of a request in words on the rules view, and the context of the check in the browser.
-// Spec: docs/specs/doing/slice-3-rules-view.md, "Requests in words". Code only. It never calls the network.
+// Spec: docs/specs/done/slice-3-rules-view.md, "Requests in words". Code only. It never calls the network.
 import { filterChoices } from "../../domain/rules/filter";
 import type { RulesRequestContext } from "../../domain/rules/request-context";
 import type { TestRequest, ViewRequestContext } from "../../domain/rules/view-request";

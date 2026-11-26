@@ -5,7 +5,7 @@ export type { RecordField, RecordValue } from "./record-fields";
 
 // The facts of one case that the rule test reads. The formula evaluator and the condition evaluators read facts only
 // through the Facts interface, so a test can give a plain object. The case data stays in memory in this object.
-// See "The formula subset" and "domain/rule-test" in docs/specs/doing/slice-3-rules-view.md.
+// See "The formula subset" and "domain/rule-test" in docs/specs/done/slice-3-rules-view.md.
 
 // A fact, or the reason that Assist has no single value:
 // - missing: the case does not hold it.

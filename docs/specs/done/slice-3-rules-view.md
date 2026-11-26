@@ -8,7 +8,7 @@ timestamp: 2026-11-26T00:00:00Z
 
 # Spec: Slice 3, rules view and rule test
 
-Status: approved by Nic, 2026-11-26.
+Status: approved by Nic, 2026-11-26. Done on 2026-11-26. Nic dropped success criterion 7. Criterion 9 waits for James and Ben to get access.
 Source: slice 3 in [Rewrite Brief](../../rewrite-brief.md#slice-order), and [Underwriter needs](../../rewrite-brief.md#underwriter-needs). Core facts cite `../SchemeServe.Core` at commit `247c7db`.
 Design: the R artboards in `design/handoff/assist-main-screen/`, from `design/PROMPT-rules-view.md`. See [design/README.md](../../../design/README.md#the-rules-handoff).
 Depends on: [Slice 1](../done/slice-1-domain-library.md). Phase 3 also depends on [Model Analysis](model-analysis.md) and its evaluation set E5. It does not depend on slice 2.

@@ -1,7 +1,7 @@
 // The actions of the rule test. Set Answer, Include Endorsement, and Remove Endorsement change the working state.
 // Every action of a rule that fired adds a line to the combined result. An action type with no group of its own is an
 // "other" line, which the UI shows as "would run" with its type name. Each value comes from the rule record.
-// See "domain/rule-test" in docs/specs/doing/slice-3-rules-view.md, and the readings SET_ANSWER_VALUE,
+// See "domain/rule-test" in docs/specs/done/slice-3-rules-view.md, and the readings SET_ANSWER_VALUE,
 // NOT_EVALUATED_ACTIONS, COMBINED_RESULT, and REFERRED_EMAIL in src/domain/rules/readings.ts.
 import { DOCUMENT_ACTION_TYPES } from "../rules/document-actions";
 import type { Rule, RuleAction } from "../rules/types";

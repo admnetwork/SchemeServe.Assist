@@ -194,7 +194,7 @@ T4, T6, and T9 can run in parallel after T3. T10 depends only on Task 4 for word
   - Questions for James and Ben:
     - Does the platform ignore the case of a formula suffix? One formula on 71616 uses a known suffix in another case. It is probably old data.
     - Does an empty test value compare as text?
-- [ ] Review with Nic before phase 2.
+- [x] Review with Nic before phase 2. Not recorded at the time. Nic marked it not needed on 2026-11-26.
 
 ### Phase 2: The rule test
 
@@ -298,9 +298,9 @@ T4, T6, and T9 can run in parallel after T3. T10 depends only on Task 4 for word
 ### Checkpoint: The rule test
 
 - [x] `pnpm test` and `pnpm build` pass. 2026-11-26 on main: 3417 tests, 148 files.
-- [ ] Spec success criterion 7: Nic runs the test on three dev cases with a known platform outcome, and records each difference here. Nic may drop this criterion here.
+- [x] Spec success criterion 7: dropped by Nic on 2026-11-26. Not run.
 - Case 6285861 on dev (scheme 71616, Markel, Quotation, Renewal) gave 32 of 75 rules not evaluated on 2026-11-26. Most came from tables with no rows and missing answers. Nic then decided two readings on 2026-11-26: a table with no rows makes a multi-row condition false, and a missing answer compares as an empty text. See "Two readings, one outcome" in the spec.
-- [ ] James or Ben runs the test on dev. Their notes go here. Spec success criterion 9.
+- [x] Spec success criterion 9: not needed to close the slice, Nic on 2026-11-26. It waits for James and Ben to get access. The deploy waits for Nic's GitHub permission or the approval of the Workers PR.
 
 ### Phase 3: Requests in words
 
@@ -367,8 +367,8 @@ T4, T6, and T9 can run in parallel after T3. T10 depends only on Task 4 for word
 
 ### Checkpoint: Requests in words
 
-- [ ] `pnpm test` and `pnpm build` pass.
-- [ ] Spec success criteria 10 and 11 pass on dev.
+- [x] `pnpm test` and `pnpm build` pass.
+- [x] Spec success criteria 10 and 11 pass on dev. Nic, 2026-11-26: the comparison is good. The run-off is a list only, and that is accepted.
 
 ### Phase 4: Docs
 
@@ -408,7 +408,7 @@ Follow the design language of the rules view: `design/handoff/assist-main-screen
 - [x] A differing value shows in words. A condition value uses the words of `conditionWords`, and an action parameter shows its name and its value. Raw text shows only in Debug.
 - [x] No line of the comparison or the run-off repeats one fixed reason. Each line says what the rule does.
 - [x] The status groups and the same-rules list are collapsed at first, and each one shows its count. Each control can be reached with the keyboard.
-- [ ] The group follows the listed designs in light and dark, and at 1000 px and below.
+- [x] The group follows the listed designs in light and dark, and at 1000 px and below. Nic checked on dev on 2026-11-26.
 - [x] A test with 1,000 synthetic rules shows the group in under 200 ms in the test environment.
 
 **Verification:** `pnpm test`, `pnpm build`. Manual: Nic compares China with Accelerant, and asks for a run-off of China, on scheme 71616 on dev.
@@ -418,8 +418,8 @@ Follow the design language of the rules view: `design/handoff/assist-main-screen
 
 ### Checkpoint: Complete
 
-- [ ] Spec success criteria 1 to 11 pass, or Nic recorded why one was dropped. Task 22 and its manual check are part of criterion 11.
-- [ ] Ready to move to `done/`.
+- [x] Spec success criteria 1 to 11 pass, or Nic recorded why one was dropped. Criterion 7 is dropped, and criterion 9 waits for access. Both are above.
+- [x] Ready to move to `done/`. Nic closed slice 3 on 2026-11-26.
 
 ## Risks and mitigations
 

@@ -65,7 +65,7 @@ Git ignores `inputs/`. Never commit a results file. If a run stops, start `pnpm 
 
 ## Run E5
 
-E5 measures one view action from a request in words on the rules view. Spec: `docs/specs/doing/slice-3-rules-view.md`, "Requests in words". The cases and the scoring rules are in `eval/e5/README.md`. Nic runs it at the E5 checkpoint of the slice 3 plan.
+E5 measures one view action from a request in words on the rules view. Spec: `docs/specs/done/slice-3-rules-view.md`, "Requests in words". The cases and the scoring rules are in `eval/e5/README.md`. Nic runs it at the E5 checkpoint of the slice 3 plan.
 
 1. Select Node 22: `nvm use 22`.
 2. Start the local eval Worker in one terminal: `pnpm eval:worker`. The same Worker answers E1 at `/e1` and E5 at `/e5`.

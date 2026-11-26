@@ -1,4 +1,4 @@
-// The tokens of the formula subset. See "The formula subset" in docs/specs/doing/slice-3-rules-view.md.
+// The tokens of the formula subset. See "The formula subset" in docs/specs/done/slice-3-rules-view.md.
 // The formula language is in the legacy library, and Core holds no grammar for it. The forms come from the
 // grounding corpus and from the formulas of scheme 71616 on dev, saved on 2026-11-26.
 // The lexer reads the whole text or refuses it. It never returns part of a token list.

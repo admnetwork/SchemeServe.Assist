@@ -649,7 +649,7 @@ describe("act logging, task scheme-edit", () => {
   });
 });
 
-// The rules-request task. Spec: docs/specs/doing/slice-3-rules-view.md, "Requests in words" and "worker".
+// The rules-request task. Spec: docs/specs/done/slice-3-rules-view.md, "Requests in words" and "worker".
 // All names and ids are synthetic.
 
 const RULES_REQUEST = "Compare North Insurer with South Insurer.";
