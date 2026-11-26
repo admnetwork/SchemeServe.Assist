@@ -76,6 +76,33 @@ describe("parseCaseHistory", () => {
     expect(page?.items.map((row) => row.caseRecordId)).toEqual([900004, 900002, 900001]);
   });
 
+  it("gives the newest record as the latest when the page holds the whole history", () => {
+    const { latest } = parseCaseHistory(fixture());
+    expect(latest?.caseRecordId).toBe(900004);
+  });
+
+  it("gives no latest record when a record did not parse", () => {
+    const json = fixture();
+    items(json)[2]!.status = null;
+    const { page, latest, problems } = parseCaseHistory(json);
+    expect(page?.items.map((row) => row.caseRecordId)).toEqual([900002, 900001]);
+    expect(problems).toHaveLength(1);
+    expect(latest).toBeNull();
+  });
+
+  it("gives no latest record when the history has more records than the page", () => {
+    const json = fixture();
+    json.totalItemCount = 25;
+    const { page, latest, problems } = parseCaseHistory(json);
+    expect(problems).toEqual([]);
+    expect(page?.items).toHaveLength(3);
+    expect(latest).toBeNull();
+  });
+
+  it("gives no latest record when the response is not a page", () => {
+    expect(parseCaseHistory(null).latest).toBeNull();
+  });
+
   it("keeps the page fields", () => {
     const { page } = parseCaseHistory(fixture());
     expect(page).toEqual(expect.objectContaining({ skip: 0, size: 20, totalItemCount: 3 }));
@@ -106,6 +133,7 @@ describe("parseCaseHistory", () => {
     json[key] = value;
     expect(parseCaseHistory(json)).toEqual({
       page: null,
+      latest: null,
       problems: [{ index: null, id: null, issues: [{ path: `$.${key}`, message }] }],
     });
   });
@@ -115,6 +143,7 @@ describe("parseCaseHistory", () => {
     delete json[key];
     expect(parseCaseHistory(json)).toEqual({
       page: null,
+      latest: null,
       problems: [{ index: null, id: null, issues: [{ path: `$.${key}`, message: "missing" }] }],
     });
   });
@@ -122,6 +151,7 @@ describe("parseCaseHistory", () => {
   it("reads no history from null", () => {
     expect(parseCaseHistory(null)).toEqual({
       page: null,
+      latest: null,
       problems: [{ index: null, id: null, issues: [{ path: "$", message: "expected an object" }] }],
     });
   });
@@ -135,6 +165,7 @@ describe("parseCaseHistory", () => {
   it("reads no history from a list of numbers", () => {
     expect(parseCaseHistory([900001, 900002])).toEqual({
       page: null,
+      latest: null,
       problems: [{ index: null, id: null, issues: [{ path: "$", message: "expected an object" }] }],
     });
   });
@@ -144,6 +175,7 @@ describe("parseCaseHistory", () => {
     json.items = [900001];
     expect(parseCaseHistory(json)).toEqual({
       page: { skip: 0, size: 20, totalItemCount: 3, items: [] },
+      latest: null,
       problems: [{ index: 0, id: null, issues: [{ path: "$.items[0]", message: "expected an object" }] }],
     });
   });

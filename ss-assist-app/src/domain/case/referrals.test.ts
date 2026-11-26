@@ -22,6 +22,7 @@ const REFERRAL_FIELDS: [string, unknown, string][] = [
 describe("parseReferrals", () => {
   it("keeps the live referrals and counts the deleted ones", () => {
     expect(parseReferrals(fixture())).toEqual({
+      deletedDateOnly: 0,
       live: [
         { referralId: 950001, caseRecordId: 900003, reason: "Sum insured above the scheme limit", referralAuthLevel: 1 },
         { referralId: 950002, caseRecordId: 900003, reason: "Claims history needs review", referralAuthLevel: 3 },
@@ -54,7 +55,7 @@ describe("parseReferrals", () => {
   });
 
   it("reads an empty list as no referrals", () => {
-    expect(parseReferrals([])).toEqual({ live: [], deleted: 0, problems: [] });
+    expect(parseReferrals([])).toEqual({ live: [], deleted: 0, deletedDateOnly: 0, problems: [] });
   });
 
   it.each(REFERRAL_FIELDS)("leaves out a referral with a wrong %s and names it in a problem", (key, value, message) => {
@@ -82,6 +83,7 @@ describe("parseReferrals", () => {
     expect(parseReferrals(null)).toEqual({
       live: [],
       deleted: 0,
+      deletedDateOnly: 0,
       problems: [{ index: null, id: null, issues: [{ path: "$", message: "expected a list" }] }],
     });
   });
@@ -90,6 +92,7 @@ describe("parseReferrals", () => {
     expect(parseReferrals({ items: fixture() })).toEqual({
       live: [],
       deleted: 0,
+      deletedDateOnly: 0,
       problems: [{ index: null, id: null, issues: [{ path: "$", message: "expected a list" }] }],
     });
   });
@@ -98,6 +101,7 @@ describe("parseReferrals", () => {
     expect(parseReferrals([950001, 950002])).toEqual({
       live: [],
       deleted: 0,
+      deletedDateOnly: 0,
       problems: [
         { index: 0, id: null, issues: [{ path: "$[0]", message: "expected an object" }] },
         { index: 1, id: null, issues: [{ path: "$[1]", message: "expected an object" }] },
@@ -109,7 +113,30 @@ describe("parseReferrals", () => {
 describe("referralReasons", () => {
   it("gives the live referrals as the reasons", () => {
     const parsed = parseReferrals(fixture());
-    expect(referralReasons(parsed, true)).toEqual({ kind: "reasons", referrals: parsed.live });
+    expect(referralReasons(parsed, true)).toEqual({ kind: "reasons", referrals: parsed.live, notRead: 0 });
+  });
+
+  it("counts the items that did not parse beside the reasons", () => {
+    const json = fixture();
+    json[1]!.referralAuthLevel = "3";
+    const parsed = parseReferrals(json);
+    expect(referralReasons(parsed, true)).toEqual({ kind: "reasons", referrals: parsed.live, notRead: 1 });
+  });
+
+  it("counts a referral with deletedById 0 and a deletedDate as not read beside the reasons", () => {
+    const json = fixture();
+    json[1]!.deletedDate = "2030-01-16T11:00:00";
+    const parsed = parseReferrals(json);
+    expect(parsed.deletedDateOnly).toBe(1);
+    expect(referralReasons(parsed, true)).toEqual({ kind: "reasons", referrals: parsed.live, notRead: 1 });
+  });
+
+  it("reports not read, not the authority words, for a referral with deletedById 0 and a deletedDate", () => {
+    const json = fixture().slice(0, 1);
+    json[0]!.deletedDate = "2030-01-16T11:00:00";
+    const parsed = parseReferrals(json);
+    expect(parsed.live).toEqual([]);
+    expect(referralReasons(parsed, true)).toEqual({ kind: "not-read" });
   });
 
   it("reports referred with no readable reason when referred is true and no referral is live", () => {
