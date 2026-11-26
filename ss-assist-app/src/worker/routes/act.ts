@@ -354,7 +354,7 @@ async function rulesRequest(body: Record<string, unknown>, model: Model): Promis
   const reply = await runModel(model, {
     task: "rules-request",
     messages,
-    // The method of the accepted E1 run (docs/model-results.md, "Choices"), until E5 gives its own choice.
+    // The E5 run of 2026-11-26 kept response_format with strict on (docs/model-results.md, "E5").
     // No token cap and no reasoning setting.
     output: { method: "response_format", name: RULES_REQUEST_OUTPUT_NAME, schema: VIEW_REQUEST_SCHEMA, strict: true },
   });

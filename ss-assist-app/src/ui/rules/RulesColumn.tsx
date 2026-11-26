@@ -1,16 +1,19 @@
-import { useCallback, useId, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { runRuleChecks, warningCount, warningsByRule, warningsOnRules } from "../../domain/checks/rules/run-rule-checks";
 import { formulaCount } from "../../domain/rules/formula-words";
 import { DEFAULT_RULES_VIEW_STATE, revealRule, type RulesViewState } from "../../domain/rules/filter";
 import { summarizeRules } from "../../domain/rules/summary";
 import { READINGS } from "../../domain/rules/readings";
+import type { RuleCheckId } from "../../domain/rules/view-request";
 import { useDebug } from "../debug";
 import { LoopStrip, type Stage } from "../Proposal";
 import { plural } from "../text";
+import { ComparisonGroup } from "./ComparisonGroup";
+import type { RulesComparison } from "./request-text";
 import { RuleMarksProvider, warningsLabel } from "./rule-marks";
 import { ruleMatchesSearch, RulesView } from "./RulesView";
 import type { RulesData } from "./useRules";
-import { WarningsTab } from "./WarningsTab";
+import { WarningsTab, type FocusCheck } from "./WarningsTab";
 
 // The rules view, artboard R01. It takes the proposal column when no proposal is open.
 // It has no parts 2, 3, or 4, so nothing looks like a sign-off. Design note "rulesview" in canvas.json.
@@ -21,6 +24,19 @@ const TABS = [
   { id: "test", label: "Test on a case" },
 ] as const;
 type TabId = (typeof TABS)[number]["id"];
+
+// One view action from a request in words (useRulesRequest). The column applies each seq once, then calls
+// onActionDone. Each control stays editable after it.
+// - view: a search or a filter. apply gives the new view state from the current one. done gets the new state.
+// - comparison: a comparison or an insurer change, as a group on the Rules tab.
+// - test: the Test on a case tab. LoopWorkspace fills the inputs.
+// - warnings: the Warnings tab, and the check to expand, if any.
+export type RulesAction =
+  | { seq: number; kind: "view"; apply: (state: RulesViewState) => RulesViewState; done: (state: RulesViewState) => void }
+  | { seq: number; kind: "open-rule"; ruleId: number }
+  | { seq: number; kind: "comparison"; comparison: RulesComparison }
+  | { seq: number; kind: "test" }
+  | { seq: number; kind: "warnings"; checkId?: RuleCheckId };
 
 export function summaryLine(data: RulesData, warnings: number): string {
   const summary = summarizeRules(data.rules);
@@ -43,17 +59,20 @@ function RulesTab({
   warnings,
   state,
   onStateChange,
+  comparison,
 }: {
   data: RulesData;
   warnings: number;
   state: RulesViewState;
   onStateChange: (state: RulesViewState) => void;
+  comparison?: ReactNode;
 }) {
   const formulas = useMemo(() => formulaCountLine(data), [data]);
   return (
     <div className="rules-tab">
       <p className="rules-tab__summary">{summaryLine(data, warnings)}</p>
       {formulas !== null && <p className="rules-tab__summary">{formulas}</p>}
+      {comparison}
       <RulesView data={data} state={state} onStateChange={onStateChange} />
     </div>
   );
@@ -96,7 +115,17 @@ function ReadingsTable() {
 }
 
 // test is the content of the Test on a case tab. LoopWorkspace gives it, because the case also shows in the subject bar.
-export function RulesColumn({ data, test }: { data: RulesData; test?: ReactNode }) {
+export function RulesColumn({
+  data,
+  test,
+  action,
+  onActionDone,
+}: {
+  data: RulesData;
+  test?: ReactNode;
+  action?: RulesAction;
+  onActionDone?: (seq: number) => void;
+}) {
   const [tab, setTab] = useState<TabId>("rules");
   const { debug } = useDebug();
   // One plain object for the search, the grouping, the filters, and the raw form. React state only.
@@ -109,6 +138,7 @@ export function RulesColumn({ data, test }: { data: RulesData; test?: ReactNode 
   );
   const warnings = warningCount(results);
   const [selectedRuleId, setSelectedRuleId] = useState<number | null>(null);
+  const [rulesMount, setRulesMount] = useState(0);
   // The selected rule whose row has not yet taken the focus.
   const focusPending = useRef<number | null>(null);
   const takeFocus = useCallback((ruleId: number) => {
@@ -125,9 +155,46 @@ export function RulesColumn({ data, test }: { data: RulesData; test?: ReactNode 
       focusPending.current = ruleId;
       setSelectedRuleId(ruleId);
       setTab("rules");
+      // A group opens for a selected rule when it mounts. The Rules tab can already show, for example when the person
+      // opens a rule from a comparison, so it mounts again.
+      setRulesMount((count) => count + 1);
     },
     [data],
   );
+  // The group of the last comparison of a request in words. It belongs to one open of the scheme. React state only.
+  const [comparison, setComparison] = useState<{ openId: string; value: RulesComparison } | null>(null);
+  // The check that the Warnings tab expands, from a request in words.
+  const [focusCheck, setFocusCheck] = useState<FocusCheck | undefined>(undefined);
+  const viewRef = useRef(view);
+  viewRef.current = view;
+  const applied = useRef<number | null>(null);
+  // Apply each action once. It sets what a control or a tab click would set, so each control stays editable.
+  useEffect(() => {
+    if (!action || applied.current === action.seq) return;
+    applied.current = action.seq;
+    setFocusCheck(undefined);
+    if (action.kind === "open-rule") {
+      openRule(action.ruleId);
+    } else {
+      setSelectedRuleId(null);
+      if (action.kind === "view") {
+        const next = action.apply(viewRef.current);
+        setView(next);
+        setTab("rules");
+        action.done(next);
+      } else if (action.kind === "comparison") {
+        setComparison({ openId: data.scheme.openId, value: action.comparison });
+        setTab("rules");
+      } else if (action.kind === "test") {
+        setTab("test");
+      } else {
+        setTab("warnings");
+        if (action.checkId !== undefined) setFocusCheck({ id: action.checkId, seq: action.seq });
+      }
+    }
+    onActionDone?.(action.seq);
+  }, [action, openRule, onActionDone, data.scheme.openId]);
+  const shownComparison = comparison !== null && comparison.openId === data.scheme.openId ? comparison.value : null;
   const marks = useMemo(
     () => ({ warnings: warningsByRule(results), findings: warningsOnRules(results), selectedRuleId, takeFocus, openRule }),
     [results, selectedRuleId, takeFocus, openRule],
@@ -164,6 +231,7 @@ export function RulesColumn({ data, test }: { data: RulesData; test?: ReactNode 
             onClick={() => {
               // A click on a tab ends the selection, so the old rule does not open again or take the focus.
               setSelectedRuleId(null);
+              setFocusCheck(undefined);
               setTab(item.id);
             }}
           >
@@ -173,8 +241,19 @@ export function RulesColumn({ data, test }: { data: RulesData; test?: ReactNode 
       </div>
       <div role="tabpanel" id={`${baseId}-${tab}-panel`} aria-labelledby={`${baseId}-${tab}`}>
         <RuleMarksProvider marks={marks}>
-          {tab === "rules" && <RulesTab data={data} warnings={warnings} state={view} onStateChange={changeView} />}
-          {tab === "warnings" && <WarningsTab results={results} onOpenRule={openRule} />}
+          {tab === "rules" && (
+            <RulesTab
+              key={rulesMount}
+              data={data}
+              warnings={warnings}
+              state={view}
+              onStateChange={changeView}
+              comparison={
+                shownComparison && <ComparisonGroup comparison={shownComparison} onOpenRule={openRule} onClose={() => setComparison(null)} />
+              }
+            />
+          )}
+          {tab === "warnings" && <WarningsTab results={results} onOpenRule={openRule} focusCheck={focusCheck} />}
           {tab === "test" && test}
         </RuleMarksProvider>
       </div>

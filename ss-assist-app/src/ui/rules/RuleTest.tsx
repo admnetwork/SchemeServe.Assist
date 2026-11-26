@@ -219,7 +219,9 @@ function TestInputs({
   const { record } = view.read;
   const { status, insurerId } = view.choices;
   const statuses = statusOptions(data, recordText(record, "Status"));
-  const insurers = insurerOptions(data, view.matrixInsurers);
+  // An insurer that a request in words chose can be on the rules only. It still shows as the choice.
+  const offered = insurerOptions(data, view.matrixInsurers);
+  const insurers = insurerId !== null && !offered.includes(insurerId) ? [...offered, insurerId] : offered;
   return (
     <div role="group" aria-label="Test inputs" className="rule-test__inputs">
       <div className="rule-test__input">
@@ -565,6 +567,11 @@ function caseIdOf(view: CaseView): string {
 export function RuleTest({ data, view, onRead, onChoose, onRun, onOpenScheme }: RuleTestProps) {
   // The typed id. It starts from the case of this open, so a return to the tab keeps it.
   const [text, setText] = useState(() => caseIdOf(view));
+  // A request in words reads a case. The input then shows its id, and stays editable.
+  const viewCaseId = caseIdOf(view);
+  useEffect(() => {
+    if (viewCaseId !== "") setText(viewCaseId);
+  }, [viewCaseId]);
   const submit = (event: FormEvent) => {
     event.preventDefault();
     onRead(text);

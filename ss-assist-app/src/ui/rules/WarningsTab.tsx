@@ -1,3 +1,4 @@
+import { useEffect, useRef } from "react";
 import type { Finding } from "../../domain/checks/types";
 import type { RuleCheckResult, RuleFinding } from "../../domain/checks/rules/types";
 import { warningCount } from "../../domain/checks/rules/run-rule-checks";
@@ -17,7 +18,30 @@ export function warningsLine(results: readonly RuleCheckResult[]): string {
   return `${warningsLabel(warningCount(results))}. ${checkSummary(results)} A warning never blocks anything.`;
 }
 
-export function WarningsTab({ results, onOpenRule }: { results: readonly RuleCheckResult[]; onOpenRule: (ruleId: number) => void }) {
+// focusCheck names a check that a request in words asked about. The tab expands that check, scrolls to it, and moves
+// the focus to it once for each seq.
+export type FocusCheck = { id: string; seq: number };
+
+export function WarningsTab({
+  results,
+  onOpenRule,
+  focusCheck,
+}: {
+  results: readonly RuleCheckResult[];
+  onOpenRule: (ruleId: number) => void;
+  focusCheck?: FocusCheck;
+}) {
+  const container = useRef<HTMLDivElement>(null);
+  const seq = focusCheck?.seq;
+  const checkId = focusCheck?.id;
+  useEffect(() => {
+    if (checkId === undefined) return;
+    const row = Array.from(container.current?.querySelectorAll<HTMLElement>("[data-check-id]") ?? []).find((item) => item.dataset.checkId === checkId);
+    if (!row) return;
+    // jsdom has no scrollIntoView.
+    row.scrollIntoView?.({ block: "start" });
+    row.focus();
+  }, [checkId, seq]);
   const ruleControls = (finding: Finding) =>
     isRuleFinding(finding) && finding.ruleIds.length > 0 ? (
       <span className="warning-rules">
@@ -37,9 +61,9 @@ export function WarningsTab({ results, onOpenRule }: { results: readonly RuleChe
     ) : null;
 
   return (
-    <div className="warnings-tab">
+    <div ref={container} className="warnings-tab">
       <p className="rules-tab__summary">{warningsLine(results)}</p>
-      <CheckList results={results} showSource findingExtra={ruleControls} />
+      <CheckList results={results} showSource findingExtra={ruleControls} openCheckId={checkId} openSeq={seq} />
     </div>
   );
 }

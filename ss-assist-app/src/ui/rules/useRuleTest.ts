@@ -262,8 +262,9 @@ export function useRuleTest({ session, fetch, onSessionEnded, scheme }: RuleTest
 
   const view: CaseView = state && scheme && state.openId === scheme.openId ? state.view : { kind: "none" };
 
+  // preset holds the choices of a request in words. They replace the default choices of the loaded case.
   const readCase = useCallback(
-    async (text: string) => {
+    async (text: string, preset?: Partial<TestChoices>) => {
       if (!scheme) return;
       const openId = scheme.openId;
       const request = ++latest.current;
@@ -286,7 +287,8 @@ export function useRuleTest({ session, fetch, onSessionEnded, scheme }: RuleTest
       if (!mounted.current) return;
       if (outcome.kind === "session-ended") return endedRef.current();
       if (outcome.kind === "dropped" || !current()) return;
-      setState({ openId, view: outcome });
+      const view: CaseView = outcome.kind === "loaded" && preset ? { ...outcome, choices: { ...outcome.choices, ...preset } } : outcome;
+      setState({ openId, view });
     },
     [api, session, scheme],
   );
