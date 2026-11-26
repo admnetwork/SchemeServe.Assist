@@ -50,6 +50,9 @@ type CheckListOptions = {
   showSource?: boolean;
   // Content to show after the message of a finding, such as a control for each rule that the finding names.
   findingExtra?: (finding: Finding) => ReactNode;
+  // The id of a check to expand: its row takes tabIndex -1, so a caller can focus it, and its closed lists open.
+  // The Warnings tab sets it for a request in words that names a check.
+  openCheckId?: string;
 };
 
 function FindingList({
@@ -78,11 +81,12 @@ function FindingList({
 
 // One check in part 2, and one warning in the open rule of the rules view. The check id and the finding targets show only in Debug. The source shows only in Debug,
 // unless showSource is true.
-export function CheckRow({ result, showSource = false, findingExtra }: { result: CheckResult } & CheckListOptions) {
+export function CheckRow({ result, showSource = false, findingExtra, openCheckId }: { result: CheckResult } & CheckListOptions) {
   const { debug } = useDebug();
   const state = plainState(result);
+  const expand = openCheckId === result.id;
   return (
-    <li className={`check-row ${STATE_CLASS[state]}`}>
+    <li className={`check-row ${STATE_CLASS[state]}`} data-check-id={result.id} tabIndex={expand ? -1 : undefined}>
       <div className="check-row__head">
         <span className="check-row__state">{STATE_LABEL[state]}</span>
         <span className="check-row__title">{result.title}</span>
@@ -105,7 +109,7 @@ export function CheckRow({ result, showSource = false, findingExtra }: { result:
         />
       )}
       {result.state === "failed" && result.findings.length > SHOWN_FINDINGS && (
-        <details className="check-row__more">
+        <details className="check-row__more" open={expand || undefined}>
           <summary>Show {result.findings.length - SHOWN_FINDINGS} more</summary>
           <FindingList
             findings={result.findings.slice(SHOWN_FINDINGS)}
@@ -142,7 +146,7 @@ export function CheckList({
         </ul>
       )}
       {passed.length > 0 && (
-        <details className="check-list__all">
+        <details className="check-list__all" open={passed.some((result) => result.id === options.openCheckId) || undefined}>
           <summary className="check-list__toggle">
             Show the {passed.length} {passed.length === 1 ? "check" : "checks"} that passed
           </summary>

@@ -356,9 +356,9 @@ T4, T6, and T9 can run in parallel after T3. T10 depends only on Task 4 for word
 **Description:** With the rules view open, the composer sends the request with the curated context to `/api/act`. The browser checks the `ViewRequest` and runs it: it sets `RulesViewState`, opens a rule, fills the test inputs, opens the Warnings tab, or shows a comparison or an insurer-change list as a group with counts. For `open-warnings` with a `checkId`, the Warnings tab scrolls to that check and expands it. For `compare-schemes`, it reads the other scheme's rules first. The reply comes from a fixed template for each kind. A request for a write gets the reply that the write comes in a later slice.
 
 **Acceptance criteria:**
-- [ ] With the fake model, each kind sets the view as expected. Each control stays editable after it.
-- [ ] A test proves that the `/api/act` body holds only the fields of the curated context.
-- [ ] A `compare-insurers` and a `run-off` list come from code. Each line names its rule and its reason. Spec success criterion 11.
+- [x] With the fake model, each kind sets the view as expected. Each control stays editable after it.
+- [x] A test proves that the `/api/act` body holds only the fields of the curated context.
+- [x] A `compare-insurers` and a `run-off` list come from code. Each line names its rule and its reason. Spec success criterion 11.
 
 **Verification:** `pnpm test`, `pnpm build`. Manual: Nic compares two insurers and asks for a run-off on scheme 71616 on dev.
 **Dependencies:** Task 19, the E5 checkpoint, Task 5, Task 16.

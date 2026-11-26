@@ -59,6 +59,18 @@ export function ruleMatchesSearch(rule: Rule, text: string, data: Pick<RulesData
   return matchPlaces(fields, query).length > 0;
 }
 
+// The number of rules that the view shows for a state, as the match line counts them: the selectors, the Show
+// control, and the search. Grouped by status, a rule with no status is in no group (reading NULL_STATUS).
+export function shownRuleCount(data: Pick<RulesData, "rules" | "insurerNames" | "questionTexts">, state: RulesViewState): number {
+  return data.rules.filter(
+    (rule) =>
+      passesSelectors(rule, state) &&
+      !(state.groupBy === "status" && rule.caseRecordStatus === null) &&
+      passesShow(rule, state.show) &&
+      ruleMatchesSearch(rule, state.text, data),
+  ).length;
+}
+
 function Rows({ rules, rows }: { rules: readonly RuleInRunOrder[]; rows: RowProps }) {
   return (
     <ul className="rule-list">

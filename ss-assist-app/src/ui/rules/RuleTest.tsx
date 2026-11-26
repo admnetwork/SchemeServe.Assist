@@ -565,6 +565,11 @@ function caseIdOf(view: CaseView): string {
 export function RuleTest({ data, view, onRead, onChoose, onRun, onOpenScheme }: RuleTestProps) {
   // The typed id. It starts from the case of this open, so a return to the tab keeps it.
   const [text, setText] = useState(() => caseIdOf(view));
+  // A request in words reads a case. The input then shows its id, and stays editable.
+  const viewCaseId = caseIdOf(view);
+  useEffect(() => {
+    if (viewCaseId !== "") setText(viewCaseId);
+  }, [viewCaseId]);
   const submit = (event: FormEvent) => {
     event.preventDefault();
     onRead(text);

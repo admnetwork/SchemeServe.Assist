@@ -13,6 +13,8 @@ import { QuestionSetTree } from "./QuestionSetTree";
 import { RuleTest } from "./rules/RuleTest";
 import { RulesColumn } from "./rules/RulesColumn";
 import { useRules } from "./rules/useRules";
+import { testChoices } from "./rules/rules-request";
+import { useRulesRequest } from "./rules/useRulesRequest";
 import { testReply } from "./rules/test-text";
 import { useRuleTest, type TestChoices } from "./rules/useRuleTest";
 import { EmptyProposal } from "./StartingPoints";
@@ -38,7 +40,7 @@ export type LoopWorkspaceProps = {
 };
 
 // The subject bar and the workspace with the loops of this session: the echo loop, open a scheme, scheme edit, the
-// rules view, and the compare of two versions.
+// rules view with its requests in words, and the compare of two versions.
 // The loop state lives here, above Workspace, so the draft and the messages stay when the composer moves to the dock and back.
 // All loops add to the one session list in useLoop.
 
@@ -69,6 +71,22 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onProposalCount,
   const [loadedAgain, setLoadedAgain] = useState<ReadonlySet<string>>(() => new Set());
   // The case of the rule test belongs to the open of the scheme whose rules the view shows.
   const ruleTest = useRuleTest({ session, fetch, onSessionEnded, scheme: rules.data?.scheme });
+  // A request in words on the rules view. It acts only while the rules view shows.
+  // A test request fills the inputs, reads the case, and asks for a run. The run starts when the case is loaded.
+  const pendingRun = useRef<{ openId: string; caseId: number } | null>(null);
+  const requests = useRulesRequest({
+    session,
+    fetch,
+    onSessionEnded,
+    loop,
+    data: loop.view.kind === "rules" ? rules.data : undefined,
+    onTest: (request) => {
+      const openId = rules.data?.scheme.openId;
+      if (openId === undefined) return;
+      pendingRun.current = { openId, caseId: request.caseId };
+      void ruleTest.readCase(String(request.caseId), testChoices(request));
+    },
+  });
   const { environment, readOnly } = session.identity;
   // The find panel of the subject bar. The "Update rules" starting point opens it with the purpose "rules":
   // the pick then opens the scheme as usual and shows its rules view. "Open or find" opens it with the purpose "open".
@@ -152,9 +170,33 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onProposalCount,
   else if (subject && scheme.editBase && scheme.isRetired(scheme.editBase)) composerNote = SAVE_TEXT.reload;
   else if (subject && scheme.editBase) onSend = edit.send;
   else if (subject && scheme.status !== "opening") composerNote = TEXT.setUnreadable;
-  const composerBusy = loop.busy || edit.busy || (subject !== undefined && scheme.status === "opening");
+  // With the rules view open, the composer sends a request in words about the rules.
+  if (view.kind === "rules" && rules.data) {
+    onSend = requests.send;
+    composerNote = undefined;
+  }
+  const composerBusy = loop.busy || edit.busy || requests.busy || (subject !== undefined && scheme.status === "opening");
 
   const loadedCase = ruleTest.view.kind === "loaded" ? ruleTest.view : undefined;
+  // The run of a test request starts once its case is loaded. A read that fails or is refused ends the wait, and the
+  // Test tab shows why.
+  const ruleTestView = ruleTest.view;
+  const runRuleTest = ruleTest.run;
+  const sayLine = loop.say;
+  const rulesData = rules.data;
+  useEffect(() => {
+    const pending = pendingRun.current;
+    if (!pending) return;
+    if (!rulesData || rulesData.scheme.openId !== pending.openId) {
+      pendingRun.current = null;
+      return;
+    }
+    if (ruleTestView.kind === "none" || ruleTestView.kind === "reading") return;
+    pendingRun.current = null;
+    if (ruleTestView.kind !== "loaded" || ruleTestView.caseId !== pending.caseId || ruleTestView.result !== null) return;
+    const result = runRuleTest(rulesData);
+    if (result) sayLine("assist", testReply(result));
+  }, [ruleTestView, runRuleTest, sayLine, rulesData]);
   let context = <NothingRead />;
   let proposal = <EmptyProposal onRules={findForRules} />;
   // Only the rules view gives a rail. Below 1000 its Context then collapses to the rail first.
@@ -200,7 +242,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onProposalCount,
         onOpenScheme={(schemeId, name) => void openSchemeRules(schemeId, name)}
       />
     );
-    proposal = <RulesColumn data={rules.data} test={test} />;
+    proposal = <RulesColumn data={rules.data} test={test} action={requests.action} onActionDone={requests.actionDone} />;
     contextRail = { sources: sources.length, notRead: notRead.length };
   } else if (shown) {
     // The key gives each proposal its own open state, so a page open on one proposal is not open on the next.
