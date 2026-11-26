@@ -1,0 +1,8 @@
+[
+  { "questionId": 1, "questionName": "ShopName", "value": "Synthetic Corner Shop", "questionType": "Text" },
+  { "questionId": 2, "questionName": "ShopType", "value": "Synthetic grocer", "questionType": "DropDown" },
+  { "questionId": 3, "questionName": "StockItems_Description_Row#0", "value": "Synthetic shelving", "questionType": "Text" },
+  { "questionId": 3, "questionName": "StockItems_Value_Row#0", "value": "4200", "questionType": "Text" },
+  { "questionId": 4, "questionName": "SyntheticOrphan", "value": "Synthetic orphan value", "questionType": "Text" },
+  { "questionId": 5, "questionName": "CoverTerm", "value": null, "questionType": "TermChoice" }
+]
