@@ -257,20 +257,20 @@ describe("the rules view", () => {
     expect(screen.getByText(/^I read 14 rules of Synthetic cargo\. The rules view is open, grouped by status in run order\./)).toBeTruthy();
   });
 
-  it("shows the checks on the Warnings tab, and the case record id on the Test on a case tab", async () => {
+  it("shows the checks on the Warnings tab, and the case id on the Test on a case tab", async () => {
     await start();
     await openScheme();
     await openRules();
     fireEvent.click(proposalPanel().getByRole("tab", { name: "Warnings, 1" }));
     expect(proposalPanel().getByRole("tab", { name: "Warnings, 1" }).getAttribute("aria-selected")).toBe("true");
-    expect(proposalPanel().queryByLabelText("Case record id")).toBeNull();
+    expect(proposalPanel().queryByLabelText("Case id")).toBeNull();
     expect(proposalPanel().getByText(/^1 warning\./)).toBeTruthy();
     // The view read the insurer names, so the finding names the insurer.
     expect(proposalPanel().getByText(`${INSURER_NAMES[RE]} has 0 switched-on rules. The other named insurers on the scheme have a median of 1 switched-on rule. 0 is below a quarter of that median.`)).toBeTruthy();
     fireEvent.click(proposalPanel().getByRole("tab", { name: "Test on a case" }));
-    expect(proposalPanel().getByLabelText("Case record id")).toBeTruthy();
+    expect(proposalPanel().getByLabelText("Case id")).toBeTruthy();
     fireEvent.click(proposalPanel().getByRole("tab", { name: "Rules" }));
-    expect(proposalPanel().queryByLabelText("Case record id")).toBeNull();
+    expect(proposalPanel().queryByLabelText("Case id")).toBeNull();
   });
 
   it("groups by status, then the four scope groups, in run order, with 5 rows and a count of the rest", async () => {

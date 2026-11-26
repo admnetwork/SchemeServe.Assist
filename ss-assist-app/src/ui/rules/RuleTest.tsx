@@ -10,16 +10,16 @@ import { ReadingLabel } from "./ReadingLabel";
 import { RuleTrace } from "./RuleTrace";
 import { coverageLine, evaluatedCount } from "./test-text";
 import type { RulesData } from "./useRules";
-import { RULE_TEST_TEXT, type CaseView, type TestChoices } from "./useRuleTest";
+import { recordLine, RULE_TEST_TEXT, type CaseView, type TestChoices } from "./useRuleTest";
 
 // The Test on a case tab, artboard R06. Task 12 opens a case and shows the test inputs. Task 15 runs the test and shows
 // the coverage, the trace, and the combined result. Task 16 adds the question card of R05 and the include controls of
 // R07. Nothing here changes the case or the scheme. An answer of the person stays in React state only.
 
 const TEXT = {
-  idLabel: "Case record id",
+  idLabel: "Case id",
   read: "Read the case",
-  note: "Assist reads the case record, its answers, its matrix, and its endorsements. The test changes nothing on the case or the scheme.",
+  note: "Enter the case id that the SchemeServe case screen shows. Assist reads the latest case record of the case, its answers, its matrix, and its endorsements. The test changes nothing on the case or the scheme.",
   noType: "Not set on the case",
   chooseStatus: "Choose a status",
   chooseInsurer: "Choose an insurer",
@@ -224,7 +224,7 @@ function TestInputs({
     <div role="group" aria-label="Test inputs" className="rule-test__inputs">
       <div className="rule-test__input">
         <span className="rule-test__name">Case</span>
-        <code>{record.caseRecordId}</code>
+        <code>{view.caseId}</code>
       </div>
       <div className="rule-test__input">
         <span className="rule-test__name">Record type, from the case</span>
@@ -285,7 +285,7 @@ function OtherScheme({
   return (
     <div role="alert" className="rule-test__refusal">
       <p>
-        Case {view.caseRecordId} is on {where}. These are the rules of {data.scheme.name}. Assist tests a case only on the rules of its own scheme.
+        Case {view.caseId} is on {where}. These are the rules of {data.scheme.name}. Assist tests a case only on the rules of its own scheme.
       </p>
       <button type="button" className="small-button" onClick={() => onOpenScheme(view.schemeId, view.schemeName)}>
         Open {name} and read its rules
@@ -464,7 +464,7 @@ function TestResult({
   return (
     <div className="rule-test__result">
       <p className="rule-test__title">
-        What the rules would do on case <code>{view.read.record.caseRecordId}</code> at <code>{view.choices.status}</code>
+        What the rules would do on case <code>{view.caseId}</code> at <code>{view.choices.status}</code>
       </p>
       <ReadingLabel />
       <Questions view={view} result={result} />
@@ -559,8 +559,7 @@ function LoadedTest({
 }
 
 function caseIdOf(view: CaseView): string {
-  if (view.kind === "loaded") return String(view.read.record.caseRecordId);
-  return "caseRecordId" in view ? String(view.caseRecordId) : "";
+  return "caseId" in view ? String(view.caseId) : "";
 }
 
 export function RuleTest({ data, view, onRead, onChoose, onRun, onOpenScheme }: RuleTestProps) {
@@ -589,7 +588,7 @@ export function RuleTest({ data, view, onRead, onChoose, onRun, onOpenScheme }: 
       )}
       {view.kind === "reading" && (
         <p role="status" className="rule-test__note">
-          Reading case {view.caseRecordId}
+          Reading case {view.caseId}
         </p>
       )}
       {view.kind === "failed" && (
@@ -600,6 +599,7 @@ export function RuleTest({ data, view, onRead, onChoose, onRun, onOpenScheme }: 
       {view.kind === "other-scheme" && <OtherScheme data={data} view={view} onOpenScheme={onOpenScheme} />}
       {view.kind === "loaded" && (
         <>
+          <p className="rule-test__note">{recordLine(view.caseId, view.read.record.caseRecordId, view.records)}</p>
           <LoadedTest data={data} view={view} onChoose={onChoose} onRun={onRun} />
         </>
       )}

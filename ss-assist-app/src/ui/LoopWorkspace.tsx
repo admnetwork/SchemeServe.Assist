@@ -237,7 +237,9 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onProposalCount,
         fetch={fetch}
         subject={scheme.subject}
         subjectFailed={scheme.status === "failed"}
-        caseRecordId={view.kind === "rules" ? loadedCase?.read.record.caseRecordId : undefined}
+        openCase={
+          view.kind === "rules" && loadedCase ? { caseId: loadedCase.caseId, caseRecordId: loadedCase.read.record.caseRecordId } : undefined
+        }
         onOpen={(choice) => void openChoice(choice)}
         onVersion={scheme.changeVersion}
         onSessionEnded={onSessionEnded}

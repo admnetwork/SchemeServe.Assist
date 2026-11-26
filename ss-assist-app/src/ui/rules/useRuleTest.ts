@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createApiClient, type ApiClient, type ApiFailureKind } from "../../client/api";
 import type { FetchLike } from "../../client/auth";
-import { caseRecordPath, getAnswers, getCaseEndorsements, getCaseRecord, getMatrix, parseCaseRecordId } from "../../client/cases";
+import { caseRecordPath, getAnswers, getCaseEndorsements, getCaseRecord, getLatestCaseRecord, getMatrix, parseCaseId } from "../../client/cases";
 import type { IsCurrent } from "../../client/library";
 import { getScheme } from "../../client/schemes";
 import { StaleSessionError, type Session, type SessionIdentity } from "../../client/session";
@@ -13,15 +13,16 @@ import { failureReason, plural } from "../text";
 import type { OpenSchemeRef } from "../useLoop";
 import type { RulesData } from "./useRules";
 
-// The Load of the rule test: the case record, its answers, its matrix, and its endorsements.
-// Assist first reads the record and checks that the case is on the scheme of the rules. Only then does it read the rest.
+// The Load of the rule test. The person gives the case id that the SchemeServe case screen shows.
+// Assist reads the list of the case records of that case and takes the latest record. Then it reads that record and
+// checks that the case is on the scheme of the rules. Only then does it read the answers, the matrix, and the endorsements.
 // The case and its parts stay in React state only. Nothing here writes to browser storage.
 // The Source record holds counts and field names only, never an answer value.
 
 export const CASE_SOURCE_ID = "case";
 
 export const RULE_TEST_TEXT = {
-  invalidId: "Enter the case record id as a whole number, such as 790312.",
+  invalidId: "Enter the case id as a whole number, such as 790312.",
   unexpected: "Assist stopped because of an unexpected error.",
 } as const;
 
@@ -53,12 +54,16 @@ export const NO_CHOICES: Omit<TestChoices, "status" | "insurerId"> = {
 export type CaseView =
   | { kind: "none" }
   | { kind: "invalid" }
-  | { kind: "reading"; caseRecordId: number }
-  | { kind: "failed"; caseRecordId: number; text: string }
+  | { kind: "reading"; caseId: number }
+  | { kind: "failed"; caseId: number; text: string }
   // The case is on another scheme. The test is refused. schemeName is null when Assist could not read the name.
-  | { kind: "other-scheme"; caseRecordId: number; schemeId: number; schemeName: string | null }
+  | { kind: "other-scheme"; caseId: number; caseRecordId: number; schemeId: number; schemeName: string | null }
   | {
       kind: "loaded";
+      // The case id that the person gave. read.record is the latest case record of that case.
+      caseId: number;
+      // The number of case records of the case in the list.
+      records: number;
       read: CaseRead;
       source: Source;
       notRead: string[];
@@ -84,19 +89,50 @@ function schemeNameOf(record: Record<string, unknown>): string | null {
   return typeof record.name === "string" && record.name.trim() !== "" ? record.name : null;
 }
 
+// The reason of a failed read of a route of the case record. Core gives 403 when the record belongs to a site other
+// than the site of the signed-in user (BaseApi/Controllers/CrudController.cs:48-58,
+// SchemeServe.Libs/SchemeServe.Core.Auth/Authorisation/CrudOperationAuthHandler.cs:43-47).
+function recordFailure(base: string, kind: ApiFailureKind, status: number | undefined): string {
+  if (kind === "http" && status === 403) return `${base} SchemeServe returned status 403: the record belongs to another site.`;
+  return failureReason(base, kind, status);
+}
+
+// The line that says which case record Assist used.
+export function recordLine(caseId: number, caseRecordId: number, records: number): string {
+  const which = records === 1 ? "the only record" : `the latest of ${records} records`;
+  return `Case ${caseId}, record ${caseRecordId} (${which})`;
+}
+
 // Load. Each SchemeServe call is a GET. A read that is no longer current sends no further call.
 export async function loadCase(
   api: ApiClient,
   identity: SessionIdentity,
-  caseRecordId: number,
+  caseId: number,
   scheme: OpenSchemeRef,
   isCurrent: IsCurrent,
 ): Promise<Outcome> {
+  const latest = await getLatestCaseRecord(api, caseId, isCurrent);
+  if (!latest.ok && ended(latest.kind)) return { kind: "session-ended" };
+  if (!isCurrent() || (!latest.ok && latest.kind === "dropped")) return { kind: "dropped" };
+  if (!latest.ok) {
+    return {
+      kind: "failed",
+      caseId,
+      text: failureReason(`Assist could not read the case records of case ${caseId}.`, latest.kind as ApiFailureKind, latest.status),
+    };
+  }
+  const { caseRecordId, count, unread } = latest.data;
+  if (caseRecordId === null) return { kind: "failed", caseId, text: `Case ${caseId} has no case record that your site can read.` };
+
   const recordRead = await getCaseRecord(api, caseRecordId);
   if (!recordRead.ok && ended(recordRead.kind)) return { kind: "session-ended" };
   if (!isCurrent()) return { kind: "dropped" };
   if (!recordRead.ok) {
-    return { kind: "failed", caseRecordId, text: failureReason(`Assist could not read case ${caseRecordId}.`, recordRead.kind, recordRead.status) };
+    return {
+      kind: "failed",
+      caseId,
+      text: recordFailure(`Assist could not read record ${caseRecordId} of case ${caseId}.`, recordRead.kind, recordRead.status),
+    };
   }
   const { record, fields } = recordRead.data;
 
@@ -105,7 +141,7 @@ export async function loadCase(
     const other = await getScheme(api, record.schemeId);
     if (!other.ok && ended(other.kind)) return { kind: "session-ended" };
     if (!isCurrent()) return { kind: "dropped" };
-    return { kind: "other-scheme", caseRecordId, schemeId: record.schemeId, schemeName: other.ok ? schemeNameOf(other.data) : null };
+    return { kind: "other-scheme", caseId, caseRecordId, schemeId: record.schemeId, schemeName: other.ok ? schemeNameOf(other.data) : null };
   }
 
   const [answersRead, matrixRead, endorsementsRead] = await Promise.all([
@@ -118,31 +154,36 @@ export async function loadCase(
   if (!answersRead.ok) {
     return {
       kind: "failed",
-      caseRecordId,
-      text: failureReason(`Assist could not read the answers of case ${caseRecordId}.`, answersRead.kind, answersRead.status),
+      caseId,
+      text: recordFailure(`Assist could not read the answers of record ${caseRecordId} of case ${caseId}.`, answersRead.kind, answersRead.status),
     };
   }
 
   const notRead: string[] = [];
-  const { answers, unread } = answersRead.data;
-  if (unread > 0) notRead.push(`${plural(unread, "answer", "answers")} of case ${caseRecordId} not read: no question name.`);
+  if (unread > 0) {
+    notRead.push(
+      `Case records of case ${caseId}: Assist could not read ${unread} of the items that SchemeServe listed. Record ${caseRecordId} may not be the latest record.`,
+    );
+  }
+  const { answers, unread: unnamed } = answersRead.data;
+  if (unnamed > 0) notRead.push(`${plural(unnamed, "answer", "answers")} of case ${caseId} not read: no question name.`);
   const matrix = matrixRead.ok ? matrixRead.data : null;
   if (!matrixRead.ok) {
     notRead.push(
-      `${failureReason(`Matrix of case ${caseRecordId} not read.`, matrixRead.kind, matrixRead.status)} Cover, result, and rate are not known. Choose the insurer of the test.`,
+      `${recordFailure(`Matrix of case ${caseId} not read.`, matrixRead.kind, matrixRead.status)} Cover, result, and rate are not known. Choose the insurer of the test.`,
     );
   }
   let endorsements: CaseRead["endorsements"] = null;
   if (!endorsementsRead.ok) {
     notRead.push(
-      `${failureReason(`Endorsements of case ${caseRecordId} not read.`, endorsementsRead.kind as ApiFailureKind, endorsementsRead.status)} A check for an endorsement on the case is not evaluated.`,
+      `${recordFailure(`Endorsements of case ${caseId} not read.`, endorsementsRead.kind as ApiFailureKind, endorsementsRead.status)} A check for an endorsement on the case is not evaluated.`,
     );
   } else if (endorsementsRead.data.items.length !== endorsementsRead.data.reported) {
     const { items, reported } = endorsementsRead.data;
     // The total of this route is a page count (see getCaseEndorsements), so reported is the count of rows that
     // SchemeServe sent. A difference is the items that Assist could not read, or an id that came twice.
     notRead.push(
-      `Endorsements of case ${caseRecordId}: Assist could not read ${reported - items.length} of the ${plural(reported, "endorsement", "endorsements")} that SchemeServe sent. A check for an endorsement on the case is not evaluated.`,
+      `Endorsements of case ${caseId}: Assist could not read ${reported - items.length} of the ${plural(reported, "endorsement", "endorsements")} that SchemeServe sent. A check for an endorsement on the case is not evaluated.`,
     );
   } else {
     endorsements = endorsementsRead.data.items;
@@ -153,7 +194,7 @@ export async function loadCase(
   if (endorsements !== null) size.endorsements = endorsements.length;
   const source: Source = {
     id: CASE_SOURCE_ID,
-    name: `Case ${caseRecordId}`,
+    name: `Case ${caseId}, record ${caseRecordId}`,
     environment: identity.environment,
     path: caseRecordPath(caseRecordId),
     readAt: new Date().toISOString(),
@@ -163,6 +204,8 @@ export async function loadCase(
   const matrixInsurers = matrix ? matrixInsurerIds(matrix) : null;
   return {
     kind: "loaded",
+    caseId,
+    records: count,
     read,
     source,
     notRead,
@@ -206,21 +249,21 @@ export function useRuleTest({ session, fetch, onSessionEnded, scheme }: RuleTest
       if (!scheme) return;
       const openId = scheme.openId;
       const request = ++latest.current;
-      const caseRecordId = parseCaseRecordId(text);
-      if (caseRecordId === null) {
+      const caseId = parseCaseId(text);
+      if (caseId === null) {
         setState({ openId, view: { kind: "invalid" } });
         return;
       }
-      setState({ openId, view: { kind: "reading", caseRecordId } });
+      setState({ openId, view: { kind: "reading", caseId } });
       const current = () =>
         mounted.current && request === latest.current && openIdRef.current === openId && session.current() === session.identity;
 
       let outcome: Outcome;
       try {
-        outcome = await loadCase(api, session.identity, caseRecordId, scheme, current);
+        outcome = await loadCase(api, session.identity, caseId, scheme, current);
       } catch (error) {
         // A stale answer belongs to a session that is already gone. Drop it.
-        outcome = error instanceof StaleSessionError ? { kind: "dropped" } : { kind: "failed", caseRecordId, text: RULE_TEST_TEXT.unexpected };
+        outcome = error instanceof StaleSessionError ? { kind: "dropped" } : { kind: "failed", caseId, text: RULE_TEST_TEXT.unexpected };
       }
       if (!mounted.current) return;
       if (outcome.kind === "session-ended") return endedRef.current();
