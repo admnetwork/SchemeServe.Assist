@@ -33,6 +33,8 @@ Catalog of all pages in this wiki. Read this first when answering a query, then 
 ## Core requests
 
 * [Core Requests](core-issues/README.md) - The index of backend changes that Assist asks of SchemeServe.Core, R1 to R12, with a link to the detail of each.
+* [R2: Rule PATCH does not save the rule row](core-issues/r2-rule-patch-skips-row.md) - A Core request. PATCH /rules/{id} builds the rule row and never writes it, so a disable, a reorder, or a change of insurer, status, or record type does not save. DELETE /rules/{id} always gives 404.
+* [R3: Rule POST refuses insurer 0](core-issues/r3-rule-post-insurer-zero.md) - A Core request. POST /rules refuses InsurerId 0, the value of a rule under any insurer. The fix is written on a branch and not merged.
 * [R9: Rules list returns deleted children](core-issues/r9-rules-list-deleted-children.md) - A Core request stub. GET /rules returns deleted conditions, actions, and parameters with no marker, so the list queries must leave them out.
 * [R11: Status change ignores the email redirect](core-issues/r11-setstatus-ignores-email-redirect.md) - A Core request stub. POST /quote/{id}:setstatus accepts sendAllEmailsTo, action, and reRunRating, and reads none of them. So a status change on labs or beta emails the scheme's own recipients.
 * [R10: Case records list fails on a sort column](core-issues/r10-case-records-sort-duplicate-column.md) - A Core request stub. GET /cases/caserecords/ returns 500 when SortBy names a column that its table variable already has, such as EndorsementId.
