@@ -1,0 +1,150 @@
+import { describe, expect, it } from "vitest";
+import type { CaseRead } from "./case";
+import { caseFacts, type TestInputs } from "./facts";
+
+// Synthetic data only. No value comes from inputs/.
+function read(fields: Partial<CaseRead> = {}): CaseRead {
+  return {
+    record: {
+      caseRecordId: 1,
+      schemeId: 55,
+      status: "On Cover",
+      type: "First Premium",
+      inceptionDate: "2026-01-01T00:00:00",
+      expiryDate: "2026-12-31T00:00:00",
+      riskGroupIds: [1721],
+    },
+    answers: [
+      { questionName: "ShopType", value: "Bakery" },
+      { questionName: "Empty", value: null },
+      { questionName: "Stock_Value_Row#1", value: "100" },
+      { questionName: "Stock_Value_Row#2", value: "250" },
+      { questionName: "Stock_Kind_Row#2", value: "Flour" },
+      { questionName: "Twice", value: "A" },
+      { questionName: "Twice", value: "B" },
+    ],
+    matrix: {
+      riskGroups: [
+        {
+          riskGroupId: 1721,
+          insurerId: 41,
+          questions: [
+            { name: "BuildingSI", insurerId: 0, cover: 10000, result: 50, rate: 0.5, rows: [] },
+            {
+              name: "Stock",
+              insurerId: 0,
+              cover: 0,
+              result: 0,
+              rate: null,
+              rows: [{ rowIndex: 1, questions: [{ name: "Value", insurerId: 0, cover: 100, result: 1, rate: 0.01, rows: [] }] }],
+            },
+          ],
+        },
+        {
+          riskGroupId: 1800,
+          insurerId: 41,
+          questions: [
+            { name: "Split", insurerId: 0, cover: 1, result: 1, rate: null, rows: [] },
+          ],
+        },
+        {
+          riskGroupId: 1801,
+          insurerId: 41,
+          questions: [
+            { name: "Split", insurerId: 0, cover: 2, result: 1, rate: null, rows: [] },
+          ],
+        },
+      ],
+    },
+    endorsements: [
+      { endorsementId: 1, identifier: "084A", deleted: false },
+      { endorsementId: 2, identifier: "061A", deleted: true },
+      { endorsementId: 3, identifier: "abc1", deleted: false },
+    ],
+    ...fields,
+  };
+}
+
+const NOW = new Date("2026-11-26T10:00:00Z");
+
+function inputs(fields: Partial<TestInputs> = {}): TestInputs {
+  return { status: "Quotation", insurerId: 41, insurerName: "Synthetic Re", now: NOW, ...fields };
+}
+
+describe("caseFacts", () => {
+  it("gives an answer from /answers, and missing for a name the case does not hold", () => {
+    const facts = caseFacts(read(), inputs());
+    expect(facts.answer("ShopType")).toEqual({ kind: "known", value: "Bakery" });
+    expect(facts.answer("Empty")).toEqual({ kind: "known", value: null });
+    expect(facts.answer("NoSuchQuestion")).toEqual({ kind: "missing" });
+  });
+
+  it("gives a conflict when the same name has two values", () => {
+    expect(caseFacts(read(), inputs()).answer("Twice")).toEqual({ kind: "conflict" });
+  });
+
+  it("gives a row cell and the row count of a multi-page or table question", () => {
+    const facts = caseFacts(read(), inputs());
+    expect(facts.rowAnswer("Stock", "Value", 2)).toEqual({ kind: "known", value: "250" });
+    expect(facts.rowAnswer("Stock", "Kind", 1)).toEqual({ kind: "missing" });
+    expect(facts.rowCount("Stock")).toEqual({ kind: "known", value: 2 });
+    expect(facts.rowCount("NoSuchTable")).toEqual({ kind: "known", value: 0 });
+  });
+
+  it("gives cover, result, and rate from /matrix", () => {
+    const facts = caseFacts(read(), inputs());
+    expect(facts.matrixValue("BuildingSI", "cover")).toEqual({ kind: "known", value: 10000 });
+    expect(facts.matrixValue("BuildingSI", "result")).toEqual({ kind: "known", value: 50 });
+    expect(facts.matrixValue("BuildingSI", "rate")).toEqual({ kind: "known", value: 0.5 });
+    expect(facts.matrixValue("Stock", "rate")).toEqual({ kind: "known", value: null });
+    expect(facts.matrixRowValue("Stock", "Value", 1, "cover")).toEqual({ kind: "known", value: 100 });
+    expect(facts.matrixValue("NoSuchQuestion", "cover")).toEqual({ kind: "missing" });
+    expect(facts.matrixValue("Split", "cover")).toEqual({ kind: "conflict" });
+  });
+
+  it("gives not-read for a matrix value when Assist did not read the matrix", () => {
+    const facts = caseFacts(read({ matrix: null }), inputs());
+    expect(facts.matrixValue("BuildingSI", "cover")).toEqual({ kind: "not-read" });
+    expect(facts.matrixRowValue("Stock", "Value", 1, "cover")).toEqual({ kind: "not-read" });
+  });
+
+  it("gives the record type and inception date from the case, and the status from the test inputs", () => {
+    const facts = caseFacts(read(), inputs());
+    expect(facts.record("Type")).toEqual({ kind: "known", value: "First Premium" });
+    expect(facts.record("Status")).toEqual({ kind: "known", value: "Quotation" });
+    expect(facts.record("InceptionDate")).toEqual({ kind: "known", value: "2026-01-01T00:00:00" });
+    expect(facts.record("ExpiryDate")).toEqual({ kind: "known", value: "2026-12-31T00:00:00" });
+    expect(facts.now()).toEqual(NOW);
+  });
+
+  it("gives the test insurer's name for a risk group on the case only", () => {
+    expect(caseFacts(read(), inputs()).riskGroupInsurerName(1721)).toEqual({ kind: "known", value: "Synthetic Re" });
+    expect(caseFacts(read(), inputs()).riskGroupInsurerName(9999)).toEqual({ kind: "missing" });
+    expect(caseFacts(read(), inputs({ insurerName: null })).riskGroupInsurerName(1721)).toEqual({ kind: "not-read" });
+  });
+
+  it("checks an endorsement identifier on the case, and leaves out deleted endorsements", () => {
+    const facts = caseFacts(read(), inputs());
+    expect(facts.hasEndorsement("084A")).toEqual({ kind: "known", value: true });
+    expect(facts.hasEndorsement("061A")).toEqual({ kind: "known", value: false });
+    expect(caseFacts(read({ endorsements: null }), inputs()).hasEndorsement("084A")).toEqual({ kind: "not-read" });
+  });
+
+  it("gives a conflict when case changes the endorsement match", () => {
+    expect(caseFacts(read(), inputs()).hasEndorsement("ABC1")).toEqual({ kind: "conflict" });
+  });
+
+  it("changes the working answer with setAnswer and records the rule that set it, without a change to the input", () => {
+    const source = read();
+    const facts = caseFacts(source, inputs());
+    facts.setAnswer("ShopType", "Butcher", 48207);
+    facts.setAnswer("NewOne", "Yes", 48210);
+    expect(facts.answer("ShopType")).toEqual({ kind: "known", value: "Butcher" });
+    expect(facts.answer("NewOne")).toEqual({ kind: "known", value: "Yes" });
+    expect(facts.answerSetBy("ShopType")).toEqual([48207]);
+    expect(facts.answerSetBy("Empty")).toEqual([]);
+    expect(source.answers[0]).toEqual({ questionName: "ShopType", value: "Bakery" });
+    // A second facts object starts from the case again.
+    expect(caseFacts(source, inputs()).answer("ShopType")).toEqual({ kind: "known", value: "Bakery" });
+  });
+});
