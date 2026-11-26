@@ -228,9 +228,42 @@ describe("useOpenScheme, the scheme's insurers", () => {
     return result;
   }
 
+  // The reads of the scheme's insurers: the calls with the schemes key. Plan Task 25 adds a read of the account's
+  // insurers, with no schemes key.
   function insurerCalls(fake: ReturnType<typeof api>) {
-    return fake.calls.filter((call) => call.url.startsWith(`${DEV}/insurers/`));
+    return fake.calls.filter((call) => call.url.startsWith(`${DEV}/insurers/`) && new URL(call.url).searchParams.has("schemes"));
   }
+
+  function accountInsurerCalls(fake: ReturnType<typeof api>) {
+    return fake.calls.filter((call) => call.url.startsWith(`${DEV}/insurers/`) && !new URL(call.url).searchParams.has("schemes"));
+  }
+
+  it("reads the insurers of the account with GET and no schemes key when the Saved set opens, and keeps the id and the name", async () => {
+    const fake = api((url) => json(200, pageOf(new URL(url).searchParams.has("schemes") ? INSURERS.slice(0, 1) : INSURERS)));
+    const result = await openWith(fake);
+    const base = result.current.editBase;
+    if (!base) throw new Error("No base.");
+    const read = await base.accountInsurers;
+    if (read.status !== "loaded") throw new Error("The account insurers did not load.");
+    expect(read.list).toEqual([
+      { insurerId: 12, name: "Synthetic insurer A" },
+      { insurerId: 14, name: "Synthetic insurer B" },
+    ]);
+    expect(Number.isNaN(Date.parse(read.readAt))).toBe(false);
+    const calls = accountInsurerCalls(fake);
+    expect(calls).toHaveLength(1);
+    expect(calls[0].init.method).toBe("GET");
+  });
+
+  it("gives incomplete for an account list that does not join, and the scheme list and the open still load", async () => {
+    const fake = api((url) => json(200, new URL(url).searchParams.has("schemes") ? pageOf(INSURERS) : pageOf(INSURERS, 5)));
+    const result = await openWith(fake);
+    const base = result.current.editBase;
+    if (!base) throw new Error("No base.");
+    expect(await base.accountInsurers).toEqual({ status: "incomplete" });
+    expect((await base.insurers).status).toBe("loaded");
+    expect(result.current.status).toBe("opened");
+  });
 
   it("reads the insurers of the scheme with GET when the Saved set opens, and keeps the id and the name", async () => {
     const fake = api(() => json(200, pageOf(INSURERS)));
@@ -310,5 +343,6 @@ describe("useOpenScheme, the scheme's insurers", () => {
     expect(result.current.status).toBe("opened");
     expect(result.current.editBase).toBeUndefined();
     expect(insurerCalls(fake)).toEqual([]);
+    expect(accountInsurerCalls(fake)).toEqual([]);
   });
 });
