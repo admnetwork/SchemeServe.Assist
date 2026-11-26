@@ -11,8 +11,8 @@ import { checkOneChange, checkRiskGroupEdit, parseOneChange, type OneChange } fr
 import { ONE_CHANGE_SCHEMA } from "./one-change-schema";
 import { compareReadBack } from "./read-back";
 
-// The operation risk-group.set-insurer. Plan: docs/specs/doing/slice-2-scheme-edit-plan.md, Task 15. Spec:
-// docs/specs/doing/slice-2-scheme-edit.md, "Additions from the Mono editor review".
+// The operation risk-group.set-insurer. Plan: docs/specs/done/slice-2-scheme-edit-plan.md, Task 15. Spec:
+// docs/specs/done/slice-2-scheme-edit.md, "Additions from the Mono editor review".
 // The valid fixture has two risk groups: Main with defaultInsurer 0, and Contents with defaultInsurer 5.
 // All names and ids are synthetic.
 

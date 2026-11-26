@@ -20,7 +20,7 @@ import {
   type UpdateQuestion,
 } from "./one-change";
 
-// Apply one change to a copy of a question set. Spec: docs/specs/doing/slice-2-scheme-edit.md, "domain/change".
+// Apply one change to a copy of a question set. Spec: docs/specs/done/slice-2-scheme-edit.md, "domain/change".
 // Source: ../SchemeServe.Core at 247c7db46. QSA is SchemeServe.QuestionSetsApi.
 // SER is QSA/BLL/QuestionSetSerializerService.cs.
 

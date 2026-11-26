@@ -364,7 +364,7 @@ describe("validateProposal", () => {
   });
 });
 
-// The scheme-edit steps. Spec: docs/specs/doing/slice-2-scheme-edit.md, "Contracts".
+// The scheme-edit steps. Spec: docs/specs/done/slice-2-scheme-edit.md, "Contracts".
 describe("validateProposal, scheme-edit steps", () => {
   function save(overrides: Partial<Step> = {}): Step {
     return makeStep({

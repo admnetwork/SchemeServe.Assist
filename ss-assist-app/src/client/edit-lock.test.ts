@@ -6,7 +6,7 @@ import { openSession, StaleSessionError, type Session } from "./session";
 import { bindToken } from "./token-access";
 import { EDIT_LOCK_INTERFACE, releaseEditLock, takeEditLock } from "./edit-lock";
 
-// The edit lock of the question set editor. Plan: docs/specs/doing/slice-2-scheme-edit-plan.md, Task 21.
+// The edit lock of the question set editor. Plan: docs/specs/done/slice-2-scheme-edit-plan.md, Task 21.
 // Contract: docs/core-contract-questions.md, question 47. All values are synthetic.
 
 const DEV = "https://api.dev.schemeserve.com";

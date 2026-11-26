@@ -2,8 +2,8 @@
 // - No task: the echo task. The route calls the model once and returns a Proposal that passes validateProposal.
 // - task "scheme-edit": the route calls the model once for an ordered list of changes to a question set, and returns
 //   the parsed changes. It does not apply them. The browser applies each change, runs the checks, and builds one
-//   proposal for each change, in order (docs/specs/doing/slice-2-scheme-edit-plan.md, Task 23).
-//   Spec: docs/specs/doing/slice-2-scheme-edit.md, "worker" and "Contracts".
+//   proposal for each change, in order (docs/specs/done/slice-2-scheme-edit-plan.md, Task 23).
+//   Spec: docs/specs/done/slice-2-scheme-edit.md, "worker" and "Contracts".
 // - task "rules-request": the route calls the model once for one view action on the rules view, and returns the parsed
 //   ViewRequest. The body holds the request text and the curated context only: no rule body, case, or answer.
 //   Spec: docs/specs/doing/slice-3-rules-view.md, "Requests in words" and "worker".

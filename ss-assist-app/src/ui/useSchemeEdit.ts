@@ -13,13 +13,13 @@ import { buildSchemeEditProposal, withLookups, type EditBase, type InsurersRead,
 import type { ConfirmRun, RunCleanup, StepFn } from "./useConfirm";
 import { ACT_ROUTE, loopIssue, type Loop } from "./useLoop";
 
-// The scheme-edit loop. Spec: docs/specs/doing/slice-2-scheme-edit.md, "The loop", Load and Act.
+// The scheme-edit loop. Spec: docs/specs/done/slice-2-scheme-edit.md, "The loop", Load and Act.
 // Load is the open of the Saved set. Act sends the request and the curated context to the Worker, which returns one
 // change. The browser parses no before or after value from model text: it applies the change to the base set, runs
 // the checks, and diffs. Nothing here writes to browser storage.
 // Apply gives the step functions of a proposal to the step runner in useConfirm. Only the person's Confirm runs them.
 //
-// Changes in order (docs/specs/doing/slice-2-scheme-edit-plan.md, Task 23). The reply can hold more than one change.
+// Changes in order (docs/specs/done/slice-2-scheme-edit-plan.md, Task 23). The reply can hold more than one change.
 // The first proposal holds change 1. The other changes wait in memory, in order, as a queue that belongs to that
 // proposal and its base. After the person confirms the proposal and its save passes the read-back, the returned set is
 // the base, and Assist applies the next change to it with no new model call. If the save does not pass, or the base
@@ -123,7 +123,7 @@ async function errorCode(response: Response): Promise<string | undefined> {
   }
 }
 
-// The reason in plain words for a status that is not 200. Spec: docs/specs/doing/slice-2-scheme-edit-plan.md, Task 7.
+// The reason in plain words for a status that is not 200. Spec: docs/specs/done/slice-2-scheme-edit-plan.md, Task 7.
 async function failureReason(response: Response): Promise<string> {
   const code = await errorCode(response);
   if (response.status === 502) return code === "bad-reply" ? TEXT.badReply : TEXT.modelDown;

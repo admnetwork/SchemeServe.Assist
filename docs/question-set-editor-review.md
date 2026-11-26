@@ -21,7 +21,7 @@ timestamp: 2026-11-26T00:00:00Z
 - [Other features seen](#other-features-seen)
 - [Open questions for Nic](#open-questions-for-nic)
 
-Plan task: [Slice 2, Task 14](specs/doing/slice-2-scheme-edit-plan.md). The review changed no file in the Mono repo or in Core. It copies no code.
+Plan task: [Slice 2, Task 14](specs/done/slice-2-scheme-edit-plan.md). The review changed no file in the Mono repo or in Core. It copies no code.
 
 ## Summary
 
@@ -174,7 +174,7 @@ The editor also keeps two guards that matter for Publish. It locks the name of `
 
 ### What Assist would need
 
-Design, in Assist's own terms. This is not slice 2 scope. The spec puts risk groups out of scope ([Slice 2 spec](specs/doing/slice-2-scheme-edit.md), "Objective").
+Design, in Assist's own terms. This is not slice 2 scope. The spec puts risk groups out of scope ([Slice 2 spec](specs/done/slice-2-scheme-edit.md), "Objective").
 
 1. **Load.** Read every page of `GET /insurers?schemes={schemeId}`, with the page size and `totalItemCount`. Keep `insurerId` and `name` in memory. If the list is short or not read, block the operation and say why. Do not show a short list as complete.
 2. **Act.** Add an operation, for example `risk-group.set-insurer`, with `riskGroup` (the exact name) and `insurerId`. The model may give an insurer name from the request. Code resolves the name against the loaded list, the same as the lookup rule in the slice 2 spec. The model never gives an id. No match or more than one match blocks the proposal until the person picks.

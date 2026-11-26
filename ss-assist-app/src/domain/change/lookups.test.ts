@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { lookupIds, lookupWords, shortlistLookups, type DataLookup } from "./lookups";
 
-// The lookup shortlist for the curated context. Spec: docs/specs/doing/slice-2-scheme-edit.md,
+// The lookup shortlist for the curated context. Spec: docs/specs/done/slice-2-scheme-edit.md,
 // "Lookup questions (decided)", point 2. All names are synthetic.
 
 function lookup(dataLookupId: number, displayName: string): DataLookup {

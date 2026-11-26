@@ -4,7 +4,7 @@ import type { QuestionSet } from "../question-set/types";
 import { curatedContext, readCuratedContext, type CuratedContext } from "./context";
 import type { DataLookup } from "./lookups";
 
-// The curated context that the browser sends to the act route. Spec: docs/specs/doing/slice-2-scheme-edit.md,
+// The curated context that the browser sends to the act route. Spec: docs/specs/done/slice-2-scheme-edit.md,
 // "Decisions for this slice" (context sent to the Worker) and "Lookup questions (decided)", point 2.
 // All names and values are synthetic.
 

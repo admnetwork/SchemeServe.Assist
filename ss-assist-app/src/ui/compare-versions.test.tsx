@@ -7,7 +7,7 @@ import { SEARCH_SIZE } from "../client/schemes";
 import { diffSets } from "../domain/change/diff";
 import { App } from "./App";
 
-// Compare two versions of the open scheme's question set. Plan: docs/specs/doing/slice-2-scheme-edit-plan.md, Task 18.
+// Compare two versions of the open scheme's question set. Plan: docs/specs/done/slice-2-scheme-edit-plan.md, Task 18.
 
 vi.mock("../domain/change/diff", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../domain/change/diff")>();

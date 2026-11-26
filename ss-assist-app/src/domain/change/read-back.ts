@@ -20,7 +20,7 @@ import { LOOKUP_TYPES } from "./lookups"; // The types that keep a lookup id. SE
 
 // Compare the set that Core returns after a save with the set that Assist sent. After a publish, compare the published
 // read with the set that the save returned, in the same way.
-// Spec: docs/specs/doing/slice-2-scheme-edit.md, "domain/change". Publish: plan Task 10.
+// Spec: docs/specs/done/slice-2-scheme-edit.md, "domain/change". Publish: plan Task 10.
 // Source: ../SchemeServe.Core at 247c7db46. QSA is SchemeServe.QuestionSetsApi.
 // SER is QSA/BLL/QuestionSetSerializerService.cs. QSS is QSA/BLL/QuestionSetsService.cs.
 // TP is QSA/Models/SchemeServeObjects/TemplateParser.cs. Q is QSA/Models/QuestionSets/Question.cs.

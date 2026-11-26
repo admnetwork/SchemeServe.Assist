@@ -5,7 +5,7 @@ import { applyChange } from "./apply";
 import { diffSets } from "./diff";
 import { checkOneChange, parseOneChange, type AddQuestion, type UpdateQuestion } from "./one-change";
 
-// The three quote-type flags of a question. Spec: docs/specs/doing/slice-2-scheme-edit.md, "Quote types (decided)".
+// The three quote-type flags of a question. Spec: docs/specs/done/slice-2-scheme-edit.md, "Quote types (decided)".
 // A flag that add-question leaves out is true (QSA/Models/SchemeServeObjects/QuestionFromXml.cs:93, :103-104).
 
 const FLAGS = ["showOnFirstPremiumQuote", "showOnMtaQuote", "showOnRenewalQuote"] as const;

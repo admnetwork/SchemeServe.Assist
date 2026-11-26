@@ -12,7 +12,7 @@
 //    the names of the E1 insurers, then the names of the E1 account insurers, which are the same for each case, then
 //    the shortlist of the data lookups for the
 //    request, then the request. The shortlist comes from shortlistLookups
-//    (docs/specs/doing/slice-2-scheme-edit.md, "Lookup questions (decided)", point 2).
+//    (docs/specs/done/slice-2-scheme-edit.md, "Lookup questions (decided)", point 2).
 // The prompt is the same for each output method, so all five configurations have one prompt hash.
 
 import { contextInsurance, contextLookups, curatedContext } from "../src/domain/change/context";

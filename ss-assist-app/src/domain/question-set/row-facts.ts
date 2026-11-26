@@ -1,7 +1,7 @@
 import type { NameEntry, NameIndex } from "./names";
 import type { QuestionSet, Rule } from "./types";
 
-// The facts that each row of the question-set tree shows as an icon. Spec: docs/specs/doing/slice-2-scheme-edit.md,
+// The facts that each row of the question-set tree shows as an icon. Spec: docs/specs/done/slice-2-scheme-edit.md,
 // "Question row details". The design comes from the Mono editor (docs/question-set-editor-review.md, "Question rows").
 // Source: ../SchemeServe.Core at 247c7db46. SER is SchemeServe.QuestionSetsApi/BLL/QuestionSetSerializerService.cs.
 //

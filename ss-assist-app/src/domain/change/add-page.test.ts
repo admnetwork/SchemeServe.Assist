@@ -8,7 +8,7 @@ import { diffSets } from "./diff";
 import { checkOneChange, parseOneChange, type OneChange } from "./one-change";
 import { compareReadBack } from "./read-back";
 
-// The operation add-page. Spec: docs/specs/doing/slice-2-scheme-edit.md, "Add a page, and changes in order".
+// The operation add-page. Spec: docs/specs/done/slice-2-scheme-edit.md, "Add a page, and changes in order".
 // The valid fixture has three pages: Page1 "Shop details", PageCalculation "Cover Details", and the post-quote page
 // PageUnderwriting "Endorsements". All names and values are synthetic.
 

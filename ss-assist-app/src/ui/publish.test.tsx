@@ -8,8 +8,8 @@ import { SEARCH_SIZE } from "../client/schemes";
 import type { OneChange } from "../domain/change/one-change";
 import { App } from "./App";
 
-// Publish as step 2. Spec: docs/specs/doing/slice-2-scheme-edit.md, "The loop", Apply step 4.
-// Plan: docs/specs/doing/slice-2-scheme-edit-plan.md, Task 10. All names and values are synthetic.
+// Publish as step 2. Spec: docs/specs/done/slice-2-scheme-edit.md, "The loop", Apply step 4.
+// Plan: docs/specs/done/slice-2-scheme-edit-plan.md, Task 10. All names and values are synthetic.
 
 const SESSION_URL = "/apps/assist/api/session";
 const ACT_URL = "/apps/assist/api/act";

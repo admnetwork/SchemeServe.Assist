@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { Operation, Proposal, ReadBackRow, Step, StepResult, StepState } from "../domain/proposal";
 import { validateProposal } from "../domain/validate-proposal";
 
-// The step runner of Apply. Plan: docs/specs/doing/slice-2-scheme-edit-plan.md, "Architecture decisions".
+// The step runner of Apply. Plan: docs/specs/done/slice-2-scheme-edit-plan.md, "Architecture decisions".
 // It runs the included steps of one proposal in order, and records one StepResult for each step. It knows nothing
 // about the steps, so the case slices can use it too. Only the person's Confirm calls it, and it runs once for each
 // proposal. It never runs a step again: a retry needs a new proposal and a new Confirm.

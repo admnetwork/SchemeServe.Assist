@@ -150,7 +150,7 @@ describe("saveStep", () => {
   });
 });
 
-// The edit lock of the question set editor. Plan: docs/specs/doing/slice-2-scheme-edit-plan.md, Task 21.
+// The edit lock of the question set editor. Plan: docs/specs/done/slice-2-scheme-edit-plan.md, Task 21.
 // Contract: docs/core-contract-questions.md, question 47. All values are synthetic.
 describe("saveStep with the edit lock", () => {
   const TAKE_URL = `${DEV}/interfaceaccess/access`;

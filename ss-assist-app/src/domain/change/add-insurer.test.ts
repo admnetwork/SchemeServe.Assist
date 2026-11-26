@@ -8,7 +8,7 @@ import { checkOneChange, parseOneChange, type OneChange } from "./one-change";
 import { ONE_CHANGE_SCHEMA } from "./one-change-schema";
 
 // The operation scheme.add-insurer, and the block of a request that names no insurer. Plan:
-// docs/specs/doing/slice-2-scheme-edit-plan.md, Task 25. Also the operation risk-group.clear-insurer, which keeps the
+// docs/specs/done/slice-2-scheme-edit-plan.md, Task 25. Also the operation risk-group.clear-insurer, which keeps the
 // block of a request to clear an insurer apart from the block of a request that names no insurer.
 // The valid fixture has two risk groups: Main with defaultInsurer 0, and Contents with defaultInsurer 5.
 // All names and ids are synthetic.

@@ -14,7 +14,7 @@ import {
 } from "./scheme-edit-proposal";
 
 // The add of an account insurer to the scheme in the browser: the proposal and its plain words. Plan:
-// docs/specs/doing/slice-2-scheme-edit-plan.md, Task 25, part A. Part A has no write: Confirm stays blocked with a plain
+// docs/specs/done/slice-2-scheme-edit-plan.md, Task 25, part A. Part A has no write: Confirm stays blocked with a plain
 // reason until Nic checks the PATCH on labs (plan open question 1). All names and ids are synthetic.
 
 const SCHEME_ID = 55;

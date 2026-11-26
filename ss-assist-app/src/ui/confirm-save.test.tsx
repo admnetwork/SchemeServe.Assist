@@ -9,8 +9,8 @@ import type { OneChange } from "../domain/change/one-change";
 import { App } from "./App";
 import { PANEL_SIZES_KEY } from "./Workspace";
 
-// Confirm and save. Spec: docs/specs/doing/slice-2-scheme-edit.md, "The loop", Apply.
-// Plan: docs/specs/doing/slice-2-scheme-edit-plan.md, Task 9. All names and values are synthetic.
+// Confirm and save. Spec: docs/specs/done/slice-2-scheme-edit.md, "The loop", Apply.
+// Plan: docs/specs/done/slice-2-scheme-edit-plan.md, Task 9. All names and values are synthetic.
 
 const SESSION_URL = "/apps/assist/api/session";
 const ACT_URL = "/apps/assist/api/act";
