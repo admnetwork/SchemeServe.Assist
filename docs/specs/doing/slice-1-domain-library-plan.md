@@ -320,6 +320,84 @@ Spec: [E1 evaluation](slice-1-domain-library.md#e1-evaluation).
 **Files likely touched:** `docs/testing-patterns.md`, `docs/model-results.md`, `docs/index.md`.
 **Estimated scope:** Small. Docs only.
 
+### Phase 5: Dev test feedback
+
+Nic tested phases 1 and 2 on dev on 2026-11-26. Find worked, including names with `/`. These four tasks fix the rest. Nic's decisions on 2026-11-26:
+
+- Debug details sit behind a Debug switch in the top bar. The switch shows only in local dev and for `AdmSuperUsers`.
+- Part 2 shows one summary line and the exceptions only. The checks that passed sit in a closed list.
+- On Published, the checks that apply only to the saved version are left out.
+- A question whose risk group is blank or white space only is correct. A rule or a rating file formula fills it.
+
+#### Task 15: Debug switch
+
+**Description:** Add a Debug switch to the top bar. It shows only in local dev mode, or when the session's access group is `AdmSuperUsers`. Its state is kept in `localStorage` under `ss-assist.debug`, wrapped in try and catch, and the default is off. The UI reads it through one React context, `useDebug()`.
+
+**Acceptance criteria:**
+- [ ] The switch does not show for an `Administrators` user on a deployed host. A test proves it.
+- [ ] The switch shows in local dev mode and for `AdmSuperUsers`. Its state survives a reload.
+- [ ] With storage that throws, the page works and the switch is off.
+
+**Verification:** `pnpm test`, `pnpm build`. Manual: Nic turns the switch on and off on localhost.
+**Dependencies:** None.
+**Files likely touched:** `src/ui/TopBar.tsx`, `src/ui/debug.tsx`, `src/ui/App.tsx`, tests.
+**Estimated scope:** Small.
+
+#### Task 16: The scheme source as the design shows it
+
+**Description:** Follow the source row of design A02 and B02.
+- Part 1 shows one source row for the open scheme: the scheme name, the environment tag, the scheme id in mono, the time read, and "N pages, M questions". The row is open in place.
+- The page rows show a chevron, the page title, the page id in mono, and "N questions" on the right.
+- An open page lists one line for each question: the question text as plain text, then the form name in mono, then a plain type label on the right.
+- The question text has its HTML tags removed and its entities decoded. It never renders as HTML. A long text is cut with an ellipsis, and the full text is in the `title`.
+- A table or a multi-page question lists its columns the same way, indented.
+- In Debug, the row also shows the API paths, the read time of each read, and the field names. The proposal data still holds two sources.
+
+**Acceptance criteria:**
+- [ ] One source row for the scheme, open in place, with the design's fields. No API path and no field names show when Debug is off.
+- [ ] A question line shows plain text: `<b>Can you confirm</b>` shows as "Can you confirm". A test proves that no element from the text reaches the DOM.
+- [ ] The type labels come from one map in `src/ui/control-type-labels.ts`. Examples: `DropDown` is "List", `Radio` with only the options Yes and No is "Yes/No", any other `Radio` is "Choice", `TableControl` is "Table". A type with no label shows its Core name. A test covers each label.
+
+**Verification:** `pnpm test`, `pnpm build`. Manual: Nic compares part 1 with A02 in light and dark themes.
+**Dependencies:** Task 15.
+**Files likely touched:** `src/ui/QuestionSetTree.tsx`, `src/ui/parts/SourceRow.tsx`, `src/ui/LoopWorkspace.tsx`, `src/ui/control-type-labels.ts`, `src/ui/plain-text.ts`, `parts.css`, tests.
+**Estimated scope:** Medium.
+
+#### Task 17: Checks in plain words
+
+**Description:** Part 2 shows the Code badge with one summary line, for example "11 checks: 10 passed, 1 note.". Below it, only the checks that failed or did not run show, each in plain words. A closed list, "Show all checks", holds the checks that passed.
+- Each check has a plain title and a plain message for each finding. For example: "The question CommissionFromInsurer names a risk group that does not exist."
+- Each check keeps its Core source, but the source shows only in Debug.
+- On Published, `reserved-form-name` and `form-name-whitespace` are left out and not counted. A note says "Two checks apply to the saved version only."
+- A check that did not run gives a reason in plain words, such as "The risk groups are visible only to a user of the owning account."
+
+**Acceptance criteria:**
+- [ ] With Debug off, part 2 shows no Core path. With Debug on, each row shows its source.
+- [ ] The summary counts match the results. A Published proposal does not list or count the two saved-only checks.
+- [ ] Every finding message and every reason that does not run is plain words, with no Core terms such as "save-check pass". A test lists each message.
+
+**Verification:** `pnpm test`, `pnpm build`. Manual: Nic opens a scheme with Saved and with Published, and reads part 2.
+**Dependencies:** Task 15.
+**Files likely touched:** `src/ui/CheckList.tsx`, `src/ui/Proposal.tsx`, `src/domain/checks/*.ts` (titles and messages), `src/ui/useOpenScheme.ts`, tests.
+**Estimated scope:** Medium.
+
+#### Task 18: A blank risk group is correct
+
+**Description:** `risk-group-exists` treats a risk group that is null, empty, or white space only as "no group", and gives no finding for it. Core files such a question under group 0, and Nic confirmed that this result is intended: a rule or a rating file formula fills it. A name that is not blank and matches no group stays a finding.
+
+**Acceptance criteria:**
+- [ ] A question whose risk group is `" "` gives no finding. A test proves it, together with the one-fault test.
+- [ ] The spec row for `risk-group-exists` records Nic's decision.
+
+**Verification:** `pnpm test`, `pnpm build`. Manual: scheme 71616 on dev shows no risk-group finding.
+**Dependencies:** None.
+**Files likely touched:** `src/domain/checks/warn/risk-group-exists.ts`, its test, `src/domain/checks/all-checks.test.ts`, `docs/specs/doing/slice-1-domain-library.md`.
+**Estimated scope:** Small.
+
+### Checkpoint: Dev test feedback
+
+- [ ] Nic opens scheme 71616 with Saved and with Published, with Debug off and on, and compares part 1 with design A02.
+
 ### Checkpoint: Complete
 
 - [ ] All tests pass and the build is clean.
