@@ -40,14 +40,17 @@ function newQuestion(fields: NewQuestion): Question {
     required: fields.required,
     // Q:175 has no initial value, so it is false.
     resetIfHidden: false,
-    // The C# default is false (Q:183-190). Each question that Core makes for a new set sets all three to true
-    // (QSA/Models/QuestionSets/QuestionSetInput.cs:66-68, QSA/Models/QuestionSets/QuestionPage.cs:65-67).
-    // With false, the question shows on no quote.
+    // True on all three quote-type flags. The C# default of the JSON model is false (Q:183-190), but the XML model
+    // defaults each flag to true (QSA/Models/SchemeServeObjects/QuestionFromXml.cs:93, :103-104). The quote skips a
+    // question whose flag is false for its quote type (SchemeServe.QuoteApi/DAL/ValidationData.cs:83-96). Core also
+    // sets all three to true for each question of a new set (QSA/Models/QuestionSets/QuestionSetInput.cs:66-68).
     showOnFirstPremiumQuote: true,
     showOnMtaQuote: true,
     showOnRenewalQuote: true,
     text: fields.text,
-    // Q:67-71 starts each list empty. The save reads each list with no null check (SER:1029, :1061, :1094, :1226, :1244).
+    // Each list is empty, as the constructor makes it (Q:65-72). A missing list keeps the constructor list. Only an
+    // explicit null fails the save, because the save reads each list with no null check (SER:1029, :1061, :1094,
+    // :1226, :1244).
     terms: [],
     charges: [],
     modifiers: [],
@@ -61,7 +64,13 @@ function newQuestion(fields: NewQuestion): Question {
 function addQuestion(set: QuestionSet, change: AddQuestion): QuestionSet {
   const page = set.questionPages.find((item) => item.questionPageId === change.page);
   if (page === undefined) throw new Error("The page is not in the set.");
-  const index = change.after === null ? 0 : page.questions.findIndex((item) => item.formName === change.after) + 1;
+  let index = 0;
+  if (change.after !== null) {
+    const afterIndex = page.questions.findIndex((item) => item.formName === change.after);
+    // checkOneChange returns a problem when after is not on the page, so the apply does not get here.
+    if (afterIndex === -1) throw new Error("The question for after is not on the page.");
+    index = afterIndex + 1;
+  }
   page.questions.splice(index, 0, newQuestion(change.question));
   return set;
 }
