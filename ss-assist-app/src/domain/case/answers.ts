@@ -48,9 +48,10 @@ function deletedRowKeys(answers: readonly CaseAnswer[]): Set<string> {
 const ANY_ROW = /^(.+)_Row#(\d+)$/i;
 
 // True when the name is a cell or the flag of a deleted row.
-// With a question set, the parent of a cell comes from names.parents. A cell of a column that the set does not have
-// gets no mark. This keeps a deleted row of "Vehicle" off the cells of a table "Vehicle_Drivers".
-// Without a question set, a cell name that starts with "<Parent>_" and ends with "_Row#<n>" belongs to the row.
+// With a question set, the parent of a cell comes from names.parents. This keeps a deleted row of "Vehicle" off
+// the cells of a table "Vehicle_Drivers".
+// Without a question set, or for a column that the set does not have, such as a column of an older set version,
+// a cell name that starts with "<Parent>_" and ends with "_Row#<n>" belongs to the row.
 // That scan can mark a cell of a table whose name starts with the name of another table and "_".
 function inDeletedRow(name: string, deleted: ReadonlySet<string>, names: AnswerNames | null): boolean {
   if (deleted.size === 0) return false;
@@ -58,10 +59,8 @@ function inDeletedRow(name: string, deleted: ReadonlySet<string>, names: AnswerN
   if (flag) return deleted.has(rowKey(flag[1], flag[2]));
   const cell = ANY_ROW.exec(name);
   if (!cell) return false;
-  if (names) {
-    const parent = names.parents.get(cell[1]);
-    return parent !== undefined && deleted.has(rowKey(parent, cell[2]));
-  }
+  const parent = names?.parents.get(cell[1]);
+  if (parent !== undefined) return deleted.has(rowKey(parent, cell[2]));
   const parts = cell[1].split("_");
   for (let end = 1; end < parts.length; end += 1) {
     if (deleted.has(rowKey(parts.slice(0, end).join("_"), cell[2]))) return true;
