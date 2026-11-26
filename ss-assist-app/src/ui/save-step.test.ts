@@ -99,12 +99,21 @@ describe("saveStep", () => {
     const pending = pendingSave();
     const { api } = await ownApi((url, init) => {
       if (url === SAVED_URL) return json(200, asJson(pending.base.set));
-      return json(200, JSON.parse(String(init.body)));
+      // Core's save response reads the file, so it has no template id (QSA/DAL/QuestionSetsData.cs:126-130, :221).
+      const back = JSON.parse(String(init.body)) as Record<string, unknown>;
+      delete back.questionSetId;
+      return json(200, back);
     });
     const onSaved = vi.fn();
     const outcome = await saveStep({ api, pending, isCurrentBase: () => true, onSaved });
-    expect(outcome.state).toBe("done");
-    expect(onSaved).toHaveBeenCalledWith(pending.newSet, asJson(pending.newSet));
+    expect(pending.newSet.questionSetId).toBe(2001);
+    expect(outcome).toEqual({
+      state: "done",
+      message: "SchemeServe saved the set. The read-back matches the new set. 1 difference is a known change that SchemeServe makes on a save.",
+      check: "matches",
+    });
+    const { questionSetId: _id, ...returned } = pending.newSet;
+    expect(onSaved).toHaveBeenCalledWith(returned, asJson(returned));
   });
 
   it("gives outcome unknown and Load again when the save takes too long", async () => {

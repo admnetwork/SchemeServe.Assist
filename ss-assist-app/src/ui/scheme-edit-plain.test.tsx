@@ -36,6 +36,14 @@ const PUBLISH_TEXT =
 
 type QuestionSetJson = { questionPages: { questions: Record<string, unknown>[] }[] } & Record<string, unknown>;
 
+// Core's save response: a saved read just after the file write. It reads the file, so it gives the template id 0,
+// which JSON leaves out (QSA/DAL/QuestionSetsData.cs:126-130, :221, QSA/Models/QuestionSets/QuestionSet.cs:16-17).
+function savedReply(body: unknown): QuestionSetJson {
+  const set = JSON.parse(String(body)) as QuestionSetJson;
+  delete set.questionSetId;
+  return set;
+}
+
 function validSet(): QuestionSetJson {
   return JSON.parse(validRaw) as QuestionSetJson;
 }
@@ -62,7 +70,7 @@ function server({ change = UPDATE_REQUIRED, superUser = false, extra = {} }: Ser
     [`${DEV}/questionsets/scheme/${SCHEME_ID}/saved`]: () => json(200, saved),
     [`${DEV}/questionsets/scheme/${SCHEME_ID}/published`]: () => json(200, published),
     [SAVE_URL]: (_url, init) => {
-      saved = JSON.parse(String(init.body));
+      saved = savedReply(init.body);
       return json(200, saved);
     },
     [`${DEV}/questionsets/scheme/${SCHEME_ID}:publish`]: () => {
@@ -330,7 +338,7 @@ describe("the scheme-edit proposal with Debug off", () => {
     await proposalFor({
       extra: {
         [SAVE_URL]: (_url, init) => {
-          const back = JSON.parse(String(init.body)) as QuestionSetJson;
+          const back = savedReply(init.body);
           back.questionPages[0].questions[0].text = "Business name";
           return json(200, back);
         },

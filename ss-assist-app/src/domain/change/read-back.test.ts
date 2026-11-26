@@ -789,6 +789,39 @@ describe("compareReadBack", () => {
   });
 });
 
+// A set loaded after a publish has the template id. The save response reads the saved file and leaves it out.
+// The Core sources are in read-back.ts, savedIdPasses.
+describe("compareReadBack after a save, for the template id", () => {
+  it("passes a returned set with no id when the sent set had one", () => {
+    const sent: QuestionSet = { ...validSet(), questionSetId: 2001 };
+    const returned = structuredClone(sent);
+    delete returned.questionSetId;
+
+    expect(compareReadBack(sent, asJson(returned))).toEqual({ matches: true, rows: [], allowed: 1 });
+  });
+
+  it("passes the same id", () => {
+    const sent = { ...validSet(), questionSetId: 2001 };
+
+    expect(compareReadBack(sent, asJson(sent))).toEqual({ matches: true, rows: [], allowed: 0 });
+  });
+
+  it("gives a mismatch row for an id that changes to another number", () => {
+    const sent = { ...validSet(), questionSetId: 2001 };
+    const returned = { ...structuredClone(sent), questionSetId: 2002 };
+
+    expect(compareReadBack(sent, asJson(returned)).rows.map((row) => row.field)).toEqual(["questionSetId"]);
+  });
+
+  it("gives a mismatch row for an id that only the returned set has", () => {
+    const sent = validSet();
+    delete sent.questionSetId;
+    const returned = { ...structuredClone(sent), questionSetId: 2001 };
+
+    expect(compareReadBack(sent, asJson(returned)).rows.map((row) => row.field)).toEqual(["questionSetId"]);
+  });
+});
+
 // The published read-back compares the published set with the set that the save of step 1 returned.
 // Plan: docs/specs/doing/slice-2-scheme-edit-plan.md, Task 10. The Core sources are in read-back.ts.
 describe("compareReadBack after a publish", () => {

@@ -441,14 +441,27 @@ function calculationPageNamesPass(page: unknown): boolean {
 // (QSA/DAL/QuestionSetsData.cs:220), and JSON leaves out 0 (QSA/Models/QuestionSets/QuestionSet.cs:16-17).
 // So after a publish, the id is a new whole number above 0 in place of no id or the id of an older row.
 function publishedIdPasses(before: unknown, after: unknown): boolean {
-  const isId = (value: unknown) => typeof value === "number" && Number.isInteger(value) && value > 0;
-  return isId(after) && (before === undefined || isId(before));
+  return isTemplateId(after) && (before === undefined || isTemplateId(before));
+}
+
+function isTemplateId(value: unknown): boolean {
+  return typeof value === "number" && Number.isInteger(value) && value > 0;
+}
+
+// The id that a save read leaves out. The saved read gives the id of the template row when that row is newer than the
+// saved file (QSA/DAL/QuestionSetsData.cs:213-217, SER:129). So a set loaded after a publish has an id. The save
+// response is a saved read just after the file write (QSA/DAL/QuestionSetsData.cs:126-130), so it reads the file and
+// gives the id 0 (:221), which JSON leaves out (QSA/Models/QuestionSets/QuestionSet.cs:16-17). Core ignores the id in
+// the save body: QuestionSetInput has no QuestionSetId (QSA/Models/QuestionSets/QuestionSetInput.cs). An equal id gives
+// no difference, so both values pass.
+function savedIdPasses(before: unknown, after: unknown): boolean {
+  return isTemplateId(before) && after === undefined;
 }
 
 function setEntryAllowed(entry: DiffEntry, sent: QuestionSet, kind: ReadBackKind): boolean {
   switch (entry.path.field) {
     case "questionSetId":
-      return kind === "publish" && publishedIdPasses(entry.before, entry.after);
+      return kind === "publish" ? publishedIdPasses(entry.before, entry.after) : savedIdPasses(entry.before, entry.after);
     case "order":
       return pageOrderPasses(sent, entry.before, entry.after);
     case "pageTriggers":

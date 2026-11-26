@@ -39,6 +39,14 @@ const TEXT = {
 
 type QuestionSetJson = { questionPages: { questions: Record<string, unknown>[] }[] } & Record<string, unknown>;
 
+// Core's save response: a saved read just after the file write. It reads the file, so it gives the template id 0,
+// which JSON leaves out (QSA/DAL/QuestionSetsData.cs:126-130, :221, QSA/Models/QuestionSets/QuestionSet.cs:16-17).
+function savedReply(body: unknown): QuestionSetJson {
+  const set = JSON.parse(String(body)) as QuestionSetJson;
+  delete set.questionSetId;
+  return set;
+}
+
 // The saved set as a read of the saved file gives it: no template id (QuestionSet.cs:16-17, QuestionSetsData.cs:220).
 function savedSet(): QuestionSetJson {
   const set = JSON.parse(validRaw) as QuestionSetJson;
@@ -83,7 +91,7 @@ function server(extra: Record<string, FetchHandler> = {}, base = DEV, environmen
     [`${base}/questionsets/scheme/${SCHEME_ID}/saved`]: (_url, init) => (init.method === "GET" ? json(200, saved) : json(405, {})),
     [`${base}/questionsets/scheme/${SCHEME_ID}/published`]: (_url, init) => (init.method === "GET" ? json(200, published) : json(405, {})),
     [`${base}/questionsets/scheme/${SCHEME_ID}/`]: (_url, init) => {
-      saved = JSON.parse(String(init.body)) as QuestionSetJson;
+      saved = savedReply(init.body);
       return json(200, saved);
     },
     [`${base}/questionsets/scheme/${SCHEME_ID}:publish`]: (_url, init) => {
@@ -218,7 +226,7 @@ describe("Publish as step 2", () => {
     [
       "a read-back that does not match",
       (_url, init) => {
-        const back = JSON.parse(String(init.body)) as QuestionSetJson;
+        const back = savedReply(init.body);
         questionIn(back, "ShopName").text = "Business name";
         return json(200, back);
       },

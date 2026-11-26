@@ -31,8 +31,9 @@ const TEXT = {
   changed: "The saved set changed after the load.",
   unknown: "Assist did not get a clear answer from SchemeServe. SchemeServe may have saved the set. Load the scheme again to see the saved set.",
   refused: "SchemeServe refused the save. Nothing was saved.",
-  matches: "SchemeServe saved the set. The read-back matches the new set.",
+  // The saved set has a template id, as after a publish. The save response leaves it out: a known change.
   matchesAllowed: "SchemeServe saved the set. The read-back matches the new set. 1 difference is a known change that SchemeServe makes on a save.",
+  matchesTwo: "SchemeServe saved the set. The read-back matches the new set. 2 differences are known changes that SchemeServe makes on a save.",
   differs: "SchemeServe saved the set, but the read-back does not match the new set. Each difference is in the table below.",
   leftOut: "You left out this step.",
   otherOpen: "You opened another scheme or version. Send the request again.",
@@ -42,6 +43,14 @@ const TEXT = {
 } as const;
 
 type QuestionSetJson = { questionPages: { questions: Record<string, unknown>[] }[] } & Record<string, unknown>;
+
+// Core's save response: a saved read just after the file write. It reads the file, so it gives the template id 0,
+// which JSON leaves out (QSA/DAL/QuestionSetsData.cs:126-130, :221, QSA/Models/QuestionSets/QuestionSet.cs:16-17).
+function savedReply(body: unknown): QuestionSetJson {
+  const set = JSON.parse(String(body)) as QuestionSetJson;
+  delete set.questionSetId;
+  return set;
+}
 
 function validSet(): QuestionSetJson {
   return JSON.parse(validRaw) as QuestionSetJson;
@@ -82,7 +91,7 @@ function server(extra: Record<string, FetchHandler> = {}, base = DEV, environmen
     [`${base}/questionsets/scheme/${SCHEME_ID}/saved`]: (_url, init) => (init.method === "GET" ? json(200, saved) : json(405, {})),
     [`${base}/questionsets/scheme/${SCHEME_ID}/published`]: () => json(200, published),
     [`${base}/questionsets/scheme/${SCHEME_ID}/`]: (_url, init) => {
-      saved = JSON.parse(String(init.body)) as Record<string, unknown>;
+      saved = savedReply(init.body);
       return json(200, saved);
     },
     [`${base}/questionsets/scheme/${SCHEME_ID}:publish`]: () => {
@@ -198,7 +207,7 @@ describe("Confirm and save", () => {
     await confirmAndWait();
 
     expect(stepResult(1).getByText("done")).toBeTruthy();
-    expect(stepResult(1).getByText(TEXT.matches)).toBeTruthy();
+    expect(stepResult(1).getByText(TEXT.matchesAllowed)).toBeTruthy();
     expect(stepResult(1).getByText("Read-back: matches")).toBeTruthy();
     expect(stepResult(2).getByText("done")).toBeTruthy();
     expect(part("Result").queryByRole("button", { name: "Load again" })).toBeNull();
@@ -211,7 +220,7 @@ describe("Confirm and save", () => {
     const api = await start(
       server({
         [SAVE_URL]: (_url, init) => {
-          const back = JSON.parse(String(init.body)) as QuestionSetJson;
+          const back = savedReply(init.body);
           // Core does not return the question id (read-back allowance).
           delete questionIn(back, "BasicPremiumTotal").questionId;
           return json(200, back);
@@ -222,7 +231,7 @@ describe("Confirm and save", () => {
     await proposalReady();
     await confirmAndWait();
     expect(stepResult(1).getByText("done")).toBeTruthy();
-    expect(stepResult(1).getByText(TEXT.matchesAllowed)).toBeTruthy();
+    expect(stepResult(1).getByText(TEXT.matchesTwo)).toBeTruthy();
     expect(posts(api)).toHaveLength(1);
   });
 
@@ -347,7 +356,7 @@ describe("Confirm and save", () => {
     await start(
       server({
         [SAVE_URL]: (_url, init) => {
-          const back = JSON.parse(String(init.body)) as QuestionSetJson;
+          const back = savedReply(init.body);
           questionIn(back, "ShopName").text = "Business name";
           questionIn(back, "ShopType").text = "Kind of shop";
           return json(200, back);
@@ -384,7 +393,7 @@ describe("Confirm and save", () => {
     });
     await waitFor(() => expect(posts(api)).toHaveLength(1));
     await act(async () => {
-      held.resolve(json(200, JSON.parse(String(posts(api)[0].init.body))));
+      held.resolve(json(200, savedReply(posts(api)[0].init.body)));
     });
     await part("Result").findByRole("list", { name: "Results" });
 
@@ -412,7 +421,7 @@ describe("Confirm and save", () => {
     act(() => confirmButton().click());
 
     await act(async () => {
-      held.resolve(json(200, JSON.parse(String(posts(api)[0].init.body))));
+      held.resolve(json(200, savedReply(posts(api)[0].init.body)));
     });
     // After the save, proposal 2 starts from an older base. It is blocked before any call.
     await waitFor(() => expect(part("Change").getByText(TEXT.olderBase)).toBeTruthy());

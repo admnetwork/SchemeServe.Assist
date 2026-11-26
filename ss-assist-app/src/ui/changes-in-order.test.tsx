@@ -56,7 +56,8 @@ const UPDATE_REQUIRED: OneChange = { op: "update-question", formName: "ShopName"
 const TEXT = {
   next: "Assist shows the next change after you confirm this one and the save passes.",
   last: "Assist made this change from the set that the save of change 1 of 2 returned. This is the last change of your request.",
-  matches: "SchemeServe saved the set. The read-back matches the new set.",
+  // The saved set has a template id, as after a publish. The save response leaves it out: a known change.
+  matches: "SchemeServe saved the set. The read-back matches the new set. 1 difference is a known change that SchemeServe makes on a save.",
   failed: "The save of change 1 of 2 failed. Assist did not make a proposal for change 2 of 2.",
   unknown: "Assist does not know if the save of change 1 of 2 landed. Assist did not make a proposal for change 2 of 2.",
   notRun: "The save of change 1 of 2 did not run. Assist did not make a proposal for change 2 of 2.",
@@ -74,6 +75,14 @@ const TEXT = {
 } as const;
 
 type QuestionSetJson = { questionPages: { questionPageId: string; questions: Record<string, unknown>[] }[] } & Record<string, unknown>;
+
+// Core's save response: a saved read just after the file write. It reads the file, so it gives the template id 0,
+// which JSON leaves out (QSA/DAL/QuestionSetsData.cs:126-130, :221, QSA/Models/QuestionSets/QuestionSet.cs:16-17).
+function savedReply(body: unknown): QuestionSetJson {
+  const set = JSON.parse(String(body)) as QuestionSetJson;
+  delete set.questionSetId;
+  return set;
+}
 
 function validSet(): QuestionSetJson {
   return JSON.parse(validRaw) as QuestionSetJson;
@@ -112,7 +121,7 @@ function server(extra: Record<string, FetchHandler> = {}, base = DEV, environmen
     [`${base}/questionsets/scheme/${SCHEME_ID}/saved`]: (_url, init) => (init.method === "GET" ? json(200, saved) : json(405, {})),
     [`${base}/questionsets/scheme/${SCHEME_ID}/published`]: () => json(200, published),
     [`${base}/questionsets/scheme/${SCHEME_ID}/`]: (_url, init) => {
-      saved = JSON.parse(String(init.body)) as Record<string, unknown>;
+      saved = savedReply(init.body);
       return json(200, saved);
     },
     [`${base}/questionsets/scheme/${SCHEME_ID}:publish`]: () => {
@@ -301,7 +310,7 @@ describe("changes in order", () => {
     const api = await start(
       server({
         [SAVE_URL]: (_url, init) => {
-          const back = JSON.parse(String(init.body)) as QuestionSetJson;
+          const back = savedReply(init.body);
           back.questionPages = back.questionPages.filter((item) => item.questionPageId !== "PageClaims");
           return json(200, back);
         },
@@ -435,7 +444,7 @@ describe("changes in order", () => {
     await waitFor(() => expect(posts(api)).toHaveLength(1));
     fireEvent.click(within(screen.getByRole("group", { name: "Open scheme" })).getByRole("button", { name: "Published" }));
     await proposalPanel().findByRole("heading", { name: `Proposal 3: Open ${SCHEME_NAME}` });
-    await act(async () => held.resolve(json(200, JSON.parse(body))));
+    await act(async () => held.resolve(json(200, savedReply(body))));
     expect(await messages().findByText(TEXT.otherOpen)).toBeTruthy();
     expect(messages().getByText(TEXT.saved)).toBeTruthy();
     expect(messages().queryByText(TEXT.otherSave)).toBeNull();
