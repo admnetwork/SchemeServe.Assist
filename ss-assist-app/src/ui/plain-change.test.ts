@@ -1,9 +1,11 @@
+// @vitest-environment jsdom
 import { describe, expect, it } from "vitest";
 import { validSet } from "../../test/question-set-builder";
 import { applyChange } from "../domain/change/apply";
 import { diffSets } from "../domain/change/diff";
 import type { DataLookup } from "../domain/change/lookups";
 import type { OneChange } from "../domain/change/one-change";
+import type { Question } from "../domain/question-set/types";
 import { describeChange, type PlainChange } from "./plain-change";
 
 // The plain words of a scheme edit, built in code from the diff entries and the two sets.
@@ -186,6 +188,93 @@ describe("describeChange", () => {
     it("gives the option value before and after", () => {
       const plain = describeOf({ op: "update-option", formName: "ShopType", key: "Retail", value: "Retail shop" });
       expect(onlyItem(plain)).toEqual({ text: "Change question Shop type (ShopType) on Shop details.", details: ["Option: Retail → Retail shop"] });
+    });
+  });
+
+  describe("a change whose plain form is the same before and after", () => {
+    // Changes the first question of the fixture with edit, and describes the diff.
+    function describeEdit(start: (question: Question) => void, edit: (question: Question) => void, lookups: DataLookup[] = LOOKUPS): string[] {
+      const before = validSet();
+      start(before.questionPages[0].questions[0]);
+      const after = structuredClone(before);
+      edit(after.questionPages[0].questions[0]);
+      const plain = describeChange({ entries: diffSets(before, after), before, after, lookups });
+      return onlyItem(plain).details;
+    }
+
+    it("names both types when two types share the label Yes/No", () => {
+      const details = describeEdit(
+        (question) => (question.controlType = "YesNo"),
+        (question) => (question.controlType = "YesNoDropDown"),
+      );
+      expect(details).toEqual(["Type: YesNo → YesNoDropDown. The label stays Yes/No."]);
+    });
+
+    it("names both types when two types share the label Heading", () => {
+      const details = describeEdit(
+        (question) => (question.controlType = "Title"),
+        (question) => (question.controlType = "SmallTitle"),
+      );
+      expect(details).toEqual(["Type: Title → SmallTitle. The label stays Heading."]);
+    });
+
+    it("names both types when a Radio with the options Yes and No becomes YesNo", () => {
+      const yesNo = [
+        { key: "Yes", value: "Yes" },
+        { key: "No", value: "No" },
+      ];
+      const details = describeEdit(
+        (question) => {
+          question.controlType = "Radio";
+          question.options = yesNo;
+        },
+        (question) => (question.controlType = "YesNo"),
+      );
+      expect(details).toEqual(["Type: Radio → YesNo. The label stays Yes/No."]);
+    });
+
+    it.each([
+      ["HTML", "Shop <b>name</b>", "Shop name"],
+      ["an entity", "Shop &amp; stock", "Shop & stock"],
+      ["white space", "Shop  name ", "Shop name"],
+    ])("gives the record values when text differs only in %s", (_kind, from, to) => {
+      const details = describeEdit(
+        (question) => (question.text = from),
+        (question) => (question.text = to),
+      );
+      expect(details).toEqual([`Question text: "${from}" → "${to}". Only the formatting changes.`]);
+    });
+
+    it("tells a field that is not set from an empty field", () => {
+      const details = describeEdit(
+        (question) => delete question.infoText,
+        (question) => (question.infoText = ""),
+      );
+      expect(details).toEqual(["Information text: not set → empty"]);
+    });
+
+    it("gives the record values when an option value differs only in formatting", () => {
+      const details = describeEdit(
+        (question) => (question.options = [{ key: "A", value: "Retail  shop" }]),
+        (question) => (question.options = [{ key: "A", value: "Retail shop" }]),
+      );
+      expect(details).toEqual(['Option: "Retail  shop" → "Retail shop". Only the formatting changes.']);
+    });
+
+    it("says that two lookups with the same name are different lists", () => {
+      const twins: DataLookup[] = [
+        { dataLookupId: 41, displayName: "Vehicle Makes" },
+        { dataLookupId: 44, displayName: "Vehicle Makes" },
+      ];
+      const details = describeEdit(
+        (question) => {
+          question.controlType = "FileLookup";
+          question.fileLookup = "41";
+        },
+        (question) => (question.fileLookup = "44"),
+        twins,
+      );
+      expect(details).toEqual(["Lookup: Vehicle Makes → Vehicle Makes. The two lookups are different lists with the same name."]);
     });
   });
 

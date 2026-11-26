@@ -31,6 +31,7 @@ export type DescribeInput = {
 const SET_GROUP = "The question set";
 const NO_TITLE = "a page with no title";
 const NOT_SET = "not set";
+const EMPTY = "empty";
 // A value that has no plain form, such as a list. Debug shows it.
 const OTHER_VALUE = "a value that Debug shows";
 const OTHER_FIELD = "A setting that Assist has no plain name for changes. Debug shows it.";
@@ -89,7 +90,8 @@ function plainValue(value: unknown): string {
   if (value === undefined || value === null) return NOT_SET;
   if (typeof value === "boolean") return value ? "yes" : "no";
   if (typeof value === "number") return String(value);
-  if (typeof value === "string") return plainOf(value) || NOT_SET;
+  // An empty string is a value, so it differs from a field that is not set.
+  if (typeof value === "string") return plainOf(value) || EMPTY;
   return OTHER_VALUE;
 }
 
@@ -130,6 +132,20 @@ function addQuestionItem(question: Question, page: QuestionPage | undefined, set
   return { text: parts.join(" "), details: options.length > 0 ? [`Options: ${options.join(", ")}`] : [] };
 }
 
+// A record value as it is, in quotes, for a change that only its formatting shows. Text shows as plain text only.
+function recordText(value: unknown): string {
+  return typeof value === "string" ? `"${value}"` : plainValue(value);
+}
+
+// "Label: before → after". Two record values can have the same plain form, for example text that differs only in
+// HTML, entities, or white space. The line then gives the record values, so that it never hides a real change.
+function valueLine(label: string, before: unknown, after: unknown): string {
+  const from = plainValue(before);
+  const to = plainValue(after);
+  if (from !== to) return `${label}: ${from} → ${to}`;
+  return `${label}: ${recordText(before)} → ${recordText(after)}. Only the formatting changes.`;
+}
+
 // The question before and after, for the type label: the label of a Radio depends on its options.
 function fieldLine(entry: DiffEntry, sets: Sets): string {
   const field = entry.path.field ?? "";
@@ -139,16 +155,25 @@ function fieldLine(entry: DiffEntry, sets: Sets): string {
     const before = findQuestion(sets.before, entry.path.page, entry.path.formName);
     const after = findQuestion(sets.after, entry.path.page, entry.path.formName);
     const type = (value: unknown, options: QuestionOption[] | undefined) => (typeof value === "string" ? controlTypeLabel(value, options) : NOT_SET);
-    return `${label}: ${type(entry.before, before?.options)} → ${type(entry.after, after?.options)}`;
+    const from = type(entry.before, before?.options);
+    const to = type(entry.after, after?.options);
+    // Two types can share a label, such as YesNo and YesNoDropDown. The line then names the types.
+    if (from === to) return `${label}: ${plainValue(entry.before)} → ${plainValue(entry.after)}. The label stays ${from}.`;
+    return `${label}: ${from} → ${to}`;
   }
-  if (field === "fileLookup") return `${label}: ${lookupName(entry.before, sets.lookups)} → ${lookupName(entry.after, sets.lookups)}`;
-  return `${label}: ${plainValue(entry.before)} → ${plainValue(entry.after)}`;
+  if (field === "fileLookup") {
+    const from = lookupName(entry.before, sets.lookups);
+    const to = lookupName(entry.after, sets.lookups);
+    if (from === to) return `${label}: ${from} → ${to}. The two lookups are different lists with the same name.`;
+    return `${label}: ${from} → ${to}`;
+  }
+  return valueLine(label, entry.before, entry.after);
 }
 
 function optionLine(entry: DiffEntry): string {
   if (entry.kind === "added") return `Add option: ${optionValue(entry.after)}`;
   if (entry.kind === "removed") return `Remove option: ${optionValue(entry.before)}`;
-  if (entry.path.field === "value") return `Option: ${plainValue(entry.before)} → ${plainValue(entry.after)}`;
+  if (entry.path.field === "value") return valueLine("Option", entry.before, entry.after);
   return OTHER_FIELD;
 }
 
