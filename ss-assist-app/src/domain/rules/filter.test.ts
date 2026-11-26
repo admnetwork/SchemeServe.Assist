@@ -126,4 +126,11 @@ describe("revealRule", () => {
   it("sets Both when Off only hides a switched-on rule", () => {
     expect(revealRule(state({ show: "off" }), rule(10), true).show).toBe("both");
   });
+
+  it("groups by insurer for a rule with no status, because grouped by status that rule is in no group", () => {
+    const noStatus = rule(11, { caseRecordStatus: null });
+    expect(revealRule(state({ groupBy: "status" }), noStatus, true).groupBy).toBe("insurer");
+    expect(revealRule(state({ groupBy: "recordType" }), noStatus, true).groupBy).toBe("recordType");
+    expect(revealRule(state({ groupBy: "status" }), rule(12), true).groupBy).toBe("status");
+  });
 });

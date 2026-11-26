@@ -160,4 +160,25 @@ describe("a rule selected from a finding", () => {
     selectedRow(7);
     expect(pressed("Show")).toEqual(["Both"]);
   });
+
+  it("leaves the focus in the search box when the person types after a selection, and ends the selection", () => {
+    render(<RulesColumn data={data()} />);
+    select(7);
+    selectedRow(7);
+    searchBox().focus();
+    fireEvent.change(searchBox(), { target: { value: "S" } });
+    expect(document.activeElement).toBe(searchBox());
+    expect(document.querySelectorAll('[aria-current="true"]')).toHaveLength(0);
+  });
+
+  it("takes the focus to the selected row once, so a group that opens again keeps the focus on its toggle", () => {
+    render(<RulesColumn data={data()} />);
+    select(7);
+    expect(document.activeElement).toBe(selectedRow(7));
+    fireEvent.click(screen.getByRole("button", { name: "Close group Quotation" }));
+    const toggle = screen.getByRole("button", { name: "Open group Quotation" });
+    toggle.focus();
+    fireEvent.click(toggle);
+    expect(document.activeElement).toBe(toggle);
+  });
 });
