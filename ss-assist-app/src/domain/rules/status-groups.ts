@@ -7,6 +7,16 @@ import type { Rule } from "./types";
 // It is a display order only. It does not say that the platform runs one status before another.
 export const STATUS_ORDER: readonly string[] = ["Quotation", "Pending", "On Cover", "NTU", "Cancelled", "Lapsed", "Draft"];
 
+// The statuses of the admin status list of a rule that are not case statuses. Core stores the status of a rule as
+// text, so a rule at either status comes back with that text. Each gets its own status group, after the statuses of
+// STATUS_ORDER (reading RULE_ONLY_STATUS_GROUPS). The rule test does not offer them (reading RULE_ONLY_STATUS_NOT_TESTED).
+export const RULE_ONLY_STATUSES: readonly string[] = ["Referral", "On Save Questions"];
+
+// The comparison uses the exact case (reading EXACT_CASE_SELECTORS).
+export function isRuleOnlyStatus(status: string): boolean {
+  return RULE_ONLY_STATUSES.includes(status);
+}
+
 export type ScopeGroupRules = {
   group: ScopeGroup;
   // Every rule of the group at the status, on and off, in run order.
