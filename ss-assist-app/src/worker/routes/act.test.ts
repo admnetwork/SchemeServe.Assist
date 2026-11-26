@@ -6,7 +6,7 @@ import e1LookupsJson from "../../../eval/e1/lookups.json";
 import e1SetJson from "../../../eval/e1/question-set.json";
 import { curatedContext, type CuratedContext } from "../../domain/change/context";
 import type { DataLookup } from "../../domain/change/lookups";
-import { ONE_CHANGE_SCHEMA } from "../../domain/change/one-change-schema";
+import { CHANGES_SCHEMA } from "../../domain/change/one-change-schema";
 import type { Proposal } from "../../domain/proposal";
 import { parseQuestionSet } from "../../domain/question-set/parse";
 import { validateProposal } from "../../domain/validate-proposal";
@@ -405,24 +405,39 @@ function e1Set() {
 const E1_BODY_BYTES = 12_576;
 
 describe("POST /apps/assist/api/act, task scheme-edit", () => {
-  it("returns the parsed change, the model id, and the duration, and applies nothing", async () => {
-    const { env, ai } = makeEnv([changeReply(CHANGE)]);
+  it("returns the parsed changes, the model id, and the duration, and applies nothing", async () => {
+    const { env, ai } = makeEnv([changeReply({ changes: [CHANGE] })]);
     const response = await worker.fetch(post(DEV, { raw: editBody() }), env);
     expect(response.status).toBe(200);
     expect(response.headers.get("Cache-Control")).toBe("private, no-store");
-    expect(await response.json()).toEqual({ change: CHANGE, model: MODEL, durationMs: expect.any(Number), issues: [] });
+    expect(await response.json()).toEqual({ changes: [CHANGE], model: MODEL, durationMs: expect.any(Number), issues: [] });
     expect(ai.calls).toHaveLength(1);
   });
 
-  it("sends response_format with strict on and the one-change schema, with no token cap and no reasoning setting", async () => {
-    const { env, ai } = makeEnv([changeReply(CHANGE)]);
+  // Plan: docs/specs/doing/slice-2-scheme-edit-plan.md, Task 23.
+  it("returns more than one change in the order of the model reply", async () => {
+    const addPage = { op: "add-page", page: { questionPageId: "PageClaims", pageTitle: "Claims", stubTitle: "Claims", showOnFirstPremiumQuote: true, showOnMtaQuote: true, showOnRenewalQuote: true }, after: null };
+    const addQuestion = {
+      op: "add-question",
+      page: "PageClaims",
+      after: null,
+      question: { formName: "ClaimsLastFiveYears", controlType: "YesNo", text: "Any claims in the last five years?", required: true, options: [], showOnFirstPremiumQuote: true, showOnMtaQuote: true, showOnRenewalQuote: true },
+    };
+    const { env } = makeEnv([changeReply({ changes: [addPage, addQuestion] })]);
+    const response = await worker.fetch(post(DEV, { raw: editBody() }), env);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ changes: [addPage, addQuestion], issues: [] });
+  });
+
+  it("sends response_format with strict on and the schema of the list of changes, with no token cap and no reasoning setting", async () => {
+    const { env, ai } = makeEnv([changeReply({ changes: [CHANGE] })]);
     await worker.fetch(post(DEV, { raw: editBody() }), env);
     const call = ai.calls[0]!;
     expect(call.model).toBe(MODEL);
     expect(Object.keys(call.inputs).sort()).toEqual(["messages", "response_format"]);
     expect(call.inputs.response_format).toEqual({
       type: "json_schema",
-      json_schema: { name: "one_change", schema: ONE_CHANGE_SCHEMA, strict: true },
+      json_schema: { name: "one_change", schema: CHANGES_SCHEMA, strict: true },
     });
     for (const key of ["max_tokens", "max_completion_tokens", "reasoning_effort", "reasoning", "tools", "tool_choice"]) {
       expect(call.inputs).not.toHaveProperty(key);
@@ -430,7 +445,7 @@ describe("POST /apps/assist/api/act, task scheme-edit", () => {
   });
 
   it("sends the fixed part first, then the curated set, the lookup shortlist, and the request", async () => {
-    const { env, ai } = makeEnv([changeReply(CHANGE)]);
+    const { env, ai } = makeEnv([changeReply({ changes: [CHANGE] })]);
     await worker.fetch(post(DEV, { raw: editBody() }), env);
     const messages = ai.calls[0]!.inputs.messages as { role: string; content: string }[];
     expect(messages).toEqual([
@@ -445,31 +460,35 @@ describe("POST /apps/assist/api/act, task scheme-edit", () => {
     ]);
   });
 
-  it("reads a change that the platform gives as a response object", async () => {
-    const { env } = makeEnv([{ reply: { response: CHANGE } }]);
+  it("reads the changes that the platform gives as a response object", async () => {
+    const { env } = makeEnv([{ reply: { response: { changes: [CHANGE] } } }]);
     const response = await worker.fetch(post(DEV, { raw: editBody() }), env);
     expect(response.status).toBe(200);
-    expect(await response.json()).toMatchObject({ change: CHANGE, issues: [] });
+    expect(await response.json()).toMatchObject({ changes: [CHANGE], issues: [] });
   });
 
   it("works in local dev mode", async () => {
-    const { env } = makeEnv([changeReply(CHANGE)]);
+    const { env } = makeEnv([changeReply({ changes: [CHANGE] })]);
     const response = await worker.fetch(post(LOCAL, { origin: VITE, raw: editBody() }), env);
     expect(response.status).toBe(200);
-    expect(await response.json()).toMatchObject({ change: CHANGE });
+    expect(await response.json()).toMatchObject({ changes: [CHANGE] });
   });
 
   it.each([
-    ["an unknown op", { op: "rename-question", formName: "ShopName" }],
-    ["a value of the wrong type", { ...CHANGE, value: "no" }],
-    ["an extra field", { ...CHANGE, riskGroup: "Main" }],
-    ["no formName", { op: "remove-question" }],
+    ["an unknown op", { changes: [{ op: "rename-question", formName: "ShopName" }] }],
+    ["a value of the wrong type", { changes: [{ ...CHANGE, value: "no" }] }],
+    ["an extra field", { changes: [{ ...CHANGE, riskGroup: "Main" }] }],
+    ["no formName", { changes: [{ op: "remove-question" }] }],
+    ["a second change that does not parse", { changes: [CHANGE, { op: "rename-question", formName: "ShopName" }] }],
+    ["an empty list", { changes: [] }],
+    ["one change with no list", CHANGE],
+    ["an extra field beside the list", { changes: [CHANGE], riskGroup: "Main" }],
   ])("gives a blocking issue in plain words and no change for a reply with %s", async (_name, value) => {
     const { env } = makeEnv([changeReply(value)]);
     const response = await worker.fetch(post(DEV, { raw: editBody() }), env);
     expect(response.status).toBe(200);
-    const reply = (await response.json()) as { change: unknown; model: string; durationMs: number; issues: Record<string, unknown>[] };
-    expect(reply.change).toBeNull();
+    const reply = (await response.json()) as { changes: unknown; model: string; durationMs: number; issues: Record<string, unknown>[] };
+    expect(reply.changes).toEqual([]);
     expect(reply.model).toBe(MODEL);
     expect(reply.durationMs).toEqual(expect.any(Number));
     expect(reply.issues).toEqual([{ id: "act:unreadable-change", title: expect.any(String), reason: expect.any(String), blocking: true }]);
@@ -523,7 +542,7 @@ describe("POST /apps/assist/api/act, task scheme-edit", () => {
   });
 
   it("reads a body above the old limit of 256 KiB", async () => {
-    const { env } = makeEnv([changeReply(CHANGE)]);
+    const { env } = makeEnv([changeReply({ changes: [CHANGE] })]);
     const context = editContext();
     context.pages[0]!.questions[0]!.helpText = "h".repeat(300 * 1024);
     const raw = editBody({ context });
@@ -544,7 +563,7 @@ describe("POST /apps/assist/api/act, task scheme-edit", () => {
   // The GLM 5.3 window is 1,048,576 tokens (docs/specs/doing/model-analysis.md). The route estimates 1 token for each
   // 3 bytes of UTF-8 in the full prompt, so a prompt above 3,145,728 bytes gives 413.
   it("gives 413 and calls no model when the estimate of the prompt is above the model window", async () => {
-    const { env, ai } = makeEnv([changeReply(CHANGE)]);
+    const { env, ai } = makeEnv([changeReply({ changes: [CHANGE] })]);
     const context = editContext();
     context.pages[0]!.questions[0]!.helpText = "h".repeat(3 * 1024 * 1024);
     const response = await worker.fetch(post(DEV, { raw: editBody({ context }) }), env);
@@ -554,7 +573,7 @@ describe("POST /apps/assist/api/act, task scheme-edit", () => {
   });
 
   it("counts bytes, not characters, in the estimate", async () => {
-    const { env, ai } = makeEnv([changeReply(CHANGE)]);
+    const { env, ai } = makeEnv([changeReply({ changes: [CHANGE] })]);
     const context = editContext();
     // 1,100,000 characters of 3 bytes each: about 3.3 MB, which is above the window by the estimate.
     context.pages[0]!.questions[0]!.helpText = "€".repeat(1_100_000);
@@ -564,7 +583,7 @@ describe("POST /apps/assist/api/act, task scheme-edit", () => {
   });
 
   it("sends a prompt whose estimate is just below the model window", async () => {
-    const { env, ai } = makeEnv([changeReply(CHANGE)]);
+    const { env, ai } = makeEnv([changeReply({ changes: [CHANGE] })]);
     const context = editContext();
     context.pages[0]!.questions[0]!.helpText = "h".repeat(3 * 1024 * 1024 - 64 * 1024);
     const response = await worker.fetch(post(DEV, { raw: editBody({ context }) }), env);

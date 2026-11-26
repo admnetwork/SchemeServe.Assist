@@ -56,7 +56,7 @@ function page(items: unknown[], size = SEARCH_SIZE) {
 }
 
 function editReply(change: OneChange | null, issues: unknown[] = []) {
-  return { change, model: MODEL, durationMs: 1500, issues };
+  return { changes: change === null ? [] : [change], model: MODEL, durationMs: 1500, issues };
 }
 
 // The table key is the route without the query.
@@ -461,6 +461,8 @@ describe("the scheme-edit proposal", () => {
     ["500", () => json(500, { error: "x", message: "x" }), "The Assist server did not return a change."],
     ["a body that is not JSON", () => new Response("not json", { status: 200 }), "The Assist server sent a reply that Assist cannot read."],
     ["a body of the wrong shape", () => json(200, { change: UPDATE_REQUIRED }), "The Assist server sent a reply that Assist cannot read."],
+    ["a reply of one change with no list", () => json(200, { change: UPDATE_REQUIRED, model: MODEL, durationMs: 1, issues: [] }), "The Assist server sent a reply that Assist cannot read."],
+    ["a list with a change that does not parse", () => json(200, { changes: [UPDATE_REQUIRED, { op: "rename-question" }], model: MODEL, durationMs: 1, issues: [] }), "The Assist server sent a reply that Assist cannot read."],
     [
       "a network failure",
       () => {

@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { CONTROL_TYPES } from "../question-set/control-types";
 import { LOOKUP_TYPES } from "./lookups";
-import { ONE_CHANGE_SCHEMA } from "./one-change-schema";
-import { OPS, QUOTE_TYPE_FLAGS, UPDATE_FIELDS, parseOneChange } from "./one-change";
+import { CHANGES_SCHEMA, ONE_CHANGE_SCHEMA } from "./one-change-schema";
+import { OPS, QUOTE_TYPE_FLAGS, UPDATE_FIELDS, parseChanges, parseOneChange } from "./one-change";
 
 type Schema = Record<string, unknown>;
 
@@ -197,5 +197,35 @@ describe("ONE_CHANGE_SCHEMA", () => {
   it("gives the three text fields of update-question one variant with a string value", () => {
     expect(props(updateOf("infoText")).field?.enum).toEqual(["text", "helpText", "infoText"]);
     expect(props(updateOf("infoText")).value).toEqual({ type: "string" });
+  });
+});
+
+// The reply of the model is an object with an ordered list of changes, because strict mode needs an object at the top.
+// Plan: docs/specs/doing/slice-2-scheme-edit-plan.md, Task 23.
+describe("CHANGES_SCHEMA", () => {
+  it("is an object with one field, changes, a list of the one-change variants", () => {
+    expect(CHANGES_SCHEMA).toEqual({
+      type: "object",
+      properties: { changes: { type: "array", items: ONE_CHANGE_SCHEMA } },
+      required: ["changes"],
+      additionalProperties: false,
+    });
+  });
+
+  it("allows only values that parseChanges reads, for each variant", () => {
+    for (const variant of variants()) {
+      const value = { changes: [sample(variant), sample(variant)] };
+      expect(parseChanges(value), JSON.stringify(value)).toEqual({ ok: true, changes: value.changes });
+    }
+  });
+
+  it("uses only the keywords that the strict E1 run of 2026-11-26 accepted", () => {
+    const allowed = new Set(["type", "description", "properties", "required", "additionalProperties", "anyOf", "enum", "items", "minLength"]);
+    expect([...keywords(CHANGES_SCHEMA)].filter((key) => !allowed.has(key))).toEqual([]);
+  });
+
+  it("nests objects no more than 4 deep", () => {
+    // The root, the variant, the new question, and its option.
+    expect(depth(CHANGES_SCHEMA)).toBeLessThanOrEqual(4);
   });
 });

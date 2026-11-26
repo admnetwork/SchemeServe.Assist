@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { validSet } from "../../../test/question-set-builder";
 import { curatedContext } from "../../domain/change/context";
-import { ONE_CHANGE_SCHEMA } from "../../domain/change/one-change-schema";
+import { CHANGES_SCHEMA } from "../../domain/change/one-change-schema";
 import { OPS, QUOTE_TYPE_FLAGS } from "../../domain/change/one-change";
 import { ONE_CHANGE_OUTPUT_NAME, oneChangeFixedPart, oneChangeMessages } from "./one-change";
 
@@ -20,10 +20,30 @@ describe("oneChangeFixedPart", () => {
 
   it("states the task, the schema, each op, and the rules", () => {
     const fixed = oneChangeFixedPart();
-    expect(fixed).toContain(JSON.stringify(ONE_CHANGE_SCHEMA));
+    expect(fixed).toContain(JSON.stringify(CHANGES_SCHEMA));
     const rules = fixed.slice(fixed.indexOf("Rules:"));
     for (const op of OPS) expect(rules, op).toContain(`"${op}"`);
     for (const flag of QUOTE_TYPE_FLAGS) expect(rules, flag).toContain(flag);
+  });
+});
+
+// Plan: docs/specs/doing/slice-2-scheme-edit-plan.md, Task 23.
+describe("the rules for changes in order", () => {
+  const rules = () => oneChangeFixedPart().slice(oneChangeFixedPart().indexOf("Rules:"));
+
+  it("asks for one change as the normal case, and for more than one only when the request asks for more than one", () => {
+    expect(rules()).toMatch(/usually one change/i);
+    expect(rules()).toMatch(/more than one change only when the request asks for more than one/i);
+    expect(oneChangeFixedPart()).not.toMatch(/exactly one change/i);
+  });
+
+  it("asks for the changes in the order that they must apply, and lets a later change name what an earlier change adds", () => {
+    expect(rules()).toMatch(/in the order that they must apply/i);
+    expect(rules()).toMatch(/a later change can name a page or a question that an earlier change in the list adds/i);
+  });
+
+  it("keeps one op for each change", () => {
+    expect(rules()).toMatch(/each change has one op/i);
   });
 });
 

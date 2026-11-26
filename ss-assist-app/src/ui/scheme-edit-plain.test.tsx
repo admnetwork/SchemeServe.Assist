@@ -63,7 +63,7 @@ function server({ change = UPDATE_REQUIRED, superUser = false, extra = {} }: Ser
       return json(200, saved);
     },
     [`${DEV}/datalookups/`]: () => json(200, page(LOOKUPS, 100)),
-    [ACT_URL]: () => json(200, { change, model: MODEL, durationMs: 1500, issues: [] }),
+    [ACT_URL]: () => json(200, { changes: [change], model: MODEL, durationMs: 1500, issues: [] }),
     ...extra,
   };
   return fakeFetch((url, init) => {

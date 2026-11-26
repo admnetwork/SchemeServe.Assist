@@ -432,7 +432,7 @@ describe("open a scheme, review findings", () => {
   });
 
   it("sends a scheme-edit request with no scheme name after an open of the Saved version", async () => {
-    const reply = { change: null, model: "@cf/zai-org/glm-5.3", durationMs: 1, issues: [] };
+    const reply = { changes: [], model: "@cf/zai-org/glm-5.3", durationMs: 1, issues: [] };
     const api = await start(routes({ [ACT_URL]: () => json(200, reply) }));
     await openScheme();
     await proposalPanel().findByRole("heading", { name: `Proposal 1: Open ${SCHEME_NAME}` });

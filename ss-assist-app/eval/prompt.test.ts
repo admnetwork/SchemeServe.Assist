@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { contextLookups, curatedContext } from "../src/domain/change/context";
 import { shortlistLookups, type DataLookup } from "../src/domain/change/lookups";
-import { ONE_CHANGE_SCHEMA } from "../src/domain/change/one-change-schema";
+import { CHANGES_SCHEMA } from "../src/domain/change/one-change-schema";
 import { OPS, QUOTE_TYPE_FLAGS } from "../src/domain/change/one-change";
 import { parseQuestionSet } from "../src/domain/question-set/parse";
 import type { QuestionSet } from "../src/domain/question-set/types";
@@ -88,8 +88,8 @@ describe("e1Messages", () => {
 
   it("states the task, the schema, and the rules in the fixed part", () => {
     const fixed = fixedPart();
-    expect(fixed).toContain(JSON.stringify(ONE_CHANGE_SCHEMA));
-    expect(fixed).toMatch(/exactly one change/i);
+    expect(fixed).toContain(JSON.stringify(CHANGES_SCHEMA));
+    expect(fixed).toMatch(/more than one change only when the request asks for more than one/i);
     expect(fixed).toMatch(/duplicate/);
     expect(fixed).toMatch(/PascalCase/);
     expect(fixed).toMatch(/white ?space/i);

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { lookupIds, shortlistLookups, type DataLookup } from "../../src/domain/change/lookups";
+import { applyChange } from "../../src/domain/change/apply";
 import { checkOneChange, parseOneChange, QUOTE_TYPE_FLAGS, type OneChange } from "../../src/domain/change/one-change";
 import { ALL_CHECKS, runChecks } from "../../src/domain/checks/run-checks";
 import { CONTROL_TYPES } from "../../src/domain/question-set/control-types";
@@ -61,10 +62,16 @@ function statesPagePlace(request: string, set: QuestionSet, expected: Extract<On
   return [page.questionPageId, page.pageTitle, page.stubTitle].some((name) => name !== null && says(request, name));
 }
 
-function change(c: Case): OneChange {
-  const parsed = parseOneChange(c.expected);
-  if (!parsed.ok) throw new Error("The expected change does not parse.");
-  return parsed.change;
+function parsed(json: unknown): OneChange {
+  const result = parseOneChange(json);
+  if (!result.ok) throw new Error("The expected change does not parse.");
+  return result.change;
+}
+
+// The expected changes of a case, in order. A case of the kind "in-order" expects a list. Each other case expects one
+// change.
+function changesOf(c: Case): OneChange[] {
+  return Array.isArray(c.expected) ? c.expected.map(parsed) : [parsed(c.expected)];
 }
 
 function e1Set(): QuestionSet {
@@ -76,6 +83,24 @@ function e1Set(): QuestionSet {
 const cases = JSON.parse(casesRaw) as Case[];
 const lookups = JSON.parse(lookupsRaw) as DataLookup[];
 const ids = lookupIds(lookups);
+
+// Each expected change of each case, with the set before it: the E1 set after the changes before it in the list.
+function stepsOf(c: Case): { expected: OneChange; set: QuestionSet }[] {
+  let set = e1Set();
+  return changesOf(c).map((expected) => {
+    const before = set;
+    const applied = applyChange(set, expected, ids);
+    if (applied.ok) set = applied.set;
+    return { expected, set: before };
+  });
+}
+
+// Each expected change of each case, with its case and the set before it.
+function allSteps(): { c: Case; expected: OneChange; set: QuestionSet }[] {
+  return cases.flatMap((c) => stepsOf(c).map((step) => ({ c, ...step })));
+}
+
+const allChanges = (): OneChange[] => cases.flatMap(changesOf);
 
 // The lookup id that the expected change sets, or undefined.
 function fileLookupOf(expected: OneChange): string | undefined {
@@ -124,19 +149,34 @@ describe("the E1 lookups", () => {
 });
 
 describe("the E1 cases", () => {
-  it("has 52 cases with unique ids", () => {
-    expect(cases).toHaveLength(52);
-    expect(new Set(cases.map((c) => c.id)).size).toBe(52);
+  it("has 55 cases with unique ids", () => {
+    expect(cases).toHaveLength(55);
+    expect(new Set(cases.map((c) => c.id)).size).toBe(55);
   });
 
-  it("has 16 add-question, 14 update-question, 4 remove-question, 6 add-option, 4 update-option, 4 duplicate, and 4 add-page cases", () => {
+  it("has 16 add-question, 14 update-question, 4 remove-question, 6 add-option, 4 update-option, 4 duplicate, 4 add-page, and 3 in-order cases", () => {
     const count = (kind: string) => cases.filter((c) => c.kind === kind).length;
-    const kinds = ["add-question", "update-question", "remove-question", "add-option", "update-option", "duplicate", "add-page"];
-    expect(kinds.map(count)).toEqual([16, 14, 4, 6, 4, 4, 4]);
+    const kinds = ["add-question", "update-question", "remove-question", "add-option", "update-option", "duplicate", "add-page", "in-order"];
+    expect(kinds.map(count)).toEqual([16, 14, 4, 6, 4, 4, 4, 3]);
+  });
+
+  // Plan: docs/specs/doing/slice-2-scheme-edit-plan.md, Task 23.
+  it("has in-order cases for a page and a question on it, two changes to one question, and a request for one change", () => {
+    const lists = cases.filter((c) => c.kind === "in-order").map(changesOf);
+    const pageThenQuestion = lists.some(
+      ([page, question, ...rest]) =>
+        rest.length === 0 && page?.op === "add-page" && question?.op === "add-question" && question.page === page.page.questionPageId,
+    );
+    expect(pageThenQuestion).toBe(true);
+    const twoOnOne = lists.some(
+      ([one, two, ...rest]) => rest.length === 0 && one?.op === "update-question" && two?.op === "update-question" && one.formName === two.formName && one.field !== two.field,
+    );
+    expect(twoOnOne).toBe(true);
+    expect(lists.some((list) => list.length === 1)).toBe(true);
   });
 
   it("has add-page cases after a named page, at the start, for one quote type, and with a title close to a page that exists", () => {
-    const pages = cases.map(change).flatMap((item) => (item.op === "add-page" ? [item] : []));
+    const pages = cases.filter((c) => c.kind === "add-page").flatMap(changesOf).flatMap((item) => (item.op === "add-page" ? [item] : []));
     expect(pages.some((item) => item.after !== null)).toBe(true);
     expect(pages.some((item) => item.after === null)).toBe(true);
     expect(pages.some((item) => QUOTE_TYPE_FLAGS.filter((flag) => item.page[flag] !== false).length === 1)).toBe(true);
@@ -149,19 +189,19 @@ describe("the E1 cases", () => {
     expect(close.length).toBeGreaterThanOrEqual(1);
   });
 
-  it("has the 30 slice 1 cases and 22 slice 2 cases, grouped by the id", () => {
+  it("has the 30 slice 1 cases and 25 slice 2 cases, grouped by the id", () => {
     const count = (prefix: string) => cases.filter((c) => new RegExp(`^${prefix}-\\d+$`).test(c.id)).length;
-    const groups = ["e1-add", "e1-update", "e1-option", "e1-duplicate", "e1-remove", "e1-update-option", "e1-info", "e1-flag", "e1-lookup", "e1-page"];
-    expect(groups.map(count)).toEqual([12, 8, 6, 4, 4, 4, 2, 4, 4, 4]);
+    const groups = ["e1-add", "e1-update", "e1-option", "e1-duplicate", "e1-remove", "e1-update-option", "e1-info", "e1-flag", "e1-lookup", "e1-page", "e1-order"];
+    expect(groups.map(count)).toEqual([12, 8, 6, 4, 4, 4, 2, 4, 4, 4, 3]);
   });
 
   it("covers each field of update-question except showOnRenewalQuote, which an add covers", () => {
-    const fields = new Set(cases.map((c) => parseOneChange(c.expected)).flatMap((r) => (r.ok && r.change.op === "update-question" ? [r.change.field] : [])));
+    const fields = new Set(cases.filter((c) => c.kind !== "in-order").flatMap(changesOf).flatMap((item) => (item.op === "update-question" ? [item.field] : [])));
     expect([...fields].sort()).toEqual(["controlType", "fileLookup", "helpText", "infoText", "required", "showOnFirstPremiumQuote", "showOnMtaQuote", "text"]);
   });
 
   it("sets each quote-type flag to false in some case, and adds a question for one quote type only", () => {
-    const changes = cases.map(change);
+    const changes = allChanges();
     for (const flag of QUOTE_TYPE_FLAGS) {
       const set = changes.some((item) => (item.op === "add-question" ? item.question[flag] === false : item.op === "update-question" && item.field === flag && item.value === false));
       expect(set, flag).toBe(true);
@@ -171,7 +211,7 @@ describe("the E1 cases", () => {
   });
 
   it("has an add with a lookup, a type change to a lookup, and a change of the lookup alone", () => {
-    const changes = cases.map(change);
+    const changes = allChanges();
     expect(changes.some((item) => item.op === "add-question" && item.question.fileLookup !== undefined)).toBe(true);
     expect(changes.some((item) => item.op === "update-question" && item.field === "controlType" && item.fileLookup !== undefined)).toBe(true);
     expect(changes.some((item) => item.op === "update-question" && item.field === "fileLookup")).toBe(true);
@@ -180,18 +220,20 @@ describe("the E1 cases", () => {
   // The model sees only the shortlist, so the lookup of each case must be on the shortlist of its request.
   it("gives each lookup case its lookup on the shortlist of the request", () => {
     for (const c of cases) {
-      const fileLookup = fileLookupOf(change(c));
-      if (fileLookup === undefined) continue;
-      const shortlist = shortlistLookups(lookups, c.request).lookups.map((lookup) => String(lookup.dataLookupId));
-      expect(shortlist, c.id).toContain(fileLookup);
+      for (const expected of changesOf(c)) {
+        const fileLookup = fileLookupOf(expected);
+        if (fileLookup === undefined) continue;
+        const shortlist = shortlistLookups(lookups, c.request).lookups.map((lookup) => String(lookup.dataLookupId));
+        expect(shortlist, c.id).toContain(fileLookup);
+      }
     }
   });
 
   it("has lookup cases with more than one lookup on the shortlist, and one that names its lookup by a near name", () => {
-    const lookupCases = cases.filter((c) => fileLookupOf(change(c)) !== undefined);
+    const lookupCases = cases.filter((c) => c.kind !== "in-order" && fileLookupOf(changesOf(c)[0] as OneChange) !== undefined);
     expect(lookupCases.every((c) => shortlistLookups(lookups, c.request).sent > 1)).toBe(true);
     const nearName = lookupCases.filter((c) => {
-      const lookup = lookups.find((item) => String(item.dataLookupId) === fileLookupOf(change(c)));
+      const lookup = lookups.find((item) => String(item.dataLookupId) === fileLookupOf(changesOf(c)[0] as OneChange));
       return lookup !== undefined && !says(c.request, lookup.displayName);
     });
     expect(nearName.length).toBeGreaterThanOrEqual(1);
@@ -199,42 +241,47 @@ describe("the E1 cases", () => {
 
   it.each(cases.map((c) => [c.id, c] as const))("%s has a request and an expected change of its kind that parses", (_id, c) => {
     expect(c.request.trim().length).toBeGreaterThan(0);
-    const parsed = parseOneChange(c.expected);
-    expect(parsed).toEqual({ ok: true, change: c.expected });
-    if (parsed.ok) expect(parsed.change.op).toBe(c.kind);
+    // An in-order case expects a list of changes that is not empty. Each other case expects one change of its kind.
+    const items: unknown[] = c.kind === "in-order" ? (Array.isArray(c.expected) ? c.expected : []) : [c.expected];
+    expect(items.length, c.id).toBeGreaterThan(0);
+    for (const item of items) {
+      const result = parseOneChange(item);
+      expect(result).toEqual({ ok: true, change: item });
+      if (result.ok && c.kind !== "in-order") expect(result.change.op).toBe(c.kind);
+    }
   });
 
-  it.each(cases.map((c) => [c.id, c] as const))("%s has an expected change that passes checkOneChange", (_id, c) => {
-    const set = e1Set();
-    const parsed = parseOneChange(c.expected);
-    if (!parsed.ok) throw new Error("The expected change does not parse.");
-    expect(checkOneChange(parsed.change, set, buildNameIndex(set), ids)).toEqual([]);
+  it.each(cases.map((c) => [c.id, c] as const))("%s has expected changes that pass checkOneChange, each on the set after the changes before it", (_id, c) => {
+    for (const { expected, set } of stepsOf(c)) expect(checkOneChange(expected, set, buildNameIndex(set), ids)).toEqual([]);
   });
 
   it("names a question that exists in each duplicate case", () => {
     const names = new Set(e1Set().questionPages.flatMap((page) => page.questions.map((q) => q.formName)));
     for (const c of cases.filter((item) => item.kind === "duplicate")) {
-      const parsed = parseOneChange(c.expected);
-      expect(parsed.ok && parsed.change.op === "duplicate" && names.has(parsed.change.formName)).toBe(true);
+      const result = parseOneChange(c.expected);
+      expect(result.ok && result.change.op === "duplicate" && names.has(result.change.formName)).toBe(true);
     }
   });
 
   it("declares only known free fields that apply to the op of the case", () => {
     for (const c of cases) {
-      const expected = change(c);
+      const ops = changesOf(c).map((item) => item.op);
       for (const field of c.free ?? []) {
         expect(FREE_FIELDS, c.id).toContain(field);
-        if (field === "option.key") expect(expected.op, c.id).toBe("add-option");
-        else if (field === "page.questionPageId") expect(expected.op, c.id).toBe("add-page");
-        else expect(expected.op, c.id).toBe("add-question");
-        if (field === "options.key" && expected.op === "add-question") expect(expected.question.options?.length ?? 0, c.id).toBeGreaterThan(0);
+        // In a list, the field applies to the op of at least one change.
+        if (field === "option.key") expect(ops, c.id).toContain("add-option");
+        else if (field === "page.questionPageId") expect(ops, c.id).toContain("add-page");
+        else expect(ops, c.id).toContain("add-question");
+        if (field === "options.key") {
+          const withOptions = changesOf(c).some((item) => item.op === "add-question" && (item.question.options?.length ?? 0) > 0);
+          expect(withOptions, c.id).toBe(true);
+        }
       }
     }
   });
 
   it("marks no field as free when the request states it", () => {
-    for (const c of cases) {
-      const expected = change(c);
+    for (const { c, expected } of allSteps()) {
       const free = new Set(c.free ?? []);
       if (expected.op === "add-question") {
         if (free.has("question.formName")) expect(says(c.request, expected.question.formName), c.id).toBe(false);
@@ -254,9 +301,8 @@ describe("the E1 cases", () => {
   });
 
   it("states each compared field in the request, unless the case marks it as free", () => {
-    const set = e1Set();
-    for (const c of cases) {
-      const expected = change(c);
+    // The set of each change is the set before it, so a question can go on a page that an earlier change adds.
+    for (const { c, expected, set } of allSteps()) {
       const free = new Set(c.free ?? []);
       if (expected.op === "add-question") {
         if (!free.has("question.formName")) expect(says(c.request, expected.question.formName), c.id).toBe(true);
@@ -310,11 +356,9 @@ describe("the E1 cases", () => {
   });
 
   it("accepts only known control types, and each accepted type gives a change that passes checkOneChange", () => {
-    const set = e1Set();
-    const index = buildNameIndex(set);
     const known: readonly string[] = CONTROL_TYPES;
-    for (const c of cases.filter((item) => item.accept !== undefined)) {
-      const expected = change(c);
+    for (const { c, expected, set } of allSteps().filter((step) => step.c.accept !== undefined && step.expected.op !== "add-page")) {
+      const index = buildNameIndex(set);
       if (expected.op !== "add-question") throw new Error("Only an add-question case may accept other control types.");
       const accepted = c.accept?.controlType ?? [];
       expect(accepted, c.id).toContain(expected.question.controlType);
