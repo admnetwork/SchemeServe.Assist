@@ -296,7 +296,7 @@ describe("the rules view", () => {
     expect(shownRuleIds("Quotation")).toContain(301);
   });
 
-  it("shows each selector, on or off, the action kinds, and the tie note on a row", async () => {
+  it("shows each selector, on or off, the action kinds, and no tie note on a row", async () => {
     await start();
     await openScheme();
     await openRules();
@@ -311,8 +311,9 @@ describe("the rules view", () => {
     expect(row(102).getByLabelText("Action kinds").textContent).toBe("Refer");
     expect(first.queryByText(/The order between them is not confirmed/)).toBeNull();
 
-    expect(row(102).getByText("Same priority as rule 104. The order between them is not confirmed.")).toBeTruthy();
-    expect(row(104).getByText("Same priority as rule 102. The order between them is not confirmed.")).toBeTruthy();
+    // 102 and 104 have the same priority. Rules run in the order that the admin screen shows, so the row has no tie note.
+    expect(row(102).queryByText(/Same priority|not confirmed/)).toBeNull();
+    expect(row(104).queryByText(/Same priority|not confirmed/)).toBeNull();
 
     fireEvent.click(status("Quotation").getByRole("button", { name: /^3rd: / }));
     expect(row(301).getByText(INSURER_NAMES[MUTUAL])).toBeTruthy();
@@ -335,8 +336,7 @@ describe("the rules view", () => {
     expect(off.getByTitle("Run position").textContent).toBe("-");
     expect(off.getByLabelText("No run position")).toBeTruthy();
     expect(off.queryByText(/Same priority/)).toBeNull();
-    // 102 and 104 still tie only with each other. The switched-off rule is not part of the tie.
-    expect(row(102).getByText("Same priority as rule 104. The order between them is not confirmed.")).toBeTruthy();
+    expect(row(102).queryByText(/Same priority|not confirmed/)).toBeNull();
 
     fireEvent.click(panel.getByRole("button", { name: "Hide them" }));
     expect(panel.queryByRole("listitem", { name: "Rule 103" })).toBeNull();
@@ -552,6 +552,8 @@ describe("the words and the rule open in place", () => {
     expect(within(items[0]).getByText("No wording from code")).toBeTruthy();
     expect(within(items[1]).getByText("this rule")).toBeTruthy();
     expect(within(items[2]).getByText("Refers when the answer to “Shop type” is Yes")).toBeTruthy();
+
+    expect(open.queryByText(/Same priority|not confirmed/)).toBeNull();
 
     fireEvent.click(row(102).getByRole("button", { name: "Close rule 102" }));
     expect(proposalPanel().queryByRole("region", { name: "Rule 102 in words" })).toBeNull();

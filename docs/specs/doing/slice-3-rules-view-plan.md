@@ -252,7 +252,7 @@ T4, T6, and T9 can run in parallel after T3. T10 depends only on Task 4 for word
 
 #### Task 14: Run and actions
 
-**Description:** Add `src/domain/rule-test/actions.ts` and `run.ts`. `runRuleTest(rules, facts, inputs)` selects the rules that apply, walks them in run order, decides each rule with `ruleFires`, applies `Set Answer` to the working state, and adds each other action to the combined result. It returns the trace, the combined result, the coverage, and any questions. A tie in the trace keeps its mark.
+**Description:** Add `src/domain/rule-test/actions.ts` and `run.ts`. `runRuleTest(rules, facts, inputs)` selects the rules that apply, walks them in run order, decides each rule with `ruleFires`, applies `Set Answer` to the working state, and adds each other action to the combined result. It returns the trace, the combined result, the coverage, and any questions. The trace shows no tie mark.
 
 **Acceptance criteria:**
 - [ ] A `Set Answer` that makes a later rule fire has a test. The trace names the rule that set the value.

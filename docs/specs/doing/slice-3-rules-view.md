@@ -48,7 +48,7 @@ User stories, phase 1, the rules view:
 2. A summary line counts the rules, the insurer scopes, the record types, the statuses, the switched-off rules, and the warnings.
 3. By default, the rules are grouped by status. Inside each status, the rules show in run order, in the four scope groups. Switched-off rules are hidden, and the view says how many it hides.
 4. I can group by insurer or record type, filter by each selector and by on or off, and search across ids, conditions, actions, question names, endorsement codes, and document names. Artboards `R02`, `R04`.
-5. Each rule row shows its run position, id, priority, the selectors, a summary in words, its action kinds, and a count of its warnings. When two rules have the same priority, the row says that the order between them is not confirmed.
+5. Each rule row shows its run position, id, priority, the selectors, a summary in words, its action kinds, and a count of its warnings. A row shows no tie mark when two rules have the same priority. The `TIES` reading records the assumption.
 6. An open rule shows each condition and action in words, with the raw form under it, and the rules just before and after it at the same status. When code has no words for a condition, it shows the raw form only.
 7. The Warnings tab shows the six checks, each with its state, its source, and the rules it names. A warning never blocks anything. Artboard `R03`.
 8. On live, the view works the same. Artboard `R08`.
@@ -198,7 +198,7 @@ Each rule of reading below has a source or is marked as an assumption. The Debug
 
 | Topic | Reading | Why |
 |---|---|---|
-| Ties | Two rules with the same priority run by rule id. The view and the trace mark each tie. | The experiment recorded it. No source confirms it. |
+| Ties | Two rules with the same priority run by rule id. The view and the trace show no tie mark. The `TIES` reading records the assumption. | An underwriter observed on 2026-11-26 that rules run in the order that the admin "Editing Rules" screen shows. No Core source confirms the order by rule id. |
 | Conditions | A rule fires when every condition is true. | Core stores no AND or OR. One corpus screenshot shows AND. |
 | Formula condition | The formula in `FormulaOne` gives a value. The condition compares that value with `testValue` through the operator. | Query D1 shows the parameter shape. |
 | Get Answer | Compares the answer that `QuestionName` names with `testValue`. When `TestValueHidden` has a value, the condition is not evaluated. | Query D1. The purpose of `TestValueHidden` is not known. |

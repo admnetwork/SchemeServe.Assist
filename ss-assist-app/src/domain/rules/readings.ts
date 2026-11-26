@@ -98,15 +98,15 @@ export const NULL_STATUS: Reading = {
     "Core allows null for the string (RA/Models/Rule.cs:38). Query A on dev shows no null value. No source says how the platform runs such a rule.",
 };
 
-// Assumption. See run-order.ts rulesInRunOrder.
+// Assumption. See run-order.ts rulesInRunOrder. The view and the trace show no tie mark.
 export const TIES: Reading = {
   id: "ties",
   topic: "Ties",
   reading:
-    "Two rules in one scope group with the same priority run by rule id, from low to high. The view and the trace mark each tie. A tie counts only the rules that run. A switched-off rule does not run.",
+    "Assist orders two rules in one scope group with the same priority by rule id, from low to high. The view and the trace show no tie mark. A tie counts only the rules that run. A switched-off rule does not run.",
   basis: "assumption",
   source:
-    "The experiment recorded it. No source confirms it. Core's list sorts by priority only, so ties have no defined order (RA/DAL/RulesDb.cs:187).",
+    "An underwriter observed on 2026-11-26 that rules run in the order that the admin \"Editing Rules\" screen shows. No Core source confirms the order by rule id. Core's list sorts by priority only (RA/DAL/RulesDb.cs:187).",
 };
 
 // Assumption. See words.ts and the open rule in src/ui/rules/RuleDetail.tsx.

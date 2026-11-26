@@ -43,17 +43,6 @@ function RawForms({ forms }: { forms: readonly string[] }) {
   );
 }
 
-// "rule 104", "rules 102 and 104", "rules 101, 102 and 104".
-function ruleList(ids: readonly number[]): string {
-  if (ids.length === 1) return `rule ${ids[0]}`;
-  return `rules ${ids.slice(0, -1).join(", ")} and ${ids[ids.length - 1]}`;
-}
-
-// Reading TIES: the order between two rules with the same priority in one scope group is not confirmed.
-export function tieNote(tieWith: readonly number[]): string {
-  return `Same priority as ${ruleList(tieWith)}. The order between them is not confirmed.`;
-}
-
 function Selector({ value, empty }: { value: string | null; empty: string }) {
   return <span className="rule-chip">{value === null ? empty : <code>{value}</code>}</span>;
 }
@@ -94,7 +83,7 @@ export function RuleRow({
   questionTexts: QuestionTexts;
   showRaw: boolean;
 }) {
-  const { rule, position, tieWith } = item;
+  const { rule, position } = item;
   const [open, setOpen] = useState(false);
   const detailId = useId();
   const kinds = actionTypes(rule);
@@ -143,7 +132,6 @@ export function RuleRow({
           )}
         </span>
       </div>
-      {tieWith.length > 0 && <p className="rule-row__tie">{tieNote(tieWith)}</p>}
       <div id={detailId} hidden={!open}>
         {open && <RuleDetail item={item} statusOrder={statusOrder} insurerNames={insurerNames} questionTexts={questionTexts} />}
       </div>
