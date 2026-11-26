@@ -206,3 +206,33 @@ describe("readCuratedContext", () => {
     }
   });
 });
+
+describe("readCuratedContext with a __proto__ key", () => {
+  // JSON.parse makes "__proto__" an own key. It must count as a key that is not allowed, and it must not change the
+  // prototype of any object.
+  const valid = (): string => JSON.stringify(wire());
+
+  it.each<[string, (raw: string) => string]>([
+    ["at the top level", (raw) => raw.replace('{"pages":', '{"__proto__":{"polluted":true},"pages":')],
+    ["at a question", (raw) => raw.replace('"formName":"ShopName"', '"__proto__":{"polluted":true},"formName":"ShopName"')],
+    ["at a question, in place of helpText", (raw) => raw.replace(/"helpText":("[^"]*"|null)/, '"__proto__":null')],
+    ["at an option", (raw) => raw.replace('{"key":"Retail"', '{"__proto__":{"polluted":true},"key":"Retail"')],
+  ])("refuses it %s", (_name, inject) => {
+    const raw = inject(valid());
+    expect(raw).not.toBe(valid());
+    const result = readCuratedContext(JSON.parse(raw));
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.message).toMatch(/^context/);
+    expect(({} as Record<string, unknown>).polluted).toBeUndefined();
+  });
+});
+
+describe("readCuratedContext with many questions", () => {
+  it("has no count limit: it accepts a context of 5,000 questions, because only the body limit of the act route applies", () => {
+    const questions = Array.from({ length: 5000 }, (_item, index) => question(`Question${index + 1}`));
+    const value = JSON.parse(JSON.stringify(curatedContext(setWithPages(questions), [], "Any request."))) as unknown;
+    const result = readCuratedContext(value);
+    expect(result.ok).toBe(true);
+    if (result.ok) expect(result.context.pages[0]!.questions).toHaveLength(5000);
+  });
+});

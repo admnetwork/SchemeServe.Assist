@@ -3,11 +3,10 @@ import { validSet } from "../../../test/question-set-builder";
 import { curatedContext } from "../../domain/change/context";
 import { ONE_CHANGE_SCHEMA } from "../../domain/change/one-change-schema";
 import { OPS, QUOTE_TYPE_FLAGS } from "../../domain/change/one-change";
-import { fixedPart as e1FixedPart, E1_OUTPUT_NAME } from "../../../eval/prompt";
 import { ONE_CHANGE_OUTPUT_NAME, oneChangeFixedPart, oneChangeMessages } from "./one-change";
 
-// The production prompt of the scheme-edit task. It shares its fixed part with the E1 prompt, so that the act route
-// and E1 send the same task (docs/model-results.md, "Choices").
+// The prompt of the scheme-edit task. E1 sends the same messages (eval/prompt.ts), and eval/prompt.test.ts checks the
+// prompt hash of the E1 run (docs/model-results.md, "Choices").
 
 const LOOKUPS = [
   { dataLookupId: 41, displayName: "Vehicle Makes" },
@@ -15,9 +14,8 @@ const LOOKUPS = [
 ];
 
 describe("oneChangeFixedPart", () => {
-  it("is the fixed part of the E1 prompt, and the output name is the E1 name", () => {
-    expect(oneChangeFixedPart()).toBe(e1FixedPart());
-    expect(ONE_CHANGE_OUTPUT_NAME).toBe(E1_OUTPUT_NAME);
+  it("names the output one_change, as the E1 runs did", () => {
+    expect(ONE_CHANGE_OUTPUT_NAME).toBe("one_change");
   });
 
   it("states the task, the schema, each op, and the rules", () => {

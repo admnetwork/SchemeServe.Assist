@@ -1,7 +1,8 @@
 // The prompt of one change: the scheme-edit task of the act route, and E1 (eval/prompt.ts).
-// It is the one source of the fixed part and of the user message, so that the act route sends the task that E1
-// measured. The fixed part of the accepted E1 run has the prompt hash in docs/specs/doing/slice-2-scheme-edit-plan.md,
-// Task 3. eval/prompt.test.ts checks that hash. A change here needs a new E1 run.
+// It is the one source of the fixed part and of the user message. E1 sends the messages of this module with the
+// curated context of the E1 set (src/domain/change/context.ts), so E1 measures the prompt that the act route sends.
+// eval/prompt.test.ts checks the E1 prompt hash. A change here, in the schema, or in the curated context changes that
+// hash, and E1 must then run again.
 //
 // Rules (docs/specs/doing/model-analysis.md, "Rules for GLM 5.3 calls"): the fixed part comes first, so that cached
 // input applies (rule 4). The prompt sets no token cap and no reasoning setting.
@@ -12,7 +13,7 @@
 //    request. For one set, only the shortlist and the request change.
 
 import { ONE_CHANGE_SCHEMA } from "../../domain/change/one-change-schema";
-import type { ContextLookup } from "../../domain/change/context";
+import type { ContextLookup, ContextPage } from "../../domain/change/context";
 import type { ChatMessage } from "../model";
 
 // The name of the schema for the response_format method, and of the tool for the tools method.
@@ -52,7 +53,7 @@ export function oneChangeFixedPart(): string {
 
 // The messages for one request. pages is the curated question set, which code builds. shortlist is the lookup
 // shortlist for the request. The lookup counts do not go to the model.
-export function oneChangeMessages(pages: readonly object[], shortlist: readonly ContextLookup[], request: string): ChatMessage[] {
+export function oneChangeMessages(pages: readonly ContextPage[], shortlist: readonly ContextLookup[], request: string): ChatMessage[] {
   return [
     { role: "system", content: oneChangeFixedPart() },
     {

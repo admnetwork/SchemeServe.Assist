@@ -269,6 +269,31 @@ describe("POST /apps/assist/api/act", () => {
     expect(ai.calls).toEqual([]);
   });
 
+  it("gives 413 for a chunked body with no Content-Length, and stops the read when the count passes the limit", async () => {
+    const { env, ai } = makeEnv();
+    const chunk = new Uint8Array(1024 * 1024).fill(0x20);
+    let pulls = 0;
+    // An endless stream of 1 MiB chunks. A route that buffers the whole body before the check never ends.
+    const stream = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        pulls += 1;
+        controller.enqueue(chunk);
+      },
+    });
+    const request = new Request(`${DEV}${ACT}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Origin: DEV, Cookie: `ss_access=${token}` },
+      body: stream,
+      duplex: "half",
+    } as RequestInit);
+    expect(request.headers.get("Content-Length")).toBeNull();
+    const response = await worker.fetch(request, env);
+    expect(response.status).toBe(413);
+    expect(await response.json()).toMatchObject({ error: "too_large" });
+    expect(pulls).toBeLessThanOrEqual(13);
+    expect(ai.calls).toEqual([]);
+  });
+
   it("reads an echo body above the old limit of 256 KiB, and then applies the message limit", async () => {
     const { env, ai } = makeEnv();
     const raw = body({ message: "x".repeat(256 * 1024) });
@@ -514,6 +539,37 @@ describe("POST /apps/assist/api/act, task scheme-edit", () => {
     const response = await worker.fetch(post(DEV, { raw: editBody({ context }) }), env);
     expect(response.status).toBe(413);
     expect(ai.calls).toEqual([]);
+  });
+
+  // The GLM 5.3 window is 1,048,576 tokens (docs/specs/doing/model-analysis.md). The route estimates 1 token for each
+  // 3 bytes of UTF-8 in the full prompt, so a prompt above 3,145,728 bytes gives 413.
+  it("gives 413 and calls no model when the estimate of the prompt is above the model window", async () => {
+    const { env, ai } = makeEnv([changeReply(CHANGE)]);
+    const context = editContext();
+    context.pages[0]!.questions[0]!.helpText = "h".repeat(3 * 1024 * 1024);
+    const response = await worker.fetch(post(DEV, { raw: editBody({ context }) }), env);
+    expect(response.status).toBe(413);
+    expect(await response.json()).toEqual({ error: "too_large_for_model", message: "The question set is too large for one model call." });
+    expect(ai.calls).toEqual([]);
+  });
+
+  it("counts bytes, not characters, in the estimate", async () => {
+    const { env, ai } = makeEnv([changeReply(CHANGE)]);
+    const context = editContext();
+    // 1,100,000 characters of 3 bytes each: about 3.3 MB, which is above the window by the estimate.
+    context.pages[0]!.questions[0]!.helpText = "€".repeat(1_100_000);
+    const response = await worker.fetch(post(DEV, { raw: editBody({ context }) }), env);
+    expect(response.status).toBe(413);
+    expect(ai.calls).toEqual([]);
+  });
+
+  it("sends a prompt whose estimate is just below the model window", async () => {
+    const { env, ai } = makeEnv([changeReply(CHANGE)]);
+    const context = editContext();
+    context.pages[0]!.questions[0]!.helpText = "h".repeat(3 * 1024 * 1024 - 64 * 1024);
+    const response = await worker.fetch(post(DEV, { raw: editBody({ context }) }), env);
+    expect(response.status).toBe(200);
+    expect(ai.calls).toHaveLength(1);
   });
 
   it("records the size of the act body for the E1 set, which is far below the limit", () => {
