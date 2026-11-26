@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { CASE_DATE_TYPES, CASE_REQUEST_KINDS } from "./case-request";
+import { CASE_REQUEST_KINDS } from "./case-request";
 import { CASE_REQUEST_SCHEMA } from "./case-request-schema";
-import { CASE_TYPES, TARGET_STATUSES } from "./statuses";
+import { CASE_DATE_TYPES, CASE_TYPES, TARGET_STATUSES } from "./statuses";
 
 type Variant = { type: string; description?: string; properties: Record<string, Record<string, unknown>>; required: string[]; additionalProperties: boolean };
 

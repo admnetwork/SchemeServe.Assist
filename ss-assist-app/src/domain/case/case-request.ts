@@ -3,13 +3,7 @@
 // Spec: docs/specs/doing/slice-4-case-status.md, "Requests in words". Plan Task 12.
 import type { EnvironmentName } from "../environments";
 import type { ParseIssue } from "../question-set/parse";
-import { CASE_TYPES, TARGET_STATUSES, type CaseType, type TargetStatus } from "./statuses";
-
-// The date types of the case record search, in Core's order (CA/Models/CasesSearch.cs:9-16). CaseRecordsSearch
-// uses this enum for DateType (CA/Models/CaseRecordsSearch.cs:52).
-export const CASE_DATE_TYPES = ["CreatedDate", "ModifiedLastDate", "InceptionDate", "RenewalDate"] as const;
-
-export type CaseDateType = (typeof CASE_DATE_TYPES)[number];
+import { CASE_DATE_TYPES, CASE_TYPES, TARGET_STATUSES, type CaseDateType, type CaseType, type TargetStatus } from "./statuses";
 
 // Sets the filters of the scheme list and reads it. Each field is optional. A date is a calendar date, YYYY-MM-DD.
 export type ListSchemeCasesRequest = {
@@ -182,7 +176,8 @@ export function parseCaseRequest(input: unknown): ParseCaseRequestResult {
   try {
     return parseValue(value);
   } catch {
-    // A getter or a proxy in the input can throw. Fixed text only.
+    // A getter or a proxy in the input can throw.
+    // The issue holds fixed text only.
     return { ok: false, issues: [{ path: "$", message: "could not be read" }] };
   }
 }
@@ -190,6 +185,8 @@ export function parseCaseRequest(input: unknown): ParseCaseRequestResult {
 // The context that a CaseRequest must agree with. The browser builds it from its own state.
 export type CaseRequestContext = {
   environment: EnvironmentName;
+  // False for a read-only session. The browser sets it from canWrite of the session.
+  canWrite: boolean;
   // The open scheme, or null when no scheme is open.
   schemeId: number | null;
   // The open case, or null when no case is open.
@@ -201,6 +198,7 @@ export type CheckCaseRequestResult = { ok: true; request: CaseRequest } | { ok: 
 // Fixed texts. A text holds no value from the request.
 const REFUSAL = {
   live: "Live is read-only. Assist does not change a status on live.",
+  readOnly: "This session cannot write. Assist does not change a status.",
   noCase: "No case is open. Name the case id.",
   noScheme: "No scheme is open. Open a scheme first.",
   dates: "The date range ends before it starts.",
@@ -219,6 +217,7 @@ function refusal(request: CaseRequest, context: CaseRequestContext): string | nu
       return request.from !== undefined && request.to !== undefined && request.to < request.from ? REFUSAL.dates : null;
     case "propose-status":
       if (context.environment === "live") return REFUSAL.live;
+      if (!context.canWrite) return REFUSAL.readOnly;
       return request.caseId === undefined && context.caseId === null ? REFUSAL.noCase : null;
   }
 }

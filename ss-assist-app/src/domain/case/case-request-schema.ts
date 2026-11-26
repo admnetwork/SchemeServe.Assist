@@ -1,5 +1,5 @@
-import { CASE_DATE_TYPES, CASE_REQUEST_TEXT_MAX } from "./case-request";
-import { CASE_TYPES, TARGET_STATUSES } from "./statuses";
+import { CASE_REQUEST_TEXT_MAX } from "./case-request";
+import { CASE_DATE_TYPES, CASE_TYPES, TARGET_STATUSES } from "./statuses";
 
 // The JSON schema of one CaseRequest (case-request.ts). It is the one source of the schema for the prompt and for the
 // tools and response_format output methods of the model adapter.
@@ -39,18 +39,21 @@ export const CASE_REQUEST_SCHEMA = {
         from: date,
         to: date,
       },
-      "List the case records of the open scheme. Give only the filters that the request names. A list has no repeated item. " +
-        "from and to are dates as YYYY-MM-DD, and from is not after to.",
+      "List the case records of the open scheme. Give only the filters that the request names. " +
+        "A list of statuses or types has at least one item and no repeated item. " +
+        "from and to are dates as YYYY-MM-DD, and from is not after to. " +
+        "With from or to and no dateType, Core filters by CreatedDate. Give dateType when the request means another date.",
       ["kind"],
     ),
     object(
       { kind: kind("search-clients"), text: name },
       `Search the clients by name. text has no more than ${CASE_REQUEST_TEXT_MAX} characters.`,
     ),
-    object({ kind: kind("open-case"), caseId: integer }, "Open one case by the case id that the SchemeServe case screen shows."),
+    object({ kind: kind("open-case"), caseId: integer }, "Open one case by the case id that the SchemeServe case screen shows. A case id is an integer from 1."),
     object(
       { kind: kind("propose-status"), caseId: integer, status },
-      "Propose a new status for one case. Give caseId only when the request names a case. With no caseId, the open case changes.",
+      "Propose a new status for one case. Give caseId only when the request names a case. A case id is an integer from 1. " +
+        "With no caseId, the proposal is for the open case.",
       ["kind", "status"],
     ),
     object(

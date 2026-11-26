@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
+import { CASE_DATE_TYPES } from "./statuses";
 import {
-  CASE_DATE_TYPES,
   CASE_REQUEST_KINDS,
   CASE_REQUEST_TEXT_MAX,
   checkCaseRequest,
