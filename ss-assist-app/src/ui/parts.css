@@ -463,11 +463,13 @@
   font-size: 12px;
 }
 
-/* The diff rows of a save step. The table scrolls inside the row, so the page does not scroll sideways. */
-.step-diff {
-  display: block;
+/* The diff rows of a save step. The table scrolls inside its region, so the page does not scroll sideways. */
+.step-diff__scroll {
   max-width: 100%;
   overflow-x: auto;
+}
+
+.step-diff {
   border-collapse: collapse;
   font-size: 12px;
 }

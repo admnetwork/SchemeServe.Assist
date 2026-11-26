@@ -190,6 +190,9 @@ export function useLoop({ session, fetch, onSessionEnded }: LoopOptions) {
   const [proposals, setProposals] = useState<SessionProposal[]>([]);
   const [view, setView] = useState<LoopView>({ kind: "empty" });
   const [busy, setBusy] = useState(false);
+  // The steps that the person left out, for each proposal id. Only a publish step has an include control.
+  // Task 9 reads it when the person confirms. It holds step numbers only.
+  const [leftOut, setLeftOut] = useState<ReadonlyMap<string, ReadonlySet<number>>>(() => new Map());
 
   // Refs give one request at a time and the next numbers without a wait for a render.
   const running = useRef(false);
@@ -302,7 +305,18 @@ export function useLoop({ session, fetch, onSessionEnded }: LoopOptions) {
     [say],
   );
 
-  return { messages, draft, setDraft, proposals, view, busy, send, select, begin, stop, add, say };
+  const setIncluded = useCallback((id: string, n: number, included: boolean) => {
+    setLeftOut((current) => {
+      const steps = new Set(current.get(id) ?? []);
+      if (included) steps.delete(n);
+      else steps.add(n);
+      const next = new Map(current);
+      next.set(id, steps);
+      return next;
+    });
+  }, []);
+
+  return { messages, draft, setDraft, proposals, view, busy, send, select, begin, stop, add, say, leftOut, setIncluded };
 }
 
 export type Loop = ReturnType<typeof useLoop>;

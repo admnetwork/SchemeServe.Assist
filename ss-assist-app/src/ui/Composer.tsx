@@ -53,11 +53,10 @@ export function Composer({ draft, busy, onDraft, onSend, note }: ComposerProps) 
           </button>
         </div>
       </div>
-      {note !== undefined && (
-        <p className="composer__note composer__note--strong" role="status">
-          {note}
-        </p>
-      )}
+      {/* The status element stays in the page, so a screen reader announces each new note. */}
+      <p className="composer__note composer__note--strong" role="status">
+        {note ?? ""}
+      </p>
       <p className="composer__note">{COMPOSER_NOTE}</p>
     </form>
   );

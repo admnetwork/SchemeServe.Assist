@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import validRaw from "../../test/fixtures/question-sets/valid.json?raw";
 import { FakeAi, choicesReply } from "../../test/fake-ai";
-import { fakeAccessToken, fakeFetch, json, type FetchHandler } from "../../test/fake-fetch";
+import { deferred, fakeAccessToken, fakeFetch, json, type FetchHandler } from "../../test/fake-fetch";
 import { secret } from "../../test/jwt";
 import { SEARCH_SIZE } from "../client/schemes";
 import { modifierInsurerValues } from "../domain/checks/fail/modifier-insurer-values";
@@ -288,7 +288,6 @@ describe("the scheme-edit proposal", () => {
     const api = await start(routes({ [`${DEV}/datalookups/`]: () => json(500, { error: "x" }) }));
     await openScheme();
     const notRead = "Data lookups: Assist could not read the list, so no change can set a lookup";
-    expect(contextPanel().getByText(notRead)).toBeTruthy();
     await request("Add a question for the vehicle make.");
     await proposal2("Add a question for the vehicle make.");
     expect(contextPanel().getByText(notRead)).toBeTruthy();
@@ -319,6 +318,9 @@ describe("the scheme-edit proposal", () => {
     expect(confirmButton().disabled).toBe(true);
     expect(part("Change").getByText(title)).toBeTruthy();
     expect(screen.getByText("Proposal 2 has an issue that blocks sign-off.")).toBeTruthy();
+    // An empty list of risk groups shows a word, not a blank cell.
+    const groups = within(part("Change").getByRole("listitem", { name: /^Step 2/ }));
+    expect(groups.getByText("Risk groups after").nextElementSibling?.textContent).toBe("None");
   });
 
   it("gives a proposal with no steps for a duplicate change, and names the question in part 2", async () => {
@@ -488,5 +490,122 @@ describe("the scheme-edit proposal", () => {
     const body = JSON.parse(String(actCalls(api)[0].init.body)) as Record<string, unknown>;
     expect(body.task).toBeUndefined();
     expect(body.message).toBe("Say hello");
+  });
+  // Review findings of Task 8.
+
+  async function release(held: { resolve: (value: Response) => void }, response: Response) {
+    held.resolve(response);
+    await waitFor(() => expect(response.bodyUsed).toBe(true));
+    await act(async () => {});
+  }
+
+  const OTHER_OPEN = "You opened another scheme or version. Send the request again.";
+
+  it("drops a reply that arrives after the person opens the Published version", async () => {
+    const held = deferred<Response>();
+    const api = await start(routes({ [ACT_URL]: () => held.promise }));
+    await openScheme();
+    await request();
+    await waitFor(() => expect(actCalls(api)).toHaveLength(1));
+    fireEvent.click(within(screen.getByRole("group", { name: "Open scheme" })).getByRole("button", { name: "Published" }));
+    await proposalPanel().findByRole("heading", { name: `Proposal 2: Open ${SCHEME_NAME}` });
+    await release(held, json(200, editReply(UPDATE_REQUIRED)));
+    expect(await screen.findByText(OTHER_OPEN)).toBeTruthy();
+    expect(proposalPanel().getByRole("heading", { name: `Proposal 2: Open ${SCHEME_NAME}` })).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: /^Proposal 3/ })).toBeNull();
+    expect(screen.queryByText("Proposal 3 is ready.")).toBeNull();
+  });
+
+  it("drops a reply that arrives after the person opens the same scheme again", async () => {
+    const held = deferred<Response>();
+    const api = await start(routes({ [ACT_URL]: () => held.promise }));
+    await openScheme();
+    await request();
+    await waitFor(() => expect(actCalls(api)).toHaveLength(1));
+    fireEvent.click(screen.getByRole("button", { name: "Open or find" }));
+    fireEvent.change(screen.getByLabelText("Scheme name or id"), { target: { value: "Synthetic" } });
+    fireEvent.click(screen.getByRole("button", { name: "Find" }));
+    fireEvent.click(await screen.findByRole("button", { name: `Open ${SCHEME_NAME}, id ${SCHEME_ID}` }));
+    await proposalPanel().findByRole("heading", { name: `Proposal 2: Open ${SCHEME_NAME}` });
+    await release(held, json(200, editReply(UPDATE_REQUIRED)));
+    expect(await screen.findByText(OTHER_OPEN)).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: /^Proposal 3/ })).toBeNull();
+  });
+
+  it("gives a note, no steps, and Nothing to confirm for a change that makes no difference", async () => {
+    const same: OneChange = { op: "update-question", formName: "ShopName", field: "required", value: true };
+    await start(routes({ [ACT_URL]: () => json(200, editReply(same)) }));
+    await openScheme();
+    await request();
+    await proposal2();
+    expect(part("Action").getByText("The change makes no difference")).toBeTruthy();
+    expect(part("Change").getByText("No changes.")).toBeTruthy();
+    expect(part("Change").getByText("Nothing to confirm")).toBeTruthy();
+  });
+
+  it("keeps the include choice of step 2 when the person selects another proposal and comes back", async () => {
+    await start();
+    await openScheme();
+    await request();
+    await proposal2();
+    fireEvent.click(part("Change").getByRole("checkbox", { name: "Include step 2" }));
+    fireEvent.click(screen.getByRole("button", { name: "Proposal 1: 0 changes" }));
+    await proposalPanel().findByRole("heading", { name: `Proposal 1: Open ${SCHEME_NAME}` });
+    fireEvent.click(screen.getByRole("button", { name: "Proposal 2: 2 changes" }));
+    await proposal2();
+    expect((part("Change").getByRole("checkbox", { name: "Include step 2" }) as HTMLInputElement).checked).toBe(false);
+    expect(confirmButton().textContent).toBe("Confirm 1 change on dev");
+  });
+
+  it("shows the open before the lookups finish, and sends the request only after them", async () => {
+    const held = deferred<Response>();
+    const api = await start(routes({ [`${DEV}/datalookups/`]: () => held.promise }));
+    await openScheme();
+    await request();
+    await act(async () => {});
+    expect(actCalls(api)).toEqual([]);
+    await release(held, json(200, page(LOOKUPS, 100)));
+    await proposal2();
+    const body = JSON.parse(String(actCalls(api)[0].init.body)) as { context: { lookups: { total: number } } };
+    expect(body.context.lookups.total).toBe(3);
+  });
+
+  it("applies a lookup question with a lookup that is in the full list but not in the shortlist", async () => {
+    const change: OneChange = {
+      op: "add-question",
+      page: "Page1",
+      after: "ShopName",
+      question: { formName: "Occupation", controlType: "FileLookup", text: "Occupation", required: true, fileLookup: "42" },
+    };
+    const api = await start(routes({ [ACT_URL]: () => json(200, editReply(change)) }));
+    await openScheme();
+    await request();
+    await proposal2();
+    const body = JSON.parse(String(actCalls(api)[0].init.body)) as { context: { lookups: { shortlist: { id: string }[] } } };
+    expect(body.context.lookups.shortlist.map((lookup) => lookup.id)).toEqual(["41"]);
+    const cells = within(part("Change").getByRole("row", { name: /Page1 \/ Occupation/ })).getAllByRole("cell");
+    expect(cells[2].textContent).toContain('"fileLookup": "42"');
+    expect(part("Action").queryByText("Assist cannot apply the change")).toBeNull();
+  });
+
+  it("puts the diff table in a named region that takes focus, and lets the JSON take focus", async () => {
+    await start(routes({ [ACT_URL]: () => json(200, editReply({ op: "remove-question", formName: "StockItems" })) }));
+    await openScheme();
+    await request();
+    await proposal2();
+    const region = part("Change").getByRole("region", { name: "Changes in step 1" });
+    expect(region.getAttribute("tabindex")).toBe("0");
+    expect(within(region).getByRole("table")).toBeTruthy();
+    expect(region.querySelector("pre")?.getAttribute("tabindex")).toBe("0");
+  });
+
+  it("keeps the composer status element in the page with no note", async () => {
+    await start();
+    const form = screen.getByLabelText("Message to Assist").closest("form") as HTMLFormElement;
+    const status = within(form).getByRole("status");
+    expect(status.textContent).toBe("");
+    await openScheme("Published");
+    expect(within(form).getByRole("status")).toBe(status);
+    expect(status.textContent).toBe("Open the Saved version to make a change.");
   });
 });

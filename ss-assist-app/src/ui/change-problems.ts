@@ -1,59 +1,70 @@
 import type { ApplyProblem } from "../domain/change/apply";
 
-// The reason in plain words for each problem that applyChange finds. The reason names identifiers from the change
-// only, such as a form name, a page id, or an option key. It never holds question text or model text.
+// The reason in plain words for each problem that applyChange finds. The reason names identifiers from the parsed
+// change only, such as a form name, a page id, or an option key, because they help the person find the item.
+// These identifiers come from the model, so the reason is an exception to the fixed-text rule. See
+// docs/coding-standards.md, "Error Handling". The UI shows the reason as plain text only, and no log gets it.
+// A reason never holds question text, option values, or the reason text of the model.
+
+// The most characters of an identifier that a reason shows. A longer identifier is cut and ends with a mark.
+export const MAX_IDENTIFIER_CHARS = 80;
+
+function shown(identifier: string | null): string {
+  const text = identifier ?? "";
+  return text.length <= MAX_IDENTIFIER_CHARS ? text : `${text.slice(0, MAX_IDENTIFIER_CHARS)}…`;
+}
 
 const TABLE_LOAD_DISCOUNT = "A table, load, or discount question needs more than one change.";
 
 export function problemText(problem: ApplyProblem): string {
   switch (problem.kind) {
     case "page-not-found":
-      return `The question set has no page with the id ${problem.page}.`;
+      return `The question set has no page with the id ${shown(problem.page)}.`;
     case "after-not-on-page":
-      return `The question ${problem.after} is not on the page ${problem.page}.`;
+      return `The question ${shown(problem.after)} is not on the page ${shown(problem.page)}.`;
     case "question-not-found":
-      return `The question set has no question with the form name ${problem.formName}.`;
+      return `The question set has no question with the form name ${shown(problem.formName)}.`;
     case "name-refused":
-      return `The form name ${problem.formName} is in use, or SchemeServe makes that name for another question. The save would fail.`;
+      return `The form name ${shown(problem.formName)} is in use, or SchemeServe makes that name for another question. The save would fail.`;
     case "name-has-whitespace":
-      return `The form name ${problem.formName} has a space. SchemeServe refuses it at save.`;
+      return `The form name ${shown(problem.formName)} has a space. SchemeServe refuses it at save.`;
     case "name-reserved":
-      return `SchemeServe keeps the form name ${problem.formName} for its own use. It refuses it at save.`;
+      return `SchemeServe keeps the form name ${shown(problem.formName)} for its own use. It refuses it at save.`;
     case "unknown-control-type":
-      return `SchemeServe has no control type ${problem.controlType}.`;
+      return `SchemeServe has no control type ${shown(problem.controlType)}.`;
     case "control-type-not-allowed":
-      return `Assist cannot add the question ${problem.formName} with the type ${problem.controlType}. ${TABLE_LOAD_DISCOUNT}`;
+      return `Assist cannot add the question ${shown(problem.formName)} with the type ${shown(problem.controlType)}. ${TABLE_LOAD_DISCOUNT}`;
     case "control-type-change-not-allowed":
-      return `Assist cannot change the question ${problem.formName} to or from a table, load, or discount type. ${TABLE_LOAD_DISCOUNT}`;
+      return `Assist cannot change the question ${shown(problem.formName)} to or from a table, load, or discount type. ${TABLE_LOAD_DISCOUNT}`;
     case "no-options-for-type":
-      return `The question ${problem.formName} has no options, so it cannot change to ${problem.controlType}. Add the options first.`;
+      return `The question ${shown(problem.formName)} has no options, so it cannot change to ${shown(problem.controlType)}. Add the options first.`;
     case "calculation-page-question":
-      return `The question ${problem.formName} is on the calculation page. Assist does not remove it.`;
+      return `The question ${shown(problem.formName)} is on the calculation page. Assist does not remove it.`;
     case "option-not-found":
-      return `The question ${problem.formName} has no option with the key ${problem.key}.`;
+      return `The question ${shown(problem.formName)} has no option with the key ${shown(problem.key)}.`;
     case "field-not-allowed":
-      return `The new question ${problem.formName} has options, but its type shows no options.`;
+      return `The new question ${shown(problem.formName)} has options, but its type shows no options.`;
     case "option-key-repeated":
-      return `Two options of the new question ${problem.formName} have the key ${problem.key}.`;
+      return `Two options of the new question ${shown(problem.formName)} have the key ${shown(problem.key)}.`;
     case "option-value-repeated":
-      return `Two options of the new question ${problem.formName} have the same value.`;
+      return `Two options of the new question ${shown(problem.formName)} have the same value.`;
     case "not-a-select-question":
-      return `The question ${problem.formName} shows no options to choose from.`;
+      return `The question ${shown(problem.formName)} shows no options to choose from.`;
     case "no-options-list":
-      return `The question ${problem.formName} has no list of options.`;
+      return `The question ${shown(problem.formName)} has no list of options.`;
     case "option-key-exists":
-      return `The question ${problem.formName} has an option with the key ${problem.key}.`;
+      return `The question ${shown(problem.formName)} has an option with the key ${shown(problem.key)}.`;
     case "option-value-exists":
-      return `Another option of the question ${problem.formName} has that value.`;
+      return `Another option of the question ${shown(problem.formName)} has that value.`;
     // Spec: docs/specs/doing/slice-2-scheme-edit.md, "Lookup questions (decided)", point 6.
     case "lookup-required":
-      return `The question ${problem.formName} needs a data lookup. Name the lookup to use.`;
+      return `The question ${shown(problem.formName)} needs a data lookup. Name the lookup to use.`;
     case "lookup-not-allowed":
-      return `The question ${problem.formName} has a type that uses no data lookup.`;
+      return `The question ${shown(problem.formName)} has a type that uses no data lookup.`;
     case "lookup-not-found":
-      return `Assist did not find the data lookup ${problem.fileLookup}. Name the lookup to use.`;
+      return `Assist did not find the data lookup ${shown(problem.fileLookup)}. Name the lookup to use.`;
     case "lookups-not-read":
-      return `Assist could not read the data lookups, so it cannot set a lookup on the question ${problem.formName}.`;
+      return `Assist could not read the data lookups, so it cannot set a lookup on the question ${shown(problem.formName)}.`;
     case "apply-failed":
       return "Assist stopped while it applied the change. Nothing changes.";
   }

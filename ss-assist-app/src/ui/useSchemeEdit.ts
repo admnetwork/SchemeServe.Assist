@@ -5,7 +5,7 @@ import { curatedContext, type CuratedContext } from "../domain/change/context";
 import { parseOneChange } from "../domain/change/one-change";
 import type { Issue } from "../domain/proposal";
 import { validateProposal } from "../domain/validate-proposal";
-import { buildSchemeEditProposal, type EditBase, type SchemeEditReply } from "./scheme-edit-proposal";
+import { buildSchemeEditProposal, withLookups, type OpenBase, type SchemeEditReply } from "./scheme-edit-proposal";
 import { ACT_ROUTE, loopIssue, type Loop } from "./useLoop";
 
 // The scheme-edit loop. Spec: docs/specs/doing/slice-2-scheme-edit.md, "The loop", Load and Act.
@@ -25,6 +25,7 @@ const TEXT = {
   failed: "The Assist server did not return a change.",
   repeatedId: "The proposal has the id of an earlier proposal in this session.",
   unexpected: "Assist stopped because of an unexpected error.",
+  otherOpen: "You opened another scheme or version. Send the request again.",
 } as const;
 
 type Outcome =
@@ -46,7 +47,7 @@ function isIssue(value: unknown): value is Issue {
 }
 
 // The reply body of the scheme-edit task, read strictly. The change must parse again in the browser.
-// Only the issue ids count. The UI writes its own text for each issue.
+// The UI shows no text of the reply issues. A reply with no change always gives the UI's own unreadable-change issue.
 function readReply(body: unknown): SchemeEditReply | undefined {
   if (!isObject(body)) return undefined;
   const { change, model, durationMs, issues } = body;
@@ -109,10 +110,12 @@ type SchemeEditOptions = {
   // The session list of useLoop. The scheme-edit proposals join it.
   loop: Pick<Loop, "begin" | "stop" | "add" | "say" | "setDraft">;
   // The open Saved set. Undefined when no Saved set is open.
-  base: EditBase | undefined;
+  base: OpenBase | undefined;
+  // True while the base is still the base of the last open.
+  isOpenBase: (base: OpenBase) => boolean;
 };
 
-export function useSchemeEdit({ session, fetch, loop, base }: SchemeEditOptions) {
+export function useSchemeEdit({ session, fetch, loop, base: openBase, isOpenBase }: SchemeEditOptions) {
   const [busy, setBusy] = useState(false);
   const running = useRef(false);
   const nextId = useRef(1);
@@ -128,7 +131,7 @@ export function useSchemeEdit({ session, fetch, loop, base }: SchemeEditOptions)
 
   const send = useCallback(
     async (text: string) => {
-      if (running.current || !base || !text.trim()) return;
+      if (running.current || !openBase || !text.trim()) return;
       running.current = true;
       setBusy(true);
       setDraft("");
@@ -136,8 +139,24 @@ export function useSchemeEdit({ session, fetch, loop, base }: SchemeEditOptions)
       begin(TEXT.title, "Act");
       const identity = session.identity;
       const current = () => mounted.current && session.current() === identity;
+      // A reply for a set that is no longer open is dropped. A new open, also of the same scheme, gives a new base.
+      const drop = () => {
+        running.current = false;
+        setBusy(false);
+        say("assist", TEXT.otherOpen);
+      };
 
-      // The context holds the fields of the decision table and the lookup shortlist. Nothing else of the set goes out.
+      // The open shows before the lookups finish. Wait for them, so that no context goes out without the lookups.
+      const base = withLookups(openBase, await openBase.lookups, identity.environment);
+      if (!mounted.current) return;
+      if (!current()) {
+        running.current = false;
+        return setBusy(false);
+      }
+      if (!isOpenBase(openBase)) return drop();
+
+      // The context holds the fields that the spec decision table lists, and the lookup shortlist. No other part of
+      // the set goes out.
       const context = curatedContext(base.set, base.lookups ?? [], text);
       let outcome: Outcome;
       try {
@@ -151,6 +170,7 @@ export function useSchemeEdit({ session, fetch, loop, base }: SchemeEditOptions)
       if (!mounted.current) return;
       setBusy(false);
       if (!current()) return;
+      if (!isOpenBase(openBase)) return drop();
       if (outcome.kind === "failed") return stop("Act", loopIssue("Act", outcome.reason), base.sources);
 
       const id = `scheme-edit-${identity.revision}-${nextId.current++}`;
@@ -168,7 +188,7 @@ export function useSchemeEdit({ session, fetch, loop, base }: SchemeEditOptions)
       });
       if (!added) stop("Act", loopIssue("Act", TEXT.repeatedId), base.sources);
     },
-    [session, fetch, base, begin, stop, add, say, setDraft],
+    [session, fetch, openBase, isOpenBase, begin, stop, add, say, setDraft],
   );
 
   return { busy, send };

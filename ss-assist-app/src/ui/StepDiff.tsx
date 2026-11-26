@@ -39,14 +39,21 @@ function paths(before: RecordValues, after: RecordValues): string[] {
 function Value({ value, present }: { value: unknown; present: boolean }) {
   if (!present || value === undefined) return <span className="step-diff__none">{NOT_SET}</span>;
   if (typeof value === "string") return <span className="step-diff__text">{value}</span>;
-  return <pre className="step-diff__json">{JSON.stringify(value, null, 2)}</pre>;
+  // A long value scrolls inside the pre, so the pre takes focus for a keyboard user.
+  return (
+    <pre className="step-diff__json" tabIndex={0}>
+      {JSON.stringify(value, null, 2)}
+    </pre>
+  );
 }
 
-export function StepDiff({ before, after }: { before: RecordValues | null; after: RecordValues | null }) {
+// The table scrolls inside a named region, so the region takes focus for a keyboard user.
+export function StepDiff({ n, before, after }: { n: number; before: RecordValues | null; after: RecordValues | null }) {
   const left = before ?? {};
   const right = after ?? {};
   return (
-    <table className="step-diff">
+    <div className="step-diff__scroll" role="region" aria-label={`Changes in step ${n}`} tabIndex={0}>
+      <table className="step-diff">
       <thead>
         <tr>
           <th scope="col">Path</th>
@@ -69,6 +76,7 @@ export function StepDiff({ before, after }: { before: RecordValues | null; after
           </tr>
         ))}
       </tbody>
-    </table>
+      </table>
+    </div>
   );
 }

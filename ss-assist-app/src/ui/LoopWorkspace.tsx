@@ -36,7 +36,7 @@ const TEXT = {
 export function LoopWorkspace({ session, fetch, onSessionEnded, onProposalCount, width, storage }: LoopWorkspaceProps) {
   const loop = useLoop({ session, fetch, onSessionEnded });
   const scheme = useOpenScheme({ session, fetch, onSessionEnded, loop });
-  const edit = useSchemeEdit({ session, fetch, loop, base: scheme.editBase });
+  const edit = useSchemeEdit({ session, fetch, loop, base: scheme.editBase, isOpenBase: scheme.isOpenBase });
   const { environment, readOnly } = session.identity;
   const { view } = loop;
 
@@ -97,8 +97,18 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onProposalCount,
         notes={shown.contextNotes}
       />
     );
-    // The key gives each proposal its own include state in part 3.
-    proposal = <ProposalView key={shown.proposal.id} proposal={shown.proposal} number={shown.number} session={items} readOnly={readOnly} />;
+    // The include choices live in useLoop, so they stay when the person selects another proposal and comes back.
+    const proposalId = shown.proposal.id;
+    proposal = (
+      <ProposalView
+        proposal={shown.proposal}
+        number={shown.number}
+        session={items}
+        readOnly={readOnly}
+        leftOut={loop.leftOut.get(proposalId)}
+        onInclude={(n, included) => loop.setIncluded(proposalId, n, included)}
+      />
+    );
   }
 
   return (

@@ -1,4 +1,4 @@
-import { useId, useState, type ReactNode } from "react";
+import { useId, type ReactNode } from "react";
 import type { Issue, Operation, Proposal, Step } from "../domain/proposal";
 import { validateProposal } from "../domain/validate-proposal";
 import { CheckList, checkSummary } from "./CheckList";
@@ -16,7 +16,13 @@ type ProposalViewProps = {
   number: number;
   session: SessionItem[];
   readOnly: boolean;
+  // The step numbers that the person left out, and the change of an include control. LoopWorkspace keeps them in
+  // useLoop, so they stay when this view mounts again.
+  leftOut?: ReadonlySet<number>;
+  onInclude?: (n: number, included: boolean) => void;
 };
+
+const NONE_LEFT_OUT: ReadonlySet<number> = new Set();
 
 function plural(count: number, word: string): string {
   return `${count} ${word}${count === 1 ? "" : "s"}`;
@@ -79,7 +85,8 @@ function StepRow({ step, included, onInclude }: { step: Step; included: boolean;
   const comments = step.comment ? step.comment.split("\n") : [];
   const riskGroups = (values: Step["before"]) => {
     const names = values?.riskGroups;
-    return Array.isArray(names) ? names.join(", ") : "Not read";
+    if (!Array.isArray(names)) return "Not read";
+    return names.length === 0 ? "None" : names.join(", ");
   };
   return (
     <li className={included ? "step-row" : "step-row step-row--left-out"} aria-label={`Step ${step.n}: ${label}`}>
@@ -106,7 +113,7 @@ function StepRow({ step, included, onInclude }: { step: Step; included: boolean;
           <dd>{riskGroups(step.after)}</dd>
         </dl>
       ) : step.operation === "question-set.save" ? (
-        <StepDiff before={step.before} after={step.after} />
+        <StepDiff n={step.n} before={step.before} after={step.after} />
       ) : null}
       {comments.length > 0 && (
         <ul className="step-row__comments" aria-label={`Notes on step ${step.n}`}>
@@ -141,9 +148,7 @@ export function LoopStrip({ stages }: { stages: Stage[] }) {
 }
 
 // The proposal header and parts 2 to 4. Part 1 is ContextPart, in the Context panel.
-export function ProposalView({ proposal, number, session, readOnly }: ProposalViewProps) {
-  // The steps that the person left out. Only a publish step has an include control.
-  const [leftOut, setLeftOut] = useState<ReadonlySet<number>>(() => new Set());
+export function ProposalView({ proposal, number, session, readOnly, leftOut = NONE_LEFT_OUT, onInclude }: ProposalViewProps) {
   // Validate before anything shows as ready. A proposal with any issue never enables Confirm.
   const issues = validateProposal(proposal);
   const malformed = issues.some((issue) => issue.id === "validate:shape");
@@ -161,13 +166,7 @@ export function ProposalView({ proposal, number, session, readOnly }: ProposalVi
   const steps = proposal.change.steps;
   const isIncluded = (step: Step) => step.included && !leftOut.has(step.n);
   const included = steps.filter(isIncluded).length;
-  const include = (n: number, value: boolean) =>
-    setLeftOut((current) => {
-      const next = new Set(current);
-      if (value) next.delete(n);
-      else next.add(n);
-      return next;
-    });
+  const include = (n: number, value: boolean) => onInclude?.(n, value);
 
   // No write path exists yet, so every state is blocked. Task 9 adds the enabled state.
   // The reason names the first issue that blocks sign-off, such as a failed fail check.

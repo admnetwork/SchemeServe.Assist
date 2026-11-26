@@ -6,7 +6,9 @@ import type { OneChange } from "../domain/change/one-change";
 import type { Proposal, Source, Step } from "../domain/proposal";
 import type { QuestionSet } from "../domain/question-set/types";
 import { DUPLICATE_ISSUE_ID, validateProposal } from "../domain/validate-proposal";
-import { buildSchemeEditProposal, PUBLISH_COMMENT, type EditBase, type SchemeEditReply } from "./scheme-edit-proposal";
+import type { DiffEntry } from "../domain/change/diff";
+import { problemText } from "./change-problems";
+import { buildSchemeEditProposal, diffValues, PUBLISH_COMMENT, type EditBase, type SchemeEditReply } from "./scheme-edit-proposal";
 
 // The proposal of a scheme edit, built in the browser from the base set and the change in the act reply.
 // Spec: docs/specs/doing/slice-2-scheme-edit.md, "The loop" and "Contracts". All names and values are synthetic.
@@ -337,5 +339,32 @@ describe("buildSchemeEditProposal", () => {
 
   it("names the proposal after the first line of the request", () => {
     expect(build(UPDATE_REQUIRED, { request: "Make the shop name optional\nThanks" }).proposal.title).toBe("Make the shop name optional");
+  });
+});
+
+describe("diffValues", () => {
+  function entry(kind: DiffEntry["kind"], display: string, before: unknown, after: unknown): DiffEntry {
+    return { kind, path: { level: "question", page: "Page1", formName: "A", optionKey: null, field: null, display }, before, after };
+  }
+
+  it("keys each entry by its display path", () => {
+    expect(diffValues([entry("changed", "Page1 / A / text", "x", "y"), entry("added", "Page1 / B", undefined, { formName: "B" })])).toEqual({
+      before: { "Page1 / A / text": "x" },
+      after: { "Page1 / A / text": "y", "Page1 / B": { formName: "B" } },
+      repeated: [],
+    });
+  });
+
+  it("reports a display path that two entries share, so that no value overwrites another", () => {
+    const result = diffValues([entry("removed", "Page1 / A", { n: 1 }, undefined), entry("removed", "Page1 / A", { n: 2 }, undefined)]);
+    expect(result.repeated).toEqual(["Page1 / A"]);
+  });
+});
+
+describe("problemText", () => {
+  it("shows at most 80 characters of an identifier, with a mark when it is cut", () => {
+    const long = "A".repeat(100);
+    expect(problemText({ kind: "question-not-found", formName: long })).toBe(`The question set has no question with the form name ${"A".repeat(80)}….`);
+    expect(problemText({ kind: "question-not-found", formName: "A".repeat(80) })).toBe(`The question set has no question with the form name ${"A".repeat(80)}.`);
   });
 });

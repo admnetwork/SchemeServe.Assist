@@ -202,11 +202,10 @@ describe("open a scheme", () => {
     expect(reads.getByText(`/schemes/${SCHEME_ID}`)).toBeTruthy();
     expect(reads.getByText("Question set, saved")).toBeTruthy();
     expect(reads.getByText(`/questionsets/scheme/${SCHEME_ID}/saved`)).toBeTruthy();
-    expect(reads.getByText("Data lookups")).toBeTruthy();
-    expect(reads.getAllByText(/^read \d\d:\d\d:\d\d$/)).toHaveLength(3);
+    expect(reads.getAllByText(/^read \d\d:\d\d:\d\d$/)).toHaveLength(2);
     expect(reads.getByText(COUNTS)).toBeTruthy();
     expect(reads.getByText("6 fields")).toBeTruthy();
-    expect(reads.getAllByRole("button", { name: "Field names" })).toHaveLength(3);
+    expect(reads.getAllByRole("button", { name: "Field names" })).toHaveLength(2);
     // With Debug on, the head counts the calculation and underwriting pages, as the tree shows them.
     expect(contextPanel().getByText(DEBUG_COUNTS)).toBeTruthy();
     expect(within(contextPanel().getByRole("group", { name: "Question-set pages" })).getAllByRole("button")).toHaveLength(3);

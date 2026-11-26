@@ -36,12 +36,40 @@ const TEXT = {
   // Publish deletes each risk group, except Main, that the set does not hold (QSA/DAL/QuestionSetsData.cs:525-532).
   riskGroupsReason:
     "SchemeServe sent no risk groups for this scheme. A save needs the risk group Main, and Publish deletes each risk group that the set does not hold.",
+  repeatedTitle: "Assist cannot show the change",
+  repeatedReason: "Two changed items have the same path, so Assist cannot show each value before and after.",
+  lookupsNotRead: "Data lookups: Assist could not read the list, so no change can set a lookup",
   noDifferenceTitle: "The change makes no difference",
   noDifferenceReason: "The question set after the change is the same as before. Assist has nothing to save.",
   removed: "SchemeServe removes the trigger when it next loads the scheme.",
   removedValidator: "SchemeServe removes the validator when it next loads the scheme.",
   stays: "The trigger stays, and its rule tests a question that does not exist.",
 } as const;
+
+export const DATA_LOOKUPS_SOURCE_ID = "data-lookups";
+
+// The result of the lookup read of an open. The list holds ids and names only.
+export type LookupsRead = { ok: true; list: readonly DataLookup[]; readAt: string } | { ok: false };
+
+// The open Saved set. The open shows before the lookups finish, so the lookups are a promise. A scheme edit waits
+// for it. It never builds a context without the lookups.
+export type OpenBase = Omit<EditBase, "lookups"> & { lookups: Promise<LookupsRead> };
+
+// The base of a scheme edit with the lookup read: a source with the count, or a not read line and no list.
+export function withLookups(open: OpenBase, read: LookupsRead, environment: Source["environment"]): EditBase {
+  const { lookups: _promise, ...rest } = open;
+  if (!read.ok) return { ...rest, notRead: [...open.notRead, TEXT.lookupsNotRead] };
+  const source: Source = {
+    id: DATA_LOOKUPS_SOURCE_ID,
+    name: "Data lookups",
+    environment,
+    path: "/datalookups",
+    readAt: read.readAt,
+    size: { lookups: read.list.length },
+    fields: ["dataLookupId", "displayName"],
+  };
+  return { ...rest, sources: [...open.sources, source], lookups: read.list };
+}
 
 // The open Saved set that a change applies to, with what the open read. It stays in memory only.
 export type EditBase = {
@@ -86,15 +114,21 @@ function count(value: number): string {
 }
 
 // The values of the diff entries, keyed by the path that the UI shows. An added item has no before value, and a
-// removed item has no after value.
-function diffValues(entries: readonly DiffEntry[]): { before: RecordValues; after: RecordValues } {
+// removed item has no after value. repeated lists each path that two entries share. The proposal then has a
+// blocking issue, because one value would hide the other.
+export function diffValues(entries: readonly DiffEntry[]): { before: RecordValues; after: RecordValues; repeated: string[] } {
   const before: RecordValues = {};
   const after: RecordValues = {};
+  const seen = new Set<string>();
+  const repeated = new Set<string>();
   for (const entry of entries) {
-    if (entry.kind !== "added") before[entry.path.display] = entry.before;
-    if (entry.kind !== "removed") after[entry.path.display] = entry.after;
+    const key = entry.path.display;
+    if (seen.has(key)) repeated.add(key);
+    seen.add(key);
+    if (entry.kind !== "added") before[key] = entry.before;
+    if (entry.kind !== "removed") after[key] = entry.after;
   }
-  return { before, after };
+  return { before, after, repeated: [...repeated] };
 }
 
 function riskGroupNames(set: QuestionSet): string[] {
@@ -140,7 +174,7 @@ function runAllChecks(base: EditBase, set: QuestionSet): CheckResult[] {
 }
 
 // The two steps: save the new set, then publish it. Step 2 depends on step 1, and the person can leave it out.
-function steps(input: SchemeEditInput, newSet: QuestionSet, entries: readonly DiffEntry[], checks: readonly CheckResult[]): Step[] {
+function steps(input: SchemeEditInput, newSet: QuestionSet, values: { before: RecordValues; after: RecordValues }, checks: readonly CheckResult[]): Step[] {
   const { identity, base, reply } = input;
   const destination: Destination = {
     environment: identity.environment,
@@ -152,7 +186,8 @@ function steps(input: SchemeEditInput, newSet: QuestionSet, entries: readonly Di
     operation: "question-set.save",
     target: `scheme ${base.schemeId}, saved question set`,
     destination,
-    ...diffValues(entries),
+    before: values.before,
+    after: values.after,
     checks: checks.map((check) => ({ name: check.title, passed: check.state === "passed" })),
     included: true,
   };
@@ -204,7 +239,9 @@ function act(input: SchemeEditInput): Act {
   // Live is read-only, so a proposal on live has no steps.
   if (identity.environment === "live") return { evidence, issues, checks, steps: [] };
   if (!base.riskGroupsRead) issues.unshift(blocking("scheme-edit:risk-groups-not-read", TEXT.riskGroupsTitle, TEXT.riskGroupsReason));
-  return { evidence, issues, checks, steps: steps(input, applied.set, entries, checks) };
+  const values = diffValues(entries);
+  if (values.repeated.length > 0) issues.unshift(blocking("scheme-edit:repeated-path", TEXT.repeatedTitle, TEXT.repeatedReason));
+  return { evidence, issues, checks, steps: steps(input, applied.set, values, checks) };
 }
 
 // Build the proposal of one scheme edit. It never calls the network. The caller validates the proposal.
