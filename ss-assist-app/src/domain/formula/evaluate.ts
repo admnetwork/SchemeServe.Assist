@@ -27,8 +27,6 @@ type Question = Extract<Evaluation, { kind: "question" }>;
 const notEvaluated = (reason: string): NotEvaluated => ({ kind: "not evaluated", reason });
 const bool = (value: boolean): FormulaValue => ({ kind: "boolean", value });
 
-const QUESTION_23 = "question 23 in docs/core-contract-questions.md";
-const QUESTION_41 = "question 41 in docs/core-contract-questions.md";
 
 // The words for the kind of a value, for a reason.
 function kindWords(value: FormulaValue): string {
@@ -181,9 +179,11 @@ function reference(ref: Reference, facts: Facts, answers: AgentAnswers): Evaluat
       const value = factValue(facts.riskGroupInsurerName(ref.riskGroup), what, `Risk group ${ref.riskGroup} is not on the case.`);
       return isNotEvaluated(value) ? value : { kind: "text", value };
     }
-    case "policy":
-      // Reading FORMULA_POLICY_DATE.
-      return notEvaluated(`Assist does not evaluate ${what}. The facts of the case give no policy inception date.`);
+    case "policy": {
+      // Reading FORMULA_POLICY_DATE: the record inception date.
+      const value = factValue(facts.record("InceptionDate"), what, "The case record has no InceptionDate.");
+      return isNotEvaluated(value) ? value : dateFromText(value, what);
+    }
     case "agent": {
       const answer = answers.get(ref.field);
       return answer === undefined ? { kind: "question", fields: [ref.field] } : { kind: "text", value: answer };
@@ -266,12 +266,19 @@ const asText = (value: FormulaValue): string => (value.kind === "text" ? value.v
 
 const yesNo = (value: boolean) => (value ? "true" : "false");
 
-// Reading FORMULA_TWO_READINGS. Each reading that applies must give the same outcome, or the comparison is not
-// evaluated, and the reason names the open question. Assist never chooses one reading.
-function compare(op: CompareOperator, left: FormulaValue, right: FormulaValue): Evaluation {
+const isOrdered = (op: CompareOperator) => op !== "=" && op !== "<>";
+
+const numberWords = (value: FormulaValue, number: number | undefined) =>
+  value.kind === "number" ? "a number" : number === undefined ? "a text that is not a number" : "a text";
+
+// Compare two values. Task 13's operators use the same rule.
+// Reading FORMULA_TWO_READINGS: when both sides read as numbers, they compare as numbers only. Otherwise they
+// compare as text, with two readings of case. When exact case and case ignored give two outcomes, the comparison is
+// not evaluated, and the reason names open question 23. Assist never chooses one reading.
+export function compareValues(op: CompareOperator, left: FormulaValue, right: FormulaValue): Evaluation {
   if (left.kind === "boolean" || right.kind === "boolean") {
     if (left.kind !== right.kind) return notEvaluated(`The operator ${op} cannot compare ${kindWords(left)} with ${kindWords(right)}.`);
-    if (op !== "=" && op !== "<>") return notEvaluated(`The operator ${op} cannot order true or false.`);
+    if (isOrdered(op)) return notEvaluated(`The operator ${op} cannot order true or false.`);
     return bool(order(op, left.value === right.value ? 0 : 1));
   }
   // Reading FORMULA_DATES: two dates compare by time. A date compares with no other kind.
@@ -279,8 +286,15 @@ function compare(op: CompareOperator, left: FormulaValue, right: FormulaValue): 
     if (left.kind !== right.kind) return notEvaluated(`The operator ${op} cannot compare ${kindWords(left)} with ${kindWords(right)}.`);
     return bool(order(op, sign(left.value, right.value)));
   }
-  if (left.kind === "number" && right.kind === "number") return bool(order(op, sign(left.value, right.value)));
-  // At least one side is a text. Reading FORMULA_TEXT_ORDER for the text readings.
+  // Reading FORMULA_TEXT_AS_NUMBER.
+  const a = asNumber(left);
+  const b = asNumber(right);
+  if (a !== undefined && b !== undefined) return bool(order(op, sign(a, b)));
+  // A number and a text that is not a number have no order that a source gives.
+  if (isOrdered(op) && (left.kind === "number" || right.kind === "number")) {
+    return notEvaluated(`The operator ${op} cannot order ${numberWords(left, a)} with ${numberWords(right, b)}.`);
+  }
+  // Reading FORMULA_TEXT_ORDER for the text readings.
   const leftText = asText(left);
   const rightText = asText(right);
   const exact = order(op, sign(leftText, rightText));
@@ -288,19 +302,8 @@ function compare(op: CompareOperator, left: FormulaValue, right: FormulaValue): 
   if (exact !== ignored) {
     return notEvaluated(
       `The case of the text changes the result: with exact case it is ${yesNo(exact)}, and with case ignored it is ${yesNo(ignored)}. ` +
-        `The case of a comparison is open (${QUESTION_23}), so Assist does not choose one.`,
+        "The case of a comparison is open question 23, so Assist does not choose one.",
     );
-  }
-  const a = asNumber(left);
-  const b = asNumber(right);
-  if (a !== undefined && b !== undefined) {
-    const numbers = order(op, sign(a, b));
-    if (numbers !== exact) {
-      return notEvaluated(
-        `Compared as numbers the result is ${yesNo(numbers)}, and compared as text it is ${yesNo(exact)}. ` +
-          `The formula language is open (${QUESTION_41}), so Assist does not choose one.`,
-      );
-    }
   }
   return bool(exact);
 }
@@ -364,7 +367,7 @@ function evaluateNode(node: FormulaNode, facts: Facts, answers: AgentAnswers): E
       // facts.ts gives a conflict when exact case and case ignored give two outcomes.
       if (fact.kind === "conflict") {
         return notEvaluated(
-          `The case of the endorsement identifier changes the result. The case of a comparison is open (${QUESTION_23}), so Assist does not choose one.`,
+          "The case of the endorsement identifier changes the result. The case of a comparison is open question 23, so Assist does not choose one.",
         );
       }
       const value = factValue(fact, "the endorsements of the case", "The case has no list of endorsements.");
@@ -374,7 +377,7 @@ function evaluateNode(node: FormulaNode, facts: Facts, answers: AgentAnswers): E
     case "arithmetic": {
       const values = operands([evaluateNode(node.left, facts, answers), evaluateNode(node.right, facts, answers)]);
       if (!Array.isArray(values)) return values;
-      return node.kind === "compare" ? compare(node.op, values[0], values[1]) : arithmetic(node.op, values[0], values[1]);
+      return node.kind === "compare" ? compareValues(node.op, values[0], values[1]) : arithmetic(node.op, values[0], values[1]);
     }
     case "logic":
       return logic(node.op, evaluateNode(node.left, facts, answers), evaluateNode(node.right, facts, answers));
