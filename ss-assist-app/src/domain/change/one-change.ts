@@ -288,6 +288,33 @@ export function parseOneChange(json: unknown): ParseOneChangeResult {
   return { ok: true, change };
 }
 
+export type ParseChangesResult = { ok: true; changes: OneChange[] } | { ok: false; issues: ParseIssue[] };
+
+// Read the reply of the model: an object with an ordered list of one or more changes. Plan:
+// docs/specs/doing/slice-2-scheme-edit-plan.md, Task 23. parseOneChange reads each change strictly, and each issue
+// path starts at the place of its change, such as "$.changes[1].op". It never throws.
+export function parseChanges(json: unknown): ParseChangesResult {
+  try {
+    if (!isRecord(json)) return { ok: false, issues: [{ path: "$", message: "expected an object" }] };
+    if (Object.keys(json).some((key) => key !== "changes")) return { ok: false, issues: [{ path: "$", message: "has a field that is not changes" }] };
+    const { changes } = json;
+    if (!Array.isArray(changes) || changes.length === 0) {
+      return { ok: false, issues: [{ path: "$.changes", message: "expected a list with at least one change" }] };
+    }
+    const issues: ParseIssue[] = [];
+    const parsed: OneChange[] = [];
+    changes.forEach((item, index) => {
+      const result = parseOneChange(item);
+      if (result.ok) parsed.push(result.change);
+      else issues.push(...result.issues.map((issue) => ({ ...issue, path: `$.changes[${index}]${issue.path.slice(1)}` })));
+    });
+    return issues.length > 0 ? { ok: false, issues } : { ok: true, changes: parsed };
+  } catch {
+    // A getter or a proxy in the input can throw. Fixed text only.
+    return { ok: false, issues: [{ path: "$", message: "could not be read" }] };
+  }
+}
+
 // One problem of a parsed change against a set. A problem holds identifiers from the change only, never text.
 export type ChangeProblem =
   | { kind: "page-not-found"; page: string }

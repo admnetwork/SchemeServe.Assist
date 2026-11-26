@@ -8,7 +8,7 @@ import type { QuestionSet } from "../domain/question-set/types";
 import { DUPLICATE_ISSUE_ID, validateProposal } from "../domain/validate-proposal";
 import type { DiffEntry } from "../domain/change/diff";
 import { problemText } from "./change-problems";
-import { buildSchemeEditProposal, diffValues, PUBLISH_COMMENT, type EditBase, type SchemeEditReply } from "./scheme-edit-proposal";
+import { buildSchemeEditProposal, diffValues, PUBLISH_COMMENT, type ChangeReply, type EditBase } from "./scheme-edit-proposal";
 
 // The proposal of a scheme edit, built in the browser from the base set and the change in the act reply.
 // Spec: docs/specs/doing/slice-2-scheme-edit.md, "The loop" and "Contracts". All names and values are synthetic.
@@ -46,7 +46,7 @@ function base(overrides: Partial<EditBase> = {}): EditBase {
   };
 }
 
-function reply(change: OneChange | null, overrides: Partial<SchemeEditReply> = {}): SchemeEditReply {
+function reply(change: OneChange | null, overrides: Partial<ChangeReply> = {}): ChangeReply {
   return {
     change,
     model: MODEL,

@@ -32,7 +32,7 @@ describe("the rules for changes in order", () => {
   const rules = () => oneChangeFixedPart().slice(oneChangeFixedPart().indexOf("Rules:"));
 
   it("asks for one change as the normal case, and for more than one only when the request asks for more than one", () => {
-    expect(rules()).toMatch(/usually one change/i);
+    expect(rules()).toMatch(/the list usually holds one change/i);
     expect(rules()).toMatch(/more than one change only when the request asks for more than one/i);
     expect(oneChangeFixedPart()).not.toMatch(/exactly one change/i);
   });

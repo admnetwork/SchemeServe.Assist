@@ -3,7 +3,7 @@ import { createApiClient } from "../client/api";
 import type { FetchLike } from "../client/auth";
 import type { Session } from "../client/session";
 import { curatedContext, type CuratedContext } from "../domain/change/context";
-import { parseOneChange } from "../domain/change/one-change";
+import { parseOneChange, type OneChange } from "../domain/change/one-change";
 import type { Issue } from "../domain/proposal";
 import type { QuestionSet } from "../domain/question-set/types";
 import { validateProposal } from "../domain/validate-proposal";
@@ -51,17 +51,21 @@ function isIssue(value: unknown): value is Issue {
   );
 }
 
-// The reply body of the scheme-edit task, read strictly. The change must parse again in the browser.
+// The reply body of the scheme-edit task, read strictly. Each change of the list must parse again in the browser.
 // The UI shows no text of the reply issues. A reply with no change always gives the UI's own unreadable-change issue.
 function readReply(body: unknown): SchemeEditReply | undefined {
   if (!isObject(body)) return undefined;
-  const { change, model, durationMs, issues } = body;
+  const { changes, model, durationMs, issues } = body;
   if (typeof model !== "string" || typeof durationMs !== "number" || !Number.isFinite(durationMs) || durationMs < 0) return undefined;
   if (!Array.isArray(issues) || !issues.every(isIssue)) return undefined;
-  if (change === null) return { change: null, model, durationMs, issues };
-  const parsed = parseOneChange(change);
-  if (!parsed.ok) return undefined;
-  return { change: parsed.change, model, durationMs, issues };
+  if (!Array.isArray(changes)) return undefined;
+  const parsed: OneChange[] = [];
+  for (const item of changes) {
+    const result = parseOneChange(item);
+    if (!result.ok) return undefined;
+    parsed.push(result.change);
+  }
+  return { changes: parsed, model, durationMs, issues };
 }
 
 // The error code of a Worker error body { error, message }. The message is never shown.
@@ -212,7 +216,9 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, isOpenBase
       if (outcome.kind === "failed") return stop("Act", loopIssue("Act", outcome.reason), base.sources);
 
       const id = `scheme-edit-${identity.revision}-${nextId.current++}`;
-      const { proposal, contextNotes, plain, newSet } = buildSchemeEditProposal({ id, identity, request: text, base, context, reply: outcome.reply });
+      const { changes, ...rest } = outcome.reply;
+      const reply = { ...rest, change: changes[0] ?? null };
+      const { proposal, contextNotes, plain, newSet } = buildSchemeEditProposal({ id, identity, request: text, base, context, reply });
       // A proposal outside the contract never shows as a proposal.
       const shape = validateProposal(proposal).find((issue) => issue.id === "validate:shape");
       if (shape) return stop("Act", shape, base.sources);

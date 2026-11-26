@@ -485,8 +485,12 @@ describe("scoreCase with a list of changes", () => {
   });
 
   it("scores a reply of two changes where the case expects one as a wrong count, target, and after value", () => {
+    // The new question with two options, then the third option as a second change.
     const [only] = expectedListOf("e1-order-03");
-    const option = { op: "add-option", formName: "RoofConstruction", option: { key: "Slate", value: "Slate" } };
+    const question = questionOf(only);
+    const options = question.options as unknown[];
+    question.options = options.slice(0, 2);
+    const option = { op: "add-option", formName: "RoofAge", option: options[2] };
     expect(score("e1-order-03", list(only, option))).toMatchObject({ count: false, valid: true, target: false, afterValue: false });
   });
 

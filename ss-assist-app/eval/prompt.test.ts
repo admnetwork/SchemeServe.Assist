@@ -125,9 +125,10 @@ describe("e1PromptHash", () => {
     // the E1 set, or the E1 lookups changes this hash, and E1 must then run again. The accepted run of 2026-11-26
     // (docs/specs/doing/slice-2-scheme-edit-plan.md, Task 3) had hash 8260fdd4…6376, with 5 fields for each question.
     // Task 7 ran E1 with hash 287e4c85…79b6, the curated context with 11 fields for each question.
-    // This hash adds the op add-page, its rules, and the post-quote mark of each page (Task 22). E1 has not run with it
-    // yet, and must run before the UI uses add-page.
-    expect(await e1PromptHash(set, lookups)).toBe("2e93b26300eaea10a256438dca95cd12092d6ad5307d20329c385ba884c99bdc");
+    // Task 22 added the op add-page, its rules, and the post-quote mark of each page: E1 scored 52/52 with hash
+    // 2e93b263…9bdc. This hash wraps the changes in a list and adds the rules for changes in order (Task 23). E1 has not
+    // run with it yet, and must run before the merge.
+    expect(await e1PromptHash(set, lookups)).toBe("413950025f4e6ab7ad575540bf2099e45dacc2e321ef68ee92545361d18636ea");
   });
 
   it("changes when the loaded lookups change, because the shortlists then change", async () => {

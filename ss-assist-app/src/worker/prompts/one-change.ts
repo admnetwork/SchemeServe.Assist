@@ -8,11 +8,12 @@
 // input applies (rule 4). The prompt sets no token cap and no reasoning setting.
 //
 // Order of the text:
-// 1. The system message: the task, the JSON schema of one change, and the rules. It is the same for each request.
+// 1. The system message: the task, the JSON schema of the reply (a list of changes), and the rules. It is the same for
+//    each request.
 // 2. The user message: the curated question set, then the shortlist of the data lookups for the request, then the
 //    request. For one set, only the shortlist and the request change.
 
-import { ONE_CHANGE_SCHEMA } from "../../domain/change/one-change-schema";
+import { CHANGES_SCHEMA } from "../../domain/change/one-change-schema";
 import type { ContextLookup, ContextPage } from "../../domain/change/context";
 import type { ChatMessage } from "../model";
 
@@ -21,38 +22,39 @@ export const ONE_CHANGE_OUTPUT_NAME = "one_change";
 
 const TASK = [
   "You edit the question set of an insurance scheme in SchemeServe.",
-  "A staff member asks for one change in plain words. You propose exactly one change as one JSON object.",
+  "A staff member asks for a change in plain words. You reply with one JSON object that holds the list of changes, in order.",
   "The user message gives the question set, the shortlist of data lookups, and then the request.",
 ].join("\n");
 
 const RULES = [
   "Rules:",
-  "1. Propose exactly one change. Use the op that matches the request.",
-  '2. If the request asks for a question that already exists in the set, reply with op "duplicate" and the formName of that question. Make no other change.',
-  "3. A new form name is PascalCase: letters and digits only, it starts with a capital letter, and it has no white space.",
-  "4. A new form name must not equal a form name that exists in the set.",
-  '5. "add-question" adds one question. "page" is the id of a page. "after" is the formName of the question before the new question on that page, or null for the start of the page.',
-  "6. Give options only for a Radio or DropDown question. Give an empty list of options for any other control type.",
-  '7. "update-question" changes one field of one question: text, helpText, infoText, required, controlType, fileLookup, or one quote-type flag. helpText and infoText are two different texts. Use the field that the request names.',
-  '8. "remove-question" removes one question. Do not remove a question on the page PageCalculation.',
-  '9. "add-option" adds one option to a Radio or DropDown question.',
-  '10. "update-option" changes the value of one option. "key" is the key of that option as the set gives it. The key does not change.',
-  "11. Each question has three quote-type flags. showOnFirstPremiumQuote is for a new business quote. showOnMtaQuote is for a mid-term adjustment (MTA). showOnRenewalQuote is for a renewal. true shows the question on that quote type. false skips it.",
-  "12. For a new question, set each flag to true, unless the request limits the question to some quote types.",
-  '13. FileLookup, DataLookupCascade, and TextValidationFromLookup are the lookup types. A question of a lookup type needs "fileLookup": the id of a data lookup. Only a lookup type takes fileLookup.',
-  "14. The user message lists the data lookups whose names share a word with the request. Use only an id from that list. Never invent a lookup id.",
-  '15. To change a question to a lookup type, give the type and the fileLookup in the same change. To change only the lookup of a lookup question, update the field "fileLookup".',
-  '16. "add-page" adds one new page with no questions. "pageTitle" is the title of the page. "stubTitle" is its short title. If the request gives no short title, use the title. "after" is the id of the page before the new page, or null for the start of the question set.',
-  '17. A new page id ("questionPageId") starts with "Page", is PascalCase, has no white space, and must not equal a page id that exists in the set. Never use PageCalculation or PageUnderwriting for a new page.',
-  '18. A page with "postQuote": true shows after the quote. Put a new page before every such page. A new page with a title close to the title of a page that exists is still a new page.',
-  "19. Each page has the same three quote-type flags as a question. For a new page, set each flag to true, unless the request limits the page to some quote types.",
-  "20. Use only the form names, page ids, option keys, lookup ids, and control types that the set, the lookups, and the schema give.",
-  "21. Reply with the JSON object only. Do not add text before or after it.",
+  "1. Each change has one op. Use the op that matches the request. The list usually holds one change.",
+  "2. Give more than one change only when the request asks for more than one. Give the changes in the order that they must apply. A later change can name a page or a question that an earlier change in the list adds.",
+  '3. If the request asks for a question that already exists in the set, give a change with op "duplicate" and the formName of that question, in place of a new question.',
+  "4. A new form name is PascalCase: letters and digits only, it starts with a capital letter, and it has no white space.",
+  "5. A new form name must not equal a form name that exists in the set.",
+  '6. "add-question" adds one question. "page" is the id of a page. "after" is the formName of the question before the new question on that page, or null for the start of the page.',
+  "7. Give options only for a Radio or DropDown question. Give an empty list of options for any other control type.",
+  '8. "update-question" changes one field of one question: text, helpText, infoText, required, controlType, fileLookup, or one quote-type flag. helpText and infoText are two different texts. Use the field that the request names.',
+  '9. "remove-question" removes one question. Do not remove a question on the page PageCalculation.',
+  '10. "add-option" adds one option to a Radio or DropDown question.',
+  '11. "update-option" changes the value of one option. "key" is the key of that option as the set gives it. The key does not change.',
+  "12. Each question has three quote-type flags. showOnFirstPremiumQuote is for a new business quote. showOnMtaQuote is for a mid-term adjustment (MTA). showOnRenewalQuote is for a renewal. true shows the question on that quote type. false skips it.",
+  "13. For a new question, set each flag to true, unless the request limits the question to some quote types.",
+  '14. FileLookup, DataLookupCascade, and TextValidationFromLookup are the lookup types. A question of a lookup type needs "fileLookup": the id of a data lookup. Only a lookup type takes fileLookup.',
+  "15. The user message lists the data lookups whose names share a word with the request. Use only an id from that list. Never invent a lookup id.",
+  '16. To change a question to a lookup type, give the type and the fileLookup in the same change. To change only the lookup of a lookup question, update the field "fileLookup".',
+  '17. "add-page" adds one new page with no questions. "pageTitle" is the title of the page. "stubTitle" is its short title. If the request gives no short title, use the title. "after" is the id of the page before the new page, or null for the start of the question set.',
+  '18. A new page id ("questionPageId") starts with "Page", is PascalCase, has no white space, and must not equal a page id that exists in the set. Never use PageCalculation or PageUnderwriting for a new page.',
+  '19. A page with "postQuote": true shows after the quote. Put a new page before every such page. A new page with a title close to the title of a page that exists is still a new page.',
+  "20. Each page has the same three quote-type flags as a question. For a new page, set each flag to true, unless the request limits the page to some quote types.",
+  "21. Use only the form names, page ids, option keys, lookup ids, and control types that the set, the lookups, the schema, and the earlier changes in the list give.",
+  "22. Reply with the JSON object only. Do not add text before or after it.",
 ].join("\n");
 
 // The fixed part of the prompt: the system message.
 export function oneChangeFixedPart(): string {
-  return [TASK, "The JSON schema of the change:", JSON.stringify(ONE_CHANGE_SCHEMA), RULES].join("\n\n");
+  return [TASK, "The JSON schema of the reply:", JSON.stringify(CHANGES_SCHEMA), RULES].join("\n\n");
 }
 
 // The messages for one request. pages is the curated question set, which code builds. shortlist is the lookup

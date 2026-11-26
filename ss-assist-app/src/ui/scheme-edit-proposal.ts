@@ -89,8 +89,13 @@ export type EditBase = {
   lookups?: readonly DataLookup[];
 };
 
-// The reply of the act route for the scheme-edit task. See SchemeEditReply in src/worker/routes/act.ts.
-export type SchemeEditReply = { change: OneChange | null; model: string; durationMs: number; issues: Issue[] };
+// The reply of the act route for the scheme-edit task: the changes in the order that they must apply. See
+// SchemeEditReply in src/worker/routes/act.ts.
+export type SchemeEditReply = { changes: OneChange[]; model: string; durationMs: number; issues: Issue[] };
+
+// The part of the reply for one proposal: one change of the list, or null when the reply has no change that Assist can
+// read. model and durationMs are those of the one model call.
+export type ChangeReply = { change: OneChange | null; model: string; durationMs: number; issues: Issue[] };
 
 export type SchemeEditInput = {
   id: string;
@@ -99,7 +104,7 @@ export type SchemeEditInput = {
   base: EditBase;
   // The curated context that went to the Worker. Part 1 shows its lookup counts.
   context: CuratedContext;
-  reply: SchemeEditReply;
+  reply: ChangeReply;
 };
 
 // The plain words of the proposal for the view with Debug off. The proposal contract has no field for them.

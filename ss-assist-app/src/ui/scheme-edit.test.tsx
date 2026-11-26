@@ -184,7 +184,7 @@ afterEach(() => {
 
 describe("the scheme-edit proposal", () => {
   it("runs the whole path: open a Saved set, load lookups, send a request, get a change, see parts 1 to 3", async () => {
-    const act = workerAct([{ reply: choicesReply(JSON.stringify(UPDATE_REQUIRED)) }]);
+    const act = workerAct([{ reply: choicesReply(JSON.stringify({ changes: [UPDATE_REQUIRED] })) }]);
     const api = await start(routes({ ...SUPER_USER, [ACT_URL]: act.handler }));
     await openScheme();
     expect(api.calls.filter((call) => call.url.startsWith(`${DEV}/datalookups/`))).toHaveLength(1);

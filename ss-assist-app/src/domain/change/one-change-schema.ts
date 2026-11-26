@@ -107,3 +107,9 @@ export const ONE_CHANGE_SCHEMA = {
     ),
   ],
 } as const satisfies Record<string, unknown>;
+
+// The JSON schema of the reply of the model: an ordered list of changes (parseChanges in one-change.ts). Plan:
+// docs/specs/doing/slice-2-scheme-edit-plan.md, Task 23. A strict mode needs an object at the top, so the list is the
+// field changes. Each item is one change with the variants above, unchanged. The schema has no minItems, because the
+// strict E1 run did not use that keyword. parseChanges refuses an empty list.
+export const CHANGES_SCHEMA = object({ changes: { type: "array", items: ONE_CHANGE_SCHEMA } });
