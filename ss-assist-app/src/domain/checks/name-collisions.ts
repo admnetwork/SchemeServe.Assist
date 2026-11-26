@@ -1,5 +1,8 @@
 import type { NameEntry, NameIndex } from "../question-set/names";
+import { CALCULATION_PAGE_ID } from "../question-set/calculation-page";
 import { compositeSuffixes } from "../question-set/control-types";
+import type { QuestionSet } from "../question-set/types";
+import { pageLabel } from "./plain-words";
 
 // The name collisions that make Core refuse a save. Each one repeats Core's pass over the names in Core's order.
 // Source: ../SchemeServe.Core at 247c7db46. QSS is SchemeServe.QuestionSetsApi/BLL/QuestionSetsService.cs.
@@ -37,21 +40,22 @@ export function serializerCollisions(index: NameIndex): Collision[] {
   return collisions([...index.entries.filter((entry) => entry.kind !== "composite"), ...added], new Set(added));
 }
 
-// The place of an entry for a finding message. The numbers start at 1.
-export function place(entry: NameEntry): string {
-  const column = entry.columnIndex === null ? "" : `, column ${entry.columnIndex + 1}`;
-  return `page ${entry.pageIndex + 1}, question ${entry.questionIndex + 1}${column}`;
+// The page of an entry for a finding message. A question of the calculation page that Core adds is on no page of the set.
+export function entryPage(entry: NameEntry, set: QuestionSet): string {
+  if (entry.pageIndex >= set.questionPages.length) return `the calculation page that SchemeServe adds (${CALCULATION_PAGE_ID})`;
+  return pageLabel(set.questionPages[entry.pageIndex], entry.pageIndex);
 }
 
-// The entry for a finding message: its kind and its place.
-export function describeEntry(entry: NameEntry): string {
-  if (entry.kind === "composite") return `the name that Core generates for "${entry.owner ?? ""}" at ${place(entry)}`;
-  return `the ${entry.kind} at ${place(entry)}`;
+// The question or the column that Core generates a composite name for.
+export function compositeOwner(entry: NameEntry): string {
+  return `the ${entry.columnIndex === null ? "question" : "column"} ${entry.owner ?? ""}`;
 }
 
-// The text with its first letter in upper case, for the start of a sentence.
-export function capitalize(text: string): string {
-  return text.charAt(0).toUpperCase() + text.slice(1);
+// The entry for a finding message: its kind, its name, and its page.
+export function describeEntry(entry: NameEntry, set: QuestionSet): string {
+  const page = entryPage(entry, set);
+  if (entry.kind === "composite") return `the name ${entry.name} that SchemeServe adds for ${compositeOwner(entry)} on ${page}`;
+  return `the ${entry.kind} ${entry.name} on ${page}`;
 }
 
 // The pass of Core that refuses a new name: the save check or the serializer.

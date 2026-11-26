@@ -1,5 +1,6 @@
 import { hasText } from "../../question-set/blank";
 import { loadOrDiscountType } from "../../question-set/control-types";
+import { capitalize, pageLabel, questionLabel } from "../plain-words";
 import { failed, passed, type Check, type Finding } from "../types";
 
 // Core refuses a publish when a page question has a load or discount type (QuestionControlTypes.cs:150-156).
@@ -13,7 +14,7 @@ export const noLoadDiscountOnPage: Check = {
   level: "fail",
   source:
     "SchemeServe.QuestionSetsApi/DAL/QuestionSetsData.cs:641-644; SchemeServe.QuestionSetsApi/Models/SchemeServeObjects/QuestionControlTypes.cs:150-156",
-  title: "No page question has a load or discount type",
+  title: "No question on a page has a load or discount type",
   run: ({ set }) => {
     const findings: Finding[] = [];
     set.questionPages.forEach((page, pageIndex) => {
@@ -21,9 +22,10 @@ export const noLoadDiscountOnPage: Check = {
         const type = loadOrDiscountType(question.controlType ?? null);
         if (type === null) return;
         const target = hasText(question.formName) ? question.formName : `questionPages[${pageIndex}].questions[${questionIndex}].controlType`;
+        const owner = capitalize(questionLabel(question, questionIndex, pageLabel(page, pageIndex)));
         const message =
-          `The question at page ${pageIndex + 1}, question ${questionIndex + 1} has the type ${type}. ` +
-          "Core refuses this type on a page at publish, with a 500 error, after it writes the template row.";
+          `${owner} has the type ${type}. This type is not allowed on a page. ` +
+          "The next publish of the scheme stops with an error, after SchemeServe writes a part of it.";
         findings.push({ target, message });
       });
     });

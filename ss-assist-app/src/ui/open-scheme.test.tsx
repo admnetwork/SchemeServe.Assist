@@ -512,7 +512,8 @@ describe("open a scheme, checks", () => {
 
   it("shows a failed check once, with its findings in plain words, and blocks sign-off", async () => {
     await opened(routes({ [`${DEV}/questionsets/scheme/${SCHEME_ID}/saved`]: () => json(200, withoutMain()) }));
-    expect(badge()).toBe("Code11 checks: 10 passed, 1 problem.");
+    // The questions that name Main now name a missing risk group, so risk-group-exists gives a note too.
+    expect(badge()).toBe("Code11 checks: 9 passed, 1 problem, 1 note.");
     const row = within(checkRow(MAIN_TITLE));
     expect(row.getByText("Problem")).toBeTruthy();
     expect(row.getByText('No risk group has the name "Main". The next save of the scheme fails.')).toBeTruthy();

@@ -1,5 +1,6 @@
 import { hasText } from "../../question-set/blank";
 import { parseControlType } from "../../question-set/control-types";
+import { pageLabel, questionLabel, SAVE_FAILS, capitalize } from "../plain-words";
 import { failed, passed, type Check, type Finding } from "../types";
 
 // Core refuses a save when a question or a column has a control type that is not in QuestionControlType.All.
@@ -12,31 +13,32 @@ function isUnknown(value: string | null | undefined): boolean {
   return typeof value === "string" && parseControlType(value) === null;
 }
 
-const MESSAGE = "has a control type that is not in Core's list.";
+function message(owner: string, type: string): string {
+  return `${capitalize(owner)} has the type "${type}", which SchemeServe does not know. ${SAVE_FAILS}`;
+}
 
 export const controlTypeKnown: Check = {
   id: "control-type-known",
   level: "fail",
   source:
     "SchemeServe.QuestionSetsApi/Models/SchemeServeObjects/QuestionControlTypes.cs:685-699; SchemeServe.QuestionSetsApi/Models/QuestionSets/TableColumn.cs:44-46",
-  title: "Each control type is known to Core",
+  title: "Each question and column has a type that SchemeServe knows",
   run: ({ set }) => {
     const findings: Finding[] = [];
     set.questionPages.forEach((page, pageIndex) => {
       (page.questions ?? []).forEach((question, questionIndex) => {
         const path = `questionPages[${pageIndex}].questions[${questionIndex}]`;
-        const place = `page ${pageIndex + 1}, question ${questionIndex + 1}`;
+        const owner = questionLabel(question, questionIndex, pageLabel(page, pageIndex));
         if (isUnknown(question.controlType)) {
           const target = hasText(question.formName) ? question.formName : `${path}.controlType`;
-          findings.push({ target, message: `The question at ${place} ${MESSAGE}` });
+          findings.push({ target, message: message(owner, question.controlType) });
         }
         (question.columns ?? []).forEach((column, columnIndex) => {
           if (!isUnknown(column.controlType)) return;
-          const target =
-            hasText(question.formName) && hasText(column.formName)
-              ? `${question.formName}_${column.formName}`
-              : `${path}.columns[${columnIndex}].controlType`;
-          findings.push({ target, message: `The column at ${place}, column ${columnIndex + 1} ${MESSAGE}` });
+          const named = hasText(question.formName) && hasText(column.formName);
+          const target = named ? `${question.formName}_${column.formName}` : `${path}.columns[${columnIndex}].controlType`;
+          const columnOwner = named ? `the column ${target}` : `column ${columnIndex + 1} of ${owner}`;
+          findings.push({ target, message: message(columnOwner, column.controlType ?? "") });
         });
       });
     });

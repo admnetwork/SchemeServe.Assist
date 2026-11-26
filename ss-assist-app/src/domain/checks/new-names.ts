@@ -14,7 +14,5 @@ export function newNames(index: NameIndex, savedNames: ReadonlySet<string>): Nam
 
 // The outcome when Assist did not read the last saved set. Without it, Assist cannot find the names that Core accepts.
 export function savedNamesNotRead(): CheckOutcome {
-  return notEvaluated(
-    "Assist did not read the last saved set. Core accepts a name that the saved set has, so Assist cannot find the names that Core refuses.",
-  );
+  return notEvaluated("This check needs the saved version of the scheme, and Assist did not read it.");
 }

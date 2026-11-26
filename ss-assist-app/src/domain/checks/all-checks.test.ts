@@ -158,6 +158,11 @@ function missingFieldsSet(): QuestionSet {
   return set;
 }
 
+// The input for missingFieldsSet. buildNameIndex needs each list, so the index comes from the valid set.
+function missingFieldsInput(): CheckInput {
+  return { ...input(validSet()), set: missingFieldsSet() };
+}
+
 function stop(): never {
   throw new Error("A synthetic stop.");
 }
@@ -168,7 +173,7 @@ describe("plain words in part 2", () => {
     const full = input(oneFaultEachSet());
     const results = [
       ...runChecks(full, ALL_CHECKS),
-      ...runChecks({ ...input(missingFieldsSet()), nameIndex: full.nameIndex }, ALL_CHECKS),
+      ...runChecks(missingFieldsInput(), ALL_CHECKS),
       ...runChecks({ ...full, riskGroupsRead: false, savedNames: null }, ALL_CHECKS),
       ...runChecks(full, [{ ...ALL_CHECKS[0], run: () => stop() }]),
     ];
@@ -208,7 +213,7 @@ describe("plain words in part 2", () => {
 
   it("lists every required-field message in plain words", () => {
     const shop = 'on the page "Shop details" (Page1)';
-    expect(runChecks({ ...input(missingFieldsSet()), nameIndex: buildNameIndex(validSet()) }, [ALL_CHECKS[6]])[0].findings.map((f) => f.message)).toEqual(
+    expect(runChecks(missingFieldsInput(), [ALL_CHECKS[6]])[0].findings.map((f) => f.message)).toEqual(
       [
         "The question ShopName has no type.",
         `Question 2 ${shop} has no form name.`,

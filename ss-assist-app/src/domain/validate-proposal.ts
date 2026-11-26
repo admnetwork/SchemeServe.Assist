@@ -137,6 +137,7 @@ function hasShape(p: unknown): boolean {
   if (!Array.isArray(action.coverage) || !every(action.evidence, isEvidence)) return false;
   if (!every(action.questions, isQuestion) || !every(action.issues, isIssue)) return false;
   if (!optional(action.checks, (checks) => every(checks, isCheckResult))) return false;
+  if (!optional(action.checkNotes, isStringList)) return false;
   if (!isObject(change) || !every(change.steps, isStep)) return false;
   return isResult(p.result);
 }
@@ -226,7 +227,7 @@ export function validateProposal(p: Proposal): Issue[] {
   for (const check of p.action.checks ?? []) {
     const issueId = `check:${check.id}`;
     if (check.state === "failed" && check.level === "fail" && !own.has(issueId)) {
-      add(blocking(issueId, `Check failed: ${check.title}`, "Core refuses the next save of this set. See the check list above."));
+      add(blocking(issueId, `A check found a problem: ${check.title}`, "This problem blocks sign-off. See the check above."));
     }
     if (check.source.trim() === "") {
       add(blocking(`validate:check-source:${check.id}`, `Check ${check.id} has no source`, "Each check result must name its source in Core or in a named convention."));

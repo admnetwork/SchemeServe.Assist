@@ -3,7 +3,7 @@ import { createApiClient, type ApiClient, type ApiFailureKind } from "../client/
 import type { FetchLike } from "../client/auth";
 import { getQuestionSet, getScheme, type QuestionSetVersion } from "../client/schemes";
 import { StaleSessionError, type Session, type SessionIdentity } from "../client/session";
-import { ALL_CHECKS, checkIssues, runChecks } from "../domain/checks/run-checks";
+import { ALL_CHECKS, checkIssues, checksForVersion, runChecks } from "../domain/checks/run-checks";
 import type { Check, CheckResult } from "../domain/checks/types";
 import type { Issue, Proposal, Source } from "../domain/proposal";
 import { buildNameIndex, formNames } from "../domain/question-set/names";
@@ -130,7 +130,7 @@ export function buildSchemeProposal(input: {
 
   // Act runs the checks in the browser, only on a set that parses.
   // A parse failure gives a blocking issue and no check results.
-  const act: { issues: Issue[]; checks?: CheckResult[] } = { issues: [] };
+  const act: { issues: Issue[]; checks?: CheckResult[]; checkNotes?: string[] } = { issues: [] };
   if (parsed.ok) {
     // Build the name index once. Each check reads the same index.
     const checkInput = {
@@ -140,8 +140,11 @@ export function buildSchemeProposal(input: {
       savedNames: savedNames(parsed.set, choice.version),
       riskGroupsRead,
     };
-    act.checks = runChecks(checkInput, checks ?? ALL_CHECKS);
+    // The published version leaves out the checks that need the saved names. Part 2 says so in a note.
+    const chosen = checksForVersion(choice.version, checks ?? ALL_CHECKS);
+    act.checks = runChecks(checkInput, chosen.checks);
     act.issues = checkIssues(act.checks);
+    if (chosen.note !== null) act.checkNotes = [chosen.note];
   } else {
     act.issues = [parseIssue(parsed.issues)];
   }
