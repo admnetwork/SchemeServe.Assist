@@ -95,9 +95,12 @@ export const QUESTION_SET_SOURCE_ID = "question-set";
 // The state of the last open. The chip shows "Not opened" after a failure.
 export type OpenStatus = "opening" | "opened" | "failed";
 
-// The parsed question set of the last open that passed. set is null when the set did not parse.
-// Another part, such as the answers of a case, uses it so that it does not read the same set again.
-export type OpenedSet = { schemeId: number; version: QuestionSetVersion; set: QuestionSet | null };
+// The question set of the last open. Another part, such as the answers of a case, uses it so that it does not read
+// the same set again.
+// - set is the parsed set, or null when the set did not parse or the read failed.
+// - failure is the reason of a failed read of the set, in plain words, such as "SchemeServe returned status 403.".
+//   It is undefined when Assist read the set, or did not send the read of the set.
+export type OpenedSet = { schemeId: number; version: QuestionSetVersion; set: QuestionSet | null; failure?: string };
 
 // Build the proposal for one open. The sources hold counts and field names only, never values.
 export function buildSchemeProposal(input: {
@@ -195,7 +198,8 @@ export function buildSchemeProposal(input: {
 
 type Outcome =
   | { kind: "opened"; opened: OpenedScheme; raw: unknown }
-  | { kind: "failed"; issue: Issue; sources: Source[] }
+  // setFailure is set when the read of the question set failed. See OpenedSet.
+  | { kind: "failed"; issue: Issue; sources: Source[]; setFailure?: string }
   | { kind: "session-ended" }
   | { kind: "dropped" };
 
@@ -221,7 +225,12 @@ async function runOpen(
   const set = await getQuestionSet(api, choice.schemeId, choice.version);
   if (!set.ok) {
     if (ended(set.kind)) return { kind: "session-ended" };
-    return { kind: "failed", issue: loopIssue("Load", failureReason(TEXT.setUnreadable, set.kind, set.status)), sources: [] };
+    return {
+      kind: "failed",
+      issue: loopIssue("Load", failureReason(TEXT.setUnreadable, set.kind, set.status)),
+      sources: [],
+      setFailure: failureReason("", set.kind, set.status).trim(),
+    };
   }
   const opened = buildSchemeProposal({ id, identity, choice, scheme: scheme.data, questionSet: set.data, readAt: new Date() });
   return { kind: "opened", opened, raw: set.data };
@@ -326,6 +335,9 @@ export function useOpenScheme({ session, fetch, onSessionEnded, loop }: OpenSche
       }
       if (outcome.kind === "dropped" || !current()) return undefined;
       if (outcome.kind === "failed") {
+        if (outcome.setFailure !== undefined) {
+          setOpenedSet({ schemeId: choice.schemeId, version: choice.version, set: null, failure: outcome.setFailure });
+        }
         setStatus("failed");
         stop("Load", outcome.issue, outcome.sources);
         return undefined;

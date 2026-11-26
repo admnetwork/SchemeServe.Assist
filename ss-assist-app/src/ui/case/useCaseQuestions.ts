@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createApiClient, type ApiFailureKind } from "../../client/api";
 import type { FetchLike } from "../../client/auth";
-import { getQuestionSet, type QuestionSetVersion } from "../../client/schemes";
+import { getQuestionSet } from "../../client/schemes";
 import { StaleSessionError, type Session } from "../../client/session";
 import { answerNames, type AnswerNames } from "../../domain/case/answers";
 import type { Source } from "../../domain/proposal";
@@ -30,20 +30,27 @@ export type CaseQuestions =
 // Where the question set of the case's scheme comes from.
 // - "wait": the scheme of the case is not open yet, or it is opening. Its open can give the Published set.
 // - "set": the open scheme is the case's scheme with the Published set. set is null when the set did not parse.
+// - "not-read": the open of the case's scheme failed to read the Published set. Assist does not read it again.
+//   reason says why, such as "SchemeServe returned status 403.".
 // - "read": Assist must read the Published set.
-export type CaseSchemeSet = { kind: "wait" } | { kind: "set"; set: QuestionSet | null } | { kind: "read" };
+export type CaseSchemeSet =
+  | { kind: "wait" }
+  | { kind: "set"; set: QuestionSet | null }
+  | { kind: "not-read"; reason: string }
+  | { kind: "read" };
 
 export function caseSchemeSet(
   caseSchemeId: number | undefined,
-  subject: { schemeId: number; version: QuestionSetVersion } | undefined,
+  subject: { schemeId: number } | undefined,
   status: OpenStatus,
   openedSet: OpenedSet | undefined,
 ): CaseSchemeSet {
   if (caseSchemeId === undefined) return { kind: "read" };
   // A case on another scheme opens its scheme after the case opens (LoopWorkspace, openCaseById).
   if (subject?.schemeId !== caseSchemeId || status === "opening") return { kind: "wait" };
-  if (status === "opened" && openedSet?.schemeId === caseSchemeId && openedSet.version === "published") {
-    return { kind: "set", set: openedSet.set };
+  if (openedSet?.schemeId === caseSchemeId && openedSet.version === "published") {
+    if (status === "opened") return { kind: "set", set: openedSet.set };
+    if (status === "failed" && openedSet.failure !== undefined) return { kind: "not-read", reason: openedSet.failure };
   }
   return { kind: "read" };
 }
@@ -95,6 +102,7 @@ export function useCaseQuestions({ session, fetch, onSessionEnded, openCase, sch
   const stateOpenId = state?.openId;
   const setKind = schemeSet.kind;
   const givenSet = schemeSet.kind === "set" ? schemeSet.set : undefined;
+  const givenReason = schemeSet.kind === "not-read" ? schemeSet.reason : undefined;
   useEffect(() => {
     // Each open of a case gets its questions once.
     if (!active || openId === undefined || schemeId === undefined || stateOpenId === openId || setKind === "wait") return;
@@ -103,6 +111,10 @@ export function useCaseQuestions({ session, fetch, onSessionEnded, openCase, sch
         ? { kind: "read", names: answerNames(givenSet, plainText), source: null }
         : notRead(schemeId, TEXT.notSet);
       setState({ openId, questions });
+      return;
+    }
+    if (setKind === "not-read") {
+      setState({ openId, questions: notRead(schemeId, givenReason ?? "") });
       return;
     }
     const request = ++latest.current;
@@ -140,7 +152,7 @@ export function useCaseQuestions({ session, fetch, onSessionEnded, openCase, sch
       if (outcome === "dropped" || !current()) return;
       setState({ openId, questions: outcome });
     });
-  }, [api, session, active, openId, schemeId, stateOpenId, setKind, givenSet]);
+  }, [api, session, active, openId, schemeId, stateOpenId, setKind, givenSet, givenReason]);
 
   return state && state.openId === openId ? state.questions : { kind: "reading" };
 }

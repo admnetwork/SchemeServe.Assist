@@ -87,7 +87,12 @@ export function CaseContext({ state, questions }: { state: OpenCaseState; questi
       {answers && <SourceRow source={answers} />}
       {answers && openCase.answers.ok && (
         <li className="source-row source-row--note">
-          <CaseAnswers key={openCase.openId} answers={openCase.answers.answers} names={questions.kind === "read" ? questions.names : null} />
+          <CaseAnswers
+            key={openCase.openId}
+            answers={openCase.answers.answers}
+            names={questions.kind === "read" ? questions.names : null}
+            reading={questions.kind === "reading"}
+          />
         </li>
       )}
       {setSource && <SourceRow source={setSource} />}

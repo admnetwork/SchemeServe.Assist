@@ -9,7 +9,8 @@ import type { CaseAnswer } from "../../domain/rule-test/case";
 // The number of rows that the table shows at first, and adds on each request.
 export const ANSWERS_PAGE = 20;
 
-export function CaseAnswers({ answers, names }: { answers: readonly CaseAnswer[]; names: AnswerNames | null }) {
+// reading is true while Assist reads the question set. The table then shows the form names.
+export function CaseAnswers({ answers, names, reading }: { answers: readonly CaseAnswer[]; names: AnswerNames | null; reading: boolean }) {
   const [search, setSearch] = useState("");
   const [limit, setLimit] = useState(ANSWERS_PAGE);
   const rows = useMemo(() => answerRows(answers, names), [answers, names]);
@@ -22,13 +23,18 @@ export function CaseAnswers({ answers, names }: { answers: readonly CaseAnswer[]
         type="search"
         className="case-answers__search"
         aria-label="Search the answers"
-        placeholder={`Search ${rows.length} answers by question or value`}
+        placeholder={`Search ${rows.length} answers by question, form name, or value`}
         value={search}
         onChange={(event) => {
           setSearch(event.target.value);
           setLimit(ANSWERS_PAGE);
         }}
       />
+      {reading && (
+        <p className="case-answers__reading" aria-live="polite">
+          Reading the question text.
+        </p>
+      )}
       {matches.length === 0 ? (
         <p className="case-answers__none">No answer matches the search.</p>
       ) : (

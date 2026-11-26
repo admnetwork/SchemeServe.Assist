@@ -143,7 +143,8 @@
 }
 
 .case-answers__empty,
-.case-answers__none {
+.case-answers__none,
+.case-answers__reading {
   margin: 0;
   color: var(--muted);
 }
