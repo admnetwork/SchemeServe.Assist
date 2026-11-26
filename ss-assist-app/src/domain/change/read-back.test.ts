@@ -748,7 +748,7 @@ describe("compareReadBack", () => {
       const returned = structuredClone(sent);
       returned.riskGroups[1].position = 4;
 
-      expect(compareReadBack(sent, asJson(returned)).rows.map((row) => row.field)).toEqual(["riskGroups"]);
+      expect(compareReadBack(sent, asJson(returned)).rows.map((row) => row.field)).toEqual(["riskGroups[Contents] / position"]);
     });
   });
 

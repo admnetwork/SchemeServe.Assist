@@ -117,7 +117,9 @@ describe("curatedContext", () => {
 
   it("holds only the listed keys at each level", () => {
     const context = curatedContext(setWithMarkers(), LOOKUPS, "Add a vehicle make question.");
-    expect(Object.keys(context).sort()).toEqual(["lookups", "pages"]);
+    expect(Object.keys(context).sort()).toEqual(["insurers", "lookups", "pages", "riskGroups"]);
+    expect(Object.keys(context.insurers).sort()).toEqual(["names", "read"]);
+    for (const group of context.riskGroups) expect(Object.keys(group).sort()).toEqual(["insurer", "name"]);
     expect(Object.keys(context.lookups).sort()).toEqual(["sent", "shortlist", "total"]);
     for (const lookup of context.lookups.shortlist) expect(Object.keys(lookup).sort()).toEqual(["id", "name"]);
     for (const page of context.pages) {
@@ -129,10 +131,13 @@ describe("curatedContext", () => {
     }
   });
 
-  it("holds no risk group, modifier, trigger, validator, rate, or other field of the set", () => {
-    const text = JSON.stringify(curatedContext(setWithMarkers(), LOOKUPS, "Add a vehicle make question."));
+  // A risk group goes only as its name and the name of its insurer (plan Task 15, Nic's decision of 2026-11-26).
+  it("holds no risk group field other than the name, and no modifier, trigger, validator, rate, or other field of the set", () => {
+    const context = curatedContext(setWithMarkers(), LOOKUPS, "Add a vehicle make question.");
+    expect(context.riskGroups).toEqual([{ name: "MarkerRiskGroup", insurer: null }]);
+    const text = JSON.stringify({ ...context, riskGroups: [] });
     expect(text).not.toContain("Marker");
-    for (const key of ["riskGroup", "riskGroups", "modifiers", "charges", "columns", "validators", "questionTriggers", "pageTriggers", "defaultRate", "group", "schemeId", "masterAccountId", "stubTitle"]) {
+    for (const key of ["riskGroup", "modifiers", "defaultInsurer", "reportName", "colour", "charges", "columns", "validators", "questionTriggers", "pageTriggers", "defaultRate", "group", "schemeId", "masterAccountId", "stubTitle"]) {
       expect(text).not.toContain(`"${key}"`);
     }
   });
@@ -186,7 +191,12 @@ describe("readCuratedContext", () => {
   });
 
   it.each<[string, (string | number)[], unknown]>([
-    ["an extra top-level key", ["riskGroups"], []],
+    ["an extra top-level key", ["rates"], []],
+    ["no risk groups", ["riskGroups"], DELETE],
+    ["a risk group with an extra key", ["riskGroups", 0, "modifiers"], []],
+    ["an insurer name that is a number", ["riskGroups", 0, "insurer"], 7],
+    ["insurers with an extra key", ["insurers", "ids"], []],
+    ["an insurer read flag that is text", ["insurers", "read"], "true"],
     ["no lookups", ["lookups"], DELETE],
     ["pages that are not a list", ["pages"], {}],
     ["a page with an extra key", ["pages", 0, "validators"], []],
