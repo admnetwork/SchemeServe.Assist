@@ -43,29 +43,42 @@ describe("createApiClient", () => {
   });
 
   it("sends a JSON body on a write", async () => {
-    const fake = fakeFetch(() => json(201, { id: 1 }));
+    const fake = fakeFetch(() => json(200, { id: 1 }));
     const api = createApiClient(handSession(), { fetch: fake.fetch });
-    const result = await api.post("/schemes/", { name: "A" }, { collection: true });
-    expect(result).toEqual({ ok: true, status: 201, data: { id: 1 } });
+    const result = await api.post("/questionsets/scheme/1/", { name: "A" });
+    expect(result).toEqual({ ok: true, status: 200, data: { id: 1 } });
+    expect(fake.calls[0].url).toBe("https://api.dev.schemeserve.com/questionsets/scheme/1/");
     expect(fake.calls[0].init.method).toBe("POST");
     expect(header(fake.calls[0].init, "content-type")).toBe("application/json");
     expect(JSON.parse(String(fake.calls[0].init.body))).toEqual({ name: "A" });
   });
 
-  it.each(["put", "patch"] as const)("sends %s", async (method) => {
-    const fake = fakeFetch(() => new Response(null, { status: 204 }));
+  it("keeps the colon of the publish route in the URL", async () => {
+    const fake = fakeFetch(() => json(200, {}));
     const api = createApiClient(handSession(), { fetch: fake.fetch });
-    const result = await api[method]("/schemes/1", { a: 1 });
-    expect(result).toEqual({ ok: true, status: 204, data: undefined });
-    expect(fake.calls[0].init.method).toBe(method.toUpperCase());
+    expect((await api.post("/questionsets/scheme/12:publish")).ok).toBe(true);
+    expect(fake.calls[0].url).toBe("https://api.dev.schemeserve.com/questionsets/scheme/12:publish");
+    expect(fake.calls[0].init.body).toBeUndefined();
   });
 
-  it("sends delete", async () => {
+  it.each(["put", "patch", "delete"] as const)("refuses %s on dev and sends nothing", async (method) => {
     const fake = fakeFetch(() => new Response(null, { status: 204 }));
     const api = createApiClient(handSession(), { fetch: fake.fetch });
-    expect((await api.delete("/schemes/1")).ok).toBe(true);
-    expect(fake.calls[0].init.method).toBe("DELETE");
+    const path = "/questionsets/scheme/1/";
+    const result = method === "delete" ? await api.delete(path) : await api[method](path, { a: 1 });
+    expect(result).toEqual({ ok: false, kind: "read-only" });
+    expect(fake.calls).toHaveLength(0);
   });
+
+  it.each(["/schemes/1", "/questionsets/scheme/1.5/", "/questionsets/scheme/1:publish?questionSetId=2"])(
+    "refuses POST %s on dev and sends nothing",
+    async (path) => {
+      const fake = fakeFetch(() => json(200, {}));
+      const api = createApiClient(handSession(), { fetch: fake.fetch });
+      expect(await api.post(path, {})).toEqual({ ok: false, kind: "read-only" });
+      expect(fake.calls).toHaveLength(0);
+    },
+  );
 
   it.each([
     "https://example.test",
@@ -202,7 +215,8 @@ describe("createApiClient", () => {
     const api = createApiClient(handSession({ environment: "live", base: "https://api.schemeserve.com", readOnly: true }), {
       fetch: fake.fetch,
     });
-    const result = method === "delete" ? await api.delete("/schemes/1") : await api[method]("/schemes/1", {});
+    const path = "/questionsets/scheme/1/";
+    const result = method === "delete" ? await api.delete(path) : await api[method](path, {});
     expect(result).toEqual({ ok: false, kind: "read-only" });
     expect(fake.calls).toHaveLength(0);
   });
@@ -210,7 +224,7 @@ describe("createApiClient", () => {
   it("refuses a write on a read-only session that is not live", async () => {
     const fake = fakeFetch(() => json(200, {}));
     const api = createApiClient(handSession({ readOnly: true }), { fetch: fake.fetch });
-    expect(await api.post("/schemes/", {}, { collection: true })).toEqual({ ok: false, kind: "read-only" });
+    expect(await api.post("/questionsets/scheme/1/", {})).toEqual({ ok: false, kind: "read-only" });
     expect(fake.calls).toHaveLength(0);
   });
 
@@ -226,6 +240,24 @@ describe("createApiClient", () => {
     const fake = fakeFetch(() => json(404, { message: "no" }));
     const api = createApiClient(handSession(), { fetch: fake.fetch });
     expect(await api.get("/schemes/9")).toEqual({ ok: false, kind: "http", status: 404 });
+  });
+
+  it("keeps the body text of an error status when the call asks for it", async () => {
+    const fake = fakeFetch(() => json(400, { title: "bad" }));
+    const api = createApiClient(handSession(), { fetch: fake.fetch });
+    expect(await api.post("/questionsets/scheme/1/", {}, { errorBody: true })).toEqual({
+      ok: false,
+      kind: "http",
+      status: 400,
+      body: JSON.stringify({ title: "bad" }),
+    });
+  });
+
+  it("gives the failure without a body when the error body cannot be read", async () => {
+    const response = json(400, {});
+    vi.spyOn(response, "text").mockRejectedValue(new Error("stream failed"));
+    const api = createApiClient(handSession(), { fetch: fakeFetch(() => response).fetch });
+    expect(await api.post("/questionsets/scheme/1/", {}, { errorBody: true })).toEqual({ ok: false, kind: "http", status: 400 });
   });
 
   it("gives a typed failure on a network error or a redirect", async () => {

@@ -47,4 +47,72 @@ describe("canSend", () => {
   it("refuses a GET to an unknown base", () => {
     expect(canSend({ ...dev, base: "https://example.test" }, "GET", "/users/self")).toBe(false);
   });
+
+  it.each(["/auth/token", "/auth/refresh"])("allows POST %s on dev", (path) => {
+    expect(canSend(dev, "POST", path)).toBe(true);
+  });
+});
+
+describe("canSend with the write routes", () => {
+  it.each(["/questionsets/scheme/1/", "/questionsets/scheme/1:publish", "/questionsets/scheme/2147483647/"])(
+    "allows POST %s on dev",
+    (path) => {
+      expect(canSend(dev, "POST", path)).toBe(true);
+    },
+  );
+
+  it.each(["/questionsets/scheme/12/", "/questionsets/scheme/12:publish"])("refuses POST %s on live", (path) => {
+    expect(canSend(live, "POST", path)).toBe(false);
+  });
+
+  it.each(["/questionsets/scheme/12/", "/questionsets/scheme/12:publish"])("refuses POST %s on a read-only session", (path) => {
+    expect(canSend({ ...dev, readOnly: true }, "POST", path)).toBe(false);
+  });
+
+  it.each(["/questionsets/scheme/12/", "/questionsets/scheme/12:publish"])("refuses POST %s on an unknown base", (path) => {
+    expect(canSend({ ...dev, base: "https://example.test" }, "POST", path)).toBe(false);
+  });
+
+  it.each(["PUT", "PATCH", "DELETE", "post", "HEAD"])("refuses %s to a write route", (method) => {
+    expect(canSend(dev, method, "/questionsets/scheme/12/")).toBe(false);
+    expect(canSend(dev, method, "/questionsets/scheme/12:publish")).toBe(false);
+  });
+
+  it.each([
+    "/schemes/",
+    "/schemes/12",
+    "/users/self",
+    "/questionsets/scheme/12",
+    "/questionsets/scheme/12/saved",
+    "/questionsets/scheme/12/published",
+    "/questionsets/scheme/12/:publish",
+    "/questionsets/scheme/12:publish/",
+    "/questionsets/scheme/12:Publish",
+    "/questionsets/scheme/12:unpublish",
+    "/questionsets/scheme/12:publish?questionSetId=3",
+    "/questionsets/scheme/12/?x=1",
+    "/QuestionSets/scheme/12/",
+    "/questionsets/scheme//",
+    "/questionsets/scheme/:publish",
+    "/questionsets/scheme/1.5/",
+    "/questionsets/scheme/-1/",
+    "/questionsets/scheme/1e3/",
+    "/questionsets/scheme/01x/",
+    "/questionsets/scheme/01/",
+    "/questionsets/scheme/0/",
+    "/questionsets/scheme/ 12/",
+    "/questionsets/scheme/12 /",
+    "/questionsets/scheme/2147483648/",
+    "/questionsets/scheme/99999999999/",
+    "/questionsets/scheme/12/13/",
+    "/questionsets/scheme/12/extra:publish",
+    "/api/questionsets/scheme/12/",
+    "questionsets/scheme/12/",
+  ])("refuses POST %s on dev", (path) => {
+    expect(canSend(dev, "POST", path)).toBe(false);
+  });
+
+  it.each(["PUT", "PATCH", "DELETE"])("refuses %s to any other path on dev", (method) => {
+    expect(canSend(dev, method, "/schemes/1")).toBe(false);
+  });
 });
