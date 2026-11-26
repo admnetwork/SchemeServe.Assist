@@ -7,8 +7,12 @@ import { caseRiskGroupIds, type CaseRead, type MatrixQuestion } from "./case";
 // A fact, or the reason that Assist has no single value:
 // - missing: the case does not hold it.
 // - conflict: the case holds two values, or two readings give two outcomes. Assist does not choose one.
-// - not-read: Assist did not read the source of the fact.
-export type Fact<T> = { kind: "known"; value: T } | { kind: "missing" } | { kind: "conflict" } | { kind: "not-read" };
+// - not-read: Assist did not read the source of the fact, or cannot read it. reason, when given, says why.
+export type Fact<T> =
+  | { kind: "known"; value: T }
+  | { kind: "missing" }
+  | { kind: "conflict" }
+  | { kind: "not-read"; reason?: string };
 
 // Matrix fields: [Name_Cover], [Name_Result], [Name_Rate]. Cover is the JSON "value" of the matrix question.
 export type MatrixField = "cover" | "result" | "rate";
@@ -19,12 +23,18 @@ export type RecordField = "Type" | "Status" | "InceptionDate" | "ExpiryDate";
 export interface Facts {
   // The working answer of a question, from /answers or from a Set Answer of an earlier rule.
   answer(questionName: string): Fact<string | null>;
-  // One cell of a multi-page or table question. row starts at 1, as in "_Row#1".
-  rowAnswer(parent: string, child: string, row: number): Fact<string | null>;
-  // The number of rows of a multi-page or table question. A question with no row has 0.
+  // One cell of a multi-page or table question. name is "<Parent>_<Child>", as the formula parser gives it for
+  // [<Parent>_<Child>_Row#N_Value]. Rows start at 0 (QuoteApi/BLL/MultiRowIterator.cs:112).
+  rowAnswer(name: string, row: number): Fact<string | null>;
+  // The number of rows that are not deleted, from the answer "<Parent>_RowCount". Missing when the case has no such answer.
   rowCount(parent: string): Fact<number>;
+  // The indexes of the rows that are not deleted, for the any-row and every-row readings. Missing when the case has
+  // no "<Parent>_RowCount" answer.
+  rowIndexes(parent: string): Fact<number[]>;
+  // The value of a question that is not multi-row. A multi-row parent has no value of its own.
   matrixValue(questionName: string, field: MatrixField): Fact<number | null>;
-  matrixRowValue(parent: string, child: string, row: number, field: MatrixField): Fact<number | null>;
+  // The value of one cell of a multi-row question. name is "<Parent>_<Child>", as for rowAnswer.
+  matrixRowValue(name: string, row: number, field: MatrixField): Fact<number | null>;
   // Type and dates come from the case record. Status comes from the test inputs.
   record(field: RecordField): Fact<string>;
   // [RiskGroup_N.Insurer.Name]: the name of the test insurer, when risk group N is on the case.
@@ -61,8 +71,23 @@ function single<T>(values: readonly T[]): Fact<T> {
   return values.every((value) => value === values[0]) ? known(values[0]) : CONFLICT;
 }
 
-export function rowAnswerName(parent: string, child: string, row: number): string {
-  return `${parent}_${child}_Row#${row}`;
+export function rowAnswerName(name: string, row: number): string {
+  return `${name}_Row#${row}`;
+}
+
+// Core keys a multi-row parent in /matrix by Split("_")[0] and its cell by Split("_")[1] (CA/Models/Matrix.cs:79, :115).
+// So Assist can match a cell only when "<Parent>_<Child>" has exactly one "_".
+export const MATRIX_ROW_NAME_REASON =
+  "The matrix keys a multi-row question by the text before the first underscore, and its cell by the text after it (CasesApi/Models/Matrix.cs:79, :115). Assist cannot find a cell whose name does not have exactly one underscore.";
+
+// The count answer of a table, a whole number from 0. Core stores the count of rows that are not deleted in
+// "<Parent>_RowCount", and the count of deleted rows in "<Parent>_DeletedRowCount"
+// (QuoteApi/BLL/CaseRecordCreationService.cs:1236-1239, :1436-1445, :1500-1518).
+function countFact(fact: Fact<string | null>, name: string): Fact<number> {
+  if (fact.kind !== "known") return fact.kind === "not-read" ? fact : fact.kind === "missing" ? MISSING : CONFLICT;
+  const text = fact.value?.trim() ?? "";
+  if (!/^\d+$/.test(text)) return { kind: "not-read", reason: `The answer ${name} is not a whole number.` };
+  return known(Number(text));
 }
 
 // Reading MATRIX_OTHER_INSURER, an assumption: a matrix question under another named insurer does not apply to the
@@ -96,25 +121,38 @@ export function caseFacts(read: CaseRead, inputs: TestInputs): WorkingFacts {
 
   return {
     answer,
-    rowAnswer: (parent, child, row) => answer(rowAnswerName(parent, child, row)),
-    rowCount(parent) {
-      const prefix = `${parent}_`;
-      const rows = new Set<number>();
-      for (const name of answers.keys()) {
-        if (!name.startsWith(prefix)) continue;
-        const match = /_Row#(\d+)$/.exec(name);
-        if (match) rows.add(Number(match[1]));
+    rowAnswer: (name, row) => answer(rowAnswerName(name, row)),
+    rowCount: (parent) => countFact(answer(`${parent}_RowCount`), `${parent}_RowCount`),
+    rowIndexes(parent) {
+      const count = countFact(answer(`${parent}_RowCount`), `${parent}_RowCount`);
+      if (count.kind !== "known") return count;
+      // The platform walks rows 0 to RowCount + DeletedRowCount - 1, and skips each deleted row
+      // (QuoteApi/BLL/MultiRowIterator.cs:83-87, :100-115). A row is deleted when its answer
+      // "<Parent>_DeletedTableRow_Row#n" is true (CaseRecordCreationService.cs:1312-1321, :1460-1466).
+      const deletedCount = answers.has(`${parent}_DeletedRowCount`)
+        ? countFact(answer(`${parent}_DeletedRowCount`), `${parent}_DeletedRowCount`)
+        : known(0);
+      if (deletedCount.kind !== "known") return deletedCount;
+      const indexes: number[] = [];
+      for (let row = 0; row < count.value + deletedCount.value; row += 1) {
+        const deleted = answer(rowAnswerName(`${parent}_DeletedTableRow`, row));
+        if (deleted.kind === "conflict") return CONFLICT;
+        if (deleted.kind === "known" && deleted.value?.trim().toLowerCase() === "true") continue;
+        indexes.push(row);
       }
-      return known(rows.size);
+      return known(indexes);
     },
     matrixValue(name, field) {
       const questions = matrixQuestions(name);
       if (questions === null) return NOT_READ;
-      return single(questions.map((question) => question[field]));
+      return single(questions.filter((question) => question.rows.length === 0).map((question) => question[field]));
     },
-    matrixRowValue(parent, child, row, field) {
-      const questions = matrixQuestions(parent);
-      if (questions === null) return NOT_READ;
+    matrixRowValue(name, row, field) {
+      if (!read.matrix) return NOT_READ;
+      const parts = name.split("_");
+      if (parts.length !== 2) return { kind: "not-read", reason: MATRIX_ROW_NAME_REASON };
+      const [parent, child] = parts;
+      const questions = (matrixQuestions(parent) ?? []).filter((question) => question.rows.length > 0);
       const cells = questions.flatMap((question) =>
         question.rows.filter((item) => item.rowIndex === row).flatMap((item) => item.questions.filter((cell) => cell.name === child)),
       );

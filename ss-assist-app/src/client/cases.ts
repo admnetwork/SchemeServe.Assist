@@ -76,6 +76,9 @@ export async function getMatrix(api: ApiClient, id: number): Promise<ApiResult<C
 }
 
 // Every endorsement on the case, page by page, sorted by the id of the row, ascending.
+// Core sets totalItemCount of this route from @@ROWCOUNT after the paged select (CA/DAL/CaseRecordsDb.cs:106-113).
+// So the total is the count of rows on that page, not the count of endorsements on the case. A full page of 100 then
+// looks like the whole list. The walk ends only at a short or empty page (totalIsPageCount).
 // The sort name is the property of DboEndorsement (CA/Models/Endorsement.cs:22), because CaseRecordsDb.cs:103
 // matches SortBy to that type (SchemeServe.Libs/SchemeServe.Core.Data/DataMapper/Db.cs:381-399).
 export function getCaseEndorsements(
@@ -90,6 +93,7 @@ export function getCaseEndorsements(
       route: `${caseRecordPath(id)}/endorsements`,
       filter: "",
       collection: false,
+      totalIsPageCount: true,
       sortBy: "EndorsementsForCaseRecordsId",
       toItem: toCaseEndorsement,
       idOf: (item) => item.endorsementId,

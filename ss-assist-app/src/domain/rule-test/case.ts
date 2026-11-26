@@ -12,10 +12,14 @@ export type CaseRecord = {
   expiryDate: string | null;
   // The risk groups of caseRecordRiskGroups (CA/Models/CaseRecord.cs:30, CaseRecordRiskGroup.cs:8-11).
   riskGroupIds: number[];
+  // True when the case has a referral that is not deleted (CA/Models/CaseRecord.cs:64-66, :79).
+  // The rule test needs it for an email action without "(Even if Referred)". A value that is not true is false.
+  referred: boolean;
 };
 
 // One row of GET /cases/caserecords/{id}/answers (CA/Controllers/CaseRecordsController.cs:54-74, CA/Models/Answer.cs:8-44).
-// A multi-page or table answer comes as one row for each cell, named <Parent>_<Child>_Row#<n>.
+// A multi-page or table answer comes as one row for each cell, named <Parent>_<Child>_Row#<n>. Rows start at 0
+// (QuoteApi/BLL/MultiRowIterator.cs:112).
 export type CaseAnswer = { questionName: string; value: string | null };
 
 // A question of GET /cases/caserecords/{id}/matrix (CA/Models/MatrixQuestions.cs:13-27, :76-102).
@@ -90,6 +94,7 @@ export function parseCaseRecord(data: unknown): CaseRecord | undefined {
     inceptionDate: text(data.inceptionDate),
     expiryDate: text(data.expiryDate),
     riskGroupIds,
+    referred: data.referred === true,
   };
 }
 

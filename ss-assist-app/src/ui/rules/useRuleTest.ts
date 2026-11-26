@@ -112,8 +112,10 @@ export async function loadCase(
     );
   } else if (endorsementsRead.data.items.length !== endorsementsRead.data.reported) {
     const { items, reported } = endorsementsRead.data;
+    // The total of this route is a page count (see getCaseEndorsements), so reported is the count of rows that
+    // SchemeServe sent. A difference is the items that Assist could not read, or an id that came twice.
     notRead.push(
-      `Endorsements of case ${caseRecordId}: SchemeServe reported ${plural(reported, "endorsement", "endorsements")}, and Assist read ${items.length}. A check for an endorsement on the case is not evaluated.`,
+      `Endorsements of case ${caseRecordId}: Assist could not read ${reported - items.length} of the ${plural(reported, "endorsement", "endorsements")} that SchemeServe sent. A check for an endorsement on the case is not evaluated.`,
     );
   } else {
     endorsements = endorsementsRead.data.items;

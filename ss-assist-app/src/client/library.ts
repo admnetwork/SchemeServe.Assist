@@ -24,6 +24,7 @@ export const LIBRARY_PAGE_SIZE = 100;
 export type PagedRead<T> = {
   items: T[];
   // The largest totalItemCount of the pages. A list that grew or shrank during the read then shows a difference.
+  // For a walk with totalIsPageCount, the count of rows that SchemeServe sent on all pages.
   reported: number;
 };
 
@@ -82,6 +83,10 @@ export type Walk<T> = {
   filter: string;
   // True for the root route of a service. See CallOptions in api.ts.
   collection: boolean;
+  // True for a route whose totalItemCount is the count of rows on the page, not the count of the whole list.
+  // The walk then ends only at a short or empty page, and reported is the count of rows that the walk got.
+  // So reported then counts what SchemeServe sent, and a difference shows only items that Assist could not read.
+  totalIsPageCount?: boolean;
   // The id property of the item, also the SortBy value. Core maps it to the Dbo property of the same name
   // (SchemeServe.BaseApi/Middleware/AttributeTranslationSupport.cs:14-59).
   sortBy: string;
@@ -103,15 +108,16 @@ export async function readEveryPage<T>(api: ApiClient, walk: Walk<T>, isCurrent:
     if (!result.ok) return result;
     const page = toPage(result.data);
     if (!page) return { ok: false, kind: "bad-json", status: result.status };
-    reported = Math.max(reported, page.totalItemCount);
     offset += page.items.length;
+    reported = walk.totalIsPageCount ? offset : Math.max(reported, page.totalItemCount);
     for (const value of page.items) {
       const item = walk.toItem(value);
       if (item === undefined || seen.has(walk.idOf(item))) continue;
       seen.add(walk.idOf(item));
       items.push(item);
     }
-    if (page.items.length < LIBRARY_PAGE_SIZE || offset >= reported) return { ok: true, status: result.status, data: { items, reported } };
+    const last = page.items.length < LIBRARY_PAGE_SIZE || (!walk.totalIsPageCount && offset >= reported);
+    if (last) return { ok: true, status: result.status, data: { items, reported } };
   }
 }
 
