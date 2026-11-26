@@ -15,6 +15,8 @@ timestamp: 2026-11-26T00:00:00Z
 - [E1 with add-page: 2026-11-26](#e1-with-add-page-2026-11-26)
 - [E1 with changes in order: 2026-11-26](#e1-with-changes-in-order-2026-11-26)
 - [E1 with the risk group insurer: 2026-11-26](#e1-with-the-risk-group-insurer-2026-11-26)
+- [E5, requests in words on the rules view: 2026-11-26](#e5-requests-in-words-on-the-rules-view-2026-11-26)
+- [E5 with the prompt fix: 2026-11-26](#e5-with-the-prompt-fix-2026-11-26)
 - [Choices](#choices)
 
 ## How to read this page
@@ -201,6 +203,7 @@ E5 measures one view action from a request in words on the rules view (slice 3, 
 | Run by | An agent session, at Nic's request of 2026-11-26. |
 | Prompt hash | `96352f468f215368eb26c9193ed3e066d4d464dff28a139acbbd691275b67731` |
 | Cases | 48 in 9 groups: search 5, filter 9, open-rule 4, test 6, compare-insurers 4, compare-schemes 4, insurer-change 4, open-warnings 4, refuse 8. |
+| Raw results | `inputs/eval-runs/e5-2026-11-26/` |
 | Pacing | One call every 3 s. No 429 and no error occurred. |
 
 | Configuration | Complete | Valid | Kind | Fields | Wrong action | Mean | p95 | Tokens in | Tokens out |
@@ -241,6 +244,7 @@ Four new cases test these rules with requests that the rules were not written ag
 | Run by | An agent session, at Nic's request of 2026-11-26. |
 | Prompt hash | `4901ccfc0aa0e073864e6d4c89669f67325adae047edfc1fd2a938dc110d87d1` |
 | Cases | 52: the 48 of the first run, and the 4 new cases. |
+| Raw results | `inputs/eval-runs/2026-11-26-e5-prompt-2/` |
 | Pacing | One call every 3 s. No 429 and no error occurred. |
 
 | Configuration | Complete | Valid | Kind | Fields | Wrong action | Mean | p95 | Max | Tokens in | Tokens out |

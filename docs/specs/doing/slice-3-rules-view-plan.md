@@ -377,8 +377,8 @@ T4, T6, and T9 can run in parallel after T3. T10 depends only on Task 4 for word
 **Description:** Record what slice 3 learned. In `docs/core-contract-questions.md`: the list's missing deleted marker, the insurer read, the case label check, and the answers to questions 41 to 44 that this slice found. In `docs/model-results.md`: the E5 run. Move the spec and the plan to `done/` after the last checkpoint.
 
 **Acceptance criteria:**
-- [ ] Each new fact has its file and line, or the saved response that shows it.
-- [ ] `docs/index.md` lists every changed doc.
+- [x] Each new fact has its file and line, or the saved response that shows it.
+- [x] `docs/index.md` lists every changed doc. Both changed docs were listed already. The move to `done/` waits for the last checkpoint.
 
 **Verification:** `pnpm test`, `pnpm build`.
 **Dependencies:** All other tasks.
