@@ -49,7 +49,7 @@ function renderRow(width: number) {
       composer={null}
       messageCount={0}
       context={null}
-      contextRail={{ sources: 2 }}
+      contextRail={{ sources: 2, notRead: 0 }}
       proposal={
         <ul className="rule-list">
           <RuleRow item={item()} insurerNames={new Map([[41, "Synthetic Mutual"]])} />

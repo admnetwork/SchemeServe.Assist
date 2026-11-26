@@ -315,7 +315,7 @@ describe("Workspace collapse", () => {
 // The rules view gives a source count. Below 1000 the Context panel then collapses to its rail first.
 // Design note "rulesview" in canvas.json, narrow width item 2, and artboard R09a.
 describe("Workspace with the Context rail", () => {
-  function renderWithRail(width: number, sources = 4) {
+  function renderWithRail(width: number, sources = 4, notRead = 0) {
     return render(
       <Workspace
         width={width}
@@ -325,8 +325,8 @@ describe("Workspace with the Context rail", () => {
         lastReply="Greeting text"
         messageCount={1}
         context={<p>Rule sources</p>}
-        contextRail={{ sources }}
-        proposal={<p>Proposal content</p>}
+        contextRail={{ sources, notRead }}
+        proposal={<button type="button">Under the panel</button>}
       />,
     );
   }
@@ -346,7 +346,7 @@ describe("Workspace with the Context rail", () => {
     expect(screen.queryByRole("region", { name: "Context" })).toBeNull();
     expect(screen.queryByText("Rule sources")).toBeNull();
     expect(screen.queryByRole("separator", { name: "Resize context panel" })).toBeNull();
-    expect(within(screen.getByRole("region", { name: "Proposal" })).getByText("Proposal content")).toBeTruthy();
+    expect(within(screen.getByRole("region", { name: "Proposal" })).getByRole("button", { name: "Under the panel" })).toBeTruthy();
   });
 
   it("opens Context over the view with one press, and closes it with a second press", () => {
@@ -358,10 +358,75 @@ describe("Workspace with the Context rail", () => {
     expect(railButton().getAttribute("aria-controls")).toBe(context.id);
     expect(context.className).toMatch(/\bpanel--context-over\b/);
     // The view stays under the open panel.
-    expect(within(screen.getByRole("region", { name: "Proposal" })).getByText("Proposal content")).toBeTruthy();
+    expect(within(screen.getByRole("region", { name: "Proposal" })).getByRole("button", { name: "Under the panel" })).toBeTruthy();
     fireEvent.click(railButton());
     expect(railButton().getAttribute("aria-expanded")).toBe("false");
     expect(screen.queryByRole("region", { name: "Context" })).toBeNull();
+  });
+
+  it("closes Context on Escape and moves focus to the rail button", () => {
+    renderWithRail(990);
+    fireEvent.click(railButton());
+    const context = screen.getByRole("region", { name: "Context" });
+    fireEvent.keyDown(within(context).getByText("Rule sources"), { key: "Escape" });
+    expect(screen.queryByRole("region", { name: "Context" })).toBeNull();
+    expect(railButton().getAttribute("aria-expanded")).toBe("false");
+    expect(document.activeElement).toBe(railButton());
+  });
+
+  it("closes Context on Escape from the rail button", () => {
+    renderWithRail(990);
+    fireEvent.click(railButton());
+    fireEvent.keyDown(railButton(), { key: "Escape" });
+    expect(screen.queryByRole("region", { name: "Context" })).toBeNull();
+    expect(document.activeElement).toBe(railButton());
+  });
+
+  it("closes Context when focus leaves the rail and the panel", () => {
+    renderWithRail(990);
+    fireEvent.click(railButton());
+    const outside = screen.getByRole("button", { name: "Under the panel" });
+    fireEvent.focusOut(railButton(), { relatedTarget: outside });
+    expect(screen.queryByRole("region", { name: "Context" })).toBeNull();
+  });
+
+  it("keeps Context open when focus moves from the rail into the panel", () => {
+    renderWithRail(990);
+    fireEvent.click(railButton());
+    const context = screen.getByRole("region", { name: "Context" });
+    fireEvent.focusOut(railButton(), { relatedTarget: context });
+    expect(screen.getByRole("region", { name: "Context" })).toBeTruthy();
+  });
+
+  it("closes Context when focus leaves the panel for the view under it", () => {
+    render(
+      <Workspace
+        width={990}
+        storage={memoryStorage().storage}
+        conversation={null}
+        composer={null}
+        messageCount={0}
+        context={<button type="button">In the panel</button>}
+        contextRail={{ sources: 4, notRead: 0 }}
+        proposal={<button type="button">Under the panel</button>}
+      />,
+    );
+    fireEvent.click(railButton());
+    const inside = screen.getByRole("button", { name: "In the panel" });
+    inside.focus();
+    fireEvent.focusOut(inside, { relatedTarget: screen.getByRole("button", { name: "Under the panel" }) });
+    expect(screen.queryByRole("region", { name: "Context" })).toBeNull();
+  });
+
+  it("adds the not-read count to the name of the rail button only", () => {
+    renderWithRail(990, 2, 1);
+    expect(screen.getByRole("button", { name: "Open context panel: 2 sources, 1 not read" })).toBeTruthy();
+    expect(screen.getByText("Context, 2 sources")).toBeTruthy();
+  });
+
+  it("hides the part number of the rail from screen readers", () => {
+    const { container } = renderWithRail(990);
+    expect(container.querySelector(".context-rail .part-number")!.getAttribute("aria-hidden")).toBe("true");
   });
 
   it("says 1 source for one source", () => {

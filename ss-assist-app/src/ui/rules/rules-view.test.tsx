@@ -511,7 +511,7 @@ describe("the rules view at a narrow width", () => {
     expect(screen.queryByRole("button", { name: /^Open context panel/ })).toBeNull();
     await openRules();
     expect(screen.queryByRole("region", { name: "Context" })).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Open context panel: 2 sources" }));
+    fireEvent.click(screen.getByRole("button", { name: "Open context panel: 2 sources, 1 not read" }));
     expect(contextPanel().getByText(RULES_PATH)).toBeTruthy();
     expect(contextPanel().getByText("Insurers on the scheme")).toBeTruthy();
 

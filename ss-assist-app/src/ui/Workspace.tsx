@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type FocusEvent, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 import { Divider } from "./Divider";
 import { PanelIcon } from "./icons";
 
@@ -36,8 +36,9 @@ export type WorkspaceProps = {
   lastReply?: string;
   messageCount: number;
   context: ReactNode;
-  // The rules view gives its source count. Below 1000 Context then shows as a rail, and one press opens it over the view.
-  contextRail?: { sources: number };
+  // The rules view gives its source count and its not-read count.
+  // Below 1000 Context then shows as a rail, and one press opens it over the view.
+  contextRail?: { sources: number; notRead: number };
   proposal: ReactNode;
   // Tests give a width. The page measures the workspace element.
   width?: number;
@@ -119,15 +120,40 @@ function useWidth(given: number | undefined) {
 }
 
 // The Context rail, artboard R09a: the part number, a button that opens Context over the view, and the source count.
-function ContextRail({ id, sources, open, onToggle }: { id: string; sources: number; open: boolean; onToggle: () => void }) {
+// The not-read count is in the name of the button only. The visible label shows the source count.
+function ContextRail({
+  id,
+  sources,
+  notRead,
+  open,
+  area,
+  button,
+  onToggle,
+  onKeyDown,
+  onBlur,
+}: {
+  id: string;
+  sources: number;
+  notRead: number;
+  open: boolean;
+  area: RefObject<HTMLDivElement>;
+  button: RefObject<HTMLButtonElement>;
+  onToggle: () => void;
+  onKeyDown: (event: KeyboardEvent) => void;
+  onBlur: (event: FocusEvent) => void;
+}) {
   const count = plural(sources, "source");
+  const name = notRead > 0 ? `Open context panel: ${count}, ${notRead} not read` : `Open context panel: ${count}`;
   return (
-    <div className="context-rail">
-      <span className="part-number">1</span>
+    <div ref={area} className="context-rail" onKeyDown={onKeyDown} onBlur={onBlur}>
+      <span className="part-number" aria-hidden="true">
+        1
+      </span>
       <button
+        ref={button}
         type="button"
         className="context-rail__button"
-        aria-label={`Open context panel: ${count}`}
+        aria-label={name}
         aria-expanded={open}
         aria-controls={id}
         onClick={onToggle}
@@ -147,6 +173,8 @@ export function Workspace(props: WorkspaceProps) {
   const [sizes, setSizes] = useState<Sizes>(() => readSizes(storage));
   const [dockOpen, setDockOpen] = useState(false);
   const [railOpen, setRailOpen] = useState(false);
+  const railButton = useRef<HTMLButtonElement>(null);
+  const railArea = useRef<HTMLDivElement>(null);
   const conversationId = useId();
   const contextId = useId();
 
@@ -160,6 +188,24 @@ export function Workspace(props: WorkspaceProps) {
   useEffect(() => {
     if (!railed) setRailOpen(false);
   }, [railed]);
+
+  // The open panel covers part of the view, so it must not keep focus away from it.
+  // Escape closes it and moves focus to the rail button, as in the find panel.
+  function closeRailOnEscape(event: KeyboardEvent) {
+    if (event.key !== "Escape" || !railOpen) return;
+    event.preventDefault();
+    setRailOpen(false);
+    railButton.current?.focus();
+  }
+
+  // Focus that moves out of both the rail and the panel closes the panel. Focus that goes nowhere, such as
+  // a press on text, has no related target and keeps the panel open.
+  function closeRailOnFocusOut(event: FocusEvent) {
+    const next = event.relatedTarget;
+    if (!(next instanceof Node)) return;
+    if (railArea.current?.contains(next) || document.getElementById(contextId)?.contains(next)) return;
+    setRailOpen(false);
+  }
 
   // Fit the kept sizes into the width now. The kept sizes change only when the person moves a divider.
   const conversationWidth = docked
@@ -186,7 +232,14 @@ export function Workspace(props: WorkspaceProps) {
   const contextClass = railed ? "panel panel--context-over" : stacked ? "panel panel--context-stacked" : "panel panel--context";
   const contextStyle = railed ? { width: clamp(sizes.context, MIN_SIZES.context, width - RAIL_WIDTH) } : stacked ? undefined : { width: contextWidth };
   const contextPanel = (
-    <section id={contextId} aria-label="Context" className={contextClass} style={contextStyle}>
+    <section
+      id={contextId}
+      aria-label="Context"
+      className={contextClass}
+      style={contextStyle}
+      onKeyDown={railed ? closeRailOnEscape : undefined}
+      onBlur={railed ? closeRailOnFocusOut : undefined}
+    >
       <div className="panel__header">
         <span className="part-number">1</span>
         <h2 className="panel__title">Context</h2>
@@ -219,7 +272,17 @@ export function Workspace(props: WorkspaceProps) {
           </>
         )}
         {railed && props.contextRail && (
-          <ContextRail id={contextId} sources={props.contextRail.sources} open={railOpen} onToggle={() => setRailOpen((open) => !open)} />
+          <ContextRail
+            id={contextId}
+            sources={props.contextRail.sources}
+            notRead={props.contextRail.notRead}
+            open={railOpen}
+            area={railArea}
+            button={railButton}
+            onToggle={() => setRailOpen((open) => !open)}
+            onKeyDown={closeRailOnEscape}
+            onBlur={closeRailOnFocusOut}
+          />
         )}
         {railed && railOpen && contextPanel}
         {!railed && !stacked && (

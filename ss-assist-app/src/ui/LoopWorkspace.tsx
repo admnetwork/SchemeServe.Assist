@@ -91,7 +91,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onProposalCount,
   let context = <NothingRead />;
   let proposal = <EmptyProposal onRules={findForRules} />;
   // Only the rules view gives a rail. Below 1000 its Context then collapses to the rail first.
-  let contextRail: { sources: number } | undefined;
+  let contextRail: { sources: number; notRead: number } | undefined;
   if (view.kind === "running") {
     proposal = <LoopProgress stage={view.stage} title={view.title} />;
   } else if (view.kind === "failed") {
@@ -101,7 +101,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onProposalCount,
     // The rules view takes the proposal column when no proposal is selected. Context lists its sources only.
     context = <ContextPart context={{ sources: rules.data.sources, notRead: rules.data.notRead }} />;
     proposal = <RulesColumn data={rules.data} />;
-    contextRail = { sources: rules.data.sources.length };
+    contextRail = { sources: rules.data.sources.length, notRead: rules.data.notRead.length };
   } else if (shown) {
     // The key gives each proposal its own open state, so a page open on one proposal is not open on the next.
     context = (
