@@ -76,7 +76,8 @@ describe("listSchemeInsurers", () => {
     expect(result.data).toHaveLength(230);
     expect(result.data[0]).toEqual({ insurerId: 1, name: "Synthetic insurer 1" });
     expect(result.data[229]).toEqual({ insurerId: 230, name: "Synthetic insurer 230" });
-    expect(fake.calls.map((call) => skipOf(call.url))).toEqual([0, 100, 200]);
+    // The last call reads the first page again, to check that the list did not change during the read.
+    expect(fake.calls.map((call) => skipOf(call.url))).toEqual([0, 100, 200, 0]);
     for (const call of fake.calls) {
       const url = new URL(call.url);
       // "insurers" is the root route of the service (RoutePrefixes.cs:48), so the path ends with a slash.
@@ -89,11 +90,6 @@ describe("listSchemeInsurers", () => {
       expect(url.searchParams.get("SortDirection")).toBe("ASC");
       expect(call.init.method).toBe("GET");
     }
-  });
-
-  it("uses the largest page that Core gives", () => {
-    // PageOptions.cs:25.
-    expect(INSURER_PAGE_SIZE).toBe(100);
   });
 
   it("reads one page when the scheme has no insurers", async () => {
@@ -170,5 +166,28 @@ describe("listSchemeInsurers", () => {
   it("gives the failure of a first page that Core refuses", async () => {
     const { api } = client(() => json(403, {}));
     expect(await listSchemeInsurers(api, SCHEME_ID)).toEqual({ ok: false, kind: "http", status: 403 });
+  });
+
+  it("gives incomplete when the first page holds other insurers at the end of the read", async () => {
+    let firstReads = 0;
+    const { api, fake } = client((url) => {
+      const skip = skipOf(url);
+      if (skip === 100) return json(200, page(100, items(101, 50), 150));
+      firstReads += 1;
+      // An insurer left the first page and another came in, so the total stays the same.
+      return json(200, page(0, firstReads === 1 ? items(1, 100) : [...items(2, 99), item(500)], 150));
+    });
+    expect(await listSchemeInsurers(api, SCHEME_ID)).toEqual({ ok: false, kind: "incomplete", status: 200 });
+    expect(fake.calls.map((call) => skipOf(call.url))).toEqual([0, 100, 0]);
+  });
+
+  it("stops before the next page when the caller is no longer current", async () => {
+    let current = true;
+    const { api, fake } = client(() => {
+      current = false;
+      return json(200, page(0, items(1, 100), 150));
+    });
+    expect(await listSchemeInsurers(api, SCHEME_ID, () => current)).toEqual({ ok: false, kind: "stopped" });
+    expect(fake.calls).toHaveLength(1);
   });
 });
