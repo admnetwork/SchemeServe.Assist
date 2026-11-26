@@ -283,8 +283,8 @@ T4, T6, and T9 can run in parallel after T3. T10 depends only on Task 4 for word
 **Description:** Show a question from the run with the existing question card, as in `R05`. One answer applies to the whole test, and "Change answer" runs the test again. Add the include controls of `R07`: the switched-off rules at the status, and one rule that the person chooses. An included rule is marked "Included by you" in the trace.
 
 **Acceptance criteria:**
-- [ ] An `Agent` condition stops the run with a question. With the answer, the run completes. A test proves both.
-- [ ] One switched-off rule, included, runs at its own run position. A test proves it.
+- [x] An `Agent` condition stops the run with a question. With the answer, the run completes. A test proves both.
+- [x] One switched-off rule, included, runs at its own run position. A test proves it.
 
 **Verification:** `pnpm test`, `pnpm build`.
 **Dependencies:** Task 15.

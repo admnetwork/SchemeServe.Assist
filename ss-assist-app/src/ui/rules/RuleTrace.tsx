@@ -17,7 +17,7 @@ import { WordsText } from "./WordsText";
 export const TRACE_ROWS = 8;
 
 type OutcomeKind = RuleOutcome["kind"];
-type Filter = "all" | OutcomeKind;
+type Filter = "all" | OutcomeKind | "included";
 
 const OUTCOME_TEXT: Readonly<Record<OutcomeKind, string>> = {
   fired: "Fired",
@@ -203,7 +203,35 @@ function actionTypes(entry: TraceEntry): string[] {
   return [...new Set(entry.rule.actions.map((action) => action.actionTypeName ?? `Type ${action.actionTypeId}`))];
 }
 
-function TraceRow({ entry, names, readers }: { entry: TraceEntry; names: QuestionTexts; readers: readonly number[] }) {
+// For a rule that the person included, artboard R07: the rule is off on the scheme, and where it runs in the test.
+function Included({ entry, before, after }: { entry: TraceEntry; before: TraceEntry | undefined; after: TraceEntry | undefined }) {
+  const where = [before, after].filter((item): item is TraceEntry => item !== undefined).map((item) => `rule ${item.rule.ruleId}`);
+  let text = `Runs at position ${entry.position} by its priority ${entry.rule.priority}`;
+  if (where.length === 2) text += `, between ${where[0]} and ${where[1]}`;
+  else if (before) text += `, after ${where[0]}`;
+  else if (after) text += `, before ${where[0]}`;
+  return (
+    <div className="trace-row__included">
+      <span>Included by you. This rule is switched off on the scheme.</span>
+      <span>{text}.</span>
+    </div>
+  );
+}
+
+function TraceRow({
+  entry,
+  names,
+  readers,
+  before,
+  after,
+}: {
+  entry: TraceEntry;
+  names: QuestionTexts;
+  readers: readonly number[];
+  // The rules just before and after this rule in the run.
+  before: TraceEntry | undefined;
+  after: TraceEntry | undefined;
+}) {
   const { openRule } = useRuleMarks();
   const { rule, outcome } = entry;
   const summary = ruleSummary(rule, names);
@@ -225,6 +253,7 @@ function TraceRow({ entry, names, readers }: { entry: TraceEntry; names: Questio
           {entry.includedByYou && <span className="rule-chip">Included by you</span>}
           <span className={`trace-outcome trace-outcome--${OUTCOME_CLASS[outcome.kind]}`}>{OUTCOME_TEXT[outcome.kind]}</span>
         </div>
+        {entry.includedByYou && <Included entry={entry} before={before} after={after} />}
         <Why entry={entry} names={names} />
         <Reads entry={entry} />
         {outcome.kind === "fired" && <LaterReaders readers={readers} />}
@@ -286,7 +315,10 @@ export function RuleTrace({ result, names }: { result: RuleTestResult; names: Qu
     { id: "not evaluated", label: `Not evaluated, ${count(trace, "not evaluated")}` },
   ];
   if (count(trace, "question") > 0) filters.push({ id: "question", label: `Needs an answer, ${count(trace, "question")}` });
-  const matches = filter === "all" ? trace : trace.filter((entry) => entry.outcome.kind === filter);
+  const included = trace.filter((entry) => entry.includedByYou).length;
+  if (included > 0) filters.push({ id: "included", label: `Included by you, ${included}` });
+  const matches =
+    filter === "all" ? trace : trace.filter((entry) => (filter === "included" ? entry.includedByYou : entry.outcome.kind === filter));
   const shown = filter === "all" && !all ? matches.slice(0, TRACE_ROWS) : matches;
   const rest = matches.slice(shown.length);
   return (
@@ -316,9 +348,19 @@ export function RuleTrace({ result, names }: { result: RuleTestResult; names: Qu
         <p className="rule-test__note">No rule of the trace has this outcome.</p>
       ) : (
         <ul className="trace-list">
-          {shown.map((entry) => (
-            <TraceRow key={entry.rule.ruleId} entry={entry} names={names} readers={readers.get(entry.rule.ruleId) ?? []} />
-          ))}
+          {shown.map((entry) => {
+            const index = trace.indexOf(entry);
+            return (
+              <TraceRow
+                key={entry.rule.ruleId}
+                entry={entry}
+                names={names}
+                readers={readers.get(entry.rule.ruleId) ?? []}
+                before={trace[index - 1]}
+                after={trace[index + 1]}
+              />
+            );
+          })}
         </ul>
       )}
       {rest.length > 0 && (

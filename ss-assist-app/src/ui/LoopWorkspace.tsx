@@ -13,7 +13,7 @@ import { RuleTest } from "./rules/RuleTest";
 import { RulesColumn } from "./rules/RulesColumn";
 import { useRules } from "./rules/useRules";
 import { testReply } from "./rules/test-text";
-import { useRuleTest } from "./rules/useRuleTest";
+import { useRuleTest, type TestChoices } from "./rules/useRuleTest";
 import { EmptyProposal } from "./StartingPoints";
 import { SubjectBar } from "./SubjectBar";
 import { SAVE_TEXT } from "./save-step";
@@ -152,8 +152,9 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onProposalCount,
     context = <ContextPart context={{ sources, notRead }} />;
     const data = rules.data;
     // Act: code runs the test in the browser. The conversation gets one line made by code, with counts only.
-    const runTest = () => {
-      const result = ruleTest.run(data);
+    // An answer to a question or Change answer gives a change of the choices, and the test runs again at once.
+    const runTest = (change?: Partial<TestChoices>) => {
+      const result = ruleTest.run(data, change);
       if (result) loop.say("assist", testReply(result));
     };
     const test = (

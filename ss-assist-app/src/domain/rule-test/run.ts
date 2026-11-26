@@ -98,6 +98,9 @@ export type RuleTestResult = {
   questions: string[];
   // The rule that stopped the run with a question, or null.
   stoppedAt: number | null;
+  // The switched-off rules that the person included and that apply to the test, in run order. It also holds the
+  // rules after a stop with a question.
+  includedRuleIds: number[];
   // The rules that the person included and that do not run in this test, with the reason.
   notApplied: { ruleId: number; reason: string }[];
   // The reason that Assist did not run the test, or null. Reading TEST_NEEDS_INSURER.
@@ -221,7 +224,7 @@ export function runRuleTest(rules: readonly Rule[], read: CaseRead, inputs: Rule
       (isAnyRecordType(rule) || recordType === null || rule.caseRecordType === recordType),
   );
   if (inputs.insurerId === null && namedInsurerCanRun) {
-    return { trace: [], combined: [], coverage: { ...EMPTY_COVERAGE }, questions: [], stoppedAt: null, notApplied: [], refused: NO_INSURER_REASON };
+    return { trace: [], combined: [], coverage: { ...EMPTY_COVERAGE }, questions: [], stoppedAt: null, includedRuleIds: [], notApplied: [], refused: NO_INSURER_REASON };
   }
   const notApplied = [...chosen].flatMap((ruleId) => {
     const reason = notAppliedReason(ruleId, rules, recordType, inputs);
@@ -231,6 +234,7 @@ export function runRuleTest(rules: readonly Rule[], read: CaseRead, inputs: Rule
   const ordered = rulesInRunOrder(rules, inputs.status, {
     runs: (rule) => (rule.enabled || included(rule)) && scopeOf(rule, recordType, inputs) !== "does not apply",
   }).filter((item) => item.position !== null);
+  const includedRuleIds = ordered.filter((item) => included(item.rule)).map((item) => item.rule.ruleId);
 
   // The names that the conditions of the current rule read. The facts tell the observer each name.
   let reads = { answers: new Set<string>(), endorsements: new Set<string>(), matrix: new Map<string, [string, MatrixField]>() };
@@ -318,5 +322,5 @@ export function runRuleTest(rules: readonly Rule[], read: CaseRead, inputs: Rule
 
   markReplaced(combined, open);
   markEmails(combined, read.record.referred, referRules, mayReferRules);
-  return { trace, combined, coverage, questions, stoppedAt, notApplied, refused: null };
+  return { trace, combined, coverage, questions, stoppedAt, includedRuleIds, notApplied, refused: null };
 }
