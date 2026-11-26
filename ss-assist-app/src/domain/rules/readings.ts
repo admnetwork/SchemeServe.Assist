@@ -190,7 +190,7 @@ export const INSURER_ADD: Reading = {
   id: "insurer-add",
   topic: "Add an insurer",
   reading:
-    "A new insurer needs each switched-on rule of the old insurer that has no equal switched-on rule under the new insurer (reading RULE_MATCH). Assist lists each such rule by status.",
+    "A new insurer needs each switched-on rule of the old insurer that has no equal switched-on rule under the new insurer or under any insurer (reading RULE_MATCH). A rule under any insurer (insurerId 0) already applies to the new insurer (reading ANY_INSURER). Assist lists each such rule by status.",
   basis: "assumption",
   source:
     'docs/specs/doing/slice-3-rules-view.md, user story 17 and the insurer-change.ts entry in "Module structure". No source says that a new insurer needs every rule of the old insurer.',

@@ -9,7 +9,8 @@ export type SearchRequest = { kind: "search"; text: string };
 // Each field is optional, and at least one is present. A selector set to null clears that filter.
 export type FilterRequest = {
   kind: "filter";
-  text?: string;
+  // A blank text or null clears the search.
+  text?: string | null;
   insurer?: number | null;
   recordType?: string | null;
   status?: string | null;
@@ -32,6 +33,9 @@ export type TestRequest = {
   includeRuleId?: number;
 };
 export type NotUnderstoodRequest = { kind: "not-understood"; reason: string };
+
+// The longest reason that parseViewRequest accepts. The UI shows the reason as the model's text.
+export const NOT_UNDERSTOOD_REASON_MAX = 300;
 
 export type ViewRequest =
   | SearchRequest
@@ -79,19 +83,26 @@ class Reader {
     return this.fields[key] !== undefined;
   }
 
-  // A text that is not blank.
-  text(key: string): string {
+  // A text that is not blank, with no more than max characters.
+  text(key: string, max = Infinity): string {
     const value = this.fields[key];
-    if (typeof value === "string" && value.trim() !== "") return value;
-    this.issue(key, "expected a text that is not blank");
+    if (typeof value === "string" && value.trim() !== "" && value.length <= max) return value;
+    this.issue(key, max === Infinity ? "expected a text that is not blank" : `expected a text that is not blank, with no more than ${max} characters`);
     return "";
   }
 
-  // An id: an integer from 0.
-  id(key: string): number {
+  // The search text of a filter: "" or null clears the search. A text with only spaces is refused.
+  searchText(key: string): string | null {
     const value = this.fields[key];
-    if (typeof value === "number" && Number.isInteger(value) && value >= 0) return value;
-    this.issue(key, "expected an integer from 0");
+    if (value === null || value === "") return value;
+    return this.text(key);
+  }
+
+  // An id: a safe integer from min.
+  id(key: string, min = 0): number {
+    const value = this.fields[key];
+    if (typeof value === "number" && Number.isSafeInteger(value) && value >= min) return value;
+    this.issue(key, `expected an integer from ${min}`);
     return 0;
   }
 
@@ -124,7 +135,7 @@ function readFilter(r: Reader, fields: Fields): FilterRequest {
   r.only(FILTER_KEYS);
   const request: FilterRequest = { kind: "filter" };
   if (!FILTER_KEYS.some((key) => r.has(key))) r.issue("", "expected at least one filter field");
-  if (r.has("text")) request.text = r.text("text");
+  if (r.has("text")) request.text = r.searchText("text");
   if (r.has("insurer")) request.insurer = fields.insurer === null ? null : r.id("insurer");
   if (r.has("recordType")) request.recordType = fields.recordType === null ? null : r.text("recordType");
   if (r.has("status")) request.status = fields.status === null ? null : r.text("status");
@@ -135,7 +146,7 @@ function readFilter(r: Reader, fields: Fields): FilterRequest {
 
 function readTest(r: Reader): TestRequest {
   r.only(TEST_KEYS);
-  const request: TestRequest = { kind: "test", caseRecordId: r.id("caseRecordId") };
+  const request: TestRequest = { kind: "test", caseRecordId: r.id("caseRecordId", 1) };
   if (r.has("status")) request.status = r.text("status");
   if (r.has("insurer")) request.insurer = r.id("insurer");
   if (r.has("includeOff")) request.includeOff = r.boolean("includeOff");
@@ -175,7 +186,7 @@ function read(r: Reader, fields: Fields, kind: ViewRequest["kind"]): ViewRequest
       return readTest(r);
     case "not-understood":
       r.only(["reason"]);
-      return { kind, reason: r.text("reason") };
+      return { kind, reason: r.text("reason", NOT_UNDERSTOOD_REASON_MAX) };
   }
 }
 
@@ -271,7 +282,7 @@ export function checkViewRequest(request: ViewRequest, context: ViewRequestConte
 export function applyFilter(state: RulesViewState, request: FilterRequest): RulesViewState {
   return {
     ...state,
-    text: request.text ?? state.text,
+    text: request.text === undefined ? state.text : (request.text ?? ""),
     insurer: request.insurer !== undefined ? request.insurer : state.insurer,
     recordType: request.recordType !== undefined ? request.recordType : state.recordType,
     status: request.status !== undefined ? request.status : state.status,

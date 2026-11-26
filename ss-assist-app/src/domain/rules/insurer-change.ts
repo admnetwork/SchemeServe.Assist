@@ -1,7 +1,7 @@
 // The read-only list for an insurer change: a run-off of an insurer, or a new insurer that takes the rules of an
 // old insurer. Code makes each line and its reason from a fixed template. Assist writes nothing.
 // See READINGS: INSURER_RUN_OFF, INSURER_ADD, RULE_MATCH, and COMPARE_READS_ON_RULES in readings.ts.
-import { ruleKey, switchedOnRulesOf } from "./compare";
+import { ruleKey, switchedOffCount, switchedOnRulesOf } from "./compare";
 import { compareStatus } from "./status-groups";
 import type { Rule } from "./types";
 
@@ -19,11 +19,6 @@ export type InsurerChangeLine = {
 // The name of the insurer when Assist read it, otherwise "insurer <id>".
 function insurerWords(id: number, names: ReadonlyMap<number, string>): string {
   return names.get(id) ?? `insurer ${id}`;
-}
-
-// The words at the start of a sentence.
-function sentenceStart(words: string): string {
-  return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
 function placeWords(rule: Rule, names: ReadonlyMap<number, string>): string {
@@ -46,19 +41,32 @@ function line(rule: Rule, reason: string): InsurerChangeLine {
   return { ruleId: rule.ruleId, status: rule.caseRecordStatus, recordType: rule.caseRecordType, rule, reason };
 }
 
+export type InsurerChangeList = {
+  lines: InsurerChangeLine[];
+  // The number of switched-off rules under from that the list leaves out (reading COMPARE_READS_ON_RULES).
+  switchedOffLeftOut: number;
+};
+
 // run-off: each switched-on rule under from. add: each switched-on rule under from with no equal switched-on rule
-// under to. Each line has a reason.
-export function insurerChange(rules: readonly Rule[], change: InsurerChange, names: ReadonlyMap<number, string>): InsurerChangeLine[] {
+// under to or under any insurer (reading INSURER_ADD). Each line has a reason. A sentence never starts with an
+// insurer name, so the words keep the case of the record value.
+export function insurerChange(rules: readonly Rule[], change: InsurerChange, names: ReadonlyMap<number, string>): InsurerChangeList {
   const fromRules = switchedOnRulesOf(rules, change.from).sort(byStatus);
+  const switchedOffLeftOut = switchedOffCount(rules, change.from);
   const from = insurerWords(change.from, names);
   if (change.mode === "run-off") {
-    return fromRules.map((rule) => line(rule, `${placeWords(rule, names)} A run-off of ${from} touches each switched-on rule under it.`));
+    const lines = fromRules.map((rule) => line(rule, `${placeWords(rule, names)} A run-off of ${from} touches each switched-on rule under it.`));
+    return { lines, switchedOffLeftOut };
   }
-  const toKeys = new Set(switchedOnRulesOf(rules, change.to).map(ruleKey));
+  const coveredKeys = new Set([...switchedOnRulesOf(rules, change.to), ...switchedOnRulesOf(rules, 0)].map(ruleKey));
   const to = insurerWords(change.to, names);
-  return fromRules
-    .filter((rule) => !toKeys.has(ruleKey(rule)))
+  const lines = fromRules
+    .filter((rule) => !coveredKeys.has(ruleKey(rule)))
     .map((rule) =>
-      line(rule, `${placeWords(rule, names)} ${sentenceStart(to)} has no switched-on rule with the same status, record type, conditions, and actions.`),
+      line(
+        rule,
+        `${placeWords(rule, names)} No switched-on rule under ${to} or under any insurer has the same status, record type, conditions, and actions.`,
+      ),
     );
+  return { lines, switchedOffLeftOut };
 }

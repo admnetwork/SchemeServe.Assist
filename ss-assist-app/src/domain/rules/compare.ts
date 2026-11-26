@@ -56,7 +56,22 @@ export function switchedOnRulesOf(rules: readonly Rule[], insurerId: number): Ru
   return rules.filter((rule) => rule.enabled && rule.insurerId === insurerId);
 }
 
+// The number of switched-off rules under one insurer id. A comparison leaves them out, and the view shows the count.
+export function switchedOffCount(rules: readonly Rule[], insurerId: number): number {
+  return rules.filter((rule) => !rule.enabled && rule.insurerId === insurerId).length;
+}
+
+export type InsurerComparison = RuleSetComparison & {
+  // The number of switched-off rules under each insurer that the comparison leaves out.
+  leftSwitchedOff: number;
+  rightSwitchedOff: number;
+};
+
 // The switched-on rules of one insurer with no equal switched-on rule under the other insurer.
-export function compareInsurers(rules: readonly Rule[], left: number, right: number): RuleSetComparison {
-  return compareRuleSets(switchedOnRulesOf(rules, left), switchedOnRulesOf(rules, right));
+export function compareInsurers(rules: readonly Rule[], left: number, right: number): InsurerComparison {
+  return {
+    ...compareRuleSets(switchedOnRulesOf(rules, left), switchedOnRulesOf(rules, right)),
+    leftSwitchedOff: switchedOffCount(rules, left),
+    rightSwitchedOff: switchedOffCount(rules, right),
+  };
 }

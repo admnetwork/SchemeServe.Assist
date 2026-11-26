@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_RULES_VIEW_STATE } from "./filter";
-import { applyFilter, checkViewRequest, parseViewRequest, VIEW_REQUEST_KINDS, type ViewRequest, type ViewRequestContext } from "./view-request";
+import { applyFilter, checkViewRequest, NOT_UNDERSTOOD_REASON_MAX, parseViewRequest, VIEW_REQUEST_KINDS, type ViewRequest, type ViewRequestContext } from "./view-request";
 
 // A synthetic curated context. No value comes from inputs/.
 const context: ViewRequestContext = {
@@ -76,6 +76,25 @@ describe("parseViewRequest", () => {
   it("parses a filter with one field, and a filter that clears a selector with null", () => {
     expect(parseViewRequest({ kind: "filter", show: "off" })).toEqual({ ok: true, request: { kind: "filter", show: "off" } });
     expect(parseViewRequest({ kind: "filter", insurer: null })).toEqual({ ok: true, request: { kind: "filter", insurer: null } });
+  });
+
+  it("parses a filter that clears the search with an empty text or null, and refuses a text of spaces only", () => {
+    expect(parseViewRequest({ kind: "filter", text: "" })).toEqual({ ok: true, request: { kind: "filter", text: "" } });
+    expect(parseViewRequest({ kind: "filter", text: null })).toEqual({ ok: true, request: { kind: "filter", text: null } });
+    expect(parseViewRequest({ kind: "filter", text: "   " }).ok).toBe(false);
+  });
+
+  it("refuses an id that is not a safe integer, and a case record id of 0", () => {
+    expect(parseViewRequest({ kind: "open-rule", ruleId: 2 ** 53 }).ok).toBe(false);
+    expect(parseViewRequest({ kind: "open-rule", ruleId: -1 }).ok).toBe(false);
+    expect(parseViewRequest({ kind: "test", caseRecordId: 0 }).ok).toBe(false);
+    expect(parseViewRequest({ kind: "test", caseRecordId: 1 }).ok).toBe(true);
+  });
+
+  it("accepts a not-understood reason of 300 characters and refuses a longer one", () => {
+    expect(parseViewRequest({ kind: "not-understood", reason: "a".repeat(NOT_UNDERSTOOD_REASON_MAX) }).ok).toBe(true);
+    expect(parseViewRequest({ kind: "not-understood", reason: "a".repeat(NOT_UNDERSTOOD_REASON_MAX + 1) }).ok).toBe(false);
+    expect(NOT_UNDERSTOOD_REASON_MAX).toBe(300);
   });
 
   it("refuses a filter with no field to set", () => {
@@ -160,6 +179,12 @@ describe("applyFilter", () => {
     const start = { ...DEFAULT_RULES_VIEW_STATE, text: "old", showRaw: true, status: "Pending" };
     const request = parsed({ kind: "filter", insurer: 41, show: "both", groupBy: "insurer" });
     expect(applyFilter(start, request)).toEqual({ ...start, insurer: 41, show: "both", groupBy: "insurer" });
+  });
+
+  it("clears the search with null or an empty text", () => {
+    const start = { ...DEFAULT_RULES_VIEW_STATE, text: "old" };
+    expect(applyFilter(start, parsed({ kind: "filter", text: null })).text).toBe("");
+    expect(applyFilter(start, parsed({ kind: "filter", text: "" })).text).toBe("");
   });
 
   it("clears a selector with null", () => {

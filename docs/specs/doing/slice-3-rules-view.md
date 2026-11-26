@@ -123,6 +123,7 @@ Phase 3. GLM 5.3 maps a typed request to one `ViewRequest`. Code validates it, t
 - The match of two rules is code: same status, same record type, the same conditions by type, operator, test value, and parameters, and the same actions. Insurer and rule id are left out of the match.
 - A new evaluation set, E5, measures this task before the UI calls the model. See [Model Analysis](model-analysis.md).
 - The reply in the conversation comes from a fixed template for each kind, filled by code. Example: "I searched the rules for `MP_BuildingSI`. 9 rules match."
+- `not-understood` is the one exception to the fixed-template rule. The reply shows the model's reason inside a fixed template that marks the reason as the model's text. `parseViewRequest` refuses a reason of more than 300 characters.
 
 ## Facts from Core
 

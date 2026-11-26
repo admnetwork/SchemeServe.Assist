@@ -97,5 +97,6 @@ describe("READINGS", () => {
     expect(COMPARE_READS_ON_RULES.basis).toBe("assumption");
     expect(INSURER_RUN_OFF.basis).toBe("assumption");
     expect(INSURER_ADD.basis).toBe("assumption");
+    expect(INSURER_ADD.reading).toMatch(/under the new insurer or under any insurer/);
   });
 });

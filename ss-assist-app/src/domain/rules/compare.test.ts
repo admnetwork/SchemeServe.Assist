@@ -136,4 +136,11 @@ describe("compareInsurers", () => {
     expect(result.leftOnly.map((r) => r.ruleId)).toEqual([3]);
     expect(result.rightOnly.map((r) => r.ruleId)).toEqual([]);
   });
+
+  it("counts the switched-off rules under each insurer that the comparison leaves out", () => {
+    const rules = [rule(1, { insurerId: 41, enabled: false }), rule(2, { insurerId: 41, enabled: false }), rule(3, { insurerId: 42 })];
+    const result = compareInsurers(rules, 41, 42);
+    expect(result.leftSwitchedOff).toBe(2);
+    expect(result.rightSwitchedOff).toBe(0);
+  });
 });
