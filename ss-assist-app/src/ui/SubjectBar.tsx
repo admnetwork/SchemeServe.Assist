@@ -16,6 +16,8 @@ export type SubjectBarProps = {
   caseRecordId?: number;
   onOpen?: (choice: SchemeChoice) => void;
   onVersion?: (version: QuestionSetVersion) => void;
+  // Opens the compare of two versions of the question set. Absent when no scheme is open.
+  onCompare?: () => void;
   onSessionEnded?: () => void;
   // Give both to control the find panel from outside, such as from a starting point.
   // Without them, the bar keeps the open state itself.
@@ -24,7 +26,7 @@ export type SubjectBarProps = {
 };
 
 export function SubjectBar(props: SubjectBarProps) {
-  const { session, fetch, subject, subjectFailed, caseRecordId, onOpen, onVersion, onSessionEnded } = props;
+  const { session, fetch, subject, subjectFailed, caseRecordId, onOpen, onVersion, onCompare, onSessionEnded } = props;
   const [ownFinding, setOwnFinding] = useState(false);
   const controlled = props.finding !== undefined && props.onFinding !== undefined;
   const finding = controlled ? props.finding === true : ownFinding;
@@ -45,6 +47,11 @@ export function SubjectBar(props: SubjectBarProps) {
           <SchemeChip subject={subject} failed={subjectFailed} onVersion={(version) => onVersion?.(version)} />
         ) : (
           <span className="subject-bar__empty">No subject yet</span>
+        )}
+        {subject && onCompare && (
+          <button type="button" className="small-button" onClick={onCompare}>
+            Compare versions
+          </button>
         )}
         {caseRecordId !== undefined && (
           <div role="group" aria-label="Open case" className="subject-chip">

@@ -71,7 +71,9 @@ export type LoopView =
   | { kind: "failed"; stage: LoopStage; issue: Issue; sources: Source[] }
   | { kind: "proposal"; id: string }
   // The rules view of the open scheme. It has no proposal. useRules holds the rules.
-  | { kind: "rules" };
+  | { kind: "rules" }
+  // The compare of two versions of the open scheme's question set. It has no proposal. useCompareVersions holds it.
+  | { kind: "compare" };
 
 type Outcome =
   | { kind: "proposal"; proposal: Proposal; sources: Source[]; ready: boolean }
@@ -353,7 +355,14 @@ export function useLoop({ session, fetch, onSessionEnded }: LoopOptions) {
     [say],
   );
 
-  return { messages, draft, setDraft, proposals, view, busy, send, select, begin, stop, add, say, leftOut, setIncluded, showRules };
+  // The compare view takes the proposal column. A loop that runs keeps the panel. A later proposal replaces the view.
+  const showCompare = useCallback(() => {
+    if (!mounted.current || running.current) return;
+    viewToken.current += 1;
+    setView({ kind: "compare" });
+  }, []);
+
+  return { messages, draft, setDraft, proposals, view, busy, send, select, begin, stop, add, say, leftOut, setIncluded, showRules, showCompare };
 }
 
 export type Loop = ReturnType<typeof useLoop>;
