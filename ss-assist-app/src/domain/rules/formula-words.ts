@@ -1,7 +1,8 @@
 // Plain words for a parsed formula, from fixed templates in code. The words come from the tree of
 // formula/parse.ts, never from a case value. See words.ts for the word parts.
-// Reading BARE_QUESTION_REFERENCE: a bare reference gives "the answer to" the question.
-import { parseFormula, type ArithmeticOperator, type CompareOperator, type FormulaNode, type Reference } from "../formula/parse";
+// Reading BARE_QUESTION_REFERENCE: a bare reference gives "the answer to" the question. A bare name that is not
+// a question of the Published set gives no words, because nothing shows that it names a question.
+import { parseFormula, type ArithmeticOperator, type CompareOperator, type FormulaNode, type RecordField, type Reference } from "../formula/parse";
 import type { Rule } from "./types";
 import type { QuestionTexts, WordPart, Words } from "./words";
 
@@ -21,7 +22,7 @@ function list(items: readonly Words[], word: "and" | "or"): Words {
 
 const MATRIX: Readonly<Record<"Cover" | "Result" | "Rate", string>> = { Cover: "the cover of ", Result: "the result of ", Rate: "the rate of " };
 
-const RECORD_FIELDS: Readonly<Record<string, string>> = {
+const RECORD_FIELDS: Readonly<Record<RecordField, string>> = {
   Type: "the record type",
   Status: "the record status",
   InceptionDate: "the record inception date",
@@ -35,15 +36,11 @@ function referenceWords(reference: Reference, names: QuestionTexts): Words {
       return [text("the answer to "), question(reference.name, names)];
     case "matrix":
       return [text(MATRIX[reference.value]), question(reference.name, names)];
-    case "row": {
-      const column = names.get(`${reference.name}_${reference.column}`);
-      const columnPart: WordPart = column ? { kind: "question", text: column } : name(reference.column);
-      return [text("the answer to "), columnPart, text(" in row index "), value(String(reference.row)), text(" of "), question(reference.name, names)];
-    }
-    case "record": {
-      const field = RECORD_FIELDS[reference.field];
-      return field ? [text(field)] : [text("the record field "), name(reference.field)];
-    }
+    // No source says what the row cell holds, so the words name the cell only.
+    case "row":
+      return [text("the row cell "), name(reference.column), text(" in row index "), value(String(reference.row)), text(" of "), question(reference.name, names)];
+    case "record":
+      return [text(RECORD_FIELDS[reference.field])];
     case "now":
       return [text("now")];
     case "risk-group-insurer":
@@ -64,7 +61,7 @@ function isDate(node: FormulaNode): boolean {
     reference.kind === "now" ||
     reference.kind === "policy" ||
     (reference.kind === "answer" && reference.date) ||
-    (reference.kind === "record" && reference.field.endsWith("Date"))
+    (reference.kind === "record" && reference.field === "InceptionDate")
   );
 }
 
@@ -104,10 +101,12 @@ const ARITHMETIC: Readonly<Record<ArithmeticOperator, { word: string; level: num
 
 const inParentheses = (words: Words): Words => [text("("), ...words, text(")")];
 
+const isIf = (node: FormulaNode) => node.kind === "call" && node.name === "IF";
+
 // A test or an IF inside a comparison, arithmetic, or a function gets parentheses.
 function operand(node: FormulaNode, names: QuestionTexts): Words {
   const words = nodeWords(node, names);
-  return isTest(node) || (node.kind === "call" && node.name === "IF") ? inParentheses(words) : words;
+  return isTest(node) || isIf(node) ? inParentheses(words) : words;
 }
 
 // An arithmetic operand gets parentheses when the order of the words would change its meaning.
@@ -167,14 +166,15 @@ function nodeWords(node: FormulaNode, names: QuestionTexts): Words {
       const same = node.op === "OR" ? oneSubjectWords(items, names) : null;
       if (same) return same;
       const word = node.op === "AND" ? " and " : " or ";
-      // An item of the other logic operator gets parentheses.
+      // An item of the other logic operator, and an IF, get parentheses.
       return items.flatMap((item, index) => [
         ...(index === 0 ? [] : [text(word)]),
-        ...(item.kind === "logic" ? inParentheses(nodeWords(item, names)) : nodeWords(item, names)),
+        ...(item.kind === "logic" || isIf(item) ? inParentheses(nodeWords(item, names)) : nodeWords(item, names)),
       ]);
     }
     case "call": {
-      const args = node.args.map((arg) => (node.name === "IF" ? nodeWords(arg, names) : operand(arg, names)));
+      // An IF argument may be a test with no parentheses. A nested IF gets parentheses.
+      const args = node.args.map((arg) => (node.name === "IF" && !isIf(arg) ? nodeWords(arg, names) : operand(arg, names)));
       switch (node.name) {
         case "IF":
           return [text("if "), ...args[0], text(", then "), ...args[1], text(", else "), ...args[2]];
@@ -184,14 +184,36 @@ function nodeWords(node: FormulaNode, names: QuestionTexts): Words {
           return [text("the highest of "), ...list(args, "and")];
         case "FLOOR":
           return [...args[0], text(" rounded down")];
+        default:
+          return unreachable(node.name);
       }
     }
   }
 }
 
+function unreachable(value: never): never {
+  throw new Error(`No words for ${String(value)}`);
+}
+
+// Each node of the tree, the tree first.
+function nodes(node: FormulaNode): FormulaNode[] {
+  switch (node.kind) {
+    case "compare":
+    case "arithmetic":
+    case "logic":
+      return [node, ...nodes(node.left), ...nodes(node.right)];
+    case "call":
+      return [node, ...node.args.flatMap(nodes)];
+    default:
+      return [node];
+  }
+}
+
 // The words of a formula tree, in lower case, so that a summary can join them.
-export function formulaWords(tree: FormulaNode, names: QuestionTexts): Words {
-  return nodeWords(tree, names);
+// Null when a bare reference names no question of the Published set.
+export function formulaWords(tree: FormulaNode, names: QuestionTexts): Words | null {
+  const unknownBare = nodes(tree).some((node) => node.kind === "reference" && node.reference.kind === "bare" && !names.has(node.reference.name));
+  return unknownBare ? null : nodeWords(tree, names);
 }
 
 export type FormulaCount = { read: number; total: number };

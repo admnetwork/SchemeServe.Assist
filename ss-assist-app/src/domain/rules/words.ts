@@ -135,6 +135,7 @@ const formula: Template<RuleCondition> = {
     const parsed = parseFormula(source);
     if (!parsed.ok) return null;
     const words = formulaWords(parsed.tree, names);
+    if (words === null) return null;
     const testValue = (condition.testValue ?? "").trim().toLowerCase();
     if (isTest(parsed.tree) && testValue === "true") {
       if (condition.operator.name === "Equal_To") return words;

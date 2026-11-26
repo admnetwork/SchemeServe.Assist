@@ -212,10 +212,10 @@ export const BARE_QUESTION_REFERENCE: Reading = {
   id: "bare-question-reference",
   topic: "Bare question reference",
   reading:
-    "A formula reference with no suffix of the subset, such as [SynthTrade], gives the answer to that question.",
+    "A formula reference with no suffix of the subset, such as [SynthTrade], gives the answer to that question. A bare name that is not a question of the Published set gives no words.",
   basis: "assumption",
   source:
-    'The grounding corpus says that a bare name usually fails or reads the wrong value. Scheme 71616 on dev has 29 bare references. docs/specs/doing/slice-3-rules-view.md, "The formula subset".',
+    'The grounding corpus says that a bare name usually fails or reads the wrong value. The spec counts 29 bare references on scheme 71616 on dev. The parser reads 28 in the 794 formulas that it reads, after it refuses a known suffix in another case. docs/specs/doing/slice-3-rules-view.md, "The formula subset".',
 };
 
 export const READINGS: readonly Reading[] = [

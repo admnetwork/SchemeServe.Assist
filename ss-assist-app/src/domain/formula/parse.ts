@@ -10,6 +10,10 @@ import { lex, type LexRefusalForm, type Operator, type Token } from "./lexer";
 export type CompareOperator = "=" | "<>" | "<" | ">" | "<=" | ">=";
 export type ArithmeticOperator = "+" | "-" | "*" | "/";
 export type FunctionName = "IF" | "MIN" | "MAX" | "FLOOR";
+export type RecordField = "Type" | "Status" | "InceptionDate";
+
+// The Record fields of the subset table. Each other field is refused.
+const RECORD_FIELDS: ReadonlySet<string> = new Set<RecordField>(["Type", "Status", "InceptionDate"]);
 
 // The references of the subset table.
 export type Reference =
@@ -21,8 +25,8 @@ export type Reference =
   | { kind: "row"; name: string; row: number; column: string }
   // [Name] with no suffix of the subset. The corpus says a bare name usually fails or reads the wrong value.
   | { kind: "bare"; name: string }
-  // [Record.Field]: the test inputs and the case record.
-  | { kind: "record"; field: string }
+  // [Record.Type], [Record.Status], [Record.InceptionDate]: the test inputs and the case record.
+  | { kind: "record"; field: RecordField }
   | { kind: "now" }
   // [RiskGroup_N.Insurer.Name]: the name of the test insurer when risk group N is on the case.
   | { kind: "risk-group-insurer"; riskGroup: number }
@@ -47,14 +51,15 @@ export type FormulaNode =
 // The form that a refusal names.
 // - "date": a date that is not a real date in the form year-month-day.
 // - "reference": a reference that is not in the subset.
-// - "suffix": a suffix that the corpus names and the subset does not hold.
+// - "suffix": a suffix that the corpus names and the subset does not hold, or a known suffix in another case.
+// - "record-field": a Record field other than Type, Status, and InceptionDate.
 // - "policy-field": a Policy field other than InceptionDate.
 // - "function": a function or a word that is not in the subset.
 // - "arguments": a function with the wrong number of arguments.
 // - "method": a method or a property that is not in the subset.
 // - "syntax": text that does not parse.
 // - "depth": a formula nested too deep.
-export type RefusalForm = LexRefusalForm | "date" | "reference" | "suffix" | "policy-field" | "function" | "arguments" | "method" | "syntax" | "depth";
+export type RefusalForm = LexRefusalForm | "date" | "reference" | "suffix" | "record-field" | "policy-field" | "function" | "arguments" | "method" | "syntax" | "depth";
 
 // The position is the index of the character in the formula text, from 0.
 export type Refusal = { position: number; form: RefusalForm; message: string };
@@ -64,13 +69,17 @@ export type ParseResult = { ok: true; tree: FormulaNode } | { ok: false; refusal
 // Suffixes from the grounding corpus that the subset does not hold. A name with one of them is refused, not
 // read as a bare question reference.
 const SUFFIXES_NOT_IN_SUBSET = ["_Fee", "_CoverBefore", "_RowCount"] as const;
+// Every suffix that the parser knows. A name that ends with one of them in another case is refused, because
+// no source says whether the platform ignores the case of a suffix.
+const KNOWN_SUFFIXES = ["_DateValue", "_Value", "_Cover", "_Result", "_Rate", ...SUFFIXES_NOT_IN_SUBSET].map((item) => item.toLowerCase());
 
-const ARGUMENTS: Readonly<Record<FunctionName, { min: number; max: number; text: string }>> = {
+// A Map, so that a name of the JavaScript object prototype, such as constructor, is not a function.
+const ARGUMENTS: ReadonlyMap<string, { min: number; max: number; text: string }> = new Map(Object.entries({
   IF: { min: 3, max: 3, text: "three arguments" },
   MIN: { min: 2, max: Infinity, text: "two or more arguments" },
   MAX: { min: 2, max: Infinity, text: "two or more arguments" },
   FLOOR: { min: 1, max: 1, text: "one argument" },
-};
+} satisfies Record<FunctionName, { min: number; max: number; text: string }>));
 
 const COMPARE: readonly Operator[] = ["=", "<>", "<", ">", "<=", ">="];
 
@@ -100,7 +109,10 @@ function isRealDate(text: string): boolean {
 export function readReference(text: string, position: number): Reference {
   if (text === "Now") return { kind: "now" };
   const record = /^Record\.([A-Za-z_][A-Za-z0-9_]*)$/.exec(text);
-  if (record) return { kind: "record", field: record[1] };
+  if (record) {
+    if (!RECORD_FIELDS.has(record[1])) refused(position, "record-field", "Only the Record fields Type, Status, and InceptionDate are in the formula subset.");
+    return { kind: "record", field: record[1] as RecordField };
+  }
   const agent = /^Agent\.([A-Za-z_][A-Za-z0-9_]*)$/.exec(text);
   if (agent) return { kind: "agent", field: agent[1] };
   const riskGroup = /^RiskGroup_(\d+)\.Insurer\.Name$/.exec(text);
@@ -120,6 +132,9 @@ export function readReference(text: string, position: number): Reference {
   }
   if (SUFFIXES_NOT_IN_SUBSET.some((item) => text.endsWith(item))) {
     refused(position, "suffix", "This reference suffix is not in the formula subset.");
+  }
+  if (KNOWN_SUFFIXES.some((item) => text.toLowerCase().endsWith(item))) {
+    refused(position, "suffix", "This reference suffix is not in the case of the formula subset, such as _Value or _Result.");
   }
   return { kind: "bare", name: text };
 }
@@ -264,7 +279,8 @@ class Parser {
 
   private call(token: Extract<Token, { kind: "word" }>): FormulaNode {
     if (token.text === "AND" || token.text === "OR") refused(token.position, "syntax", `${token.text} needs a value before it.`);
-    if (!(token.text in ARGUMENTS) || this.token.kind !== "(") {
+    const rule = ARGUMENTS.get(token.text);
+    if (rule === undefined || this.token.kind !== "(") {
       refused(token.position, "function", `${token.text} is not in the formula subset.`);
     }
     const name = token.text as FunctionName;
@@ -275,7 +291,6 @@ class Parser {
       args.push(this.or());
     }
     this.expect(")", "a closing )");
-    const rule = ARGUMENTS[name];
     if (args.length < rule.min || args.length > rule.max) refused(token.position, "arguments", `${name} needs ${rule.text}.`);
     return { kind: "call", name, args };
   }
