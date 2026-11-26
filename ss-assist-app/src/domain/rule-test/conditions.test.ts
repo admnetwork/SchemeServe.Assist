@@ -369,6 +369,7 @@ describe("evaluateConditionRead: the value that a condition read", () => {
     rows: { SynthStock: [0, 2, 3] },
     answers: {
       SynthTrade: "Bakery",
+      SynthTwice: { kind: "conflict" },
       SynthSI: "750000",
       "SynthStock_Value_Row#0": "100",
       "SynthStock_Value_Row#2": "900",
@@ -416,7 +417,7 @@ describe("evaluateConditionRead: the value that a condition read", () => {
 
   it("gives no value for Always Run or for a condition that is not evaluated", () => {
     expect(read(condition("Always Run", "Equal_To", null))).toEqual({ outcome: TRUE, read: null });
-    expect(read(condition("Get Answer", "Equal_To", "x", { QuestionName: "SynthNone" })).read).toBeNull();
+    expect(read(condition("Get Answer", "Equal_To", "x", { QuestionName: "SynthTwice" })).read).toBeNull();
   });
 
   it("gives the same outcome as evaluateCondition", () => {

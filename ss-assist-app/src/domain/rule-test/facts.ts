@@ -26,10 +26,11 @@ export interface Facts {
   // One cell of a multi-page or table question. name is "<Parent>_<Child>", as the formula parser gives it for
   // [<Parent>_<Child>_Row#N_Value]. Rows start at 0 (QuoteApi/BLL/MultiRowIterator.cs:112).
   rowAnswer(name: string, row: number): Fact<string | null>;
-  // The number of rows that are not deleted, from the answer "<Parent>_RowCount". Missing when the case has no such answer.
+  // The number of rows that are not deleted, from the answer "<Parent>_RowCount". 0 when the case has no such answer
+  // and no other answer of the table. Missing when the case has answers of the table and no count answer.
   rowCount(parent: string): Fact<number>;
-  // The indexes of the rows that are not deleted, for the any-row and every-row readings. Missing when the case has
-  // no "<Parent>_RowCount" answer.
+  // The indexes of the rows that are not deleted, for the any-row and every-row readings. Empty and missing as for
+  // rowCount.
   rowIndexes(parent: string): Fact<number[]>;
   // The value of a question that is not multi-row. A multi-row parent has no value of its own.
   matrixValue(questionName: string, field: MatrixField): Fact<number | null>;
@@ -213,12 +214,26 @@ export function caseFacts(read: CaseRead, inputs: TestInputs, observer: FactObse
     );
   }
 
+  // Core writes "<Parent>_RowCount" only when the request holds row answers of the table
+  // (QuoteApi/BLL/CaseRecordCreationService.cs:1247, :1498-1520). So a missing count with no answer of the table,
+  // and no answer of it that this run set or made unknown, is a table with no rows. Core matches the name with case
+  // ignored (:1243-1244). Reading ROW_COUNT_MISSING.
+  function tableCount(parent: string): Fact<number> {
+    const name = `${parent}_RowCount`;
+    const count = countFact(answer(name), name);
+    if (count.kind !== "missing") return count;
+    const prefix = `${parent}_`.toLowerCase();
+    const ofTable = (key: string) => key.toLowerCase().startsWith(prefix);
+    if ([...answers.keys()].some(ofTable) || [...unknownAnswers.keys()].some(ofTable)) return MISSING;
+    return known(0);
+  }
+
   return {
     answer,
     rowAnswer: (name, row) => answer(rowAnswerName(name, row)),
-    rowCount: (parent) => countFact(answer(`${parent}_RowCount`), `${parent}_RowCount`),
+    rowCount: tableCount,
     rowIndexes(parent) {
-      const count = countFact(answer(`${parent}_RowCount`), `${parent}_RowCount`);
+      const count = tableCount(parent);
       if (count.kind !== "known") return count;
       // The platform walks rows 0 to RowCount + DeletedRowCount - 1, and skips each deleted row
       // (QuoteApi/BLL/MultiRowIterator.cs:83-87, :100-115). A row is deleted when its answer

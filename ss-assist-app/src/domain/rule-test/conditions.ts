@@ -61,13 +61,14 @@ function required(parameters: Parameters, name: string): string | NotEvaluated {
   return parameters.get(name)?.trim() || notEvaluated(`The condition has no ${name}.`);
 }
 
-// A fact that is not known gives "not evaluated". Reading CONDITION_EMPTY_ANSWER.
+// Reading CONDITION_EMPTY_ANSWER: a missing answer and an answer with no value compare as an empty text.
+// Nic decided on 2026-11-26. A conflict, or a fact that Assist did not read, gives "not evaluated".
 function answerText(fact: Fact<string | null>, what: string): string | NotEvaluated {
   switch (fact.kind) {
     case "known":
-      return fact.value === null ? notEvaluated(`The answer ${what} has no value.`) : fact.value;
+      return fact.value ?? "";
     case "missing":
-      return notEvaluated(`The case has no answer to ${what}.`);
+      return "";
     case "conflict":
       return notEvaluated(`The case gives two different values for ${what}. Assist does not choose one.`);
     case "not-read":
@@ -88,12 +89,9 @@ function getAnswer(condition: RuleCondition, facts: Facts, parameters: Parameter
 }
 
 // Reading MULTI_ROW_READINGS: true when any row matches, and true when every row matches.
+// A table with no rows makes the condition false. Nic decided on 2026-11-26.
 function combineRows(outcomes: readonly Comparison[], parent: string): Comparison {
-  if (outcomes.length === 0) {
-    return notEvaluated(
-      `${parent} has no rows. The condition is false when any row must match, and true when every row must match. Assist does not choose one reading of the rows.`,
-    );
-  }
+  if (outcomes.length === 0) return { kind: "false" };
   const open = outcomes.find(isNotEvaluated);
   const any = outcomes.some((item) => item.kind === "true") ? true : open ? undefined : false;
   const every = outcomes.some((item) => item.kind === "false") ? false : open ? undefined : true;
@@ -112,7 +110,7 @@ function rowsOf(facts: Facts, parent: string): number[] | NotEvaluated {
     case "known":
       return rows.value;
     case "missing":
-      return notEvaluated(`The case has no answer ${parent}_RowCount, so Assist does not know the rows of ${parent}.`);
+      return notEvaluated(`The case has answers of ${parent} and no answer ${parent}_RowCount, so Assist does not know the rows of ${parent}.`);
     case "conflict":
       return notEvaluated(`The case gives two different values for a row of ${parent}. Assist does not choose one.`);
     case "not-read":
@@ -171,7 +169,7 @@ function tableRowCount(condition: RuleCondition, facts: Facts, parameters: Param
       return compare(condition.operator, { kind: "number", value: count.value }, testValue(condition));
     case "missing":
       return notEvaluated(
-        `The case has no answer ${name}_RowCount. With no count, the quote API walks rows 0 to 99 by trial when it writes the case (QuoteApi/BLL/MultiRowIterator.cs:89-90). No source says how the rule engine counts the rows, so Assist does not count them.`,
+        `The case has answers of ${name} and no answer ${name}_RowCount. With no count, the quote API walks rows 0 to 99 by trial when it writes the case (QuoteApi/BLL/MultiRowIterator.cs:89-90). No source says how the rule engine counts the rows, so Assist does not count them.`,
       );
     case "conflict":
       return notEvaluated(`The case gives two different values for ${name}_RowCount. Assist does not choose one.`);

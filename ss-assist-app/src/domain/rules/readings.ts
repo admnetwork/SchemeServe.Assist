@@ -407,9 +407,10 @@ export const CONDITION_EMPTY_ANSWER: Reading = {
   id: "condition-empty-answer",
   topic: "A condition on an answer with no value",
   reading:
-    "A condition on an answer that the case does not hold, or on an answer with no value, is not evaluated. Assist does not read it as an empty text or as 0.",
+    "A condition on an answer that the case does not hold, or on an answer with no value, compares the answer as an empty text. This includes a cell of a multi-row question. Assist does not read it as 0. So an ordered operator between it and a test value that reads as a number is not evaluated (reading FORMULA_TWO_READINGS).",
   basis: "assumption",
-  source: "Core can return an answer with a null value (CA/Models/Answer.cs:8-44). No source says how the platform reads it in a condition.",
+  source:
+    "Nic decided on 2026-11-26. Core can return an answer with a null value (CA/Models/Answer.cs:8-44). No source says how the platform reads it in a condition.",
 };
 
 // Assumption. See rule-test/conditions.ts parametersOf.
@@ -450,7 +451,7 @@ export const MULTI_ROW_READINGS: Reading = {
   id: "multi-row-readings",
   topic: "Rows of a multi-row answer",
   reading:
-    "A condition on a column of a multi-row question works out two readings: true when any row matches, and true when every row matches. The rows are the rows that are not deleted. When the two readings differ, the condition is not evaluated. A question with no rows is not evaluated, because the two readings differ.",
+    "A condition on a column of a multi-row question works out two readings: true when any row matches, and true when every row matches. The rows are the rows that are not deleted. When the two readings differ, the condition is not evaluated. A question with no rows makes the condition false, so the rule does not fire. Nic decided this on 2026-11-26.",
   basis: "assumption",
   source:
     'docs/specs/doing/slice-3-rules-view.md, "Two readings, one outcome". The rows: QuoteApi/BLL/MultiRowIterator.cs:83-87, :100-115.',
@@ -461,10 +462,10 @@ export const ROW_COUNT_MISSING: Reading = {
   id: "row-count-missing",
   topic: "Table Row Count",
   reading:
-    "Table Row Count reads the answer <QuestionName>_RowCount, the count of rows that are not deleted. When the case has no such answer, the condition is not evaluated.",
+    "Table Row Count reads the answer <QuestionName>_RowCount, the count of rows that are not deleted. A multi-row condition reads the same count. When the case has no such answer and no other answer whose name starts with <QuestionName>_, the table has 0 rows. When the case has other answers of the table and no count answer, the condition is not evaluated.",
   basis: "assumption",
   source:
-    "Core stores the count when it writes the case (QuoteApi/BLL/CaseRecordCreationService.cs:1236-1239). With no count answer, the quote API walks rows 0 to 99 by trial when it writes the case (QuoteApi/BLL/MultiRowIterator.cs:89-90). That is the case-write path, not the rule engine. The rule engine is in the legacy library, and Core has no source for it (question 36 in docs/core-contract-questions.md). So no source says how a rule counts the rows.",
+    "Core stores the count when it writes the case (QuoteApi/BLL/CaseRecordCreationService.cs:1236-1239). It writes the count only when the request holds answers of the table (:1247, :1498-1520). With no count answer, the quote API walks rows 0 to 99 by trial when it writes the case (QuoteApi/BLL/MultiRowIterator.cs:89-90). That is the case-write path, not the rule engine. The rule engine is in the legacy library, and Core has no source for it (question 36 in docs/core-contract-questions.md). So no source says how a rule counts the rows.",
 };
 
 // Assumption. See rule-test/conditions.ts, Formula.

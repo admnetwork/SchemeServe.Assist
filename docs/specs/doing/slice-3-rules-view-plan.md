@@ -188,7 +188,7 @@ T4, T6, and T9 can run in parallel after T3. T10 depends only on Task 4 for word
 ### Checkpoint: The rules view
 
 - [x] `pnpm test` and `pnpm build` pass.
-- [ ] Spec success criteria 2, 3, 4, and 6 pass on dev and live. Done on dev on 2026-11-26: criterion 2 (the 71616 counts), and Nic read three rules of 71616 against the admin screen (Task 4). Open on dev: criterion 3 (the search check, Task 5), criterion 4 (the six checks show), and criterion 6. Open: all four criteria on live. The narrow window check of Task 9 is also open.
+- [x] Spec success criteria 2, 3, 4, and 6 pass on dev. Done on dev on 2026-11-26: criterion 2 (the 71616 counts), and Nic read three rules of 71616 against the admin screen (Task 4). Nic checked criteria 3, 4, and 6 and the narrow window of Task 9 on dev on 2026-11-26. Nic dropped the live check for this slice on 2026-11-26.
 - [x] Nic shows the view to James or Ben. Their notes go here.
   - 2026-11-26, Ben, from a screenshot in Slack: the large gain is a request that adds a targeted new rule to any site in any environment, so that rules do not need manual entry on the admin page. Rules are the hardest part of a scheme to copy or move, so the other parts follow from them. In time, a scheme specification could give proposals for each part: question set, rating, rules, endorsements, and documents. Proposals only, with a person's approval. Live stays read-only in this project. Ben will send examples later.
   - Questions for James and Ben:
@@ -299,6 +299,7 @@ T4, T6, and T9 can run in parallel after T3. T10 depends only on Task 4 for word
 
 - [x] `pnpm test` and `pnpm build` pass. 2026-11-26 on main: 3417 tests, 148 files.
 - [ ] Spec success criterion 7: Nic runs the test on three dev cases with a known platform outcome, and records each difference here. Nic may drop this criterion here.
+- Case 6285861 on dev (scheme 71616, Markel, Quotation, Renewal) gave 32 of 75 rules not evaluated on 2026-11-26. Most came from tables with no rows and missing answers. Nic then decided two readings on 2026-11-26: a table with no rows makes a multi-row condition false, and a missing answer compares as an empty text. See "Two readings, one outcome" in the spec.
 - [ ] James or Ben runs the test on dev. Their notes go here. Spec success criterion 9.
 
 ### Phase 3: Requests in words
