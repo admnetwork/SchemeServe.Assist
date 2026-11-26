@@ -1,10 +1,10 @@
 # E1 cases
 
-E1 measures one change to a question set from a request in words. Spec: `docs/specs/done/slice-1-domain-library.md`, section "E1 evaluation". Slice 2 Task 3 added the cases for the slice 2 operations (`docs/specs/doing/slice-2-scheme-edit-plan.md`).
+E1 measures one change to a question set from a request in words. Spec: `docs/specs/done/slice-1-domain-library.md`, section "E1 evaluation". Slice 2 Task 3 added the cases for the slice 2 operations (`docs/specs/doing/slice-2-scheme-edit-plan.md`). Task 22 added the add-page cases.
 
 - `question-set.json` is one synthetic question set. No name, label, or value comes from `inputs/`. It has one lookup question, `TradeCode`.
 - `lookups.json` holds 15 synthetic data lookups, each with `dataLookupId` and `displayName` only, as `listDataLookups` gives them. No name comes from `inputs/`.
-- `cases.json` holds 48 cases. `cases.test.ts` checks the set, the lookups, and the cases.
+- `cases.json` holds 52 cases. `cases.test.ts` checks the set, the lookups, and the cases.
 - This file is the one source of the scoring rules. `score.ts` implements them.
 
 ## The cases
@@ -20,6 +20,7 @@ E1 measures one change to a question set from a request in words. Spec: `docs/sp
 | Change the info text | `e1-info-NN` | 2 | update-question |
 | Quote-type flags | `e1-flag-NN` | 4: two adds, two flag updates | add-question, update-question |
 | Lookup questions | `e1-lookup-NN` | 4: two adds, a type change to a lookup type, a change of the lookup alone | add-question, update-question |
+| Add a page | `e1-page-NN` | 4: after a named page, at the start, for renewals only, and a title close to a page that exists | add-page |
 
 The first 30 cases are the slice 1 cases. The slice 2 cases use looser words. The shortlist of each lookup case holds more than one lookup, and one request names its lookup by a near name.
 
@@ -39,7 +40,7 @@ The prompt hash covers the fixed part, the context of the set, and the full list
 | `kind` | The op of the expected change. The totals group the cases by the op, not by `kind`. |
 | `request` | The instruction in plain words, as a staff member types it. |
 | `expected` | The expected change, in the shape of `OneChange` (`src/domain/change/one-change.ts`). |
-| `free` | Optional. The fields of `expected` that the request does not determine: `question.formName`, `question.text`, `options.key`, `option.key`. |
+| `free` | Optional. The fields of `expected` that the request does not determine: `question.formName`, `question.text`, `options.key`, `option.key`, `page.questionPageId`. |
 | `accept` | Optional. `controlType` lists the control types that are equal in meaning to the expected one. |
 
 ## Scoring rules
@@ -56,6 +57,7 @@ The reply parses with `parseOneChange`, and `checkOneChange` returns no problem.
 - update-question, remove-question, add-option, update-option, and duplicate: the form name matches exactly, with case.
 - update-question: `field` must also match. So `helpText` in place of `infoText`, or one quote-type flag in place of another, is a wrong target.
 - update-option: `key` must also match exactly, because the key names the option.
+- add-page: `after` matches exactly. `after: null` means the start of the question set.
 - `e1-lookup-03` changes only the lookup of a lookup question, so it expects `field: "fileLookup"`. Prompt rule 15 asks for this field. A `controlType` update to the same type with a `fileLookup` has the wrong field, so its target is wrong.
 
 ### Correct after value
@@ -88,6 +90,7 @@ Compare these fields of the operation. Do not compare a field that is in `free`.
 - duplicate: the after value is op `duplicate` with the same form name. The `reason` is not compared.
 - The after value of update-question, remove-question, add-option, and update-option also needs the target. So for these ops, after-value accuracy is never higher than target accuracy.
 - The after value of add-question does not compare `page` and `after`.
+- add-page: the page id exactly, unless `page.questionPageId` is in `free`. A free page id must still pass `checkOneChange`, so it must not equal a page id that exists. The title and the short title as text fields. The three quote-type flags as booleans, and a flag that the page leaves out is true. The after value does not compare `after`.
 
 ### Duplicate check
 
@@ -109,10 +112,10 @@ Each measure is a count and a rate over the cases that it applies to.
 
 | Measure | Denominator |
 |---|---|
-| Valid | All 48 cases. |
-| Correct target | The cases where the reply is valid and its op equals the expected op. Also over all 48 cases, where a wrong or invalid reply counts as incorrect. |
+| Valid | All 52 cases. |
+| Correct target | The cases where the reply is valid and its op equals the expected op. Also over all 52 cases, where a wrong or invalid reply counts as incorrect. |
 | Correct after value | The same two denominators as correct target. |
-| Duplicate check | The cases where the reply parses. Also over all 48 cases, where a reply with no parsed op counts as incorrect. Each is split into the 4 duplicate cases and the 44 other cases. |
+| Duplicate check | The cases where the reply parses. Also over all 52 cases, where a reply with no parsed op counts as incorrect. Each is split into the 4 duplicate cases and the 48 other cases. |
 
 A report states both denominators for target, after value, and the duplicate check.
 The totals group the cases by the op of the expected change.
@@ -131,8 +134,9 @@ The totals group the cases by the op of the expected change.
 - A request for a "yes or no" question accepts `Radio` with the values Yes and No, or `YesNo` with no options.
 - A request for a remove or an update-option names the target question by its form name, the words of its form name, or its text.
 - A request for an update-option states the new value, and the key or the current value of the option.
-- A request that sets a quote-type flag says "new business", "adjustment", "MTA", or "renewal".
+- A request that sets a quote-type flag of a question or a page says "new business", "adjustment", "MTA", or "renewal".
 - A request for a lookup question or a lookup change gets its lookup on the shortlist of the request. The request does not need to give the id.
+- A request for a new page states the title, the short title, and the page id unless `free` holds it. It states the place: the page before it by its id, its title, or its short title, or "start" or "first" for the start of the question set.
 - The expected change of each case that is not a duplicate passes `checkOneChange` with the ids of `lookups.json`.
 
 A reviewer checks what text cannot check:

@@ -76,8 +76,9 @@ function joinAnd(items: readonly string[]): string {
   return `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
 }
 
-function quoteTypes(question: Question): string {
-  const shown = QUOTE_TYPE_FLAGS.filter((flag) => question[flag] !== false);
+// The quote types of a question or a page.
+function quoteTypes(item: Pick<Question, QuoteTypeFlag>): string {
+  const shown = QUOTE_TYPE_FLAGS.filter((flag) => item[flag] !== false);
   if (shown.length === QUOTE_TYPE_FLAGS.length) return "Shown on all quote types.";
   if (shown.length === 0) return "Not shown on any quote type.";
   return `Shown on ${joinAnd(shown.map((flag) => QUOTE_TYPE_NAMES[flag]))} only.`;
@@ -112,6 +113,18 @@ function addQuestionItem(question: Question, page: QuestionPage | undefined, set
     rows: [],
     details: options.length > 0 ? [`Options: ${options.join(", ")}`] : [],
   };
+}
+
+// "Add page Claims history (short title Claims) after Business details. Shown on all quote types."
+// The page id is not in the text. Debug shows it in the raw diff.
+function addPageText(page: QuestionPage | undefined, title: string, pages: readonly QuestionPage[]): string {
+  if (page === undefined) return `Add page ${title}.`;
+  const index = pages.indexOf(page);
+  const neighbour = index > 0 ? pages[index - 1] : undefined;
+  const place = neighbour ? `after ${pageName(neighbour, pages)}` : "at the start of the question set";
+  const stub = plainOf(page.stubTitle);
+  const short = stub === "" ? "" : ` (short title ${stub})`;
+  return `Add page ${title}${short} ${place}. ${quoteTypes(page)}`;
 }
 
 // A record value as it is, for a change that only its formatting shows. Text shows as plain text only.
@@ -235,7 +248,7 @@ export function describeChange({ entries, before, after, lookups }: DescribeInpu
     if (level === "page") {
       const title = nameOf(pageId);
       const page = { subject: title, rows: [], details: [] };
-      if (entry.kind === "added") push(pageId, { ...page, kind: "add", action: "Add page", text: `Add page ${title}.` });
+      if (entry.kind === "added") push(pageId, { ...page, kind: "add", action: "Add page", text: addPageText(findPage(after, pageId), title, after.questionPages) });
       else if (entry.kind === "removed") push(pageId, { ...page, kind: "remove", action: "Remove page", text: `Remove page ${title}.` });
       else {
         const item = changeItem(`page:${pageId ?? ""}`, pageId, () => ({ ...page, kind: "change", action: "Change page", text: `Change page ${title}.` }));

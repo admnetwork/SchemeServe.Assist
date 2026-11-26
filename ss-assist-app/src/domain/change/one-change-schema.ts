@@ -8,7 +8,7 @@ import { LOOKUP_TYPES } from "./lookups";
 // use it:
 // - Each object allows no extra field and requires every field. A strict mode has no optional field.
 // - A new question always has options and the three quote-type flags. A question with no options has an empty list,
-//   and a flag that shows the question is true. parseOneChange accepts both.
+//   and a flag that shows the question is true. parseOneChange accepts both. A new page also always has the flags.
 // - Each string that parseOneChange needs to be not empty has minLength 1. An option key also has it.
 // - A control type is one of Core's types. A lookup type and only a lookup type carries fileLookup, so a new
 //   question and a control type update each have one variant for the lookup types and one for the other types.
@@ -57,7 +57,13 @@ const lookupQuestion = object({
   fileLookup: name,
 });
 
-const place = { op: op("add-question"), page: name, after: { anyOf: [name, { type: "null" }] } };
+// A new page always has the three quote-type flags. A flag that shows the page is true.
+const newPage = object({ questionPageId: name, pageTitle: name, stubTitle: name, ...flags });
+
+// A form name or a page id that is not empty, or null for the start.
+const after = { anyOf: [name, { type: "null" }] };
+
+const place = { op: op("add-question"), page: name, after };
 
 export const ONE_CHANGE_SCHEMA = {
   type: "object",
@@ -95,5 +101,9 @@ export const ONE_CHANGE_SCHEMA = {
       "Change the value of the option with this key. The key does not change.",
     ),
     object({ op: op("duplicate"), formName: name, reason: text }, "The request asks for a question that exists. Name it and make no change."),
+    object(
+      { op: op("add-page"), page: newPage, after },
+      "Add a new page with no questions. after is the id of the page before it, or null for the start of the question set.",
+    ),
   ],
 } as const satisfies Record<string, unknown>;
