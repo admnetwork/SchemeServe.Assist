@@ -8,8 +8,6 @@ import type { ApiClient, ApiResult } from "./api";
 // The largest page that Core gives. PageOptions.cs:25-50.
 export const SEARCH_SIZE = 100;
 
-// MAX_ID is the largest value of a C# int. A larger number cannot be a scheme id, so it is a name.
-
 export type QuestionSetVersion = "saved" | "published";
 
 // One row of the scheme list. SchemeServe.SchemesApi/Models/Schemes/SchemeListItem.cs:6-12

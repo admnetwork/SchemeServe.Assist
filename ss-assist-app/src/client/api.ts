@@ -205,7 +205,7 @@ export function createApiClient(session: Session, options: { fetch?: FetchLike }
   }
 
   function post<T = unknown>(path: string, body: unknown, callOptions: ErrorBodyOptions): Promise<ErrorBodyResult<T>>;
-  function post<T = unknown>(path: string, body?: unknown, callOptions?: CallOptions): Promise<ApiResult<T>>;
+  function post<T = unknown>(path: string, body?: unknown, callOptions?: CallOptions & { errorBody?: never }): Promise<ApiResult<T>>;
   function post<T = unknown>(path: string, body?: unknown, callOptions?: CallOptions | ErrorBodyOptions): Promise<ErrorBodyResult<T>> {
     if (callOptions !== undefined && "errorBody" in callOptions && callOptions.errorBody === true) {
       return call<T>("POST", path, body, callOptions);
