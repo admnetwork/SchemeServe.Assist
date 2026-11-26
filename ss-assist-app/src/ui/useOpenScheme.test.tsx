@@ -84,6 +84,7 @@ describe("buildSchemeProposal, checks", () => {
       ["risk-group-exists", "passed"],
       ["trigger-target-exists", "passed"],
       ["validator-target-exists", "passed"],
+      ["test-question-exists", "passed"],
     ]);
     expect(validateProposal(opened.proposal)).toEqual([]);
   });

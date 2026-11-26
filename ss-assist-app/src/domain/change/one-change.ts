@@ -235,7 +235,8 @@ export type ChangeProblem =
   | { kind: "option-value-repeated"; formName: string }
   | { kind: "not-a-select-question"; formName: string }
   | { kind: "no-options-list"; formName: string }
-  // The added option has the key or the value of an option that the question has.
+  // The added option has the key or the value of an option that the question has. For update-option, another option
+  // of the question has the new value.
   | { kind: "option-key-exists"; formName: string; key: string }
   | { kind: "option-value-exists"; formName: string };
 
@@ -329,10 +330,15 @@ export function checkOneChange(change: OneChange, set: QuestionSet, nameIndex: N
       if (!isSelect(question.controlType)) return [{ kind: "not-a-select-question", formName }];
       if (question.options === undefined) return [{ kind: "no-options-list", formName }];
       return optionProblems(change, question.options);
-    case "update-option":
+    case "update-option": {
       // A key is an identifier, so its match is exact.
-      if ((question.options ?? []).some((item) => item.key === change.key)) return [];
-      return [{ kind: "option-not-found", formName, key: change.key }];
+      const options = question.options ?? [];
+      if (!options.some((item) => item.key === change.key)) return [{ kind: "option-not-found", formName, key: change.key }];
+      // Another option has the new value, with the match of add-option. The option's own value is allowed.
+      const others = options.filter((item) => item.key !== change.key);
+      if (others.some((item) => normalizeText(item.value) === normalizeText(change.value))) return [{ kind: "option-value-exists", formName }];
+      return [];
+    }
     case "duplicate":
       return [];
   }

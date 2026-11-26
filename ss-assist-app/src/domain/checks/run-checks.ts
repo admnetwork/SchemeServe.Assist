@@ -10,6 +10,7 @@ import { reservedFormName } from "./fail/reserved-form-name";
 import { ruleTestType } from "./fail/rule-test-type";
 import { uniqueFormName } from "./fail/unique-form-name";
 import { riskGroupExists } from "./warn/risk-group-exists";
+import { testQuestionExists } from "./warn/test-question-exists";
 import { triggerTargetExists } from "./warn/trigger-target-exists";
 import { validatorTargetExists } from "./warn/validator-target-exists";
 import { notEvaluated, type Check, type CheckInput, type CheckOutcome, type CheckResult } from "./types";
@@ -29,6 +30,7 @@ export const ALL_CHECKS: readonly Check[] = [
   riskGroupExists,
   triggerTargetExists,
   validatorTargetExists,
+  testQuestionExists,
 ];
 
 // Fixed text. The reason never holds the error message, because it can hold values from the set.
