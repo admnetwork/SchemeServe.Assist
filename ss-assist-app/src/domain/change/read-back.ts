@@ -16,6 +16,7 @@ import type {
   Validator,
 } from "../question-set/types";
 import { diffSets, fieldNames, sameJson, type DiffEntry } from "./diff";
+import { LOOKUP_TYPES } from "./lookups"; // The types that keep a lookup id. SER:108-113.
 
 // Compare the set that Core returns after a save with the set that Assist sent.
 // Spec: docs/specs/doing/slice-2-scheme-edit.md, "domain/change".
@@ -50,9 +51,6 @@ const UNREADABLE: ReadBackRow = {
   readBack: "A response that Assist cannot read as a question set",
   matches: false,
 };
-
-// The types that keep a lookup id. SER:108-113.
-const LOOKUP_TYPES: readonly ControlType[] = ["FileLookup", "DataLookupCascade", "TextValidationFromLookup"];
 
 // The types that get the default titles as options. SER:605-606, :1065-1066.
 const CONTACT_NAME_TYPES: readonly ControlType[] = ["Client.ContactName", "Standard.ContactName"];
@@ -284,9 +282,11 @@ function optionsPass(sent: Question, back: Question): boolean {
   // Read: a YesNo or YesNoDropDown question gets the options Yes and No (SER:589-603).
   if (isYesNo(type)) return sameJson(back.options, YES_NO);
   // Save: a lookup question writes its lookup id and no options (SER:1048-1057). Read: a question with a lookup id
-  // has no options (SER:681-692).
+  // keeps the empty list that the constructor gives (Q:71, :162-163), because the read fills the list only for a
+  // question with no lookup id (SER:681-692).
   const lookupId = sent.fileLookup;
-  if (type !== null && LOOKUP_TYPES.includes(type) && typeof lookupId === "string" && lookupId !== "" && back.options === undefined) {
+  const noOptions = Array.isArray(back.options) && back.options.length === 0;
+  if (type !== null && LOOKUP_TYPES.includes(type) && typeof lookupId === "string" && lookupId !== "" && noOptions) {
     return true;
   }
   if (type !== null && CONTACT_NAME_TYPES.includes(type) && Array.isArray(back.options)) {

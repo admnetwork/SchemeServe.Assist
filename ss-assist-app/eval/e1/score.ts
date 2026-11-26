@@ -124,7 +124,8 @@ function sameAfterValue(reply: OneChange, expected: OneChange, rules: Rules): bo
       return reply.op === "add-question" && sameQuestion(reply.question, expected.question, rules);
     case "update-question": {
       if (reply.op !== "update-question" || reply.formName !== expected.formName || reply.field !== expected.field) return false;
-      if (expected.field === "required") return reply.value === expected.value;
+      // required and the quote-type flags hold true or false.
+      if (typeof expected.value === "boolean") return reply.value === expected.value;
       if (expected.field === "controlType") return typeof reply.value === "string" && sameControlType(reply.value, expected.value, rules);
       return typeof reply.value === "string" && normalizeText(reply.value) === normalizeText(expected.value);
     }

@@ -1,7 +1,19 @@
 import { loadOrDiscountType, parseControlType } from "../question-set/control-types";
 import { buildNameIndex } from "../question-set/names";
 import type { Question, QuestionSet } from "../question-set/types";
-import { checkOneChange, type AddOption, type AddQuestion, type ChangeProblem, type NewQuestion, type OneChange, type RemoveQuestion, type UpdateOption, type UpdateQuestion } from "./one-change";
+import { isLookupType } from "./lookups";
+import {
+  checkOneChange,
+  type AddOption,
+  type AddQuestion,
+  type ChangeProblem,
+  type LoadedLookups,
+  type NewQuestion,
+  type OneChange,
+  type RemoveQuestion,
+  type UpdateOption,
+  type UpdateQuestion,
+} from "./one-change";
 
 // Apply one change to a copy of a question set. Spec: docs/specs/doing/slice-2-scheme-edit.md, "domain/change".
 // Source: ../SchemeServe.Core at 247c7db46. QSA is SchemeServe.QuestionSetsApi.
@@ -52,13 +64,13 @@ function newQuestion(fields: NewQuestion): Question {
     required: fields.required,
     // Q:175 has no initial value, so it is false.
     resetIfHidden: false,
-    // True on all three quote-type flags. The C# default of the JSON model is false (Q:183-190), but the XML model
+    // A flag that the change leaves out is true. The C# default of the JSON model is false (Q:183-190), but the XML model
     // defaults each flag to true (QSA/Models/SchemeServeObjects/QuestionFromXml.cs:93, :103-104). The quote skips a
     // question whose flag is false for its quote type (SchemeServe.QuoteApi/DAL/ValidationData.cs:83-96). Core also
     // sets all three to true for each question of a new set (QSA/Models/QuestionSets/QuestionSetInput.cs:66-68).
-    showOnFirstPremiumQuote: true,
-    showOnMtaQuote: true,
-    showOnRenewalQuote: true,
+    showOnFirstPremiumQuote: fields.showOnFirstPremiumQuote ?? true,
+    showOnMtaQuote: fields.showOnMtaQuote ?? true,
+    showOnRenewalQuote: fields.showOnRenewalQuote ?? true,
     text: fields.text,
     // Each list is empty, as the constructor makes it (Q:65-72). A missing list keeps the constructor list. Only an
     // explicit null fails the save, because the save reads each list with no null check (SER:1029, :1061, :1094,
@@ -68,7 +80,12 @@ function newQuestion(fields: NewQuestion): Question {
     modifiers: [],
     columns: [],
     // An option needs only its key and value. The save writes them in list order (SER:1074-1086).
+    // checkOneChange refuses options on a lookup type, so a lookup question gets the empty list that Core's read gives
+    // it (Q:71, SER:681-692).
     options: (fields.options ?? []).map(({ key, value }) => ({ key, value })),
+    // The lookup id in Core's read form, with no prefix DATALOOKUP_ID_ (SER:694-698). checkOneChange allows it only on
+    // a lookup type and only for an id in the loaded list, which holds plain ids.
+    ...(fields.fileLookup === undefined ? {} : { fileLookup: fields.fileLookup }),
     // The read joins the upload types, so no upload types read back as "" (SER:673).
     uploadTypes: "",
     // Each other property is optional, and its C# default is absent from Core's JSON (DefaultValueHandling.Ignore).
@@ -94,9 +111,27 @@ function updateQuestion(set: QuestionSet, change: UpdateQuestion): QuestionSet {
   switch (change.field) {
     case "controlType":
       question.controlType = controlTypeName(change.value);
+      if (!isLookupType(question.controlType)) {
+        // Core clears the lookup of a type that is not a lookup type at save and at read (SER:1043-1046, :676-679).
+        // The read then has no fileLookup field, so the apply removes the field.
+        delete question.fileLookup;
+      } else if (change.fileLookup !== undefined) {
+        // Core saves a lookup question with no options (SER:1048-1057), and the read gives it an empty list
+        // (Q:71, SER:681-692).
+        question.fileLookup = change.fileLookup;
+        question.options = [];
+      }
+      break;
+    case "fileLookup":
+      // Core's save writes no options when a lookup id is set (SER:1048-1060), so the read gives an empty list.
+      question.fileLookup = change.value;
+      question.options = [];
       break;
     case "required":
-      question.required = change.value;
+    case "showOnFirstPremiumQuote":
+    case "showOnMtaQuote":
+    case "showOnRenewalQuote":
+      question[change.field] = change.value;
       break;
     default:
       question[change.field] = change.value;
@@ -145,10 +180,11 @@ function applyTo(set: QuestionSet, change: OneChange): QuestionSet {
 }
 
 // Apply the change to a copy of the set. It calls checkOneChange first and returns its problems with no set.
+// lookups holds the ids of the loaded data lookups, as checkOneChange takes them.
 // It never changes the input and never throws.
-export function applyChange(set: QuestionSet, change: OneChange): ApplyResult {
+export function applyChange(set: QuestionSet, change: OneChange, lookups?: LoadedLookups): ApplyResult {
   try {
-    const problems = checkOneChange(change, set, buildNameIndex(set));
+    const problems = checkOneChange(change, set, buildNameIndex(set), lookups);
     if (problems.length > 0) return { ok: false, problems };
     return { ok: true, set: applyTo(structuredClone(set), change) };
   } catch {
