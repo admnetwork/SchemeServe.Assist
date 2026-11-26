@@ -303,12 +303,14 @@ Spec: [E1 evaluation](slice-1-domain-library.md#e1-evaluation).
 
 #### Task 10: Docs
 
+**Status:** done, 2026-11-26. `docs/model-results.md` records the first E1 run. GLM 5.3 scores 30/30 on every measure with `json` and with `response_format`, strict on or off. `tools` with strict off sends nested values as text and scores 10/30. `tools` with strict on hangs to the provider limit on half its calls. The choice for slice 2 is `response_format` with strict on. E1 is saturated for GLM 5.3, so a harder set is needed to compare methods. An agent session ran E1 with Nic's approval, in the sandpit account. Both specs now record that approval. `testing-patterns.md` describes the synthetic question-set fixtures, the one-fault test, and the E1 tests.
+
 **Description:** Record what slice 1 established, and the first E1 result.
 
 **Acceptance criteria:**
 - [x] `docs/core-contract-questions.md` has the answers to questions 6, 7, 8, and 9, with file and line. Done early on 2026-11-25, so that slice 2 can plan.
 - [x] The slice table in `docs/rewrite-brief.md` says that apply and diff are in slice 2, and that E1 is in slice 1. Done early on 2026-11-25.
-- [ ] `docs/core-contract-questions.md` question 9 still holds after Task 6. Check the path of `control-types.ts`.
+- [x] `docs/core-contract-questions.md` question 9 still holds after Task 6. The path of `control-types.ts` is correct.
 - [ ] `docs/testing-patterns.md` describes the synthetic question-set fixtures and the rule that no fixture comes from `inputs/`.
 - [ ] `docs/model-results.md` records the E1 run: model, output method, the four measures, duration, cost, and the method to keep. It holds no case or client data.
 - [ ] `docs/index.md` lists the slice 1 spec and plan, and `docs/model-results.md`.
