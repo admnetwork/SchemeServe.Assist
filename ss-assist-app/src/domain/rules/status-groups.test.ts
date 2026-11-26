@@ -104,8 +104,19 @@ describe("RULE_ONLY_STATUSES", () => {
     expect(RULE_ONLY_STATUSES).toEqual(["Referral", "On Save Questions"]);
     expect(isRuleOnlyStatus("Referral")).toBe(true);
     expect(isRuleOnlyStatus("On Save Questions")).toBe(true);
-    // The comparison uses the exact case (reading EXACT_CASE_SELECTORS).
-    expect(isRuleOnlyStatus("referral")).toBe(false);
     expect(isRuleOnlyStatus("Quotation")).toBe(false);
+    expect(isRuleOnlyStatus("Referrals")).toBe(false);
+  });
+
+  // The rule test must not offer a rule-only status with another case or extra spaces.
+  it("ignores case and spaces at the ends", () => {
+    for (const text of ["referral", "Referral ", " REFERRAL", "on save questions", "On Save Questions  "]) {
+      expect(isRuleOnlyStatus(text)).toBe(true);
+    }
+  });
+
+  it("keeps the view grouping exact, so referral and Referral are two status groups", () => {
+    const result = statusGroups([rule(1, { caseRecordStatus: "Referral" }), rule(2, { caseRecordStatus: "referral" })]);
+    expect(result.statuses.map((group) => group.status)).toEqual(["Referral", "referral"]);
   });
 });

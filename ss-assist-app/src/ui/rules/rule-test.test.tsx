@@ -399,7 +399,22 @@ describe("open a case on the Test tab", () => {
     expect(Array.from(status.options).map((option) => option.value)).toEqual(["Quotation", "Pending", "On Cover"]);
     expect(
       inputs.getByText(
-        "Not offered: On Save Questions and Referral. They are rule statuses, not case statuses. Assist does not know when the platform runs the rules at them.",
+        "Not offered: On Save Questions and Referral. They are rule statuses, not statuses that a case record can have. Assist does not know when the platform runs the rules at them.",
+      ),
+    ).toBeTruthy();
+  });
+
+  it("does not offer a rule-only status with another case", async () => {
+    const withRuleOnly = () => json(200, [...rules(), rule(104, { caseRecordStatus: "referral" })]);
+    await start(routes({ [`${DEV}/rules/`]: withRuleOnly }));
+    await openTestTab();
+    enterCase(String(CASE_ID));
+    const inputs = within(await proposalPanel().findByRole("group", { name: "Test inputs" }));
+    const status = inputs.getByLabelText("Status to test") as HTMLSelectElement;
+    expect(Array.from(status.options).map((option) => option.value)).toEqual(["Quotation", "Pending", "On Cover"]);
+    expect(
+      inputs.getByText(
+        "Not offered: referral. It is a rule status, not a status that a case record can have. Assist does not know when the platform runs the rules at it.",
       ),
     ).toBeTruthy();
   });
