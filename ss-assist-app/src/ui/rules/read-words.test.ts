@@ -29,6 +29,20 @@ describe("readWords", () => {
     );
   });
 
+  it("says that a table with no rows makes the condition false", () => {
+    const item = condition("Get Multipage Child (by name)", "Not_Equal_To", "Flour", { QuestionName: "SynthStock", ColumnName: "Kind" });
+    expect(wordsText(readWords(item, "false", { kind: "rows", rows: [], total: 0 }, new Map()))).toBe(
+      "The case has no rows in SynthStock, so the condition is false.",
+    );
+  });
+
+  it("names an empty answer with a fixed word", () => {
+    const item = condition("Get Answer", "Equal_To", "x", { QuestionName: "SynthSI" });
+    expect(wordsText(readWords(item, "false", { kind: "answer", value: "" }, NAMES))).toBe(
+      "The answer to “Buildings sum insured” is empty, which is not x.",
+    );
+  });
+
   it("gives the row count", () => {
     const item = condition("Table Row Count", "Equal_To", "2", { QuestionName: "SynthStock" });
     expect(wordsText(readWords(item, "false", { kind: "row count", value: 3 }, new Map()))).toBe(

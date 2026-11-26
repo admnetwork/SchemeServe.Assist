@@ -112,9 +112,22 @@ describe("evaluateCondition: Get Answer", () => {
     expectNotEvaluated(run(item, data), /TestValueHidden/);
   });
 
-  it("does not evaluate a missing answer, an answer with no value, or a conflict, with no case value in the reason", () => {
-    expectNotEvaluated(run(condition("Get Answer", "Equal_To", "x", { QuestionName: "SynthNone" }), data), /no answer to SynthNone/);
-    expectNotEvaluated(run(condition("Get Answer", "Equal_To", "x", { QuestionName: "SynthEmpty" }), data), /no value/);
+  // Reading CONDITION_EMPTY_ANSWER: Nic decided on 2026-11-26 that a missing answer compares as an empty text.
+  it("compares a missing answer and an answer with no value as an empty text", () => {
+    for (const name of ["SynthNone", "SynthEmpty"]) {
+      expect(run(condition("Get Answer", "Equal_To", "", { QuestionName: name }), data)).toEqual(TRUE);
+      expect(run(condition("Get Answer", "Equal_To", "x", { QuestionName: name }), data)).toEqual(FALSE);
+      expect(run(condition("Get Answer", "Not_Equal_To", "x", { QuestionName: name }), data)).toEqual(TRUE);
+    }
+    const read = evaluateConditionRead(condition("Get Answer", "Equal_To", "x", { QuestionName: "SynthNone" }), fakeFacts(data));
+    expect(read.read).toEqual({ kind: "answer", value: "" });
+  });
+
+  it("does not evaluate an ordered operator between a missing answer and a number", () => {
+    expectNotEvaluated(run(condition("Get Answer", "Greater_Than", "5", { QuestionName: "SynthNone" }), data));
+  });
+
+  it("does not evaluate a conflict or an answer that Assist did not read, with no case value in the reason", () => {
     expectNotEvaluated(run(condition("Get Answer", "Equal_To", "x", { QuestionName: "SynthTwice" }), data), /two different values/);
     const notRead = { answers: { SynthTrade: { kind: "not-read", reason: "Synthetic reason." } as const } };
     expectNotEvaluated(run(condition("Get Answer", "Equal_To", "x", { QuestionName: "SynthTrade" }), notRead), /Synthetic reason/);
@@ -166,8 +179,12 @@ describe("evaluateCondition: multi-row by name", () => {
         expectNotEvaluated(run(item("Greater_Than", "500"), data), /any row .* every row/);
       });
 
-      it("does not evaluate a table with no rows, because the two row readings differ", () => {
-        expectNotEvaluated(run(item("Equal_To", "Flour", "Kind", "SynthEmptyTable"), data), /no rows/);
+      // Reading MULTI_ROW_READINGS: Nic decided on 2026-11-26 that a table with no rows makes the condition false.
+      it("is false for a table with no rows, for any operator", () => {
+        expect(run(item("Equal_To", "Flour", "Kind", "SynthEmptyTable"), data)).toEqual(FALSE);
+        expect(run(item("Not_Equal_To", "Flour", "Kind", "SynthEmptyTable"), data)).toEqual(FALSE);
+        const read = evaluateConditionRead(item("Equal_To", "Flour", "Kind", "SynthEmptyTable"), fakeFacts(data));
+        expect(read.read).toEqual({ kind: "rows", rows: [], total: 0 });
       });
 
       it("does not evaluate a table with no row count, or rows that Assist did not read", () => {
@@ -175,8 +192,9 @@ describe("evaluateCondition: multi-row by name", () => {
         expectNotEvaluated(run(item("Equal_To", "Flour", "Kind", "SynthOpen"), data), /Synthetic reason/);
       });
 
-      it("does not evaluate a row with no cell answer", () => {
-        expectNotEvaluated(run(item("Equal_To", "Flour", "Missing"), data), /SynthStock_Missing_Row#0/);
+      it("compares a row with no cell answer as an empty text", () => {
+        expect(run(item("Equal_To", "Flour", "Missing"), data)).toEqual(FALSE);
+        expect(run(item("Equal_To", "", "Missing"), data)).toEqual(TRUE);
       });
 
       it("does not evaluate with no ColumnName", () => {
@@ -186,8 +204,11 @@ describe("evaluateCondition: multi-row by name", () => {
   }
 
   it("does not evaluate when one row reading is open, and names the open cell", () => {
-    // Row 0 is false, so every row is false. Row 2 has no cell, so any row is open.
-    const open: FakeCase = { rows: { SynthStock: [0, 2] }, answers: { "SynthStock_Kind_Row#0": "Flour" } };
+    // Row 0 is false, so every row is false. Row 2 has a conflict, so any row is open.
+    const open: FakeCase = {
+      rows: { SynthStock: [0, 2] },
+      answers: { "SynthStock_Kind_Row#0": "Flour", "SynthStock_Kind_Row#2": { kind: "conflict" } },
+    };
     const item = condition("Get Multipage Child (by name)", "Equal_To", "Sugar", { QuestionName: "SynthStock", ColumnName: "Kind" });
     expectNotEvaluated(run(item, open), /SynthStock_Kind_Row#2/);
   });
@@ -240,6 +261,12 @@ describe("evaluateCondition: Table Row Count", () => {
     expect(run(item("Equal_To", "2"), data)).toEqual(TRUE);
     expect(run(item("Greater_Than", "10"), data)).toEqual(FALSE);
     expect(run(item("Less_Than", "10"), data)).toEqual(TRUE);
+  });
+
+  it("compares a count of 0 for a table with no rows", () => {
+    const empty: FakeCase = { rows: { SynthEmptyTable: [] } };
+    expect(run(item("Equal_To", "0", "SynthEmptyTable"), empty)).toEqual(TRUE);
+    expect(run(item("Greater_Than", "0", "SynthEmptyTable"), empty)).toEqual(FALSE);
   });
 
   it("does not evaluate a table with no row count answer, and names the quote API's walk of rows 0 to 99", () => {
@@ -348,6 +375,7 @@ describe("evaluateConditionRead: the value that a condition read", () => {
     rows: { SynthStock: [0, 2, 3] },
     answers: {
       SynthTrade: "Bakery",
+      SynthTwice: { kind: "conflict" },
       SynthSI: "750000",
       "SynthStock_Value_Row#0": "100",
       "SynthStock_Value_Row#2": "900",
@@ -395,7 +423,7 @@ describe("evaluateConditionRead: the value that a condition read", () => {
 
   it("gives no value for Always Run or for a condition that is not evaluated", () => {
     expect(read(condition("Always Run", "Equal_To", null))).toEqual({ outcome: TRUE, read: null });
-    expect(read(condition("Get Answer", "Equal_To", "x", { QuestionName: "SynthNone" })).read).toBeNull();
+    expect(read(condition("Get Answer", "Equal_To", "x", { QuestionName: "SynthTwice" })).read).toBeNull();
   });
 
   it("gives the same outcome as evaluateCondition", () => {
