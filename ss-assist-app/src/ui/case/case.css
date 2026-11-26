@@ -76,3 +76,79 @@
 .find-scheme-layer > .find-scheme + .find-scheme {
   margin-top: 10px;
 }
+
+/* The answers table under the answers source, artboard C03. */
+.case-answers {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.case-answers__search {
+  height: 34px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--surface-input);
+  color: var(--text-strong);
+  font-family: var(--font-sans);
+  font-size: 13px;
+}
+
+.case-answers__search::placeholder {
+  color: var(--placeholder);
+}
+
+.case-answers__scroll {
+  overflow-x: auto;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--surface);
+}
+
+.case-answers__table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+
+.case-answers__table th {
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--border);
+  color: var(--muted);
+  font-weight: 700;
+  text-align: left;
+}
+
+.case-answers__table td {
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--border-soft);
+  vertical-align: top;
+}
+
+.case-answers__table tr:last-child td {
+  border-bottom: 0;
+}
+
+.case-answers__text,
+.case-answers__name {
+  display: block;
+  overflow-wrap: anywhere;
+}
+
+.case-answers__name {
+  font-family: var(--font-mono);
+  color: var(--muted);
+}
+
+.case-answers__empty,
+.case-answers__none,
+.case-answers__reading {
+  margin: 0;
+  color: var(--muted);
+}
+
+.case-answers__more {
+  align-self: flex-start;
+}

@@ -3,6 +3,7 @@ import type { FetchLike } from "../client/auth";
 import type { Session } from "../client/session";
 import type { SchemeChoice } from "./FindScheme";
 import { CaseColumn, CaseContext } from "./case/CaseContext";
+import { caseSchemeSet, useCaseQuestions } from "./case/useCaseQuestions";
 import { openCaseReply, useOpenCase } from "./case/useOpenCase";
 import { Composer } from "./Composer";
 import { CompareVersions } from "./CompareVersions";
@@ -73,6 +74,15 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onProposalCount,
   const [loadedAgain, setLoadedAgain] = useState<ReadonlySet<string>>(() => new Set());
   // The one open case of the workspace. The subject bar shows its chip whenever a case is open.
   const cases = useOpenCase({ session, fetch, onSessionEnded });
+  // The question text for the answers of the open case. It uses the Published set of the open scheme when it can.
+  const caseQuestions = useCaseQuestions({
+    session,
+    fetch,
+    onSessionEnded,
+    openCase: cases.openCase,
+    schemeSet: caseSchemeSet(cases.openCase?.record.schemeId, scheme.subject, scheme.status, scheme.openedSet),
+    active: loop.view.kind === "case",
+  });
   // The case of the rule test belongs to the open of the scheme whose rules the view shows.
   // The test reads the open case. Its case id box opens a case through useOpenCase.
   const ruleTest = useRuleTest({
@@ -261,8 +271,8 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onProposalCount,
       />
     );
   } else if (view.kind === "case") {
-    // The case view has no proposal. Context lists the record, the history, and the referrals of the open case.
-    context = <CaseContext state={cases.state} />;
+    // The case view has no proposal. Context lists the record, the history, the answers, and the referrals of the open case.
+    context = <CaseContext state={cases.state} questions={caseQuestions} />;
     proposal = <CaseColumn state={cases.state} />;
   } else if (view.kind === "rules" && rules.data) {
     // The rules view takes the proposal column when no proposal is selected. Context lists its sources only.
