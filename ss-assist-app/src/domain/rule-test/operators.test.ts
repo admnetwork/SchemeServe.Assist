@@ -81,6 +81,18 @@ describe("compare: ordered operators", () => {
     expectNotEvaluated(compare(op("Greater_Than"), num(500), text("many")), /cannot order/);
     expectNotEvaluated(compare(op("Less_Than_Or_Equal_To"), num(500), text("1,000")), /cannot order/);
   });
+
+  it("does not evaluate an order of two texts when one reads as a number and the other does not", () => {
+    expectNotEvaluated(compare(op("Greater_Than_Or_EqualTo"), text("500"), text("")), /cannot order/);
+    expectNotEvaluated(compare(op("Less_Than"), text("5"), text("")), /cannot order/);
+    expectNotEvaluated(compare(op("Greater_Than"), text("1000"), text("abc")), /cannot order/);
+    expectNotEvaluated(compare(op("Less_Than_Or_Equal_To"), text("abc"), text("1000")), /cannot order/);
+  });
+
+  it("still compares a text that reads as a number with another text for equality, as text", () => {
+    expect(compare(op("Equal_To"), text("500"), text(""))).toEqual(FALSE);
+    expect(compare(op("Not_Equal_To"), text("500"), text(""))).toEqual(TRUE);
+  });
 });
 
 describe("compare: Contains and Not_Contains", () => {
@@ -167,6 +179,22 @@ describe("compare: Regular_Expression", () => {
     expectNotEvaluated(compare(op("Regular_Expression"), text("a\rb"), text("a.b")), /line/);
   });
 
+  it("refuses a quantified group that holds a quantifier or an alternation, before the slow match starts", () => {
+    const slow = "a".repeat(40) + "!";
+    const patterns = ["^(a+)+$", "^(a*)*$", "(a|aa)+$", "^(?:a+)*$", "^((a+))+$", "(a?){2,}$", "(x|y)*"];
+    for (const pattern of patterns) {
+      const start = Date.now();
+      expectNotEvaluated(compare(op("Regular_Expression"), text(slow), text(pattern)), /nested quantifier/);
+      expect(Date.now() - start).toBeLessThan(100);
+    }
+  });
+
+  it("does not refuse a group with a quantifier inside when the group itself has no repeat", () => {
+    expect(compare(op("Regular_Expression"), text("aaa"), text("^(a+)$"))).toEqual(TRUE);
+    expect(compare(op("Regular_Expression"), text("ab"), text("(a|b)b"))).toEqual(TRUE);
+    expect(compare(op("Regular_Expression"), text("ab"), text("(ab)+"))).toEqual(TRUE);
+  });
+
   it("lists the refused constructs", () => {
     expect(NET_ONLY_CONSTRUCTS.length).toBeGreaterThan(5);
   });
@@ -206,6 +234,10 @@ describe("operator readings", () => {
     }
     expect(CONDITION_OPERATORS.reading).toMatch(/test value/);
     expect(REGULAR_EXPRESSION_ENGINE.reading).toMatch(/JavaScript/);
+    expect(REGULAR_EXPRESSION_ENGINE.reading).toMatch(/nested quantifier/);
+    expect(CONDITION_OPERATORS.reading).toMatch(/direction/);
+    expect(CONDITION_OPERATORS.reading).toMatch(/question 23/);
+    expect(CONDITION_OPERATORS.reading).toMatch(/cannot be ordered|not evaluated/);
     expect(FILE_AND_LIST_OPERATORS.reading).toMatch(/In_Sanctions_Data/);
   });
 });

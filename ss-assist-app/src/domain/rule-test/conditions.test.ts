@@ -212,15 +212,15 @@ describe("evaluateCondition: multi-row by column index", () => {
       const item = (index: string, testValue: string, table = "SynthStock") =>
         condition(type, "Equal_To", testValue, { QuestionName: table, ColumnIndex: index });
 
-      it("is true or false when the index base gives the same outcome in both readings", () => {
-        // Index 1 is Value from 0 and Kind from 1. Both columns hold Flour.
-        expect(run(item("1", "Flour"), data, context)).toEqual(TRUE);
-        expect(run(item("1", "Rice"), data, context)).toEqual(FALSE);
+      it("reads the column with the first column at index 0", () => {
+        expect(run(item("0", "Flour"), data, context)).toEqual(TRUE);
+        // Index 2 is Note. From a base of 1 it would be Value, which holds Flour.
+        expect(run(item("2", "Sugar"), data, context)).toEqual(TRUE);
+        expect(run(item("2", "Flour"), data, context)).toEqual(FALSE);
       });
 
-      it("does not evaluate when the index base changes the result", () => {
-        // Index 2 is Note from 0 and Value from 1.
-        expectNotEvaluated(run(item("2", "Sugar"), data, context), /index/);
+      it("does not evaluate an index with no column", () => {
+        expectNotEvaluated(run(item("3", "Flour"), data, context), /no column at ColumnIndex 3/);
       });
 
       it("does not evaluate with no column order, or an index that is not a whole number", () => {
@@ -242,9 +242,15 @@ describe("evaluateCondition: Table Row Count", () => {
     expect(run(item("Less_Than", "10"), data)).toEqual(TRUE);
   });
 
-  it("does not evaluate a table with no row count answer, and names the platform's walk of rows 0 to 99", () => {
+  it("does not evaluate a table with no row count answer, and names the quote API's walk of rows 0 to 99", () => {
     expectNotEvaluated(run(item("Equal_To", "0", "SynthNone"), data), /SynthNone_RowCount/);
-    expectNotEvaluated(run(item("Equal_To", "0", "SynthNone"), data), /0 to 99/);
+    expectNotEvaluated(run(item("Equal_To", "0", "SynthNone"), data), /quote API .* 0 to 99/);
+  });
+
+  it("does not order the count with an empty test value", () => {
+    expectNotEvaluated(run(item("Greater_Than_Or_EqualTo", ""), data), /cannot order/);
+    expectNotEvaluated(run(item("Less_Than", ""), data), /cannot order/);
+    expect(run(item("Equal_To", ""), data)).toEqual(FALSE);
   });
 });
 
@@ -345,6 +351,16 @@ describe("condition readings", () => {
     expect(MULTI_ROW_READINGS.reading).toMatch(/any row/);
     expect(MULTI_ROW_READINGS.reading).toMatch(/every row/);
     expect(ROW_COUNT_MISSING.source).toMatch(/MultiRowIterator\.cs:89-90/);
-    expect(COLUMN_INDEX.reading).toMatch(/0/);
+    expect(COLUMN_INDEX.reading).toMatch(/first column is 0/);
+    expect(COLUMN_INDEX.reading).not.toMatch(/two readings/);
+    expect(COLUMN_INDEX.basis).toBe("assumption");
+    expect(COLUMN_INDEX.source).toMatch(/Nic decided on 2026-11-26/);
+    expect(COLUMN_INDEX.source).toMatch(/47 of 76/);
+    expect(ROW_COUNT_MISSING.basis).toBe("assumption");
+    expect(ROW_COUNT_MISSING.source).toMatch(/question 36/);
+    expect(FORMULA_BOOLEAN_TEST_VALUE.basis).toBe("assumption");
+    expect(FORMULA_BOOLEAN_TEST_VALUE.source).toMatch(/Nic decided on 2026-11-26/);
+    expect(FORMULA_BOOLEAN_TEST_VALUE.reading).toMatch(/exact case/);
+    expect(FORMULA_BOOLEAN_TEST_VALUE.reading).toMatch(/question 23/);
   });
 });
