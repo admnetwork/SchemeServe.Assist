@@ -1,11 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { checkOneChange, parseOneChange, type OneChange } from "../../src/domain/change/one-change";
+import { lookupIds, shortlistLookups, type DataLookup } from "../../src/domain/change/lookups";
+import { checkOneChange, parseOneChange, QUOTE_TYPE_FLAGS, type OneChange } from "../../src/domain/change/one-change";
 import { ALL_CHECKS, runChecks } from "../../src/domain/checks/run-checks";
 import { CONTROL_TYPES } from "../../src/domain/question-set/control-types";
 import { buildNameIndex, formNames } from "../../src/domain/question-set/names";
 import { parseQuestionSet } from "../../src/domain/question-set/parse";
 import type { QuestionSet } from "../../src/domain/question-set/types";
 import casesRaw from "./cases.json?raw";
+import lookupsRaw from "./lookups.json?raw";
 import { says, wordsOf } from "./request-text";
 import setRaw from "./question-set.json?raw";
 
@@ -20,7 +22,11 @@ const FREE_FIELDS: readonly string[] = ["question.formName", "question.text", "o
 const TYPE_WORDS: Readonly<Record<string, readonly string[]>> = {
   DropDown: ["DropDown", "drop-down"],
   DatePicker: ["DatePicker", "date picker"],
+  FileLookup: ["FileLookup", "lookup question"],
 };
+
+// The words that a request can use for a quote type.
+const QUOTE_TYPE_WORDS: readonly string[] = ["new business", "adjustment", "adjustments", "MTA", "renewal", "renewals"];
 
 function statesType(request: string, controlType: string): boolean {
   return (TYPE_WORDS[controlType] ?? [controlType]).some((words) => says(request, words));
@@ -57,6 +63,16 @@ function e1Set(): QuestionSet {
 }
 
 const cases = JSON.parse(casesRaw) as Case[];
+const lookups = JSON.parse(lookupsRaw) as DataLookup[];
+const ids = lookupIds(lookups);
+
+// The lookup id that the expected change sets, or undefined.
+function fileLookupOf(expected: OneChange): string | undefined {
+  if (expected.op === "add-question") return expected.question.fileLookup;
+  if (expected.op !== "update-question") return undefined;
+  if (expected.field === "fileLookup") return expected.value;
+  return expected.field === "controlType" ? expected.fileLookup : undefined;
+}
 
 describe("the E1 question set", () => {
   it("parses", () => {
@@ -84,20 +100,76 @@ describe("the E1 question set", () => {
   });
 });
 
+describe("the E1 lookups", () => {
+  it("holds at least 10 synthetic lookups, each with a unique whole id and a name", () => {
+    expect(lookups.length).toBeGreaterThanOrEqual(10);
+    expect(ids.size).toBe(lookups.length);
+    for (const lookup of lookups) {
+      expect(Object.keys(lookup).sort()).toEqual(["dataLookupId", "displayName"]);
+      expect(Number.isInteger(lookup.dataLookupId) && lookup.dataLookupId > 0).toBe(true);
+      expect(lookup.displayName.trim().length).toBeGreaterThan(0);
+    }
+  });
+});
+
 describe("the E1 cases", () => {
-  it("has 30 cases with unique ids", () => {
-    expect(cases).toHaveLength(30);
-    expect(new Set(cases.map((c) => c.id)).size).toBe(30);
+  it("has 48 cases with unique ids", () => {
+    expect(cases).toHaveLength(48);
+    expect(new Set(cases.map((c) => c.id)).size).toBe(48);
   });
 
-  it("has 12 add-question, 8 update-question, 6 add-option, and 4 duplicate cases", () => {
+  it("has 16 add-question, 14 update-question, 4 remove-question, 6 add-option, 4 update-option, and 4 duplicate cases", () => {
     const count = (kind: string) => cases.filter((c) => c.kind === kind).length;
-    expect([count("add-question"), count("update-question"), count("add-option"), count("duplicate")]).toEqual([12, 8, 6, 4]);
+    const kinds = ["add-question", "update-question", "remove-question", "add-option", "update-option", "duplicate"];
+    expect(kinds.map(count)).toEqual([16, 14, 4, 6, 4, 4]);
   });
 
-  it("covers each field of update-question", () => {
+  it("has the 30 slice 1 cases and 18 slice 2 cases, grouped by the id", () => {
+    const count = (prefix: string) => cases.filter((c) => new RegExp(`^${prefix}-\\d+$`).test(c.id)).length;
+    const groups = ["e1-add", "e1-update", "e1-option", "e1-duplicate", "e1-remove", "e1-update-option", "e1-info", "e1-flag", "e1-lookup"];
+    expect(groups.map(count)).toEqual([12, 8, 6, 4, 4, 4, 2, 4, 4]);
+  });
+
+  it("covers each field of update-question except showOnRenewalQuote, which an add covers", () => {
     const fields = new Set(cases.map((c) => parseOneChange(c.expected)).flatMap((r) => (r.ok && r.change.op === "update-question" ? [r.change.field] : [])));
-    expect([...fields].sort()).toEqual(["controlType", "helpText", "required", "text"]);
+    expect([...fields].sort()).toEqual(["controlType", "fileLookup", "helpText", "infoText", "required", "showOnFirstPremiumQuote", "showOnMtaQuote", "text"]);
+  });
+
+  it("sets each quote-type flag to false in some case, and adds a question for one quote type only", () => {
+    const changes = cases.map(change);
+    for (const flag of QUOTE_TYPE_FLAGS) {
+      const set = changes.some((item) => (item.op === "add-question" ? item.question[flag] === false : item.op === "update-question" && item.field === flag && item.value === false));
+      expect(set, flag).toBe(true);
+    }
+    const oneType = changes.filter((item) => item.op === "add-question" && QUOTE_TYPE_FLAGS.filter((flag) => item.question[flag] !== false).length === 1);
+    expect(oneType.length).toBeGreaterThanOrEqual(1);
+  });
+
+  it("has an add with a lookup, a type change to a lookup, and a change of the lookup alone", () => {
+    const changes = cases.map(change);
+    expect(changes.some((item) => item.op === "add-question" && item.question.fileLookup !== undefined)).toBe(true);
+    expect(changes.some((item) => item.op === "update-question" && item.field === "controlType" && item.fileLookup !== undefined)).toBe(true);
+    expect(changes.some((item) => item.op === "update-question" && item.field === "fileLookup")).toBe(true);
+  });
+
+  // The model sees only the shortlist, so the lookup of each case must be on the shortlist of its request.
+  it("gives each lookup case its lookup on the shortlist of the request", () => {
+    for (const c of cases) {
+      const fileLookup = fileLookupOf(change(c));
+      if (fileLookup === undefined) continue;
+      const shortlist = shortlistLookups(lookups, c.request).lookups.map((lookup) => String(lookup.dataLookupId));
+      expect(shortlist, c.id).toContain(fileLookup);
+    }
+  });
+
+  it("has lookup cases with more than one lookup on the shortlist, and one that names its lookup by a near name", () => {
+    const lookupCases = cases.filter((c) => fileLookupOf(change(c)) !== undefined);
+    expect(lookupCases.every((c) => shortlistLookups(lookups, c.request).sent > 1)).toBe(true);
+    const nearName = lookupCases.filter((c) => {
+      const lookup = lookups.find((item) => String(item.dataLookupId) === fileLookupOf(change(c)));
+      return lookup !== undefined && !says(c.request, lookup.displayName);
+    });
+    expect(nearName.length).toBeGreaterThanOrEqual(1);
   });
 
   it.each(cases.map((c) => [c.id, c] as const))("%s has a request and an expected change of its kind that parses", (_id, c) => {
@@ -111,7 +183,7 @@ describe("the E1 cases", () => {
     const set = e1Set();
     const parsed = parseOneChange(c.expected);
     if (!parsed.ok) throw new Error("The expected change does not parse.");
-    expect(checkOneChange(parsed.change, set, buildNameIndex(set))).toEqual([]);
+    expect(checkOneChange(parsed.change, set, buildNameIndex(set), ids)).toEqual([]);
   });
 
   it("names a question that exists in each duplicate case", () => {
@@ -172,7 +244,21 @@ describe("the E1 cases", () => {
         expect(says(c.request, option.value), c.id).toBe(true);
         if (!free.has("options.key") && !free.has("option.key")) expect(says(c.request, option.key), c.id).toBe(true);
       }
-      if (expected.op === "update-question" && typeof expected.value === "string") expect(says(c.request, expected.value), c.id).toBe(true);
+      // A lookup id is not text that a person types. The shortlist test covers the lookup of a request.
+      if (expected.op === "update-question" && typeof expected.value === "string" && expected.field !== "fileLookup") {
+        expect(says(c.request, expected.value), c.id).toBe(true);
+      }
+      if (expected.op === "remove-question") expect(statesQuestion(c.request, set, expected.formName), c.id).toBe(true);
+      if (expected.op === "update-option") {
+        expect(statesQuestion(c.request, set, expected.formName), c.id).toBe(true);
+        expect(says(c.request, expected.value), c.id).toBe(true);
+        const current = set.questionPages.flatMap((page) => page.questions).find((q) => q.formName === expected.formName)?.options?.find((o) => o.key === expected.key);
+        expect(says(c.request, expected.key) || (current?.value != null && says(c.request, current.value)), c.id).toBe(true);
+      }
+      const flagChange =
+        (expected.op === "add-question" && QUOTE_TYPE_FLAGS.some((flag) => expected.question[flag] === false)) ||
+        (expected.op === "update-question" && (QUOTE_TYPE_FLAGS as readonly string[]).includes(expected.field));
+      if (flagChange) expect(QUOTE_TYPE_WORDS.some((words) => says(c.request, words)), c.id).toBe(true);
     }
   });
 
@@ -200,7 +286,7 @@ describe("the E1 cases", () => {
         // An accepted type that is not the expected one has no options, as YesNo has.
         const { options: _options, ...rest } = expected.question;
         const question = controlType === expected.question.controlType ? expected.question : { ...rest, controlType };
-        expect(checkOneChange({ ...expected, question }, set, index), `${c.id} ${controlType}`).toEqual([]);
+        expect(checkOneChange({ ...expected, question }, set, index, ids), `${c.id} ${controlType}`).toEqual([]);
       }
     }
   });
