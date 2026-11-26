@@ -27,7 +27,7 @@ import type { RulesAction } from "./RulesColumn";
 import { shownRuleCount } from "./RulesView";
 import type { RulesData } from "./useRules";
 
-// A request in words on the rules view. Spec: docs/specs/doing/slice-3-rules-view.md, "Requests in words".
+// A request in words on the rules view. Spec: docs/specs/done/slice-3-rules-view.md, "Requests in words".
 // Act sends the request and the curated context to the Worker, which returns one ViewRequest. The browser parses it
 // again, checks it against the context, and runs it with code. The model never gives a rule, a count, or a value.
 // The reply in the conversation comes from a fixed template for each kind (request-text.ts).

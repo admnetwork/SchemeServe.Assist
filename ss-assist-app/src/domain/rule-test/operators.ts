@@ -1,6 +1,6 @@
 // compare(operator, left, right): the result of one rule operator, or "not evaluated" with the reason.
 // left is the value of the condition. right is the test value. See "Assist's reading of the rules" in
-// docs/specs/doing/slice-3-rules-view.md. Each assumption is a reading in src/domain/rules/readings.ts.
+// docs/specs/done/slice-3-rules-view.md. Each assumption is a reading in src/domain/rules/readings.ts.
 // The function never throws. A reason never holds a case value.
 import { asText, compareValues, type FormulaValue } from "../formula/evaluate";
 import type { CompareOperator } from "../formula/parse";

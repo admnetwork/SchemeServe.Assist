@@ -1,6 +1,6 @@
 // A request in words, as one view action. Later the model gives the JSON. Code reads it strictly, checks it against
 // the curated context, then runs it. The model never gives a rule, a count, or a value.
-// Spec: docs/specs/doing/slice-3-rules-view.md, "Requests in words".
+// Spec: docs/specs/done/slice-3-rules-view.md, "Requests in words".
 import type { ParseIssue } from "../question-set/parse";
 import { GROUP_BY_VALUES, SHOW_VALUES, type GroupBy, type RulesViewState, type Show } from "./filter";
 import { isRuleOnlyStatus } from "./status-groups";

@@ -1,5 +1,5 @@
 // The replies of a request in words on the rules view, and the lists of a comparison or an insurer change.
-// Spec: docs/specs/doing/slice-3-rules-view.md, "Requests in words". Each reply comes from a fixed template for its
+// Spec: docs/specs/done/slice-3-rules-view.md, "Requests in words". Each reply comes from a fixed template for its
 // kind. Code fills it with counts and names from code, never with model text. The one exception is not-understood:
 // its template marks the reason of the model as the model's own text.
 import { RULE_CHECKS } from "../../domain/checks/rules/run-rule-checks";

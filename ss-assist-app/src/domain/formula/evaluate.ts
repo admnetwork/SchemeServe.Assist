@@ -1,5 +1,5 @@
 // evaluate(tree, facts): the value of a parsed formula, "not evaluated" with the reason, or a question for the person.
-// See "The formula subset" and "Assist's reading of the rules" in docs/specs/doing/slice-3-rules-view.md.
+// See "The formula subset" and "Assist's reading of the rules" in docs/specs/done/slice-3-rules-view.md.
 // The evaluator is a pure function. It reads the case only through the Facts interface. It has no knowledge of rules.
 // It never throws: a fault gives "not evaluated". Each assumption is a reading in src/domain/rules/readings.ts.
 import type { Fact, Facts, MatrixField } from "../rule-test/facts";

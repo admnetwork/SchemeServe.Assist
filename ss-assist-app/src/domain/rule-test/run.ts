@@ -1,7 +1,7 @@
 // runRuleTest(rules, read, inputs): Assist's reading of what the rules of a scheme would do on one case.
 // It selects the rules that apply, walks them in run order, decides each rule with ruleFires, applies the actions of
 // each rule that fired, and gives the trace, the combined result, the coverage, and any questions.
-// See "domain/rule-test" and "Assist's reading of the rules" in docs/specs/doing/slice-3-rules-view.md.
+// See "domain/rule-test" and "Assist's reading of the rules" in docs/specs/done/slice-3-rules-view.md.
 // Each assumption is a reading in src/domain/rules/readings.ts. The functions here are pure. runRuleTest builds new
 // working facts from the case read for each run, and does not change its inputs.
 import type { AgentAnswers } from "../formula/evaluate";

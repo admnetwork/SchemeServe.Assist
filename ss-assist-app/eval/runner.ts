@@ -1,5 +1,5 @@
 // The core of the E1, E5, and E6 runner. eval/run-e1.mjs gives it the real fetch, clock, sleep, and file. A test gives doubles.
-// Spec: docs/specs/done/slice-1-domain-library.md, "The run". E5: docs/specs/doing/slice-3-rules-view-plan.md, Task 19.
+// Spec: docs/specs/done/slice-1-domain-library.md, "The run". E5: docs/specs/done/slice-3-rules-view-plan.md, Task 19.
 // E6: docs/specs/doing/slice-4-case-status-plan.md, Task 15.
 //
 // For each configuration and each case, the runner posts { caseId, method, strict } to the eval Worker, at /e1, /e5, or

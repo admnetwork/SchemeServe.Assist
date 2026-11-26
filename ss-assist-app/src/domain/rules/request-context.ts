@@ -1,6 +1,6 @@
 // The curated context of a request in words on the rules view. The browser builds it from the data that it read.
 // The act route reads it with readRulesRequestContext and sends it to the model with the request text.
-// Spec: docs/specs/doing/slice-3-rules-view.md, "Requests in words": the scheme id, the insurer ids and names, the
+// Spec: docs/specs/done/slice-3-rules-view.md, "Requests in words": the scheme id, the insurer ids and names, the
 // record types and statuses in use, and the question form names. No rule body, case, or answer goes to the Worker.
 // The rule ids and the other scheme ids stay in the browser. checkViewRequest uses them there.
 

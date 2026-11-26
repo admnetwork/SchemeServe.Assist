@@ -1,7 +1,7 @@
 // The prompt of a request in words on the rules view: the rules-request task of the act route, and E5 (eval/prompt.ts).
 // It is the one source of the fixed part and of the user message. E5 sends the messages of this module with the worker
 // part of the E5 fixture context, so E5 measures the prompt that the act route sends.
-// Spec: docs/specs/doing/slice-3-rules-view.md, "Requests in words".
+// Spec: docs/specs/done/slice-3-rules-view.md, "Requests in words".
 //
 // Rules (docs/specs/doing/model-analysis.md, "Rules for GLM 5.3 calls"): the fixed part comes first, so that cached
 // input applies (rule 4). The prompt sets no token cap and no reasoning setting.

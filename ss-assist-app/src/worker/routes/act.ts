@@ -6,7 +6,7 @@
 //   Spec: docs/specs/done/slice-2-scheme-edit.md, "worker" and "Contracts".
 // - task "rules-request": the route calls the model once for one view action on the rules view, and returns the parsed
 //   ViewRequest. The body holds the request text and the curated context only: no rule body, case, or answer.
-//   Spec: docs/specs/doing/slice-3-rules-view.md, "Requests in words" and "worker".
+//   Spec: docs/specs/done/slice-3-rules-view.md, "Requests in words" and "worker".
 // - task "case-request": the route calls GLM 5.3 once for one case action, and returns the parsed CaseRequest. The body
 //   holds the request text and the curated context only: today, the open scheme id, and the open case id. No answer,
 //   no record list, and no client name from a search result.

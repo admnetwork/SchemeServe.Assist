@@ -1,5 +1,5 @@
 // parseFormula(text): an expression tree for a formula in the subset, or a refusal with the position.
-// See "The formula subset" in docs/specs/doing/slice-3-rules-view.md. The parser reads a whole formula or
+// See "The formula subset" in docs/specs/done/slice-3-rules-view.md. The parser reads a whole formula or
 // refuses it. A refusal holds no tree, so no part of a refused formula is read or evaluated.
 // The parser has no knowledge of rules.
 //

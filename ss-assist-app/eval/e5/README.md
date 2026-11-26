@@ -1,6 +1,6 @@
 # E5 cases
 
-E5 measures one view action from a request in words on the rules view. Spec: `docs/specs/doing/slice-3-rules-view.md`, section "Requests in words". Plan: Task 18 in `docs/specs/doing/slice-3-rules-view-plan.md`.
+E5 measures one view action from a request in words on the rules view. Spec: `docs/specs/done/slice-3-rules-view.md`, section "Requests in words". Plan: Task 18 in `docs/specs/done/slice-3-rules-view-plan.md`.
 
 - `context.json` is the synthetic fixture context. No name, id, or value comes from `inputs/`.
 - `cases.json` holds 52 cases. 34 cases come from the rows of `seed-requests.md`. `seed` gives the row number. 18 synthetic cases have no `seed`. 14 of them give each kind at least 4 cases, and they cover any insurer and a selector that is cleared. 4 of them (`e5-filter-10`, `e5-filter-11`, `e5-test-07`, `e5-test-08`) came after the first E5 run. They test the prompt rules for `show` and for one included rule with requests that the rules were not written against.

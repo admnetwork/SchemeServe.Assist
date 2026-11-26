@@ -1,6 +1,6 @@
 // evaluateCondition(condition, facts, context): one evaluator for each supported condition type.
 // Each gives true, false, "not evaluated" with the reason, or a question for the person.
-// See "Assist's reading of the rules" in docs/specs/doing/slice-3-rules-view.md. Each assumption is a reading in
+// See "Assist's reading of the rules" in docs/specs/done/slice-3-rules-view.md. Each assumption is a reading in
 // src/domain/rules/readings.ts. The evaluators read the case only through Facts. They never throw.
 // A reason names questions and parameters of the rule. It never holds a case value.
 import { evaluate, type AgentAnswers, type FormulaValue } from "../formula/evaluate";
