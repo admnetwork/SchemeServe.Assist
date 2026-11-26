@@ -45,11 +45,30 @@ export interface Facts {
 }
 
 // The facts and the working state of one run. Set Answer changes the working answer and records the rule.
+// Include Endorsement and Remove Endorsement change the working endorsements and record the rule.
 export interface WorkingFacts extends Facts {
   setAnswer(questionName: string, value: string | null, ruleId: number): void;
   // The rules that set the answer during this run, in order. Empty when no rule set it.
   answerSetBy(questionName: string): number[];
+  // After this call, answer(questionName) is not-read with the reason, until a later setAnswer of the name.
+  // The run calls it when an earlier rule may change the answer, and Assist does not know the new value.
+  setAnswerUnknown(questionName: string, reason: string): void;
+  includeEndorsement(identifier: string, ruleId: number): void;
+  removeEndorsement(identifier: string, ruleId: number): void;
+  // After this call, hasEndorsement of the identifier is not-read with the reason, until a later include or remove.
+  setEndorsementUnknown(identifier: string, reason: string): void;
+  // The rules that included or removed the identifier during this run, in order, under either reading of case.
+  endorsementChangedBy(identifier: string): number[];
 }
+
+// One change to the working endorsements, in run order.
+type EndorsementChange =
+  | { identifier: string; kind: "include" | "remove"; ruleId: number }
+  | { identifier: string; kind: "unknown"; reason: string };
+
+// The outcome of one reading of case: true or false, null when Assist did not read the endorsements of the case,
+// or the reason that an earlier rule makes the outcome unknown.
+type EndorsementReading = boolean | null | { reason: string };
 
 export type TestInputs = {
   status: string;
@@ -106,10 +125,33 @@ export function caseFacts(read: CaseRead, inputs: TestInputs): WorkingFacts {
     else answers.set(questionName, [value]);
   }
   const setBy = new Map<string, number[]>();
+  const unknownAnswers = new Map<string, string>();
+  const endorsementChanges: EndorsementChange[] = [];
   const riskGroups = new Set(caseRiskGroupIds(read));
 
   function answer(name: string): Fact<string | null> {
+    const reason = unknownAnswers.get(name);
+    if (reason !== undefined) return { kind: "not-read", reason };
     return single(answers.get(name) ?? []);
+  }
+
+  // One reading of case for hasEndorsement: the endorsements of the case, then each change of this run in order.
+  function endorsementReading(matches: (identifier: string) => boolean): EndorsementReading {
+    let state: EndorsementReading =
+      read.endorsements === null
+        ? null
+        : read.endorsements.some((item) => !item.deleted && item.identifier !== null && matches(item.identifier));
+    for (const change of endorsementChanges) {
+      if (!matches(change.identifier)) continue;
+      state = change.kind === "unknown" ? { reason: change.reason } : change.kind === "include";
+    }
+    return state;
+  }
+
+  // Two readings of text case (spec open question 23): exact case, and case ignored.
+  function sameIdentifier(identifier: string): [(other: string) => boolean, (other: string) => boolean] {
+    const lower = identifier.toLowerCase();
+    return [(other) => other === identifier, (other) => other.toLowerCase() === lower];
   }
 
   function matrixQuestions(name: string): MatrixQuestion[] | null {
@@ -174,22 +216,38 @@ export function caseFacts(read: CaseRead, inputs: TestInputs): WorkingFacts {
       return inputs.insurerName === null ? NOT_READ : known(inputs.insurerName);
     },
     hasEndorsement(identifier) {
-      if (read.endorsements === null) return NOT_READ;
-      const current = read.endorsements.filter((item) => !item.deleted && item.identifier !== null);
-      // Two readings of text case (spec open question 23): exact case, and case ignored.
-      // When they give two outcomes, the fact is a conflict. Assist never chooses one reading.
-      const exact = current.some((item) => item.identifier === identifier);
-      const lower = identifier.toLowerCase();
-      const ignored = current.some((item) => item.identifier?.toLowerCase() === lower);
+      // When the two readings of case give two outcomes, the fact is a conflict. Assist never chooses one reading.
+      const [exact, ignored] = sameIdentifier(identifier).map(endorsementReading);
+      if (typeof exact === "object" && exact !== null) return { kind: "not-read", reason: exact.reason };
+      if (typeof ignored === "object" && ignored !== null) return { kind: "not-read", reason: ignored.reason };
+      if (exact === null || ignored === null) return NOT_READ;
       return exact === ignored ? known(exact) : CONFLICT;
     },
     now: () => inputs.now,
     setAnswer(name, value, ruleId) {
       answers.set(name, [value]);
+      unknownAnswers.delete(name);
       const list = setBy.get(name);
       if (list) list.push(ruleId);
       else setBy.set(name, [ruleId]);
     },
     answerSetBy: (name) => [...(setBy.get(name) ?? [])],
+    setAnswerUnknown(name, reason) {
+      unknownAnswers.set(name, reason);
+    },
+    includeEndorsement(identifier, ruleId) {
+      endorsementChanges.push({ identifier, kind: "include", ruleId });
+    },
+    removeEndorsement(identifier, ruleId) {
+      endorsementChanges.push({ identifier, kind: "remove", ruleId });
+    },
+    setEndorsementUnknown(identifier, reason) {
+      endorsementChanges.push({ identifier, kind: "unknown", reason });
+    },
+    endorsementChangedBy(identifier) {
+      // A change that matches with exact case also matches with case ignored.
+      const [, ignored] = sameIdentifier(identifier);
+      return endorsementChanges.flatMap((change) => (change.kind !== "unknown" && ignored(change.identifier) ? [change.ruleId] : []));
+    },
   };
 }
