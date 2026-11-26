@@ -349,7 +349,7 @@ T4, T6, and T9 can run in parallel after T3. T10 depends only on Task 4 for word
 ### Checkpoint: E5
 
 - [x] `docs/model-results.md` records the E5 run. 2026-11-26: with `response_format` and strict on, 48/48 valid, 48/48 kind, 44/48 fields.
-- [ ] Nic accepts the result. The UI does not call the model before this. Spec success criterion 10.
+- [x] Nic accepts the result. The UI does not call the model before this. Spec success criterion 10. Nic accepted on 2026-11-26 and asked for a fix of the two weak prompt rules. With the fix, E5 gave 52/52 valid and 50/52 fields.
 
 #### Task 20: Requests in the UI
 
