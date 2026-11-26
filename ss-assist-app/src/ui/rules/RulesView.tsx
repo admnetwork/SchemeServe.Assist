@@ -5,6 +5,7 @@ import type { RuleInRunOrder, ScopeGroup } from "../../domain/rules/run-order";
 import { matchPlaces, searchFields, searchQuery } from "../../domain/rules/search";
 import { statusGroups, type ScopeGroupRules, type StatusGroup } from "../../domain/rules/status-groups";
 import { groupByInsurer, groupByRecordType, groupByStatus, rulesInViewOrder } from "../../domain/rules/view-groups";
+import type { Rule } from "../../domain/rules/types";
 import type { QuestionTexts } from "../../domain/rules/words";
 import { Chevron } from "../icons";
 import { plural } from "../text";
@@ -48,6 +49,14 @@ type RowProps = {
 function useSelectedIndex(rules: readonly RuleInRunOrder[]): number {
   const { selectedRuleId } = useRuleMarks();
   return selectedRuleId === null ? -1 : rules.findIndex((item) => item.rule.ruleId === selectedRuleId);
+}
+
+// True when the search text is blank, or when the rule holds it.
+export function ruleMatchesSearch(rule: Rule, text: string, data: Pick<RulesData, "insurerNames" | "questionTexts">): boolean {
+  const query = searchQuery(text);
+  if (query === null) return true;
+  const fields = searchFields(rule, { questionTexts: data.questionTexts, insurerLabel: (id) => insurerLabel(id, data.insurerNames) });
+  return matchPlaces(fields, query).length > 0;
 }
 
 function Rows({ rules, rows }: { rules: readonly RuleInRunOrder[]; rows: RowProps }) {

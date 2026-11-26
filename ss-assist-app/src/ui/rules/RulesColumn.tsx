@@ -1,11 +1,11 @@
 import { useId, useMemo, useState } from "react";
 import { runRuleChecks, warningCount, warningsByRule, warningsOnRules } from "../../domain/checks/rules/run-rule-checks";
-import { DEFAULT_RULES_VIEW_STATE, type RulesViewState } from "../../domain/rules/filter";
+import { DEFAULT_RULES_VIEW_STATE, revealRule, type RulesViewState } from "../../domain/rules/filter";
 import { summarizeRules } from "../../domain/rules/summary";
 import { LoopStrip, type Stage } from "../Proposal";
 import { plural } from "../text";
 import { RuleMarksProvider, warningsLabel } from "./rule-marks";
-import { RulesView } from "./RulesView";
+import { ruleMatchesSearch, RulesView } from "./RulesView";
 import type { RulesData } from "./useRules";
 import { WarningsTab } from "./WarningsTab";
 
@@ -65,7 +65,10 @@ export function RulesColumn({ data }: { data: RulesData }) {
     [results, selectedRuleId],
   );
   // A rule id in a finding opens the Rules tab, selects the row, and opens the rule in place.
+  // When the search, a filter, or the Show control hides the rule, the view changes only that part, so the rule shows.
   const openRule = (ruleId: number) => {
+    const rule = data.rules.find((item) => item.ruleId === ruleId);
+    if (rule) setView((state) => revealRule(state, rule, ruleMatchesSearch(rule, state.text, data)));
     setSelectedRuleId(ruleId);
     setTab("rules");
   };
