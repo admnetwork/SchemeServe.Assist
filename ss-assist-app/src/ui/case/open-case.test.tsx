@@ -77,7 +77,7 @@ function recordList(items: unknown[] = [listItem(OLDER_RECORD_ID), listItem(RECO
 }
 
 // One row of GET /cases/{id}/history. Core sends them oldest first.
-function historyRow(caseRecordId: number, status: string) {
+function historyRow(caseRecordId: number, status: string, dates = { inceptionDate: "2026-01-01T00:00:00", expiryDate: "2026-12-31T00:00:00" }) {
   return {
     caseRecordId,
     caseId: CASE_ID,
@@ -86,8 +86,7 @@ function historyRow(caseRecordId: number, status: string) {
     referred: false,
     status,
     type: "First Premium",
-    inceptionDate: "2026-01-01T00:00:00",
-    expiryDate: "2026-12-31T00:00:00",
+    ...dates,
     createdDate: "2026-01-01T00:00:00",
     totalPremium: 120,
     caseRecordRiskGroups: null,
@@ -371,6 +370,28 @@ describe("open a case by its case id", () => {
     }
   });
 
+  it("shows the inception date and the expiry date of each record in the history, as the case summary does", async () => {
+    const rows = [
+      historyRow(OLDER_RECORD_ID, "On Cover", { inceptionDate: "2025-01-01T00:00:00", expiryDate: "2025-12-31T00:00:00" }),
+      historyRow(RECORD_ID, "Quotation"),
+    ];
+    await start(routes({ [`${DEV}${HISTORY_PATH}`]: () => json(200, history(rows)) }));
+    await openScheme();
+    openCase(String(CASE_ID));
+    await caseOpen();
+    const records = within(contextPanel().getByRole("list", { name: "Records of the case" })).getAllByRole("listitem");
+    expect(records).toHaveLength(2);
+    const [latest, older] = records.map((item) => within(item));
+    expect(latest.getByText(String(RECORD_ID))).toBeTruthy();
+    expect(latest.getByText("inception")).toBeTruthy();
+    expect(latest.getByText("2026-01-01")).toBeTruthy();
+    expect(latest.getByText("expiry")).toBeTruthy();
+    expect(latest.getByText("2026-12-31")).toBeTruthy();
+    expect(older.getByText(String(OLDER_RECORD_ID))).toBeTruthy();
+    expect(older.getByText("2025-01-01")).toBeTruthy();
+    expect(older.getByText("2025-12-31")).toBeTruthy();
+  });
+
   it("says that the history holds more records than the first page", async () => {
     const rows = [historyRow(OLDER_RECORD_ID, "On Cover"), historyRow(RECORD_ID, "Quotation")];
     await start(routes({ [`${DEV}${HISTORY_PATH}`]: () => json(200, { ...history(rows), totalItemCount: 150 }) }));
@@ -492,6 +513,25 @@ describe("answers with question text", () => {
     expect(contextPanel().getByText("No answer matches the search.")).toBeTruthy();
     search("");
     expect(answerRowNames()).toHaveLength(6);
+  });
+
+  it("marks the answers of a deleted table row, and keeps them in the table and in the search", async () => {
+    const answers = [
+      { questionId: 3, questionName: "StockItems_Description_Row#0", value: "Synthetic shelving", questionType: "Text" },
+      { questionId: 3, questionName: "StockItems_Description_Row#1", value: "Synthetic old till", questionType: "Text" },
+      { questionId: 3, questionName: "StockItems_DeletedTableRow_Row#1", value: "true", questionType: "Text" },
+    ];
+    await openWithAnswers(routes({ [`${DEV}${ANSWERS_PATH}`]: () => json(200, answers) }));
+    expect(answerRowNames()).toEqual(["StockItems_Description_Row#0", "StockItems_Description_Row#1", "StockItems_DeletedTableRow_Row#1"]);
+    const kept = within(answersTable().getByRole("row", { name: /StockItems_Description_Row#0/ }));
+    expect(kept.queryByText("deleted row")).toBeNull();
+    const deleted = within(answersTable().getByRole("row", { name: /StockItems_Description_Row#1/ }));
+    expect(deleted.getByText("deleted row")).toBeTruthy();
+    expect(deleted.getByText("Stock items, row 1, Description")).toBeTruthy();
+    expect(within(answersTable().getByRole("row", { name: /StockItems_DeletedTableRow_Row#1/ })).getByText("deleted row")).toBeTruthy();
+    search("old till");
+    expect(answerRowNames()).toEqual(["StockItems_Description_Row#1"]);
+    expect(answersTable().getByText("deleted row")).toBeTruthy();
   });
 
   it("shows the first 20 answers, and the next 20 on request", async () => {

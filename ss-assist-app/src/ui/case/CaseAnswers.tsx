@@ -4,6 +4,7 @@ import type { CaseAnswer } from "../../domain/rule-test/case";
 
 // The answers of the latest record in a table with a search, from artboard C03.
 // Each row shows the question text, the form name in mono, and the value in the record style.
+// A row of a deleted table row also shows "deleted row", so that a person does not take its value as current.
 // The answers come from React state. They never go to a Source, a log, or browser storage.
 
 // The number of rows that the table shows at first, and adds on each request.
@@ -48,8 +49,9 @@ export function CaseAnswers({ answers, names, reading }: { answers: readonly Cas
             </thead>
             <tbody>
               {shown.map((row, index) => (
-                <tr key={`${index}:${row.name}`}>
+                <tr key={`${index}:${row.name}`} className={row.deleted ? "case-answers__row--deleted" : undefined}>
                   <td>
+                    {row.deleted && <span className="case-answers__deleted">deleted row</span>}
                     {row.text !== null && <span className="case-answers__text">{row.text}</span>}
                     <code className="mono case-answers__name">{row.name}</code>
                   </td>
