@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { RULES_REQUEST_CONTEXT_KEYS } from "../../domain/rules/request-context";
+import { readRulesRequestContext, RULES_REQUEST_CONTEXT_KEYS } from "../../domain/rules/request-context";
 import type { Rule } from "../../domain/rules/types";
 import { rulesRequestContext, schemeIdsInText, testChoices, viewRequestContext } from "./rules-request";
 
@@ -74,6 +74,44 @@ describe("rulesRequestContext", () => {
     for (const ruleId of ["101", "201", "301", "401"]) expect(text).not.toContain(ruleId);
     expect(text).not.toContain("What type of shop?");
     expect(text).not.toContain("conditions");
+  });
+});
+
+describe("rulesRequestContext with labels that the act route refuses", () => {
+  // The act route refuses a label with a control character or with more than 200 characters.
+  function bad() {
+    const value = data();
+    return {
+      ...value,
+      rules: [...value.rules, rule(501, { caseRecordType: "Bad\u0007type" }), rule(502, { caseRecordStatus: "S".repeat(201) })],
+      insurerNames: new Map([
+        [41, "Synthetic\nMutual"],
+        [42, "R".repeat(250)],
+      ]),
+      questionTexts: new Map([
+        ["ShopType", "What type of shop?"],
+        ["Bad\tName", "x"],
+        ["F".repeat(201), "y"],
+      ]),
+    };
+  }
+
+  it("gives a context that the act route reads", () => {
+    expect(readRulesRequestContext(rulesRequestContext(bad())).ok).toBe(true);
+  });
+
+  it("cleans an insurer name, and keeps its id", () => {
+    const insurers = rulesRequestContext(bad()).insurers;
+    expect(insurers.map((insurer) => insurer.id)).toEqual([0, 41, 42, 43]);
+    expect(insurers[1].name).toBe("Synthetic Mutual");
+    expect(insurers[2].name).toBe("R".repeat(200));
+  });
+
+  it("leaves out a record type, a status, or a form name with a bad label, because a cleaned value would not match", () => {
+    const context = rulesRequestContext(bad());
+    expect(context.recordTypes).toEqual(["All", "Renewal"]);
+    expect(context.statuses).toEqual(["Quotation", "On Cover"]);
+    expect(context.formNames).toEqual(["ShopType"]);
   });
 });
 

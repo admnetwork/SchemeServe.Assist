@@ -87,7 +87,7 @@ describe("the other replies", () => {
   });
 
   it("starts a test", () => {
-    expect(testReplyStart({ kind: "test", caseId: 620001 })).toBe("I set the test inputs on the Test on a case tab and read case 620001.");
+    expect(testReplyStart({ kind: "test", caseId: 620001 })).toBe("I set the test inputs on the Test on a case tab and started the read of case 620001.");
   });
 
   it("opens the Warnings tab, and names the check when the request names one", () => {
@@ -101,9 +101,9 @@ describe("the other replies", () => {
     );
   });
 
-  it("gives the fixed reason of the check as Assist's own text", () => {
+  it("gives the fixed reason of the check as Assist's own text, with no word about a later slice", () => {
     expect(notUnderstoodReply("The request names an insurer that is not on this scheme.", "check")).toBe(
-      "I did not run the request. The request names an insurer that is not on this scheme. Nothing changed. Assist only reads rules now. A change to a rule comes in a later slice.",
+      "I did not run the request. The request names an insurer that is not on this scheme. Nothing changed.",
     );
   });
 });
@@ -161,6 +161,17 @@ describe("schemeComparison", () => {
     expect(comparison.notes).toContain("1 rule of scheme 77 not read: its fields do not match the rule list that Assist expects.");
     expect(comparison.reply).toBe(
       "I compared the rules of Synthetic cargo with the rules of scheme 77. 2 rules of Synthetic cargo have no match in scheme 77. 1 rule of scheme 77 has no match in Synthetic cargo.",
+    );
+  });
+});
+
+describe("schemeComparison with no rule read from the other scheme", () => {
+  it("says in the notes and in the reply that Assist read 0 rules of the other scheme", () => {
+    const comparison = schemeComparison("Synthetic cargo", rules, 77, [], 0);
+    const note = "Assist read 0 rules of scheme 77, so each rule of Synthetic cargo shows as no match.";
+    expect(comparison.notes).toContain(note);
+    expect(comparison.reply).toBe(
+      `I compared the rules of Synthetic cargo with the rules of scheme 77. 6 rules of Synthetic cargo have no match in scheme 77. 0 rules of scheme 77 have no match in Synthetic cargo. ${note}`,
     );
   });
 });

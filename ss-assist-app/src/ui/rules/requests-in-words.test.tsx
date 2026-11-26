@@ -108,10 +108,10 @@ function caseRecord() {
   };
 }
 
-function matrix() {
+function matrix(insurerIds: number[] = [MUTUAL, RE]) {
   return {
     caseRecordId: RECORD_ID,
-    riskGroups: [MUTUAL, RE].map((insurerId, index) => ({
+    riskGroups: insurerIds.map((insurerId, index) => ({
       riskGroupId: 1721 + index,
       insurerId,
       riskGroupName: "Main",
@@ -134,13 +134,13 @@ function reply(request: unknown): Reply {
 // The act route gives the next reply. Each test sets it before it sends.
 let next: () => Response | Promise<Response>;
 
-function routes(extra: Record<string, FetchHandler> = {}) {
+function routes(extra: Record<string, FetchHandler> = {}, schemeInsurers: number[] = [MUTUAL, RE]) {
   const table: Record<string, FetchHandler> = {
     [SESSION_URL]: () => json(200, { environment: "dev", accessGroup: "Administrators", userId: 42 }),
     [ACT_URL]: () => next(),
     [`${DEV}/users/self`]: () => json(200, { firstname: "Test", surname: "Person" }),
-    [`${DEV}/schemes/`]: () => json(200, page([scheme()])),
-    [`${DEV}/schemes/${SCHEME_ID}`]: () => json(200, scheme()),
+    [`${DEV}/schemes/`]: () => json(200, page([{ ...scheme(), insurers: schemeInsurers }])),
+    [`${DEV}/schemes/${SCHEME_ID}`]: () => json(200, { ...scheme(), insurers: schemeInsurers }),
     [`${DEV}/questionsets/scheme/${SCHEME_ID}/saved`]: () => json(200, JSON.parse(validRaw)),
     [`${DEV}/questionsets/scheme/${SCHEME_ID}/published`]: () => json(200, JSON.parse(validRaw)),
     [`${DEV}/rules/`]: (url) =>
@@ -401,7 +401,7 @@ describe("each kind sets the view, and each control stays editable", () => {
       insurer: MUTUAL,
       includeOff: true,
     });
-    await replyText(`I set the test inputs on the Test on a case tab and read case ${CASE_ID}.`);
+    await replyText(`I set the test inputs on the Test on a case tab and started the read of case ${CASE_ID}.`);
     expect(tab("Test on a case").getAttribute("aria-selected")).toBe("true");
     await proposalPanel().findByText(/^What the rules would do on case/);
     expect((proposalPanel().getByLabelText("Case id") as HTMLInputElement).value).toBe(String(CASE_ID));
@@ -462,7 +462,7 @@ describe("a request that the check refuses", () => {
     fireEvent.change(searchBox(), { target: { value: "Refer" } });
     send("Compare Mutual and insurer 99", { kind: "compare-insurers", left: MUTUAL, right: 99 });
     await replyText(
-      "I did not run the request. The request names an insurer that is not on this scheme. Nothing changed. Assist only reads rules now. A change to a rule comes in a later slice.",
+      "I did not run the request. The request names an insurer that is not on this scheme. Nothing changed.",
     );
     expect(searchBox().value).toBe("Refer");
     expect(proposalPanel().queryByRole("region", { name: /^Compare / })).toBeNull();
@@ -472,7 +472,7 @@ describe("a request that the check refuses", () => {
     const api = await openRules();
     send("Compare with the other scheme", { kind: "compare-schemes", otherSchemeId: OTHER_SCHEME_ID });
     await replyText(
-      "I did not run the request. The request names a scheme that Assist cannot open. Nothing changed. Assist only reads rules now. A change to a rule comes in a later slice.",
+      "I did not run the request. The request names a scheme that Assist cannot open. Nothing changed.",
     );
     expect(api.calls.some((call) => call.url.includes(`Schemes=${OTHER_SCHEME_ID}`))).toBe(false);
     expect(proposalPanel().queryByRole("region", { name: /^Compare / })).toBeNull();
@@ -509,5 +509,108 @@ describe("a request that the check refuses", () => {
       held.resolve(json(200, reply({ kind: "search", text: "ShopType" })));
     });
     await replyText("You opened another scheme or left the rules view. Send the request again.");
+  });
+});
+
+describe("review fixes", () => {
+  // Leave the rules view: the reply link of the open selects proposal 1.
+  function leaveRulesView() {
+    fireEvent.click(within(screen.getByRole("log", { name: "Messages" })).getByRole("button", { name: /^Proposal 1:/ }));
+  }
+
+  function log() {
+    return within(screen.getByRole("log", { name: "Messages" }));
+  }
+
+  it("shows an insurer of a test request that is not on the scheme record or the matrix as the chosen option", async () => {
+    // The scheme record names Re only, and the matrix names Re only. Mutual is on rules 301 and 302.
+    await openRules(routes({ [`${DEV}${CASE_PATH}/matrix`]: () => json(200, matrix([RE])) }, [RE]));
+    send(`Test case ${CASE_ID} at Quotation for Mutual`, { kind: "test", caseId: CASE_ID, status: "Quotation", insurer: MUTUAL });
+    await proposalPanel().findByText(/^What the rules would do on case/);
+    const insurer = proposalPanel().getByRole("combobox", { name: "Insurer" }) as HTMLSelectElement;
+    expect(insurer.value).toBe(String(MUTUAL));
+    expect(insurer.selectedOptions[0].textContent).toBe(INSURER_NAMES[MUTUAL]);
+  });
+
+  it("says that the rules view is no longer open when the person leaves it during the read of the other scheme", async () => {
+    const held = deferred<Response>();
+    await openRules(
+      routes({
+        [`${DEV}/rules/`]: (url) => (new URL(url).searchParams.get("Schemes") === String(OTHER_SCHEME_ID) ? held.promise : json(200, fixture())),
+      }),
+    );
+    send(`Compare with scheme ${OTHER_SCHEME_ID}`, { kind: "compare-schemes", otherSchemeId: OTHER_SCHEME_ID });
+    await waitFor(() => expect(sendButton().disabled).toBe(true));
+    await waitFor(() => expect(screen.queryByText("Rules of Synthetic cargo: no proposal open")).toBeTruthy());
+    leaveRulesView();
+    await proposalPanel().findByRole("heading", { name: `Proposal 1: Open ${SCHEME_NAME}` });
+    await act(async () => {
+      held.resolve(json(200, otherFixture()));
+    });
+    await replyText("You opened another scheme or left the rules view. Send the request again.");
+  });
+
+  it("does not run a test request after the person left the rules view", async () => {
+    const held = deferred<Response>();
+    const api = await openRules(routes({ [LIST_URL]: () => held.promise }));
+    send(`Test case ${CASE_ID} at Quotation`, { kind: "test", caseId: CASE_ID, status: "Quotation", insurer: MUTUAL });
+    await replyText(`I set the test inputs on the Test on a case tab and started the read of case ${CASE_ID}.`);
+    leaveRulesView();
+    await proposalPanel().findByRole("heading", { name: `Proposal 1: Open ${SCHEME_NAME}` });
+    await act(async () => {
+      held.resolve(
+        json(200, { skip: 0, size: 100, sortBy: "EndorsementId", sortDirection: "ASC", totalItemCount: 1, items: [{ caseRecordId: RECORD_ID, caseId: CASE_ID, schemeId: SCHEME_ID, status: "On Cover", type: "First Premium", masterAccountId: 7 }] }),
+      );
+    });
+    await waitFor(() => expect(api.calls.some((call) => call.url.includes(`${CASE_PATH}/endorsements`))).toBe(true));
+    await act(async () => {});
+    expect(log().queryByText(/^This is my reading of the rules/)).toBeNull();
+    // Back on the rules view, the case shows with no result.
+    fireEvent.click(contextPanel().getByRole("button", { name: "Rules" }));
+    await proposalPanel().findByRole("heading", { name: `Rules of ${SCHEME_NAME}: no proposal open` });
+    expect(proposalPanel().getByText("Run the test to see the trace and the combined result.")).toBeTruthy();
+    expect(log().queryByText(/^This is my reading of the rules/)).toBeNull();
+  });
+
+  it("claims no read and no run when the read of the case fails", async () => {
+    await openRules(routes({ [LIST_URL]: () => json(500, { error: "x" }) }));
+    send(`Test case ${CASE_ID}`, { kind: "test", caseId: CASE_ID });
+    await replyText(`I set the test inputs on the Test on a case tab and started the read of case ${CASE_ID}.`);
+    await proposalPanel().findByText(/^Assist could not read the case records of case/);
+    expect(log().queryByText(/read case/)).toBeNull();
+    expect(log().queryByText(/^This is my reading of the rules/)).toBeNull();
+  });
+
+  it("says that Assist read 0 rules of the other scheme, in the reply and in the group", async () => {
+    await openRules(
+      routes({
+        [`${DEV}/rules/`]: (url) => (new URL(url).searchParams.get("Schemes") === String(OTHER_SCHEME_ID) ? json(200, []) : json(200, fixture())),
+      }),
+    );
+    send(`Compare with scheme ${OTHER_SCHEME_ID}`, { kind: "compare-schemes", otherSchemeId: OTHER_SCHEME_ID });
+    const note = `Assist read 0 rules of scheme ${OTHER_SCHEME_ID}, so each rule of ${SCHEME_NAME} shows as no match.`;
+    await waitFor(() => expect(log().getByText(new RegExp(`${note.replace(/[.,]/g, "\\$&")}$`))).toBeTruthy());
+    const group = within(proposalPanel().getByRole("region", { name: `Compare ${SCHEME_NAME} and scheme ${OTHER_SCHEME_ID}` }));
+    expect(group.getByText(note)).toBeTruthy();
+  });
+
+  it("opens the check again when a second request asks for it", async () => {
+    await openRules();
+    send("Show me two document rules at one status", { kind: "open-warnings", checkId: "two-document-rules" });
+    await replyText("I opened the Warnings tab at the check “Two document rules that can both fire at one status”.");
+    const closedLists = () => {
+      const row = document.querySelector('[data-check-id="two-document-rules"]') as HTMLElement;
+      const lists: HTMLDetailsElement[] = [];
+      for (let at = row.parentElement; at; at = at.parentElement) if (at instanceof HTMLDetailsElement) lists.push(at);
+      return lists;
+    };
+    const lists = closedLists();
+    expect(lists.length).toBeGreaterThan(0);
+    // The person closes the list.
+    for (const list of lists) list.open = false;
+    send("Show me two document rules at one status again", { kind: "open-warnings", checkId: "two-document-rules" });
+    await waitFor(() => expect(log().getAllByText("I opened the Warnings tab at the check “Two document rules that can both fire at one status”.")).toHaveLength(2));
+    await waitFor(() => expect(closedLists().every((list) => list.open)).toBe(true));
+    await waitFor(() => expect(document.activeElement).toBe(document.querySelector('[data-check-id="two-document-rules"]')));
   });
 });
