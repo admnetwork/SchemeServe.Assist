@@ -77,7 +77,7 @@ The slice order is from the brief. Rows marked "inferred" are this spec's propos
 | 7, 8, 10 Copies | All of it | None | None |
 | 9 Read and compare | All of it | None | None |
 | 11 Build from specification | Acturis import, coverage per unit | Duplicate question (stub #1). Not-built sections (stub #7). | Plan from titles, then one call per page. |
-| 12 Gaps and rating | Checker | None | Rating draft, with the checker's failures fed back. |
+| 12 Gaps and rating | Checker, Core's convert route | None | Rating draft, with the checker's failures fed back. |
 | 13 The rest | Buttons until then | Action routing, answer or new request (stub #4, #5) | Synthetic submissions |
 
 The largest new use of Clef is option choice in slices 5 and 6.

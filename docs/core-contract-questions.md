@@ -108,15 +108,18 @@ Answers cite Core at `247c7db46`. `QSA` is `SchemeServe.QuestionSetsApi`. `SER` 
 Needed by slices 4, 5, and 6.
 
 10. Does `:setstatus` use `sendAllEmailsTo`, `action`, and `reRunRating`? The dev code appeared to ignore them.
+    - **Answer: no.** The service reads only `status` and `autoRenew` (`SchemeServe.QuoteApi/BLL/CaseRecordCreationService.cs:2449-2496`). It always calls the legacy status change, which runs the rules and sends documents and emails unless the record is referred or declined (`:2481-2485`). See [R11](/docs/core-issues/r11-setstatus-ignores-email-redirect.md).
 11. Does `:validate-all` enforce required questions for each `quoteType`?
 12. Is `RowCount` what makes `POST /quote` keep table rows? What is stored for default row cells that are sent without it?
 13. What is the read shape of an automation: trigger, status, document templates, and email templates?
 14. Where can system referral reasons be read when `referred` is true and `/referrals` is empty?
+    - **Answer.** `/referrals` returns only the referrals at or below the signed-in user's `ReferralAuthLevel` (`SchemeServe.CasesApi/DAL/CaseRecordsData.cs:150`, `CaseRecordsDb.cs:510-511`). `referred` counts every referral that is not deleted, at any level (`CaseRecordsDb.cs:70`). So an empty list can mean that the user's level is too low. A dev record with `referred` true gave an empty list on 2026-11-26. With a token of a higher referral level, the same record gave one referral at level 9, created by user id 1. So rule referrals are in the same table, and the level filter hid them.
 15. Is there a readable `RenewableFromDate`?
 16. Which client fields does `GET /clients` search?
 17. What is the stored form of a CheckBox answer?
 18. Can `GET /emails` filter by case record?
 19. Is the email redirect honoured? A status step in the experiment could email the scheme's own recipients.
+    - **Answer: no**, for `:setstatus`. See question 10 and [R11](/docs/core-issues/r11-setstatus-ignores-email-redirect.md).
 
 ## Rules, endorsements, and lookups
 

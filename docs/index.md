@@ -24,13 +24,16 @@ Catalog of all pages in this wiki. Read this first when answering a query, then 
 * [Plan: Slice 2, scheme edit](specs/doing/slice-2-scheme-edit-plan.md) - Ordered tasks with acceptance criteria and checkpoints for slice 2. The new checks, the five operations, apply, diff, read-back, the write routes, the act task, the proposal in the UI, Confirm with save, and Publish.
 * [Spec: Slice 3, rules view and rule test](specs/doing/slice-3-rules-view.md) - Every rule of a scheme in one read-only view, in run order, in words, with six warn checks. Then a rule test that works out in the browser what the rules would do on one case. Then a model that turns a typed request into view actions and code comparisons. No write.
 * [Plan: Slice 3, rules view and rule test](specs/doing/slice-3-rules-view-plan.md) - Ordered tasks with acceptance criteria and checkpoints for slice 3. The rules view and its six checks, the formula subset and the rule test, requests in words with E5, and the docs.
+* [Spec: Slice 4, case status](specs/doing/slice-4-case-status.md) - Find a case by the open scheme's list, a client name search, or a case id. Show its records, answers, and referrals as context. Then one status change with a consequences block from the rule test, one Confirm, and a read-back. Then a model that turns a typed request into a find or a status proposal.
 * [Spec stub: Scheme context and checks design](specs/idea/scheme-context-design.md) - A stub to revisit the design of the open-scheme view, part 1 Context and part 2 Checks, after slice 1. It lists what the build added or changed beside design A02 and B02, and the questions for a design pass.
+* [Spec stub: Slice 12, rating generator](specs/idea/slice-12-rating-generator.md) - A stub for the rating part of slice 12 that carries over the experiment's rating file generator. It builds from Core's structured rating model, reads real ratings as examples, checks a draft against the convert route, and writes a draft rating through the API after Confirm.
 * [Spec stub: E1 with harder requests](specs/idea/e1-hard-requests.md) - A stub for an evaluation set of harder one-change requests, in the words that underwriters use, so that Assist can measure accuracy where E1 is saturated.
 
 ## Core requests
 
-* [Core Requests](core-issues/README.md) - The index of backend changes that Assist asks of SchemeServe.Core, R1 to R10, with a link to the detail of each.
+* [Core Requests](core-issues/README.md) - The index of backend changes that Assist asks of SchemeServe.Core, R1 to R11, with a link to the detail of each.
 * [R9: Rules list returns deleted children](core-issues/r9-rules-list-deleted-children.md) - A Core request stub. GET /rules returns deleted conditions, actions, and parameters with no marker, so the list queries must leave them out.
+* [R11: Status change ignores the email redirect](core-issues/r11-setstatus-ignores-email-redirect.md) - A Core request stub. POST /quote/{id}:setstatus accepts sendAllEmailsTo, action, and reRunRating, and reads none of them. So a status change on labs or beta emails the scheme's own recipients.
 * [R10: Case records list fails on a sort column](core-issues/r10-case-records-sort-duplicate-column.md) - A Core request stub. GET /cases/caserecords/ returns 500 when SortBy names a column that its table variable already has, such as EndorsementId.
 
 ## Architecture & Structure

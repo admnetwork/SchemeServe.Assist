@@ -1,7 +1,7 @@
 ---
 type: Reference
 title: Core Requests
-description: The index of backend changes that Assist asks of SchemeServe.Core, R1 to R10, with a link to the detail of each.
+description: The index of backend changes that Assist asks of SchemeServe.Core, R1 to R11, with a link to the detail of each.
 tags: [api, reference]
 timestamp: 2026-11-26T00:00:00Z
 ---
@@ -25,3 +25,4 @@ Give the next request the next free number.
 | R8 | A route that lists condition and action types. | Rewrite Brief | - |
 | R9 | `GET /rules` leaves out deleted conditions, actions, and parameters. | [R9](/docs/core-issues/r9-rules-list-deleted-children.md) | Stub. Not raised yet. |
 | R10 | `GET /cases/caserecords/` accepts a `SortBy` that names a column of its table variable. | [R10](/docs/core-issues/r10-case-records-sort-duplicate-column.md) | Stub. Not raised yet. |
+| R11 | `:setstatus` honours `sendAllEmailsTo`, `action`, and `reRunRating`. | [R11](/docs/core-issues/r11-setstatus-ignores-email-redirect.md) | Stub. Not raised yet. |
