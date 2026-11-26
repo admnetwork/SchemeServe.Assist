@@ -1,0 +1,112 @@
+[
+  {
+    "ruleId": 5001,
+    "conditions": [
+      {
+        "conditionId": 7001,
+        "conditionTypeName": "Get Multipage Child (by name)",
+        "conditionTypeId": 901,
+        "operator": "Greater_Than",
+        "testValue": "250000",
+        "parameters": [
+          { "parameterValueId": 9001, "name": "QuestionName", "value": "SynthPremises" },
+          { "parameterValueId": 9002, "name": "ColumnName", "value": "SynthBuildingsSum" }
+        ]
+      },
+      {
+        "conditionId": 7002,
+        "conditionTypeName": "Get Answer",
+        "conditionTypeId": 902,
+        "operator": "Equal_To",
+        "testValue": "Yes",
+        "parameters": [{ "parameterValueId": 9003, "name": "QuestionName", "value": "SynthFlatRoof" }]
+      }
+    ],
+    "actions": [
+      {
+        "actionId": 8001,
+        "actionTypeName": "Refer",
+        "actionTypeId": 911,
+        "parameters": [
+          { "parameterValueId": 9004, "name": "AuthLevel", "value": "2" },
+          { "parameterValueId": 9005, "name": "Reason", "value": "Synthetic referral reason one" }
+        ]
+      }
+    ],
+    "masterAccountId": 300,
+    "caseRecordType": "All",
+    "caseRecordStatus": "Quotation",
+    "schemeId": 40001,
+    "insurerId": 0,
+    "enabled": true,
+    "priority": 10
+  },
+  {
+    "ruleId": 5002,
+    "conditions": [
+      {
+        "conditionId": 7003,
+        "conditionTypeName": "Get Answer",
+        "conditionTypeId": 902,
+        "operator": "Not_Equal_To",
+        "testValue": "None",
+        "parameters": [{ "parameterValueId": 9006, "name": "QuestionName", "value": "SynthClaimsHistory" }]
+      }
+    ],
+    "actions": [
+      {
+        "actionId": 8002,
+        "actionTypeName": "Include Endorsement",
+        "actionTypeId": 912,
+        "parameters": [{ "parameterValueId": 9007, "name": "EndorsementValue", "value": "SYN01" }]
+      }
+    ],
+    "masterAccountId": 300,
+    "caseRecordType": "All",
+    "caseRecordStatus": "Quotation",
+    "schemeId": 40001,
+    "insurerId": 0,
+    "enabled": false,
+    "priority": 20
+  },
+  {
+    "ruleId": 5003,
+    "conditions": [
+      {
+        "conditionId": 7004,
+        "conditionTypeName": "Get Multipage Child (by name)",
+        "conditionTypeId": 901,
+        "operator": "Less_Than",
+        "testValue": "1990",
+        "parameters": [
+          { "parameterValueId": 9008, "name": "QuestionName", "value": "SynthPremises" },
+          { "parameterValueId": 9009, "name": "ColumnName", "value": "SynthYearBuilt" }
+        ]
+      }
+    ],
+    "actions": [
+      {
+        "actionId": 8003,
+        "actionTypeName": "Refer",
+        "actionTypeId": 911,
+        "parameters": [
+          { "parameterValueId": 9010, "name": "AuthLevel", "value": "1" },
+          { "parameterValueId": 9011, "name": "Reason", "value": "Synthetic referral reason two" }
+        ]
+      },
+      {
+        "actionId": 8004,
+        "actionTypeName": "Include Endorsement",
+        "actionTypeId": 912,
+        "parameters": [{ "parameterValueId": 9012, "name": "EndorsementValue", "value": "SYN02" }]
+      }
+    ],
+    "masterAccountId": 300,
+    "caseRecordType": "All",
+    "caseRecordStatus": "Quotation",
+    "schemeId": 40001,
+    "insurerId": 0,
+    "enabled": true,
+    "priority": 20
+  }
+]
