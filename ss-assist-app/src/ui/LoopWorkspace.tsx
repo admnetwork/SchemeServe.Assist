@@ -17,6 +17,7 @@ import { useRuleTest, type TestChoices } from "./rules/useRuleTest";
 import { EmptyProposal } from "./StartingPoints";
 import { SubjectBar } from "./SubjectBar";
 import { SAVE_TEXT } from "./save-step";
+import { isStepIncluded } from "./scheme-edit-proposal";
 import { useConfirm } from "./useConfirm";
 import { useLoop } from "./useLoop";
 import { useOpenScheme } from "./useOpenScheme";
@@ -190,7 +191,8 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onProposalCount,
           const runs = edit.stepRuns(proposalId);
           if (!runs) return;
           // After the run, the next change of the request shows, or the conversation says why it does not.
-          void confirmer.confirm(shownProposal, runs, (step) => step.included && !leftOut?.has(step.n)).then((run) => {
+          // A publish step that the change requires runs whatever the include control holds.
+          void confirmer.confirm(shownProposal, runs, (step) => isStepIncluded(step, leftOut, shown.plain)).then((run) => {
             if (run) void edit.afterRun(proposalId, run);
           });
         }

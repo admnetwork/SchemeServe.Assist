@@ -149,7 +149,8 @@ describe("the proposal of a risk group insurer change", () => {
     expect(check?.state).toBe("failed");
     const issue = validateProposal(proposal).find((item) => item.id === "check:modifier-insurer-values");
     expect(issue?.blocking).toBe(true);
-    expect(issue?.reason).toMatch(/^Modifier 1 of the risk group "Main" has insurer values\./);
+    const findings = check?.state === "failed" ? check.findings : [];
+    expect(findings.map((finding) => finding.message)[0]).toMatch(/^Modifier 1 of the risk group "Main" has insurer values\./);
   });
 });
 

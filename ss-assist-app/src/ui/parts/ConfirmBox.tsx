@@ -16,6 +16,8 @@ export type PublishInBox = {
   included: boolean;
   // True after Confirm, because the run already used the choice.
   locked: boolean;
+  // Why the change needs Publish. Then the step stays included, and its include control is disabled.
+  required?: string;
   onInclude: (included: boolean) => void;
   // "Included" or "Left out" before Confirm, and the result of the step after it. kind is the modifier of the label.
   state: { label: string; kind: string };
@@ -88,14 +90,15 @@ function PublishStep({ publish }: { publish: PublishInBox }) {
         <div className="confirm-box__step">
           <p className="confirm-box__step-title">Step 2 of 2: publish</p>
           <p className="confirm-box__step-text">{publish.text}</p>
+          {publish.required !== undefined && <p className="confirm-box__step-text">{publish.required}</p>}
         </div>
         <span className="confirm-box__include">
           <label className="step-row__include">
             <input
               type="checkbox"
               aria-label="Include step 2"
-              checked={publish.included}
-              disabled={publish.locked}
+              checked={publish.required !== undefined || publish.included}
+              disabled={publish.locked || publish.required !== undefined}
               onChange={(event) => publish.onInclude(event.target.checked)}
             />
             <span aria-hidden="true">Include</span>

@@ -1,9 +1,12 @@
 import type { ApiClient, ApiFailureKind, ApiResult } from "../client/api";
 import { publishQuestionSet, saveQuestionSet, type SaveIssue, type SaveResult } from "../client/question-sets";
+import { listSchemeRiskGroups } from "../client/risk-groups";
 import { getQuestionSet } from "../client/schemes";
 import { sameJson } from "../domain/change/diff";
 import { compareReadBack } from "../domain/change/read-back";
 import { findUnknownFields, parseQuestionSet } from "../domain/question-set/parse";
+import type { RiskGroupRecord } from "../domain/change/insurers";
+import type { ReadBackRow } from "../domain/proposal";
 import type { QuestionSet } from "../domain/question-set/types";
 import type { OpenBase } from "./scheme-edit-proposal";
 import type { StepOutcome } from "./useConfirm";
@@ -44,8 +47,13 @@ function refusedText(issues: readonly SaveIssue[]): string {
   return [SAVE_TEXT.refused, ...issues.map((issue) => (issue.name ? `${issue.name}: ${issue.message}` : issue.message))].join("\n");
 }
 
+// The check of the risk group record after Publish, for a risk group insurer change: the name of the risk group and
+// the insurer id that the saved set gives it. Plan: docs/specs/doing/slice-2-scheme-edit-plan.md, Task 15.
+export type InsurerCheck = { riskGroup: string; insurerId: number };
+
 // What step 1 needs to save: the open base that the proposal used, and the new set. In memory only.
-export type PendingSave = { base: OpenBase; newSet: QuestionSet };
+// insurerCheck is present only for a risk group insurer change. Step 2 then reads the risk group records.
+export type PendingSave = { base: OpenBase; newSet: QuestionSet; insurerCheck?: InsurerCheck };
 
 export type SaveStepInput = {
   api: ApiClient;
@@ -118,6 +126,11 @@ export const PUBLISH_TEXT = {
     "SchemeServe says that it published the set, but Assist could not read the published set to check it. Read the published set to see what it holds.",
   notSent: "Assist did not send the publish, because this session cannot write now. Nothing was published.",
   noSaved: "Assist has no saved set to compare with, so it did not publish.",
+  recordMatches: "The risk group record has the new insurer.",
+  recordDiffers: "SchemeServe published the set, but the risk group record does not have the new insurer. The difference is in the table below.",
+  noRecord: "SchemeServe published the set, but Assist found no risk group record with the name of the changed risk group.",
+  recordNotChecked:
+    "SchemeServe published the set, and the published set matches the saved set. Assist could not read the risk group records, so it could not check the insurer. Check the insurer of the risk group in SchemeServe.",
 } as const;
 
 export type PublishStepInput = {
@@ -128,7 +141,34 @@ export type PublishStepInput = {
   saved: QuestionSet | undefined;
   // Gets the published set after its read-back matches, parsed and as Core sent it.
   onPublished: (set: QuestionSet, raw: unknown) => void;
+  // For a risk group insurer change only: after the published set matches, read the risk group records and compare.
+  insurerCheck?: InsurerCheck;
 };
+
+// The read-back row of the record check. The field is the diff path of the risk group field, so part 4 names it.
+function recordRow(check: InsurerCheck, readBack: number | undefined): ReadBackRow {
+  return { field: `riskGroups[${check.riskGroup}] / defaultInsurer`, intended: check.insurerId, readBack, matches: false };
+}
+
+// Read the risk group records after Publish and compare the record of the changed risk group with the saved set.
+// GET /riskgroups/scheme/{id} is the route that Publish reads (QSA/DAL/QuestionSetsData.cs:471). Publish takes the first
+// record with the same name, with an exact match (QSD:478), and patches its defaultInsurer (QSD:484-485, :906-909).
+// So the check takes the first record with the name too. A failed read is never a pass.
+async function checkRecord(api: ApiClient, schemeId: number, check: InsurerCheck): Promise<StepOutcome | undefined> {
+  let records: ApiResult<RiskGroupRecord[]>;
+  try {
+    records = await listSchemeRiskGroups(api, schemeId);
+  } catch {
+    return { state: "outcome unknown", message: PUBLISH_TEXT.recordNotChecked };
+  }
+  if (!records.ok) return { state: "outcome unknown", message: PUBLISH_TEXT.recordNotChecked };
+  const record = records.data.find((item) => item.name === check.riskGroup);
+  if (record === undefined) return { state: "failed", message: PUBLISH_TEXT.noRecord, check: "differs", readBack: [recordRow(check, undefined)] };
+  if (record.defaultInsurer !== check.insurerId) {
+    return { state: "failed", message: PUBLISH_TEXT.recordDiffers, check: "differs", readBack: [recordRow(check, record.defaultInsurer)] };
+  }
+  return undefined;
+}
 
 // Step 2: publish the saved file, read the Published set, and compare it with the set that the save of step 1 returned.
 // With no query, Core publishes the saved file qbuilding.xml (QuestionSetsController.cs:202-205,
@@ -141,7 +181,7 @@ export type PublishStepInput = {
 // A publish failure does not retire the base. Publish with the default file does not write the saved file
 // (QSA/DAL/QuestionSetsData.cs:111-114), so the saved set is still the set that step 1 saved. A later save still reads
 // the saved set again first, and stops if it changed.
-export async function publishStep({ api, schemeId, saved, onPublished }: PublishStepInput): Promise<StepOutcome> {
+export async function publishStep({ api, schemeId, saved, onPublished, insurerCheck }: PublishStepInput): Promise<StepOutcome> {
   if (saved === undefined) return { state: "not run", message: PUBLISH_TEXT.noSaved };
 
   // a. One POST. A failure never sends it again.
@@ -176,5 +216,11 @@ export async function publishStep({ api, schemeId, saved, onPublished }: Publish
   if (!back.matches) return { state: "failed", message: PUBLISH_TEXT.differs, check: "differs", readBack: back.rows };
   const parsed = parseQuestionSet(read.data);
   if (parsed.ok) onPublished(parsed.set, read.data);
-  return { state: "done", message: back.allowed === 0 ? PUBLISH_TEXT.matches : PUBLISH_TEXT.matchesKnown(back.allowed), check: "matches" };
+  const matched = back.allowed === 0 ? PUBLISH_TEXT.matches : PUBLISH_TEXT.matchesKnown(back.allowed);
+  if (insurerCheck === undefined) return { state: "done", message: matched, check: "matches" };
+
+  // d. For a risk group insurer change: the published set becomes the base above, because it matches. Then the record
+  // must have the new insurer, because the quote reads the record.
+  const record = await checkRecord(api, schemeId, insurerCheck);
+  return record ?? { state: "done", message: `${matched} ${PUBLISH_TEXT.recordMatches}`, check: "matches" };
 }
