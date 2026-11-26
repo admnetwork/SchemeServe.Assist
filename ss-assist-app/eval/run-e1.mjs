@@ -58,7 +58,7 @@ async function main() {
     mkdirSync(outDir, { recursive: true });
     const resultsFile = join(outDir, "e1.jsonl");
     const summaryFile = join(outDir, "summary.json");
-    const { cases, set, nameIndex } = runner.loadE1();
+    const { cases, set, nameIndex, lookups, lookupIds } = runner.loadE1();
     const existing = runner.readLines(existsSync(resultsFile) ? readFileSync(resultsFile, "utf8") : "");
 
     console.log(`e1: ${args.configurations.length} configurations, ${cases.length} cases, results in ${outDir}`);
@@ -72,12 +72,12 @@ async function main() {
       sleep: (ms) => new Promise((done) => setTimeout(done, ms)),
       append: (text) => appendFileSync(resultsFile, text),
       progress: (text) => console.log(text),
-      promptHash: await runner.e1PromptHash(set),
+      promptHash: await runner.e1PromptHash(set, lookups),
       intervalMs: args.intervalMs,
       maxSetupErrors: args.maxSetupErrors,
     });
 
-    const summary = runner.summarize(lines, args.configurations, cases, set, nameIndex);
+    const summary = runner.summarize(lines, args.configurations, cases, set, nameIndex, lookupIds);
     writeFileSync(summaryFile, `${JSON.stringify(summary, null, 2)}\n`);
     console.log(`e1: wrote ${summaryFile}`);
   } finally {

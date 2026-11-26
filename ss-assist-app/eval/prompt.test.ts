@@ -74,7 +74,7 @@ describe("e1Messages", () => {
   });
 
   it("sends an empty list when no lookup shares a word with the request", () => {
-    const request = "Make WebsiteAddress required.";
+    const request = "Change the text of YearBuilt.";
     expect(shortlistLookups(lookups, request).sent).toBe(0);
     expect(e1Messages(set, lookups, request)[1]?.content).toContain("\n[]\n");
   });

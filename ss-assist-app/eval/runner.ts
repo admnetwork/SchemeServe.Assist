@@ -12,11 +12,14 @@
 // - It stops when the eval Worker refuses a request or does not answer. The file keeps the lines so far.
 // Progress text holds counts only. It never holds request text or a reply.
 
+import { lookupIds, type DataLookup } from "../src/domain/change/lookups";
+import type { LoadedLookups } from "../src/domain/change/one-change";
 import { buildNameIndex, type NameIndex } from "../src/domain/question-set/names";
 import { parseQuestionSet } from "../src/domain/question-set/parse";
 import type { QuestionSet } from "../src/domain/question-set/types";
 import type { ModelErrorKind } from "../src/worker/model";
 import casesJson from "./e1/cases.json";
+import lookupsJson from "./e1/lookups.json";
 import setJson from "./e1/question-set.json";
 import { scoreRun, type CaseScore, type E1Case, type E1Reply, type E1Totals } from "./e1/score";
 import type { E1CallResult, E1Method } from "./worker";
@@ -247,7 +250,14 @@ function replyOf(line: E1Line): E1Reply {
   return line.error === undefined ? { value: line.value } : { error: line.error };
 }
 
-function summarizeConfiguration(all: readonly E1Line[], config: Configuration, cases: readonly E1Case[], set: QuestionSet, nameIndex: NameIndex): ConfigurationSummary {
+function summarizeConfiguration(
+  all: readonly E1Line[],
+  config: Configuration,
+  cases: readonly E1Case[],
+  set: QuestionSet,
+  nameIndex: NameIndex,
+  lookups: LoadedLookups,
+): ConfigurationSummary {
   const ids = new Set(cases.map((c) => c.id));
   const own = all.filter((line) => line.configuration === config.key && ids.has(line.caseId));
   // The last line of each case is its final line. Only a final line with a model result is scored.
@@ -258,7 +268,7 @@ function summarizeConfiguration(all: readonly E1Line[], config: Configuration, c
   const finals = new Map([...lastLines].filter(([, line]) => isModelResult(line)));
   const lines = [...finals.values()];
   const complete = finals.size === cases.length;
-  const run = complete ? scoreRun(cases, new Map(lines.map((line) => [line.caseId, replyOf(line)])), set, nameIndex) : null;
+  const run = complete ? scoreRun(cases, new Map(lines.map((line) => [line.caseId, replyOf(line)])), set, nameIndex, lookups) : null;
   const usage = lines.filter((line) => line.promptTokens !== undefined || line.completionTokens !== undefined);
   return {
     configuration: config.key,
@@ -283,15 +293,26 @@ function summarizeConfiguration(all: readonly E1Line[], config: Configuration, c
 }
 
 // Score each configuration with scoreRun. The summary holds identifiers, counts, and fixed text only.
-export function summarize(lines: readonly E1Line[], configurations: readonly Configuration[], cases: readonly E1Case[], set: QuestionSet, nameIndex: NameIndex): E1Summary {
-  return { cases: cases.length, configurations: configurations.map((config) => summarizeConfiguration(lines, config, cases, set, nameIndex)) };
+// lookups holds the ids of the E1 lookups, which checkOneChange takes.
+export function summarize(
+  lines: readonly E1Line[],
+  configurations: readonly Configuration[],
+  cases: readonly E1Case[],
+  set: QuestionSet,
+  nameIndex: NameIndex,
+  lookups: LoadedLookups,
+): E1Summary {
+  return { cases: cases.length, configurations: configurations.map((config) => summarizeConfiguration(lines, config, cases, set, nameIndex, lookups)) };
 }
 
-// The bundled E1 cases and set, for run-e1.mjs.
-export function loadE1(): { cases: E1Case[]; set: QuestionSet; nameIndex: NameIndex } {
+export type E1Input = { cases: E1Case[]; set: QuestionSet; nameIndex: NameIndex; lookups: DataLookup[]; lookupIds: ReadonlySet<string> };
+
+// The bundled E1 cases, set, and lookups, for run-e1.mjs. lookups goes to the prompt, and lookupIds to the scorer.
+export function loadE1(): E1Input {
   const parsed = parseQuestionSet(setJson);
   if (!parsed.ok) throw new Error("The E1 question set does not parse.");
-  return { cases: casesJson as E1Case[], set: parsed.set, nameIndex: buildNameIndex(parsed.set) };
+  const lookups = lookupsJson as DataLookup[];
+  return { cases: casesJson as E1Case[], set: parsed.set, nameIndex: buildNameIndex(parsed.set), lookups, lookupIds: lookupIds(lookups) };
 }
 
 export type RunArgs = {

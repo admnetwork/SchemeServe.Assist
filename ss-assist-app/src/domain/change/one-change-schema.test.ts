@@ -89,7 +89,7 @@ describe("ONE_CHANGE_SCHEMA", () => {
     expect(ONE_CHANGE_SCHEMA.type).toBe("object");
     expect(new Set(variants().map(opOf))).toEqual(new Set(OPS));
     const fields = variantsOf("update-question").flatMap((variant) => props(variant).field?.enum as string[]);
-    expect([...fields].sort()).toEqual([...UPDATE_FIELDS].sort());
+    expect(new Set(fields)).toEqual(new Set(UPDATE_FIELDS));
   });
 
   it("gives each op the fields that parseOneChange allows for it", () => {
