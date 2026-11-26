@@ -1,0 +1,155 @@
+import type { Step, StepResult, StepState } from "../domain/proposal";
+import type { PlainChange, PlainItem, PlainRow } from "./plain-change";
+
+// The parts of a scheme-edit proposal in plain words, as design A02, A04, A09, A10, and B02 show them.
+// Proposal.tsx places them. Each text comes from the record or from code, never from model text, except the reason
+// that AssistSays shows under its label.
+
+function plural(count: number, word: string): string {
+  return `${count} ${word}${count === 1 ? "" : "s"}`;
+}
+
+// The summary tiles of part 3, as in A04: the pages and the questions that the change touches, and the business
+// changes in total. Save and Publish are steps, not changes. The space between the number and the label keeps the text whole for assistive technology.
+export function ChangeTiles({ pages, questions, changes }: { pages: number; questions: number; changes: number }) {
+  const tiles = [
+    { n: pages, label: pages === 1 ? "page" : "pages" },
+    { n: questions, label: questions === 1 ? "question" : "questions" },
+    { n: changes, label: changes === 1 ? "change in total" : "changes in total" },
+  ];
+  return (
+    <ul className="change-tiles" aria-label="Summary">
+      {tiles.map((tile) => (
+        <li key={tile.label} className="change-tile">
+          <span className="change-tile__n">{tile.n}</span> <span className="change-tile__label">{tile.label}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+// "2 steps, applied in this order." A02 says "changes". The build says "steps" for Save and Publish, and "changes"
+// for the business changes in the tiles and the cards.
+export function stepOrderText(count: number): string {
+  return `${plural(count, "step")}, applied in this order.`;
+}
+
+// One side of the Before | After grid, as the B02 "Change row" shows it: a label, then a box of "Label: value" lines.
+// The values are record values in plain form, so the box keeps their white space.
+function GridSide({ side, rows }: { side: "Before" | "After"; rows: readonly PlainRow[] }) {
+  return (
+    <div className="change-grid__side">
+      <span className="change-grid__title" aria-hidden="true">
+        {side}
+      </span>
+      <div className="change-grid__box" role="group" aria-label={side}>
+        {rows.map((row, index) => (
+          <div key={index} className="change-grid__line">
+            <span className="change-grid__label">{row.label}:</span> <span className="change-grid__value">{side === "Before" ? row.before : row.after}</span>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+// One business change as a card: the action and the subject, the lead sentence where it helps, the Before | After
+// grid of a change to fields, and the other lines. A change card needs no lead: its head and its grid say it all.
+function ChangeCard({ item }: { item: PlainItem }) {
+  const notes = item.rows.filter((row) => row.note !== undefined);
+  return (
+    <li className={`change-card change-card--${item.kind}`} aria-label={`${item.action}: ${item.subject}`}>
+      <div className="change-card__head">
+        <span className="change-card__action">{item.action}</span> <span className="change-card__subject">{item.subject}</span>
+      </div>
+      {(item.kind !== "change" || item.rows.length === 0) && <p className="plain-change__text">{item.text}</p>}
+      {item.rows.length > 0 && (
+        <div className="change-grid">
+          <GridSide side="Before" rows={item.rows} />
+          <GridSide side="After" rows={item.rows} />
+        </div>
+      )}
+      {notes.map((row, index) => (
+        <p key={index} className="change-grid__note">
+          {row.label}: {row.note}
+          {row.hint !== undefined && ` ${row.hint}`}
+        </p>
+      ))}
+      {item.details.length > 0 && (
+        <ul className="plain-change__details">
+          {item.details.map((line, index) => (
+            <li key={index} className="plain-change__detail">
+              {line}
+            </li>
+          ))}
+        </ul>
+      )}
+    </li>
+  );
+}
+
+// The changes of step 1, grouped by page, one card for each business change.
+export function PlainChangeList({ change }: { change: PlainChange }) {
+  return (
+    <ul className="plain-change" aria-label="Changes in plain words">
+      {change.groups.map((group, groupIndex) => (
+        <li key={groupIndex} className="plain-change__group">
+          <h3 className="plain-change__page">{group.page}</h3>
+          <ul className="plain-change__items">
+            {group.items.map((item, index) => (
+              <ChangeCard key={index} item={item} />
+            ))}
+          </ul>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+// What Publish does, in plain words. The count comes from the risk groups of the new set, in the step record.
+// Publish deletes each risk group, except Main, that the set does not hold (QSA/DAL/QuestionSetsData.cs:525-532).
+export function publishText(step: Step): string {
+  const first = `Publish puts the saved set in use for new quotes on ${step.destination.environment}.`;
+  const groups = step.after?.riskGroups;
+  if (!Array.isArray(groups)) return `${first} Assist did not read the risk groups of the saved set.`;
+  if (groups.length === 0) return `${first} Assist read no risk groups for the saved set.`;
+  return `${first} The published set gets the ${plural(groups.length, "risk group")} of the saved set, and loses each other risk group except Main.`;
+}
+
+// The plain label of each step state, for the result pill in a step card and for the result summary.
+export const RESULT_LABEL: Readonly<Record<StepState, string>> = {
+  done: "Done",
+  failed: "Failed",
+  held: "Held",
+  "not run": "Not run",
+  "outcome unknown": "Outcome unknown",
+};
+
+// The order of A09: what went well, then what needs a check.
+const SUMMARY_ORDER: readonly StepState[] = ["done", "outcome unknown", "failed", "held", "not run"];
+
+// The count of the steps in each state, as in A09.
+export function ResultSummary({ results }: { results: readonly StepResult[] }) {
+  const rows = SUMMARY_ORDER.map((state) => ({ state, count: results.filter((result) => result.state === state).length })).filter((row) => row.count > 0);
+  return (
+    <ul className="result-summary" aria-label="Result summary">
+      {rows.map((row) => (
+        <li key={row.state} className={`state-label state-label--${row.state.replace(" ", "-")}`}>
+          {RESULT_LABEL[row.state]}: {plural(row.count, "step")}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+// Words of the model, labelled, as the B02 part "Assist's words" shows them. Text shows as plain text only.
+export function AssistSays({ text }: { text: string }) {
+  return (
+    <div role="group" aria-label="Assist says" className="assist-says">
+      <span className="assist-says__label" aria-hidden="true">
+        Assist says
+      </span>
+      <p className="assist-says__text">{text}</p>
+    </div>
+  );
+}

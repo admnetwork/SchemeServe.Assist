@@ -258,6 +258,10 @@ T8 needs T1, T4, and T7. Its manual check also needs Nic's acceptance of the E1 
 **Files likely touched:** `src/ui/useConfirm.ts`, `src/ui/useSchemeEdit.ts`, `src/ui/Proposal.tsx`, tests.
 **Estimated scope:** Medium.
 
+#### Task 24: The proposal view to the design
+
+**Status:** done, 2026-11-26. Nic tested Task 8 on dev and asked for a plain default view that matches the design, with the technical detail behind Debug. With Debug off, part 3 shows summary tiles and one card for each business change, titled by its subject, with the B02 Before | After grid of record values in plain labels. When two record values read the same in plain words, the row shows the record values and a note. Part 2 shows "drafted the change in N s" and no model reply. Part 1 and every source card in every loop hide API paths and field names. Check findings drop the page id unless two pages share a title or a title is empty. Save and Publish are "steps", and business changes are "changes". With Debug on, everything shows as before. Nic's decisions on 2026-11-26: Debug opens for `Administrators` and `AdmSuperUsers`; the grid now; Publish moves into the Confirm box in Task 10. Known: the Debug choice stays in browser storage, so on a shared browser it stays on for the next user.
+
 #### Task 22: Add a page
 
 **Description:** Nic's request of 2026-11-26. Add the operation `add-page` to the one-change shape, the strict schema, `checkOneChange`, `applyChange`, `diffSets`, and `compareReadBack`. Read Core first for the page fields that a save needs and for Core's page defaults (`QuestionPage.cs`, and the serializer save and read of a page), with file and line. Extend E1 with cases for it, and run E1 again.

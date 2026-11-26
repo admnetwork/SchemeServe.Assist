@@ -371,7 +371,10 @@ describe("the rules view", () => {
     const sources = within(contextPanel().getByRole("list", { name: "Sources" }));
     const items = sources.getAllByRole("listitem");
     expect(within(items[0]).getByText("Rules")).toBeTruthy();
-    expect(within(items[0]).getByText(RULES_PATH)).toBeTruthy();
+    // The API path shows only with Debug on (decision D4 of 2026-11-26).
+    expect(within(items[0]).queryByText(RULES_PATH)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Debug" }));
+    expect(within(contextPanel().getAllByRole("listitem")[0]).getByText(RULES_PATH)).toBeTruthy();
     expect(within(items[0]).getByText("14 rules")).toBeTruthy();
     expect(within(items[0]).getByText(/^read \d\d:\d\d:\d\d$/)).toBeTruthy();
     expect(within(items[1]).getByText("Insurers on the scheme")).toBeTruthy();
@@ -835,7 +838,7 @@ describe("the rules view at a narrow width", () => {
     await openRules();
     expect(screen.queryByRole("region", { name: "Context" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Open context panel: 5 sources, 1 not read" }));
-    expect(contextPanel().getByText(RULES_PATH)).toBeTruthy();
+    expect(contextPanel().getByText("Rules")).toBeTruthy();
     expect(contextPanel().getByText("Insurers on the scheme")).toBeTruthy();
 
     // Below 1100 the reply links are in the dock.

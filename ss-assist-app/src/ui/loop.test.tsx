@@ -158,7 +158,7 @@ describe("echo loop", () => {
     const panel = proposalPanel();
     expect(await panel.findByRole("heading", { name: "Proposal 1: Echo this" })).toBeTruthy();
     expect(panel.getByText(MODEL)).toBeTruthy();
-    expect(panel.getByText("1.234 s")).toBeTruthy();
+    expect(panel.getByText("replied in 1.234 s")).toBeTruthy();
     expect(panel.getByText("Echo: Echo this")).toBeTruthy();
     expect(panel.getByText("Nothing to confirm")).toBeTruthy();
     expect(panel.getByRole("button", { name: /^Confirm/ }).hasAttribute("disabled")).toBe(true);
@@ -166,6 +166,9 @@ describe("echo loop", () => {
 
     const context = within(screen.getByRole("region", { name: "Context" }));
     expect(context.getByText("Signed-in user")).toBeTruthy();
+    // The API path shows only with Debug on.
+    expect(context.queryByText("/users/self")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Debug" }));
     expect(context.getByText("/users/self")).toBeTruthy();
     expect(context.getByText("5 fields")).toBeTruthy();
 
@@ -466,6 +469,8 @@ describe("echo loop review fixes", () => {
     await start();
     await sendMessage("Echo this");
     await proposalPanel().findByRole("heading", { name: "Proposal 1: Echo this" });
+    // Debug shows the Field names control. The field names hold no user record value either.
+    fireEvent.click(screen.getByRole("button", { name: "Debug" }));
     fireEvent.click(within(screen.getByRole("region", { name: "Context" })).getByRole("button", { name: "Field names" }));
     const copy = document.body.cloneNode(true) as HTMLElement;
     copy.querySelector(".top-bar")?.remove();

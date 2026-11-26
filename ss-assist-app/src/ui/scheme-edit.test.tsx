@@ -143,6 +143,16 @@ function part(name: "Action" | "Change" | "Result") {
   return within(proposalPanel().getByRole("region", { name }));
 }
 
+// A session in the group AdmSuperUsers, so the Debug switch is available.
+const SUPER_USER: Record<string, FetchHandler> = {
+  [SESSION_URL]: () => json(200, { environment: "dev", accessGroup: "AdmSuperUsers", userId: 42 }),
+};
+
+// Debug shows the model reply, the raw diff with its paths, the targets, and the risk groups.
+function debugOn() {
+  fireEvent.click(screen.getByRole("button", { name: "Debug" }));
+}
+
 function actCalls(api: ReturnType<typeof routes>) {
   return api.calls.filter((call) => call.url === ACT_URL);
 }
@@ -175,19 +185,21 @@ afterEach(() => {
 describe("the scheme-edit proposal", () => {
   it("runs the whole path: open a Saved set, load lookups, send a request, get a change, see parts 1 to 3", async () => {
     const act = workerAct([{ reply: choicesReply(JSON.stringify(UPDATE_REQUIRED)) }]);
-    const api = await start(routes({ [ACT_URL]: act.handler }));
+    const api = await start(routes({ ...SUPER_USER, [ACT_URL]: act.handler }));
     await openScheme();
     expect(api.calls.filter((call) => call.url.startsWith(`${DEV}/datalookups/`))).toHaveLength(1);
 
     await request();
     expect(await proposal2()).toBeTruthy();
     expect(act.ai.calls).toHaveLength(1);
+    // The model reply, the diff rows, the targets, and the risk groups show with Debug on.
+    debugOn();
 
     // Part 1: the scheme, the saved set, and the lookup shortlist count.
     const context = contextPanel();
     expect(context.getByRole("listitem", { name: `Scheme ${SCHEME_NAME}` })).toBeTruthy();
     // "make" in the request matches "Vehicle Makes".
-    expect(context.getByText("Lookups: 1 of 3 sent, matched by words in the request")).toBeTruthy();
+    expect(context.getByText("1 of 3 data lookups sent to the model, matched by words in the request")).toBeTruthy();
 
     // Part 2: the model, the change as evidence, and the checks.
     const action = part("Action");
@@ -219,12 +231,12 @@ describe("the scheme-edit proposal", () => {
     const include = publish.getByRole("checkbox", { name: "Include step 2" }) as HTMLInputElement;
     expect(include.checked).toBe(true);
     expect(confirmButton().disabled).toBe(false);
-    expect(confirmButton().textContent).toBe("Confirm 2 changes on dev");
+    expect(confirmButton().textContent).toBe("Confirm 2 steps on dev");
 
     // The person can leave out step 2. Confirm stays enabled.
     fireEvent.click(include);
     expect(include.checked).toBe(false);
-    expect(confirmButton().textContent).toBe("Confirm 1 change on dev");
+    expect(confirmButton().textContent).toBe("Confirm 1 step on dev");
     expect(confirmButton().disabled).toBe(false);
 
     // The proposal joins the session list of the open-scheme proposal.
@@ -259,7 +271,7 @@ describe("the scheme-edit proposal", () => {
     for (const value of NOT_IN_BODY) expect(raw).not.toContain(value);
     for (const word of NOT_IN_BODY_WORDS) expect(raw.toLowerCase()).not.toContain(word);
     expect(new Headers(calls[0].init.headers).get("authorization")).toBeNull();
-    expect(contextPanel().getByText("Lookups: 2 of 3 sent, matched by words in the request")).toBeTruthy();
+    expect(contextPanel().getByText("2 of 3 data lookups sent to the model, matched by words in the request")).toBeTruthy();
   });
 
   it("keeps the set and the lookups out of browser storage", async () => {
@@ -290,7 +302,7 @@ describe("the scheme-edit proposal", () => {
     await request("Add a question for the vehicle make.");
     await proposal2("Add a question for the vehicle make.");
     expect(contextPanel().getByText(notRead)).toBeTruthy();
-    expect(contextPanel().queryByText(/^Lookups: /)).toBeNull();
+    expect(contextPanel().queryByText(/data lookups sent to the model/)).toBeNull();
     const body = JSON.parse(String(actCalls(api)[0].init.body)) as { context: { lookups: unknown } };
     expect(body.context.lookups).toEqual({ shortlist: [], sent: 0, total: 0 });
   });
@@ -307,10 +319,11 @@ describe("the scheme-edit proposal", () => {
   });
 
   it("blocks step 1 when the risk groups were not read", async () => {
-    await start(routes({ [`${DEV}/questionsets/scheme/${SCHEME_ID}/saved`]: () => json(200, { ...validSet(), riskGroups: [] }) }));
+    await start(routes({ ...SUPER_USER, [`${DEV}/questionsets/scheme/${SCHEME_ID}/saved`]: () => json(200, { ...validSet(), riskGroups: [] }) }));
     await openScheme();
     await request();
     await proposal2();
+    debugOn();
     const title = "Step 1 cannot save: Assist did not read the risk groups";
     expect(part("Action").getByText(title)).toBeTruthy();
     expect(part("Change").getAllByRole("listitem", { name: /^Step/ })).toHaveLength(2);
@@ -362,26 +375,28 @@ describe("the scheme-edit proposal", () => {
       "Shop name",
       "Trading name",
     ],
-  ])("shows the diff row of %s in part 3", async (_name, change, path, before, after) => {
-    await start(routes({ [ACT_URL]: () => json(200, editReply(change)) }));
+  ])("shows the diff row of %s in part 3 with Debug on", async (_name, change, path, before, after) => {
+    await start(routes({ ...SUPER_USER, [ACT_URL]: () => json(200, editReply(change)) }));
     await openScheme();
     await request();
     await proposal2();
+    debugOn();
     const row = within(part("Change").getByRole("row", { name: new RegExp(path.replace(/[[\]/]/g, "\\$&")) }));
     expect(row.getAllByRole("cell").map((cell) => cell.textContent)).toEqual([path, before, after]);
   });
 
-  it("shows the diff row of add-question in part 3, with the whole new question after", async () => {
+  it("shows the diff row of add-question in part 3 with Debug on, with the whole new question after", async () => {
     const change: OneChange = {
       op: "add-question",
       page: "Page1",
       after: "ShopName",
       question: { formName: "WebsiteAddress", controlType: "Text", text: "Website address", required: false },
     };
-    await start(routes({ [ACT_URL]: () => json(200, editReply(change)) }));
+    await start(routes({ ...SUPER_USER, [ACT_URL]: () => json(200, editReply(change)) }));
     await openScheme();
     await request();
     await proposal2();
+    debugOn();
     const cells = within(part("Change").getByRole("row", { name: /Page1 \/ WebsiteAddress/ })).getAllByRole("cell");
     expect(cells[0].textContent).toBe("Page1 / WebsiteAddress");
     expect(cells[1].textContent).toBe("Not set");
@@ -389,11 +404,12 @@ describe("the scheme-edit proposal", () => {
     expect(cells[2].textContent).toContain('"text": "Website address"');
   });
 
-  it("shows the diff row of remove-question in part 3, with the whole question before and the trigger that Core removes", async () => {
-    await start(routes({ [ACT_URL]: () => json(200, editReply({ op: "remove-question", formName: "StockItems" })) }));
+  it("shows the diff row of remove-question in part 3 with Debug on, with the whole question before and the trigger that Core removes", async () => {
+    await start(routes({ ...SUPER_USER, [ACT_URL]: () => json(200, editReply({ op: "remove-question", formName: "StockItems" })) }));
     await openScheme();
     await request();
     await proposal2();
+    debugOn();
     const cells = within(part("Change").getByRole("row", { name: /Page1 \/ StockItems/ })).getAllByRole("cell");
     expect(cells[0].textContent).toBe("Page1 / StockItems");
     expect(cells[1].textContent).toContain('"formName": "StockItems"');
@@ -550,10 +566,10 @@ describe("the scheme-edit proposal", () => {
     fireEvent.click(part("Change").getByRole("checkbox", { name: "Include step 2" }));
     fireEvent.click(screen.getByRole("button", { name: "Proposal 1: 0 changes" }));
     await proposalPanel().findByRole("heading", { name: `Proposal 1: Open ${SCHEME_NAME}` });
-    fireEvent.click(screen.getByRole("button", { name: "Proposal 2: 2 changes" }));
+    fireEvent.click(screen.getByRole("button", { name: "Proposal 2: 1 change" }));
     await proposal2();
     expect((part("Change").getByRole("checkbox", { name: "Include step 2" }) as HTMLInputElement).checked).toBe(false);
-    expect(confirmButton().textContent).toBe("Confirm 1 change on dev");
+    expect(confirmButton().textContent).toBe("Confirm 1 step on dev");
   });
 
   it("shows the open before the lookups finish, and sends the request only after them", async () => {
@@ -576,10 +592,11 @@ describe("the scheme-edit proposal", () => {
       after: "ShopName",
       question: { formName: "Occupation", controlType: "FileLookup", text: "Occupation", required: true, fileLookup: "42" },
     };
-    const api = await start(routes({ [ACT_URL]: () => json(200, editReply(change)) }));
+    const api = await start(routes({ ...SUPER_USER, [ACT_URL]: () => json(200, editReply(change)) }));
     await openScheme();
     await request();
     await proposal2();
+    debugOn();
     const body = JSON.parse(String(actCalls(api)[0].init.body)) as { context: { lookups: { shortlist: { id: string }[] } } };
     expect(body.context.lookups.shortlist.map((lookup) => lookup.id)).toEqual(["41"]);
     const cells = within(part("Change").getByRole("row", { name: /Page1 \/ Occupation/ })).getAllByRole("cell");
@@ -587,11 +604,12 @@ describe("the scheme-edit proposal", () => {
     expect(part("Action").queryByText("Assist cannot apply the change")).toBeNull();
   });
 
-  it("puts the diff table in a named region that takes focus, and lets the JSON take focus", async () => {
-    await start(routes({ [ACT_URL]: () => json(200, editReply({ op: "remove-question", formName: "StockItems" })) }));
+  it("puts the diff table in a named region that takes focus, and lets the JSON take focus, with Debug on", async () => {
+    await start(routes({ ...SUPER_USER, [ACT_URL]: () => json(200, editReply({ op: "remove-question", formName: "StockItems" })) }));
     await openScheme();
     await request();
     await proposal2();
+    debugOn();
     const region = part("Change").getByRole("region", { name: "Changes in step 1" });
     expect(region.getAttribute("tabindex")).toBe("0");
     expect(within(region).getByRole("table")).toBeTruthy();

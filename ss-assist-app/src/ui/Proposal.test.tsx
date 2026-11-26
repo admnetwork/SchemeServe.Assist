@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Proposal } from "../domain/proposal";
 import { makeProposal, makeStep } from "../../test/make-proposal";
 import { ContextPart } from "./ContextPart";
+import { DebugProvider } from "./debug";
 import { ProposalView, type SessionItem } from "./Proposal";
 import type { ConfirmProgress } from "./useConfirm";
 import { validSet } from "../../test/question-set-builder";
@@ -62,7 +63,7 @@ describe("ProposalView", () => {
 
     const action = part("Action");
     expect(within(action).getByText("@cf/zai-org/glm-5.3").tagName).toBe("CODE");
-    expect(within(action).getByText("0.120 s")).toBeTruthy();
+    expect(within(action).getByText("replied in 0.120 s")).toBeTruthy();
     expect(within(action).getByText("Hello")).toBeTruthy();
     expect(within(action).getByText("No questions for you. No issues block sign-off.")).toBeTruthy();
 
@@ -370,9 +371,18 @@ describe("ContextPart", () => {
     });
     render(<ContextPart context={proposal.context} />);
     expect(screen.getByText("Signed-in user")).toBeTruthy();
-    expect(screen.getByText("/users/self").tagName).toBe("CODE");
+    expect(screen.queryByText("/users/self")).toBeNull();
     expect(screen.getByText("Not read")).toBeTruthy();
     expect(screen.getByText("Rules: not read.")).toBeTruthy();
+  });
+
+  it("shows the API path of each source with Debug on", () => {
+    render(
+      <DebugProvider available storage={{ getItem: () => "true", setItem: () => {} }}>
+        <ContextPart context={makeProposal().context} />
+      </DebugProvider>,
+    );
+    expect(screen.getByText("/users/self").tagName).toBe("CODE");
   });
 
   it("says that nothing was read when the context is empty", () => {

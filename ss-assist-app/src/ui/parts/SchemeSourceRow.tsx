@@ -21,12 +21,14 @@ export type SchemeSource = {
 type SchemeSourceRowProps = SchemeSource & {
   // The reads that make this source: the scheme and the question set. The proposal keeps them as two sources.
   reads: readonly Source[];
+  // Plain lines about the context, such as the lookup shortlist count of a scheme edit.
+  notes?: readonly string[];
 };
 
 // The open scheme as one source row, as design A02 shows it. It starts open in place.
 // The head shows the name, the environment, the id, the time read, and the counts.
 // Debug adds each read with its API path, its read time, and its field names.
-export function SchemeSourceRow({ name, schemeId, set, tree, reads, onRules }: SchemeSourceRowProps) {
+export function SchemeSourceRow({ name, schemeId, set, tree, reads, onRules, notes = [] }: SchemeSourceRowProps) {
   const [open, setOpen] = useState(true);
   const bodyId = useId();
   const { debug } = useDebug();
@@ -57,6 +59,11 @@ export function SchemeSourceRow({ name, schemeId, set, tree, reads, onRules }: S
           {set && <span className="scheme-source__counts">{setCounts(set, debug)}</span>}
         </span>
       </button>
+      {notes.map((text, index) => (
+        <p key={index} className="scheme-source__note">
+          {text}
+        </p>
+      ))}
       {onRules && (
         <div className="scheme-source__actions">
           <button type="button" className="small-button" onClick={onRules}>

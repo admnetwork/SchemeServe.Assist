@@ -1,5 +1,6 @@
 import type { EnvironmentName } from "../client/environments";
 import { Greeting } from "./EmptyPanels";
+import { changeCount } from "./plain-change";
 import type { Message, SessionProposal } from "./useLoop";
 
 type ConversationProps = {
@@ -35,7 +36,7 @@ export function Conversation({ environment, messages, proposals, selected, onSel
                 aria-current={linked.proposal.id === selected ? "true" : undefined}
                 onClick={() => onSelect(linked.proposal.id)}
               >
-                Proposal {linked.number}: {plural(linked.proposal.change.steps.length, "change")}
+                Proposal {linked.number}: {plural(linked.plain ? changeCount(linked.plain.change) : linked.proposal.change.steps.length, "change")}
               </button>
             )}
           </li>

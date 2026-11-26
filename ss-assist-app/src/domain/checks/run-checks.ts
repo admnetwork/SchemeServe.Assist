@@ -13,7 +13,8 @@ import { riskGroupExists } from "./warn/risk-group-exists";
 import { testQuestionExists } from "./warn/test-question-exists";
 import { triggerTargetExists } from "./warn/trigger-target-exists";
 import { validatorTargetExists } from "./warn/validator-target-exists";
-import { notEvaluated, type Check, type CheckInput, type CheckOutcome, type CheckResult, type CheckVersion } from "./types";
+import { plainMessage } from "./plain-words";
+import { notEvaluated, type Check, type CheckInput, type CheckOutcome, type CheckResult, type CheckVersion, type Finding } from "./types";
 
 // Every check, in the order of the check list. Later tasks add their checks here.
 export const ALL_CHECKS: readonly Check[] = [
@@ -44,15 +45,26 @@ function outcome(check: Check, input: CheckInput): CheckOutcome {
   }
 }
 
+// The finding with a message for the view with Debug off. The check gives the message of the slice 1 rule, with page
+// ids. That message stays in debug when the two differ.
+function plainFinding(finding: Finding, input: CheckInput): Finding {
+  const message = plainMessage(finding.message, input.set.questionPages);
+  return message === finding.message ? finding : { ...finding, message, debug: finding.message };
+}
+
 // Run each check on the input. It never throws. A check that throws gives "not evaluated".
 export function runChecks(input: CheckInput, checks: readonly Check[]): CheckResult[] {
-  return checks.map((check) => ({
-    id: check.id,
-    level: check.level,
-    title: check.title,
-    source: check.source,
-    ...outcome(check, input),
-  }));
+  return checks.map((check) => {
+    const result = outcome(check, input);
+    return {
+      id: check.id,
+      level: check.level,
+      title: check.title,
+      source: check.source,
+      ...result,
+      findings: result.findings.map((finding) => plainFinding(finding, input)),
+    };
+  });
 }
 
 function plural(count: number, word: string): string {
