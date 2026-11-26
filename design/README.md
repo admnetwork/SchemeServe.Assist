@@ -5,7 +5,8 @@ The design language lives in Claude Design. This directory holds the briefs and 
 ```
 design/
   PROMPT-loop-workspace.md        # brief: the one workspace frame for every loop
-  handoff/assist-main-screen/     # what Claude Design returned on 2026-11-25
+  PROMPT-rules-view.md            # brief: the rules view and the rule test, for slice 3
+  handoff/assist-main-screen/     # what Claude Design returned on 2026-11-25, with the R artboards of 2026-11-26
 ```
 
 Git ignores the handoff zip and the font files. The Graphik fonts are licensed.
@@ -33,6 +34,27 @@ To view a page, serve the handoff folder with a local web server and open a `.dc
 | `A13a`, `A13b` | Dark theme |
 | `B01` | Sign-in panel |
 | `B02` | Components and states |
+| `R01` | Rules view, grouped by status, in run order |
+| `R02` | Rules view, searched, one rule open |
+| `R03` | Rules view, the warnings of the six checks |
+| `R04` | Rules view, grouped by insurer, with switched-off rules and a condition with no wording |
+| `R05` | Rule test, stopped at a question |
+| `R06` | Rule test, trace and combined result |
+| `R07` | Rule test of a switched-off rule |
+| `R08` | Rules view on live |
+| `R09a`, `R09b` | Narrow width: R02 and R06 |
+| `R10a`, `R10b` | Dark theme: R02 and R06 |
+
+## The rules handoff
+
+Nic ran `PROMPT-rules-view.md` on 2026-11-26. The R artboards came back in the same project, and B02 gained the rules components.
+The designer's note in `canvas.json` gives the layout:
+
+- The rules view takes the proposal column when no proposal is open. Context stays at 400 and lists the sources only.
+- The column has three tabs: Rules, Warnings, Test on a case. The header says "no proposal open". Parts 2, 3, and 4 do not show.
+- When a proposal opens, as in `A05`, the rules go back to being a source in Context.
+- Below 1000 pixels, with the rules view or the test open, Context collapses to its rail first.
+- A rule row never drops a selector at any width. It wraps.
 
 ## The frame
 
@@ -86,6 +108,11 @@ The build follows the rules in `docs/rewrite-brief.md` in these places.
 | All | Fonts from Google, and the model name `ss-assist-large-2`. | Load fonts as the other SchemeServe apps do. Show the real model id. |
 | `A13a`, `A13b` | Dark theme by swapped values and some fixed colours. | Use semantic colour tokens from the start, so dark is a token set and not a second stylesheet. |
 | Several | Ids in titles and buttons in the text font. | Ids are in mono everywhere. |
+| `R01` to `R10b` | Ids in the form `SCH-19644` and `CAS-790312`. | Show the number, as slice 1 does. |
+| `R02`, `R06` | Rule summaries with question words, such as "buildings sum insured". No question set among the sources. | The words come from the question text. So the question set is a source in Context. When code cannot find the text, it uses the form name. |
+| `R02`, `R04` | "Fires when both conditions are true." | Core stores no AND or OR between conditions. All conditions true is Assist's assumption. The slice 3 spec decides how the view says so. |
+| `R02` | A `Refer` action with its message only. | A `Refer` also has an `AuthLevel` parameter on 762 of 762 uses (query D). Show it. |
+| None | A deleted condition under a live rule. | Query D found one on dev. The list route returns it. The slice 3 spec decides how Assist finds and ignores it. |
 
 Not drawn, so the first spec that needs each must decide it: History opened, Publish enabled and its result, a stopped build and its resume.
 

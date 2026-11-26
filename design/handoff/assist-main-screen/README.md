@@ -22,6 +22,18 @@ Anything left out is listed below.
 - `B01-sign-in.dc.html`
 - `B02-components.dc.html`
 - `Main.dc.html`
+- `R01-rules-view.dc.html`
+- `R02-rules-search-open.dc.html`
+- `R03-rules-warnings.dc.html`
+- `R04-rules-by-insurer.dc.html`
+- `R05-test-question.dc.html`
+- `R06-test-result.dc.html`
+- `R07-test-switched-off-rule.dc.html`
+- `R08-rules-live.dc.html`
+- `R09a-narrow-rules-search.dc.html`
+- `R09b-narrow-test-result.dc.html`
+- `R10a-dark-rules-search.dc.html`
+- `R10b-dark-test-result.dc.html`
 - `canvas.json` — the canvas: its pages, where each artboard sits, its notes and shapes
 - `ds/schemeserve/_ds_bundle.js`
 - `ds/schemeserve/assets/logo-icon.png`
