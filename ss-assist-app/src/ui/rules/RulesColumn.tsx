@@ -5,6 +5,7 @@ import { statusGroups, type ScopeGroupRules, type StatusGroup } from "../../doma
 import { summarizeRules } from "../../domain/rules/summary";
 import { Chevron } from "../icons";
 import { LoopStrip, type Stage } from "../Proposal";
+import { plural } from "../text";
 import { RuleRow, type InsurerNames } from "./RuleRow";
 import type { RulesData } from "./useRules";
 
@@ -27,10 +28,6 @@ const SCOPE_LABELS: Readonly<Record<ScopeGroup, string>> = {
   3: "3rd: a named insurer, record type All",
   4: "4th: a named insurer, a named record type",
 };
-
-function plural(count: number, one: string, many: string): string {
-  return `${count} ${count === 1 ? one : many}`;
-}
 
 export function summaryLine(data: RulesData): string {
   const summary = summarizeRules(data.rules);

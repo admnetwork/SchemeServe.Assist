@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import validRaw from "../../../test/fixtures/question-sets/valid.json?raw";
-import { fakeAccessToken, fakeFetch, json, type FetchHandler } from "../../../test/fake-fetch";
+import { deferred, fakeAccessToken, fakeFetch, json, type FetchHandler } from "../../../test/fake-fetch";
 import { SEARCH_SIZE } from "../../client/schemes";
 import { App } from "../App";
 import { PANEL_SIZES_KEY } from "../Workspace";
@@ -102,12 +102,19 @@ function contextPanel() {
   return within(screen.getByRole("region", { name: "Context" }));
 }
 
-async function openScheme() {
+async function openScheme(number = 1) {
   fireEvent.click(screen.getByRole("button", { name: "Open or find" }));
   fireEvent.change(screen.getByLabelText("Scheme name or id"), { target: { value: "Synthetic" } });
   fireEvent.click(screen.getByRole("button", { name: "Find" }));
   fireEvent.click(await screen.findByRole("button", { name: `Open ${SCHEME_NAME}, id ${SCHEME_ID}` }));
-  await proposalPanel().findByRole("heading", { name: `Proposal 1: Open ${SCHEME_NAME}` });
+  await proposalPanel().findByRole("heading", { name: `Proposal ${number}: Open ${SCHEME_NAME}` });
+}
+
+// Resolve a held response, wait until the page reads its body, then let React finish its updates.
+async function release(held: { resolve: (value: Response) => void }, response: Response) {
+  held.resolve(response);
+  await waitFor(() => expect(response.bodyUsed).toBe(true));
+  await act(async () => {});
 }
 
 async function openRules() {
@@ -337,6 +344,65 @@ describe("the rules view", () => {
     await openRules();
     expect(reads(api, RULES_PATH)).toHaveLength(1);
     expect(reads(api, `/insurers/${MUTUAL}`)).toHaveLength(1);
+  });
+
+  it("reads the rules again after a new open of the same scheme", async () => {
+    const api = await start();
+    await openScheme();
+    await openRules();
+    await openScheme(2);
+    await openRules();
+    expect(reads(api, RULES_PATH)).toHaveLength(2);
+  });
+
+  it("gives no view and no reply for a rules read that ends after the person selects a proposal", async () => {
+    const held = deferred<Response>();
+    await start(routes({ [`${DEV}/rules/`]: () => held.promise }));
+    await openScheme();
+    fireEvent.click(contextPanel().getByRole("button", { name: "Rules" }));
+    await proposalPanel().findByRole("heading", { name: `Reading the rules of ${SCHEME_NAME}` });
+    fireEvent.click(screen.getByRole("button", { name: "Proposal 1: 0 changes" }));
+    await proposalPanel().findByRole("heading", { name: `Proposal 1: Open ${SCHEME_NAME}` });
+    await release(held, json(200, fixture()));
+    expect(proposalPanel().getByRole("heading", { name: `Proposal 1: Open ${SCHEME_NAME}` })).toBeTruthy();
+    expect(screen.queryByText(/^I read \d+ rules/)).toBeNull();
+  });
+
+  it("gives no failure view and no reply for a failed rules read that ends after the person selects a proposal", async () => {
+    const held = deferred<Response>();
+    await start(routes({ [`${DEV}/rules/`]: () => held.promise }));
+    await openScheme();
+    fireEvent.click(contextPanel().getByRole("button", { name: "Rules" }));
+    await proposalPanel().findByRole("heading", { name: `Reading the rules of ${SCHEME_NAME}` });
+    fireEvent.click(screen.getByRole("button", { name: "Proposal 1: 0 changes" }));
+    await proposalPanel().findByRole("heading", { name: `Proposal 1: Open ${SCHEME_NAME}` });
+    const forbidden = new Response("", { status: 403 });
+    held.resolve(forbidden);
+    await act(async () => {});
+    await act(async () => {});
+    expect(proposalPanel().queryByRole("heading", { name: "The loop stopped" })).toBeNull();
+    expect(screen.queryByText(/Assist could not read the rules/)).toBeNull();
+  });
+
+  it("reads the name of a rule insurer that is not on the scheme", async () => {
+    const api = await start(
+      routes({
+        [`${DEV}/rules/`]: () => json(200, [...fixture(), rule(801, { insurerId: 43 })]),
+        [`${DEV}/insurers/43`]: () => json(200, { insurerId: 43, name: "Synthetic Other", prefix: "SO" }),
+      }),
+    );
+    await openScheme();
+    await openRules();
+    expect(reads(api, "/insurers/43")).toHaveLength(1);
+    fireEvent.click(status("Quotation").getByRole("button", { name: /^3rd: / }));
+    expect(row(801).getByText("Synthetic Other")).toBeTruthy();
+  });
+
+  it("lists a rule insurer that is not on the scheme as not read when its name cannot be read", async () => {
+    await start(routes({ [`${DEV}/rules/`]: () => json(200, [...fixture(), rule(801, { insurerId: 43 })]) }));
+    await openScheme();
+    await openRules();
+    expect(contextPanel().getByText("Name of insurer 43 not read. SchemeServe returned status 404.")).toBeTruthy();
   });
 
   it("stores no rule, insurer name, or parse result in browser storage", async () => {

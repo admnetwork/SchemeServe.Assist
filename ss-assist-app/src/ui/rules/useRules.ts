@@ -6,7 +6,7 @@ import { StaleSessionError, type Session, type SessionIdentity } from "../../cli
 import type { Issue, Source } from "../../domain/proposal";
 import { parseRules, type RuleProblem } from "../../domain/rules/parse";
 import type { Rule } from "../../domain/rules/types";
-import { failureReason } from "../useOpenScheme";
+import { failureReason, plural } from "../text";
 import { fieldNames, loopIssue, type Loop, type OpenSchemeRef } from "../useLoop";
 
 // The Load of the rules view: the rules of the open scheme, and the name of each insurer of the scheme.
@@ -53,10 +53,6 @@ function ended(kind: ApiFailureKind): boolean {
   return kind === "session-ended" || kind === "signed-out";
 }
 
-function plural(count: number, one: string, many: string): string {
-  return `${count} ${count === 1 ? one : many}`;
-}
-
 // The field names of each item of a list, without repeats. Names only, never values.
 function listFieldNames(items: readonly unknown[]): string[] {
   const names = new Set<string>();
@@ -94,6 +90,15 @@ export function rulesReply(data: RulesData, live: boolean): string {
   return live ? `${text} Live is read only, and this view only reads.` : text;
 }
 
+// The scheme record's insurer ids first, then the other named insurer ids of the rules, from low to high.
+export function insurerIdsToRead(schemeIds: readonly number[] | null, rules: readonly Rule[]): number[] {
+  const fromScheme = schemeIds ?? [];
+  const fromRules = [...new Set(rules.map((rule) => rule.insurerId))]
+    .filter((id) => id !== 0 && !fromScheme.includes(id))
+    .sort((a, b) => a - b);
+  return [...new Set(fromScheme), ...fromRules];
+}
+
 // Load, then Act. Each SchemeServe call is a GET. A failed read is not tried again.
 export async function loadRules(
   api: ApiClient,
@@ -120,13 +125,20 @@ export async function loadRules(
     fields: listFieldNames(list),
   };
 
+  // Act: parse in the browser. A rule that does not parse stays out of the view, and "Not read" counts it.
+  const parsed = parseRules(list);
+
   const sources: Source[] = [rulesSource];
   const notRead: string[] = [];
+  if (parsed.problems.length > 0) notRead.push(rulesNotReadText(parsed.problems.length));
+  if (scheme.insurerIds === null) notRead.push(TEXT.insurersNotRead);
+
+  // The names of the insurers of the scheme record and of every named insurer on a rule, so that each
+  // "Insurer <id>" on a row has a "Not read" entry. Insurer 0 is any insurer and has no record.
   const insurerNames = new Map<number, string>();
-  if (scheme.insurerIds === null) {
-    notRead.push(TEXT.insurersNotRead);
-  } else {
-    const reads = await Promise.all(scheme.insurerIds.map(async (id) => ({ id, result: await getInsurer(api, id) })));
+  const ids = insurerIdsToRead(scheme.insurerIds, parsed.rules);
+  if (scheme.insurerIds !== null || ids.length > 0) {
+    const reads = await Promise.all(ids.map(async (id) => ({ id, result: await getInsurer(api, id) })));
     if (reads.some(({ result }) => !result.ok && ended(result.kind))) return { kind: "session-ended" };
     if (!isCurrent()) return { kind: "dropped" };
     const records: Record<string, unknown>[] = [];
@@ -151,9 +163,6 @@ export async function loadRules(
     });
   }
 
-  // Act: parse in the browser. A rule that does not parse stays out of the view, and "Not read" counts it.
-  const parsed = parseRules(list);
-  if (parsed.problems.length > 0) notRead.unshift(rulesNotReadText(parsed.problems.length));
   return {
     kind: "loaded",
     data: { scheme, total: list.length, rules: parsed.rules, problems: parsed.problems, insurerNames, sources, notRead },
@@ -185,16 +194,17 @@ export function useRules({ session, fetch, onSessionEnded, loop }: RulesOptions)
     };
   }, []);
 
-  // Opens the rules view of the scheme. When the rules of this scheme are already read, the view comes back
+  // Opens the rules view of the scheme. When the rules of this open of the scheme are already read, the view comes back
   // with no new read. Otherwise it reads them. A failed read is not tried again until the person asks.
   const open = useCallback(
     async (scheme: OpenSchemeRef) => {
-      if (data && data.scheme.schemeId === scheme.schemeId) {
+      // The rules in memory belong to one open of the scheme. A new open of the same scheme reads them again.
+      if (data && data.scheme.openId === scheme.openId) {
         showRules();
         return;
       }
       const request = ++latest.current;
-      begin(`Reading the rules of ${scheme.name}`);
+      const token = begin(`Reading the rules of ${scheme.name}`);
       const current = () => mounted.current && request === latest.current && session.current() === session.identity;
 
       let outcome: Outcome;
@@ -209,9 +219,10 @@ export function useRules({ session, fetch, onSessionEnded, loop }: RulesOptions)
       if (!mounted.current) return;
       if (outcome.kind === "session-ended") return endedRef.current();
       if (outcome.kind === "dropped" || !current()) return;
-      if (outcome.kind === "failed") return stop("Load", outcome.issue, outcome.sources);
-      setData(outcome.data);
-      showRules(rulesReply(outcome.data, session.identity.readOnly || session.identity.environment === "live"));
+      // A view that the person chose after the read began wins. The late outcome gives no view and no reply.
+      if (outcome.kind === "failed") return stop("Load", outcome.issue, outcome.sources, token);
+      const live = session.identity.readOnly || session.identity.environment === "live";
+      if (showRules(rulesReply(outcome.data, live), token)) setData(outcome.data);
     },
     [api, session, data, begin, stop, showRules],
   );

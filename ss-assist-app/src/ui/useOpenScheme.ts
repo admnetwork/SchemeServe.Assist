@@ -11,6 +11,7 @@ import { parseQuestionSet } from "../domain/question-set/parse";
 import { summarizeQuestionSet } from "../domain/question-set/summary";
 import type { QuestionSet } from "../domain/question-set/types";
 import type { SchemeChoice } from "./FindScheme";
+import { failureReason } from "./text";
 import { fieldNames, loopIssue, type Loop, type OtherProposal } from "./useLoop";
 
 // The loop for "open a scheme". Load reads the scheme and the chosen version of the question set.
@@ -28,13 +29,6 @@ const TEXT = {
   riskGroupsNotRead: "Risk groups: Core returns them only to a user of the owning account",
   repeatedId: "The proposal has the id of an earlier proposal in this session.",
 } as const;
-
-export function failureReason(base: string, kind: ApiFailureKind, status: number | undefined): string {
-  if (kind === "http" && status !== undefined) return `${base} SchemeServe returned status ${status}.`;
-  if (kind === "network") return `${base} Assist could not connect to SchemeServe.`;
-  if (kind === "bad-json") return `${base} The answer is not JSON that Assist can read.`;
-  return base;
-}
 
 function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -180,7 +174,7 @@ export function buildSchemeProposal(input: {
     proposal,
     sources: proposal.context.sources,
     riskGroupsRead,
-    scheme: { schemeId: choice.schemeId, name: schemeTitle(choice), insurerIds: schemeInsurerIds(scheme) },
+    scheme: { schemeId: choice.schemeId, name: schemeTitle(choice), insurerIds: schemeInsurerIds(scheme), openId: input.id },
   };
   if (parsed.ok) opened.questionSet = parsed.set;
   return opened;
