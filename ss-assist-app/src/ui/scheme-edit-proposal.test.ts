@@ -88,13 +88,13 @@ describe("buildSchemeEditProposal", () => {
     const { proposal, contextNotes } = build(UPDATE_REQUIRED, { request: "Add a question for vehicle makes" });
     expect(proposal.context.sources.map((source) => source.id)).toEqual(["scheme", "question-set", "data-lookups"]);
     expect(proposal.context.notRead).toEqual([]);
-    expect(contextNotes).toEqual(["Lookups: 2 of 3 sent, matched by words in the request"]);
+    expect(contextNotes).toEqual(["2 of 3 data lookups sent to the model, matched by words in the request"]);
   });
 
   it("writes the lookup counts with a thousands separator", () => {
     const many: DataLookup[] = Array.from({ length: 2340 }, (_, index) => ({ dataLookupId: index + 1, displayName: `Synthetic list ${index + 1}` }));
     const { contextNotes } = build(UPDATE_REQUIRED, { editBase: base({ lookups: many }), request: "Use the synthetic list" });
-    expect(contextNotes).toEqual(["Lookups: 2,340 of 2,340 sent, matched by words in the request"]);
+    expect(contextNotes).toEqual(["2,340 of 2,340 data lookups sent to the model, matched by words in the request"]);
   });
 
   it("gives no lookup count and keeps the not read line when the lookups were not read", () => {
@@ -328,6 +328,22 @@ describe("buildSchemeEditProposal", () => {
     expect(issue?.blocking).toBe(true);
     expect(issue?.title).toBe(`A check found a problem: ${proposal.action.checks?.find((check) => check.id === "modifier-insurer-values")?.title}`);
     expect(validateProposal(proposal).map((item) => item.id)).toEqual(["check:modifier-insurer-values"]);
+  });
+
+  it("gives the plain words of step 1, built from the diff and the sets", () => {
+    const { plain } = build(UPDATE_REQUIRED);
+    expect(plain).toEqual({
+      change: {
+        groups: [{ page: "Shop details", items: [{ text: "Change question Shop name (ShopName) on Shop details.", details: ["Required: yes → no"] }] }],
+        pages: 1,
+        questions: 1,
+      },
+    });
+  });
+
+  it("gives the reason of a duplicate as the words of the model, and no plain change", () => {
+    const { plain } = build({ op: "duplicate", formName: "ShopName", reason: "The set asks for the shop name." });
+    expect(plain).toEqual({ change: { groups: [], pages: 0, questions: 0 }, modelReason: "The set asks for the shop name." });
   });
 
   it("gives no steps on live", () => {
