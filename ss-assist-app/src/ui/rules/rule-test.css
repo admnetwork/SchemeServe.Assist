@@ -411,3 +411,11 @@
   text-align: left;
   vertical-align: top;
 }
+
+.trace-row__condition-body {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}

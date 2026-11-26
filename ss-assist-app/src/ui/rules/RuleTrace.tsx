@@ -6,6 +6,7 @@ import { plural } from "../text";
 import { useRuleMarks } from "./rule-marks";
 import { ReadingLabel } from "./ReadingLabel";
 import { ruleList } from "./test-text";
+import { readWords } from "./read-words";
 import { WordsText } from "./WordsText";
 
 // The trace of the rule test, artboard R06: each rule that applies, in run order, with its outcome and the reason.
@@ -69,15 +70,22 @@ function conditionOutcomeText(outcome: ConditionOutcome): string {
 function ConditionReasons({ entry, names }: { entry: TraceEntry; names: QuestionTexts }) {
   return (
     <div className="trace-row__conditions">
-      {entry.conditions.map(({ condition, outcome }, index) => {
+      {entry.conditions.map(({ condition, outcome, read }, index) => {
         const words = conditionWords(condition, names);
         return (
           <div key={condition.conditionId} className="trace-row__condition">
             <span className="rule-detail__label">C{index + 1}</span>
-            <span>
-              {words === null ? <code className="rule-raw">{conditionRaw(condition)}</code> : <WordsText words={words} />}
-              {": "}
-              <strong>{conditionOutcomeText(outcome)}</strong>
+            <span className="trace-row__condition-body">
+              <span>
+                {words === null ? <code className="rule-raw">{conditionRaw(condition)}</code> : <WordsText words={words} />}
+                {": "}
+                <strong>{conditionOutcomeText(outcome)}</strong>
+              </span>
+              {read !== null && (outcome.kind === "true" || outcome.kind === "false") && (
+                <span>
+                  <WordsText words={readWords(condition, outcome.kind, read, names)} />
+                </span>
+              )}
             </span>
           </div>
         );
@@ -266,7 +274,9 @@ function moreText(rest: readonly TraceEntry[]): string {
 
 export function RuleTrace({ result, names }: { result: RuleTestResult; names: QuestionTexts }) {
   const [filter, setFilter] = useState<Filter>("all");
-  const [all, setAll] = useState(false);
+  // The result for which the person asked for every row. A new result or a filter change shows the first rows again.
+  const [allFor, setAllFor] = useState<RuleTestResult | null>(null);
+  const all = allFor === result;
   const { trace } = result;
   const readers = useMemo(() => laterReaders(trace), [trace]);
   const filters: { id: Filter; label: string }[] = [
@@ -293,7 +303,10 @@ export function RuleTrace({ result, names }: { result: RuleTestResult; names: Qu
             type="button"
             className="trace-filter__choice"
             aria-pressed={filter === item.id}
-            onClick={() => setFilter(item.id)}
+            onClick={() => {
+              setFilter(item.id);
+              setAllFor(null);
+            }}
           >
             {item.label}
           </button>
@@ -309,7 +322,7 @@ export function RuleTrace({ result, names }: { result: RuleTestResult; names: Qu
         </ul>
       )}
       {rest.length > 0 && (
-        <button type="button" className="small-button" onClick={() => setAll(true)}>
+        <button type="button" className="small-button" onClick={() => setAllFor(result)}>
           {moreText(rest)}
         </button>
       )}

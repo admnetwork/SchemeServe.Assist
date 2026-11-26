@@ -18,7 +18,7 @@ import {
   type ResultLine,
 } from "./actions";
 import type { CaseRead } from "./case";
-import { evaluateCondition, type ConditionContext, type ConditionOutcome } from "./conditions";
+import { evaluateConditionRead, type ConditionContext, type ConditionOutcome, type ConditionRead } from "./conditions";
 import { caseFacts, type MatrixField, type TestInputs } from "./facts";
 
 export type RuleOutcome =
@@ -66,7 +66,8 @@ export type TraceEntry = {
   // A switched-off rule that the person included. The UI shows "Included by you".
   includedByYou: boolean;
   outcome: RuleOutcome;
-  conditions: { condition: RuleCondition; outcome: ConditionOutcome }[];
+  // read is the case value that a true or false condition read, or null. React state only. See ConditionRead.
+  conditions: { condition: RuleCondition; outcome: ConditionOutcome; read: ConditionRead | null }[];
   // The answers that the conditions read and an earlier rule of this run set, with those rules in order.
   usedSetAnswers: { questionName: string; setBy: number[] }[];
   // The endorsement identifiers that the conditions read and an earlier rule of this run added or removed.
@@ -255,7 +256,7 @@ export function runRuleTest(rules: readonly Rule[], read: CaseRead, inputs: Rule
       continue;
     }
     reads = { answers: new Set(), endorsements: new Set(), matrix: new Map() };
-    const conditions = rule.conditions.map((condition) => ({ condition, outcome: evaluateCondition(condition, facts, context) }));
+    const conditions = rule.conditions.map((condition) => ({ condition, ...evaluateConditionRead(condition, facts, context) }));
     const scope = scopeOf(rule, recordType, inputs);
     const outcomes: ConditionOutcome[] = conditions.map((item) => item.outcome);
     if (typeof scope === "object") outcomes.push({ kind: "not evaluated", reason: scope.reason });

@@ -154,7 +154,8 @@ function OtherScheme({
   );
 }
 
-// Coverage: the line, the share as a bar, and the share in per cent. The bar has the line as its name.
+// Coverage: the line, the share as a bar, and the share in per cent. The line says what the bar shows, so the bar
+// is hidden from assistive technology.
 function CoverageBar({ result }: { result: RuleTestResult }) {
   const { coverage } = result;
   const line = coverageLine(coverage);
@@ -166,7 +167,7 @@ function CoverageBar({ result }: { result: RuleTestResult }) {
         {coverage.rules > 0 && <span>{share}%</span>}
       </div>
       {coverage.rules > 0 && (
-        <div role="img" aria-label={line} className="coverage__bar">
+        <div aria-hidden="true" className="coverage__bar">
           <div className="coverage__fill" style={{ width: `${share}%` }} />
         </div>
       )}

@@ -26,13 +26,16 @@ export function testReply(result: RuleTestResult): string {
   const head = "This is my reading of the rules, not a platform run.";
   if (coverage.rules === 0) return `${head} No rule at this status applies to the test.`;
   const applies = coverage.rules === 1 ? "1 rule applies" : `${coverage.rules} rules apply`;
-  let text =
-    `${head} ${applies}: ${coverage.fired} would fire, ${coverage.didNotFire} would not fire, ` +
-    `and ${coverage.notEvaluated} ${coverage.notEvaluated === 1 ? "is" : "are"} not evaluated.`;
-  if (result.stoppedAt !== null) {
-    text += ` The run stopped at a question, so ${coverage.notReached} ${coverage.notReached === 1 ? "rule is" : "rules are"} not reached.`;
-  }
-  return text;
+  // The counts add up to the rules that apply, as in coverageLine.
+  const parts = [
+    `${coverage.fired} would fire`,
+    `${coverage.didNotFire} would not fire`,
+    `${coverage.notEvaluated} ${coverage.notEvaluated === 1 ? "is" : "are"} not evaluated`,
+  ];
+  if (coverage.questions > 0) parts.push(`${coverage.questions} ${coverage.questions === 1 ? "needs" : "need"} an answer`);
+  if (coverage.notReached > 0) parts.push(`${coverage.notReached} ${coverage.notReached === 1 ? "is" : "are"} not reached`);
+  const last = parts.pop();
+  return `${head} ${applies}: ${parts.join(", ")}, and ${last}.`;
 }
 
 // "rule 201", "rule 201, rule 205".
