@@ -65,6 +65,13 @@ describe("rulesRequestFixedPart", () => {
     expect(fixed).toMatch(/JSON object only/);
   });
 
+  it("asks for the case id that the SchemeServe case screen shows, not a case record id, for a test", () => {
+    const fixed = rulesRequestFixedPart();
+    expect(fixed).toContain("the case id");
+    expect(fixed).not.toContain("case record id");
+    expect(fixed).not.toContain("caseRecordId");
+  });
+
   it("names the output", () => {
     expect(RULES_REQUEST_OUTPUT_NAME).toBe("view_request");
   });

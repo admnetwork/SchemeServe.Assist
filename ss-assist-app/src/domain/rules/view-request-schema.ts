@@ -56,9 +56,9 @@ export const VIEW_REQUEST_SCHEMA = {
       "List the rules of the insurer from that the new insurer to does not have.",
     ),
     object(
-      { kind: kind("test"), caseRecordId: integer, status: name, insurer: integer, includeOff: boolean, includeRuleId: integer },
-      "Run the rules on one case by its case record id.",
-      ["kind", "caseRecordId"],
+      { kind: kind("test"), caseId: integer, status: name, insurer: integer, includeOff: boolean, includeRuleId: integer },
+      "Run the rules on one case by the case id that the SchemeServe case screen shows.",
+      ["kind", "caseId"],
     ),
     object(
       { kind: kind("open-warnings"), checkId: { type: "string", enum: [...RULE_CHECK_IDS] } },

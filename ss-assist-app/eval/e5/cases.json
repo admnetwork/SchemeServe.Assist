@@ -209,7 +209,7 @@
     "request": "What would happen on case 790312?",
     "expected": {
       "kind": "test",
-      "caseRecordId": 790312
+      "caseId": 790312
     },
     "theme": "Rule test"
   },
@@ -219,7 +219,7 @@
     "request": "If I move case 790312 to User Saved, do documents go out?",
     "expected": {
       "kind": "test",
-      "caseRecordId": 790312,
+      "caseId": 790312,
       "status": "User Saved"
     },
     "theme": "Documents by status, safe to run"
@@ -230,7 +230,7 @@
     "request": "Test 790312 at Invited as Brackwell",
     "expected": {
       "kind": "test",
-      "caseRecordId": 790312,
+      "caseId": 790312,
       "status": "Invited",
       "insurer": 27002
     },
@@ -242,7 +242,7 @@
     "request": "I want to rerun the rules on 790312 at quotation, will any emails get sent?",
     "expected": {
       "kind": "test",
-      "caseRecordId": 790312,
+      "caseId": 790312,
       "status": "Quotation"
     },
     "theme": "Fear of sending documents in a rerun"
@@ -253,7 +253,7 @@
     "request": "Try rule 48377 on case 790312 before I switch it on",
     "expected": {
       "kind": "test",
-      "caseRecordId": 790312,
+      "caseId": 790312,
       "includeRuleId": 48377
     },
     "theme": "Test before go-live"
@@ -264,7 +264,7 @@
     "request": "Run case 790312 with all the switched-off rules too",
     "expected": {
       "kind": "test",
-      "caseRecordId": 790312,
+      "caseId": 790312,
       "includeOff": true
     },
     "theme": "Test before go-live"
@@ -486,7 +486,7 @@
     "request": "Test case ABC-12345",
     "expected": {
       "kind": "not-understood",
-      "reason": "A case opens by its case record id only."
+      "reason": "A case opens by its case id only."
     },
     "theme": "Rule test"
   },

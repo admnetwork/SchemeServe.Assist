@@ -8,8 +8,9 @@ import {
   getAnswers,
   getCaseEndorsements,
   getCaseRecord,
+  getLatestCaseRecord,
   getMatrix,
-  parseCaseRecordId,
+  parseCaseId,
 } from "./cases";
 import { openSession, StaleSessionError, type Session } from "./session";
 import { bindToken } from "./token-access";
@@ -103,15 +104,15 @@ function query(url: string, name: string): string | null {
   return new URL(url).searchParams.get(name);
 }
 
-describe("parseCaseRecordId", () => {
+describe("parseCaseId", () => {
   it("reads a whole number from 1, with spaces around it", () => {
-    expect(parseCaseRecordId("790001")).toBe(790001);
-    expect(parseCaseRecordId("  42 ")).toBe(42);
+    expect(parseCaseId("790001")).toBe(790001);
+    expect(parseCaseId("  42 ")).toBe(42);
   });
 
   it("refuses text that is not a whole number from 1 to the largest id", () => {
     for (const text of ["", "abc", "1.5", "-3", "0", "07", "1e3", "12 34", "0x10", "2147483648"]) {
-      expect(parseCaseRecordId(text)).toBeNull();
+      expect(parseCaseId(text)).toBeNull();
     }
   });
 });
@@ -334,5 +335,71 @@ describe("the case reads", () => {
     });
     expect(await getCaseEndorsements(api, CASE_ID, () => false)).toEqual({ ok: false, kind: "dropped" });
     expect(fake.calls).toHaveLength(1);
+  });
+});
+
+// The case id that the SchemeServe case screen shows. Synthetic.
+const CASE = 620001;
+
+// One item of GET /cases/caserecords/?Cases={id}: a CaseRecord (CasesApi/Models/CaseRecord.cs:69-117).
+function listItem(caseRecordId: number, caseId = CASE) {
+  return { caseRecordId, caseId, schemeId: 55, status: "On Cover", type: "First Premium", masterAccountId: 7 };
+}
+
+// Core counts the whole list in totalItemCount (CasesApi/DAL/CaseRecordsDb.cs:339).
+function listPage(skip: number, items: unknown[], total: number) {
+  return { skip, size: 100, sortBy: "EndorsementId", sortDirection: "ASC", totalItemCount: total, items };
+}
+
+describe("the latest case record of a case id", () => {
+  it("reads the list with Cases=<id>, sorted by record id, ascending, and takes the latest record of the case", async () => {
+    const { api, fake } = client(() => json(200, listPage(0, [listItem(790001), listItem(789500)], 2)));
+    const result = await getLatestCaseRecord(api, CASE);
+    expect(result).toEqual({ ok: true, status: 200, data: { caseRecordId: 790001, count: 2, unread: 0 } });
+    expect(fake.calls).toHaveLength(1);
+    const url = new URL(fake.calls[0].url);
+    expect(`${url.origin}${url.pathname}`).toBe(`${DEV}/cases/caserecords/`);
+    expect(url.searchParams.get("Cases")).toBe(String(CASE));
+    expect(url.searchParams.get("Size")).toBe("100");
+    expect(url.searchParams.get("SortBy")).toBe("EndorsementId");
+    expect(url.searchParams.get("SortDirection")).toBe("ASC");
+    expect(fake.calls[0].init.method).toBe("GET");
+  });
+
+  it("ignores the records of another case id", async () => {
+    const { api } = client(() => json(200, listPage(0, [listItem(790001), listItem(799999, CASE + 1)], 2)));
+    const result = await getLatestCaseRecord(api, CASE);
+    expect(result.ok && result.data).toEqual({ caseRecordId: 790001, count: 1, unread: 0 });
+  });
+
+  it("gives no record for an empty list", async () => {
+    const { api } = client(() => json(200, listPage(0, [], 0)));
+    const result = await getLatestCaseRecord(api, CASE);
+    expect(result.ok && result.data).toEqual({ caseRecordId: null, count: 0, unread: 0 });
+  });
+
+  it("reads every page when the case has more than 100 records", async () => {
+    const all = range(1, 150, (id) => listItem(900000 + id));
+    const { api, fake } = client((url) => {
+      const skip = Number(query(url, "Skip"));
+      return json(200, listPage(skip, all.slice(skip, skip + 100), all.length));
+    });
+    const result = await getLatestCaseRecord(api, CASE);
+    expect(result.ok && result.data).toEqual({ caseRecordId: 900150, count: 150, unread: 0 });
+    expect(fake.calls.map((call) => query(call.url, "Skip"))).toEqual(["0", "100"]);
+  });
+
+  it("counts the items that it cannot read", async () => {
+    const { api } = client(() => json(200, listPage(0, [listItem(790001), { caseId: CASE }], 2)));
+    const result = await getLatestCaseRecord(api, CASE);
+    expect(result.ok && result.data).toEqual({ caseRecordId: 790001, count: 1, unread: 1 });
+  });
+
+  it("sends no call for a case id that is not a whole number from 1", async () => {
+    const { api, fake } = client(() => json(200, listPage(0, [], 0)));
+    for (const id of [0, -1, 1.5, Number.NaN, 2_147_483_648]) {
+      expect(await getLatestCaseRecord(api, id)).toEqual({ ok: false, kind: "bad-path" });
+    }
+    expect(fake.calls).toHaveLength(0);
   });
 });

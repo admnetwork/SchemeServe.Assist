@@ -15,6 +15,11 @@ import { isId } from "./schemes";
 // Read one case for the rule test, with GET only. Source: ../SchemeServe.Core at 247c7db46. CA is SchemeServe.CasesApi.
 // The prefix "cases" is CasesApi (SchemeServe.Libs/SchemeServe.Core.Common/RoutePrefixes.cs:32), and the controller
 // route is "caserecords" (CA/Controllers/CaseRecordsController.cs:16).
+// - GET /cases/caserecords/?Cases={caseId}: the list of the case records of one case (BaseApi/Controllers/CrudController.cs:116-127).
+//   Cases filters on the policy id, which is the case id (CA/Models/CaseRecordsSearch.cs:57, CA/DAL/CaseRecordsDb.cs:288-291).
+//   The list holds only the records of the signed-in site (CaseRecordsDb.cs:227-230). Each item is a CaseRecord
+//   (CA/Models/CaseRecord.cs:69-117). Its caseRecordId is the EndorsementId and its caseId is the PolicyId
+//   (CA/BLL/CaseRecordsTranslationService.cs:37, :39). totalItemCount counts the whole list (CaseRecordsDb.cs:339).
 // - GET /cases/caserecords/{id}: BaseApi/Controllers/CrudController.cs:47-72.
 // - GET /cases/caserecords/{id}/answers: CaseRecordsController.cs:54-74. A bare list, no paging.
 // - GET /cases/caserecords/{id}/matrix: CaseRecordsController.cs:97-112.
@@ -25,8 +30,8 @@ import { isId } from "./schemes";
 // The largest page of the case endorsements. CaseRecordsDb.cs:111 caps the size at PageOptions.MAX_SIZE.
 export const CASE_ENDORSEMENTS_PAGE_SIZE = LIBRARY_PAGE_SIZE;
 
-// The case record id that a person typed, or null when it is not a whole number from 1 to the largest id.
-export function parseCaseRecordId(text: string): number | null {
+// The case id that a person typed, or null when it is not a whole number from 1 to the largest id.
+export function parseCaseId(text: string): number | null {
   const match = /^\s*([1-9][0-9]{0,9})\s*$/.exec(text);
   if (!match) return null;
   const id = Number(match[1]);
@@ -35,6 +40,48 @@ export function parseCaseRecordId(text: string): number | null {
 
 export function caseRecordPath(id: number): string {
   return `/cases/caserecords/${id}`;
+}
+
+// The fields of a list item that the choice of the latest record needs.
+type CaseRecordOfCase = { caseRecordId: number; caseId: number };
+
+function toCaseRecordOfCase(value: unknown): CaseRecordOfCase | undefined {
+  if (typeof value !== "object" || value === null) return undefined;
+  const { caseRecordId, caseId } = value as Record<string, unknown>;
+  return isId(caseRecordId) && isId(caseId) ? { caseRecordId, caseId } : undefined;
+}
+
+// The latest case record of a case: the largest case record id of the records with that case id.
+// caseRecordId is null when the list holds no record of the case. count is the number of records of the case.
+// unread is the number of list items that Assist could not read. A difference means that the latest may be another.
+export type LatestCaseRecord = { caseRecordId: number | null; count: number; unread: number };
+
+// Every page of the list, sorted by EndorsementId, ascending. CaseRecordsDb.cs:208 matches SortBy to a property of
+// DboCaseRecord (SchemeServe.Libs/SchemeServe.Core.Data/DataMapper/Db.cs:381-402), and EndorsementId is the case record id.
+// A record of another case id is not counted and not chosen.
+export async function getLatestCaseRecord(
+  api: ApiClient,
+  caseId: number,
+  isCurrent: IsCurrent = () => true,
+): Promise<ApiResult<LatestCaseRecord> | { ok: false; kind: "dropped" }> {
+  if (!isId(caseId)) return { ok: false, kind: "bad-path" };
+  const list = await readEveryPage(
+    api,
+    {
+      route: "/cases/caserecords",
+      filter: `Cases=${caseId}&`,
+      collection: true,
+      sortBy: "EndorsementId",
+      toItem: toCaseRecordOfCase,
+      idOf: (item) => item.caseRecordId,
+    },
+    isCurrent,
+  );
+  if (!list.ok) return list;
+  const { items, reported } = list.data;
+  const ids = items.filter((item) => item.caseId === caseId).map((item) => item.caseRecordId);
+  const caseRecordId = ids.length === 0 ? null : Math.max(...ids);
+  return { ok: true, status: list.status, data: { caseRecordId, count: ids.length, unread: Math.max(0, reported - items.length) } };
 }
 
 export type CaseRecordRead = {
