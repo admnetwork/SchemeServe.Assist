@@ -16,9 +16,46 @@ export type AnswerNames = {
 };
 
 // text is null when no question of the set matches the name. The UI then shows the form name only.
-export type AnswerRow = { name: string; text: string | null; value: string | null };
+// deleted is true for the cells of a deleted table row and for the flag of that row. See deletedRowKeys.
+export type AnswerRow = { name: string; text: string | null; value: string | null; deleted: boolean };
 
 const CELL = /^(.+)_Row#(\d+)$/;
+
+// Core flags a deleted table row with the answer "<Parent>_DeletedTableRow_Row#<n>" and the value true.
+// Core matches the name without case and reads the value with Convert.ToBoolean
+// (../SchemeServe.Core, SchemeServe.QuoteApi/BLL/CaseRecordCreationService.cs:1314-1320, and :2109-2130 for the name).
+// Core keeps the cells of that row, and they can still come in the answers of the record.
+const DELETED_ROW = /^(.+)_DeletedTableRow_Row#(\d+)$/i;
+
+// The key of a table row: the parent form name in lower case and the row number.
+function rowKey(parent: string, row: string): string {
+  return `${parent.toLowerCase()}#${Number(row)}`;
+}
+
+// The keys of the rows that Core flags as deleted. A flag with the value false keeps its row.
+function deletedRowKeys(answers: readonly CaseAnswer[]): Set<string> {
+  const keys = new Set<string>();
+  for (const { questionName, value } of answers) {
+    const flag = DELETED_ROW.exec(questionName);
+    if (flag && value !== null && value.trim().toLowerCase() === "true") keys.add(rowKey(flag[1], flag[2]));
+  }
+  return keys;
+}
+
+// Any row name, without case, as Core compares the names.
+const ANY_ROW = /^(.+)_Row#(\d+)$/i;
+
+// True when the name is a cell or the flag of a deleted row. A cell name starts with "<Parent>_" and ends with "_Row#<n>".
+function inDeletedRow(name: string, deleted: ReadonlySet<string>): boolean {
+  if (deleted.size === 0) return false;
+  const cell = ANY_ROW.exec(name);
+  if (!cell) return false;
+  const parts = cell[1].split("_");
+  for (let end = 1; end < parts.length; end += 1) {
+    if (deleted.has(rowKey(parts.slice(0, end).join("_"), cell[2]))) return true;
+  }
+  return false;
+}
 
 export function answerNames(set: QuestionSet, toPlain: (html: string) => string): AnswerNames {
   const parents = new Map<string, string>();
@@ -45,7 +82,9 @@ function cellText(names: AnswerNames, column: string, row: string): string | nul
 }
 
 // One row for each answer, in the order of the answers. names is null when Assist has no question set.
+// A deleted table row keeps its rows and its "row <n>" text. Only deleted marks it.
 export function answerRows(answers: readonly CaseAnswer[], names: AnswerNames | null): AnswerRow[] {
+  const deleted = deletedRowKeys(answers);
   return answers.map(({ questionName, value }) => {
     let text: string | null = null;
     if (names) {
@@ -53,7 +92,7 @@ export function answerRows(answers: readonly CaseAnswer[], names: AnswerNames | 
       const cell = text === null ? CELL.exec(questionName) : null;
       if (cell) text = cellText(names, cell[1], cell[2]);
     }
-    return { name: questionName, text, value };
+    return { name: questionName, text, value, deleted: inDeletedRow(questionName, deleted) };
   });
 }
 

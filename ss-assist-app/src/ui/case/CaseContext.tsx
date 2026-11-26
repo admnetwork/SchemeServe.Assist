@@ -19,6 +19,7 @@ import {
 // The case values show in the browser only. They come from React state, never from a Source record.
 
 // The date part of an ISO date and time, such as "2026-01-01". Other text shows as it is.
+// The case summary and the history rows both use it.
 function dateText(value: string | null): string {
   if (value === null) return "not known";
   return /^\d{4}-\d{2}-\d{2}T/.test(value) ? value.slice(0, 10) : value;
@@ -61,6 +62,12 @@ function HistoryLines({ openCase }: { openCase: OpenCase }) {
             <span>{row.status}</span>
             <span>{row.referred ? "Referred" : "Not referred"}</span>
             {row.caseRecordId === latestId && <span className="case-history__latest">latest</span>}
+            <span className="case-history__dates">
+              <span className="case-history__label">inception</span>
+              <span className="case-value">{dateText(row.inceptionDate)}</span>
+              <span className="case-history__label">expiry</span>
+              <span className="case-value">{dateText(row.expiryDate)}</span>
+            </span>
           </li>
         ))}
       </ul>

@@ -68,6 +68,18 @@
   color: var(--muted);
 }
 
+/* The inception and expiry dates of a history row, on their own line, from artboard C03. */
+.case-history__dates {
+  display: flex;
+  flex-basis: 100%;
+  flex-wrap: wrap;
+  gap: 4px 6px;
+}
+
+.case-history__label {
+  color: var(--muted);
+}
+
 .case-referrals p {
   margin: 0;
 }
@@ -147,6 +159,23 @@
 .case-answers__reading {
   margin: 0;
   color: var(--muted);
+}
+
+/* A row of a deleted table row: a marker above the question, and a muted value. */
+.case-answers__deleted {
+  display: inline-block;
+  margin-bottom: 2px;
+  padding: 0 6px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.case-answers__row--deleted .case-value {
+  color: var(--muted);
+  text-decoration: line-through;
 }
 
 .case-answers__more {
