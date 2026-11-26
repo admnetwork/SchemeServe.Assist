@@ -3,7 +3,7 @@ import { saveQuestionSet, type SaveIssue, type SaveResult } from "../client/ques
 import { getQuestionSet } from "../client/schemes";
 import { sameJson } from "../domain/change/diff";
 import { compareReadBack } from "../domain/change/read-back";
-import { parseQuestionSet } from "../domain/question-set/parse";
+import { findUnknownFields, parseQuestionSet } from "../domain/question-set/parse";
 import type { QuestionSet } from "../domain/question-set/types";
 import type { OpenBase } from "./scheme-edit-proposal";
 import type { StepOutcome } from "./useConfirm";
@@ -23,6 +23,7 @@ export const SAVE_TEXT = {
   publishNext: "Publish comes in the next task",
   olderBase: "This proposal starts from an earlier load of the scheme. Send the request again.",
   wait: "Assist is applying another change. Wait for it to finish.",
+  unknownField: "SchemeServe sent a field that Assist does not know, so Assist does not save, to keep that field.",
 } as const;
 
 // The client refuses these before it sends the call, so SchemeServe did not get the save. The client never sends a
@@ -49,8 +50,8 @@ export type SaveStepInput = {
   pending: PendingSave;
   // True while the base of the proposal is still the open base. A save or a new open replaces the open base.
   isCurrentBase: (base: OpenBase) => boolean;
-  // Gets the set that Core returned after a save that passed its read-back.
-  onSaved: (set: QuestionSet) => void;
+  // Gets the set that Core returned after a save that passed its read-back, parsed and as Core sent it.
+  onSaved: (set: QuestionSet, raw: unknown) => void;
 };
 
 // Step 1: read the Saved set again, save the new set, and compare the returned set with the new set.
@@ -60,6 +61,8 @@ export async function saveStep({ api, pending, isCurrentBase, onSaved }: SaveSte
   const { base, newSet } = pending;
   // A proposal from an older base sends no call. Its new set would undo a later save.
   if (!isCurrentBase(base)) return { state: "not run", message: SAVE_TEXT.olderBase };
+  // The save sends the parsed set, so it would lose a field that Assist does not know.
+  if (base.unknownFields.length > 0) return { state: "not run", message: SAVE_TEXT.unknownField };
   // a. Core has no concurrency token, and the last save wins (QSA/DAL/QuestionSetsData.cs:401). So compare first.
   let again: Awaited<ReturnType<typeof getQuestionSet>>;
   try {
@@ -68,8 +71,9 @@ export async function saveStep({ api, pending, isCurrentBase, onSaved }: SaveSte
     return { state: "not run", message: SAVE_TEXT.rereadFailed, loadAgain: true };
   }
   if (!again.ok) return { state: "not run", message: SAVE_TEXT.rereadFailed, loadAgain: true };
-  const parsed = parseQuestionSet(again.data);
-  if (!parsed.ok || !sameJson(parsed.set, base.set)) return { state: "not run", message: SAVE_TEXT.changed, loadAgain: true };
+  // Compare the JSON as Core sent it, so a change in a field that the parser leaves out also stops the save.
+  if (!sameJson(again.data, base.raw)) return { state: "not run", message: SAVE_TEXT.changed, loadAgain: true };
+  if (findUnknownFields(again.data).length > 0) return { state: "not run", message: SAVE_TEXT.unknownField };
 
   // b. One POST. A failure never sends it again.
   let saved: SaveResult;
@@ -90,7 +94,7 @@ export async function saveStep({ api, pending, isCurrentBase, onSaved }: SaveSte
 
   // d. The returned set becomes the base. A set that matches the read-back parses.
   const returned = parseQuestionSet(saved.data);
-  if (returned.ok) onSaved(returned.set);
+  if (returned.ok) onSaved(returned.set, saved.data);
   return { state: "done", message: savedText(back.allowed), check: "matches" };
 }
 

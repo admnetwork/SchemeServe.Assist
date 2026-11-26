@@ -8,7 +8,7 @@ import { ALL_CHECKS, checkIssues, checksForVersion, runChecks } from "../domain/
 import type { Check, CheckResult } from "../domain/checks/types";
 import type { Issue, Proposal, Source } from "../domain/proposal";
 import { buildNameIndex, formNames } from "../domain/question-set/names";
-import { parseQuestionSet } from "../domain/question-set/parse";
+import { findUnknownFields, parseQuestionSet } from "../domain/question-set/parse";
 import { summarizeQuestionSet } from "../domain/question-set/summary";
 import type { QuestionSet } from "../domain/question-set/types";
 import type { SchemeChoice } from "./FindScheme";
@@ -184,7 +184,7 @@ export function buildSchemeProposal(input: {
 }
 
 type Outcome =
-  | { kind: "opened"; opened: OpenedScheme }
+  | { kind: "opened"; opened: OpenedScheme; raw: unknown }
   | { kind: "failed"; issue: Issue; sources: Source[] }
   | { kind: "session-ended" }
   | { kind: "dropped" };
@@ -214,7 +214,7 @@ async function runOpen(
     return { kind: "failed", issue: loopIssue("Load", failureReason(TEXT.setUnreadable, set.kind, set.status)), sources: [] };
   }
   const opened = buildSchemeProposal({ id, identity, choice, scheme: scheme.data, questionSet: set.data, readAt: new Date() });
-  return { kind: "opened", opened };
+  return { kind: "opened", opened, raw: set.data };
 }
 
 // Read every page of the data lookups. A session that ended gives "session-ended". Any other failure, also an
@@ -308,6 +308,8 @@ export function useOpenScheme({ session, fetch, onSessionEnded, loop }: OpenSche
             sources: opened.sources,
             notRead: opened.proposal.context.notRead,
             riskGroupsRead: opened.riskGroupsRead,
+            raw: outcome.raw,
+            unknownFields: findUnknownFields(outcome.raw),
             lookups: read.then((result) => (result === "session-ended" ? { ok: false } : result)),
           });
         }
@@ -338,11 +340,11 @@ export function useOpenScheme({ session, fetch, onSessionEnded, loop }: OpenSche
   // from it. Plan: docs/specs/doing/slice-2-scheme-edit-plan.md, "Architecture decisions". The base changes only
   // while it is still the base that the save used. Returns the new base, or undefined when another open replaced it.
   const replaceBase = useCallback(
-    (used: OpenBase, set: QuestionSet): OpenBase | undefined => {
+    (used: OpenBase, set: QuestionSet, raw: unknown): OpenBase | undefined => {
       if (editBaseRef.current !== used) return undefined;
       const readAt = new Date().toISOString();
       const sources = used.sources.map((source) => (source.id === QUESTION_SET_SOURCE_ID ? { ...source, readAt, size: setSize(set) } : source));
-      const next: OpenBase = { ...used, set, sources };
+      const next: OpenBase = { ...used, set, sources, raw, unknownFields: findUnknownFields(raw) };
       changeBase(next);
       return next;
     },

@@ -362,6 +362,18 @@ describe("Confirm and save", () => {
     expect(posts(api)).toHaveLength(1);
   });
 
+  it("blocks Confirm when the saved set holds a field that Assist does not know", async () => {
+    const set = validSet();
+    questionIn(set, "ShopName").futureField = "kept by Core";
+    const api = await start(server({ [SAVED_URL]: () => json(200, set) }));
+    await openScheme();
+    await proposalReady();
+    expect(confirmButton().disabled).toBe(true);
+    expect(part("Change").getByText("Step 1 cannot save: SchemeServe sent a field that Assist does not know")).toBeTruthy();
+    expect(screen.queryByText(/futureField/)).toBeNull();
+    expect(posts(api)).toEqual([]);
+  });
+
   it("does not run again when the person selects another proposal and comes back", async () => {
     const api = await start();
     await openScheme();

@@ -119,7 +119,7 @@ type SchemeEditOptions = {
   // True while the base is still the base of the last open.
   isOpenBase: (base: OpenBase) => boolean;
   // Makes the returned set of a save the open base, while the base is still the one that the save used.
-  replaceBase: (used: OpenBase, set: QuestionSet) => OpenBase | undefined;
+  replaceBase: (used: OpenBase, set: QuestionSet, raw: unknown) => OpenBase | undefined;
 };
 
 export function useSchemeEdit({ session, fetch, loop, base: openBase, isOpenBase, replaceBase }: SchemeEditOptions) {
@@ -241,8 +241,8 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, isOpenBase
     (id: string): StepRun[] | undefined => {
       const save = pending.current.get(id);
       if (!save || !canConfirm(id)) return undefined;
-      const onSaved = (set: QuestionSet) => {
-        replaceBase(save.base, set);
+      const onSaved = (set: QuestionSet, raw: unknown) => {
+        replaceBase(save.base, set, raw);
         if (mounted.current) setSavedSets((current) => new Map(current).set(id, set));
       };
       return [() => saveStep({ api, pending: save, isCurrentBase: isOpenBase, onSaved }), publishStep];

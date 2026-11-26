@@ -27,6 +27,8 @@ function openBase(set: QuestionSet = validSet()): OpenBase {
     sources: [],
     notRead: [],
     riskGroupsRead: true,
+    raw: asJson(set),
+    unknownFields: [],
     lookups: Promise.resolve({ ok: false }),
   };
 }
@@ -66,6 +68,42 @@ describe("saveStep", () => {
     expect(outcome).toEqual({ state: "outcome unknown", message: SAVE_TEXT.unknown, loadAgain: true });
     expect(writes(fake)).toHaveLength(1);
     expect(onSaved).not.toHaveBeenCalled();
+  });
+
+  it("stops before the POST when the raw saved set changed in a way that the parsed sets do not show", async () => {
+    const pending = pendingSave();
+    const { fake, api } = await ownApi((url) => {
+      const raw = asJson(pending.base.set) as { questionPages: { questions: Record<string, unknown>[] }[] };
+      raw.questionPages[0].questions[0].futureField = "x";
+      return url === SAVED_URL ? json(200, raw) : json(200, {});
+    });
+    const outcome = await saveStep({ api, pending, isCurrentBase: () => true, onSaved: vi.fn() });
+    expect(outcome).toEqual({ state: "not run", message: SAVE_TEXT.changed, loadAgain: true });
+    expect(writes(fake)).toEqual([]);
+  });
+
+  it("sends no call when the base holds a field that Assist does not know", async () => {
+    const pending = pendingSave();
+    const raw = asJson(pending.base.set) as Record<string, unknown>;
+    raw.futureField = 1;
+    pending.base = { ...pending.base, raw, unknownFields: ["$.futureField"] };
+    const { fake, api } = await ownApi(() => json(200, raw));
+    const before = fake.calls.length;
+    const outcome = await saveStep({ api, pending, isCurrentBase: () => true, onSaved: vi.fn() });
+    expect(outcome).toEqual({ state: "not run", message: SAVE_TEXT.unknownField });
+    expect(fake.calls.slice(before)).toEqual([]);
+  });
+
+  it("gives the raw set that Core returned to the base after a save that passes", async () => {
+    const pending = pendingSave();
+    const { api } = await ownApi((url, init) => {
+      if (url === SAVED_URL) return json(200, asJson(pending.base.set));
+      return json(200, JSON.parse(String(init.body)));
+    });
+    const onSaved = vi.fn();
+    const outcome = await saveStep({ api, pending, isCurrentBase: () => true, onSaved });
+    expect(outcome.state).toBe("done");
+    expect(onSaved).toHaveBeenCalledWith(pending.newSet, asJson(pending.newSet));
   });
 
   it("sends no call for a proposal from an older base", async () => {

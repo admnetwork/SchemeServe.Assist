@@ -36,6 +36,8 @@ const TEXT = {
   // Publish deletes each risk group, except Main, that the set does not hold (QSA/DAL/QuestionSetsData.cs:525-532).
   riskGroupsReason:
     "SchemeServe sent no risk groups for this scheme. A save needs the risk group Main, and Publish deletes each risk group that the set does not hold.",
+  unknownFieldTitle: "Step 1 cannot save: SchemeServe sent a field that Assist does not know",
+  unknownFieldReason: "SchemeServe sent a field that Assist does not know, so Assist does not save, to keep that field.",
   repeatedTitle: "Assist cannot show the change",
   repeatedReason: "Two changed items have the same path, so Assist cannot show each value before and after.",
   lookupsNotRead: "Data lookups: Assist could not read the list, so no change can set a lookup",
@@ -79,6 +81,10 @@ export type EditBase = {
   sources: Source[];
   notRead: string[];
   riskGroupsRead: boolean;
+  // The set as SchemeServe sent it. Step 1 compares the set that it reads again with it.
+  raw: unknown;
+  // The path of each field in raw that Assist does not know. A save would lose such a field, so step 1 is blocked.
+  unknownFields: readonly string[];
   // Undefined when Assist could not read the list. Every change that sets a lookup is then refused.
   lookups?: readonly DataLookup[];
 };
@@ -240,6 +246,13 @@ function act(input: SchemeEditInput): Act {
   // Live is read-only, so a proposal on live has no steps.
   if (identity.environment === "live") return { evidence, issues, checks, steps: [] };
   if (!base.riskGroupsRead) issues.unshift(blocking("scheme-edit:risk-groups-not-read", TEXT.riskGroupsTitle, TEXT.riskGroupsReason));
+  // The save sends the parsed set, which leaves out each unknown field. The debug view alone names the fields.
+  if (base.unknownFields.length > 0) {
+    issues.unshift({
+      ...blocking("scheme-edit:unknown-field", TEXT.unknownFieldTitle, TEXT.unknownFieldReason),
+      debug: `Unknown fields: ${base.unknownFields.join(", ")}`,
+    });
+  }
   const values = diffValues(entries);
   if (values.repeated.length > 0) issues.unshift(blocking("scheme-edit:repeated-path", TEXT.repeatedTitle, TEXT.repeatedReason));
   return { evidence, issues, checks, steps: steps(input, applied.set, values, checks), newSet: applied.set };
