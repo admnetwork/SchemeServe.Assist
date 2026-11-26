@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import type { SessionIdentity } from "../client/session";
 import { fakeStorage } from "../../test/fake-fetch";
 import { DEBUG_KEY, DebugProvider } from "./debug";
+import { THEME_KEY, ThemeProvider, type ThemeRoot } from "./theme";
 import { TopBar } from "./TopBar";
 
 const IDENTITY = { environment: "dev", accountId: 7, mode: "own" } as unknown as SessionIdentity;
@@ -84,4 +85,73 @@ describe("TopBar", () => {
     );
     expect(screen.queryByRole("button", { name: "Debug" })).toBeNull();
   });
+
+  it.each([
+    ["signed in", IDENTITY],
+    ["not signed in", undefined],
+  ])("shows the Theme control to every user when %s", (_state, identity) => {
+    render(
+      <DebugProvider available={false} storage={fakeStorage()}>
+        <ThemeProvider storage={fakeStorage()} root={fakeRoot()}>
+          <TopBar identity={identity} />
+        </ThemeProvider>
+      </DebugProvider>,
+    );
+    const group = screen.getByRole("group", { name: "Theme" });
+    const buttons = within(group).getAllByRole("button");
+    expect(buttons.map((button) => button.getAttribute("aria-label") ?? button.textContent)).toEqual([
+      "System",
+      "Light",
+      "Dark",
+    ]);
+    expect(buttons.map((button) => button.getAttribute("aria-pressed"))).toEqual(["true", "false", "false"]);
+    for (const button of buttons) expect(button.querySelector("svg")?.getAttribute("aria-hidden")).toBe("true");
+  });
+
+  it("puts the Theme control beside the Debug switch", () => {
+    render(
+      <DebugProvider available storage={fakeStorage()}>
+        <ThemeProvider storage={fakeStorage()} root={fakeRoot()}>
+          <TopBar identity={IDENTITY} />
+        </ThemeProvider>
+      </DebugProvider>,
+    );
+    const debug = screen.getByRole("button", { name: "Debug" });
+    expect(debug.nextElementSibling).toBe(screen.getByRole("group", { name: "Theme" }));
+  });
+
+  it("sets the theme from the Theme control and keeps it in storage", () => {
+    const storage = fakeStorage();
+    const root = fakeRoot();
+    render(
+      <ThemeProvider storage={storage} root={root}>
+        <TopBar identity={IDENTITY} />
+      </ThemeProvider>,
+    );
+    const dark = screen.getByRole("button", { name: "Dark" });
+    fireEvent.click(dark);
+    expect(dark.getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByRole("button", { name: "System" }).getAttribute("aria-pressed")).toBe("false");
+    expect(root.attributes.get("data-theme")).toBe("dark");
+    expect(storage.getItem(THEME_KEY)).toBe("dark");
+    fireEvent.click(screen.getByRole("button", { name: "Light" }));
+    expect(root.attributes.get("data-theme")).toBe("light");
+    fireEvent.click(screen.getByRole("button", { name: "System" }));
+    expect(root.attributes.has("data-theme")).toBe(false);
+    expect(storage.getItem(THEME_KEY)).toBe("system");
+  });
 });
+
+// A root element double. It keeps the attributes in a map.
+function fakeRoot(): ThemeRoot & { attributes: Map<string, string> } {
+  const attributes = new Map<string, string>();
+  return {
+    attributes,
+    setAttribute: (name, value) => {
+      attributes.set(name, value);
+    },
+    removeAttribute: (name) => {
+      attributes.delete(name);
+    },
+  };
+}
