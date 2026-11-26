@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { compareInsurers, compareRuleSets, ruleKey } from "./compare";
+import { byRunOrder, compareInsurers, compareRuleSets, pairKey, pairRules, ruleKey } from "./compare";
 import type { Rule, RuleAction, RuleCondition, RuleParameter } from "./types";
 
 // Synthetic rules. No value comes from inputs/.
@@ -142,5 +142,110 @@ describe("compareInsurers", () => {
     const result = compareInsurers(rules, 41, 42);
     expect(result.leftSwitchedOff).toBe(2);
     expect(result.rightSwitchedOff).toBe(0);
+  });
+});
+
+// The answer condition of a synthetic rule on one question, with one test value.
+function answer(conditionId: number, question: string, testValue: string, fields: Partial<RuleCondition> = {}): RuleCondition {
+  return condition(conditionId, { testValue, parameters: [parameter(conditionId * 10, "QuestionName", question)], ...fields });
+}
+
+describe("pairKey", () => {
+  it("leaves out the values: the test value, the operator, and the action parameters", () => {
+    const a = rule(1, { conditions: [answer(10, "SynthFlatRoof", "Yes")] });
+    const b = rule(2, {
+      conditions: [answer(20, "SynthFlatRoof", "No", { operator: { known: true, name: "Not_Equal_To" } })],
+      actions: [action(20, { parameters: [parameter(1, "Reason", "Another synthetic reason")] })],
+    });
+    expect(pairKey(a)).toBe(pairKey(b));
+    expect(ruleKey(a)).not.toBe(ruleKey(b));
+  });
+
+  it("keeps the status, the record type, the condition types with their question, and the action types", () => {
+    const a = rule(1);
+    expect(pairKey(a)).not.toBe(pairKey(rule(2, { caseRecordStatus: "Pending" })));
+    expect(pairKey(a)).not.toBe(pairKey(rule(3, { caseRecordType: "Renewal" })));
+    expect(pairKey(a)).not.toBe(pairKey(rule(4, { conditions: [answer(40, "SynthWallType", "Yes")] })));
+    expect(pairKey(a)).not.toBe(pairKey(rule(5, { actions: [action(50, { actionTypeId: 6, actionTypeName: "Decline" })] })));
+    expect(pairKey(a)).not.toBe(pairKey(rule(6, { conditions: [answer(60, "SynthFlatRoof", "Yes"), answer(61, "SynthFlatRoof", "No")] })));
+  });
+});
+
+describe("byRunOrder", () => {
+  it("sorts by status in the display order, then by scope group, priority, and rule id", () => {
+    const rules = [
+      rule(1, { caseRecordStatus: "Pending" }),
+      rule(2, { priority: 20 }),
+      rule(3, { priority: 5, caseRecordType: "Renewal" }),
+      rule(4, { priority: 5 }),
+      rule(5, { caseRecordStatus: null }),
+      rule(6, { priority: 5 }),
+    ];
+    expect([...rules].sort(byRunOrder).map((r) => r.ruleId)).toEqual([4, 6, 2, 3, 1, 5]);
+  });
+});
+
+describe("pairRules", () => {
+  it("pairs two rules that differ in one value, and lists only that value", () => {
+    const left = rule(1, { insurerId: 41, conditions: [answer(10, "SynthFlatRoof", "Yes"), answer(11, "SynthWallType", "Brick")] });
+    const right = rule(2, { insurerId: 42, conditions: [answer(20, "SynthFlatRoof", "No"), answer(21, "SynthWallType", "Brick")] });
+    const result = pairRules([left], [right]);
+    expect(result.pairs).toHaveLength(1);
+    expect(result.pairs[0].left).toBe(left);
+    expect(result.pairs[0].right).toBe(right);
+    expect(result.pairs[0].differences).toEqual([{ kind: "condition", left: left.conditions[0], right: right.conditions[0] }]);
+    expect(result.leftOnly).toEqual([]);
+    expect(result.rightOnly).toEqual([]);
+  });
+
+  it("lists an action that differs in a parameter value", () => {
+    const left = rule(1, { insurerId: 41 });
+    const right = rule(2, { insurerId: 42, actions: [action(20, { parameters: [parameter(1, "Reason", "Another synthetic reason")] })] });
+    const [pair] = pairRules([left], [right]).pairs;
+    expect(pair.differences).toEqual([{ kind: "action", left: left.actions[0], right: right.actions[0] }]);
+  });
+
+  it("matches the candidate with the most conditions in common, then the first in run order", () => {
+    const left = rule(1, { conditions: [answer(10, "SynthFlatRoof", "Yes"), answer(11, "SynthWallType", "Brick")] });
+    const fewer = rule(2, { priority: 1, conditions: [answer(20, "SynthFlatRoof", "No"), answer(21, "SynthWallType", "Stone")] });
+    const more = rule(3, { priority: 9, conditions: [answer(30, "SynthFlatRoof", "No"), answer(31, "SynthWallType", "Brick")] });
+    expect(pairRules([left], [fewer, more]).pairs[0].right).toBe(more);
+    const later = rule(4, { priority: 9, conditions: [answer(40, "SynthFlatRoof", "No"), answer(41, "SynthWallType", "Stone")] });
+    expect(pairRules([left], [later, fewer]).pairs[0].right).toBe(fewer);
+  });
+
+  it("puts a rule in at most one pair", () => {
+    const a = rule(1, { conditions: [answer(10, "SynthFlatRoof", "Yes")] });
+    const b = rule(2, { conditions: [answer(20, "SynthFlatRoof", "Maybe")] });
+    const c = rule(3, { conditions: [answer(30, "SynthFlatRoof", "No")] });
+    const result = pairRules([a, b], [c]);
+    expect(result.pairs).toHaveLength(1);
+    expect(result.pairs[0].left).toBe(a);
+    expect(result.leftOnly).toEqual([b]);
+  });
+
+  it("keeps a rule with no candidate as only on its side, and matches equal rules as the same", () => {
+    const same = rule(1, { insurerId: 41 });
+    const sameTwin = rule(2, { insurerId: 42 });
+    const leftOnly = rule(3, { insurerId: 41, caseRecordStatus: "Pending" });
+    const rightOnly = rule(4, { insurerId: 42, conditions: [answer(40, "SynthWallType", "Brick")] });
+    const result = pairRules([same, leftOnly], [rightOnly, sameTwin]);
+    expect(result.sameLeft).toEqual([same]);
+    expect(result.sameRight).toEqual([sameTwin]);
+    expect(result.pairs).toEqual([]);
+    expect(result.leftOnly).toEqual([leftOnly]);
+    expect(result.rightOnly).toEqual([rightOnly]);
+  });
+
+  it("gives counts that add up to the rules of each side", () => {
+    const left: Rule[] = [];
+    const right: Rule[] = [];
+    for (let i = 0; i < 40; i += 1) {
+      left.push(rule(1000 + i, { insurerId: 41, priority: i % 7, conditions: [answer(i * 3 + 1, `SynthQ${i % 9}`, String(i % 4))] }));
+      right.push(rule(2000 + i, { insurerId: 42, priority: i % 5, conditions: [answer(i * 3 + 2, `SynthQ${i % 11}`, String(i % 3))] }));
+    }
+    const result = pairRules(left, right);
+    expect(result.sameLeft.length + result.pairs.length + result.leftOnly.length).toBe(left.length);
+    expect(result.sameRight.length + result.pairs.length + result.rightOnly.length).toBe(right.length);
   });
 });
