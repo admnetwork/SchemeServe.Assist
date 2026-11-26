@@ -168,10 +168,20 @@ describe("the case reads", () => {
           inceptionDate: "2026-01-01T00:00:00",
           expiryDate: "2026-12-31T00:00:00",
           riskGroupIds: [1721],
+          referred: false,
         },
         fields: Object.keys(record()),
       },
     });
+  });
+
+  it("keeps referred from the record, and reads a value that is not true or false as false", async () => {
+    const referred = client(() => json(200, record({ referred: true })));
+    const result = await getCaseRecord(referred.api, CASE_ID);
+    expect(result.ok && result.data.record.referred).toBe(true);
+    const odd = client(() => json(200, record({ referred: "yes" })));
+    const oddResult = await getCaseRecord(odd.api, CASE_ID);
+    expect(oddResult.ok && oddResult.data.record.referred).toBe(false);
   });
 
   it("refuses a record with no scheme id, or a record of another case", async () => {
@@ -185,7 +195,7 @@ describe("the case reads", () => {
     const { api } = client(() =>
       json(200, [
         { questionId: 1, questionName: "ShopType", value: "Synthetic", questionType: "DropDown" },
-        { questionId: 2, questionName: "Stock_Value_Row#1", value: null, questionType: "Currency" },
+        { questionId: 2, questionName: "Stock_Value_Row#0", value: null, questionType: "Currency" },
         { questionId: 3, questionName: null, value: "x", questionType: "Text" },
       ]),
     );
@@ -195,7 +205,7 @@ describe("the case reads", () => {
       data: {
         answers: [
           { questionName: "ShopType", value: "Synthetic" },
-          { questionName: "Stock_Value_Row#1", value: null },
+          { questionName: "Stock_Value_Row#0", value: null },
         ],
         unread: 1,
       },
@@ -226,7 +236,7 @@ describe("the case reads", () => {
 
   it("names a multi-row matrix question by the part before the first underscore, as Core keys it", async () => {
     const cell = { questionId: 2, rate: 0.01, result: 1, value: 100, name: "Value", type: "Currency" };
-    const parent = { questionId: 2, rate: null, result: 0, value: 0, name: "Stock_Value_Row#1", type: "Currency", rows: [{ rowIndex: 1, questions: [cell] }] };
+    const parent = { questionId: 2, rate: null, result: 0, value: 0, name: "Stock_Value_Row#0", type: "Currency", rows: [{ rowIndex: 0, questions: [cell] }] };
     const { api } = client(() => json(200, { ...matrix(), riskGroups: [{ ...matrix().riskGroups[0], questions: [parent] }] }));
     const result = await getMatrix(api, CASE_ID);
     expect(result.ok && result.data.riskGroups[0].questions).toEqual([
@@ -236,7 +246,7 @@ describe("the case reads", () => {
         cover: 0,
         result: 0,
         rate: null,
-        rows: [{ rowIndex: 1, questions: [{ name: "Value", insurerId: 0, cover: 100, result: 1, rate: 0.01, rows: [] }] }],
+        rows: [{ rowIndex: 0, questions: [{ name: "Value", insurerId: 0, cover: 100, result: 1, rate: 0.01, rows: [] }] }],
       },
     ]);
   });
@@ -257,6 +267,33 @@ describe("the case reads", () => {
       expect(query(call.url, "SortBy")).toBe("EndorsementsForCaseRecordsId");
       expect(query(call.url, "SortDirection")).toBe("ASC");
     }
+  });
+
+  it("reads past a full page when Core reports the page count as the total", async () => {
+    // Core sets totalItemCount from @@ROWCOUNT after the paged select, so it is the count of rows on the page
+    // (CasesApi/DAL/CaseRecordsDb.cs:106-113).
+    const all = range(1, 150, endorsement);
+    const { api, fake } = client((url) => {
+      const skip = Number(query(url, "Skip"));
+      const items = all.slice(skip, skip + CASE_ENDORSEMENTS_PAGE_SIZE);
+      return json(200, page(skip, items, items.length));
+    });
+    const result = await getCaseEndorsements(api, CASE_ID);
+    expect(result.ok && result.data.items.length).toBe(150);
+    expect(result.ok && result.data.reported).toBe(150);
+    expect(fake.calls.map((call) => query(call.url, "Skip"))).toEqual(["0", "100"]);
+  });
+
+  it("reads one more empty page when the last page is full", async () => {
+    const all = range(1, 100, endorsement);
+    const { api, fake } = client((url) => {
+      const skip = Number(query(url, "Skip"));
+      const items = all.slice(skip, skip + CASE_ENDORSEMENTS_PAGE_SIZE);
+      return json(200, page(skip, items, items.length));
+    });
+    const result = await getCaseEndorsements(api, CASE_ID);
+    expect(result.ok && result.data.items.length).toBe(100);
+    expect(fake.calls.map((call) => query(call.url, "Skip"))).toEqual(["0", "100"]);
   });
 
   it("marks an endorsement with a deleted date as deleted", async () => {

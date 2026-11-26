@@ -79,7 +79,7 @@ function caseRecord(fields: Record<string, unknown> = {}) {
 function answers() {
   return [
     { questionId: 1, questionName: "ShopType", value: ANSWER_VALUE, questionType: "DropDown" },
-    { questionId: 2, questionName: "Stock_Value_Row#1", value: ROW_VALUE, questionType: "Currency" },
+    { questionId: 2, questionName: "Stock_Value_Row#0", value: ROW_VALUE, questionType: "Currency" },
   ];
 }
 
@@ -300,6 +300,19 @@ describe("open a case on the Test tab", () => {
     for (const value of [ANSWER_VALUE, ROW_VALUE, String(CASE_ID), "First Premium", "On Cover", "BuildingSI", "SYN1A", "caseRecordId"]) {
       expect(stored).not.toContain(value);
     }
+  });
+
+  it("lists case endorsements that Assist could not read as not read", async () => {
+    const items = [caseEndorsements().items[0], { identifier: "NOID" }];
+    await start(routes({ [`${DEV}${CASE_PATH}/endorsements`]: () => json(200, { ...page(items), totalItemCount: items.length }) }));
+    await openTestTab();
+    enterCase(String(CASE_ID));
+    await proposalPanel().findByRole("group", { name: "Test inputs" });
+    expect(
+      contextPanel().getByText(
+        `Endorsements of case ${CASE_ID}: Assist could not read 1 of the 2 endorsements that SchemeServe sent. A check for an endorsement on the case is not evaluated.`,
+      ),
+    ).toBeTruthy();
   });
 
   it("shows why a case was not read", async () => {

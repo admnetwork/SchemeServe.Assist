@@ -14,13 +14,24 @@ function read(fields: Partial<CaseRead> = {}): CaseRead {
       inceptionDate: "2026-01-01T00:00:00",
       expiryDate: "2026-12-31T00:00:00",
       riskGroupIds: [1721],
+      referred: false,
     },
     answers: [
       { questionName: "ShopType", value: "Bakery" },
       { questionName: "Empty", value: null },
-      { questionName: "Stock_Value_Row#1", value: "100" },
+      // Rows start at 0. Row 1 is deleted, so the row count is 2 of 3 rows.
+      { questionName: "Stock_Value_Row#0", value: "100" },
+      { questionName: "Stock_Value_Row#1", value: "999" },
       { questionName: "Stock_Value_Row#2", value: "250" },
       { questionName: "Stock_Kind_Row#2", value: "Flour" },
+      { questionName: "Stock_DeletedTableRow_Row#1", value: "true" },
+      { questionName: "Stock_DeletedTableRow_Row#2", value: "false" },
+      { questionName: "Stock_RowCount", value: "2" },
+      { questionName: "Stock_DeletedRowCount", value: "1" },
+      // A parent whose name starts with "Stock_". Its rows must not count for Stock.
+      { questionName: "Stock_Extra_Item_Row#0", value: "1" },
+      { questionName: "Stock_Extra_RowCount", value: "1" },
+      { questionName: "Bad_RowCount", value: "two" },
       { questionName: "Twice", value: "A" },
       { questionName: "Twice", value: "B" },
     ],
@@ -37,7 +48,7 @@ function read(fields: Partial<CaseRead> = {}): CaseRead {
               cover: 0,
               result: 0,
               rate: null,
-              rows: [{ rowIndex: 1, questions: [{ name: "Value", insurerId: 0, cover: 100, result: 1, rate: 0.01, rows: [] }] }],
+              rows: [{ rowIndex: 0, questions: [{ name: "Value", insurerId: 0, cover: 100, result: 1, rate: 0.01, rows: [] }] }],
             },
           ],
         },
@@ -84,12 +95,26 @@ describe("caseFacts", () => {
     expect(caseFacts(read(), inputs()).answer("Twice")).toEqual({ kind: "conflict" });
   });
 
-  it("gives a row cell and the row count of a multi-page or table question", () => {
+  it("gives a row cell by the name <Parent>_<Child> and a row from 0", () => {
     const facts = caseFacts(read(), inputs());
-    expect(facts.rowAnswer("Stock", "Value", 2)).toEqual({ kind: "known", value: "250" });
-    expect(facts.rowAnswer("Stock", "Kind", 1)).toEqual({ kind: "missing" });
+    expect(facts.rowAnswer("Stock_Value", 0)).toEqual({ kind: "known", value: "100" });
+    expect(facts.rowAnswer("Stock_Value", 2)).toEqual({ kind: "known", value: "250" });
+    expect(facts.rowAnswer("Stock_Kind", 0)).toEqual({ kind: "missing" });
+  });
+
+  it("gives the row count from the <Parent>_RowCount answer, which leaves out deleted rows", () => {
+    const facts = caseFacts(read(), inputs());
     expect(facts.rowCount("Stock")).toEqual({ kind: "known", value: 2 });
-    expect(facts.rowCount("NoSuchTable")).toEqual({ kind: "known", value: 0 });
+    expect(facts.rowCount("Stock_Extra")).toEqual({ kind: "known", value: 1 });
+    expect(facts.rowCount("NoSuchTable")).toEqual({ kind: "missing" });
+    expect(facts.rowCount("Bad").kind).toBe("not-read");
+  });
+
+  it("gives the indexes of the rows that are not deleted, for the any-row and every-row readings", () => {
+    const facts = caseFacts(read(), inputs());
+    expect(facts.rowIndexes("Stock")).toEqual({ kind: "known", value: [0, 2] });
+    expect(facts.rowIndexes("Stock_Extra")).toEqual({ kind: "known", value: [0] });
+    expect(facts.rowIndexes("NoSuchTable")).toEqual({ kind: "missing" });
   });
 
   it("gives cover, result, and rate from /matrix", () => {
@@ -97,8 +122,10 @@ describe("caseFacts", () => {
     expect(facts.matrixValue("BuildingSI", "cover")).toEqual({ kind: "known", value: 10000 });
     expect(facts.matrixValue("BuildingSI", "result")).toEqual({ kind: "known", value: 50 });
     expect(facts.matrixValue("BuildingSI", "rate")).toEqual({ kind: "known", value: 0.5 });
-    expect(facts.matrixValue("Stock", "rate")).toEqual({ kind: "known", value: null });
-    expect(facts.matrixRowValue("Stock", "Value", 1, "cover")).toEqual({ kind: "known", value: 100 });
+    // Stock is a multi-row parent, so it has no value of its own.
+    expect(facts.matrixValue("Stock", "rate")).toEqual({ kind: "missing" });
+    expect(facts.matrixRowValue("Stock_Value", 0, "cover")).toEqual({ kind: "known", value: 100 });
+    expect(facts.matrixRowValue("Stock_Value", 1, "cover")).toEqual({ kind: "missing" });
     expect(facts.matrixValue("NoSuchQuestion", "cover")).toEqual({ kind: "missing" });
     expect(facts.matrixValue("Split", "cover")).toEqual({ kind: "conflict" });
   });
@@ -122,7 +149,16 @@ describe("caseFacts", () => {
   it("gives not-read for a matrix value when Assist did not read the matrix", () => {
     const facts = caseFacts(read({ matrix: null }), inputs());
     expect(facts.matrixValue("BuildingSI", "cover")).toEqual({ kind: "not-read" });
-    expect(facts.matrixRowValue("Stock", "Value", 1, "cover")).toEqual({ kind: "not-read" });
+    expect(facts.matrixRowValue("Stock_Value", 0, "cover")).toEqual({ kind: "not-read" });
+  });
+
+  it("gives not-read with a reason for a matrix row name that does not have exactly one underscore", () => {
+    const facts = caseFacts(read(), inputs());
+    for (const name of ["StockValue", "Stock_Extra_Item"]) {
+      const fact = facts.matrixRowValue(name, 0, "cover");
+      expect(fact.kind).toBe("not-read");
+      expect(fact.kind === "not-read" && fact.reason).toMatch(/Matrix\.cs:79/);
+    }
   });
 
   it("gives the record type and inception date from the case, and the status from the test inputs", () => {
