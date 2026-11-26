@@ -1,3 +1,5 @@
+import { readRecordValues, RECORD_FIELDS, type RecordValues } from "./record-fields";
+
 // The parts of one case that the rule test reads. Source: ../SchemeServe.Core at 247c7db46. CA is SchemeServe.CasesApi.
 // Each type keeps only the fields that the test needs. The values stay in memory. Nothing here goes to browser storage.
 
@@ -15,6 +17,8 @@ export type CaseRecord = {
   // True when the case has a referral that is not deleted (CA/Models/CaseRecord.cs:64-66, :79).
   // The rule test needs it for an email action without "(Even if Referred)". A value that is not true is false.
   referred: boolean;
+  // The value of each field that is not a list, for [Record.<Field>]. See record-fields.ts.
+  values: RecordValues;
 };
 
 // One row of GET /cases/caserecords/{id}/answers (CA/Controllers/CaseRecordsController.cs:54-74, CA/Models/Answer.cs:8-44).
@@ -80,21 +84,27 @@ function numberOrNull(value: unknown): number | null {
 }
 
 // The record, or undefined when it has no valid case record id or scheme id.
+// The JSON keys come from RECORD_FIELDS only.
 export function parseCaseRecord(data: unknown): CaseRecord | undefined {
-  if (!isObject(data) || !isId(data.caseRecordId) || !isId(data.schemeId)) return undefined;
-  const groups = Array.isArray(data.caseRecordRiskGroups) ? data.caseRecordRiskGroups : [];
+  if (!isObject(data)) return undefined;
+  const values = readRecordValues(data);
+  const { CaseRecordId: caseRecordId, SchemeId: schemeId } = values;
+  if (!isId(caseRecordId) || !isId(schemeId)) return undefined;
+  const list = data[RECORD_FIELDS.CaseRecordRiskGroups.json];
+  const groups = Array.isArray(list) ? list : [];
   const riskGroupIds = [
     ...new Set(groups.flatMap((group) => (isObject(group) && isId(group.riskGroupId) ? [group.riskGroupId] : []))),
   ];
   return {
-    caseRecordId: data.caseRecordId,
-    schemeId: data.schemeId,
-    status: text(data.status),
-    type: text(data.type),
-    inceptionDate: text(data.inceptionDate),
-    expiryDate: text(data.expiryDate),
+    caseRecordId,
+    schemeId,
+    status: text(values.Status),
+    type: text(values.Type),
+    inceptionDate: text(values.InceptionDate),
+    expiryDate: text(values.ExpiryDate),
     riskGroupIds,
-    referred: data.referred === true,
+    referred: values.Referred === true,
+    values,
   };
 }
 
