@@ -35,12 +35,13 @@ function dateText(value: string): string {
   return match ? `${match[1]} ${match[2]}` : value;
 }
 
-// "Saved", "Published", or "Published on 2026-11-02 16:40 by a.user".
+// "Saved", "Published", or "Published on 2026-11-02 16:40 (SchemeServe server time) by a.user". The time is the
+// server time of SchemeServe, with no zone: Core writes DateTime.Now (QSA/DAL/QuestionSetDb.cs:38).
 export function versionLabel(choice: VersionChoice): string {
   if (choice.kind === "saved") return "Saved";
   if (choice.kind === "published") return "Published";
   const { createdAt, createdBy, questionSetId } = choice.version;
-  const when = createdAt === "" ? `Published version ${questionSetId}` : `Published on ${dateText(createdAt)}`;
+  const when = createdAt === "" ? `Published version ${questionSetId}` : `Published on ${dateText(createdAt)} (SchemeServe server time)`;
   return createdBy === "" ? when : `${when} by ${createdBy}`;
 }
 
@@ -116,16 +117,28 @@ async function namesOf(base: OpenBase | undefined, schemeId: number): Promise<{ 
   }
 }
 
-// The diff of the two sets and its plain words. The lines about the effects of a removed question describe a change
-// still to apply, so the compare leaves them out.
+// The set fields that name the record, not its content. Each version has its own values, so the compare leaves them
+// out. Core sets them from the template (QSA/BLL/QuestionSetSerializerService.cs:127-130). questionSetId is the id of
+// the published record, and Core leaves it out of the JSON when it is 0, as for the saved file
+// (QSA/Models/QuestionSets/QuestionSet.cs:14-17). diffSets keeps them for the proposal and the read-back.
+const RECORD_FIELDS: ReadonlySet<string> = new Set(["questionSetId", "schemeId", "masterAccountId"]);
+
+function isRecordField(entry: DiffEntry): boolean {
+  return entry.path.level === "set" && entry.path.field !== null && RECORD_FIELDS.has(entry.path.field);
+}
+
+// The diff of the two sets and its plain words, without the record fields.
+// IPT and the policy fee: on each read, Core replaces the default rate of IPT and the default result of PolicyFee on a
+// calculation page with the scheme's current rates (UpdateIPTAndPolicyFeeToSchemeRate, QSA/DAL/QuestionSetsData.cs:273-342:
+// the rates read at :291-292, the question names from QSA/DAL/QuestionsDb.cs:157-167, the replace at :326-340).
+// It does this only for a master user (:285-288). So every version shows the current values, and the compare cannot
+// show a change to them. The view says so.
+// The lines about the effects of a removed question describe a change still to apply, so describeChange does not
+// make them here.
 export function compareSets(before: QuestionSet, after: QuestionSet, names: { lookups?: readonly DataLookup[]; insurers?: InsurerList }) {
-  const entries = diffSets(before, after);
-  const plain = describeChange({ entries, before, after, ...names });
-  const groups = plain.groups.map((group) => ({
-    ...group,
-    items: group.items.map((item) => (item.kind === "remove" && item.action === "Remove question" ? { ...item, details: [] } : item)),
-  }));
-  return { entries, plain: { ...plain, groups } };
+  const entries = diffSets(before, after).filter((entry) => !isRecordField(entry));
+  const plain = describeChange({ entries, before, after, ...names, removeEffects: false });
+  return { entries, plain };
 }
 
 type CompareOptions = {
@@ -191,7 +204,8 @@ export function useCompareVersions({ session, fetch, onSessionEnded, base }: Com
   // Read the two versions, then diff them once.
   const compare = useCallback(
     async (from: VersionChoice, to: VersionChoice) => {
-      if (schemeId === undefined) return;
+      // Two picks of the same version send no read.
+      if (schemeId === undefined || versionKey(from) === versionKey(to)) return;
       const request = ++run.current;
       const identity = session.identity;
       const current = () => mounted.current && request === run.current && session.current() === identity;

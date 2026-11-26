@@ -355,9 +355,12 @@ export function useLoop({ session, fetch, onSessionEnded }: LoopOptions) {
     [say],
   );
 
-  // The compare view takes the proposal column. A loop that runs keeps the panel. A later proposal replaces the view.
+  // The compare view takes the proposal column. A later proposal replaces the view. While any loop runs, such as an
+  // open or a scheme edit that began with begin, the panel stays and showCompare does nothing.
+  const viewRef = useRef(view);
+  viewRef.current = view;
   const showCompare = useCallback(() => {
-    if (!mounted.current || running.current) return;
+    if (!mounted.current || running.current || viewRef.current.kind === "running") return;
     viewToken.current += 1;
     setView({ kind: "compare" });
   }, []);

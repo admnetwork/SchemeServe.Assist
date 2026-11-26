@@ -98,9 +98,12 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onProposalCount,
   const compareSchemeId = scheme.subject?.schemeId;
   const startCompare = versions.start;
   const showCompare = loop.showCompare;
+  // It is off while any run is in progress: an open, a scheme edit, a Confirm, or the echo loop.
+  const compareOff = loop.busy || edit.busy || confirmer.running || scheme.status === "opening" || view.kind === "running";
   const onCompare =
     compareSchemeId !== undefined
       ? () => {
+          if (compareOff) return;
           startCompare(compareSchemeId);
           showCompare();
         }
@@ -279,6 +282,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onProposalCount,
         onOpen={(choice) => void openChoice(choice)}
         onVersion={scheme.changeVersion}
         onCompare={onCompare}
+        compareOff={compareOff}
         onSessionEnded={onSessionEnded}
         finding={finding}
         onFinding={onFinding}

@@ -1468,10 +1468,13 @@
 /* The compare of two versions of the question set. It takes the proposal column and has no steps. */
 .compare__lead,
 .compare__note,
-.compare__summary,
-.compare__same {
+.compare__status {
   margin: 0 0 12px;
   color: var(--text);
+}
+
+.compare__status:empty {
+  display: none;
 }
 
 .compare__choices {
@@ -1497,14 +1500,9 @@
   max-width: 100%;
 }
 
-.compare__failed {
-  margin: 0 0 12px;
+.compare__status--failed {
   padding: 8px 10px;
   border-radius: 5px;
   background: var(--danger-surface);
   color: var(--danger-text);
-}
-
-.compare__same {
-  color: var(--text-strong);
 }

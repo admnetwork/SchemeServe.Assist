@@ -111,14 +111,18 @@ export async function getScheme(api: ApiClient, id: number): Promise<ApiResult<R
 }
 
 // The raw question set JSON. The parser in domain/question-set checks its shape.
+// The version must be "saved" or "published" at run time too. Any other name goes to the obsolete file route,
+// which can save a set (see isDeniedRead in allowlist.ts).
 export async function getQuestionSet(api: ApiClient, id: number, version: QuestionSetVersion): Promise<ApiResult<unknown>> {
   if (!isId(id)) return { ok: false, kind: "bad-path" };
+  if (version !== "saved" && version !== "published") return { ok: false, kind: "bad-path" };
   return api.get(`/questionsets/scheme/${id}/${version}`);
 }
 
 // One published version of a question set, from the version list. The version list gives a row for each publish,
 // with the id of the record that Publish wrote (QSA/BLL/QuestionSetTranslationService.cs:22-33).
 // createdBy is the user name that Core gives. It shows in the UI only and is never stored.
+// createdAt is the server time of SchemeServe, with no zone: Core writes DateTime.Now (QSA/DAL/QuestionSetDb.cs:38).
 export type PublishedVersion = { questionSetId: number; createdBy: string; createdAt: string };
 
 // unpublished counts the saves that were never published. Core reads them only through the deprecated route
@@ -130,8 +134,10 @@ export type VersionList = { published: PublishedVersion[]; unpublished: number }
 // list always holds a row for it (QSA/DAL/QuestionSetsData.cs:165-187). It is the Saved version.
 const DEFAULT_FILE = "qbuilding.xml";
 
-// The list of the current and older versions of the question set. Core sorts it by the created date, with the
-// default file first (QSA/DAL/QuestionSetsData.cs:140-190). Assist sorts the published versions newest first.
+// The list of the current and older versions of the question set. Assist sends no sortDirection, so Core binds the
+// default ASC (SchemeServe.Core.Data/DataStructures/PageOptions.cs:11-15) and sorts oldest first, with the default
+// file last (QSA/DAL/QuestionSetsData.cs:160-187). Assist does not use that order. It sorts the published versions
+// newest first.
 // UserAccess includes Administrators (SchemeServe.Core.Auth/Authorisation/UserAccessAttributes.cs:19-60).
 export async function listQuestionSetVersions(api: ApiClient, schemeId: number): Promise<ApiResult<VersionList>> {
   if (!isId(schemeId)) return { ok: false, kind: "bad-path" };

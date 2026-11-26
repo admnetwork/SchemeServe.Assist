@@ -1,4 +1,4 @@
-import { useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { useDebug } from "./debug";
 import { changeCount } from "./plain-change";
 import { ChangeTiles, PlainChangeList } from "./SchemeEditParts";
@@ -10,7 +10,11 @@ import { PUBLISHED, SAVED, versionKey, versionLabel, type CompareState, type Com
 // them. Debug adds the paths of the diff.
 
 export const COMPARE_TEXT = {
-  lead: "Assist reads the two versions and shows what changed from the first to the second. Nothing is written.",
+  lead: "Assist reads the two versions and shows what changed from the first to the second. Assist writes nothing.",
+  // Core replaces both values with the scheme's current rates on each read. See compareSets in useCompareVersions.ts.
+  rates: "IPT and the policy fee show the scheme's current rates in every version, so the compare cannot show a change to them.",
+  sameChoice: "From and To are the same version. Choose two versions.",
+  gone: "The chosen version is no longer in the list of versions. Choose another version.",
   reading: "Assist is reading the two versions.",
   same: "The two versions are the same.",
   listReading: "Assist is reading the list of older versions.",
@@ -64,6 +68,8 @@ export function CompareVersions({ name, list, state, onCompare }: CompareVersion
   const { debug } = useDebug();
   const fromId = useId();
   const toId = useId();
+  const reasonId = useId();
+  const heading = useRef<HTMLHeadingElement>(null);
   const choices: VersionChoice[] = [SAVED, PUBLISHED];
   if (list.status === "read") for (const version of list.published) choices.push({ kind: "history", version });
   const [fromKey, setFromKey] = useState(versionKey(PUBLISHED));
@@ -72,6 +78,23 @@ export function CompareVersions({ name, list, state, onCompare }: CompareVersion
   const from = find(fromKey);
   const to = find(toKey);
   const busy = state.status === "reading";
+
+  // The focus goes to the heading when the view opens, so a keyboard user starts at the top of the view.
+  useEffect(() => {
+    heading.current?.focus();
+  }, []);
+
+  // Why Compare is off, if it is. While the list is read again, an older version is not in it yet, so no reason shows.
+  let reason: string | undefined;
+  if (list.status !== "reading" && (!from || !to)) reason = COMPARE_TEXT.gone;
+  else if (fromKey === toKey) reason = COMPARE_TEXT.sameChoice;
+  const off = busy || !from || !to || fromKey === toKey;
+
+  // One status line in the live region: reading, the same, the summary, or the failure. The diff is not in it.
+  let status = "";
+  if (state.status === "reading") status = COMPARE_TEXT.reading;
+  else if (state.status === "failed") status = state.reason;
+  else if (state.status === "compared") status = state.entries.length === 0 ? COMPARE_TEXT.same : `Changes from ${state.from} to ${state.to}.`;
 
   const select = (id: string, label: string, value: string, onChange: (key: string) => void) => (
     <div className="compare__choice">
@@ -91,48 +114,46 @@ export function CompareVersions({ name, list, state, onCompare }: CompareVersion
   return (
     <article className="proposal compare">
       <header className="proposal__header">
-        <h1 className="proposal__title" tabIndex={-1}>
+        <h1 ref={heading} className="proposal__title" tabIndex={-1}>
           Compare versions of {name}
         </h1>
       </header>
       <p className="compare__lead">{COMPARE_TEXT.lead}</p>
+      <p className="compare__note">{COMPARE_TEXT.rates}</p>
       <div className="compare__choices">
         {select(fromId, "From", fromKey, setFromKey)}
         {select(toId, "To", toKey, setToKey)}
         <button
           type="button"
           className="small-button"
-          disabled={busy || !from || !to}
-          aria-disabled={busy || !from || !to}
+          disabled={off}
+          aria-disabled={off}
+          aria-describedby={reason !== undefined ? reasonId : undefined}
           onClick={() => {
-            if (from && to) onCompare(from, to);
+            if (!off && from && to) onCompare(from, to);
           }}
         >
           Compare
         </button>
       </div>
+      {reason !== undefined && (
+        <p id={reasonId} className="compare__note">
+          {reason}
+        </p>
+      )}
       {list.status === "reading" && <p className="compare__note">{COMPARE_TEXT.listReading}</p>}
       {list.status === "failed" && <p className="compare__note">{COMPARE_TEXT.listFailed}</p>}
       {list.status === "read" && list.unpublished > 0 && <p className="compare__note">{unpublishedText(list.unpublished)}</p>}
-      <div className="compare__result" aria-live="polite">
-        {state.status === "reading" && <p className="compare__note">{COMPARE_TEXT.reading}</p>}
-        {state.status === "failed" && (
-          <p className="compare__failed" role="alert">
-            {state.reason}
-          </p>
-        )}
-        {state.status === "compared" && state.entries.length === 0 && <p className="compare__same">{COMPARE_TEXT.same}</p>}
-        {state.status === "compared" && state.entries.length > 0 && (
-          <>
-            <p className="compare__summary">
-              {`Changes from ${state.from} to ${state.to}.`}
-            </p>
-            <ChangeTiles pages={state.plain.pages} questions={state.plain.questions} changes={changeCount(state.plain)} />
-            <PlainChangeList change={state.plain} />
-            {debug && <CompareDebug compared={state} />}
-          </>
-        )}
-      </div>
+      <p role="status" className={state.status === "failed" ? "compare__status compare__status--failed" : "compare__status"}>
+        {status}
+      </p>
+      {state.status === "compared" && state.entries.length > 0 && (
+        <>
+          <ChangeTiles pages={state.plain.pages} questions={state.plain.questions} changes={changeCount(state.plain)} />
+          <PlainChangeList change={state.plain} />
+          {debug && <CompareDebug compared={state} />}
+        </>
+      )}
     </article>
   );
 }
