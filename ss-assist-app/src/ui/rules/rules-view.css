@@ -1,0 +1,121 @@
+/* The controls of the rules view, artboards R01 and R02: the search box, Group by, Show, and the filters.
+   The focus ring of each control comes from tokens.css. No rule here removes it. */
+.rules-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.rules-controls__label {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.rules-search {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--surface-input);
+  color: var(--muted);
+}
+
+.rules-search:focus-within {
+  border-color: var(--selected);
+}
+
+.rules-search__input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline-offset: 5px;
+  background: transparent;
+  color: var(--text-strong);
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+
+.rules-search__input::placeholder {
+  color: var(--placeholder);
+}
+
+.rules-choice {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.rules-choice__buttons {
+  display: inline-flex;
+  flex-wrap: wrap;
+}
+
+.rules-choice__button {
+  padding: 4px 9px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text-strong);
+  font-family: var(--font-sans);
+  font-size: 12px;
+  font-weight: 400;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.rules-choice__button + .rules-choice__button {
+  margin-left: -1px;
+}
+
+.rules-choice__button:first-child {
+  border-radius: 5px 0 0 5px;
+}
+
+.rules-choice__button:last-child {
+  border-radius: 0 5px 5px 0;
+}
+
+/* Keep the border of the pressed button and the focus ring on top of the neighbours. */
+.rules-choice__button[aria-pressed="true"] {
+  position: relative;
+  border-color: var(--selected);
+  background: var(--surface-page);
+  font-weight: 700;
+}
+
+.rules-choice__button:focus-visible {
+  position: relative;
+  z-index: 1;
+}
+
+.rules-filter {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+}
+
+.rules-filter__name {
+  color: var(--muted);
+}
+
+.rules-filter__select {
+  max-width: 220px;
+  padding: 3px 6px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--surface);
+  color: var(--text-strong);
+  font-family: var(--font-sans);
+  font-size: 12px;
+}
+
+/* "matched in condition C1, formula text", R02. Under the summary, at the same indent. */
+.rule-row__match {
+  margin: 0;
+  padding-left: 64px;
+  font-size: 11px;
+  color: var(--muted);
+}

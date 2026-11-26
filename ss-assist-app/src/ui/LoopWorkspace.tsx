@@ -1,12 +1,15 @@
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { FetchLike } from "../client/auth";
 import type { Session } from "../client/session";
+import type { SchemeChoice } from "./FindScheme";
 import { Composer } from "./Composer";
 import { ContextPart } from "./ContextPart";
 import { Conversation } from "./Conversation";
 import { greetingText, NothingRead } from "./EmptyPanels";
 import { LoopFailure, LoopProgress, ProposalView, type SessionItem } from "./Proposal";
 import { QuestionSetTree } from "./QuestionSetTree";
+import { RulesColumn } from "./rules/RulesColumn";
+import { useRules } from "./rules/useRules";
 import { EmptyProposal } from "./StartingPoints";
 import { SubjectBar } from "./SubjectBar";
 import { useLoop } from "./useLoop";
@@ -25,7 +28,8 @@ export type LoopWorkspaceProps = {
   storage?: PanelStorage | null;
 };
 
-// The subject bar and the workspace with the loops of this session: the echo loop, open a scheme, and scheme edit.
+// The subject bar and the workspace with the loops of this session: the echo loop, open a scheme, scheme edit, and the
+// rules view.
 // The loop state lives here, above Workspace, so the draft and the messages stay when the composer moves to the dock and back.
 // All loops add to the one session list in useLoop.
 
@@ -37,7 +41,26 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onProposalCount,
   const loop = useLoop({ session, fetch, onSessionEnded });
   const scheme = useOpenScheme({ session, fetch, onSessionEnded, loop });
   const edit = useSchemeEdit({ session, fetch, loop, base: scheme.editBase, isOpenBase: scheme.isOpenBase });
+  const rules = useRules({ session, fetch, onSessionEnded, loop });
   const { environment, readOnly } = session.identity;
+  // The find panel of the subject bar. The "Update rules" starting point opens it with the purpose "rules":
+  // the pick then opens the scheme as usual and shows its rules view. "Open or find" opens it with the purpose "open".
+  const [finding, setFinding] = useState(false);
+  const findPurpose = useRef<"open" | "rules">("open");
+  function onFinding(open: boolean) {
+    if (open) findPurpose.current = "open";
+    setFinding(open);
+  }
+  function findForRules() {
+    findPurpose.current = "rules";
+    setFinding(true);
+  }
+  async function openChoice(choice: SchemeChoice) {
+    const purpose = findPurpose.current;
+    findPurpose.current = "open";
+    const opened = await scheme.open(choice);
+    if (purpose === "rules" && opened) await rules.open(opened);
+  }
   const { view } = loop;
 
   const replies = loop.messages.filter((message) => message.speaker === "assist");
@@ -50,7 +73,10 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onProposalCount,
   const questionSet = shown?.questionSet;
   const tree = useMemo(() => (questionSet ? <QuestionSetTree set={questionSet} /> : undefined), [questionSet]);
   const schemeOfShown = shown?.scheme;
-  const schemeSource = schemeOfShown ? { ...schemeOfShown, set: questionSet, tree } : undefined;
+  const openRules = rules.open;
+  const schemeSource = schemeOfShown
+    ? { ...schemeOfShown, set: questionSet, tree, onRules: () => void openRules(schemeOfShown) }
+    : undefined;
 
   const proposalCount = loop.proposals.length;
   useEffect(() => {
@@ -81,12 +107,19 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onProposalCount,
   const composerBusy = loop.busy || edit.busy || (subject !== undefined && scheme.status === "opening");
 
   let context = <NothingRead />;
-  let proposal = <EmptyProposal />;
+  let proposal = <EmptyProposal onRules={findForRules} />;
+  // Only the rules view gives a rail. Below 1000 its Context then collapses to the rail first.
+  let contextRail: { sources: number; notRead: number } | undefined;
   if (view.kind === "running") {
     proposal = <LoopProgress stage={view.stage} title={view.title} />;
   } else if (view.kind === "failed") {
     context = <ContextPart context={{ sources: view.sources, notRead: [] }} />;
     proposal = <LoopFailure stage={view.stage} issue={view.issue} readOnly={readOnly} />;
+  } else if (view.kind === "rules" && rules.data) {
+    // The rules view takes the proposal column when no proposal is selected. Context lists its sources only.
+    context = <ContextPart context={{ sources: rules.data.sources, notRead: rules.data.notRead }} />;
+    proposal = <RulesColumn data={rules.data} />;
+    contextRail = { sources: rules.data.sources.length, notRead: rules.data.notRead.length };
   } else if (shown) {
     // The key gives each proposal its own open state, so a page open on one proposal is not open on the next.
     context = (
@@ -118,9 +151,11 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onProposalCount,
         fetch={fetch}
         subject={scheme.subject}
         subjectFailed={scheme.status === "failed"}
-        onOpen={(choice) => void scheme.open(choice)}
+        onOpen={(choice) => void openChoice(choice)}
         onVersion={scheme.changeVersion}
         onSessionEnded={onSessionEnded}
+        finding={finding}
+        onFinding={onFinding}
       />
       <Workspace
         width={width}
@@ -138,6 +173,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onProposalCount,
         lastReply={lastReply}
         messageCount={1 + loop.messages.length}
         context={context}
+        contextRail={contextRail}
         proposal={<div ref={panel}>{proposal}</div>}
       />
     </>

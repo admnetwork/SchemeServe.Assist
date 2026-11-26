@@ -1,0 +1,84 @@
+import { describe, expect, it } from "vitest";
+import { statusGroups } from "./status-groups";
+import type { Rule } from "./types";
+
+// A synthetic rule. Insurer 0 is any insurer. Insurer 41 is a named insurer with a synthetic id.
+function rule(ruleId: number, fields: Partial<Rule> = {}): Rule {
+  return {
+    ruleId,
+    schemeId: 900,
+    insurerId: 0,
+    enabled: true,
+    priority: 10,
+    caseRecordType: "All",
+    caseRecordStatus: "Quotation",
+    masterAccountId: 1,
+    conditions: [],
+    actions: [],
+    ...fields,
+  };
+}
+
+describe("statusGroups", () => {
+  it("gives each status with its four scope groups, in run order", () => {
+    const result = statusGroups([
+      rule(4, { insurerId: 41, caseRecordType: "Renewal" }),
+      rule(3, { insurerId: 41 }),
+      rule(2, { caseRecordType: "Renewal" }),
+      rule(1),
+    ]);
+    expect(result.statuses).toHaveLength(1);
+    const [quotation] = result.statuses;
+    expect(quotation.status).toBe("Quotation");
+    expect(quotation.groups.map((group) => group.group)).toEqual([1, 2, 3, 4]);
+    expect(quotation.groups.map((group) => group.rules.map((item) => item.rule.ruleId))).toEqual([[1], [2], [3], [4]]);
+    expect(quotation.groups.flatMap((group) => group.rules.map((item) => item.position))).toEqual([1, 2, 3, 4]);
+  });
+
+  it("keeps an empty scope group, so that the view shows all four", () => {
+    const [quotation] = statusGroups([rule(1)]).statuses;
+    expect(quotation.groups.map((group) => group.rules.length)).toEqual([1, 0, 0, 0]);
+  });
+
+  it("gives a switched-off rule no run position and no tie mark", () => {
+    const [quotation] = statusGroups([
+      rule(1, { priority: 20 }),
+      rule(2, { priority: 20, enabled: false }),
+      rule(3, { priority: 20 }),
+    ]).statuses;
+    const items = quotation.groups[0].rules;
+    expect(items.map((item) => [item.rule.ruleId, item.position, item.tieWith])).toEqual([
+      [1, 1, [3]],
+      [2, null, []],
+      [3, 2, [1]],
+    ]);
+  });
+
+  it("counts the rules that are on and off at each status", () => {
+    const [quotation] = statusGroups([rule(1), rule(2, { enabled: false }), rule(3, { insurerId: 41 })]).statuses;
+    expect(quotation.on).toBe(2);
+    expect(quotation.off).toBe(1);
+  });
+
+  it("orders the known statuses as the design does, then the other statuses by name", () => {
+    const statuses = ["Draft", "Zeta", "Lapsed", "Cancelled", "NTU", "Alpha", "On Cover", "Pending", "Quotation"];
+    const result = statusGroups(statuses.map((status, index) => rule(index + 1, { caseRecordStatus: status })));
+    expect(result.statuses.map((group) => group.status)).toEqual([
+      "Quotation",
+      "Pending",
+      "On Cover",
+      "NTU",
+      "Cancelled",
+      "Lapsed",
+      "Draft",
+      "Alpha",
+      "Zeta",
+    ]);
+  });
+
+  it("keeps a rule with a null status out of every status group and gives it back to count", () => {
+    const result = statusGroups([rule(1), rule(2, { caseRecordStatus: null })]);
+    expect(result.statuses.map((group) => group.status)).toEqual(["Quotation"]);
+    expect(result.noStatus.map((item) => item.ruleId)).toEqual([2]);
+  });
+});

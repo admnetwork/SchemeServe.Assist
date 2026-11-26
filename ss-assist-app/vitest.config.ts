@@ -6,6 +6,8 @@ export default defineConfig({
     environment: "node",
     // Vitest gives an empty string for a CSS file, also with ?raw, unless it processes the file.
     // QuestionSetTree.test.tsx reads parts.css as text to check the shrink order of a tree line.
-    css: { include: [/parts\.css/] },
+    // narrow-row.test.tsx reads rules.css as text to check the wrap of a rule row at the narrow width.
+    // rules-search.test.tsx reads tokens.css and rules-view.css as text to check the focus ring of each control.
+    css: { include: [/parts\.css/, /rules\.css/, /tokens\.css/, /rules-view\.css/] },
   },
 });

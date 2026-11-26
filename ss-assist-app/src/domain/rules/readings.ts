@@ -98,15 +98,58 @@ export const NULL_STATUS: Reading = {
     "Core allows null for the string (RA/Models/Rule.cs:38). Query A on dev shows no null value. No source says how the platform runs such a rule.",
 };
 
-// Assumption. See run-order.ts rulesInRunOrder.
+// Assumption. See run-order.ts rulesInRunOrder. The view and the trace show no tie mark.
 export const TIES: Reading = {
   id: "ties",
   topic: "Ties",
   reading:
-    "Two rules in one scope group with the same priority run by rule id, from low to high. The view and the trace mark each tie. A tie counts only the rules that run. A switched-off rule does not run.",
+    "Assist orders two rules in one scope group with the same priority by rule id, from low to high. The view and the trace show no tie mark. A tie counts only the rules that run. A switched-off rule does not run.",
   basis: "assumption",
   source:
-    "The experiment recorded it. No source confirms it. Core's list sorts by priority only, so ties have no defined order (RA/DAL/RulesDb.cs:187).",
+    "An underwriter observed on 2026-11-26 that rules run in the order that the admin \"Editing Rules\" screen shows. No Core source confirms the order by rule id. Core's list sorts by priority only (RA/DAL/RulesDb.cs:187).",
+};
+
+// Assumption. See words.ts and the open rule in src/ui/rules/RuleDetail.tsx.
+export const ALL_CONDITIONS: Reading = {
+  id: "all-conditions",
+  topic: "Conditions",
+  reading: "A rule fires when every condition is true.",
+  basis: "assumption",
+  source:
+    "Core stores no AND or OR between conditions, and no order of conditions (RA/Models/RuleCondition.cs:32-43). One corpus screenshot shows AND.",
+};
+
+// Assumption. See checks/rules/types.ts rulesThatRun.
+export const RULE_CHECKS_READ_ON_RULES: Reading = {
+  id: "rule-checks-read-on-rules",
+  topic: "Switched-off rules in the checks",
+  reading:
+    "The rule checks read switched-on rules only. A switched-off rule gets no warning, and it does not count as a match for another rule, such as an earlier remove.",
+  basis: "assumption",
+  source:
+    'The spec does not say it for same-rule-two-types and include-without-remove. include-without-remove compares run order, and a switched-off rule has no run position (reading TIES). The spec names switched-on rules for two-document-rules and insurer-few-rules. docs/specs/doing/slice-3-rules-view.md, "The six checks".',
+};
+
+// Source: the reading of the rules that apply to a test. See run-order.ts scopesOverlap.
+export const OVERLAPPING_SCOPES: Reading = {
+  id: "overlapping-scopes",
+  topic: "Overlapping scopes",
+  reading:
+    "The scopes of two rules overlap when some case can get both rules: insurer 0 or the same insurer on one side, and All or the same record type on one side. Any insurer overlaps every insurer, and All overlaps every record type. A null record type overlaps only All and null (reading NULL_RECORD_TYPE).",
+  basis: "source",
+  source:
+    'A rule applies to a case when its insurerId is 0 or the test insurer, and its caseRecordType is All or the case type. docs/specs/doing/slice-3-rules-view.md, "Assist\'s reading of the rules", the four selectors.',
+};
+
+// Assumption. See rules/document-actions.ts, read by checks/rules/two-document-rules.ts and missing-reference.ts.
+export const DOCUMENT_NAME_PARAMETER: Reading = {
+  id: "document-name-parameter",
+  topic: "Document actions",
+  reading:
+    "Each of the four document action types names its document in the DocumentName parameter. The action type name gives the recipient kind: document only, to agent, to client, or to client and agent.",
+  basis: "assumption",
+  source:
+    "Query D1 on dev, scheme 71616, shows DocumentName on Generate Document only. The scheme uses no Generate document and send to agent, to client, or to client and agent action. Query B gives the four type names. docs/core-contract-questions.md, queries B and D1.",
 };
 
 export const READINGS: readonly Reading[] = [
@@ -119,4 +162,8 @@ export const READINGS: readonly Reading[] = [
   NULL_RECORD_TYPE,
   NULL_STATUS,
   TIES,
+  ALL_CONDITIONS,
+  RULE_CHECKS_READ_ON_RULES,
+  OVERLAPPING_SCOPES,
+  DOCUMENT_NAME_PARAMETER,
 ];

@@ -93,9 +93,9 @@ T4, T6, and T9 can run in parallel after T3. T10 depends only on Task 4 for word
 **Description:** The first vertical slice in the UI. Add `getRules(api, schemeId)` in `src/client/rules.ts`, with the collection option and no filter. Add `getInsurer(api, id)`. Add `useRules`, which reads the rules and the names of the scheme's insurers, parses, and orders. Add a "Rules" control on the scheme source row and a "Rules" starting point. Add the view kind in `LoopWorkspace`. Add `RulesColumn` with the three tabs of `R01`: Rules works, Warnings and Test on a case show "Not built yet". The Rules tab shows the summary line, the statuses as groups, the four scope groups inside each status, and one row for each rule: run position, id, priority, insurer name, record type, status, on or off, action kinds, and the tie note. Rows show the raw condition and action types, not words. A group shows its first 5 rows and "N more rules in this group". Switched-off rules are hidden by default, with the count and "Show them". Context lists the rules and the insurers as sources, with times and counts.
 
 **Acceptance criteria:**
-- [ ] A test with a fake `fetch` proves the call: `GET /rules/?Schemes=<id>`, and one `GET /insurers/<id>` for each insurer of the scheme. A 403 shows Core's reason in a `LoopFailure` and does not retry.
+- [x] A test with a fake `fetch` proves the call: `GET /rules/?Schemes=<id>`, and one `GET /insurers/<id>` for each insurer of the scheme. A 403 shows Core's reason in a `LoopFailure` and does not retry.
 - [ ] The view on the fixture shows the groups, the order, the tie note, and the hidden count of `R01`. A live session shows the same view.
-- [ ] Nothing new goes to browser storage. A test proves it.
+- [x] Nothing new goes to browser storage. A test proves it.
 
 **Verification:** `pnpm test`, `pnpm build`. Manual: Nic opens the rules of scheme 71616 on dev. The counts match query A: 1,003 rules, 237 switched off. Spec success criterion 2.
 **Dependencies:** Task 2.
@@ -107,9 +107,9 @@ T4, T6, and T9 can run in parallel after T3. T10 depends only on Task 4 for word
 **Description:** Add `src/domain/rules/words.ts`. `conditionWords` and `actionWords` give plain words from fixed templates for the supported condition types and for the action types that query D lists. They use the question text from the Published set, or the form name in mono. They return null for any other type, and for a `Formula` condition until Task 10. `ruleSummary` joins them: "Refers when buildings sum insured is over 1,000,000". Read the Published set in `useRules` as a source. The row shows the summary. The open rule shows each condition and action in words with the raw form under it, "Fires when all conditions are true" with the assumption marked, the run position, and the rules just before and after it at that status, as in `R02`. A condition with no words shows the raw form only, as in `R04`.
 
 **Acceptance criteria:**
-- [ ] Each supported condition type and each listed action type has a words test. An empty parameter is skipped.
-- [ ] A rule whose words are null shows the raw form and "No wording from code". A test proves it.
-- [ ] The question text is plain text. Words never hold an answer value from a case.
+- [x] Each supported condition type and each listed action type has a words test. An empty parameter is skipped.
+- [x] A rule whose words are null shows the raw form and "No wording from code". A test proves it.
+- [x] The question text is plain text. Words never hold an answer value from a case.
 
 **Verification:** `pnpm test`, `pnpm build`. Manual: Nic opens three rules of scheme 71616 and reads them against the admin screen.
 **Dependencies:** Task 3.
@@ -121,9 +121,9 @@ T4, T6, and T9 can run in parallel after T3. T10 depends only on Task 4 for word
 **Description:** Add `src/domain/rules/search.ts` and `filter.ts`. Add the controls of `R01` and `R02`: group by status, insurer, or record type, filters for insurer, record type, and status, on, off, or both, and the search box. A search lists each match with the place it matched: "matched in condition C1, formula text". A search or a filter shows every match, with no "N more". The view state is one plain object, `RulesViewState`, so that Task 20 can set it.
 
 **Acceptance criteria:**
-- [ ] A search for a form name finds it in a condition parameter, in an action parameter, and in a formula. A test proves each. Spec success criterion 3.
-- [ ] Grouped by insurer, the rows still show their run position at their status, as in `R04`.
-- [ ] Each control has a label and a visible focus state. A keyboard test reaches each control.
+- [x] A search for a form name finds it in a condition parameter, in an action parameter, and in a formula. A test proves each. Spec success criterion 3.
+- [x] Grouped by insurer, the rows still show their run position at their status, as in `R04`.
+- [x] Each control has a label and a visible focus state. A keyboard test reaches each control.
 
 **Verification:** `pnpm test`, `pnpm build`. Manual: Nic searches for a question name on scheme 71616.
 **Dependencies:** Task 4.
@@ -135,9 +135,9 @@ T4, T6, and T9 can run in parallel after T3. T10 depends only on Task 4 for word
 **Description:** Add `src/domain/checks/rules/types.ts` with `RuleCheck` and `RuleCheckInput`, and `run-rule-checks.ts`. Add `same-rule-two-types` and `include-without-remove`, which need the rules only. Add the Warnings tab with `CheckList`, as in `R03`, and the warning count on each rule row and in the open rule. Each finding names its rules, and each rule id opens the rule.
 
 **Acceptance criteria:**
-- [ ] Each check has a passing and a failing test. `include-without-remove` passes when a remove sits earlier in a wider scope, and fails when it sits later.
-- [ ] The Warnings tab shows each check with its state, its source, and its findings. A warning never blocks anything.
-- [ ] The summary line counts the warnings.
+- [x] Each check has a passing and a failing test. `include-without-remove` passes when a remove sits earlier in a wider scope, and fails when it sits later.
+- [x] The Warnings tab shows each check with its state, its source, and its findings. A warning never blocks anything.
+- [x] The summary line counts the warnings.
 
 **Verification:** `pnpm test`, `pnpm build`.
 **Dependencies:** Task 3.
@@ -149,9 +149,9 @@ T4, T6, and T9 can run in parallel after T3. T10 depends only on Task 4 for word
 **Description:** Add `getEndorsementLibrary` and `getDocumentTemplates` in `src/client/library.ts`. Each reads every page and returns the items with the count that Core reported. A difference is a problem in "Not read", never a silent cut. Read both in `useRules` as sources. Add `missing-manual-twin` and `missing-reference`. `missing-reference` checks endorsement identifiers, document names, insurer ids, and question names. Lookup names stay out, with the reason in the check.
 
 **Acceptance criteria:**
-- [ ] A test walks three pages with a fake `fetch`, and a test with a short count reports the difference.
-- [ ] Each check has a passing, a failing, and a "not run" test, where the source was not read.
-- [ ] `missing-manual-twin` does not run when the library holds no twin pair.
+- [x] A test walks three pages with a fake `fetch`, and a test with a short count reports the difference.
+- [x] Each check has a passing, a failing, and a "not run" test, where the source was not read.
+- [x] `missing-manual-twin` does not run when the library holds no twin pair.
 
 **Verification:** `pnpm test`, `pnpm build`.
 **Dependencies:** Task 6.
@@ -163,9 +163,9 @@ T4, T6, and T9 can run in parallel after T3. T10 depends only on Task 4 for word
 **Description:** Add `two-document-rules` and `insurer-few-rules`. Recipient kinds come from the action type names: document only, to agent, to client, to client and agent. The threshold of `insurer-few-rules` is one constant, a quarter of the median, with a comment that names spec open question 4.
 
 **Acceptance criteria:**
-- [ ] `two-document-rules` fails for two switched-on rules at one status, in overlapping scopes, with the same document and recipient kind. It passes when the scopes do not overlap.
-- [ ] `insurer-few-rules` fails for an insurer with 12 rules beside two with over 100. It does not run with fewer than two named insurers.
-- [ ] All six checks show in the Warnings tab. Spec success criterion 4.
+- [x] `two-document-rules` fails for two switched-on rules at one status, in overlapping scopes, with the same document and recipient kind. It passes when the scopes do not overlap.
+- [x] `insurer-few-rules` fails for an insurer with 12 rules beside two with over 100. It does not run with fewer than two named insurers.
+- [x] All six checks show in the Warnings tab. Spec success criterion 4.
 
 **Verification:** `pnpm test`, `pnpm build`.
 **Dependencies:** Task 6.
@@ -177,8 +177,8 @@ T4, T6, and T9 can run in parallel after T3. T10 depends only on Task 4 for word
 **Description:** Follow the panel note in `canvas.json` and `R09a`. With the rules view open, below 1000 pixels, Context collapses to its rail first. One press opens it over the view. Below 640 pixels, the selector chips and action labels wrap under the id. A rule row never drops a selector.
 
 **Acceptance criteria:**
-- [ ] A `Workspace` test at 990 pixels with the rules view open shows the Context rail. At 990 pixels with a proposal open, the slice 1 behaviour stays.
-- [ ] A row at 600 pixels shows every selector.
+- [x] A `Workspace` test at 990 pixels with the rules view open shows the Context rail. At 990 pixels with a proposal open, the slice 1 behaviour stays.
+- [x] A row at 600 pixels shows every selector.
 
 **Verification:** `pnpm test`, `pnpm build`. Manual: Nic narrows the window on localhost.
 **Dependencies:** Task 3.
@@ -187,7 +187,7 @@ T4, T6, and T9 can run in parallel after T3. T10 depends only on Task 4 for word
 
 ### Checkpoint: The rules view
 
-- [ ] `pnpm test` and `pnpm build` pass.
+- [x] `pnpm test` and `pnpm build` pass.
 - [ ] Spec success criteria 2, 3, 4, and 6 pass on dev and live.
 - [ ] Nic shows the view to James or Ben. Their notes go here.
 - [ ] Review with Nic before phase 2.
@@ -252,7 +252,7 @@ T4, T6, and T9 can run in parallel after T3. T10 depends only on Task 4 for word
 
 #### Task 14: Run and actions
 
-**Description:** Add `src/domain/rule-test/actions.ts` and `run.ts`. `runRuleTest(rules, facts, inputs)` selects the rules that apply, walks them in run order, decides each rule with `ruleFires`, applies `Set Answer` to the working state, and adds each other action to the combined result. It returns the trace, the combined result, the coverage, and any questions. A tie in the trace keeps its mark.
+**Description:** Add `src/domain/rule-test/actions.ts` and `run.ts`. `runRuleTest(rules, facts, inputs)` selects the rules that apply, walks them in run order, decides each rule with `ruleFires`, applies `Set Answer` to the working state, and adds each other action to the combined result. It returns the trace, the combined result, the coverage, and any questions. The trace shows no tie mark.
 
 **Acceptance criteria:**
 - [ ] A `Set Answer` that makes a later rule fire has a test. The trace names the rule that set the value.

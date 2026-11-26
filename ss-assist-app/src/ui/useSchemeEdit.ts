@@ -183,7 +183,7 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, isOpenBase
         sources: proposal.context.sources,
         questionSet: base.set,
         riskGroupsRead: base.riskGroupsRead,
-        scheme: { schemeId: base.schemeId, name: base.name },
+        scheme: openBase.scheme,
         contextNotes,
       });
       if (!added) stop("Act", loopIssue("Act", TEXT.repeatedId), base.sources);

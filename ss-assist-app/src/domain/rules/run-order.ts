@@ -32,6 +32,14 @@ export function isAnyRecordType(rule: Rule): boolean {
   return rule.caseRecordType === "All";
 }
 
+// Reading OVERLAPPING_SCOPES: some case can get both rules. Any insurer overlaps every insurer, and All overlaps
+// every record type. The status is not part of the scope.
+export function scopesOverlap(a: Rule, b: Rule): boolean {
+  const insurer = isAnyInsurer(a) || isAnyInsurer(b) || a.insurerId === b.insurerId;
+  const recordType = isAnyRecordType(a) || isAnyRecordType(b) || a.caseRecordType === b.caseRecordType;
+  return insurer && recordType;
+}
+
 // Reading SCOPE_GROUPS.
 export function scopeGroup(rule: Rule): ScopeGroup {
   const namedInsurer = !isAnyInsurer(rule);

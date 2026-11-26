@@ -13,6 +13,7 @@ import { buildNameIndex, formNames } from "../domain/question-set/names";
 import type { QuestionSet } from "../domain/question-set/types";
 import { DUPLICATE_ISSUE_ID } from "../domain/validate-proposal";
 import { problemText } from "./change-problems";
+import type { OpenSchemeRef } from "./useLoop";
 
 // The proposal of a scheme edit. Spec: docs/specs/doing/slice-2-scheme-edit.md, "The loop" and "Contracts".
 // The Worker returns the change of the model only. The browser applies it to a copy of the base set, runs every
@@ -52,12 +53,12 @@ export const DATA_LOOKUPS_SOURCE_ID = "data-lookups";
 export type LookupsRead = { ok: true; list: readonly DataLookup[]; readAt: string } | { ok: false };
 
 // The open Saved set. The open shows before the lookups finish, so the lookups are a promise. A scheme edit waits
-// for it. It never builds a context without the lookups.
-export type OpenBase = Omit<EditBase, "lookups"> & { lookups: Promise<LookupsRead> };
+// for it. It never builds a context without the lookups. scheme is the open scheme for the scheme row of part 1.
+export type OpenBase = Omit<EditBase, "lookups"> & { lookups: Promise<LookupsRead>; scheme: OpenSchemeRef };
 
 // The base of a scheme edit with the lookup read: a source with the count, or a not read line and no list.
 export function withLookups(open: OpenBase, read: LookupsRead, environment: Source["environment"]): EditBase {
-  const { lookups: _promise, ...rest } = open;
+  const { lookups: _promise, scheme: _scheme, ...rest } = open;
   if (!read.ok) return { ...rest, notRead: [...open.notRead, TEXT.lookupsNotRead] };
   const source: Source = {
     id: DATA_LOOKUPS_SOURCE_ID,

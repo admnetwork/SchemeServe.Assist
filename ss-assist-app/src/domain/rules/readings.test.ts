@@ -1,13 +1,17 @@
 import { describe, expect, it } from "vitest";
 import {
+  ALL_CONDITIONS,
   ANY_INSURER,
   ANY_RECORD_TYPE,
   EXACT_CASE_SELECTORS,
   NO_DELETED_MARKER,
   NULL_RECORD_TYPE,
   NULL_STATUS,
+  DOCUMENT_NAME_PARAMETER,
+  OVERLAPPING_SCOPES,
   PRIORITY_IN_GROUP,
   READINGS,
+  RULE_CHECKS_READ_ON_RULES,
   SCOPE_GROUPS,
   TIES,
 } from "./readings";
@@ -51,6 +55,33 @@ describe("READINGS", () => {
     expect(NULL_STATUS.basis).toBe("assumption");
     expect(SCOPE_GROUPS.source).toMatch(/slice-3-rules-view\.md/);
     expect(ANY_RECORD_TYPE.reading).not.toMatch(/exact case/);
+    expect(TIES.reading).toMatch(/by rule id/);
+    expect(TIES.reading).toMatch(/show no tie mark/);
     expect(TIES.reading).toMatch(/only the rules that run/);
+    expect(TIES.source).toMatch(/Editing Rules/);
+    expect(TIES.source).toMatch(/2026-11-26/);
+  });
+
+  it("marks the reading that a rule fires when all its conditions are true as an assumption", () => {
+    expect(READINGS).toContain(ALL_CONDITIONS);
+    expect(ALL_CONDITIONS.basis).toBe("assumption");
+    expect(ALL_CONDITIONS.reading).toMatch(/every condition is true/);
+    expect(ALL_CONDITIONS.source).toMatch(/RuleCondition\.cs/);
+  });
+
+  it("lists the reading that the rule checks read switched-on rules only, as an assumption", () => {
+    expect(READINGS).toContain(RULE_CHECKS_READ_ON_RULES);
+    expect(RULE_CHECKS_READ_ON_RULES.basis).toBe("assumption");
+    expect(RULE_CHECKS_READ_ON_RULES.reading).toMatch(/^The rule checks read switched-on rules only\./);
+  });
+
+  it("lists the readings of the document check: overlapping scopes from a source, the document name as an assumption", () => {
+    expect(READINGS).toContain(OVERLAPPING_SCOPES);
+    expect(READINGS).toContain(DOCUMENT_NAME_PARAMETER);
+    expect(OVERLAPPING_SCOPES.basis).toBe("source");
+    expect(OVERLAPPING_SCOPES.reading).toMatch(/Any insurer overlaps every insurer, and All overlaps every record type\./);
+    expect(OVERLAPPING_SCOPES.reading).toMatch(/A null record type overlaps only All and null \(reading NULL_RECORD_TYPE\)\./);
+    expect(DOCUMENT_NAME_PARAMETER.basis).toBe("assumption");
+    expect(DOCUMENT_NAME_PARAMETER.source).toMatch(/D1/);
   });
 });

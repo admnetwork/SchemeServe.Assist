@@ -1,0 +1,152 @@
+import type { DocumentTemplateItem, LibraryEndorsement } from "../domain/rules/library";
+import type { ApiClient, ApiResult } from "./api";
+import { isId } from "./schemes";
+
+// Read the endorsement library and the document templates of one scheme, with GET only.
+// Source: ../SchemeServe.Core at 247c7db46.
+// - GET /endorsements?Schemes={id}: EndorsementsApi/Controllers/EndorsementsController.cs:30-39, search fields
+//   in EndorsementsApi/Models/EndorsementLibs.cs:16-23, filter in EndorsementsApi/DAL/EndorsementLibsDb.cs:98-101.
+// - GET /documenttemplates?Schemes={id}: DocumentTemplatesApi/Controllers/DocumentTemplateController.cs:47-68,
+//   filter in DocumentTemplatesApi/DAL/DocumentTemplateDb.cs:98-102. Core gives 403 for the whole list when the
+//   user may not read one template (:58-65).
+// "endorsements" and "documenttemplates" are root routes of their services
+// (SchemeServe.Libs/SchemeServe.Core.Common/RoutePrefixes.cs:39, :41), so the collection option adds the slash.
+//
+// Each read walks every page, sorted by id, ascending. Core's default direction is DESC (PageOptions.cs:49-50).
+// With ASC, an item made during the read goes to the end and does not move the later pages.
+// The result holds the items that Assist read and the count that Core reported. The caller compares them.
+// A difference is a problem for "Not read", never a silent cut. An item that Assist cannot read, or an id that
+// comes twice, is not kept, so the difference shows it.
+
+// The largest page that Core gives. SchemeServe.Libs/SchemeServe.Core.Data/DataStructures/PageOptions.cs:25.
+export const LIBRARY_PAGE_SIZE = 100;
+
+export type PagedRead<T> = {
+  items: T[];
+  // The largest totalItemCount of the pages. A list that grew or shrank during the read then shows a difference.
+  reported: number;
+};
+
+// "dropped": the read stopped between two pages, because the caller no longer needs it, for example after a new open
+// or a change of session. The caller shows nothing from it.
+export type PagedResult<T> = ApiResult<PagedRead<T>> | { ok: false; kind: "dropped" };
+
+// True while the caller still needs the read. The walk asks before each page after the first.
+export type IsCurrent = () => boolean;
+
+// The paths that Context shows for each source.
+export function endorsementLibraryPath(schemeId: number): string {
+  return `/endorsements/?Schemes=${schemeId}`;
+}
+
+export function documentTemplatesPath(schemeId: number): string {
+  return `/documenttemplates/?Schemes=${schemeId}`;
+}
+
+function isObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isInteger(value: unknown): value is number {
+  return typeof value === "number" && Number.isInteger(value);
+}
+
+function isText(value: unknown): value is string | null {
+  return value === null || typeof value === "string";
+}
+
+function toEndorsement(value: unknown): LibraryEndorsement | undefined {
+  if (!isObject(value) || !isId(value.endorsementLibId) || !isInteger(value.insurerId) || !isText(value.identifier ?? null)) return undefined;
+  return { endorsementLibId: value.endorsementLibId, identifier: (value.identifier ?? null) as string | null, insurerId: value.insurerId };
+}
+
+function toTemplate(value: unknown): DocumentTemplateItem | undefined {
+  if (!isObject(value) || !isId(value.documentTemplateId) || !isInteger(value.insurerId) || !isText(value.name ?? null)) return undefined;
+  return { documentTemplateId: value.documentTemplateId, name: (value.name ?? null) as string | null, insurerId: value.insurerId };
+}
+
+type Page = { totalItemCount: number; items: unknown[] };
+
+// Core sends PagedList<T> as an object with the keys skip, size, sortBy, sortDirection, totalItemCount, and items
+// (SchemeServe.Libs/SchemeServe.Core.Data/DataStructures/PagedList.cs:15-20).
+function toPage(data: unknown): Page | undefined {
+  if (!isObject(data) || !Array.isArray(data.items)) return undefined;
+  const total = data.totalItemCount;
+  if (!isInteger(total) || total < 0) return undefined;
+  return { totalItemCount: total, items: data.items };
+}
+
+type Walk<T> = {
+  route: string;
+  schemeId: number;
+  // The id property of the item, also the SortBy value. Core maps it to the Dbo property of the same name
+  // (SchemeServe.BaseApi/Middleware/AttributeTranslationSupport.cs:14-59).
+  sortBy: string;
+  toItem: (value: unknown) => T | undefined;
+  idOf: (item: T) => number;
+};
+
+// Each page after the first starts at the count of rows read so far. The walk ends at a short or empty page,
+// or when the rows read reach the largest total.
+async function readEveryPage<T>(api: ApiClient, walk: Walk<T>, isCurrent: IsCurrent): Promise<PagedResult<T>> {
+  if (!isId(walk.schemeId)) return { ok: false, kind: "bad-path" };
+  const items: T[] = [];
+  const seen = new Set<number>();
+  let offset = 0;
+  let reported = 0;
+  for (;;) {
+    if (offset > 0 && !isCurrent()) return { ok: false, kind: "dropped" };
+    const path = `${walk.route}?Schemes=${walk.schemeId}&Skip=${offset}&Size=${LIBRARY_PAGE_SIZE}&SortBy=${walk.sortBy}&SortDirection=ASC`;
+    const result = await api.get(path, { collection: true });
+    if (!result.ok) return result;
+    const page = toPage(result.data);
+    if (!page) return { ok: false, kind: "bad-json", status: result.status };
+    reported = Math.max(reported, page.totalItemCount);
+    offset += page.items.length;
+    for (const value of page.items) {
+      const item = walk.toItem(value);
+      if (item === undefined || seen.has(walk.idOf(item))) continue;
+      seen.add(walk.idOf(item));
+      items.push(item);
+    }
+    if (page.items.length < LIBRARY_PAGE_SIZE || offset >= reported) return { ok: true, status: result.status, data: { items, reported } };
+  }
+}
+
+// Every endorsement of the scheme's library, page by page.
+export function getEndorsementLibrary(
+  api: ApiClient,
+  schemeId: number,
+  isCurrent: IsCurrent = () => true,
+): Promise<PagedResult<LibraryEndorsement>> {
+  return readEveryPage(
+    api,
+    {
+    route: "/endorsements",
+    schemeId,
+    sortBy: "EndorsementLibId",
+    toItem: toEndorsement,
+      idOf: (item) => item.endorsementLibId,
+    },
+    isCurrent,
+  );
+}
+
+// Every document template of the scheme, page by page.
+export function getDocumentTemplates(
+  api: ApiClient,
+  schemeId: number,
+  isCurrent: IsCurrent = () => true,
+): Promise<PagedResult<DocumentTemplateItem>> {
+  return readEveryPage(
+    api,
+    {
+    route: "/documenttemplates",
+    schemeId,
+    sortBy: "DocumentTemplateId",
+    toItem: toTemplate,
+      idOf: (item) => item.documentTemplateId,
+    },
+    isCurrent,
+  );
+}

@@ -877,3 +877,10 @@
   font-weight: 700;
   color: var(--muted);
 }
+
+/* The Rules control of the scheme source row. It opens the rules view. */
+.scheme-source__actions {
+  display: flex;
+  gap: 6px;
+  padding: 0 12px 10px 34px;
+}

@@ -48,7 +48,7 @@ User stories, phase 1, the rules view:
 2. A summary line counts the rules, the insurer scopes, the record types, the statuses, the switched-off rules, and the warnings.
 3. By default, the rules are grouped by status. Inside each status, the rules show in run order, in the four scope groups. Switched-off rules are hidden, and the view says how many it hides.
 4. I can group by insurer or record type, filter by each selector and by on or off, and search across ids, conditions, actions, question names, endorsement codes, and document names. Artboards `R02`, `R04`.
-5. Each rule row shows its run position, id, priority, the selectors, a summary in words, its action kinds, and a count of its warnings. When two rules have the same priority, the row says that the order between them is not confirmed.
+5. Each rule row shows its run position, id, priority, the selectors, a summary in words, its action kinds, and a count of its warnings. A row shows no tie mark when two rules have the same priority. The `TIES` reading records the assumption.
 6. An open rule shows each condition and action in words, with the raw form under it, and the rules just before and after it at the same status. When code has no words for a condition, it shows the raw form only.
 7. The Warnings tab shows the six checks, each with its state, its source, and the rules it names. A warning never blocks anything. Artboard `R03`.
 8. On live, the view works the same. Artboard `R08`.
@@ -87,7 +87,7 @@ Nic's answers on 2026-11-26:
 | A case on another scheme | The test is refused. Assist names the case's scheme and offers one control that opens it and reads its rules. |
 | Insurer for the test | The `insurerId` of the case's risk groups in `/matrix`, when there is exactly one. Otherwise the person chooses from the scheme's insurers. The person can always change it. The case record has no insurer field (`CasesApi/Models/CaseRecord.cs:69-117`). |
 | Question set for words | Read the Published question set as a source in Context. Rule words use question text, such as "Buildings sum insured". Cases run on the published set. |
-| Where the rules view opens | A "Rules" control on the scheme source row, and a "Rules" starting point. The slice 1 open-scheme result stays as it is. |
+| Where the rules view opens | A "Rules" control on the scheme source row, and the "Update rules" starting point. The "Update rules" card is the only active starting point. When the person clicks it, Assist opens the find-scheme panel and asks for a scheme name or id. When the person picks a scheme, Assist opens the scheme as usual, then shows the rules view of that scheme. The open-scheme proposal stays in the conversation, and the person can select it. If the person closes the panel or the search fails, the workspace stays empty and Assist reads no rules. "Open or find" in the subject bar does not change. |
 | Check 4, names | Check 4 also checks the question names that rules use, against the Published set's name index. |
 | Manual check on known cases | Keep success criterion 7. Nic may drop it at the phase 2 checkpoint. |
 | The model | Phase 3. A model turns a typed request into view actions. Code does every comparison and every list. The model reads only, and writes nothing. The writes stay in slices 7 and 8. |
@@ -193,18 +193,21 @@ Each rule of reading below has a source or is marked as an assumption. The Debug
 | Rules that apply to a test | Same scheme, `caseRecordStatus` equal to the test status, `caseRecordType` `All` or equal to the case type, `insurerId` 0 or equal to the test insurer, `enabled`. Plus the rules that the person includes. | The four selectors |
 | Any insurer | `insurerId` 0. | Query A |
 | Checkbox values | The value `checked` is lower case and case-sensitive. | Grounding corpus, `rules-and-referrals.md` |
+| Overlapping scopes | The scopes of two rules overlap when some case can get both rules. Any insurer overlaps every insurer, and `All` overlaps every record type. A null record type overlaps only `All` and null (`NULL_RECORD_TYPE`). `two-document-rules` uses it. The `OVERLAPPING_SCOPES` reading records it. | "Rules that apply to a test", above |
 
 **Assumptions:**
 
 | Topic | Reading | Why |
 |---|---|---|
-| Ties | Two rules with the same priority run by rule id. The view and the trace mark each tie. | The experiment recorded it. No source confirms it. |
+| Ties | Two rules with the same priority run by rule id. The view and the trace show no tie mark. The `TIES` reading records the assumption. | An underwriter observed on 2026-11-26 that rules run in the order that the admin "Editing Rules" screen shows. No Core source confirms the order by rule id. |
 | Conditions | A rule fires when every condition is true. | Core stores no AND or OR. One corpus screenshot shows AND. |
 | Formula condition | The formula in `FormulaOne` gives a value. The condition compares that value with `testValue` through the operator. | Query D1 shows the parameter shape. |
 | Get Answer | Compares the answer that `QuestionName` names with `testValue`. When `TestValueHidden` has a value, the condition is not evaluated. | Query D1. The purpose of `TestValueHidden` is not known. |
 | Get Multipage Child (by name) | `QuestionName` is the parent, `ColumnName` the child. | The experiment's dev reads. |
 | Get Table Column, Get Multipage | `QuestionName` is the table, `ColumnIndex` the column, in question-set order. | The experiment's dev reads. |
 | Referred cases | An email action without "(Even if Referred)" may not send when the case is referred. The result says "may not send". | The action names. |
+| Switched-off rules in the checks | The rule checks read switched-on rules only. A switched-off rule gets no warning. It does not count as a match for another rule, such as an earlier remove. The `RULE_CHECKS_READ_ON_RULES` reading records the assumption. | The six checks do not say it for `same-rule-two-types` and `include-without-remove`. `include-without-remove` compares run order, and a switched-off rule has no run position. `two-document-rules` and `insurer-few-rules` name switched-on rules. |
+| Document actions | Each of the four document action types names its document in `DocumentName`. The action type name gives the recipient kind: `Generate Document` is document only, and `Generate document and send to agent`, `to client`, and `to client and agent` name the recipient. The `DOCUMENT_NAME_PARAMETER` reading records the assumption. | Query D1 shows `DocumentName` on `Generate Document` only. Scheme 71616 uses none of the other three types. Query B gives the four type names. |
 
 **Two readings, one outcome.** Some open questions have two possible readings. For each one, the evaluator works out both. When both give the same outcome, it shows that outcome. When they differ, the condition is not evaluated, and the reason names the open question. It never chooses one reading.
 
@@ -360,6 +363,7 @@ The import rule stays: `domain` imports nothing from the other parts.
 
 - The column follows the R artboards. Context lists the sources: the rules, the library, the templates, the insurers, the Published set, and in phase 2 the case. "Not read" lists what was not read, with the reason.
 - Rows render in groups. A group shows its first rows and "N more rules in this group". A search or a filter shows every match.
+- A search or a filter shows every match, with no "N more" control. This is different from artboard `R02`, which shows "3 more matching rules at this status". A person who searches must see every rule that matches, so no match is hidden behind a control.
 - The Debug view adds the raw rule JSON fields, the API paths, the readings table, and the formula count.
 
 ## The loop
