@@ -23,6 +23,6 @@ describe("on-cover-from-status", () => {
   });
 
   it("cites the Core lines of the status guard", () => {
-    expect(onCoverFromStatus.source).toContain("CaseRecordCreationService.cs:2508-2511");
+    expect(onCoverFromStatus.source).toContain("CaseRecordCreationService.cs:2507-2511");
   });
 });

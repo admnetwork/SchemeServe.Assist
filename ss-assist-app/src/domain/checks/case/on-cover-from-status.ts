@@ -6,8 +6,8 @@ const ON_COVER_FROM: ReadonlySet<string> = new Set(["Pending", "Quotation", "Use
 
 export const onCoverFromStatus: StatusCheck = {
   id: "on-cover-from-status",
-  title: "On Cover from a status that Core refuses for other users",
-  source: "QA/BLL/CaseRecordCreationService.cs:2508-2511 (../SchemeServe.Core at 247c7db).",
+  title: "On Cover from a status that Core refuses below Administrator",
+  source: "QA/BLL/CaseRecordCreationService.cs:2507-2511 (../SchemeServe.Core at 247c7db).",
   run: (input) =>
     input.target === "On Cover" && !ON_COVER_FROM.has(input.status)
       ? shows(input, "Core refuses this for a user below Administrator. Check that this is intended.")

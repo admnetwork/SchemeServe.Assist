@@ -19,7 +19,7 @@ describe("referred-to-on-cover", () => {
   });
 
   it("cites the Core lines of the referral guard", () => {
-    expect(referredToOnCover.source).toContain("CaseRecordCreationService.cs:2501-2506");
+    expect(referredToOnCover.source).toContain("CaseRecordCreationService.cs:2502-2505");
     expect(referredToOnCover.source).toContain(":2513-2516");
   });
 });

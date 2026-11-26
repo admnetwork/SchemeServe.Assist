@@ -1,7 +1,7 @@
 import { passed } from "../types";
 import { shows, type StatusCheck } from "./types";
 
-// Core runs the change for any target, also the current status. The rules run, and documents and emails go out.
+// Core runs the change for any target, including the current status. The rules run, and documents and emails go out.
 // The comparison is exact, because Core writes the label text and the read-back compares the same text.
 export const sameStatus: StatusCheck = {
   id: "same-status",
