@@ -12,9 +12,12 @@ export type RuleMarks = {
   findings: ReadonlyMap<number, readonly RuleWarning[]>;
   // The rule that the person selected from a finding, or null.
   selectedRuleId: number | null;
+  // True once for each selection: the row of the selected rule takes the focus only on the first call.
+  // So a row that mounts again, for example in a group that opens again, does not take the focus.
+  takeFocus: (ruleId: number) => boolean;
 };
 
-const NO_MARKS: RuleMarks = { warnings: new Map(), findings: new Map(), selectedRuleId: null };
+const NO_MARKS: RuleMarks = { warnings: new Map(), findings: new Map(), selectedRuleId: null, takeFocus: () => false };
 
 const RuleMarksContext = createContext<RuleMarks>(NO_MARKS);
 

@@ -121,9 +121,9 @@ T4, T6, and T9 can run in parallel after T3. T10 depends only on Task 4 for word
 **Description:** Add `src/domain/rules/search.ts` and `filter.ts`. Add the controls of `R01` and `R02`: group by status, insurer, or record type, filters for insurer, record type, and status, on, off, or both, and the search box. A search lists each match with the place it matched: "matched in condition C1, formula text". A search or a filter shows every match, with no "N more". The view state is one plain object, `RulesViewState`, so that Task 20 can set it.
 
 **Acceptance criteria:**
-- [ ] A search for a form name finds it in a condition parameter, in an action parameter, and in a formula. A test proves each. Spec success criterion 3.
-- [ ] Grouped by insurer, the rows still show their run position at their status, as in `R04`.
-- [ ] Each control has a label and a visible focus state. A keyboard test reaches each control.
+- [x] A search for a form name finds it in a condition parameter, in an action parameter, and in a formula. A test proves each. Spec success criterion 3.
+- [x] Grouped by insurer, the rows still show their run position at their status, as in `R04`.
+- [x] Each control has a label and a visible focus state. A keyboard test reaches each control.
 
 **Verification:** `pnpm test`, `pnpm build`. Manual: Nic searches for a question name on scheme 71616.
 **Dependencies:** Task 4.

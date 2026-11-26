@@ -106,6 +106,7 @@ export function RuleRow({
   insurerNames,
   questionTexts,
   showRaw,
+  matchedIn,
 }: {
   item: RuleInRunOrder;
   // Every rule at the status of this rule, in run order. The open rule reads its neighbours from it.
@@ -113,6 +114,8 @@ export function RuleRow({
   insurerNames: InsurerNames;
   questionTexts: QuestionTexts;
   showRaw: boolean;
+  // The places where the search text matched, when a search is set.
+  matchedIn?: readonly string[];
 }) {
   const { rule, position } = item;
   // Task 6: the count of warnings, and the rule that the person selected from a finding on the Warnings tab.
@@ -127,9 +130,10 @@ export function RuleRow({
   useEffect(() => {
     if (!selected) return;
     setOpen(true);
+    if (!marks.takeFocus(rule.ruleId)) return;
     rowRef.current?.scrollIntoView?.({ block: "nearest" });
     rowRef.current?.focus();
-  }, [selected]);
+  }, [selected, marks, rule.ruleId]);
   return (
     <li
       ref={rowRef}
@@ -182,6 +186,7 @@ export function RuleRow({
           )}
         </span>
       </div>
+      {matchedIn !== undefined && <p className="rule-row__match">matched in {matchedIn.join(" and ")}</p>}
       <div id={detailId} hidden={!open}>
         {open && <RuleDetail item={item} statusOrder={statusOrder} insurerNames={insurerNames} questionTexts={questionTexts} />}
       </div>
