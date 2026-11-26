@@ -19,7 +19,7 @@ export type ApiFailureKind =
 
 export type ApiResult<T = unknown> =
   | { ok: true; status: number; data: T }
-  | { ok: false; kind: ApiFailureKind; status?: number };
+  | { ok: false; kind: ApiFailureKind; status?: number; body?: string };
 
 export type CallOptions = {
   // Set for the root route of a service, such as "/schemes".
@@ -29,6 +29,9 @@ export type CallOptions = {
   // prefix values such as "schemes" in SchemeServe.Libs/SchemeServe.Core.Common/RoutePrefixes.cs:69.
   // A deeper route, such as "/schemes/12/questions", gets no redirect.
   collection?: boolean;
+  // Set to keep the body text of an error status other than 401, as "body" on the failure.
+  // Save sets it, so that it can read the errors of a 400. Other calls get no platform text.
+  errorBody?: boolean;
 };
 
 export type ApiClient = {
@@ -108,7 +111,7 @@ export function createApiClient(session: Session, options: { fetch?: FetchLike }
     if (url === undefined) return { ok: false, kind: "bad-path" };
     if (!canSend(identity, method, route)) return { ok: false, kind: "read-only" };
 
-    const first = await attempt<T>(identity, method, url, body);
+    const first = await attempt<T>(identity, method, url, body, callOptions);
     if (first.kind !== "unauthorized") return first.result;
     // A session without refresh, such as cookie mode, cannot get a new token. A 401 ends it.
     if (!session.refresh) {
@@ -118,12 +121,18 @@ export function createApiClient(session: Session, options: { fetch?: FetchLike }
     // A failed refresh ends the session. Report that before the identity check.
     if (!(await session.refresh(first.token))) return { ok: false, kind: "session-ended" };
     session.assertCurrent(identity);
-    return (await attempt<T>(identity, method, url, body)).result;
+    return (await attempt<T>(identity, method, url, body, callOptions)).result;
   }
 
   type Attempt<T> = { kind: "done"; result: ApiResult<T> } | { kind: "unauthorized"; token: string; result: ApiResult<T> };
 
-  async function attempt<T>(identity: SessionIdentity, method: Method, url: string, body: unknown): Promise<Attempt<T>> {
+  async function attempt<T>(
+    identity: SessionIdentity,
+    method: Method,
+    url: string,
+    body: unknown,
+    callOptions: CallOptions,
+  ): Promise<Attempt<T>> {
     // Core treats a call without Authorization as a guest. So send no call without a token.
     const token = tokenOf(session);
     if (!token) return { kind: "done", result: { ok: false, kind: "no-token" } };
@@ -146,7 +155,18 @@ export function createApiClient(session: Session, options: { fetch?: FetchLike }
 
     const { status } = response;
     if (status === 401) return { kind: "unauthorized", token, result: { ok: false, kind: "unauthorized", status } };
-    if (!response.ok) return { kind: "done", result: { ok: false, kind: "http", status } };
+    if (!response.ok) {
+      if (!callOptions.errorBody) return { kind: "done", result: { ok: false, kind: "http", status } };
+      let errorText: string | undefined;
+      try {
+        errorText = await response.text();
+      } catch {
+        // The failure stays the same without the body.
+      }
+      session.assertCurrent(identity);
+      if (errorText === undefined) return { kind: "done", result: { ok: false, kind: "http", status } };
+      return { kind: "done", result: { ok: false, kind: "http", status, body: errorText } };
+    }
 
     let text: string;
     try {
