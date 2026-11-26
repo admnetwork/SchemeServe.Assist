@@ -177,8 +177,8 @@ T4, T6, and T9 can run in parallel after T3. T10 depends only on Task 4 for word
 **Description:** Follow the panel note in `canvas.json` and `R09a`. With the rules view open, below 1000 pixels, Context collapses to its rail first. One press opens it over the view. Below 640 pixels, the selector chips and action labels wrap under the id. A rule row never drops a selector.
 
 **Acceptance criteria:**
-- [ ] A `Workspace` test at 990 pixels with the rules view open shows the Context rail. At 990 pixels with a proposal open, the slice 1 behaviour stays.
-- [ ] A row at 600 pixels shows every selector.
+- [x] A `Workspace` test at 990 pixels with the rules view open shows the Context rail. At 990 pixels with a proposal open, the slice 1 behaviour stays.
+- [x] A row at 600 pixels shows every selector.
 
 **Verification:** `pnpm test`, `pnpm build`. Manual: Nic narrows the window on localhost.
 **Dependencies:** Task 3.
