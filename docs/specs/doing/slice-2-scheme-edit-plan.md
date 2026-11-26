@@ -41,6 +41,7 @@ T2 new operations ──┬── T3 E1 cases ── Nic runs E1 ────┐
                     └── T4 apply and diff ──┬── T5 read-back ───────┐
 T6 write routes ────────────────────────────┤              │        │
 T7 act task ── (needs T2) ──────────────────┴── T8 proposal in UI ── T9 Confirm and save ── T10 Publish
+T1 + T2 ── T12 orphan check and option value rule ── T4
 T1 to T10 ── T11 docs
 ```
 
@@ -82,6 +83,19 @@ T8 needs T1, T4, and T7. Its manual check also needs Nic's acceptance of the E1 
 **Dependencies:** None.
 **Files likely touched:** `src/domain/change/one-change.ts`, its test.
 **Estimated scope:** Medium.
+
+#### Task 12: The orphan test-question check and the option value rule
+
+**Description:** Nic's answers of 2026-11-26. Add the warn check `test-question-exists`: a question trigger, page trigger, or validator rule tests a question that does not exist (`SER:1270-1290`). Add the problem to `checkOneChange` for `update-option`: another option of the question has the value, as `add-option` already refuses.
+
+**Acceptance criteria:**
+- [ ] `test-question-exists` names each rule whose `testQuestionName` matches no question, column, or composite name in the name index. Check how Core resolves a test question name before you choose the match. It has a passing and a failing test, and `all-checks.test.ts` holds one fault for each of the 14 checks.
+- [ ] `checkOneChange` refuses an `update-option` value that another option of the question has, with the same match as `option-value-exists`. An update to the option's own value is allowed.
+
+**Verification:** `pnpm test`, `pnpm build`.
+**Dependencies:** Tasks 1 and 2.
+**Files likely touched:** `src/domain/checks/warn/test-question-exists.ts`, the check list, `src/domain/checks/all-checks.test.ts`, `src/domain/change/one-change.ts`, tests.
+**Estimated scope:** Small.
 
 #### Task 4: Apply and diff
 
@@ -142,6 +156,8 @@ T8 needs T1, T4, and T7. Its manual check also needs Nic's acceptance of the E1 
 
 #### Task 6: The write routes
 
+**Status:** done, 2026-11-26. `WRITE_ROUTES` holds two anchored patterns with an id from 1 to 2147483647. `0`, a leading zero, and every other form are refused. Save returns `SaveResult`, with a `bad-request` kind for a 400 whose body only `post` with `{ errorBody: true }` reads. `ApiResult` has no `body`. Issues come from `errors`, then from the JSON in `title`, then one fixed issue. `docs/coding-standards.md` records the exception for Core's save messages: plain text in the UI, never in a log. The review found no way past the guard.
+
 **Description:** Add `WRITE_ROUTES` to `src/client/allowlist.ts`. `canSend` allows a non-GET call only to `POST /questionsets/scheme/{id}/` and `POST /questionsets/scheme/{id}:publish`, with a whole-number id. Add `src/client/question-sets.ts` with `saveQuestionSet` and `publishQuestionSet`.
 
 **Acceptance criteria:**
@@ -156,7 +172,7 @@ T8 needs T1, T4, and T7. Its manual check also needs Nic's acceptance of the E1 
 
 #### Task 7: The scheme-edit act task
 
-**Description:** Add `src/domain/change/context.ts` with `curatedContext(set)`. Add the `scheme-edit` task to `src/worker/routes/act.ts`. The route calls GLM 5.3 through the adapter with the prompt in `src/worker/prompts/one-change.ts`, parses the reply with `parseOneChange`, and returns the change, the model id, and the duration. It does not apply the change.
+**Description:** Add `src/domain/change/context.ts` with `curatedContext(set)`. Add the `scheme-edit` task to `src/worker/routes/act.ts`. The route calls GLM 5.3 through the adapter with the prompt in `src/worker/prompts/one-change.ts`, parses the reply with `parseOneChange`, and returns the change, the model id, and the duration. It does not apply the change. The output method is `response_format` with `strict: true`, from the first E1 run.
 
 **Acceptance criteria:**
 - [ ] `curatedContext` holds only the fields in the spec decision table. A test proves that no risk group, modifier, trigger, validator, or rate is in it.
