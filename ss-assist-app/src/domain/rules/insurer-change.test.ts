@@ -44,19 +44,11 @@ const rules: Rule[] = [
 ];
 
 describe("insurerChange run-off", () => {
-  it("lists the switched-on rules under the insurer, by status, each with a reason", () => {
+  it("lists the switched-on rules under the insurer, by status in run order, with no fixed reason on each line", () => {
     const { lines, switchedOffLeftOut } = insurerChange(rules, { mode: "run-off", from: 41 }, names);
     expect(switchedOffLeftOut).toBe(1);
     expect(lines.map((line) => line.ruleId)).toEqual([2, 1, 3]);
-    for (const line of lines) expect(line.reason.length).toBeGreaterThan(0);
-    expect(lines[0].reason).toBe(
-      "Rule 2 is under Synth Insurer A at status Quotation, record type All. A run-off of Synth Insurer A touches each switched-on rule under it.",
-    );
-  });
-
-  it("names an insurer with no name by its id", () => {
-    const { lines } = insurerChange([rule(9, { insurerId: 77 })], { mode: "run-off", from: 77 }, new Map());
-    expect(lines[0].reason).toMatch(/^Rule 9 is under insurer 77 at status Quotation/);
+    for (const line of lines) expect(line.reason).toBeNull();
   });
 
   it("gives an empty list for an insurer with no switched-on rule", () => {
@@ -65,15 +57,22 @@ describe("insurerChange run-off", () => {
 });
 
 describe("insurerChange add", () => {
-  it("lists the switched-on rules under from with no equal rule under to, each with a reason", () => {
+  it("lists the switched-on rules under from with no equal rule under to, with a reason only when it is not a fixed text", () => {
     const { lines, switchedOffLeftOut } = insurerChange(rules, { mode: "add", from: 41, to: 42 }, names);
     expect(switchedOffLeftOut).toBe(1);
     // Rule 2 matches rule 5. Rule 1 has a switched-off twin (rule 7) under 42 only, so it stays on the list.
     expect(lines.map((line) => line.ruleId)).toEqual([1, 3]);
-    for (const line of lines) expect(line.reason.length).toBeGreaterThan(0);
-    expect(lines[0].reason).toBe(
-      "Rule 1 is under Synth Insurer A at status Pending, record type All. No switched-on rule under Synth Insurer B or under any insurer has the same status, record type, conditions, and actions.",
-    );
+    for (const line of lines) expect(line.reason).toBeNull();
+  });
+
+  it("names the rule under the new insurer that differs in a value", () => {
+    const set = [
+      rule(1, { insurerId: 41 }),
+      rule(2, { insurerId: 42, conditions: [{ ...rule(0).conditions[0], conditionId: 20, testValue: "No" }] }),
+    ];
+    const [line] = insurerChange(set, { mode: "add", from: 41, to: 42 }, names).lines;
+    expect(line.ruleId).toBe(1);
+    expect(line.reason).toBe("Rule 2 under Synth Insurer B has the same conditions and actions, with another value.");
   });
 
   it("gives the status, the record type, and the rule on each line", () => {
@@ -92,12 +91,26 @@ describe("insurerChange add", () => {
     expect(insurerChange(set, { mode: "add", from: 41, to: 42 }, names).lines.map((l) => l.ruleId)).toEqual([3]);
   });
 
-  it("keeps the case of an insurer name and of an insurer with no name", () => {
-    const set = [rule(1, { insurerId: 41 }), rule(2, { insurerId: 41, caseRecordStatus: "Pending" })];
-    const lower = new Map([[41, "synth lower insurer"]]);
-    for (const { reason } of insurerChange(set, { mode: "add", from: 41, to: 77 }, lower).lines) {
-      expect(reason).toContain("under synth lower insurer at");
-      expect(reason).toContain("No switched-on rule under insurer 77 or under any insurer");
-    }
+  it("does not let a rule that an any-insurer rule covers take the pair of a missing rule", () => {
+    const cond = (id: number, testValue: string) => [{ ...rule(0).conditions[0], conditionId: id, testValue }];
+    const set = [
+      rule(1, { insurerId: 41 }),
+      rule(2, { insurerId: 41, conditions: cond(20, "Maybe") }),
+      rule(3, { insurerId: 0 }),
+      rule(4, { insurerId: 42, conditions: cond(40, "No") }),
+    ];
+    const { lines } = insurerChange(set, { mode: "add", from: 41, to: 42 }, names);
+    expect(lines.map((line) => [line.ruleId, line.reason])).toEqual([[2, "Rule 4 under Synth Insurer B has the same conditions and actions, with another value."]]);
+  });
+
+  it("keeps the case of an insurer name and names an insurer with no name by its id", () => {
+    const set = [rule(1, { insurerId: 41 }), rule(2, { insurerId: 77, conditions: [{ ...rule(0).conditions[0], conditionId: 20, testValue: "No" }] })];
+    const lower = new Map([[77, "synth lower insurer"]]);
+    expect(insurerChange(set, { mode: "add", from: 41, to: 77 }, lower).lines[0].reason).toBe(
+      "Rule 2 under synth lower insurer has the same conditions and actions, with another value.",
+    );
+    expect(insurerChange(set, { mode: "add", from: 41, to: 77 }, new Map()).lines[0].reason).toBe(
+      "Rule 2 under insurer 77 has the same conditions and actions, with another value.",
+    );
   });
 });

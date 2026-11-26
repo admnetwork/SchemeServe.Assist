@@ -323,24 +323,23 @@ describe("each kind sets the view, and each control stays editable", () => {
     expect(searchBox().value).toBe("Refer");
   });
 
-  it("compare-insurers: shows a group with counts per side, a rule and a reason on each line, and a Close", async () => {
+  it("compare-insurers: shows a group with counts per insurer, each rule in words in closed status groups, and a Close", async () => {
     await openRules();
     send("Compare Mutual and Re", { kind: "compare-insurers", left: MUTUAL, right: RE });
     await replyText(
-      "I compared the switched-on rules of Synthetic Mutual and Synthetic Re. 1 rule under Synthetic Mutual has no match under Synthetic Re. 1 rule under Synthetic Re has no match under Synthetic Mutual.",
+      "I compared the switched-on rules of Synthetic Mutual and Synthetic Re: 1 the same, 0 pairs that differ in a value, 1 rule only under Synthetic Mutual, and 1 rule only under Synthetic Re.",
     );
     const group = within(proposalPanel().getByRole("region", { name: "Compare Synthetic Mutual and Synthetic Re" }));
-    const left = within(group.getByRole("group", { name: "Under Synthetic Mutual, with no match under Synthetic Re, 1" }));
+    expect(group.getByText("Synthetic Mutual: 1 the same, 0 that differ in a value, 1 only under Synthetic Mutual.")).toBeTruthy();
+    const left = within(group.getByRole("region", { name: "Only under Synthetic Mutual, 1 rule" }));
+    fireEvent.click(left.getByRole("button", { name: "Quotation, 1 rule" }));
     expect(left.getByRole("button", { name: "Open rule 302" })).toBeTruthy();
-    expect(
-      left.getByText(
-        "Rule 302 at status Quotation, record type All. No switched-on rule under Synthetic Re has the same status, record type, conditions, and actions.",
-      ),
-    ).toBeTruthy();
-    const right = within(group.getByRole("group", { name: "Under Synthetic Re, with no match under Synthetic Mutual, 1" }));
+    expect(left.getByText(/^Refers when the answer to .+ is No$/)).toBeTruthy();
+    const right = within(group.getByRole("region", { name: "Only under Synthetic Re, 1 rule" }));
     // The view controls stay editable while the group shows.
     fireEvent.change(searchBox(), { target: { value: "Renewal" } });
     expect(searchBox().value).toBe("Renewal");
+    fireEvent.click(right.getByRole("button", { name: "On Cover, 1 rule" }));
     fireEvent.click(right.getByRole("button", { name: "Open rule 402" }));
     expect(await proposalPanel().findByRole("region", { name: "Rule 402 in words" })).toBeTruthy();
     // The group stays after an open-rule, until Close.
@@ -349,21 +348,24 @@ describe("each kind sets the view, and each control stays editable", () => {
     expect(proposalPanel().queryByRole("region", { name: "Compare Synthetic Mutual and Synthetic Re" })).toBeNull();
   });
 
-  it("compare-schemes: reads the other scheme's rules with GET, then shows the group with no open control on its lines", async () => {
+  it("compare-schemes: reads the other scheme's rules with GET, then shows the group with no open control for the other scheme", async () => {
     const api = await openRules();
     send(`Compare with scheme ${OTHER_SCHEME_ID}`, { kind: "compare-schemes", otherSchemeId: OTHER_SCHEME_ID });
     await replyText(
-      `I compared the rules of ${SCHEME_NAME} with the rules of scheme ${OTHER_SCHEME_ID}. 3 rules of ${SCHEME_NAME} have no match in scheme ${OTHER_SCHEME_ID}. 1 rule of scheme ${OTHER_SCHEME_ID} has no match in ${SCHEME_NAME}.`,
+      `I compared the rules of ${SCHEME_NAME} with the rules of scheme ${OTHER_SCHEME_ID}: 4 the same, 1 pair that differs in a value, 2 rules only in ${SCHEME_NAME}, and 0 rules only in scheme ${OTHER_SCHEME_ID}.`,
     );
     const read = api.calls.filter((call) => call.url.includes(`Schemes=${OTHER_SCHEME_ID}`));
     expect(read).toHaveLength(1);
     expect(read[0].init.method).toBe("GET");
     const group = within(proposalPanel().getByRole("region", { name: `Compare ${SCHEME_NAME} and scheme ${OTHER_SCHEME_ID}` }));
-    const own = within(group.getByRole("group", { name: `In ${SCHEME_NAME}, with no match in scheme ${OTHER_SCHEME_ID}, 3` }));
-    expect(own.getAllByRole("button", { name: /^Open rule / })).toHaveLength(3);
-    const other = within(group.getByRole("group", { name: `In scheme ${OTHER_SCHEME_ID}, with no match in ${SCHEME_NAME}, 1` }));
-    expect(other.queryByRole("button")).toBeNull();
-    expect(other.getByText(/^Rule 902 at status Quotation/)).toBeTruthy();
+    const pair = within(group.getByRole("listitem", { name: "Rule 302 and rule 902" }));
+    expect(pair.getByRole("button", { name: "Open rule 302" })).toBeTruthy();
+    expect(pair.queryByRole("button", { name: "Open rule 902" })).toBeNull();
+    const own = within(group.getByRole("region", { name: `Only in ${SCHEME_NAME}, 2 rules` }));
+    fireEvent.click(own.getByRole("button", { name: "Quotation, 1 rule" }));
+    fireEvent.click(own.getByRole("button", { name: "On Cover, 1 rule" }));
+    expect(own.getAllByRole("button", { name: /^Open rule / })).toHaveLength(2);
+    expect(group.getByRole("region", { name: `Only in scheme ${OTHER_SCHEME_ID}, 0 rules` })).toBeTruthy();
   });
 
   it("compare-schemes: a failed read of the other scheme gives a fixed text and shows nothing", async () => {
@@ -378,17 +380,18 @@ describe("each kind sets the view, and each control stays editable", () => {
     expect(proposalPanel().queryByRole("region", { name: /^Compare / })).toBeNull();
   });
 
-  it("insurer-change: shows the run-off list from code, with a rule and a reason on each line", async () => {
+  it("insurer-change: shows the run-off list from code, each rule in words, with the reason once", async () => {
     await openRules();
     send("Run off Re", { kind: "insurer-change", mode: "run-off", from: RE });
     await replyText("I listed the rules that a run-off of Synthetic Re touches: 2 switched-on rules. Nothing changes on the scheme.");
     const group = within(proposalPanel().getByRole("region", { name: "Run-off of Synthetic Re" }));
-    const side = within(group.getByRole("group", { name: "Rules that the run-off touches, 2" }));
+    const side = within(group.getByRole("region", { name: "Rules that the run-off touches, 2 rules" }));
+    expect(side.getByText("A run-off of Synthetic Re touches each switched-on rule under it.")).toBeTruthy();
+    fireEvent.click(side.getByRole("button", { name: "Quotation, 1 rule" }));
+    fireEvent.click(side.getByRole("button", { name: "On Cover, 1 rule" }));
     expect(side.getByRole("button", { name: "Open rule 401" })).toBeTruthy();
     expect(side.getByRole("button", { name: "Open rule 402" })).toBeTruthy();
-    expect(
-      side.getByText("Rule 402 is under Synthetic Re at status On Cover, record type Renewal. A run-off of Synthetic Re touches each switched-on rule under it."),
-    ).toBeTruthy();
+    expect(side.getAllByText(/^Refers when the answer to .+ is Yes$/)).toHaveLength(2);
     expect(group.getByText("The list leaves out 1 switched-off rule under Synthetic Re.")).toBeTruthy();
   });
 

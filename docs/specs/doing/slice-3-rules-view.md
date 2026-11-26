@@ -290,7 +290,7 @@ ss-assist-app/src/
     run-order.ts        # scopeGroup, rulesInRunOrder(rules, status), tie marks
     words.ts            # conditionWords, actionWords, ruleSummary: string or null
     search.ts           # the search index over ids, formulas, parameters
-    compare.ts          # ruleKey, compareRuleSets(left, right): the rules with no match on each side
+    compare.ts          # ruleKey, pairKey, pairRules(left, right): the same, the pairs, and the rules on one side only
     view-request.ts     # ViewRequest, parseViewRequest, checkViewRequest(request, context)
     insurer-change.ts   # the read-only list for a run-off or an added insurer
   domain/formula/
@@ -337,7 +337,7 @@ The import rule stays: `domain` imports nothing from the other parts.
 - `words.ts`: plain words from code, for an underwriter. `conditionWords(condition, names)` and `actionWords(action, names)` return a string or null. `names` maps a form name to its question text, from the Published set. When the text is not found, the words use the form name in mono. Null means "no wording from code". The UI then shows the raw form only.
 - `search.ts`: one lower-case text for each rule, from its id, its selectors, its raw conditions and actions, and its words.
 
-- `compare.ts`: `ruleKey(rule)` is a stable text of the status, the record type, and the sorted conditions and actions with their non-empty parameters. It leaves out the insurer and the ids. `compareRuleSets(left, right)` returns the rules on each side with no equal key on the other side.
+- `compare.ts`: `ruleKey(rule)` is a stable text of the status, the record type, and the sorted conditions and actions with their non-empty parameters. It leaves out the insurer and the ids. `pairKey(rule)` keeps the status, the record type, the sorted condition types with their question, column, or formula, and the sorted action types, with no value. `pairRules(left, right)` gives the rules that are the same, the pairs that differ in a value, and the rules on each side only. Reading `RULE_PAIR` gives the match rules.
 - `view-request.ts`: `parseViewRequest` reads the model's JSON strictly. `checkViewRequest` refuses an insurer id, scheme id, rule id, or status that is not in the context.
 - `insurer-change.ts`: for `run-off`, the rules under `from`, by status. For `add`, the rules under `from` with no equal key under `to`. Each line has a reason in words.
 - `request-context.ts`: `RulesRequestContext` holds the Worker context of a request in words. `readRulesRequestContext` reads it strictly and refuses any other field.

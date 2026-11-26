@@ -155,7 +155,7 @@ export function useRulesRequest({ session, fetch, onSessionEnded, loop, data, on
       if (!read.ok) return failureReason(base, read.kind, read.status);
       if (!Array.isArray(read.data)) return `${base} SchemeServe sent the rules in a form that Assist does not expect.`;
       const parsed = parseRules(read.data);
-      return schemeComparison(used.scheme.name, used.rules, otherSchemeId, parsed.rules, parsed.problems.length);
+      return schemeComparison(used.scheme.name, used.rules, otherSchemeId, parsed.rules, parsed.problems.length, used.questionTexts);
     },
     [api],
   );
@@ -180,13 +180,13 @@ export function useRulesRequest({ session, fetch, onSessionEnded, loop, data, on
           dispatch({ kind: "open-rule", ruleId: request.ruleId });
           return say("assist", openRuleReply(request.ruleId));
         case "compare-insurers": {
-          const comparison = insurerComparison(used.rules, request.left, request.right, used.insurerNames);
+          const comparison = insurerComparison(used.rules, request.left, request.right, used.insurerNames, used.questionTexts);
           dispatch({ kind: "comparison", comparison });
           return say("assist", comparison.reply);
         }
         case "insurer-change": {
           // The request has the fields of an InsurerChange. insurerChange reads only mode, from, and to.
-          const comparison = insurerChangeComparison(used.rules, request, used.insurerNames);
+          const comparison = insurerChangeComparison(used.rules, request, used.insurerNames, used.questionTexts);
           dispatch({ kind: "comparison", comparison });
           return say("assist", comparison.reply);
         }

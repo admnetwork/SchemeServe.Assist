@@ -339,11 +339,13 @@
   gap: 6px;
 }
 
-/* The group of a comparison or an insurer change on the Rules tab. Slice 3, Task 20. */
+/* The group of a comparison or an insurer change on the Rules tab. Slice 3, Tasks 20 and 22. It uses the parts of the
+   rules view: the status group frame and the scope group list (R01, R04), and the change card with Before and After
+   side by side (A05, parts.css). It adds no colour. */
 .comparison-group {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 8px;
   margin-bottom: 10px;
   padding: 10px 12px;
   border: 1px solid var(--border);
@@ -361,23 +363,93 @@
 .comparison-group__title {
   margin: 0;
   font-size: 13px;
+  color: var(--text-strong);
 }
 
+/* A heading of the group keeps the type of the part that it holds. */
 .comparison-group__heading {
-  margin: 4px 0 2px;
-  font-size: 12px;
+  margin: 0;
+  font-size: inherit;
+  font-weight: inherit;
 }
 
-.comparison-group__lines {
+.status-group__name.comparison-group__heading {
+  font-size: 13px;
+  font-weight: 700;
+}
+
+/* The counts of each side, one line each, as the summary line of the rules tab. */
+.comparison-group__summary {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
   margin: 0;
   padding: 0;
   list-style: none;
-  font-size: 12px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text-strong);
 }
 
-.comparison-group__line {
+.comparison-group__lines,
+.comparison-group__pairs {
   display: flex;
-  align-items: baseline;
+  flex-direction: column;
+  align-self: stretch;
   gap: 6px;
-  padding: 2px 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* One rule of a list, as a rule row: the words first, then the id and the record type. */
+.comparison-line {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 7px 10px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--surface);
+}
+
+.comparison-line__words {
+  margin: 0;
+  font-size: 13px;
+  color: var(--text-strong);
+  overflow-wrap: anywhere;
+}
+
+.comparison-line__meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.comparison-line__reason {
+  font-size: 12px;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.comparison-pair__words {
+  font-weight: 400;
+}
+
+.comparison-pair__difference {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+/* The values that differ are words, not record text, so they use the text font of the rule summary. */
+.comparison-pair__box {
+  font-family: var(--font-sans);
+  white-space: normal;
+}
+
+.workspace.narrow .comparison-line .rule-chip {
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
