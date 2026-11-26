@@ -99,7 +99,8 @@ describe("ProposalView", () => {
     const change = part("Change");
     const button = within(change).getByRole("button", { name: "Confirm 1 change on dev" }) as HTMLButtonElement;
     expect(button.disabled).toBe(true);
-    expect(within(change).getByText("A problem in part 2 blocks sign-off.")).toBeTruthy();
+    // The reason names the first issue that blocks sign-off.
+    expect(within(change).getByText("Step 1 has the wrong destination")).toBeTruthy();
     expect(within(change).getByText("rule 101").tagName).toBe("CODE");
   });
 

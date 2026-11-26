@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createApiClient, type ApiClient, type ApiFailureKind } from "../client/api";
 import type { FetchLike } from "../client/auth";
+import { listDataLookups } from "../client/data-lookups";
 import { getQuestionSet, getScheme, isId, type QuestionSetVersion } from "../client/schemes";
 import { StaleSessionError, type Session, type SessionIdentity } from "../client/session";
 import { ALL_CHECKS, checkIssues, checksForVersion, runChecks } from "../domain/checks/run-checks";
@@ -11,12 +12,15 @@ import { parseQuestionSet } from "../domain/question-set/parse";
 import { summarizeQuestionSet } from "../domain/question-set/summary";
 import type { QuestionSet } from "../domain/question-set/types";
 import type { SchemeChoice } from "./FindScheme";
+import type { LookupsRead, OpenBase } from "./scheme-edit-proposal";
 import { failureReason } from "./text";
 import { fieldNames, loopIssue, type Loop, type OpenSchemeRef, type OtherProposal } from "./useLoop";
 
 // The loop for "open a scheme". Load reads the scheme and the chosen version of the question set.
 // Act parses the set and runs the checks in the browser, with code. Apply has no steps.
-// Nothing here calls the Assist API or writes to browser storage. The parsed set stays in React state.
+// For the Saved version, Load also reads the data lookups, once for each open, for a scheme edit. The open shows
+// before the lookups finish. A scheme edit waits for them.
+// Nothing here calls the Assist API or writes to browser storage. The parsed set and the lookups stay in React state.
 
 const VERSION_LABEL: Readonly<Record<QuestionSetVersion, string>> = { saved: "saved", published: "published" };
 
@@ -79,9 +83,10 @@ function savedNames(set: QuestionSet, version: QuestionSetVersion): ReadonlySet<
   return version === "saved" ? formNames(set) : null;
 }
 
-export type OpenedScheme = OtherProposal & { riskGroupsRead: boolean };
+export type OpenedScheme = OtherProposal & { riskGroupsRead: boolean; scheme: OpenSchemeRef };
 
 export const QUESTION_SET_SOURCE_ID = "question-set";
+
 
 // The state of the last open. The chip shows "Not opened" after a failure.
 export type OpenStatus = "opening" | "opened" | "failed";
@@ -214,6 +219,19 @@ async function runOpen(
   return { kind: "opened", opened };
 }
 
+// Read every page of the data lookups. A session that ended gives "session-ended". Any other failure, also an
+// error, gives a result that is not ok, so a scheme edit never waits for ever.
+async function readLookups(api: ApiClient): Promise<LookupsRead | "session-ended"> {
+  try {
+    const read = await listDataLookups(api);
+    if (read.ok) return { ok: true, list: read.data, readAt: new Date().toISOString() };
+    if (read.kind !== "incomplete" && ended(read.kind)) return "session-ended";
+    return { ok: false };
+  } catch {
+    return { ok: false };
+  }
+}
+
 type OpenSchemeOptions = {
   session: Session;
   fetch: FetchLike;
@@ -227,6 +245,14 @@ export function useOpenScheme({ session, fetch, onSessionEnded, loop }: OpenSche
   // The open scheme and its version. Its values stay in React state only.
   const [subject, setSubject] = useState<SchemeChoice | undefined>(undefined);
   const [status, setStatus] = useState<OpenStatus>("opening");
+  // The base of a scheme edit: the parsed Saved set of the last open, with its sources and lookups. In memory only.
+  // The ref holds the same base, so a late reply can check that the base it used is still the open base.
+  const [editBase, setEditBase] = useState<OpenBase | undefined>(undefined);
+  const editBaseRef = useRef<OpenBase | undefined>(undefined);
+  const changeBase = useCallback((base: OpenBase | undefined) => {
+    editBaseRef.current = base;
+    setEditBase(base);
+  }, []);
   // Only the last open counts. A result of an earlier open, or of an earlier version, is dropped.
   const latest = useRef(0);
   const nextId = useRef(1);
@@ -249,6 +275,7 @@ export function useOpenScheme({ session, fetch, onSessionEnded, loop }: OpenSche
       const request = ++latest.current;
       setSubject(choice);
       setStatus("opening");
+      changeBase(undefined);
       begin(`Opening ${schemeTitle(choice)}`);
       const id = `open-scheme-${session.identity.revision}-${nextId.current++}`;
       const current = () => mounted.current && request === latest.current && session.current() === session.identity;
@@ -274,15 +301,33 @@ export function useOpenScheme({ session, fetch, onSessionEnded, loop }: OpenSche
         return undefined;
       }
       if (add(outcome.opened)) {
+        const { opened } = outcome;
+        // A scheme edit applies to the Saved version only, so only its open reads the lookups, after the open shows.
+        if (choice.version === "saved" && opened.questionSet) {
+          const read = readLookups(api);
+          void read.then((result) => {
+            if (result === "session-ended" && mounted.current) endedRef.current();
+          });
+          changeBase({
+            schemeId: choice.schemeId,
+            name: schemeTitle(choice),
+            set: opened.questionSet,
+            sources: opened.sources,
+            notRead: opened.proposal.context.notRead,
+            riskGroupsRead: opened.riskGroupsRead,
+            lookups: read.then((result) => (result === "session-ended" ? { ok: false } : result)),
+            scheme: opened.scheme,
+          });
+        }
         setStatus("opened");
-        return outcome.opened.scheme;
+        return opened.scheme;
       }
       // The session list refused the id. Stop with a blocking issue, so the view does not stay on "Opening".
       setStatus("failed");
       stop("Act", loopIssue("Act", TEXT.repeatedId), outcome.opened.sources);
       return undefined;
     },
-    [api, session, begin, stop, add],
+    [api, session, begin, stop, add, changeBase],
   );
 
   // A change of version reads that version again and adds a new proposal.
@@ -296,5 +341,8 @@ export function useOpenScheme({ session, fetch, onSessionEnded, loop }: OpenSche
     [subject, status, open],
   );
 
-  return { subject, status, open, changeVersion };
+  // True while the base is the base of the last open. A new open, also of the same scheme and version, gives a new base.
+  const isOpenBase = useCallback((base: OpenBase) => editBaseRef.current === base, []);
+
+  return { subject, status, editBase, isOpenBase, open, changeVersion };
 }

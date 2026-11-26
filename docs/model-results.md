@@ -11,6 +11,7 @@ timestamp: 2026-11-26T00:00:00Z
 - [How to read this page](#how-to-read-this-page)
 - [E1, one change: 2026-11-26](#e1-one-change-2026-11-26)
 - [E1 with the slice 2 operations: 2026-11-26](#e1-with-the-slice-2-operations-2026-11-26)
+- [E1 with the production context: 2026-11-26](#e1-with-the-production-context-2026-11-26)
 - [Choices](#choices)
 
 ## How to read this page
@@ -104,11 +105,31 @@ The three complete methods score 100% in each case group: add 12, update 8, add 
 3. **`tools` with strict off still sends the wrong shape.** The failures are the same kind as in the first run: nested values and booleans as text.
 4. **E1 is still saturated.** Three methods score 100%. E1 shows that GLM 5.3 handles each kind of change. It does not measure the accuracy gap between methods, or the effect of harder requests. A harder set stays a separate piece of work.
 
+## E1 with the production context: 2026-11-26
+
+The Task 7 review found that E1 sent 5 fields for each question, while the act route sends 11: it also sends help text, info text, the three quote-type flags, `fileLookup`, and the options. The extra fields hold the current values that 9 of the 18 new cases change. E1 now builds its messages with `curatedContext`, the same code as the act route, and a test proves that the two send the same messages.
+
+| Item | Value |
+|---|---|
+| Model | `@cf/zai-org/glm-5.3` |
+| Account | Sandpit, through `wrangler dev` with the keychain token. |
+| Run by | An agent session, at Nic's request of 2026-11-26. |
+| Prompt hash | `287e4c8529e46bc1d9259d9113735d485225ea2a87473eeef51cea7f930f79b6` |
+| Cases | The same 48 cases. |
+| Pacing | One call every 6 s. No 429 occurred. |
+
+| Configuration | Complete | Valid | Target | After value | Duplicate (4) | Other (44) | Mean | p95 | Tokens in | Tokens out |
+|---|---|---|---|---|---|---|---|---|---|---|
+| `response_format`, strict on | yes | 48/48 | 48/48 | 48/48 | 4/4 | 44/44 | 1,546 ms | 3,491 ms | 277,485 | 9,905 |
+| `json` | yes | 48/48 | 48/48 | 48/48 | 4/4 | 44/44 | 1,781 ms | 4,083 ms | 277,485 | 10,407 |
+
+The larger context adds about 44% more input tokens and no loss of accuracy. E1 now measures what production sends. A change to the fixed prompt or to `curatedContext` changes the prompt hash, and a test then fails until E1 runs again.
+
 ## Choices
 
 | Task | Choice | Evidence |
 |---|---|---|
-| Slice 2, propose one change | GLM 5.3 with `response_format` and `strict: true`. | 30/30 in the first run, and 48/48 with the slice 2 operations and the larger schema. The platform enforces the schema. `json` is the fallback, with the same score. |
+| Slice 2, propose one change | GLM 5.3 with `response_format` and `strict: true`. | 30/30 in the first run, 48/48 with the slice 2 operations and the larger schema, and 48/48 with the production context. The platform enforces the schema. `json` is the fallback, with the same score. |
 | Do not use | `tools` with GLM 5.3, strict on or off. | Strict off sends nested values as text. Strict on hangs to the time limit. |
 
 E1 gates slice 2. On both runs, GLM 5.3 passes the gate with the chosen method. Nic accepted the second run on 2026-11-26 for the slice 2 UI. He also asked for a harder set, because underwriters' requests will be harder: see [E1 with harder requests](specs/idea/e1-hard-requests.md).

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { contextLookups } from "../src/domain/change/context";
 import { shortlistLookups, type DataLookup } from "../src/domain/change/lookups";
 import { ONE_CHANGE_SCHEMA } from "../src/domain/change/one-change-schema";
 import { parseQuestionSet } from "../src/domain/question-set/parse";
@@ -8,7 +9,7 @@ import casesJson from "./e1/cases.json";
 import lookupsJson from "./e1/lookups.json";
 import setJson from "./e1/question-set.json";
 import type { E1Case } from "./e1/score";
-import { E1_OUTPUT_NAME, e1Messages, lookupContext } from "./prompt";
+import { E1_OUTPUT_NAME, e1Messages } from "./prompt";
 import worker, { type EvalEnv } from "./worker";
 
 const MODEL = "@cf/zai-org/glm-5.3";
@@ -66,7 +67,7 @@ describe("eval worker, POST /e1", () => {
     const messages = ai.calls[0]?.inputs.messages as { role: string; content: string }[];
     const lookups = lookupsJson as DataLookup[];
     const shortlist = shortlistLookups(lookups, c.request).lookups;
-    expect(messages[1]?.content).toContain(JSON.stringify(lookupContext(shortlist)));
+    expect(messages[1]?.content).toContain(JSON.stringify(contextLookups(shortlist)));
     expect(messages).toEqual(e1Messages(parsedSet(), lookups, c.request));
   });
 

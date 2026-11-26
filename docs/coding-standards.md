@@ -97,6 +97,7 @@ The project is TypeScript in `ss-assist-app/`. The rules below come from the sli
 * A validator returns issues and never throws. `validateProposal` returns a `validate:shape` issue for malformed input.
 * An error message that a person or a log can see holds fixed text only. It never holds a token, record values, platform text, or model text. See `ModelError` in `src/worker/model.ts`.
   * Exception: a save issue holds Core's validation message for scheme configuration. The UI renders it as plain text only, and no log gets it. See `SaveIssue` in `src/client/question-sets.ts`.
+  * Exception: the reason of a change problem holds identifiers from the parsed change of the model, such as a form name, a page id, or an option key. It holds no question text, option value, or reason text of the model. It shows at most 80 characters of each identifier, with a mark when it cuts one. The UI renders it as plain text only, and no log gets it. See `problemText` in `src/ui/change-problems.ts`.
 
 **May**
 

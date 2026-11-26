@@ -2,7 +2,11 @@ import { ENVIRONMENTS, isEnvironmentName } from "./environments";
 import type { CheckLevel, CheckState } from "./checks/types";
 import type { Issue, Operation, Proposal, RecordValues } from "./proposal";
 
-const OPERATIONS: ReadonlySet<string> = new Set<Operation>(["create", "update", "delete"]);
+const OPERATIONS: ReadonlySet<string> = new Set<Operation>(["create", "update", "delete", "question-set.save", "question-set.publish"]);
+
+// The id of the issue that a scheme-edit proposal holds for a duplicate change: the request asks for a question that
+// exists. A proposal with this issue must have no steps. Spec: docs/specs/doing/slice-2-scheme-edit.md, "Contracts".
+export const DUPLICATE_ISSUE_ID = "scheme-edit:duplicate";
 
 // These operations change an existing record, so the step must hold the record's values before the change.
 // A create makes a new record, so it has no before values.
@@ -109,7 +113,13 @@ function isCheckResult(result: Record<string, unknown>): boolean {
 }
 
 function isStep(step: Record<string, unknown>): boolean {
-  return isFiniteNumber(step.n) && isString(step.operation) && isString(step.target) && isObject(step.destination);
+  return (
+    isFiniteNumber(step.n) &&
+    isString(step.operation) &&
+    isString(step.target) &&
+    isObject(step.destination) &&
+    optional(step.dependsOn, (value) => Array.isArray(value) && value.every(isFiniteNumber))
+  );
 }
 
 function isStepResult(result: Record<string, unknown>): boolean {
@@ -205,7 +215,13 @@ export function validateProposal(p: Proposal): Issue[] {
       );
     }
     if (!OPERATIONS.has(step.operation)) {
-      add(blocking(`validate:operation:${step.n}`, `Step ${step.n} has an unknown operation`, `The operation ${String(step.operation)} is not create, update, or delete.`));
+      add(
+        blocking(
+          `validate:operation:${step.n}`,
+          `Step ${step.n} has an unknown operation`,
+          `The operation ${String(step.operation)} is not create, update, delete, question-set.save, or question-set.publish.`,
+        ),
+      );
     } else if (CHANGES_EXISTING.has(step.operation) && !hasValues(step.before)) {
       add(
         blocking(
@@ -215,6 +231,35 @@ export function validateProposal(p: Proposal): Issue[] {
         ),
       );
     }
+  }
+
+  // A save step shows the values that change. A save that changes nothing is not a change.
+  // A publish step publishes the saved set, so it must depend on a save step in the same proposal.
+  const saveSteps = new Set(steps.filter((step) => step.operation === "question-set.save").map((step) => step.n));
+  for (const step of steps) {
+    if (step.operation === "question-set.save" && !hasValues(step.before) && !hasValues(step.after)) {
+      add(
+        blocking(
+          `validate:save-values:${step.n}`,
+          `Step ${step.n} saves no change`,
+          "A save step must show the values before or after the change, from the question set.",
+        ),
+      );
+    }
+    if (step.operation === "question-set.publish" && !(step.dependsOn ?? []).some((n) => n !== step.n && saveSteps.has(n))) {
+      add(
+        blocking(
+          `validate:publish-depends:${step.n}`,
+          `Step ${step.n} publishes without a save`,
+          "A publish step must depend on a save step in the same proposal.",
+        ),
+      );
+    }
+  }
+
+  // A duplicate change names a question that exists and changes nothing, so the proposal has no steps.
+  if (steps.length > 0 && p.action.issues.some((issue) => issue.id === DUPLICATE_ISSUE_ID)) {
+    add(blocking("validate:duplicate-steps", "A proposal for a question that exists has steps", "A duplicate change makes no change, so it must have no steps."));
   }
 
   // Step numbers are unique among the steps.

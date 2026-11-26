@@ -51,6 +51,8 @@ function routes(extra: Record<string, FetchHandler> = {}) {
     [`${DEV}/questionsets/scheme/${SCHEME_ID}/saved`]: () => json(200, validSet()),
     [`${DEV}/questionsets/scheme/${SCHEME_ID}/published`]: () => json(200, validSet()),
     [`${DEV}/questionsets/scheme/66/saved`]: () => json(200, validSet()),
+    // An open of the Saved version also reads the data lookups. Synthetic names.
+    [`${DEV}/datalookups/`]: () => json(200, { ...page([{ dataLookupId: 41, displayName: "Synthetic list" }]), size: 100 }),
     [ACT_URL]: (_url, init) => json(200, echo(String(JSON.parse(String(init.body)).message))),
     ...extra,
   };
@@ -429,8 +431,9 @@ describe("open a scheme, review findings", () => {
     expect(reads(api, `/questionsets/scheme/${SCHEME_ID}/saved`)).toHaveLength(0);
   });
 
-  it("sends no question-set or scheme value in an echo request after an open", async () => {
-    const api = await start();
+  it("sends a scheme-edit request with no scheme name after an open of the Saved version", async () => {
+    const reply = { change: null, model: "@cf/zai-org/glm-5.3", durationMs: 1, issues: [] };
+    const api = await start(routes({ [ACT_URL]: () => json(200, reply) }));
     await openScheme();
     await proposalPanel().findByRole("heading", { name: `Proposal 1: Open ${SCHEME_NAME}` });
     fireEvent.change(screen.getByLabelText("Message to Assist"), { target: { value: "Hello" } });
@@ -439,7 +442,8 @@ describe("open a scheme, review findings", () => {
     const acts = api.calls.filter((call) => call.url === ACT_URL);
     expect(acts).toHaveLength(1);
     const body = String(acts[0].init.body);
-    for (const value of [...SET_VALUES, SCHEME_NAME]) expect(body).not.toContain(value);
+    expect((JSON.parse(body) as { task?: unknown }).task).toBe("scheme-edit");
+    expect(body).not.toContain(SCHEME_NAME);
   });
 
   it.each([

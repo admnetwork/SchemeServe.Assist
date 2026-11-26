@@ -322,6 +322,13 @@
   color: var(--muted);
 }
 
+/* Why the composer sends nothing now. */
+.composer__note--strong {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text-strong);
+}
+
 .primary-button--small {
   height: 28px;
   padding: 0 12px;

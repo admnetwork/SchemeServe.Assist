@@ -47,11 +47,13 @@ export type SessionProposal = {
   sources: Source[];
   questionSet?: QuestionSet;
   riskGroupsRead?: boolean;
-  // The open scheme, for the one scheme row in part 1. Only open-scheme proposals have it.
+  // The open scheme, for the one scheme row in part 1. Open-scheme and scheme-edit proposals have it.
   scheme?: OpenSchemeRef;
+  // Plain lines for part 1 that the proposal contract has no field for, such as the lookup shortlist count.
+  contextNotes?: string[];
 };
 
-// The open scheme of an open-scheme proposal. insurerIds holds the insurers list of the scheme record
+// The open scheme of an open-scheme proposal, or of the open that a scheme edit used. insurerIds holds the insurers list of the scheme record
 // (SchemesApi/Models/Schemes/Scheme.cs:104), or null when the record has no valid list. Ids only, no names.
 // openId is the id of the open-scheme proposal. Each open gives a new id, so the rules view reads the rules again.
 export type OpenSchemeRef = { schemeId: number; name: string; insurerIds: readonly number[] | null; openId: string };
@@ -195,6 +197,9 @@ export function useLoop({ session, fetch, onSessionEnded }: LoopOptions) {
   const [proposals, setProposals] = useState<SessionProposal[]>([]);
   const [view, setView] = useState<LoopView>({ kind: "empty" });
   const [busy, setBusy] = useState(false);
+  // The steps that the person left out, for each proposal id. Only a publish step has an include control.
+  // Task 9 reads it when the person confirms. It holds step numbers only.
+  const [leftOut, setLeftOut] = useState<ReadonlyMap<string, ReadonlySet<number>>>(() => new Map());
 
   // Refs give one request at a time and the next numbers without a wait for a render.
   const running = useRef(false);
@@ -284,10 +289,11 @@ export function useLoop({ session, fetch, onSessionEnded }: LoopOptions) {
 
   // Another loop of this session, such as open a scheme, reports its progress, its stop, and its proposal here.
   // Its proposals join the same list, so the "This session" strip and the top bar count show all of them.
+  // A loop that starts at Act, such as a scheme edit, uses the open set as its Load.
   // begin returns the token of its view. stop and showRules with that token act only while it is current.
-  const begin = useCallback((title: string): number => {
+  const begin = useCallback((title: string, stage: LoopStage = "Load"): number => {
     const token = ++viewToken.current;
-    if (mounted.current) setView({ kind: "running", stage: "Load", title });
+    if (mounted.current) setView({ kind: "running", stage, title });
     return token;
   }, []);
 
@@ -317,6 +323,17 @@ export function useLoop({ session, fetch, onSessionEnded }: LoopOptions) {
     [say],
   );
 
+  const setIncluded = useCallback((id: string, n: number, included: boolean) => {
+    setLeftOut((current) => {
+      const steps = new Set(current.get(id) ?? []);
+      if (included) steps.delete(n);
+      else steps.add(n);
+      const next = new Map(current);
+      next.set(id, steps);
+      return next;
+    });
+  }, []);
+
   // The rules view takes the proposal column. With a reply, the conversation says what was read.
   // Without a reply, the view comes back with no new message.
   // With a token from begin, it acts only while that token is current. It returns false when it does nothing.
@@ -332,7 +349,7 @@ export function useLoop({ session, fetch, onSessionEnded }: LoopOptions) {
     [say],
   );
 
-  return { messages, draft, setDraft, proposals, view, busy, send, select, begin, stop, add, showRules };
+  return { messages, draft, setDraft, proposals, view, busy, send, select, begin, stop, add, say, leftOut, setIncluded, showRules };
 }
 
 export type Loop = ReturnType<typeof useLoop>;
