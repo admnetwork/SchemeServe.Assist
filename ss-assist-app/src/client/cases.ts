@@ -56,9 +56,12 @@ function toCaseRecordOfCase(value: unknown): CaseRecordOfCase | undefined {
 // unread is the number of list items that Assist could not read. A difference means that the latest may be another.
 export type LatestCaseRecord = { caseRecordId: number | null; count: number; unread: number };
 
-// Every page of the list, sorted by EndorsementId, ascending. CaseRecordsDb.cs:208 matches SortBy to a property of
-// DboCaseRecord (SchemeServe.Libs/SchemeServe.Core.Data/DataMapper/Db.cs:381-402), and EndorsementId is the case record id.
-// A record of another case id is not counted and not chosen.
+// Every page of the list, with no SortBy and no SortDirection. A SortBy on this route makes SchemeServe return 500.
+// CaseRecordsDb.cs:216-218 declares a table variable that already has an EndorsementId column. CaseRecordsDb.cs:208-211
+// adds the SortBy column to it again, so SortBy=EndorsementId gives a duplicate column and the SQL fails.
+// With no SortBy, Core orders by "ORDER BY 1" (SchemeServe.Libs/SchemeServe.Core.Data/DataMapper/Db.cs:418-424).
+// The first column is EndorsementId, the case record id. So the default order is by case record id.
+// The choice of the latest record does not use the order. A record of another case id is not counted and not chosen.
 export async function getLatestCaseRecord(
   api: ApiClient,
   caseId: number,
@@ -71,7 +74,6 @@ export async function getLatestCaseRecord(
       route: "/cases/caserecords",
       filter: `Cases=${caseId}&`,
       collection: true,
-      sortBy: "EndorsementId",
       toItem: toCaseRecordOfCase,
       idOf: (item) => item.caseRecordId,
     },
