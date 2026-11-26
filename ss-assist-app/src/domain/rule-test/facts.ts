@@ -216,16 +216,25 @@ export function caseFacts(read: CaseRead, inputs: TestInputs, observer: FactObse
 
   // Core writes "<Parent>_RowCount" only when the request holds row answers of the table
   // (QuoteApi/BLL/CaseRecordCreationService.cs:1247, :1498-1520). So a missing count with no answer of the table,
-  // and no answer of it that this run set or made unknown, is a table with no rows. Core matches the name with case
-  // ignored (:1243-1244). Reading ROW_COUNT_MISSING.
+  // and no answer of it that this run set or made unknown, is a table with no rows. An answer of the table is an
+  // answer whose name starts with "<Parent>_", with case ignored, as Core matches it (:1243-1244). So a question such
+  // as "<Parent>_Total" also counts. Reading ROW_COUNT_MISSING.
   function tableCount(parent: string): Fact<number> {
     const name = `${parent}_RowCount`;
     const count = countFact(answer(name), name);
     if (count.kind !== "missing") return count;
     const prefix = `${parent}_`.toLowerCase();
     const ofTable = (key: string) => key.toLowerCase().startsWith(prefix);
-    if ([...answers.keys()].some(ofTable) || [...unknownAnswers.keys()].some(ofTable)) return MISSING;
-    return known(0);
+    if (read.answers.some(({ questionName }) => ofTable(questionName))) return MISSING;
+    // An earlier rule of this run set an answer of the table, or may set one. The observer gets each name, so the
+    // trace names the rule.
+    const changed = [...new Set([...setBy.keys(), ...unknownAnswers.keys()])].filter(ofTable).sort();
+    if (changed.length === 0) return known(0);
+    for (const key of changed) observer.answer?.(key);
+    return {
+      kind: "not-read",
+      reason: `An earlier rule set or may set an answer of ${parent}, and the case has no answer ${name}. So Assist does not know the rows of ${parent}.`,
+    };
   }
 
   return {

@@ -407,7 +407,7 @@ export const CONDITION_EMPTY_ANSWER: Reading = {
   id: "condition-empty-answer",
   topic: "A condition on an answer with no value",
   reading:
-    "A condition on an answer that the case does not hold, or on an answer with no value, compares the answer as an empty text. This includes a cell of a multi-row question. Assist does not read it as 0. So an ordered operator between it and a test value that reads as a number is not evaluated (reading FORMULA_TWO_READINGS).",
+    "A condition on an answer that the case does not hold, or on an answer with no value, compares the answer as an empty text. This includes a cell of a multi-row question. Assist does not read it as 0. So an ordered operator between it and a test value that reads as a number is not evaluated (reading EMPTY_TEST_VALUE). The rule does not cover a reference in a formula. Reading FORMULA_EMPTY_ANSWER covers it.",
   basis: "assumption",
   source:
     "Nic decided on 2026-11-26. Core can return an answer with a null value (CA/Models/Answer.cs:8-44). No source says how the platform reads it in a condition.",
@@ -462,7 +462,7 @@ export const ROW_COUNT_MISSING: Reading = {
   id: "row-count-missing",
   topic: "Table Row Count",
   reading:
-    "Table Row Count reads the answer <QuestionName>_RowCount, the count of rows that are not deleted. A multi-row condition reads the same count. When the case has no such answer and no other answer whose name starts with <QuestionName>_, the table has 0 rows. When the case has other answers of the table and no count answer, the condition is not evaluated.",
+    "Table Row Count reads the answer <QuestionName>_RowCount, the count of rows that are not deleted. A multi-row condition reads the same count. When the case has no such answer and no other answer whose name starts with <QuestionName>_, with case ignored, the table has 0 rows. When the case has such an answer and no count answer, the condition is not evaluated. This includes a question that is not a row cell, such as <QuestionName>_Total. When an earlier rule set or may set such an answer, the condition is not evaluated, and the trace names the rule.",
   basis: "assumption",
   source:
     "Core stores the count when it writes the case (QuoteApi/BLL/CaseRecordCreationService.cs:1236-1239). It writes the count only when the request holds answers of the table (:1247, :1498-1520). With no count answer, the quote API walks rows 0 to 99 by trial when it writes the case (QuoteApi/BLL/MultiRowIterator.cs:89-90). That is the case-write path, not the rule engine. The rule engine is in the legacy library, and Core has no source for it (question 36 in docs/core-contract-questions.md). So no source says how a rule counts the rows.",
