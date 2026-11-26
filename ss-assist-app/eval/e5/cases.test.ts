@@ -43,8 +43,8 @@ describe("the E5 fixture context", () => {
 });
 
 describe("the E5 cases", () => {
-  it("has 44 cases with unique ids, each named by the group of its expected kind", () => {
-    expect(cases).toHaveLength(44);
+  it("has 45 cases with unique ids, each named by the group of its expected kind", () => {
+    expect(cases).toHaveLength(45);
     expect(new Set(cases.map((c) => c.id)).size).toBe(cases.length);
     for (const c of cases) {
       const kind = (c.expected as { kind: ViewRequest["kind"] }).kind;

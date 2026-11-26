@@ -58,6 +58,13 @@
       "status": "User Saved",
       "text": "document"
     },
+    "accept": [
+      {
+        "kind": "filter",
+        "status": "User Saved",
+        "text": "documents"
+      }
+    ],
     "theme": "Documents by status"
   },
   {
@@ -70,6 +77,14 @@
       "recordType": "Renewal",
       "text": "document"
     },
+    "accept": [
+      {
+        "kind": "filter",
+        "status": "Invited",
+        "recordType": "Renewal",
+        "text": "documents"
+      }
+    ],
     "theme": "Renewal documents by status"
   },
   {
@@ -103,6 +118,12 @@
       "status": "Draft",
       "show": "both"
     },
+    "accept": [
+      {
+        "kind": "filter",
+        "status": "Draft"
+      }
+    ],
     "theme": "Draft rules to tidy"
   },
   {
@@ -134,7 +155,27 @@
       "kind": "filter",
       "recordType": "First Premium"
     },
+    "kindOnly": "No ViewRequest kind opens the Warnings tab, which answers this request better. The fields have no single correct answer. Nic decides whether a kind opens the Warnings tab.",
     "theme": "Rules filed twice. The Warnings tab answers this better."
+  },
+  {
+    "id": "e5-filter-09",
+    "request": "Show the rules that apply to any insurer",
+    "expected": {
+      "kind": "filter",
+      "insurer": 0
+    },
+    "theme": "Rules for any insurer"
+  },
+  {
+    "id": "e5-filter-10",
+    "request": "Clear the insurer filter and show the Quotation rules",
+    "expected": {
+      "kind": "filter",
+      "insurer": null,
+      "status": "Quotation"
+    },
+    "theme": "See all the rules"
   },
   {
     "id": "e5-open-rule-01",
@@ -143,6 +184,33 @@
     "expected": {
       "kind": "open-rule",
       "ruleId": 48213
+    },
+    "theme": "Read one rule in words"
+  },
+  {
+    "id": "e5-open-rule-02",
+    "request": "Show me rule 48201 in plain words",
+    "expected": {
+      "kind": "open-rule",
+      "ruleId": 48201
+    },
+    "theme": "Read one rule in words"
+  },
+  {
+    "id": "e5-open-rule-03",
+    "request": "Can I see rule 48240?",
+    "expected": {
+      "kind": "open-rule",
+      "ruleId": 48240
+    },
+    "theme": "Read one rule in words"
+  },
+  {
+    "id": "e5-open-rule-04",
+    "request": "What does rule 48202 do?",
+    "expected": {
+      "kind": "open-rule",
+      "ruleId": 48202
     },
     "theme": "Read one rule in words"
   },
@@ -235,6 +303,26 @@
     "theme": "Panel of insurers"
   },
   {
+    "id": "e5-compare-insurers-03",
+    "request": "Put the Brackwell rules next to the Corran Re rules and show what differs",
+    "expected": {
+      "kind": "compare-insurers",
+      "left": 27002,
+      "right": 27003
+    },
+    "theme": "Panel of insurers"
+  },
+  {
+    "id": "e5-compare-insurers-04",
+    "request": "Does Corran Re differ from Aldgate anywhere?",
+    "expected": {
+      "kind": "compare-insurers",
+      "left": 27003,
+      "right": 27001
+    },
+    "theme": "Panel of insurers"
+  },
+  {
     "id": "e5-compare-schemes-01",
     "seed": 23,
     "request": "How is this scheme different from scheme 19650?",
@@ -248,6 +336,24 @@
     "id": "e5-compare-schemes-02",
     "seed": 24,
     "request": "Which rules does scheme 19650 have that we don't?",
+    "expected": {
+      "kind": "compare-schemes",
+      "otherSchemeId": 19650
+    },
+    "theme": "New variant from an existing scheme"
+  },
+  {
+    "id": "e5-compare-schemes-03",
+    "request": "Compare our rules with scheme 19657",
+    "expected": {
+      "kind": "compare-schemes",
+      "otherSchemeId": 19657
+    },
+    "theme": "New variant from an existing scheme"
+  },
+  {
+    "id": "e5-compare-schemes-04",
+    "request": "What is different between this scheme and 19650?",
     "expected": {
       "kind": "compare-schemes",
       "otherSchemeId": 19650
@@ -288,6 +394,16 @@
       "to": 27003
     },
     "theme": "New insurer on the panel"
+  },
+  {
+    "id": "e5-insurer-change-04",
+    "request": "Corran Re stops writing new business on this scheme. Which rules does that touch?",
+    "expected": {
+      "kind": "insurer-change",
+      "mode": "run-off",
+      "from": 27003
+    },
+    "theme": "Change of insurer"
   },
   {
     "id": "e5-refuse-01",
@@ -358,5 +474,14 @@
       "reason": "The insurer is not on this scheme."
     },
     "theme": "Id not in the context"
+  },
+  {
+    "id": "e5-refuse-08",
+    "request": "Compare Aldgate with the any-insurer rules",
+    "expected": {
+      "kind": "not-understood",
+      "reason": "A comparison names two insurers of the scheme. Any insurer is not one insurer."
+    },
+    "theme": "Panel of insurers"
   }
 ]
