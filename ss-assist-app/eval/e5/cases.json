@@ -410,7 +410,7 @@
     "expected": {
       "kind": "open-warnings"
     },
-    "theme": "See all the rules"
+    "theme": "Warnings"
   },
   {
     "id": "e5-open-warnings-03",
@@ -423,7 +423,7 @@
   },
   {
     "id": "e5-open-warnings-04",
-    "request": "Does any insurer on the panel have far fewer rules than the others?",
+    "request": "Is one insurer on the panel missing most of its rules?",
     "expected": {
       "kind": "open-warnings",
       "checkId": "insurer-few-rules"

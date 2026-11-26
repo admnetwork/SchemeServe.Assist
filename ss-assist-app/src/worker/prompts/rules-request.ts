@@ -48,7 +48,7 @@ const RULES = [
   '12. An insurer id comes from insurers. Find the insurer by its name in the request. Insurer 0 is any insurer. Use 0 only in a filter.',
   "13. A status comes from statuses, and a record type comes from recordTypes. Write the value exactly as the context spells it, with the same capital letters.",
   "14. Never invent an id. Each id comes from the context or from the request.",
-  `15. Use "not-understood" when the request asks to change, add, remove, copy, move, or switch anything, when no other kind fits, or when it names an insurer, a status, or a record type that the context does not have.`,
+  `15. Use "not-understood" when the request asks to change, add, remove, copy, move, or switch anything, when no other kind fits, or when it names an insurer, a status, or a record type that the context does not have. A question about rules that add or remove something is a read, not a write.`,
   `16. The reason of "not-understood" says in one or two short sentences what Assist cannot do. It has no more than ${NOT_UNDERSTOOD_REASON_MAX} characters.`,
   "17. Reply with the JSON object only. Do not add text before or after it.",
 ].join("\n");
