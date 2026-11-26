@@ -36,6 +36,13 @@ export const CASE_TYPES = [
 
 export type CaseType = (typeof CASE_TYPES)[number];
 
+// The date types of the case record search, in Core's order (CA/Models/CasesSearch.cs:9-16). CaseRecordsSearch
+// uses this enum for DateType (CA/Models/CaseRecordsSearch.cs:51). With no DateType, Core uses CreatedDate, the
+// default of the enum (CA/Models/CasesSearch.cs:11).
+export const CASE_DATE_TYPES = ["CreatedDate", "ModifiedLastDate", "InceptionDate", "RenewalDate"] as const;
+
+export type CaseDateType = (typeof CASE_DATE_TYPES)[number];
+
 const targetStatuses: ReadonlySet<string> = new Set(TARGET_STATUSES);
 const readOnlyStatuses: ReadonlySet<string> = new Set(READ_ONLY_STATUSES);
 const caseTypes: ReadonlySet<string> = new Set(CASE_TYPES);
