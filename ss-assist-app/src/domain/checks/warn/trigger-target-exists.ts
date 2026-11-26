@@ -1,4 +1,5 @@
 import type { QuestionSet } from "../../question-set/types";
+import { pageLabel } from "../plain-words";
 import { failed, passed, type Check, type Finding } from "../types";
 
 // When Core reads a set, it removes each trigger whose target it does not find, and gives no error
@@ -24,13 +25,13 @@ function targetNames(set: QuestionSet): ReadonlySet<string | null> {
   return names;
 }
 
-const EFFECT = "so Core removes the trigger at the next read, without an error.";
+const EFFECT = "SchemeServe removes the trigger when it next loads the scheme, and shows no error.";
 
 export const triggerTargetExists: Check = {
   id: "trigger-target-exists",
   level: "warn",
   source: "SchemeServe.QuestionSetsApi/BLL/QuestionSetSerializerService.cs:133-140, :289-326",
-  title: "Each trigger targets a question or a page of the set",
+  title: "Each trigger points to a question or a page that exists",
   run: ({ set }) => {
     const names = targetNames(set);
     const pageIds = new Set(set.questionPages.map((page) => page.questionPageId));
@@ -40,7 +41,9 @@ export const triggerTargetExists: Check = {
         if (names.has(trigger.targetQuestion)) return;
         findings.push({
           target: `questionPages[${pageIndex}].questionTriggers[${index}].targetQuestion`,
-          message: `Question trigger ${index + 1} of page ${pageIndex + 1} targets "${trigger.targetQuestion ?? ""}". No question or column has that name, ${EFFECT}`,
+          message:
+            `Question trigger ${index + 1} on ${pageLabel(page, pageIndex)} points to "${trigger.targetQuestion ?? ""}", ` +
+            `but no question or column has that form name. ${EFFECT}`,
         });
       });
     });
@@ -48,7 +51,7 @@ export const triggerTargetExists: Check = {
       if (pageIds.has(trigger.pageName)) return;
       findings.push({
         target: `pageTriggers[${index}].pageName`,
-        message: `Page trigger ${index + 1} targets the page "${trigger.pageName ?? ""}". No page has that id, ${EFFECT}`,
+        message: `Page trigger ${index + 1} points to the page id "${trigger.pageName ?? ""}", but no page has that id. ${EFFECT}`,
       });
     });
     return findings.length === 0 ? passed() : failed(findings);

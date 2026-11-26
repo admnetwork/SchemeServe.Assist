@@ -312,9 +312,11 @@ describe("open a scheme, failures", () => {
     await start(routes({ [`${DEV}/questionsets/scheme/${SCHEME_ID}/saved`]: () => json(200, broken) }));
     await openScheme();
     await proposalPanel().findByRole("heading", { name: `Proposal 1: Open ${SCHEME_NAME}` });
-    expect(actionPart().getByText("The question set does not match Core's model")).toBeTruthy();
+    expect(actionPart().getByText("Assist cannot read this question set")).toBeTruthy();
+    expect(actionPart().getByText("SchemeServe sent the question set in a form that Assist does not expect. Assist runs no checks on it.")).toBeTruthy();
     expect(actionPart().getByText("Blocks sign-off")).toBeTruthy();
-    expect(actionPart().getByText(/\$\.questionPages/)).toBeTruthy();
+    // The place shows only in Debug.
+    expect(actionPart().queryByText(/\$\.questionPages/)).toBeNull();
     // The reason names the place, never the input value.
     expect(actionPart().queryByText(/ShopName/)).toBeNull();
     expect(screen.queryByRole("group", { name: "Question-set pages", hidden: true })).toBeNull();
@@ -471,14 +473,18 @@ describe("open a scheme, review findings", () => {
 });
 
 describe("open a scheme, checks", () => {
-  const MAIN_TITLE = "A risk group named Main exists";
+  const MAIN_TITLE = "The scheme has a risk group named Main";
   const MAIN_SOURCE = "SchemeServe.QuestionSetsApi/BLL/QuestionSetsService.cs:346-350";
 
   function checkRow(title: string): HTMLElement {
-    const list = actionPart().getByRole("list", { name: "Checks" });
+    const list = actionPart().getByRole("list", { name: "Checks to read" });
     const row = within(list).getByText(title).closest("li");
     if (!row) throw new Error("no check row");
     return row;
+  }
+
+  function badge(): string {
+    return actionPart().getByText("Code").closest(".method-badge")?.textContent ?? "";
   }
 
   function withoutMain(): Record<string, unknown> {
@@ -488,45 +494,53 @@ describe("open a scheme, checks", () => {
     return set;
   }
 
-  it("shows each check with its state, title, level, and source", async () => {
-    await start();
-    await openScheme();
+  async function opened(api = routes(), version: "Saved" | "Published" = "Saved") {
+    await start(api);
+    await openScheme(SCHEME_NAME, SCHEME_ID, version);
     await proposalPanel().findByRole("heading", { name: `Proposal 1: Open ${SCHEME_NAME}` });
-    const row = within(checkRow(MAIN_TITLE));
-    expect(row.getByText("Passed")).toBeTruthy();
-    expect(row.getByText("Fail")).toBeTruthy();
-    expect(row.getByText(MAIN_SOURCE).className).toMatch(/\bmono\b/);
-    expect(actionPart().queryByText("Blocks sign-off")).toBeNull();
+  }
+
+  it("shows the Code badge with one summary line, the checks that passed in a closed list, and no Core path", async () => {
+    await opened();
+    expect(badge()).toBe("Code11 checks: 11 passed.");
+    expect(actionPart().queryByRole("list", { name: "Checks to read" })).toBeNull();
+    const details = actionPart().getByText("Show the 11 checks that passed").closest("details");
+    expect(details?.open).toBe(false);
+    expect(within(actionPart().getByRole("list", { name: "Checks that passed" })).getByText(MAIN_TITLE)).toBeTruthy();
+    expect(actionPart().queryByText(MAIN_SOURCE)).toBeNull();
+    expect(proposalPanel().getByRole("region", { name: "Action" }).textContent).not.toMatch(/\.cs:|SchemeServe\.QuestionSetsApi/);
+    expect(actionPart().getByText("No questions for you. No issues block sign-off.")).toBeTruthy();
   });
 
-  it("opens a failed row to its findings and blocks sign-off", async () => {
-    await start(routes({ [`${DEV}/questionsets/scheme/${SCHEME_ID}/saved`]: () => json(200, withoutMain()) }));
-    await openScheme();
-    await proposalPanel().findByRole("heading", { name: `Proposal 1: Open ${SCHEME_NAME}` });
+  it("shows a failed check once, with its findings in plain words, and blocks sign-off", async () => {
+    await opened(routes({ [`${DEV}/questionsets/scheme/${SCHEME_ID}/saved`]: () => json(200, withoutMain()) }));
+    // The questions that name Main now name a missing risk group, so risk-group-exists gives a note too.
+    expect(badge()).toBe("Code11 checks: 9 passed, 1 problem, 1 note.");
     const row = within(checkRow(MAIN_TITLE));
-    expect(row.getByText("Failed")).toBeTruthy();
-    const toggle = row.getByRole("button", { name: "Show 1 finding" });
-    expect(toggle.getAttribute("aria-expanded")).toBe("false");
-    const message = row.getByText('No risk group has the name "Main".');
-    expect(message.closest("[hidden]")).not.toBeNull();
-    fireEvent.click(toggle);
-    expect(toggle.getAttribute("aria-expanded")).toBe("true");
-    expect(message.closest("[hidden]")).toBeNull();
-    expect(row.getByText("riskGroups").className).toMatch(/\bmono\b/);
-    expect(actionPart().getByText("Blocks sign-off")).toBeTruthy();
-    expect(actionPart().getByText(`Check failed: ${MAIN_TITLE}`)).toBeTruthy();
+    expect(row.getByText("Problem")).toBeTruthy();
+    expect(row.getByText('No risk group has the name "Main". The next save of the scheme fails.')).toBeTruthy();
+    expect(actionPart().getAllByText(MAIN_TITLE)).toHaveLength(1);
+    expect(actionPart().getAllByText("Blocks sign-off")).toHaveLength(1);
+    expect(actionPart().queryByText(/No issues block sign-off/)).toBeNull();
   });
 
-  it("shows the reason of a check that was not evaluated", async () => {
+  it("shows the reason of a check that did not run, in plain words", async () => {
     const empty = { ...validSet(), riskGroups: [] };
-    await start(routes({ [`${DEV}/questionsets/scheme/${SCHEME_ID}/saved`]: () => json(200, empty) }));
-    await openScheme();
-    await proposalPanel().findByRole("heading", { name: `Proposal 1: Open ${SCHEME_NAME}` });
+    await opened(routes({ [`${DEV}/questionsets/scheme/${SCHEME_ID}/saved`]: () => json(200, empty) }));
+    expect(badge()).toBe("Code11 checks: 9 passed, 2 not run.");
     const row = within(checkRow(MAIN_TITLE));
-    expect(row.getByText("Not evaluated")).toBeTruthy();
-    expect(row.getByText("The risk groups were not read.")).toBeTruthy();
-    expect(actionPart().getByText(`Check not evaluated: ${MAIN_TITLE}`)).toBeTruthy();
+    expect(row.getByText("Not run")).toBeTruthy();
+    expect(row.getByText("Assist received no risk groups for this scheme. SchemeServe sends them only to a user of the account that owns the scheme.")).toBeTruthy();
+    expect(actionPart().getAllByText(MAIN_TITLE)).toHaveLength(1);
     expect(actionPart().queryByText("Blocks sign-off")).toBeNull();
+  });
+
+  it("on Published, does not list or count the two saved-only checks, and says why", async () => {
+    await opened(routes(), "Published");
+    expect(badge()).toBe("Code9 checks: 9 passed.");
+    expect(actionPart().getByText("Two checks apply to the saved version only.")).toBeTruthy();
+    expect(actionPart().queryByText("No new form name has a space or another blank character")).toBeNull();
+    expect(actionPart().queryByText("No new form name is one that SchemeServe keeps for its own use")).toBeNull();
   });
 
   it("runs no check when the question set does not parse", async () => {
@@ -534,6 +548,6 @@ describe("open a scheme, checks", () => {
     await start(routes({ [`${DEV}/questionsets/scheme/${SCHEME_ID}/saved`]: () => json(200, broken) }));
     await openScheme();
     await proposalPanel().findByRole("heading", { name: `Proposal 1: Open ${SCHEME_NAME}` });
-    expect(actionPart().queryByRole("list", { name: "Checks" })).toBeNull();
+    expect(actionPart().queryByText(/checks that passed/)).toBeNull();
   });
 });

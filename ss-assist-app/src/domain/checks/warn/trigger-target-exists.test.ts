@@ -64,7 +64,8 @@ describe("trigger-target-exists", () => {
         {
           target: "questionPages[0].questionTriggers[0].targetQuestion",
           message:
-            'Question trigger 1 of page 1 targets "NoSuchQuestion". No question or column has that name, so Core removes the trigger at the next read, without an error.',
+            'Question trigger 1 on the page "Shop details" (Page1) points to "NoSuchQuestion", but no question or column has that form name.' +
+            ' SchemeServe removes the trigger when it next loads the scheme, and shows no error.',
         },
       ],
     });
@@ -88,7 +89,7 @@ describe("trigger-target-exists", () => {
         {
           target: "pageTriggers[0].pageName",
           message:
-            'Page trigger 1 targets the page "Endorsements". No page has that id, so Core removes the trigger at the next read, without an error.',
+            'Page trigger 1 points to the page id "Endorsements", but no page has that id. SchemeServe removes the trigger when it next loads the scheme, and shows no error.',
         },
       ],
     });

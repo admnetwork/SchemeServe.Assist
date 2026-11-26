@@ -9,7 +9,11 @@ function input(set: QuestionSet): CheckInput {
   return { set, nameIndex: buildNameIndex(set), version: "saved", savedNames: new Set<string>(), riskGroupsRead: true };
 }
 
-const QUESTION_MESSAGE = "The question at page 1, question 1 has a control type that is not in Core's list.";
+const SAVE_FAILS = "The next save of the scheme fails.";
+
+function questionMessage(type: string): string {
+  return `The question Name has the type "${type}", which SchemeServe does not know. ${SAVE_FAILS}`;
+}
 
 describe("control-type-known", () => {
   it("cites Core's control type converter and the column annotation", () => {
@@ -27,20 +31,20 @@ describe("control-type-known", () => {
 
   it("fails for a question with a type that is not in All, and names the question", () => {
     const set = setWithPages([question("Name", "NoSuchType")]);
-    expect(controlTypeKnown.run(input(set))).toEqual({ state: "failed", findings: [{ target: "Name", message: QUESTION_MESSAGE }] });
+    expect(controlTypeKnown.run(input(set))).toEqual({ state: "failed", findings: [{ target: "Name", message: questionMessage("NoSuchType") }] });
   });
 
   it("fails for a column with a type that is not in All, and names the <question>_<column> name", () => {
     const set = setWithPages([question("Grid", "TableControl", [column("Row", "Text"), column("Cost", "NoSuchType")])]);
     expect(controlTypeKnown.run(input(set))).toEqual({
       state: "failed",
-      findings: [{ target: "Grid_Cost", message: "The column at page 1, question 1, column 2 has a control type that is not in Core's list." }],
+      findings: [{ target: "Grid_Cost", message: `The column Grid_Cost has the type "NoSuchType", which SchemeServe does not know. ${SAVE_FAILS}` }],
     });
   });
 
   it("fails for an empty type, because Core's converter finds no match for it", () => {
     const set = setWithPages([question("Name", "")]);
-    expect(controlTypeKnown.run(input(set))).toEqual({ state: "failed", findings: [{ target: "Name", message: QUESTION_MESSAGE }] });
+    expect(controlTypeKnown.run(input(set))).toEqual({ state: "failed", findings: [{ target: "Name", message: questionMessage("") }] });
   });
 
   it("fails for TableLoad, because it is not in All", () => {
@@ -66,10 +70,18 @@ describe("control-type-known", () => {
     expect(controlTypeKnown.run(input(set)).findings.map((finding) => finding.target)).toEqual(["questionPages[0].questions[0].controlType"]);
   });
 
+  it("names a question or a column with no form name by its place, and its page by title and page id", () => {
+    const set = setWithPages([question("Grid", "TableControl", [column(null, "NoSuchType")])], [question(" ", "NoSuchType")]);
+    expect(controlTypeKnown.run(input(set)).findings.map((finding) => finding.message)).toEqual([
+      `Column 1 of the question Grid has the type "NoSuchType", which SchemeServe does not know. ${SAVE_FAILS}`,
+      `Question 1 on the page "Shop details" (Page2) has the type "NoSuchType", which SchemeServe does not know. ${SAVE_FAILS}`,
+    ]);
+  });
+
   it("checks a question with a null column list, and does not throw", () => {
     const set = setWithPages([question("Name", "NoSuchType")]);
     set.questionPages[0].questions[0].columns = null as unknown as TableColumn[];
     const outcome = controlTypeKnown.run({ ...input(validSet()), set });
-    expect(outcome).toEqual({ state: "failed", findings: [{ target: "Name", message: QUESTION_MESSAGE }] });
+    expect(outcome).toEqual({ state: "failed", findings: [{ target: "Name", message: questionMessage("NoSuchType") }] });
   });
 });

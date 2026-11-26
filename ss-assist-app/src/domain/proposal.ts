@@ -58,6 +58,8 @@ export type Issue = {
   title: string;
   reason: string;
   blocking: boolean;
+  // A detail for a developer, such as a place in the JSON. The UI shows it only in Debug.
+  debug?: string;
 };
 
 export type Method =
@@ -127,6 +129,8 @@ export type Proposal = {
     issues: Issue[];
     // The results of the checks that ran in Act. Absent when no check ran.
     checks?: CheckResult[];
+    // Plain notes about the check list, such as the checks that the version leaves out. Absent when there are none.
+    checkNotes?: string[];
   };
   change: { steps: Step[] };
   result: { steps: StepResult[]; readBack: ReadBackRow[]; sideEffects: string[] } | null;

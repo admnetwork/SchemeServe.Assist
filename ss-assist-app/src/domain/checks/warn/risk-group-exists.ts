@@ -1,6 +1,6 @@
 import { hasText, isBlank } from "../../question-set/blank";
 import type { QuestionSet } from "../../question-set/types";
-import { capitalize } from "../name-collisions";
+import { RISK_GROUPS_HIDDEN } from "../plain-words";
 import { failed, notEvaluated, passed, type Check, type Finding } from "../types";
 
 // At publish, Core looks up the risk group of each page question by name. A group matches when its Name or its
@@ -39,21 +39,22 @@ export const riskGroupExists: Check = {
   id: "risk-group-exists",
   level: "warn",
   source: "SchemeServe.QuestionSetsApi/DAL/QuestionSetsData.cs:557-576",
-  title: "Each risk group that a page question names exists",
+  title: "Each risk group that a question names exists",
   run: ({ set, riskGroupsRead }) => {
-    if (!riskGroupsRead) return notEvaluated("The risk groups were not read.");
+    if (!riskGroupsRead) return notEvaluated(RISK_GROUPS_HIDDEN);
     const names = groupNames(set);
     const findings: Finding[] = [];
-    set.questionPages.forEach((page, pageIndex) => {
-      (page.questions ?? []).forEach((question, questionIndex) => {
-        if (!hasText(question.formName) || !isMissing(question.riskGroup, names)) return;
-        const owner = `the question at page ${pageIndex + 1}, question ${questionIndex + 1}`;
+    for (const page of set.questionPages) {
+      for (const question of page.questions ?? []) {
+        if (!hasText(question.formName) || !isMissing(question.riskGroup, names)) continue;
         findings.push({
           target: question.formName,
-          message: `${capitalize(owner)} names the risk group "${question.riskGroup}". No risk group has that name or report name, so at the next publish Core files the question under risk group 0, without an error.`,
+          message:
+            `The question ${question.formName} names the risk group "${question.riskGroup}", but the scheme has no risk group with that name or report name. ` +
+            "When the scheme is published, the question has no risk group.",
         });
-      });
-    });
+      }
+    }
     return findings.length === 0 ? passed() : failed(findings);
   },
 };

@@ -32,7 +32,7 @@ describe("main-risk-group", () => {
     set.riskGroups = set.riskGroups.map((group) => ({ ...group, name: group.name === "Main" ? "main" : group.name }));
     expect(mainRiskGroup.run(input(set))).toEqual({
       state: "failed",
-      findings: [{ target: "riskGroups", message: 'No risk group has the name "Main".' }],
+      findings: [{ target: "riskGroups", message: 'No risk group has the name "Main". The next save of the scheme fails.' }],
     });
   });
 
@@ -41,7 +41,7 @@ describe("main-risk-group", () => {
     expect(mainRiskGroup.run(input(set, false))).toEqual({
       state: "not evaluated",
       findings: [],
-      reason: "The risk groups were not read.",
+      reason: "Assist received no risk groups for this scheme. SchemeServe sends them only to a user of the account that owns the scheme.",
     });
   });
 });

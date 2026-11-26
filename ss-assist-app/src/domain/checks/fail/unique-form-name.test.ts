@@ -34,7 +34,7 @@ describe("unique-form-name", () => {
     const set = setWithPages([question("Alpha"), question("Beta")], [question("Alpha")]);
     expect(uniqueFormName.run(input(set))).toEqual({
       state: "failed",
-      findings: [{ target: "Alpha", message: "The question at page 2, question 1 has the same name as the question at page 1, question 1." }],
+      findings: [{ target: "Alpha", message: `The question Alpha on the page "Shop details" (Page2) has the same form name as the question Alpha on the page "Shop details" (Page1). The next save of the scheme fails.` }],
     });
   });
 
@@ -42,7 +42,7 @@ describe("unique-form-name", () => {
     const set = setWithPages([question("Grid", "TableControl", [column("Row")])], [question("Grid_Row")]);
     expect(uniqueFormName.run(input(set))).toEqual({
       state: "failed",
-      findings: [{ target: "Grid_Row", message: "The question at page 2, question 1 has the same name as the column at page 1, question 1, column 1." }],
+      findings: [{ target: "Grid_Row", message: `The question Grid_Row on the page "Shop details" (Page2) has the same form name as the column Grid_Row on the page "Shop details" (Page1). The next save of the scheme fails.` }],
     });
   });
 
@@ -50,7 +50,7 @@ describe("unique-form-name", () => {
     const set = setWithPages([question("Grid", "MultiPage", [column("Row"), column("Row")])]);
     expect(uniqueFormName.run(input(set))).toEqual({
       state: "failed",
-      findings: [{ target: "Grid_Row", message: "The column at page 1, question 1, column 2 has the same name as the column at page 1, question 1, column 1." }],
+      findings: [{ target: "Grid_Row", message: `The column Grid_Row on the page "Shop details" (Page1) has the same form name as the column Grid_Row on the page "Shop details" (Page1). The next save of the scheme fails.` }],
     });
   });
 
@@ -61,7 +61,8 @@ describe("unique-form-name", () => {
       findings: [
         {
           target: "Contact_Email",
-          message: 'The question at page 1, question 2 has the same name as the name that Core generates for "Contact" at page 1, question 1.',
+          message: 'The question Contact_Email on the page "Shop details" (Page1) has the same form name as ' +
+            'the name Contact_Email that SchemeServe adds for the question with parts Contact on the page "Shop details" (Page1). The next save of the scheme fails.',
         },
       ],
     });
@@ -71,7 +72,7 @@ describe("unique-form-name", () => {
     const set = setWithPages([question("OldTable", "Table", [column("Office")]), question("OldTable_Office")]);
     expect(uniqueFormName.run(input(set))).toEqual({
       state: "failed",
-      findings: [{ target: "OldTable_Office", message: "The question at page 1, question 2 has the same name as the column at page 1, question 1, column 1." }],
+      findings: [{ target: "OldTable_Office", message: `The question OldTable_Office on the page "Shop details" (Page1) has the same form name as the column OldTable_Office on the page "Shop details" (Page1). The next save of the scheme fails.` }],
     });
   });
 
@@ -93,7 +94,9 @@ describe("unique-form-name", () => {
         {
           target: "IPT",
           message:
-            'The question "IPT" that Core adds on the page "PageCalculation", because the set has no page with that id, has the same name as the question at page 2, question 1.',
+            'The question IPT on the calculation page (PageCalculation) has the same form name as ' +
+            'the question IPT on the page "Shop details" (Page2). SchemeServe adds this page because the scheme has no page PageCalculation. ' +
+            'The next save of the scheme fails.',
         },
       ],
     });

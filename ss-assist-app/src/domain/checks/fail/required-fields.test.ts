@@ -29,7 +29,8 @@ const NO_TYPE = null as unknown as string;
 const NO_LIST = null as unknown as never[];
 
 const STOCK = "questionPages[0].questions[2]";
-const STOCK_OWNER = "the question at page 1, question 3";
+const STOCK_OWNER = "the question StockItems";
+const SAVE_FAILS = "The next save of the scheme fails.";
 
 describe("required-fields", () => {
   it("cites each Core annotation that it checks", () => {
@@ -59,62 +60,62 @@ describe("required-fields", () => {
   });
 
   it("fails when the set has no pages", () => {
-    expect(runOn((set) => (set.questionPages = []))).toEqual(failedWith("questionPages", "The set has no pages."));
+    expect(runOn((set) => (set.questionPages = []))).toEqual(failedWith("questionPages", `The scheme has no pages. ${SAVE_FAILS}`));
   });
 
   it("fails for a page with no page id", () => {
     expect(runOn((set) => (set.questionPages[0].questionPageId = null))).toEqual(
-      failedWith("questionPages[0].questionPageId", "Page 1 has no page id."),
+      failedWith("questionPages[0].questionPageId", `The page "Shop details" has no page id. ${SAVE_FAILS}`),
     );
   });
 
   it("fails for an empty or a blank page id, because [Required] refuses an empty string", () => {
     for (const blank of ["", "  "]) {
       expect(runOn((set) => (set.questionPages[1].questionPageId = blank))).toEqual(
-        failedWith("questionPages[1].questionPageId", "Page 2 has no page id."),
+        failedWith("questionPages[1].questionPageId", `The page "Cover Details" has no page id. ${SAVE_FAILS}`),
       );
     }
   });
 
   it("fails for a page with no question list", () => {
     expect(runOn((set) => (set.questionPages[2].questions = NO_QUESTIONS))).toEqual(
-      failedWith("questionPages[2].questions", "Page 3 has no question list."),
+      failedWith("questionPages[2].questions", `The page "Endorsements" (PageUnderwriting, a page that SchemeServe generates) has no list of questions. ${SAVE_FAILS}`),
     );
   });
 
   it("fails for a question with no form name", () => {
     expect(runOn((set) => (set.questionPages[0].questions[1].formName = null))).toEqual(
-      failedWith("questionPages[0].questions[1].formName", "The question at page 1, question 2 has no form name."),
+      failedWith("questionPages[0].questions[1].formName", `Question 2 on the page "Shop details" (Page1) has no form name. ${SAVE_FAILS}`),
     );
   });
 
   it("fails for a question with no control type", () => {
     expect(runOn((set) => (set.questionPages[0].questions[1].controlType = NO_TYPE))).toEqual(
-      failedWith("questionPages[0].questions[1].controlType", "The question at page 1, question 2 has no control type."),
+      failedWith("questionPages[0].questions[1].controlType", `The question ShopType has no type. ${SAVE_FAILS}`),
     );
   });
 
   it("fails for a column with no form name", () => {
     expect(runOn((set) => (set.questionPages[0].questions[2].columns[1].formName = ""))).toEqual(
-      failedWith(`${STOCK}.columns[1].formName`, "The column at page 1, question 3, column 2 has no form name."),
+      failedWith(`${STOCK}.columns[1].formName`, `Column 2 of the question StockItems has no form name. ${SAVE_FAILS}`),
     );
   });
 
   it("fails for a column with no control type", () => {
     expect(runOn((set) => (set.questionPages[0].questions[2].columns[0].controlType = null))).toEqual(
-      failedWith(`${STOCK}.columns[0].controlType`, "The column at page 1, question 3, column 1 has no control type."),
+      failedWith(`${STOCK}.columns[0].controlType`, `The column StockItems_Description has no type. ${SAVE_FAILS}`),
     );
   });
 
   it("fails for a discount with no risk group", () => {
     expect(runOn((set) => (set.questionPages[0].questions[2].modifiers[0].riskGroup = null))).toEqual(
-      failedWith(`${STOCK}.modifiers[0].riskGroup`, `Discount 1 of ${STOCK_OWNER} has no risk group.`),
+      failedWith(`${STOCK}.modifiers[0].riskGroup`, `Discount 1 of ${STOCK_OWNER} has no risk group. ${SAVE_FAILS}`),
     );
   });
 
   it("fails for a charge with no risk group", () => {
     expect(runOn((set) => (set.questionPages[0].questions[2].charges[0].riskGroup = " "))).toEqual(
-      failedWith(`${STOCK}.charges[0].riskGroup`, `Charge 1 of ${STOCK_OWNER} has no risk group.`),
+      failedWith(`${STOCK}.charges[0].riskGroup`, `Charge 1 of ${STOCK_OWNER} has no risk group. ${SAVE_FAILS}`),
     );
   });
 
@@ -130,7 +131,7 @@ describe("required-fields", () => {
 
   it("fails for a question trigger with no rule list", () => {
     expect(runOn((set) => (set.questionPages[0].questionTriggers[0].rules = NO_RULES))).toEqual(
-      failedWith("questionPages[0].questionTriggers[0].rules", "Question trigger 1 of page 1 has no rule list."),
+      failedWith("questionPages[0].questionTriggers[0].rules", `Question trigger 1 on the page "Shop details" (Page1) has no list of rules. ${SAVE_FAILS}`),
     );
   });
 
@@ -140,21 +141,21 @@ describe("required-fields", () => {
 
   it("fails for a question trigger with no target question", () => {
     expect(runOn((set) => (set.questionPages[0].questionTriggers[0].targetQuestion = null))).toEqual(
-      failedWith("questionPages[0].questionTriggers[0].targetQuestion", "Question trigger 1 of page 1 has no target question."),
+      failedWith("questionPages[0].questionTriggers[0].targetQuestion", `Question trigger 1 on the page "Shop details" (Page1) has no target question. ${SAVE_FAILS}`),
     );
   });
 
   it("fails for a page trigger with no rule list", () => {
-    expect(runOn((set) => (set.pageTriggers[0].rules = NO_RULES))).toEqual(failedWith("pageTriggers[0].rules", "Page trigger 1 has no rule list."));
+    expect(runOn((set) => (set.pageTriggers[0].rules = NO_RULES))).toEqual(failedWith("pageTriggers[0].rules", `Page trigger 1 has no list of rules. ${SAVE_FAILS}`));
   });
 
   it("fails for a page trigger with no page name", () => {
-    expect(runOn((set) => (set.pageTriggers[0].pageName = ""))).toEqual(failedWith("pageTriggers[0].pageName", "Page trigger 1 has no page name."));
+    expect(runOn((set) => (set.pageTriggers[0].pageName = ""))).toEqual(failedWith("pageTriggers[0].pageName", `Page trigger 1 has no target page. ${SAVE_FAILS}`));
   });
 
   it("fails for a validator rule with no test question name", () => {
     expect(runOn((set) => (set.questionPages[0].validators[0].rules[0].testQuestionName = null))).toEqual(
-      failedWith("questionPages[0].validators[0].rules[0].testQuestionName", "Rule 1 of validator 1 of page 1 has no test question name."),
+      failedWith("questionPages[0].validators[0].rules[0].testQuestionName", `Rule 1 of validator 1 on the page "Shop details" (Page1) has no test question. ${SAVE_FAILS}`),
     );
   });
 
@@ -162,20 +163,20 @@ describe("required-fields", () => {
     expect(runOn((set) => (set.questionPages[0].questionTriggers[0].rules[0].testQuestionName = ""))).toEqual(
       failedWith(
         "questionPages[0].questionTriggers[0].rules[0].testQuestionName",
-        "Rule 1 of question trigger 1 of page 1 has no test question name.",
+        `Rule 1 of question trigger 1 on the page "Shop details" (Page1) has no test question. ${SAVE_FAILS}`,
       ),
     );
   });
 
   it("fails for a page trigger rule with no test question name", () => {
     expect(runOn((set) => (set.pageTriggers[0].rules[0].testQuestionName = null))).toEqual(
-      failedWith("pageTriggers[0].rules[0].testQuestionName", "Rule 1 of page trigger 1 has no test question name."),
+      failedWith("pageTriggers[0].rules[0].testQuestionName", `Rule 1 of page trigger 1 has no test question. ${SAVE_FAILS}`),
     );
   });
 
   it("fails for a rule with a null test value", () => {
     expect(runOn((set) => (set.pageTriggers[0].rules[0].testValue = null))).toEqual(
-      failedWith("pageTriggers[0].rules[0].testValue", "Rule 1 of page trigger 1 has no test value."),
+      failedWith("pageTriggers[0].rules[0].testValue", `Rule 1 of page trigger 1 has no test value. ${SAVE_FAILS}`),
     );
   });
 
@@ -184,13 +185,13 @@ describe("required-fields", () => {
   });
 
   it("fails for a risk group with no name", () => {
-    expect(runOn((set) => (set.riskGroups[0].name = null))).toEqual(failedWith("riskGroups[0].name", "Risk group 1 has no name."));
+    expect(runOn((set) => (set.riskGroups[0].name = null))).toEqual(failedWith("riskGroups[0].name", `Risk group 1 has no name. ${SAVE_FAILS}`));
   });
 
   it("fails for a risk group colour that is not an RGB hex value", () => {
     for (const colour of ["336699", "#33669", "#33669G", "#3366990", "red"]) {
       expect(runOn((set) => (set.riskGroups[1].colour = colour))).toEqual(
-        failedWith("riskGroups[1].colour", "Risk group 2 has a colour that is not an RGB hex value, such as #336699."),
+        failedWith("riskGroups[1].colour", `The risk group "Contents" has a colour that is not a hex colour code, such as #336699. ${SAVE_FAILS}`),
       );
     }
   });
@@ -203,31 +204,31 @@ describe("required-fields", () => {
 
   it("fails for a modifier with no text", () => {
     expect(runOn((set) => (set.riskGroups[1].modifiers[0].text = null))).toEqual(
-      failedWith("riskGroups[1].modifiers[0].text", "Modifier 1 of risk group 2 has no text."),
+      failedWith("riskGroups[1].modifiers[0].text", `Modifier 1 of the risk group "Contents" has no text. ${SAVE_FAILS}`),
     );
   });
 
   it("fails for a modifier with no form name", () => {
     expect(runOn((set) => (set.riskGroups[0].modifiers[0].formName = ""))).toEqual(
-      failedWith("riskGroups[0].modifiers[0].formName", "Modifier 1 of risk group 1 has no form name."),
+      failedWith("riskGroups[0].modifiers[0].formName", `Modifier 1 of the risk group "Main" has no form name. ${SAVE_FAILS}`),
     );
   });
 
   it("fails for an insurer value with a negative insurer id", () => {
     expect(runOn((set) => (set.riskGroups[0].modifiers[0].insurerValues = [{ insurerId: -1, value: 1 }]))).toEqual(
-      failedWith("riskGroups[0].modifiers[0].insurerValues[0].insurerId", "Insurer value 1 of modifier 1 of risk group 1 has a negative insurer id."),
+      failedWith("riskGroups[0].modifiers[0].insurerValues[0].insurerId", `Insurer value 1 of modifier 1 of the risk group "Main" has a negative insurer id. ${SAVE_FAILS}`),
     );
   });
 
   it("fails for an insurer value with a negative value", () => {
     expect(runOn((set) => (set.riskGroups[0].modifiers[0].insurerValues = [{ insurerId: 0, value: 0 }, { insurerId: 2, value: -0.5 }]))).toEqual(
-      failedWith("riskGroups[0].modifiers[0].insurerValues[1].value", "Insurer value 2 of modifier 1 of risk group 1 has a negative value."),
+      failedWith("riskGroups[0].modifiers[0].insurerValues[1].value", `Insurer value 2 of modifier 1 of the risk group "Main" has a negative value. ${SAVE_FAILS}`),
     );
   });
 
   it("fails for a form name of .NET white space only, such as U+0085, as String.IsNullOrWhiteSpace does", () => {
     expect(runOn((set) => (set.questionPages[0].questions[1].formName = "\u0085"))).toEqual(
-      failedWith("questionPages[0].questions[1].formName", "The question at page 1, question 2 has no form name."),
+      failedWith("questionPages[0].questions[1].formName", `Question 2 on the page "Shop details" (Page1) has no form name. ${SAVE_FAILS}`),
     );
   });
 
@@ -261,7 +262,7 @@ describe("required-fields", () => {
         set.questionPages[0].questions[2].columns = NO_LIST;
         set.questionPages[0].questions[2].formName = null;
       }),
-    ).toEqual(failedWith(`${STOCK}.formName`, "The question at page 1, question 3 has no form name."));
+    ).toEqual(failedWith(`${STOCK}.formName`, `Question 3 on the page "Shop details" (Page1) has no form name. ${SAVE_FAILS}`));
   });
 
   it("gives the findings in the order of the set", () => {

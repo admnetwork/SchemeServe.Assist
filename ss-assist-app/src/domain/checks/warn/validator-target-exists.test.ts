@@ -23,7 +23,10 @@ function setWithTests(...names: (string | null)[]): QuestionSet {
 }
 
 function message(rule: number, name: string): string {
-  return `Rule ${rule} of validator 1 of page 1 tests "${name}". Page 1 has no question or column with that name, so Core removes the validator at the next read, without an error.`;
+  return (
+    `Rule ${rule} of validator 1 on the page "Shop details" (Page1) tests "${name}", but that page has no question or column with that form name. ` +
+    "SchemeServe removes the validator when it next loads the scheme, and shows no error."
+  );
 }
 
 describe("validator-target-exists", () => {
