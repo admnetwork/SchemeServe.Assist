@@ -1,0 +1,134 @@
+import { parseControlType } from "../question-set/control-types";
+import { buildNameIndex } from "../question-set/names";
+import type { Question, QuestionSet } from "../question-set/types";
+import { checkOneChange, type AddOption, type AddQuestion, type ChangeProblem, type NewQuestion, type OneChange, type RemoveQuestion, type UpdateOption, type UpdateQuestion } from "./one-change";
+
+// Apply one change to a copy of a question set. Spec: docs/specs/doing/slice-2-scheme-edit.md, "domain/change".
+// Source: ../SchemeServe.Core at 247c7db46. QSA is SchemeServe.QuestionSetsApi.
+// SER is QSA/BLL/QuestionSetSerializerService.cs.
+
+// A problem of the change, or "apply-failed" when the apply stops on an error. "apply-failed" holds no text.
+export type ApplyProblem = ChangeProblem | { kind: "apply-failed" };
+
+export type ApplyResult = { ok: true; set: QuestionSet } | { ok: false; problems: ApplyProblem[] };
+
+// The question with the form name, as checkOneChange finds it: the first match, page by page.
+function findQuestion(set: QuestionSet, formName: string): { question: Question; questions: Question[] } {
+  for (const page of set.questionPages) {
+    const question = page.questions.find((item) => item.formName === formName);
+    if (question) return { question, questions: page.questions };
+  }
+  // checkOneChange returns a problem for a question that is not found, so the apply does not get here.
+  throw new Error("The question is not in the set.");
+}
+
+// Core's control type name for the value. checkOneChange refuses an unknown type, so the fallback does not occur.
+function controlTypeName(value: string): string {
+  return parseControlType(value) ?? value;
+}
+
+// A new question with Core's defaults. The change gives formName, controlType, text, required, and options.
+// QSA/Models/QuestionSets/Question.cs is Q.
+function newQuestion(fields: NewQuestion): Question {
+  return {
+    // Q:73.
+    cancellationCalculation: "ProRata",
+    controlType: controlTypeName(fields.controlType),
+    formName: fields.formName,
+    // Q:110-111 has no initial value, so the enum value is 0, which is All. QSA/Models/SchemeServeObjects/IQuestionControl.cs:12.
+    group: "All",
+    required: fields.required,
+    // Q:175 has no initial value, so it is false.
+    resetIfHidden: false,
+    // The C# default is false (Q:183-190). Each question that Core makes for a new set sets all three to true
+    // (QSA/Models/QuestionSets/QuestionSetInput.cs:66-68, QSA/Models/QuestionSets/QuestionPage.cs:65-67).
+    // With false, the question shows on no quote.
+    showOnFirstPremiumQuote: true,
+    showOnMtaQuote: true,
+    showOnRenewalQuote: true,
+    text: fields.text,
+    // Q:67-71 starts each list empty. The save reads each list with no null check (SER:1029, :1061, :1094, :1226, :1244).
+    terms: [],
+    charges: [],
+    modifiers: [],
+    columns: [],
+    // An option needs only its key and value. The save writes them in list order (SER:1074-1086).
+    options: (fields.options ?? []).map(({ key, value }) => ({ key, value })),
+    // Each other property is optional, and its C# default is absent from Core's JSON (DefaultValueHandling.Ignore).
+  };
+}
+
+function addQuestion(set: QuestionSet, change: AddQuestion): QuestionSet {
+  const page = set.questionPages.find((item) => item.questionPageId === change.page);
+  if (page === undefined) throw new Error("The page is not in the set.");
+  const index = change.after === null ? 0 : page.questions.findIndex((item) => item.formName === change.after) + 1;
+  page.questions.splice(index, 0, newQuestion(change.question));
+  return set;
+}
+
+function updateQuestion(set: QuestionSet, change: UpdateQuestion): QuestionSet {
+  const { question } = findQuestion(set, change.formName);
+  switch (change.field) {
+    case "controlType":
+      question.controlType = controlTypeName(change.value);
+      break;
+    case "required":
+      question.required = change.value;
+      break;
+    default:
+      question[change.field] = change.value;
+  }
+  return set;
+}
+
+// The triggers and validators that name the question stay. The checks report them.
+function removeQuestion(set: QuestionSet, change: RemoveQuestion): QuestionSet {
+  const { question, questions } = findQuestion(set, change.formName);
+  questions.splice(questions.indexOf(question), 1);
+  return set;
+}
+
+// Core keeps the options in list order (SER:1074-1086, read: SER:685-688), so the new option goes last.
+function addOption(set: QuestionSet, change: AddOption): QuestionSet {
+  const { question } = findQuestion(set, change.formName);
+  question.options = [...(question.options ?? []), { key: change.option.key, value: change.option.value }];
+  return set;
+}
+
+// The first option with the key, as checkOneChange matches it.
+function updateOption(set: QuestionSet, change: UpdateOption): QuestionSet {
+  const { question } = findQuestion(set, change.formName);
+  const option = (question.options ?? []).find((item) => item.key === change.key);
+  if (option === undefined) throw new Error("The option is not in the question.");
+  option.value = change.value;
+  return set;
+}
+
+function applyTo(set: QuestionSet, change: OneChange): QuestionSet {
+  switch (change.op) {
+    case "add-question":
+      return addQuestion(set, change);
+    case "update-question":
+      return updateQuestion(set, change);
+    case "remove-question":
+      return removeQuestion(set, change);
+    case "add-option":
+      return addOption(set, change);
+    case "update-option":
+      return updateOption(set, change);
+    case "duplicate":
+      return set;
+  }
+}
+
+// Apply the change to a copy of the set. It calls checkOneChange first and returns its problems with no set.
+// It never changes the input and never throws.
+export function applyChange(set: QuestionSet, change: OneChange): ApplyResult {
+  try {
+    const problems = checkOneChange(change, set, buildNameIndex(set));
+    if (problems.length > 0) return { ok: false, problems };
+    return { ok: true, set: applyTo(structuredClone(set), change) };
+  } catch {
+    return { ok: false, problems: [{ kind: "apply-failed" }] };
+  }
+}

@@ -39,10 +39,10 @@ describe("diffSets", () => {
     ]);
   });
 
-  it("puts a removed question at its place in the before set", () => {
+  it("puts a removed question just after the question before it in the before set", () => {
     const before = setWithPages([question("Alpha"), question("Beta"), question("Gamma")]);
     const after = setWithPages([question("Alpha"), question("New"), question("Gamma")]);
-    expect(displays(diffSets(before, after))).toEqual(["added Page1 / New", "removed Page1 / Beta"]);
+    expect(displays(diffSets(before, after))).toEqual(["removed Page1 / Beta", "added Page1 / New"]);
   });
 
   it("gives one position entry for a question that moves on its page", () => {
@@ -151,16 +151,16 @@ describe("diffSets", () => {
     after.questionPages = [after.questionPages[0], added];
     expect(diffSets(before, after)).toEqual([
       {
-        kind: "added",
-        path: { level: "page", page: "Page9", formName: null, optionKey: null, field: null, display: "Page9" },
-        before: undefined,
-        after: added,
-      },
-      {
         kind: "removed",
         path: { level: "page", page: "Page2", formName: null, optionKey: null, field: null, display: "Page2" },
         before: removed,
         after: undefined,
+      },
+      {
+        kind: "added",
+        path: { level: "page", page: "Page9", formName: null, optionKey: null, field: null, display: "Page9" },
+        before: undefined,
+        after: added,
       },
     ]);
   });
