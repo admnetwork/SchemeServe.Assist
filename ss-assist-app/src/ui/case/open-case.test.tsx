@@ -560,6 +560,46 @@ describe("answers with question text", () => {
     expect(callsTo(api, PUBLISHED_PATH)).toHaveLength(1);
   });
 
+  it("does not read the Published question set again after the open of the case's scheme got 403 for it", async () => {
+    const api = await start(routes({ [`${DEV}${PUBLISHED_PATH}`]: () => json(403, {}) }));
+    openCase(String(CASE_ID));
+    await caseOpen();
+    const text = `Published question set of scheme ${SCHEME_ID} not read. SchemeServe returned status 403. The answers show form names, not question text.`;
+    expect(await contextPanel().findByText(text)).toBeTruthy();
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(callsTo(api, PUBLISHED_PATH)).toHaveLength(1);
+    expect(answersTable().getByText("ShopName")).toBeTruthy();
+  });
+
+  it("says that it reads the question text while the question set loads", async () => {
+    const held = deferred<Response>();
+    await start(routes({ [`${DEV}${PUBLISHED_PATH}`]: () => held.promise }));
+    await openScheme();
+    openCase(String(CASE_ID));
+    await caseOpen();
+    expect(await contextPanel().findByText("Reading the question text.")).toBeTruthy();
+    await act(async () => {
+      held.resolve(json(200, JSON.parse(validRaw)));
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    expect(contextPanel().queryByText("Reading the question text.")).toBeNull();
+    expect(answersTable().getByText("Shop name")).toBeTruthy();
+  });
+
+  it("shows an answer value with markup as text, and adds no element", async () => {
+    const markup = "<img src=x onerror=alert(1)>";
+    const list = [{ questionId: 1, questionName: "ShopName", value: markup, questionType: "Text" }];
+    await openWithAnswers(routes({ [`${DEV}${ANSWERS_PATH}`]: () => json(200, list) }));
+    expect(answersTable().getByText(markup)).toBeTruthy();
+    expect(contextPanel().getByRole("table", { name: "Answers of the latest record" }).querySelector("img")).toBeNull();
+  });
+
+  it("names the three search fields in the placeholder", async () => {
+    await openWithAnswers();
+    const box = contextPanel().getByRole("searchbox", { name: "Search the answers" });
+    expect(box.getAttribute("placeholder")).toBe("Search 6 answers by question, form name, or value");
+  });
+
   it("drops the question set of an earlier case that arrives after a later case opened", async () => {
     const B_CASE_ID = 620002;
     const B_RECORD_ID = 790002;
