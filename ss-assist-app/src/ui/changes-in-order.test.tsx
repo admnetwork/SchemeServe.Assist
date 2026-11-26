@@ -25,6 +25,8 @@ const REQUEST = "Add a Claims page with a question about recent claims.";
 const LATER = `${REQUEST} (change 2 of 2)`;
 const SAVED_URL = `${DEV}/questionsets/scheme/${SCHEME_ID}/saved`;
 const SAVE_URL = `${DEV}/questionsets/scheme/${SCHEME_ID}/`;
+const PUBLISH_URL = `${DEV}/questionsets/scheme/${SCHEME_ID}:publish`;
+const PUBLISHED_URL = `${DEV}/questionsets/scheme/${SCHEME_ID}/published`;
 
 const ADD_PAGE: OneChange = {
   op: "add-page",
@@ -54,8 +56,11 @@ const UPDATE_REQUIRED: OneChange = { op: "update-question", formName: "ShopName"
 const TEXT = {
   next: "Assist shows the next change after you confirm this one and the save passes.",
   last: "Assist made this change from the set that the save of change 1 of 2 returned. This is the last change of your request.",
-  matches: "SchemeServe saved the set. The read-back matches the new set.",
+  // The saved set has a template id, as after a publish. The save response leaves it out: a known change.
+  matches: "SchemeServe saved the set. The read-back matches the new set. 1 difference is a known change that SchemeServe makes on a save.",
   failed: "The save of change 1 of 2 failed. Assist did not make a proposal for change 2 of 2.",
+  publishFailed: "The publish of change 1 of 2 failed. Assist did not make a proposal for change 2 of 2.",
+  publishUnknown: "Assist does not know if the publish of change 1 of 2 landed. Assist did not make a proposal for change 2 of 2.",
   unknown: "Assist does not know if the save of change 1 of 2 landed. Assist did not make a proposal for change 2 of 2.",
   notRun: "The save of change 1 of 2 did not run. Assist did not make a proposal for change 2 of 2.",
   otherOpen: "You opened the scheme again, or another scheme or version. Assist did not make a proposal for change 2 of 2.",
@@ -72,6 +77,14 @@ const TEXT = {
 } as const;
 
 type QuestionSetJson = { questionPages: { questionPageId: string; questions: Record<string, unknown>[] }[] } & Record<string, unknown>;
+
+// Core's save response: a saved read just after the file write. It reads the file, so it gives the template id 0,
+// which JSON leaves out (QSA/DAL/QuestionSetsData.cs:126-130, :221, QSA/Models/QuestionSets/QuestionSet.cs:16-17).
+function savedReply(body: unknown): QuestionSetJson {
+  const set = JSON.parse(String(body)) as QuestionSetJson;
+  delete set.questionSetId;
+  return set;
+}
 
 function validSet(): QuestionSetJson {
   return JSON.parse(validRaw) as QuestionSetJson;
@@ -96,18 +109,27 @@ function acts(...replies: OneChange[][]): FetchHandler {
 }
 
 // A small SchemeServe double. The saved set is state: a save replaces it, unless a test gives its own handler.
+// Publish writes a new template row with a new id. After it, the saved read gives the published template, because
+// its row is newer than the saved file (QSA/DAL/QuestionSetsData.cs:213-217).
 function server(extra: Record<string, FetchHandler> = {}, base = DEV, environment: "dev" | "live" = "dev") {
-  let saved: unknown = validSet();
+  let saved: Record<string, unknown> = validSet();
+  let published: Record<string, unknown> = validSet();
+  let nextId = 3002;
   const table: Record<string, FetchHandler> = {
     [SESSION_URL]: () => json(200, { environment, accessGroup: "Administrators", userId: 42 }),
     [`${base}/users/self`]: () => json(200, { firstname: "Test", surname: "Person" }),
     [`${base}/schemes/`]: () => json(200, page([scheme()])),
     [`${base}/schemes/${SCHEME_ID}`]: () => json(200, scheme()),
     [`${base}/questionsets/scheme/${SCHEME_ID}/saved`]: (_url, init) => (init.method === "GET" ? json(200, saved) : json(405, {})),
-    [`${base}/questionsets/scheme/${SCHEME_ID}/published`]: () => json(200, validSet()),
+    [`${base}/questionsets/scheme/${SCHEME_ID}/published`]: () => json(200, published),
     [`${base}/questionsets/scheme/${SCHEME_ID}/`]: (_url, init) => {
-      saved = JSON.parse(String(init.body));
+      saved = savedReply(init.body);
       return json(200, saved);
+    },
+    [`${base}/questionsets/scheme/${SCHEME_ID}:publish`]: () => {
+      published = { ...saved, questionSetId: nextId++ };
+      saved = published;
+      return json(200, published);
     },
     [`${base}/datalookups/`]: () => json(200, page([], 100)),
     [ACT_URL]: acts([ADD_PAGE, ADD_QUESTION]),
@@ -170,8 +192,13 @@ function messages() {
   return within(screen.getByRole("log", { name: "Messages" }));
 }
 
+// The saves. Publish is step 2 of each proposal, and publishes() counts it.
 function posts(api: { calls: FetchCall[] }): FetchCall[] {
-  return api.calls.filter((call) => call.init.method === "POST" && call.url.startsWith("https://"));
+  return api.calls.filter((call) => call.init.method === "POST" && call.url === SAVE_URL);
+}
+
+function publishes(api: { calls: FetchCall[] }): FetchCall[] {
+  return api.calls.filter((call) => call.init.method === "POST" && call.url === PUBLISH_URL);
 }
 
 function actCalls(api: { calls: FetchCall[] }): FetchCall[] {
@@ -232,11 +259,16 @@ describe("changes in order", () => {
 
     const before = api.calls.length;
     await confirmAndWait();
+    // The saved set changed with the publish of proposal 2. The check of the saved set still passes, because the base
+    // is the published set that Assist read back.
     expect(api.calls.slice(before).filter((call) => call.url.startsWith(DEV)).map((call) => `${call.init.method ?? "GET"} ${call.url}`)).toEqual([
       `GET ${SAVED_URL}`,
       `POST ${SAVE_URL}`,
+      `POST ${PUBLISH_URL}`,
+      `GET ${PUBLISHED_URL}`,
     ]);
     expect(stepResult(1).getByText("done")).toBeTruthy();
+    expect(stepResult(2).getByText("done")).toBeTruthy();
     const second = sentSet(posts(api)[1]);
     expect(pageOf(second, "PageClaims")?.questions.map((question) => question.formName)).toEqual(["ClaimsLastFiveYears"]);
     expect(posts(api)).toHaveLength(2);
@@ -280,7 +312,7 @@ describe("changes in order", () => {
     const api = await start(
       server({
         [SAVE_URL]: (_url, init) => {
-          const back = JSON.parse(String(init.body)) as QuestionSetJson;
+          const back = savedReply(init.body);
           back.questionPages = back.questionPages.filter((item) => item.questionPageId !== "PageClaims");
           return json(200, back);
         },
@@ -406,6 +438,9 @@ describe("changes in order", () => {
           body = String(init.body);
           return held.promise;
         },
+        // The publish of the saved set passes, so only the open changes what Assist does next.
+        [PUBLISH_URL]: () => json(200, { ...savedReply(body), questionSetId: 3002 }),
+        [PUBLISHED_URL]: () => json(200, { ...savedReply(body), questionSetId: 3002 }),
       }),
     );
     request();
@@ -414,7 +449,7 @@ describe("changes in order", () => {
     await waitFor(() => expect(posts(api)).toHaveLength(1));
     fireEvent.click(within(screen.getByRole("group", { name: "Open scheme" })).getByRole("button", { name: "Published" }));
     await proposalPanel().findByRole("heading", { name: `Proposal 3: Open ${SCHEME_NAME}` });
-    await act(async () => held.resolve(json(200, JSON.parse(body))));
+    await act(async () => held.resolve(json(200, savedReply(body))));
     expect(await messages().findByText(TEXT.otherOpen)).toBeTruthy();
     expect(messages().getByText(TEXT.saved)).toBeTruthy();
     expect(messages().queryByText(TEXT.otherSave)).toBeNull();
@@ -445,6 +480,73 @@ describe("changes in order", () => {
     expect(posts(api)).toHaveLength(1);
     expect(messages().getAllByText("Proposal 3 is ready.")).toHaveLength(1);
     expect(messages().queryByText("Proposal 4 is ready.")).toBeNull();
+  });
+
+  // Task 10: the next proposal waits for step 2 to end, whatever its result, so that two writes never overlap.
+  it("shows the next change only after the publish of step 2 ends", async () => {
+    const held = deferred<Response>();
+    let published: unknown;
+    const api = await start(
+      server({
+        [PUBLISH_URL]: () => held.promise,
+        [PUBLISHED_URL]: () => json(200, published),
+      }),
+    );
+    request();
+    await proposal(2);
+    fireEvent.click(confirmButton());
+    await waitFor(() => expect(publishes(api)).toHaveLength(1));
+    await act(async () => {});
+
+    // The save passed, but the publish has no answer yet. No later proposal shows, and nothing says that it is ready.
+    expect(posts(api)).toHaveLength(1);
+    expect(screen.queryByRole("heading", { name: /change 2 of 2/ })).toBeNull();
+    expect(messages().queryByText("Proposal 3 is ready.")).toBeNull();
+    expect(messages().queryByText(TEXT.saved)).toBeNull();
+
+    published = { ...sentSet(posts(api)[0]), questionSetId: 3002 };
+    await act(async () => held.resolve(json(200, published)));
+    await proposal(3, LATER);
+    expect(messages().getByText("Proposal 3 is ready.")).toBeTruthy();
+    expect(publishes(api)).toHaveLength(1);
+    fireEvent.click(screen.getByRole("button", { name: "Proposal 2: 1 change" }));
+    await proposal(2);
+    expect(stepResult(2).getByText("done")).toBeTruthy();
+  });
+
+  // Review finding O4: after an included publish that is not "done", the next save would stop at the check of the saved
+  // set, so the later changes do not run.
+  it.each<[string, Record<string, FetchHandler>, string, string]>([
+    ["an unknown outcome", { [PUBLISH_URL]: () => json(500, {}) }, "outcome unknown", TEXT.publishUnknown],
+    [
+      "a read-back that does not match",
+      { [PUBLISHED_URL]: () => json(200, { ...validSet(), questionSetId: 3002 }) },
+      "failed",
+      TEXT.publishFailed,
+    ],
+  ])("says that the save passed, then drops the later change, after a publish with %s", async (_name, extra, state, reason) => {
+    const api = await start(server(extra));
+    request();
+    await proposal(2);
+    await confirmAndWait();
+    expect(stepResult(2).getByText(state)).toBeTruthy();
+    expect(await messages().findByText(reason)).toBeTruthy();
+    expect(messages().getByText(TEXT.saved)).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: /change 2 of 2/ })).toBeNull();
+    expect(messages().queryByText("Proposal 3 is ready.")).toBeNull();
+    expect(publishes(api)).toHaveLength(1);
+    expect(posts(api)).toHaveLength(1);
+  });
+
+  it("shows the next change when the person left out step 2", async () => {
+    const api = await start();
+    request();
+    await proposal(2);
+    fireEvent.click(part("Change").getByRole("checkbox", { name: "Include step 2" }));
+    fireEvent.click(confirmButton());
+    await proposal(3, LATER);
+    expect(messages().getByText(TEXT.saved)).toBeTruthy();
+    expect(publishes(api)).toEqual([]);
   });
 
   // Review finding 3: a change that needs no save leaves the saved set as the open base.

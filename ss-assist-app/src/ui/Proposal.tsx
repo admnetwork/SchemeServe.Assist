@@ -7,13 +7,23 @@ import { useDebug } from "./debug";
 import { EnvTag } from "./EnvTag";
 import { plainCell } from "./plain-read-back";
 import { Banner } from "./parts/Banner";
-import { ConfirmBox, type ConfirmState } from "./parts/ConfirmBox";
+import { ConfirmBox, type ConfirmState, type PublishInBox } from "./parts/ConfirmBox";
 import { IssueRow } from "./parts/IssueRow";
 import { MethodBadge } from "./parts/MethodBadge";
 import { StepDiff, Value } from "./StepDiff";
 import type { PlainEdit } from "./scheme-edit-proposal";
 import { changeCount } from "./plain-change";
-import { AssistSays, ChangeTiles, PlainChangeList, publishText, RESULT_LABEL, ResultSummary, stepOrderText } from "./SchemeEditParts";
+import {
+  AssistSays,
+  ChangeTiles,
+  PlainChangeList,
+  PUBLISH_ORDER,
+  publishText,
+  RESULT_LABEL,
+  ResultSummary,
+  saveText,
+  stepOrderText,
+} from "./SchemeEditParts";
 import type { ConfirmProgress } from "./useConfirm";
 
 // One earlier or current proposal in the "This session" strip.
@@ -34,6 +44,9 @@ type ProposalViewProps = {
   progress?: ConfirmProgress;
   // Opens the scheme of the proposal again. Part 4 offers it when the run says to load again.
   onLoadAgain?: () => void;
+  // Opens the Published version of the scheme. Part 4 offers it when a publish step is "failed" or its outcome is unknown,
+  // because the Published set may not be what the person expects. It only reads.
+  onReadPublished?: () => void;
   // A reason that blocks Confirm for now, such as another run that is going. It applies after the issue checks.
   waitReason?: string;
   // The plain words of a scheme edit. With them and Debug off, the view shows the change in plain words, as design
@@ -158,21 +171,18 @@ type PlainStepRowProps = {
   included: boolean;
   // True when the step depends on a step that is left out, so it does not run.
   notIncluded: boolean;
-  locked: boolean;
-  onInclude: (included: boolean) => void;
   plain: PlainEdit;
   debug: boolean;
   result: StepResult | undefined;
 };
 
-// One step of a scheme edit as a card, as B02 "Change row" shows it: the number, the operation, the state, where it
-// lands, and the change in plain words. After Confirm the result takes the place of the include control, as in A10.
-// Debug adds the target, the raw diff with its paths, the risk groups, and the notes with page ids.
-// The build differs from B02 in two places: the include control is a checkbox, not a switch, and "Lands on" names the
-// question set, not the scheme id and page id, so that no id shows with Debug off.
-function PlainStepRow({ step, included, notIncluded, locked, onInclude, plain, debug, result }: PlainStepRowProps) {
+// One save step of a scheme edit as a card, as B02 "Change row" shows it: the number, the operation, the state, where
+// it lands, and the change in plain words. After Confirm the result takes the place of the state, as in A10.
+// Debug adds the target, the raw diff with its paths, and the notes with page ids.
+// The build differs from B02 in one place: "Lands on" names the question set, not the scheme id and page id, so that no
+// id shows with Debug off. Publish is not a card: it is step 2 in the Confirm box, as A02 shows.
+function PlainStepRow({ step, included, notIncluded, plain, debug, result }: PlainStepRowProps) {
   const label = OPERATION_LABEL[step.operation] ?? step.operation;
-  const publish = step.operation === "question-set.publish";
   const state = result ? RESULT_LABEL[result.state] : notIncluded ? "Not included" : included ? "Included" : "Left out";
   const stateClass = result ? result.state.replace(" ", "-") : notIncluded ? "not-included" : included ? "included" : "left-out";
   const failedChecks = step.checks.filter((check) => !check.passed).length;
@@ -183,23 +193,17 @@ function PlainStepRow({ step, included, notIncluded, locked, onInclude, plain, d
         <span className="step-row__n">{step.n}</span>
         <span className="step-row__label">{label}</span>
         <span className="step-row__state">
-          {publish && !result && (
-            <label className="step-row__include">
-              <input type="checkbox" checked={included} disabled={locked} onChange={(event) => onInclude(event.target.checked)} />
-              <span className="visually-hidden">Include step {step.n}</span>
-            </label>
-          )}
           <span className={`state-label state-label--${stateClass}`}>{state}</span>
         </span>
       </div>
       <div className="step-row__lands">
         <span className="step-row__lands-label">Lands on</span>
         <EnvTag environment={step.destination.environment} />
-        <span>{publish ? "Published question set" : "Saved question set"}</span>
+        <span>Saved question set</span>
         {debug && <code className="step-row__target">{step.target}</code>}
       </div>
       {step.dependsOn && step.dependsOn.length > 0 && <p className="step-row__depends">Depends on step {step.dependsOn.join(", ")}</p>}
-      {publish ? <p className="step-row__plain">{publishText(step)}</p> : <PlainChangeList change={plain.change} />}
+      <PlainChangeList change={plain.change} />
       {step.checks.length > 0 && (
         <span className={failedChecks === 0 ? "check-pill check-pill--passed" : "check-pill check-pill--failed"}>
           {failedChecks === 0 ? "Checks passed" : `${failedChecks} ${failedChecks === 1 ? "check did" : "checks did"} not pass`}
@@ -207,16 +211,7 @@ function PlainStepRow({ step, included, notIncluded, locked, onInclude, plain, d
       )}
       {debug && (
         <div className="step-row__debug">
-          {publish ? (
-            <dl className="step-row__groups">
-              <dt>Risk groups before</dt>
-              <dd>{riskGroupText(step.before)}</dd>
-              <dt>Risk groups after</dt>
-              <dd>{riskGroupText(step.after)}</dd>
-            </dl>
-          ) : (
-            <StepDiff n={step.n} before={step.before} after={step.after} />
-          )}
+          <StepDiff n={step.n} before={step.before} after={step.after} />
           {comments.length > 0 && (
             <ul className="step-row__comments" aria-label={`Notes on step ${step.n}`}>
               {comments.map((line, index) => (
@@ -227,6 +222,30 @@ function PlainStepRow({ step, included, notIncluded, locked, onInclude, plain, d
         </div>
       )}
     </li>
+  );
+}
+
+// The Debug detail of step 2 in the Confirm box: the target, the dependency, the risk groups, and the notes.
+function PublishDebug({ step }: { step: Step }) {
+  const comments = step.comment ? step.comment.split("\n") : [];
+  return (
+    <div className="step-row__debug">
+      <code className="step-row__target">{step.target}</code>
+      {step.dependsOn && step.dependsOn.length > 0 && <p className="step-row__depends">Depends on step {step.dependsOn.join(", ")}</p>}
+      <dl className="step-row__groups">
+        <dt>Risk groups before</dt>
+        <dd>{riskGroupText(step.before)}</dd>
+        <dt>Risk groups after</dt>
+        <dd>{riskGroupText(step.after)}</dd>
+      </dl>
+      {comments.length > 0 && (
+        <ul className="step-row__comments" aria-label={`Notes on step ${step.n}`}>
+          {comments.map((line, index) => (
+            <li key={index}>{line}</li>
+          ))}
+        </ul>
+      )}
+    </div>
   );
 }
 
@@ -262,6 +281,7 @@ export function ProposalView({
   onConfirm,
   progress,
   onLoadAgain,
+  onReadPublished,
   waitReason,
   plain,
   fieldLabel,
@@ -318,6 +338,30 @@ export function ProposalView({
   // A scheme edit keeps the model reply, the change as JSON, for Debug.
   const evidence = plain && !debug ? proposal.action.evidence.filter((item) => item.kind !== "model-reply") : proposal.action.evidence;
   const stepByN = new Map(steps.map((step) => [step.n, step]));
+  // In the plain view of a scheme edit, step 2, Publish, sits in the Confirm box, as design A02 shows. Debug adds its
+  // target, risk groups, and notes there.
+  const publishStep = plain ? steps.find((step) => step.operation === "question-set.publish") : undefined;
+  const publishResult = publishStep ? result?.steps.find((item) => item.n === publishStep.n) : undefined;
+  const publishIncluded = publishStep !== undefined && isIncluded(publishStep);
+  const publishBox: PublishInBox | undefined = publishStep && {
+    text: `${publishText(publishStep)} ${PUBLISH_ORDER}`,
+    included: publishIncluded,
+    locked: progress !== undefined,
+    onInclude: (value) => include(publishStep.n, value),
+    state: publishResult
+      ? { label: RESULT_LABEL[publishResult.state], kind: publishResult.state.replace(" ", "-") }
+      : publishIncluded
+        ? { label: "Included", kind: "included" }
+        : { label: "Left out", kind: "left-out" },
+    detail: debug ? <PublishDebug step={publishStep} /> : undefined,
+  };
+  // A publish step with an unknown outcome may have published part of the set, and a failed one published a set that
+  // does not match. So part 4 offers to read the Published set for both.
+  const publishToCheck =
+    progress?.kind === "finished" &&
+    progress.run.result.steps.some(
+      (item) => (item.state === "outcome unknown" || item.state === "failed") && stepByN.get(item.n)?.operation === "question-set.publish",
+    );
   const dependsOnLeftOut = (step: Step) =>
     (step.dependsOn ?? []).some((n) => {
       const other = stepByN.get(n);
@@ -373,19 +417,19 @@ export function ProposalView({
                 <ChangeTiles pages={plain.change.pages} questions={plain.change.questions} changes={changeCount(plain.change)} />
                 <p className="proposal-part__text">{stepOrderText(steps.length)}</p>
                 <ol className="step-list" aria-label="Changes">
-                  {steps.map((step, index) => (
-                    <PlainStepRow
-                      key={index}
-                      step={step}
-                      included={isIncluded(step)}
-                      notIncluded={dependsOnLeftOut(step)}
-                      locked={progress !== undefined}
-                      onInclude={(value) => include(step.n, value)}
-                      plain={plain}
-                      debug={debug}
-                      result={result?.steps.find((item) => item.n === step.n)}
-                    />
-                  ))}
+                  {steps
+                    .filter((step) => step !== publishStep)
+                    .map((step, index) => (
+                      <PlainStepRow
+                        key={index}
+                        step={step}
+                        included={isIncluded(step)}
+                        notIncluded={dependsOnLeftOut(step)}
+                        plain={plain}
+                        debug={debug}
+                        result={result?.steps.find((item) => item.n === step.n)}
+                      />
+                    ))}
                 </ol>
               </>
             ) : (
@@ -395,7 +439,14 @@ export function ProposalView({
                 ))}
               </ol>
             )}
-            <ConfirmBox count={included} environment={proposal.environment} state={confirm} unit={plain ? "step" : "change"} />
+            <ConfirmBox
+              count={included}
+              environment={proposal.environment}
+              state={confirm}
+              unit={plain ? "step" : "change"}
+              save={plain && publishStep ? saveText(changeCount(plain.change), proposal.environment) : undefined}
+              publish={publishBox}
+            />
           </>
         )}
       </Part>
@@ -419,6 +470,11 @@ export function ProposalView({
                 Load again
               </button>
             )}
+            {publishToCheck && onReadPublished && (
+              <button type="button" className="small-button" onClick={onReadPublished}>
+                {READ_PUBLISHED}
+              </button>
+            )}
           </>
         )}
       </Part>
@@ -427,6 +483,7 @@ export function ProposalView({
 }
 
 const APPLYING = "Assist is applying the change.";
+export const READ_PUBLISHED = "Read the published set";
 
 // The plain words of a read-back result.
 const CHECK_LABEL: Readonly<Record<NonNullable<StepResult["check"]>, string>> = {

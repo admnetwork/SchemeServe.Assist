@@ -217,6 +217,8 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onProposalCount,
             void scheme.open({ ...shownScheme, version: "saved" });
           }
         : undefined;
+    // After a publish with an unknown outcome, the person can read the Published set. It is a read, and writes nothing.
+    const onReadPublished = shownScheme ? () => void scheme.open({ ...shownScheme, version: "published" }) : undefined;
     proposal = (
       <ProposalView
         proposal={shownProposal}
@@ -228,6 +230,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onProposalCount,
         onConfirm={onConfirm}
         progress={confirmer.runs.get(proposalId)}
         onLoadAgain={onLoadAgain}
+        onReadPublished={onReadPublished}
         waitReason={waitReason}
         plain={shown.plain}
         fieldLabel={fieldLabel}

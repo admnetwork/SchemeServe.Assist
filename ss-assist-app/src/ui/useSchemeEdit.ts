@@ -407,12 +407,28 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
     (id: string): StepFn[] | undefined => {
       const save = pending.current.get(id);
       if (!save || !canConfirm(id)) return undefined;
+      // What step 1 gave: the set that the save returned, and the base that it became. Step 2 compares the published
+      // set with that set.
+      let savedSet: QuestionSet | undefined;
+      let savedBase: OpenBase | undefined;
       const onSaved = (set: QuestionSet, raw: unknown) => {
+        savedSet = set;
         const next = replaceBase(save.base, set, raw);
+        savedBase = next;
         // The next change of the queue applies to this base only.
         const queue = queues.current.get(id);
         if (queue && next) queue.next = next;
         if (mounted.current) setSavedSets((current) => new Map(current).set(id, set));
+      };
+      // After a publish, Core's saved read gives the published template, because its row is newer than the saved file
+      // (QSA/DAL/QuestionSetsData.cs:213-217). That read has the id of the new row, which the set from step 1 does not
+      // have. So the published read becomes the base, and the next save compares the saved set that it reads again
+      // with it. If the saved read differs anyway, that check stops the save, and nothing is written.
+      const onPublished = (set: QuestionSet, raw: unknown) => {
+        if (!savedBase) return;
+        const next = replaceBase(savedBase, set, raw);
+        const queue = queues.current.get(id);
+        if (queue && next) queue.next = next;
       };
       return [
         {
@@ -431,7 +447,12 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
             }
           },
         },
-        { operation: "question-set.publish", run: publishStep },
+        {
+          operation: "question-set.publish",
+          // The runner runs this step only when it is included and step 1 is "done". A publish with an unclear
+          // result does not retire the base: see publishStep.
+          run: () => publishStep({ api, schemeId: save.base.schemeId, saved: savedSet, onPublished }),
+        },
       ];
     },
     [api, canConfirm, replaceBase, isOpenBase, retireBase],
@@ -439,7 +460,9 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
 
   // After the Confirm run of a proposal: show the next change of its queue, or drop the queue and say why. The next
   // change applies only when step 1 is "done", so its read-back matches, and the returned set is still the open base.
-  // It makes no model call.
+  // It makes no model call. The run ends after step 2 too, whatever its result. So the next proposal never shows while
+  // the publish runs, and two writes of one request never overlap (plan Task 10). An included step 2 that is not "done"
+  // drops the later changes too (runDecision).
   const afterRun = useCallback(
     async (id: string, run: ConfirmRun) => {
       const queue = queues.current.get(id);
@@ -447,6 +470,7 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
       queues.current.delete(id);
       const { n, of } = queue;
       const save = run.result.steps.find((result) => result.n === 1);
+      const publish = run.result.steps.find((result) => result.n === 2);
       const next = queue.next;
       // The decision reads the open base now, each time that it runs.
       const decide = (): RunDecision =>
@@ -459,6 +483,7 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
           baseReason: () => baseReason(next ?? queue.base),
           n,
           of,
+          publish,
         });
       const drop = (decision: RunDecision) => {
         if (decision.kind !== "drop") return;

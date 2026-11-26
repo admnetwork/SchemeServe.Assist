@@ -116,6 +116,15 @@ export function publishText(step: Step): string {
   return `${first} The published set gets the ${plural(groups.length, "risk group")} of the saved set, and loses each other risk group except Main.`;
 }
 
+// The second sentence of step 2 in the Confirm box: when Publish runs, and how to save only.
+export const PUBLISH_ORDER = "Assist publishes only after the save passes its read-back. Leave out this step to save only.";
+
+// What step 1 does, in plain words, for the Confirm box, as A02 "Step 1 of 2: save" shows. A save does not change the
+// published set, which new quotes use (QSA/DAL/QuestionSetsData.cs:123-131 writes only the saved file).
+export function saveText(changes: number, environment: string): string {
+  return `Saves ${plural(changes, "change")} to the saved question set on ${environment}. New quotes do not use the saved set until it is published.`;
+}
+
 // The plain label of each step state, for the result pill in a step card and for the result summary.
 export const RESULT_LABEL: Readonly<Record<StepState, string>> = {
   done: "Done",

@@ -108,6 +108,19 @@ describe("runDecision", () => {
     });
   });
 
+  it("goes on when step 2 is done or left out", () => {
+    expect(runDecision({ ...base, save: { state: "done" }, publish: { state: "done" } })).toEqual({ kind: "next" });
+    expect(runDecision({ ...base, save: { state: "done" }, publish: { state: "not run", message: RUNNER_TEXT.leftOut } })).toEqual({ kind: "next" });
+  });
+
+  it.each<[string, { state: "failed" | "outcome unknown" | "not run"; message?: string }, string]>([
+    ["failed", { state: "failed" }, "The publish of change 1 of 2 failed."],
+    ["outcome unknown", { state: "outcome unknown" }, "Assist does not know if the publish of change 1 of 2 landed."],
+    ["not run", { state: "not run", message: "x" }, "The publish of change 1 of 2 did not run."],
+  ])("says that the save passed, then drops the later changes, when an included step 2 is %s", (_name, publish, reason) => {
+    expect(runDecision({ ...base, save: { state: "done" }, publish })).toEqual({ kind: "drop", saved: true, reason });
+  });
+
   it("says that the save passed, then why, when the open base changed during the save", () => {
     expect(runDecision({ ...base, next: "none", save: { state: "done" } })).toEqual({ kind: "drop", saved: true, reason: "BASE" });
     expect(runDecision({ ...base, next: "replaced", save: { state: "done" } })).toEqual({ kind: "drop", saved: true, reason: "BASE" });
