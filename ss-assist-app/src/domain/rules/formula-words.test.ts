@@ -63,9 +63,9 @@ describe("conditionWords for a Formula condition", () => {
     expect(words("[SynthBuildingSI_Cover]>500000")).toBe("The cover of “Buildings sum insured” is over 500000");
     expect(words("[SynthNet_Result]>=100")).toBe("The result of SynthNet is 100 or over");
     expect(words("[SynthDiscount_Rate]<10")).toBe("The rate of SynthDiscount is under 10");
-    expect(words("[SynthPremises_Row#0_SynthSum]<=100")).toBe("The answer to “Sum insured” in row index 0 of “Premises” is 100 or under");
+    expect(words("[SynthPremises_Row#0_SynthSum]<=100")).toBe("The row cell SynthSum in row index 0 of “Premises” is 100 or under");
     expect(words("[Record.InceptionDate]<[Now]")).toBe("The record inception date is before now");
-    expect(words("[Record.CreatedDate]>=#2026-01-01#")).toBe("The record field CreatedDate is on or after 2026-01-01");
+    expect(words("[Record.Status]='Quotation'")).toBe("The record status is Quotation");
     expect(words("[RiskGroup_9001.Insurer.Name]='Synthetic Mutual'")).toBe("The insurer name of risk group 9001 is Synthetic Mutual");
     expect(words("[SynthFlatRoof]<>'No'")).toBe("The answer to “Flat roof?” is not No");
     expect(words("[Policy.InceptionDate]<=#2026-06-30#")).toBe("The policy inception date is on or before 2026-06-30");
@@ -78,6 +78,21 @@ describe("conditionWords for a Formula condition", () => {
   it("marks a form name with no question text as a name part, and a question text as a question part", () => {
     const result = conditionWords(formula("[SynthNet_Result]=[SynthTrade_Value]"), NAMES);
     expect(parts(result)).toEqual(["text:The result of ", "name:SynthNet", "text: is ", "text:the answer to ", "question:Trade"]);
+  });
+
+  it("gives null for a bare reference whose name is not a question of the Published set", () => {
+    expect(words("[SynthUnknown]='Yes'")).toBeNull();
+    expect(words("[SynthFlatRoof]='Yes' OR [SynthUnknown]='Yes'")).toBeNull();
+    expect(words("[SynthFlatRoof]='Yes'")).toBe("The answer to “Flat roof?” is Yes");
+  });
+
+  it("puts parentheses around an IF in an AND or OR chain, and around an IF in an IF argument", () => {
+    expect(words("[Record.Type]='A' OR IF([SynthFlatRoof]='Yes',[Record.Type]='B',[Record.Type]='C')")).toBe(
+      "The record type is A or (if the answer to “Flat roof?” is Yes, then the record type is B, else the record type is C)",
+    );
+    expect(words("IF([SynthFlatRoof]='Yes',IF([Record.Type]='A',1,2),3)", "Equal_To", "1")).toBe(
+      "The result of (if the answer to “Flat roof?” is Yes, then (if the record type is A, then 1, else 2), else 3) is 1",
+    );
   });
 
   it("says empty for empty text", () => {
@@ -111,6 +126,8 @@ describe("conditionWords for a Formula condition", () => {
 
   it("gives null for a refused formula, an empty formula, an unknown operator, and an unknown parameter", () => {
     expect(words("([SynthEnd_DateValue]-[Now]).Days>30")).toBeNull();
+    expect(words("constructor(1)")).toBeNull();
+    expect(words("toString(1)=1")).toBeNull();
     expect(conditionWords(formula(""), NAMES)).toBeNull();
     expect(conditionWords(formula(null), NAMES)).toBeNull();
     expect(conditionWords({ ...formula("[Record.Type]='Renewal'"), operator: { known: false, text: "99" } }, NAMES)).toBeNull();

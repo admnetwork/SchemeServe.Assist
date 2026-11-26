@@ -194,6 +194,17 @@ describe("parseFormula: refusals", () => {
     expect(refusal("[SynthTable_RowCount]>1")).toEqual({ position: 0, form: "suffix" });
   });
 
+  it("refuses a known suffix in another case", () => {
+    expect(refusal("[SynthNet_result]>1")).toEqual({ position: 0, form: "suffix" });
+    expect(refusal("[SynthA_VALUE]='Yes'")).toEqual({ position: 0, form: "suffix" });
+    expect(refusal("[SynthStart_Datevalue]>[Now]")).toEqual({ position: 0, form: "suffix" });
+  });
+
+  it("refuses a Record field other than Type, Status, and InceptionDate", () => {
+    expect(refusal("[Record.CreatedDate]>#2026-01-01#")).toEqual({ position: 0, form: "record-field" });
+    expect(refusal("[Record.type]='Renewal'")).toEqual({ position: 0, form: "record-field" });
+  });
+
   it("refuses a Policy field other than InceptionDate", () => {
     expect(refusal("[Policy.ExpiryDate]>[Now]")).toEqual({ position: 0, form: "policy-field" });
   });
@@ -202,6 +213,11 @@ describe("parseFormula: refusals", () => {
     expect(refusal("ROUND([SynthA_Rate],2)>1")).toEqual({ position: 0, form: "function" });
     expect(refusal("if([SynthFlatRoof]='Yes',1,0)")).toEqual({ position: 0, form: "function" });
     expect(refusal("[SynthFlatRoof]=True")).toEqual({ position: 16, form: "function" });
+    // Names of the JavaScript object prototype are not functions of the subset.
+    expect(refusal("constructor(1)")).toEqual({ position: 0, form: "function" });
+    expect(refusal("toString(1)=1")).toEqual({ position: 0, form: "function" });
+    expect(refusal("hasOwnProperty(1)")).toEqual({ position: 0, form: "function" });
+    expect(refusal("__proto__(1)")).toEqual({ position: 0, form: "function" });
   });
 
   it("refuses a function with the wrong number of arguments", () => {
