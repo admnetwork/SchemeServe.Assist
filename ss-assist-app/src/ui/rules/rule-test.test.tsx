@@ -387,6 +387,46 @@ describe("open a case on the Test tab", () => {
     expect(insurer.value).toBe(String(MUTUAL));
   });
 
+  // Task 6 of slice 4, reading RULE_ONLY_STATUS_NOT_TESTED. Referral and On Save Questions are rule statuses, not case statuses.
+  it("does not offer Referral or On Save Questions as the status to test, and says why", async () => {
+    const withRuleOnly = () =>
+      json(200, [...rules(), rule(104, { caseRecordStatus: "Referral" }), rule(105, { caseRecordStatus: "On Save Questions" })]);
+    await start(routes({ [`${DEV}/rules/`]: withRuleOnly }));
+    await openTestTab();
+    enterCase(String(CASE_ID));
+    const inputs = within(await proposalPanel().findByRole("group", { name: "Test inputs" }));
+    const status = inputs.getByLabelText("Status to test") as HTMLSelectElement;
+    expect(Array.from(status.options).map((option) => option.value)).toEqual(["Quotation", "Pending", "On Cover"]);
+    expect(
+      inputs.getByText(
+        'Not offered: "On Save Questions" and "Referral". They are rule statuses, not statuses that a case record can have. Assist does not know when the platform runs the rules at them.',
+      ),
+    ).toBeTruthy();
+  });
+
+  it("does not offer a rule-only status with another case", async () => {
+    const withRuleOnly = () => json(200, [...rules(), rule(104, { caseRecordStatus: "referral" })]);
+    await start(routes({ [`${DEV}/rules/`]: withRuleOnly }));
+    await openTestTab();
+    enterCase(String(CASE_ID));
+    const inputs = within(await proposalPanel().findByRole("group", { name: "Test inputs" }));
+    const status = inputs.getByLabelText("Status to test") as HTMLSelectElement;
+    expect(Array.from(status.options).map((option) => option.value)).toEqual(["Quotation", "Pending", "On Cover"]);
+    expect(
+      inputs.getByText(
+        'Not offered: "referral". It is a rule status, not a status that a case record can have. Assist does not know when the platform runs the rules at it.',
+      ),
+    ).toBeTruthy();
+  });
+
+  it("gives no note on rule statuses when no rule uses one", async () => {
+    await start();
+    await openTestTab();
+    enterCase(String(CASE_ID));
+    const inputs = within(await proposalPanel().findByRole("group", { name: "Test inputs" }));
+    expect(inputs.queryByText(/^Not offered:/)).toBeNull();
+  });
+
   it("asks for a choice of the scheme's insurers when the matrix has more than one insurer", async () => {
     await start(routes({ [`${DEV}${CASE_PATH}/matrix`]: () => json(200, matrix([MUTUAL, RE])) }));
     await openTestTab();

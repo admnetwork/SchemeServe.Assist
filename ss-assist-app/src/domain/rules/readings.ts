@@ -98,6 +98,28 @@ export const NULL_STATUS: Reading = {
     "Core allows null for the string (RA/Models/Rule.cs:38). Query A on dev shows no null value. No source says how the platform runs such a rule.",
 };
 
+// Source: Core's rule store. See status-groups.ts RULE_ONLY_STATUSES.
+export const RULE_ONLY_STATUS_GROUPS: Reading = {
+  id: "rule-only-status-groups",
+  topic: "Referral and On Save Questions in the view",
+  reading:
+    "The admin status list of a rule also has Referral and On Save Questions. A rule at either status is in its own status group, with its own run order, after the case statuses. The status filter offers each status that a rule uses.",
+  basis: "source",
+  source:
+    "Core keeps the status of a rule as text with no list of values: RulesApi/Models/Rule.cs:38, RulesApi/BLL/RuleTranslationService.cs:36 and :54. RulesApi/DAL/RulesDb.cs:150 filters by the same text. The names come from the status list of a rule in ../SchemeServe.QA at commit 949cdaf, api/tests/playwright/data/dataBuilder/rulesapi/rulesAPI_data.ts:8-21.",
+};
+
+// Assumption on when the platform runs these rules. See RuleTest.tsx statusOptions and view-request.ts checkViewRequest.
+export const RULE_ONLY_STATUS_NOT_TESTED: Reading = {
+  id: "rule-only-status-not-tested",
+  topic: "Referral and On Save Questions in the rule test",
+  reading:
+    "The rule test does not offer Referral or On Save Questions as the status to test, and refuses a test request in words at either status. It ignores case and the spaces at the ends. Each of them is a rule status, not a status that a case record can have. Assist does not know when the platform runs the rules at either status, so it cannot test them on a case.",
+  basis: "assumption",
+  source:
+    "The case record statuses of Core do not have either name: CasesApi/Models/CaseRecordsSearch.cs:20-43 for a read, and QuoteApi/BLL/CaseRecordCreationService.cs:2458-2471 for :setstatus. Core has Referral as a status at which a document was made: DocumentsApi/Models/Document.cs:15-28 declares it, and Document.GeneratedAtStatus at :114 uses it. Libs/SchemeServe.Core.Router/OpenApi/DocumentsApi.json:1296-1335 lists it. Core's source has no On Save Questions status. The rules run in admSchemeServeDBLib, which is not in Core's source. For example, QuoteApi/BLL/CaseRecordCreationService.cs:343 calls SetCancelledAndRunRules in it. Open for Nic.",
+};
+
 // Assumption. See run-order.ts rulesInRunOrder. The view and the trace show no tie mark.
 export const TIES: Reading = {
   id: "ties",
@@ -587,6 +609,8 @@ export const READINGS: readonly Reading[] = [
   EXACT_CASE_SELECTORS,
   NULL_RECORD_TYPE,
   NULL_STATUS,
+  RULE_ONLY_STATUS_GROUPS,
+  RULE_ONLY_STATUS_NOT_TESTED,
   TIES,
   ALL_CONDITIONS,
   RULE_CHECKS_READ_ON_RULES,

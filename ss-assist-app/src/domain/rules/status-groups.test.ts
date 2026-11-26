@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { statusGroups } from "./status-groups";
+import { isRuleOnlyStatus, RULE_ONLY_STATUSES, statusGroups } from "./status-groups";
 import type { Rule } from "./types";
 
 // A synthetic rule. Insurer 0 is any insurer. Insurer 41 is a named insurer with a synthetic id.
@@ -80,5 +80,43 @@ describe("statusGroups", () => {
     const result = statusGroups([rule(1), rule(2, { caseRecordStatus: null })]);
     expect(result.statuses.map((group) => group.status)).toEqual(["Quotation"]);
     expect(result.noStatus.map((item) => item.ruleId)).toEqual([2]);
+  });
+  // Task 6 of slice 4. The admin status list of a rule also has Referral and On Save Questions. Core stores the status
+  // of a rule as text (RA/BLL/RuleTranslationService.cs:36, :54), so a rule at either status comes back with that text.
+  it("gives a rule at Referral and a rule at On Save Questions each its own status group, after the case statuses", () => {
+    const result = statusGroups([
+      rule(3, { caseRecordStatus: "Referral", insurerId: 41 }),
+      rule(1, { caseRecordStatus: "On Save Questions" }),
+      rule(2, { caseRecordStatus: "Referral" }),
+      rule(4),
+    ]);
+    expect(result.statuses.map((group) => group.status)).toEqual(["Quotation", "On Save Questions", "Referral"]);
+    const referral = result.statuses[2];
+    expect(referral.groups.map((group) => group.rules.map((item) => item.rule.ruleId))).toEqual([[2], [], [3], []]);
+    expect(referral.groups.flatMap((group) => group.rules.map((item) => item.position))).toEqual([1, 2]);
+    expect(result.statuses[1].groups[0].rules.map((item) => item.rule.ruleId)).toEqual([1]);
+    expect(result.noStatus).toEqual([]);
+  });
+});
+
+describe("RULE_ONLY_STATUSES", () => {
+  it("names the two statuses of the admin status list of a rule that are not case statuses", () => {
+    expect(RULE_ONLY_STATUSES).toEqual(["Referral", "On Save Questions"]);
+    expect(isRuleOnlyStatus("Referral")).toBe(true);
+    expect(isRuleOnlyStatus("On Save Questions")).toBe(true);
+    expect(isRuleOnlyStatus("Quotation")).toBe(false);
+    expect(isRuleOnlyStatus("Referrals")).toBe(false);
+  });
+
+  // The rule test must not offer a rule-only status with another case or extra spaces.
+  it("ignores case and spaces at the ends", () => {
+    for (const text of ["referral", "Referral ", " REFERRAL", "on save questions", "On Save Questions  "]) {
+      expect(isRuleOnlyStatus(text)).toBe(true);
+    }
+  });
+
+  it("keeps the view grouping exact, so referral and Referral are two status groups", () => {
+    const result = statusGroups([rule(1, { caseRecordStatus: "Referral" }), rule(2, { caseRecordStatus: "referral" })]);
+    expect(result.statuses.map((group) => group.status)).toEqual(["Referral", "referral"]);
   });
 });

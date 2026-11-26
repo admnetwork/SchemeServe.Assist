@@ -3,7 +3,7 @@ import { QuestionCard } from "../parts/QuestionCard";
 import { plural } from "../text";
 import { NO_INSURER_REASON, type RuleTestResult } from "../../domain/rule-test/run";
 import { recordText } from "../../domain/rule-test/case";
-import { compareStatus } from "../../domain/rules/status-groups";
+import { compareStatus, isRuleOnlyStatus } from "../../domain/rules/status-groups";
 import { CombinedResult } from "./CombinedResult";
 import { insurerLabel } from "./insurer-label";
 import { ReadingLabel } from "./ReadingLabel";
@@ -63,12 +63,35 @@ function insurerHint(matrixInsurers: readonly number[] | null, chosen: number | 
   return chosen === matrixInsurers[0] ? TEXT.fromMatrix : `The matrix of the case names ${insurerLabel(matrixInsurers[0], data.insurerNames)}.`;
 }
 
-// The statuses of the rules and the status of the case, in the display order of the rules view.
+// The statuses of the rules and the status of the case, in the display order of the rules view. A rule-only status,
+// such as Referral, is not offered (reading RULE_ONLY_STATUS_NOT_TESTED).
 export function statusOptions(data: RulesData, caseStatus: string | null): string[] {
   const statuses = new Set<string>();
-  for (const rule of data.rules) if (rule.caseRecordStatus !== null) statuses.add(rule.caseRecordStatus);
+  for (const rule of data.rules) if (rule.caseRecordStatus !== null && !isRuleOnlyStatus(rule.caseRecordStatus)) statuses.add(rule.caseRecordStatus);
   if (caseStatus !== null) statuses.add(caseStatus);
   return [...statuses].sort(compareStatus);
+}
+
+// The rule-only statuses that the rules use, in the display order of the rules view.
+export function ruleOnlyStatusesInUse(data: RulesData): string[] {
+  const statuses = new Set<string>();
+  for (const rule of data.rules) if (rule.caseRecordStatus !== null && isRuleOnlyStatus(rule.caseRecordStatus)) statuses.add(rule.caseRecordStatus);
+  return [...statuses].sort(compareStatus);
+}
+
+// Each stored value in quotes, so that a stored space is visible. Three or more values take commas and a final "and".
+function quotedList(values: readonly string[]): string {
+  const quoted = values.map((value) => `"${value}"`);
+  return quoted.length <= 1 ? quoted.join("") : `${quoted.slice(0, -1).join(", ")} and ${quoted[quoted.length - 1]}`;
+}
+
+// The note under the status to test when a rule uses a rule-only status.
+export function ruleOnlyNote(statuses: readonly string[]): string {
+  const why =
+    statuses.length === 1
+      ? "It is a rule status, not a status that a case record can have. Assist does not know when the platform runs the rules at it."
+      : "They are rule statuses, not statuses that a case record can have. Assist does not know when the platform runs the rules at them.";
+  return `Not offered: ${quotedList(statuses)}. ${why}`;
 }
 
 // The insurers of the scheme record, then any other named insurer of the matrix.
@@ -219,6 +242,7 @@ function TestInputs({
   const { record } = view.read;
   const { status, insurerId } = view.choices;
   const statuses = statusOptions(data, recordText(record, "Status"));
+  const ruleOnly = ruleOnlyStatusesInUse(data);
   // An insurer that a request in words chose can be on the rules only. It still shows as the choice.
   const offered = insurerOptions(data, view.matrixInsurers);
   const insurers = insurerId !== null && !offered.includes(insurerId) ? [...offered, insurerId] : offered;
@@ -244,6 +268,7 @@ function TestInputs({
             </option>
           ))}
         </select>
+        {ruleOnly.length > 0 && <span className="rule-test__hint">{ruleOnlyNote(ruleOnly)}</span>}
       </div>
       <div className="rule-test__input">
         <label htmlFor={insurerSelectId} className="rule-test__name">

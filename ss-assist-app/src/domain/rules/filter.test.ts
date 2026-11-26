@@ -108,6 +108,11 @@ describe("filterChoices", () => {
       statuses: ["Quotation", "Pending", "Synthetic Status"],
     });
   });
+
+  it("offers Referral and On Save Questions in the status filter when a rule uses them", () => {
+    const rules = [rule(1, { caseRecordStatus: "Referral" }), rule(2, { caseRecordStatus: "On Save Questions" }), rule(3)];
+    expect(filterChoices(rules).statuses).toEqual(["Quotation", "On Save Questions", "Referral"]);
+  });
 });
 
 describe("revealRule", () => {
