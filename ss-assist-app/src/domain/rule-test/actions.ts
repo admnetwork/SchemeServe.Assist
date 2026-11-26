@@ -46,7 +46,7 @@ export function isEmailAction(action: RuleAction): boolean {
   return action.actionTypeName !== null && /email/i.test(action.actionTypeName);
 }
 
-export function sendsEvenIfReferred(action: RuleAction): boolean {
+export function sendsEvenIfReferred(action: Pick<RuleAction, "actionTypeName">): boolean {
   return action.actionTypeName !== null && action.actionTypeName.trim().endsWith(EVEN_IF_REFERRED);
 }
 
@@ -87,6 +87,9 @@ export type ResultLine = {
   // The rule of a later action that replaces this one: a Set Answer of the same question, or an add or remove of the
   // same endorsement identifier. Reading COMBINED_RESULT.
   replacedBy?: number;
+  // Rules after this line, before any rule that replaces it, that are not evaluated and may replace it. The UI shows
+  // "may be replaced by rule N (not evaluated)". Reading COMBINED_RESULT.
+  mayBeReplacedBy?: number[];
   // Email lines only. Reading REFERRED_EMAIL.
   send?: "would send" | "may not send";
   sendReason?: string;
@@ -141,6 +144,42 @@ function setAnswerNote(rule: Rule, name: string | undefined, values: Map<string,
   return setAnswerProblem(list[0]) ?? undefined;
 }
 
+// The kinds that change the matrix values of the question that they name, and the kinds that can change the totals.
+const MATRIX_KINDS: ReadonlySet<ActionKind> = new Set(["cover", "fee", "rate"]);
+const TOTALS_KINDS: ReadonlySet<ActionKind> = new Set(["cover", "fee", "rate", "commission"]);
+
+// Reading MATRIX_AFTER_ACTIONS: Assist does not work out a new rating. After an action that can change the matrix,
+// the values that it can change are unknown for the later rules. decided is false for a rule that is not evaluated.
+function matrixEffects(rule: Rule, action: RuleAction, facts: WorkingFacts, decided: boolean): void {
+  const kind = actionKind(action);
+  const id = rule.ruleId;
+  const type = action.actionTypeName ?? "(no type name)";
+  const how = decided ? "changes" : "may change";
+  const tail = decided ? "" : ` Assist did not decide rule ${id}.`;
+  if (MATRIX_KINDS.has(kind)) {
+    for (const name of [parameter(action, "QuestionName"), parameter(action, "QuestionName1")]) {
+      if (name === undefined) continue;
+      facts.setMatrixUnknown(name, `Rule ${id} ${how} ${name} with ${type}, so Assist does not know its matrix values after it.${tail}`, id);
+    }
+  }
+  if (TOTALS_KINDS.has(kind)) {
+    facts.setResultsUnknown(`Rule ${id} ${how} the premium with ${type}, so Assist does not know the result values after it.${tail}`, id);
+  }
+}
+
+// Reading MATRIX_AFTER_ACTIONS: a Set Answer of a question makes the matrix values of that question unknown.
+// A cell answer, such as Stock_Value_Row#0, names the cell Stock_Value.
+function answerMatrix(rule: Rule, name: string, facts: WorkingFacts, decided: boolean): void {
+  const id = rule.ruleId;
+  const cell = name.replace(/_Row#\d+$/, "");
+  const tail = decided ? "" : ` Assist did not decide rule ${id}.`;
+  facts.setMatrixUnknown(
+    cell,
+    `Rule ${id} ${decided ? "sets" : "may set"} the answer ${name}, so Assist does not know the matrix values of ${cell} after it.${tail}`,
+    id,
+  );
+}
+
 // Apply the actions of a rule that fired to the working state, and give its lines of the combined result.
 export function applyFiredActions(rule: Rule, facts: WorkingFacts): ResultLine[] {
   const values = setAnswersByName(rule);
@@ -162,10 +201,12 @@ export function applyFiredActions(rule: Rule, facts: WorkingFacts): ResultLine[]
         applied.add(name);
         if (line.note === undefined) facts.setAnswer(name, values.get(name)?.[0] ?? null, rule.ruleId);
         else facts.setAnswerUnknown(name, `Rule ${rule.ruleId} changes the answer ${name}, and Assist does not know the new value.`);
+        answerMatrix(rule, name, facts, true);
       }
     } else if (action.actionTypeName === SET_ANSWER_FROM_LOOKUP && name !== undefined) {
       line.note = "The value comes from a lookup. Assist does not read the lookup.";
       facts.setAnswerUnknown(name, `Rule ${rule.ruleId} sets the answer ${name} from a lookup, and Assist does not read the lookup.`);
+      answerMatrix(rule, name, facts, true);
     } else if (kind === "endorsement-add" || kind === "endorsement-remove") {
       const identifier = parameter(action, "EndorsementValue");
       if (identifier === undefined) {
@@ -179,6 +220,7 @@ export function applyFiredActions(rule: Rule, facts: WorkingFacts): ResultLine[]
         facts.removeEndorsement(identifier, rule.ruleId);
       }
     }
+    matrixEffects(rule, action, facts, true);
     return line;
   });
 }
@@ -197,6 +239,7 @@ export function applyNotEvaluatedActions(rule: Rule, facts: WorkingFacts): MadeU
     const kind = actionKind(action);
     const name = parameter(action, "QuestionName");
     if (kind === "refer") mayRefer = true;
+    matrixEffects(rule, action, facts, false);
     if (kind === "answer" && name !== undefined) {
       const list = values.get(name) ?? [];
       const current = facts.answer(name);
@@ -216,6 +259,9 @@ export function applyNotEvaluatedActions(rule: Rule, facts: WorkingFacts): MadeU
       facts.setEndorsementUnknown(identifier, `Rule ${rule.ruleId} may ${verb} ${identifier}, ${notDecided}`);
     }
   }
-  for (const name of answers) facts.setAnswerUnknown(name, `Rule ${rule.ruleId} may change the answer ${name}, ${notDecided}`);
+  for (const name of answers) {
+    facts.setAnswerUnknown(name, `Rule ${rule.ruleId} may change the answer ${name}, ${notDecided}`);
+    answerMatrix(rule, name, facts, false);
+  }
   return { answers: [...answers], endorsements: [...endorsements], mayRefer };
 }

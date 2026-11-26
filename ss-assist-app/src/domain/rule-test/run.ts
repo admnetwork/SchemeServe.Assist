@@ -1,17 +1,25 @@
-// runRuleTest(rules, facts, inputs): Assist's reading of what the rules of a scheme would do on one case.
+// runRuleTest(rules, read, inputs): Assist's reading of what the rules of a scheme would do on one case.
 // It selects the rules that apply, walks them in run order, decides each rule with ruleFires, applies the actions of
 // each rule that fired, and gives the trace, the combined result, the coverage, and any questions.
 // See "domain/rule-test" and "Assist's reading of the rules" in docs/specs/doing/slice-3-rules-view.md.
-// Each assumption is a reading in src/domain/rules/readings.ts. The functions here are pure, except that runRuleTest
-// changes the working state of the facts that it gets. Give it a new caseFacts for each run.
+// Each assumption is a reading in src/domain/rules/readings.ts. The functions here are pure. runRuleTest builds new
+// working facts from the case read for each run, and does not change its inputs.
 import type { AgentAnswers } from "../formula/evaluate";
 import { isMultiRow } from "../question-set/control-types";
 import type { QuestionSet } from "../question-set/types";
 import { isAnyInsurer, isAnyRecordType, rulesInRunOrder, type ScopeGroup } from "../rules/run-order";
 import type { Rule, RuleCondition } from "../rules/types";
-import { applyFiredActions, applyNotEvaluatedActions, EVEN_IF_REFERRED, type MadeUnknown, type ResultLine } from "./actions";
+import {
+  applyFiredActions,
+  applyNotEvaluatedActions,
+  EVEN_IF_REFERRED,
+  sendsEvenIfReferred,
+  type MadeUnknown,
+  type ResultLine,
+} from "./actions";
+import type { CaseRead } from "./case";
 import { evaluateCondition, type ConditionContext, type ConditionOutcome } from "./conditions";
-import { rowAnswerName, type Facts, type WorkingFacts } from "./facts";
+import { caseFacts, type MatrixField, type TestInputs } from "./facts";
 
 export type RuleOutcome =
   | { kind: "fired" }
@@ -35,15 +43,9 @@ export function ruleFires(outcomes: readonly ConditionOutcome[]): RuleOutcome {
   return open?.kind === "not evaluated" ? { kind: "not evaluated", reason: open.reason } : { kind: "fired" };
 }
 
-export type RuleTestInputs = {
-  // The record type of the case. Null when the case record has no type.
-  recordType: string | null;
-  // The status to test. The person can change it.
-  status: string;
-  // The insurer of the test. Null until the person chooses one.
-  insurerId: number | null;
-  // CaseRecord.referred: the case has a referral that is not deleted.
-  referred: boolean;
+// The test inputs of Task 12 (status, insurerId, insurerName, now) and the inputs of the run. The record type and
+// the referral come from the case record.
+export type RuleTestInputs = TestInputs & {
   // The answers of the person to Agent questions, by field name. One answer applies to the whole test.
   agentAnswers?: AgentAnswers;
   // Include every switched-off rule at the status that applies to the test.
@@ -69,6 +71,8 @@ export type TraceEntry = {
   usedSetAnswers: { questionName: string; setBy: number[] }[];
   // The endorsement identifiers that the conditions read and an earlier rule of this run added or removed.
   usedEndorsementChanges: { identifier: string; changedBy: number[] }[];
+  // The matrix values that the conditions read and an earlier rule of this run made unknown.
+  usedMatrixChanges: { question: string; field: MatrixField; changedBy: number[] }[];
   // For a rule that is not evaluated: the answers and endorsements that it made unknown for the later rules.
   madeUnknown: MadeUnknown;
 };
@@ -95,61 +99,44 @@ export type RuleTestResult = {
   stoppedAt: number | null;
   // The rules that the person included and that do not run in this test, with the reason.
   notApplied: { ruleId: number; reason: string }[];
+  // The reason that Assist did not run the test, or null. Reading TEST_NEEDS_INSURER.
+  refused: string | null;
 };
+
+export const NO_INSURER_REASON =
+  "Choose the insurer of the test. A rule at this status is under a named insurer, so Assist cannot run the test without an insurer.";
 
 type Scope = "applies" | "does not apply" | { reason: string };
 
 // Reading RULES_THAT_APPLY: caseRecordType All or the case type, and insurerId 0 or the test insurer.
-// The status is checked by rulesInRunOrder.
-function scopeOf(rule: Rule, inputs: RuleTestInputs): Scope {
-  const reasons: string[] = [];
-  if (!isAnyRecordType(rule)) {
-    if (inputs.recordType === null) reasons.push("The case has no record type, so Assist does not know whether the rule applies.");
-    else if (rule.caseRecordType !== inputs.recordType) return "does not apply";
-  }
-  if (!isAnyInsurer(rule)) {
-    if (inputs.insurerId === null) reasons.push("The test has no insurer, so Assist does not know whether the rule applies.");
-    else if (rule.insurerId !== inputs.insurerId) return "does not apply";
-  }
-  return reasons.length > 0 ? { reason: reasons.join(" ") } : "applies";
+// The status is checked by rulesInRunOrder. Reading TEST_WITHOUT_RECORD_TYPE: with no record type on the case, a rule
+// under a named record type is not evaluated. runRuleTest refuses a test with no insurer when a named-insurer rule
+// can run, so here a test with no insurer has no such rule.
+function scopeOf(rule: Rule, recordType: string | null, inputs: RuleTestInputs): Scope {
+  if (!isAnyInsurer(rule) && rule.insurerId !== inputs.insurerId) return "does not apply";
+  if (isAnyRecordType(rule)) return "applies";
+  if (recordType === null) return { reason: "The case has no record type, so Assist does not know whether the rule applies." };
+  return rule.caseRecordType === recordType ? "applies" : "does not apply";
 }
 
-function notAppliedReason(id: number, rules: readonly Rule[], inputs: RuleTestInputs): string | null {
+function notAppliedReason(id: number, rules: readonly Rule[], recordType: string | null, inputs: RuleTestInputs): string | null {
   const rule = rules.find((item) => item.ruleId === id);
   if (!rule) return `No rule of the scheme has the id ${id}.`;
   if (rule.caseRecordStatus !== inputs.status) {
     return `The rule is at the status ${rule.caseRecordStatus ?? "(none)"}, and the test is at the status ${inputs.status}.`;
   }
-  if (scopeOf(rule, inputs) === "does not apply") return "The rule is under another insurer or another record type than the test.";
+  if (scopeOf(rule, recordType, inputs) === "does not apply") return "The rule is under another insurer or another record type than the test.";
   return null;
 }
 
-// A view of the facts that records the answers and the endorsement identifiers that the conditions read.
-function recording(facts: WorkingFacts): { view: Facts; answers: Set<string>; endorsements: Set<string> } {
-  const answers = new Set<string>();
-  const endorsements = new Set<string>();
-  const counts = (parent: string) => {
-    answers.add(`${parent}_RowCount`);
-    answers.add(`${parent}_DeletedRowCount`);
-  };
-  const view: Facts = {
-    answer: (name) => (answers.add(name), facts.answer(name)),
-    rowAnswer: (name, row) => (answers.add(rowAnswerName(name, row)), facts.rowAnswer(name, row)),
-    rowCount: (parent) => (counts(parent), facts.rowCount(parent)),
-    rowIndexes: (parent) => (counts(parent), facts.rowIndexes(parent)),
-    matrixValue: (name, field) => facts.matrixValue(name, field),
-    matrixRowValue: (name, row, field) => facts.matrixRowValue(name, row, field),
-    record: (field) => facts.record(field),
-    riskGroupInsurerName: (id) => facts.riskGroupInsurerName(id),
-    hasEndorsement: (identifier) => (endorsements.add(identifier), facts.hasEndorsement(identifier)),
-    now: () => facts.now(),
-  };
-  return { view, answers, endorsements };
-}
+// A rule that is not evaluated, with the number of combined lines before it and the facts that it made unknown.
+type OpenRule = { at: number; ruleId: number; unknown: MadeUnknown };
 
 // Reading COMBINED_RESULT: a later Set Answer of the same question, or a later add or remove of the same identifier
-// with exact case, replaces an earlier line of another rule.
-function markReplaced(lines: readonly ResultLine[]): void {
+// with exact case, replaces an earlier line of another rule. A later rule that is not evaluated, and that makes the
+// same answer or identifier unknown, may replace the line. The identifier match of such a rule ignores case, as the
+// working facts do.
+function markReplaced(lines: readonly ResultLine[], open: readonly OpenRule[]): void {
   const keyOf = (line: ResultLine): string | null => {
     const value = (name: string) => line.parameters.find((item) => item.name === name)?.value;
     if (line.kind === "answer") return value("QuestionName") === undefined ? null : `answer|${value("QuestionName")}`;
@@ -158,26 +145,34 @@ function markReplaced(lines: readonly ResultLine[]): void {
     }
     return null;
   };
+  const mayReplace = (line: ResultLine, rule: OpenRule): boolean => {
+    const value = line.parameters.find((item) => item.name === (line.kind === "answer" ? "QuestionName" : "EndorsementValue"))?.value;
+    if (value === undefined) return false;
+    if (line.kind === "answer") return rule.unknown.answers.includes(value);
+    return rule.unknown.endorsements.some((identifier) => identifier.toLowerCase() === value.toLowerCase());
+  };
   lines.forEach((line, index) => {
     const key = keyOf(line);
     if (key === null) return;
-    const later = lines.slice(index + 1).find((other) => other.ruleId !== line.ruleId && keyOf(other) === key);
-    if (later) line.replacedBy = later.ruleId;
+    const laterIndex = lines.findIndex((other, otherIndex) => otherIndex > index && other.ruleId !== line.ruleId && keyOf(other) === key);
+    if (laterIndex >= 0) line.replacedBy = lines[laterIndex].ruleId;
+    const end = laterIndex >= 0 ? laterIndex : lines.length;
+    const rules = open.filter((rule) => rule.at > index && rule.at <= end && mayReplace(line, rule)).map((rule) => rule.ruleId);
+    if (rules.length > 0) line.mayBeReplacedBy = rules;
   });
 }
 
 // Reading REFERRED_EMAIL: an email action without "(Even if Referred)" may not send when the case is referred.
-function markEmails(lines: readonly ResultLine[], inputs: RuleTestInputs, referRules: number[], mayReferRules: number[]): void {
+function markEmails(lines: readonly ResultLine[], referred: boolean, referRules: number[], mayReferRules: number[]): void {
   const reasons: string[] = [];
-  if (inputs.referred) reasons.push("The case is referred.");
+  if (referred) reasons.push("The case is referred.");
   if (referRules.length > 0) reasons.push(`Rule ${[...new Set(referRules)].join(", rule ")} of this test refers the case.`);
   if (mayReferRules.length > 0) {
     reasons.push(`Rule ${mayReferRules.join(", rule ")} may refer the case, and Assist did not decide it.`);
   }
   for (const line of lines) {
     if (line.kind !== "email") continue;
-    const evenIfReferred = line.actionType.trim().endsWith(EVEN_IF_REFERRED);
-    if (evenIfReferred || reasons.length === 0) {
+    if (sendsEvenIfReferred({ actionTypeName: line.actionType }) || reasons.length === 0) {
       line.send = "would send";
     } else {
       line.send = "may not send";
@@ -209,19 +204,44 @@ export function columnsOf(set: Pick<QuestionSet, "questionPages">): (table: stri
   return (table) => tables.get(table) ?? undefined;
 }
 
-export function runRuleTest(rules: readonly Rule[], facts: WorkingFacts, inputs: RuleTestInputs): RuleTestResult {
+const EMPTY_COVERAGE: Coverage = { rules: 0, fired: 0, didNotFire: 0, notEvaluated: 0, questions: 0, notReached: 0 };
+
+export function runRuleTest(rules: readonly Rule[], read: CaseRead, inputs: RuleTestInputs): RuleTestResult {
+  const recordType = read.record.type;
   const chosen = new Set(inputs.includeRuleIds ?? []);
   const included = (rule: Rule) => !rule.enabled && (inputs.includeSwitchedOff === true || chosen.has(rule.ruleId));
+  const notApplied = [...chosen].flatMap((ruleId) => {
+    const reason = notAppliedReason(ruleId, rules, recordType, inputs);
+    return reason === null ? [] : [{ ruleId, reason }];
+  });
+
+  // Reading TEST_NEEDS_INSURER.
+  const namedInsurerCanRun = rules.some(
+    (rule) => rule.caseRecordStatus === inputs.status && (rule.enabled || included(rule)) && !isAnyInsurer(rule),
+  );
+  if (inputs.insurerId === null && namedInsurerCanRun) {
+    return { trace: [], combined: [], coverage: { ...EMPTY_COVERAGE }, questions: [], stoppedAt: null, notApplied, refused: NO_INSURER_REASON };
+  }
+
   const ordered = rulesInRunOrder(rules, inputs.status, {
-    runs: (rule) => (rule.enabled || included(rule)) && scopeOf(rule, inputs) !== "does not apply",
+    runs: (rule) => (rule.enabled || included(rule)) && scopeOf(rule, recordType, inputs) !== "does not apply",
   }).filter((item) => item.position !== null);
+
+  // The names that the conditions of the current rule read. The facts tell the observer each name.
+  let reads = { answers: new Set<string>(), endorsements: new Set<string>(), matrix: new Map<string, [string, MatrixField]>() };
+  const facts = caseFacts(read, inputs, {
+    answer: (name) => reads.answers.add(name),
+    endorsement: (identifier) => reads.endorsements.add(identifier),
+    matrix: (name, field) => reads.matrix.set(`${name}|${field}`, [name, field]),
+  });
 
   const context: ConditionContext = { answers: inputs.agentAnswers, columns: inputs.columns };
   const trace: TraceEntry[] = [];
   const combined: ResultLine[] = [];
+  const open: OpenRule[] = [];
   const referRules: number[] = [];
   const mayReferRules: number[] = [];
-  const coverage: Coverage = { rules: ordered.length, fired: 0, didNotFire: 0, notEvaluated: 0, questions: 0, notReached: 0 };
+  const coverage: Coverage = { ...EMPTY_COVERAGE, rules: ordered.length };
   let questions: string[] = [];
   let stoppedAt: number | null = null;
 
@@ -230,20 +250,24 @@ export function runRuleTest(rules: readonly Rule[], facts: WorkingFacts, inputs:
       coverage.notReached += 1;
       continue;
     }
-    const read = recording(facts);
-    const conditions = rule.conditions.map((condition) => ({ condition, outcome: evaluateCondition(condition, read.view, context) }));
-    const scope = scopeOf(rule, inputs);
+    reads = { answers: new Set(), endorsements: new Set(), matrix: new Map() };
+    const conditions = rule.conditions.map((condition) => ({ condition, outcome: evaluateCondition(condition, facts, context) }));
+    const scope = scopeOf(rule, recordType, inputs);
     const outcomes: ConditionOutcome[] = conditions.map((item) => item.outcome);
     if (typeof scope === "object") outcomes.push({ kind: "not evaluated", reason: scope.reason });
     const outcome = ruleFires(outcomes);
 
-    const usedSetAnswers = [...read.answers].flatMap((questionName) => {
+    const usedSetAnswers = [...reads.answers].flatMap((questionName) => {
       const setBy = facts.answerSetBy(questionName);
       return setBy.length > 0 ? [{ questionName, setBy }] : [];
     });
-    const usedEndorsementChanges = [...read.endorsements].flatMap((identifier) => {
+    const usedEndorsementChanges = [...reads.endorsements].flatMap((identifier) => {
       const changedBy = facts.endorsementChangedBy(identifier);
       return changedBy.length > 0 ? [{ identifier, changedBy }] : [];
+    });
+    const usedMatrixChanges = [...reads.matrix.values()].flatMap(([question, field]) => {
+      const changedBy = facts.matrixChangedBy(question, field);
+      return changedBy.length > 0 ? [{ question, field, changedBy }] : [];
     });
 
     let madeUnknown: MadeUnknown = { answers: [], endorsements: [] };
@@ -262,6 +286,7 @@ export function runRuleTest(rules: readonly Rule[], facts: WorkingFacts, inputs:
         coverage.notEvaluated += 1;
         const { mayRefer, ...unknown } = applyNotEvaluatedActions(rule, facts);
         madeUnknown = unknown;
+        open.push({ at: combined.length, ruleId: rule.ruleId, unknown });
         if (mayRefer) mayReferRules.push(rule.ruleId);
         break;
       }
@@ -281,15 +306,12 @@ export function runRuleTest(rules: readonly Rule[], facts: WorkingFacts, inputs:
       conditions,
       usedSetAnswers,
       usedEndorsementChanges,
+      usedMatrixChanges,
       madeUnknown,
     });
   }
 
-  markReplaced(combined);
-  markEmails(combined, inputs, referRules, mayReferRules);
-  const notApplied = [...chosen].flatMap((ruleId) => {
-    const reason = notAppliedReason(ruleId, rules, inputs);
-    return reason === null ? [] : [{ ruleId, reason }];
-  });
-  return { trace, combined, coverage, questions, stoppedAt, notApplied };
+  markReplaced(combined, open);
+  markEmails(combined, read.record.referred, referRules, mayReferRules);
+  return { trace, combined, coverage, questions, stoppedAt, notApplied, refused: null };
 }

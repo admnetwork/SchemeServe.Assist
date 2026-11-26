@@ -507,8 +507,10 @@ describe("runRuleTest: a clean state for each run", () => {
   it("gives the same result for two runs with the same inputs, and does not change the case read", () => {
     const source = read();
     const before = JSON.stringify(source);
-    const first = runRuleTest(rules(), source, inputs({ agentAnswers: new Map([["Group", "B"]]) }));
-    const second = runRuleTest(rules(), source, inputs({ agentAnswers: new Map([["Group", "B"]]) }));
+    // One list of rules, because each call of rules() gives new condition and action ids.
+    const list = rules();
+    const first = runRuleTest(list, source, inputs({ agentAnswers: new Map([["Group", "B"]]) }));
+    const second = runRuleTest(list, source, inputs({ agentAnswers: new Map([["Group", "B"]]) }));
     expect(second).toEqual(first);
     expect(JSON.stringify(source)).toBe(before);
     expect(entry(first, 11).outcome).toEqual({ kind: "fired" });

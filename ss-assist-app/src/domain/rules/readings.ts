@@ -460,10 +460,43 @@ export const RULES_THAT_APPLY: Reading = {
   id: "rules-that-apply",
   topic: "Rules that apply to a test",
   reading:
-    "A rule applies to a test when its caseRecordStatus is the test status, its caseRecordType is All or the case type, its insurerId is 0 or the test insurer, and it is switched on (enabled). A switched-off rule that the person includes also applies, and runs at its own run position. When the case has no record type, or the test has no insurer, a rule under a named record type or a named insurer is not evaluated, unless a false condition decides it.",
+    "A rule applies to a test when its caseRecordStatus is the test status, its caseRecordType is All or the case type, its insurerId is 0 or the test insurer, and it is switched on (enabled). A switched-off rule that the person includes also applies, and runs at its own run position.",
   basis: "source",
   source:
     'docs/specs/doing/slice-3-rules-view.md, "Assist\'s reading of the rules", "Rules that apply to a test", and user story 10. The four selectors: RA/Models/Rule.cs:21-27, :37-38.',
+};
+
+// Assumption. See rule-test/run.ts scopeOf.
+export const TEST_WITHOUT_RECORD_TYPE: Reading = {
+  id: "test-without-record-type",
+  topic: "A case with no record type",
+  reading:
+    "When the case record has no record type, a rule under a named record type is not evaluated, unless a false condition decides it. A rule under All applies.",
+  basis: "assumption",
+  source:
+    "Core allows null for the record type of a case (CA/Models/CaseRecord.cs:14-32). No source says which rules the platform runs on such a case.",
+};
+
+// Source: the spec. See rule-test/run.ts runRuleTest and NO_INSURER_REASON.
+export const TEST_NEEDS_INSURER: Reading = {
+  id: "test-needs-insurer",
+  topic: "The insurer of a test",
+  reading:
+    "When the test has no insurer, and a switched-on or included rule at the test status is under a named insurer, Assist does not run the test. It asks the person to choose the insurer. When every such rule is under any insurer, the test runs.",
+  basis: "source",
+  source:
+    'docs/specs/doing/slice-3-rules-view.md, "Decisions for this slice", "Insurer for the test": when the case does not give exactly one insurer, the person chooses from the scheme\'s insurers.',
+};
+
+// Assumption. See rule-test/actions.ts matrixEffects and answerMatrix, and rule-test/facts.ts setMatrixUnknown.
+export const MATRIX_AFTER_ACTIONS: Reading = {
+  id: "matrix-after-actions",
+  topic: "Matrix values after an action",
+  reading:
+    "Assist does not work out a new rating during the test. After a Set Cover, Set Fee, or Set Rate, the cover, result, and rate of each question in QuestionName and QuestionName1 are unknown for the later rules, with the cells of a multi-row question. After a Set Answer of a question, the matrix values of that question are unknown. After a Set Cover, Set Fee, Set Rate, or commission action, every result value is unknown, because the totals can change. A rule that is not evaluated has the same effect. A later condition that reads such a value is not evaluated, and its reason names the rule.",
+  basis: "assumption",
+  source:
+    "The matrix values come from the last rating of the case (GET /cases/caserecords/{id}/matrix, CA/Models/MatrixQuestions.cs:13-84). No source says whether the platform rates again between rules, or what a later rule reads after such an action.",
 };
 
 // Assumption. See rule-test/actions.ts applyNotEvaluatedActions.
@@ -493,7 +526,7 @@ export const COMBINED_RESULT: Reading = {
   id: "combined-result",
   topic: "The combined result",
   reading:
-    "The combined result lists each action of each rule that fired, in run order, with its rule and its parameters from the rule record. A later Set Answer of the same question replaces an earlier one: the last Set Answer wins. A later Include Endorsement or Remove Endorsement of the same identifier, with exact case, replaces an earlier one. Assist does not combine any other action: every Refer, Decline, document, email, Set Cover, Set Fee, Set Rate, Set Excess, commission, and other action is listed. When one rule sets two values for one answer, or includes and removes one identifier, the fact becomes unknown, because Core stores no order of the actions of a rule.",
+    "The combined result lists each action of each rule that fired, in run order, with its rule and its parameters from the rule record. A later Set Answer of the same question replaces an earlier one: the last Set Answer wins. A later Include Endorsement or Remove Endorsement of the same identifier, with exact case, replaces an earlier one. A later rule that is not evaluated, and that may change the same answer or identifier, may replace the line, and the line says so. Assist does not combine any other action: every Refer, Decline, document, email, Set Cover, Set Fee, Set Rate, Set Excess, commission, and other action is listed. When one rule sets two values for one answer, or includes and removes one identifier, the fact becomes unknown, because Core stores no order of the actions of a rule.",
   basis: "assumption",
   source:
     'Core stores no order of conditions, actions, or parameters (docs/specs/doing/slice-3-rules-view.md, "Facts from Core", RA/Models/RuleAction.cs:47-55). No source says how the platform combines two actions of the same kind.',
@@ -557,4 +590,7 @@ export const READINGS: readonly Reading[] = [
   SET_ANSWER_VALUE,
   COMBINED_RESULT,
   REFERRED_EMAIL,
+  TEST_WITHOUT_RECORD_TYPE,
+  TEST_NEEDS_INSURER,
+  MATRIX_AFTER_ACTIONS,
 ];
