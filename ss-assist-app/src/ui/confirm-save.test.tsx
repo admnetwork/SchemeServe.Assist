@@ -464,7 +464,9 @@ describe("Confirm and save", () => {
     request(next);
     await proposalPanel().findByRole("heading", { name: `Proposal 3: ${next}` });
     // The value before comes from the saved set, not from the set of the first open.
-    expect(within(part("Change").getByRole("list", { name: "Changes in plain words" })).getByText("Required: no → yes")).toBeTruthy();
+    const changes = within(part("Change").getByRole("list", { name: "Changes in plain words" }));
+    expect(changes.getByRole("group", { name: "Before" }).textContent).toBe("Required: no");
+    expect(changes.getByRole("group", { name: "After" }).textContent).toBe("Required: yes");
 
     const before = api.calls.length;
     await confirmAndWait();

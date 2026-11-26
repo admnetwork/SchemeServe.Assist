@@ -6,7 +6,7 @@ import { diffSets } from "../domain/change/diff";
 import type { DataLookup } from "../domain/change/lookups";
 import type { OneChange } from "../domain/change/one-change";
 import type { Question } from "../domain/question-set/types";
-import { describeChange, type PlainChange } from "./plain-change";
+import { describeChange, type PlainChange, type PlainItem } from "./plain-change";
 
 // The plain words of a scheme edit, built in code from the diff entries and the two sets.
 // The fixture has one page "Shop details" (Page1) with ShopName, ShopType, StockItems, and CoverTerm.
@@ -30,6 +30,16 @@ function onlyItem(plain: PlainChange) {
   return plain.groups[0].items[0];
 }
 
+// The lead sentence and the other lines of a card.
+function pick(item: PlainItem) {
+  return { text: item.text, details: item.details };
+}
+
+// The Before | After rows of a change card as lines, with the note after the values.
+function lines(item: PlainItem): string[] {
+  return item.rows.map((row) => `${row.label}: ${row.before} → ${row.after}${row.note ? `. ${row.note}` : ""}`);
+}
+
 describe("describeChange", () => {
   describe("add-question", () => {
     it("names the page by its title, the neighbour by its text, and the type by its plain label", () => {
@@ -40,7 +50,8 @@ describe("describeChange", () => {
         question: { formName: "Fee", controlType: "Money", text: "Fee", required: false },
       });
       expect(plain.groups[0].page).toBe("Shop details");
-      expect(onlyItem(plain)).toEqual({
+      expect(onlyItem(plain)).toMatchObject({ kind: "add", action: "Add question", subject: "Fee (Fee)", rows: [] });
+      expect(pick(onlyItem(plain))).toEqual({
         text: "Add question Fee (Money) to Shop details, after Shop type. Shown on all quote types. Not required.",
         details: [],
       });
@@ -65,7 +76,7 @@ describe("describeChange", () => {
           ],
         },
       });
-      expect(onlyItem(plain)).toEqual({
+      expect(pick(onlyItem(plain))).toEqual({
         text: "Add question Trade (List) to Shop details, at the start of the page. Shown on new business and adjustments only. Required.",
         details: ["Options: Retail, Trade"],
       });
@@ -96,7 +107,7 @@ describe("describeChange", () => {
         after: "CoverTerm",
         question: { formName: "VehicleMake", controlType: "FileLookup", text: "Vehicle make", required: false, fileLookup: "41" },
       });
-      expect(onlyItem(plain)).toEqual({
+      expect(pick(onlyItem(plain))).toEqual({
         text: "Add question Vehicle make (Lookup) to Shop details, after Cover term. Shown on all quote types. Not required. Uses the lookup Vehicle Makes.",
         details: [],
       });
@@ -106,55 +117,57 @@ describe("describeChange", () => {
   describe("update-question", () => {
     it("gives the required state before and after", () => {
       const plain = describeOf({ op: "update-question", formName: "ShopName", field: "required", value: false });
-      expect(onlyItem(plain)).toEqual({ text: "Change question Shop name (ShopName) on Shop details.", details: ["Required: yes → no"] });
+      expect(onlyItem(plain)).toMatchObject({ kind: "change", action: "Change question", subject: "Shop name (ShopName)", details: [] });
+      expect(onlyItem(plain).rows).toEqual([{ label: "Required", before: "yes", after: "no" }]);
       expect(plain.pages).toBe(1);
       expect(plain.questions).toBe(1);
     });
 
     it("gives the help text before and after", () => {
       const plain = describeOf({ op: "update-question", formName: "ShopName", field: "helpText", value: "The name over the door." });
-      expect(onlyItem(plain).details).toEqual(["Help text: The trading name. → The name over the door."]);
+      expect(lines(onlyItem(plain))).toEqual(["Help text: The trading name. → The name over the door."]);
     });
 
     it("gives the question text before and after", () => {
       const plain = describeOf({ op: "update-question", formName: "ShopName", field: "text", value: "Trading name" });
-      expect(onlyItem(plain).details).toEqual(["Question text: Shop name → Trading name"]);
+      expect(lines(onlyItem(plain))).toEqual(["Question text: Shop name → Trading name"]);
     });
 
     it("says not set for a field that had no value", () => {
       const plain = describeOf({ op: "update-question", formName: "ShopType", field: "infoText", value: "Pick the main trade." });
-      expect(onlyItem(plain).details).toEqual(["Information text: not set → Pick the main trade."]);
+      expect(lines(onlyItem(plain))).toEqual(["Information text: not set → Pick the main trade."]);
     });
 
     it("gives a quote-type flag before and after", () => {
       const plain = describeOf({ op: "update-question", formName: "ShopName", field: "showOnRenewalQuote", value: false });
-      expect(onlyItem(plain).details).toEqual(["Shown on renewals: yes → no"]);
+      expect(lines(onlyItem(plain))).toEqual(["Shown on renewals: yes → no"]);
     });
 
     it("gives the new business and adjustment flags in plain words", () => {
-      expect(onlyItem(describeOf({ op: "update-question", formName: "ShopName", field: "showOnFirstPremiumQuote", value: false })).details).toEqual([
+      expect(lines(onlyItem(describeOf({ op: "update-question", formName: "ShopName", field: "showOnFirstPremiumQuote", value: false })))).toEqual([
         "Shown on new business: yes → no",
       ]);
-      expect(onlyItem(describeOf({ op: "update-question", formName: "ShopName", field: "showOnMtaQuote", value: false })).details).toEqual([
+      expect(lines(onlyItem(describeOf({ op: "update-question", formName: "ShopName", field: "showOnMtaQuote", value: false })))).toEqual([
         "Shown on adjustments: yes → no",
       ]);
     });
 
     it("gives the control type by its plain label", () => {
       const plain = describeOf({ op: "update-question", formName: "ShopName", field: "controlType", value: "TextArea" });
-      expect(onlyItem(plain).details).toEqual(["Type: Text → Long text"]);
+      expect(lines(onlyItem(plain))).toEqual(["Type: Text → Long text"]);
     });
 
     it("gives the lookup by its name when a change sets a lookup", () => {
       const plain = describeOf({ op: "update-question", formName: "ShopName", field: "controlType", value: "FileLookup", fileLookup: "42" });
-      expect(onlyItem(plain).details).toEqual(["Type: Text → Lookup", "Lookup: not set → Occupations"]);
+      expect(lines(onlyItem(plain))).toEqual(["Type: Text → Lookup", "Lookup: not set → Occupations"]);
     });
   });
 
   describe("remove-question", () => {
     it("names the question and its page, then each trigger that tests it", () => {
       const plain = describeOf({ op: "remove-question", formName: "ShopType" });
-      expect(onlyItem(plain)).toEqual({
+      expect(onlyItem(plain)).toMatchObject({ kind: "remove", action: "Remove question", subject: "Shop type (ShopType)", rows: [] });
+      expect(pick(onlyItem(plain))).toEqual({
         text: "Remove question Shop type (ShopType) from Shop details.",
         details: [
           "Question trigger 1 on Shop details tests this question in a rule. The trigger stays, and its rule tests a question that does not exist.",
@@ -172,7 +185,7 @@ describe("describeChange", () => {
 
     it("names a trigger that shows or hides the question", () => {
       const plain = describeOf({ op: "remove-question", formName: "StockItems" });
-      expect(onlyItem(plain)).toEqual({
+      expect(pick(onlyItem(plain))).toEqual({
         text: "Remove question Stock items (StockItems) from Shop details.",
         details: ["Question trigger 1 on Shop details shows or hides this question. SchemeServe removes the trigger when it next loads the scheme."],
       });
@@ -182,12 +195,13 @@ describe("describeChange", () => {
   describe("options", () => {
     it("names a new option by its value", () => {
       const plain = describeOf({ op: "add-option", formName: "ShopType", option: { key: "Trade", value: "Trade counter" } });
-      expect(onlyItem(plain)).toEqual({ text: "Change question Shop type (ShopType) on Shop details.", details: ["Add option: Trade counter"] });
+      expect(onlyItem(plain)).toMatchObject({ kind: "change", subject: "Shop type (ShopType)" });
+      expect(lines(onlyItem(plain))).toEqual(["Option: does not exist yet → Trade counter"]);
     });
 
     it("gives the option value before and after", () => {
       const plain = describeOf({ op: "update-option", formName: "ShopType", key: "Retail", value: "Retail shop" });
-      expect(onlyItem(plain)).toEqual({ text: "Change question Shop type (ShopType) on Shop details.", details: ["Option: Retail → Retail shop"] });
+      expect(lines(onlyItem(plain))).toEqual(["Option: Retail → Retail shop"]);
     });
   });
 
@@ -199,7 +213,7 @@ describe("describeChange", () => {
       const after = structuredClone(before);
       edit(after.questionPages[0].questions[0]);
       const plain = describeChange({ entries: diffSets(before, after), before, after, lookups });
-      return onlyItem(plain).details;
+      return lines(onlyItem(plain));
     }
 
     it("names both types when two types share the label Yes/No", () => {
@@ -242,7 +256,7 @@ describe("describeChange", () => {
         (question) => (question.text = from),
         (question) => (question.text = to),
       );
-      expect(details).toEqual([`Question text: "${from}" → "${to}". Only the formatting changes.`]);
+      expect(details).toEqual([`Question text: ${from} → ${to}. Only the formatting changes.`]);
     });
 
     it("tells a field that is not set from an empty field", () => {
@@ -258,7 +272,7 @@ describe("describeChange", () => {
         (question) => (question.options = [{ key: "A", value: "Retail  shop" }]),
         (question) => (question.options = [{ key: "A", value: "Retail shop" }]),
       );
-      expect(details).toEqual(['Option: "Retail  shop" → "Retail shop". Only the formatting changes.']);
+      expect(details).toEqual(["Option: Retail  shop → Retail shop. Only the formatting changes."]);
     });
 
     it("says that two lookups with the same name are different lists", () => {
@@ -294,7 +308,9 @@ describe("describeChange", () => {
     ];
     for (const change of changes) {
       const plain = describeOf(change);
-      const text = plain.groups.flatMap((group) => [group.page, ...group.items.flatMap((item) => [item.text, ...item.details])]).join("\n");
+      const text = plain.groups
+        .flatMap((group) => [group.page, ...group.items.flatMap((item) => [item.subject, item.action, item.text, ...lines(item), ...item.details])])
+        .join("\n");
       for (const internal of ["Page1", "41", "showOn", "fileLookup", "controlType", "options[", "{"]) expect(text).not.toContain(internal);
     }
   });

@@ -334,7 +334,21 @@ describe("buildSchemeEditProposal", () => {
     const { plain } = build(UPDATE_REQUIRED);
     expect(plain).toEqual({
       change: {
-        groups: [{ page: "Shop details", items: [{ text: "Change question Shop name (ShopName) on Shop details.", details: ["Required: yes → no"] }] }],
+        groups: [
+          {
+            page: "Shop details",
+            items: [
+              {
+                kind: "change",
+                action: "Change question",
+                subject: "Shop name (ShopName)",
+                text: "Change question Shop name (ShopName) on Shop details.",
+                rows: [{ label: "Required", before: "yes", after: "no" }],
+                details: [],
+              },
+            ],
+          },
+        ],
         pages: 1,
         questions: 1,
       },

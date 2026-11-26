@@ -11,8 +11,22 @@ import { plainText } from "./plain-text";
 // question by its text and form name, a type by the label of the tree, and a lookup by its name. No text holds a page
 // id, a lookup id, or a field name. Debug keeps the raw diff with the paths.
 
-// One change in plain words. details holds the lines under it, such as each field before and after.
-export type PlainItem = { text: string; details: string[] };
+// One row of the Before | After grid of a change card, as the B02 "Change row" shows it. Each value is a plain form
+// of a record value. When the two plain forms are the same, the values are the record values and the note says what
+// differs.
+export type PlainRow = { label: string; before: string; after: string; note?: string };
+
+// One business change in plain words, for one change card. subject is the title of the card: the question or the
+// page. action names the change, such as "Add question". text is the lead sentence. rows is the Before | After grid of
+// a change to fields. details holds the other lines, such as the triggers that a removed question affects.
+export type PlainItem = {
+  kind: "add" | "change" | "remove";
+  action: string;
+  subject: string;
+  text: string;
+  rows: PlainRow[];
+  details: string[];
+};
 
 // The changes on one page, under the page title. A change to the set itself has the page "The question set".
 export type PlainGroup = { page: string; items: PlainItem[] };
@@ -129,52 +143,65 @@ function addQuestionItem(question: Question, page: QuestionPage | undefined, set
   ];
   if (hasText(question.fileLookup ?? null)) parts.push(`Uses the lookup ${lookupName(question.fileLookup, sets.lookups)}.`);
   const options = (question.options ?? []).map(optionValue);
-  return { text: parts.join(" "), details: options.length > 0 ? [`Options: ${options.join(", ")}`] : [] };
+  return {
+    kind: "add",
+    action: "Add question",
+    subject: questionName(question, question.formName),
+    text: parts.join(" "),
+    rows: [],
+    details: options.length > 0 ? [`Options: ${options.join(", ")}`] : [],
+  };
 }
 
-// A record value as it is, in quotes, for a change that only its formatting shows. Text shows as plain text only.
+// A record value as it is, for a change that only its formatting shows. Text shows as plain text only.
 function recordText(value: unknown): string {
-  return typeof value === "string" ? `"${value}"` : plainValue(value);
+  return typeof value === "string" ? value : plainValue(value);
 }
 
-// "Label: before → after". Two record values can have the same plain form, for example text that differs only in
-// HTML, entities, or white space. The line then gives the record values, so that it never hides a real change.
-function valueLine(label: string, before: unknown, after: unknown): string {
+// One row of the grid. Two record values can have the same plain form, for example text that differs only in HTML,
+// entities, or white space. The row then gives the record values and a note, so that it never hides a real change.
+function valueRow(label: string, before: unknown, after: unknown): PlainRow {
   const from = plainValue(before);
   const to = plainValue(after);
-  if (from !== to) return `${label}: ${from} → ${to}`;
-  return `${label}: ${recordText(before)} → ${recordText(after)}. Only the formatting changes.`;
+  if (from !== to) return { label, before: from, after: to };
+  return { label, before: recordText(before), after: recordText(after), note: "Only the formatting changes." };
 }
 
 // The question before and after, for the type label: the label of a Radio depends on its options.
-function fieldLine(entry: DiffEntry, sets: Sets): string {
+// A field that has no plain label returns null. The item then gets a line instead of a row.
+function fieldRow(entry: DiffEntry, sets: Sets): PlainRow | null {
   const field = entry.path.field ?? "";
   const label = FIELD_LABELS[field];
-  if (label === undefined) return field === "order" ? "The order of the options changes." : OTHER_FIELD;
+  if (label === undefined) return null;
   if (field === "controlType") {
     const before = findQuestion(sets.before, entry.path.page, entry.path.formName);
     const after = findQuestion(sets.after, entry.path.page, entry.path.formName);
     const type = (value: unknown, options: QuestionOption[] | undefined) => (typeof value === "string" ? controlTypeLabel(value, options) : NOT_SET);
     const from = type(entry.before, before?.options);
     const to = type(entry.after, after?.options);
-    // Two types can share a label, such as YesNo and YesNoDropDown. The line then names the types.
-    if (from === to) return `${label}: ${plainValue(entry.before)} → ${plainValue(entry.after)}. The label stays ${from}.`;
-    return `${label}: ${from} → ${to}`;
+    // Two types can share a label, such as YesNo and YesNoDropDown. The row then names the types.
+    if (from === to) return { label, before: plainValue(entry.before), after: plainValue(entry.after), note: `The label stays ${from}.` };
+    return { label, before: from, after: to };
   }
   if (field === "fileLookup") {
     const from = lookupName(entry.before, sets.lookups);
     const to = lookupName(entry.after, sets.lookups);
-    if (from === to) return `${label}: ${from} → ${to}. The two lookups are different lists with the same name.`;
-    return `${label}: ${from} → ${to}`;
+    if (from === to) return { label, before: from, after: to, note: "The two lookups are different lists with the same name." };
+    return { label, before: from, after: to };
   }
-  return valueLine(label, entry.before, entry.after);
+  return valueRow(label, entry.before, entry.after);
 }
 
-function optionLine(entry: DiffEntry): string {
-  if (entry.kind === "added") return `Add option: ${optionValue(entry.after)}`;
-  if (entry.kind === "removed") return `Remove option: ${optionValue(entry.before)}`;
-  if (entry.path.field === "value") return valueLine("Option", entry.before, entry.after);
-  return OTHER_FIELD;
+function optionRow(entry: DiffEntry): PlainRow | null {
+  if (entry.kind === "added") return { label: "Option", before: "does not exist yet", after: optionValue(entry.after) };
+  if (entry.kind === "removed") return { label: "Option", before: optionValue(entry.before), after: "removed" };
+  if (entry.path.field === "value") return valueRow("Option", entry.before, entry.after);
+  return null;
+}
+
+// The line for an entry that has no row.
+function otherLine(entry: DiffEntry): string {
+  return entry.path.field === "order" ? "The order of the options changes." : OTHER_FIELD;
 }
 
 // The triggers and validators that name a removed question. Spec: "The operations", remove-question.
@@ -242,14 +269,17 @@ export function describeChange({ entries, before, after, lookups }: DescribeInpu
     const { level, page: pageId, formName } = entry.path;
     if (pageId !== null) pages.add(pageId);
     if (level === "set") {
-      push(null, { text: entry.path.field === "order" ? "Change the order of the pages." : OTHER_FIELD, details: [] });
+      const text = entry.path.field === "order" ? "Change the order of the pages." : OTHER_FIELD;
+      push(null, { kind: "change", action: "Change the question set", subject: SET_GROUP, text, rows: [], details: [] });
       continue;
     }
     if (level === "page") {
       const title = pageTitle(findPage(after, pageId) ?? findPage(before, pageId));
-      if (entry.kind === "added") push(pageId, { text: `Add page ${title}.`, details: [] });
-      else if (entry.kind === "removed") push(pageId, { text: `Remove page ${title}.`, details: [] });
-      else push(pageId, { text: entry.path.field === "order" ? `Change the order of the questions on ${title}.` : `Change page ${title}.`, details: entry.path.field === "order" ? [] : [OTHER_FIELD] });
+      const page = { subject: title, rows: [], details: [] };
+      if (entry.kind === "added") push(pageId, { ...page, kind: "add", action: "Add page", text: `Add page ${title}.` });
+      else if (entry.kind === "removed") push(pageId, { ...page, kind: "remove", action: "Remove page", text: `Remove page ${title}.` });
+      else if (entry.path.field === "order") push(pageId, { ...page, kind: "change", action: "Change page", text: `Change the order of the questions on ${title}.` });
+      else push(pageId, { ...page, kind: "change", action: "Change page", text: `Change page ${title}.`, details: [OTHER_FIELD] });
       continue;
     }
     questions.add(`${pageId ?? ""}\u0000${formName ?? ""}`);
@@ -260,21 +290,28 @@ export function describeChange({ entries, before, after, lookups }: DescribeInpu
     if (level === "question" && entry.kind === "removed") {
       const removed = entry.before as Question;
       push(pageId, {
+        kind: "remove",
+        action: "Remove question",
+        subject: questionName(removed, formName),
         text: `Remove question ${questionName(removed, formName)} from ${pageTitle(findPage(before, pageId))}.`,
+        rows: [],
         details: formName === null ? [] : removeEffects(before, formName).map(effectLine),
       });
       continue;
     }
-    // A field or an option of a question that is in both sets. One item collects each line of the question.
+    // A field or an option of a question that is in both sets. One item collects each row of the question.
     const key = `${pageId ?? ""}\u0000${formName ?? ""}`;
     let item = items.get(key);
     if (!item) {
       const question = findQuestion(after, pageId, formName);
-      item = { text: `Change question ${questionName(question, formName)} on ${pageTitle(findPage(after, pageId))}.`, details: [] };
+      const subject = questionName(question, formName);
+      item = { kind: "change", action: "Change question", subject, text: `Change question ${subject} on ${pageTitle(findPage(after, pageId))}.`, rows: [], details: [] };
       items.set(key, item);
       push(pageId, item);
     }
-    item.details.push(level === "option" ? optionLine(entry) : fieldLine(entry, sets));
+    const row = level === "option" ? optionRow(entry) : fieldRow(entry, sets);
+    if (row) item.rows.push(row);
+    else item.details.push(otherLine(entry));
   }
 
   return { groups: [...groups.values()], pages: pages.size, questions: questions.size };

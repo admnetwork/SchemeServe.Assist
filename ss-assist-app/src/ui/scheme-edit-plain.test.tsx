@@ -105,10 +105,27 @@ function stepCard(n: number) {
   return within(part("Change").getByRole("listitem", { name: new RegExp(`^Step ${n}:`) }));
 }
 
-// The text of each change in step 1: the change, then each line under it.
-function plainLines(): string[] {
+// One change card in step 1: its head, its lead sentence, the lines of its Before and After boxes, the notes under
+// the grid, and the other lines.
+type Card = { head: string; lead: string[]; before: string[]; after: string[]; notes: string[]; details: string[] };
+
+function changeCards(): Card[] {
   const list = stepCard(1).getByRole("list", { name: "Changes in plain words" });
-  return Array.from(list.querySelectorAll(".plain-change__text, .plain-change__detail")).map((node) => node.textContent ?? "");
+  return Array.from(list.querySelectorAll<HTMLElement>(".change-card")).map((card) => {
+    const texts = (selector: string) => Array.from(card.querySelectorAll(selector)).map((node) => node.textContent ?? "");
+    return {
+      head: texts(".change-card__head")[0] ?? "",
+      lead: texts(".plain-change__text"),
+      before: texts('[aria-label="Before"] .change-grid__line'),
+      after: texts('[aria-label="After"] .change-grid__line'),
+      notes: texts(".change-grid__note"),
+      details: texts(".plain-change__detail"),
+    };
+  });
+}
+
+function card(fields: Partial<Card> & { head: string }): Card {
+  return { lead: [], before: [], after: [], notes: [], details: [], ...fields };
 }
 
 // Text that the default view must never show: raw JSON, an API path, a field-name list, a page id, an internal id.
@@ -147,40 +164,57 @@ afterEach(() => {
 });
 
 describe("the scheme-edit proposal with Debug off", () => {
-  it.each<[string, OneChange, string[]]>([
+  it.each<[string, OneChange, Card]>([
     [
       "add-question",
       { op: "add-question", page: "Page1", after: "ShopType", question: { formName: "Fee", controlType: "Money", text: "Fee", required: false } },
-      ["Add question Fee (Money) to Shop details, after Shop type. Shown on all quote types. Not required."],
+      card({ head: "Add question Fee (Fee)", lead: ["Add question Fee (Money) to Shop details, after Shop type. Shown on all quote types. Not required."] }),
     ],
-    ["update-question", UPDATE_REQUIRED, ["Change question Shop name (ShopName) on Shop details.", "Required: yes → no"]],
+    [
+      "update-question",
+      UPDATE_REQUIRED,
+      card({ head: "Change question Shop name (ShopName)", before: ["Required: yes"], after: ["Required: no"] }),
+    ],
     [
       "update-question that sets a lookup",
       { op: "update-question", formName: "ShopName", field: "controlType", value: "FileLookup", fileLookup: "41" },
-      ["Change question Shop name (ShopName) on Shop details.", "Type: Text → Lookup", "Lookup: not set → Vehicle Makes"],
+      card({ head: "Change question Shop name (ShopName)", before: ["Type: Text", "Lookup: not set"], after: ["Type: Lookup", "Lookup: Vehicle Makes"] }),
+    ],
+    [
+      "update-question that changes only the formatting",
+      { op: "update-question", formName: "ShopName", field: "text", value: "Shop  name" },
+      card({
+        head: "Change question Shop name (ShopName)",
+        before: ["Question text: Shop name"],
+        after: ["Question text: Shop  name"],
+        notes: ["Question text: Only the formatting changes."],
+      }),
     ],
     [
       "remove-question",
       { op: "remove-question", formName: "ShopType" },
-      [
-        "Remove question Shop type (ShopType) from Shop details.",
-        "Question trigger 1 on Shop details tests this question in a rule. The trigger stays, and its rule tests a question that does not exist.",
-        "Page trigger 1 tests this question in a rule. The trigger stays, and its rule tests a question that does not exist.",
-      ],
+      card({
+        head: "Remove question Shop type (ShopType)",
+        lead: ["Remove question Shop type (ShopType) from Shop details."],
+        details: [
+          "Question trigger 1 on Shop details tests this question in a rule. The trigger stays, and its rule tests a question that does not exist.",
+          "Page trigger 1 tests this question in a rule. The trigger stays, and its rule tests a question that does not exist.",
+        ],
+      }),
     ],
     [
       "add-option",
       { op: "add-option", formName: "ShopType", option: { key: "Trade", value: "Trade counter" } },
-      ["Change question Shop type (ShopType) on Shop details.", "Add option: Trade counter"],
+      card({ head: "Change question Shop type (ShopType)", before: ["Option: does not exist yet"], after: ["Option: Trade counter"] }),
     ],
     [
       "update-option",
       { op: "update-option", formName: "ShopType", key: "Retail", value: "Retail shop" },
-      ["Change question Shop type (ShopType) on Shop details.", "Option: Retail → Retail shop"],
+      card({ head: "Change question Shop type (ShopType)", before: ["Option: Retail"], after: ["Option: Retail shop"] }),
     ],
-  ])("shows %s in plain words, grouped by page, with no technical detail", async (_name, change, lines) => {
+  ])("shows %s as a change card, grouped by page, with no technical detail", async (_name, change, expected) => {
     await proposalFor({ change });
-    expect(plainLines()).toEqual(lines);
+    expect(changeCards()).toEqual([expected]);
     expect(within(stepCard(1).getByRole("list", { name: "Changes in plain words" })).getByRole("heading", { name: "Shop details" })).toBeTruthy();
     expect(stepCard(2).getByText(PUBLISH_PLAIN)).toBeTruthy();
     expectNoTechnicalDetail();
@@ -270,8 +304,8 @@ describe("the scheme-edit proposal with Debug on", () => {
     expect(save.getByText(`scheme ${SCHEME_ID}, saved question set`).tagName).toBe("CODE");
     const row = within(save.getByRole("row", { name: /Page1 \/ ShopName \/ required/ }));
     expect(row.getAllByRole("cell").map((cell) => cell.textContent)).toEqual(["Page1 / ShopName / required", "true", "false"]);
-    // The plain words stay beside the raw diff.
-    expect(plainLines()).toEqual(["Change question Shop name (ShopName) on Shop details.", "Required: yes → no"]);
+    // The change card stays beside the raw diff.
+    expect(changeCards()).toEqual([card({ head: "Change question Shop name (ShopName)", before: ["Required: yes"], after: ["Required: no"] })]);
 
     const publish = stepCard(2);
     expect(publish.getByText(`scheme ${SCHEME_ID}, published question set`).tagName).toBe("CODE");
@@ -287,9 +321,10 @@ describe("the scheme-edit proposal with Debug on", () => {
 });
 
 describe("the layout at narrow width", () => {
-  it("puts the summary tiles in two columns and stacks the step head below 640", () => {
+  it("puts the summary tiles in two columns, and stacks the step head and the Before and After boxes below 640", () => {
     const css = partsCss.replace(/\s+/g, " ");
     expect(css).toContain(".workspace.narrow .change-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }");
     expect(css).toContain(".workspace.narrow .step-row__state { margin-left: 0; }");
+    expect(css).toContain(".workspace.narrow .change-grid { grid-template-columns: minmax(0, 1fr); }");
   });
 });

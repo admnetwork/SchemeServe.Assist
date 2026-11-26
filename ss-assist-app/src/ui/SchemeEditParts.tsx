@@ -1,5 +1,5 @@
 import type { Step, StepResult, StepState } from "../domain/proposal";
-import type { PlainChange } from "./plain-change";
+import type { PlainChange, PlainItem, PlainRow } from "./plain-change";
 
 // The parts of a scheme-edit proposal in plain words, as design A02, A04, A09, A10, and B02 show them.
 // Proposal.tsx places them. Each text comes from the record or from code, never from model text, except the reason
@@ -33,7 +33,60 @@ export function changeOrderText(count: number): string {
   return `${plural(count, "change")}, applied in this order.`;
 }
 
-// The changes of step 1, grouped by page. Each change has its text and the lines under it.
+// One side of the Before | After grid, as the B02 "Change row" shows it: a label, then a box of "Label: value" lines.
+// The values are record values in plain form, so the box keeps their white space.
+function GridSide({ side, rows }: { side: "Before" | "After"; rows: readonly PlainRow[] }) {
+  return (
+    <div className="change-grid__side">
+      <span className="change-grid__title" aria-hidden="true">
+        {side}
+      </span>
+      <div className="change-grid__box" role="group" aria-label={side}>
+        {rows.map((row, index) => (
+          <div key={index} className="change-grid__line">
+            <span className="change-grid__label">{row.label}:</span> <span className="change-grid__value">{side === "Before" ? row.before : row.after}</span>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+// One business change as a card: the action and the subject, the lead sentence where it helps, the Before | After
+// grid of a change to fields, and the other lines. A change card needs no lead: its head and its grid say it all.
+function ChangeCard({ item }: { item: PlainItem }) {
+  const notes = item.rows.filter((row) => row.note !== undefined);
+  return (
+    <li className={`change-card change-card--${item.kind}`} aria-label={`${item.action}: ${item.subject}`}>
+      <div className="change-card__head">
+        <span className="change-card__action">{item.action}</span> <span className="change-card__subject">{item.subject}</span>
+      </div>
+      {(item.kind !== "change" || item.rows.length === 0) && <p className="plain-change__text">{item.text}</p>}
+      {item.rows.length > 0 && (
+        <div className="change-grid">
+          <GridSide side="Before" rows={item.rows} />
+          <GridSide side="After" rows={item.rows} />
+        </div>
+      )}
+      {notes.map((row, index) => (
+        <p key={index} className="change-grid__note">
+          {row.label}: {row.note}
+        </p>
+      ))}
+      {item.details.length > 0 && (
+        <ul className="plain-change__details">
+          {item.details.map((line, index) => (
+            <li key={index} className="plain-change__detail">
+              {line}
+            </li>
+          ))}
+        </ul>
+      )}
+    </li>
+  );
+}
+
+// The changes of step 1, grouped by page, one card for each business change.
 export function PlainChangeList({ change }: { change: PlainChange }) {
   return (
     <ul className="plain-change" aria-label="Changes in plain words">
@@ -42,18 +95,7 @@ export function PlainChangeList({ change }: { change: PlainChange }) {
           <h3 className="plain-change__page">{group.page}</h3>
           <ul className="plain-change__items">
             {group.items.map((item, index) => (
-              <li key={index} className="plain-change__item">
-                <p className="plain-change__text">{item.text}</p>
-                {item.details.length > 0 && (
-                  <ul className="plain-change__details">
-                    {item.details.map((line, lineIndex) => (
-                      <li key={lineIndex} className="plain-change__detail">
-                        {line}
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </li>
+              <ChangeCard key={index} item={item} />
             ))}
           </ul>
         </li>
