@@ -239,13 +239,14 @@ describe("the rules view", () => {
     await openRules();
     const panel = proposalPanel();
     expect(panel.getByRole("tab", { name: "Rules" }).getAttribute("aria-selected")).toBe("true");
-    expect(panel.getByRole("tab", { name: "Warnings, 0" }).getAttribute("aria-selected")).toBe("false");
+    // Insurer RE has no switched-on rule, and insurer MUTUAL has one. So insurer-few-rules gives one warning.
+    expect(panel.getByRole("tab", { name: "Warnings, 1" }).getAttribute("aria-selected")).toBe("false");
     expect(panel.getByRole("tab", { name: "Test on a case" }).getAttribute("aria-selected")).toBe("false");
     const loop = within(panel.getByRole("list", { name: "The loop" }));
     expect(loop.getByText("3 sources read")).toBeTruthy();
     expect(loop.getByText("no change asked for")).toBeTruthy();
     expect(loop.getByText("nothing to apply")).toBeTruthy();
-    expect(panel.getByText("13 rules: 3 insurer scopes, 3 record types, 3 statuses. 2 switched off. 0 warnings. 1 rule not read.")).toBeTruthy();
+    expect(panel.getByText("13 rules: 3 insurer scopes, 3 record types, 3 statuses. 2 switched off. 1 warning. 1 rule not read.")).toBeTruthy();
     expect(panel.queryByRole("button", { name: /^Confirm/ })).toBeNull();
     expect(screen.getByText(/^I read 14 rules of Synthetic cargo\. The rules view is open, grouped by status in run order\./)).toBeTruthy();
   });
@@ -254,10 +255,11 @@ describe("the rules view", () => {
     await start();
     await openScheme();
     await openRules();
-    fireEvent.click(proposalPanel().getByRole("tab", { name: "Warnings, 0" }));
-    expect(proposalPanel().getByRole("tab", { name: "Warnings, 0" }).getAttribute("aria-selected")).toBe("true");
+    fireEvent.click(proposalPanel().getByRole("tab", { name: "Warnings, 1" }));
+    expect(proposalPanel().getByRole("tab", { name: "Warnings, 1" }).getAttribute("aria-selected")).toBe("true");
     expect(proposalPanel().queryByText("Not built yet")).toBeNull();
-    expect(proposalPanel().getByText(/^0 warnings\./)).toBeTruthy();
+    expect(proposalPanel().getByText(/^1 warning\./)).toBeTruthy();
+    expect(proposalPanel().getByText(new RegExp(`^Insurer ${RE} has 0 switched-on rules\\.`))).toBeTruthy();
     fireEvent.click(proposalPanel().getByRole("tab", { name: "Test on a case" }));
     expect(proposalPanel().getByText("Not built yet")).toBeTruthy();
     fireEvent.click(proposalPanel().getByRole("tab", { name: "Rules" }));

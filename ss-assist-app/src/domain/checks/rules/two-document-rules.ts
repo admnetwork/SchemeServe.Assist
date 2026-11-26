@@ -1,0 +1,73 @@
+import { scopesOverlap } from "../../rules/run-order";
+import type { Rule } from "../../rules/types";
+import { joinWords, parameterValue, ruleFailed, rulesThatRun, type RuleCheck, type RuleFinding } from "./types";
+
+// Underwriter need, from the session of 2026-11-23: two rules that send the same document to the same kind of
+// recipient at one status can both fire, and the recipient then gets the document twice.
+//
+// The check finds two switched-on rules with:
+// - the same status (reading NULL_STATUS: a rule with a null status is skipped),
+// - overlapping scopes (reading OVERLAPPING_SCOPES),
+// - a document action of the same type, with the same document name.
+// The action type name gives the recipient kind (query B, action type ids 23, 65, 44, 45). The document name comes
+// from the DocumentName parameter (reading DOCUMENT_NAME_PARAMETER). The name comparison is exact.
+// An action with an empty document name is skipped.
+// Assist does not compare the conditions of the rules, so the finding says "can both fire".
+
+export const DOCUMENT_ACTION_TYPES: Readonly<Record<string, string>> = {
+  "Generate Document": "document only",
+  "Generate document and send to agent": "to agent",
+  "Generate document and send to client": "to client",
+  "Generate document and send to client and agent": "to client and agent",
+};
+
+const DOCUMENT_NAME = "DocumentName";
+
+// The document actions of a rule, one for each action type and document name.
+function documentKeys(rule: Rule): string[] {
+  const keys = rule.actions.flatMap((action) => {
+    if (action.actionTypeName === null || !(action.actionTypeName in DOCUMENT_ACTION_TYPES)) return [];
+    const name = parameterValue(action.parameters, DOCUMENT_NAME);
+    return name === null ? [] : [JSON.stringify([rule.caseRecordStatus, action.actionTypeName, name])];
+  });
+  return [...new Set(keys)];
+}
+
+function finding(subject: Rule, others: readonly Rule[], actionTypeName: string, documentName: string): RuleFinding {
+  const rules = joinWords([subject, ...others].map((rule) => `rule ${rule.ruleId}`));
+  const fire = others.length === 1 ? "can both fire" : "can all fire";
+  return {
+    target: String(subject.ruleId),
+    ruleIds: [subject.ruleId, ...others.map((other) => other.ruleId)],
+    message: `${rules.charAt(0).toUpperCase()}${rules.slice(1)} ${fire} at ${subject.caseRecordStatus}, in overlapping scopes. Each has the action ${actionTypeName}, with document ${documentName}. Assist does not compare their conditions.`,
+  };
+}
+
+export const twoDocumentRules: RuleCheck = {
+  id: "two-document-rules",
+  title: "Two document rules that can both fire",
+  source: "Underwriter need. Session of 2026-11-23.",
+  run: ({ rules }) => {
+    const groups = new Map<string, Rule[]>();
+    for (const rule of rulesThatRun(rules)) {
+      if (rule.caseRecordStatus === null) continue;
+      for (const key of documentKeys(rule)) {
+        const group = groups.get(key);
+        if (group) group.push(rule);
+        else groups.set(key, [rule]);
+      }
+    }
+    const findings: RuleFinding[] = [];
+    for (const [key, group] of groups) {
+      if (group.length < 2) continue;
+      const [, actionTypeName, documentName] = JSON.parse(key) as [string, string, string];
+      const ordered = [...group].sort((a, b) => a.ruleId - b.ruleId);
+      for (const subject of ordered) {
+        const others = ordered.filter((other) => other !== subject && scopesOverlap(subject, other));
+        if (others.length > 0) findings.push(finding(subject, others, actionTypeName, documentName));
+      }
+    }
+    findings.sort((a, b) => a.ruleIds[0] - b.ruleIds[0]);
+    return ruleFailed(findings);
+  },
+};

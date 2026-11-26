@@ -7,6 +7,8 @@ import {
   NO_DELETED_MARKER,
   NULL_RECORD_TYPE,
   NULL_STATUS,
+  DOCUMENT_NAME_PARAMETER,
+  OVERLAPPING_SCOPES,
   PRIORITY_IN_GROUP,
   READINGS,
   RULE_CHECKS_READ_ON_RULES,
@@ -71,5 +73,14 @@ describe("READINGS", () => {
     expect(READINGS).toContain(RULE_CHECKS_READ_ON_RULES);
     expect(RULE_CHECKS_READ_ON_RULES.basis).toBe("assumption");
     expect(RULE_CHECKS_READ_ON_RULES.reading).toMatch(/^The rule checks read switched-on rules only\./);
+  });
+
+  it("lists the readings of the document check: overlapping scopes from a source, the document name as an assumption", () => {
+    expect(READINGS).toContain(OVERLAPPING_SCOPES);
+    expect(READINGS).toContain(DOCUMENT_NAME_PARAMETER);
+    expect(OVERLAPPING_SCOPES.basis).toBe("source");
+    expect(OVERLAPPING_SCOPES.reading).toMatch(/Any insurer overlaps every insurer, and All overlaps every record type\./);
+    expect(DOCUMENT_NAME_PARAMETER.basis).toBe("assumption");
+    expect(DOCUMENT_NAME_PARAMETER.source).toMatch(/D1/);
   });
 });

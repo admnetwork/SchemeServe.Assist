@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { rulesInRunOrder, scopeGroup } from "./run-order";
+import { rulesInRunOrder, scopeGroup, scopesOverlap } from "./run-order";
 import type { Rule } from "./types";
 
 // A synthetic rule. Insurer 0 is any insurer. Insurer 41 is a named insurer with a synthetic id.
@@ -131,5 +131,18 @@ describe("rulesInRunOrder", () => {
     const rules = [rule(702, { priority: 2 }), rule(701, { priority: 1 })];
     rulesInRunOrder(rules, "Quotation");
     expect(rules.map((entry) => entry.ruleId)).toEqual([702, 701]);
+  });
+});
+
+describe("scopesOverlap", () => {
+  it("reads any insurer as an overlap with every insurer, and All as an overlap with every record type", () => {
+    expect(scopesOverlap(rule(1), rule(2, { insurerId: NAMED, caseRecordType: "Renewal" }))).toBe(true);
+    expect(scopesOverlap(rule(1, { insurerId: NAMED, caseRecordType: "Renewal" }), rule(2, { insurerId: NAMED }))).toBe(true);
+    expect(scopesOverlap(rule(1, { caseRecordType: "Renewal" }), rule(2, { caseRecordType: "Renewal" }))).toBe(true);
+  });
+
+  it("gives false for two named insurers, or for two named record types", () => {
+    expect(scopesOverlap(rule(1, { insurerId: NAMED }), rule(2, { insurerId: 42 }))).toBe(false);
+    expect(scopesOverlap(rule(1, { caseRecordType: "First Premium" }), rule(2, { caseRecordType: "Renewal" }))).toBe(false);
   });
 });
