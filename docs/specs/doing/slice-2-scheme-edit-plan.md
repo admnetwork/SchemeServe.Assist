@@ -376,6 +376,8 @@ Spec: [Additions from the Mono editor review](slice-2-scheme-edit.md#additions-f
 
 #### Task 16: Question search in the tree
 
+**Status:** done, 2026-11-26. The tree has a search box. It matches part of a form name, the question text, the Core control type or the type label that the tree shows, a `<question>_<column>` name, and a page title, in any case. A page with a match opens and shows only the matching questions. A matching page title shows the whole page. The count is the rows that show. The index is built on the first search and cached for each set object. Typing sends no request and does not render the proposal again. A visually hidden live region reads the count 400 ms after typing stops. Options, help text, and triggers are not searched. Known limit for the Task 11 docs: a first letter that matches the whole set renders every row. The largest dev set has not been measured, so a cap on the rows shown may be necessary.
+
 **Description:** Add a search to the question-set tree. It matches form name, question text, control type, `<question>_<column>` names, and page titles, case-insensitive and partial.
 
 **Acceptance criteria:**
