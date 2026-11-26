@@ -56,7 +56,8 @@ export function buildStatusProposal(record: StatusRecord, target: string, sessio
   }
 
   return {
-    id: `case-status:${caseRecordId}`,
+    // The target is in the id, so the Confirm state of one target never applies to another target.
+    id: isTargetStatus(target) ? `case-status:${caseRecordId}:${target}` : `case-status:${caseRecordId}:unknown-target`,
     title: isTargetStatus(target) ? `Set case ${caseId} to ${target}` : `Set the status of case ${caseId}`,
     environment,
     accountId,
