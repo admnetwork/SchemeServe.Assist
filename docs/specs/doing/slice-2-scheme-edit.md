@@ -183,13 +183,17 @@ Each operation changes one item. The model returns one change for each request.
 | `add-question` | `page`, `after` (form name or `null` for the start), `question`: `formName`, `controlType`, `text`, `required`, optional `options` | No such page. `after` is not on that page. The form name exists in the name index. The control type is a multi-row, load, or discount type. |
 | `update-question` | `formName`, `field` (`text`, `helpText`, `infoText`, `required`, `controlType`), `value` | No such question. The field is not in the list. A control type change to or from a multi-row, load, or discount type. A change to a type with options when the question has none. |
 | `remove-question` | `formName` | No such question. The question is on the calculation page. |
-| `add-option` | `formName`, `option`: `key`, `value` | No such question. The question has no options. The key exists on that question. |
+| `add-option` | `formName`, `option`: `key`, `value` | No such question. The question has no options list. The key exists on that question. |
 | `update-option` | `formName`, `key`, `value` | No such question. No option with that key. |
 | `duplicate` | `formName`, `reason` | No such question. |
 
 A `duplicate` change makes a proposal with no steps. Part 2 shows the named question and the reason.
 
-`remove-question` shows each trigger and validator that names the question in part 3, as a side effect. Core removes them on the next read (`SER:289-368`). The warn checks `trigger-target-exists` and `validator-target-exists` report them.
+`remove-question` shows each trigger and validator that names the question in part 3, as a side effect:
+
+- Core removes a question trigger whose `TargetQuestion` is the removed question, on the next read (`SER:288-326`). The warn check `trigger-target-exists` reports it.
+- Core removes a validator when any of its rules names the removed question, on the next read (`SER:328-368`). The warn check `validator-target-exists` reports it.
+- A trigger whose rule tests the removed question as its `TestQuestion` stays. The save writes it without a check (`SER:1270-1290`). No slice 1 check reports it.
 
 ## The new checks
 

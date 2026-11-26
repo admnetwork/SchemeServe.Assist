@@ -81,6 +81,10 @@ function sameTarget(reply: OneChange, expected: OneChange): boolean {
     case "add-option":
     case "duplicate":
       return reply.op === expected.op && reply.formName === expected.formName;
+    // README.md has no rule for these ops yet. Slice 2 Task 3 adds the rules and the cases.
+    case "remove-question":
+    case "update-option":
+      return false;
   }
 }
 
@@ -134,6 +138,10 @@ function sameAfterValue(reply: OneChange, expected: OneChange, rules: Rules): bo
     case "duplicate":
       // The op has formName and reason. The README never compares the reason.
       return reply.op === "duplicate" && reply.formName === expected.formName;
+    // README.md has no rule for these ops yet. Slice 2 Task 3 adds the rules and the cases.
+    case "remove-question":
+    case "update-option":
+      return false;
   }
 }
 

@@ -69,6 +69,8 @@ T8 needs T1, T4, and T7. Its manual check also needs Nic's acceptance of the E1 
 
 #### Task 2: The two new operations
 
+**Status:** done, 2026-11-26. `checkOneChange` is a switch over the six operations. The calculation page is `QuestionPageId == "PageCalculation"`, case-sensitive (`QuestionPage.cs:42`). A control type change is refused when either type is multi-row, load, or discount and the types differ. `add-option` refuses a question with no options list, and allows an empty list. A remove of a question that another part of the set names does not make Core refuse the save. Rating calculations can fail later, at quote time. `ONE_CHANGE_SCHEMA` is unchanged, so E1 is unchanged. Task 3 adds the new operations to it.
+
 **Description:** Extend `src/domain/change/one-change.ts`. Add `remove-question` and `update-option`, and the field `infoText` for `update-question`. Add the problems from the spec table "The operations" to `checkOneChange`, for all six operations.
 
 **Acceptance criteria:**
@@ -124,10 +126,11 @@ T8 needs T1, T4, and T7. Its manual check also needs Nic's acceptance of the E1 
 - [ ] Each expected change passes `checkOneChange` on the E1 set.
 - [ ] The scorer measures target and after value for the new operations. A test scores the expected changes and gets 100% on every measure.
 - [ ] The prompt that the runner sends describes all six operations.
+- [ ] `ONE_CHANGE_SCHEMA` holds all six operations and `infoText`. `one-change-schema.test.ts` has no filter, and `eval/e1/score.ts` has no `return false` branch for the new operations. Task 2 left both in place.
 
 **Verification:** `pnpm test`, `pnpm build`. Manual: Nic runs E1 with `wrangler dev --remote`.
 **Dependencies:** Task 2, and slice 1 Task 14.
-**Files likely touched:** `eval/e1/cases.json`, `eval/e1/README.md`, `eval/e1/score.ts`, its test, the E1 prompt.
+**Files likely touched:** `eval/e1/cases.json`, `eval/e1/README.md`, `eval/e1/score.ts`, its test, `src/domain/change/one-change-schema.ts`, `one-change-schema.test.ts`, the E1 prompt.
 **Estimated scope:** Medium.
 
 ### Checkpoint: E1

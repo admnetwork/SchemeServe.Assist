@@ -25,6 +25,9 @@ describe("parseOneChange", () => {
     ["update-question helpText", { op: "update-question", formName: "Alpha", field: "helpText", value: "Help" }],
     ["update-question required", { op: "update-question", formName: "Alpha", field: "required", value: false }],
     ["update-question controlType", { op: "update-question", formName: "Alpha", field: "controlType", value: "TextArea" }],
+    ["update-question infoText", { op: "update-question", formName: "Alpha", field: "infoText", value: "Info" }],
+    ["remove-question", { op: "remove-question", formName: "Alpha" }],
+    ["update-option", { op: "update-option", formName: "Choice", key: "A", value: "New value" }],
     ["add-option", { op: "add-option", formName: "Alpha", option: { key: "K", value: "V" } }],
     ["duplicate", { op: "duplicate", formName: "Alpha", reason: "It exists." }],
   ])("parses %s and keeps every field", (_name, json) => {
@@ -42,7 +45,7 @@ describe("parseOneChange", () => {
   it("gives an issue for an unknown op", () => {
     expect(parseOneChange({ op: "delete-question", formName: "Alpha" })).toEqual({
       ok: false,
-      issues: [{ path: "$.op", message: "expected one of: add-question, update-question, add-option, duplicate" }],
+      issues: [{ path: "$.op", message: "expected one of: add-question, update-question, remove-question, add-option, update-option, duplicate" }],
     });
   });
 
@@ -94,6 +97,7 @@ describe("parseOneChange", () => {
     ["helpText", 3],
     ["required", "true"],
     ["controlType", false],
+    ["infoText", 4],
   ])("gives an issue for a %s value of the wrong type", (field, value) => {
     expect(issuePaths({ op: "update-question", formName: "Alpha", field, value })).toEqual(["$.value"]);
   });
@@ -104,6 +108,21 @@ describe("parseOneChange", () => {
 
   it("gives an issue for a missing form name and a missing reason", () => {
     expect(issuePaths({ op: "duplicate" })).toEqual(["$.formName", "$.reason"]);
+  });
+
+  it("gives an issue for an extra field, a missing field, and a wrong type of remove-question", () => {
+    expect(issuePaths({ op: "remove-question", formName: "Alpha", reason: "x" })).toEqual(["$"]);
+    expect(issuePaths({ op: "remove-question" })).toEqual(["$.formName"]);
+    expect(issuePaths({ op: "remove-question", formName: 5 })).toEqual(["$.formName"]);
+    expect(issuePaths({ op: "remove-question", formName: "" })).toEqual(["$.formName"]);
+  });
+
+  it("gives an issue for an extra field, a missing field, and a wrong type of update-option", () => {
+    expect(issuePaths({ op: "update-option", formName: "Choice", key: "A", value: "V", option: {} })).toEqual(["$"]);
+    expect(issuePaths({ op: "update-option", formName: "Choice", value: "V" })).toEqual(["$.key"]);
+    expect(issuePaths({ op: "update-option", formName: "Choice", key: "A" })).toEqual(["$.value"]);
+    expect(issuePaths({ op: "update-option", key: "A", value: "V" })).toEqual(["$.formName"]);
+    expect(issuePaths({ op: "update-option", formName: "Choice", key: 1, value: null })).toEqual(["$.key", "$.value"]);
   });
 
   it("never throws", () => {
@@ -191,6 +210,13 @@ describe("checkOneChange", () => {
     ]);
   });
 
+  it.each(["TableControl", "MultiPage", "TotalLoad", "TotalDiscount", "tablecontrol"])(
+    "finds a new question with a multi-row, load, or discount type: %s",
+    (controlType) => {
+      expect(problems(add({ controlType }))).toEqual([{ kind: "control-type-not-allowed", formName: "Gamma", controlType }]);
+    },
+  );
+
   it("finds a new question whose options repeat a key", () => {
     const options = [
       { key: "A", value: "First" },
@@ -226,6 +252,49 @@ describe("checkOneChange", () => {
     expect(problems({ op: "update-question", formName: "Grid_Row", field: "text", value: "Row" })).toEqual([
       { kind: "question-not-found", formName: "Grid_Row" },
     ]);
+  });
+
+  it("finds no problem in an update of the info text", () => {
+    expect(problems({ op: "update-question", formName: "Alpha", field: "infoText", value: "Info" })).toEqual([]);
+  });
+
+  it.each(["TableControl", "MultiPage", "TotalLoad", "TotalDiscount"])("finds a control type change to a multi-row, load, or discount type: %s", (value) => {
+    expect(problems({ op: "update-question", formName: "Alpha", field: "controlType", value })).toEqual([
+      { kind: "control-type-change-not-allowed", formName: "Alpha", controlType: value },
+    ]);
+  });
+
+  it.each([
+    ["a multi-row type", "TableControl"],
+    ["a multi-row type", "MultiPage"],
+    ["a load type", "TotalLoad"],
+    ["a discount type", "TotalDiscount"],
+    ["a load type that is not in All", "TableLoad"],
+  ])("finds a control type change from %s: %s", (_name, from) => {
+    const target = setWithPages([question("Alpha"), question("Special", from)]);
+    expect(problems({ op: "update-question", formName: "Special", field: "controlType", value: "Text" }, target)).toEqual([
+      { kind: "control-type-change-not-allowed", formName: "Special", controlType: "Text" },
+    ]);
+  });
+
+  it("finds no problem in a control type update to the same multi-row type, with a case-insensitive match", () => {
+    expect(problems({ op: "update-question", formName: "Grid", field: "controlType", value: "tablecontrol" })).toEqual([]);
+  });
+
+  it("finds a change to a select type when the question has no options", () => {
+    const target = setWithPages([{ ...question("Empty"), options: [] }, { ...question("FromFile", "Radio"), options: undefined }]);
+    expect(problems({ op: "update-question", formName: "Empty", field: "controlType", value: "Radio" }, target)).toEqual([
+      { kind: "no-options-for-type", formName: "Empty", controlType: "Radio" },
+    ]);
+    expect(problems({ op: "update-question", formName: "FromFile", field: "controlType", value: "DropDown" }, target)).toEqual([
+      { kind: "no-options-for-type", formName: "FromFile", controlType: "DropDown" },
+    ]);
+  });
+
+  it("finds no problem in a change to a select type when the question has options, or to YesNo, which the read fills", () => {
+    expect(problems({ op: "update-question", formName: "Choice", field: "controlType", value: "Radio" })).toEqual([]);
+    expect(problems({ op: "update-question", formName: "Alpha", field: "controlType", value: "YesNo" })).toEqual([]);
+    expect(problems({ op: "update-question", formName: "Alpha", field: "controlType", value: "YesNoDropDown" })).toEqual([]);
   });
 
   it("finds an update to a control type that is not in All", () => {
@@ -267,6 +336,44 @@ describe("checkOneChange", () => {
     expect(problems({ op: "add-option", formName: "Missing", option: { key: "B", value: "B" } })).toEqual([
       { kind: "question-not-found", formName: "Missing" },
     ]);
+  });
+
+  it("finds no problem in an option added to a select question with an empty options list", () => {
+    const target = setWithPages([{ ...question("Empty", "Radio"), options: [] }]);
+    expect(problems({ op: "add-option", formName: "Empty", option: { key: "Y", value: "Yes" } }, target)).toEqual([]);
+  });
+
+  it("finds no problem in a valid remove-question, and finds a missing one", () => {
+    expect(problems({ op: "remove-question", formName: "Alpha" })).toEqual([]);
+    expect(problems({ op: "remove-question", formName: "Grid" })).toEqual([]);
+    expect(problems({ op: "remove-question", formName: "Missing" })).toEqual([{ kind: "question-not-found", formName: "Missing" }]);
+    expect(problems({ op: "remove-question", formName: "Grid_Row" })).toEqual([{ kind: "question-not-found", formName: "Grid_Row" }]);
+  });
+
+  it("finds a remove of a question on the calculation page, with a case-sensitive page id", () => {
+    const calculation = setWithPages([question("Alpha")], [question("IPT", "Money")]);
+    calculation.questionPages[1] = { ...calculation.questionPages[1], questionPageId: "PageCalculation" };
+    expect(problems({ op: "remove-question", formName: "IPT" }, calculation)).toEqual([{ kind: "calculation-page-question", formName: "IPT" }]);
+    const other = setWithPages([question("Alpha")], [question("IPT", "Money")]);
+    other.questionPages[1] = { ...other.questionPages[1], questionPageId: "pagecalculation" };
+    expect(problems({ op: "remove-question", formName: "IPT" }, other)).toEqual([]);
+  });
+
+  it("finds no problem in a valid update-option", () => {
+    expect(problems({ op: "update-option", formName: "Choice", key: "A", value: "New value" })).toEqual([]);
+  });
+
+  it("finds an update-option for a question that does not exist", () => {
+    expect(problems({ op: "update-option", formName: "Missing", key: "A", value: "V" })).toEqual([{ kind: "question-not-found", formName: "Missing" }]);
+  });
+
+  it("finds an update-option with an unknown key, with a case-sensitive match", () => {
+    expect(problems({ op: "update-option", formName: "Choice", key: "B", value: "V" })).toEqual([{ kind: "option-not-found", formName: "Choice", key: "B" }]);
+    expect(problems({ op: "update-option", formName: "Choice", key: "a", value: "V" })).toEqual([{ kind: "option-not-found", formName: "Choice", key: "a" }]);
+  });
+
+  it("finds an update-option on a question that has no options list", () => {
+    expect(problems({ op: "update-option", formName: "NoList", key: "A", value: "V" })).toEqual([{ kind: "option-not-found", formName: "NoList", key: "A" }]);
   });
 
   it("finds no problem in a duplicate that names a question, and finds a missing one", () => {
