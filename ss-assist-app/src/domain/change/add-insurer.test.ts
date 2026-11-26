@@ -42,7 +42,9 @@ function parsed(json: unknown): OneChange {
   return result.change;
 }
 
-function check(json: unknown, scheme: InsurerList | undefined = SCHEME, account: InsurerList | undefined = ACCOUNT) {
+// Each list may be undefined on purpose, so the default lists apply only to a call that leaves them out.
+function check(json: unknown, ...lists: [] | [InsurerList | undefined, InsurerList | undefined]) {
+  const [scheme, account] = lists.length === 0 ? [SCHEME, ACCOUNT] : lists;
   const set = validSet();
   return checkOneChange(parsed(json), set, buildNameIndex(set), undefined, scheme, account);
 }

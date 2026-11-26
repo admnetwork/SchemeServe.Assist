@@ -81,7 +81,10 @@ export function problemText(problem: ApplyProblem): string {
       return `The question set has no risk group with the name ${shown(problem.riskGroup)}.`;
     case "risk-group-repeated":
       return `Two risk groups of the question set have the name ${shown(problem.riskGroup)}. Assist cannot tell which one to change.`;
+    // Plan Task 25: a request that names no insurer, for risk-group.set-insurer and scheme.add-insurer.
     case "insurer-name-empty":
+      return "The request names no insurer. Name one insurer.";
+    case "insurer-clear-not-allowed":
       return `Assist cannot clear the insurer of the risk group ${shown(problem.riskGroup)}. Name the insurer to set.`;
     case "insurers-not-read":
       return `Assist could not read all the insurers of this scheme, so it cannot set the insurer of the risk group ${shown(problem.riskGroup)}.`;
@@ -91,6 +94,17 @@ export function problemText(problem: ApplyProblem): string {
       return `More than one insurer of this scheme has the name ${shown(problem.insurerName)}. Assist cannot tell which one to use.`;
     case "insurer-not-on-scheme":
       return `The new insurer of the risk group ${shown(problem.riskGroup)} is not one of this scheme's insurers.`;
+    // Plan: docs/specs/doing/slice-2-scheme-edit-plan.md, Task 25. The add of an account insurer to the scheme.
+    case "account-insurers-not-read":
+      return "Assist could not read all the insurers of this account, so it cannot add an insurer to the scheme.";
+    case "scheme-insurers-not-read":
+      return "Assist could not read all the insurers of this scheme, so it cannot add an insurer to it.";
+    case "insurer-not-in-account":
+      return `This account has no insurer with the name ${shown(problem.insurerName)}. Assist cannot create an insurer. Name an insurer of the account.`;
+    case "account-insurer-name-repeated":
+      return `More than one insurer of this account has the name ${shown(problem.insurerName)}. Assist cannot tell which one to add.`;
+    case "insurer-already-on-scheme":
+      return `The insurer ${shown(problem.insurerName)} is already on this scheme. Assist has nothing to add.`;
     case "risk-group-other-change":
       return `The change of the risk group ${shown(problem.riskGroup)} changes more than its insurer. Assist does not save it.`;
     case "apply-failed":

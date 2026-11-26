@@ -239,16 +239,23 @@ function applyTo(set: QuestionSet, change: OneChange): QuestionSet {
     case "risk-group.set-insurer":
       // applyChange applies this change with the id that it finds in the insurer list.
       throw new Error("A risk group insurer change needs the insurer list.");
+    case "risk-group.clear-insurer":
+      // checkOneChange always blocks this change, so the apply does not get here.
+      throw new Error("Assist does not clear an insurer.");
+    case "scheme.add-insurer":
+      // The add writes the scheme, not the question set. The set stays the same.
+      return set;
   }
 }
 
 // Apply the change to a copy of the set. It calls checkOneChange first and returns its problems with no set.
-// lookups holds the ids of the loaded data lookups, and insurers the scheme's insurer list, as checkOneChange takes
-// them. A risk group insurer change gets its id from the list, and checkRiskGroupEdit checks the result.
+// lookups holds the ids of the loaded data lookups, insurers the scheme's insurer list, and accountInsurers the
+// account's insurer list, as checkOneChange takes them. A risk group insurer change gets its id from the list, and
+// checkRiskGroupEdit checks the result. An add of an insurer to the scheme gives a copy of the set with no change.
 // It never changes the input and never throws.
-export function applyChange(set: QuestionSet, change: OneChange, lookups?: LoadedLookups, insurers?: InsurerList): ApplyResult {
+export function applyChange(set: QuestionSet, change: OneChange, lookups?: LoadedLookups, insurers?: InsurerList, accountInsurers?: InsurerList): ApplyResult {
   try {
-    const problems = checkOneChange(change, set, buildNameIndex(set), lookups, insurers);
+    const problems = checkOneChange(change, set, buildNameIndex(set), lookups, insurers, accountInsurers);
     if (problems.length > 0) return { ok: false, problems };
     if (change.op === "risk-group.set-insurer") {
       const match = resolveInsurer(change.insurerName, insurers);

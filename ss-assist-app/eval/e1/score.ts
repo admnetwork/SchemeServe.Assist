@@ -108,6 +108,11 @@ function sameTarget(reply: OneChange, expected: OneChange): boolean {
     case "risk-group.set-insurer":
       // The risk group name is an identifier, so its match is exact.
       return reply.op === "risk-group.set-insurer" && reply.riskGroup === expected.riskGroup;
+    case "risk-group.clear-insurer":
+      return reply.op === "risk-group.clear-insurer" && reply.riskGroup === expected.riskGroup;
+    case "scheme.add-insurer":
+      // The target is the open scheme, so the op alone is the target.
+      return reply.op === "scheme.add-insurer";
   }
 }
 
@@ -196,6 +201,11 @@ function sameAfterValue(reply: OneChange, expected: OneChange, rules: Rules): bo
     case "risk-group.set-insurer":
       // The after value also needs the target, as for update-question.
       return reply.op === "risk-group.set-insurer" && reply.riskGroup === expected.riskGroup && insurerKey(reply.insurerName) === insurerKey(expected.insurerName);
+    case "risk-group.clear-insurer":
+      // The op has only riskGroup.
+      return reply.op === "risk-group.clear-insurer" && reply.riskGroup === expected.riskGroup;
+    case "scheme.add-insurer":
+      return reply.op === "scheme.add-insurer" && insurerKey(reply.insurerName) === insurerKey(expected.insurerName);
   }
 }
 
@@ -234,7 +244,9 @@ function renamed(expected: OneChange, renames: Renames): OneChange {
     case "add-page":
       return { ...expected, after: expected.after === null ? null : rename(expected.after, renames) };
     case "risk-group.set-insurer":
-      // No change in the list adds a risk group.
+    case "risk-group.clear-insurer":
+    case "scheme.add-insurer":
+      // No change in the list adds a risk group, and an insurer name is not renamed.
       return expected;
     default:
       return { ...expected, formName: rename(expected.formName, renames) };

@@ -99,10 +99,29 @@ export type AddPage = {
 // Set the insurer of one risk group. Plan: docs/specs/doing/slice-2-scheme-edit-plan.md, Task 15. riskGroup is the
 // exact name of a risk group in the set. insurerName is the name of the insurer as the request gives it. The model
 // never gives an insurer id: code finds the id in the scheme's loaded insurer list (resolveInsurer in insurers.ts).
-// An empty name is read, so that code can block it with a plain reason. Assist does not clear an insurer.
+// An empty name is read, so that code can block it with a plain reason: the request names no insurer.
 export type SetInsurer = { op: "risk-group.set-insurer"; riskGroup: string; insurerName: string };
 
-export type OneChange = AddQuestion | UpdateQuestion | RemoveQuestion | AddOption | UpdateOption | Duplicate | AddPage | SetInsurer;
+// A request to clear the insurer of a risk group. Assist does not clear an insurer, so checkOneChange always blocks
+// this change. It is its own op, so that its reason differs from the reason of a request that names no insurer.
+export type ClearInsurer = { op: "risk-group.clear-insurer"; riskGroup: string };
+
+// Add an insurer of the account to the scheme. Plan: docs/specs/doing/slice-2-scheme-edit-plan.md, Task 25.
+// insurerName is the name as the request gives it. Code finds the id in the account's loaded insurer list. The change
+// writes the scheme, not the question set. An empty name is read, so that code can block it with a plain reason.
+export type AddInsurer = { op: "scheme.add-insurer"; insurerName: string };
+
+export type OneChange =
+  | AddQuestion
+  | UpdateQuestion
+  | RemoveQuestion
+  | AddOption
+  | UpdateOption
+  | Duplicate
+  | AddPage
+  | SetInsurer
+  | ClearInsurer
+  | AddInsurer;
 
 export const OPS = [
   "add-question",
@@ -113,6 +132,8 @@ export const OPS = [
   "duplicate",
   "add-page",
   "risk-group.set-insurer",
+  "risk-group.clear-insurer",
+  "scheme.add-insurer",
 ] as const;
 export const UPDATE_FIELDS: readonly UpdateField[] = ["text", "helpText", "infoText", "required", "controlType", ...QUOTE_TYPE_FLAGS, "fileLookup"];
 
@@ -292,6 +313,16 @@ class Reader {
         if (fields === null) return null;
         return { op, riskGroup: this.string(fields.riskGroup, "$.riskGroup", true), insurerName: this.string(fields.insurerName, "$.insurerName") };
       }
+      case "risk-group.clear-insurer": {
+        const fields = this.object(json, "$", ["op", "riskGroup"]);
+        if (fields === null) return null;
+        return { op, riskGroup: this.string(fields.riskGroup, "$.riskGroup", true) };
+      }
+      case "scheme.add-insurer": {
+        const fields = this.object(json, "$", ["op", "insurerName"]);
+        if (fields === null) return null;
+        return { op, insurerName: this.string(fields.insurerName, "$.insurerName") };
+      }
     }
   }
 }
@@ -391,12 +422,21 @@ export type ChangeProblem =
   // checkSetInsurer and checkRiskGroupEdit.
   | { kind: "risk-group-not-found"; riskGroup: string }
   | { kind: "risk-group-repeated"; riskGroup: string }
-  | { kind: "insurer-name-empty"; riskGroup: string }
+  // risk-group.set-insurer and scheme.add-insurer: the request names no insurer.
+  | { kind: "insurer-name-empty" }
   | { kind: "insurers-not-read"; riskGroup: string }
   | { kind: "insurer-not-found"; insurerName: string }
   | { kind: "insurer-name-repeated"; insurerName: string }
   | { kind: "insurer-not-on-scheme"; riskGroup: string }
-  | { kind: "risk-group-other-change"; riskGroup: string };
+  | { kind: "risk-group-other-change"; riskGroup: string }
+  // risk-group.clear-insurer. Assist does not clear an insurer.
+  | { kind: "insurer-clear-not-allowed"; riskGroup: string }
+  // scheme.add-insurer. See checkAddInsurer.
+  | { kind: "account-insurers-not-read" }
+  | { kind: "scheme-insurers-not-read" }
+  | { kind: "insurer-not-in-account"; insurerName: string }
+  | { kind: "account-insurer-name-repeated"; insurerName: string }
+  | { kind: "insurer-already-on-scheme"; insurerName: string };
 
 // The types whose options a person chooses from. The read turns YesNo and YesNoDropDown into Radio and DropDown
 // (QSA/BLL/QuestionSetSerializerService.cs:589-603), so a read set holds only these two.
@@ -532,8 +572,7 @@ function optionProblems(change: AddOption, options: readonly QuestionOption[]): 
 // - The risk group: Publish finds the record of each risk group by its name, with an exact match, and takes the first
 //   one (QSD:478). So the name must name one risk group of the set, with the case as the set has it.
 // - The insurer: the name must name one insurer of the scheme's loaded list (resolveInsurer). The model never gives an
-//   id. An empty name is a request to clear the insurer, which Assist does not do. An incomplete or failed list blocks
-//   this change only.
+//   id. An empty name means that the request names no insurer. An incomplete or failed list blocks this change only.
 function checkSetInsurer(change: SetInsurer, set: QuestionSet, insurers: InsurerList | undefined): ChangeProblem[] {
   const problems: ChangeProblem[] = [];
   const { riskGroup, insurerName } = change;
@@ -542,11 +581,33 @@ function checkSetInsurer(change: SetInsurer, set: QuestionSet, insurers: Insurer
   else if (groups.length > 1) problems.push({ kind: "risk-group-repeated", riskGroup });
   const match = resolveInsurer(insurerName, insurers);
   if (!match.ok) {
-    if (match.reason === "empty") problems.push({ kind: "insurer-name-empty", riskGroup });
+    if (match.reason === "empty") problems.push({ kind: "insurer-name-empty" });
     else if (match.reason === "not-read") problems.push({ kind: "insurers-not-read", riskGroup });
     else if (match.reason === "not-found") problems.push({ kind: "insurer-not-found", insurerName });
     else problems.push({ kind: "insurer-name-repeated", insurerName });
   }
+  return problems;
+}
+
+// The problems of an add of an account insurer to the scheme. Plan: docs/specs/doing/slice-2-scheme-edit-plan.md,
+// Task 25.
+// - The name must name one insurer of the account's loaded list (resolveInsurer). Assist cannot create an insurer.
+//   Core's list holds the insurers of the user's master account that are not deleted (InsurersApi/DAL/InsurersDb.cs:56-57).
+// - The scheme's list must be loaded, because part 3 shows its names before and after, and the insurer must not be on
+//   it. Core adds a scheme insurer with no check for a row that exists (InsurersApi/DAL/SchemeInsurersData.cs:28-36).
+// An empty name gives only its own problem.
+function checkAddInsurer(change: AddInsurer, schemeInsurers: InsurerList | undefined, accountInsurers: InsurerList | undefined): ChangeProblem[] {
+  const { insurerName } = change;
+  const match = resolveInsurer(insurerName, accountInsurers);
+  if (!match.ok && match.reason === "empty") return [{ kind: "insurer-name-empty" }];
+  const problems: ChangeProblem[] = [];
+  if (!match.ok) {
+    if (match.reason === "not-read") problems.push({ kind: "account-insurers-not-read" });
+    else if (match.reason === "not-found") problems.push({ kind: "insurer-not-in-account", insurerName });
+    else problems.push({ kind: "account-insurer-name-repeated", insurerName });
+  }
+  if (schemeInsurers?.status !== "loaded") problems.push({ kind: "scheme-insurers-not-read" });
+  else if (match.ok && insurerById(match.insurer.insurerId, schemeInsurers) !== undefined) problems.push({ kind: "insurer-already-on-scheme", insurerName });
   return problems;
 }
 
@@ -577,11 +638,21 @@ export function checkRiskGroupEdit(before: QuestionSet, after: QuestionSet, risk
 // lookups holds the ids of the loaded data lookups. A caller that has no list gives none, and then each change that
 // sets a fileLookup gets the problem lookups-not-read.
 // insurers is the scheme's insurer list. A caller that has no list gives none, and then each risk group insurer change
-// gets the problem insurers-not-read.
-export function checkOneChange(change: OneChange, set: QuestionSet, nameIndex: NameIndex, lookups?: LoadedLookups, insurers?: InsurerList): ChangeProblem[] {
+// gets the problem insurers-not-read. accountInsurers is the account's insurer list, for an add of an insurer to the
+// scheme. A caller that has no list gives none, and then each add gets the problem account-insurers-not-read.
+export function checkOneChange(
+  change: OneChange,
+  set: QuestionSet,
+  nameIndex: NameIndex,
+  lookups?: LoadedLookups,
+  insurers?: InsurerList,
+  accountInsurers?: InsurerList,
+): ChangeProblem[] {
   if (change.op === "add-question") return checkAdd(change, set, nameIndex, lookups);
   if (change.op === "add-page") return checkAddPage(change, set);
   if (change.op === "risk-group.set-insurer") return checkSetInsurer(change, set, insurers);
+  if (change.op === "risk-group.clear-insurer") return [{ kind: "insurer-clear-not-allowed", riskGroup: change.riskGroup }];
+  if (change.op === "scheme.add-insurer") return checkAddInsurer(change, insurers, accountInsurers);
   const found = findQuestion(set, change.formName);
   if (found === undefined) return [{ kind: "question-not-found", formName: change.formName }];
   const { question, page } = found;
