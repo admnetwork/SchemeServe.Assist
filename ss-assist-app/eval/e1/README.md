@@ -41,7 +41,7 @@ The user message holds each risk group name with the name of its insurer, and th
 
 The prompt hash also covers the risk groups and the insurer names. A change to `insurers.json` or to the risk groups of the set changes the hash.
 
-The current prompt hash is `236cac2e45cb2cd209eceb79c0f787136461c20df2e1c3da51cffbcc0010ea1d`. It adds the op `risk-group.set-insurer`, prompt rules 22 and 23, the risk groups, and the insurer names. E1 has not run with it yet. `eval/prompt.test.ts` checks it.
+The current prompt hash is `236cac2e45cb2cd209eceb79c0f787136461c20df2e1c3da51cffbcc0010ea1d`. It adds the op `risk-group.set-insurer`, prompt rules 22 and 23, the risk groups, and the insurer names. E1 scored 59/59 with it on 2026-11-26 (see `docs/model-results.md`). `eval/prompt.test.ts` checks it.
 
 ## The case shape
 
