@@ -11,8 +11,8 @@
 // 1. The system message: the task, the JSON schema of the reply (a list of changes), and the rules. It is the same for
 //    each request.
 // 2. The user message: the curated question set, then the risk groups with the names of their insurers, then the names
-//    of the scheme's insurers, then the shortlist of the data lookups for the request, then the request. For one set,
-//    only the shortlist and the request change.
+//    of the scheme's insurers, then the names of the account's insurers (plan Task 25), then the shortlist of the data
+//    lookups for the request, then the request. For one set, only the shortlist and the request change.
 
 import { CHANGES_SCHEMA } from "../../domain/change/one-change-schema";
 import type { CuratedContext } from "../../domain/change/context";
@@ -24,7 +24,7 @@ export const ONE_CHANGE_OUTPUT_NAME = "one_change";
 const TASK = [
   "You edit the question set of an insurance scheme in SchemeServe.",
   "A staff member asks for a change in plain words. You reply with one JSON object that holds the list of changes, in order.",
-  "The user message gives the question set, the risk groups, the insurers of the scheme, the shortlist of data lookups, and then the request.",
+  "The user message gives the question set, the risk groups, the insurers of the scheme, the insurers of the account, the shortlist of data lookups, and then the request.",
 ].join("\n");
 
 const RULES = [
@@ -51,9 +51,12 @@ const RULES = [
   '20. A page with "postQuote": true shows after the quote. Put a new page before every such page. A new page with a title close to the title of a page that exists is still a new page.',
   "21. Each page has the same three quote-type flags as a question. For a new page, set each flag to true, unless the request limits the page to some quote types.",
   '22. "risk-group.set-insurer" sets the insurer of one risk group. "riskGroup" is the exact name of a risk group in the list. "insurerName" is the name of the insurer as the request gives it. Never give an insurer id.',
-  '23. Assist cannot clear the insurer of a risk group. If the request asks to clear or remove the insurer of a risk group, give "risk-group.set-insurer" for that risk group with "insurerName": "". Assist then shows a blocking issue.',
-  "24. Use only the form names, page ids, option keys, lookup ids, risk group names, and control types that the set, the risk groups, the lookups, the schema, and the earlier changes in the list give.",
-  "25. Reply with the JSON object only. Do not add text before or after it.",
+  '23. Assist cannot clear the insurer of a risk group. If the request asks to clear or remove the insurer of a risk group, give "risk-group.clear-insurer" for that risk group. Assist then shows a blocking issue.',
+  '24. "scheme.add-insurer" adds one insurer of the account to the scheme. Use it only when the request asks to add an insurer to the scheme. "insurerName" is the name of the insurer as the request gives it. Assist cannot create an insurer.',
+  '25. If the request asks to add an insurer to the scheme and to make it the insurer of a risk group, give two changes in this order: "scheme.add-insurer", then "risk-group.set-insurer" with the same insurer name.',
+  '26. If the request asks to set or add an insurer but names no insurer, give "risk-group.set-insurer" or "scheme.add-insurer" with "insurerName": "". Assist then shows a blocking issue.',
+  "27. Use only the form names, page ids, option keys, lookup ids, risk group names, and control types that the set, the risk groups, the lookups, the schema, and the earlier changes in the list give.",
+  "28. Reply with the JSON object only. Do not add text before or after it.",
 ].join("\n");
 
 // The fixed part of the prompt: the system message.
@@ -67,6 +70,12 @@ function insurersText(context: CuratedContext): string {
   return context.insurers.read ? JSON.stringify(context.insurers.names) : "The insurer list is not loaded yet. Give the insurer name as the request gives it.";
 }
 
+// The account's insurer names, with the same rules as insurersText. Plan Task 25.
+function accountInsurersText(context: CuratedContext): string {
+  const { read, names } = context.accountInsurers;
+  return read ? JSON.stringify(names) : "The account insurer list is not loaded yet. Give the insurer name as the request gives it.";
+}
+
 // The messages for one request. context is the curated context, which code builds. Only the lookup shortlist of the
 // request goes to the model. The lookup counts do not.
 export function oneChangeMessages(context: CuratedContext, request: string): ChatMessage[] {
@@ -78,6 +87,7 @@ export function oneChangeMessages(context: CuratedContext, request: string): Cha
         `The question set:\n${JSON.stringify(context.pages)}\n\n` +
         `The risk groups, each with the name of its insurer (null when it has none or Assist cannot name it):\n${JSON.stringify(context.riskGroups)}\n\n` +
         `The insurers of the scheme:\n${insurersText(context)}\n\n` +
+        `The insurers of the account, which Assist can add to the scheme:\n${accountInsurersText(context)}\n\n` +
         `The data lookups whose names share a word with the request:\n${JSON.stringify(context.lookups.shortlist)}\n\n` +
         `The request:\n${request}`,
     },

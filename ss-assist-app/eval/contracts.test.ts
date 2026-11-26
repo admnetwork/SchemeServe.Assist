@@ -40,7 +40,8 @@ describe("the copy to the Workers repo", () => {
 describe("E1 fixture and the act route", () => {
   // The context size of the E1 set, in bytes of the act body, measured on 2026-11-26. Each page has its post-quote mark.
   // Since plan Task 15, the context also holds the risk group names with their insurer names, and the E1 insurer names.
-  const E1_BODY_BYTES = 12_824;
+  // Since plan Task 25, it also holds the E1 account insurer names.
+  const E1_BODY_BYTES = 13_039;
 
   it("records the size of the act body for the E1 set, which is far below the limit", () => {
     const parsed = parseQuestionSet(e1SetJson);

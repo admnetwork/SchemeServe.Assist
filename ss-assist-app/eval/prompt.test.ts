@@ -153,9 +153,10 @@ describe("e1PromptHash", () => {
     // 2e93b263…9bdc. Task 23 wrapped the changes in a list and added the rules for changes in order: E1 ran with hash
     // 41395002…36ea. This hash adds rule 8, a new question is not required unless the request says that it must be
     // answered (Nic's decision of 2026-11-26): hash 6d332460…8f1f, E1 55/55. Task 15 adds the op
-    // risk-group.set-insurer, its rules, the risk group names with their insurer names, and the E1 insurers. E1 has not
-    // run with this hash yet.
-    expect(await e1PromptHash(set, lookups, insurers, accountInsurers)).toBe("236cac2e45cb2cd209eceb79c0f787136461c20df2e1c3da51cffbcc0010ea1d");
+    // risk-group.set-insurer, its rules, the risk group names with their insurer names, and the E1 insurers: hash
+    // 236cac2e…ea1d, E1 59/59. Task 25 adds the ops scheme.add-insurer and risk-group.clear-insurer, rules 23 to 26,
+    // and the E1 account insurer names. E1 has not run with this hash yet.
+    expect(await e1PromptHash(set, lookups, insurers, accountInsurers)).toBe("6cc499ea37f9018a8afa9e25c9c01809f12c83a6495337f05d358525d7edcc52");
   });
 
   it("changes when the insurer list changes", async () => {

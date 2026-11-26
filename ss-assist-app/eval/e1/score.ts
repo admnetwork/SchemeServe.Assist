@@ -1,5 +1,5 @@
 import { applyChange, type ApplyProblem } from "../../src/domain/change/apply";
-import type { InsurerList } from "../../src/domain/change/insurers";
+import { addedInsurer, withAddedInsurer, type InsurerList } from "../../src/domain/change/insurers";
 import {
   normalizeText,
   parseChanges,
@@ -259,15 +259,26 @@ function recordRename(reply: OneChange, expected: OneChange, renames: Renames): 
   if (reply.op === "add-question" && expected.op === "add-question") renames.set(expected.question.formName, reply.question.formName);
 }
 
-// The problems of the first change of the list that does not apply. Each change is checked on the set after the
-// changes before it, so a change can name a page or a question that an earlier change adds. applyChange runs
-// checkOneChange on that set.
-function listProblems(changes: readonly OneChange[], set: QuestionSet, lookups: LoadedLookups, insurers: InsurerList): ApplyProblem[] {
+// The scheme's insurer list after a change that applies. An add of an insurer adds the account insurer that it names,
+// so a later change of the list can set it on a risk group (plan Task 25). In the browser, the later proposal reads the
+// scheme's insurers again after the add. Any other change keeps the list.
+export function nextInsurers(change: OneChange, insurers: InsurerList, accountInsurers: InsurerList): InsurerList {
+  if (change.op !== "scheme.add-insurer") return insurers;
+  const insurer = addedInsurer(change.insurerName, accountInsurers);
+  return insurer === undefined ? insurers : withAddedInsurer(insurers, insurer);
+}
+
+// The problems of the first change of the list that does not apply. Each change is checked on the set and the scheme's
+// insurer list after the changes before it, so a change can name a page or a question that an earlier change adds, or
+// an insurer that an earlier change adds to the scheme. applyChange runs checkOneChange on that set.
+function listProblems(changes: readonly OneChange[], set: QuestionSet, lookups: LoadedLookups, insurers: InsurerList, accountInsurers: InsurerList): ApplyProblem[] {
   let current = set;
+  let schemeInsurers = insurers;
   for (const change of changes) {
-    const applied = applyChange(current, change, lookups, insurers);
+    const applied = applyChange(current, change, lookups, schemeInsurers, accountInsurers);
     if (!applied.ok) return applied.problems;
     current = applied.set;
+    schemeInsurers = nextInsurers(change, schemeInsurers, accountInsurers);
   }
   return [];
 }
@@ -286,11 +297,20 @@ function duplicateCheckOf(changes: readonly OneChange[], expected: readonly OneC
 }
 
 // Score one reply against its case. A reply that is an error, or that does not parse, is incorrect on every measure.
-// lookups holds the ids of the E1 lookups (lookupIds of lookups.json), and insurers the E1 insurer list
-// (insurers.json), which checkOneChange takes.
+// lookups holds the ids of the E1 lookups (lookupIds of lookups.json), insurers the E1 insurer list of the scheme
+// (insurers.json), and accountInsurers the E1 insurer list of the account (account-insurers.json), which
+// checkOneChange takes.
 // A list scores the count first. Then target and after value compare each change with the expected change at the same
 // place, in order. README.md, "A list of changes".
-export function scoreCase(c: E1Case, reply: E1Reply, set: QuestionSet, _nameIndex: NameIndex, lookups: LoadedLookups, insurers: InsurerList): CaseScore {
+export function scoreCase(
+  c: E1Case,
+  reply: E1Reply,
+  set: QuestionSet,
+  _nameIndex: NameIndex,
+  lookups: LoadedLookups,
+  insurers: InsurerList,
+  accountInsurers: InsurerList,
+): CaseScore {
   const expected = expectedChanges(c);
   // expectedChanges gives at least one change.
   const expectedOp = expected[0].op;
@@ -299,7 +319,7 @@ export function scoreCase(c: E1Case, reply: E1Reply, set: QuestionSet, _nameInde
   const parsed = parseChanges(reply.value);
   if (!parsed.ok) return { ...none, issues: parsed.issues, problems: [] };
   const changes = parsed.changes;
-  const problems = listProblems(changes, set, lookups, insurers);
+  const problems = listProblems(changes, set, lookups, insurers, accountInsurers);
   // A blocked case is valid when each problem is the problem of the case, so the proposal shows that blocking issue.
   const valid = c.blocked === undefined ? problems.length === 0 : problems.length > 0 && problems.every((problem) => problem.kind === c.blocked);
   const count = changes.length === expected.length;
@@ -412,13 +432,14 @@ export function scoreRun(
   nameIndex: NameIndex,
   lookups: LoadedLookups,
   insurers: InsurerList,
+  accountInsurers: InsurerList,
 ): E1RunScore {
   checkRunInput(cases, replies);
   const scores = cases.map((c) => {
     const reply = replies.get(c.id);
     // checkRunInput makes sure that each case has a reply.
     if (reply === undefined) throw new Error("A case has no reply.");
-    return scoreCase(c, reply, set, nameIndex, lookups, insurers);
+    return scoreCase(c, reply, set, nameIndex, lookups, insurers, accountInsurers);
   });
   return { cases: scores, totals: totalsOf(scores) };
 }
