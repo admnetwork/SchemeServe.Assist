@@ -17,7 +17,7 @@ Give the next request the next free number.
 |---|---|---|---|
 | R1 | A rule run with no side effects on a case record. | Rewrite Brief | - |
 | R2 | `PATCH /rules/{id}` saves the rule row. A delete or a working disable. | [R2](/docs/core-issues/r2-rule-patch-skips-row.md) | Stub. Not raised yet. |
-| R3 | Accept `InsurerId` 0 on `POST /rules` on every environment. | [R3](/docs/core-issues/r3-rule-post-insurer-zero.md) | Stub. The fix is on a branch. At least one environment runs it. |
+| R3 | Accept `InsurerId` 0 on `POST /rules` on every environment. | [R3](/docs/core-issues/r3-rule-post-insurer-zero.md) | Done on master, `73a86e308`, 2026-11-26. |
 | R4 | An automatic or manual flag on a case record's endorsement. | Rewrite Brief | - |
 | R5 | Generate documents without a new referral after a referral is cleared. | Rewrite Brief | - |
 | R6 | Name the rule in an error and in the referral text. | Rewrite Brief | - |

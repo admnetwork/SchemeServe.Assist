@@ -8,7 +8,7 @@ timestamp: 2026-11-26T00:00:00Z
 
 # R3: Rule POST refuses insurer 0
 
-Status: stub. Nic has not raised it with the Core team yet. The fix exists on a branch. It can be deployed already: Nic updated a rule with insurer id 0 through the API earlier in 2026-11, so at least one environment runs the fix. Nic asks the developer which environments have it, and if it is on master. The [Rewrite Brief](/docs/rewrite-brief.md#requests-for-core) holds the first form of this request.
+Status: done in Core on 2026-11-26. Simon merged PR #611 to master as `73a86e308`. Nic can deploy a branch of each service to dev and labs, so pre-production can run any fix at once. Beta and live take it with the next master deploy of the Rules API.
 
 ## Problem
 
@@ -16,17 +16,18 @@ A rule under any insurer has `InsurerId` 0. `POST /rules` validates `InsurerId` 
 
 ## Evidence
 
-Core at commit `247c7db`, master, 2026-11-24. `RA` is `SchemeServe.RulesApi`.
+Core at commit `247c7db`, master, 2026-11-24, and again at `e4dafc793`, master, 2026-11-26. `RA` is `SchemeServe.RulesApi`.
 
 | File and line | What it shows |
 |---|---|
-| `RA/Models/Rule.cs:24` | `[Range(1, double.MaxValue)] public int InsurerId` on `RuleBase`, which `RuleInput` uses. |
+| `RA/Models/Rule.cs:24` at `247c7db` | `[Range(1, double.MaxValue)] public int InsurerId` on `RuleBase`, which `RuleInput` uses. |
+| Commit `73a86e308`, 2026-11-26, "[RulesApi] Allows InsurerId 0 in line with monolith (#611)" | On master. `Rule.cs:24` now has `[Range(0, double.MaxValue)]`. |
 | Commit `cc6b06df4`, 2026-11-05, "[RulesApi] Fixed Rules Validation for InsurerId" | Changes the range to start at 0. It is on branch `origin/simon/fixed-Rules-validation`. The local clone of Core is from 2026-11-25 and was not fetched again, so it cannot show a later merge. |
 | `RA/devops/aks-build.yaml:9-19` | The pipeline builds master on a push. A person can also run it by hand on a branch, so a deployed environment can have the fix with no merge. |
 
 ## Proposed change
 
-Merge branch `simon/fixed-Rules-validation` to master, if it is not merged already, and deploy it to each of dev, labs, beta, and live that does not have it.
+None. Check that beta and live run a Rules API build from `73a86e308` or later before Assist copies an any-insurer rule there.
 
 ## Effect on Assist
 
