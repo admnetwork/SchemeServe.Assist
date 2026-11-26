@@ -415,6 +415,8 @@ Spec: [Additions from the Mono editor review](slice-2-scheme-edit.md#additions-f
 
 #### Task 19: Read the edit lock and block
 
+**Status:** replaced, 2026-11-26. Core has no read-only route for the lock. The only route that gives the lock state takes or extends it ([Core Contract Questions](../../core-contract-questions.md), question 47). Nic decided to take the lock after Confirm. Task 21 now holds this work.
+
 **Description:** Read the Core contract of the edit lock that the Mono editor uses, with file and line. Before Confirm, read the lock for the scheme. Block Confirm while another person holds it, and name that person if the route gives a name.
 
 **Acceptance criteria:**
@@ -437,13 +439,15 @@ Spec: [Additions from the Mono editor review](slice-2-scheme-edit.md#additions-f
 
 #### Task 21: Take the edit lock
 
+**Change, 2026-11-26:** Task 21 now also does the work of Task 19. After Confirm, Assist takes the lock with `POST /interfaceaccess/access` just before the read of the saved set. On 423 the run stops before any write, and step 1 is "not run" with the reason. The 423 body gives only `ownerId`, so the text says "another user". A lock that the same user holds, for example in a Mono tab, gives 200, so Assist cannot see it. A failed take stops the run before any write. Assist lets the lock go on every path. It is no longer lower priority.
+
 **Description:** Lower priority. Take the edit lock for the length of a save and publish, and let it go after, so that the Mono editor sees Assist. This task can move to a later slice without loss.
 
 **Acceptance criteria:**
 - [ ] Assist takes the lock only after Confirm, and lets it go on every path: success, failure, and a stop.
 - [ ] The write route is added to the allowlist with its Core citation.
 
-**Dependencies:** Task 19.
+**Dependencies:** Tasks 9 and 10.
 **Estimated scope:** Small to medium.
 
 ### Checkpoint: Complete
