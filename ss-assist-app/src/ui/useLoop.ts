@@ -47,8 +47,10 @@ export type SessionProposal = {
   sources: Source[];
   questionSet?: QuestionSet;
   riskGroupsRead?: boolean;
-  // The open scheme, for the one scheme row in part 1. Only open-scheme proposals have it.
+  // The open scheme, for the one scheme row in part 1. Open-scheme and scheme-edit proposals have it.
   scheme?: { schemeId: number; name: string };
+  // Plain lines for part 1 that the proposal contract has no field for, such as the lookup shortlist count.
+  contextNotes?: string[];
 };
 
 // A proposal from another loop of this session, such as open a scheme. The session list gives it its number.
@@ -188,6 +190,9 @@ export function useLoop({ session, fetch, onSessionEnded }: LoopOptions) {
   const [proposals, setProposals] = useState<SessionProposal[]>([]);
   const [view, setView] = useState<LoopView>({ kind: "empty" });
   const [busy, setBusy] = useState(false);
+  // The steps that the person left out, for each proposal id. Only a publish step has an include control.
+  // Task 9 reads it when the person confirms. It holds step numbers only.
+  const [leftOut, setLeftOut] = useState<ReadonlyMap<string, ReadonlySet<number>>>(() => new Map());
 
   // Refs give one request at a time and the next numbers without a wait for a render.
   const running = useRef(false);
@@ -271,8 +276,9 @@ export function useLoop({ session, fetch, onSessionEnded }: LoopOptions) {
 
   // Another loop of this session, such as open a scheme, reports its progress, its stop, and its proposal here.
   // Its proposals join the same list, so the "This session" strip and the top bar count show all of them.
-  const begin = useCallback((title: string) => {
-    if (mounted.current) setView({ kind: "running", stage: "Load", title });
+  // A loop that starts at Act, such as a scheme edit, uses the open set as its Load.
+  const begin = useCallback((title: string, stage: LoopStage = "Load") => {
+    if (mounted.current) setView({ kind: "running", stage, title });
   }, []);
 
   const stop = useCallback(
@@ -299,7 +305,18 @@ export function useLoop({ session, fetch, onSessionEnded }: LoopOptions) {
     [say],
   );
 
-  return { messages, draft, setDraft, proposals, view, busy, send, select, begin, stop, add };
+  const setIncluded = useCallback((id: string, n: number, included: boolean) => {
+    setLeftOut((current) => {
+      const steps = new Set(current.get(id) ?? []);
+      if (included) steps.delete(n);
+      else steps.add(n);
+      const next = new Map(current);
+      next.set(id, steps);
+      return next;
+    });
+  }, []);
+
+  return { messages, draft, setDraft, proposals, view, busy, send, select, begin, stop, add, say, leftOut, setIncluded };
 }
 
 export type Loop = ReturnType<typeof useLoop>;

@@ -392,6 +392,127 @@
   color: var(--text-strong);
 }
 
+/* A change row: the step, its target, its diff rows or risk groups, and its notes. */
+.step-row {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--surface);
+}
+
+.step-row--left-out {
+  border-style: dashed;
+  color: var(--muted);
+}
+
+.step-row__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.step-row__label {
+  font-weight: 700;
+  color: var(--text-strong);
+}
+
+.step-row__target {
+  overflow-wrap: anywhere;
+}
+
+.step-row__include {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+  font-size: 12px;
+}
+
+.step-row__depends {
+  margin: 0;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.step-row__groups {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 4px 12px;
+  margin: 0;
+}
+
+.step-row__groups dt {
+  color: var(--muted);
+}
+
+.step-row__groups dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.step-row__comments {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding-left: 18px;
+  font-size: 12px;
+}
+
+/* The diff rows of a save step. The table scrolls inside its region, so the page does not scroll sideways. */
+.step-diff__scroll {
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+.step-diff {
+  border-collapse: collapse;
+  font-size: 12px;
+}
+
+.step-diff th,
+.step-diff td {
+  padding: 4px 8px;
+  border-top: 1px solid var(--border-soft);
+  text-align: left;
+  vertical-align: top;
+}
+
+.step-diff th {
+  font-weight: 700;
+  color: var(--muted);
+}
+
+.step-diff__path {
+  overflow-wrap: anywhere;
+}
+
+.step-diff__text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.step-diff__json {
+  max-height: 240px;
+  margin: 0;
+  overflow: auto;
+  font-family: var(--font-mono);
+  white-space: pre;
+}
+
+.step-diff__none {
+  color: var(--muted);
+  font-style: italic;
+}
+
+.source-row--note {
+  color: var(--text);
+}
+
 /* Confirm box */
 .confirm-box {
   display: flex;

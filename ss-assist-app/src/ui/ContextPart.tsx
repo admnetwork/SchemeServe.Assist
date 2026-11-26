@@ -5,7 +5,8 @@ import { NotReadRow, SourceRow } from "./parts/SourceRow";
 
 // Part 1, in the Context panel. Workspace gives the panel its "1 Context" header.
 // For an open scheme, the sources show as one scheme row. The proposal data keeps each source.
-export function ContextPart({ context, scheme }: { context: Proposal["context"]; scheme?: SchemeSource }) {
+// A note is a plain line about the context, such as the lookup shortlist count of a scheme edit.
+export function ContextPart({ context, scheme, notes = [] }: { context: Proposal["context"]; scheme?: SchemeSource; notes?: readonly string[] }) {
   if (context.sources.length === 0 && context.notRead.length === 0) return <NothingRead />;
   return (
     <ul className="source-list" aria-label="Sources">
@@ -14,6 +15,11 @@ export function ContextPart({ context, scheme }: { context: Proposal["context"];
       ) : (
         context.sources.map((source) => <SourceRow key={source.id} source={source} />)
       )}
+      {notes.map((text, index) => (
+        <li key={`note:${index}`} className="source-row source-row--note">
+          {text}
+        </li>
+      ))}
       {context.notRead.map((text, index) => (
         <NotReadRow key={`${index}:${text}`} text={text} />
       ))}
