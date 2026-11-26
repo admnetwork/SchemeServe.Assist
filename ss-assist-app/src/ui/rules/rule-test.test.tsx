@@ -464,8 +464,10 @@ describe("open a case on the Test tab", () => {
 describe("the rule test on the open case", () => {
   function openCaseFromFind(text: string) {
     fireEvent.click(screen.getByRole("button", { name: "Open or find" }));
-    fireEvent.change(screen.getByLabelText("Case id"), { target: { value: text } });
-    fireEvent.click(screen.getByRole("button", { name: "Open case" }));
+    // The Test tab has its own "Case id" box, so look only in the find panel.
+    const find = within(document.getElementById("find-scheme") as HTMLElement);
+    fireEvent.change(find.getByLabelText("Case id"), { target: { value: text } });
+    fireEvent.click(find.getByRole("button", { name: "Open case" }));
   }
 
   function pathCalls(api: ReturnType<typeof routes>, path: string) {
@@ -486,6 +488,83 @@ describe("the rule test on the open case", () => {
     expect(pathCalls(api, CASE_PATH)).toHaveLength(1);
     expect(pathCalls(api, "/cases/caserecords/")).toHaveLength(1);
     expect(pathCalls(api, `${CASE_PATH}/answers`)).toHaveLength(1);
+  });
+
+  // A case on the other scheme, for the refusal of the case id box.
+  const OTHER_CASE_ID = 620009;
+  const OTHER_RECORD_ID = 790009;
+
+  function twoCaseRoutes() {
+    return routes({
+      [LIST_URL]: (url) =>
+        new URL(url).searchParams.get("Cases") === String(OTHER_CASE_ID)
+          ? json(200, recordList([listItem(OTHER_RECORD_ID, OTHER_CASE_ID)]))
+          : json(200, recordList()),
+      [`${DEV}/cases/caserecords/${OTHER_RECORD_ID}`]: () =>
+        json(200, caseRecord({ caseId: OTHER_CASE_ID, caseRecordId: OTHER_RECORD_ID, schemeId: OTHER_SCHEME_ID })),
+    });
+  }
+
+  async function backToTestTab() {
+    fireEvent.click(screen.getByRole("button", { name: "Proposal 1: 0 changes" }));
+    fireEvent.click(contextPanel().getByRole("button", { name: "Rules" }));
+    await proposalPanel().findByRole("heading", { name: `Rules of ${SCHEME_NAME}: no proposal open` });
+    fireEvent.click(proposalPanel().getByRole("tab", { name: "Test on a case" }));
+  }
+
+  it("keeps the open case when the case id box refuses a case on another scheme", async () => {
+    await start(twoCaseRoutes());
+    await openScheme();
+    openCaseFromFind(String(CASE_ID));
+    await proposalPanel().findByRole("heading", { name: `Case ${CASE_ID}: no proposal open` });
+    await backToTestTab();
+    await proposalPanel().findByRole("group", { name: "Test inputs" });
+    enterCase(String(OTHER_CASE_ID));
+    await proposalPanel().findByRole("button", { name: `Open ${OTHER_SCHEME_NAME} and read its rules` });
+    const chip = within(screen.getByRole("group", { name: "Open case" }));
+    expect(chip.getByText(String(CASE_ID))).toBeTruthy();
+    expect(chip.getByText(`record ${RECORD_ID}`)).toBeTruthy();
+  });
+
+  it("replaces an invalid id on the Test tab with a case that Open or find opens later", async () => {
+    await start();
+    await openTestTab();
+    enterCase("abc");
+    expect(proposalPanel().getByText("Enter the case id as a whole number, such as 790312.")).toBeTruthy();
+    openCaseFromFind(String(CASE_ID));
+    await proposalPanel().findByRole("heading", { name: `Case ${CASE_ID}: no proposal open` });
+    await backToTestTab();
+    const inputs = within(await proposalPanel().findByRole("group", { name: "Test inputs" }));
+    expect(inputs.getByText(String(CASE_ID))).toBeTruthy();
+  });
+
+  it("replaces a refusal on the Test tab with a case that Open or find opens later", async () => {
+    await start(twoCaseRoutes());
+    await openTestTab();
+    enterCase(String(OTHER_CASE_ID));
+    await proposalPanel().findByRole("button", { name: `Open ${OTHER_SCHEME_NAME} and read its rules` });
+    openCaseFromFind(String(CASE_ID));
+    await proposalPanel().findByRole("heading", { name: `Case ${CASE_ID}: no proposal open` });
+    await backToTestTab();
+    const inputs = within(await proposalPanel().findByRole("group", { name: "Test inputs" }));
+    expect(inputs.getByText(String(CASE_ID))).toBeTruthy();
+  });
+
+  it("replaces a failed read on the Test tab with a case that Open or find opens later", async () => {
+    await start(
+      routes({
+        [LIST_URL]: (url) =>
+          new URL(url).searchParams.get("Cases") === String(OTHER_CASE_ID) ? json(403, {}) : json(200, recordList()),
+      }),
+    );
+    await openTestTab();
+    enterCase(String(OTHER_CASE_ID));
+    await proposalPanel().findByText(new RegExp(`^Assist could not read the case records of case ${OTHER_CASE_ID}`));
+    openCaseFromFind(String(CASE_ID));
+    await proposalPanel().findByRole("heading", { name: `Case ${CASE_ID}: no proposal open` });
+    await backToTestTab();
+    const inputs = within(await proposalPanel().findByRole("group", { name: "Test inputs" }));
+    expect(inputs.getByText(String(CASE_ID))).toBeTruthy();
   });
 
   it("keeps the case open after the person leaves the rules view", async () => {

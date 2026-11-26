@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import validRaw from "../../../test/fixtures/question-sets/valid.json?raw";
-import { fakeAccessToken, fakeFetch, json, type FetchHandler } from "../../../test/fake-fetch";
+import { deferred, fakeAccessToken, fakeFetch, json, type FetchHandler } from "../../../test/fake-fetch";
 import { SEARCH_SIZE } from "../../client/schemes";
 import { REFERRED_NO_READABLE_REASON } from "../../domain/case/referrals";
 import { App } from "../App";
@@ -357,5 +357,51 @@ describe("open a case by its case id", () => {
     for (const value of [REASON_ONE, REASON_TWO, String(RECORD_ID), String(CASE_ID), "First Premium", "Quotation", "caseRecordId"]) {
       expect(stored).not.toContain(value);
     }
+  });
+
+  it("says that the history holds more records than the first page", async () => {
+    const rows = [historyRow(OLDER_RECORD_ID, "On Cover"), historyRow(RECORD_ID, "Quotation")];
+    await start(routes({ [`${DEV}${HISTORY_PATH}`]: () => json(200, { ...history(rows), totalItemCount: 150 }) }));
+    await openScheme();
+    openCase(String(CASE_ID));
+    await caseOpen();
+    expect(
+      contextPanel().getByText(`History of case ${CASE_ID}: the first page holds 2 of 150 records. Assist did not read the rest.`),
+    ).toBeTruthy();
+  });
+
+  it("says nothing about a case whose open a later case replaced while its scheme opened", async () => {
+    // Case A is on the other scheme. Its scheme open waits. Case B, on the first scheme, opens meanwhile.
+    const B_CASE_ID = 620002;
+    const B_RECORD_ID = 790002;
+    const B_PATH = `/cases/caserecords/${B_RECORD_ID}`;
+    const held = deferred<Response>();
+    const api = await start(
+      routes({
+        [LIST_URL]: (url) => {
+          const caseId = Number(new URL(url).searchParams.get("Cases"));
+          const item = caseId === B_CASE_ID ? { ...listItem(B_RECORD_ID), caseId: B_CASE_ID } : listItem(RECORD_ID);
+          return json(200, recordList([item]));
+        },
+        [`${DEV}${CASE_PATH}`]: () => json(200, caseRecord({ schemeId: OTHER_SCHEME_ID })),
+        [`${DEV}${B_PATH}`]: () => json(200, caseRecord({ caseId: B_CASE_ID, caseRecordId: B_RECORD_ID })),
+        [`${DEV}/cases/${B_CASE_ID}/history`]: () => json(200, history([])),
+        [`${DEV}${B_PATH}/referrals`]: () => json(200, []),
+        [`${DEV}/questionsets/scheme/${OTHER_SCHEME_ID}/published`]: () => held.promise,
+      }),
+    );
+    await openScheme();
+    openCase(String(CASE_ID));
+    await waitFor(() => expect(api.calls.some((call) => call.url.endsWith(`/questionsets/scheme/${OTHER_SCHEME_ID}/published`))).toBe(true));
+    openCase(String(B_CASE_ID));
+    const log = within(screen.getByRole("log"));
+    await log.findByText(`Case ${B_CASE_ID} is open. Assist read its latest record, 0 records of history, and 0 live referrals.`);
+    await act(async () => {
+      held.resolve(json(200, JSON.parse(validRaw)));
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    expect(log.queryByText(new RegExp(`^Case ${CASE_ID} is open`))).toBeNull();
+    expect(within(screen.getByRole("group", { name: "Open case" })).getByText(String(B_CASE_ID))).toBeTruthy();
+    expect(proposalPanel().getByRole("heading", { name: `Case ${B_CASE_ID}: no proposal open` })).toBeTruthy();
   });
 });
