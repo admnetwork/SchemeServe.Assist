@@ -57,6 +57,18 @@ Only a reply value or a `bad-reply` is a model result. `rate-limited`, `unavaila
 
 Git ignores `inputs/`. Never commit a results file. If a run stops, start `npm run eval:e1` again with the same folder. It skips each case and configuration that has a model result in `e1.jsonl`, and it calls the others again. Before the first call, it checks that the file has the prompt hash of `eval/prompt.ts`. The eval Worker has no route and no deploy environment. Do not deploy it.
 
+## Run E5
+
+E5 measures one view action from a request in words on the rules view. Spec: `docs/specs/doing/slice-3-rules-view.md`, "Requests in words". The cases and the scoring rules are in `eval/e5/README.md`. Nic runs it at the E5 checkpoint of the slice 3 plan.
+
+1. Select Node 22: `nvm use 22`.
+2. Start the local eval Worker in one terminal: `npm run eval:worker`. The same Worker answers E1 at `/e1` and E5 at `/e5`.
+3. Start the run in a second terminal: `npm run eval:e5`.
+
+E5 uses the runner, the configurations, the options, and the line format of E1. It sends the messages of the `rules-request` act task with the `worker` part of `eval/e5/context.json`. The `browser` part never goes to the model. The default run sends the 45 cases for each of four configurations, so 180 calls take about 9 minutes, plus the model time. For the method of the act route only: `npm run eval:e5 -- --methods response_format:strict-on`.
+
+The results go to the same folder as E1: `e5.jsonl` holds one line for each call result, and `e5-summary.json` holds, for each configuration, the E5 measures (parsed, valid, kind, fields with both denominators, wrong action, and each group), the mean and p95 duration, the token totals, the 429 count, and the error counts. A second run with the same folder resumes from `e5.jsonl`.
+
 ## Deploy by copy
 
 The Workers repo (`SchemeServe.CloudFlare.Workers`) deploys this package from `workers/ss-assist-app/`. CircleCI deploys it from `main` only, as the Workers `ss-assist-ui-dev`, `-labs`, `-beta`, and `-live`. A deployed Worker name is `api` or `ui`, never `app`. One Worker serves the UI and the API. Dev deploys automatically after a merge to `main`. Labs, beta, and live each need an approval in CircleCI. Nic requests each real copy. Do not run the script into the Workers repo without that request.
@@ -86,6 +98,6 @@ git -C "<target>" clean -fdx -- workers/ss-assist-app && git -C "<target>" check
 
 The `checkout` part applies only when the Workers repo already tracks `workers/ss-assist-app/`. Otherwise the script prints only the `clean` part.
 
-The copy includes `scripts/copy-to-workers.sh`, `scripts/copy-files.sh`, and the `copy:workers`, `eval:worker`, and `eval:e1` scripts in `package.json`, so that `package.json` stays identical. They do nothing useful in the Workers repo.
+The copy includes `scripts/copy-to-workers.sh`, `scripts/copy-files.sh`, and the `copy:workers`, `eval:worker`, `eval:e1`, and `eval:e5` scripts in `package.json`, so that `package.json` stays identical. They do nothing useful in the Workers repo.
 
 The copy includes `scripts/dev.mjs` and `scripts/dev-env.mjs`. They are for local dev only. In the Workers repo, `npm run dev` also looks for the `schemeserve-sandpit` keychain entry. Without that entry, it runs `wrangler dev --local` and the model is not available. A deploy does not use these scripts.
