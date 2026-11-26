@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import validRaw from "../../test/fixtures/question-sets/valid.json?raw";
 import { parseQuestionSet } from "../domain/question-set/parse";
@@ -142,7 +142,9 @@ describe("question search in the tree", () => {
     render(tree(validSet()));
     type("shopname");
     const event = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
-    box().dispatchEvent(event);
+    act(() => {
+      box().dispatchEvent(event);
+    });
     expect((box() as HTMLInputElement).value).toBe("");
     expect(event.defaultPrevented).toBe(true);
     expect(toggles()).toHaveLength(1);
