@@ -247,10 +247,20 @@ describe("evaluateCondition: Table Row Count", () => {
     expectNotEvaluated(run(item("Equal_To", "0", "SynthNone"), data), /quote API .* 0 to 99/);
   });
 
-  it("does not order the count with an empty test value", () => {
-    expectNotEvaluated(run(item("Greater_Than_Or_EqualTo", ""), data), /cannot order/);
-    expectNotEvaluated(run(item("Less_Than", ""), data), /cannot order/);
+  // Reading EMPTY_TEST_VALUE: the count compares with an empty test value as text, so "2" is after "".
+  it("compares the count with an empty test value as text", () => {
+    expect(run(item("Greater_Than", ""), data)).toEqual(TRUE);
+    expect(run(item("Greater_Than_Or_EqualTo", ""), data)).toEqual(TRUE);
+    expect(run(item("Less_Than", ""), data)).toEqual(FALSE);
+    expect(run(item("Less_Than_Or_Equal_To", ""), data)).toEqual(FALSE);
     expect(run(item("Equal_To", ""), data)).toEqual(FALSE);
+    expect(run(item("Not_Equal_To", ""), data)).toEqual(TRUE);
+  });
+
+  it("compares a count of 0 with an empty test value as text, not as the number 0", () => {
+    const none: FakeCase = { rows: { SynthStock: [] } };
+    expect(run(item("Greater_Than", ""), none)).toEqual(TRUE);
+    expect(run(item("Less_Than_Or_Equal_To", ""), none)).toEqual(FALSE);
   });
 });
 

@@ -277,14 +277,21 @@ const yesNo = (value: boolean) => (value ? "true" : "false");
 
 const isOrdered = (op: CompareOperator) => op !== "=" && op !== "<>";
 
+const isEmptyText = (value: FormulaValue) => value.kind === "text" && value.value === "";
+
 const numberWords = (value: FormulaValue, number: number | undefined) =>
   value.kind === "number" ? "a number" : number === undefined ? "a text that is not a number" : "a text that reads as a number";
 
 // Compare two values. Task 13's operators use the same rule.
-// Reading FORMULA_TWO_READINGS: when both sides read as numbers, they compare as numbers only. Otherwise they
+// Reading FORMULA_TWO_READINGS: when one side is an empty text, the sides compare as text (reading EMPTY_TEST_VALUE).
+// When both sides read as numbers, they compare as numbers only. Otherwise they
 // compare as text, with two readings of case. When exact case and case ignored give two outcomes, the comparison is
 // not evaluated, and the reason names open question 23. Assist never chooses one reading.
-export function compareValues(op: CompareOperator, left: FormulaValue, right: FormulaValue): Evaluation {
+// emptySide: "either" for a formula, where "" can be on each side. "right" for a condition, where only the test
+// value on the right is in the decision. An empty case value on the left keeps the number rule.
+export type EmptySide = "either" | "right";
+
+export function compareValues(op: CompareOperator, left: FormulaValue, right: FormulaValue, emptySide: EmptySide = "either"): Evaluation {
   if (left.kind === "boolean" || right.kind === "boolean") {
     if (left.kind !== right.kind) return notEvaluated(`The operator ${op} cannot compare ${kindWords(left)} with ${kindWords(right)}.`);
     if (isOrdered(op)) return notEvaluated(`The operator ${op} cannot order true or false.`);
@@ -295,11 +302,14 @@ export function compareValues(op: CompareOperator, left: FormulaValue, right: Fo
     if (left.kind !== right.kind) return notEvaluated(`The operator ${op} cannot compare ${kindWords(left)} with ${kindWords(right)}.`);
     return bool(order(op, sign(left.value, right.value)));
   }
+  // Reading EMPTY_TEST_VALUE: a number or a text compares with an empty text as text. Every other text is after
+  // the empty text, and the case readings agree.
+  if (isEmptyText(right) || (emptySide === "either" && isEmptyText(left))) return bool(order(op, sign(asText(left), asText(right))));
   // Reading FORMULA_TEXT_AS_NUMBER.
   const a = asNumber(left);
   const b = asNumber(right);
   if (a !== undefined && b !== undefined) return bool(order(op, sign(a, b)));
-  // A value that reads as a number and a value that does not, such as an empty text, have no order that a source gives.
+  // A value that reads as a number and a text that does not have no order that a source gives.
   if (isOrdered(op) && (a !== undefined || b !== undefined)) {
     return notEvaluated(`The operator ${op} cannot order ${numberWords(left, a)} with ${numberWords(right, b)}.`);
   }
