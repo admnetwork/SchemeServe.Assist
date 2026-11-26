@@ -625,6 +625,60 @@ describe("the words and the rule open in place", () => {
   });
 });
 
+describe("the Raw form control", () => {
+  function rawForms(ruleId: number): string[] {
+    return row(ruleId)
+      .queryAllByLabelText("Raw form")
+      .filter((element) => !element.closest("section"))
+      .map((element) => element.textContent ?? "");
+  }
+
+  it("is off by default, so a row shows the summary in words only", async () => {
+    await start();
+    await openScheme();
+    await openRules();
+    const control = proposalPanel().getByRole("checkbox", { name: "Raw form" });
+    expect((control as HTMLInputElement).checked).toBe(false);
+    expect(rawForms(102)).toEqual([]);
+  });
+
+  it("shows the raw form of each condition and action under the words on each row when on", async () => {
+    await start();
+    await openScheme();
+    await openRules();
+    fireEvent.click(proposalPanel().getByRole("checkbox", { name: "Raw form" }));
+    expect(row(102).getByText("Refers when the answer to “Shop type” is Yes")).toBeTruthy();
+    expect(rawForms(102)).toEqual(["Get Answer   ShopType   Equal_To   Yes", "Refer   Synthetic referral reason"]);
+    expect(rawForms(105)).toEqual([
+      "Get Answer   ShopType   Equal_To   Yes",
+      "Table Row Count   StockItems   Greater_Than   3",
+      "Refer   Synthetic referral reason",
+    ]);
+    fireEvent.click(proposalPanel().getByRole("checkbox", { name: "Raw form" }));
+    expect(rawForms(102)).toEqual([]);
+  });
+
+  it("shows the raw form in the open rule in both states", async () => {
+    await start();
+    await openScheme();
+    await openRules();
+    fireEvent.click(row(102).getByRole("button", { name: "Open rule 102" }));
+    const open = () => within(proposalPanel().getByRole("region", { name: "Rule 102 in words" }));
+    const raw = () => open().getAllByLabelText("Raw form").map((element) => element.textContent);
+    expect(raw()).toEqual(["Get Answer   ShopType   Equal_To   Yes", "Refer   Synthetic referral reason"]);
+    fireEvent.click(proposalPanel().getByRole("checkbox", { name: "Raw form" }));
+    expect(raw()).toEqual(["Get Answer   ShopType   Equal_To   Yes", "Refer   Synthetic referral reason"]);
+  });
+
+  it("keeps its state out of browser storage", async () => {
+    await start();
+    await openScheme();
+    await openRules();
+    fireEvent.click(proposalPanel().getByRole("checkbox", { name: "Raw form" }));
+    for (const [key] of setItem.mock.calls) expect(key).toBe(PANEL_SIZES_KEY);
+  });
+});
+
 describe("the Update rules starting point", () => {
   function cards() {
     return proposalPanel()
