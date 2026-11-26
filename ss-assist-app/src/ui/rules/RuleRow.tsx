@@ -1,68 +1,135 @@
+import { useId, useState } from "react";
 import type { RuleInRunOrder } from "../../domain/rules/run-order";
 import type { Rule } from "../../domain/rules/types";
+import { actionRaw, actionWords, conditionRaw, conditionWords, ruleSummary, type QuestionTexts, type Words } from "../../domain/rules/words";
+import { Chevron } from "../icons";
+import { plural } from "../text";
+import { insurerLabel, type InsurerNames } from "./insurer-label";
+import { RuleDetail } from "./RuleDetail";
+import { WordsText } from "./WordsText";
 
-// One rule in the rules view, as artboard R01 shows it. Task 3 shows the raw condition and action types.
-// Task 4 adds the words and the rule open in place.
+// One rule in the rules view, as artboards R01, R02, and R04 show it: the selectors, the summary in words,
+// and the action kinds. A press on the toggle opens the rule in place.
 
-export type InsurerNames = ReadonlyMap<number, string>;
-
-// The insurer selector of a rule. Insurer 0 is any insurer (reading ANY_INSURER).
-// A named insurer whose name Assist did not read shows its id.
-export function insurerLabel(insurerId: number, names: InsurerNames): string {
-  if (insurerId === 0) return "Any insurer";
-  return names.get(insurerId) ?? `Insurer ${insurerId}`;
-}
-
-// The type names of the conditions or actions, once each, in the order of the rule.
-function typeNames(items: readonly { typeName: string | null; typeId: number }[]): string[] {
-  return [...new Set(items.map((item) => item.typeName ?? `Type ${item.typeId}`))];
-}
-
-function conditionTypes(rule: Rule): string[] {
-  return typeNames(rule.conditions.map((c) => ({ typeName: c.conditionTypeName, typeId: c.conditionTypeId })));
-}
-
+// The action type names, once each, in the order of the rule.
 function actionTypes(rule: Rule): string[] {
-  return typeNames(rule.actions.map((a) => ({ typeName: a.actionTypeName, typeId: a.actionTypeId })));
+  return [...new Set(rule.actions.map((a) => a.actionTypeName ?? `Type ${a.actionTypeId}`))];
 }
 
-// "rule 104", "rules 102 and 104", "rules 101, 102 and 104".
-function ruleList(ids: readonly number[]): string {
-  if (ids.length === 1) return `rule ${ids[0]}`;
-  return `rules ${ids.slice(0, -1).join(", ")} and ${ids[ids.length - 1]}`;
+// The raw form of each condition and action.
+function rawForms(rule: Rule): string[] {
+  return [...rule.conditions.map(conditionRaw), ...rule.actions.map(actionRaw)];
 }
 
-// Reading TIES: the order between two rules with the same priority in one scope group is not confirmed.
-export function tieNote(tieWith: readonly number[]): string {
-  return `Same priority as ${ruleList(tieWith)}. The order between them is not confirmed.`;
+function RawForms({ forms }: { forms: readonly string[] }) {
+  return (
+    <>
+      {forms.map((raw, index) => (
+        <code key={index} className="rule-raw" aria-label="Raw form">
+          {raw}
+        </code>
+      ))}
+    </>
+  );
 }
 
 function Selector({ value, empty }: { value: string | null; empty: string }) {
   return <span className="rule-chip">{value === null ? empty : <code>{value}</code>}</span>;
 }
 
-function TypeList({ label, names }: { label: string; names: string[] }) {
+// One condition or action of a rule with no summary: its words, or its raw form when code has no words.
+// With showRaw, a part with words also shows its raw form under the words.
+function PartLine({ label, words, raw, showRaw }: { label: string; words: Words | null; raw: string; showRaw: boolean }) {
   return (
-    <span className="rule-row__types">
-      <span className="rule-row__label">{label}</span>
-      {names.length === 0 ? (
-        <span className="rule-row__none">none</span>
-      ) : (
-        names.map((name) => (
-          <code key={name} className="rule-type">
-            {name}
+    <li className="rule-row__part">
+      <span className="rule-detail__label">{label}</span>
+      <span className="rule-detail__body">
+        {words !== null && (
+          <span>
+            <WordsText words={words} />
+          </span>
+        )}
+        {(words === null || showRaw) && (
+          <code className="rule-raw" aria-label="Raw form">
+            {raw}
           </code>
-        ))
-      )}
-    </span>
+        )}
+      </span>
+    </li>
   );
 }
 
-export function RuleRow({ item, insurerNames }: { item: RuleInRunOrder; insurerNames: InsurerNames }) {
-  const { rule, position, tieWith } = item;
+// The summary in words. With showRaw, the raw form of each condition and action follows it.
+// A rule with no summary lists each condition and action, so that no part of the rule is left out.
+function Summary({ rule, names, showRaw }: { rule: Rule; names: QuestionTexts; showRaw: boolean }) {
+  const summary = ruleSummary(rule, names);
+  if (summary !== null) {
+    return (
+      <div className="rule-row__summary">
+        <p>
+          <WordsText words={summary} />
+        </p>
+        {showRaw && <RawForms forms={rawForms(rule)} />}
+      </div>
+    );
+  }
+  const conditions = rule.conditions.map((condition, index) => ({
+    key: `c${condition.conditionId}`,
+    label: `C${index + 1}`,
+    words: conditionWords(condition, names),
+    raw: conditionRaw(condition),
+  }));
+  const actions = rule.actions.map((action, index) => ({
+    key: `a${action.actionId}`,
+    label: `A${index + 1}`,
+    words: actionWords(action, names),
+    raw: actionRaw(action),
+  }));
+  const parts = [...conditions, ...actions];
+  const missing = parts.filter((part) => part.words === null).length;
+  return (
+    <div className="rule-row__summary">
+      <p className="rule-row__none">{`No wording from code for ${plural(missing, "part", "parts")} of this rule.`}</p>
+      <ul className="rule-row__parts" aria-label="Each part of the rule">
+        {parts.map((part) => (
+          <PartLine key={part.key} label={part.label} words={part.words} raw={part.raw} showRaw={showRaw} />
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+export function RuleRow({
+  item,
+  statusOrder,
+  insurerNames,
+  questionTexts,
+  showRaw,
+}: {
+  item: RuleInRunOrder;
+  // Every rule at the status of this rule, in run order. The open rule reads its neighbours from it.
+  statusOrder: readonly RuleInRunOrder[];
+  insurerNames: InsurerNames;
+  questionTexts: QuestionTexts;
+  showRaw: boolean;
+}) {
+  const { rule, position } = item;
+  const [open, setOpen] = useState(false);
+  const detailId = useId();
+  const kinds = actionTypes(rule);
   return (
     <li className="rule-row" aria-label={`Rule ${rule.ruleId}`}>
       <div className="rule-row__head">
+        <button
+          type="button"
+          className="rule-row__toggle"
+          aria-expanded={open}
+          aria-controls={detailId}
+          aria-label={`${open ? "Close" : "Open"} rule ${rule.ruleId}`}
+          onClick={() => setOpen((value) => !value)}
+        >
+          <Chevron open={open} size={14} />
+        </button>
         {position === null ? (
           <span className="rule-position rule-position--none" title="Run position" aria-label="No run position">
             -
@@ -82,10 +149,22 @@ export function RuleRow({ item, insurerNames }: { item: RuleInRunOrder; insurerN
         {rule.enabled ? <span className="rule-chip rule-chip--on">On</span> : <span className="rule-chip rule-chip--off">Off</span>}
       </div>
       <div className="rule-row__body">
-        <TypeList label="Conditions" names={conditionTypes(rule)} />
-        <TypeList label="Actions" names={actionTypes(rule)} />
+        <Summary rule={rule} names={questionTexts} showRaw={showRaw} />
+        <span className="rule-row__types" aria-label="Action kinds">
+          {kinds.length === 0 ? (
+            <span className="rule-row__none">no action</span>
+          ) : (
+            kinds.map((name) => (
+              <code key={name} className="rule-type">
+                {name}
+              </code>
+            ))
+          )}
+        </span>
       </div>
-      {tieWith.length > 0 && <p className="rule-row__tie">{tieNote(tieWith)}</p>}
+      <div id={detailId} hidden={!open}>
+        {open && <RuleDetail item={item} statusOrder={statusOrder} insurerNames={insurerNames} questionTexts={questionTexts} />}
+      </div>
     </li>
   );
 }

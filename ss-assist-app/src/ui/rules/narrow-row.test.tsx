@@ -41,6 +41,7 @@ function renderRow(width: number) {
   const style = document.createElement("style");
   style.textContent = rulesCss;
   document.head.append(style);
+  const row = item();
   const result = render(
     <Workspace
       width={width}
@@ -52,7 +53,7 @@ function renderRow(width: number) {
       contextRail={{ sources: 2, notRead: 0 }}
       proposal={
         <ul className="rule-list">
-          <RuleRow item={item()} insurerNames={new Map([[41, "Synthetic Mutual"]])} />
+          <RuleRow item={row} statusOrder={[row]} insurerNames={new Map([[41, "Synthetic Mutual"]])} questionTexts={new Map()} showRaw={false} />
         </ul>
       }
     />,
@@ -97,6 +98,9 @@ describe("a rule row at 600 pixels", () => {
     // A spacer before the chips puts them under the id, in line with the conditions and actions.
     const [spacer] = cssRules(".workspace.narrow .rule-row__head::before");
     expect(spacer).toMatch(/order:\s*2\b/);
+    // The spacer is as wide as the open button, a gap, and the run position, so the chips start under the id.
+    expect(spacer).toMatch(/width:\s*58px/);
+    expect(cssRules(".rule-row__body").some((body) => /padding-left:\s*64px/.test(body))).toBe(true);
   });
 
   it("lets a long selector or type wrap in its chip at the narrow width", () => {

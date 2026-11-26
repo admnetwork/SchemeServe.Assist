@@ -2,9 +2,15 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createApiClient, type ApiClient, type ApiFailureKind } from "../../client/api";
 import type { FetchLike } from "../../client/auth";
 import { getInsurer, getRules, insurerName, rulesPath } from "../../client/rules";
+import { getQuestionSet } from "../../client/schemes";
 import { StaleSessionError, type Session, type SessionIdentity } from "../../client/session";
 import type { Issue, Source } from "../../domain/proposal";
+import { parseQuestionSet } from "../../domain/question-set/parse";
+import { summarizeQuestionSet } from "../../domain/question-set/summary";
 import { parseRules, type RuleProblem } from "../../domain/rules/parse";
+import { questionTextIndex } from "../../domain/rules/question-text";
+import type { QuestionTexts } from "../../domain/rules/words";
+import { plainText } from "../plain-text";
 import type { Rule } from "../../domain/rules/types";
 import { failureReason, plural } from "../text";
 import { fieldNames, loopIssue, type Loop, type OpenSchemeRef } from "../useLoop";
@@ -25,10 +31,14 @@ const TEXT = {
   unexpected: "Assist stopped because of an unexpected error.",
   insurersNotRead: "Insurers of the scheme not read: the scheme record has no insurer list that Assist can read.",
   noName: "The answer has no name that Assist can read.",
+  publishedNotRead: "Published question set not read.",
+  publishedNotSet: "SchemeServe sent the question set in a form that Assist does not expect.",
+  publishedFallback: "The rules show form names, not question text.",
 } as const;
 
 export const RULES_SOURCE_ID = "rules";
 export const INSURERS_SOURCE_ID = "insurers";
+export const PUBLISHED_SET_SOURCE_ID = "published-set";
 
 export type RulesData = {
   scheme: OpenSchemeRef;
@@ -39,6 +49,9 @@ export type RulesData = {
   problems: RuleProblem[];
   // The names of the insurers of the scheme that Assist read, by insurer id.
   insurerNames: ReadonlyMap<number, string>;
+  // The plain question text of each form name of the Published set, for the rule words.
+  // Empty when Assist did not read the set. The words then use the form names.
+  questionTexts: QuestionTexts;
   sources: Source[];
   notRead: string[];
 };
@@ -99,6 +112,42 @@ export function insurerIdsToRead(schemeIds: readonly number[] | null, rules: rea
   return [...new Set(fromScheme), ...fromRules];
 }
 
+function publishedNotRead(reason: string): string {
+  return `${TEXT.publishedNotRead} ${reason} ${TEXT.publishedFallback}`.replace(/\s+/g, " ");
+}
+
+type PublishedRead =
+  | { kind: "read"; source: Source; texts: QuestionTexts }
+  | { kind: "not-read"; text: string }
+  | { kind: "session-ended" };
+
+// The Published question set, for the question text of the rule words. Cases run on the published set.
+// The set stays in this function. Only the question texts by form name leave it, in React state.
+async function readPublishedSet(api: ApiClient, identity: SessionIdentity, schemeId: number): Promise<PublishedRead> {
+  const result = await getQuestionSet(api, schemeId, "published");
+  if (!result.ok) {
+    if (ended(result.kind)) return { kind: "session-ended" };
+    return { kind: "not-read", text: publishedNotRead(failureReason("", result.kind, result.status)) };
+  }
+  const parsed = parseQuestionSet(result.data);
+  if (!parsed.ok) return { kind: "not-read", text: publishedNotRead(TEXT.publishedNotSet) };
+  const summary = summarizeQuestionSet(parsed.set);
+  const data = result.data;
+  return {
+    kind: "read",
+    texts: questionTextIndex(parsed.set, plainText),
+    source: {
+      id: PUBLISHED_SET_SOURCE_ID,
+      name: "Question set, published",
+      environment: identity.environment,
+      path: `/questionsets/scheme/${schemeId}/published`,
+      readAt: new Date().toISOString(),
+      size: { pages: summary.pages, questions: summary.questions, columns: summary.columns },
+      fields: typeof data === "object" && data !== null && !Array.isArray(data) ? fieldNames(data as Record<string, unknown>) : [],
+    },
+  };
+}
+
 // Load, then Act. Each SchemeServe call is a GET. A failed read is not tried again.
 export async function loadRules(
   api: ApiClient,
@@ -137,6 +186,10 @@ export async function loadRules(
   // "Insurer <id>" on a row has a "Not read" entry. Insurer 0 is any insurer and has no record.
   const insurerNames = new Map<number, string>();
   const ids = insurerIdsToRead(scheme.insurerIds, parsed.rules);
+  // The Published set reads beside the insurer names.
+  const publishedRead = readPublishedSet(api, identity, scheme.schemeId);
+  // A return before the await below must not leave a rejection with no handler. The await still sees the rejection.
+  publishedRead.catch(() => undefined);
   if (scheme.insurerIds !== null || ids.length > 0) {
     const reads = await Promise.all(ids.map(async (id) => ({ id, result: await getInsurer(api, id) })));
     if (reads.some(({ result }) => !result.ok && ended(result.kind))) return { kind: "session-ended" };
@@ -163,9 +216,20 @@ export async function loadRules(
     });
   }
 
+  const published = await publishedRead;
+  if (published.kind === "session-ended") return { kind: "session-ended" };
+  if (!isCurrent()) return { kind: "dropped" };
+  let questionTexts: QuestionTexts = new Map();
+  if (published.kind === "read") {
+    sources.push(published.source);
+    questionTexts = published.texts;
+  } else {
+    notRead.push(published.text);
+  }
+
   return {
     kind: "loaded",
-    data: { scheme, total: list.length, rules: parsed.rules, problems: parsed.problems, insurerNames, sources, notRead },
+    data: { scheme, total: list.length, rules: parsed.rules, problems: parsed.problems, insurerNames, questionTexts, sources, notRead },
   };
 }
 
