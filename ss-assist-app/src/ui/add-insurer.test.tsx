@@ -187,7 +187,7 @@ describe("the add of an insurer to the scheme, part A", () => {
     // Confirm is blocked with the reason of part A. Nothing writes.
     expect(confirmButton().disabled).toBe(true);
     expect(part("Change").getByText("Assist cannot add an insurer yet")).toBeTruthy();
-    expect(part("Action").getByText(/Its route is not checked on labs\./)).toBeTruthy();
+    expect(part("Action").getByText(/SchemeServe's API cannot add an insurer to a scheme yet\./)).toBeTruthy();
     fireEvent.click(confirmButton());
     expect(api.calls.filter((call) => call.url.startsWith(DEV) && (call.init.method ?? "GET") !== "GET")).toEqual([]);
   });
