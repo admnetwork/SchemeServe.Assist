@@ -5,15 +5,14 @@
 //
 // Priority, from low to high: OR, AND, a comparison, + and -, * and /. A formula holds at most one
 // comparison at each level, so "1=1=1" is refused. The subset has no minus sign before a value.
+import { isRecordField, type RecordField } from "../rule-test/record-fields";
 import { lex, type LexRefusalForm, type Operator, type Token } from "./lexer";
+
+export type { RecordField } from "../rule-test/record-fields";
 
 export type CompareOperator = "=" | "<>" | "<" | ">" | "<=" | ">=";
 export type ArithmeticOperator = "+" | "-" | "*" | "/";
 export type FunctionName = "IF" | "MIN" | "MAX" | "FLOOR";
-export type RecordField = "Type" | "Status" | "InceptionDate";
-
-// The Record fields of the subset table. Each other field is refused.
-const RECORD_FIELDS: ReadonlySet<string> = new Set<RecordField>(["Type", "Status", "InceptionDate"]);
 
 // The references of the subset table.
 export type Reference =
@@ -25,7 +24,8 @@ export type Reference =
   | { kind: "row"; name: string; row: number; column: string }
   // [Name] with no suffix of the subset. The corpus says a bare name usually fails or reads the wrong value.
   | { kind: "bare"; name: string }
-  // [Record.Type], [Record.Status], [Record.InceptionDate]: the test inputs and the case record.
+  // [Record.<Field>], where <Field> is a field of the case record (rule-test/record-fields.ts).
+  // Status comes from the test inputs. Each other field comes from the case record.
   | { kind: "record"; field: RecordField }
   | { kind: "now" }
   // [RiskGroup_N.Insurer.Name]: the name of the test insurer when risk group N is on the case.
@@ -52,7 +52,7 @@ export type FormulaNode =
 // - "date": a date that is not a real date in the form year-month-day.
 // - "reference": a reference that is not in the subset.
 // - "suffix": a suffix that the corpus names and the subset does not hold, or a known suffix in another case.
-// - "record-field": a Record field other than Type, Status, and InceptionDate.
+// - "record-field": a Record field that is not a field of the case record, with exact case.
 // - "policy-field": a Policy field other than InceptionDate.
 // - "function": a function or a word that is not in the subset.
 // - "arguments": a function with the wrong number of arguments.
@@ -110,8 +110,9 @@ export function readReference(text: string, position: number): Reference {
   if (text === "Now") return { kind: "now" };
   const record = /^Record\.([A-Za-z_][A-Za-z0-9_]*)$/.exec(text);
   if (record) {
-    if (!RECORD_FIELDS.has(record[1])) refused(position, "record-field", "Only the Record fields Type, Status, and InceptionDate are in the formula subset.");
-    return { kind: "record", field: record[1] as RecordField };
+    const field = record[1];
+    if (!isRecordField(field)) refused(position, "record-field", "This Record field is not a field of the case record.");
+    return { kind: "record", field };
   }
   const agent = /^Agent\.([A-Za-z_][A-Za-z0-9_]*)$/.exec(text);
   if (agent) return { kind: "agent", field: agent[1] };

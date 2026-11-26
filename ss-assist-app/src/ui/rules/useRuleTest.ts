@@ -6,7 +6,7 @@ import type { IsCurrent } from "../../client/library";
 import { getScheme } from "../../client/schemes";
 import { StaleSessionError, type Session, type SessionIdentity } from "../../client/session";
 import type { Source } from "../../domain/proposal";
-import { caseRiskGroupIds, matrixInsurerIds, type CaseRead } from "../../domain/rule-test/case";
+import { caseRiskGroupIds, matrixInsurerIds, recordText, type CaseRead } from "../../domain/rule-test/case";
 import type { AgentAnswers } from "../../domain/formula/evaluate";
 import { runRuleTest, type RuleTestResult } from "../../domain/rule-test/run";
 import { failureReason, plural } from "../text";
@@ -167,7 +167,7 @@ export async function loadCase(
     source,
     notRead,
     matrixInsurers,
-    choices: { ...NO_CHOICES, status: record.status, insurerId: defaultInsurer(matrixInsurers) },
+    choices: { ...NO_CHOICES, status: recordText(record, "Status"), insurerId: defaultInsurer(matrixInsurers) },
     result: null,
   };
 }

@@ -3,6 +3,7 @@
 // The evaluator is a pure function. It reads the case only through the Facts interface. It has no knowledge of rules.
 // It never throws: a fault gives "not evaluated". Each assumption is a reading in src/domain/rules/readings.ts.
 import type { Fact, Facts, MatrixField } from "../rule-test/facts";
+import { RECORD_FIELDS } from "../rule-test/record-fields";
 import type { ArithmeticOperator, CompareOperator, FormulaNode, Reference } from "./parse";
 
 export type FormulaValue =
@@ -166,9 +167,16 @@ function reference(ref: Reference, facts: Facts, answers: AgentAnswers): Evaluat
       return notEvaluated(`No source says what the row column ${ref.column} of ${what} holds. Assist reads the columns Value, DateValue, Cover, Result, and Rate only.`);
     }
     case "record": {
+      // Reading FORMULA_RECORD_FIELDS: each field by the kind of its Core type.
+      const kind = RECORD_FIELDS[ref.field].kind;
+      if (kind === "list") return notEvaluated(`${what} is a list. The formula subset reads one value only.`);
       const value = factValue(facts.record(ref.field), what, `The case record has no ${ref.field}.`);
       if (isNotEvaluated(value)) return value;
-      return ref.field === "InceptionDate" ? dateFromText(value, what) : { kind: "text", value };
+      if (kind === "date" && typeof value === "string") return dateFromText(value, what);
+      if (kind === "text" && typeof value === "string") return { kind: "text", value };
+      if (kind === "number" && typeof value === "number") return number(value);
+      if (kind === "boolean" && typeof value === "boolean") return bool(value);
+      return notEvaluated(`The value of ${what} is not of the kind of the case record field.`);
     }
     case "now": {
       // Reading FORMULA_DATES: [Now] is the time of the test.
@@ -182,7 +190,8 @@ function reference(ref: Reference, facts: Facts, answers: AgentAnswers): Evaluat
     case "policy": {
       // Reading FORMULA_POLICY_DATE: the record inception date.
       const value = factValue(facts.record("InceptionDate"), what, "The case record has no InceptionDate.");
-      return isNotEvaluated(value) ? value : dateFromText(value, what);
+      if (isNotEvaluated(value)) return value;
+      return typeof value === "string" ? dateFromText(value, what) : notEvaluated(`The value of ${what} is not a date in the form year-month-day.`);
     }
     case "agent": {
       const answer = answers.get(ref.field);

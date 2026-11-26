@@ -14,6 +14,7 @@ import {
 } from "../rules/readings";
 import type { Rule, RuleAction, RuleCondition, RuleOperator } from "../rules/types";
 import type { CaseRead } from "./case";
+import type { RecordValues } from "./record-fields";
 import type { ConditionOutcome } from "./conditions";
 import { columnsOf, ruleFires, runRuleTest, type RuleTestInputs, type RuleTestResult } from "./run";
 
@@ -64,18 +65,23 @@ function rule(ruleId: number, fields: Partial<Rule> = {}): Rule {
   };
 }
 
-function read(fields: Partial<CaseRead["record"]> = {}): CaseRead {
+// values replaces the named fields of the record. An undefined value leaves the field out.
+function read(values: RecordValues = {}): CaseRead {
   return {
     record: {
       caseRecordId: 1,
       schemeId: 55,
-      status: "Quotation",
-      type: "First Premium",
-      inceptionDate: "2026-01-01T00:00:00",
-      expiryDate: "2026-12-31T00:00:00",
       riskGroupIds: [1721],
-      referred: false,
-      ...fields,
+      values: {
+        CaseRecordId: 1,
+        SchemeId: 55,
+        Status: "Quotation",
+        Type: "First Premium",
+        InceptionDate: "2026-01-01T00:00:00",
+        ExpiryDate: "2026-12-31T00:00:00",
+        Referred: false,
+        ...values,
+      },
     },
     answers: [
       { questionName: "ShopType", value: "Bakery" },
@@ -116,7 +122,7 @@ function inputs(fields: Partial<RuleTestInputs> = {}): RuleTestInputs {
   return { status: "Quotation", insurerId: 41, insurerName: "Synthetic Re", now: NOW, ...fields };
 }
 
-function run(rules: Rule[], fields: Partial<RuleTestInputs> = {}, record: Partial<CaseRead["record"]> = {}): RuleTestResult {
+function run(rules: Rule[], fields: Partial<RuleTestInputs> = {}, record: RecordValues = {}): RuleTestResult {
   return runRuleTest(rules, read(record), inputs(fields));
 }
 
@@ -203,7 +209,7 @@ describe("runRuleTest: the rules that apply and the run order", () => {
   });
 
   it("does not evaluate a rule under a named record type when the case has no record type", () => {
-    const result = run([rule(1), rule(2, { caseRecordType: "First Premium" })], {}, { type: null });
+    const result = run([rule(1), rule(2, { caseRecordType: "First Premium" })], {}, { Type: undefined });
     expect(entry(result, 1).outcome).toEqual({ kind: "fired" });
     expect(entry(result, 2).outcome).toEqual({ kind: "not evaluated", reason: expect.stringMatching(/record type/) });
     expect(READINGS).toContain(TEST_WITHOUT_RECORD_TYPE);
@@ -396,7 +402,7 @@ describe("runRuleTest: email actions", () => {
   ];
 
   it('shows "may not send" for an email action without (Even if Referred) on a referred case', () => {
-    const result = run(rules(), {}, { referred: true });
+    const result = run(rules(), {}, { Referred: true });
     expect(result.combined.map((line) => [line.actionType, line.send])).toEqual([
       ["Send Email", "may not send"],
       ["Send Email (Even if Referred)", "would send"],
@@ -729,7 +735,7 @@ describe("runRuleTest: the insurer check and the record type", () => {
   });
 
   it("refuses with no insurer when the case has no record type and a named-insurer rule is under a named record type", () => {
-    const result = run([rule(1), rule(2, { insurerId: 41, caseRecordType: "Renewal" })], { insurerId: null }, { type: null });
+    const result = run([rule(1), rule(2, { insurerId: 41, caseRecordType: "Renewal" })], { insurerId: null }, { Type: undefined });
     expect(result.refused).toMatch(/Choose the insurer/);
   });
 

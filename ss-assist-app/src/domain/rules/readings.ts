@@ -267,7 +267,7 @@ export const FORMULA_DATES: Reading = {
   id: "formula-dates",
   topic: "Dates in a formula",
   reading:
-    "A date text is in the form year-month-day, with an optional time and an optional zone. A text with no zone is UTC. A date literal, such as #2026-11-01#, is midnight UTC. A _DateValue answer and Record.InceptionDate are read as dates. Any other date text is not evaluated. Two dates compare by time. A date does not compare with a number or a text, and arithmetic on a date is not evaluated. [Now] is the time of the test, from the test inputs.",
+    "A date text is in the form year-month-day, with an optional time and an optional zone. A text with no zone is UTC. A date literal, such as #2026-11-01#, is midnight UTC. A _DateValue answer and a date field of the case record, such as Record.InceptionDate, are read as dates. Any other date text is not evaluated. Two dates compare by time. A date does not compare with a number or a text, and arithmetic on a date is not evaluated. [Now] is the time of the test, from the test inputs.",
   basis: "assumption",
   source:
     "Core returns record dates in the form year-month-day with a time and no zone (rule-test/case.ts). No source gives the time zone of the platform or the form of a _DateValue answer. Near midnight in British Summer Time, a comparison with [Now] can differ by one hour.",
@@ -313,6 +313,18 @@ export const FORMULA_ROW_COLUMN: Reading = {
   basis: "assumption",
   source:
     'The spec gives [Property_SumInsured_Row#0_Cover] as the only example (docs/specs/doing/slice-3-rules-view.md, "The formula subset"). No source says what a column such as [Parent_Row#0_Child] holds.',
+};
+
+// Source for the fields, assumption for the empty fields. See rule-test/record-fields.ts and formula/evaluate.ts
+// reference, the record case. Nic decided on 2026-11-26 to add each field of the case record to the subset.
+export const FORMULA_RECORD_FIELDS: Reading = {
+  id: "formula-record-fields",
+  topic: "Record fields in a formula",
+  reading:
+    "[Record.<Field>] reads a field of the case record, with exact case. [Record.Status] is the status of the test, from the test inputs. A date field reads as a date, a number field as a number, a text field as a text, and Referred as true or false. A list field, CaseRecordRiskGroups or Tags, is not evaluated. A field that the case record does not hold is not evaluated. A name that is not a field of the case record is refused, so a wrong name never reads as a value.",
+  basis: "assumption",
+  source:
+    "The fields and their types: SchemeServe.CasesApi/Models/CaseRecord.cs:14-32, :69-117. AccountId and SharedToMasterAccountId are JsonIgnore (:115-116). Core leaves RenewalDueDate and the ModifiedLast and Deleted fields out when they hold the default value (:82-113). Assist does not read a left-out field as 0 or as a default date. No source says how the platform names a Record field, or whether it ignores the case of a field name.",
 };
 
 // Assumption. See formula/evaluate.ts reference, the policy case.
@@ -572,6 +584,7 @@ export const READINGS: readonly Reading[] = [
   FORMULA_LOGIC,
   FORMULA_EMPTY_ANSWER,
   FORMULA_ROW_COLUMN,
+  FORMULA_RECORD_FIELDS,
   FORMULA_POLICY_DATE,
   CONDITION_OPERATORS,
   REGULAR_EXPRESSION_ENGINE,

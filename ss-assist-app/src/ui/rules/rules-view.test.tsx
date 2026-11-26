@@ -609,9 +609,9 @@ describe("the words and the rule open in place", () => {
     await openScheme();
     await openRules();
     fireEvent.click(status("Quotation").getByRole("button", { name: "2 more rules in this group" }));
-    expect(row(108).getByText("Refers when the record type is First Premium or the answer to “Shop type” is Bakery")).toBeTruthy();
+    expect(row(108).getByText("Refers when the record's type is First Premium or the answer to “Shop type” is Bakery")).toBeTruthy();
     const c1 = within(openRule(108).getByRole("listitem", { name: "Condition C1" }));
-    expect(c1.getByText("The record type is First Premium or the answer to “Shop type” is Bakery")).toBeTruthy();
+    expect(c1.getByText("The record's type is First Premium or the answer to “Shop type” is Bakery")).toBeTruthy();
     expect(c1.getByLabelText("Raw form").textContent).toBe(`Formula   ${READABLE_FORMULA}   Equal_To   true`);
   });
 

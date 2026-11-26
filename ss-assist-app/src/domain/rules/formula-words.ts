@@ -2,7 +2,8 @@
 // formula/parse.ts, never from a case value. See words.ts for the word parts.
 // Reading BARE_QUESTION_REFERENCE: a bare reference gives "the answer to" the question. A bare name that is not
 // a question of the Published set gives no words, because nothing shows that it names a question.
-import { parseFormula, type ArithmeticOperator, type CompareOperator, type FormulaNode, type RecordField, type Reference } from "../formula/parse";
+import { parseFormula, type ArithmeticOperator, type CompareOperator, type FormulaNode, type Reference } from "../formula/parse";
+import { RECORD_FIELDS } from "../rule-test/record-fields";
 import type { Rule } from "./types";
 import type { QuestionTexts, WordPart, Words } from "./words";
 
@@ -22,11 +23,6 @@ function list(items: readonly Words[], word: "and" | "or"): Words {
 
 const MATRIX: Readonly<Record<"Cover" | "Result" | "Rate", string>> = { Cover: "the cover of ", Result: "the result of ", Rate: "the rate of " };
 
-const RECORD_FIELDS: Readonly<Record<RecordField, string>> = {
-  Type: "the record type",
-  Status: "the record status",
-  InceptionDate: "the record inception date",
-};
 
 function referenceWords(reference: Reference, names: QuestionTexts): Words {
   switch (reference.kind) {
@@ -40,7 +36,7 @@ function referenceWords(reference: Reference, names: QuestionTexts): Words {
     case "row":
       return [text("the row cell "), name(reference.column), text(" in row index "), value(String(reference.row)), text(" of "), question(reference.name, names)];
     case "record":
-      return [text(RECORD_FIELDS[reference.field])];
+      return [text(RECORD_FIELDS[reference.field].words)];
     case "now":
       return [text("now")];
     case "risk-group-insurer":
@@ -61,7 +57,7 @@ function isDate(node: FormulaNode): boolean {
     reference.kind === "now" ||
     reference.kind === "policy" ||
     (reference.kind === "answer" && reference.date) ||
-    (reference.kind === "record" && reference.field === "InceptionDate")
+    (reference.kind === "record" && RECORD_FIELDS[reference.field].kind === "date")
   );
 }
 

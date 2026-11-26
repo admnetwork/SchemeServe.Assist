@@ -1,4 +1,7 @@
 import { caseRiskGroupIds, type CaseRead, type MatrixQuestion } from "./case";
+import type { RecordField, RecordValue } from "./record-fields";
+
+export type { RecordField, RecordValue } from "./record-fields";
 
 // The facts of one case that the rule test reads. The formula evaluator and the condition evaluators read facts only
 // through the Facts interface, so a test can give a plain object. The case data stays in memory in this object.
@@ -17,9 +20,6 @@ export type Fact<T> =
 // Matrix fields: [Name_Cover], [Name_Result], [Name_Rate]. Cover is the JSON "value" of the matrix question.
 export type MatrixField = "cover" | "result" | "rate";
 
-// Record fields: [Record.Type], [Record.Status], [Record.InceptionDate], and the expiry date.
-export type RecordField = "Type" | "Status" | "InceptionDate" | "ExpiryDate";
-
 export interface Facts {
   // The working answer of a question, from /answers or from a Set Answer of an earlier rule.
   answer(questionName: string): Fact<string | null>;
@@ -35,8 +35,9 @@ export interface Facts {
   matrixValue(questionName: string, field: MatrixField): Fact<number | null>;
   // The value of one cell of a multi-row question. name is "<Parent>_<Child>", as for rowAnswer.
   matrixRowValue(name: string, row: number, field: MatrixField): Fact<number | null>;
-  // Type and dates come from the case record. Status comes from the test inputs.
-  record(field: RecordField): Fact<string>;
+  // [Record.<Field>]: Status comes from the test inputs. Each other field comes from the case record, with the
+  // JSON type of its kind (record-fields.ts). Missing when the case record does not hold the field.
+  record(field: RecordField): Fact<RecordValue>;
   // [RiskGroup_N.Insurer.Name]: the name of the test insurer, when risk group N is on the case.
   riskGroupInsurerName(riskGroupId: number): Fact<string>;
   // [Record].HasEndorsement("X"): true when the case has an endorsement with identifier X that is not deleted.
@@ -256,15 +257,8 @@ export function caseFacts(read: CaseRead, inputs: TestInputs, observer: FactObse
       return single(cells.map((cell) => cell[field]));
     },
     record(field) {
-      const value =
-        field === "Status"
-          ? inputs.status
-          : field === "Type"
-            ? read.record.type
-            : field === "InceptionDate"
-              ? read.record.inceptionDate
-              : read.record.expiryDate;
-      return value === null ? MISSING : known(value);
+      const value = field === "Status" ? inputs.status : read.record.values[field];
+      return value === null || value === undefined ? MISSING : known(value);
     },
     riskGroupInsurerName(riskGroupId) {
       if (!riskGroups.has(riskGroupId)) return MISSING;

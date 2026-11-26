@@ -243,14 +243,14 @@ Lookup names stay out of check 4 until the parameter that names a lookup is know
 
 The formula language is in the legacy library. Assist supports a subset from the grounding corpus and from the formulas of scheme 71616 on dev. The parser either reads a whole formula or refuses it. It never reads part of a formula.
 
-The 71616 response, saved on 2026-11-26, has 797 formulas. The corpus subset alone reads 616 (77.3%). Nic added the last four forms in the table on 2026-11-26. With them, the subset reads 794 (99.6%). Counts of forms only: no formula text is copied here.
+The 71616 response, saved on 2026-11-26, has 797 formulas. The corpus subset alone reads 616 (77.3%). Nic added the last four forms in the table on 2026-11-26. With them, the subset reads 794 (99.6%). Nic added each `Record.*` field of the case record on 2026-11-26. With it, the subset reads 795 (99.7%). Counts of forms only: no formula text is copied here.
 
 | Form | Example | Reading |
 |---|---|---|
 | Answer reference | `[MP_BuildingSI_Value]`, `[Name_DateValue]` | The answer from `/answers` |
 | Matrix reference | `[MP_BuildingSI_Cover]`, `_Result`, `_Rate` | The value from `/matrix` |
 | Row reference | `[Property_SumInsured_Row#0_Cover]` | The row cell |
-| Record reference | `[Record.Type]`, `[Record.Status]`, `[Record.InceptionDate]` | The test inputs and the case record |
+| Record reference | `[Record.Type]`, `[Record.Status]`, `[Record.InceptionDate]`, `[Record.TotalPremium]`, and each other field of the case record | `Status` comes from the test inputs. Each other field comes from `GET /cases/caserecords/{id}` (`CA/Models/CaseRecord.cs:14-32`, `:69-117`). The `FORMULA_RECORD_FIELDS` reading records it. |
 | Now | `[Now]` | The time of the test |
 | Risk group insurer | `[RiskGroup_1721.Insurer.Name]`. 170 uses. | The name of the test insurer, from `GET /insurers/{id}`, when risk group `1721` is on the case. Rules under any insurer use it to pick an insurer by formula. |
 | Bare question reference | `[MP_Trade]`. 29 uses. | The answer from `/answers`. The corpus says that a bare name usually fails or reads the wrong value, so this is an assumption in the readings. |
@@ -262,10 +262,10 @@ The 71616 response, saved on 2026-11-26, has 797 formulas. The corpus subset alo
 
 A reference with a suffix that is not in the table, a `Policy.*` field other than `InceptionDate`, a function or method not in the table, and any text that does not parse, give "not evaluated". `.Days`, with 1 use, is not in the subset.
 A known suffix in another case, such as `_result`, is refused, with 1 formula on 71616. No source says whether the platform ignores the case of a suffix. This question is open for Nic.
-Only `Record.Type`, `Record.Status`, and `Record.InceptionDate` are in the subset. The parser refuses each other `Record.*` field, with 1 formula on 71616. Whether to add other `Record.*` fields is open for Nic.
+Each field of the case record that `GET /cases/caserecords/{id}` returns is in the subset, with exact case. Nic decided this rule on 2026-11-26. `rule-test/record-fields.ts` holds the fields, their JSON keys, and their kinds. A date field reads as a date, a number field as a number, and a text field as a text. A field that the case record does not hold, and a list field, give "not evaluated". The parser refuses a name that is not a field of the case record, so a wrong name never reads as a value. `AccountId` and `SharedToMasterAccountId` are `JsonIgnore`, so the parser refuses them (`CA/Models/CaseRecord.cs:115-116`). The one `Record.*` formula that the parser refused on 71616 now parses.
 `<>`, `OR`, `<`, `>`, and `>=` occur in the 71616 formulas. `<=` does not occur, and the parser accepts it because the corpus operators include it.
 The formula test value is `True` or `true` on 790 of 797 conditions. This supports the reading that the formula result is compared with `testValue`.
-The rules view counts the formulas that parse: "Formula wording: 794 of 797 formulas read". This count is the measure of the subset.
+The rules view counts the formulas that parse: "Formula wording: 795 of 797 formulas read". This count is the measure of the subset.
 
 ## Tech stack
 
@@ -295,6 +295,7 @@ ss-assist-app/src/
     parse.ts            # parseFormula(text): an expression tree, or a refusal with the position
     evaluate.ts         # evaluate(tree, facts): a value, or "not evaluated" with the reason
   domain/rule-test/
+    record-fields.ts    # the fields of the case record: the Record name, the JSON key, the kind, and the words
     facts.ts            # caseFacts(record, answers, matrix): the working answers and values
     operators.ts        # compare(operator, left, right): true, false, or not evaluated, with the two readings of case
     conditions.ts       # one evaluator for each supported condition type
@@ -347,7 +348,7 @@ The import rule stays: `domain` imports nothing from the other parts.
 
 ### domain/rule-test
 
-- `facts.ts`: the working answers come from `/answers`. Cover, result, and rate come from `/matrix`. The record type, status, inception date, and now come from the test inputs and the case record. A `Set Answer` changes the working answer and records the rule that set it.
+- `facts.ts`: the working answers come from `/answers`. Cover, result, and rate come from `/matrix`. The status and now come from the test inputs. Each other `Record.*` field comes from the case record. A `Set Answer` changes the working answer and records the rule that set it.
 - `operators.ts`: `compare(operator, left, right)` applies the two readings of case, and Nic's rule for a number or a text. `In_File` and `In_Sanctions_Data` give "not evaluated". `Regular_Expression` uses the JavaScript engine, and gives "not evaluated" for a pattern with a .NET-only construct.
 - `conditions.ts`: one evaluator for each supported type. Each returns true, false, not evaluated with a reason, or a question for the person.
 - `actions.ts`: `Set Answer` changes the working state. Every other action adds a line to the combined result. An action type with no line shows "would run" with its type name.
