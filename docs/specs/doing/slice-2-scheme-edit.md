@@ -48,7 +48,7 @@ User stories:
 8. When the request asks for a question that exists, the proposal names that question and has no steps.
 9. On live, the proposal shows, but it has no steps. Confirm is blocked with the reason "Live is read-only".
 
-Out of scope: a form editor for a person's own edit, more than one change in one proposal, risk groups, modifiers, triggers, validators, columns (including a column's lookup), a change to the Published version without a save, the rules view, case work, and Clef.
+Out of scope: a form editor for a person's own edit, more than one change in one proposal, risk group changes other than the main insurer and the removal of modifier insurer values, triggers, validators, columns (including a column's lookup), a change to the Published version without a save, the rules view, case work, and Clef.
 
 ## Decisions for this slice
 
@@ -235,6 +235,21 @@ Nic's answers on 2026-11-26:
 
 1. One lookup id for each lookup question is enough.
 2. Some accounts have thousands of lookups. So the context sends a shortlist, as point 2 says.
+
+## Additions from the Mono editor review
+
+Status: decided. Nic's answers on 2026-11-26, after [Question Set Editor Review](../../question-set-editor-review.md).
+
+| Topic | Decision |
+|---|---|
+| Question search | In slice 2. The question-set tree gets a search. It matches form name, question text, control type, and `<question>_<column>` names, as the Mono editor does, and also page titles. The match is case-insensitive and partial. A matching page title shows the whole page. Proposals keep exact form names. |
+| Question row details | In slice 2. Each row in the tree shows icons for required, has triggers, is used in a trigger, and has validators, and a button that copies the form name. A column row copies its full `<question>_<column>` name. |
+| Compare versions | In slice 2. A structured diff of two versions (for example Saved against Published), with `diffSets`. No revert. |
+| Main risk group insurer | In slice 2. A new operation, `risk-group.set-insurer`. It writes `defaultInsurer` through the question-set save, and Core updates the risk group record at Publish (`QuestionSetsData.cs:484-485`). Assist loads every page of the scheme's insurers. Code resolves an insurer name to an id. The model never gives an id. The checks: the risk group exists, the id is on the scheme, `Main` is not renamed, and no modifier has insurer values. Before and after values show insurer names. For this change, Publish is required: step 2 cannot be left out. The rating engine reads the value at quote time. |
+| Edit lock | In slice 2. Before Confirm, Assist reads the scheme's edit lock, the route that the Mono editor uses, and blocks Confirm while another person holds it. Assist should also take the lock for the length of a save and publish. Taking the lock is a lower priority, and it is the last task of the slice. |
+| Insurer values on modifiers | In slice 2. When `modifier-insurer-values` fails, Assist offers a code-made proposal that removes them. It shows the before values. The person confirms it like any change. |
+| Get quote | In slice 5, case quotes, as a link after Publish on dev, labs, and beta. |
+| Edit modes for pages and risk groups | A "maybe" slice, if time allows. See the brief's slice table. |
 
 ## The new checks
 

@@ -215,6 +215,8 @@ T8 needs T1, T4, and T7. Its manual check also needs Nic's acceptance of the E1 
 
 #### Task 8: The proposal in the UI
 
+**Status:** done, 2026-11-26. `useSchemeEdit` sends the curated context, then applies, checks, and diffs the change in the browser. No before or after value comes from model text. A reply for a base that is no longer open is dropped with "You opened another scheme or version. Send the request again." The lookups load after the open shows, and a scheme edit waits for them. Part 1 of the scheme-edit proposal shows the lookup count or the failed read. Step 2 has `before: null`, because the slice reads no published set. The include choice lives in `useLoop`. A repeated diff path blocks Confirm. Identifiers from the model in problem reasons are capped at 80 characters, with an exception recorded in `docs/coding-standards.md`. Confirm says "Confirm comes in the next task". Open, for Task 9: stop the lookup wait when the open base changes, so the composer cannot stay busy.
+
 **Description:** Add `useSchemeEdit`. When a Saved set is open, the composer sends the request with the curated context. The browser applies the change, runs the checks, diffs, and builds a proposal with step 1 and step 2, as the spec "Contracts" says. Add `StepDiff` to part 3. Add the two operations to `Operation`, and the three new checks to `validateProposal`. Confirm stays blocked with the reason "Confirm comes in the next task".
 
 **Acceptance criteria:**
@@ -296,7 +298,7 @@ T8 needs T1, T4, and T7. Its manual check also needs Nic's acceptance of the E1 
 
 #### Task 14: Review the Mono question set editor
 
-**Status:** to do. Nic added this task on 2026-11-26.
+**Status:** done, 2026-11-26. The report is [Question Set Editor Review](../../question-set-editor-review.md). Nic's decisions on it are Tasks 15 to 21, and the spec section "Additions from the Mono editor review".
 
 **Description:** The Mono repo has a new question set editor, `apps/questionseteditor` in `../SchemeServe.Frontend.Mono`. Assist does not need or want all of its features. But some of its features may be worth borrowing, in particular the question search and the way it edits the insurer of the main risk group, which the experiment struggled with. Read the editor, read only, and write a short report of what Assist should borrow, as design, not code.
 
@@ -316,11 +318,95 @@ Start points:
 **Files likely touched:** a new report in `docs/`, `docs/index.md`.
 **Estimated scope:** Small. Read and write only.
 
+### Phase 7: Additions from the Mono editor review
+
+Spec: [Additions from the Mono editor review](slice-2-scheme-edit.md#additions-from-the-mono-editor-review). Each task starts from the review's findings, with its Mono and Core citations. Carry over the design, not the code.
+
+#### Task 15: Set the main risk group insurer
+
+**Description:** Add the operation `risk-group.set-insurer` to the one-change shape, apply, diff, and read-back. Load every page of the scheme's insurers (`GET /insurers/?schemes={id}`, with paging, unlike the Mono editor). Code resolves an insurer name to an id. Extend E1 with cases for it, and run E1 again.
+
+**Acceptance criteria:**
+- [ ] `checkOneChange` refuses a missing risk group, an insurer id that is not on the scheme, a rename of `Main`, and a set whose modifiers have insurer values.
+- [ ] Part 3 shows the insurer names before and after. Step 2, Publish, cannot be left out for this change.
+- [ ] The read-back compares `defaultInsurer` in the saved set. After Publish, Assist reads `GET /riskgroups/scheme/{id}` and compares the record.
+- [ ] E1 has cases for the operation, and a run scores at the gate.
+
+**Dependencies:** Tasks 9 and 10.
+**Estimated scope:** Medium to large. Split the insurer list and the operation if it grows past 8 files.
+
+#### Task 16: Question search in the tree
+
+**Description:** Add a search to the question-set tree. It matches form name, question text, control type, `<question>_<column>` names, and page titles, case-insensitive and partial.
+
+**Acceptance criteria:**
+- [ ] The search opens each matching page and shows only the matching questions. A matching page title shows the whole page.
+- [ ] Typing does not rebuild the proposal. A test with a large synthetic set proves that the search stays fast.
+
+**Dependencies:** None.
+**Estimated scope:** Small to medium.
+
+#### Task 17: Question row details
+
+**Description:** Each tree row shows icons for required, has triggers, is used in a trigger, and has validators, and a button that copies the form name. A column row copies its full `<question>_<column>` name.
+
+**Acceptance criteria:**
+- [ ] Each icon has a text label for screen readers. The facts come from the set and the name index.
+- [ ] The copy button copies the exact form name, and says so.
+
+**Dependencies:** None.
+**Estimated scope:** Small.
+
+#### Task 18: Compare two versions
+
+**Description:** Show a structured diff of two versions of the question set, for example Saved against Published, with `diffSets`. No revert.
+
+**Acceptance criteria:**
+- [ ] The person picks the two versions. The diff shows each changed page, question, field, and option in plain words.
+- [ ] Nothing writes. A test proves that only GET calls go out.
+
+**Dependencies:** None.
+**Estimated scope:** Medium.
+
+#### Task 19: Read the edit lock and block
+
+**Description:** Read the Core contract of the edit lock that the Mono editor uses, with file and line. Before Confirm, read the lock for the scheme. Block Confirm while another person holds it, and name that person if the route gives a name.
+
+**Acceptance criteria:**
+- [ ] The read is a GET on a route that the allowlist names. A failed read blocks Confirm. It never passes silently.
+- [ ] The lock is read again just before the save, beside the read of the saved set.
+
+**Dependencies:** Task 9.
+**Estimated scope:** Small to medium.
+
+#### Task 20: Remove modifier insurer values
+
+**Description:** When `modifier-insurer-values` fails, offer a code-made proposal that removes the insurer values from each modifier. It shows the before values in part 3. The person confirms it like any change.
+
+**Acceptance criteria:**
+- [ ] The proposal method is `code`, not `model`. The before values come from the record.
+- [ ] After the change applies, the check passes, and the save can go ahead.
+
+**Dependencies:** Tasks 9 and 10.
+**Estimated scope:** Small.
+
+#### Task 21: Take the edit lock
+
+**Description:** Lower priority. Take the edit lock for the length of a save and publish, and let it go after, so that the Mono editor sees Assist. This task can move to a later slice without loss.
+
+**Acceptance criteria:**
+- [ ] Assist takes the lock only after Confirm, and lets it go on every path: success, failure, and a stop.
+- [ ] The write route is added to the allowlist with its Core citation.
+
+**Dependencies:** Task 19.
+**Estimated scope:** Small to medium.
+
 ### Checkpoint: Complete
 
 - [ ] All tests pass and the build is clean.
 - [ ] Spec success criteria 1 to 10 are met.
 - [ ] Task 14 report is written, and Nic has decided what to borrow.
+- [ ] Tasks 15 to 20 are done. Task 21 is done or moved to a later slice.
 
 ## Risks and mitigations
 
