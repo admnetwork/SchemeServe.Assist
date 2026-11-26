@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { checkViewRequest, parseViewRequest, type ViewRequest } from "../../src/domain/rules/view-request";
+import { checkViewRequest, parseViewRequest, type FilterRequest, type ViewRequest } from "../../src/domain/rules/view-request";
 import casesRaw from "./cases.json?raw";
 import contextRaw from "./context.json?raw";
 import { groupOfKind, viewRequestContext, WORKER_CONTEXT_KEYS, type E5Case, type E5Context } from "./score";
@@ -43,8 +43,8 @@ describe("the E5 fixture context", () => {
 });
 
 describe("the E5 cases", () => {
-  it("has 34 cases with unique ids, each named by the group of its expected kind", () => {
-    expect(cases).toHaveLength(34);
+  it("has 44 cases with unique ids, each named by the group of its expected kind", () => {
+    expect(cases).toHaveLength(44);
     expect(new Set(cases.map((c) => c.id)).size).toBe(cases.length);
     for (const c of cases) {
       const kind = (c.expected as { kind: ViewRequest["kind"] }).kind;
@@ -59,7 +59,35 @@ describe("the E5 cases", () => {
       const group = c.id.replace(/^e5-|-\d+$/g, "");
       counts[group] = (counts[group] ?? 0) + 1;
     }
-    expect(counts).toEqual({ search: 5, filter: 8, "open-rule": 1, test: 6, "compare-insurers": 2, "compare-schemes": 2, "insurer-change": 3, refuse: 7 });
+    expect(counts).toEqual({ search: 5, filter: 10, "open-rule": 4, test: 6, "compare-insurers": 4, "compare-schemes": 4, "insurer-change": 4, refuse: 8 });
+  });
+
+  it("covers a filter on any insurer, a filter that clears a selector, and a second run-off", () => {
+    const filters = cases.map((c) => c.expected).filter((e): e is FilterRequest => e.kind === "filter");
+    expect(filters.some((e) => e.insurer === 0)).toBe(true);
+    expect(filters.some((e) => Object.values(e).includes(null))).toBe(true);
+    expect(cases.filter((c) => c.expected.kind === "insurer-change" && c.expected.mode === "run-off")).toHaveLength(2);
+  });
+
+  it("gives each accepted answer the expected kind, a strict shape, and a pass from checkViewRequest", () => {
+    const withAccept = cases.filter((c) => c.accept !== undefined);
+    expect(withAccept.map((c) => c.id).sort()).toEqual(["e5-filter-01", "e5-filter-02", "e5-filter-05"]);
+    for (const c of withAccept) {
+      expect(c.accept!.length, c.id).toBeGreaterThan(0);
+      for (const answer of c.accept!) {
+        const result = parseViewRequest(answer);
+        if (!result.ok) throw new Error(`An accepted answer of ${c.id} does not parse.`);
+        expect(result.request, c.id).toEqual(answer);
+        expect(result.request.kind, c.id).toBe(c.expected.kind);
+        expect(checkViewRequest(result.request, context).ok, c.id).toBe(true);
+      }
+    }
+  });
+
+  it("marks only e5-filter-08 as kind-only, with a reason", () => {
+    const kindOnly = cases.filter((c) => c.kindOnly !== undefined);
+    expect(kindOnly.map((c) => c.id)).toEqual(["e5-filter-08"]);
+    expect(kindOnly[0]!.kindOnly!.trim()).not.toBe("");
   });
 
   it("gives each expected request in a strict shape that passes checkViewRequest on the fixture context", () => {
