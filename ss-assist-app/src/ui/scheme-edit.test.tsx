@@ -6,7 +6,7 @@ import { FakeAi, choicesReply } from "../../test/fake-ai";
 import { deferred, fakeAccessToken, fakeFetch, json, type FetchHandler } from "../../test/fake-fetch";
 import { secret } from "../../test/jwt";
 import { SEARCH_SIZE } from "../client/schemes";
-import { modifierInsurerValues } from "../domain/checks/fail/modifier-insurer-values";
+import { mainRiskGroup } from "../domain/checks/fail/main-risk-group";
 import type { OneChange } from "../domain/change/one-change";
 import worker, { type Env } from "../worker/index";
 import { App } from "./App";
@@ -349,13 +349,15 @@ describe("the scheme-edit proposal", () => {
   });
 
   it("blocks Confirm with the check named when a fail check fails", async () => {
-    const set = validSet() as { riskGroups: { modifiers: { insurerValues: unknown }[] }[] };
-    set.riskGroups[0].modifiers[0].insurerValues = [{ insurerId: 5, value: 1 }];
+    // A set with no risk group named Main fails a fail check that no change of Assist can fix. A set with modifier
+    // insurer values gets the code-made removal first instead: see remove-insurer-values.test.tsx.
+    const set = validSet() as { riskGroups: { name: string }[] };
+    set.riskGroups[0].name = "Primary";
     await start(routes({ [`${DEV}/questionsets/scheme/${SCHEME_ID}/saved`]: () => json(200, set) }));
     await openScheme();
     await request();
     await proposal2();
-    const reason = `A check found a problem: ${modifierInsurerValues.title}`;
+    const reason = `A check found a problem: ${mainRiskGroup.title}`;
     expect(part("Change").getByText(reason)).toBeTruthy();
     expect(confirmButton().disabled).toBe(true);
   });

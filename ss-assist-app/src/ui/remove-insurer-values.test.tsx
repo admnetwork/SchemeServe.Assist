@@ -29,6 +29,7 @@ const INSURERS = [
   { insurerId: 5, name: "Harbour Mutual" },
   { insurerId: 7, name: "Northgate Insurance" },
 ];
+const SAVED = "SchemeServe saved change 1 of 2 (proposal 2), and the read-back matches.";
 const UPDATE_REQUIRED: OneChange = { op: "update-question", formName: "ShopName", field: "required", value: false };
 
 type Modifier = { insurerValues: { insurerId: number; value: number }[] | null } & Record<string, unknown>;
@@ -190,7 +191,8 @@ describe("the removal of modifier insurer values", () => {
     // Save only: leave out Publish.
     fireEvent.click(part("Change").getByRole("checkbox", { name: "Include step 2" }));
     await confirmAndWait();
-    expect(stepResult(1).getByText("done")).toBeTruthy();
+    // The panel moves to the next proposal, so the conversation says that the save passed.
+    expect(await screen.findByText(SAVED)).toBeTruthy();
     expect(saves(api)).toHaveLength(1);
     const body = JSON.parse(String(saves(api)[0]?.init.body)) as QuestionSetJson;
     expect(body.riskGroups.flatMap((group) => group.modifiers.map((modifier) => modifier.insurerValues))).toEqual([null, null]);
@@ -214,7 +216,8 @@ describe("the removal of modifier insurer values", () => {
     await confirmAndWait();
     const calls = api.calls.slice(before).filter((call) => call.url.startsWith(DEV)).map((call) => `${call.init.method ?? "GET"} ${call.url}`);
     expect(calls).toEqual([`GET ${SAVED_URL}`, `POST ${SAVE_URL}`, `POST ${PUBLISH_URL}`, `GET ${PUBLISHED_URL}`]);
-    expect(stepResult(1).getByText("done")).toBeTruthy();
-    expect(stepResult(2).getByText("done")).toBeTruthy();
+    // The next proposal shows only when step 1 is done and an included step 2 is done.
+    expect(await screen.findByText(SAVED)).toBeTruthy();
+    await proposalPanel().findByRole("heading", { name: `Proposal 3: ${REQUEST} (change 2 of 2)` });
   });
 });

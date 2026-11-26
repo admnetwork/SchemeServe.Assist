@@ -1,5 +1,5 @@
-import type { DiffEntry } from "../domain/change/diff";
-import type { InsurerList } from "../domain/change/insurers";
+import { sameJson, type DiffEntry } from "../domain/change/diff";
+import { insurerById, type InsurerList } from "../domain/change/insurers";
 import type { DataLookup } from "../domain/change/lookups";
 import { QUOTE_TYPE_FLAGS, type QuoteTypeFlag } from "../domain/change/one-change";
 import { removeEffects, type RemoveEffect } from "../domain/change/remove-effects";
@@ -216,13 +216,70 @@ function effectLine(effect: RemoveEffect, pages: readonly QuestionPage[]): strin
   return `Validator ${on} tests this question. ${REMOVE_TEXT.removedValidator}`;
 }
 
-// One row of a risk group field. The insurer shows by its name in the loaded list, never by model text.
-function riskGroupRow(entry: DiffEntry, insurers: InsurerList | undefined): PlainRow {
+// The words for a modifier with no insurer values.
+export const NO_INSURER_VALUES = "None";
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+// The insurer values of a modifier in plain words, such as "Harbour Mutual: 1.5; insurer 99: 2". An insurer shows by
+// its name in the loaded list. An insurer that is not on the list, or every insurer when the list is not loaded,
+// shows by its id, and the note says why. The values come from the record.
+function insurerValuesText(values: unknown, insurers: InsurerList | undefined): { text: string; note?: string } {
+  if (!Array.isArray(values) || values.length === 0) return { text: NO_INSURER_VALUES };
+  const unlisted: string[] = [];
+  const parts = values.map((item) => {
+    const id = isRecord(item) ? item.insurerId : undefined;
+    const value = plainValue(isRecord(item) ? item.value : undefined);
+    const name = typeof id === "number" ? insurerById(id, insurers)?.name : undefined;
+    if (name !== undefined) return `${name}: ${value}`;
+    unlisted.push(String(id));
+    return `insurer ${String(id)}: ${value}`;
+  });
+  const text = parts.join("; ");
+  if (unlisted.length === 0) return { text };
+  if (insurers?.status !== "loaded") return { text, note: "Assist could not read the insurer list, so each insurer shows by its id." };
+  const note =
+    unlisted.length === 1
+      ? `Insurer ${unlisted[0] ?? ""} is not in this scheme's insurer list, so it shows by its id.`
+      : `Insurers ${joinAnd(unlisted)} are not in this scheme's insurer list, so they show by their ids.`;
+  return { text, note };
+}
+
+// One row for each modifier whose insurer values change, when nothing else of the modifiers changes. Null otherwise,
+// so that the field shows as a field with no plain name.
+function modifierRows(before: unknown, after: unknown, insurers: InsurerList | undefined): PlainRow[] | null {
+  if (!Array.isArray(before) || !Array.isArray(after) || before.length !== after.length) return null;
+  const rows: PlainRow[] = [];
+  for (const [index, from] of before.entries()) {
+    const to: unknown = after[index];
+    if (!isRecord(from) || !isRecord(to)) return null;
+    if (!sameJson({ ...from, insurerValues: null }, { ...to, insurerValues: null })) return null;
+    if (sameJson(from.insurerValues, to.insurerValues)) continue;
+    const name = questionName(
+      { text: typeof to.text === "string" ? to.text : null, formName: typeof to.formName === "string" ? to.formName : null },
+      typeof to.formName === "string" ? to.formName : null,
+    );
+    const was = insurerValuesText(from.insurerValues, insurers);
+    const now = insurerValuesText(to.insurerValues, insurers);
+    const note = [was.note, now.note].filter((item) => item !== undefined).filter((item, at, all) => all.indexOf(item) === at).join(" ");
+    rows.push({ label: `Insurer values of ${name}`, before: was.text, after: now.text, ...(note === "" ? {} : { note }) });
+  }
+  return rows.length > 0 ? rows : null;
+}
+
+// The rows of a risk group field. The insurer shows by its name in the loaded list, never by model text.
+function riskGroupRows(entry: DiffEntry, insurers: InsurerList | undefined): PlainRow[] {
   const field = entry.path.field ?? "";
+  if (field === "modifiers") {
+    const rows = modifierRows(entry.before, entry.after, insurers);
+    if (rows) return rows;
+  }
   const label = RISK_GROUP_FIELD_LABELS[field];
-  if (label === undefined) return unnamedRow(field, entry.before, entry.after);
-  if (field === "defaultInsurer") return { label, before: insurerLabel(entry.before, insurers), after: insurerLabel(entry.after, insurers) };
-  return valueRow(label, entry.before, entry.after);
+  if (label === undefined) return [unnamedRow(field, entry.before, entry.after)];
+  if (field === "defaultInsurer") return [{ label, before: insurerLabel(entry.before, insurers), after: insurerLabel(entry.after, insurers) }];
+  return [valueRow(label, entry.before, entry.after)];
 }
 
 // One group for each page, in the order of the entries. One item for each question, page, or set change.
@@ -282,7 +339,7 @@ export function describeChange({ entries, before, after, lookups, insurers, remo
           items.set(`risk-group:${name}`, item);
           group.items.push(item);
         }
-        item.rows.push(riskGroupRow(entry, insurers));
+        item.rows.push(...riskGroupRows(entry, insurers));
       }
       continue;
     }

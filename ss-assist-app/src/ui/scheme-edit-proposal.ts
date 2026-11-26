@@ -1,5 +1,5 @@
 import type { SessionIdentity } from "../client/session";
-import { applyChange } from "../domain/change/apply";
+import { applyChange, type ApplyResult } from "../domain/change/apply";
 import type { CuratedContext } from "../domain/change/context";
 import { diffSets, type DiffEntry } from "../domain/change/diff";
 import type { InsurerList, SchemeInsurer } from "../domain/change/insurers";
@@ -15,6 +15,7 @@ import { buildNameIndex, formNames } from "../domain/question-set/names";
 import type { QuestionSet } from "../domain/question-set/types";
 import { DUPLICATE_ISSUE_ID } from "../domain/validate-proposal";
 import { removeEffects } from "../domain/change/remove-effects";
+import { isCodeChange, removeInsurerValues, type EditChange } from "../domain/change/remove-insurer-values";
 import { orderNote } from "./change-order";
 import { problemText } from "./change-problems";
 import { describeChange, NO_CHANGE, REMOVE_TEXT, type PlainChange } from "./plain-change";
@@ -60,6 +61,20 @@ export const INSURERS_SOURCE_ID = "insurers";
 export const PUBLISH_REQUIRED =
   "This change needs Publish. SchemeServe changes the risk group record, and so the quote, only when it publishes the set. " +
   "Publish publishes the whole saved set, with each earlier change that was saved and not published. You cannot leave out this step.";
+
+// The words of the code-made change that removes the insurer values of the risk group modifiers (plan Task 20).
+// Core cannot save a modifier with insurer values (see src/domain/checks/fail/modifier-insurer-values.ts).
+// Publish does not read the insurer values (QSA/DAL/QuestionSetsData.cs:680-720), so this change does not need it.
+export const REMOVE_INSURER_VALUES_TEXT = {
+  title: "Remove the insurer values of the risk group modifiers",
+  issueTitle: "Assist added this change before your request",
+  issueReason:
+    "SchemeServe cannot save a question set in which a risk group modifier has insurer values, so no change to this set can save. " +
+    "Assist made this change with code, not with the model. It removes the insurer values and changes nothing else. " +
+    "This change does not need Publish.",
+} as const;
+
+export const REMOVE_INSURER_VALUES_ISSUE_ID = "scheme-edit:remove-insurer-values";
 
 const INSURERS_NOT_READ_LINE = "Insurers: Assist could not read all the insurers of this scheme, so no change can set an insurer";
 
@@ -142,8 +157,9 @@ export type EditBase = {
 export type SchemeEditReply = { changes: OneChange[]; model: string; durationMs: number; issues: Issue[] };
 
 // The part of the reply for one proposal: one change of the list, or null when the reply has no change that Assist can
-// read. model and durationMs are those of the one model call.
-export type ChangeReply = { change: OneChange | null; model: string; durationMs: number; issues: Issue[] };
+// read. model and durationMs are those of the one model call. The change can also be the code-made change that removes
+// the insurer values of the risk group modifiers. Its proposal has the method code.
+export type ChangeReply = { change: EditChange | null; model: string; durationMs: number; issues: Issue[] };
 
 export type SchemeEditInput = {
   id: string;
@@ -276,7 +292,7 @@ function steps(input: SchemeEditInput, newSet: QuestionSet, values: { before: Re
 type Act = { evidence: Evidence[]; issues: Issue[]; checks?: CheckResult[]; steps: Step[]; plain?: PlainEdit; newSet?: QuestionSet; insurerCheck?: InsurerCheck };
 
 // The record check after Publish: the risk group and the insurer id that the new set gives it.
-function insurerCheckOf(change: OneChange, set: QuestionSet): InsurerCheck | undefined {
+function insurerCheckOf(change: EditChange, set: QuestionSet): InsurerCheck | undefined {
   if (change.op !== "risk-group.set-insurer") return undefined;
   const group = set.riskGroups.find((item) => item.name === change.riskGroup);
   return group ? { riskGroup: change.riskGroup, insurerId: group.defaultInsurer } : undefined;
@@ -288,8 +304,12 @@ function act(input: SchemeEditInput): Act {
   const change = reply.change;
   if (change === null) return { evidence: [], issues: [blocking("act:unreadable-change", TEXT.unreadableTitle, TEXT.unreadableReason)], steps: [] };
 
-  const evidence: Evidence[] = [{ kind: "model-reply", quote: JSON.stringify(change, null, 2) }];
-  const applied = applyChange(base.set, change, base.lookups ? lookupIds(base.lookups) : undefined, base.insurers);
+  // The code-made change has no model reply. Code applies it, with no check of a model change.
+  const code = isCodeChange(change);
+  const evidence: Evidence[] = code ? [] : [{ kind: "model-reply", quote: JSON.stringify(change, null, 2) }];
+  const applied: ApplyResult = code
+    ? { ok: true, set: removeInsurerValues(base.set) }
+    : applyChange(base.set, change, base.lookups ? lookupIds(base.lookups) : undefined, base.insurers);
   if (!applied.ok) {
     const issues = applied.problems.map((problem, index) => blocking(`apply:${index + 1}:${problem.kind}`, TEXT.applyTitle, problemText(problem)));
     return { evidence, issues, steps: [] };
@@ -301,6 +321,7 @@ function act(input: SchemeEditInput): Act {
 
   const checks = runAllChecks(base, applied.set);
   const issues = checkIssues(checks);
+  if (code) issues.unshift({ id: REMOVE_INSURER_VALUES_ISSUE_ID, title: REMOVE_INSURER_VALUES_TEXT.issueTitle, reason: REMOVE_INSURER_VALUES_TEXT.issueReason, blocking: false });
   const entries = diffSets(base.set, applied.set);
   if (entries.length === 0) {
     issues.unshift({ id: "scheme-edit:no-difference", title: TEXT.noDifferenceTitle, reason: TEXT.noDifferenceReason, blocking: false });
@@ -334,15 +355,17 @@ export function buildSchemeEditProposal(input: SchemeEditInput): SchemeEdit {
   const { order } = input;
   const note = order ? orderNote(order.n, order.of, order.afterSave) : undefined;
   const suffix = order && order.n > 1 ? ` (change ${order.n} of ${order.of})` : "";
+  // The code-made change has a fixed title, because the request did not ask for it, and no model call made it.
+  const code = reply.change !== null && isCodeChange(reply.change);
   const issues = note ? [...result.issues, note] : result.issues;
   const proposal: Proposal = {
     id: input.id,
-    title: titleOf(input.request, suffix),
+    title: code ? REMOVE_INSURER_VALUES_TEXT.title : titleOf(input.request, suffix),
     environment: identity.environment,
     accountId: String(identity.accountId),
     context: { sources: base.sources, notRead: base.notRead },
     action: {
-      method: { kind: "model", model: reply.model, task: "scheme-edit", durationMs: reply.durationMs },
+      method: code ? { kind: "code" } : { kind: "model", model: reply.model, task: "scheme-edit", durationMs: reply.durationMs },
       coverage: [],
       evidence: result.evidence,
       questions: [],
@@ -353,7 +376,7 @@ export function buildSchemeEditProposal(input: SchemeEditInput): SchemeEdit {
     result: null,
   };
   const { sent, total } = context.lookups;
-  const contextNotes = base.lookups ? [`${count(sent)} of ${count(total)} data lookups sent to the model, matched by words in the request`] : [];
+  const contextNotes = base.lookups && !code ? [`${count(sent)} of ${count(total)} data lookups sent to the model, matched by words in the request`] : [];
   return {
     proposal,
     contextNotes,
