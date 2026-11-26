@@ -39,6 +39,8 @@ function base(overrides: Partial<EditBase> = {}): EditBase {
     sources: sources(),
     notRead: [],
     riskGroupsRead: true,
+    raw: undefined,
+    unknownFields: [],
     lookups: LOOKUPS,
     ...overrides,
   };
@@ -285,6 +287,19 @@ describe("buildSchemeEditProposal", () => {
     const { proposal } = build(change, { editBase: base({ lookups: undefined }) });
     expect(issueIds(proposal)).toEqual(["apply:1:lookups-not-read"]);
     expect(proposal.action.issues[0].reason).toBe("Assist could not read the data lookups, so it cannot set a lookup on the question VehicleMake.");
+  });
+
+  it("blocks step 1 when the base holds a field that Assist does not know, and names the field in debug only", () => {
+    const { proposal } = build(UPDATE_REQUIRED, { editBase: base({ unknownFields: ["$.questionPages[0].questions[0].futureField"] }) });
+    expect(proposal.change.steps).toHaveLength(2);
+    const issue = proposal.action.issues.find((item) => item.id === "scheme-edit:unknown-field");
+    expect(issue).toEqual({
+      id: "scheme-edit:unknown-field",
+      title: "Step 1 cannot save: SchemeServe sent a field that Assist does not know",
+      reason: "SchemeServe sent a field that Assist does not know, so Assist does not save, to keep that field.",
+      blocking: true,
+      debug: "Unknown fields: $.questionPages[0].questions[0].futureField",
+    });
   });
 
   it("blocks step 1 when the risk groups were not read", () => {

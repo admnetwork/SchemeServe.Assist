@@ -38,7 +38,9 @@ export type ParseResult = { ok: true; set: QuestionSet } | { ok: false; issues: 
 // A decoder reads one value. It returns INVALID and adds issues when the value has the wrong shape.
 const INVALID = Symbol("invalid");
 type Invalid = typeof INVALID;
-type Decoder<T> = (value: unknown, path: string, issues: ParseIssue[]) => T | Invalid;
+// The issues list can also carry a list for the paths of unknown fields. findUnknownFields gives it one.
+type Issues = ParseIssue[] & { unknown?: string[] };
+type Decoder<T> = (value: unknown, path: string, issues: Issues) => T | Invalid;
 
 // A field that Core can leave out of the JSON.
 type Optional<T> = { optional: Decoder<T> };
@@ -98,14 +100,17 @@ function list<T>(item: Decoder<T>): Decoder<T[]> {
   };
 }
 
-// Reads the known fields of an object. It ignores an unknown field and leaves it out of the result.
+// Reads the known fields of an object. It leaves an unknown field out of the result. When the issues list carries an
+// unknown list, it adds the path of each unknown field to it.
 function object<T>(shape: Shape<T>): Decoder<T> {
   const fields: [string, Decoder<unknown> | Optional<unknown>][] = Object.entries(shape);
+  const known: ReadonlySet<string> = new Set(Object.keys(shape));
   return (value, path, issues) => {
     if (!isRecord(value)) {
       issues.push({ path, message: "expected an object" });
       return INVALID;
     }
+    if (issues.unknown) for (const key of Object.keys(value)) if (!known.has(key)) issues.unknown.push(`${path}.${key}`);
     const out: Record<string, unknown> = {};
     let valid = true;
     for (const [key, field] of fields) {
@@ -339,4 +344,12 @@ export function parseQuestionSet(json: unknown): ParseResult {
   const issues: ParseIssue[] = [];
   const set = questionSet(json, "$", issues);
   return set === INVALID ? { ok: false, issues } : { ok: true, set };
+}
+
+// The path of each field in the JSON that Core's model, as Assist knows it, does not have. A save sends the parsed set,
+// so it would lose such a field, for example one that a newer Core adds. The paths are in the order of the JSON.
+export function findUnknownFields(json: unknown): string[] {
+  const issues: Issues = Object.assign<ParseIssue[], { unknown: string[] }>([], { unknown: [] });
+  questionSet(json, "$", issues);
+  return issues.unknown ?? [];
 }

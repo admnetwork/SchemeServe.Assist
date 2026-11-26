@@ -109,9 +109,20 @@ describe("saveQuestionSet", () => {
     expect(result).toEqual({ ok: false, kind: "invalid", status: 400, issues: [{ name: "Q_Age", message: "Bad." }] });
   });
 
-  it("gives one plain issue when the errors object and the title are both not readable", async () => {
+  it("gives the plain-text title as one issue when the errors object is not readable", async () => {
     const { api } = client(() => json(400, badRequest("Bad request.", { errors: ["Bad."] })));
-    expect(await saveQuestionSet(api, 12, validSet())).toEqual({ ok: false, kind: "invalid", status: 400, issues: [CANNOT_READ] });
+    expect(await saveQuestionSet(api, 12, validSet())).toEqual({ ok: false, kind: "invalid", status: 400, issues: [{ message: "Bad request." }] });
+  });
+
+  // Core throws this text as a BadRequestException (QSA/BLL/QuestionSetSerializerService.cs:956, :1101).
+  it("gives a plain-text title as one issue", async () => {
+    const { api } = client(() => json(400, badRequest("Duplicate Question Name Detected")));
+    expect(await saveQuestionSet(api, 12, validSet())).toEqual({
+      ok: false,
+      kind: "invalid",
+      status: 400,
+      issues: [{ message: "Duplicate Question Name Detected" }],
+    });
   });
 
   it("types a failure other than 400 with no body", async () => {
@@ -127,7 +138,7 @@ describe("saveQuestionSet", () => {
     ["an empty body", () => new Response(null, { status: 400 })],
     ["a JSON array", () => json(400, [1, 2])],
     ["a JSON string", () => json(400, "No QuestionSet sent.")],
-    ["a title that is not JSON", () => json(400, badRequest("Bad request."))],
+    ["a title with no text", () => json(400, badRequest("  "))],
     ["a title that is a JSON array", () => json(400, badRequest('["a"]'))],
     ["an empty errors object", () => json(400, badRequest({}))],
     ["an error list that is not a list", () => json(400, badRequest({ Q_Age: "Bad." }))],

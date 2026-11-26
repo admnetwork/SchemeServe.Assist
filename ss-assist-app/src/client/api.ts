@@ -13,6 +13,11 @@ export type ApiFailureKind =
   | "no-token"
   | "network"
   | "unauthorized"
+  // A call other than GET got 401, and the refresh passed. The client did not send it again, because the write may
+  // have landed.
+  | "unauthorized-after-send"
+  // A call other than GET did not end within WRITE_TIMEOUT_MS. The write may have landed.
+  | "timeout"
   | "session-ended"
   | "http"
   | "bad-json";
@@ -51,6 +56,13 @@ export type ApiClient = {
 };
 
 type Method = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
+
+// The time limit of a write. A read has none. A save that never answers would keep the result "running" for ever.
+export const WRITE_TIMEOUT_MS = 120_000;
+
+function isTimeout(error: unknown): boolean {
+  return error instanceof DOMException && error.name === "TimeoutError";
+}
 
 function defaultFetch(url: string, init: RequestInit): Promise<Response> {
   return fetch(url, init);
@@ -135,6 +147,11 @@ export function createApiClient(session: Session, options: { fetch?: FetchLike }
     // A failed refresh ends the session. Report that before the identity check.
     if (!(await session.refresh(first.token))) return { ok: false, kind: "session-ended" };
     session.assertCurrent(identity);
+    // A write is never sent twice. Core can answer 401 after the write landed: the read after a save calls other
+    // services with the user's token (QSA/DAL/QuestionSetsData.cs:126-130, QSA/BLL/QuestionSetSerializerService.cs:146,
+    // :608), and the exception writer keeps their status (BaseApi/Middleware/ExceptionWriter.cs:137-139).
+    // The refresh still gives later calls the new token.
+    if (method !== "GET") return { ok: false, kind: "unauthorized-after-send", status: 401 };
     return (await attempt<T>(identity, method, url, body, errorBody)).result;
   }
 
@@ -152,6 +169,7 @@ export function createApiClient(session: Session, options: { fetch?: FetchLike }
     if (!token) return { kind: "done", result: { ok: false, kind: "no-token" } };
     const headers: Record<string, string> = { accept: "application/json", authorization: `Bearer ${token}` };
     const init: RequestInit = { method, headers, redirect: "error", cache: "no-store" };
+    if (method !== "GET") init.signal = AbortSignal.timeout(WRITE_TIMEOUT_MS);
     if (body !== undefined) {
       headers["content-type"] = "application/json";
       init.body = JSON.stringify(body);
@@ -160,10 +178,10 @@ export function createApiClient(session: Session, options: { fetch?: FetchLike }
     let response: Response;
     try {
       response = await send(url, init);
-    } catch {
+    } catch (error) {
       // A redirect also lands here, because redirect is "error".
       session.assertCurrent(identity);
-      return { kind: "done", result: { ok: false, kind: "network" } };
+      return { kind: "done", result: { ok: false, kind: isTimeout(error) ? "timeout" : "network" } };
     }
     session.assertCurrent(identity);
 
@@ -185,9 +203,10 @@ export function createApiClient(session: Session, options: { fetch?: FetchLike }
     let text: string;
     try {
       text = await response.text();
-    } catch {
+    } catch (error) {
+      // The time limit of a write also covers the read of the body.
       session.assertCurrent(identity);
-      return { kind: "done", result: { ok: false, kind: "network" } };
+      return { kind: "done", result: { ok: false, kind: isTimeout(error) ? "timeout" : "network" } };
     }
     session.assertCurrent(identity);
     if (text === "") return { kind: "done", result: { ok: true, status, data: undefined as T } };

@@ -513,6 +513,58 @@
   color: var(--text);
 }
 
+/* A step result in part 4: the step, its state, its message lines, and its read-back result. */
+.step-result {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 0;
+}
+
+.step-result__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.step-result__label {
+  font-weight: 700;
+  color: var(--text-strong);
+}
+
+.step-result__state {
+  padding: 0 6px;
+  border-radius: 5px;
+  font-size: 12px;
+  background: var(--warning-surface);
+  color: var(--warning-text);
+}
+
+.step-result__state--done {
+  background: var(--success-surface);
+  color: var(--success-text);
+}
+
+.step-result__state--failed,
+.step-result__state--outcome-unknown {
+  background: var(--danger-surface);
+  color: var(--danger-text);
+}
+
+.step-result__message,
+.step-result__check {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.step-result__details {
+  margin: 0;
+  padding-left: 18px;
+  overflow-wrap: anywhere;
+}
+
 /* Confirm box */
 .confirm-box {
   display: flex;

@@ -36,7 +36,8 @@ function paths(before: RecordValues, after: RecordValues): string[] {
   return out;
 }
 
-function Value({ value, present }: { value: unknown; present: boolean }) {
+// One value of a diff row or a read-back row. Part 4 also uses it.
+export function Value({ value, present }: { value: unknown; present: boolean }) {
   if (!present || value === undefined) return <span className="step-diff__none">{NOT_SET}</span>;
   if (typeof value === "string") return <span className="step-diff__text">{value}</span>;
   // A long value scrolls inside the pre, so the pre takes focus for a keyboard user.
