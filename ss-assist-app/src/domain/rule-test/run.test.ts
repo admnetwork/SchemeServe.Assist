@@ -75,6 +75,7 @@ function read(fields: Partial<CaseRead["record"]> = {}): CaseRead {
       expiryDate: "2026-12-31T00:00:00",
       riskGroupIds: [1721],
       referred: false,
+      values: { Type: "First Premium", InceptionDate: "2026-01-01T00:00:00", ExpiryDate: "2026-12-31T00:00:00" },
       ...fields,
     },
     answers: [

@@ -200,9 +200,18 @@ describe("parseFormula: refusals", () => {
     expect(refusal("[SynthStart_Datevalue]>[Now]")).toEqual({ position: 0, form: "suffix" });
   });
 
-  it("refuses a Record field other than Type, Status, and InceptionDate", () => {
-    expect(refusal("[Record.CreatedDate]>#2026-01-01#")).toEqual({ position: 0, form: "record-field" });
+  it("reads each field of the case record as a Record reference", () => {
+    for (const field of ["ExpiryDate", "CreatedDate", "RenewalDueDate", "TotalPremium", "LCID", "AgentId", "CreatedByIp", "Referred", "Tags"]) {
+      expect(ref(`Record.${field}`)).toEqual({ kind: "reference", reference: { kind: "record", field } });
+    }
+  });
+
+  it("refuses a Record field that is not a field of the case record", () => {
+    // AccountId is JsonIgnore on the case record, so Core does not return it.
+    expect(refusal("[Record.AccountId]=1")).toEqual({ position: 0, form: "record-field" });
     expect(refusal("[Record.type]='Renewal'")).toEqual({ position: 0, form: "record-field" });
+    expect(refusal("[Record.TotalPremum]>1")).toEqual({ position: 0, form: "record-field" });
+    expect(refusal("[Record.constructor]=1")).toEqual({ position: 0, form: "record-field" });
   });
 
   it("refuses a Policy field other than InceptionDate", () => {

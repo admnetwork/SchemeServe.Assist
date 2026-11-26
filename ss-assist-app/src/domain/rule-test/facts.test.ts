@@ -15,6 +15,16 @@ function read(fields: Partial<CaseRead> = {}): CaseRead {
       expiryDate: "2026-12-31T00:00:00",
       riskGroupIds: [1721],
       referred: false,
+      values: {
+        CaseRecordId: 1,
+        SchemeId: 55,
+        Status: "On Cover",
+        Type: "First Premium",
+        InceptionDate: "2026-01-01T00:00:00",
+        ExpiryDate: "2026-12-31T00:00:00",
+        Referred: false,
+        TotalPremium: 1250.5,
+      },
     },
     answers: [
       { questionName: "ShopType", value: "Bakery" },
@@ -168,6 +178,14 @@ describe("caseFacts", () => {
     expect(facts.record("InceptionDate")).toEqual({ kind: "known", value: "2026-01-01T00:00:00" });
     expect(facts.record("ExpiryDate")).toEqual({ kind: "known", value: "2026-12-31T00:00:00" });
     expect(facts.now()).toEqual(NOW);
+  });
+
+  it("gives each other field of the case record from the case read, and missing when the record does not hold it", () => {
+    const facts = caseFacts(read(), inputs());
+    expect(facts.record("TotalPremium")).toEqual({ kind: "known", value: 1250.5 });
+    expect(facts.record("Referred")).toEqual({ kind: "known", value: false });
+    expect(facts.record("CaseRecordId")).toEqual({ kind: "known", value: 1 });
+    expect(facts.record("RenewalDueDate")).toEqual({ kind: "missing" });
   });
 
   it("gives the test insurer's name for a risk group on the case only", () => {

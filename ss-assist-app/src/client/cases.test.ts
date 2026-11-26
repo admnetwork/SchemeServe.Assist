@@ -169,6 +169,23 @@ describe("the case reads", () => {
           expiryDate: "2026-12-31T00:00:00",
           riskGroupIds: [1721],
           referred: false,
+          values: {
+            LCID: 2057,
+            Status: "On Cover",
+            Type: "First Premium",
+            InceptionDate: "2026-01-01T00:00:00",
+            ExpiryDate: "2026-12-31T00:00:00",
+            QuestionSetId: 9,
+            CaseId: 3,
+            CaseRecordId: CASE_ID,
+            ClientId: 5,
+            SchemeId: 55,
+            AgentId: 6,
+            MasterAccountId: 7,
+            SchemeSiteId: 1,
+            Referred: false,
+            TotalPremiumNet: 100,
+          },
         },
         fields: Object.keys(record()),
       },
@@ -182,6 +199,17 @@ describe("the case reads", () => {
     const odd = client(() => json(200, record({ referred: "yes" })));
     const oddResult = await getCaseRecord(odd.api, CASE_ID);
     expect(oddResult.ok && oddResult.data.record.referred).toBe(false);
+  });
+
+  it("keeps each case record field of its own kind, and leaves out a value of another kind", async () => {
+    const { api } = client(() => json(200, record({ totalPremium: "100", renewalDueDate: "2027-01-01T00:00:00", createdByIp: 7, accountId: 99 })));
+    const result = await getCaseRecord(api, CASE_ID);
+    const values = result.ok ? result.data.record.values : {};
+    expect(values).toHaveProperty("RenewalDueDate", "2027-01-01T00:00:00");
+    expect(values).not.toHaveProperty("TotalPremium");
+    expect(values).not.toHaveProperty("CreatedByIp");
+    expect(values).not.toHaveProperty("AccountId");
+    expect(values).not.toHaveProperty("CaseRecordRiskGroups");
   });
 
   it("refuses a record with no scheme id, or a record of another case", async () => {

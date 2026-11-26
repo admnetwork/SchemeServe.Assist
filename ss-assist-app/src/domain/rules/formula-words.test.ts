@@ -66,6 +66,9 @@ describe("conditionWords for a Formula condition", () => {
     expect(words("[SynthPremises_Row#0_SynthSum]<=100")).toBe("The row cell SynthSum in row index 0 of “Premises” is 100 or under");
     expect(words("[Record.InceptionDate]<[Now]")).toBe("The record inception date is before now");
     expect(words("[Record.Status]='Quotation'")).toBe("The record status is Quotation");
+    expect(words("[Record.TotalPremium]>1000")).toBe("The record's total premium is over 1000");
+    expect(words("[Record.ExpiryDate]<[Now]")).toBe("The record's expiry date is before now");
+    expect(words("[Record.CreatedByIp]='192.0.2.1'")).toBe("The record's created by IP is 192.0.2.1");
     expect(words("[RiskGroup_9001.Insurer.Name]='Synthetic Mutual'")).toBe("The insurer name of risk group 9001 is Synthetic Mutual");
     expect(words("[SynthFlatRoof]<>'No'")).toBe("The answer to “Flat roof?” is not No");
     expect(words("[Policy.InceptionDate]<=#2026-06-30#")).toBe("The policy inception date is on or before 2026-06-30");

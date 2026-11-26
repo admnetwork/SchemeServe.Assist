@@ -12,7 +12,7 @@ type FakeCase = {
   answers?: Record<string, string | null | Fact<string | null>>;
   matrix?: Record<string, Partial<Record<MatrixField, number | null>>>;
   matrixRows?: Record<string, Partial<Record<MatrixField, number | null>>>;
-  record?: Partial<Record<RecordField, string>>;
+  record?: Partial<Record<RecordField, string | number | boolean>>;
   riskGroups?: Record<number, string>;
   endorsements?: Record<string, Fact<boolean>>;
   now?: Date;
@@ -118,6 +118,34 @@ describe("evaluate: references", () => {
     expect(run("[Record.Type]", data)).toEqual({ kind: "text", value: "Renewal" });
     expect(run("[Record.Status]", data)).toEqual({ kind: "text", value: "Quotation" });
     expect(run("[Record.InceptionDate]", data)).toEqual(date(2026, 1, 1));
+  });
+
+  it("gives each other case record field by its kind: a date as a date, a number as a number, a text as a text", () => {
+    const data = {
+      record: {
+        ExpiryDate: "2026-12-31T00:00:00",
+        CreatedDate: "2026-01-02T10:00:00",
+        TotalPremium: 1250.5,
+        AgentId: 6,
+        CreatedByIp: "192.0.2.1",
+        Referred: true,
+      },
+    };
+    expect(run("[Record.ExpiryDate]", data)).toEqual(date(2026, 12, 31));
+    expect(run("[Record.CreatedDate]", data)).toEqual({ kind: "date", value: Date.UTC(2026, 0, 2, 10) });
+    expect(run("[Record.TotalPremium]", data)).toEqual({ kind: "number", value: 1250.5 });
+    expect(run("[Record.TotalPremium] > 1000", data)).toEqual({ kind: "boolean", value: true });
+    expect(run("[Record.AgentId]", data)).toEqual({ kind: "number", value: 6 });
+    expect(run("[Record.CreatedByIp]", data)).toEqual({ kind: "text", value: "192.0.2.1" });
+    expect(run("[Record.Referred]", data)).toEqual({ kind: "boolean", value: true });
+    expect(run("[Record.ExpiryDate] < [Now]", data)).toEqual({ kind: "boolean", value: false });
+  });
+
+  it("does not evaluate a case record field that the record does not hold, a list field, or a value of another kind", () => {
+    expectNotEvaluated(run("[Record.RenewalDueDate]"), /case record has no RenewalDueDate/);
+    expectNotEvaluated(run("[Record.Tags]"), /list/);
+    expectNotEvaluated(run("[Record.TotalPremium]", { record: { TotalPremium: "12" } }), /TotalPremium/);
+    expectNotEvaluated(run("[Record.ExpiryDate]", { record: { ExpiryDate: 5 } }), /ExpiryDate/);
   });
 
   it("gives [Now] from the facts as a date", () => {
