@@ -286,6 +286,22 @@ describe("evaluate: comparisons with numbers", () => {
     }
   });
 
+  // Reading EMPTY_TEST_VALUE: a comparison with an empty text literal compares as text.
+  it("compares a number or a text with an empty text literal as text", () => {
+    const yes = { kind: "boolean", value: true };
+    const no = { kind: "boolean", value: false };
+    const data = { answers: { SynthSum: "500", SynthBlank: "" }, matrix: { SynthA: { cover: 500 } } };
+    expect(run('[SynthSum_Value] > ""', data)).toEqual(yes);
+    expect(run('[SynthSum_Value] >= ""', data)).toEqual(yes);
+    expect(run('[SynthSum_Value] < ""', data)).toEqual(no);
+    expect(run('[SynthSum_Value] <= ""', data)).toEqual(no);
+    expect(run('[SynthA_Cover] > ""', data)).toEqual(yes);
+    expect(run('"" < [SynthA_Cover]', data)).toEqual(yes);
+    expect(run('[SynthBlank_Value] <= ""', data)).toEqual(yes);
+    expect(run('[SynthBlank_Value] > ""', data)).toEqual(no);
+    expect(compareValues(">", { kind: "number", value: 0 }, { kind: "text", value: "" })).toEqual(yes);
+  });
+
   it("names the open questions in a reason without a file path", () => {
     const textCase = run('"Yes" = "yes"');
     expectNotEvaluated(textCase, /open question 23/);

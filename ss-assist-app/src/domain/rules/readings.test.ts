@@ -19,6 +19,7 @@ import {
   NULL_RECORD_TYPE,
   NULL_STATUS,
   DOCUMENT_NAME_PARAMETER,
+  EMPTY_TEST_VALUE,
   INSURER_ADD,
   INSURER_RUN_OFF,
   RULE_MATCH,
@@ -121,6 +122,14 @@ describe("READINGS", () => {
     expect(BARE_QUESTION_REFERENCE.reading).toMatch(/answer to that question/);
   });
 
+  it("records Nic's decision that an empty test value compares as text, and names the alternative", () => {
+    expect(READINGS).toContain(EMPTY_TEST_VALUE);
+    expect(EMPTY_TEST_VALUE.basis).toBe("assumption");
+    expect(EMPTY_TEST_VALUE.source).toMatch(/Nic decided .* on 2026-11-26/);
+    expect(EMPTY_TEST_VALUE.reading).toMatch(/compares as text/);
+    expect(EMPTY_TEST_VALUE.reading).toMatch(/reads an empty text as 0/);
+  });
+
   it("lists the readings of the formula evaluator", () => {
     const evaluator = [
       FORMULA_TWO_READINGS,
@@ -139,6 +148,7 @@ describe("READINGS", () => {
     expect(FORMULA_TWO_READINGS.reading).toMatch(/question 23/);
     expect(FORMULA_TWO_READINGS.reading).toMatch(/question 41/);
     expect(FORMULA_TWO_READINGS.reading).toMatch(/compare as numbers only/);
+    expect(FORMULA_TWO_READINGS.reading).toMatch(/EMPTY_TEST_VALUE/);
     for (const reading of evaluator) expect(reading.basis).toBe("assumption");
     expect(FORMULA_TEXT_AS_NUMBER.reading).toMatch(/thousands separator/);
     expect(FORMULA_DATES.reading).toMatch(/year-month-day/);

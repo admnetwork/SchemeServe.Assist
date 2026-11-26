@@ -82,9 +82,7 @@ describe("compare: ordered operators", () => {
     expectNotEvaluated(compare(op("Less_Than_Or_Equal_To"), num(500), text("1,000")), /cannot order/);
   });
 
-  it("does not evaluate an order of two texts when one reads as a number and the other does not", () => {
-    expectNotEvaluated(compare(op("Greater_Than_Or_EqualTo"), text("500"), text("")), /cannot order/);
-    expectNotEvaluated(compare(op("Less_Than"), text("5"), text("")), /cannot order/);
+  it("does not evaluate an order of two texts when one reads as a number and the other is a text that is not empty", () => {
     expectNotEvaluated(compare(op("Greater_Than"), text("1000"), text("abc")), /cannot order/);
     expectNotEvaluated(compare(op("Less_Than_Or_Equal_To"), text("abc"), text("1000")), /cannot order/);
   });
@@ -92,6 +90,40 @@ describe("compare: ordered operators", () => {
   it("still compares a text that reads as a number with another text for equality, as text", () => {
     expect(compare(op("Equal_To"), text("500"), text(""))).toEqual(FALSE);
     expect(compare(op("Not_Equal_To"), text("500"), text(""))).toEqual(TRUE);
+  });
+});
+
+// Reading EMPTY_TEST_VALUE: Nic decided on 2026-11-26 that an empty test value compares as text.
+describe("compare: an empty test value", () => {
+  const values: [string, FormulaValue][] = [
+    ["a number", num(500)],
+    ["a text that reads as a number", text("500")],
+    ["a text that is not a number", text("Bakery")],
+  ];
+
+  for (const [name, value] of values) {
+    it(`compares ${name} with an empty test value as text, for each operator`, () => {
+      expect(compare(op("Greater_Than"), value, text(""))).toEqual(TRUE);
+      expect(compare(op("Greater_Than_Or_EqualTo"), value, text(""))).toEqual(TRUE);
+      expect(compare(op("Less_Than"), value, text(""))).toEqual(FALSE);
+      expect(compare(op("Less_Than_Or_Equal_To"), value, text(""))).toEqual(FALSE);
+      expect(compare(op("Equal_To"), value, text(""))).toEqual(FALSE);
+      expect(compare(op("Not_Equal_To"), value, text(""))).toEqual(TRUE);
+    });
+  }
+
+  it("compares an empty value with an empty test value", () => {
+    expect(compare(op("Greater_Than"), text(""), text(""))).toEqual(FALSE);
+    expect(compare(op("Greater_Than_Or_EqualTo"), text(""), text(""))).toEqual(TRUE);
+    expect(compare(op("Less_Than"), text(""), text(""))).toEqual(FALSE);
+    expect(compare(op("Less_Than_Or_Equal_To"), text(""), text(""))).toEqual(TRUE);
+    expect(compare(op("Equal_To"), text(""), text(""))).toEqual(TRUE);
+    expect(compare(op("Not_Equal_To"), text(""), text(""))).toEqual(FALSE);
+  });
+
+  it("compares a number and an empty value as text when the empty text is on the left", () => {
+    expect(compare(op("Less_Than"), text(""), num(5))).toEqual(TRUE);
+    expect(compare(op("Greater_Than_Or_EqualTo"), text(""), text("5"))).toEqual(FALSE);
   });
 });
 
