@@ -245,10 +245,19 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, isOpenBase
         replaceBase(save.base, set);
         if (mounted.current) setSavedSets((current) => new Map(current).set(id, set));
       };
-      return [() => saveStep({ api, pending: save, onSaved }), publishStep];
+      return [() => saveStep({ api, pending: save, isCurrentBase: isOpenBase, onSaved }), publishStep];
     },
-    [api, canConfirm, replaceBase],
+    [api, canConfirm, replaceBase, isOpenBase],
   );
 
-  return { busy, send, canConfirm, stepRuns, savedSets };
+  // True while the proposal starts from the open base. After a save or a new open, an older proposal is blocked.
+  const isCurrent = useCallback(
+    (id: string) => {
+      const save = pending.current.get(id);
+      return save !== undefined && isOpenBase(save.base);
+    },
+    [isOpenBase],
+  );
+
+  return { busy, send, canConfirm, isCurrent, stepRuns, savedSets };
 }

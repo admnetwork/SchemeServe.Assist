@@ -21,6 +21,8 @@ export const SAVE_TEXT = {
   matches: "SchemeServe saved the set. The read-back matches the new set.",
   differs: "SchemeServe saved the set, but the read-back does not match the new set. Each difference is in the table below.",
   publishNext: "Publish comes in the next task",
+  olderBase: "This proposal starts from an earlier load of the scheme. Send the request again.",
+  wait: "Assist is applying another change. Wait for it to finish.",
 } as const;
 
 // The client refuses these before it sends the call, so SchemeServe did not get the save. The client never sends a
@@ -45,6 +47,8 @@ export type PendingSave = { base: OpenBase; newSet: QuestionSet };
 export type SaveStepInput = {
   api: ApiClient;
   pending: PendingSave;
+  // True while the base of the proposal is still the open base. A save or a new open replaces the open base.
+  isCurrentBase: (base: OpenBase) => boolean;
   // Gets the set that Core returned after a save that passed its read-back.
   onSaved: (set: QuestionSet) => void;
 };
@@ -52,8 +56,10 @@ export type SaveStepInput = {
 // Step 1: read the Saved set again, save the new set, and compare the returned set with the new set.
 // A failure before the POST is "not run". A 400 is "failed". Any other failure after the POST is "outcome unknown",
 // because the save may have landed. Nothing here sends the save twice.
-export async function saveStep({ api, pending, onSaved }: SaveStepInput): Promise<StepOutcome> {
+export async function saveStep({ api, pending, isCurrentBase, onSaved }: SaveStepInput): Promise<StepOutcome> {
   const { base, newSet } = pending;
+  // A proposal from an older base sends no call. Its new set would undo a later save.
+  if (!isCurrentBase(base)) return { state: "not run", message: SAVE_TEXT.olderBase };
   // a. Core has no concurrency token, and the last save wins (QSA/DAL/QuestionSetsData.cs:401). So compare first.
   let again: Awaited<ReturnType<typeof getQuestionSet>>;
   try {

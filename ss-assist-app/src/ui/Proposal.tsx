@@ -28,6 +28,8 @@ type ProposalViewProps = {
   progress?: ConfirmProgress;
   // Opens the scheme of the proposal again. Part 4 offers it when the run says to load again.
   onLoadAgain?: () => void;
+  // A reason that blocks Confirm for now, such as another run that is going. It applies after the issue checks.
+  waitReason?: string;
 };
 
 const NONE_LEFT_OUT: ReadonlySet<number> = new Set();
@@ -170,6 +172,7 @@ export function ProposalView({
   onConfirm,
   progress,
   onLoadAgain,
+  waitReason,
 }: ProposalViewProps) {
   // Validate before anything shows as ready. A proposal with any issue never enables Confirm.
   const issues = validateProposal(proposal);
@@ -203,7 +206,9 @@ export function ProposalView({
         ? { kind: "blocked", reason: firstBlocking.title }
         : issues.length > 0 || !onConfirm || !WRITABLE.has(proposal.environment)
           ? { kind: "blocked", reason: NO_APPLY }
-          : { kind: "enabled", onConfirm };
+          : waitReason
+            ? { kind: "blocked", reason: waitReason }
+            : { kind: "enabled", onConfirm };
 
   const applyStatus = live
     ? "not available on live"

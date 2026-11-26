@@ -75,6 +75,8 @@ export function useConfirm() {
   const [runs, setRuns] = useState<ReadonlyMap<string, ConfirmProgress>>(() => new Map());
   // A ref, so a second click before the next render finds the first run.
   const started = useRef(new Set<string>());
+  // One run at a time in the workspace. A save of a second proposal could overwrite the save of the first.
+  const active = useRef(false);
   const mounted = useRef(false);
 
   useEffect(() => {
@@ -88,20 +90,29 @@ export function useConfirm() {
     if (mounted.current) setRuns((current) => new Map(current).set(id, progress));
   }, []);
 
-  // Returns undefined when it does not run: the proposal ran before, it is on live, or it has an issue.
+  // Returns undefined when it does not run: another run is going, the proposal ran before, it is on live, or it has
+  // an issue.
   const confirm = useCallback(
     async (proposal: Proposal, runs: readonly (StepRun | undefined)[], isIncluded: (step: Step) => boolean): Promise<ConfirmRun | undefined> => {
-      if (started.current.has(proposal.id)) return undefined;
+      if (active.current || started.current.has(proposal.id)) return undefined;
       // Live is read-only. A proposal with any issue never enables Confirm. The runner checks both again.
       if (proposal.environment === "live" || validateProposal(proposal).length > 0) return undefined;
+      active.current = true;
       started.current.add(proposal.id);
       record(proposal.id, { kind: "running" });
-      const run = await runSteps(proposal.change.steps, runs, isIncluded);
-      record(proposal.id, { kind: "finished", run });
-      return run;
+      try {
+        const run = await runSteps(proposal.change.steps, runs, isIncluded);
+        record(proposal.id, { kind: "finished", run });
+        return run;
+      } finally {
+        active.current = false;
+      }
     },
     [record],
   );
 
-  return { runs, confirm };
+  // True while a run is going. The UI blocks Confirm on every proposal then.
+  const running = [...runs.values()].some((progress) => progress.kind === "running");
+
+  return { runs, running, confirm };
 }

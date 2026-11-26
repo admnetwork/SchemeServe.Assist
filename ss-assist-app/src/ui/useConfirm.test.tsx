@@ -145,6 +145,32 @@ describe("useConfirm", () => {
     expect(result.current.runs.size).toBe(0);
   });
 
+  it("does not start a second proposal while a run is going, and says that a run is going", async () => {
+    const held = deferred<StepOutcome>();
+    const first = vi.fn(() => held.promise);
+    const other = done();
+    const { result } = renderHook(() => useConfirm());
+
+    await act(async () => {
+      void result.current.confirm(twoSteps({ id: "p1" }), [first], ALL_INCLUDED);
+    });
+    expect(result.current.running).toBe(true);
+    await act(async () => {
+      expect(await result.current.confirm(twoSteps({ id: "p2" }), [other], ALL_INCLUDED)).toBeUndefined();
+    });
+    expect(other).not.toHaveBeenCalled();
+    expect(result.current.runs.has("p2")).toBe(false);
+
+    await act(async () => {
+      held.resolve({ state: "done" });
+    });
+    expect(result.current.running).toBe(false);
+    await act(async () => {
+      await result.current.confirm(twoSteps({ id: "p2" }), [other], ALL_INCLUDED);
+    });
+    expect(other).toHaveBeenCalledTimes(1);
+  });
+
   it("runs no step of a proposal with an issue", async () => {
     const first = done();
     const { result } = renderHook(() => useConfirm());

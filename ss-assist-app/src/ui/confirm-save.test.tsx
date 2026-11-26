@@ -33,6 +33,8 @@ const TEXT = {
   differs: "SchemeServe saved the set, but the read-back does not match the new set. Each difference is in the table below.",
   leftOut: "You left out this step.",
   otherOpen: "You opened another scheme or version. Send the request again.",
+  wait: "Assist is applying another change. Wait for it to finish.",
+  olderBase: "This proposal starts from an earlier load of the scheme. Send the request again.",
 } as const;
 
 type QuestionSetJson = { questionPages: { questions: Record<string, unknown>[] }[] } & Record<string, unknown>;
@@ -329,6 +331,35 @@ describe("Confirm and save", () => {
     await part("Result").findByRole("list", { name: "Results" });
 
     expect(callsAfter(api, before)).toEqual([`GET ${SAVED_URL}`, `POST ${SAVE_URL}`]);
+  });
+
+  it("allows one Confirm run at a time, and blocks a proposal from an older base after the save", async () => {
+    const held = deferred<Response>();
+    const api = await start(server({ [SAVE_URL]: () => held.promise }));
+    await openScheme();
+    await proposalReady();
+    const next = "Make the shop name optional again.";
+    request(next);
+    await proposalPanel().findByRole("heading", { name: `Proposal 3: ${next}` });
+
+    // Confirm proposal 3. Its save waits.
+    fireEvent.click(confirmButton());
+    await waitFor(() => expect(posts(api)).toHaveLength(1));
+
+    // Proposal 2 cannot run while the save of proposal 3 runs.
+    fireEvent.click(screen.getByRole("button", { name: "Proposal 2: 2 changes" }));
+    await proposalPanel().findByRole("heading", { name: `Proposal 2: ${REQUEST}` });
+    expect(confirmButton().disabled).toBe(true);
+    expect(part("Change").getByText(TEXT.wait)).toBeTruthy();
+    act(() => confirmButton().click());
+
+    await act(async () => {
+      held.resolve(json(200, JSON.parse(String(posts(api)[0].init.body))));
+    });
+    // After the save, proposal 2 starts from an older base. It is blocked before any call.
+    await waitFor(() => expect(part("Change").getByText(TEXT.olderBase)).toBeTruthy());
+    expect(confirmButton().disabled).toBe(true);
+    expect(posts(api)).toHaveLength(1);
   });
 
   it("does not run again when the person selects another proposal and comes back", async () => {

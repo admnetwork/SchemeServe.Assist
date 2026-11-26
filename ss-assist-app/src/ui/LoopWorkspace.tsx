@@ -9,6 +9,7 @@ import { LoopFailure, LoopProgress, ProposalView, type SessionItem } from "./Pro
 import { QuestionSetTree } from "./QuestionSetTree";
 import { EmptyProposal } from "./StartingPoints";
 import { SubjectBar } from "./SubjectBar";
+import { SAVE_TEXT } from "./save-step";
 import { useConfirm } from "./useConfirm";
 import { useLoop } from "./useLoop";
 import { useOpenScheme } from "./useOpenScheme";
@@ -119,6 +120,8 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onProposalCount,
           if (runs) void confirmer.confirm(shownProposal, runs, (step) => step.included && !leftOut?.has(step.n));
         }
       : undefined;
+    // One run at a time. A proposal from an older base would undo a later save.
+    const waitReason = confirmer.running ? SAVE_TEXT.wait : onConfirm && !edit.isCurrent(proposalId) ? SAVE_TEXT.olderBase : undefined;
     const shownScheme = shown.scheme;
     const onLoadAgain = shownScheme ? () => void scheme.open({ ...shownScheme, version: "saved" }) : undefined;
     proposal = (
@@ -132,6 +135,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onProposalCount,
         onConfirm={onConfirm}
         progress={confirmer.runs.get(proposalId)}
         onLoadAgain={onLoadAgain}
+        waitReason={waitReason}
       />
     );
   }

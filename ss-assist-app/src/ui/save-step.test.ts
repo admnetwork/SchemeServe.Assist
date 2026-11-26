@@ -62,9 +62,18 @@ describe("saveStep", () => {
       return json(404, {});
     });
     const onSaved = vi.fn();
-    const outcome = await saveStep({ api, pending, onSaved });
+    const outcome = await saveStep({ api, pending, isCurrentBase: () => true, onSaved });
     expect(outcome).toEqual({ state: "outcome unknown", message: SAVE_TEXT.unknown, loadAgain: true });
     expect(writes(fake)).toHaveLength(1);
     expect(onSaved).not.toHaveBeenCalled();
+  });
+
+  it("sends no call for a proposal from an older base", async () => {
+    const pending = pendingSave();
+    const { fake, api } = await ownApi(() => json(200, asJson(pending.base.set)));
+    const before = fake.calls.length;
+    const outcome = await saveStep({ api, pending, isCurrentBase: () => false, onSaved: vi.fn() });
+    expect(outcome).toEqual({ state: "not run", message: SAVE_TEXT.olderBase });
+    expect(fake.calls.slice(before)).toEqual([]);
   });
 });
