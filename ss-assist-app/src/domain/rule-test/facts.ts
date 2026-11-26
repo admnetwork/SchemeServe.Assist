@@ -45,11 +45,54 @@ export interface Facts {
 }
 
 // The facts and the working state of one run. Set Answer changes the working answer and records the rule.
+// Include Endorsement and Remove Endorsement change the working endorsements and record the rule.
 export interface WorkingFacts extends Facts {
   setAnswer(questionName: string, value: string | null, ruleId: number): void;
   // The rules that set the answer during this run, in order. Empty when no rule set it.
   answerSetBy(questionName: string): number[];
+  // After this call, answer(questionName) is not-read with the reason, until a later setAnswer of the name.
+  // The run calls it when an earlier rule may change the answer, and Assist does not know the new value.
+  setAnswerUnknown(questionName: string, reason: string): void;
+  includeEndorsement(identifier: string, ruleId: number): void;
+  removeEndorsement(identifier: string, ruleId: number): void;
+  // After this call, hasEndorsement of the identifier is not-read with the reason, until a later include or remove.
+  setEndorsementUnknown(identifier: string, reason: string): void;
+  // The rules that included or removed the identifier during this run, in order, under either reading of case.
+  endorsementChangedBy(identifier: string): number[];
+  // After this call, the cover, result, and rate of the question are not-read with the reason. For a multi-row
+  // question, the cells of its rows are not-read too. Reading MATRIX_AFTER_ACTIONS.
+  setMatrixUnknown(questionName: string, reason: string, ruleId: number): void;
+  // After this call, every result value is not-read with the reason. Reading MATRIX_AFTER_ACTIONS.
+  setResultsUnknown(reason: string, ruleId: number): void;
+  // After this call, each field in fields of each matrix name that matches is not-read with the reason.
+  setMatrixUnknownWhere(matches: (name: string) => boolean, fields: readonly MatrixField[], reason: string, ruleId: number): void;
+  // The rules that made the matrix field of the name unknown during this run, in order. name is as for matrixValue
+  // or matrixRowValue.
+  matrixChangedBy(name: string, field: MatrixField): number[];
 }
+
+// Tells the caller each fact name that the facts read, for the trace. The run uses it to name the earlier rule that
+// changed a fact. answer gets each answer name, also the count and deleted-row names that the row reads use.
+export type FactObserver = {
+  answer?(name: string): void;
+  endorsement?(identifier: string): void;
+  matrix?(name: string, field: MatrixField): void;
+};
+
+// Why a matrix value is unknown, and the rules that made it unknown.
+type MatrixUnknown = { reason: string; ruleIds: number[] };
+
+// An unknown mark for each matrix name that matches, for some fields.
+type MatrixUnknownWhere = { matches: (name: string) => boolean; fields: readonly MatrixField[]; mark: MatrixUnknown };
+
+// One change to the working endorsements, in run order.
+type EndorsementChange =
+  | { identifier: string; kind: "include" | "remove"; ruleId: number }
+  | { identifier: string; kind: "unknown"; reason: string };
+
+// The outcome of one reading of case: true or false, null when Assist did not read the endorsements of the case,
+// or the reason that an earlier rule makes the outcome unknown.
+type EndorsementReading = boolean | null | { reason: string };
 
 export type TestInputs = {
   status: string;
@@ -97,7 +140,7 @@ function forInsurer(question: MatrixQuestion, insurerId: number | null): boolean
 }
 
 // Build the facts of one run. The function does not change its input. Each call starts from the case again.
-export function caseFacts(read: CaseRead, inputs: TestInputs): WorkingFacts {
+export function caseFacts(read: CaseRead, inputs: TestInputs, observer: FactObserver = {}): WorkingFacts {
   // The answers by name. A name can come more than once, for example once for each insurer.
   const answers = new Map<string, (string | null)[]>();
   for (const { questionName, value } of read.answers) {
@@ -106,10 +149,60 @@ export function caseFacts(read: CaseRead, inputs: TestInputs): WorkingFacts {
     else answers.set(questionName, [value]);
   }
   const setBy = new Map<string, number[]>();
+  const unknownAnswers = new Map<string, string>();
+  const endorsementChanges: EndorsementChange[] = [];
+  const unknownMatrix = new Map<string, MatrixUnknown>();
+  const unknownWhere: MatrixUnknownWhere[] = [];
   const riskGroups = new Set(caseRiskGroupIds(read));
 
   function answer(name: string): Fact<string | null> {
+    observer.answer?.(name);
+    const reason = unknownAnswers.get(name);
+    if (reason !== undefined) return { kind: "not-read", reason };
     return single(answers.get(name) ?? []);
+  }
+
+  // One reading of case for hasEndorsement: the endorsements of the case, then each change of this run in order.
+  function endorsementReading(matches: (identifier: string) => boolean): EndorsementReading {
+    let state: EndorsementReading =
+      read.endorsements === null
+        ? null
+        : read.endorsements.some((item) => !item.deleted && item.identifier !== null && matches(item.identifier));
+    for (const change of endorsementChanges) {
+      if (!matches(change.identifier)) continue;
+      state = change.kind === "unknown" ? { reason: change.reason } : change.kind === "include";
+    }
+    return state;
+  }
+
+  // Two readings of text case (spec open question 23): exact case, and case ignored.
+  function sameIdentifier(identifier: string): [(other: string) => boolean, (other: string) => boolean] {
+    const lower = identifier.toLowerCase();
+    return [(other) => other === identifier, (other) => other.toLowerCase() === lower];
+  }
+
+  // The unknown marks that apply to a matrix name: the name, its parent for a cell, and each mark by a match.
+  // Reading MATRIX_AFTER_ACTIONS: the parent is the text before the first "_", as Core keys a multi-row question
+  // (CA/Models/Matrix.cs:79). So a mark on Stock also marks a question named Stock_Total. This errs toward unknown.
+  function matrixMarks(name: string, field: MatrixField): MatrixUnknown[] {
+    const parent = name.split("_")[0];
+    const marks = [unknownMatrix.get(name), parent === name ? undefined : unknownMatrix.get(parent)];
+    for (const where of unknownWhere) {
+      if (where.fields.includes(field) && where.matches(name)) marks.push(where.mark);
+    }
+    return marks.filter((mark): mark is MatrixUnknown => mark !== undefined);
+  }
+
+  function matrixUnknown(name: string, field: MatrixField): Fact<number | null> | null {
+    observer.matrix?.(name, field);
+    const [mark] = matrixMarks(name, field);
+    return mark ? { kind: "not-read", reason: mark.reason } : null;
+  }
+
+  function markMatrix(mark: MatrixUnknown | undefined, reason: string, ruleId: number): MatrixUnknown {
+    if (!mark) return { reason, ruleIds: [ruleId] };
+    if (!mark.ruleIds.includes(ruleId)) mark.ruleIds.push(ruleId);
+    return mark;
   }
 
   function matrixQuestions(name: string): MatrixQuestion[] | null {
@@ -129,9 +222,9 @@ export function caseFacts(read: CaseRead, inputs: TestInputs): WorkingFacts {
       // The platform walks rows 0 to RowCount + DeletedRowCount - 1, and skips each deleted row
       // (QuoteApi/BLL/MultiRowIterator.cs:83-87, :100-115). A row is deleted when its answer
       // "<Parent>_DeletedTableRow_Row#n" is true (CaseRecordCreationService.cs:1312-1321, :1460-1466).
-      const deletedCount = answers.has(`${parent}_DeletedRowCount`)
-        ? countFact(answer(`${parent}_DeletedRowCount`), `${parent}_DeletedRowCount`)
-        : known(0);
+      // With no deleted-row count on the case, no row is deleted. An unknown count stays unknown.
+      const deletedFact = answer(`${parent}_DeletedRowCount`);
+      const deletedCount = deletedFact.kind === "missing" ? known(0) : countFact(deletedFact, `${parent}_DeletedRowCount`);
       if (deletedCount.kind !== "known") return deletedCount;
       const indexes: number[] = [];
       for (let row = 0; row < count.value + deletedCount.value; row += 1) {
@@ -143,11 +236,15 @@ export function caseFacts(read: CaseRead, inputs: TestInputs): WorkingFacts {
       return known(indexes);
     },
     matrixValue(name, field) {
+      const unknown = matrixUnknown(name, field);
+      if (unknown) return unknown;
       const questions = matrixQuestions(name);
       if (questions === null) return NOT_READ;
       return single(questions.filter((question) => question.rows.length === 0).map((question) => question[field]));
     },
     matrixRowValue(name, row, field) {
+      const unknown = matrixUnknown(name, field);
+      if (unknown) return unknown;
       if (!read.matrix) return NOT_READ;
       const parts = name.split("_");
       if (parts.length !== 2) return { kind: "not-read", reason: MATRIX_ROW_NAME_REASON };
@@ -174,22 +271,49 @@ export function caseFacts(read: CaseRead, inputs: TestInputs): WorkingFacts {
       return inputs.insurerName === null ? NOT_READ : known(inputs.insurerName);
     },
     hasEndorsement(identifier) {
-      if (read.endorsements === null) return NOT_READ;
-      const current = read.endorsements.filter((item) => !item.deleted && item.identifier !== null);
-      // Two readings of text case (spec open question 23): exact case, and case ignored.
-      // When they give two outcomes, the fact is a conflict. Assist never chooses one reading.
-      const exact = current.some((item) => item.identifier === identifier);
-      const lower = identifier.toLowerCase();
-      const ignored = current.some((item) => item.identifier?.toLowerCase() === lower);
+      observer.endorsement?.(identifier);
+      // When the two readings of case give two outcomes, the fact is a conflict. Assist never chooses one reading.
+      const [exact, ignored] = sameIdentifier(identifier).map(endorsementReading);
+      if (typeof exact === "object" && exact !== null) return { kind: "not-read", reason: exact.reason };
+      if (typeof ignored === "object" && ignored !== null) return { kind: "not-read", reason: ignored.reason };
+      if (exact === null || ignored === null) return NOT_READ;
       return exact === ignored ? known(exact) : CONFLICT;
     },
     now: () => inputs.now,
     setAnswer(name, value, ruleId) {
       answers.set(name, [value]);
+      unknownAnswers.delete(name);
       const list = setBy.get(name);
       if (list) list.push(ruleId);
       else setBy.set(name, [ruleId]);
     },
     answerSetBy: (name) => [...(setBy.get(name) ?? [])],
+    setAnswerUnknown(name, reason) {
+      unknownAnswers.set(name, reason);
+    },
+    includeEndorsement(identifier, ruleId) {
+      endorsementChanges.push({ identifier, kind: "include", ruleId });
+    },
+    removeEndorsement(identifier, ruleId) {
+      endorsementChanges.push({ identifier, kind: "remove", ruleId });
+    },
+    setEndorsementUnknown(identifier, reason) {
+      endorsementChanges.push({ identifier, kind: "unknown", reason });
+    },
+    endorsementChangedBy(identifier) {
+      // A change that matches with exact case also matches with case ignored.
+      const [, ignored] = sameIdentifier(identifier);
+      return endorsementChanges.flatMap((change) => (change.kind !== "unknown" && ignored(change.identifier) ? [change.ruleId] : []));
+    },
+    setMatrixUnknown(name, reason, ruleId) {
+      unknownMatrix.set(name, markMatrix(unknownMatrix.get(name), reason, ruleId));
+    },
+    setResultsUnknown(reason, ruleId) {
+      unknownWhere.push({ matches: () => true, fields: ["result"], mark: { reason, ruleIds: [ruleId] } });
+    },
+    setMatrixUnknownWhere(matches, fields, reason, ruleId) {
+      unknownWhere.push({ matches, fields, mark: { reason, ruleIds: [ruleId] } });
+    },
+    matrixChangedBy: (name, field) => [...new Set(matrixMarks(name, field).flatMap((mark) => mark.ruleIds))],
   };
 }

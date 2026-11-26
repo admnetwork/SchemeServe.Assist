@@ -109,11 +109,12 @@ export const TIES: Reading = {
     "An underwriter observed on 2026-11-26 that rules run in the order that the admin \"Editing Rules\" screen shows. No Core source confirms the order by rule id. Core's list sorts by priority only (RA/DAL/RulesDb.cs:187).",
 };
 
-// Assumption. See words.ts and the open rule in src/ui/rules/RuleDetail.tsx.
+// Assumption. See words.ts, the open rule in src/ui/rules/RuleDetail.tsx, and rule-test/run.ts ruleFires.
 export const ALL_CONDITIONS: Reading = {
   id: "all-conditions",
   topic: "Conditions",
-  reading: "A rule fires when every condition is true.",
+  reading:
+    "A rule fires when every condition is true. A false condition decides the rule: the rule does not fire, also when another condition is not evaluated or needs an answer. With no false condition, a condition that needs an answer makes the rule a question, because the answer can decide it. Otherwise a condition that is not evaluated makes the rule not evaluated. A rule with no condition is not evaluated, because no source says whether the platform runs it.",
   basis: "assumption",
   source:
     "Core stores no AND or OR between conditions, and no order of conditions (RA/Models/RuleCondition.cs:32-43). One corpus screenshot shows AND.",
@@ -454,6 +455,94 @@ export const FORMULA_BOOLEAN_TEST_VALUE: Reading = {
     'Nic decided on 2026-11-26. The test value is True or true on 790 of 797 formula conditions of scheme 71616 on dev. docs/specs/doing/slice-3-rules-view.md, "The formula subset". .NET bool.Parse ignores case, but no source says that the platform uses it.',
 };
 
+// Source: the spec. See rule-test/run.ts scopeOf and runRuleTest.
+export const RULES_THAT_APPLY: Reading = {
+  id: "rules-that-apply",
+  topic: "Rules that apply to a test",
+  reading:
+    "A rule applies to a test when its caseRecordStatus is the test status, its caseRecordType is All or the case type, its insurerId is 0 or the test insurer, and it is switched on (enabled). A switched-off rule that the person includes also applies, and runs at its own run position.",
+  basis: "source",
+  source:
+    'docs/specs/doing/slice-3-rules-view.md, "Assist\'s reading of the rules", "Rules that apply to a test", and user story 10. The four selectors: RA/Models/Rule.cs:21-27, :37-38.',
+};
+
+// Assumption. See rule-test/run.ts scopeOf.
+export const TEST_WITHOUT_RECORD_TYPE: Reading = {
+  id: "test-without-record-type",
+  topic: "A case with no record type",
+  reading:
+    "When the case record has no record type, a rule under a named record type is not evaluated, unless a false condition decides it. A rule under All applies.",
+  basis: "assumption",
+  source:
+    "Core allows null for the record type of a case (CA/Models/CaseRecord.cs:14-32). No source says which rules the platform runs on such a case.",
+};
+
+// Source: the spec. See rule-test/run.ts runRuleTest and NO_INSURER_REASON.
+export const TEST_NEEDS_INSURER: Reading = {
+  id: "test-needs-insurer",
+  topic: "The insurer of a test",
+  reading:
+    "When the test has no insurer, and a switched-on or included rule at the test status is under a named insurer, Assist does not run the test. It asks the person to choose the insurer. When every such rule is under any insurer, the test runs.",
+  basis: "source",
+  source:
+    'docs/specs/doing/slice-3-rules-view.md, "Decisions for this slice", "Insurer for the test": when the case does not give exactly one insurer, the person chooses from the scheme\'s insurers.',
+};
+
+// Assumption. See rule-test/actions.ts matrixEffects and answerMatrix, and rule-test/facts.ts setMatrixUnknown.
+export const MATRIX_AFTER_ACTIONS: Reading = {
+  id: "matrix-after-actions",
+  topic: "Matrix values after an action",
+  reading:
+    "Assist does not work out a new rating during the test. After a Set Cover, Set Fee, or Set Rate, the cover, result, and rate of each question in QuestionName and QuestionName1 are unknown for the later rules, with the cells of a multi-row question. After a Set Answer of a question, the matrix values of that question and every result value are unknown, because a changed answer can change the totals. After a Set Cover, Set Fee, Set Rate, Set Excess, or commission action, every result value is unknown. After a commission action, every rate and cover whose name holds the RiskGroup id as one part between underscores is unknown, such as CommissionFromInsurer_<id>_Rate. With no RiskGroup, every rate and cover is unknown. A rule that is not evaluated has the same effect. A later condition that reads such a value is not evaluated, and its reason names the rule. A mark on a question also marks each matrix name whose text before the first underscore is that question, as Core keys a multi-row question. So Assist can mark more values than the action changes. This errs toward unknown.",
+  basis: "assumption",
+  source:
+    "The matrix values come from the last rating of the case (GET /cases/caserecords/{id}/matrix, CA/Models/MatrixQuestions.cs:13-84). Core keys a multi-row question by the text before the first underscore (CA/Models/Matrix.cs:79). No source says whether the platform rates again between rules, or what a later rule reads after such an action. No source gives the form of a commission matrix name. The two forms in the reading come from the code review of Task 14.",
+};
+
+// Assumption. See rule-test/actions.ts applyNotEvaluatedActions.
+export const NOT_EVALUATED_ACTIONS: Reading = {
+  id: "not-evaluated-actions",
+  topic: "A rule that is not evaluated",
+  reading:
+    "A rule that is not evaluated applies no action, and its actions are not in the combined result. Each answer that its Set Answer may change, and each endorsement that it may include or remove, becomes unknown for the later rules. A later condition that reads such a fact is not evaluated, and its reason names the rule. A change to the value that the fact already has does not make the fact unknown. A Refer of such a rule makes an email action \"may not send\".",
+  basis: "assumption",
+  source:
+    'The spec does not say how later rules see the actions of a rule that is not evaluated. Assist never shows a guess as an outcome (docs/specs/doing/slice-3-rules-view.md, "Boundaries"), so a fact that such a rule may change is not known.',
+};
+
+// Assumption. See rule-test/actions.ts setAnswerProblem.
+export const SET_ANSWER_VALUE: Reading = {
+  id: "set-answer-value",
+  topic: "Set Answer",
+  reading:
+    "Set Answer sets the answer that QuestionName names to the text in AnswerValue, for the later rules. When AnswerValue is empty, or holds a reference in [ ], such as ##[Name]##, Assist does not know the new value, so the answer becomes unknown for the later rules. Set Answer from Lookup Next and Delete also makes its answer unknown, because Assist does not read the lookup.",
+  basis: "assumption",
+  source:
+    'Query D1 on dev, scheme 71616: QuestionName and AnswerValue on 140 Set Answer actions. The saved GET /rules?Schemes=71616 response from dev holds 8 AnswerValue texts with a reference in [ ], and 2 with no value. No source says how the platform reads them.',
+};
+
+// Assumption. See rule-test/run.ts markReplaced and rule-test/actions.ts.
+export const COMBINED_RESULT: Reading = {
+  id: "combined-result",
+  topic: "The combined result",
+  reading:
+    "The combined result lists each action of each rule that fired, in run order, with its rule and its parameters from the rule record. A later Set Answer of the same question replaces an earlier one: the last Set Answer wins. A later Include Endorsement or Remove Endorsement of the same identifier, with exact case, replaces an earlier one. A later rule that is not evaluated, and that may change the same answer or identifier, may replace the line, and the line says so. Assist does not combine any other action: every Refer, Decline, document, email, Set Cover, Set Fee, Set Rate, Set Excess, commission, and other action is listed. When one rule sets two values for one answer, or includes and removes one identifier, the fact becomes unknown, because Core stores no order of the actions of a rule.",
+  basis: "assumption",
+  source:
+    'Core stores no order of conditions, actions, or parameters (docs/specs/doing/slice-3-rules-view.md, "Facts from Core", RA/Models/RuleAction.cs:47-55). No source says how the platform combines two actions of the same kind.',
+};
+
+// Assumption, from the spec. See rule-test/actions.ts isEmailAction and rule-test/run.ts markEmails.
+export const REFERRED_EMAIL: Reading = {
+  id: "referred-email",
+  topic: "Email actions on a referred case",
+  reading:
+    'An action type whose name holds Email is an email action. An email action without "(Even if Referred)" may not send when the case is referred, when a rule of the test refers it, or when a rule that is not evaluated may refer it. The result says "may not send". A document action that sends to the agent or the client is not an email action in this reading.',
+  basis: "assumption",
+  source:
+    'The action names in query B: Send Email, Send Email (Even if Referred), Send Email Template, Send Email Template (Even if Referred), and Send Welcome Email (username and password). docs/specs/doing/slice-3-rules-view.md, "Assist\'s reading of the rules", "Referred cases". The referral of the case: CA/Models/CaseRecord.cs:64-66, :79.',
+};
+
 export const READINGS: readonly Reading[] = [
   NO_DELETED_MARKER,
   SCOPE_GROUPS,
@@ -496,4 +585,12 @@ export const READINGS: readonly Reading[] = [
   MULTI_ROW_READINGS,
   ROW_COUNT_MISSING,
   FORMULA_BOOLEAN_TEST_VALUE,
+  RULES_THAT_APPLY,
+  NOT_EVALUATED_ACTIONS,
+  SET_ANSWER_VALUE,
+  COMBINED_RESULT,
+  REFERRED_EMAIL,
+  TEST_WITHOUT_RECORD_TYPE,
+  TEST_NEEDS_INSURER,
+  MATRIX_AFTER_ACTIONS,
 ];

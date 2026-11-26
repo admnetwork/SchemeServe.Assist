@@ -255,9 +255,9 @@ T4, T6, and T9 can run in parallel after T3. T10 depends only on Task 4 for word
 **Description:** Add `src/domain/rule-test/actions.ts` and `run.ts`. `runRuleTest(rules, facts, inputs)` selects the rules that apply, walks them in run order, decides each rule with `ruleFires`, applies `Set Answer` to the working state, and adds each other action to the combined result. It returns the trace, the combined result, the coverage, and any questions. The trace shows no tie mark. Task 14 supplies `ConditionContext.columns` from the Published set: the child form names of each table or multi-page question, in question-set order.
 
 **Acceptance criteria:**
-- [ ] A `Set Answer` that makes a later rule fire has a test. The trace names the rule that set the value.
-- [ ] A false condition decides a rule even when another condition is not evaluated. A test proves it.
-- [ ] An email action without "(Even if Referred)" on a referred case shows "may not send".
+- [x] A `Set Answer` that makes a later rule fire has a test. The trace names the rule that set the value.
+- [x] A false condition decides a rule even when another condition is not evaluated. A test proves it.
+- [x] An email action without "(Even if Referred)" on a referred case shows "may not send".
 
 **Verification:** `pnpm test`, `pnpm build`.
 **Dependencies:** Task 13.
