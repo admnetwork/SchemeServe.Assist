@@ -567,6 +567,29 @@ describe("the rule test on the open case", () => {
     expect(inputs.getByText(String(CASE_ID))).toBeTruthy();
   });
 
+  it("reads the answers once when they give 403 through the case id box", async () => {
+    const api = await start(routes({ [`${DEV}${CASE_PATH}/answers`]: () => json(403, {}) }));
+    await openTestTab();
+    enterCase(String(CASE_ID));
+    await proposalPanel().findByText(new RegExp(`^Assist could not read the answers of record ${RECORD_ID}`));
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(pathCalls(api, `${CASE_PATH}/answers`)).toHaveLength(1);
+  });
+
+  it("reads the answers once when they give 403 for a case that Open or find opened", async () => {
+    const api = await start(routes({ [`${DEV}${CASE_PATH}/answers`]: () => json(403, {}) }));
+    await openScheme();
+    openCaseFromFind(String(CASE_ID));
+    await proposalPanel().findByRole("heading", { name: `Case ${CASE_ID}: no proposal open` });
+    fireEvent.click(screen.getByRole("button", { name: "Proposal 1: 0 changes" }));
+    fireEvent.click(contextPanel().getByRole("button", { name: "Rules" }));
+    await proposalPanel().findByRole("heading", { name: `Rules of ${SCHEME_NAME}: no proposal open` });
+    fireEvent.click(proposalPanel().getByRole("tab", { name: "Test on a case" }));
+    await proposalPanel().findByText(new RegExp(`^Assist could not read the answers of record ${RECORD_ID}`));
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(pathCalls(api, `${CASE_PATH}/answers`)).toHaveLength(1);
+  });
+
   it("keeps the case open after the person leaves the rules view", async () => {
     await start();
     await openTestTab();
