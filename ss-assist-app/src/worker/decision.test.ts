@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { FakeAi, clefChoiceReply, platformError } from "../../test/fake-ai";
-import { CLEF, CLEF_FLASH, CONTEXT_WINDOW, stateTokenBound, type DecisionRequest } from "./decision";
+import { CLEF, CLEF_FLASH, CONTEXT_WINDOW, QUESTION_ID, RESERVED_TOKENS, stateTokenBound, type DecisionRequest } from "./decision";
 import { ModelError, workersAiDecider, type ModelErrorKind } from "./model";
 
 const ANSWERS = { Quoted: "The case has a quote.", "On Cover": null, Declined: "The insurer declined the case." };
@@ -101,6 +101,24 @@ describe("workersAiDecider", () => {
     expect(await replyKind(clefChoiceReply(PROBABILITIES, { choice: "Quoted" }))).toBe("bad-reply");
   });
 
+  it("accepts a tie when the choice is one of the most probable answers", async () => {
+    const ai = new FakeAi([{ reply: clefChoiceReply({ A: 0.5, B: 0.5 }, { choice: "B" }) }]);
+    const reply = await workersAiDecider({ AI: ai }).decide(request({ answers: { A: null, B: null } }));
+    expect(reply.choice).toBe("B");
+    expect(reply.probabilities).toEqual({ A: 0.5, B: 0.5 });
+  });
+
+  it("reads an answer label __proto__ as an own key", async () => {
+    const probabilities = JSON.parse('{"__proto__": 0.9, "B": 0.1}') as Record<string, number>;
+    const answers = JSON.parse('{"__proto__": null, "B": null}') as Record<string, null>;
+    const ai = new FakeAi([{ reply: clefChoiceReply(probabilities) }]);
+    const reply = await workersAiDecider({ AI: ai }).decide(request({ answers }));
+    expect(reply.choice).toBe("__proto__");
+    expect(Object.getPrototypeOf(reply.probabilities)).toBeNull();
+    expect(Object.hasOwn(reply.probabilities, "__proto__")).toBe(true);
+    expect(reply.probabilities["__proto__"]).toBe(0.9);
+  });
+
   it("gives bad-reply when a probability is out of range or the sum is not 1", async () => {
     expect(await replyKind(clefChoiceReply({ Quoted: -0.1, "On Cover": 1.05, Declined: 0.05 }))).toBe("bad-reply");
     expect(await replyKind(clefChoiceReply({ Quoted: 0.1, "On Cover": 0.5, Declined: 0.05 }))).toBe("bad-reply");
@@ -141,6 +159,22 @@ describe("workersAiDecider", () => {
     const state = { notes: "a".repeat(CONTEXT_WINDOW[CLEF]) };
     expect(await kindOf(workersAiDecider({ AI: ai }).decide(request({ state })))).toBe("too-large");
     expect(ai.calls).toEqual([]);
+  });
+
+  it("sends a request that fills the window exactly", async () => {
+    const instructions = "Which status does the person ask for?";
+    const questions = { [QUESTION_ID]: { type: "choice", instructions, criteria: ANSWERS } };
+    const base = stateTokenBound({ state: "", questions });
+    const state = "a".repeat(CONTEXT_WINDOW[CLEF_FLASH] - RESERVED_TOKENS - base);
+    expect(stateTokenBound({ state, questions }) + RESERVED_TOKENS).toBe(CONTEXT_WINDOW[CLEF_FLASH]);
+
+    const ai = new FakeAi([{ reply: clefChoiceReply(PROBABILITIES) }]);
+    await workersAiDecider({ AI: ai }).decide(request({ model: CLEF_FLASH, state, instructions }));
+    expect(ai.calls).toHaveLength(1);
+
+    const over = new FakeAi([]);
+    expect(await kindOf(workersAiDecider({ AI: over }).decide(request({ model: CLEF_FLASH, state: `${state}a`, instructions })))).toBe("too-large");
+    expect(over.calls).toEqual([]);
   });
 
   it("counts the questions in the measure", async () => {

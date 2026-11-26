@@ -92,7 +92,17 @@ export type RunOptions = {
   backoffMs?: number;
 };
 
-const ERROR_KINDS: readonly ModelErrorKind[] = ["rate-limited", "unavailable", "no-binding", "bad-reply", "failed"];
+// A record keyed by ModelErrorKind, so the compiler reports a kind that is missing here.
+const ERROR_KIND_SET = {
+  "rate-limited": true,
+  unavailable: true,
+  "no-binding": true,
+  "bad-reply": true,
+  "bad-request": true,
+  "too-large": true,
+  failed: true,
+} as const satisfies Record<ModelErrorKind, true>;
+const ERROR_KINDS = Object.keys(ERROR_KIND_SET) as readonly ModelErrorKind[];
 
 function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);

@@ -1,5 +1,6 @@
-// The one model adapter. All model calls go through a Model.
-// workersAiModel calls Workers AI through env.AI. A second provider can implement Model later.
+// The one model adapter. All model calls go through a Model or a Decider.
+// workersAiModel makes the generative calls, and workersAiDecider makes the Clef decision calls (decision.ts).
+// Both call Workers AI through env.AI. A second provider can implement Model later.
 //
 // Rules (docs/specs/doing/model-analysis.md, "Rules for GLM 5.3 calls"):
 // - Send no max_tokens, no max_completion_tokens, and no reasoning_effort. The model defaults apply.

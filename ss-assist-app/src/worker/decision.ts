@@ -120,7 +120,8 @@ export function readDecisionReply(reply: unknown, labels: readonly string[]): De
   const keys = Object.keys(probabilities);
   if (keys.length !== labels.length || !labels.every((label) => Object.hasOwn(probabilities, label))) return null;
 
-  const read: Record<string, number> = {};
+  // No prototype, so an answer label such as "__proto__" is an own key and cannot set the prototype.
+  const read: Record<string, number> = Object.create(null) as Record<string, number>;
   let sum = 0;
   for (const label of labels) {
     const probability = probabilities[label];
