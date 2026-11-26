@@ -19,10 +19,20 @@ export type NewQuestion = {
   text: string;
   required: boolean;
   options?: NewOption[];
+  // The quote-type flags. A flag that the change leaves out is true, as Core's XML default is
+  // (QSA/Models/SchemeServeObjects/QuestionFromXml.cs:93, :103-104).
+  showOnFirstPremiumQuote?: boolean;
+  showOnMtaQuote?: boolean;
+  showOnRenewalQuote?: boolean;
 };
 
+// The quote-type flags of a question. A false flag skips the question for that quote type
+// (SchemeServe.QuoteApi/DAL/ValidationData.cs:83-96).
+export const QUOTE_TYPE_FLAGS = ["showOnFirstPremiumQuote", "showOnMtaQuote", "showOnRenewalQuote"] as const;
+export type QuoteTypeFlag = (typeof QUOTE_TYPE_FLAGS)[number];
+
 // The fields that update-question may change, each with the type of its value.
-export type FieldValues = { text: string; helpText: string; infoText: string; required: boolean; controlType: string };
+export type FieldValues = { text: string; helpText: string; infoText: string; required: boolean; controlType: string } & Record<QuoteTypeFlag, boolean>;
 export type UpdateField = keyof FieldValues;
 
 export type AddQuestion = {
@@ -49,7 +59,7 @@ export type Duplicate = { op: "duplicate"; formName: string; reason: string };
 export type OneChange = AddQuestion | UpdateQuestion | RemoveQuestion | AddOption | UpdateOption | Duplicate;
 
 export const OPS = ["add-question", "update-question", "remove-question", "add-option", "update-option", "duplicate"] as const;
-export const UPDATE_FIELDS: readonly UpdateField[] = ["text", "helpText", "infoText", "required", "controlType"];
+export const UPDATE_FIELDS: readonly UpdateField[] = ["text", "helpText", "infoText", "required", "controlType", ...QUOTE_TYPE_FLAGS];
 
 export type ParseOneChangeResult = { ok: true; change: OneChange } | { ok: false; issues: ParseIssue[] };
 
@@ -108,7 +118,7 @@ class Reader {
   }
 
   question(value: unknown, path: string): NewQuestion {
-    const fields = this.object(value, path, ["formName", "controlType", "text", "required", "options"]);
+    const fields = this.object(value, path, ["formName", "controlType", "text", "required", "options", ...QUOTE_TYPE_FLAGS]);
     if (fields === null) return { formName: "", controlType: "", text: "", required: false };
     const question: NewQuestion = {
       formName: this.string(fields.formName, `${path}.formName`, true),
@@ -116,6 +126,10 @@ class Reader {
       text: this.string(fields.text, `${path}.text`),
       required: this.boolean(fields.required, `${path}.required`),
     };
+    // Each flag is optional. A flag that is present must be true or false.
+    for (const flag of QUOTE_TYPE_FLAGS) {
+      if (flag in fields) question[flag] = this.boolean(fields[flag], `${path}.${flag}`);
+    }
     if (!("options" in fields)) return question;
     if (!Array.isArray(fields.options)) {
       this.issue(`${path}.options`, "expected a list");
@@ -134,6 +148,9 @@ class Reader {
     const value = fields.value;
     switch (field) {
       case "required":
+      case "showOnFirstPremiumQuote":
+      case "showOnMtaQuote":
+      case "showOnRenewalQuote":
         return { op: "update-question", formName, field, value: this.boolean(value, "$.value") };
       case "controlType":
         return { op: "update-question", formName, field, value: this.string(value, "$.value", true) };

@@ -52,13 +52,13 @@ function newQuestion(fields: NewQuestion): Question {
     required: fields.required,
     // Q:175 has no initial value, so it is false.
     resetIfHidden: false,
-    // True on all three quote-type flags. The C# default of the JSON model is false (Q:183-190), but the XML model
+    // A flag that the change leaves out is true. The C# default of the JSON model is false (Q:183-190), but the XML model
     // defaults each flag to true (QSA/Models/SchemeServeObjects/QuestionFromXml.cs:93, :103-104). The quote skips a
     // question whose flag is false for its quote type (SchemeServe.QuoteApi/DAL/ValidationData.cs:83-96). Core also
     // sets all three to true for each question of a new set (QSA/Models/QuestionSets/QuestionSetInput.cs:66-68).
-    showOnFirstPremiumQuote: true,
-    showOnMtaQuote: true,
-    showOnRenewalQuote: true,
+    showOnFirstPremiumQuote: fields.showOnFirstPremiumQuote ?? true,
+    showOnMtaQuote: fields.showOnMtaQuote ?? true,
+    showOnRenewalQuote: fields.showOnRenewalQuote ?? true,
     text: fields.text,
     // Each list is empty, as the constructor makes it (Q:65-72). A missing list keeps the constructor list. Only an
     // explicit null fails the save, because the save reads each list with no null check (SER:1029, :1061, :1094,
@@ -96,7 +96,10 @@ function updateQuestion(set: QuestionSet, change: UpdateQuestion): QuestionSet {
       question.controlType = controlTypeName(change.value);
       break;
     case "required":
-      question.required = change.value;
+    case "showOnFirstPremiumQuote":
+    case "showOnMtaQuote":
+    case "showOnRenewalQuote":
+      question[change.field] = change.value;
       break;
     default:
       question[change.field] = change.value;
