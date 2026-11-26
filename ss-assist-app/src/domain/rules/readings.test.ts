@@ -9,6 +9,7 @@ import {
   NULL_STATUS,
   PRIORITY_IN_GROUP,
   READINGS,
+  RULE_CHECKS_READ_ON_RULES,
   SCOPE_GROUPS,
   TIES,
 } from "./readings";
@@ -64,5 +65,11 @@ describe("READINGS", () => {
     expect(ALL_CONDITIONS.basis).toBe("assumption");
     expect(ALL_CONDITIONS.reading).toMatch(/every condition is true/);
     expect(ALL_CONDITIONS.source).toMatch(/RuleCondition\.cs/);
+  });
+
+  it("lists the reading that the rule checks read switched-on rules only, as an assumption", () => {
+    expect(READINGS).toContain(RULE_CHECKS_READ_ON_RULES);
+    expect(RULE_CHECKS_READ_ON_RULES.basis).toBe("assumption");
+    expect(RULE_CHECKS_READ_ON_RULES.reading).toMatch(/^The rule checks read switched-on rules only\./);
   });
 });

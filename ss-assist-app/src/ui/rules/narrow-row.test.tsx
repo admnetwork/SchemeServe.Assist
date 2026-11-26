@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import type { RuleInRunOrder } from "../../domain/rules/run-order";
 import type { Rule } from "../../domain/rules/types";
 import { Workspace } from "../Workspace";
+import { RuleMarksProvider } from "./rule-marks";
 import { RuleRow } from "./RuleRow";
 import rulesCss from "./rules.css?raw";
 
@@ -37,7 +38,7 @@ function item(): RuleInRunOrder {
   return { rule, position: 4, group: 4, tieWith: [] };
 }
 
-function renderRow(width: number) {
+function renderRow(width: number, warnings = 0) {
   const style = document.createElement("style");
   style.textContent = rulesCss;
   document.head.append(style);
@@ -53,7 +54,9 @@ function renderRow(width: number) {
       contextRail={{ sources: 2, notRead: 0 }}
       proposal={
         <ul className="rule-list">
-          <RuleRow item={row} statusOrder={[row]} insurerNames={new Map([[41, "Synthetic Mutual"]])} questionTexts={new Map()} showRaw={false} />
+          <RuleMarksProvider marks={{ warnings: new Map(warnings > 0 ? [[9101, warnings]] : []), findings: new Map(), selectedRuleId: null }}>
+            <RuleRow item={row} statusOrder={[row]} insurerNames={new Map([[41, "Synthetic Mutual"]])} questionTexts={new Map()} showRaw={false} />
+          </RuleMarksProvider>
         </ul>
       }
     />,
@@ -109,5 +112,18 @@ describe("a rule row at 600 pixels", () => {
       expect(body).toMatch(/white-space:\s*normal/);
       expect(body).toMatch(/overflow-wrap:\s*anywhere/);
     }
+  });
+
+  it("shows the warning count with the selector chips, and lets it wrap", () => {
+    renderRow(600, 2);
+    const row = screen.getByRole("listitem", { name: "Rule 9101" });
+    const marker = within(row).getByText("2 warnings");
+    expect(marker.closest("[hidden]")).toBeNull();
+    expect(getComputedStyle(marker).display).not.toBe("none");
+    // The marker goes after the line break, with the chips, so the first line keeps the id and the priority only.
+    const [order] = cssRules(".workspace.narrow .rule-row__head > .rule-warnings");
+    expect(order).toMatch(/order:\s*2\b/);
+    const [wrap] = cssRules(".workspace.narrow .rule-warnings");
+    expect(wrap).toMatch(/white-space:\s*normal/);
   });
 });

@@ -205,6 +205,7 @@ Each rule of reading below has a source or is marked as an assumption. The Debug
 | Get Multipage Child (by name) | `QuestionName` is the parent, `ColumnName` the child. | The experiment's dev reads. |
 | Get Table Column, Get Multipage | `QuestionName` is the table, `ColumnIndex` the column, in question-set order. | The experiment's dev reads. |
 | Referred cases | An email action without "(Even if Referred)" may not send when the case is referred. The result says "may not send". | The action names. |
+| Switched-off rules in the checks | The rule checks read switched-on rules only. A switched-off rule gets no warning. It does not count as a match for another rule, such as an earlier remove. The `RULE_CHECKS_READ_ON_RULES` reading records the assumption. | The six checks do not say it for `same-rule-two-types` and `include-without-remove`. `include-without-remove` compares run order, and a switched-off rule has no run position. `two-document-rules` and `insurer-few-rules` name switched-on rules. |
 
 **Two readings, one outcome.** Some open questions have two possible readings. For each one, the evaluator works out both. When both give the same outcome, it shows that outcome. When they differ, the condition is not evaluated, and the reason names the open question. It never chooses one reading.
 

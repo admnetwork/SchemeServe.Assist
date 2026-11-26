@@ -1,4 +1,5 @@
 import { useId, useMemo, useState } from "react";
+import { runRuleChecks, warningCount, warningsByRule, warningsOnRules } from "../../domain/checks/rules/run-rule-checks";
 import type { RuleProblem } from "../../domain/rules/parse";
 import type { RuleInRunOrder, ScopeGroup } from "../../domain/rules/run-order";
 import { statusGroups, type ScopeGroupRules, type StatusGroup } from "../../domain/rules/status-groups";
@@ -8,8 +9,10 @@ import { Chevron } from "../icons";
 import { LoopStrip, type Stage } from "../Proposal";
 import { plural } from "../text";
 import type { InsurerNames } from "./insurer-label";
+import { RuleMarksProvider, useRuleMarks, warningsLabel } from "./rule-marks";
 import { RuleRow } from "./RuleRow";
 import type { RulesData } from "./useRules";
+import { WarningsTab } from "./WarningsTab";
 
 // The rules view, artboard R01. It takes the proposal column when no proposal is open.
 // It has no parts 2, 3, or 4, so nothing looks like a sign-off. Design note "rulesview" in canvas.json.
@@ -31,12 +34,12 @@ const SCOPE_LABELS: Readonly<Record<ScopeGroup, string>> = {
   4: "4th: a named insurer, a named record type",
 };
 
-export function summaryLine(data: RulesData): string {
+export function summaryLine(data: RulesData, warnings: number): string {
   const summary = summarizeRules(data.rules);
   const text =
     `${plural(summary.rules, "rule", "rules")}: ${plural(summary.insurerScopes, "insurer scope", "insurer scopes")}, ` +
     `${plural(summary.recordTypes, "record type", "record types")}, ${plural(summary.statuses, "status", "statuses")}. ` +
-    `${summary.switchedOff} switched off.`;
+    `${summary.switchedOff} switched off. ${warningsLabel(warnings)}.`;
   const notRead = data.problems.length;
   return notRead === 0 ? text : `${text} ${plural(notRead, "rule", "rules")} not read.`;
 }
@@ -62,10 +65,13 @@ function ScopeGroupSection({
   questionTexts: QuestionTexts;
   showRaw: boolean;
 }) {
-  const [open, setOpen] = useState(startOpen);
-  const [all, setAll] = useState(false);
-  const bodyId = useId();
   const rules = visibleRules(group, showOff);
+  // A rule selected from a finding opens its group, and shows past the first rows when it needs to.
+  const { selectedRuleId } = useRuleMarks();
+  const selectedIndex = rules.findIndex((item) => item.rule.ruleId === selectedRuleId);
+  const [open, setOpen] = useState(startOpen || selectedIndex !== -1);
+  const [all, setAll] = useState(selectedIndex >= ROWS_PER_GROUP);
+  const bodyId = useId();
   const shown = all ? rules : rules.slice(0, ROWS_PER_GROUP);
   const rest = rules.length - shown.length;
   return (
@@ -106,6 +112,10 @@ function ScopeGroupSection({
   );
 }
 
+function hasRule(group: StatusGroup, ruleId: number | null): boolean {
+  return ruleId !== null && group.groups.some((scope) => scope.rules.some((item) => item.rule.ruleId === ruleId));
+}
+
 function StatusSection({
   group,
   showOff,
@@ -121,7 +131,8 @@ function StatusSection({
   questionTexts: QuestionTexts;
   showRaw: boolean;
 }) {
-  const [open, setOpen] = useState(startOpen);
+  const { selectedRuleId } = useRuleMarks();
+  const [open, setOpen] = useState(startOpen || hasRule(group, selectedRuleId));
   // The scope groups are in run order, from 1 to 4, so the rules of the status in run order are the groups in a row.
   const statusOrder = useMemo(() => group.groups.flatMap((scope) => scope.rules), [group]);
   const bodyId = useId();
@@ -171,8 +182,10 @@ function problemText(problem: RuleProblem): string {
   return `${who}: ${problem.issues.map((issue) => `${issue.path}: ${issue.message}`).join(", ")}`;
 }
 
-function RulesTab({ data }: { data: RulesData }) {
-  const [showOff, setShowOff] = useState(false);
+function RulesTab({ data, warnings }: { data: RulesData; warnings: number }) {
+  // A switched-off rule selected from a finding shows the switched-off rules.
+  const { selectedRuleId } = useRuleMarks();
+  const [showOff, setShowOff] = useState(() => data.rules.some((rule) => rule.ruleId === selectedRuleId && !rule.enabled));
   // Off by default. When on, each row also shows the raw form of each condition and action. React state only.
   const [showRaw, setShowRaw] = useState(false);
   const groups = useMemo(() => statusGroups(data.rules), [data.rules]);
@@ -182,7 +195,7 @@ function RulesTab({ data }: { data: RulesData }) {
 
   return (
     <div className="rules-tab">
-      <p className="rules-tab__summary">{summaryLine(data)}</p>
+      <p className="rules-tab__summary">{summaryLine(data, warnings)}</p>
       <div className="rules-toolbar">
         <label className="rules-toolbar__check">
           <input type="checkbox" checked={showRaw} onChange={(event) => setShowRaw(event.target.checked)} />
@@ -238,6 +251,19 @@ function RulesTab({ data }: { data: RulesData }) {
 export function RulesColumn({ data }: { data: RulesData }) {
   const [tab, setTab] = useState<TabId>("rules");
   const baseId = useId();
+  // Act: code runs the rule checks in the browser. A warning never blocks anything.
+  const results = useMemo(() => runRuleChecks({ rules: data.rules }), [data.rules]);
+  const warnings = warningCount(results);
+  const [selectedRuleId, setSelectedRuleId] = useState<number | null>(null);
+  const marks = useMemo(
+    () => ({ warnings: warningsByRule(results), findings: warningsOnRules(results), selectedRuleId }),
+    [results, selectedRuleId],
+  );
+  // A rule id in a finding opens the Rules tab, selects the row, and opens the rule in place.
+  const openRule = (ruleId: number) => {
+    setSelectedRuleId(ruleId);
+    setTab("rules");
+  };
   const stages: Stage[] = [
     { name: "Load", status: `${plural(data.sources.length, "source", "sources")} read`, done: true, current: false },
     { name: "Act", status: "no change asked for", done: false, current: false },
@@ -262,14 +288,22 @@ export function RulesColumn({ data }: { data: RulesData }) {
             aria-selected={tab === item.id}
             aria-controls={`${baseId}-${item.id}-panel`}
             className="rules-tabs__tab"
-            onClick={() => setTab(item.id)}
+            onClick={() => {
+              // A click on a tab ends the selection, so the old rule does not open again or take the focus.
+              setSelectedRuleId(null);
+              setTab(item.id);
+            }}
           >
-            {item.label}
+            {item.id === "warnings" ? `${item.label}, ${warnings}` : item.label}
           </button>
         ))}
       </div>
       <div role="tabpanel" id={`${baseId}-${tab}-panel`} aria-labelledby={`${baseId}-${tab}`}>
-        {tab === "rules" ? <RulesTab data={data} /> : <p className="proposal-part__text">Not built yet</p>}
+        <RuleMarksProvider marks={marks}>
+          {tab === "rules" && <RulesTab data={data} warnings={warnings} />}
+          {tab === "warnings" && <WarningsTab results={results} onOpenRule={openRule} />}
+          {tab === "test" && <p className="proposal-part__text">Not built yet</p>}
+        </RuleMarksProvider>
       </div>
     </article>
   );

@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import type { CheckResult, Finding } from "../domain/checks/types";
 import { useDebug } from "./debug";
 import { BlocksSignOff } from "./parts/BlocksSignOff";
@@ -43,21 +44,41 @@ export function checkSummary(results: readonly CheckResult[]): string {
   return `${plural(results.length, "check")}: ${parts.join(", ")}.`;
 }
 
-function FindingList({ findings, label, debug }: { findings: readonly Finding[]; label: string; debug: boolean }) {
+// Options of a check list. With no options, the list shows the source only in Debug, and each finding as its message.
+type CheckListOptions = {
+  // True to show the source of each check outside Debug too. The Warnings tab of the rules view sets it.
+  showSource?: boolean;
+  // Content to show after the message of a finding, such as a control for each rule that the finding names.
+  findingExtra?: (finding: Finding) => ReactNode;
+};
+
+function FindingList({
+  findings,
+  label,
+  debug,
+  findingExtra,
+}: {
+  findings: readonly Finding[];
+  label: string;
+  debug: boolean;
+  findingExtra?: CheckListOptions["findingExtra"];
+}) {
   return (
     <ul className="check-row__findings" aria-label={label}>
       {findings.map((finding, index) => (
         <li key={index} className="check-row__finding">
           {debug && <code className="mono">{finding.target}</code>}
           <span>{finding.message}</span>
+          {findingExtra?.(finding)}
         </li>
       ))}
     </ul>
   );
 }
 
-// One check in part 2. The source, the check id, and the finding targets show only in Debug.
-function CheckRow({ result }: { result: CheckResult }) {
+// One check in part 2, and one warning in the open rule of the rules view. The check id and the finding targets show only in Debug. The source shows only in Debug,
+// unless showSource is true.
+export function CheckRow({ result, showSource = false, findingExtra }: { result: CheckResult } & CheckListOptions) {
   const { debug } = useDebug();
   const state = plainState(result);
   return (
@@ -67,20 +88,31 @@ function CheckRow({ result }: { result: CheckResult }) {
         <span className="check-row__title">{result.title}</span>
         {state === "problem" && <BlocksSignOff />}
       </div>
+      {showSource && <p className="check-row__source">{result.source}</p>}
       {debug && (
         <div className="check-row__debug">
           <code className="check-row__source mono">{result.id}</code>
-          <code className="check-row__source mono">{result.source}</code>
+          {!showSource && <code className="check-row__source mono">{result.source}</code>}
         </div>
       )}
       {result.state === "not evaluated" && <p className="check-row__reason">{result.reason}</p>}
       {result.state === "failed" && result.findings.length > 0 && (
-        <FindingList findings={result.findings.slice(0, SHOWN_FINDINGS)} label={`Findings of ${result.title}`} debug={debug} />
+        <FindingList
+          findings={result.findings.slice(0, SHOWN_FINDINGS)}
+          label={`Findings of ${result.title}`}
+          debug={debug}
+          findingExtra={findingExtra}
+        />
       )}
       {result.state === "failed" && result.findings.length > SHOWN_FINDINGS && (
         <details className="check-row__more">
           <summary>Show {result.findings.length - SHOWN_FINDINGS} more</summary>
-          <FindingList findings={result.findings.slice(SHOWN_FINDINGS)} label={`More findings of ${result.title}`} debug={debug} />
+          <FindingList
+            findings={result.findings.slice(SHOWN_FINDINGS)}
+            label={`More findings of ${result.title}`}
+            debug={debug}
+            findingExtra={findingExtra}
+          />
         </details>
       )}
     </li>
@@ -88,7 +120,11 @@ function CheckRow({ result }: { result: CheckResult }) {
 }
 
 // The check list in part 2: the notes, the checks to read, and a closed list of the checks that passed.
-export function CheckList({ results, notes = [] }: { results: readonly CheckResult[]; notes?: readonly string[] }) {
+export function CheckList({
+  results,
+  notes = [],
+  ...options
+}: { results: readonly CheckResult[]; notes?: readonly string[] } & CheckListOptions) {
   const toRead = results.filter((result) => result.state !== "passed");
   const passed = results.filter((result) => result.state === "passed");
   return (
@@ -101,7 +137,7 @@ export function CheckList({ results, notes = [] }: { results: readonly CheckResu
       {toRead.length > 0 && (
         <ul className="check-list" aria-label="Checks to read">
           {toRead.map((result) => (
-            <CheckRow key={result.id} result={result} />
+            <CheckRow key={result.id} result={result} {...options} />
           ))}
         </ul>
       )}
@@ -112,7 +148,7 @@ export function CheckList({ results, notes = [] }: { results: readonly CheckResu
           </summary>
           <ul className="check-list" aria-label="Checks that passed">
             {passed.map((result) => (
-              <CheckRow key={result.id} result={result} />
+              <CheckRow key={result.id} result={result} {...options} />
             ))}
           </ul>
         </details>
