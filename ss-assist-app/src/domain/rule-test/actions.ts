@@ -146,7 +146,7 @@ function setAnswerNote(rule: Rule, name: string | undefined, values: Map<string,
 
 // The kinds that change the matrix values of the question that they name, and the kinds that can change the totals.
 const MATRIX_KINDS: ReadonlySet<ActionKind> = new Set(["cover", "fee", "rate"]);
-const TOTALS_KINDS: ReadonlySet<ActionKind> = new Set(["cover", "fee", "rate", "commission"]);
+const TOTALS_KINDS: ReadonlySet<ActionKind> = new Set(["cover", "fee", "rate", "excess", "commission"]);
 
 // Reading MATRIX_AFTER_ACTIONS: Assist does not work out a new rating. After an action that can change the matrix,
 // the values that it can change are unknown for the later rules. decided is false for a rule that is not evaluated.
@@ -165,6 +165,18 @@ function matrixEffects(rule: Rule, action: RuleAction, facts: WorkingFacts, deci
   if (TOTALS_KINDS.has(kind)) {
     facts.setResultsUnknown(`Rule ${id} ${how} the premium with ${type}, so Assist does not know the result values after it.${tail}`, id);
   }
+  if (kind === "commission") {
+    // A commission rate or cover names its risk group, such as CommissionFromInsurer_<id>_Rate or
+    // Commission_<id>_IndexLevel0_Rate. With no RiskGroup, the action can change the commission of any risk group.
+    const group = parameter(action, "RiskGroup")?.trim();
+    const which = group === undefined ? "every risk group" : `risk group ${group}`;
+    facts.setMatrixUnknownWhere(
+      group === undefined ? () => true : (name) => name.split("_").includes(group),
+      ["rate", "cover"],
+      `Rule ${id} ${how} the commission of ${which} with ${type}, so Assist does not know the rates and covers of ${which} after it.${tail}`,
+      id,
+    );
+  }
 }
 
 // Reading MATRIX_AFTER_ACTIONS: a Set Answer of a question makes the matrix values of that question unknown.
@@ -176,6 +188,11 @@ function answerMatrix(rule: Rule, name: string, facts: WorkingFacts, decided: bo
   facts.setMatrixUnknown(
     cell,
     `Rule ${id} ${decided ? "sets" : "may set"} the answer ${name}, so Assist does not know the matrix values of ${cell} after it.${tail}`,
+    id,
+  );
+  // A changed answer can change the rating, so the totals can change.
+  facts.setResultsUnknown(
+    `Rule ${id} ${decided ? "sets" : "may set"} the answer ${name}, so Assist does not know the result values after it.${tail}`,
     id,
   );
 }

@@ -210,18 +210,22 @@ export function runRuleTest(rules: readonly Rule[], read: CaseRead, inputs: Rule
   const recordType = read.record.type;
   const chosen = new Set(inputs.includeRuleIds ?? []);
   const included = (rule: Rule) => !rule.enabled && (inputs.includeSwitchedOff === true || chosen.has(rule.ruleId));
+
+  // Reading TEST_NEEDS_INSURER. With no record type on the case, a rule under a named record type can run.
+  const namedInsurerCanRun = rules.some(
+    (rule) =>
+      rule.caseRecordStatus === inputs.status &&
+      (rule.enabled || included(rule)) &&
+      !isAnyInsurer(rule) &&
+      (isAnyRecordType(rule) || recordType === null || rule.caseRecordType === recordType),
+  );
+  if (inputs.insurerId === null && namedInsurerCanRun) {
+    return { trace: [], combined: [], coverage: { ...EMPTY_COVERAGE }, questions: [], stoppedAt: null, notApplied: [], refused: NO_INSURER_REASON };
+  }
   const notApplied = [...chosen].flatMap((ruleId) => {
     const reason = notAppliedReason(ruleId, rules, recordType, inputs);
     return reason === null ? [] : [{ ruleId, reason }];
   });
-
-  // Reading TEST_NEEDS_INSURER.
-  const namedInsurerCanRun = rules.some(
-    (rule) => rule.caseRecordStatus === inputs.status && (rule.enabled || included(rule)) && !isAnyInsurer(rule),
-  );
-  if (inputs.insurerId === null && namedInsurerCanRun) {
-    return { trace: [], combined: [], coverage: { ...EMPTY_COVERAGE }, questions: [], stoppedAt: null, notApplied, refused: NO_INSURER_REASON };
-  }
 
   const ordered = rulesInRunOrder(rules, inputs.status, {
     runs: (rule) => (rule.enabled || included(rule)) && scopeOf(rule, recordType, inputs) !== "does not apply",

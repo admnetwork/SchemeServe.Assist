@@ -64,6 +64,8 @@ export interface WorkingFacts extends Facts {
   setMatrixUnknown(questionName: string, reason: string, ruleId: number): void;
   // After this call, every result value is not-read with the reason. Reading MATRIX_AFTER_ACTIONS.
   setResultsUnknown(reason: string, ruleId: number): void;
+  // After this call, each field in fields of each matrix name that matches is not-read with the reason.
+  setMatrixUnknownWhere(matches: (name: string) => boolean, fields: readonly MatrixField[], reason: string, ruleId: number): void;
   // The rules that made the matrix field of the name unknown during this run, in order. name is as for matrixValue
   // or matrixRowValue.
   matrixChangedBy(name: string, field: MatrixField): number[];
@@ -79,6 +81,9 @@ export type FactObserver = {
 
 // Why a matrix value is unknown, and the rules that made it unknown.
 type MatrixUnknown = { reason: string; ruleIds: number[] };
+
+// An unknown mark for each matrix name that matches, for some fields.
+type MatrixUnknownWhere = { matches: (name: string) => boolean; fields: readonly MatrixField[]; mark: MatrixUnknown };
 
 // One change to the working endorsements, in run order.
 type EndorsementChange =
@@ -147,7 +152,7 @@ export function caseFacts(read: CaseRead, inputs: TestInputs, observer: FactObse
   const unknownAnswers = new Map<string, string>();
   const endorsementChanges: EndorsementChange[] = [];
   const unknownMatrix = new Map<string, MatrixUnknown>();
-  let unknownResults: MatrixUnknown | null = null;
+  const unknownWhere: MatrixUnknownWhere[] = [];
   const riskGroups = new Set(caseRiskGroupIds(read));
 
   function answer(name: string): Fact<string | null> {
@@ -176,11 +181,15 @@ export function caseFacts(read: CaseRead, inputs: TestInputs, observer: FactObse
     return [(other) => other === identifier, (other) => other.toLowerCase() === lower];
   }
 
-  // The unknown marks that apply to a matrix name: the name, its parent for a cell, and the results for a result.
+  // The unknown marks that apply to a matrix name: the name, its parent for a cell, and each mark by a match.
+  // Reading MATRIX_AFTER_ACTIONS: the parent is the text before the first "_", as Core keys a multi-row question
+  // (CA/Models/Matrix.cs:79). So a mark on Stock also marks a question named Stock_Total. This errs toward unknown.
   function matrixMarks(name: string, field: MatrixField): MatrixUnknown[] {
     const parent = name.split("_")[0];
     const marks = [unknownMatrix.get(name), parent === name ? undefined : unknownMatrix.get(parent)];
-    if (field === "result") marks.push(unknownResults ?? undefined);
+    for (const where of unknownWhere) {
+      if (where.fields.includes(field) && where.matches(name)) marks.push(where.mark);
+    }
     return marks.filter((mark): mark is MatrixUnknown => mark !== undefined);
   }
 
@@ -300,7 +309,10 @@ export function caseFacts(read: CaseRead, inputs: TestInputs, observer: FactObse
       unknownMatrix.set(name, markMatrix(unknownMatrix.get(name), reason, ruleId));
     },
     setResultsUnknown(reason, ruleId) {
-      unknownResults = markMatrix(unknownResults ?? undefined, reason, ruleId);
+      unknownWhere.push({ matches: () => true, fields: ["result"], mark: { reason, ruleIds: [ruleId] } });
+    },
+    setMatrixUnknownWhere(matches, fields, reason, ruleId) {
+      unknownWhere.push({ matches, fields, mark: { reason, ruleIds: [ruleId] } });
     },
     matrixChangedBy: (name, field) => [...new Set(matrixMarks(name, field).flatMap((mark) => mark.ruleIds))],
   };
