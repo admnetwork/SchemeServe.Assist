@@ -68,7 +68,8 @@ export function sameJson(a: unknown, b: unknown): boolean {
 }
 
 // The keys of both objects that have a value: the keys of a in order, then the other keys of b.
-function fieldNames(a: Record<string, unknown>, b: Record<string, unknown>): string[] {
+// The read-back compare also uses it.
+export function fieldNames(a: Record<string, unknown>, b: Record<string, unknown>): string[] {
   const keys = new Set(Object.keys(a).filter((key) => a[key] !== undefined));
   for (const key of Object.keys(b)) if (b[key] !== undefined) keys.add(key);
   return [...keys];

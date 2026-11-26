@@ -1,6 +1,6 @@
 import type { ReadBackRow } from "../proposal";
-import { hasText, isBlank } from "../question-set/blank";
-import { CALCULATION_PAGE_ID } from "../question-set/calculation-page";
+import { isBlank } from "../question-set/blank";
+import { CALCULATION_PAGE_ID, CALCULATION_PAGE_NAMES } from "../question-set/calculation-page";
 import { isMultiRow, loadOrDiscountType, parseControlType, type ControlType } from "../question-set/control-types";
 import { parseQuestionSet } from "../question-set/parse";
 import type {
@@ -15,7 +15,7 @@ import type {
   TableColumn,
   Validator,
 } from "../question-set/types";
-import { diffSets, sameJson, type DiffEntry } from "./diff";
+import { diffSets, fieldNames, sameJson, type DiffEntry } from "./diff";
 
 // Compare the set that Core returns after a save with the set that Assist sent.
 // Spec: docs/specs/doing/slice-2-scheme-edit.md, "domain/change".
@@ -144,13 +144,6 @@ function fieldOf(item: object, key: string): unknown {
   return (item as Record<string, unknown>)[key];
 }
 
-// The keys of both objects that have a value.
-function keysOf(a: object, b: object): string[] {
-  const keys = new Set(Object.keys(a).filter((key) => fieldOf(a, key) !== undefined));
-  for (const key of Object.keys(b)) if (fieldOf(b, key) !== undefined) keys.add(key);
-  return [...keys];
-}
-
 // True when the two lists have the same length, and each pair passes the test.
 function pairsPass<T>(sent: readonly T[], back: readonly T[], test: (a: T, b: T, index: number) => boolean): boolean {
   return sent.length === back.length && sent.every((item, index) => test(item, back[index], index));
@@ -158,16 +151,11 @@ function pairsPass<T>(sent: readonly T[], back: readonly T[], test: (a: T, b: T,
 
 // True when each field of the two items is equal, or the allowance accepts it.
 function fieldsPass<T extends object>(sent: T, back: T, allows: (field: string, before: unknown, after: unknown) => boolean): boolean {
-  return keysOf(sent, back).every((key) => {
+  return fieldNames(sent as Record<string, unknown>, back as Record<string, unknown>).every((key) => {
     const before = fieldOf(sent, key);
     const after = fieldOf(back, key);
     return sameJson(before, after) || allows(key, before, after);
   });
-}
-
-// The type that the JSON reader gives the sent type. The reader ignores case (QCT:628-637, :689).
-function coreType(value: string | null): ControlType | null {
-  return parseControlType(value);
 }
 
 // The type that the read gives: YesNo reads as Radio, and YesNoDropDown as DropDown. SER:589-603, :744-758.
@@ -184,7 +172,7 @@ function isYesNo(type: ControlType | null): boolean {
 // The group that the read gives a question in the group All: Calculation for a load, discount, or Total type,
 // and Standard for each other type. TP:310-318.
 function readGroupOfAll(question: Question): string {
-  const type = coreType(question.controlType);
+  const type = parseControlType(question.controlType);
   return loadOrDiscountType(question.controlType) !== null || type === "Total" ? "Calculation" : "Standard";
 }
 
@@ -194,9 +182,9 @@ type QuestionAllowance = (fields: QuestionField) => boolean;
 
 const QUESTION_ALLOWANCES: readonly QuestionAllowance[] = [
   // Save: a question that is not a Spacer and has empty text gets the text " " (QSS:459-463).
-  ({ field, sent, before, after }) => field === "text" && isEmptyString(before) && coreType(sent.controlType) !== "Spacer" && after === " ",
+  ({ field, sent, before, after }) => field === "text" && isEmptyString(before) && parseControlType(sent.controlType) !== "Spacer" && after === " ",
   // Save: empty text is not written (SER:1008-1013). Read: no text is null (SER:672). Only a Spacer keeps empty text.
-  ({ field, sent, before, after }) => field === "text" && before === "" && coreType(sent.controlType) === "Spacer" && after === null,
+  ({ field, sent, before, after }) => field === "text" && before === "" && parseControlType(sent.controlType) === "Spacer" && after === null,
   // Read: the text and the info text are HTML-decoded (SER:672, :641-642). The help text is not (SER:639).
   ({ field, before, after }) =>
     (field === "text" || field === "infoText") && typeof before === "string" && before !== "" && after === htmlDecode(before),
@@ -219,23 +207,26 @@ const QUESTION_ALLOWANCES: readonly QuestionAllowance[] = [
   // Read: maxQuestionsPerPage is 0 for a type that is not multi-row (SER:653), so it is absent.
   ({ field, sent, after }) => field === "maxQuestionsPerPage" && !isMultiRow(sent.controlType) && after === undefined,
   // JSON: the reader ignores case and the writer gives Core's name (QCT:628-637, :682, :689).
-  // Read: YesNo reads as Radio, and YesNoDropDown as DropDown (SER:589-603).
-  ({ field, sent, after }) => {
+  // Read: YesNo reads as Radio, and YesNoDropDown as DropDown, and both always get the options Yes and No
+  // (SER:589-603). So Radio or DropDown passes for a YesNo type only with exactly those options.
+  ({ field, sent, back, after }) => {
     if (field !== "controlType") return false;
-    const type = readType(coreType(sent.controlType));
+    const sentType = parseControlType(sent.controlType);
+    if (isYesNo(sentType) && !sameJson(back.options, YES_NO)) return false;
+    const type = readType(sentType);
     return type !== null && after === type;
   },
   // Save: no upload types write no attribute (SER:999-1002). Read: the empty list joins to "" (SER:673).
   ({ field, before, after }) => field === "uploadTypes" && (before === undefined || before === null) && after === "",
   // Save and read: a type that is not a lookup type has no lookup id (SER:1043-1046, :676-679).
   ({ field, sent, after }) => {
-    const type = coreType(sent.controlType);
+    const type = parseControlType(sent.controlType);
     return field === "fileLookup" && (type === null || !LOOKUP_TYPES.includes(type)) && after === undefined;
   },
   // Save: the prefix is added to an id that starts with a digit (SER:1048-1056). Read: the prefix is removed
   // (SER:694-698). So an id that Assist sends with the prefix reads back without it.
   ({ field, sent, before, after }) => {
-    const type = coreType(sent.controlType);
+    const type = parseControlType(sent.controlType);
     return (
       field === "fileLookup" &&
       type !== null &&
@@ -251,15 +242,34 @@ const QUESTION_ALLOWANCES: readonly QuestionAllowance[] = [
   ({ field, sent, back }) => field === "columns" && columnsPass(sent.columns, back.columns),
 ];
 
+// True when each sent title is a title of the read, in the same order.
+function inTitleOrder(sentTitles: readonly QuestionOption[], titles: readonly QuestionOption[]): boolean {
+  let last = -1;
+  for (const option of sentTitles) {
+    const index = titles.findIndex((title) => title.key === option.key || title.key === option.value);
+    if (index <= last) return false;
+    last = index;
+  }
+  return true;
+}
+
 // The options of a contact name question. Save: an option whose key or value is a default title is not written
-// (SER:1061-1080). Read: the default titles come first, each with the title as key and value, then the saved options
-// (SER:605-620). The titles depend on the scheme language, so any titles at the start pass.
+// (SER:1061-1080). Read: the default titles from the database come first, each with the title as key and value
+// (SER:611-617). Then come the saved options in the sent order (SER:619). Core never changes the order of the
+// saved options. Assist does not know the titles, so any titles at the start pass, with two limits. The limits
+// assume that a title in the sent set came from Core's read, so it is at the start of the sent list in Core's order:
+// - The sent options that Core drops as titles are the first sent options.
+// - They come back among the titles in the sent order.
+// A title that Assist sends in another place or order gives a mismatch row, never a pass.
 function contactNameOptionsPass(sent: readonly QuestionOption[], back: readonly QuestionOption[]): boolean {
   for (let count = 0; count <= back.length; count += 1) {
     const titles = back.slice(0, count);
     if (!titles.every((option) => option.key !== null && option.key === option.value)) return false;
     const names = new Set(titles.map((option) => option.key));
-    const kept = sent.filter((option) => !names.has(option.key) && !names.has(option.value));
+    const isTitle = (option: QuestionOption) => names.has(option.key) || names.has(option.value);
+    const dropped = sent.filter(isTitle);
+    const kept = sent.filter((option) => !isTitle(option));
+    if (!sameJson(dropped, sent.slice(0, dropped.length)) || !inTitleOrder(dropped, titles)) continue;
     if (sameJson(back.slice(count), kept)) return true;
   }
   return false;
@@ -267,7 +277,7 @@ function contactNameOptionsPass(sent: readonly QuestionOption[], back: readonly 
 
 // The options of a question as one value, because one Core change can give many option entries.
 function optionsPass(sent: Question, back: Question): boolean {
-  const type = coreType(sent.controlType);
+  const type = parseControlType(sent.controlType);
   const sentOptions = sent.options ?? [];
   // Read: a question with no options list reads with an empty list, when it has no lookup (SER:681-690).
   if (sameJson(back.options, sentOptions)) return true;
@@ -275,7 +285,10 @@ function optionsPass(sent: Question, back: Question): boolean {
   if (isYesNo(type)) return sameJson(back.options, YES_NO);
   // Save: a lookup question writes its lookup id and no options (SER:1048-1057). Read: a question with a lookup id
   // has no options (SER:681-692).
-  if (type !== null && LOOKUP_TYPES.includes(type) && hasText(sent.fileLookup) && back.options === undefined) return true;
+  const lookupId = sent.fileLookup;
+  if (type !== null && LOOKUP_TYPES.includes(type) && typeof lookupId === "string" && lookupId !== "" && back.options === undefined) {
+    return true;
+  }
   if (type !== null && CONTACT_NAME_TYPES.includes(type) && Array.isArray(back.options)) {
     return contactNameOptionsPass(sentOptions, back.options);
   }
@@ -287,7 +300,9 @@ function optionsPass(sent: Question, back: Question): boolean {
 // A column with no Name gets a generated TEMPID name (SER:783, :829-833).
 function columnFormNamePasses(sent: TableColumn, back: TableColumn, index: number, after: unknown): boolean {
   if (sent.formName !== null || typeof after !== "string") return false;
-  if (coreType(sent.controlType) !== "Spacer" && hasText(sent.text) && after === sent.text) return true;
+  // The Name is the text as sent (SER:1151). The read takes any Name that is not null (TP:394, :466), so a text
+  // of spaces is a form name too. An empty text gives the form name "", which does not pass here.
+  if (parseControlType(sent.controlType) !== "Spacer" && typeof sent.text === "string" && sent.text !== "" && after === sent.text) return true;
   const prefix = `${back.controlType ?? ""}${index}-TEMPID`;
   const part = after.slice(prefix.length);
   return after.startsWith(prefix) && part.length === GUID_PART_LENGTHS[index % 5] && /^[0-9a-f]+$/.test(part);
@@ -301,12 +316,14 @@ function columnFieldPasses(field: string, sent: TableColumn, back: TableColumn, 
     case "text":
     case "infoText":
       return typeof before === "string" && after === htmlDecode(before);
-    // Save: a YesNo column is written as Radio, and a YesNoDropDown column as DropDown (SER:1155-1169).
-    // Read: the same change (SER:744-758).
-    case "controlType":
-      return isYesNo(coreType(sent.controlType)) && after === readType(coreType(sent.controlType));
+    // Save: a YesNo column is written as Radio, and a YesNoDropDown column as DropDown, with the options Yes and No
+    // (SER:1155-1169). Read: the same change (SER:744-758). So the read type passes only with exactly those options.
+    case "controlType": {
+      const sentType = parseControlType(sent.controlType);
+      return isYesNo(sentType) && sameJson(back.options, YES_NO) && after === readType(sentType);
+    }
     case "options":
-      return isYesNo(coreType(sent.controlType)) && sameJson(after, YES_NO);
+      return isYesNo(parseControlType(sent.controlType)) && sameJson(after, YES_NO);
     // Read: the empty list of upload types joins to "" (SER:770).
     case "uploadTypes":
       return (before === undefined || before === null) && after === "";
@@ -365,6 +382,10 @@ function readPageTriggers(sent: QuestionSet): PageTrigger[] {
   );
 }
 
+// A limit of the three predictions below: they use the sent column names. Core uses the names that its read gives,
+// for example a TEMPID name for a column with no form name (SER:783). So a column whose name changes on read can give
+// a false mismatch row, never a false pass. Slice 2 does not change columns.
+
 // The questions that the read keeps. The read leaves out a question with a blank form name (SER:576-579).
 function readQuestions(page: QuestionPage): Question[] {
   return page.questions.filter((question) => !isBlank(question.formName));
@@ -406,6 +427,13 @@ function findQuestion(set: QuestionSet, pageId: string | null, formName: string 
   return findPage(set, pageId)?.questions.find((question) => question.formName === formName);
 }
 
+// True when the added page holds exactly Core's calculation questions, in Core's order.
+function calculationPageNamesPass(page: unknown): boolean {
+  if (typeof page !== "object" || page === null) return false;
+  const questions: unknown = fieldOf(page, "questions");
+  return Array.isArray(questions) && sameJson(questions.map((question: Question) => question.formName), CALCULATION_PAGE_NAMES);
+}
+
 function setEntryAllowed(entry: DiffEntry, sent: QuestionSet): boolean {
   switch (entry.path.field) {
     case "order":
@@ -421,8 +449,16 @@ function setEntryAllowed(entry: DiffEntry, sent: QuestionSet): boolean {
 
 function pageEntryAllowed(entry: DiffEntry, sent: QuestionSet): boolean {
   const { page: id, field } = entry.path;
-  // Save: Core adds its calculation page when the set has none (SER:924-936).
-  if (field === null) return entry.kind === "added" && id === CALCULATION_PAGE_ID && findPage(sent, CALCULATION_PAGE_ID) === undefined;
+  // Save: Core adds its calculation page when the set has none (SER:924-936). The page holds Core's questions in
+  // Core's order (QP:46-166).
+  if (field === null) {
+    return (
+      entry.kind === "added" &&
+      id === CALCULATION_PAGE_ID &&
+      findPage(sent, CALCULATION_PAGE_ID) === undefined &&
+      calculationPageNamesPass(entry.after)
+    );
+  }
   // JSON: Core computes both fields from the page id and ignores the sent value (QP:42-43).
   if (field === "isCalculationPage") return entry.after === (id === CALCULATION_PAGE_ID);
   if (field === "isUnwritingPage") return entry.after === (id === "PageUnderwriting");

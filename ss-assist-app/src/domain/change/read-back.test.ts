@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { question, validSet } from "../../../test/question-set-builder";
-import type { Question, QuestionPage, QuestionSet, Rule } from "../question-set/types";
+import { CALCULATION_PAGE_ID, CALCULATION_PAGE_NAMES } from "../question-set/calculation-page";
+import type { Question, QuestionOption, QuestionPage, QuestionSet, Rule } from "../question-set/types";
 import { compareReadBack } from "./read-back";
 
 // The read-back compare. Spec: docs/specs/doing/slice-2-scheme-edit.md, "domain/change".
@@ -37,6 +38,16 @@ function rule(testQuestionName: string | null): Rule {
     testValueType: "String",
     actionType: "DisplayTrigger",
   };
+}
+
+// The calculation page that Core adds, with Core's question names in Core's order.
+function coreCalculationPage(): QuestionPage {
+  const template = pageIn(validSet(), CALCULATION_PAGE_ID);
+  return { ...template, questions: CALCULATION_PAGE_NAMES.map((name) => ({ ...template.questions[0], formName: name })) };
+}
+
+function contactName(...keys: string[]): QuestionOption[] {
+  return keys.map((key) => ({ key, value: key }));
 }
 
 const YES_NO = [
@@ -203,22 +214,21 @@ const ALLOWANCES: Allowance[] = [
     },
   },
   {
-    name: "a contact name question reads back with the default titles first",
+    name: "a new contact name question reads back with the default titles first",
     sent: (set) => {
-      Object.assign(questionIn(set, "ShopName"), {
-        controlType: "Client.ContactName",
-        options: [
-          { key: "Mr", value: "Mr" },
-          { key: "Captain", value: "Captain" },
-        ],
-      });
+      Object.assign(questionIn(set, "ShopName"), { controlType: "Client.ContactName", options: contactName("Captain") });
     },
     core: (set) => {
-      questionIn(set, "ShopName").options = [
-        { key: "Mr", value: "Mr" },
-        { key: "Ms", value: "Ms" },
-        { key: "Captain", value: "Captain" },
-      ];
+      questionIn(set, "ShopName").options = contactName("Mr", "Ms", "Captain");
+    },
+  },
+  {
+    name: "a contact name question that holds one default title reads back with all the default titles first",
+    sent: (set) => {
+      Object.assign(questionIn(set, "ShopName"), { controlType: "Standard.ContactName", options: contactName("Mr", "Captain") });
+    },
+    core: (set) => {
+      questionIn(set, "ShopName").options = contactName("Mr", "Ms", "Captain");
     },
   },
   {
@@ -333,8 +343,7 @@ const ALLOWANCES: Allowance[] = [
       set.questionPages = set.questionPages.filter((page) => page.questionPageId !== "PageCalculation");
     },
     core: (set) => {
-      const calculation = pageIn(validSet(), "PageCalculation");
-      set.questionPages.splice(1, 0, calculation);
+      set.questionPages.splice(1, 0, coreCalculationPage());
     },
   },
   {
@@ -570,6 +579,64 @@ describe("compareReadBack", () => {
   });
 
   describe("near misses", () => {
+    it("does not accept Radio with no options for a YesNo question", () => {
+      const sent = validSet();
+      Object.assign(questionIn(sent, "ShopName"), { controlType: "YesNo", options: [] });
+      const returned = structuredClone(sent);
+      questionIn(returned, "ShopName").controlType = "Radio";
+
+      expect(compareReadBack(sent, asJson(returned)).rows.map((row) => row.field)).toEqual(["Page1 / ShopName / controlType"]);
+    });
+
+    it("does not accept DropDown with no options for a YesNoDropDown column", () => {
+      const sent = validSet();
+      Object.assign(questionIn(sent, "StockItems").columns[0], { controlType: "YesNoDropDown", options: [] });
+      const returned = structuredClone(sent);
+      questionIn(returned, "StockItems").columns[0].controlType = "DropDown";
+
+      expect(compareReadBack(sent, asJson(returned)).rows.map((row) => row.field)).toEqual(["Page1 / StockItems / columns"]);
+    });
+
+    it("does not accept a swap of two options of a contact name question", () => {
+      const sent = validSet();
+      Object.assign(questionIn(sent, "ShopName"), { controlType: "Client.ContactName", options: contactName("Mr", "Mrs", "Dr", "Prof") });
+      const returned = structuredClone(sent);
+      questionIn(returned, "ShopName").options = contactName("Mr", "Mrs", "Prof", "Dr");
+
+      expect(compareReadBack(sent, asJson(returned)).matches).toBe(false);
+    });
+
+    it("does not accept a new order of the default titles of a contact name question", () => {
+      const sent = validSet();
+      Object.assign(questionIn(sent, "ShopName"), { controlType: "Client.ContactName", options: contactName("Mr", "Ms", "Captain") });
+      const returned = structuredClone(sent);
+      questionIn(returned, "ShopName").options = contactName("Ms", "Mr", "Captain");
+
+      expect(compareReadBack(sent, asJson(returned)).matches).toBe(false);
+    });
+
+    // A default title has the title as key and value (SER:614-617). An option in front that is not shaped as a title
+    // is not one that Core adds.
+    it("does not accept an unknown option in front of the options of a contact name question", () => {
+      const sent = validSet();
+      Object.assign(questionIn(sent, "ShopName"), { controlType: "Client.ContactName", options: contactName("Mr", "Captain") });
+      const returned = structuredClone(sent);
+      questionIn(returned, "ShopName").options = [{ key: "Other", value: "Something else" }, ...contactName("Mr", "Captain")];
+
+      expect(compareReadBack(sent, asJson(returned)).matches).toBe(false);
+    });
+
+    it("does not accept an added calculation page with a question that Core does not add", () => {
+      const sent = validSet();
+      sent.questionPages = sent.questionPages.filter((page) => page.questionPageId !== CALCULATION_PAGE_ID);
+      const returned = structuredClone(sent);
+      const calculation = coreCalculationPage();
+      calculation.questions.push({ ...calculation.questions[0], formName: "Extra" });
+      returned.questionPages.splice(1, 0, calculation);
+
+      expect(compareReadBack(sent, asJson(returned)).rows.map((row) => row.field)).toEqual(["PageCalculation"]);
+    });
+
     it("does not decode help text, because Core does not decode it", () => {
       const sent = validSet();
       questionIn(sent, "ShopName").helpText = "Fish &amp; chips";
@@ -612,7 +679,11 @@ describe("compareReadBack", () => {
       const returned = structuredClone(sent);
       Object.assign(questionIn(returned, "ShopName"), { controlType: "Radio", options: [{ key: "Yes", value: "Yes" }] });
 
-      expect(compareReadBack(sent, asJson(returned)).rows.map((row) => row.field)).toEqual(["Page1 / ShopName / options[Yes]"]);
+      // Radio passes for a YesNo question only with exactly Yes and No, so the control type is also a row.
+      expect(compareReadBack(sent, asJson(returned)).rows.map((row) => row.field)).toEqual([
+        "Page1 / ShopName / controlType",
+        "Page1 / ShopName / options[Yes]",
+      ]);
     });
 
     it("does not accept the group Calculation for a Text question that Assist sent in All", () => {

@@ -1,4 +1,4 @@
-import { parseControlType } from "../question-set/control-types";
+import { loadOrDiscountType, parseControlType } from "../question-set/control-types";
 import { buildNameIndex } from "../question-set/names";
 import type { Question, QuestionSet } from "../question-set/types";
 import { checkOneChange, type AddOption, type AddQuestion, type ChangeProblem, type NewQuestion, type OneChange, type RemoveQuestion, type UpdateOption, type UpdateQuestion } from "./one-change";
@@ -27,6 +27,11 @@ function controlTypeName(value: string): string {
   return parseControlType(value) ?? value;
 }
 
+// The group that Core's read gives a question in the group All. TemplateParser.cs:310-318.
+function readGroup(controlType: string): string {
+  return loadOrDiscountType(controlType) !== null || parseControlType(controlType) === "Total" ? "Calculation" : "Standard";
+}
+
 // A new question with Core's defaults. The change gives formName, controlType, text, required, and options.
 // QSA/Models/QuestionSets/Question.cs is Q.
 function newQuestion(fields: NewQuestion): Question {
@@ -35,8 +40,11 @@ function newQuestion(fields: NewQuestion): Question {
     cancellationCalculation: "ProRata",
     controlType: controlTypeName(fields.controlType),
     formName: fields.formName,
-    // Q:110-111 has no initial value, so the enum value is 0, which is All. QSA/Models/SchemeServeObjects/IQuestionControl.cs:12.
-    group: "All",
+    // Core's read form, so the diff that the person confirms shows what Core stores. Q:110-111 has no initial value,
+    // so the JSON default is All (QSA/Models/SchemeServeObjects/IQuestionControl.cs:12). The read gives Calculation
+    // for a load, discount, or Total type, and Standard for each other type
+    // (QSA/Models/SchemeServeObjects/TemplateParser.cs:310-318).
+    group: readGroup(fields.controlType),
     required: fields.required,
     // Q:175 has no initial value, so it is false.
     resetIfHidden: false,
@@ -57,6 +65,8 @@ function newQuestion(fields: NewQuestion): Question {
     columns: [],
     // An option needs only its key and value. The save writes them in list order (SER:1074-1086).
     options: (fields.options ?? []).map(({ key, value }) => ({ key, value })),
+    // The read joins the upload types, so no upload types read back as "" (SER:673).
+    uploadTypes: "",
     // Each other property is optional, and its C# default is absent from Core's JSON (DefaultValueHandling.Ignore).
   };
 }

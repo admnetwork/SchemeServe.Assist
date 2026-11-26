@@ -11,7 +11,7 @@ const gamma: Question = {
   cancellationCalculation: "ProRata",
   controlType: "Text",
   formName: "Gamma",
-  group: "All",
+  group: "Standard",
   required: true,
   resetIfHidden: false,
   showOnFirstPremiumQuote: true,
@@ -23,6 +23,7 @@ const gamma: Question = {
   modifiers: [],
   columns: [],
   options: [],
+  uploadTypes: "",
 };
 
 function addGamma(after: string | null, page = "Page1"): AddQuestion {
@@ -47,6 +48,19 @@ describe("applyChange: add-question", () => {
         after: gamma,
       },
     ]);
+  });
+
+  it("gives a new Total question the group Calculation, as Core's read does", () => {
+    const set = setWithPages([question("Alpha")]);
+    const change: AddQuestion = {
+      op: "add-question",
+      page: "Page1",
+      after: null,
+      question: { formName: "Gamma", controlType: "Total", text: "Gamma text", required: false },
+    };
+    const result = applyChange(set, change);
+    if (!result.ok) throw new Error("The change does not apply.");
+    expect(result.set.questionPages[0].questions[0].group).toBe("Calculation");
   });
 
   it("inserts the question after the last question of the page", () => {
