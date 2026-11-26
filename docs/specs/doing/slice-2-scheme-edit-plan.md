@@ -118,6 +118,8 @@ T8 needs T1, T4, and T7. Its manual check also needs Nic's acceptance of the E1 
 
 #### Task 5: Read-back compare
 
+**Status:** done, 2026-11-26. `compareReadBack` returns `{ matches, rows, allowed }`. It has about 30 allowances, each with its Core citation, and each accepts both the sent value and Core's changed form (Nic's rule). Beyond the spec's list, Core's read changes the group `All`, empty values, control type case, contact-name titles, page and trigger order, the added calculation page, column names, and several risk group fields. A YesNo question passes as Radio only with Yes and No options. A review probe of 64 near-miss pairs found no false pass that Core cannot produce. Known false fails, never false passes: trigger and validator predictions use the sent column names. `applyChange` now sends Core's read form for a new question: group `Standard` or `Calculation`, `uploadTypes: ""`, and `riskGroup: "Main"` for a calculation question.
+
 **Description:** Add `src/domain/change/read-back.ts` with `compareReadBack(expected, returned)`. It parses the returned set and diffs it with the expected set. It ignores each change that Core makes on save and on read, each with its source in a comment. It returns `ReadBackRow` rows for the proposal.
 
 **Acceptance criteria:**

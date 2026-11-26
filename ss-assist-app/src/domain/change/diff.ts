@@ -59,8 +59,8 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-// Equal as JSON: a key with the value undefined is the same as a missing key.
-function sameJson(a: unknown, b: unknown): boolean {
+// Equal as JSON: a key with the value undefined is the same as a missing key. The read-back compare also uses it.
+export function sameJson(a: unknown, b: unknown): boolean {
   if (a === b) return true;
   if (Array.isArray(a) && Array.isArray(b)) return a.length === b.length && a.every((item, index) => sameJson(item, b[index]));
   if (isRecord(a) && isRecord(b)) return fieldNames(a, b).every((key) => sameJson(a[key], b[key]));
@@ -68,7 +68,8 @@ function sameJson(a: unknown, b: unknown): boolean {
 }
 
 // The keys of both objects that have a value: the keys of a in order, then the other keys of b.
-function fieldNames(a: Record<string, unknown>, b: Record<string, unknown>): string[] {
+// The read-back compare also uses it.
+export function fieldNames(a: Record<string, unknown>, b: Record<string, unknown>): string[] {
   const keys = new Set(Object.keys(a).filter((key) => a[key] !== undefined));
   for (const key of Object.keys(b)) if (b[key] !== undefined) keys.add(key);
   return [...keys];
