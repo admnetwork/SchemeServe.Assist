@@ -23,7 +23,9 @@ const CELL = /^(.+)_Row#(\d+)$/;
 
 // Core flags a deleted table row with the answer "<Parent>_DeletedTableRow_Row#<n>" and the value true.
 // Core matches the name without case and reads the value with Convert.ToBoolean
-// (../SchemeServe.Core, SchemeServe.QuoteApi/BLL/CaseRecordCreationService.cs:1314-1320, and :2109-2130 for the name).
+// (../SchemeServe.Core, SchemeServe.QuoteApi/BLL/CaseRecordCreationService.cs:1314-1320).
+// GetQuestionName builds the name "<Parent>_<Child>" (CaseRecordCreationService.cs:2109-2134) and adds the row
+// suffix "_Row#<n>" (:2148-2150). The suffix is TABLE_ROW_SUFFIX (QuestionSetsApi/Models/SchemeServeObjects/TableChild.cs:5).
 // Core keeps the cells of that row, and they can still come in the answers of the record.
 const DELETED_ROW = /^(.+)_DeletedTableRow_Row#(\d+)$/i;
 
@@ -45,11 +47,21 @@ function deletedRowKeys(answers: readonly CaseAnswer[]): Set<string> {
 // Any row name, without case, as Core compares the names.
 const ANY_ROW = /^(.+)_Row#(\d+)$/i;
 
-// True when the name is a cell or the flag of a deleted row. A cell name starts with "<Parent>_" and ends with "_Row#<n>".
-function inDeletedRow(name: string, deleted: ReadonlySet<string>): boolean {
+// True when the name is a cell or the flag of a deleted row.
+// With a question set, the parent of a cell comes from names.parents. A cell of a column that the set does not have
+// gets no mark. This keeps a deleted row of "Vehicle" off the cells of a table "Vehicle_Drivers".
+// Without a question set, a cell name that starts with "<Parent>_" and ends with "_Row#<n>" belongs to the row.
+// That scan can mark a cell of a table whose name starts with the name of another table and "_".
+function inDeletedRow(name: string, deleted: ReadonlySet<string>, names: AnswerNames | null): boolean {
   if (deleted.size === 0) return false;
+  const flag = DELETED_ROW.exec(name);
+  if (flag) return deleted.has(rowKey(flag[1], flag[2]));
   const cell = ANY_ROW.exec(name);
   if (!cell) return false;
+  if (names) {
+    const parent = names.parents.get(cell[1]);
+    return parent !== undefined && deleted.has(rowKey(parent, cell[2]));
+  }
   const parts = cell[1].split("_");
   for (let end = 1; end < parts.length; end += 1) {
     if (deleted.has(rowKey(parts.slice(0, end).join("_"), cell[2]))) return true;
@@ -92,7 +104,7 @@ export function answerRows(answers: readonly CaseAnswer[], names: AnswerNames | 
       const cell = text === null ? CELL.exec(questionName) : null;
       if (cell) text = cellText(names, cell[1], cell[2]);
     }
-    return { name: questionName, text, value, deleted: inDeletedRow(questionName, deleted) };
+    return { name: questionName, text, value, deleted: inDeletedRow(questionName, deleted, names) };
   });
 }
 
