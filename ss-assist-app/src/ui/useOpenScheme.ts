@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createApiClient, type ApiClient, type ApiFailureKind } from "../client/api";
 import type { FetchLike } from "../client/auth";
 import { listDataLookups } from "../client/data-lookups";
-import { listSchemeInsurers } from "../client/insurers";
+import { listAccountInsurers, listSchemeInsurers, type SchemeInsurersResult } from "../client/insurers";
 import { getQuestionSet, getScheme, isId, type QuestionSetVersion } from "../client/schemes";
 import { StaleSessionError, type Session, type SessionIdentity } from "../client/session";
 import { ALL_CHECKS, checkIssues, checksForVersion, runChecks } from "../domain/checks/run-checks";
@@ -21,8 +21,8 @@ import { fieldNames, loopIssue, type Loop, type OpenSchemeRef, type OtherProposa
 // Act parses the set and runs the checks in the browser, with code. Apply has no steps.
 // For the Saved version, Load also reads the data lookups, once for each open, for a scheme edit. The open shows
 // before the lookups finish. A scheme edit waits for them.
-// For the Saved version, Load also reads every insurer of the scheme, once for each open, beside the lookups.
-// A failed or incomplete insurer read does not stop the open or a scheme edit.
+// For the Saved version, Load also reads every insurer of the scheme and every insurer of the account (plan Task 25),
+// once for each open, beside the lookups. A failed or incomplete insurer read does not stop the open or a scheme edit.
 // Nothing here calls the Assist API or writes to browser storage. The parsed set, the lookups, and the insurers stay in
 // React state.
 
@@ -237,15 +237,15 @@ async function readLookups(api: ApiClient, isCurrent: () => boolean): Promise<Lo
   }
 }
 
-// Read every insurer of the scheme. A session that ended gives "session-ended". A list that is not whole gives
-// "incomplete". Any other failure, also an error, gives "failed", so a later wait never lasts for ever.
-// When isCurrent is false, the read sends no further page and gives "failed".
-async function readInsurers(api: ApiClient, schemeId: number, isCurrent: () => boolean): Promise<InsurersRead | "session-ended"> {
+// Read every insurer of the scheme, or of the account: read is the list read. A session that ended gives
+// "session-ended". A list that is not whole gives "incomplete". Any other failure, also an error, gives "failed", so a
+// later wait never lasts for ever. When the read is no longer current, it sends no further page and gives "failed".
+async function readInsurers(read: () => Promise<SchemeInsurersResult>): Promise<InsurersRead | "session-ended"> {
   try {
-    const read = await listSchemeInsurers(api, schemeId, isCurrent);
-    if (read.ok) return { status: "loaded", list: read.data, readAt: new Date().toISOString() };
-    if (read.kind === "incomplete") return { status: "incomplete" };
-    if (read.kind !== "stopped" && ended(read.kind)) return "session-ended";
+    const result = await read();
+    if (result.ok) return { status: "loaded", list: result.data, readAt: new Date().toISOString() };
+    if (result.kind === "incomplete") return { status: "incomplete" };
+    if (result.kind !== "stopped" && ended(result.kind)) return "session-ended";
     return { status: "failed" };
   } catch {
     return { status: "failed" };
@@ -333,8 +333,12 @@ export function useOpenScheme({ session, fetch, onSessionEnded, loop }: OpenSche
           void read.then((result) => {
             if (result === "session-ended" && mounted.current) endedRef.current();
           });
-          const insurers = readInsurers(api, choice.schemeId, current);
+          const insurers = readInsurers(() => listSchemeInsurers(api, choice.schemeId, current));
           void insurers.then((result) => {
+            if (result === "session-ended" && mounted.current) endedRef.current();
+          });
+          const accountInsurers = readInsurers(() => listAccountInsurers(api, current));
+          void accountInsurers.then((result) => {
             if (result === "session-ended" && mounted.current) endedRef.current();
           });
           changeBase({
@@ -348,6 +352,7 @@ export function useOpenScheme({ session, fetch, onSessionEnded, loop }: OpenSche
             unknownFields: findUnknownFields(outcome.raw),
             lookups: read.then((result) => (result === "session-ended" ? { ok: false } : result)),
             insurers: insurers.then((result): InsurersRead => (result === "session-ended" ? { status: "failed" } : result)),
+            accountInsurers: accountInsurers.then((result): InsurersRead => (result === "session-ended" ? { status: "failed" } : result)),
             scheme: opened.scheme,
           });
         }

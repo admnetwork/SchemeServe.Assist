@@ -2,15 +2,15 @@ import { ENVIRONMENTS, isEnvironmentName } from "./environments";
 import type { CheckLevel, CheckState } from "./checks/types";
 import type { Issue, Operation, Proposal, RecordValues } from "./proposal";
 
-const OPERATIONS: ReadonlySet<string> = new Set<Operation>(["create", "update", "delete", "question-set.save", "question-set.publish"]);
+const OPERATIONS: ReadonlySet<string> = new Set<Operation>(["create", "update", "delete", "question-set.save", "question-set.publish", "scheme.add-insurer"]);
 
 // The id of the issue that a scheme-edit proposal holds for a duplicate change: the request asks for a question that
 // exists. A proposal with this issue must have no steps. Spec: docs/specs/doing/slice-2-scheme-edit.md, "Contracts".
 export const DUPLICATE_ISSUE_ID = "scheme-edit:duplicate";
 
 // These operations change an existing record, so the step must hold the record's values before the change.
-// A create makes a new record, so it has no before values.
-const CHANGES_EXISTING: ReadonlySet<string> = new Set<Operation>(["update", "delete"]);
+// A create makes a new record, so it has no before values. scheme.add-insurer changes the scheme's insurer list.
+const CHANGES_EXISTING: ReadonlySet<string> = new Set<Operation>(["update", "delete", "scheme.add-insurer"]);
 
 function blocking(id: string, title: string, reason: string): Issue {
   return { id, title, reason, blocking: true };
