@@ -76,7 +76,7 @@ function savedNames(set: QuestionSet, version: QuestionSetVersion): ReadonlySet<
 
 export type OpenedScheme = OtherProposal & { riskGroupsRead: boolean };
 
-// The id of the question-set source. LoopWorkspace gives this source the tree as its body.
+// The id of the question-set source.
 export const QUESTION_SET_SOURCE_ID = "question-set";
 
 // The state of the last open. The chip shows "Not opened" after a failure.
@@ -163,7 +163,12 @@ export function buildSchemeProposal(input: {
     change: { steps: [] },
     result: null,
   };
-  const opened: OpenedScheme = { proposal, sources: proposal.context.sources, riskGroupsRead };
+  const opened: OpenedScheme = {
+    proposal,
+    sources: proposal.context.sources,
+    riskGroupsRead,
+    scheme: { schemeId: choice.schemeId, name: schemeTitle(choice) },
+  };
   if (parsed.ok) opened.questionSet = parsed.set;
   return opened;
 }

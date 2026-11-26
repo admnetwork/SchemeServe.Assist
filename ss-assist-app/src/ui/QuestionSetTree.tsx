@@ -1,40 +1,68 @@
 import { memo, useId, useState } from "react";
-import type { Question, QuestionPage, QuestionSet, TableColumn } from "../domain/question-set/types";
+import type { Question, QuestionOption, QuestionPage, QuestionSet } from "../domain/question-set/types";
+import { controlTypeLabel } from "./control-type-labels";
+import { plainText } from "./plain-text";
+import { questionCount } from "./question-counts";
 
-// "4 questions", "1 question".
-function questionCount(count: number): string {
-  return `${count} ${count === 1 ? "question" : "questions"}`;
-}
-
-// One question or one column: form name in mono, control type, and text.
-// React writes the text as a text node, so HTML in the text from Core shows as plain text.
-function Fields({ formName, controlType, text }: { formName: string | null; controlType: string | null; text: string | null | undefined }) {
+function PageIcon() {
   return (
-    <span className="qs-tree__fields">
-      {formName ? <code className="qs-tree__form-name">{formName}</code> : <span className="qs-tree__none">No form name</span>}
-      {controlType ? <span className="qs-tree__type">{controlType}</span> : <span className="qs-tree__none">No control type</span>}
-      {text ? <span className="qs-tree__text">{text}</span> : <span className="qs-tree__none">No text</span>}
-    </span>
+    <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" className="icon qs-tree__icon">
+      <path d="M6 3h8l4 4v14H6z" />
+      <path d="M14 3v4h4" />
+    </svg>
   );
 }
 
-function ColumnRow({ column }: { column: TableColumn }) {
+function QuestionIcon() {
   return (
-    <li className="qs-tree__column">
-      <Fields formName={column.formName} controlType={column.controlType} text={column.text} />
-    </li>
+    <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" className="icon qs-tree__icon">
+      <circle cx="12" cy="12" r="8.5" />
+    </svg>
   );
 }
 
-// A table or multi-page question also lists its columns. Any question with columns shows them, so none is hidden.
+type LineProps = {
+  formName: string | null;
+  controlType: string | null;
+  options: readonly QuestionOption[] | null | undefined;
+  text: string | null | undefined;
+};
+
+// One question or one column: the text, the form name in mono, and the type label on the right.
+// The text is plain text from plainText. React writes it as a text node, so it never renders as HTML.
+// An empty text shows the form name as the label.
+function Line({ formName, controlType, options, text }: LineProps) {
+  const plain = plainText(text);
+  const label = plain || formName;
+  return (
+    <div className="qs-tree__line">
+      <QuestionIcon />
+      {label ? (
+        <span className="qs-tree__label ellipsis" title={label}>
+          {label}
+        </span>
+      ) : (
+        <span className="qs-tree__label qs-tree__none">No text</span>
+      )}
+      {plain && formName ? <code className="qs-tree__form-name">{formName}</code> : null}
+      {!formName && <span className="qs-tree__none">No form name</span>}
+      <span className="qs-tree__spacer" />
+      <span className="qs-tree__type">{controlTypeLabel(controlType, options)}</span>
+    </div>
+  );
+}
+
+// A table or multi-page question also lists its columns, one level deeper. Any question with columns shows them.
 function QuestionRow({ question }: { question: Question }) {
   return (
     <li className="qs-tree__question">
-      <Fields formName={question.formName} controlType={question.controlType} text={question.text} />
+      <Line formName={question.formName} controlType={question.controlType} options={question.options} text={question.text} />
       {question.columns.length > 0 && (
         <ol className="qs-tree__columns" aria-label={`Columns of ${question.formName ?? "the question"}`}>
           {question.columns.map((column, index) => (
-            <ColumnRow key={index} column={column} />
+            <li key={index} className="qs-tree__column">
+              <Line formName={column.formName} controlType={column.controlType} options={column.options} text={column.text} />
+            </li>
           ))}
         </ol>
       )}
@@ -42,11 +70,19 @@ function QuestionRow({ question }: { question: Question }) {
   );
 }
 
+// The tag of a page that Core computes: the calculation page or the underwriting page.
+function pageTag(page: QuestionPage): string | null {
+  if (page.isCalculationPage) return "Calculation";
+  if (page.isUnwritingPage) return "Underwriting";
+  return null;
+}
+
 // A page starts closed. Its questions are in the DOM only when it is open, so the DOM stays small for a large set.
 // The body element is always in the DOM, so aria-controls resolves when the page is closed.
 function PageRow({ page }: { page: QuestionPage }) {
   const [open, setOpen] = useState(false);
   const bodyId = useId();
+  const tag = pageTag(page);
   return (
     <li className="qs-tree__page">
       <button
@@ -56,8 +92,21 @@ function PageRow({ page }: { page: QuestionPage }) {
         aria-controls={bodyId}
         onClick={() => setOpen((value) => !value)}
       >
-        <span className="qs-tree__title">{page.pageTitle ?? "No title"}</span>
-        {page.questionPageId ? <code>{page.questionPageId}</code> : <span className="qs-tree__none">No page id</span>}
+        <PageIcon />
+        {page.pageTitle ? (
+          <span className="qs-tree__title ellipsis" title={page.pageTitle}>
+            {page.pageTitle}
+          </span>
+        ) : (
+          <span className="qs-tree__title qs-tree__none">No title</span>
+        )}
+        {page.questionPageId ? (
+          <code className="qs-tree__page-id">{page.questionPageId}</code>
+        ) : (
+          <span className="qs-tree__none">No page id</span>
+        )}
+        {tag && <span className="qs-tree__tag">{tag}</span>}
+        <span className="qs-tree__spacer" />
         <span className="qs-tree__count">{questionCount(page.questions.length)}</span>
       </button>
       <div id={bodyId} className="qs-tree__body" hidden={!open}>
@@ -73,14 +122,33 @@ function PageRow({ page }: { page: QuestionPage }) {
   );
 }
 
-// The open body of the question-set source row. It reads the parsed set from memory and stores nothing.
-// The set reference does not change, so memo keeps the tree from a render on each composer keystroke.
-export const QuestionSetTree = memo(function QuestionSetTree({ set }: { set: QuestionSet }) {
+// The pages in Core's order, with their index in the set as the key.
+function PageList({ label, pages }: { label: string; pages: { page: QuestionPage; index: number }[] }) {
   return (
-    <ol className="qs-tree" aria-label="Question-set pages">
-      {set.questionPages.map((page, index) => (
+    <ol className="qs-tree__pages" aria-label={label}>
+      {pages.map(({ page, index }) => (
         <PageRow key={index} page={page} />
       ))}
     </ol>
+  );
+}
+
+// The open body of the scheme source row. It reads the parsed set from memory and stores nothing.
+// The post-quote pages follow under a heading, as the admin screen groups them. Each group keeps Core's order.
+// The set reference does not change, so memo keeps the tree from a render on each composer keystroke.
+export const QuestionSetTree = memo(function QuestionSetTree({ set }: { set: QuestionSet }) {
+  const indexed = set.questionPages.map((page, index) => ({ page, index }));
+  const before = indexed.filter(({ page }) => !page.isPostQuote);
+  const after = indexed.filter(({ page }) => page.isPostQuote);
+  return (
+    <div className="qs-tree" role="group" aria-label="Question-set pages">
+      {before.length > 0 && <PageList label="Pages before the quotation" pages={before} />}
+      {after.length > 0 && (
+        <>
+          <h3 className="qs-tree__group">Post quotation</h3>
+          <PageList label="Post quotation pages" pages={after} />
+        </>
+      )}
+    </div>
   );
 });

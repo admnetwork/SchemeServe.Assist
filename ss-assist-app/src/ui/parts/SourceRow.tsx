@@ -15,7 +15,7 @@ function formatSize(size: Record<string, number>): string {
 }
 
 // The time read, in the person's local time.
-function formatTime(iso: string): string {
+export function formatTime(iso: string): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return iso;
   return date.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });

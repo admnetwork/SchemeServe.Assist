@@ -259,7 +259,7 @@ describe("open a scheme", () => {
     const api = await start();
     await openScheme(SCHEME_NAME, SCHEME_ID, "Published");
     await proposalPanel().findByRole("heading", { name: `Proposal 1: Open ${SCHEME_NAME}` });
-    expect(contextPanel().getByText(`/questionsets/scheme/${SCHEME_ID}/published`)).toBeTruthy();
+    expect(reads(api, `/questionsets/scheme/${SCHEME_ID}/published`)).toHaveLength(1);
     expect(chip().getByRole("button", { name: "Published" }).getAttribute("aria-pressed")).toBe("true");
     expect(reads(api, `/questionsets/scheme/${SCHEME_ID}/saved`)).toHaveLength(0);
   });
@@ -368,7 +368,8 @@ describe("open a scheme, version change", () => {
     await release(held, json(200, validSet()));
     expect(proposalPanel().getByRole("heading", { name: `Proposal 1: Open ${SCHEME_NAME}` })).toBeTruthy();
     expect(proposalPanel().queryByRole("heading", { name: /^Proposal 2/ })).toBeNull();
-    expect(contextPanel().getByText(`/questionsets/scheme/${SCHEME_ID}/published`)).toBeTruthy();
+    // The one proposal is the published read. The saved read that came late was discarded.
+    expect(reads(api, `/questionsets/scheme/${SCHEME_ID}/published`)).toHaveLength(1);
     expect(screen.getByRole("button", { name: "History, 1 proposal" })).toBeTruthy();
   });
 
