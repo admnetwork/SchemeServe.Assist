@@ -1,0 +1,18 @@
+{
+  "siteId": 400001,
+  "agentId": 600001,
+  "clientId": 700001,
+  "schemeId": 800001,
+  "caseId": 910002,
+  "caseRecordId": 900003,
+  "recordType": "First Premium",
+  "recordStatus": "User Saved",
+  "inceptionDate": "2030-02-01T00:00:00",
+  "expiryDate": "2031-01-31T23:59:59",
+  "totalPremium": 1033.0,
+  "policyFee": 25.0,
+  "commissionToAgent": 90.0,
+  "tax": 108.0,
+  "currency": "GBP",
+  "referred": true
+}
