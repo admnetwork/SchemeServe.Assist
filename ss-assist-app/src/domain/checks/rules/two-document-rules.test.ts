@@ -110,9 +110,38 @@ describe("two-document-rules", () => {
     expect(outcome.findings[1].message).toMatch(/^Rule 2 and rule 1 can both fire at Quotation/);
   });
 
-  it("skips a document action with an empty document name, and a rule with no status", () => {
-    const empty = [rule(1, { actions: [generate(TO_CLIENT, "")] }), rule(2, { actions: [generate(TO_CLIENT, "")] })];
-    expect(twoDocumentRules.run({ rules: empty }).state).toBe("passed");
+  it("never passes in silence when a document action has no document name", () => {
+    const rules = [rule(1, { actions: [generate(TO_CLIENT, "")] }), rule(2, { actions: [generate(TO_AGENT, "SYN Schedule")] })];
+    expect(twoDocumentRules.run({ rules })).toEqual({
+      state: "failed",
+      findings: [
+        {
+          target: "1",
+          ruleIds: [1],
+          message:
+            "Rule 1 has the action Generate document and send to client with no DocumentName value. Assist reads the document name from DocumentName, which is an assumption, so it cannot compare this rule with other document rules.",
+        },
+      ],
+    });
+  });
+
+  it("names each rule with an unnamed document action, beside the findings of two document rules", () => {
+    const rules = [
+      rule(1, { actions: [generate(TO_CLIENT, "SYN Schedule", 1), generate(TO_AGENT, "", 2)] }),
+      rule(2, { actions: [generate(TO_CLIENT, "SYN Schedule")] }),
+    ];
+    const outcome = twoDocumentRules.run({ rules });
+    expect(outcome.findings.map((finding) => finding.ruleIds)).toEqual([[1], [1, 2], [2, 1]]);
+    expect(outcome.findings[0].message).toMatch(/^Rule 1 has the action Generate document and send to agent with no DocumentName value\./);
+  });
+
+  it("reads only the four document action type names, so a name such as constructor is not a document action", () => {
+    const odd = (actionTypeName: string): RuleAction => ({ ...generate(TO_CLIENT, "SYN Schedule"), actionTypeName });
+    const rules = [rule(1, { actions: [odd("constructor")] }), rule(2, { actions: [odd("constructor")] }), rule(3, { actions: [odd("toString")] })];
+    expect(twoDocumentRules.run({ rules })).toEqual({ state: "passed", findings: [] });
+  });
+
+  it("skips a rule with no status", () => {
     const noStatus = [
       rule(1, { caseRecordStatus: null, actions: [generate(TO_CLIENT, "SYN Schedule")] }),
       rule(2, { caseRecordStatus: null, actions: [generate(TO_CLIENT, "SYN Schedule")] }),

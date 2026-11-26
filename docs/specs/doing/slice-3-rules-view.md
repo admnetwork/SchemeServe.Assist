@@ -193,7 +193,7 @@ Each rule of reading below has a source or is marked as an assumption. The Debug
 | Rules that apply to a test | Same scheme, `caseRecordStatus` equal to the test status, `caseRecordType` `All` or equal to the case type, `insurerId` 0 or equal to the test insurer, `enabled`. Plus the rules that the person includes. | The four selectors |
 | Any insurer | `insurerId` 0. | Query A |
 | Checkbox values | The value `checked` is lower case and case-sensitive. | Grounding corpus, `rules-and-referrals.md` |
-| Overlapping scopes | The scopes of two rules overlap when some case can get both rules. Any insurer overlaps every insurer, and `All` overlaps every record type. `two-document-rules` uses it. The `OVERLAPPING_SCOPES` reading records it. | "Rules that apply to a test", above |
+| Overlapping scopes | The scopes of two rules overlap when some case can get both rules. Any insurer overlaps every insurer, and `All` overlaps every record type. A null record type overlaps only `All` and null (`NULL_RECORD_TYPE`). `two-document-rules` uses it. The `OVERLAPPING_SCOPES` reading records it. | "Rules that apply to a test", above |
 
 **Assumptions:**
 

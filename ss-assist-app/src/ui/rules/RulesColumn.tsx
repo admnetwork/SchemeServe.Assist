@@ -253,8 +253,8 @@ export function RulesColumn({ data }: { data: RulesData }) {
   const baseId = useId();
   // Act: code runs the rule checks in the browser. A warning never blocks anything.
   const results = useMemo(
-    () => runRuleChecks({ rules: data.rules, insurerIds: data.scheme.insurerIds }),
-    [data.rules, data.scheme.insurerIds],
+    () => runRuleChecks({ rules: data.rules, insurerIds: data.scheme.insurerIds, insurerNames: data.insurerNames }),
+    [data.rules, data.scheme.insurerIds, data.insurerNames],
   );
   const warnings = warningCount(results);
   const [selectedRuleId, setSelectedRuleId] = useState<number | null>(null);

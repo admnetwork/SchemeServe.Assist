@@ -80,6 +80,7 @@ describe("READINGS", () => {
     expect(READINGS).toContain(DOCUMENT_NAME_PARAMETER);
     expect(OVERLAPPING_SCOPES.basis).toBe("source");
     expect(OVERLAPPING_SCOPES.reading).toMatch(/Any insurer overlaps every insurer, and All overlaps every record type\./);
+    expect(OVERLAPPING_SCOPES.reading).toMatch(/A null record type overlaps only All and null \(reading NULL_RECORD_TYPE\)\./);
     expect(DOCUMENT_NAME_PARAMETER.basis).toBe("assumption");
     expect(DOCUMENT_NAME_PARAMETER.source).toMatch(/D1/);
   });

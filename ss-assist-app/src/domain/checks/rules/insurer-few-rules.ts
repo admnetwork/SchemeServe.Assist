@@ -28,11 +28,16 @@ function rulesText(count: number): string {
   return `${count} switched-on ${count === 1 ? "rule" : "rules"}`;
 }
 
+// The name of the insurer when Assist read it, otherwise "Insurer <id>". The words start a sentence.
+function insurerWords(id: number, names: ReadonlyMap<number, string> | undefined): string {
+  return names?.get(id) ?? `Insurer ${id}`;
+}
+
 export const insurerFewRules: RuleCheck = {
   id: "insurer-few-rules",
-  title: "An insurer with few rules",
+  title: "An insurer with far fewer rules than the others",
   source: "Underwriter need, the panel of insurers.",
-  run: ({ rules, insurerIds }) => {
+  run: ({ rules, insurerIds, insurerNames }) => {
     if (insurerIds === null || insurerIds === undefined) return ruleNotEvaluated(TEXT.notRead);
     const named = [...new Set(insurerIds)].filter((id) => id !== 0).sort((a, b) => a - b);
     if (named.length < 2) return ruleNotEvaluated(TEXT.tooFew);
@@ -52,7 +57,7 @@ export const insurerFewRules: RuleCheck = {
       findings.push({
         target: `insurer ${id}`,
         ruleIds: [],
-        message: `Insurer ${id} has ${rulesText(count)}. The other named insurers on the scheme have a median of ${rulesText(others)}. ${count} is below ${FEW_RULES_SHARE_WORDS} of that median.`,
+        message: `${insurerWords(id, insurerNames)} has ${rulesText(count)}. The other named insurers on the scheme have a median of ${rulesText(others)}. ${count} is below ${FEW_RULES_SHARE_WORDS} of that median.`,
       });
     }
     return ruleFailed(findings);

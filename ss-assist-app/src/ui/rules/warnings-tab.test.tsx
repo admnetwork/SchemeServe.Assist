@@ -164,7 +164,7 @@ describe("the warnings of the rules view", () => {
     const passed = within(panel.getByRole("list", { name: "Checks that passed" }));
     expect(passed.getByText("The same rule under two record types")).toBeTruthy();
     expect(passed.getByText("An Include Endorsement with no earlier remove")).toBeTruthy();
-    expect(passed.getByText("Two document rules that can both fire")).toBeTruthy();
+    expect(passed.getByText("Two document rules that can both fire at one status")).toBeTruthy();
     expect(passed.getAllByText("Passed")).toHaveLength(3);
   });
 
@@ -182,13 +182,13 @@ describe("the warnings of the rules view", () => {
     const panel = openWarnings(3);
     expect(panel.getByText("3 warnings. 4 checks: 2 passed, 2 notes. A warning never blocks anything.")).toBeTruthy();
 
-    const documents = check("Two document rules that can both fire");
+    const documents = check("Two document rules that can both fire at one status");
     expect(documents.getByText("Note")).toBeTruthy();
     expect(documents.getByText(/^Underwriter need\. Session of 2026-11-23\./)).toBeTruthy();
     expect(documents.getByText(/^Rule 101 and rule 102 can both fire at Quotation, in overlapping scopes\./)).toBeTruthy();
     expect(documents.getAllByRole("button", { name: "Open rule 102" })).toHaveLength(2);
 
-    const insurers = check("An insurer with few rules");
+    const insurers = check("An insurer with far fewer rules than the others");
     expect(insurers.getByText("Note")).toBeTruthy();
     expect(insurers.getByText(/^Underwriter need, the panel of insurers\./)).toBeTruthy();
     expect(insurers.getByText(/^Insurer 41 has 1 switched-on rule\. The other named insurers on the scheme have a median of 8 switched-on rules\./)).toBeTruthy();

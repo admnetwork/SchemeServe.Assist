@@ -14,6 +14,8 @@ export type RuleCheckInput = {
   // The named insurer ids on the scheme record (SchemesApi/Models/Schemes/Scheme.cs:104).
   // Null or absent when Assist did not read them.
   insurerIds?: readonly number[] | null;
+  // The names of the insurers that Assist read, by insurer id. An insurer with no name here shows as "insurer <id>".
+  insurerNames?: ReadonlyMap<number, string>;
 };
 
 // One finding of a rule check. target is the id of the rule that the finding is about, as text.

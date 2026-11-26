@@ -259,7 +259,8 @@ describe("the rules view", () => {
     expect(proposalPanel().getByRole("tab", { name: "Warnings, 1" }).getAttribute("aria-selected")).toBe("true");
     expect(proposalPanel().queryByText("Not built yet")).toBeNull();
     expect(proposalPanel().getByText(/^1 warning\./)).toBeTruthy();
-    expect(proposalPanel().getByText(new RegExp(`^Insurer ${RE} has 0 switched-on rules\\.`))).toBeTruthy();
+    // The view read the insurer names, so the finding names the insurer.
+    expect(proposalPanel().getByText(`${INSURER_NAMES[RE]} has 0 switched-on rules. The other named insurers on the scheme have a median of 1 switched-on rule. 0 is below a quarter of that median.`)).toBeTruthy();
     fireEvent.click(proposalPanel().getByRole("tab", { name: "Test on a case" }));
     expect(proposalPanel().getByText("Not built yet")).toBeTruthy();
     fireEvent.click(proposalPanel().getByRole("tab", { name: "Rules" }));

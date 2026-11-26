@@ -30,6 +30,17 @@ describe("insurer-few-rules", () => {
     });
   });
 
+  it("names the insurer when Assist read its name, and gives its id when Assist did not", () => {
+    const rules = [...rulesUnder(MUTUAL, 12), ...rulesUnder(RE, 110), ...rulesUnder(THIRD, 120)];
+    const named = insurerFewRules.run({ rules, insurerIds: [MUTUAL, RE, THIRD], insurerNames: new Map([[MUTUAL, "Synthetic Mutual"]]) });
+    expect(named.findings.map((finding) => finding.message)).toEqual([
+      "Synthetic Mutual has 12 switched-on rules. The other named insurers on the scheme have a median of 115 switched-on rules. 12 is below a quarter of that median.",
+    ]);
+    expect(named.findings[0].target).toBe(`insurer ${MUTUAL}`);
+    const other = insurerFewRules.run({ rules, insurerIds: [MUTUAL, RE, THIRD], insurerNames: new Map([[RE, "Synthetic Re"]]) });
+    expect(other.findings[0].message).toMatch(new RegExp(`^Insurer ${MUTUAL} has 12 switched-on rules\\.`));
+  });
+
   it("passes when no insurer is below a quarter of the median of the others", () => {
     const rules = [...rulesUnder(MUTUAL, 40), ...rulesUnder(RE, 110), ...rulesUnder(THIRD, 120)];
     expect(insurerFewRules.run({ rules, insurerIds: [MUTUAL, RE, THIRD] })).toEqual({ state: "passed", findings: [] });

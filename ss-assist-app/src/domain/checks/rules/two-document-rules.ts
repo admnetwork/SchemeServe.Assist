@@ -1,5 +1,5 @@
 import { scopesOverlap } from "../../rules/run-order";
-import type { Rule } from "../../rules/types";
+import type { Rule, RuleAction } from "../../rules/types";
 import { joinWords, parameterValue, ruleFailed, rulesThatRun, type RuleCheck, type RuleFinding } from "./types";
 
 // Underwriter need, from the session of 2026-11-23: two rules that send the same document to the same kind of
@@ -11,26 +11,48 @@ import { joinWords, parameterValue, ruleFailed, rulesThatRun, type RuleCheck, ty
 // - a document action of the same type, with the same document name.
 // The action type name gives the recipient kind (query B, action type ids 23, 65, 44, 45). The document name comes
 // from the DocumentName parameter (reading DOCUMENT_NAME_PARAMETER). The name comparison is exact.
-// An action with an empty document name is skipped.
+// An action with no document name cannot be compared. The check never skips it in silence: the rule gets a finding
+// that says so, because a pass must not hide an action that the check did not read.
 // Assist does not compare the conditions of the rules, so the finding says "can both fire".
 
-export const DOCUMENT_ACTION_TYPES: Readonly<Record<string, string>> = {
-  "Generate Document": "document only",
-  "Generate document and send to agent": "to agent",
-  "Generate document and send to client": "to client",
-  "Generate document and send to client and agent": "to client and agent",
-};
+export const DOCUMENT_ACTION_TYPES: ReadonlyMap<string, string> = new Map([
+  ["Generate Document", "document only"],
+  ["Generate document and send to agent", "to agent"],
+  ["Generate document and send to client", "to client"],
+  ["Generate document and send to client and agent", "to client and agent"],
+]);
 
 const DOCUMENT_NAME = "DocumentName";
 
-// The document actions of a rule, one for each action type and document name.
+function isDocumentAction(action: RuleAction): action is RuleAction & { actionTypeName: string } {
+  return action.actionTypeName !== null && DOCUMENT_ACTION_TYPES.has(action.actionTypeName);
+}
+
+// The document actions of a rule, one for each action type and document name. An action with no name is left out.
 function documentKeys(rule: Rule): string[] {
-  const keys = rule.actions.flatMap((action) => {
-    if (action.actionTypeName === null || !(action.actionTypeName in DOCUMENT_ACTION_TYPES)) return [];
+  const keys = rule.actions.filter(isDocumentAction).flatMap((action) => {
     const name = parameterValue(action.parameters, DOCUMENT_NAME);
     return name === null ? [] : [JSON.stringify([rule.caseRecordStatus, action.actionTypeName, name])];
   });
   return [...new Set(keys)];
+}
+
+// The action type names of the document actions of a rule that have no document name, without repeats.
+function unnamedTypes(rule: Rule): string[] {
+  const types = rule.actions
+    .filter(isDocumentAction)
+    .filter((action) => parameterValue(action.parameters, DOCUMENT_NAME) === null)
+    .map((action) => action.actionTypeName);
+  return [...new Set(types)];
+}
+
+function unnamedFinding(rule: Rule, types: readonly string[]): RuleFinding {
+  const actions = joinWords(types);
+  return {
+    target: String(rule.ruleId),
+    ruleIds: [rule.ruleId],
+    message: `Rule ${rule.ruleId} has the action ${actions} with no ${DOCUMENT_NAME} value. Assist reads the document name from ${DOCUMENT_NAME}, which is an assumption, so it cannot compare this rule with other document rules.`,
+  };
 }
 
 function finding(subject: Rule, others: readonly Rule[], actionTypeName: string, documentName: string): RuleFinding {
@@ -45,19 +67,21 @@ function finding(subject: Rule, others: readonly Rule[], actionTypeName: string,
 
 export const twoDocumentRules: RuleCheck = {
   id: "two-document-rules",
-  title: "Two document rules that can both fire",
+  title: "Two document rules that can both fire at one status",
   source: "Underwriter need. Session of 2026-11-23.",
   run: ({ rules }) => {
     const groups = new Map<string, Rule[]>();
+    const findings: RuleFinding[] = [];
     for (const rule of rulesThatRun(rules)) {
       if (rule.caseRecordStatus === null) continue;
+      const unnamed = unnamedTypes(rule);
+      if (unnamed.length > 0) findings.push(unnamedFinding(rule, unnamed));
       for (const key of documentKeys(rule)) {
         const group = groups.get(key);
         if (group) group.push(rule);
         else groups.set(key, [rule]);
       }
     }
-    const findings: RuleFinding[] = [];
     for (const [key, group] of groups) {
       if (group.length < 2) continue;
       const [, actionTypeName, documentName] = JSON.parse(key) as [string, string, string];
