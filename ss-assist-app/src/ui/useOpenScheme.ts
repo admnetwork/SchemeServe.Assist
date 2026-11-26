@@ -225,11 +225,12 @@ async function runOpen(
 
 // Read every page of the data lookups. A session that ended gives "session-ended". Any other failure, also an
 // error, gives a result that is not ok, so a scheme edit never waits for ever.
-async function readLookups(api: ApiClient): Promise<LookupsRead | "session-ended"> {
+// When isCurrent is false, the read sends no further page. The open is then not current, so nothing uses the result.
+async function readLookups(api: ApiClient, isCurrent: () => boolean): Promise<LookupsRead | "session-ended"> {
   try {
-    const read = await listDataLookups(api);
+    const read = await listDataLookups(api, isCurrent);
     if (read.ok) return { ok: true, list: read.data, readAt: new Date().toISOString() };
-    if (read.kind !== "incomplete" && ended(read.kind)) return "session-ended";
+    if (read.kind !== "incomplete" && read.kind !== "stopped" && ended(read.kind)) return "session-ended";
     return { ok: false };
   } catch {
     return { ok: false };
@@ -238,12 +239,13 @@ async function readLookups(api: ApiClient): Promise<LookupsRead | "session-ended
 
 // Read every insurer of the scheme. A session that ended gives "session-ended". A list that is not whole gives
 // "incomplete". Any other failure, also an error, gives "failed", so a later wait never lasts for ever.
-async function readInsurers(api: ApiClient, schemeId: number): Promise<InsurersRead | "session-ended"> {
+// When isCurrent is false, the read sends no further page and gives "failed".
+async function readInsurers(api: ApiClient, schemeId: number, isCurrent: () => boolean): Promise<InsurersRead | "session-ended"> {
   try {
-    const read = await listSchemeInsurers(api, schemeId);
+    const read = await listSchemeInsurers(api, schemeId, isCurrent);
     if (read.ok) return { status: "loaded", list: read.data, readAt: new Date().toISOString() };
     if (read.kind === "incomplete") return { status: "incomplete" };
-    if (ended(read.kind)) return "session-ended";
+    if (read.kind !== "stopped" && ended(read.kind)) return "session-ended";
     return { status: "failed" };
   } catch {
     return { status: "failed" };
@@ -326,11 +328,12 @@ export function useOpenScheme({ session, fetch, onSessionEnded, loop }: OpenSche
         const { opened } = outcome;
         // A scheme edit applies to the Saved version only, so only its open reads the lookups, after the open shows.
         if (choice.version === "saved" && opened.questionSet) {
-          const read = readLookups(api);
+          // A later open, a new session, or an unmount stops each list read before its next page.
+          const read = readLookups(api, current);
           void read.then((result) => {
             if (result === "session-ended" && mounted.current) endedRef.current();
           });
-          const insurers = readInsurers(api, choice.schemeId);
+          const insurers = readInsurers(api, choice.schemeId, current);
           void insurers.then((result) => {
             if (result === "session-ended" && mounted.current) endedRef.current();
           });

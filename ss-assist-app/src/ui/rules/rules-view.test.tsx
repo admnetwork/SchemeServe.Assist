@@ -243,6 +243,8 @@ describe("the rules view", () => {
     expect(schemeServe.every((call) => call.init.method === "GET")).toBe(true);
     expect(api.calls.filter((call) => call.url.startsWith(`${DEV}/rules`))).toHaveLength(1);
     expect(insurerReads(api)).toHaveLength(2);
+    // The open of the Saved set reads the scheme's insurer list once, for a scheme edit.
+    expect(api.calls.filter((call) => call.url.startsWith(`${DEV}/insurers/?schemes=${SCHEME_ID}&`))).toHaveLength(1);
   });
 
   it("shows the three tabs, the loop, and the summary line", async () => {
