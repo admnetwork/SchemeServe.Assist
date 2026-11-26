@@ -14,11 +14,11 @@ Catalog of all pages in this wiki. Read this first when answering a query, then 
 
 ## Specs and plans
 
-* [Spec: Slice 0, the skeleton](specs/doing/slice-0-skeleton.md) - The Worker package, both sign-in modes, the session and environment binding, and the model adapter. Also the proposal contract, the workspace frame, an echo loop, and a deploy to dev by copy.
-* [Plan: Slice 0, the skeleton](specs/doing/slice-0-skeleton-plan.md) - Ordered tasks with acceptance criteria and checkpoints for slice 0. The package, the access check, both sign-in modes, the frame, the echo loop, and the deploy by copy.
+* [Spec: Slice 0, the skeleton](specs/done/slice-0-skeleton.md) - The Worker package, both sign-in modes, the session and environment binding, and the model adapter. Also the proposal contract, the workspace frame, an echo loop, and a deploy to dev by copy.
+* [Plan: Slice 0, the skeleton](specs/done/slice-0-skeleton-plan.md) - Ordered tasks with acceptance criteria and checkpoints for slice 0. The package, the access check, both sign-in modes, the frame, the echo loop, and the deploy by copy.
 * [Spec: Model Analysis](specs/doing/model-analysis.md) - Which model does which task in Assist, and how Clef decision calls fit beside GLM 5.3 generative calls. Also the evaluation sets for each task, and the platform limits that shape slicing. Draft for Nic's review.
-* [Spec: Slice 1, the domain library](specs/doing/slice-1-domain-library.md) - Question-set types from Core's contract, a parser for the Core response, the name index, and the first checks. In the UI, open a scheme, choose the saved or the published question set, and see its pages, questions, and check results. No writes.
-* [Plan: Slice 1, the domain library](specs/doing/slice-1-domain-library-plan.md) - Ordered tasks with acceptance criteria and checkpoints for slice 1. Question-set types and parser, find and open a scheme, the question-set tree, the check runner, the fail and warn checks, E1, and the docs.
+* [Spec: Slice 1, the domain library](specs/done/slice-1-domain-library.md) - Question-set types from Core's contract, a parser for the Core response, the name index, and the first checks. In the UI, open a scheme, choose the saved or the published question set, and see its pages, questions, and check results. No writes.
+* [Plan: Slice 1, the domain library](specs/done/slice-1-domain-library-plan.md) - Ordered tasks with acceptance criteria and checkpoints for slice 1. Question-set types and parser, find and open a scheme, the question-set tree, the check runner, the fail and warn checks, E1, and the docs.
 * [Spec stub: Scheme context and checks design](specs/idea/scheme-context-design.md) - A stub to revisit the design of the open-scheme view, part 1 Context and part 2 Checks, after slice 1. It lists what the build added or changed beside design A02 and B02, and the questions for a design pass.
 
 ## Architecture & Structure

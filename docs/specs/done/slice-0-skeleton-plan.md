@@ -8,7 +8,7 @@ timestamp: 2026-11-25T00:00:00Z
 
 # Plan: Slice 0, the skeleton
 
-Status: approved by Nic, 2026-11-25.
+Status: approved by Nic, 2026-11-25. Complete, 2026-11-25. Moved to `done/`.
 Spec: [Slice 0, the skeleton](slice-0-skeleton.md). The plan of record is this file. `/build` reads it directly.
 
 All commands run in `ss-assist-app/`. Each task ends with `pnpm test` and `pnpm build` passing.
@@ -284,7 +284,7 @@ T1 ── T11 deploy by copy        T10 ── T12 docs
 |---|---|---|
 | `api-framework` derives the public key from the private signing key. Assist would then hold a key that can sign tokens. | High at deploy | The verifier takes only a public key. Nic chooses the binding at deploy. If it is the private key, the loader derives the public key and keeps no reference to the private key. |
 | `ss_access` may be `HttpOnly` on some host. Then cookie mode cannot read it. | High | The launcher reads it in script today. Task 5 can only be tested on a deployed host. If it fails, the browser asks the Worker for the token, which needs a decision. |
-| Workers AI allows 20 requests per minute for each paid model on the account. All Workers on the account share it. | Low in slice 0 | The echo loop makes one call per message. A 429 shows as a blocking issue in part 2. [Model Analysis](model-analysis.md) measures the effect on later slices. |
+| Workers AI allows 20 requests per minute for each paid model on the account. All Workers on the account share it. | Low in slice 0 | The echo loop makes one call per message. A 429 shows as a blocking issue in part 2. [Model Analysis](../doing/model-analysis.md) measures the effect on later slices. |
 | npm resolves other transitive versions than pnpm. | Medium | Exact versions for direct dependencies. Task 11 runs the tests under npm in the copy. |
 | `/auth/token` skips 2FA. | Medium | Own login runs on local dev only. The gate in the spec blocks other use before `/auth/login`. |
 
