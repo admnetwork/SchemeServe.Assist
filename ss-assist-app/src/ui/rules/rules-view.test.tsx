@@ -61,11 +61,12 @@ function rule(ruleId: number, fields: Record<string, unknown> = {}): Record<stri
 // - Quotation, scope groups 2, 3 and 4: one rule each. 401 is off.
 // - Pending: one rule. One rule with a null status. One rule that does not parse.
 // Words: 101 has a Set Answer action with no parameters, so it has no words. 105 has two conditions.
-// 106 has a Formula condition, which has no words until the formula subset is built.
+// 106 has a Formula condition that the parser refuses, so it has no words.
 // 107 has a Get Answer condition with words and a Formula condition with no words.
+// 108 has a Formula condition that the parser reads, so it has words.
 function fixture(): unknown[] {
   return [
-    rule(108, { priority: 60 }),
+    rule(108, { priority: 60, conditions: [formula(1081, READABLE_FORMULA)] }),
     rule(101, { priority: 10, actions: [{ actionId: 1, actionTypeId: 912, actionTypeName: "Set Answer", parameters: [] }] }),
     rule(104, { priority: 20 }),
     rule(103, { priority: 20, enabled: false }),
@@ -98,9 +99,11 @@ function rowCount(conditionId: number) {
   };
 }
 
-const FORMULA = "[Record.Type]='First Premium' OR [ShopType_Value]='Bakery'";
+// A method that is not in the formula subset, so the parser refuses the formula.
+const FORMULA = "[ShopType_DateValue].ToString(\"yyyy\")='2026'";
+const READABLE_FORMULA = "[Record.Type]='First Premium' OR [ShopType_Value]='Bakery'";
 
-function formula(conditionId: number) {
+function formula(conditionId: number, text = FORMULA) {
   return {
     conditionId,
     conditionTypeId: 952,
@@ -108,7 +111,7 @@ function formula(conditionId: number) {
     operator: "Equal_To",
     testValue: "true",
     parameters: [
-      { parameterValueId: conditionId * 10, name: "FormulaOne", value: FORMULA },
+      { parameterValueId: conditionId * 10, name: "FormulaOne", value: text },
       { parameterValueId: conditionId * 10 + 1, name: "QuestionName", value: "" },
     ],
   };
@@ -254,20 +257,20 @@ describe("the rules view", () => {
     expect(screen.getByText(/^I read 14 rules of Synthetic cargo\. The rules view is open, grouped by status in run order\./)).toBeTruthy();
   });
 
-  it("shows the checks on the Warnings tab, and Not built yet on the Test on a case tab", async () => {
+  it("shows the checks on the Warnings tab, and the case record id on the Test on a case tab", async () => {
     await start();
     await openScheme();
     await openRules();
     fireEvent.click(proposalPanel().getByRole("tab", { name: "Warnings, 1" }));
     expect(proposalPanel().getByRole("tab", { name: "Warnings, 1" }).getAttribute("aria-selected")).toBe("true");
-    expect(proposalPanel().queryByText("Not built yet")).toBeNull();
+    expect(proposalPanel().queryByLabelText("Case record id")).toBeNull();
     expect(proposalPanel().getByText(/^1 warning\./)).toBeTruthy();
     // The view read the insurer names, so the finding names the insurer.
     expect(proposalPanel().getByText(`${INSURER_NAMES[RE]} has 0 switched-on rules. The other named insurers on the scheme have a median of 1 switched-on rule. 0 is below a quarter of that median.`)).toBeTruthy();
     fireEvent.click(proposalPanel().getByRole("tab", { name: "Test on a case" }));
-    expect(proposalPanel().getByText("Not built yet")).toBeTruthy();
+    expect(proposalPanel().getByLabelText("Case record id")).toBeTruthy();
     fireEvent.click(proposalPanel().getByRole("tab", { name: "Rules" }));
-    expect(proposalPanel().queryByText("Not built yet")).toBeNull();
+    expect(proposalPanel().queryByLabelText("Case record id")).toBeNull();
   });
 
   it("groups by status, then the four scope groups, in run order, with 5 rows and a count of the rest", async () => {
@@ -596,6 +599,24 @@ describe("the words and the rule open in place", () => {
 
     fireEvent.click(row(102).getByRole("button", { name: "Close rule 102" }));
     expect(proposalPanel().queryByRole("region", { name: "Rule 102 in words" })).toBeNull();
+  });
+
+  it("shows the words of a formula that the parser reads", async () => {
+    await start();
+    await openScheme();
+    await openRules();
+    fireEvent.click(status("Quotation").getByRole("button", { name: "2 more rules in this group" }));
+    expect(row(108).getByText("Refers when the record type is First Premium or the answer to “Shop type” is Bakery")).toBeTruthy();
+    const c1 = within(openRule(108).getByRole("listitem", { name: "Condition C1" }));
+    expect(c1.getByText("The record type is First Premium or the answer to “Shop type” is Bakery")).toBeTruthy();
+    expect(c1.getByLabelText("Raw form").textContent).toBe(`Formula   ${READABLE_FORMULA}   Equal_To   true`);
+  });
+
+  it("counts the formulas that the parser reads", async () => {
+    await start();
+    await openScheme();
+    await openRules();
+    expect(proposalPanel().getByText("Formula wording: 1 of 3 formulas read")).toBeTruthy();
   });
 
   it("says Fires when all conditions are true for a rule with two conditions", async () => {

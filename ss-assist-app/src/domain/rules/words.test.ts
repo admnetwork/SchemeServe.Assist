@@ -121,8 +121,12 @@ describe("conditionWords", () => {
     expect(text(conditionWords(condition("Always Run", { QuestionName: "", ColumnName: "", FormulaOne: "" }), NAMES))).toBe("Always true");
   });
 
-  it("gives no words for a Formula condition until the formula subset is built", () => {
-    expect(conditionWords(condition("Formula", { FormulaOne: "[SynthFlatRoof] = 'Yes'" }, "Equal_To", "True"), NAMES)).toBeNull();
+  it("gives words for a Formula condition that parses, and no words for one that the parser refuses", () => {
+    // formula-words.test.ts holds the words of each formula form.
+    expect(wordsText(conditionWords(condition("Formula", { FormulaOne: "[SynthFlatRoof] = 'Yes'" }, "Equal_To", "True"), NAMES) ?? [])).toBe(
+      "The answer to “Flat roof?” is Yes",
+    );
+    expect(conditionWords(condition("Formula", { FormulaOne: "[SynthFlatRoof_Fee] > 1" }, "Equal_To", "True"), NAMES)).toBeNull();
   });
 
   it("gives no words for a type that is not supported, or a type with no name", () => {
@@ -279,7 +283,7 @@ describe("ruleSummary", () => {
   });
 
   it("is null when one condition or one action has no words", () => {
-    expect(ruleSummary(rule([flatRoof(), condition("Formula", { FormulaOne: "[X] = 1" })], [refer()]), NAMES)).toBeNull();
+    expect(ruleSummary(rule([flatRoof(), condition("Formula", { FormulaOne: "[X_Fee] = 1" })], [refer()]), NAMES)).toBeNull();
     expect(ruleSummary(rule([flatRoof()], [refer(), action("Set Rate", {})]), NAMES)).toBeNull();
   });
 

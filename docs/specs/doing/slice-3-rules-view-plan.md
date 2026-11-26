@@ -199,9 +199,9 @@ T4, T6, and T9 can run in parallel after T3. T10 depends only on Task 4 for word
 **Description:** Add `src/domain/formula/lexer.ts` and `parse.ts` for the subset in the spec, including the four forms that Nic added on 2026-11-26. The form counts are in "Facts found while planning" and in the spec. `parseFormula` returns a tree or a refusal with the position. Words for a parsed `Formula` condition come from the tree. The rules view shows the count: "Formula wording: N of M formulas read".
 
 **Acceptance criteria:**
-- [ ] Each form in the subset has a test, and each refusal has a test. No refused formula gives a partial tree.
-- [ ] The count on scheme 71616 is at least 95%, and the planning measure was 99.9%. Spec success criterion 5. If it is lower, stop and review the subset with Nic.
-- [ ] Fixtures are synthetic formulas with the same forms. No formula text from `inputs/` is in a test or a commit.
+- [x] Each form in the subset has a test, and each refusal has a test. No refused formula gives a partial tree.
+- [x] The count on scheme 71616 is at least 95%, and the planning measure was 99.9%. Spec success criterion 5. If it is lower, stop and review the subset with Nic.
+- [x] Fixtures are synthetic formulas with the same forms. No formula text from `inputs/` is in a test or a commit.
 
 **Verification:** `pnpm test`, `pnpm build`. Manual: Nic reads the count on dev.
 **Dependencies:** Task 4.
@@ -227,9 +227,9 @@ T4, T6, and T9 can run in parallel after T3. T10 depends only on Task 4 for word
 **Description:** Add `getCaseRecord`, `getAnswers`, `getMatrix`, and `getCaseEndorsements` in `src/client/cases.ts`. `getCaseEndorsements` reads every page. Add `src/domain/rule-test/facts.ts` with `caseFacts`. On the Test tab, the person enters a case record id. Assist reads the three routes, and the case shows in the subject bar and in Context, as in `R06`. A case on another scheme refuses the test, names the scheme, and offers one control that opens that scheme. The test inputs show the record type from the case, the status to test, with the case status as default, and the insurer from `/matrix` when exactly one exists, or a choice of the scheme's insurers.
 
 **Acceptance criteria:**
-- [ ] A fake `fetch` test proves the four calls, and that an id that is not a whole number sends no call.
-- [ ] A case on another scheme shows the refusal and the control. A test proves that no test runs.
-- [ ] The case, its answers, and its matrix are not in browser storage. Spec success criterion 8.
+- [x] A fake `fetch` test proves the four calls, and that an id that is not a whole number sends no call.
+- [x] A case on another scheme shows the refusal and the control. A test proves that no test runs.
+- [x] The case, its answers, and its matrix are not in browser storage. Spec success criterion 8.
 
 **Verification:** `pnpm test`, `pnpm build`. Manual: Nic opens a dev case on scheme 71616 and checks that its type and status labels match the rule labels. Nic saves the four responses in `inputs/`, as spec open question 2 asks.
 **Dependencies:** Task 3.
@@ -304,9 +304,9 @@ T4, T6, and T9 can run in parallel after T3. T10 depends only on Task 4 for word
 **Description:** Add `src/domain/rules/compare.ts` with `ruleKey` and `compareRuleSets`, `insurer-change.ts`, and `view-request.ts` with the `ViewRequest` union, `parseViewRequest`, and `checkViewRequest`. All of it is code, with no model.
 
 **Acceptance criteria:**
-- [ ] Two equal rules under two insurers match. One different parameter value, operator, or status is no match. Empty parameters do not change the key.
-- [ ] Each `ViewRequest` kind parses. An extra field, a missing field, and an id that is not in the context are refused.
-- [ ] `run-off` and `add` lists each give a reason for each line.
+- [x] Two equal rules under two insurers match. One different parameter value, operator, or status is no match. Empty parameters do not change the key.
+- [x] Each `ViewRequest` kind parses. An extra field, a missing field, and an id that is not in the context are refused.
+- [x] `run-off` and `add` lists each give a reason for each line.
 
 **Verification:** `pnpm test`, `pnpm build`.
 **Dependencies:** Task 1.
@@ -318,9 +318,9 @@ T4, T6, and T9 can run in parallel after T3. T10 depends only on Task 4 for word
 **Description:** Turn `eval/e5/seed-requests.md` and the requests from James and Ben into `eval/e5/cases.json`, with a synthetic fixture context. Remove every client name and detail first. Add `eval/e5/score.ts`: kind first, then each field. A refuse case is correct only as `not-understood`.
 
 **Acceptance criteria:**
-- [ ] Every expected `ViewRequest` in `cases.json` passes `checkViewRequest` on the fixture context.
-- [ ] The scorer gives 100% on the expected answers, and a test scores one wrong kind and one wrong field.
-- [ ] No case holds a client name, a person, or a real case id.
+- [x] Every expected `ViewRequest` in `cases.json` passes `checkViewRequest` on the fixture context.
+- [x] The scorer gives 100% on the expected answers, and a test scores one wrong kind and one wrong field.
+- [x] No case holds a client name, a person, or a real case id.
 
 **Verification:** `pnpm test`, `pnpm build`.
 **Dependencies:** Task 17, and the requests from James and Ben.

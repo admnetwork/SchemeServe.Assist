@@ -123,6 +123,7 @@ Phase 3. GLM 5.3 maps a typed request to one `ViewRequest`. Code validates it, t
 - The match of two rules is code: same status, same record type, the same conditions by type, operator, test value, and parameters, and the same actions. Insurer and rule id are left out of the match.
 - A new evaluation set, E5, measures this task before the UI calls the model. See [Model Analysis](model-analysis.md).
 - The reply in the conversation comes from a fixed template for each kind, filled by code. Example: "I searched the rules for `MP_BuildingSI`. 9 rules match."
+- `not-understood` is the one exception to the fixed-template rule. The reply shows the model's reason inside a fixed template that marks the reason as the model's text. `parseViewRequest` refuses a reason of more than 300 characters.
 
 ## Facts from Core
 
@@ -237,7 +238,7 @@ Lookup names stay out of check 4 until the parameter that names a lookup is know
 
 The formula language is in the legacy library. Assist supports a subset from the grounding corpus and from the formulas of scheme 71616 on dev. The parser either reads a whole formula or refuses it. It never reads part of a formula.
 
-The 71616 response, saved on 2026-11-26, has 797 formulas. The corpus subset alone reads 616 (77.3%). Nic added the last four forms in the table on 2026-11-26. With them, the subset reads 796 (99.9%). Counts of forms only: no formula text is copied here.
+The 71616 response, saved on 2026-11-26, has 797 formulas. The corpus subset alone reads 616 (77.3%). Nic added the last four forms in the table on 2026-11-26. With them, the subset reads 794 (99.6%). Counts of forms only: no formula text is copied here.
 
 | Form | Example | Reading |
 |---|---|---|
@@ -255,9 +256,11 @@ The 71616 response, saved on 2026-11-26, has 797 formulas. The corpus subset alo
 | Functions | `IF(c, a, b)`, `MIN`, `MAX`, `FLOOR` | As named |
 
 A reference with a suffix that is not in the table, a `Policy.*` field other than `InceptionDate`, a function or method not in the table, and any text that does not parse, give "not evaluated". `.Days`, with 1 use, is not in the subset.
+A known suffix in another case, such as `_result`, is refused, with 1 formula on 71616. No source says whether the platform ignores the case of a suffix. This question is open for Nic.
+Only `Record.Type`, `Record.Status`, and `Record.InceptionDate` are in the subset. The parser refuses each other `Record.*` field, with 1 formula on 71616. Whether to add other `Record.*` fields is open for Nic.
 `<>`, `OR`, `<`, `>`, and `>=` occur in the 71616 formulas. `<=` does not occur, and the parser accepts it because the corpus operators include it.
 The formula test value is `True` or `true` on 790 of 797 conditions. This supports the reading that the formula result is compared with `testValue`.
-The rules view counts the formulas that parse: "Formula wording: 796 of 797 formulas read". This count is the measure of the subset.
+The rules view counts the formulas that parse: "Formula wording: 794 of 797 formulas read". This count is the measure of the subset.
 
 ## Tech stack
 
@@ -365,6 +368,10 @@ The import rule stays: `domain` imports nothing from the other parts.
 - Rows render in groups. A group shows its first rows and "N more rules in this group". A search or a filter shows every match.
 - A search or a filter shows every match, with no "N more" control. This is different from artboard `R02`, which shows "3 more matching rules at this status". A person who searches must see every rule that matches, so no match is hidden behind a control.
 - The Debug view adds the raw rule JSON fields, the API paths, the readings table, and the formula count.
+- The case in the rule test is different from artboard `R06` in three ways:
+  - The subject bar chip and the Context row say "Case N", with the case record id. They do not show a client name, because the case record holds only a client id.
+  - The Context row of the case shows counts and field names only. It does not list answer values, because a `Source` record never holds a value.
+  - The Load stage of the loop strip counts the sources of the rules view. It does not count the case.
 
 ## The loop
 

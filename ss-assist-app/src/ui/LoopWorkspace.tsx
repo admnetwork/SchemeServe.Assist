@@ -8,8 +8,10 @@ import { Conversation } from "./Conversation";
 import { greetingText, NothingRead } from "./EmptyPanels";
 import { LoopFailure, LoopProgress, ProposalView, type SessionItem } from "./Proposal";
 import { QuestionSetTree } from "./QuestionSetTree";
+import { RuleTest } from "./rules/RuleTest";
 import { RulesColumn } from "./rules/RulesColumn";
 import { useRules } from "./rules/useRules";
+import { useRuleTest } from "./rules/useRuleTest";
 import { EmptyProposal } from "./StartingPoints";
 import { SubjectBar } from "./SubjectBar";
 import { SAVE_TEXT } from "./save-step";
@@ -57,6 +59,8 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onProposalCount,
   const confirmer = useConfirm();
   // The proposals whose Load again the person used. Part 4 then hides it.
   const [loadedAgain, setLoadedAgain] = useState<ReadonlySet<string>>(() => new Set());
+  // The case of the rule test belongs to the open of the scheme whose rules the view shows.
+  const ruleTest = useRuleTest({ session, fetch, onSessionEnded, scheme: rules.data?.scheme });
   const { environment, readOnly } = session.identity;
   // The find panel of the subject bar. The "Update rules" starting point opens it with the purpose "rules":
   // the pick then opens the scheme as usual and shows its rules view. "Open or find" opens it with the purpose "open".
@@ -75,6 +79,11 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onProposalCount,
     findPurpose.current = "open";
     const opened = await scheme.open(choice);
     if (purpose === "rules" && opened) await rules.open(opened);
+  }
+  // The control of a refused case: open the case's scheme by the open path of the subject bar, then read its rules.
+  async function openSchemeRules(schemeId: number, name: string | null) {
+    const opened = await scheme.open({ schemeId, name: name ?? "", version: scheme.subject?.version ?? "published" });
+    if (opened) await rules.open(opened);
   }
   const { view } = loop;
 
@@ -123,6 +132,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onProposalCount,
   else if (subject && scheme.status !== "opening") composerNote = TEXT.setUnreadable;
   const composerBusy = loop.busy || edit.busy || (subject !== undefined && scheme.status === "opening");
 
+  const loadedCase = ruleTest.view.kind === "loaded" ? ruleTest.view : undefined;
   let context = <NothingRead />;
   let proposal = <EmptyProposal onRules={findForRules} />;
   // Only the rules view gives a rail. Below 1000 its Context then collapses to the rail first.
@@ -134,9 +144,21 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onProposalCount,
     proposal = <LoopFailure stage={view.stage} issue={view.issue} readOnly={readOnly} />;
   } else if (view.kind === "rules" && rules.data) {
     // The rules view takes the proposal column when no proposal is selected. Context lists its sources only.
-    context = <ContextPart context={{ sources: rules.data.sources, notRead: rules.data.notRead }} />;
-    proposal = <RulesColumn data={rules.data} />;
-    contextRail = { sources: rules.data.sources.length, notRead: rules.data.notRead.length };
+    // A case that the rule test read comes first, as in artboard R06.
+    const sources = loadedCase ? [loadedCase.source, ...rules.data.sources] : rules.data.sources;
+    const notRead = loadedCase ? [...loadedCase.notRead, ...rules.data.notRead] : rules.data.notRead;
+    context = <ContextPart context={{ sources, notRead }} />;
+    const test = (
+      <RuleTest
+        data={rules.data}
+        view={ruleTest.view}
+        onRead={(text) => void ruleTest.readCase(text)}
+        onChoose={ruleTest.choose}
+        onOpenScheme={(schemeId, name) => void openSchemeRules(schemeId, name)}
+      />
+    );
+    proposal = <RulesColumn data={rules.data} test={test} />;
+    contextRail = { sources: sources.length, notRead: notRead.length };
   } else if (shown) {
     // The key gives each proposal its own open state, so a page open on one proposal is not open on the next.
     context = (
@@ -200,6 +222,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onProposalCount,
         fetch={fetch}
         subject={scheme.subject}
         subjectFailed={scheme.status === "failed"}
+        caseRecordId={view.kind === "rules" ? loadedCase?.read.record.caseRecordId : undefined}
         onOpen={(choice) => void openChoice(choice)}
         onVersion={scheme.changeVersion}
         onSessionEnded={onSessionEnded}

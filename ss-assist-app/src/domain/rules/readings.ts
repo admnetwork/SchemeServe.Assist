@@ -152,6 +152,83 @@ export const DOCUMENT_NAME_PARAMETER: Reading = {
     "Query D1 on dev, scheme 71616, shows DocumentName on Generate Document only. The scheme uses no Generate document and send to agent, to client, or to client and agent action. Query B gives the four type names. docs/core-contract-questions.md, queries B and D1.",
 };
 
+// Source: the slice 3 spec. See compare.ts ruleKey.
+export const RULE_MATCH: Reading = {
+  id: "rule-match",
+  topic: "Equal rules",
+  reading:
+    "Two rules are equal when they have the same status, the same record type, the same conditions by type, operator, test value, and parameters, and the same actions by type and parameters. Insurer and the ids are not part of the match. The order of conditions, actions, and parameters is not part of the match, and an empty parameter is left out. The switch and the priority are not part of the match.",
+  basis: "source",
+  source:
+    'docs/specs/doing/slice-3-rules-view.md, "Requests in words" and the compare.ts entry in "Module structure". Core stores no order of conditions or actions (RA/Models/RuleCondition.cs:32-43). A type stores empty rows for the parameters that it does not use (query D1).',
+};
+
+// Assumption. See compare.ts compareInsurers and insurer-change.ts.
+export const COMPARE_READS_ON_RULES: Reading = {
+  id: "compare-reads-on-rules",
+  topic: "Switched-off rules in a comparison",
+  reading:
+    "A comparison of two insurers and an insurer change read switched-on rules only. A switched-off rule is not listed, and it does not count as a match for another rule. Rules under any insurer belong to neither side.",
+  basis: "assumption",
+  source:
+    "The spec does not say it. It follows the reading RULE_CHECKS_READ_ON_RULES: a switched-off rule does not run. An insurer id names one insurer, so a rule under any insurer (insurerId 0) is under no named insurer (reading ANY_INSURER).",
+};
+
+// Assumption. See insurer-change.ts.
+export const INSURER_RUN_OFF: Reading = {
+  id: "insurer-run-off",
+  topic: "Run-off of an insurer",
+  reading:
+    "A run-off of an insurer touches each switched-on rule under that insurer. Assist lists each such rule by status. Assist does not say what the change to each rule is.",
+  basis: "assumption",
+  source:
+    'docs/specs/doing/slice-3-rules-view.md, user story 17 and the insurer-change.ts entry in "Module structure". No source says which rules a run-off changes, or how.',
+};
+
+// Assumption. See insurer-change.ts.
+export const INSURER_ADD: Reading = {
+  id: "insurer-add",
+  topic: "Add an insurer",
+  reading:
+    "A new insurer needs each switched-on rule of the old insurer that has no equal switched-on rule under the new insurer or under any insurer (reading RULE_MATCH). A rule under any insurer (insurerId 0) already applies to the new insurer (reading ANY_INSURER). Assist lists each such rule by status.",
+  basis: "assumption",
+  source:
+    'docs/specs/doing/slice-3-rules-view.md, user story 17 and the insurer-change.ts entry in "Module structure". No source says that a new insurer needs every rule of the old insurer.',
+};
+
+// Assumption. See the Formula template in rules/words.ts.
+export const FORMULA_RESULT: Reading = {
+  id: "formula-result",
+  topic: "Formula condition",
+  reading:
+    "The formula in FormulaOne gives a value. The condition compares that value with the test value through the operator.",
+  basis: "assumption",
+  source:
+    'Query D1 on dev, scheme 71616, shows FormulaOne as the only parameter of a Formula condition. The test value is True or true on 790 of 797 formula conditions of the scheme. docs/specs/doing/slice-3-rules-view.md, "The formula subset".',
+};
+
+// Assumption. See formula/parse.ts readReference and rules/formula-words.ts.
+export const BARE_QUESTION_REFERENCE: Reading = {
+  id: "bare-question-reference",
+  topic: "Bare question reference",
+  reading:
+    "A formula reference with no suffix of the subset, such as [SynthTrade], gives the answer to that question. A bare name that is not a question of the Published set gives no words.",
+  basis: "assumption",
+  source:
+    'The grounding corpus says that a bare name usually fails or reads the wrong value. The spec counts 29 bare references on scheme 71616 on dev. The parser reads 28 in the 794 formulas that it reads, after it refuses a known suffix in another case. docs/specs/doing/slice-3-rules-view.md, "The formula subset".',
+};
+
+// Assumption: no source says which matrix questions apply to which insurer. See forInsurer in src/domain/rule-test/facts.ts.
+export const MATRIX_OTHER_INSURER: Reading = {
+  id: "matrix-other-insurer",
+  topic: "Matrix values and the test insurer",
+  reading:
+    "The rule test leaves out a matrix question under a named insurer other than the test insurer. A question under insurer 0 applies to every insurer. With no test insurer, every question applies.",
+  basis: "assumption",
+  source:
+    "CA/Models/MatrixQuestions.cs:95-96 gives each matrix question an insurerId, and leaves it out when it is 0. No Core file or saved response says how the platform picks a value for one insurer.",
+};
+
 export const READINGS: readonly Reading[] = [
   NO_DELETED_MARKER,
   SCOPE_GROUPS,
@@ -166,4 +243,11 @@ export const READINGS: readonly Reading[] = [
   RULE_CHECKS_READ_ON_RULES,
   OVERLAPPING_SCOPES,
   DOCUMENT_NAME_PARAMETER,
+  RULE_MATCH,
+  COMPARE_READS_ON_RULES,
+  INSURER_RUN_OFF,
+  INSURER_ADD,
+  FORMULA_RESULT,
+  BARE_QUESTION_REFERENCE,
+  MATRIX_OTHER_INSURER,
 ];

@@ -167,6 +167,16 @@ Needed by slices 3, 5, and 8. Found on 2026-11-25. Questions 41 to 44 are for th
 42. What are the parameters of each condition type and action type? The grounding corpus has tables of the type ids (`inputs/02-SchemeServe-Build-Configuration-Standards-v23.md`, "Rule Condition Type IDs" and "Rule Action Type IDs"). Query B confirms them.
 43. In which order do rules run? The grounding corpus gives the order of the four scopes. The experiment recorded priority, then rule id, within a status, and that rating runs before the rules. Core sorts the list by priority only.
 44. Which facts can a rule read that a case record does not hold? Known so far: the kind of user, agent and client groups, claims figures, and sanctions data.
+45. Is `totalItemCount` of `GET /cases/caserecords/{id}/endorsements` the count of all endorsements on the case?
+    - **Answer: no. Implemented.** The query sets the count from `@@ROWCOUNT` after the paged select (`SchemeServe.CasesApi/DAL/CaseRecordsDb.cs:106-113`). So the count is the number of rows on that page. A full page of 100 gives 100, also when more endorsements exist.
+    - Assist reads the next page until a page has fewer than 100 rows. It does not compare the count with a total. See `getCaseEndorsements` in `ss-assist-app/src/client/cases.ts`.
+    - The query does not filter deleted rows (`CaseRecordsDb.cs:106`). An item with a `deletedDate` is deleted.
+46. How are the rows of a table or multi-page question numbered, and how does a rule count them?
+    - **Answer: implemented.** Rows start at 0 (`SchemeServe.QuoteApi/BLL/MultiRowIterator.cs:112`). A cell answer has the name `<Parent>_<Child>_Row#<n>`.
+    - Core stores the count of rows that are not deleted in the answer `<Parent>_RowCount`, and the count of deleted rows in `<Parent>_DeletedRowCount` (`QuoteApi/BLL/CaseRecordCreationService.cs:1236-1239`, `:1436-1445`, `:1500-1518`).
+    - A row is deleted when its answer `<Parent>_DeletedTableRow_Row#<n>` is true (`CaseRecordCreationService.cs:1312-1321`, `:1460-1466`).
+    - The platform reads `<Parent>_RowCount`, adds `<Parent>_DeletedRowCount`, and walks rows 0 to that total less 1. It skips the deleted rows (`MultiRowIterator.cs:83-87`, `:100-115`).
+    - In `/matrix`, Core keys a multi-row question by the text of the cell name before the first "_", and the cell by the text after it (`SchemeServe.CasesApi/Models/Matrix.cs:79`, `:115`). So Assist cannot match a parent name or a child name that holds "_" in the matrix.
 
 ## Queries for Nic to run
 

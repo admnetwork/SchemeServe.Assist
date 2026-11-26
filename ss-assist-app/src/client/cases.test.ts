@@ -1,0 +1,314 @@
+import { describe, expect, it } from "vitest";
+import { fakeFetch, json, type FetchHandler } from "../../test/fake-fetch";
+import { createApiClient, type ApiClient } from "./api";
+import {
+  CASE_ENDORSEMENTS_PAGE_SIZE,
+  caseRecordPath,
+  getAnswers,
+  getCaseEndorsements,
+  getCaseRecord,
+  getMatrix,
+  parseCaseRecordId,
+} from "./cases";
+import { openSession, StaleSessionError, type Session } from "./session";
+import { bindToken } from "./token-access";
+
+const DEV = "https://api.dev.schemeserve.com";
+const CASE_ID = 790001;
+
+function devSession(): Session {
+  const state = openSession({ mode: "cookie", environment: "dev", accountId: 7, userId: 42 });
+  const identity = state.identity;
+  const session: Session = {
+    identity,
+    current: () => identity,
+    assertCurrent: (seen) => {
+      if (seen !== identity) throw new StaleSessionError();
+    },
+    signOut: () => {},
+  };
+  bindToken(session, () => "t-1");
+  return session;
+}
+
+// The client, and a guard that fails the test if any method other than get is used.
+function client(handler: FetchHandler) {
+  const fake = fakeFetch(handler);
+  const real = createApiClient(devSession(), { fetch: fake.fetch });
+  const refuse = () => {
+    throw new Error("only GET is allowed");
+  };
+  const api: ApiClient = { get: real.get, post: refuse, put: refuse, patch: refuse, delete: refuse };
+  return { api, fake };
+}
+
+// A synthetic case record in the camelCase shape of CaseRecord (CasesApi/Models/CaseRecord.cs:14-32, :69-117).
+function record(fields: Record<string, unknown> = {}) {
+  return {
+    lcid: 2057,
+    status: "On Cover",
+    type: "First Premium",
+    inceptionDate: "2026-01-01T00:00:00",
+    expiryDate: "2026-12-31T00:00:00",
+    questionSetId: 9,
+    caseId: 3,
+    caseRecordRiskGroups: [{ riskGroupId: 1721, paymentFlow: 0 }],
+    tags: [],
+    caseRecordId: CASE_ID,
+    clientId: 5,
+    schemeId: 55,
+    agentId: 6,
+    masterAccountId: 7,
+    schemeSiteId: 1,
+    referred: false,
+    totalPremiumNet: 100,
+    ...fields,
+  };
+}
+
+// A synthetic matrix in the shape of Matrix (CasesApi/Models/Matrix.cs:151-158).
+function matrix() {
+  return {
+    caseRecordId: CASE_ID,
+    riskGroups: [
+      {
+        riskGroupId: 1721,
+        insurerId: 41,
+        riskGroupName: "Main",
+        isAddOn: false,
+        paymentFlow: 0,
+        questions: [{ questionId: 1, rate: 0.5, result: 50, value: 10000, name: "BuildingSI", type: "Currency", displayName: "Buildings" }],
+        modifiers: [],
+        commissions: [],
+      },
+    ],
+    commissions: [],
+  };
+}
+
+function endorsement(id: number) {
+  return { caseRecordId: CASE_ID, title: `Synthetic ${id}`, body: "<p>Synthetic</p>", identifier: `SYN${id}A`, endorsementType: 1, endorsementLibId: id, endorsementId: id, createdById: 42, createdDate: "2026-01-01T00:00:00" };
+}
+
+function range<T>(from: number, count: number, make: (id: number) => T): T[] {
+  return Array.from({ length: count }, (_value, index) => make(from + index));
+}
+
+function page(skip: number, items: unknown[], totalItemCount: number) {
+  return { skip, size: CASE_ENDORSEMENTS_PAGE_SIZE, sortBy: "EndorsementsForCaseRecordsId", sortDirection: "ASC", totalItemCount, items };
+}
+
+function query(url: string, name: string): string | null {
+  return new URL(url).searchParams.get(name);
+}
+
+describe("parseCaseRecordId", () => {
+  it("reads a whole number from 1, with spaces around it", () => {
+    expect(parseCaseRecordId("790001")).toBe(790001);
+    expect(parseCaseRecordId("  42 ")).toBe(42);
+  });
+
+  it("refuses text that is not a whole number from 1 to the largest id", () => {
+    for (const text of ["", "abc", "1.5", "-3", "0", "07", "1e3", "12 34", "0x10", "2147483648"]) {
+      expect(parseCaseRecordId(text)).toBeNull();
+    }
+  });
+});
+
+describe("the case reads", () => {
+  it("sends four GET calls to the four case routes", async () => {
+    const { api, fake } = client((url) => {
+      const path = new URL(url).pathname;
+      if (path === `/cases/caserecords/${CASE_ID}`) return json(200, record());
+      if (path.endsWith("/answers")) return json(200, [{ questionId: 1, questionName: "ShopType", value: "Synthetic", questionType: "DropDown" }]);
+      if (path.endsWith("/matrix")) return json(200, matrix());
+      if (path.endsWith("/endorsements")) return json(200, page(0, [endorsement(1)], 1));
+      return json(404, {});
+    });
+    const results = [
+      await getCaseRecord(api, CASE_ID),
+      await getAnswers(api, CASE_ID),
+      await getMatrix(api, CASE_ID),
+      await getCaseEndorsements(api, CASE_ID),
+    ];
+    expect(results.every((result) => result.ok)).toBe(true);
+    expect(fake.calls.map((call) => new URL(call.url).pathname)).toEqual([
+      `/cases/caserecords/${CASE_ID}`,
+      `/cases/caserecords/${CASE_ID}/answers`,
+      `/cases/caserecords/${CASE_ID}/matrix`,
+      `/cases/caserecords/${CASE_ID}/endorsements`,
+    ]);
+    expect(fake.calls.every((call) => call.init.method === "GET" && call.url.startsWith(`${DEV}/`))).toBe(true);
+    expect(caseRecordPath(CASE_ID)).toBe(`/cases/caserecords/${CASE_ID}`);
+  });
+
+  it("sends no call for an id that is not a whole number from 1", async () => {
+    const { api, fake } = client(() => json(200, record()));
+    for (const id of [0, -1, 1.5, Number.NaN, 2_147_483_648]) {
+      expect(await getCaseRecord(api, id)).toEqual({ ok: false, kind: "bad-path" });
+      expect(await getAnswers(api, id)).toEqual({ ok: false, kind: "bad-path" });
+      expect(await getMatrix(api, id)).toEqual({ ok: false, kind: "bad-path" });
+      expect(await getCaseEndorsements(api, id)).toEqual({ ok: false, kind: "bad-path" });
+    }
+    expect(fake.calls).toHaveLength(0);
+  });
+
+  it("keeps only the record fields that the test needs", async () => {
+    const { api } = client(() => json(200, record()));
+    const result = await getCaseRecord(api, CASE_ID);
+    expect(result).toEqual({
+      ok: true,
+      status: 200,
+      data: {
+        record: {
+          caseRecordId: CASE_ID,
+          schemeId: 55,
+          status: "On Cover",
+          type: "First Premium",
+          inceptionDate: "2026-01-01T00:00:00",
+          expiryDate: "2026-12-31T00:00:00",
+          riskGroupIds: [1721],
+          referred: false,
+        },
+        fields: Object.keys(record()),
+      },
+    });
+  });
+
+  it("keeps referred from the record, and reads a value that is not true or false as false", async () => {
+    const referred = client(() => json(200, record({ referred: true })));
+    const result = await getCaseRecord(referred.api, CASE_ID);
+    expect(result.ok && result.data.record.referred).toBe(true);
+    const odd = client(() => json(200, record({ referred: "yes" })));
+    const oddResult = await getCaseRecord(odd.api, CASE_ID);
+    expect(oddResult.ok && oddResult.data.record.referred).toBe(false);
+  });
+
+  it("refuses a record with no scheme id, or a record of another case", async () => {
+    const noScheme = client(() => json(200, record({ schemeId: null })));
+    expect(await getCaseRecord(noScheme.api, CASE_ID)).toEqual({ ok: false, kind: "bad-json", status: 200 });
+    const other = client(() => json(200, record({ caseRecordId: CASE_ID + 1 })));
+    expect(await getCaseRecord(other.api, CASE_ID)).toEqual({ ok: false, kind: "bad-json", status: 200 });
+  });
+
+  it("reads the answers, and counts each item that has no question name", async () => {
+    const { api } = client(() =>
+      json(200, [
+        { questionId: 1, questionName: "ShopType", value: "Synthetic", questionType: "DropDown" },
+        { questionId: 2, questionName: "Stock_Value_Row#0", value: null, questionType: "Currency" },
+        { questionId: 3, questionName: null, value: "x", questionType: "Text" },
+      ]),
+    );
+    expect(await getAnswers(api, CASE_ID)).toEqual({
+      ok: true,
+      status: 200,
+      data: {
+        answers: [
+          { questionName: "ShopType", value: "Synthetic" },
+          { questionName: "Stock_Value_Row#0", value: null },
+        ],
+        unread: 1,
+      },
+    });
+  });
+
+  it("gives bad-json when the answers are not a list", async () => {
+    const { api } = client(() => json(200, { items: [] }));
+    expect(await getAnswers(api, CASE_ID)).toEqual({ ok: false, kind: "bad-json", status: 200 });
+  });
+
+  it("reads the risk groups of the matrix with their insurer and question values", async () => {
+    const { api } = client(() => json(200, matrix()));
+    expect(await getMatrix(api, CASE_ID)).toEqual({
+      ok: true,
+      status: 200,
+      data: {
+        riskGroups: [
+          {
+            riskGroupId: 1721,
+            insurerId: 41,
+            questions: [{ name: "BuildingSI", insurerId: 0, cover: 10000, result: 50, rate: 0.5, rows: [] }],
+          },
+        ],
+      },
+    });
+  });
+
+  it("names a multi-row matrix question by the part before the first underscore, as Core keys it", async () => {
+    const cell = { questionId: 2, rate: 0.01, result: 1, value: 100, name: "Value", type: "Currency" };
+    const parent = { questionId: 2, rate: null, result: 0, value: 0, name: "Stock_Value_Row#0", type: "Currency", rows: [{ rowIndex: 0, questions: [cell] }] };
+    const { api } = client(() => json(200, { ...matrix(), riskGroups: [{ ...matrix().riskGroups[0], questions: [parent] }] }));
+    const result = await getMatrix(api, CASE_ID);
+    expect(result.ok && result.data.riskGroups[0].questions).toEqual([
+      {
+        name: "Stock",
+        insurerId: 0,
+        cover: 0,
+        result: 0,
+        rate: null,
+        rows: [{ rowIndex: 0, questions: [{ name: "Value", insurerId: 0, cover: 100, result: 1, rate: 0.01, rows: [] }] }],
+      },
+    ]);
+  });
+
+  it("reads every page of the case endorsements, sorted by id, ascending", async () => {
+    const all = range(1, 230, endorsement);
+    const { api, fake } = client((url) => {
+      const skip = Number(query(url, "Skip"));
+      return json(200, page(skip, all.slice(skip, skip + CASE_ENDORSEMENTS_PAGE_SIZE), all.length));
+    });
+    const result = await getCaseEndorsements(api, CASE_ID);
+    expect(result.ok && result.data.items.length).toBe(230);
+    expect(result.ok && result.data.reported).toBe(230);
+    expect(result.ok && result.data.items[0]).toEqual({ endorsementId: 1, identifier: "SYN1A", deleted: false });
+    expect(fake.calls.map((call) => query(call.url, "Skip"))).toEqual(["0", "100", "200"]);
+    for (const call of fake.calls) {
+      expect(query(call.url, "Size")).toBe("100");
+      expect(query(call.url, "SortBy")).toBe("EndorsementsForCaseRecordsId");
+      expect(query(call.url, "SortDirection")).toBe("ASC");
+    }
+  });
+
+  it("reads past a full page when Core reports the page count as the total", async () => {
+    // Core sets totalItemCount from @@ROWCOUNT after the paged select, so it is the count of rows on the page
+    // (CasesApi/DAL/CaseRecordsDb.cs:106-113).
+    const all = range(1, 150, endorsement);
+    const { api, fake } = client((url) => {
+      const skip = Number(query(url, "Skip"));
+      const items = all.slice(skip, skip + CASE_ENDORSEMENTS_PAGE_SIZE);
+      return json(200, page(skip, items, items.length));
+    });
+    const result = await getCaseEndorsements(api, CASE_ID);
+    expect(result.ok && result.data.items.length).toBe(150);
+    expect(result.ok && result.data.reported).toBe(150);
+    expect(fake.calls.map((call) => query(call.url, "Skip"))).toEqual(["0", "100"]);
+  });
+
+  it("reads one more empty page when the last page is full", async () => {
+    const all = range(1, 100, endorsement);
+    const { api, fake } = client((url) => {
+      const skip = Number(query(url, "Skip"));
+      const items = all.slice(skip, skip + CASE_ENDORSEMENTS_PAGE_SIZE);
+      return json(200, page(skip, items, items.length));
+    });
+    const result = await getCaseEndorsements(api, CASE_ID);
+    expect(result.ok && result.data.items.length).toBe(100);
+    expect(fake.calls.map((call) => query(call.url, "Skip"))).toEqual(["0", "100"]);
+  });
+
+  it("marks an endorsement with a deleted date as deleted", async () => {
+    const { api } = client(() => json(200, page(0, [{ ...endorsement(1), deletedById: 42, deletedDate: "2026-02-01T00:00:00" }], 1)));
+    const result = await getCaseEndorsements(api, CASE_ID);
+    expect(result.ok && result.data.items).toEqual([{ endorsementId: 1, identifier: "SYN1A", deleted: true }]);
+  });
+
+  it("stops between two pages when the read is no longer current", async () => {
+    const all = range(1, 150, endorsement);
+    const { api, fake } = client((url) => {
+      const skip = Number(query(url, "Skip"));
+      return json(200, page(skip, all.slice(skip, skip + CASE_ENDORSEMENTS_PAGE_SIZE), all.length));
+    });
+    expect(await getCaseEndorsements(api, CASE_ID, () => false)).toEqual({ ok: false, kind: "dropped" });
+    expect(fake.calls).toHaveLength(1);
+  });
+});

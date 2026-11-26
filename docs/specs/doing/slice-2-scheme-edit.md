@@ -236,6 +236,16 @@ Nic's answers on 2026-11-26:
 1. One lookup id for each lookup question is enough.
 2. Some accounts have thousands of lookups. So the context sends a shortlist, as point 2 says.
 
+## Add a page, and changes in order
+
+Status: decided. Nic's answers on 2026-11-26, after he asked to add a new page for a new question.
+
+| Topic | Decision |
+|---|---|
+| Add a page | A new operation, `add-page`. The model gives the page id, the page title, the short title, the three quote-type flags, and the position (after a named page, or at the start). The checks: the id is unique and has no whitespace, the page is not the calculation page, and the page comes before the post-quote pages. It uses the same save, read-back, and Publish as the other operations. A left-out flag is true, as for a question. |
+| Changes in order | One request can give an ordered list of changes. Assist shows a proposal for the first change. After the person confirms it and the save passes its read-back, Assist applies the next change to the saved set, runs the checks again, and shows its proposal. The person types nothing more. If a later change no longer applies, its proposal says why and has no steps. Assist never guesses. A later change can name a page or question that an earlier change adds. |
+| One proposal, one change | Each proposal still holds one change and one Confirm. |
+
 ## Additions from the Mono editor review
 
 Status: decided. Nic's answers on 2026-11-26, after [Question Set Editor Review](../../question-set-editor-review.md).
