@@ -135,9 +135,9 @@ T4, T6, and T9 can run in parallel after T3. T10 depends only on Task 4 for word
 **Description:** Add `src/domain/checks/rules/types.ts` with `RuleCheck` and `RuleCheckInput`, and `run-rule-checks.ts`. Add `same-rule-two-types` and `include-without-remove`, which need the rules only. Add the Warnings tab with `CheckList`, as in `R03`, and the warning count on each rule row and in the open rule. Each finding names its rules, and each rule id opens the rule.
 
 **Acceptance criteria:**
-- [ ] Each check has a passing and a failing test. `include-without-remove` passes when a remove sits earlier in a wider scope, and fails when it sits later.
-- [ ] The Warnings tab shows each check with its state, its source, and its findings. A warning never blocks anything.
-- [ ] The summary line counts the warnings.
+- [x] Each check has a passing and a failing test. `include-without-remove` passes when a remove sits earlier in a wider scope, and fails when it sits later.
+- [x] The Warnings tab shows each check with its state, its source, and its findings. A warning never blocks anything.
+- [x] The summary line counts the warnings.
 
 **Verification:** `pnpm test`, `pnpm build`.
 **Dependencies:** Task 3.
