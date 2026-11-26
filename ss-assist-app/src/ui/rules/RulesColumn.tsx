@@ -1,5 +1,5 @@
 import { useId, useMemo, useState } from "react";
-import { runRuleChecks, warningCount, warningsByRule } from "../../domain/checks/rules/run-rule-checks";
+import { runRuleChecks, warningCount, warningsByRule, warningsOnRules } from "../../domain/checks/rules/run-rule-checks";
 import type { RuleProblem } from "../../domain/rules/parse";
 import type { RuleInRunOrder, ScopeGroup } from "../../domain/rules/run-order";
 import { statusGroups, type ScopeGroupRules, type StatusGroup } from "../../domain/rules/status-groups";
@@ -255,8 +255,11 @@ export function RulesColumn({ data }: { data: RulesData }) {
   const results = useMemo(() => runRuleChecks({ rules: data.rules }), [data.rules]);
   const warnings = warningCount(results);
   const [selectedRuleId, setSelectedRuleId] = useState<number | null>(null);
-  const marks = useMemo(() => ({ warnings: warningsByRule(results), selectedRuleId }), [results, selectedRuleId]);
-  // A rule id in a finding opens the Rules tab at that rule.
+  const marks = useMemo(
+    () => ({ warnings: warningsByRule(results), findings: warningsOnRules(results), selectedRuleId }),
+    [results, selectedRuleId],
+  );
+  // A rule id in a finding opens the Rules tab, selects the row, and opens the rule in place.
   const openRule = (ruleId: number) => {
     setSelectedRuleId(ruleId);
     setTab("rules");

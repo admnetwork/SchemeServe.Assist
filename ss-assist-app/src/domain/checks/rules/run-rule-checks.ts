@@ -1,6 +1,6 @@
 import { includeWithoutRemove } from "./include-without-remove";
 import { sameRuleTwoTypes } from "./same-rule-two-types";
-import { ruleNotEvaluated, type RuleCheck, type RuleCheckInput, type RuleCheckOutcome, type RuleCheckResult } from "./types";
+import { ruleNotEvaluated, type RuleCheck, type RuleCheckInput, type RuleCheckOutcome, type RuleCheckResult, type RuleFinding } from "./types";
 
 // Every rule check, in the order of the Warnings tab. Tasks 7 and 8 add their checks here.
 export const RULE_CHECKS: readonly RuleCheck[] = [sameRuleTwoTypes, includeWithoutRemove];
@@ -29,14 +29,30 @@ export function warningCount(results: readonly RuleCheckResult[]): number {
 
 // The count of warnings on each rule. A finding counts on the first rule that it names.
 export function warningsByRule(results: readonly RuleCheckResult[]): Map<number, number> {
-  const counts = new Map<number, number>();
+  return new Map([...warningsOnRules(results)].map(([ruleId, warnings]) => [ruleId, warnings.length]));
+}
+
+// One warning on one rule: the finding, and the check that gave it.
+export type RuleWarning = {
+  checkId: string;
+  title: string;
+  source: string;
+  finding: RuleFinding;
+};
+
+// The warnings on each rule, in the order of the checks. A finding is a warning on the first rule that it names.
+export function warningsOnRules(results: readonly RuleCheckResult[]): Map<number, RuleWarning[]> {
+  const byRule = new Map<number, RuleWarning[]>();
   for (const result of results) {
     if (result.state !== "failed") continue;
     for (const finding of result.findings) {
       const ruleId = finding.ruleIds[0];
       if (ruleId === undefined) continue;
-      counts.set(ruleId, (counts.get(ruleId) ?? 0) + 1);
+      const warning = { checkId: result.id, title: result.title, source: result.source, finding };
+      const list = byRule.get(ruleId);
+      if (list) list.push(warning);
+      else byRule.set(ruleId, [warning]);
     }
   }
-  return counts;
+  return byRule;
 }

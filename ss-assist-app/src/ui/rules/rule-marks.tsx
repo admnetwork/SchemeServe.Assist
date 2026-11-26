@@ -1,4 +1,5 @@
 import { createContext, useContext, type ReactNode } from "react";
+import type { RuleWarning } from "../../domain/checks/rules/run-rule-checks";
 
 // The marks that the rule checks put on the rules of the rules view: the count of warnings on each rule,
 // and the rule that the person selected from a finding on the Warnings tab.
@@ -7,11 +8,13 @@ import { createContext, useContext, type ReactNode } from "react";
 export type RuleMarks = {
   // The count of warnings on each rule, by rule id. A rule with no warning is not in the map.
   warnings: ReadonlyMap<number, number>;
+  // The warnings on each rule, by rule id, for the open rule.
+  findings: ReadonlyMap<number, readonly RuleWarning[]>;
   // The rule that the person selected from a finding, or null.
   selectedRuleId: number | null;
 };
 
-const NO_MARKS: RuleMarks = { warnings: new Map(), selectedRuleId: null };
+const NO_MARKS: RuleMarks = { warnings: new Map(), findings: new Map(), selectedRuleId: null };
 
 const RuleMarksContext = createContext<RuleMarks>(NO_MARKS);
 

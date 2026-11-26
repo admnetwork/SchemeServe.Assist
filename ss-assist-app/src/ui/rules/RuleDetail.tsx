@@ -3,6 +3,7 @@ import type { RuleInRunOrder, ScopeGroup } from "../../domain/rules/run-order";
 import { actionRaw, actionWords, conditionRaw, conditionWords, ruleSummary, type QuestionTexts, type Words } from "../../domain/rules/words";
 import { plural } from "../text";
 import { insurerLabel, type InsurerNames } from "./insurer-label";
+import { RuleWarnings } from "./RuleWarnings";
 import { WordsText } from "./WordsText";
 
 // The rule open in place, artboards R02 and R04: each condition and action in words with the raw form under it,
@@ -140,6 +141,7 @@ export function RuleDetail({
           ))}
         </ul>
       )}
+      <RuleWarnings ruleId={rule.ruleId} />
       <h3 className="rule-detail__heading">Where it runs</h3>
       {position === null ? (
         <p className="rule-detail__note">Switched off: does not run, so it has no run position.</p>

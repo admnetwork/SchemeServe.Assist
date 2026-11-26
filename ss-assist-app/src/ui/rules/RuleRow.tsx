@@ -115,16 +115,18 @@ export function RuleRow({
   showRaw: boolean;
 }) {
   const { rule, position } = item;
-  const [open, setOpen] = useState(false);
-  const detailId = useId();
-  const kinds = actionTypes(rule);
   // Task 6: the count of warnings, and the rule that the person selected from a finding on the Warnings tab.
   const marks = useRuleMarks();
   const warnings = marks.warnings.get(rule.ruleId) ?? 0;
   const selected = marks.selectedRuleId === rule.ruleId;
   const rowRef = useRef<HTMLLIElement>(null);
+  // A rule selected from a finding on the Warnings tab starts open.
+  const [open, setOpen] = useState(() => selected);
+  const detailId = useId();
+  const kinds = actionTypes(rule);
   useEffect(() => {
     if (!selected) return;
+    setOpen(true);
     rowRef.current?.scrollIntoView?.({ block: "nearest" });
     rowRef.current?.focus();
   }, [selected]);

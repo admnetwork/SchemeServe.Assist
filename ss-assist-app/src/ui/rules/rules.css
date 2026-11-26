@@ -322,3 +322,19 @@
   text-decoration: underline;
   cursor: pointer;
 }
+
+/* At the narrow width the warning count goes after the line break together with the selector chips. */
+.workspace.narrow .rule-row__head > .rule-warnings {
+  order: 2;
+}
+
+.workspace.narrow .rule-warnings {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.rule-detail__warnings {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}

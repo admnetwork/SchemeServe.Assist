@@ -142,8 +142,10 @@ describe("the warnings of the rules view", () => {
     expect(within(screen.getByRole("listitem", { name: "Rule 1" })).queryByText(/warning/)).toBeNull();
     openWarnings(4);
     fireEvent.click(screen.getAllByRole("button", { name: "Open rule 11" })[0]);
-    expect(within(screen.getByRole("listitem", { name: "Rule 11" })).getByText("1 warning")).toBeTruthy();
-    expect(within(screen.getByRole("listitem", { name: "Rule 12" })).getByText("1 warning")).toBeTruthy();
+    // The open rule also counts its warnings, so read the marker in the row head.
+    const marker = (ruleId: number) => screen.getByRole("listitem", { name: `Rule ${ruleId}` }).querySelector(".rule-row__head > .rule-warnings");
+    expect(marker(11)?.textContent).toBe("1 warning");
+    expect(marker(12)?.textContent).toBe("1 warning");
   });
 
   it("shows the checks that passed when no rule gives a warning", () => {
