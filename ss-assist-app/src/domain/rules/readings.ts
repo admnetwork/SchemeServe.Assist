@@ -164,6 +164,17 @@ export const RULE_MATCH: Reading = {
     'docs/specs/doing/slice-3-rules-view.md, "Requests in words" and the compare.ts entry in "Module structure". Core stores no order of conditions or actions (RA/Models/RuleCondition.cs:32-43). A type stores empty rows for the parameters that it does not use (query D1).',
 };
 
+// Assumption. See compare.ts pairKey and pairRules.
+export const RULE_PAIR: Reading = {
+  id: "rule-pair",
+  topic: "Rules that differ in a value",
+  reading:
+    "Two rules with no equal rule are a pair that differs in a value when they have the same status, the same record type, the same condition types on the same questions and columns, and the same action types. The operator, the test value, and the other parameters are values. A rule takes the free candidate with the most conditions in common, then the first in run order. Each rule is in at most one pair.",
+  basis: "assumption",
+  source:
+    "docs/specs/doing/slice-3-rules-view-plan.md, Task 22. No source says which two rules of two insurers are the same rule with another value.",
+};
+
 // Assumption. See compare.ts compareInsurers and insurer-change.ts.
 export const COMPARE_READS_ON_RULES: Reading = {
   id: "compare-reads-on-rules",
@@ -582,6 +593,7 @@ export const READINGS: readonly Reading[] = [
   OVERLAPPING_SCOPES,
   DOCUMENT_NAME_PARAMETER,
   RULE_MATCH,
+  RULE_PAIR,
   COMPARE_READS_ON_RULES,
   INSURER_RUN_OFF,
   INSURER_ADD,
