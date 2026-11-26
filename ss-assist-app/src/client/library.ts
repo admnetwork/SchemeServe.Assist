@@ -76,9 +76,12 @@ function toPage(data: unknown): Page | undefined {
   return { totalItemCount: total, items: data.items };
 }
 
-type Walk<T> = {
+export type Walk<T> = {
   route: string;
-  schemeId: number;
+  // The filter pairs before the page pairs, each with a "&" at the end, such as "Schemes=12&". "" for no filter.
+  filter: string;
+  // True for the root route of a service. See CallOptions in api.ts.
+  collection: boolean;
   // The id property of the item, also the SortBy value. Core maps it to the Dbo property of the same name
   // (SchemeServe.BaseApi/Middleware/AttributeTranslationSupport.cs:14-59).
   sortBy: string;
@@ -87,17 +90,16 @@ type Walk<T> = {
 };
 
 // Each page after the first starts at the count of rows read so far. The walk ends at a short or empty page,
-// or when the rows read reach the largest total.
-async function readEveryPage<T>(api: ApiClient, walk: Walk<T>, isCurrent: IsCurrent): Promise<PagedResult<T>> {
-  if (!isId(walk.schemeId)) return { ok: false, kind: "bad-path" };
+// or when the rows read reach the largest total. The caller checks the ids in the route and the filter.
+export async function readEveryPage<T>(api: ApiClient, walk: Walk<T>, isCurrent: IsCurrent): Promise<PagedResult<T>> {
   const items: T[] = [];
   const seen = new Set<number>();
   let offset = 0;
   let reported = 0;
   for (;;) {
     if (offset > 0 && !isCurrent()) return { ok: false, kind: "dropped" };
-    const path = `${walk.route}?Schemes=${walk.schemeId}&Skip=${offset}&Size=${LIBRARY_PAGE_SIZE}&SortBy=${walk.sortBy}&SortDirection=ASC`;
-    const result = await api.get(path, { collection: true });
+    const path = `${walk.route}?${walk.filter}Skip=${offset}&Size=${LIBRARY_PAGE_SIZE}&SortBy=${walk.sortBy}&SortDirection=ASC`;
+    const result = await api.get(path, { collection: walk.collection });
     if (!result.ok) return result;
     const page = toPage(result.data);
     if (!page) return { ok: false, kind: "bad-json", status: result.status };
@@ -119,13 +121,15 @@ export function getEndorsementLibrary(
   schemeId: number,
   isCurrent: IsCurrent = () => true,
 ): Promise<PagedResult<LibraryEndorsement>> {
+  if (!isId(schemeId)) return Promise.resolve({ ok: false, kind: "bad-path" });
   return readEveryPage(
     api,
     {
-    route: "/endorsements",
-    schemeId,
-    sortBy: "EndorsementLibId",
-    toItem: toEndorsement,
+      route: "/endorsements",
+      filter: `Schemes=${schemeId}&`,
+      collection: true,
+      sortBy: "EndorsementLibId",
+      toItem: toEndorsement,
       idOf: (item) => item.endorsementLibId,
     },
     isCurrent,
@@ -138,13 +142,15 @@ export function getDocumentTemplates(
   schemeId: number,
   isCurrent: IsCurrent = () => true,
 ): Promise<PagedResult<DocumentTemplateItem>> {
+  if (!isId(schemeId)) return Promise.resolve({ ok: false, kind: "bad-path" });
   return readEveryPage(
     api,
     {
-    route: "/documenttemplates",
-    schemeId,
-    sortBy: "DocumentTemplateId",
-    toItem: toTemplate,
+      route: "/documenttemplates",
+      filter: `Schemes=${schemeId}&`,
+      collection: true,
+      sortBy: "DocumentTemplateId",
+      toItem: toTemplate,
       idOf: (item) => item.documentTemplateId,
     },
     isCurrent,

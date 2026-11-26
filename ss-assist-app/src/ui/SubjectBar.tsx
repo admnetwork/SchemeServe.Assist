@@ -12,6 +12,8 @@ export type SubjectBarProps = {
   subject?: SchemeChoice;
   // True when the last open of the subject failed.
   subjectFailed?: boolean;
+  // The case record id of the case that the rule test read, if any. The chip shows the id only.
+  caseRecordId?: number;
   onOpen?: (choice: SchemeChoice) => void;
   onVersion?: (version: QuestionSetVersion) => void;
   onSessionEnded?: () => void;
@@ -22,7 +24,7 @@ export type SubjectBarProps = {
 };
 
 export function SubjectBar(props: SubjectBarProps) {
-  const { session, fetch, subject, subjectFailed, onOpen, onVersion, onSessionEnded } = props;
+  const { session, fetch, subject, subjectFailed, caseRecordId, onOpen, onVersion, onSessionEnded } = props;
   const [ownFinding, setOwnFinding] = useState(false);
   const controlled = props.finding !== undefined && props.onFinding !== undefined;
   const finding = controlled ? props.finding === true : ownFinding;
@@ -43,6 +45,12 @@ export function SubjectBar(props: SubjectBarProps) {
           <SchemeChip subject={subject} failed={subjectFailed} onVersion={(version) => onVersion?.(version)} />
         ) : (
           <span className="subject-bar__empty">No subject yet</span>
+        )}
+        {caseRecordId !== undefined && (
+          <div role="group" aria-label="Open case" className="subject-chip">
+            <span className="subject-chip__kind">Case</span>
+            <span className="mono subject-chip__id">{caseRecordId}</span>
+          </div>
         )}
         <button
           ref={button}

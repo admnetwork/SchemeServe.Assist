@@ -224,6 +224,23 @@ describe("the case reads", () => {
     });
   });
 
+  it("names a multi-row matrix question by the part before the first underscore, as Core keys it", async () => {
+    const cell = { questionId: 2, rate: 0.01, result: 1, value: 100, name: "Value", type: "Currency" };
+    const parent = { questionId: 2, rate: null, result: 0, value: 0, name: "Stock_Value_Row#1", type: "Currency", rows: [{ rowIndex: 1, questions: [cell] }] };
+    const { api } = client(() => json(200, { ...matrix(), riskGroups: [{ ...matrix().riskGroups[0], questions: [parent] }] }));
+    const result = await getMatrix(api, CASE_ID);
+    expect(result.ok && result.data.riskGroups[0].questions).toEqual([
+      {
+        name: "Stock",
+        insurerId: 0,
+        cover: 0,
+        result: 0,
+        rate: null,
+        rows: [{ rowIndex: 1, questions: [{ name: "Value", insurerId: 0, cover: 100, result: 1, rate: 0.01, rows: [] }] }],
+      },
+    ]);
+  });
+
   it("reads every page of the case endorsements, sorted by id, ascending", async () => {
     const all = range(1, 230, endorsement);
     const { api, fake } = client((url) => {
