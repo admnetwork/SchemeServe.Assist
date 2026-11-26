@@ -256,6 +256,31 @@ T8 needs T1, T4, and T7. Its manual check also needs Nic's acceptance of the E1 
 **Files likely touched:** `src/ui/useConfirm.ts`, `src/ui/useSchemeEdit.ts`, `src/ui/Proposal.tsx`, tests.
 **Estimated scope:** Medium.
 
+#### Task 22: Add a page
+
+**Description:** Nic's request of 2026-11-26. Add the operation `add-page` to the one-change shape, the strict schema, `checkOneChange`, `applyChange`, `diffSets`, and `compareReadBack`. Read Core first for the page fields that a save needs and for Core's page defaults (`QuestionPage.cs`, and the serializer save and read of a page), with file and line. Extend E1 with cases for it, and run E1 again.
+
+**Acceptance criteria:**
+- [ ] `checkOneChange` refuses an id that exists or has whitespace, the calculation page id, a position after a post-quote page, and an `after` page that does not exist.
+- [ ] `applyChange` writes the page in Core's read form, so the read-back matches. Part 3 shows the new page with its fields.
+- [ ] E1 has cases for the operation, and a run scores at the gate.
+
+**Dependencies:** Task 9.
+**Estimated scope:** Small to medium.
+
+#### Task 23: Changes in order
+
+**Description:** Nic's request of 2026-11-26. One request can give an ordered list of changes, for example a new page and then a question on it. The schema returns a list. Assist shows a proposal for the first change. After its save passes the read-back, Assist applies the next change to the saved set, runs the checks, and shows its proposal. The person types nothing more.
+
+**Acceptance criteria:**
+- [ ] The act reply holds an ordered list of changes. `parseOneChange` reads each one strictly. The prompt tells the model to give more than one change only when the request asks for more than one.
+- [ ] Each proposal holds one change and needs its own Confirm. A later proposal is built only after the earlier save passes its read-back, from the saved set. A later change can name a page or question that an earlier change adds.
+- [ ] If an earlier step fails, or a later change no longer applies, the later proposal says why and has no steps.
+- [ ] E1 has cases with two changes, for example a page and a question on it, and a scorer for a list. A run scores at the gate.
+
+**Dependencies:** Tasks 9 and 22.
+**Estimated scope:** Medium.
+
 #### Task 10: Publish
 
 **Description:** Add step 2 to the runner. Part 3 shows the include control on step 2, and the risk group names before and after. When step 2 is included and step 1 is "done", the runner publishes, reads the Published set, and compares it with the returned set of step 1.
@@ -407,6 +432,7 @@ Spec: [Additions from the Mono editor review](slice-2-scheme-edit.md#additions-f
 - [ ] Spec success criteria 1 to 10 are met.
 - [ ] Task 14 report is written, and Nic has decided what to borrow.
 - [ ] Tasks 15 to 20 are done. Task 21 is done or moved to a later slice.
+- [ ] Tasks 22 and 23 are done.
 
 ## Risks and mitigations
 
