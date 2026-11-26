@@ -41,8 +41,8 @@ const LABELS = [
 const RULES = [
   "Rules:",
   '1. "list-scheme-cases" lists the case records of the open scheme. Use it when the request asks to find, show, or list cases by status, type, or date. A request to show the cases at a status is a list, not a status change.',
-  "2. In a list, give only the filters that the request names. statuses takes target statuses and read-only statuses. types takes record types.",
-  "3. from and to are dates as YYYY-MM-DD. Work them out from today. Both include the whole day. A week starts on Monday. Give to only when the request gives an end, such as a week, a month, a day, or a date. Give dateType only when the request means a date other than the date that the record was made.",
+  '2. In a list, give only the filters that the request names. "statuses" takes target statuses and read-only statuses. "types" takes record types.',
+  '3. "from" and "to" are dates as YYYY-MM-DD. Calculate them from today. Both include the whole day. A week starts on Monday. Give "to" only when the request gives an end, such as a week, a month, a day, or a date. Give "dateType" only when the request means a date other than the date that the record was made.',
   '4. "search-clients" searches the clients by name. text is the part of the name that the request gives, as the person typed it. Do not add, remove, or correct a word.',
   '5. "open-case" opens one case. Use it only when the request gives the case id, which is a number, and asks to open or go to that case.',
   '6. "propose-status" proposes a new status for one case. status is one target status. Give caseId only when the request gives a case id. When the request says "this case", "it", or "the open case", give no caseId.',
