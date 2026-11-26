@@ -1,0 +1,18 @@
+{
+  "worker": {
+    "schemeId": 19644,
+    "insurers": [
+      { "id": 0, "name": "Any insurer" },
+      { "id": 27001, "name": "Aldgate Underwriting" },
+      { "id": 27002, "name": "Brackwell Mutual" },
+      { "id": 27003, "name": "Corran Re" }
+    ],
+    "recordTypes": ["All", "First Premium", "Adjustment", "Renewal"],
+    "statuses": ["Quotation", "User Saved", "Pending", "On Cover", "Invited", "Draft"],
+    "formNames": ["MP_BuildingSI", "BrokerEmail", "MP_TransferredAtRenewal", "MP_AlarmFitted", "MP_UnoccupiedOver30Days"]
+  },
+  "browser": {
+    "ruleIds": [48201, 48202, 48213, 48240, 48377],
+    "otherSchemeIds": [19650]
+  }
+}

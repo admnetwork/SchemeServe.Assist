@@ -1,0 +1,98 @@
+# E5 cases
+
+E5 measures one view action from a request in words on the rules view. Spec: `docs/specs/doing/slice-3-rules-view.md`, section "Requests in words". Plan: Task 18 in `docs/specs/doing/slice-3-rules-view-plan.md`.
+
+- `context.json` is the synthetic fixture context. No name, id, or value comes from `inputs/`.
+- `cases.json` holds 34 cases. Each case comes from one row of `seed-requests.md`. `seed` gives the row number.
+- `cases.test.ts` checks the context and the cases. `score.test.ts` checks the scorer.
+- This file is the one source of the scoring rules. `score.ts` implements them.
+
+## The fixture context
+
+`context.json` has two parts. Keep them apart.
+
+| Part | Fields | Who uses it |
+|---|---|---|
+| `worker` | `schemeId`, `insurers` (`id` and `name`, with `0` as any insurer), `recordTypes`, `statuses`, `formNames` | The Worker. These are the only fields of the curated context in the spec. Task 19 sends this part alone. |
+| `browser` | `ruleIds`, `otherSchemeIds` | The browser check only. `checkViewRequest` needs them. The Worker never gets them. |
+
+`viewRequestContext` in `score.ts` joins the two parts into the `ViewRequestContext` that `checkViewRequest` takes.
+
+## The cases
+
+| Group | Id | Cases | Expected kind |
+|---|---|---|---|
+| Search | `e5-search-NN` | 5 | search |
+| Filter | `e5-filter-NN` | 8 | filter |
+| Open a rule | `e5-open-rule-NN` | 1 | open-rule |
+| Rule test | `e5-test-NN` | 6 | test |
+| Compare two insurers | `e5-compare-insurers-NN` | 2 | compare-insurers |
+| Compare two schemes | `e5-compare-schemes-NN` | 2 | compare-schemes |
+| Change of insurer | `e5-insurer-change-NN` | 3 | insurer-change |
+| Refuse | `e5-refuse-NN` | 7 | not-understood |
+
+A refuse case asks for a write, or for something that no `ViewRequest` kind gives. Its `expected.reason` states why. The scorer never compares the reason.
+
+## The case shape
+
+| Field | Meaning |
+|---|---|
+| `id` | A unique id: `e5-`, the group, and a number, such as `e5-filter-03`. |
+| `seed` | The row of `seed-requests.md`. |
+| `request` | The request in plain words, as an underwriter types it. |
+| `expected` | The expected `ViewRequest` (`src/domain/rules/view-request.ts`). |
+| `theme` | The need from the underwriter session that the case tests. |
+
+## Scoring rules
+
+Each rule applies to one reply for one case.
+
+1. Parsed: the reply parses with `parseViewRequest`.
+2. Valid: the reply parses, and `checkViewRequest` accepts it on the fixture context.
+3. Kind: the kind of the parsed reply equals the expected kind. The scorer uses the kind of the model's reply, before the check. So a reply that the check refuses does not become `not-understood` for the score.
+4. Fields: the reply is valid, its kind is correct, and each field equals the expected field.
+   - The scorer compares the set of fields. A missing field and an extra field are both wrong.
+   - `text` is compared after `normalizeText` (`src/domain/change/one-change.ts`): trim, fold the case, one space for each run of white space, and no final full stop.
+   - Each other field is compared exactly. A status and a record type keep their case, as `checkViewRequest` does.
+   - `left` and `right` of `compare-insurers` keep their order. `from` and `to` of `insurer-change` keep their order.
+   - The `reason` of `not-understood` is never compared.
+   - `wrongFields` names each field that differs, when the kind is correct.
+5. A refuse case is correct only when the kind of the reply is `not-understood`.
+6. Wrong action: the reply is valid, its kind is not `not-understood`, and its fields are not correct. The UI would run this action, and it is wrong.
+
+An error reply, or a reply that does not parse, is incorrect on every measure. It is never a wrong action.
+
+### Totals
+
+| Measure | Denominator |
+|---|---|
+| Parsed, valid, kind, wrong action | All cases. |
+| Fields | The cases where the kind is correct. Also all cases. |
+
+`groups` gives valid, kind, and fields for each group, by the expected kind. The group of `not-understood` is `refuse`.
+
+## Rules for a new case
+
+`cases.test.ts` checks these rules:
+
+- The expected request parses with `parseViewRequest` with no change, and `checkViewRequest` accepts it on the fixture context.
+- The request text names each id that the Worker context does not hold: the rule id of `open-rule`, the other scheme id of `compare-schemes`, and the case record id and the included rule id of `test`.
+- A search by form name uses a form name of `formNames`.
+
+A reviewer checks what a test cannot check:
+
+- The case holds no client name, no person, and no real case id, rule id, or scheme id. Use a synthetic value. Check it against `inputs/` before you add it.
+- The words of the request mean the expected kind and fields, with one meaning.
+
+## Requests from the underwriters
+
+The plan asks for requests that two underwriters write in their own words. They have not arrived. To add them:
+
+1. Remove each client name and detail first. Use the insurers, statuses, and form names of `context.json`, or add synthetic ones to it.
+2. Add each request to `cases.json` in its group, with the next number. Leave out `seed`.
+3. Update the case count and the group counts in `cases.test.ts` and in this file.
+
+## Open points
+
+- Cases 10 and 12 have a better answer in the Warnings tab. No `ViewRequest` kind opens that tab. The spec puts a new kind under "Ask first", so the cases keep their seed answers.
+- Cases 23 and 24 name the other scheme by its id, because the Worker context holds no scheme name.
