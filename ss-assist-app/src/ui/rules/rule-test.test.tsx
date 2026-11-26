@@ -399,7 +399,7 @@ describe("open a case on the Test tab", () => {
     expect(Array.from(status.options).map((option) => option.value)).toEqual(["Quotation", "Pending", "On Cover"]);
     expect(
       inputs.getByText(
-        "Not offered: On Save Questions and Referral. They are rule statuses, not statuses that a case record can have. Assist does not know when the platform runs the rules at them.",
+        'Not offered: "On Save Questions" and "Referral". They are rule statuses, not statuses that a case record can have. Assist does not know when the platform runs the rules at them.',
       ),
     ).toBeTruthy();
   });
@@ -414,7 +414,7 @@ describe("open a case on the Test tab", () => {
     expect(Array.from(status.options).map((option) => option.value)).toEqual(["Quotation", "Pending", "On Cover"]);
     expect(
       inputs.getByText(
-        "Not offered: referral. It is a rule status, not a status that a case record can have. Assist does not know when the platform runs the rules at it.",
+        'Not offered: "referral". It is a rule status, not a status that a case record can have. Assist does not know when the platform runs the rules at it.',
       ),
     ).toBeTruthy();
   });
