@@ -216,7 +216,7 @@ Each rule of reading below has a source or is marked as an assumption. The Debug
 |---|---|
 | Case of text (question 23) | Exact case, and case ignored. |
 | Rows of a multi-row answer | True when any row matches, and true when every row matches. |
-| A number or a text | Compare as numbers when both sides parse as numbers, and compare as text. |
+| A number or a text (question 41) | Not two readings. Nic decided this rule on 2026-11-26. When both sides parse as numbers, compare as numbers only. When one side is not a number, compare as text. The operators `<`, `>`, `<=`, and `>=` between a number and a text that is not a number give "not evaluated". |
 
 ## The six checks
 

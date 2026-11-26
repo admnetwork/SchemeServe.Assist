@@ -229,6 +229,102 @@ export const MATRIX_OTHER_INSURER: Reading = {
     "CA/Models/MatrixQuestions.cs:95-96 gives each matrix question an insurerId, and leaves it out when it is 0. No Core file or saved response says how the platform picks a value for one insurer.",
 };
 
+// Assumption, decided by Nic. See formula/evaluate.ts compareValues and rule-test/facts.ts hasEndorsement.
+export const FORMULA_TWO_READINGS: Reading = {
+  id: "formula-two-readings",
+  topic: "Numbers, text, and case in a comparison",
+  reading:
+    "When both sides of a comparison read as numbers (reading FORMULA_TEXT_AS_NUMBER), they compare as numbers only. The formula language is open question 41. When one side is not a number, the sides compare as text. The operators <, >, <=, and >= between a number and a text that is not a number are not evaluated. A text comparison works out two readings: exact case, and case ignored. When the two readings differ, the comparison is not evaluated, and the reason names open question 23. Assist never chooses one reading of case.",
+  basis: "assumption",
+  source:
+    'Nic decided the rule for numbers and text on 2026-11-26. The rule for case: docs/specs/doing/slice-3-rules-view.md, "Two readings, one outcome". Questions 23 and 41 in docs/core-contract-questions.md are open.',
+};
+
+// Assumption. See formula/evaluate.ts textNumber and asText.
+export const FORMULA_TEXT_AS_NUMBER: Reading = {
+  id: "formula-text-as-number",
+  topic: "A text as a number",
+  reading:
+    "A text is a number when, with no space at the start or end, it is digits with an optional minus sign and an optional decimal part. A text with a thousands separator, such as 1,000, is not a number. Arithmetic, MIN, MAX, and FLOOR read such a text as a number. For the text reading of a comparison, a number becomes its shortest decimal text, such as 500 or 0.5.",
+  basis: "assumption",
+  source:
+    "The legacy library holds the formula language, and Core has no source for it (question 41 in docs/core-contract-questions.md). Answers from /answers are texts.",
+};
+
+// Assumption. See formula/evaluate.ts compare.
+export const FORMULA_TEXT_ORDER: Reading = {
+  id: "formula-text-order",
+  topic: "Order of text",
+  reading:
+    "The operators <, >, <=, and >= order two texts by their character codes, from the first character. The case-ignored reading orders the lower-case texts in the same way.",
+  basis: "assumption",
+  source: "No source says how the platform orders text. A .NET culture order can differ from a character code order.",
+};
+
+// Assumption. See formula/evaluate.ts parseDate, dateLiteral, and the now reference.
+export const FORMULA_DATES: Reading = {
+  id: "formula-dates",
+  topic: "Dates in a formula",
+  reading:
+    "A date text is in the form year-month-day, with an optional time and an optional zone. A text with no zone is UTC. A date literal, such as #2026-11-01#, is midnight UTC. A _DateValue answer and Record.InceptionDate are read as dates. Any other date text is not evaluated. Two dates compare by time. A date does not compare with a number or a text, and arithmetic on a date is not evaluated. [Now] is the time of the test, from the test inputs.",
+  basis: "assumption",
+  source:
+    "Core returns record dates in the form year-month-day with a time and no zone (rule-test/case.ts). No source gives the time zone of the platform or the form of a _DateValue answer. Near midnight in British Summer Time, a comparison with [Now] can differ by one hour.",
+};
+
+// Assumption. See formula/evaluate.ts arithmetic.
+export const FORMULA_ARITHMETIC: Reading = {
+  id: "formula-arithmetic",
+  topic: "Arithmetic in a formula",
+  reading:
+    "+, -, *, /, MIN, MAX, and FLOOR use binary floating-point numbers. A division by zero, or a result that is not a finite number, is not evaluated. Arithmetic on a text that is not a number, a date, or true or false is not evaluated. Assist does not join two texts with +, but a platform engine may join them. This is open with question 41.",
+  basis: "assumption",
+  source:
+    "No source says whether the platform uses decimal or binary numbers, what it does on a division by zero, or whether + joins two texts. Question 41 in docs/core-contract-questions.md is open.",
+};
+
+// Assumption. See formula/evaluate.ts logic and call.
+export const FORMULA_LOGIC: Reading = {
+  id: "formula-logic",
+  topic: "AND, OR, and IF",
+  reading:
+    "A false side decides AND, and a true side decides OR, also when the other side is not evaluated. A side that is not true or false stops AND and OR. IF evaluates its test, then only the value that the test chooses.",
+  basis: "assumption",
+  source:
+    "No source says whether the platform evaluates both sides of AND and OR, or both values of IF. If the platform evaluates both and one fails, the outcome can differ.",
+};
+
+// Assumption. See formula/evaluate.ts answerValue.
+export const FORMULA_EMPTY_ANSWER: Reading = {
+  id: "formula-empty-answer",
+  topic: "An answer with no value",
+  reading: "A formula reference to an answer with no value is not evaluated. Assist does not read it as an empty text or as 0.",
+  basis: "assumption",
+  source: "Core can return an answer with a null value (CA/Models/Answer.cs:8-44). No source says how the platform reads it in a formula.",
+};
+
+// Assumption. See formula/evaluate.ts reference, the row case.
+export const FORMULA_ROW_COLUMN: Reading = {
+  id: "formula-row-column",
+  topic: "Row cells in a formula",
+  reading:
+    "In [Name_Row#N_Column], a column of Cover, Result, or Rate reads the matrix value of the cell. A column of Value reads the answer <Name>_Row#N as a text, and DateValue reads it as a date. Any other column is not evaluated.",
+  basis: "assumption",
+  source:
+    'The spec gives [Property_SumInsured_Row#0_Cover] as the only example (docs/specs/doing/slice-3-rules-view.md, "The formula subset"). No source says what a column such as [Parent_Row#0_Child] holds.',
+};
+
+// Assumption. See formula/evaluate.ts reference, the policy case.
+export const FORMULA_POLICY_DATE: Reading = {
+  id: "formula-policy-date",
+  topic: "Policy inception date",
+  reading:
+    "[Policy.InceptionDate] reads the record inception date. On an adjustment or a renewal, the record inception date can differ from the policy inception date. This is open for Nic.",
+  basis: "assumption",
+  source:
+    'The spec says that Policy.InceptionDate comes from the case record (docs/specs/doing/slice-3-rules-view.md, "The formula subset"). The case record has one inception date, and no source says that it is the inception date of the policy.',
+};
+
 export const READINGS: readonly Reading[] = [
   NO_DELETED_MARKER,
   SCOPE_GROUPS,
@@ -250,4 +346,13 @@ export const READINGS: readonly Reading[] = [
   FORMULA_RESULT,
   BARE_QUESTION_REFERENCE,
   MATRIX_OTHER_INSURER,
+  FORMULA_TWO_READINGS,
+  FORMULA_TEXT_AS_NUMBER,
+  FORMULA_TEXT_ORDER,
+  FORMULA_DATES,
+  FORMULA_ARITHMETIC,
+  FORMULA_LOGIC,
+  FORMULA_EMPTY_ANSWER,
+  FORMULA_ROW_COLUMN,
+  FORMULA_POLICY_DATE,
 ];
