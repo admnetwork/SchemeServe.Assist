@@ -23,7 +23,7 @@ function devSession(): Session {
   return session;
 }
 
-// A synthetic list item in the camelCase shape of InsurersApi/Models/InsurerListItem.cs:7-16 with InsurerBase
+// A synthetic list item in the camelCase shape of InsurersApi/Models/InsurerListItem.cs:6-16 with InsurerBase
 // (Insurer.cs:36-50). Assist keeps only insurerId and name.
 function item(insurerId: number, name: string | null = `Synthetic insurer ${insurerId}`) {
   return {
@@ -44,7 +44,7 @@ function items(from: number, count: number) {
   return Array.from({ length: count }, (_value, index) => item(from + index));
 }
 
-// A PagedList in the shape that Core sends. SchemeServe.Libs/SchemeServe.Core.Data/DataStructures/PagedList.cs:15-19.
+// A PagedList in the shape that Core sends. SchemeServe.Libs/SchemeServe.Core.Data/DataStructures/PagedList.cs:15-20.
 function page(skip: number, list: unknown[], totalItemCount: number) {
   return { skip, size: INSURER_PAGE_SIZE, sortBy: "InsurerId", sortDirection: "ASC", totalItemCount, items: list };
 }

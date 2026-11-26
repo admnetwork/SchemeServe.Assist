@@ -2,6 +2,7 @@ import type { SessionIdentity } from "../client/session";
 import { applyChange } from "../domain/change/apply";
 import type { CuratedContext } from "../domain/change/context";
 import { diffSets, type DiffEntry } from "../domain/change/diff";
+import type { SchemeInsurer } from "../domain/change/insurers";
 import { lookupIds, type DataLookup } from "../domain/change/lookups";
 import type { OneChange } from "../domain/change/one-change";
 import { pageLabel } from "../domain/checks/plain-words";
@@ -54,13 +55,23 @@ export const DATA_LOOKUPS_SOURCE_ID = "data-lookups";
 // The result of the lookup read of an open. The list holds ids and names only.
 export type LookupsRead = { ok: true; list: readonly DataLookup[]; readAt: string } | { ok: false };
 
+// The result of the insurer read of an open. "loaded" holds every insurer of the scheme, with ids and names only.
+// "incomplete" means that the pages did not join to one whole list, so Assist keeps none of it. "failed" means that
+// the read failed. Only the operation that sets an insurer needs the list. Other changes do not wait for it.
+export type InsurersRead = { status: "loaded"; list: readonly SchemeInsurer[]; readAt: string } | { status: "incomplete" } | { status: "failed" };
+
 // The open Saved set. The open shows before the lookups finish, so the lookups are a promise. A scheme edit waits
 // for it. It never builds a context without the lookups. scheme is the open scheme for the scheme row of part 1.
-export type OpenBase = Omit<EditBase, "lookups"> & { lookups: Promise<LookupsRead>; scheme: OpenSchemeRef };
+// The insurers are also a promise. They stay in memory only, as the rest of the base does.
+export type OpenBase = Omit<EditBase, "lookups"> & {
+  lookups: Promise<LookupsRead>;
+  insurers: Promise<InsurersRead>;
+  scheme: OpenSchemeRef;
+};
 
 // The base of a scheme edit with the lookup read: a source with the count, or a not read line and no list.
 export function withLookups(open: OpenBase, read: LookupsRead, environment: Source["environment"]): EditBase {
-  const { lookups: _promise, scheme: _scheme, ...rest } = open;
+  const { lookups: _promise, insurers: _insurers, scheme: _scheme, ...rest } = open;
   if (!read.ok) return { ...rest, notRead: [...open.notRead, TEXT.lookupsNotRead] };
   const source: Source = {
     id: DATA_LOOKUPS_SOURCE_ID,
