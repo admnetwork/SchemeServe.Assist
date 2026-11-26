@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import validRaw from "../../test/fixtures/question-sets/valid.json?raw";
-import { deferred, fakeAccessToken, fakeFetch, json, type FetchCall, type FetchHandler } from "../../test/fake-fetch";
-import { lockUrls, lockRoutes } from "../../test/edit-lock-double";
+import { fakeAccessToken, fakeFetch, json, type FetchHandler } from "../../test/fake-fetch";
+import { lockRoutes } from "../../test/edit-lock-double";
 import { SEARCH_SIZE } from "../client/schemes";
 import type { OneChange } from "../domain/change/one-change";
 import { App } from "./App";
@@ -21,12 +21,10 @@ const SCHEME_ID = 55;
 const SCHEME_NAME = "Synthetic cargo";
 const REQUEST = "Add Fernhill Casualty to this scheme.";
 const ADD: OneChange = { op: "scheme.add-insurer", insurerName: "fernhill casualty" };
-const SET_MAIN: OneChange = { op: "risk-group.set-insurer", riskGroup: "Main", insurerName: "Northgate Insurance" };
 const SAVED_URL = `${DEV}/questionsets/scheme/${SCHEME_ID}/saved`;
 const SAVE_URL = `${DEV}/questionsets/scheme/${SCHEME_ID}/`;
 const PUBLISH_URL = `${DEV}/questionsets/scheme/${SCHEME_ID}:publish`;
 const PUBLISHED_URL = `${DEV}/questionsets/scheme/${SCHEME_ID}/published`;
-const { take: TAKE_URL, release: RELEASE_URL } = lockUrls(DEV);
 const INSURERS_URL = `${DEV}/insurers/`;
 const RISK_GROUPS_URL = `${DEV}/riskgroups/scheme/${SCHEME_ID}`;
 const INSURERS = [
@@ -132,10 +130,6 @@ function part(name: "Action" | "Change" | "Result") {
 
 function confirmButton() {
   return part("Change").getByRole("button", { name: /^Confirm/ }) as HTMLButtonElement;
-}
-
-function callsAfter(api: { calls: FetchCall[] }, count: number): string[] {
-  return api.calls.slice(count).filter((call) => call.url.startsWith(DEV)).map((call) => `${call.init.method ?? "GET"} ${call.url}`);
 }
 
 async function proposalReady(n = 2, text = REQUEST) {
