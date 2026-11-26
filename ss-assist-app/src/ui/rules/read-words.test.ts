@@ -1,0 +1,62 @@
+import { describe, expect, it } from "vitest";
+import type { RuleCondition, RuleOperator } from "../../domain/rules/types";
+import { wordsText } from "../../domain/rules/words";
+import { readWords, ROWS_LISTED } from "./read-words";
+
+// The value that a condition read, in the record style of artboard R06. Synthetic values only.
+
+function condition(type: string, operator: RuleOperator, testValue: string, parameters: Record<string, string>): RuleCondition {
+  return {
+    conditionId: 1,
+    conditionTypeId: 1,
+    conditionTypeName: type,
+    operator: { known: true, name: operator },
+    testValue,
+    parameters: Object.entries(parameters).map(([name, value], index) => ({ parameterValueId: index + 1, name, value })),
+  };
+}
+
+const NAMES = new Map([["SynthSI", "Buildings sum insured"]]);
+
+describe("readWords", () => {
+  it("gives the answer and the comparison, negated for a condition that is false", () => {
+    const item = condition("Get Answer", "Greater_Than", "1000000", { QuestionName: "SynthSI" });
+    expect(wordsText(readWords(item, "false", { kind: "answer", value: "620000" }, NAMES))).toBe(
+      "The answer to “Buildings sum insured” is 620000, which is not over 1000000.",
+    );
+    expect(wordsText(readWords(item, "true", { kind: "answer", value: "1200000" }, NAMES))).toBe(
+      "The answer to “Buildings sum insured” is 1200000, which is over 1000000.",
+    );
+  });
+
+  it("gives the row count", () => {
+    const item = condition("Table Row Count", "Equal_To", "2", { QuestionName: "SynthStock" });
+    expect(wordsText(readWords(item, "false", { kind: "row count", value: 3 }, new Map()))).toBe(
+      "The number of rows in SynthStock is 3, which is not 2.",
+    );
+  });
+
+  it("gives the result of a formula", () => {
+    const item = condition("Formula", "Greater_Than", "10", { FormulaOne: "[SynthA_Value] * 2" });
+    expect(wordsText(readWords(item, "true", { kind: "formula", value: "60" }, new Map()))).toBe("The formula gives 60.");
+  });
+
+  it("lists the rows that decided a multi-row condition", () => {
+    const item = condition("Get Table Column (by name)", "Equal_To", "Flour", { QuestionName: "SynthStock", ColumnName: "Kind" });
+    const rows = [
+      { row: 0, value: "Sugar" },
+      { row: 2, value: "Salt" },
+    ];
+    expect(wordsText(readWords(item, "false", { kind: "rows", total: 2, rows }, new Map()))).toBe(
+      "In 2 of 2 rows, the value is not Flour: row 0 is Sugar, row 2 is Salt.",
+    );
+  });
+
+  it("gives a count when many rows decided it", () => {
+    const item = condition("Get Table Column (by name)", "Equal_To", "Flour", { QuestionName: "SynthStock", ColumnName: "Kind" });
+    const rows = Array.from({ length: ROWS_LISTED + 1 }, (_, row) => ({ row, value: "Flour" }));
+    expect(wordsText(readWords(item, "true", { kind: "rows", total: 9, rows }, new Map()))).toBe(
+      `In ${ROWS_LISTED + 1} of 9 rows, the value is Flour.`,
+    );
+  });
+});

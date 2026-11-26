@@ -524,7 +524,47 @@ describe("run the test on the Test tab", () => {
     runTest();
     expect(proposalPanel().getByText(/The run stopped at rule 210\./)).toBeTruthy();
     expect(traceRow(210).getByText("Needs an answer")).toBeTruthy();
-    expect(proposalPanel().queryByRole("region", { name: "Combined result" })).toBeNull();
+    expect(proposalPanel().queryByRole("region", { name: "Combined result" })).toBeNull();    // The counts of the conversation line add up to the rules that apply.
+    expect(
+      conversation().getByText(
+        "This is my reading of the rules, not a platform run. 3 rules apply: 2 would fire, 0 would not fire, 0 are not evaluated, and 1 needs an answer.",
+      ),
+    ).toBeTruthy();
+  });
+
+  it("shows the case value that each condition read in the trace, and keeps it out of storage and the conversation", async () => {
+    await readCaseForRun();
+    runTest();
+    const row = trace().getByRole("listitem", { name: "Rule 203" });
+    expect(row.textContent).toContain(`The answer to “Shop type” is ${SET_VALUE}, which is not Synthetic florist.`);
+    expect(traceRow(202).getByText(SET_VALUE)).toBeTruthy();
+    for (const [key] of setItem.mock.calls) expect(key).toBe(PANEL_SIZES_KEY);
+    expect(storedValues().join("\n")).not.toContain(SET_VALUE);
+    expect(screen.getByRole("log", { name: "Messages" }).textContent).not.toContain(SET_VALUE);
+  });
+
+  it("shows the first 8 rows of the trace, and starts again at 8 rows after a filter change or a new run", async () => {
+    const many = Array.from({ length: 10 }, (_, index) => rule(301 + index, { priority: index + 1, conditions: [alwaysRun()] }));
+    await readCaseForRun(runRoutes({ [`${DEV}/rules/`]: () => json(200, many) }));
+    runTest();
+    expect(trace().getAllByRole("listitem")).toHaveLength(8);
+    fireEvent.click(trace().getByRole("button", { name: "2 more rules: 2 fired, 0 did not fire, 0 not evaluated" }));
+    expect(trace().getAllByRole("listitem")).toHaveLength(10);
+    fireEvent.click(trace().getByRole("button", { name: "Fired, 10" }));
+    expect(trace().getAllByRole("listitem")).toHaveLength(10);
+    fireEvent.click(trace().getByRole("button", { name: "All, 10 rules" }));
+    expect(trace().getAllByRole("listitem")).toHaveLength(8);
+    fireEvent.click(trace().getByRole("button", { name: /^2 more rules/ }));
+    expect(trace().getAllByRole("listitem")).toHaveLength(10);
+    runTest();
+    expect(trace().getAllByRole("listitem")).toHaveLength(8);
+  });
+
+  it("hides the coverage bar from assistive technology, because the coverage line says the same", async () => {
+    await readCaseForRun();
+    runTest();
+    expect(proposalPanel().queryByRole("img", { name: /Coverage/ })).toBeNull();
+    expect(proposalPanel().getByText("Coverage: 5 of 6 rules evaluated. 1 not evaluated.")).toBeTruthy();
   });
 
   it("keeps the result out of browser storage", async () => {

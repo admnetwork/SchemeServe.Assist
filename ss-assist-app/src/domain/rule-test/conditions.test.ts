@@ -12,7 +12,7 @@ import {
   ROW_COLUMN_BY_NAME,
 } from "../rules/readings";
 import type { RuleCondition, RuleOperator } from "../rules/types";
-import { evaluateCondition, SUPPORTED_CONDITION_TYPES, type ConditionContext, type ConditionOutcome } from "./conditions";
+import { evaluateCondition, evaluateConditionRead, SUPPORTED_CONDITION_TYPES, type ConditionContext, type ConditionOutcome } from "./conditions";
 import type { Fact, Facts } from "./facts";
 
 // Synthetic facts and rules. No value comes from inputs/.
@@ -330,6 +330,67 @@ describe("evaluateCondition: other types and operators", () => {
   it("never throws when the facts fail", () => {
     const throwing: Facts = { ...fakeFacts(), answer: () => { throw new Error("synthetic"); } };
     expectNotEvaluated(evaluateCondition(condition("Get Answer", "Equal_To", "x", { QuestionName: "SynthName" }), throwing));
+  });
+});
+
+describe("evaluateConditionRead: the value that a condition read", () => {
+  const data: FakeCase = {
+    rows: { SynthStock: [0, 2, 3] },
+    answers: {
+      SynthTrade: "Bakery",
+      SynthSI: "750000",
+      "SynthStock_Value_Row#0": "100",
+      "SynthStock_Value_Row#2": "900",
+      "SynthStock_Value_Row#3": "50",
+    },
+  };
+  const read = (item: RuleCondition, context?: ConditionContext) => evaluateConditionRead(item, fakeFacts(data), context);
+
+  it("gives the answer that Get Answer read", () => {
+    const result = read(condition("Get Answer", "Equal_To", "Florist", { QuestionName: "SynthTrade" }));
+    expect(result).toEqual({ outcome: FALSE, read: { kind: "answer", value: "Bakery" } });
+  });
+
+  it("gives the count that Table Row Count read", () => {
+    expect(read(condition("Table Row Count", "Greater_Than", "1", { QuestionName: "SynthStock" }))).toEqual({
+      outcome: TRUE,
+      read: { kind: "row count", value: 3 },
+    });
+  });
+
+  it("gives the result of a formula", () => {
+    expect(read(condition("Formula", "Greater_Than", "1000000", { FormulaOne: "[SynthSI_Value] * 2" }))).toEqual({
+      outcome: TRUE,
+      read: { kind: "formula", value: "1500000" },
+    });
+  });
+
+  it("gives the rows that decided a multi-row condition, and the count of rows", () => {
+    const item = condition("Get Table Column (by name)", "Less_Than", "1000", { QuestionName: "SynthStock", ColumnName: "Value" });
+    expect(read(item)).toEqual({
+      outcome: TRUE,
+      read: {
+        kind: "rows",
+        total: 3,
+        rows: [
+          { row: 0, value: "100" },
+          { row: 2, value: "900" },
+          { row: 3, value: "50" },
+        ],
+      },
+    });
+    const none = condition("Get Table Column (by name)", "Greater_Than", "5000", { QuestionName: "SynthStock", ColumnName: "Value" });
+    expect(read(none).read).toEqual({ kind: "rows", total: 3, rows: [{ row: 0, value: "100" }, { row: 2, value: "900" }, { row: 3, value: "50" }] });
+  });
+
+  it("gives no value for Always Run or for a condition that is not evaluated", () => {
+    expect(read(condition("Always Run", "Equal_To", null))).toEqual({ outcome: TRUE, read: null });
+    expect(read(condition("Get Answer", "Equal_To", "x", { QuestionName: "SynthNone" })).read).toBeNull();
+  });
+
+  it("gives the same outcome as evaluateCondition", () => {
+    const item = condition("Get Answer", "Equal_To", "Bakery", { QuestionName: "SynthTrade" });
+    expect(read(item).outcome).toEqual(evaluateCondition(item, fakeFacts(data)));
   });
 });
 
