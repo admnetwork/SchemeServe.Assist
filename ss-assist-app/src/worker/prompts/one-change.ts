@@ -1,0 +1,63 @@
+// The prompt of one change: the scheme-edit task of the act route, and E1 (eval/prompt.ts).
+// It is the one source of the fixed part and of the user message, so that the act route sends the task that E1
+// measured. The fixed part of the accepted E1 run has the prompt hash in docs/specs/doing/slice-2-scheme-edit-plan.md,
+// Task 3. eval/prompt.test.ts checks that hash. A change here needs a new E1 run.
+//
+// Rules (docs/specs/doing/model-analysis.md, "Rules for GLM 5.3 calls"): the fixed part comes first, so that cached
+// input applies (rule 4). The prompt sets no token cap and no reasoning setting.
+//
+// Order of the text:
+// 1. The system message: the task, the JSON schema of one change, and the rules. It is the same for each request.
+// 2. The user message: the curated question set, then the shortlist of the data lookups for the request, then the
+//    request. For one set, only the shortlist and the request change.
+
+import { ONE_CHANGE_SCHEMA } from "../../domain/change/one-change-schema";
+import type { ContextLookup } from "../../domain/change/context";
+import type { ChatMessage } from "../model";
+
+// The name of the schema for the response_format method, and of the tool for the tools method.
+export const ONE_CHANGE_OUTPUT_NAME = "one_change";
+
+const TASK = [
+  "You edit the question set of an insurance scheme in SchemeServe.",
+  "A staff member asks for one change in plain words. You propose exactly one change as one JSON object.",
+  "The user message gives the question set, the shortlist of data lookups, and then the request.",
+].join("\n");
+
+const RULES = [
+  "Rules:",
+  "1. Propose exactly one change. Use the op that matches the request.",
+  '2. If the request asks for a question that already exists in the set, reply with op "duplicate" and the formName of that question. Make no other change.',
+  "3. A new form name is PascalCase: letters and digits only, it starts with a capital letter, and it has no white space.",
+  "4. A new form name must not equal a form name that exists in the set.",
+  '5. "add-question" adds one question. "page" is the id of a page. "after" is the formName of the question before the new question on that page, or null for the start of the page.',
+  "6. Give options only for a Radio or DropDown question. Give an empty list of options for any other control type.",
+  '7. "update-question" changes one field of one question: text, helpText, infoText, required, controlType, fileLookup, or one quote-type flag. helpText and infoText are two different texts. Use the field that the request names.',
+  '8. "remove-question" removes one question. Do not remove a question on the page PageCalculation.',
+  '9. "add-option" adds one option to a Radio or DropDown question.',
+  '10. "update-option" changes the value of one option. "key" is the key of that option as the set gives it. The key does not change.',
+  "11. Each question has three quote-type flags. showOnFirstPremiumQuote is for a new business quote. showOnMtaQuote is for a mid-term adjustment (MTA). showOnRenewalQuote is for a renewal. true shows the question on that quote type. false skips it.",
+  "12. For a new question, set each flag to true, unless the request limits the question to some quote types.",
+  '13. FileLookup, DataLookupCascade, and TextValidationFromLookup are the lookup types. A question of a lookup type needs "fileLookup": the id of a data lookup. Only a lookup type takes fileLookup.',
+  "14. The user message lists the data lookups whose names share a word with the request. Use only an id from that list. Never invent a lookup id.",
+  '15. To change a question to a lookup type, give the type and the fileLookup in the same change. To change only the lookup of a lookup question, update the field "fileLookup".',
+  "16. Use only the form names, page ids, option keys, lookup ids, and control types that the set, the lookups, and the schema give.",
+  "17. Reply with the JSON object only. Do not add text before or after it.",
+].join("\n");
+
+// The fixed part of the prompt: the system message.
+export function oneChangeFixedPart(): string {
+  return [TASK, "The JSON schema of the change:", JSON.stringify(ONE_CHANGE_SCHEMA), RULES].join("\n\n");
+}
+
+// The messages for one request. pages is the curated question set, which code builds. shortlist is the lookup
+// shortlist for the request. The lookup counts do not go to the model.
+export function oneChangeMessages(pages: readonly object[], shortlist: readonly ContextLookup[], request: string): ChatMessage[] {
+  return [
+    { role: "system", content: oneChangeFixedPart() },
+    {
+      role: "user",
+      content: `The question set:\n${JSON.stringify(pages)}\n\nThe data lookups whose names share a word with the request:\n${JSON.stringify(shortlist)}\n\nThe request:\n${request}`,
+    },
+  ];
+}

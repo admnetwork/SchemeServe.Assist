@@ -1,17 +1,31 @@
-// POST /apps/assist/api/act. The Act stage of the echo loop.
-// The route calls the model once and returns a Proposal that passes validateProposal.
-// It logs no request body, no model text, and no token. It stores nothing.
+// POST /apps/assist/api/act. The Act stage of the loop. The body names the task:
+// - No task: the echo task. The route calls the model once and returns a Proposal that passes validateProposal.
+// - task "scheme-edit": the route calls the model once for one change to a question set, and returns the parsed change.
+//   It does not apply the change. The browser applies it, runs the checks, and builds the proposal.
+//   Spec: docs/specs/doing/slice-2-scheme-edit.md, "worker" and "Contracts".
+// It logs no request body, no field of the context, no model text, and no token. It stores nothing.
 
 import { isEnvironmentName } from "../../domain/environments";
 import type { EnvironmentName } from "../../domain/environments";
+import { readCuratedContext } from "../../domain/change/context";
+import { ONE_CHANGE_SCHEMA } from "../../domain/change/one-change-schema";
+import { parseOneChange, type OneChange } from "../../domain/change/one-change";
 import type { Issue, Proposal, Source } from "../../domain/proposal";
 import { validateProposal } from "../../domain/validate-proposal";
 import { isLocalDev, type AccessAllowed, type AccessEnv } from "../access";
-import { ModelError, type ChatMessage, type Model } from "../model";
+import { ModelError, type ChatMessage, type Model, type ModelReply, type ModelRequest } from "../model";
+import { ONE_CHANGE_OUTPUT_NAME, oneChangeMessages } from "../prompts/one-change";
 
 export type ActResult = { status: number; body: unknown };
 
-const MAX_BODY_BYTES = 256 * 1024;
+// The reply of the scheme-edit task. change is null when the model reply is not one change, and issues then holds
+// one blocking issue. model and durationMs come from the model call.
+export type SchemeEditReply = { change: OneChange | null; model: string; durationMs: number; issues: Issue[] };
+
+// One body limit for every task. Slice 0 sized 256 KiB for the echo body, which holds no scheme data.
+// The curated context of a large question set can be larger. Nic chose one limit of 10 MiB for all tasks on
+// 2026-11-26. A larger body gets 413, and nothing is cut.
+export const MAX_BODY_BYTES = 10 * 1024 * 1024;
 const MAX_MESSAGE_CHARS = 20_000;
 const MAX_SOURCES = 50;
 const MAX_FIELDS = 1000;
@@ -31,6 +45,13 @@ const CONTROL = /[\u0000-\u001f\u007f]/;
 const SYSTEM_PROMPT =
   "You are SchemeServe Assist. This is an echo test of the model connection. " +
   "Restate the person's message in one short sentence. Do not add facts.";
+
+const UNREADABLE_CHANGE: Issue = {
+  id: "act:unreadable-change",
+  title: "The model did not give a change that Assist can read",
+  reason: "The reply of the model is not one change in the expected form. Nothing changes. Send the request again, or say it in other words.",
+  blocking: true,
+};
 
 const LOCAL_ACCOUNT_NOTE: Issue = {
   id: "local:account",
@@ -166,6 +187,10 @@ export async function act(
     return bad("The request body must be JSON.");
   }
   if (!isObject(body)) return bad("The request body must be an object with message and sources.");
+  if (body.task !== undefined) {
+    if (body.task !== "scheme-edit") return bad("task must be scheme-edit, or absent for the echo task.");
+    return schemeEdit(body, model);
+  }
   if (Object.keys(body).some((key) => key !== "message" && key !== "sources" && key !== "environment"))
     return bad("The request body can hold only message, sources, and environment.");
   // Only local dev mode uses the environment of the body. It has no ss_access token that names one.
@@ -184,15 +209,8 @@ export async function act(
     { role: "system", content: SYSTEM_PROMPT },
     { role: "user", content: message },
   ];
-  let reply;
-  try {
-    reply = await model.run({ task: "echo", messages });
-  } catch (caught) {
-    const failure = caught instanceof ModelError ? caught : new ModelError("failed");
-    // Log the kind only. The error holds no model text, but log no more than the kind.
-    console.warn(JSON.stringify({ event: "act.model_error", kind: failure.kind }));
-    return error(failure.kind === "rate-limited" ? 429 : 502, failure.kind, failure.message);
-  }
+  const reply = await runModel(model, { task: "echo", messages });
+  if ("status" in reply) return reply;
 
   const proposal: Proposal = {
     id: crypto.randomUUID(),
@@ -216,4 +234,42 @@ export async function act(
     return error(500, "invalid_proposal", "Assist made a proposal that failed its checks. Nothing is shown.");
   }
   return { status: 200, body: proposal };
+}
+
+// Call the model once. A model error gives 429 for a rate limit and 502 for any other kind.
+async function runModel(model: Model, request: ModelRequest): Promise<ModelReply | ActResult> {
+  try {
+    return await model.run(request);
+  } catch (caught) {
+    const failure = caught instanceof ModelError ? caught : new ModelError("failed");
+    // Log the kind only. The error holds no model text, but log no more than the kind.
+    console.warn(JSON.stringify({ event: "act.model_error", kind: failure.kind }));
+    return error(failure.kind === "rate-limited" ? 429 : 502, failure.kind, failure.message);
+  }
+}
+
+// The scheme-edit task. The body holds exactly task, request, and context.
+async function schemeEdit(body: Record<string, unknown>, model: Model): Promise<ActResult> {
+  if (Object.keys(body).some((key) => key !== "task" && key !== "request" && key !== "context"))
+    return bad("The scheme-edit body can hold only task, request, and context.");
+  const { request } = body;
+  if (typeof request !== "string" || !request.trim()) return bad("request must be text that is not empty.");
+  if (request.length > MAX_MESSAGE_CHARS) return bad(`request can hold no more than ${MAX_MESSAGE_CHARS} characters.`);
+  const read = readCuratedContext(body.context);
+  if (!read.ok) return bad(read.message);
+  const { context } = read;
+
+  const reply = await runModel(model, {
+    task: "scheme-edit",
+    messages: oneChangeMessages(context.pages, context.lookups.shortlist, request),
+    // The method of the accepted E1 run (docs/model-results.md, "Choices"). No token cap and no reasoning setting.
+    output: { method: "response_format", name: ONE_CHANGE_OUTPUT_NAME, schema: ONE_CHANGE_SCHEMA, strict: true },
+  });
+  if ("status" in reply) return reply;
+
+  const parsed = parseOneChange(reply.value);
+  const result: SchemeEditReply = parsed.ok
+    ? { change: parsed.change, model: reply.model, durationMs: reply.durationMs, issues: [] }
+    : { change: null, model: reply.model, durationMs: reply.durationMs, issues: [UNREADABLE_CHANGE] };
+  return { status: 200, body: result };
 }

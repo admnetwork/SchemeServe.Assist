@@ -70,6 +70,8 @@ describe("curatedContext", () => {
 
   it("gives each question only the curated fields, with null for a text that the set does not hold", () => {
     const set = validSet();
+    const shopName = set.questionPages[0]!.questions[0]!;
+    delete shopName.helpText;
     const shopType = set.questionPages[0]!.questions[1]!;
     set.questionPages[0]!.questions[1] = {
       ...shopType,
@@ -138,7 +140,7 @@ describe("curatedContext", () => {
   });
 
   it("sends an empty shortlist when no lookup shares a word with the request", () => {
-    expect(curatedContext(validSet(), LOOKUPS, "Make ShopName optional.").lookups).toEqual({ shortlist: [], sent: 0, total: 3 });
+    expect(curatedContext(validSet(), LOOKUPS, "Change the text of ShopName.").lookups).toEqual({ shortlist: [], sent: 0, total: 3 });
   });
 });
 
