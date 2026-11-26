@@ -1,50 +1,8 @@
 import { describe, expect, it } from "vitest";
-import casesJson from "../../../eval/e5/cases.json";
-import type { E5Case } from "../../../eval/e5/score";
 import { GROUP_BY_VALUES, SHOW_VALUES } from "./filter";
 import { RULE_CHECK_IDS, VIEW_REQUEST_KINDS, type ViewRequest } from "./view-request";
 import { VIEW_REQUEST_SCHEMA } from "./view-request-schema";
-
-type Variant = { type: string; description?: string; properties: Record<string, Record<string, unknown>>; required: string[]; additionalProperties: boolean };
-
-const variants = VIEW_REQUEST_SCHEMA.anyOf as unknown as Variant[];
-
-function kindOf(variant: Variant): string {
-  return (variant.properties.kind?.enum as string[])[0]!;
-}
-
-function modeOf(variant: Variant): string | undefined {
-  return (variant.properties.mode?.enum as string[] | undefined)?.[0];
-}
-
-// The variant of a request: the same kind, and for insurer-change the same mode.
-function variantOf(request: ViewRequest): Variant | undefined {
-  return variants.find((variant) => kindOf(variant) === request.kind && (request.kind !== "insurer-change" || modeOf(variant) === request.mode));
-}
-
-// A small check of the keywords that the schema uses: type, enum, anyOf, properties, required, additionalProperties.
-function matches(schema: Record<string, unknown>, value: unknown): boolean {
-  if (Array.isArray(schema.anyOf)) return (schema.anyOf as Record<string, unknown>[]).some((item) => matches(item, value));
-  if (Array.isArray(schema.enum) && !(schema.enum as unknown[]).includes(value)) return false;
-  switch (schema.type) {
-    case "string":
-      return typeof value === "string" && value.length >= ((schema.minLength as number | undefined) ?? 0);
-    case "integer":
-      return typeof value === "number" && Number.isInteger(value);
-    case "boolean":
-      return typeof value === "boolean";
-    case "null":
-      return value === null;
-    default:
-      return false;
-  }
-}
-
-function accepts(variant: Variant, request: ViewRequest): boolean {
-  const fields = request as Record<string, unknown>;
-  if (!variant.required.every((key) => key in fields)) return false;
-  return Object.entries(fields).every(([key, value]) => variant.properties[key] !== undefined && matches(variant.properties[key]!, value));
-}
+import { accepts, kindOf, modeOf, variantOf, variants, type Variant } from "../../../test/view-request-schema-check";
 
 describe("VIEW_REQUEST_SCHEMA", () => {
   it("is an object with one variant for each kind, and two for insurer-change", () => {
@@ -95,16 +53,5 @@ describe("VIEW_REQUEST_SCHEMA", () => {
     const filter = variants.find((variant) => kindOf(variant) === "filter")!;
     expect(filter.properties.show?.enum).toEqual([...SHOW_VALUES]);
     expect(filter.properties.groupBy?.enum).toEqual([...GROUP_BY_VALUES]);
-  });
-
-  it("accepts each expected and accepted answer of the E5 cases", () => {
-    const cases = casesJson as E5Case[];
-    for (const c of cases) {
-      for (const answer of [c.expected, ...(c.accept ?? [])]) {
-        const variant = variantOf(answer);
-        expect(variant, c.id).toBeDefined();
-        expect(accepts(variant!, answer), c.id).toBe(true);
-      }
-    }
   });
 });

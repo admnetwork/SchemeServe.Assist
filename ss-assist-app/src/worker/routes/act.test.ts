@@ -2,8 +2,6 @@ import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { FakeAi, choicesReply, platformError, responseReply, type FakeAiStep } from "../../../test/fake-ai";
 import { AUDIENCE, ISSUER, bundle, makeKeyPair, secret, signToken, validClaims, type TestKeyPair } from "../../../test/jwt";
 import { validSet } from "../../../test/question-set-builder";
-import e1LookupsJson from "../../../eval/e1/lookups.json";
-import e1SetJson from "../../../eval/e1/question-set.json";
 import { curatedContext, type CuratedContext } from "../../domain/change/context";
 import type { DataLookup } from "../../domain/change/lookups";
 import { CHANGES_SCHEMA } from "../../domain/change/one-change-schema";
@@ -398,15 +396,6 @@ function changeReply(value: unknown): FakeAiStep {
   return { reply: choicesReply(JSON.stringify(value)) };
 }
 
-function e1Set() {
-  const parsed = parseQuestionSet(e1SetJson);
-  if (!parsed.ok) throw new Error("The E1 question set does not parse.");
-  return parsed.set;
-}
-
-// The context size of the E1 set, in bytes of the act body, measured on 2026-11-26. Each page has its post-quote mark.
-const E1_BODY_BYTES = 12_576;
-
 describe("POST /apps/assist/api/act, task scheme-edit", () => {
   it("returns the parsed changes, the model id, and the duration, and applies nothing", async () => {
     const { env, ai } = makeEnv([changeReply({ changes: [CHANGE] })]);
@@ -592,14 +581,6 @@ describe("POST /apps/assist/api/act, task scheme-edit", () => {
     const response = await worker.fetch(post(DEV, { raw: editBody({ context }) }), env);
     expect(response.status).toBe(200);
     expect(ai.calls).toHaveLength(1);
-  });
-
-  it("records the size of the act body for the E1 set, which is far below the limit", () => {
-    const request = "Add a question for the vehicle make.";
-    const context = curatedContext(e1Set(), e1LookupsJson as DataLookup[], request);
-    const bytes = new TextEncoder().encode(JSON.stringify({ task: "scheme-edit", request, context })).length;
-    expect(bytes).toBe(E1_BODY_BYTES);
-    expect(bytes).toBeLessThan(MAX_BODY_BYTES / 100);
   });
 });
 

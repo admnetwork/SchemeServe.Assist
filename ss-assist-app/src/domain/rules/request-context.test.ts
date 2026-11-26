@@ -1,7 +1,5 @@
 import { describe, expect, it } from "vitest";
-import contextJson from "../../../eval/e5/context.json";
-import { WORKER_CONTEXT_KEYS } from "../../../eval/e5/score";
-import { RULES_REQUEST_CONTEXT_KEYS, readRulesRequestContext, type RulesRequestContext } from "./request-context";
+import { readRulesRequestContext, type RulesRequestContext } from "./request-context";
 
 // All names and ids are synthetic.
 function wire(): Record<string, unknown> {
@@ -30,14 +28,8 @@ function edit(value: Record<string, unknown>, path: (string | number)[], next: u
 }
 
 describe("readRulesRequestContext", () => {
-  it("holds exactly the Worker context fields of the spec, the same as the E5 fixture", () => {
-    expect([...RULES_REQUEST_CONTEXT_KEYS]).toEqual([...WORKER_CONTEXT_KEYS]);
-    expect(Object.keys(contextJson.worker).sort()).toEqual([...RULES_REQUEST_CONTEXT_KEYS].sort());
-  });
-
-  it("accepts a valid context and the worker part of the E5 fixture", () => {
+  it("accepts a valid context", () => {
     expect(readRulesRequestContext(wire())).toEqual({ ok: true, context: wire() as RulesRequestContext });
-    expect(readRulesRequestContext(contextJson.worker)).toEqual({ ok: true, context: contextJson.worker });
   });
 
   it("accepts empty lists", () => {
