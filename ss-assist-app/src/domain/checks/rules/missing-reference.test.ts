@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { question, setWithPages } from "../../../../test/question-set-builder";
 import { buildNameIndex } from "../../question-set/names";
+import { DOCUMENT_ACTION_TYPES } from "../../rules/document-actions";
 import type { DocumentTemplateItem, LibraryEndorsement } from "../../rules/library";
 import type { Rule, RuleAction, RuleCondition } from "../../rules/types";
 import { missingReference } from "./missing-reference";
@@ -105,7 +106,7 @@ describe("missing-reference", () => {
 
   it("says in its source what it leaves out: lookup names, and the parameters with no known meaning", () => {
     expect(missingReference.source).toMatch(/[Ll]ookup names/);
-    for (const text of ["Formula", "Refer", "Set Fee", "QuestionName1", "ColumnName", "EndorsementValue", "DocumentName"]) {
+    for (const text of ["Formula", "Refer", "Set Fee", "QuestionName1", "ColumnName", "EndorsementValue", "DocumentName", "DOCUMENT_NAME_PARAMETER"]) {
       expect(missingReference.source).toContain(text);
     }
   });
@@ -132,11 +133,13 @@ describe("missing-reference", () => {
     expect(run([rule(40, { actions: [setFee, refer] })]).state).toBe("passed");
   });
 
-  it("reads DocumentName on a send-to document action", () => {
-    const toAgent = { ...generateDocument("Synthetic Gone"), actionTypeName: "Generate document and send to agent" };
-    expect(run([rule(41, { actions: [toAgent] })]).findings.map((finding) => finding.message)).toEqual([
-      "Rule 41 names document Synthetic Gone, which is not in the document templates of the scheme.",
-    ]);
+  it("reads DocumentName on each document action type that two-document-rules reads", () => {
+    for (const actionTypeName of DOCUMENT_ACTION_TYPES.keys()) {
+      const action = { ...generateDocument("Synthetic Gone"), actionTypeName };
+      expect(run([rule(41, { actions: [action] })]).findings.map((finding) => finding.message)).toEqual([
+        "Rule 41 names document Synthetic Gone, which is not in the document templates of the scheme.",
+      ]);
+    }
   });
 
   it("skips insurer 0, empty values, a switched-off rule, and the question name of a Formula condition", () => {

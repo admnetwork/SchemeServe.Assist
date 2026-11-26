@@ -1,5 +1,6 @@
+import { DOCUMENT_ACTION_TYPES, DOCUMENT_NAME, isDocumentAction } from "../../rules/document-actions";
 import { scopesOverlap } from "../../rules/run-order";
-import type { Rule, RuleAction } from "../../rules/types";
+import type { Rule } from "../../rules/types";
 import { joinWords, parameterValue, ruleFailed, rulesThatRun, type RuleCheck, type RuleFinding } from "./types";
 
 // Underwriter need, from the session of 2026-11-23: two rules that send the same document to the same kind of
@@ -11,22 +12,10 @@ import { joinWords, parameterValue, ruleFailed, rulesThatRun, type RuleCheck, ty
 // - a document action of the same type, with the same document name.
 // The action type name gives the recipient kind (query B, action type ids 23, 65, 44, 45). The document name comes
 // from the DocumentName parameter (reading DOCUMENT_NAME_PARAMETER). The name comparison is exact.
+// The list of document action types is in rules/document-actions.ts. missing-reference reads the same list.
 // An action with no document name cannot be compared. The check never skips it in silence: the rule gets a finding
 // that says so, because a pass must not hide an action that the check did not read.
 // Assist does not compare the conditions of the rules, so the finding says "can both fire".
-
-export const DOCUMENT_ACTION_TYPES: ReadonlyMap<string, string> = new Map([
-  ["Generate Document", "document only"],
-  ["Generate document and send to agent", "to agent"],
-  ["Generate document and send to client", "to client"],
-  ["Generate document and send to client and agent", "to client and agent"],
-]);
-
-const DOCUMENT_NAME = "DocumentName";
-
-function isDocumentAction(action: RuleAction): action is RuleAction & { actionTypeName: string } {
-  return action.actionTypeName !== null && DOCUMENT_ACTION_TYPES.has(action.actionTypeName);
-}
 
 // The document actions of a rule, one for each action type and document name. An action with no name is left out.
 function documentKeys(rule: Rule): string[] {

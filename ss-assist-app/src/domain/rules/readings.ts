@@ -141,7 +141,7 @@ export const OVERLAPPING_SCOPES: Reading = {
     'A rule applies to a case when its insurerId is 0 or the test insurer, and its caseRecordType is All or the case type. docs/specs/doing/slice-3-rules-view.md, "Assist\'s reading of the rules", the four selectors.',
 };
 
-// Assumption. See checks/rules/two-document-rules.ts.
+// Assumption. See rules/document-actions.ts, read by checks/rules/two-document-rules.ts and missing-reference.ts.
 export const DOCUMENT_NAME_PARAMETER: Reading = {
   id: "document-name-parameter",
   topic: "Document actions",

@@ -1,4 +1,5 @@
 import type { NameIndex } from "../../question-set/names";
+import { DOCUMENT_ACTION_TYPES, DOCUMENT_NAME } from "../../rules/document-actions";
 import type { Rule, RuleParameter } from "../../rules/types";
 import { joinWords, parameterValue, ruleFailed, ruleNotEvaluated, rulesThatRun, type RuleCheck, type RuleFinding } from "./types";
 
@@ -6,7 +7,8 @@ import { joinWords, parameterValue, ruleFailed, ruleNotEvaluated, rulesThatRun, 
 // cannot evaluate a missing name. The check reads switched-on rules, and finds each:
 // - named insurer (insurerId other than 0) that is not in the insurer list of the scheme record,
 // - endorsement identifier (parameter EndorsementValue, on the endorsement actions) that is not in the endorsement library,
-// - document name (parameter DocumentName, on the document actions) that is not a document template of the scheme,
+// - document name (parameter DocumentName, on the document actions, reading DOCUMENT_NAME_PARAMETER) that is not a
+//   document template of the scheme,
 // - question name (parameter QuestionName, on the types below) that is not a name in the Published set.
 // Each comparison is exact and keeps the case. Core matches the form names of a set with the ordinal comparer
 // (see question-set/names.ts). No source says how the legacy rule engine matches endorsements and documents.
@@ -31,18 +33,14 @@ const QUESTION_CONDITIONS = new Set([
 ]);
 const QUESTION_ACTIONS = new Set(["Set Answer", "Set Cover"]);
 
-// The action types that D1 shows with EndorsementValue and DocumentName. The three "send to" types are the document
-// actions that two-document-rules reads by their type names. On other types the meaning of these parameters is not known.
+// The action types that D1 shows with EndorsementValue. On other types the meaning of the parameter is not known.
 const ENDORSEMENT_ACTIONS = new Set(["Include Endorsement", "Remove Endorsement"]);
-const DOCUMENT_ACTIONS = new Set([
-  "Generate Document",
-  "Generate document and send to agent",
-  "Generate document and send to client",
-  "Generate document and send to client and agent",
-]);
+// The four document action types, the same list that two-document-rules reads. Reading DOCUMENT_NAME_PARAMETER:
+// each of them names its document in DocumentName. D1 shows DocumentName on Generate Document only.
+const DOCUMENT_ACTIONS: ReadonlySet<string> = new Set(DOCUMENT_ACTION_TYPES.keys());
 
 const LEFT_OUT =
-  "It does not check QuestionName on other types, such as Formula, Refer, and Set Fee, and it does not check QuestionName1 or ColumnName. It reads EndorsementValue and DocumentName only on the endorsement and document actions.";
+  "It does not check QuestionName on other types, such as Formula, Refer, and Set Fee, and it does not check QuestionName1 or ColumnName. It reads EndorsementValue only on the endorsement actions, and DocumentName only on the four document actions. The reading DOCUMENT_NAME_PARAMETER assumes that each document action names its document in DocumentName.";
 
 const LOOKUPS = "Lookup names are not checked until the parameter that names a lookup is known.";
 
@@ -106,7 +104,7 @@ export const missingReference: RuleCheck = {
       for (const identifier of values(parametersOf(ENDORSEMENT_ACTIONS), "EndorsementValue")) {
         if (!endorsements.has(identifier)) add(`names endorsement ${identifier}, which is not in the endorsement library of the scheme.`);
       }
-      for (const name of values(parametersOf(DOCUMENT_ACTIONS), "DocumentName")) {
+      for (const name of values(parametersOf(DOCUMENT_ACTIONS), DOCUMENT_NAME)) {
         if (!documents.has(name)) add(`names document ${name}, which is not in the document templates of the scheme.`);
       }
       for (const name of questionNames(rule)) {
