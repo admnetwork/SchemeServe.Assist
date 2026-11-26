@@ -24,4 +24,99 @@ export const NO_DELETED_MARKER: Reading = {
     "RA/DAL/RulesDb.cs:209-228, :247-266, :280-288 do not filter deleted children. RA/Models/RuleCondition.cs:71-79 has no audit field. The saved GET /rules?Schemes=76344 response from dev, 2026-11-26, has no audit field on any condition, action, or parameter.",
 };
 
-export const READINGS: readonly Reading[] = [NO_DELETED_MARKER];
+// Source: the grounding corpus and the slice 3 spec. See run-order.ts scopeGroup.
+export const SCOPE_GROUPS: Reading = {
+  id: "scope-groups",
+  topic: "Scope groups",
+  reading:
+    "Rules at one status run in four scope groups: 1 any insurer and All, 2 any insurer and a named record type, 3 a named insurer and All, 4 a named insurer and a named record type.",
+  basis: "source",
+  source:
+    'The four groups: grounding corpus, product/domain/studio/rules-and-referrals.md, "Rule ordering". The split by status: docs/specs/doing/slice-3-rules-view.md, "Assist\'s reading of the rules".',
+};
+
+// Source: Core's list sorts by priority only. See run-order.ts rulesInRunOrder.
+export const PRIORITY_IN_GROUP: Reading = {
+  id: "priority-in-group",
+  topic: "Inside a group",
+  reading: "Inside a scope group, rules run by priority, from low to high.",
+  basis: "source",
+  source: "RA/DAL/RulesDb.cs:187 orders the list by [Priority].",
+};
+
+// Source: query A. See run-order.ts isAnyInsurer.
+export const ANY_INSURER: Reading = {
+  id: "any-insurer",
+  topic: "Any insurer",
+  reading: "A rule with insurerId 0 applies to any insurer. Each other insurerId is a named insurer.",
+  basis: "source",
+  source:
+    "Query A on dev, scheme 71616, 2026-11-25: insurerId 0 holds 114 rules, the other rules sit under six insurer ids. docs/core-contract-questions.md, Query A.",
+};
+
+// Source: query A. See run-order.ts isAnyRecordType.
+export const ANY_RECORD_TYPE: Reading = {
+  id: "any-record-type",
+  topic: "Any record type",
+  reading:
+    "A rule with caseRecordType All applies to any record type. Each other value is a named record type.",
+  basis: "source",
+  source:
+    "Query A on dev, scheme 71616, 2026-11-25: the record type holds All, First Premium, Adjustment, and Renewal. All is the any type filing. docs/core-contract-questions.md, Query A.",
+};
+
+// Assumption. See run-order.ts isAnyRecordType and rulesInRunOrder.
+export const EXACT_CASE_SELECTORS: Reading = {
+  id: "exact-case-selectors",
+  topic: "Case of the selectors",
+  reading:
+    "Assist compares the record type and the status of a rule with their exact case. For example, all is not All, and quotation is not Quotation.",
+  basis: "assumption",
+  source:
+    "Query A shows the stored values, not how the platform compares them. A SQL collation is usually case-insensitive. Question 23 in docs/core-contract-questions.md, on case, is open.",
+};
+
+// Assumption. See run-order.ts isAnyRecordType.
+export const NULL_RECORD_TYPE: Reading = {
+  id: "null-record-type",
+  topic: "No record type",
+  reading:
+    "A rule with a null caseRecordType is not under All. Assist puts it in a named record type group, and counts null as one record type.",
+  basis: "assumption",
+  source:
+    "Core allows null for the string (RA/Models/Rule.cs:37). Query A on dev shows no null value. No source says how the platform runs such a rule.",
+};
+
+// Assumption. See run-order.ts rulesInRunOrder.
+export const NULL_STATUS: Reading = {
+  id: "null-status",
+  topic: "No status",
+  reading:
+    "A rule with a null caseRecordStatus matches no status, so it is in no status group. The rules view must count such rules, so that no rule is hidden without a count.",
+  basis: "assumption",
+  source:
+    "Core allows null for the string (RA/Models/Rule.cs:38). Query A on dev shows no null value. No source says how the platform runs such a rule.",
+};
+
+// Assumption. See run-order.ts rulesInRunOrder.
+export const TIES: Reading = {
+  id: "ties",
+  topic: "Ties",
+  reading:
+    "Two rules in one scope group with the same priority run by rule id, from low to high. The view and the trace mark each tie. A tie counts only the rules that run. A switched-off rule does not run.",
+  basis: "assumption",
+  source:
+    "The experiment recorded it. No source confirms it. Core's list sorts by priority only, so ties have no defined order (RA/DAL/RulesDb.cs:187).",
+};
+
+export const READINGS: readonly Reading[] = [
+  NO_DELETED_MARKER,
+  SCOPE_GROUPS,
+  PRIORITY_IN_GROUP,
+  ANY_INSURER,
+  ANY_RECORD_TYPE,
+  EXACT_CASE_SELECTORS,
+  NULL_RECORD_TYPE,
+  NULL_STATUS,
+  TIES,
+];

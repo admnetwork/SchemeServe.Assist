@@ -79,9 +79,9 @@ T4, T6, and T9 can run in parallel after T3. T10 depends only on Task 4 for word
 **Description:** Add `src/domain/rules/run-order.ts`. `scopeGroup(rule)` gives 1 to 4 from the insurer and the record type. `rulesInRunOrder(rules, status)` gives the rules of that status in group order, then by priority, then by rule id. Each rule that shares its priority with another rule in its group has `tieWith` set to the other rule ids. Add `summary.ts`: counts of rules, insurer scopes, record types, statuses, and switched-off rules.
 
 **Acceptance criteria:**
-- [ ] A test with one rule in each of the four groups, with priorities that would sort them in another order, gives the group order.
-- [ ] A tie of two rules in one group marks both. Rules with the same priority in two groups are not a tie.
-- [ ] The group rule and the tie rule are in `READINGS`, with their sources.
+- [x] A test with one rule in each of the four groups, with priorities that would sort them in another order, gives the group order.
+- [x] A tie of two rules in one group marks both. Rules with the same priority in two groups are not a tie.
+- [x] The group rule and the tie rule are in `READINGS`, with their sources.
 
 **Verification:** `pnpm test`, `pnpm build`.
 **Dependencies:** Task 1.
