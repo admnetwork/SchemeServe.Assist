@@ -53,7 +53,7 @@ User stories:
 8. When the request asks for a question that exists, the proposal names that question and has no steps.
 9. On live, the proposal shows, but it has no steps. Confirm is blocked with the reason "Live is read-only".
 
-Out of scope: a form editor for a person's own edit, more than one change in one proposal, risk group changes other than the insurer of a risk group, the removal of modifier insurer values (not reachable, see [Additions from the Mono editor review](#additions-from-the-mono-editor-review)), triggers, validators, columns (including a column's lookup), a change to the Published version without a save, the rules view, case work, and Clef.
+Out of scope: a form editor for a person's own edit, more than one change in one proposal, risk group changes other than the insurer of a risk group, a change to the scheme other than the add of an existing insurer (plan Task 25), the creation of an insurer, the removal of modifier insurer values (not reachable, see [Additions from the Mono editor review](#additions-from-the-mono-editor-review)), triggers, validators, columns (including a column's lookup), a change to the Published version without a save, the rules view, case work, and Clef.
 
 ## Decisions for this slice
 
