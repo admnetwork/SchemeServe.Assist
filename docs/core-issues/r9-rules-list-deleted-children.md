@@ -17,7 +17,7 @@ The route leaves out a deleted rule. It does not leave out a deleted condition, 
 The list item has no audit field, so the response gives no marker for a deleted child.
 A client cannot tell a deleted condition from a live condition.
 
-Query D on dev, scheme 71616, 2026-11-26, found 1 deleted condition under 1 live rule. It found no deleted action and no deleted parameter.
+Query D on dev, scheme 71616, 2026-11-26, found 1 deleted condition under 1 live rule. It found no deleted action. Query D did not count deleted parameters.
 See [Core Contract Questions](/docs/core-contract-questions.md), query D, D1 and D2.
 
 ## Evidence
@@ -31,7 +31,7 @@ Core at commit `247c7db`. `RA` is `SchemeServe.RulesApi`.
 | `RA/DAL/RulesDb.cs:247-266` | The action query has the same gap. |
 | `RA/DAL/RulesDb.cs:280-288` | The parameter query filters only by object id and `Type`. |
 | `RA/DAL/RulesData.cs:229-247` | `PopulateChildren` attaches every returned condition and action to its rule. |
-| `RA/Models/RuleCondition.cs:71-79` | `RuleConditionListItem` has no audit field. The deleted fields exist only on `RuleCondition`. |
+| `RA/Models/RuleCondition.cs:71-79` | `RuleConditionListItem` has no audit field. Of the API types, only `RuleCondition` has the deleted fields. |
 
 ## Proposed change
 

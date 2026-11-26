@@ -353,6 +353,8 @@ These are the backend changes that the needs above depend on. None is in Assist'
 | R7 | Return the insurer that a quote selected, and the result for each insurer. | "Best foot forward" on the panel. |
 | R8 | A route that lists condition and action types. | Rules in words without a database query. |
 
+R9 and later requests are in [Core requests](core-issues/README.md).
+
 R1 gives the most value. It serves the underwriters' first request, the CEO's request to see documents and emails before Confirm, and the dry run that the case flows lack.
 
 ## Slice order

@@ -188,10 +188,12 @@ T4, T6, and T9 can run in parallel after T3. T10 depends only on Task 4 for word
 ### Checkpoint: The rules view
 
 - [x] `pnpm test` and `pnpm build` pass.
-- [ ] Spec success criteria 2, 3, 4, and 6 pass on dev and live. Done on dev on 2026-11-26: criterion 2 (the 71616 counts), and Nic read three rules of 71616 against the admin screen (Task 4). Open: the search check (Task 5), the narrow window (Task 9), and live.
+- [ ] Spec success criteria 2, 3, 4, and 6 pass on dev and live. Done on dev on 2026-11-26: criterion 2 (the 71616 counts), and Nic read three rules of 71616 against the admin screen (Task 4). Open on dev: criterion 3 (the search check, Task 5), criterion 4 (the six checks show), and criterion 6. Open: all four criteria on live. The narrow window check of Task 9 is also open.
 - [x] Nic shows the view to James or Ben. Their notes go here.
-  - 2026-11-26, Ben, from a screenshot in Slack: the large gain is a request that adds a targeted new rule to any site in any environment, so that rules do not need manual entry on the admin page. Rules are the hardest part of a scheme to copy or move, so the other parts follow from them. In time, a scheme specification could give proposals for each part: question set, rating, rules, endorsements, and documents. Proposals only, with a person's approval. Ben will send examples later.
-  - Questions for James and Ben: does the platform ignore the case of a formula suffix (one formula on 71616 uses a known suffix in another case, probably old data); confirm that an empty test value compares as text.
+  - 2026-11-26, Ben, from a screenshot in Slack: the large gain is a request that adds a targeted new rule to any site in any environment, so that rules do not need manual entry on the admin page. Rules are the hardest part of a scheme to copy or move, so the other parts follow from them. In time, a scheme specification could give proposals for each part: question set, rating, rules, endorsements, and documents. Proposals only, with a person's approval. Live stays read-only in this project. Ben will send examples later.
+  - Questions for James and Ben:
+    - Does the platform ignore the case of a formula suffix? One formula on 71616 uses a known suffix in another case. It is probably old data.
+    - Does an empty test value compare as text?
 - [ ] Review with Nic before phase 2.
 
 ### Phase 2: The rule test
