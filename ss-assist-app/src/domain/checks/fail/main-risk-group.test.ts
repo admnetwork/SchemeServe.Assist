@@ -41,7 +41,7 @@ describe("main-risk-group", () => {
     expect(mainRiskGroup.run(input(set, false))).toEqual({
       state: "not evaluated",
       findings: [],
-      reason: "The risk groups are visible only to a user of the account that owns the scheme.",
+      reason: "Assist received no risk groups for this scheme. SchemeServe sends them only to a user of the account that owns the scheme.",
     });
   });
 });

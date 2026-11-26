@@ -128,6 +128,15 @@ describe("buildSchemeProposal, checks", () => {
     expect(seen[0].savedNames).toBeNull();
   });
 
+  it("gives a plain parse issue, with the place in a separate field for Debug", () => {
+    const opened = build({ ...validSet(), questionPages: "x" });
+    const [issue] = opened.proposal.action.issues;
+    expect(issue.title).toBe("Assist cannot read this question set");
+    expect(issue.reason).toBe("SchemeServe sent the question set in a form that Assist does not expect. Assist runs no checks on it.");
+    expect(issue.debug).toMatch(/^1 place does not match\. The first is \$\.questionPages: /);
+    expect(validateProposal(opened.proposal).map((item) => item.id)).toEqual(["open-scheme:parse"]);
+  });
+
   it("runs no check when the set does not parse", () => {
     const seen: CheckInput[] = [];
     const opened = build({ ...validSet(), questionPages: "x" }, 7, CHOICE, [recorder(seen)]);

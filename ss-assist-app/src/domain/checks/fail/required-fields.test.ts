@@ -79,7 +79,7 @@ describe("required-fields", () => {
 
   it("fails for a page with no question list", () => {
     expect(runOn((set) => (set.questionPages[2].questions = NO_QUESTIONS))).toEqual(
-      failedWith("questionPages[2].questions", `The page "Endorsements" (PageUnderwriting) has no list of questions. ${SAVE_FAILS}`),
+      failedWith("questionPages[2].questions", `The page "Endorsements" (PageUnderwriting, a page that SchemeServe generates) has no list of questions. ${SAVE_FAILS}`),
     );
   });
 

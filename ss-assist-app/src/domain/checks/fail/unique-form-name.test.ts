@@ -62,7 +62,7 @@ describe("unique-form-name", () => {
         {
           target: "Contact_Email",
           message: 'The question Contact_Email on the page "Shop details" (Page1) has the same form name as ' +
-            'the name Contact_Email that SchemeServe adds for the question Contact on the page "Shop details" (Page1). The next save of the scheme fails.',
+            'the name Contact_Email that SchemeServe adds for the question with parts Contact on the page "Shop details" (Page1). The next save of the scheme fails.',
         },
       ],
     });
@@ -94,7 +94,7 @@ describe("unique-form-name", () => {
         {
           target: "IPT",
           message:
-            'The question IPT on the calculation page that SchemeServe adds (PageCalculation) has the same form name as ' +
+            'The question IPT on the calculation page (PageCalculation) has the same form name as ' +
             'the question IPT on the page "Shop details" (Page2). SchemeServe adds this page because the scheme has no page PageCalculation. ' +
             'The next save of the scheme fails.',
         },

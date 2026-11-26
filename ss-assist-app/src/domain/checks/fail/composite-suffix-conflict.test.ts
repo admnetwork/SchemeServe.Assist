@@ -32,7 +32,7 @@ describe("composite-suffix-conflict", () => {
       findings: [
         {
           target: "Home",
-          message: 'SchemeServe adds the name Home_Postcode for the question Home on the page "Shop details" (Page1). ' +
+          message: 'SchemeServe adds the name Home_Postcode for the question with parts Home on the page "Shop details" (Page1). ' +
             'The question Home_Postcode on the page "Shop details" (Page1) already has this name. The next save of the scheme fails.',
         },
       ],
@@ -47,7 +47,7 @@ describe("composite-suffix-conflict", () => {
         {
           target: "Fleet_Office_taxOfficeNumber",
           message:
-            'SchemeServe adds the name Fleet_Office_taxOfficeNumber for the column Fleet_Office on the page "Shop details" (Page1). ' +
+            'SchemeServe adds the name Fleet_Office_taxOfficeNumber for the column with parts Fleet_Office on the page "Shop details" (Page1). ' +
             'The column Fleet_Office_taxOfficeNumber on the page "Shop details" (Page1) already has this name. The next save of the scheme fails.',
         },
       ],

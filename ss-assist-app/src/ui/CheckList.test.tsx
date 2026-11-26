@@ -67,6 +67,24 @@ describe("CheckList", () => {
     expect(within(row("Check note")).queryByRole("button")).toBeNull();
   });
 
+  it("shows the first 5 findings of a row, and the rest in a closed list", () => {
+    const findings = Array.from({ length: 7 }, (_, index) => ({ target: `Q${index}`, message: `Finding ${index + 1}.` }));
+    render(<CheckList results={[result("many", { state: "failed", findings })]} />);
+    const more = screen.getByText("Show 2 more").closest("details");
+    if (!more) throw new Error("no closed list");
+    expect(more.open).toBe(false);
+    expect(within(more).getByText("Finding 6.")).toBeTruthy();
+    expect(within(more).getByText("Finding 7.")).toBeTruthy();
+    expect(within(more).queryByText("Finding 5.")).toBeNull();
+    expect(screen.getByText("Finding 5.").closest("details")).toBeNull();
+  });
+
+  it("shows no closed list of findings for a row with 5 findings", () => {
+    const findings = Array.from({ length: 5 }, (_, index) => ({ target: `Q${index}`, message: `Finding ${index + 1}.` }));
+    render(<CheckList results={[result("five", { state: "failed", findings })]} />);
+    expect(screen.queryByText(/more$/)).toBeNull();
+  });
+
   it("shows the reason of a check that did not run", () => {
     render(<CheckList results={[NOT_RUN]} />);
     expect(within(row("Check not-run")).getByText(REASON)).toBeTruthy();
@@ -80,7 +98,7 @@ describe("CheckList", () => {
 
   it("puts the checks that passed in a closed list, Show all checks", () => {
     render(<CheckList results={[PASSED, PROBLEM]} />);
-    const details = screen.getByText("Show all checks").closest("details");
+    const details = screen.getByText("Show the 1 check that passed").closest("details");
     if (!details) throw new Error("no closed list");
     expect(details.open).toBe(false);
     const passed = within(details).getByRole("list", { name: "Checks that passed" });
@@ -92,7 +110,7 @@ describe("CheckList", () => {
   it("shows no list of checks to read when every check passed", () => {
     render(<CheckList results={[PASSED]} />);
     expect(screen.queryByRole("list", { name: "Checks to read" })).toBeNull();
-    expect(screen.getByText("Show all checks")).toBeTruthy();
+    expect(screen.getByText("Show the 1 check that passed")).toBeTruthy();
   });
 
   it("shows each note of the check list", () => {

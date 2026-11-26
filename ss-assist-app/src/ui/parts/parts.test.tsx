@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Source } from "../../domain/proposal";
 import { Banner } from "./Banner";
 import { ConfirmBox, TYPED_REPLY_NOTE } from "./ConfirmBox";
+import { DebugProvider } from "../debug";
 import { IssueRow } from "./IssueRow";
 import { formatDuration, MethodBadge } from "./MethodBadge";
 import { NotReadRow, SourceRow } from "./SourceRow";
@@ -118,6 +119,19 @@ describe("IssueRow", () => {
     expect(screen.getByText("Blocks sign-off")).toBeTruthy();
     expect(screen.getByText("Live is read only")).toBeTruthy();
     expect(screen.getByText("A proposal on live must have no steps.")).toBeTruthy();
+  });
+
+  it("shows the Debug detail of an issue only when Debug is on", () => {
+    const issue = { id: "x", title: "A synthetic issue", reason: "A synthetic reason.", blocking: true, debug: "$.questionPages: a synthetic detail" };
+    const off = render(<IssueRow issue={issue} />);
+    expect(screen.queryByText(issue.debug)).toBeNull();
+    off.unmount();
+    render(
+      <DebugProvider available storage={{ getItem: () => "true", setItem: () => {} }}>
+        <IssueRow issue={issue} />
+      </DebugProvider>,
+    );
+    expect(screen.getByText(issue.debug).className).toMatch(/\bmono\b/);
   });
 
   it("does not say that a non-blocking issue blocks sign-off", () => {

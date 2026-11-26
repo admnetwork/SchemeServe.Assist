@@ -312,9 +312,11 @@ describe("open a scheme, failures", () => {
     await start(routes({ [`${DEV}/questionsets/scheme/${SCHEME_ID}/saved`]: () => json(200, broken) }));
     await openScheme();
     await proposalPanel().findByRole("heading", { name: `Proposal 1: Open ${SCHEME_NAME}` });
-    expect(actionPart().getByText("The question set does not match Core's model")).toBeTruthy();
+    expect(actionPart().getByText("Assist cannot read this question set")).toBeTruthy();
+    expect(actionPart().getByText("SchemeServe sent the question set in a form that Assist does not expect. Assist runs no checks on it.")).toBeTruthy();
     expect(actionPart().getByText("Blocks sign-off")).toBeTruthy();
-    expect(actionPart().getByText(/\$\.questionPages/)).toBeTruthy();
+    // The place shows only in Debug.
+    expect(actionPart().queryByText(/\$\.questionPages/)).toBeNull();
     // The reason names the place, never the input value.
     expect(actionPart().queryByText(/ShopName/)).toBeNull();
     expect(screen.queryByRole("group", { name: "Question-set pages", hidden: true })).toBeNull();
@@ -502,7 +504,7 @@ describe("open a scheme, checks", () => {
     await opened();
     expect(badge()).toBe("Code11 checks: 11 passed.");
     expect(actionPart().queryByRole("list", { name: "Checks to read" })).toBeNull();
-    const details = actionPart().getByText("Show all checks").closest("details");
+    const details = actionPart().getByText("Show the 11 checks that passed").closest("details");
     expect(details?.open).toBe(false);
     expect(within(actionPart().getByRole("list", { name: "Checks that passed" })).getByText(MAIN_TITLE)).toBeTruthy();
     expect(actionPart().queryByText(MAIN_SOURCE)).toBeNull();
@@ -528,7 +530,7 @@ describe("open a scheme, checks", () => {
     expect(badge()).toBe("Code11 checks: 9 passed, 2 not run.");
     const row = within(checkRow(MAIN_TITLE));
     expect(row.getByText("Not run")).toBeTruthy();
-    expect(row.getByText("The risk groups are visible only to a user of the account that owns the scheme.")).toBeTruthy();
+    expect(row.getByText("Assist received no risk groups for this scheme. SchemeServe sends them only to a user of the account that owns the scheme.")).toBeTruthy();
     expect(actionPart().getAllByText(MAIN_TITLE)).toHaveLength(1);
     expect(actionPart().queryByText("Blocks sign-off")).toBeNull();
   });
@@ -537,7 +539,7 @@ describe("open a scheme, checks", () => {
     await opened(routes(), "Published");
     expect(badge()).toBe("Code9 checks: 9 passed.");
     expect(actionPart().getByText("Two checks apply to the saved version only.")).toBeTruthy();
-    expect(actionPart().queryByText("No new form name has a space")).toBeNull();
+    expect(actionPart().queryByText("No new form name has a space or another blank character")).toBeNull();
     expect(actionPart().queryByText("No new form name is one that SchemeServe keeps for its own use")).toBeNull();
   });
 
@@ -546,6 +548,6 @@ describe("open a scheme, checks", () => {
     await start(routes({ [`${DEV}/questionsets/scheme/${SCHEME_ID}/saved`]: () => json(200, broken) }));
     await openScheme();
     await proposalPanel().findByRole("heading", { name: `Proposal 1: Open ${SCHEME_NAME}` });
-    expect(actionPart().queryByText("Show all checks")).toBeNull();
+    expect(actionPart().queryByText(/checks that passed/)).toBeNull();
   });
 });

@@ -99,7 +99,7 @@ describe("ProposalView", () => {
     const change = part("Change");
     const button = within(change).getByRole("button", { name: "Confirm 1 change on dev" }) as HTMLButtonElement;
     expect(button.disabled).toBe(true);
-    expect(within(change).getByText("An issue in part 2 blocks sign-off.")).toBeTruthy();
+    expect(within(change).getByText("A problem in part 2 blocks sign-off.")).toBeTruthy();
     expect(within(change).getByText("rule 101").tagName).toBe("CODE");
   });
 
@@ -209,6 +209,25 @@ describe("ProposalView", () => {
     expect(action.getByText("Code").closest(".method-badge")?.textContent).toBe("Code1 check: 1 passed.");
     expect(action.getByText("Two checks apply to the saved version only.")).toBeTruthy();
     expect(action.getByText("No questions for you. No issues block sign-off.")).toBeTruthy();
+  });
+
+  it("blocks sign-off for a failed fail check when the action has no issue for it", () => {
+    const base = makeProposal();
+    const results = runChecks(checkInput(), [
+      { id: "fail-check", level: "fail", source: "Core.cs:1", title: "A synthetic fail check", run: () => failed([{ target: "Premises", message: "A synthetic finding." }]) },
+    ]);
+    render(<ProposalView proposal={makeProposal({ action: { ...base.action, checks: results, issues: [] } })} number={1} session={session} readOnly={false} />);
+    const action = within(part("Action"));
+    expect(action.getAllByText("Blocks sign-off")).toHaveLength(1);
+    expect(action.queryByText(/No issues block sign-off/)).toBeNull();
+  });
+
+  it("still shows an action note with the id of a check that passed", () => {
+    const base = makeProposal();
+    const results = runChecks(checkInput(), [{ id: "a", level: "warn", source: "Core.cs:1", title: "A synthetic check", run: () => passed() }]);
+    const note = { id: "check:a", title: "A synthetic note from the producer", reason: "A note.", blocking: false };
+    render(<ProposalView proposal={makeProposal({ action: { ...base.action, checks: results, issues: [note] } })} number={1} session={session} readOnly={false} />);
+    expect(within(part("Action")).getByText("A synthetic note from the producer")).toBeTruthy();
   });
 
   it("names each session chip with its title", () => {

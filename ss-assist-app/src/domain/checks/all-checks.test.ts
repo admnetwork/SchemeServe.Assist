@@ -6,7 +6,8 @@ import { ALL_CHECKS, checkIssues, runChecks } from "./run-checks";
 import { riskGroupExists } from "./warn/risk-group-exists";
 import type { CheckInput, Finding } from "./types";
 
-const RISK_GROUPS_HIDDEN = "The risk groups are visible only to a user of the account that owns the scheme.";
+const RISK_GROUPS_HIDDEN =
+  "Assist received no risk groups for this scheme. SchemeServe sends them only to a user of the account that owns the scheme.";
 const SAVED_NOT_READ = "This check needs the saved version of the scheme, and Assist did not read it.";
 
 // Spec success criterion 5: one synthetic set with exactly one fault for each check gives exactly the expected findings.
@@ -79,7 +80,7 @@ describe("ALL_CHECKS on one set with one fault for each check", () => {
       "unique-form-name": one("ShopName", `The question ShopName ${PAGE} has the same form name as the question ShopName ${PAGE}. ${SAVE_FAILS}`),
       "composite-suffix-conflict": one(
         "Home",
-        `SchemeServe adds the name Home_Postcode for the question Home ${PAGE}. The question Home_Postcode ${PAGE} already has this name. ${SAVE_FAILS}`,
+        `SchemeServe adds the name Home_Postcode for the question with parts Home ${PAGE}. The question Home_Postcode ${PAGE} already has this name. ${SAVE_FAILS}`,
       ),
       "reserved-form-name": one("PolicyReference", `The question PolicyReference ${PAGE} has a form name that SchemeServe keeps for its own use. ${SAVE_FAILS}`),
       "form-name-whitespace": one("Shop Notes", `The question Shop Notes ${PAGE} has a space or another blank character in its form name. ${SAVE_FAILS}`),
@@ -163,6 +164,10 @@ function missingFieldsInput(): CheckInput {
   return { ...input(validSet()), set: missingFieldsSet() };
 }
 
+function requiredFieldsMessages(given: CheckInput): string[] {
+  return runChecks(given, [ALL_CHECKS[6]])[0].findings.map((finding) => finding.message);
+}
+
 function stop(): never {
   throw new Error("A synthetic stop.");
 }
@@ -189,9 +194,9 @@ describe("plain words in part 2", () => {
     expect(ALL_CHECKS.map((check) => check.title)).toEqual([
       "The scheme has a risk group named Main",
       "Each question and column has its own form name",
-      "No form name clashes with a name that SchemeServe adds for a multi-part question",
+      "No form name is the same as a name that SchemeServe adds for a question with parts",
       "No new form name is one that SchemeServe keeps for its own use",
-      "No new form name has a space",
+      "No new form name has a space or another blank character",
       "Each question and column has a type that SchemeServe knows",
       "Each required field has a value",
       "No question on a page has a load or discount type",
@@ -225,7 +230,7 @@ describe("plain words in part 2", () => {
         `Question trigger 1 ${shop} has no target question.`,
         `Rule 1 of question trigger 1 ${shop} has no test value.`,
         'The page "Cover Details" has no page id.',
-        'The page "Endorsements" (PageUnderwriting) has no list of questions.',
+        'The page "Endorsements" (PageUnderwriting, a page that SchemeServe generates) has no list of questions.',
         "Page trigger 1 has no target page.",
         "Risk group 1 has no name.",
         'Modifier 1 of the risk group "Contents" has no text.',
@@ -237,7 +242,11 @@ describe("plain words in part 2", () => {
   });
 
   it("uses no Core term and names no page by its place", () => {
-    const all = texts();
+    const set = validSet();
+    set.questionPages[0] = { ...set.questionPages[0], pageTitle: null, questionPageId: null };
+    const nameless = requiredFieldsMessages({ ...input(validSet()), set });
+    expect(nameless).toEqual([`A page with no title and no page id, number 1 in the scheme has no page id. ${SAVE_FAILS}`]);
+    const all = [...texts(), ...nameless];
     expect(all.length).toBeGreaterThan(40);
     for (const text of all) {
       for (const pattern of NOT_PLAIN) expect(text, text).not.toMatch(pattern);
