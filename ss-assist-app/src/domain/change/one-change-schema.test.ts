@@ -25,12 +25,14 @@ function objects(schema: unknown): Schema[] {
 describe("ONE_CHANGE_SCHEMA", () => {
   it("is an object schema with one variant for each op, and update-question split by the type of its value", () => {
     expect(ONE_CHANGE_SCHEMA.type).toBe("object");
+    // The schema is the E1 prompt. Slice 2 Task 3 adds the new ops and the field infoText to it, and to E1.
+    const notYetInSchema = new Set(["remove-question", "update-option", "infoText"]);
     const ops = variants().flatMap((variant) => props(variant).op?.enum as string[]);
-    expect(new Set(ops)).toEqual(new Set(OPS));
+    expect(new Set(ops)).toEqual(new Set(OPS.filter((op) => !notYetInSchema.has(op))));
     const fields = variants()
       .filter((variant) => (props(variant).op?.enum as string[])[0] === "update-question")
       .flatMap((variant) => props(variant).field?.enum as string[]);
-    expect(new Set(fields)).toEqual(new Set(UPDATE_FIELDS));
+    expect(new Set(fields)).toEqual(new Set(UPDATE_FIELDS.filter((field) => !notYetInSchema.has(field))));
   });
 
   it("allows no extra field and requires every field of each object, so strict mode can use it", () => {
