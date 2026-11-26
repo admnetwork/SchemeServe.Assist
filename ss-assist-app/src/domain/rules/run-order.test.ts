@@ -38,7 +38,7 @@ describe("scopeGroup", () => {
     expect(scopeGroup(rule(1, { insurerId: NAMED, caseRecordType: "First Premium" }))).toBe(4);
   });
 
-  it("reads All with its exact case only", () => {
+  it("reads All with its exact case only (reading EXACT_CASE_SELECTORS)", () => {
     expect(scopeGroup(rule(1, { caseRecordType: "all" }))).toBe(2);
   });
 
@@ -101,6 +101,30 @@ describe("rulesInRunOrder", () => {
     const rules = [rule(601, { priority: 3 }), rule(602, { insurerId: NAMED, priority: 3 })];
     const ordered = rulesInRunOrder(rules, "Quotation");
     expect(ordered.map((entry) => entry.tieWith)).toEqual([[], []]);
+  });
+
+  it("gives no tie mark when a switched-off rule shares its priority with a switched-on rule", () => {
+    const rules = [rule(801, { priority: 4 }), rule(802, { priority: 4, enabled: false })];
+    const ordered = rulesInRunOrder(rules, "Quotation", { runs: (entry) => entry.enabled });
+    expect(ordered.map((entry) => [entry.rule.ruleId, entry.tieWith])).toEqual([
+      [801, []],
+      [802, []],
+    ]);
+  });
+
+  it("keeps a rule that does not run at its sort place, with no position, and the positions skip it", () => {
+    const rules = [rule(901, { priority: 1 }), rule(902, { priority: 2, enabled: false }), rule(903, { priority: 3 })];
+    const ordered = rulesInRunOrder(rules, "Quotation", { runs: (entry) => entry.enabled });
+    expect(ordered.map((entry) => [entry.rule.ruleId, entry.position])).toEqual([
+      [901, 1],
+      [902, null],
+      [903, 2],
+    ]);
+  });
+
+  it("marks a tie of switched-off rules when no runs option is given", () => {
+    const rules = [rule(951, { priority: 4, enabled: false }), rule(952, { priority: 4 })];
+    expect(rulesInRunOrder(rules, "Quotation").map((entry) => entry.tieWith)).toEqual([[952], [951]]);
   });
 
   it("does not change the list it gets", () => {

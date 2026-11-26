@@ -2,8 +2,10 @@ import { describe, expect, it } from "vitest";
 import {
   ANY_INSURER,
   ANY_RECORD_TYPE,
+  EXACT_CASE_SELECTORS,
   NO_DELETED_MARKER,
   NULL_RECORD_TYPE,
+  NULL_STATUS,
   PRIORITY_IN_GROUP,
   READINGS,
   SCOPE_GROUPS,
@@ -26,7 +28,16 @@ describe("READINGS", () => {
   });
 
   it("lists the run order readings with their sources", () => {
-    for (const reading of [SCOPE_GROUPS, PRIORITY_IN_GROUP, ANY_INSURER, ANY_RECORD_TYPE, NULL_RECORD_TYPE, TIES]) {
+    for (const reading of [
+      SCOPE_GROUPS,
+      PRIORITY_IN_GROUP,
+      ANY_INSURER,
+      ANY_RECORD_TYPE,
+      EXACT_CASE_SELECTORS,
+      NULL_RECORD_TYPE,
+      NULL_STATUS,
+      TIES,
+    ]) {
       expect(READINGS).toContain(reading);
     }
     expect(SCOPE_GROUPS.basis).toBe("source");
@@ -36,5 +47,10 @@ describe("READINGS", () => {
     expect(ANY_RECORD_TYPE.source).toMatch(/Query A/);
     expect(TIES.basis).toBe("assumption");
     expect(NULL_RECORD_TYPE.basis).toBe("assumption");
+    expect(EXACT_CASE_SELECTORS.basis).toBe("assumption");
+    expect(NULL_STATUS.basis).toBe("assumption");
+    expect(SCOPE_GROUPS.source).toMatch(/slice-3-rules-view\.md/);
+    expect(ANY_RECORD_TYPE.reading).not.toMatch(/exact case/);
+    expect(TIES.reading).toMatch(/only the rules that run/);
   });
 });

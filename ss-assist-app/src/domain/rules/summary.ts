@@ -11,6 +11,7 @@ export type RulesSummary = {
   switchedOff: number;
 };
 
+// insurerScopes counts insurer 0 as one scope. So a scheme with any-insurer rules and six named insurers gives 7.
 export function summarizeRules(rules: readonly Rule[]): RulesSummary {
   return {
     rules: rules.length,
