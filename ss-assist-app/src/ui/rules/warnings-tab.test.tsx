@@ -122,6 +122,22 @@ describe("the warnings of the rules view", () => {
     expect(screen.queryByRole("button", { name: /^Confirm/ })).toBeNull();
   });
 
+  // CheckList groups the rows by state, so this test does not check the order. run-rule-checks.test.ts checks it.
+  it("shows all six checks with their titles", () => {
+    show();
+    const panel = openWarnings(4);
+    const titles = [
+      "The same rule under two record types",
+      "An Include Endorsement with no earlier remove",
+      "An automatic endorsement with no manual twin",
+      "A rule names something that is not on the scheme",
+      "Two document rules that can both fire at one status",
+      "An insurer with far fewer rules than the others",
+    ];
+    for (const title of titles) expect(panel.getByText(title)).toBeTruthy();
+    expect(panel.getByText(/^4 warnings\. 6 checks:/)).toBeTruthy();
+  });
+
   it("gives each rule that a finding names a control that opens the rule", () => {
     show();
     openWarnings(4);
