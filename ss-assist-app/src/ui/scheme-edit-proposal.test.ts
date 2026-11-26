@@ -1,0 +1,341 @@
+import { describe, expect, it } from "vitest";
+import { validSet } from "../../test/question-set-builder";
+import { curatedContext } from "../domain/change/context";
+import type { DataLookup } from "../domain/change/lookups";
+import type { OneChange } from "../domain/change/one-change";
+import type { Proposal, Source, Step } from "../domain/proposal";
+import type { QuestionSet } from "../domain/question-set/types";
+import { DUPLICATE_ISSUE_ID, validateProposal } from "../domain/validate-proposal";
+import { buildSchemeEditProposal, PUBLISH_COMMENT, type EditBase, type SchemeEditReply } from "./scheme-edit-proposal";
+
+// The proposal of a scheme edit, built in the browser from the base set and the change in the act reply.
+// Spec: docs/specs/doing/slice-2-scheme-edit.md, "The loop" and "Contracts". All names and values are synthetic.
+
+const MODEL = "@cf/zai-org/glm-5.3";
+const SCHEME_ID = 55;
+const DEV_BASE = "https://api.dev.schemeserve.com";
+const LOOKUPS: DataLookup[] = [
+  { dataLookupId: 41, displayName: "Vehicle Makes" },
+  { dataLookupId: 42, displayName: "Occupations" },
+  { dataLookupId: 43, displayName: "Vehicle Colours" },
+];
+
+function sources(): Source[] {
+  const readAt = "2026-11-26T10:00:00.000Z";
+  return [
+    { id: "scheme", name: "Scheme", environment: "dev", path: `/schemes/${SCHEME_ID}`, readAt, size: { fields: 6 } },
+    { id: "question-set", name: "Question set, saved", environment: "dev", path: `/questionsets/scheme/${SCHEME_ID}/saved`, readAt, size: { pages: 3 } },
+    { id: "data-lookups", name: "Data lookups", environment: "dev", path: "/datalookups", readAt, size: { lookups: 3 } },
+  ];
+}
+
+function base(overrides: Partial<EditBase> = {}): EditBase {
+  return {
+    schemeId: SCHEME_ID,
+    name: "Synthetic cargo",
+    set: validSet(),
+    sources: sources(),
+    notRead: [],
+    riskGroupsRead: true,
+    lookups: LOOKUPS,
+    ...overrides,
+  };
+}
+
+function reply(change: OneChange | null, overrides: Partial<SchemeEditReply> = {}): SchemeEditReply {
+  return {
+    change,
+    model: MODEL,
+    durationMs: 1500,
+    issues: change === null ? [{ id: "act:unreadable-change", title: "x", reason: "y", blocking: true }] : [],
+    ...overrides,
+  };
+}
+
+type BuildOptions = { environment?: "dev" | "live"; request?: string; editBase?: EditBase };
+
+function build(change: OneChange | null, options: BuildOptions = {}) {
+  const editBase = options.editBase ?? base();
+  const request = options.request ?? "Change the shop questions.";
+  return buildSchemeEditProposal({
+    id: "scheme-edit-1",
+    identity: { environment: options.environment ?? "dev", accountId: 7 },
+    request,
+    base: editBase,
+    context: curatedContext(editBase.set, editBase.lookups ?? [], request),
+    reply: reply(change),
+  });
+}
+
+function step(proposal: Proposal, n: number): Step {
+  const found = proposal.change.steps.find((item) => item.n === n);
+  if (!found) throw new Error(`No step ${n}.`);
+  return found;
+}
+
+function issueIds(proposal: Proposal): string[] {
+  return proposal.action.issues.map((issue) => issue.id);
+}
+
+const UPDATE_REQUIRED: OneChange = { op: "update-question", formName: "ShopName", field: "required", value: false };
+
+describe("buildSchemeEditProposal", () => {
+  it("builds part 1 from the sources of the open and the shortlist count", () => {
+    const { proposal, contextNotes } = build(UPDATE_REQUIRED, { request: "Add a question for vehicle makes" });
+    expect(proposal.context.sources.map((source) => source.id)).toEqual(["scheme", "question-set", "data-lookups"]);
+    expect(proposal.context.notRead).toEqual([]);
+    expect(contextNotes).toEqual(["Lookups: 2 of 3 sent, matched by words in the request"]);
+  });
+
+  it("writes the lookup counts with a thousands separator", () => {
+    const many: DataLookup[] = Array.from({ length: 2340 }, (_, index) => ({ dataLookupId: index + 1, displayName: `Synthetic list ${index + 1}` }));
+    const { contextNotes } = build(UPDATE_REQUIRED, { editBase: base({ lookups: many }), request: "Use the synthetic list" });
+    expect(contextNotes).toEqual(["Lookups: 2,340 of 2,340 sent, matched by words in the request"]);
+  });
+
+  it("gives no lookup count and keeps the not read line when the lookups were not read", () => {
+    const notRead = ["Data lookups: Assist could not read the list, so no change can set a lookup"];
+    const { proposal, contextNotes } = build(UPDATE_REQUIRED, { editBase: base({ lookups: undefined, notRead }) });
+    expect(contextNotes).toEqual([]);
+    expect(proposal.context.notRead).toEqual(notRead);
+  });
+
+  it("builds part 2 with the model method, the change as evidence, and every check on the new set", () => {
+    const { proposal } = build(UPDATE_REQUIRED);
+    expect(proposal.action.method).toEqual({ kind: "model", model: MODEL, task: "scheme-edit", durationMs: 1500 });
+    expect(proposal.action.evidence).toEqual([{ kind: "model-reply", quote: JSON.stringify(UPDATE_REQUIRED, null, 2) }]);
+    expect(proposal.action.checks?.length).toBe(14);
+    expect(proposal.action.checks?.every((check) => check.state === "passed")).toBe(true);
+  });
+
+  it("builds step 1, save, with the diff rows, and step 2, publish, that depends on it", () => {
+    const { proposal } = build(UPDATE_REQUIRED);
+    expect(proposal.change.steps).toHaveLength(2);
+    const save = step(proposal, 1);
+    expect(save).toMatchObject({
+      operation: "question-set.save",
+      target: `scheme ${SCHEME_ID}, saved question set`,
+      destination: { environment: "dev", base: DEV_BASE, accountId: "7" },
+      before: { "Page1 / ShopName / required": true },
+      after: { "Page1 / ShopName / required": false },
+      included: true,
+    });
+    expect(save.checks).toHaveLength(14);
+    expect(save.checks.every((check) => check.passed)).toBe(true);
+    expect(step(proposal, 2)).toEqual({
+      n: 2,
+      operation: "question-set.publish",
+      target: `scheme ${SCHEME_ID}, published question set`,
+      destination: { environment: "dev", base: DEV_BASE, accountId: "7" },
+      before: null,
+      after: { riskGroups: ["Main", "Contents"] },
+      checks: [],
+      included: true,
+      dependsOn: [1],
+      comment: PUBLISH_COMMENT,
+    });
+    expect(PUBLISH_COMMENT).toBe(
+      "Publish creates a template row, writes the pages, and deletes each risk group, except Main, that the set does not hold. " +
+        "Assist did not read the published set, so it shows no risk groups before.",
+    );
+    expect(validateProposal(proposal)).toEqual([]);
+  });
+
+  it("gives the diff rows of add-question", () => {
+    const change: OneChange = {
+      op: "add-question",
+      page: "Page1",
+      after: "ShopName",
+      question: { formName: "WebsiteAddress", controlType: "Text", text: "Website address", required: false },
+    };
+    const save = step(build(change).proposal, 1);
+    expect(save.before).toEqual({});
+    expect(Object.keys(save.after ?? {})).toEqual(["Page1 / WebsiteAddress"]);
+    expect(save.after?.["Page1 / WebsiteAddress"]).toMatchObject({
+      formName: "WebsiteAddress",
+      controlType: "Text",
+      text: "Website address",
+      required: false,
+      showOnFirstPremiumQuote: true,
+      showOnMtaQuote: true,
+      showOnRenewalQuote: true,
+    });
+  });
+
+  it("gives the diff rows of remove-question, with the whole question before", () => {
+    const change: OneChange = { op: "remove-question", formName: "ShopName" };
+    const save = step(build(change).proposal, 1);
+    expect(Object.keys(save.before ?? {})).toEqual(["Page1 / ShopName"]);
+    expect(save.before?.["Page1 / ShopName"]).toEqual(validSet().questionPages[0].questions[0]);
+    expect(save.after).toEqual({});
+  });
+
+  it("gives the diff rows of add-option", () => {
+    const change: OneChange = { op: "add-option", formName: "ShopType", option: { key: "Online", value: "Online" } };
+    const save = step(build(change).proposal, 1);
+    expect(save.before).toEqual({});
+    expect(save.after).toEqual({ "Page1 / ShopType / options[Online]": { key: "Online", value: "Online" } });
+  });
+
+  it("gives the diff rows of update-option", () => {
+    const change: OneChange = { op: "update-option", formName: "ShopType", key: "Retail", value: "Retail shop" };
+    const save = step(build(change).proposal, 1);
+    expect(save.before).toEqual({ "Page1 / ShopType / options[Retail] / value": "Retail" });
+    expect(save.after).toEqual({ "Page1 / ShopType / options[Retail] / value": "Retail shop" });
+  });
+
+  it("lists the question trigger that SchemeServe removes for remove-question, and the warn check reports it", () => {
+    const { proposal } = build({ op: "remove-question", formName: "StockItems" });
+    expect(step(proposal, 1).comment).toBe(
+      'Question trigger 1 on the page "Shop details" (Page1) shows or hides StockItems. SchemeServe removes the trigger when it next loads the scheme.',
+    );
+    const check = proposal.action.checks?.find((item) => item.id === "trigger-target-exists");
+    expect(check?.state).toBe("failed");
+    expect(validateProposal(proposal)).toEqual([]);
+  });
+
+  it("lists the validator that SchemeServe removes for remove-question, and the warn check reports it", () => {
+    const { proposal } = build({ op: "remove-question", formName: "ShopName" });
+    expect(step(proposal, 1).comment).toBe(
+      'Validator 1 on the page "Shop details" (Page1) tests ShopName. SchemeServe removes the validator when it next loads the scheme.',
+    );
+    expect(proposal.action.checks?.find((item) => item.id === "validator-target-exists")?.state).toBe("failed");
+  });
+
+  it("lists each trigger that stays and tests the removed question, and the warn check reports them", () => {
+    const { proposal } = build({ op: "remove-question", formName: "ShopType" });
+    expect(step(proposal, 1).comment).toBe(
+      [
+        'Question trigger 1 on the page "Shop details" (Page1) tests ShopType in a rule. The trigger stays, and its rule tests a question that does not exist.',
+        "Page trigger 1 tests ShopType in a rule. The trigger stays, and its rule tests a question that does not exist.",
+      ].join("\n"),
+    );
+    expect(proposal.action.checks?.find((item) => item.id === "test-question-exists")?.state).toBe("failed");
+  });
+
+  it("gives a proposal with no steps for a duplicate change, and names the question in part 2", () => {
+    const change: OneChange = { op: "duplicate", formName: "ShopName", reason: "The set asks for the shop name." };
+    const { proposal } = build(change);
+    expect(proposal.change.steps).toEqual([]);
+    const issue = proposal.action.issues.find((item) => item.id === DUPLICATE_ISSUE_ID);
+    expect(issue).toEqual({
+      id: DUPLICATE_ISSUE_ID,
+      title: "The question ShopName exists",
+      reason: "The request asks for a question that the set has. Assist makes no change. The model gives its reason in its reply above.",
+      blocking: false,
+    });
+    expect(proposal.action.evidence[0]).toEqual({ kind: "model-reply", quote: JSON.stringify(change, null, 2) });
+    expect(validateProposal(proposal)).toEqual([]);
+  });
+
+  it("gives a blocking issue in plain words for a duplicate change that names no question of the set", () => {
+    const { proposal } = build({ op: "duplicate", formName: "NoSuchQuestion", reason: "x" });
+    expect(proposal.change.steps).toEqual([]);
+    expect(proposal.action.issues).toEqual([
+      {
+        id: "apply:1:question-not-found",
+        title: "Assist cannot apply the change",
+        reason: "The question set has no question with the form name NoSuchQuestion.",
+        blocking: true,
+      },
+    ]);
+  });
+
+  it("gives a blocking issue in plain words and no steps for a change that applyChange refuses", () => {
+    const { proposal } = build({ op: "remove-question", formName: "BasicPremiumTotal" });
+    expect(proposal.change.steps).toEqual([]);
+    expect(proposal.action.issues).toEqual([
+      {
+        id: "apply:1:calculation-page-question",
+        title: "Assist cannot apply the change",
+        reason: "The question BasicPremiumTotal is on the calculation page. Assist does not remove it.",
+        blocking: true,
+      },
+    ]);
+    expect(proposal.action.checks).toBeUndefined();
+  });
+
+  it("asks for the lookup when a lookup question has none", () => {
+    const change: OneChange = {
+      op: "add-question",
+      page: "Page1",
+      after: null,
+      question: { formName: "VehicleMake", controlType: "FileLookup", text: "Vehicle make", required: true },
+    };
+    const { proposal } = build(change);
+    expect(proposal.action.issues).toEqual([
+      {
+        id: "apply:1:lookup-required",
+        title: "Assist cannot apply the change",
+        reason: "The question VehicleMake needs a data lookup. Name the lookup to use.",
+        blocking: true,
+      },
+    ]);
+  });
+
+  it("refuses a lookup when the lookups were not read", () => {
+    const change: OneChange = {
+      op: "add-question",
+      page: "Page1",
+      after: null,
+      question: { formName: "VehicleMake", controlType: "FileLookup", text: "Vehicle make", required: true, fileLookup: "41" },
+    };
+    const { proposal } = build(change, { editBase: base({ lookups: undefined }) });
+    expect(issueIds(proposal)).toEqual(["apply:1:lookups-not-read"]);
+    expect(proposal.action.issues[0].reason).toBe("Assist could not read the data lookups, so it cannot set a lookup on the question VehicleMake.");
+  });
+
+  it("blocks step 1 when the risk groups were not read", () => {
+    const set: QuestionSet = { ...validSet(), riskGroups: [] };
+    const { proposal } = build(UPDATE_REQUIRED, { editBase: base({ set, riskGroupsRead: false }) });
+    expect(proposal.change.steps).toHaveLength(2);
+    const issue = proposal.action.issues.find((item) => item.id === "scheme-edit:risk-groups-not-read");
+    expect(issue).toEqual({
+      id: "scheme-edit:risk-groups-not-read",
+      title: "Step 1 cannot save: Assist did not read the risk groups",
+      reason:
+        "SchemeServe sent no risk groups for this scheme. A save needs the risk group Main, and Publish deletes each risk group that the set does not hold.",
+      blocking: true,
+    });
+    expect(validateProposal(proposal).map((item) => item.id)).toContain("scheme-edit:risk-groups-not-read");
+  });
+
+  it("blocks Confirm with the check named when a fail check fails on the new set", () => {
+    // checkOneChange refuses each change that a fail check would find, so the base set already has the fault.
+    // Core refuses a save of a modifier with insurer values (modifier-insurer-values).
+    const set = validSet();
+    set.riskGroups[0].modifiers[0].insurerValues = [{ insurerId: 5, value: 1 }];
+    const { proposal } = build(UPDATE_REQUIRED, { editBase: base({ set }) });
+    expect(proposal.change.steps).toHaveLength(2);
+    const issue = proposal.action.issues.find((item) => item.id === "check:modifier-insurer-values");
+    expect(issue?.blocking).toBe(true);
+    expect(issue?.title).toBe(`A check found a problem: ${proposal.action.checks?.find((check) => check.id === "modifier-insurer-values")?.title}`);
+    expect(validateProposal(proposal).map((item) => item.id)).toEqual(["check:modifier-insurer-values"]);
+  });
+
+  it("gives no steps on live", () => {
+    const { proposal } = build(UPDATE_REQUIRED, { environment: "live" });
+    expect(proposal.environment).toBe("live");
+    expect(proposal.change.steps).toEqual([]);
+    expect(proposal.action.checks?.length).toBe(14);
+    expect(validateProposal(proposal)).toEqual([]);
+  });
+
+  it("gives the unreadable-change issue in plain words and no steps when the reply has no change", () => {
+    const { proposal } = build(null);
+    expect(proposal.change.steps).toEqual([]);
+    expect(proposal.action.evidence).toEqual([]);
+    expect(proposal.action.issues).toEqual([
+      {
+        id: "act:unreadable-change",
+        title: "The model did not give a change that Assist can read",
+        reason: "Nothing changes. Send the request again, or say it in other words.",
+        blocking: true,
+      },
+    ]);
+  });
+
+  it("names the proposal after the first line of the request", () => {
+    expect(build(UPDATE_REQUIRED, { request: "Make the shop name optional\nThanks" }).proposal.title).toBe("Make the shop name optional");
+  });
+});
