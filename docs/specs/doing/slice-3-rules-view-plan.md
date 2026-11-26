@@ -396,4 +396,4 @@ T4, T6, and T9 can run in parallel after T3. T10 depends only on Task 4 for word
 
 ## Open questions
 
-1. Core's list gives no marker for a deleted condition. Should Nic raise a Core request, R9, for the list to leave deleted children out? It is one line in `RulesDb.cs:209-228`.
+1. Core's list gives no marker for a deleted condition. Should Nic raise a Core request, R9, for the list to leave deleted children out? It is one line in `RulesDb.cs:209-228`. Nic decided on 2026-11-26 to record it as a stub: see [R9](/docs/core-issues/r9-rules-list-deleted-children.md). It is not raised yet.
