@@ -199,9 +199,9 @@ T4, T6, and T9 can run in parallel after T3. T10 depends only on Task 4 for word
 **Description:** Add `src/domain/formula/lexer.ts` and `parse.ts` for the subset in the spec, including the four forms that Nic added on 2026-11-26. The form counts are in "Facts found while planning" and in the spec. `parseFormula` returns a tree or a refusal with the position. Words for a parsed `Formula` condition come from the tree. The rules view shows the count: "Formula wording: N of M formulas read".
 
 **Acceptance criteria:**
-- [ ] Each form in the subset has a test, and each refusal has a test. No refused formula gives a partial tree.
-- [ ] The count on scheme 71616 is at least 95%, and the planning measure was 99.9%. Spec success criterion 5. If it is lower, stop and review the subset with Nic.
-- [ ] Fixtures are synthetic formulas with the same forms. No formula text from `inputs/` is in a test or a commit.
+- [x] Each form in the subset has a test, and each refusal has a test. No refused formula gives a partial tree.
+- [x] The count on scheme 71616 is at least 95%, and the planning measure was 99.9%. Spec success criterion 5. If it is lower, stop and review the subset with Nic.
+- [x] Fixtures are synthetic formulas with the same forms. No formula text from `inputs/` is in a test or a commit.
 
 **Verification:** `pnpm test`, `pnpm build`. Manual: Nic reads the count on dev.
 **Dependencies:** Task 4.

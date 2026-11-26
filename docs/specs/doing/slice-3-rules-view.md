@@ -238,7 +238,7 @@ Lookup names stay out of check 4 until the parameter that names a lookup is know
 
 The formula language is in the legacy library. Assist supports a subset from the grounding corpus and from the formulas of scheme 71616 on dev. The parser either reads a whole formula or refuses it. It never reads part of a formula.
 
-The 71616 response, saved on 2026-11-26, has 797 formulas. The corpus subset alone reads 616 (77.3%). Nic added the last four forms in the table on 2026-11-26. With them, the subset reads 796 (99.9%). Counts of forms only: no formula text is copied here.
+The 71616 response, saved on 2026-11-26, has 797 formulas. The corpus subset alone reads 616 (77.3%). Nic added the last four forms in the table on 2026-11-26. With them, the subset reads 794 (99.6%). Counts of forms only: no formula text is copied here.
 
 | Form | Example | Reading |
 |---|---|---|
@@ -256,9 +256,11 @@ The 71616 response, saved on 2026-11-26, has 797 formulas. The corpus subset alo
 | Functions | `IF(c, a, b)`, `MIN`, `MAX`, `FLOOR` | As named |
 
 A reference with a suffix that is not in the table, a `Policy.*` field other than `InceptionDate`, a function or method not in the table, and any text that does not parse, give "not evaluated". `.Days`, with 1 use, is not in the subset.
+A known suffix in another case, such as `_result`, is refused, with 1 formula on 71616. No source says whether the platform ignores the case of a suffix. This question is open for Nic.
+Only `Record.Type`, `Record.Status`, and `Record.InceptionDate` are in the subset. The parser refuses each other `Record.*` field, with 1 formula on 71616. Whether to add other `Record.*` fields is open for Nic.
 `<>`, `OR`, `<`, `>`, and `>=` occur in the 71616 formulas. `<=` does not occur, and the parser accepts it because the corpus operators include it.
 The formula test value is `True` or `true` on 790 of 797 conditions. This supports the reading that the formula result is compared with `testValue`.
-The rules view counts the formulas that parse: "Formula wording: 796 of 797 formulas read". This count is the measure of the subset.
+The rules view counts the formulas that parse: "Formula wording: 794 of 797 formulas read". This count is the measure of the subset.
 
 ## Tech stack
 

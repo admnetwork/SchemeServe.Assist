@@ -5,6 +5,8 @@
 // Parameter names come from query D1 on dev, scheme 71616, 2026-11-26 (docs/core-contract-questions.md, Query D).
 // A type stores empty rows for the parameters that it does not use, so the words skip an empty parameter.
 // A non-empty parameter that a template does not know gives null, because the words would leave out its meaning.
+import { parseFormula } from "../formula/parse";
+import { formulaWords, isSingle, isTest } from "./formula-words";
 import type { Rule, RuleAction, RuleCondition, RuleOperator, RuleParameter } from "./types";
 
 // One part of the words.
@@ -122,7 +124,29 @@ const byColumnIndex: Template<RuleCondition> = {
   },
 };
 
-// The supported condition types of the slice 3 spec. Formula has no template until the formula subset (Task 10).
+// Reading FORMULA_RESULT: the formula gives a value, and the condition compares it with the test value.
+// A formula that gives true or false, with Equal_To true, shows the formula words alone. Not_Equal_To true says
+// "it is not true that". Each other case names the result and the comparison. A refused formula gives null.
+const formula: Template<RuleCondition> = {
+  known: ["FormulaOne"],
+  words: (p, condition, names) => {
+    const source = p.get("FormulaOne");
+    if (!source || !condition.operator.known) return null;
+    const parsed = parseFormula(source);
+    if (!parsed.ok) return null;
+    const words = formulaWords(parsed.tree, names);
+    if (words === null) return null;
+    const testValue = (condition.testValue ?? "").trim().toLowerCase();
+    if (isTest(parsed.tree) && testValue === "true") {
+      if (condition.operator.name === "Equal_To") return words;
+      if (condition.operator.name === "Not_Equal_To") return [text("it is not true that "), ...words];
+    }
+    const subject = isSingle(parsed.tree) ? words : [text("the result of ("), ...words, text(")")];
+    return withComparison(subject, condition);
+  },
+};
+
+// The supported condition types of the slice 3 spec.
 // The words start in lower case, so that the summary can join them. conditionWords adds the capital.
 const CONDITIONS: Readonly<Record<string, Template<RuleCondition>>> = {
   // TestValueHidden is not in known: its purpose is not known, so a value gives no words (spec, Get Answer reading).
@@ -145,6 +169,7 @@ const CONDITIONS: Readonly<Record<string, Template<RuleCondition>>> = {
     },
   },
   "Always Run": { known: [], words: () => [text("always true")] },
+  Formula: formula,
 };
 
 const ALWAYS_RUN = "Always Run";
