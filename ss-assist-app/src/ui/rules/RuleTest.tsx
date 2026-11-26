@@ -1,4 +1,6 @@
 import { useId, useRef, useState, type FormEvent, type RefObject } from "react";
+import { QuestionCard } from "../parts/QuestionCard";
+import { plural } from "../text";
 import { NO_INSURER_REASON, type RuleTestResult } from "../../domain/rule-test/run";
 import { compareStatus } from "../../domain/rules/status-groups";
 import { CombinedResult } from "./CombinedResult";
@@ -10,7 +12,8 @@ import type { RulesData } from "./useRules";
 import { RULE_TEST_TEXT, type CaseView, type TestChoices } from "./useRuleTest";
 
 // The Test on a case tab, artboard R06. Task 12 opens a case and shows the test inputs. Task 15 runs the test and shows
-// the coverage, the trace, and the combined result. Nothing here changes the case or the scheme.
+// the coverage, the trace, and the combined result. Task 16 adds the question card of R05 and the include controls of
+// R07. Nothing here changes the case or the scheme. An answer of the person stays in React state only.
 
 const TEXT = {
   idLabel: "Case record id",
@@ -28,6 +31,16 @@ const TEXT = {
   notRun: "Run the test to see the trace and the combined result.",
   chooseInsurerControl: "Choose the insurer",
   combinedAfterStop: "The combined result shows when the run completes.",
+  alsoInclude: "Also include",
+  switchedOff: "Switched-off rules at this status",
+  oneRule: "One rule you choose",
+  ruleIdLabel: "Rule id to include",
+  includeRule: "Include the rule",
+  changeRule: "Change rule",
+  invalidRuleId: "Enter the rule id as a whole number.",
+  questions: "Question before the test",
+  useAnswer: "Use this answer",
+  changeAnswer: "Change answer",
 } as const;
 
 export type RuleTestProps = {
@@ -35,8 +48,9 @@ export type RuleTestProps = {
   view: CaseView;
   onRead: (text: string) => void;
   onChoose: (choices: Partial<TestChoices>) => void;
-  // Runs the test with the current inputs. A change of an input clears the result.
-  onRun: () => void;
+  // Runs the test with the current inputs and the change, if any. A change of an input with onChoose clears the result.
+  // An answer to a question, and Change answer, give a change and run the test again at once.
+  onRun: (change?: Partial<TestChoices>) => void;
   // Opens the scheme of a case on another scheme, and reads its rules. It uses the scheme open path of the subject bar.
   onOpenScheme: (schemeId: number, name: string | null) => void;
 };
@@ -62,6 +76,127 @@ export function insurerOptions(data: RulesData, matrixInsurers: readonly number[
 }
 
 type LoadedView = Extract<CaseView, { kind: "loaded" }>;
+
+// A switch, as in artboard R07. The state is in aria-checked and in the label, so colour is never the only signal.
+function Switch({ label, text, checked, onToggle }: { label: string; text: string; checked: boolean; onToggle: () => void }) {
+  return (
+    <span className="switch">
+      <button type="button" role="switch" aria-checked={checked} aria-label={label} className="switch__control" onClick={onToggle}>
+        <span className="switch__knob" />
+      </button>
+      <span className="switch__text">{text}</span>
+    </span>
+  );
+}
+
+// A whole number above 0, or null.
+function parseRuleId(text: string): number | null {
+  const trimmed = text.trim();
+  if (!/^\d+$/.test(trimmed)) return null;
+  const id = Number(trimmed);
+  return Number.isSafeInteger(id) && id > 0 ? id : null;
+}
+
+// Also include: the switched-off rules at the status, and one rule that the person chooses. Artboard R07.
+// The reasons of a chosen rule that does not run show here, from the last run.
+function IncludeControls({ data, view, onChoose }: { data: RulesData; view: LoadedView; onChoose: RuleTestProps["onChoose"] }) {
+  const { includeSwitchedOff, includeRuleId } = view.choices;
+  // The person turned on "One rule you choose", or asked to change the rule, and has not given a rule id yet.
+  const [editing, setEditing] = useState(false);
+  const [text, setText] = useState("");
+  const [invalid, setInvalid] = useState(false);
+  const inputId = useId();
+  const oneOn = editing || includeRuleId !== null;
+  const chosen = includeRuleId === null ? undefined : data.rules.find((rule) => rule.ruleId === includeRuleId);
+  const notApplied = view.result?.notApplied ?? [];
+
+  const toggleOne = () => {
+    setInvalid(false);
+    setText("");
+    if (oneOn) {
+      setEditing(false);
+      if (includeRuleId !== null) onChoose({ includeRuleId: null });
+    } else {
+      setEditing(true);
+    }
+  };
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    const id = parseRuleId(text);
+    setInvalid(id === null);
+    if (id === null) return;
+    setEditing(false);
+    onChoose({ includeRuleId: id });
+  };
+
+  return (
+    <div role="group" aria-label={TEXT.alsoInclude} className="rule-test__include">
+      <div className="rule-test__include-row">
+        <span className="rule-test__name">{TEXT.alsoInclude}</span>
+        <Switch
+          label="Include switched-off rules"
+          text={TEXT.switchedOff}
+          checked={includeSwitchedOff}
+          onToggle={() => onChoose({ includeSwitchedOff: !includeSwitchedOff })}
+        />
+        <Switch label="Include one rule you choose" text={TEXT.oneRule} checked={oneOn} onToggle={toggleOne} />
+        {oneOn && (editing || includeRuleId === null) && (
+          <form className="rule-test__include-form" onSubmit={submit}>
+            <label htmlFor={inputId} className="visually-hidden">
+              {TEXT.ruleIdLabel}
+            </label>
+            <input
+              id={inputId}
+              className="rule-test__id"
+              inputMode="numeric"
+              autoComplete="off"
+              placeholder="Rule id"
+              value={text}
+              onChange={(event) => setText(event.target.value)}
+            />
+            <button type="submit" className="small-button">
+              {TEXT.includeRule}
+            </button>
+          </form>
+        )}
+        {includeRuleId !== null && !editing && (
+          <>
+            <code>{includeRuleId}</code>
+            <button
+              type="button"
+              className="small-button"
+              onClick={() => {
+                setText(String(includeRuleId));
+                setEditing(true);
+              }}
+            >
+              {TEXT.changeRule}
+            </button>
+          </>
+        )}
+      </div>
+      {invalid && (
+        <p role="alert" className="rule-test__problem">
+          {TEXT.invalidRuleId}
+        </p>
+      )}
+      {chosen?.enabled === true && (
+        <p className="rule-test__note">
+          Rule {chosen.ruleId} is switched on. It is in the test without an include.
+        </p>
+      )}
+      {notApplied.length > 0 && (
+        <ul className="rule-test__not-applied" aria-label="Rules not in this test">
+          {notApplied.map((item) => (
+            <li key={item.ruleId}>
+              Rule {item.ruleId} is not in this test. {item.reason}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
 
 function TestInputs({
   data,
@@ -127,6 +262,7 @@ function TestInputs({
           {insurerHint(view.matrixInsurers, insurerId, data)}
         </span>
       </div>
+      <IncludeControls data={data} view={view} onChoose={onChoose} />
     </div>
   );
 }
@@ -157,7 +293,8 @@ function OtherScheme({
 // Coverage: the line, the share as a bar, and the share in per cent. The line says what the bar shows, so the bar
 // is hidden from assistive technology.
 function CoverageBar({ result }: { result: RuleTestResult }) {
-  const { coverage } = result;
+  const { coverage, includedRuleIds } = result;
+  const included = includedRuleIds.length;
   const line = coverageLine(coverage);
   const share = coverage.rules === 0 ? 0 : Math.round((evaluatedCount(coverage) / coverage.rules) * 100);
   return (
@@ -171,11 +308,110 @@ function CoverageBar({ result }: { result: RuleTestResult }) {
           <div className="coverage__fill" style={{ width: `${share}%` }} />
         </div>
       )}
+      {included > 0 && (
+        <p className="rule-test__note">
+          {plural(coverage.rules - included, "rule", "rules")} that {coverage.rules - included === 1 ? "is" : "are"} on, plus{" "}
+          {plural(included, "switched-off rule", "switched-off rules")} that you included.
+        </p>
+      )}
     </div>
   );
 }
 
-function TestResult({ data, view, result, onChooseInsurer }: { data: RulesData; view: LoadedView; result: RuleTestResult; onChooseInsurer: () => void }) {
+// One open question: the value of an Agent field. The answer runs the test again at once.
+function AgentQuestion({ number, field, stoppedAt, onAnswer }: { number: number; field: string; stoppedAt: number; onAnswer: (value: string) => void }) {
+  const [value, setValue] = useState("");
+  const inputId = useId();
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    if (value.trim() !== "") onAnswer(value.trim());
+  };
+  return (
+    <QuestionCard
+      label={`Assist asks, question ${number}`}
+      question={
+        <>
+          {`The run stopped at rule ${stoppedAt}. The rule reads `}
+          <code>Agent.{field}</code>, and the case does not hold this fact.
+        </>
+      }
+      note={<>Which value of <code>Agent.{field}</code> do you want to test?</>}
+    >
+      <form className="rule-test__answer" onSubmit={submit}>
+        <label htmlFor={inputId} className="rule-test__name">
+          Value of Agent.{field}
+        </label>
+        <input id={inputId} className="rule-test__value" autoComplete="off" value={value} onChange={(event) => setValue(event.target.value)} />
+        <button type="submit" className="small-button" disabled={value.trim() === ""}>
+          {TEXT.useAnswer}
+        </button>
+      </form>
+    </QuestionCard>
+  );
+}
+
+// The questions that stopped the run, as in artboard R05. Each number counts after the answers already given.
+function Questions({ view, result, onRun }: { view: LoadedView; result: RuleTestResult; onRun: RuleTestProps["onRun"] }) {
+  const { stoppedAt, questions } = result;
+  if (stoppedAt === null || questions.length === 0) return null;
+  const answers = view.choices.agentAnswers;
+  return (
+    <section className="rule-test__section" aria-label={TEXT.questions}>
+      <h3 className="rule-test__heading">
+        {TEXT.questions} <span className="rule-test__heading-note">{questions.length} open. One answer applies to the whole test.</span>
+      </h3>
+      {questions.map((field, index) => (
+        <AgentQuestion
+          key={field}
+          number={answers.size + index + 1}
+          field={field}
+          stoppedAt={stoppedAt}
+          onAnswer={(value) => onRun({ agentAnswers: new Map([...answers, [field, value]]) })}
+        />
+      ))}
+    </section>
+  );
+}
+
+// The answers of the person, as in artboard R07. Change answer removes the answer and runs the test again at once,
+// so the question shows again.
+function Answers({ view, onRun }: { view: LoadedView; onRun: RuleTestProps["onRun"] }) {
+  const answers = [...view.choices.agentAnswers];
+  if (answers.length === 0) return null;
+  return (
+    <div role="group" aria-label="Your answers" className="rule-test__answers">
+      {answers.map(([field, value], index) => (
+        <div key={field} className="rule-test__answered">
+          <span className="rule-test__name">Your answer to question {index + 1}, used for the whole test:</span>
+          <code>{value}</code>
+          <button
+            type="button"
+            className="small-button"
+            aria-label={`Change answer to question ${index + 1}`}
+            disabled={view.choices.status === null}
+            onClick={() => onRun({ agentAnswers: new Map(answers.filter(([name]) => name !== field)) })}
+          >
+            {TEXT.changeAnswer}
+          </button>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function TestResult({
+  data,
+  view,
+  result,
+  onChooseInsurer,
+  onRun,
+}: {
+  data: RulesData;
+  view: LoadedView;
+  result: RuleTestResult;
+  onChooseInsurer: () => void;
+  onRun: RuleTestProps["onRun"];
+}) {
   if (result.refused !== null) {
     return (
       <div role="alert" className="rule-test__refusal">
@@ -194,27 +430,7 @@ function TestResult({ data, view, result, onChooseInsurer }: { data: RulesData; 
         What the rules would do on case <code>{view.read.record.caseRecordId}</code> at <code>{view.choices.status}</code>
       </p>
       <ReadingLabel />
-      {result.notApplied.length > 0 && (
-        <ul className="rule-test__not-applied" aria-label="Rules not in this test">
-          {result.notApplied.map((item) => (
-            <li key={item.ruleId}>
-              Rule {item.ruleId} is not in this test. {item.reason}
-            </li>
-          ))}
-        </ul>
-      )}
-      {result.stoppedAt !== null && (
-        <p role="status" className="rule-test__stopped">
-          The run stopped at rule {result.stoppedAt}. The rule needs an answer to{" "}
-          {result.questions.map((field, index) => (
-            <span key={field}>
-              {index > 0 && ", "}
-              <code>{field}</code>
-            </span>
-          ))}
-          . Assist does not ask for this answer yet.
-        </p>
-      )}
+      <Questions view={view} result={result} onRun={onRun} />
       <CoverageBar result={result} />
       {result.trace.length > 0 && <RuleTrace result={result} names={data.questionTexts} />}
       {result.stoppedAt === null ? (
@@ -234,29 +450,40 @@ function RunControl({
 }: {
   data: RulesData;
   view: LoadedView;
-  onRun: () => void;
+  onRun: RuleTestProps["onRun"];
   insurerRef: RefObject<HTMLSelectElement>;
 }) {
   const { result, choices } = view;
   return (
     <>
       <div className="rule-test__run">
-        <button type="button" className="small-button" disabled={choices.status === null} onClick={onRun}>
+        <button type="button" className="small-button" disabled={choices.status === null} onClick={() => onRun()}>
           {TEXT.run}
         </button>
         <span className="rule-test__note">{choices.status === null ? TEXT.chooseStatusFirst : TEXT.readingOnly}</span>
       </div>
+      <Answers view={view} onRun={onRun} />
       {result === null ? (
         <p className="rule-test__note">{TEXT.notRun}</p>
       ) : (
-        <TestResult data={data} view={view} result={result} onChooseInsurer={() => insurerRef.current?.focus()} />
+        <TestResult data={data} view={view} result={result} onChooseInsurer={() => insurerRef.current?.focus()} onRun={onRun} />
       )}
     </>
   );
 }
 
 // The inputs and the run share the ref of the insurer control, so that a refusal for no insurer can focus it.
-function LoadedTest({ data, view, onChoose, onRun }: { data: RulesData; view: LoadedView; onChoose: RuleTestProps["onChoose"]; onRun: () => void }) {
+function LoadedTest({
+  data,
+  view,
+  onChoose,
+  onRun,
+}: {
+  data: RulesData;
+  view: LoadedView;
+  onChoose: RuleTestProps["onChoose"];
+  onRun: RuleTestProps["onRun"];
+}) {
   const insurerRef = useRef<HTMLSelectElement>(null);
   return (
     <>

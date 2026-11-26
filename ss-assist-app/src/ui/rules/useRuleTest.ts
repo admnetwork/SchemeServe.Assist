@@ -7,6 +7,7 @@ import { getScheme } from "../../client/schemes";
 import { StaleSessionError, type Session, type SessionIdentity } from "../../client/session";
 import type { Source } from "../../domain/proposal";
 import { caseRiskGroupIds, matrixInsurerIds, type CaseRead } from "../../domain/rule-test/case";
+import type { AgentAnswers } from "../../domain/formula/evaluate";
 import { runRuleTest, type RuleTestResult } from "../../domain/rule-test/run";
 import { failureReason, plural } from "../text";
 import type { OpenSchemeRef } from "../useLoop";
@@ -24,8 +25,24 @@ export const RULE_TEST_TEXT = {
   unexpected: "Assist stopped because of an unexpected error.",
 } as const;
 
-// The status and the insurer of the test. The person can change both.
-export type TestChoices = { status: string | null; insurerId: number | null };
+// The inputs of the test that the person chooses. React state only: an Agent answer is never stored.
+export type TestChoices = {
+  status: string | null;
+  insurerId: number | null;
+  // Include every switched-off rule at the status.
+  includeSwitchedOff: boolean;
+  // One switched-off rule that the person chooses, or null.
+  includeRuleId: number | null;
+  // The answers of the person to Agent questions, by field name, in the order of the answers.
+  // One answer applies to the whole test.
+  agentAnswers: AgentAnswers;
+};
+
+export const NO_CHOICES: Omit<TestChoices, "status" | "insurerId"> = {
+  includeSwitchedOff: false,
+  includeRuleId: null,
+  agentAnswers: new Map(),
+};
 
 export type CaseView =
   | { kind: "none" }
@@ -144,7 +161,7 @@ export async function loadCase(
     source,
     notRead,
     matrixInsurers,
-    choices: { status: record.status, insurerId: defaultInsurer(matrixInsurers) },
+    choices: { ...NO_CHOICES, status: record.status, insurerId: defaultInsurer(matrixInsurers) },
     result: null,
   };
 }
@@ -215,12 +232,14 @@ export function useRuleTest({ session, fetch, onSessionEnded, scheme }: RuleTest
     });
   }, []);
 
-  // Act: run the test on the loaded case with the current choices. Code only, in the browser. It sends no call.
+  // Act: run the test on the loaded case with the current choices and the change, if any. Code only, in the browser.
+  // It sends no call. Each run starts from the case read again, so a run keeps no working state of an earlier run.
   // It returns the result, or null when no case is loaded or no status is chosen.
   const run = useCallback(
-    (data: RulesData): RuleTestResult | null => {
+    (data: RulesData, change?: Partial<TestChoices>): RuleTestResult | null => {
       if (!state || !scheme || state.openId !== scheme.openId || state.view.kind !== "loaded") return null;
-      const { read, choices } = state.view;
+      const { read, choices: before } = state.view;
+      const choices = change ? { ...before, ...change } : before;
       if (choices.status === null) return null;
       const result = runRuleTest(data.rules, read, {
         status: choices.status,
@@ -228,11 +247,14 @@ export function useRuleTest({ session, fetch, onSessionEnded, scheme }: RuleTest
         insurerName: choices.insurerId === null ? null : (data.insurerNames.get(choices.insurerId) ?? null),
         now: new Date(),
         columns: data.columns,
+        agentAnswers: choices.agentAnswers,
+        includeSwitchedOff: choices.includeSwitchedOff,
+        includeRuleIds: choices.includeRuleId === null ? [] : [choices.includeRuleId],
       });
       const openId = state.openId;
       // The result belongs to this case and these choices only.
-      const same = (view: CaseView) => view.kind === "loaded" && view.read === read && view.choices === choices;
-      setState((old) => (old && old.openId === openId && same(old.view) ? { ...old, view: { ...old.view, result } as CaseView } : old));
+      const same = (view: CaseView) => view.kind === "loaded" && view.read === read && view.choices === before;
+      setState((old) => (old && old.openId === openId && same(old.view) ? { ...old, view: { ...old.view, choices, result } as CaseView } : old));
       return result;
     },
     [state, scheme],
