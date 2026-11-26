@@ -99,7 +99,7 @@ function proposalPanel() {
 }
 
 function reads(api: ReturnType<typeof routes>, path: string) {
-  return api.calls.filter((call) => call.url === `${DEV}${path}`);
+  return api.calls.filter((call) => call.url.split("?")[0] === `${DEV}${path}`);
 }
 
 async function openCompare() {
@@ -181,7 +181,7 @@ describe("Compare versions", () => {
   it("reads an older published version by its id", async () => {
     const api = await start();
     await openCompare();
-    await waitFor(() => expect(proposalPanel().getByRole("option", { name: OLDER })).toBeTruthy());
+    await waitFor(() => expect(proposalPanel().getAllByRole("option", { name: OLDER })).toHaveLength(2));
     choose("From", OLDER);
     choose("To", "Published");
     await compare();
@@ -203,7 +203,7 @@ describe("Compare versions", () => {
   it("refuses an older version of another scheme", async () => {
     await start(routes({ [`${DEV}/questionsets/305`]: () => json(200, validSet()) }));
     await openCompare();
-    await waitFor(() => expect(proposalPanel().getByRole("option", { name: OLDER })).toBeTruthy());
+    await waitFor(() => expect(proposalPanel().getAllByRole("option", { name: OLDER })).toHaveLength(2));
     choose("From", OLDER);
     await compare();
     expect(proposalPanel().getByText(`Assist could not read the ${OLDER} version from SchemeServe. It belongs to another scheme.`)).toBeTruthy();
@@ -223,7 +223,7 @@ describe("Compare versions", () => {
     const before = api.calls.length;
     await openCompare();
     await compare();
-    await waitFor(() => expect(proposalPanel().getByRole("option", { name: OLDER })).toBeTruthy());
+    await waitFor(() => expect(proposalPanel().getAllByRole("option", { name: OLDER })).toHaveLength(2));
     choose("From", OLDER);
     await compare();
     const sent = api.calls.slice(before);
