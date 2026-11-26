@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { createApiClient, type ApiClient, type ApiFailureKind, type ApiResult } from "../../client/api";
+import { createApiClient, type ApiClient, type ApiFailureKind } from "../../client/api";
 import type { FetchLike } from "../../client/auth";
 import {
   documentTemplatesPath,
   endorsementLibraryPath,
   getDocumentTemplates,
   getEndorsementLibrary,
-  type PagedRead,
+  type IsCurrent,
+  type PagedResult,
 } from "../../client/library";
 import { getInsurer, getRules, insurerName, rulesPath } from "../../client/rules";
 import { getQuestionSet } from "../../client/schemes";
@@ -169,14 +170,16 @@ async function readPublishedSet(api: ApiClient, identity: SessionIdentity, schem
 type ListSource<T> = {
   id: string;
   name: string;
-  // The plural noun of the Source size, such as "endorsements".
+  // The singular and the plural noun of an item, such as "endorsement". The plural is also the key of the Source size.
+  one: string;
   noun: string;
-  read: (api: ApiClient, schemeId: number) => Promise<ApiResult<PagedRead<T>>>;
+  read: (api: ApiClient, schemeId: number, isCurrent: IsCurrent) => Promise<PagedResult<T>>;
 };
 
 const LIBRARY_SOURCE: ListSource<LibraryEndorsement> = {
   id: ENDORSEMENT_LIBRARY_SOURCE_ID,
   name: "Endorsement library",
+  one: "endorsement",
   noun: "endorsements",
   read: getEndorsementLibrary,
 };
@@ -184,6 +187,7 @@ const LIBRARY_SOURCE: ListSource<LibraryEndorsement> = {
 const TEMPLATES_SOURCE: ListSource<DocumentTemplateItem> = {
   id: DOCUMENT_TEMPLATES_SOURCE_ID,
   name: "Document templates",
+  one: "template",
   noun: "templates",
   read: getDocumentTemplates,
 };
@@ -191,13 +195,23 @@ const TEMPLATES_SOURCE: ListSource<DocumentTemplateItem> = {
 type ListRead<T> =
   | { kind: "read"; source: Source; items: T[] | null; notRead: string | null }
   | { kind: "not-read"; text: string }
-  | { kind: "session-ended" };
+  | { kind: "session-ended" }
+  | { kind: "dropped" };
 
 // One paged list for the rule checks. A count that differs from the count that Core reported is a "Not read" entry,
 // and the checks get null, so that a check never runs on part of a list. The Source still shows what Assist read.
-async function readList<T>(api: ApiClient, identity: SessionIdentity, schemeId: number, list: ListSource<T>, path: string): Promise<ListRead<T>> {
-  const result = await list.read(api, schemeId);
+// The walk stops between two pages when the read is no longer current.
+async function readList<T>(
+  api: ApiClient,
+  identity: SessionIdentity,
+  schemeId: number,
+  list: ListSource<T>,
+  path: string,
+  isCurrent: IsCurrent,
+): Promise<ListRead<T>> {
+  const result = await list.read(api, schemeId, isCurrent);
   if (!result.ok) {
+    if (result.kind === "dropped") return { kind: "dropped" };
     if (ended(result.kind)) return { kind: "session-ended" };
     return { kind: "not-read", text: failureReason(`${list.name} not read.`, result.kind, result.status) };
   }
@@ -211,7 +225,7 @@ async function readList<T>(api: ApiClient, identity: SessionIdentity, schemeId: 
     size: { [list.noun]: items.length },
   };
   if (items.length === reported) return { kind: "read", source, items, notRead: null };
-  const notRead = `${list.name} not read in full: SchemeServe reported ${reported} ${list.noun}, and Assist read ${items.length}.`;
+  const notRead = `${list.name}: the count differs from the count that SchemeServe reported. SchemeServe reported ${plural(reported, list.one, list.noun)}, and Assist read ${items.length}.`;
   return { kind: "read", source, items: null, notRead };
 }
 
@@ -258,8 +272,8 @@ export async function loadRules(
   // A return before the await below must not leave a rejection with no handler. The await still sees the rejection.
   publishedRead.catch(() => undefined);
   // The endorsement library and the document templates read beside them, for the rule checks.
-  const libraryRead = readList(api, identity, scheme.schemeId, LIBRARY_SOURCE, endorsementLibraryPath(scheme.schemeId));
-  const templatesRead = readList(api, identity, scheme.schemeId, TEMPLATES_SOURCE, documentTemplatesPath(scheme.schemeId));
+  const libraryRead = readList(api, identity, scheme.schemeId, LIBRARY_SOURCE, endorsementLibraryPath(scheme.schemeId), isCurrent);
+  const templatesRead = readList(api, identity, scheme.schemeId, TEMPLATES_SOURCE, documentTemplatesPath(scheme.schemeId), isCurrent);
   libraryRead.catch(() => undefined);
   templatesRead.catch(() => undefined);
   if (scheme.insurerIds !== null || ids.length > 0) {
@@ -303,7 +317,7 @@ export async function loadRules(
 
   const [libraryList, templatesList] = await Promise.all([libraryRead, templatesRead]);
   if (libraryList.kind === "session-ended" || templatesList.kind === "session-ended") return { kind: "session-ended" };
-  if (!isCurrent()) return { kind: "dropped" };
+  if (libraryList.kind === "dropped" || templatesList.kind === "dropped" || !isCurrent()) return { kind: "dropped" };
   const listItems = <T,>(read: ListRead<T>): T[] | null => {
     if (read.kind === "not-read") {
       notRead.push(read.text);

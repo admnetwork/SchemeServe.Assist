@@ -27,6 +27,13 @@ export type PagedRead<T> = {
   reported: number;
 };
 
+// "dropped": the read stopped between two pages, because the caller no longer needs it, for example after a new open
+// or a change of session. The caller shows nothing from it.
+export type PagedResult<T> = ApiResult<PagedRead<T>> | { ok: false; kind: "dropped" };
+
+// True while the caller still needs the read. The walk asks before each page after the first.
+export type IsCurrent = () => boolean;
+
 // The paths that Context shows for each source.
 export function endorsementLibraryPath(schemeId: number): string {
   return `/endorsements/?Schemes=${schemeId}`;
@@ -81,13 +88,14 @@ type Walk<T> = {
 
 // Each page after the first starts at the count of rows read so far. The walk ends at a short or empty page,
 // or when the rows read reach the largest total.
-async function readEveryPage<T>(api: ApiClient, walk: Walk<T>): Promise<ApiResult<PagedRead<T>>> {
+async function readEveryPage<T>(api: ApiClient, walk: Walk<T>, isCurrent: IsCurrent): Promise<PagedResult<T>> {
   if (!isId(walk.schemeId)) return { ok: false, kind: "bad-path" };
   const items: T[] = [];
   const seen = new Set<number>();
   let offset = 0;
   let reported = 0;
   for (;;) {
+    if (offset > 0 && !isCurrent()) return { ok: false, kind: "dropped" };
     const path = `${walk.route}?Schemes=${walk.schemeId}&Skip=${offset}&Size=${LIBRARY_PAGE_SIZE}&SortBy=${walk.sortBy}&SortDirection=ASC`;
     const result = await api.get(path, { collection: true });
     if (!result.ok) return result;
@@ -106,23 +114,39 @@ async function readEveryPage<T>(api: ApiClient, walk: Walk<T>): Promise<ApiResul
 }
 
 // Every endorsement of the scheme's library, page by page.
-export function getEndorsementLibrary(api: ApiClient, schemeId: number): Promise<ApiResult<PagedRead<LibraryEndorsement>>> {
-  return readEveryPage(api, {
+export function getEndorsementLibrary(
+  api: ApiClient,
+  schemeId: number,
+  isCurrent: IsCurrent = () => true,
+): Promise<PagedResult<LibraryEndorsement>> {
+  return readEveryPage(
+    api,
+    {
     route: "/endorsements",
     schemeId,
     sortBy: "EndorsementLibId",
     toItem: toEndorsement,
-    idOf: (item) => item.endorsementLibId,
-  });
+      idOf: (item) => item.endorsementLibId,
+    },
+    isCurrent,
+  );
 }
 
 // Every document template of the scheme, page by page.
-export function getDocumentTemplates(api: ApiClient, schemeId: number): Promise<ApiResult<PagedRead<DocumentTemplateItem>>> {
-  return readEveryPage(api, {
+export function getDocumentTemplates(
+  api: ApiClient,
+  schemeId: number,
+  isCurrent: IsCurrent = () => true,
+): Promise<PagedResult<DocumentTemplateItem>> {
+  return readEveryPage(
+    api,
+    {
     route: "/documenttemplates",
     schemeId,
     sortBy: "DocumentTemplateId",
     toItem: toTemplate,
-    idOf: (item) => item.documentTemplateId,
-  });
+      idOf: (item) => item.documentTemplateId,
+    },
+    isCurrent,
+  );
 }

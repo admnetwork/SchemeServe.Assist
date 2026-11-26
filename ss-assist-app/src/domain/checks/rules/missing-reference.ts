@@ -5,8 +5,8 @@ import { joinWords, parameterValue, ruleFailed, ruleNotEvaluated, rulesThatRun, 
 // Platform fact: a rule that names something that is not on the scheme cannot do what it says, and the rule test
 // cannot evaluate a missing name. The check reads switched-on rules, and finds each:
 // - named insurer (insurerId other than 0) that is not in the insurer list of the scheme record,
-// - endorsement identifier (parameter EndorsementValue, on any action) that is not in the endorsement library,
-// - document name (parameter DocumentName, on any action) that is not a document template of the scheme,
+// - endorsement identifier (parameter EndorsementValue, on the endorsement actions) that is not in the endorsement library,
+// - document name (parameter DocumentName, on the document actions) that is not a document template of the scheme,
 // - question name (parameter QuestionName, on the types below) that is not a name in the Published set.
 // Each comparison is exact and keeps the case. Core matches the form names of a set with the ordinal comparer
 // (see question-set/names.ts). No source says how the legacy rule engine matches endorsements and documents.
@@ -15,9 +15,10 @@ import { joinWords, parameterValue, ruleFailed, ruleNotEvaluated, rulesThatRun, 
 // Lookup names stay out. No parameter in query D1 is known to name a lookup. The check says so in its source.
 // Parameter and type names come from query D1 (docs/core-contract-questions.md).
 
-// The condition and action types whose QuestionName names a question of the set. QuestionName is mostly empty on the
-// other types, such as Formula and Refer, and its meaning there is not known. QuestionName1 of Set Cover is open
-// question 22, so it stays out.
+// The condition and action types whose QuestionName names a question of the set. QuestionName is mostly empty on
+// Formula and Refer. Set Fee has a value on 7 of 7 uses in D1, but the meaning of that value is not known.
+// So the check does not read QuestionName on those types. QuestionName1 of Set Cover is open question 22, and the
+// meaning of ColumnName is not confirmed, so both stay out. The source text of the check lists what it leaves out.
 const QUESTION_CONDITIONS = new Set([
   "Get Answer",
   "Get Multipage Child (by name)",
@@ -29,6 +30,19 @@ const QUESTION_CONDITIONS = new Set([
   "Get Result",
 ]);
 const QUESTION_ACTIONS = new Set(["Set Answer", "Set Cover"]);
+
+// The action types that D1 shows with EndorsementValue and DocumentName. The three "send to" types are the document
+// actions that two-document-rules reads by their type names. On other types the meaning of these parameters is not known.
+const ENDORSEMENT_ACTIONS = new Set(["Include Endorsement", "Remove Endorsement"]);
+const DOCUMENT_ACTIONS = new Set([
+  "Generate Document",
+  "Generate document and send to agent",
+  "Generate document and send to client",
+  "Generate document and send to client and agent",
+]);
+
+const LEFT_OUT =
+  "It does not check QuestionName on other types, such as Formula, Refer, and Set Fee, and it does not check QuestionName1 or ColumnName. It reads EndorsementValue and DocumentName only on the endorsement and document actions.";
 
 const LOOKUPS = "Lookup names are not checked until the parameter that names a lookup is known.";
 
@@ -63,7 +77,7 @@ function texts(items: readonly (string | null)[]): Set<string> {
 export const missingReference: RuleCheck = {
   id: "missing-reference",
   title: "A rule names something that is not on the scheme",
-  source: `Platform fact. The rule test cannot evaluate a missing name. ${LOOKUPS}`,
+  source: `Platform fact. The rule test cannot evaluate a missing name. ${LEFT_OUT} ${LOOKUPS}`,
   run: ({ rules, library, templates, insurerIds, nameIndex }) => {
     if (!library || !templates || !insurerIds || !nameIndex) {
       const missing = (
@@ -86,12 +100,13 @@ export const missingReference: RuleCheck = {
     const findings: RuleFinding[] = [];
     for (const rule of rulesThatRun(rules)) {
       const add = (message: string) => findings.push({ target: String(rule.ruleId), ruleIds: [rule.ruleId], message: `Rule ${rule.ruleId} ${message}` });
-      const actionParameters = rule.actions.map((action) => action.parameters);
+      const parametersOf = (types: ReadonlySet<string>) =>
+        rule.actions.filter((action) => types.has(action.actionTypeName ?? "")).map((action) => action.parameters);
       if (rule.insurerId !== 0 && !insurers.has(rule.insurerId)) add(`is under insurer ${rule.insurerId}, which is not an insurer of the scheme.`);
-      for (const identifier of values(actionParameters, "EndorsementValue")) {
+      for (const identifier of values(parametersOf(ENDORSEMENT_ACTIONS), "EndorsementValue")) {
         if (!endorsements.has(identifier)) add(`names endorsement ${identifier}, which is not in the endorsement library of the scheme.`);
       }
-      for (const name of values(actionParameters, "DocumentName")) {
+      for (const name of values(parametersOf(DOCUMENT_ACTIONS), "DocumentName")) {
         if (!documents.has(name)) add(`names document ${name}, which is not in the document templates of the scheme.`);
       }
       for (const name of questionNames(rule)) {

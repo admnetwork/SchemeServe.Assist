@@ -81,7 +81,7 @@ describe("the check sources of the rules view", () => {
 
   it("lists a short count in Not read, and gives the checks no library", async () => {
     const { data } = await load({ "/endorsements": () => ok(page(ENDORSEMENTS, 5)) });
-    expect(data.notRead).toContain("Endorsement library not read in full: SchemeServe reported 5 endorsements, and Assist read 2.");
+    expect(data.notRead).toContain("Endorsement library: the count differs from the count that SchemeServe reported. SchemeServe reported 5 endorsements, and Assist read 2.");
     expect(data.checkSources.library).toBeNull();
     expect(data.sources.find((source) => source.id === ENDORSEMENT_LIBRARY_SOURCE_ID)?.size).toEqual({ endorsements: 2 });
   });
@@ -101,6 +101,27 @@ describe("the check sources of the rules view", () => {
   it("gives the checks no insurer ids when the scheme record has no insurer list", async () => {
     const { data } = await load({}, { ...SCHEME, insurerIds: null });
     expect(data.checkSources.insurerIds).toBeNull();
+  });
+
+  it("lists a count above the reported count in Not read with the same words", async () => {
+    const { data } = await load({ "/endorsements": () => ok(page(ENDORSEMENTS, 1)) });
+    expect(data.notRead).toContain(
+      "Endorsement library: the count differs from the count that SchemeServe reported. SchemeServe reported 1 endorsement, and Assist read 2.",
+    );
+    expect(data.checkSources.library).toBeNull();
+  });
+
+  it("drops the load when the library read is no longer current between two pages", async () => {
+    let current = true;
+    const full = Array.from({ length: 100 }, (_value, index) => ({ ...ENDORSEMENTS[0], endorsementLibId: index + 1 }));
+    const fake = routes({
+      "/endorsements": () => {
+        current = false;
+        return ok(page(full, 250));
+      },
+    });
+    expect((await loadRules(fake.api, IDENTITY, SCHEME, () => current)).kind).toBe("dropped");
+    expect(fake.calls.filter((path) => path.startsWith("/endorsements?"))).toHaveLength(1);
   });
 
   it("ends the session when the library read ends it", async () => {

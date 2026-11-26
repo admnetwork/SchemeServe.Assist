@@ -103,8 +103,40 @@ describe("missing-reference", () => {
     expect(outcome.reason).toMatch(/lookup/);
   });
 
-  it("says in its source that lookup names stay out", () => {
+  it("says in its source what it leaves out: lookup names, and the parameters with no known meaning", () => {
     expect(missingReference.source).toMatch(/[Ll]ookup names/);
+    for (const text of ["Formula", "Refer", "Set Fee", "QuestionName1", "ColumnName", "EndorsementValue", "DocumentName"]) {
+      expect(missingReference.source).toContain(text);
+    }
+  });
+
+  it("does not read QuestionName on Set Fee, or EndorsementValue and DocumentName on other action types", () => {
+    const setFee: RuleAction = {
+      actionId: 1,
+      actionTypeId: 8,
+      actionTypeName: "Set Fee",
+      parameters: [
+        { parameterValueId: 10, name: "QuestionName", value: "SYN_FeeName" },
+        { parameterValueId: 11, name: "Fee", value: "25" },
+      ],
+    };
+    const refer: RuleAction = {
+      actionId: 2,
+      actionTypeId: 6,
+      actionTypeName: "Refer",
+      parameters: [
+        { parameterValueId: 20, name: "EndorsementValue", value: "SYN09A" },
+        { parameterValueId: 21, name: "DocumentName", value: "Synthetic Gone" },
+      ],
+    };
+    expect(run([rule(40, { actions: [setFee, refer] })]).state).toBe("passed");
+  });
+
+  it("reads DocumentName on a send-to document action", () => {
+    const toAgent = { ...generateDocument("Synthetic Gone"), actionTypeName: "Generate document and send to agent" };
+    expect(run([rule(41, { actions: [toAgent] })]).findings.map((finding) => finding.message)).toEqual([
+      "Rule 41 names document Synthetic Gone, which is not in the document templates of the scheme.",
+    ]);
   });
 
   it("skips insurer 0, empty values, a switched-off rule, and the question name of a Formula condition", () => {

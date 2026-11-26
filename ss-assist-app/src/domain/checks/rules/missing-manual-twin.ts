@@ -17,7 +17,7 @@ const IDENTIFIER = "EndorsementValue";
 const TEXT = {
   notRead: "Assist did not read the whole endorsement library, so it cannot look for manual twins.",
   noPair:
-    "The endorsement library holds no pair of an automatic and a manual identifier, such as 084A and 084M. So the scheme does not use the convention.",
+    "The endorsement library holds no pair of an automatic and a manual identifier, such as 084A and 084M. So Assist treats the scheme as one that does not use the convention.",
 } as const;
 
 // The identifier without its last letter, when the identifier ends in the letter and has other text before it.

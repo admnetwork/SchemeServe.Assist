@@ -142,6 +142,17 @@ describe("getEndorsementLibrary", () => {
     expect(fake.calls).toHaveLength(0);
   });
 
+  it("stops between two pages when the read is no longer current, and keeps no item", async () => {
+    let current = true;
+    const all = range(1, 250, endorsement);
+    const { api, fake } = client((url) => {
+      current = false;
+      return served(all)(url, {});
+    });
+    expect(await getEndorsementLibrary(api, SCHEME_ID, () => current)).toEqual({ ok: false, kind: "dropped" });
+    expect(fake.calls).toHaveLength(1);
+  });
+
   it("reads an empty library with one request", async () => {
     const { api, fake } = client(served([]));
     expect(await getEndorsementLibrary(api, SCHEME_ID)).toEqual({ ok: true, status: 200, data: { items: [], reported: 0 } });
