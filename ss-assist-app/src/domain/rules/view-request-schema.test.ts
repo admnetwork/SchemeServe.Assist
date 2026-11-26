@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import casesJson from "../../../eval/e5/cases.json";
 import type { E5Case } from "../../../eval/e5/score";
 import { GROUP_BY_VALUES, SHOW_VALUES } from "./filter";
-import { VIEW_REQUEST_KINDS, type ViewRequest } from "./view-request";
+import { RULE_CHECK_IDS, VIEW_REQUEST_KINDS, type ViewRequest } from "./view-request";
 import { VIEW_REQUEST_SCHEMA } from "./view-request-schema";
 
 type Variant = { type: string; description?: string; properties: Record<string, Record<string, unknown>>; required: string[]; additionalProperties: boolean };
@@ -73,7 +73,14 @@ describe("VIEW_REQUEST_SCHEMA", () => {
     expect(keys("insurer-change", "run-off")).toEqual(["from", "kind", "mode"]);
     expect(keys("insurer-change", "add")).toEqual(["from", "kind", "mode", "to"]);
     expect(keys("test")).toEqual(["caseRecordId", "includeOff", "includeRuleId", "insurer", "kind", "status"]);
+    expect(keys("open-warnings")).toEqual(["checkId", "kind"]);
     expect(keys("not-understood")).toEqual(["kind", "reason"]);
+  });
+
+  it("gives open-warnings an optional check id with the ids of the six rule checks", () => {
+    const openWarnings = variants.find((variant) => kindOf(variant) === "open-warnings")!;
+    expect(openWarnings.required).toEqual(["kind"]);
+    expect(openWarnings.properties.checkId).toEqual({ type: "string", enum: [...RULE_CHECK_IDS] });
   });
 
   it("leaves the optional fields of filter and test out of required, because a filter null clears a control", () => {

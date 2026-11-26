@@ -43,8 +43,8 @@ describe("the E5 fixture context", () => {
 });
 
 describe("the E5 cases", () => {
-  it("has 45 cases with unique ids, each named by the group of its expected kind", () => {
-    expect(cases).toHaveLength(45);
+  it("has 48 cases with unique ids, each named by the group of its expected kind", () => {
+    expect(cases).toHaveLength(48);
     expect(new Set(cases.map((c) => c.id)).size).toBe(cases.length);
     for (const c of cases) {
       const kind = (c.expected as { kind: ViewRequest["kind"] }).kind;
@@ -59,7 +59,24 @@ describe("the E5 cases", () => {
       const group = c.id.replace(/^e5-|-\d+$/g, "");
       counts[group] = (counts[group] ?? 0) + 1;
     }
-    expect(counts).toEqual({ search: 5, filter: 10, "open-rule": 4, test: 6, "compare-insurers": 4, "compare-schemes": 4, "insurer-change": 4, refuse: 8 });
+    expect(counts).toEqual({
+      search: 5,
+      filter: 9,
+      "open-rule": 4,
+      test: 6,
+      "compare-insurers": 4,
+      "compare-schemes": 4,
+      "insurer-change": 4,
+      "open-warnings": 4,
+      refuse: 8,
+    });
+  });
+
+  it("covers open-warnings with no check id and with a check id, and gives seed row 12 the same-rule-two-types check", () => {
+    const openWarnings = cases.filter((c) => c.expected.kind === "open-warnings");
+    expect(openWarnings.some((c) => !("checkId" in c.expected))).toBe(true);
+    expect(openWarnings.some((c) => "checkId" in c.expected)).toBe(true);
+    expect(cases.find((c) => c.seed === 12)?.expected).toEqual({ kind: "open-warnings", checkId: "same-rule-two-types" });
   });
 
   it("covers a filter on any insurer, a filter that clears a selector, and a second run-off", () => {
@@ -84,10 +101,8 @@ describe("the E5 cases", () => {
     }
   });
 
-  it("marks only e5-filter-08 as kind-only, with a reason", () => {
-    const kindOnly = cases.filter((c) => c.kindOnly !== undefined);
-    expect(kindOnly.map((c) => c.id)).toEqual(["e5-filter-08"]);
-    expect(kindOnly[0]!.kindOnly!.trim()).not.toBe("");
+  it("marks no case as kind-only, because each expected answer has one meaning", () => {
+    expect(cases.filter((c) => c.kindOnly !== undefined).map((c) => c.id)).toEqual([]);
   });
 
   it("gives each expected request in a strict shape that passes checkViewRequest on the fixture context", () => {

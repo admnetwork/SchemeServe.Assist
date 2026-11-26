@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { RulesRequestContext } from "../../domain/rules/request-context";
-import { NOT_UNDERSTOOD_REASON_MAX, VIEW_REQUEST_KINDS } from "../../domain/rules/view-request";
+import { NOT_UNDERSTOOD_REASON_MAX, RULE_CHECK_IDS, VIEW_REQUEST_KINDS } from "../../domain/rules/view-request";
 import { VIEW_REQUEST_SCHEMA } from "../../domain/rules/view-request-schema";
 import { RULES_REQUEST_OUTPUT_NAME, rulesRequestFixedPart, rulesRequestMessages } from "./rules-request";
 
@@ -51,6 +51,11 @@ describe("rulesRequestFixedPart", () => {
   it("names each kind in the rules", () => {
     const rules = fixed.slice(fixed.indexOf("Rules:"));
     for (const kind of VIEW_REQUEST_KINDS) expect(rules, kind).toContain(`"${kind}"`);
+  });
+
+  it("names each rule check id in the rules, with what the check finds", () => {
+    const rules = fixed.slice(fixed.indexOf("Rules:"));
+    for (const checkId of RULE_CHECK_IDS) expect(rules, checkId).toMatch(new RegExp(`"${checkId}" finds \\S`));
   });
 
   it("states that the model never invents an id, refuses a write, and keeps the reason short", () => {

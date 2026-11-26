@@ -485,7 +485,7 @@ describe("summarizeE5", () => {
       expect(item.totals?.kind).toEqual(all);
       expect(item.totals?.fields.overAll).toEqual({ count: m - kindOnly, of: m - kindOnly, rate: 1 });
       expect(item.totals?.wrongAction).toEqual({ count: 0, of: m - kindOnly, rate: 0 });
-      expect(Object.keys(item.totals?.groups ?? {})).toHaveLength(8);
+      expect(Object.keys(item.totals?.groups ?? {})).toHaveLength(9);
       expect(item.scores).toHaveLength(m);
     }
   });
