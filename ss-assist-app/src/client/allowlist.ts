@@ -7,7 +7,8 @@ export type WriteScope = { base: string; environment: EnvironmentName; readOnly:
 const AUTH_ROUTES = new Set(["/auth/token", "/auth/refresh"]);
 
 // The largest value of a C# int. Core binds the scheme id of a route to an int.
-const MAX_ID = 2_147_483_647;
+// schemes.ts imports it, so that a scheme id has one upper limit.
+export const MAX_ID = 2_147_483_647;
 
 // The only routes that get a call other than GET, apart from the auth routes.
 // The id is a whole number from 1, with no leading zero. A route has no query.

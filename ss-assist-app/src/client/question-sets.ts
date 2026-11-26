@@ -7,6 +7,10 @@ import { isId } from "./schemes";
 
 // One error from Core's validation of a save. The name is a form name, or a field name such as "RiskGroups".
 // A reply that Assist cannot read gives one issue with no name and a fixed message.
+// This is an exception to the rule that a message a person can see holds fixed text only (docs/coding-standards.md).
+// 1. The messages are Core's validation messages for scheme configuration. They hold no case or client data.
+// 2. The UI renders them as plain text only.
+// 3. They never go to a log.
 export type SaveIssue = { name?: string; message: string };
 
 // Core refused the save with 400.
@@ -53,9 +57,8 @@ export function saveIssuesOf(text: string | undefined): SaveIssue[] {
   if (text === undefined) return [CANNOT_READ];
   const body = parseJson(text);
   if (!isObject(body)) return [CANNOT_READ];
-  if (body.errors !== undefined) return issuesOf(body.errors) ?? [CANNOT_READ];
-  if (typeof body.title === "string") return issuesOf(parseJson(body.title)) ?? [CANNOT_READ];
-  return [CANNOT_READ];
+  // An "errors" value of another shape falls back to the JSON in "title".
+  return issuesOf(body.errors) ?? (typeof body.title === "string" ? issuesOf(parseJson(body.title)) : undefined) ?? [CANNOT_READ];
 }
 
 // Save sends the whole set. Core returns the saved set, read again (QSA/DAL/QuestionSetsData.cs:123-131).
@@ -63,11 +66,9 @@ export async function saveQuestionSet(api: ApiClient, schemeId: number, set: Que
   if (!isId(schemeId)) return { ok: false, kind: "bad-path" };
   const result = await api.post(`/questionsets/scheme/${schemeId}/`, set, { errorBody: true });
   if (result.ok) return result;
-  if (result.kind === "http" && result.status === 400) {
-    return { ok: false, kind: "invalid", status: 400, issues: saveIssuesOf(result.body) };
-  }
-  // Keep no platform text on another failure.
-  return result.status === undefined ? { ok: false, kind: result.kind } : { ok: false, kind: result.kind, status: result.status };
+  if (result.kind === "bad-request") return { ok: false, kind: "invalid", status: 400, issues: saveIssuesOf(result.body) };
+  // Another failure is an ApiResult failure, which has no body.
+  return result;
 }
 
 // Publish takes no body. With no query, Core publishes the saved file (QuestionSetsController.cs:197-205).

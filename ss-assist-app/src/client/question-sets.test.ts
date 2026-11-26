@@ -98,6 +98,30 @@ describe("saveQuestionSet", () => {
     });
   });
 
+  it.each<[string, unknown]>([
+    ["a list", ["Bad."]],
+    ["a string", "Bad."],
+    ["an object with a bad list", { Q_Age: "Bad." }],
+    ["an empty object", {}],
+  ])("reads the title when the errors object is %s", async (_name, errors) => {
+    const { api } = client(() => json(400, badRequest({ Q_Age: ["Bad."] }, { errors })));
+    const result = await saveQuestionSet(api, 12, validSet());
+    expect(result).toEqual({ ok: false, kind: "invalid", status: 400, issues: [{ name: "Q_Age", message: "Bad." }] });
+  });
+
+  it("gives one plain issue when the errors object and the title are both not readable", async () => {
+    const { api } = client(() => json(400, badRequest("Bad request.", { errors: ["Bad."] })));
+    expect(await saveQuestionSet(api, 12, validSet())).toEqual({ ok: false, kind: "invalid", status: 400, issues: [CANNOT_READ] });
+  });
+
+  it("types a failure other than 400 with no body", async () => {
+    const { api } = client(() => json(500, { title: "Core text" }));
+    const result = await saveQuestionSet(api, 12, validSet());
+    if (result.ok || result.kind === "invalid") throw new Error("expected a failure other than 400");
+    // @ts-expect-error A failure other than 400 has no body.
+    expect(result.body).toBeUndefined();
+  });
+
   it.each<[string, () => Response]>([
     ["a body that is not JSON", () => new Response("No QuestionSet sent.", { status: 400 })],
     ["an empty body", () => new Response(null, { status: 400 })],

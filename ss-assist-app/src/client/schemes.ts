@@ -1,3 +1,4 @@
+import { MAX_ID } from "./allowlist";
 import type { ApiClient, ApiResult } from "./api";
 
 // Read calls for schemes and question sets. Each function uses GET only.
@@ -7,8 +8,7 @@ import type { ApiClient, ApiResult } from "./api";
 // The largest page that Core gives. PageOptions.cs:25-50.
 export const SEARCH_SIZE = 100;
 
-// The largest value of a C# int. A longer number cannot be a scheme id, so it is a name.
-const MAX_ID = 2_147_483_647;
+// MAX_ID is the largest value of a C# int. A larger number cannot be a scheme id, so it is a name.
 
 export type QuestionSetVersion = "saved" | "published";
 

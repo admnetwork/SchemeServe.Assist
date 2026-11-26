@@ -19,7 +19,13 @@ export type ApiFailureKind =
 
 export type ApiResult<T = unknown> =
   | { ok: true; status: number; data: T }
-  | { ok: false; kind: ApiFailureKind; status?: number; body?: string };
+  | { ok: false; kind: ApiFailureKind; status?: number };
+
+// A 400 to a call that set errorBody. The body is the response text, or undefined when it could not be read.
+// Only such a call gets this result, so no other call gets platform text.
+export type BadRequestFailure = { ok: false; kind: "bad-request"; status: 400; body: string | undefined };
+
+export type ErrorBodyResult<T = unknown> = ApiResult<T> | BadRequestFailure;
 
 export type CallOptions = {
   // Set for the root route of a service, such as "/schemes".
@@ -29,13 +35,15 @@ export type CallOptions = {
   // prefix values such as "schemes" in SchemeServe.Libs/SchemeServe.Core.Common/RoutePrefixes.cs:69.
   // A deeper route, such as "/schemes/12/questions", gets no redirect.
   collection?: boolean;
-  // Set to keep the body text of an error status other than 401, as "body" on the failure.
-  // Save sets it, so that it can read the errors of a 400. Other calls get no platform text.
-  errorBody?: boolean;
 };
+
+// Set errorBody to read the body text of a 400 into a BadRequestFailure. The client reads no other error body.
+// Save sets it, so that it can read Core's validation errors.
+export type ErrorBodyOptions = CallOptions & { errorBody: true };
 
 export type ApiClient = {
   get<T = unknown>(path: string, options?: CallOptions): Promise<ApiResult<T>>;
+  post<T = unknown>(path: string, body: unknown, options: ErrorBodyOptions): Promise<ErrorBodyResult<T>>;
   post<T = unknown>(path: string, body?: unknown, options?: CallOptions): Promise<ApiResult<T>>;
   put<T = unknown>(path: string, body?: unknown, options?: CallOptions): Promise<ApiResult<T>>;
   patch<T = unknown>(path: string, body?: unknown, options?: CallOptions): Promise<ApiResult<T>>;
@@ -100,7 +108,12 @@ export function withTrailingSlash(path: string): string {
 export function createApiClient(session: Session, options: { fetch?: FetchLike } = {}): ApiClient {
   const send = options.fetch ?? defaultFetch;
 
-  async function call<T>(method: Method, path: string, body: unknown, callOptions: CallOptions = {}): Promise<ApiResult<T>> {
+  async function call<T>(
+    method: Method,
+    path: string,
+    body: unknown,
+    callOptions: CallOptions & { errorBody?: boolean } = {},
+  ): Promise<ErrorBodyResult<T>> {
     const identity = session.current();
     if (identity === undefined) return { ok: false, kind: "signed-out" };
     if (!isKnownBase(identity.base)) return { ok: false, kind: "unknown-base" };
@@ -111,7 +124,8 @@ export function createApiClient(session: Session, options: { fetch?: FetchLike }
     if (url === undefined) return { ok: false, kind: "bad-path" };
     if (!canSend(identity, method, route)) return { ok: false, kind: "read-only" };
 
-    const first = await attempt<T>(identity, method, url, body, callOptions);
+    const errorBody = callOptions.errorBody === true;
+    const first = await attempt<T>(identity, method, url, body, errorBody);
     if (first.kind !== "unauthorized") return first.result;
     // A session without refresh, such as cookie mode, cannot get a new token. A 401 ends it.
     if (!session.refresh) {
@@ -121,17 +135,17 @@ export function createApiClient(session: Session, options: { fetch?: FetchLike }
     // A failed refresh ends the session. Report that before the identity check.
     if (!(await session.refresh(first.token))) return { ok: false, kind: "session-ended" };
     session.assertCurrent(identity);
-    return (await attempt<T>(identity, method, url, body, callOptions)).result;
+    return (await attempt<T>(identity, method, url, body, errorBody)).result;
   }
 
-  type Attempt<T> = { kind: "done"; result: ApiResult<T> } | { kind: "unauthorized"; token: string; result: ApiResult<T> };
+  type Attempt<T> = { kind: "done"; result: ErrorBodyResult<T> } | { kind: "unauthorized"; token: string; result: ApiResult<T> };
 
   async function attempt<T>(
     identity: SessionIdentity,
     method: Method,
     url: string,
     body: unknown,
-    callOptions: CallOptions,
+    errorBody: boolean,
   ): Promise<Attempt<T>> {
     // Core treats a call without Authorization as a guest. So send no call without a token.
     const token = tokenOf(session);
@@ -155,8 +169,8 @@ export function createApiClient(session: Session, options: { fetch?: FetchLike }
 
     const { status } = response;
     if (status === 401) return { kind: "unauthorized", token, result: { ok: false, kind: "unauthorized", status } };
-    if (!response.ok) {
-      if (!callOptions.errorBody) return { kind: "done", result: { ok: false, kind: "http", status } };
+    // Read the body of an error status only for a 400 to a call that set errorBody.
+    if (status === 400 && errorBody) {
       let errorText: string | undefined;
       try {
         errorText = await response.text();
@@ -164,9 +178,9 @@ export function createApiClient(session: Session, options: { fetch?: FetchLike }
         // The failure stays the same without the body.
       }
       session.assertCurrent(identity);
-      if (errorText === undefined) return { kind: "done", result: { ok: false, kind: "http", status } };
-      return { kind: "done", result: { ok: false, kind: "http", status, body: errorText } };
+      return { kind: "done", result: { ok: false, kind: "bad-request", status: 400, body: errorText } };
     }
+    if (!response.ok) return { kind: "done", result: { ok: false, kind: "http", status } };
 
     let text: string;
     try {
@@ -184,11 +198,26 @@ export function createApiClient(session: Session, options: { fetch?: FetchLike }
     }
   }
 
+  // A call without errorBody never gets a BadRequestFailure. This gives it the ApiResult type.
+  async function plain<T>(method: Method, path: string, body: unknown, callOptions?: CallOptions): Promise<ApiResult<T>> {
+    const result = await call<T>(method, path, body, { ...callOptions, errorBody: false });
+    return !result.ok && result.kind === "bad-request" ? { ok: false, kind: "http", status: 400 } : result;
+  }
+
+  function post<T = unknown>(path: string, body: unknown, callOptions: ErrorBodyOptions): Promise<ErrorBodyResult<T>>;
+  function post<T = unknown>(path: string, body?: unknown, callOptions?: CallOptions): Promise<ApiResult<T>>;
+  function post<T = unknown>(path: string, body?: unknown, callOptions?: CallOptions | ErrorBodyOptions): Promise<ErrorBodyResult<T>> {
+    if (callOptions !== undefined && "errorBody" in callOptions && callOptions.errorBody === true) {
+      return call<T>("POST", path, body, callOptions);
+    }
+    return plain<T>("POST", path, body, callOptions);
+  }
+
   return {
-    get: (path, options) => call("GET", path, undefined, options),
-    post: (path, body, options) => call("POST", path, body, options),
-    put: (path, body, options) => call("PUT", path, body, options),
-    patch: (path, body, options) => call("PATCH", path, body, options),
-    delete: (path, options) => call("DELETE", path, undefined, options),
+    get: (path, callOptions) => plain("GET", path, undefined, callOptions),
+    post,
+    put: (path, body, callOptions) => plain("PUT", path, body, callOptions),
+    patch: (path, body, callOptions) => plain("PATCH", path, body, callOptions),
+    delete: (path, callOptions) => plain("DELETE", path, undefined, callOptions),
   };
 }

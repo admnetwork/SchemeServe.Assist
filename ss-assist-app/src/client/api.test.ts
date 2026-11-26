@@ -242,22 +242,45 @@ describe("createApiClient", () => {
     expect(await api.get("/schemes/9")).toEqual({ ok: false, kind: "http", status: 404 });
   });
 
-  it("keeps the body text of an error status when the call asks for it", async () => {
+  it("keeps the body text of a 400 when the call asks for it", async () => {
     const fake = fakeFetch(() => json(400, { title: "bad" }));
     const api = createApiClient(handSession(), { fetch: fake.fetch });
     expect(await api.post("/questionsets/scheme/1/", {}, { errorBody: true })).toEqual({
       ok: false,
-      kind: "http",
+      kind: "bad-request",
       status: 400,
       body: JSON.stringify({ title: "bad" }),
     });
   });
 
-  it("gives the failure without a body when the error body cannot be read", async () => {
+  it("gives the 400 failure with no body text when the body cannot be read", async () => {
     const response = json(400, {});
     vi.spyOn(response, "text").mockRejectedValue(new Error("stream failed"));
     const api = createApiClient(handSession(), { fetch: fakeFetch(() => response).fetch });
-    expect(await api.post("/questionsets/scheme/1/", {}, { errorBody: true })).toEqual({ ok: false, kind: "http", status: 400 });
+    expect(await api.post("/questionsets/scheme/1/", {}, { errorBody: true })).toEqual({
+      ok: false,
+      kind: "bad-request",
+      status: 400,
+      body: undefined,
+    });
+  });
+
+  it.each([404, 409, 500])("does not read the body of a %s when the call asks for the error body", async (status) => {
+    const response = json(status, { title: "Core text" });
+    const text = vi.spyOn(response, "text");
+    const api = createApiClient(handSession(), { fetch: fakeFetch(() => response).fetch });
+    const result = await api.post("/questionsets/scheme/1/", {}, { errorBody: true });
+    expect(result).toEqual({ ok: false, kind: "http", status });
+    expect(result).not.toHaveProperty("body");
+    expect(text).not.toHaveBeenCalled();
+  });
+
+  it("does not read the body of a 400 when the call does not ask for it", async () => {
+    const response = json(400, { title: "Core text" });
+    const text = vi.spyOn(response, "text");
+    const api = createApiClient(handSession(), { fetch: fakeFetch(() => response).fetch });
+    expect(await api.post("/questionsets/scheme/1/", {})).toEqual({ ok: false, kind: "http", status: 400 });
+    expect(text).not.toHaveBeenCalled();
   });
 
   it("gives a typed failure on a network error or a redirect", async () => {
