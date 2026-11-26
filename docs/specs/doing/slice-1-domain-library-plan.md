@@ -369,6 +369,8 @@ Nic tested phases 1 and 2 on dev on 2026-11-26. Find worked, including names wit
 
 #### Task 17: Checks in plain words
 
+**Status:** done, 2026-11-26. Part 2 shows the Code badge with a summary, then the problems, notes, and checks that did not run, in plain words. The checks that passed sit in a closed list. A row shows 5 findings, and the rest sit under "Show N more". The Core source, the check id, the finding target, and the parse path show only in Debug. On Published, `checksForVersion` leaves out the two saved-only checks and adds a note. A page is named by its title and page id, and a page that SchemeServe generates says so. The `check:<id>` issues still control Confirm, and part 2 shows each failure once.
+
 **Description:** Part 2 shows the Code badge with one summary line, for example "11 checks: 10 passed, 1 note.". Below it, only the checks that failed or did not run show, each in plain words. A closed list, "Show all checks", holds the checks that passed.
 - Each check has a plain title and a plain message for each finding. For example: "The question CommissionFromInsurer names a risk group that does not exist."
 - Each check keeps its Core source, but the source shows only in Debug.
