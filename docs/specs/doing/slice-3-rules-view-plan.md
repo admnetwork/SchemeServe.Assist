@@ -304,9 +304,9 @@ T4, T6, and T9 can run in parallel after T3. T10 depends only on Task 4 for word
 **Description:** Add `src/domain/rules/compare.ts` with `ruleKey` and `compareRuleSets`, `insurer-change.ts`, and `view-request.ts` with the `ViewRequest` union, `parseViewRequest`, and `checkViewRequest`. All of it is code, with no model.
 
 **Acceptance criteria:**
-- [ ] Two equal rules under two insurers match. One different parameter value, operator, or status is no match. Empty parameters do not change the key.
-- [ ] Each `ViewRequest` kind parses. An extra field, a missing field, and an id that is not in the context are refused.
-- [ ] `run-off` and `add` lists each give a reason for each line.
+- [x] Two equal rules under two insurers match. One different parameter value, operator, or status is no match. Empty parameters do not change the key.
+- [x] Each `ViewRequest` kind parses. An extra field, a missing field, and an id that is not in the context are refused.
+- [x] `run-off` and `add` lists each give a reason for each line.
 
 **Verification:** `pnpm test`, `pnpm build`.
 **Dependencies:** Task 1.
