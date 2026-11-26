@@ -146,7 +146,7 @@ describe("e1PromptHash", () => {
     // answered (Nic's decision of 2026-11-26): hash 6d332460…8f1f, E1 55/55. Task 15 adds the op
     // risk-group.set-insurer, its rules, the risk group names with their insurer names, and the E1 insurers. E1 has not
     // run with this hash yet.
-    expect(await e1PromptHash(set, lookups, insurers)).toBe("NEW_HASH");
+    expect(await e1PromptHash(set, lookups, insurers)).toBe("236cac2e45cb2cd209eceb79c0f787136461c20df2e1c3da51cffbcc0010ea1d");
   });
 
   it("changes when the insurer list changes", async () => {

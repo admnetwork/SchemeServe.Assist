@@ -344,7 +344,7 @@ describe("summarize", () => {
       expect(totals?.duplicateCheck.duplicateCases.overAll).toEqual({ count: 4, of: 4, rate: 1 });
       // The summary that run-e1.mjs writes holds the totals of each case group.
       expect(totals?.groups["e1-lookup"]?.valid).toEqual({ count: 4, of: 4, rate: 1 });
-      expect(Object.keys(totals?.groups ?? {})).toHaveLength(11);
+      expect(Object.keys(totals?.groups ?? {})).toHaveLength(12);
     }
     expect(summary.configurations.find((item) => item.configuration === "tools:strict-on")).toMatchObject({ method: "tools", strict: true });
     expect(summary.configurations.find((item) => item.configuration === "json")).toMatchObject({ method: "json", strict: null });

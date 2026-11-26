@@ -3,6 +3,7 @@ import { FakeAi, choicesReply, platformError, responseReply, type FakeAiStep } f
 import { AUDIENCE, ISSUER, bundle, makeKeyPair, secret, signToken, validClaims, type TestKeyPair } from "../../../test/jwt";
 import { validSet } from "../../../test/question-set-builder";
 import e1LookupsJson from "../../../eval/e1/lookups.json";
+import e1InsurersJson from "../../../eval/e1/insurers.json";
 import e1SetJson from "../../../eval/e1/question-set.json";
 import { curatedContext, type CuratedContext } from "../../domain/change/context";
 import type { DataLookup } from "../../domain/change/lookups";
@@ -405,7 +406,8 @@ function e1Set() {
 }
 
 // The context size of the E1 set, in bytes of the act body, measured on 2026-11-26. Each page has its post-quote mark.
-const E1_BODY_BYTES = 12_576;
+// Since plan Task 15, the context also holds the risk group names with their insurer names, and the E1 insurer names.
+const E1_BODY_BYTES = 12_824;
 
 describe("POST /apps/assist/api/act, task scheme-edit", () => {
   it("returns the parsed changes, the model id, and the duration, and applies nothing", async () => {
@@ -447,7 +449,7 @@ describe("POST /apps/assist/api/act, task scheme-edit", () => {
     }
   });
 
-  it("sends the fixed part first, then the curated set, the lookup shortlist, and the request", async () => {
+  it("sends the fixed part first, then the curated set, the risk groups, the insurers, the lookup shortlist, and the request", async () => {
     const { env, ai } = makeEnv([changeReply({ changes: [CHANGE] })]);
     await worker.fetch(post(DEV, { raw: editBody() }), env);
     const messages = ai.calls[0]!.inputs.messages as { role: string; content: string }[];
@@ -457,6 +459,8 @@ describe("POST /apps/assist/api/act, task scheme-edit", () => {
         role: "user",
         content:
           `The question set:\n${JSON.stringify(editContext().pages)}\n\n` +
+          `The risk groups, each with the name of its insurer (null when it has none or Assist cannot name it):\n${JSON.stringify(editContext().riskGroups)}\n\n` +
+          `The insurers of the scheme:\nAssist could not read the insurers of this scheme.\n\n` +
           `The data lookups whose names share a word with the request:\n${JSON.stringify([{ id: "41", name: "Vehicle Makes" }])}\n\n` +
           `The request:\n${EDIT_REQUEST}`,
       },
@@ -527,7 +531,10 @@ describe("POST /apps/assist/api/act, task scheme-edit", () => {
     ["a request longer than 20,000 characters", editBody({ request: "x".repeat(20_001) })],
     ["no context", JSON.stringify({ task: "scheme-edit", request: EDIT_REQUEST })],
     ["a context that is not an object", editBody({ context: "set" })],
-    ["a context with risk groups", editBody({ context: { ...editContext(), riskGroups: [] } })],
+    // Since plan Task 15, a risk group holds its name and its insurer name only.
+    ["a risk group with its modifiers", editBody({ context: { ...editContext(), riskGroups: [{ name: "Main", insurer: null, modifiers: [] }] } })],
+    ["a risk group with an insurer id", editBody({ context: { ...editContext(), riskGroups: [{ name: "Main", insurer: 7 }] } })],
+    ["insurer ids", editBody({ context: { ...editContext(), insurers: { read: true, names: [], ids: [7] } } })],
     [
       "a question with a risk group",
       editBody({ context: { ...editContext(), pages: [{ ...editContext().pages[0], questions: [{ ...editContext().pages[0]!.questions[0], riskGroup: "Main" }] }] } }),
@@ -596,7 +603,7 @@ describe("POST /apps/assist/api/act, task scheme-edit", () => {
 
   it("records the size of the act body for the E1 set, which is far below the limit", () => {
     const request = "Add a question for the vehicle make.";
-    const context = curatedContext(e1Set(), e1LookupsJson as DataLookup[], request);
+    const context = curatedContext(e1Set(), e1LookupsJson as DataLookup[], request, { status: "loaded", list: e1InsurersJson });
     const bytes = new TextEncoder().encode(JSON.stringify({ task: "scheme-edit", request, context })).length;
     expect(bytes).toBe(E1_BODY_BYTES);
     expect(bytes).toBeLessThan(MAX_BODY_BYTES / 100);

@@ -13,6 +13,7 @@
 // - It stops when the eval Worker refuses a request or does not answer. The file keeps the lines so far.
 // Progress text holds counts only. It never holds request text or a reply.
 
+import type { InsurerList, SchemeInsurer } from "../src/domain/change/insurers";
 import { lookupIds, type DataLookup } from "../src/domain/change/lookups";
 import type { LoadedLookups } from "../src/domain/change/one-change";
 import { buildNameIndex, type NameIndex } from "../src/domain/question-set/names";
@@ -20,6 +21,7 @@ import { parseQuestionSet } from "../src/domain/question-set/parse";
 import type { QuestionSet } from "../src/domain/question-set/types";
 import type { ModelErrorKind } from "../src/worker/model";
 import casesJson from "./e1/cases.json";
+import insurersJson from "./e1/insurers.json";
 import lookupsJson from "./e1/lookups.json";
 import setJson from "./e1/question-set.json";
 import { scoreRun, type CaseScore, type E1Case, type E1Reply, type E1Totals } from "./e1/score";
@@ -317,7 +319,7 @@ function summarizeConfiguration<Totals, Score>(
 }
 
 // Score each configuration with scoreRun. The summary holds identifiers, counts, and fixed text only.
-// lookups holds the ids of the E1 lookups, which checkOneChange takes.
+// lookups holds the ids of the E1 lookups, and insurers the E1 insurer list, which checkOneChange takes.
 export function summarize(
   lines: readonly E1Line[],
   configurations: readonly Configuration[],
@@ -325,8 +327,9 @@ export function summarize(
   set: QuestionSet,
   nameIndex: NameIndex,
   lookups: LoadedLookups,
+  insurers: InsurerList,
 ): E1Summary {
-  const score: Scorer<E1Totals, CaseScore> = (replies) => scoreRun(cases, replies, set, nameIndex, lookups);
+  const score: Scorer<E1Totals, CaseScore> = (replies) => scoreRun(cases, replies, set, nameIndex, lookups, insurers);
   return { cases: cases.length, configurations: configurations.map((config) => summarizeConfiguration(lines, config, cases, score)) };
 }
 
@@ -339,14 +342,16 @@ export function summarizeE5(lines: readonly E1Line[], configurations: readonly C
   return { cases: cases.length, configurations: configurations.map((config) => summarizeConfiguration(lines, config, cases, score)) };
 }
 
-export type E1Input = { cases: E1Case[]; set: QuestionSet; nameIndex: NameIndex; lookups: DataLookup[]; lookupIds: ReadonlySet<string> };
+export type E1Input = { cases: E1Case[]; set: QuestionSet; nameIndex: NameIndex; lookups: DataLookup[]; lookupIds: ReadonlySet<string>; insurers: InsurerList };
 
-// The bundled E1 cases, set, and lookups, for run-e1.mjs. lookups goes to the prompt, and lookupIds to the scorer.
+// The bundled E1 cases, set, lookups, and insurers, for run-e1.mjs. lookups goes to the prompt, and lookupIds to the
+// scorer. insurers goes to both.
 export function loadE1(): E1Input {
   const parsed = parseQuestionSet(setJson);
   if (!parsed.ok) throw new Error("The E1 question set does not parse.");
   const lookups = lookupsJson as DataLookup[];
-  return { cases: casesJson as E1Case[], set: parsed.set, nameIndex: buildNameIndex(parsed.set), lookups, lookupIds: lookupIds(lookups) };
+  const insurers: InsurerList = { status: "loaded", list: insurersJson as SchemeInsurer[] };
+  return { cases: casesJson as E1Case[], set: parsed.set, nameIndex: buildNameIndex(parsed.set), lookups, lookupIds: lookupIds(lookups), insurers };
 }
 
 export type E5Input = { cases: E5Case[]; context: E5Context };
@@ -479,9 +484,9 @@ export async function runCommand(args: RunArgs, outDir: string, io: CommandIo): 
   };
   let summary: E1Summary | E5Summary;
   if (args.set === "e1") {
-    const { cases, set, nameIndex, lookups, lookupIds: ids } = loadE1();
-    const lines = await run(cases, await e1PromptHash(set, lookups));
-    summary = summarize(lines, args.configurations, cases, set, nameIndex, ids);
+    const { cases, set, nameIndex, lookups, lookupIds: ids, insurers } = loadE1();
+    const lines = await run(cases, await e1PromptHash(set, lookups, insurers));
+    summary = summarize(lines, args.configurations, cases, set, nameIndex, ids, insurers);
   } else {
     const { cases, context } = loadE5();
     const lines = await run(cases, await e5PromptHash(context.worker as RulesRequestContext));

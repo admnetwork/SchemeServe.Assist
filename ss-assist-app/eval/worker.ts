@@ -8,12 +8,14 @@
 // bundled E5 context, with the messages of the rules-request act task. The browser part never goes to the model.
 // It reads only the bundled JSON. It never calls SchemeServe. It holds no case or client data. It logs nothing.
 
+import type { InsurerList, SchemeInsurer } from "../src/domain/change/insurers";
 import type { DataLookup } from "../src/domain/change/lookups";
 import { parseQuestionSet } from "../src/domain/question-set/parse";
 import type { QuestionSet } from "../src/domain/question-set/types";
 import { CHANGES_SCHEMA } from "../src/domain/change/one-change-schema";
 import { ModelError, workersAiModel, type ModelEnv, type ModelErrorKind, type ModelOutput } from "../src/worker/model";
 import casesJson from "./e1/cases.json";
+import insurersJson from "./e1/insurers.json";
 import lookupsJson from "./e1/lookups.json";
 import setJson from "./e1/question-set.json";
 import type { E1Case } from "./e1/score";
@@ -49,6 +51,7 @@ const cases = casesJson as E1Case[];
 const e5Cases = e5CasesJson as E5Case[];
 const e5Context = e5ContextJson.worker as RulesRequestContext;
 const lookups = lookupsJson as DataLookup[];
+const insurers: InsurerList = { status: "loaded", list: insurersJson as SchemeInsurer[] };
 
 function loadSet(): QuestionSet {
   const parsed = parseQuestionSet(setJson);
@@ -89,8 +92,8 @@ const SETS: Readonly<Record<string, EvalSet>> = {
     cases,
     outputName: E1_OUTPUT_NAME,
     schema: CHANGES_SCHEMA,
-    messages: (request) => e1Messages(set, lookups, request),
-    promptHash: () => e1PromptHash(set, lookups),
+    messages: (request) => e1Messages(set, lookups, request, insurers),
+    promptHash: () => e1PromptHash(set, lookups, insurers),
   },
   "/e5": {
     name: "E5",
