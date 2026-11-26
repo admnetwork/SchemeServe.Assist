@@ -1,6 +1,5 @@
 import { checkCaseRequest, parseCaseRequest, type CaseRequest, type CaseRequestContext } from "../../src/domain/case/case-request";
 import type { TargetStatus } from "../../src/domain/case/statuses";
-import { normalizeText } from "../../src/domain/change/one-change";
 import type { ParseIssue } from "../../src/domain/question-set/parse";
 import type { ModelErrorKind } from "../../src/worker/model";
 
@@ -8,8 +7,9 @@ import type { ModelErrorKind } from "../../src/worker/model";
 // It never calls a model. It compares each reply with the expected CaseRequest of its case, and counts the totals.
 // It also gives a status-only score, which compares only the target status of the propose-status cases.
 
-// The fixture context of one case: the context of checkCaseRequest, and today's date as YYYY-MM-DD for the dates of
-// a list request.
+// The fixture context of one case: the context of checkCaseRequest, and today's date as YYYY-MM-DD.
+// today is for the prompt only. checkCaseRequest does not read it. The relative dates of the expected answers come
+// from it.
 export type E6Context = CaseRequestContext & { today: string };
 
 // One case of cases.json. note says what the case tests. accept lists other answers of the same kind that are also
@@ -26,7 +26,8 @@ export type E6Case = {
 };
 
 // The reply of one run for one case: the structured value (ModelReply.value), or the kind of the ModelError.
-// For the status-only score, the value can also be a bare status label.
+// For the status-only score, the value can also be a bare status label. The Task 15 runner gives the highest-probability
+// answer of Clef as { value: "<label>" }, where the label is one of the 10 TARGET_STATUSES, not the picker text.
 export type E6Reply = { value: unknown } | { error: ModelErrorKind };
 
 // The score of one reply. issues hold paths and fixed text only. wrongFields holds field names only.
@@ -46,8 +47,13 @@ export type CaseScore = {
   wrongFields: string[];
   // The checked request is not none, and it is not correct. The UI would run a wrong action.
   wrongAction: boolean;
+  // The model score: the parsed reply before the check. For a case with refused, the reply is compared with refused,
+  // and a none reply is also correct. For another case, the reply is compared with expected and accept.
+  model: ModelScore;
   issues: ParseIssue[];
 };
+
+export type ModelScore = { kind: boolean; fields: boolean; wrongFields: string[] };
 
 // The status-only score of one reply. status is the label of the reply, or null when the reply gives none.
 export type StatusScore = { id: string; expected: TargetStatus; status: string | null; correct: boolean; error?: ModelErrorKind };
@@ -66,6 +72,10 @@ export type E6Totals = {
   kind: Measure;
   fields: FieldDenominators;
   wrongAction: Measure;
+  // The replies that parse and that checkCaseRequest refuses.
+  refused: Measure;
+  // The model score before the check.
+  model: { kind: Measure; fields: FieldDenominators };
   errors: Partial<Record<ModelErrorKind, number>>;
   // The totals of each group, by the expected kind.
   groups: Record<string, GroupTotals>;
@@ -99,7 +109,8 @@ function fieldsOf(request: CaseRequest, context: E6Context): Record<string, unkn
   delete fields.kind;
   // The reason of none is never compared.
   delete fields.reason;
-  if (typeof fields.text === "string") fields.text = normalizeText(fields.text);
+  // The client search sends the text as it is. Only the outer white space and the case have no effect.
+  if (typeof fields.text === "string") fields.text = fields.text.trim().toLowerCase();
   for (const key of ["statuses", "types"]) if (Array.isArray(fields[key])) fields[key] = [...(fields[key] as string[])].sort().join("|");
   // With no dateType, Core filters by CreatedDate.
   if (fields.dateType === "CreatedDate") delete fields.dateType;
@@ -116,33 +127,47 @@ function wrongFieldsOf(reply: CaseRequest, expected: CaseRequest, context: E6Con
   return [...keys].filter((key) => replyFields[key] !== expectedFields[key]).sort();
 }
 
-// The wrong fields against the nearest correct answer: the expected answer or an accepted answer.
-function nearestWrongFields(reply: CaseRequest, c: E6Case): string[] {
-  const lists = [c.expected, ...(c.accept ?? [])].filter((answer) => answer.kind === reply.kind).map((answer) => wrongFieldsOf(reply, answer, c.context));
+// The wrong fields against the nearest correct answer of the same kind.
+function nearestWrongFields(reply: CaseRequest, answers: readonly CaseRequest[], context: E6Context): string[] {
+  const lists = answers.filter((answer) => answer.kind === reply.kind).map((answer) => wrongFieldsOf(reply, answer, context));
   return lists.reduce((best, list) => (list.length < best.length ? list : best), lists[0] ?? []);
+}
+
+// The correct answers of the checked request: the expected answer and the accepted answers.
+function checkedAnswers(c: E6Case): CaseRequest[] {
+  return [c.expected, ...(c.accept ?? [])];
+}
+
+// The correct answers of the parsed reply before the check. A refusal case takes the request that the words mean, and
+// a none from the model.
+function modelAnswers(c: E6Case): CaseRequest[] {
+  return c.refused === undefined ? checkedAnswers(c) : [c.refused, c.expected];
+}
+
+function compare(request: CaseRequest, answers: readonly CaseRequest[], context: E6Context): ModelScore {
+  const kind = answers.some((answer) => answer.kind === request.kind);
+  const wrongFields = kind ? nearestWrongFields(request, answers, context) : [];
+  return { kind, fields: kind && wrongFields.length === 0, wrongFields };
 }
 
 // Score one reply against its case. The scorer compares the checked request: the action that Assist runs.
 // A reply that is an error, or that does not parse, is incorrect on every measure.
 export function scoreCase(c: E6Case, reply: E6Reply): CaseScore {
   const expectedKind = c.expected.kind;
-  const none = { id: c.id, expectedKind, parsed: false, refused: false, kind: false, fields: false, wrongFields: [], wrongAction: false };
+  const wrong: ModelScore = { kind: false, fields: false, wrongFields: [] };
+  const none = { id: c.id, expectedKind, parsed: false, refused: false, ...wrong, wrongAction: false, model: wrong };
   if ("error" in reply) return { ...none, error: reply.error, issues: [] };
   const result = parseCaseRequest(reply.value);
   if (!result.ok) return { ...none, issues: result.issues };
   const checked = checkCaseRequest(result.request, caseRequestContext(c.context));
-  const request = checked.request;
-  const kind = request.kind === expectedKind;
-  const wrongFields = kind ? nearestWrongFields(request, c) : [];
-  const fields = kind && wrongFields.length === 0;
+  const score = compare(checked.request, checkedAnswers(c), c.context);
   return {
     ...none,
     parsed: true,
     refused: !checked.ok,
-    kind,
-    fields,
-    wrongFields,
-    wrongAction: request.kind !== "none" && !fields,
+    ...score,
+    wrongAction: checked.request.kind !== "none" && !score.fields,
+    model: compare(result.request, modelAnswers(c), c.context),
     issues: [],
   };
 }
@@ -171,7 +196,7 @@ function countOf<T>(scores: readonly T[], test: (score: T) => boolean): number {
   return scores.filter(test).length;
 }
 
-function fieldDenominators(scores: readonly CaseScore[]): FieldDenominators {
+function fieldDenominators(scores: readonly ModelScore[]): FieldDenominators {
   const matched = scores.filter((score) => score.kind);
   return { whereKindMatches: measure(countOf(matched, (s) => s.fields), matched.length), overAll: measure(countOf(scores, (s) => s.fields), scores.length) };
 }
@@ -197,6 +222,8 @@ export function totalsOf(scores: readonly CaseScore[]): E6Totals {
     kind: all((s) => s.kind),
     fields: fieldDenominators(scores),
     wrongAction: all((s) => s.wrongAction),
+    refused: all((s) => s.refused),
+    model: { kind: all((s) => s.model.kind), fields: fieldDenominators(scores.map((s) => s.model)) },
     errors,
     groups: groupTotals(scores),
   };

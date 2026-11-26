@@ -23,11 +23,11 @@
         "statuses": [
           "Quotation"
         ],
-        "from": "2026-11-19",
+        "from": "2026-11-20",
         "to": "2026-11-26"
       }
     ],
-    "note": "The spec example. A status and a date range by created date. Today is a Thursday. \"Last week\" is Monday to Sunday of the week before. The last 7 days is also accepted."
+    "note": "The spec example. A status and a date range by created date. Today is a Thursday. \"Last week\" is Monday to Sunday of the week before. The last 7 days is also accepted: 7 days with today, 2026-11-20 to 2026-11-26, with to inclusive."
   },
   {
     "id": "e6-list-02",
