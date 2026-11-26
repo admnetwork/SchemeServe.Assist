@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Rule } from "../../domain/rules/types";
+import { wordsText, type Words } from "../../domain/rules/words";
 import {
   filterReply,
   insurerChangeComparison,
@@ -108,96 +109,169 @@ describe("the other replies", () => {
   });
 });
 
+// The words of a line or a pair as one string.
+function text(words: Words): string {
+  return wordsText(words);
+}
+
+const questions = new Map([["ShopType", "Shop type"]]);
+
+// 301 and 401 are the same. 302 under Mutual and 404 under Re differ in the test value. 305 is only under Mutual.
+// 402 is only under Re. 403 is off under Re.
+const compared: Rule[] = [
+  ...rules,
+  rule(404, { insurerId: RE, ...testValue("Maybe") }),
+  rule(305, { insurerId: MUTUAL, caseRecordStatus: "Pending", actions: [refer(3050, "Synthetic reason A")] }),
+];
+
+function refer(actionId: number, reason: string): Rule["actions"][number] {
+  return { actionId, actionTypeId: 911, actionTypeName: "Refer", parameters: [{ parameterValueId: actionId, name: "Reason", value: reason }] };
+}
+
 describe("insurerComparison", () => {
-  const comparison = insurerComparison(rules, MUTUAL, RE, names);
+  const comparison = insurerComparison(compared, MUTUAL, RE, names, questions);
 
-  it("lists the switched-on rules of each insurer with no match under the other, with counts", () => {
+  it("gives the counts of each insurer: the same, the pairs that differ in a value, and the rules under one insurer only", () => {
     expect(comparison.title).toBe("Compare Synthetic Mutual and Synthetic Re");
-    expect(comparison.sides.map((side) => [side.heading, side.lines.map((line) => line.ruleId)])).toEqual([
-      ["Under Synthetic Mutual, with no match under Synthetic Re", [302]],
-      ["Under Synthetic Re, with no match under Synthetic Mutual", [402]],
+    expect(comparison.summary).toEqual([
+      "Synthetic Mutual: 1 the same, 1 that differs in a value, 1 only under Synthetic Mutual.",
+      "Synthetic Re: 1 the same, 1 that differs in a value, 1 only under Synthetic Re.",
     ]);
+    expect(comparison.sideNames).toEqual(["Synthetic Mutual", "Synthetic Re"]);
   });
 
-  it("gives each line its rule and its reason, and an open-rule control", () => {
-    expect(comparison.sides[1].lines[0]).toEqual({
-      ruleId: 402,
-      canOpen: true,
-      reason: "Rule 402 at status On Cover, record type Renewal. No switched-on rule under Synthetic Mutual has the same status, record type, conditions, and actions.",
-    });
+  it("shows each pair with the rule in words and only the value that differs, in words, under the two insurer names", () => {
+    expect(comparison.pairs).toHaveLength(1);
+    const [pair] = comparison.pairs;
+    expect(pair.left).toEqual({ ruleId: 302, canOpen: true });
+    expect(pair.right).toEqual({ ruleId: 404, canOpen: true });
+    expect(text(pair.words)).toBe("Takes no action when the answer to “Shop type” is No");
+    expect(pair.differences).toHaveLength(1);
+    expect(pair.differences[0].label).toBe("Condition");
+    expect(pair.differences[0].left.lines.map(text)).toEqual(["The answer to “Shop type” is No"]);
+    expect(pair.differences[0].right.lines.map(text)).toEqual(["The answer to “Shop type” is Maybe"]);
+    expect(pair.differences[0].left.raw).toBe("Get Answer   ShopType   Equal_To   No");
   });
 
-  it("counts the switched-off rules that it leaves out, and gives the reply from code", () => {
+  it("lists the rules under one insurer only by status, each in words with its id, and no fixed reason", () => {
+    expect(comparison.lists.map((list) => [list.heading, list.count, list.statuses.map((group) => [group.status, group.lines.map((l) => l.ruleId)])])).toEqual([
+      ["Only under Synthetic Mutual", 1, [["Pending", [305]]]],
+      ["Only under Synthetic Re", 1, [["On Cover", [402]]]],
+    ]);
+    const line = comparison.lists[0].statuses[0].lines[0];
+    expect(text(line.words)).toBe("Refers when the answer to “Shop type” is Yes");
+    expect(line).toMatchObject({ ruleId: 305, canOpen: true, recordType: "All", reason: null });
+    expect(line.raw).toEqual(["Get Answer   ShopType   Equal_To   Yes", "Refer   Synthetic reason A"]);
+  });
+
+  it("lists the rules that are the same, in words", () => {
+    expect(comparison.same?.heading).toBe("The same under both");
+    expect(comparison.same?.lines.map((l) => l.ruleId)).toEqual([301]);
+  });
+
+  it("counts the switched-off rules that it leaves out, and gives the reply from code with the new counts", () => {
     expect(comparison.notes).toEqual([
       "The comparison reads the switched-on rules only. It leaves out 0 switched-off rules under Synthetic Mutual and 1 under Synthetic Re.",
       "Reading only. Nothing changes on the scheme.",
     ]);
     expect(comparison.reply).toBe(
-      "I compared the switched-on rules of Synthetic Mutual and Synthetic Re. 1 rule under Synthetic Mutual has no match under Synthetic Re. 1 rule under Synthetic Re has no match under Synthetic Mutual.",
+      "I compared the switched-on rules of Synthetic Mutual and Synthetic Re: 1 the same, 1 pair that differs in a value, 1 rule only under Synthetic Mutual, and 1 rule only under Synthetic Re.",
     );
+  });
+
+  it("names an action parameter that differs with its name and its value", () => {
+    const set = [rule(501, { insurerId: MUTUAL, actions: [refer(5010, "Synthetic reason A")] }), rule(502, { insurerId: RE, actions: [refer(5020, "Synthetic reason B")] })];
+    const [pair] = insurerComparison(set, MUTUAL, RE, names, questions).pairs;
+    expect(pair.differences[0].label).toBe("Action Refer");
+    expect(pair.differences[0].left.lines.map(text)).toEqual(["Reason: Synthetic reason A"]);
+    expect(pair.differences[0].right.lines.map(text)).toEqual(["Reason: Synthetic reason B"]);
+  });
+
+  it("names each condition field that differs when code has no words for the condition", () => {
+    const formula = (id: number, source: string): Partial<Rule> => ({
+      conditions: [
+        { conditionId: id, conditionTypeId: 905, conditionTypeName: "Synthetic type", operator: { known: true, name: "Equal_To" }, testValue: "True", parameters: [{ parameterValueId: id, name: "Synth", value: source }] },
+      ],
+    });
+    const set = [rule(601, { insurerId: MUTUAL, ...formula(6010, "A") }), rule(602, { insurerId: RE, ...formula(6020, "B") })];
+    const [pair] = insurerComparison(set, MUTUAL, RE, names, questions).pairs;
+    expect(pair.differences[0].left.lines.map(text)).toEqual(["Synth: A"]);
+    expect(pair.differences[0].right.lines.map(text)).toEqual(["Synth: B"]);
   });
 });
 
 describe("schemeComparison", () => {
-  const other = [rule(901, { schemeId: 77 }), rule(902, { schemeId: 77, ...testValue("Maybe") })];
-  const comparison = schemeComparison("Synthetic cargo", rules, 77, other, 1);
+  const other = [rule(901, { schemeId: 77 }), rule(902, { schemeId: 77, ...testValue("Maybe") }), rule(903, { schemeId: 77, caseRecordStatus: "NTU" })];
+  const comparison = schemeComparison("Synthetic cargo", rules, 77, other, 1, questions);
 
-  it("lists the rules of each scheme with no match in the other", () => {
-    expect(comparison.sides.map((side) => [side.heading, side.lines.map((line) => line.ruleId)])).toEqual([
-      ["In Synthetic cargo, with no match in scheme 77", [302, 402]],
-      ["In scheme 77, with no match in Synthetic cargo", [902]],
+  it("pairs and lists the rules of each scheme in the same layout", () => {
+    expect(comparison.summary).toEqual([
+      "Synthetic cargo: 4 the same, 1 that differs in a value, 1 only in Synthetic cargo.",
+      "scheme 77: 1 the same, 1 that differs in a value, 1 only in scheme 77.",
     ]);
+    expect(comparison.lists.map((list) => list.heading)).toEqual(["Only in Synthetic cargo", "Only in scheme 77"]);
+    expect(comparison.same?.heading).toBe("The same in both");
   });
 
   it("gives an open-rule control only to the rules of the open scheme", () => {
-    expect(comparison.sides[0].lines.every((line) => line.canOpen)).toBe(true);
-    expect(comparison.sides[1].lines.every((line) => !line.canOpen)).toBe(true);
-    expect(comparison.sides[1].lines[0].reason).toBe(
-      "Rule 902 at status Quotation, record type All. No rule of Synthetic cargo has the same status, record type, conditions, and actions.",
-    );
+    expect(comparison.pairs[0].left.canOpen).toBe(true);
+    expect(comparison.pairs[0].right.canOpen).toBe(false);
+    expect(comparison.lists[0].statuses.flatMap((group) => group.lines).every((line) => line.canOpen)).toBe(true);
+    expect(comparison.lists[1].statuses.flatMap((group) => group.lines).every((line) => !line.canOpen)).toBe(true);
   });
 
   it("counts the rules of the other scheme that Assist could not read, and gives the reply from code", () => {
     expect(comparison.notes).toContain("1 rule of scheme 77 not read: its fields do not match the rule list that Assist expects.");
     expect(comparison.reply).toBe(
-      "I compared the rules of Synthetic cargo with the rules of scheme 77. 2 rules of Synthetic cargo have no match in scheme 77. 1 rule of scheme 77 has no match in Synthetic cargo.",
+      "I compared the rules of Synthetic cargo with the rules of scheme 77: 4 the same, 1 pair that differs in a value, 1 rule only in Synthetic cargo, and 1 rule only in scheme 77.",
     );
   });
 });
 
 describe("schemeComparison with no rule read from the other scheme", () => {
   it("says in the notes and in the reply that Assist read 0 rules of the other scheme", () => {
-    const comparison = schemeComparison("Synthetic cargo", rules, 77, [], 0);
+    const comparison = schemeComparison("Synthetic cargo", rules, 77, [], 0, questions);
     const note = "Assist read 0 rules of scheme 77, so each rule of Synthetic cargo shows as no match.";
     expect(comparison.notes).toContain(note);
     expect(comparison.reply).toBe(
-      `I compared the rules of Synthetic cargo with the rules of scheme 77. 6 rules of Synthetic cargo have no match in scheme 77. 0 rules of scheme 77 have no match in Synthetic cargo. ${note}`,
+      `I compared the rules of Synthetic cargo with the rules of scheme 77: 0 the same, 0 pairs that differ in a value, 6 rules only in Synthetic cargo, and 0 rules only in scheme 77. ${note}`,
     );
   });
 });
 
 describe("insurerChangeComparison", () => {
-  it("lists each switched-on rule of a run-off with its reason", () => {
-    const comparison = insurerChangeComparison(rules, { mode: "run-off", from: RE }, names);
+  it("lists each switched-on rule of a run-off in words by status, with the reason once in the list note", () => {
+    const comparison = insurerChangeComparison(rules, { mode: "run-off", from: RE }, names, questions);
     expect(comparison.title).toBe("Run-off of Synthetic Re");
-    expect(comparison.sides).toHaveLength(1);
-    const lines = comparison.sides[0].lines;
-    expect(lines.map((line) => line.ruleId)).toEqual([401, 402]);
-    expect(lines[0].reason).toBe(
-      "Rule 401 is under Synthetic Re at status Quotation, record type All. A run-off of Synthetic Re touches each switched-on rule under it.",
-    );
-    expect(lines.every((line) => line.canOpen)).toBe(true);
+    expect(comparison.summary).toEqual([]);
+    expect(comparison.pairs).toEqual([]);
+    expect(comparison.same).toBeNull();
+    expect(comparison.lists).toHaveLength(1);
+    const [list] = comparison.lists;
+    expect(list.heading).toBe("Rules that the run-off touches");
+    expect(list.note).toBe("A run-off of Synthetic Re touches each switched-on rule under it.");
+    expect(list.statuses.map((group) => [group.status, group.lines.map((line) => line.ruleId)])).toEqual([
+      ["Quotation", [401]],
+      ["On Cover", [402]],
+    ]);
+    const lines = list.statuses.flatMap((group) => group.lines);
+    expect(lines.every((line) => line.canOpen && line.reason === null)).toBe(true);
+    expect(text(lines[0].words)).toBe("Takes no action when the answer to “Shop type” is Yes");
     expect(comparison.reply).toBe("I listed the rules that a run-off of Synthetic Re touches: 2 switched-on rules. Nothing changes on the scheme.");
     expect(comparison.notes).toContain("The list leaves out 1 switched-off rule under Synthetic Re.");
   });
 
-  it("lists the rules of the old insurer that the new insurer lacks", () => {
-    const comparison = insurerChangeComparison(rules, { mode: "add", from: RE, to: MUTUAL }, names);
+  it("lists the rules of the old insurer that the new insurer lacks, and names a rule that differs in a value", () => {
+    const comparison = insurerChangeComparison(compared, { mode: "add", from: RE, to: MUTUAL }, names, questions);
     expect(comparison.title).toBe("Synthetic Mutual takes the rules of Synthetic Re");
-    expect(comparison.sides[0].heading).toBe("Under Synthetic Re, with no match under Synthetic Mutual or under any insurer");
-    expect(comparison.sides[0].lines.map((line) => line.ruleId)).toEqual([402]);
+    expect(comparison.lists[0].heading).toBe("Under Synthetic Re, with no match under Synthetic Mutual or under any insurer");
+    const lines = comparison.lists[0].statuses.flatMap((group) => group.lines);
+    expect(lines.map((line) => [line.ruleId, line.reason])).toEqual([
+      [404, "Rule 302 under Synthetic Mutual has the same conditions and actions, with another value."],
+      [402, null],
+    ]);
     expect(comparison.reply).toBe(
-      "I listed the rules under Synthetic Re that Synthetic Mutual does not have: 1 switched-on rule. Nothing changes on the scheme.",
+      "I listed the rules under Synthetic Re that Synthetic Mutual does not have: 2 switched-on rules. Nothing changes on the scheme.",
     );
   });
 });
