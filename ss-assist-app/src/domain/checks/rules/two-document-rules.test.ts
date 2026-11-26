@@ -119,7 +119,7 @@ describe("two-document-rules", () => {
           target: "1",
           ruleIds: [1],
           message:
-            "Rule 1 has the action Generate document and send to client with no DocumentName value. Assist reads the document name from DocumentName, which is an assumption, so it cannot compare this rule with other document rules.",
+            "Rule 1 has a Generate document and send to client action with no DocumentName value. Assist cannot compare this action with other document actions. Assist expects the document name in DocumentName. This is an assumption.",
         },
       ],
     });
@@ -132,7 +132,14 @@ describe("two-document-rules", () => {
     ];
     const outcome = twoDocumentRules.run({ rules });
     expect(outcome.findings.map((finding) => finding.ruleIds)).toEqual([[1], [1, 2], [2, 1]]);
-    expect(outcome.findings[0].message).toMatch(/^Rule 1 has the action Generate document and send to agent with no DocumentName value\./);
+    expect(outcome.findings[0].message).toMatch(/^Rule 1 has a Generate document and send to agent action with no DocumentName value\./);
+  });
+
+  it("uses the plural when a rule has two unnamed document action types", () => {
+    const rules = [rule(1, { actions: [generate(TO_CLIENT, "", 1), generate(TO_AGENT, "", 2)] })];
+    expect(twoDocumentRules.run({ rules }).findings.map((finding) => finding.message)).toEqual([
+      "Rule 1 has Generate document and send to client and Generate document and send to agent actions with no DocumentName value. Assist cannot compare these actions with other document actions. Assist expects the document name in DocumentName. This is an assumption.",
+    ]);
   });
 
   it("reads only the four document action type names, so a name such as constructor is not a document action", () => {

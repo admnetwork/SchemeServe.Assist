@@ -47,11 +47,12 @@ function unnamedTypes(rule: Rule): string[] {
 }
 
 function unnamedFinding(rule: Rule, types: readonly string[]): RuleFinding {
-  const actions = joinWords(types);
+  const one = types.length === 1;
+  const actions = one ? `a ${types[0]} action` : `${joinWords(types)} actions`;
   return {
     target: String(rule.ruleId),
     ruleIds: [rule.ruleId],
-    message: `Rule ${rule.ruleId} has the action ${actions} with no ${DOCUMENT_NAME} value. Assist reads the document name from ${DOCUMENT_NAME}, which is an assumption, so it cannot compare this rule with other document rules.`,
+    message: `Rule ${rule.ruleId} has ${actions} with no ${DOCUMENT_NAME} value. Assist cannot compare ${one ? "this action" : "these actions"} with other document actions. Assist expects the document name in ${DOCUMENT_NAME}. This is an assumption.`,
   };
 }
 
