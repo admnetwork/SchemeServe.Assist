@@ -8,9 +8,9 @@ import type { Issue } from "../domain/proposal";
 import type { QuestionSet } from "../domain/question-set/types";
 import { validateProposal } from "../domain/validate-proposal";
 import { droppedText, holdDecision, ORDER_NOTE_ID, ORDER_TEXT, orderNote, runDecision, type RunDecision } from "./change-order";
-import { publishStep, SAVE_TEXT, saveStep, type PendingSave } from "./save-step";
+import { createEditLock, publishStep, SAVE_TEXT, saveStep, type PendingSave } from "./save-step";
 import { buildSchemeEditProposal, withLookups, type EditBase, type InsurersRead, type OpenBase, type SchemeEditReply } from "./scheme-edit-proposal";
-import type { ConfirmRun, StepFn } from "./useConfirm";
+import type { ConfirmRun, RunCleanup, StepFn } from "./useConfirm";
 import { ACT_ROUTE, loopIssue, type Loop } from "./useLoop";
 
 // The scheme-edit loop. Spec: docs/specs/doing/slice-2-scheme-edit.md, "The loop", Load and Act.
@@ -441,11 +441,14 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
     [session],
   );
 
-  // The step functions of a proposal, in the order of its steps. Only the Confirm handler calls this.
+  // The step functions of a proposal, in the order of its steps, and the cleanup of the run. Only the Confirm handler
+  // calls this, once for each Confirm. Each Confirm has its own edit lock: step 1 takes it, and the cleanup releases it
+  // after the last step (plan Task 21).
   const stepRuns = useCallback(
-    (id: string): StepFn[] | undefined => {
+    (id: string): { steps: StepFn[]; cleanup: RunCleanup } | undefined => {
       const save = pending.current.get(id);
       if (!save || !canConfirm(id)) return undefined;
+      const lock = createEditLock(api, { schemeId: save.base.schemeId, userId: session.identity.userId });
       // What step 1 gave: the set that the save returned, and the base that it became. Step 2 compares the published
       // set with that set.
       let savedSet: QuestionSet | undefined;
@@ -469,7 +472,7 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
         const queue = queues.current.get(id);
         if (queue && next) queue.next = next;
       };
-      return [
+      const steps: StepFn[] = [
         {
           operation: "question-set.save",
           // An unclear save may still land at Core, so it retires the base. A throw is unclear too.
@@ -477,7 +480,7 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
             const queue = queues.current.get(id);
             if (queue) queue.saving = true;
             try {
-              const outcome = await saveStep({ api, pending: save, isCurrentBase: isOpenBase, onSaved });
+              const outcome = await saveStep({ api, pending: save, isCurrentBase: isOpenBase, onSaved, lock });
               if (outcome.state === "outcome unknown") retireBase(save.base);
               return outcome;
             } catch (error) {
@@ -494,8 +497,9 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
           run: () => publishStep({ api, schemeId: save.base.schemeId, saved: savedSet, onPublished, insurerCheck: save.insurerCheck }),
         },
       ];
+      return { steps, cleanup: lock.release };
     },
-    [api, canConfirm, replaceBase, isOpenBase, retireBase],
+    [api, session, canConfirm, replaceBase, isOpenBase, retireBase],
   );
 
   // After the Confirm run of a proposal: show the next change of its queue, or drop the queue and say why. The next

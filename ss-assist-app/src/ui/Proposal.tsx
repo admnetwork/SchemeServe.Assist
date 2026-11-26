@@ -474,6 +474,20 @@ export function ProposalView({
             {result.readBack.length > 0 && (
               <ReadBackTable rows={result.readBack} label={plain && !debug ? fieldLabel : undefined} value={(field, value) => readBackValue(field, value, plain)} />
             )}
+            {/* Notes of the run that are not step results, such as a lock that Assist could not release. */}
+            {progress?.kind === "finished" &&
+              progress.run.notes?.map((note, index) => (
+                <p key={index} className="proposal-part__text">
+                  {note}
+                </p>
+              ))}
+            {debug && progress?.kind === "finished" && progress.run.debugNotes && progress.run.debugNotes.length > 0 && (
+              <ul className="step-result__details" aria-label="Debug notes">
+                {progress.run.debugNotes.map((note, index) => (
+                  <li key={index}>{note}</li>
+                ))}
+              </ul>
+            )}
             {progress?.kind === "finished" && progress.run.loadAgain && onLoadAgain && (
               <button type="button" className="small-button" onClick={onLoadAgain}>
                 Load again

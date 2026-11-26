@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import validRaw from "../../test/fixtures/question-sets/valid.json?raw";
 import { deferred, fakeAccessToken, fakeFetch, json, type FetchCall, type FetchHandler } from "../../test/fake-fetch";
+import { lockUrls, lockRoutes } from "../../test/edit-lock-double";
 import { SEARCH_SIZE } from "../client/schemes";
 import type { OneChange } from "../domain/change/one-change";
 import { App } from "./App";
@@ -24,6 +25,7 @@ const SAVED_URL = `${DEV}/questionsets/scheme/${SCHEME_ID}/saved`;
 const SAVE_URL = `${DEV}/questionsets/scheme/${SCHEME_ID}/`;
 const PUBLISH_URL = `${DEV}/questionsets/scheme/${SCHEME_ID}:publish`;
 const PUBLISHED_URL = `${DEV}/questionsets/scheme/${SCHEME_ID}/published`;
+const { take: TAKE_URL, release: RELEASE_URL } = lockUrls(DEV);
 const INSURERS_URL = `${DEV}/insurers/`;
 const RISK_GROUPS_URL = `${DEV}/riskgroups/scheme/${SCHEME_ID}`;
 const INSURERS = [
@@ -86,6 +88,7 @@ function server(extra: Record<string, FetchHandler> = {}) {
       return json(200, published);
     },
     [`${DEV}/datalookups/`]: () => json(200, page([], 100)),
+    ...lockRoutes(DEV),
     [INSURERS_URL]: () => json(200, page(INSURERS, 100)),
     [RISK_GROUPS_URL]: (_url, init) => (init.method === "GET" ? json(200, records) : json(405, {})),
     [ACT_URL]: () => json(200, editReply(SET_MAIN)),
@@ -192,7 +195,7 @@ describe("the risk group insurer change", () => {
 
     const before = api.calls.length;
     await confirmAndWait();
-    expect(callsAfter(api, before)).toEqual([`GET ${SAVED_URL}`, `POST ${SAVE_URL}`, `POST ${PUBLISH_URL}`, `GET ${PUBLISHED_URL}`, `GET ${RISK_GROUPS_URL}`]);
+    expect(callsAfter(api, before)).toEqual([`POST ${TAKE_URL}`, `GET ${SAVED_URL}`, `POST ${SAVE_URL}`, `POST ${PUBLISH_URL}`, `GET ${PUBLISHED_URL}`, `GET ${RISK_GROUPS_URL}`, `POST ${RELEASE_URL}`]);
     expect(stepResult(1).getByText("done")).toBeTruthy();
     expect(stepResult(2).getByText("done")).toBeTruthy();
     expect(stepResult(2).getByText(/The risk group record has the new insurer\./)).toBeTruthy();

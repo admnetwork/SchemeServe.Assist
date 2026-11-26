@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import validRaw from "../../test/fixtures/question-sets/valid.json?raw";
 import { deferred, fakeAccessToken, fakeFetch, json, type FetchCall, type FetchHandler } from "../../test/fake-fetch";
+import { lockUrls, lockRoutes } from "../../test/edit-lock-double";
 import { SEARCH_SIZE } from "../client/schemes";
 import type { OneChange } from "../domain/change/one-change";
 import { App } from "./App";
@@ -23,6 +24,7 @@ const SAVED_URL = `${DEV}/questionsets/scheme/${SCHEME_ID}/saved`;
 const SAVE_URL = `${DEV}/questionsets/scheme/${SCHEME_ID}/`;
 const PUBLISH_URL = `${DEV}/questionsets/scheme/${SCHEME_ID}:publish`;
 const PUBLISHED_URL = `${DEV}/questionsets/scheme/${SCHEME_ID}/published`;
+const { take: TAKE_URL, release: RELEASE_URL } = lockUrls(DEV);
 
 const TEXT = {
   saved: "SchemeServe saved the set. The read-back matches the new set.",
@@ -101,6 +103,7 @@ function server(extra: Record<string, FetchHandler> = {}, base = DEV, environmen
       return json(200, published);
     },
     [`${base}/datalookups/`]: () => json(200, page([], 100)),
+    ...lockRoutes(base),
     [ACT_URL]: () => json(200, editReply(UPDATE_REQUIRED)),
     ...extra,
   };
@@ -193,7 +196,7 @@ describe("Publish as step 2", () => {
 
     await confirmAndWait();
 
-    expect(callsAfter(api, before)).toEqual([`GET ${SAVED_URL}`, `POST ${SAVE_URL}`, `POST ${PUBLISH_URL}`, `GET ${PUBLISHED_URL}`]);
+    expect(callsAfter(api, before)).toEqual([`POST ${TAKE_URL}`, `GET ${SAVED_URL}`, `POST ${SAVE_URL}`, `POST ${PUBLISH_URL}`, `GET ${PUBLISHED_URL}`, `POST ${RELEASE_URL}`]);
     const [publish] = writes(api, PUBLISH_URL);
     expect(publish.init.body).toBeUndefined();
     expect(new Headers(publish.init.headers).get("authorization")).toMatch(/^Bearer /);
@@ -215,7 +218,7 @@ describe("Publish as step 2", () => {
 
     await confirmAndWait();
 
-    expect(callsAfter(api, before)).toEqual([`GET ${SAVED_URL}`, `POST ${SAVE_URL}`]);
+    expect(callsAfter(api, before)).toEqual([`POST ${TAKE_URL}`, `GET ${SAVED_URL}`, `POST ${SAVE_URL}`, `POST ${RELEASE_URL}`]);
     expect(stepResult(2).getByText("not run")).toBeTruthy();
     expect(stepResult(2).getByText(TEXT.leftOut)).toBeTruthy();
   });
@@ -270,7 +273,7 @@ describe("Publish as step 2", () => {
     await confirmAndWait();
     await act(async () => {});
 
-    expect(callsAfter(api, before)).toEqual([`GET ${SAVED_URL}`, `POST ${SAVE_URL}`, `POST ${PUBLISH_URL}`]);
+    expect(callsAfter(api, before)).toEqual([`POST ${TAKE_URL}`, `GET ${SAVED_URL}`, `POST ${SAVE_URL}`, `POST ${PUBLISH_URL}`, `POST ${RELEASE_URL}`]);
     expect(stepResult(1).getByText("done")).toBeTruthy();
     expect(stepResult(2).getByText("outcome unknown")).toBeTruthy();
     expect(stepResult(2).getByText(text)).toBeTruthy();
@@ -365,7 +368,7 @@ describe("Publish as step 2", () => {
 
     expect(writes(api, SAVE_URL)).toHaveLength(1);
     expect(writes(api, PUBLISH_URL)).toHaveLength(1);
-    expect(callsAfter(api, before).filter((call) => call.startsWith("POST"))).toEqual([`POST ${SAVE_URL}`, `POST ${PUBLISH_URL}`]);
+    expect(callsAfter(api, before).filter((call) => call.startsWith("POST"))).toEqual([`POST ${TAKE_URL}`, `POST ${SAVE_URL}`, `POST ${PUBLISH_URL}`, `POST ${RELEASE_URL}`]);
   });
 
   it("starts the next request from the published set, so the next save passes the check of the saved set", async () => {
@@ -389,7 +392,7 @@ describe("Publish as step 2", () => {
     const before = api.calls.length;
     await confirmAndWait();
 
-    expect(callsAfter(api, before)).toEqual([`GET ${SAVED_URL}`, `POST ${SAVE_URL}`, `POST ${PUBLISH_URL}`, `GET ${PUBLISHED_URL}`]);
+    expect(callsAfter(api, before)).toEqual([`POST ${TAKE_URL}`, `GET ${SAVED_URL}`, `POST ${SAVE_URL}`, `POST ${PUBLISH_URL}`, `GET ${PUBLISHED_URL}`, `POST ${RELEASE_URL}`]);
     expect(stepResult(1).getByText("done")).toBeTruthy();
     expect(stepResult(2).getByText("done")).toBeTruthy();
   });

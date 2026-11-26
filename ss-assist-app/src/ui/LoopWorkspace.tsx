@@ -223,7 +223,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onProposalCount,
           if (!runs) return;
           // After the run, the next change of the request shows, or the conversation says why it does not.
           // A publish step that the change requires runs whatever the include control holds.
-          void confirmer.confirm(shownProposal, runs, (step) => isStepIncluded(step, leftOut, shown.plain)).then((run) => {
+          void confirmer.confirm(shownProposal, runs.steps, (step) => isStepIncluded(step, leftOut, shown.plain), runs.cleanup).then((run) => {
             if (run) void edit.afterRun(proposalId, run);
           });
         }

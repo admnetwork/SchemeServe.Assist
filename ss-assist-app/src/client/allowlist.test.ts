@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { canSend, canWrite } from "./allowlist";
+import { canSend, canWrite, WRITE_ROUTES } from "./allowlist";
 
 const dev = { environment: "dev", base: "https://api.dev.schemeserve.com", readOnly: false } as const;
 const live = { environment: "live", base: "https://api.schemeserve.com", readOnly: false } as const;
@@ -167,5 +167,77 @@ describe("canSend with the question set file route", () => {
   ])("refuses GET %s on dev and on live", (path) => {
     expect(canSend(dev, "GET", path)).toBe(false);
     expect(canSend(live, "GET", path)).toBe(false);
+  });
+});
+
+// Task 21: the edit lock of the question set editor. Take: POST /interfaceaccess/access
+// (InterfaceAccessApi/Controllers/InterfaceAccessController.cs:12, :23-41). Release: POST
+// /interfaceaccess/access/{accessId}:release (:63-76). The access id is Base64 (InterfaceAccessService.cs:157-158).
+// The lock configuration is under /interfaceaccess/config (InterfaceAccessConfigurationController.cs:20).
+describe("WRITE_ROUTES", () => {
+  // A route with a capture group must check that capture as an id, so a new capture cannot skip the MAX_ID check.
+  it("marks each route with a capture group as a route with an id, and no other route", () => {
+    for (const route of WRITE_ROUTES) {
+      const groups = (new RegExp(`${route.pattern.source}|`).exec("") ?? []).length - 1;
+      expect(route.id).toBe(groups > 0);
+    }
+  });
+});
+
+describe("canSend with the edit lock routes", () => {
+  const ACCESS_ID = "cXVlc3Rpb24tc2V0LWVkaXRvcl81NV80Mg==";
+
+  it.each(["/interfaceaccess/access", `/interfaceaccess/access/${ACCESS_ID}:release`, "/interfaceaccess/access/ab+c:release", "/interfaceaccess/access/abc=:release"])(
+    "allows POST %s on dev",
+    (path) => {
+      expect(canSend(dev, "POST", path)).toBe(true);
+    },
+  );
+
+  it.each(["/interfaceaccess/access", `/interfaceaccess/access/${ACCESS_ID}:release`])("refuses POST %s on live, read-only, and an unknown base", (path) => {
+    expect(canSend(live, "POST", path)).toBe(false);
+    expect(canSend({ ...dev, readOnly: true }, "POST", path)).toBe(false);
+    expect(canSend({ ...dev, base: "https://example.test" }, "POST", path)).toBe(false);
+  });
+
+  it.each(["PUT", "PATCH", "DELETE", "post"])("refuses %s to an edit lock route", (method) => {
+    expect(canSend(dev, method, "/interfaceaccess/access")).toBe(false);
+    expect(canSend(dev, method, `/interfaceaccess/access/${ACCESS_ID}:release`)).toBe(false);
+  });
+
+  it.each([
+    // Assist does not use refresh. See createEditLock in src/ui/save-step.ts.
+    `/interfaceaccess/access/${ACCESS_ID}:refresh`,
+    "/interfaceaccess/access/",
+    "/interfaceaccess/access?x=1",
+    "/interfaceaccess/access/:release",
+    `/interfaceaccess/access/${ACCESS_ID}:release/`,
+    `/interfaceaccess/access/${ACCESS_ID}:Release`,
+    `/interfaceaccess/access/${ACCESS_ID}:release?x=1`,
+    `/interfaceaccess/access/${ACCESS_ID}`,
+    "/interfaceaccess/access/a/b:release",
+    "/interfaceaccess/access/a=b:release",
+    "/interfaceaccess/access/abc===:release",
+    "/interfaceaccess/access/a b:release",
+    "/InterfaceAccess/access",
+    "/interfaceaccess/Access",
+    "/interfaceaccess",
+    "/interfaceaccess/",
+    "/interfaceaccess/config",
+    "/interfaceaccess/config/",
+    "/interfaceaccess/config/1",
+    "/interfaceaccess/config/deleted/1/undelete",
+    "/api/interfaceaccess/access",
+    "interfaceaccess/access",
+  ])("refuses POST %s on dev", (path) => {
+    expect(canSend(dev, "POST", path)).toBe(false);
+  });
+
+  it.each<[string, string]>([
+    ["PATCH", "/interfaceaccess/config/1"],
+    ["DELETE", "/interfaceaccess/config/1"],
+    ["DELETE", "/interfaceaccess/config/deleted/1/undelete"],
+  ])("refuses %s %s on dev", (method, path) => {
+    expect(canSend(dev, method, path)).toBe(false);
   });
 });
