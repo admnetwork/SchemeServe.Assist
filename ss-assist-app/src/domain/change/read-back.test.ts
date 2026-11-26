@@ -788,3 +788,57 @@ describe("compareReadBack", () => {
     });
   });
 });
+
+// The published read-back compares the published set with the set that the save of step 1 returned.
+// Plan: docs/specs/doing/slice-2-scheme-edit-plan.md, Task 10. The Core sources are in read-back.ts.
+describe("compareReadBack after a publish", () => {
+  it("passes a published set that has the id of the new template row", () => {
+    const saved = validSet();
+    delete saved.questionSetId;
+    const published = { ...structuredClone(saved), questionSetId: 3002 };
+
+    expect(compareReadBack(saved, asJson(published), "publish")).toEqual({ matches: true, rows: [], allowed: 1 });
+  });
+
+  it("passes a new template id in place of the id that the saved set had", () => {
+    const saved = { ...validSet(), questionSetId: 2001 };
+    const published = { ...structuredClone(saved), questionSetId: 3002 };
+
+    expect(compareReadBack(saved, asJson(published), "publish")).toEqual({ matches: true, rows: [], allowed: 1 });
+  });
+
+  it("passes the same id", () => {
+    const saved = { ...validSet(), questionSetId: 2001 };
+
+    expect(compareReadBack(saved, asJson(saved), "publish")).toEqual({ matches: true, rows: [], allowed: 0 });
+  });
+
+  it.each<[string, unknown]>([
+    ["no id", undefined],
+    ["the id 0", 0],
+  ])("gives a mismatch row for a published set with %s", (_name, id) => {
+    const saved = { ...validSet(), questionSetId: 2001 };
+    const published = { ...(asJson(saved) as Record<string, unknown>), questionSetId: id };
+
+    expect(compareReadBack(saved, JSON.parse(JSON.stringify(published)), "publish").rows.map((row) => row.field)).toEqual(["questionSetId"]);
+  });
+
+  it("does not accept a new template id after a save", () => {
+    const saved = { ...validSet(), questionSetId: 2001 };
+    const returned = { ...structuredClone(saved), questionSetId: 3002 };
+
+    expect(compareReadBack(saved, asJson(returned)).rows.map((row) => row.field)).toEqual(["questionSetId"]);
+  });
+
+  it("still gives a mismatch row for any other difference", () => {
+    const saved = validSet();
+    const published = { ...structuredClone(saved), questionSetId: 3002 };
+    questionIn(published, "ShopName").text = "Business name";
+
+    expect(compareReadBack(saved, asJson(published), "publish")).toEqual({
+      matches: false,
+      rows: [{ field: "Page1 / ShopName / text", intended: "Shop name", readBack: "Business name", matches: false }],
+      allowed: 1,
+    });
+  });
+});
