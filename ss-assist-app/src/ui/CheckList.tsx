@@ -76,9 +76,9 @@ function FindingList({
   );
 }
 
-// One check in part 2. The check id and the finding targets show only in Debug. The source shows only in Debug,
+// One check in part 2, and one warning in the open rule of the rules view. The check id and the finding targets show only in Debug. The source shows only in Debug,
 // unless showSource is true.
-function CheckRow({ result, showSource = false, findingExtra }: { result: CheckResult } & CheckListOptions) {
+export function CheckRow({ result, showSource = false, findingExtra }: { result: CheckResult } & CheckListOptions) {
   const { debug } = useDebug();
   const state = plainState(result);
   return (

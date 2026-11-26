@@ -188,4 +188,17 @@ describe("the warnings of the rules view", () => {
     expect(screen.getByRole("region", { name: "Rule 1 in words" })).toBeTruthy();
     expect(screen.queryByRole("region", { name: "Warnings on this rule" })).toBeNull();
   });
+
+  it("clears the selected rule when the person clicks a tab", () => {
+    show();
+    openWarnings(4);
+    fireEvent.click(screen.getByRole("button", { name: "Open rule 30" }));
+    expect(screen.getByRole("region", { name: "Rule 30 in words" })).toBeTruthy();
+    openWarnings(4);
+    fireEvent.click(screen.getByRole("tab", { name: "Rules" }));
+    expect(document.querySelectorAll('[aria-current="true"]')).toHaveLength(0);
+    // The Pending group starts closed again, so the old rule does not open and takes no focus.
+    expect(screen.queryByRole("listitem", { name: "Rule 30" })).toBeNull();
+    expect(screen.queryByRole("region", { name: "Rule 30 in words" })).toBeNull();
+  });
 });

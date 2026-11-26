@@ -288,7 +288,11 @@ export function RulesColumn({ data }: { data: RulesData }) {
             aria-selected={tab === item.id}
             aria-controls={`${baseId}-${item.id}-panel`}
             className="rules-tabs__tab"
-            onClick={() => setTab(item.id)}
+            onClick={() => {
+              // A click on a tab ends the selection, so the old rule does not open again or take the focus.
+              setSelectedRuleId(null);
+              setTab(item.id);
+            }}
           >
             {item.id === "warnings" ? `${item.label}, ${warnings}` : item.label}
           </button>
