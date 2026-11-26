@@ -109,10 +109,21 @@ describe("scoreCase", () => {
   });
 
   it("scores a kind-only case on the kind alone, with no fields and no wrong action", () => {
-    const reply = expectedOf("e5-filter-08");
-    reply.recordType = "Renewal";
-    expect(score("e5-filter-08", value(reply))).toMatchObject({ kindOnly: true, kind: true, fields: false, wrongFields: [], wrongAction: false });
-    expect(score("e5-filter-08", value({ kind: "search", text: "Renewal" }))).toMatchObject({ kindOnly: true, kind: false, wrongAction: false });
+    // A synthetic kind-only case. No case of cases.json is kind-only now.
+    const kindOnly: E5Case = { ...caseOf("e5-filter-03"), kindOnly: "The fields have no single correct answer." };
+    const reply = expectedOf("e5-filter-03");
+    reply.status = "Pending";
+    expect(scoreCase(kindOnly, value(reply), context)).toMatchObject({ kindOnly: true, kind: true, fields: false, wrongFields: [], wrongAction: false });
+    expect(scoreCase(kindOnly, value({ kind: "search", text: "Renewal" }), context)).toMatchObject({ kindOnly: true, kind: false, wrongAction: false });
+    const run = scoreRun([kindOnly], new Map([[kindOnly.id, value(reply)]]), context);
+    expect(run.totals.fields.overAll).toEqual({ count: 0, of: 0, rate: null });
+    expect(run.totals.wrongAction).toEqual({ count: 0, of: 0, rate: null });
+  });
+
+  it("scores an open-warnings reply with a missing or other check id as a wrong field", () => {
+    expect(score("e5-open-warnings-01", value({ kind: "open-warnings" }))).toMatchObject({ kind: true, fields: false, wrongFields: ["checkId"], wrongAction: true });
+    expect(score("e5-open-warnings-02", value({ kind: "open-warnings", checkId: "missing-reference" }))).toMatchObject({ kind: true, fields: false, wrongFields: ["checkId"] });
+    expect(score("e5-open-warnings-02", value({ kind: "open-warnings" }))).toMatchObject({ kind: true, fields: true, wrongAction: false });
   });
 
   it("scores a refuse case as correct only as not-understood, and never compares the reason", () => {
@@ -166,9 +177,9 @@ describe("scoreRun", () => {
     const { totals, cases: scores } = scoreRun(cases, replies, context);
     const n = cases.length;
     const all = { count: n, of: n, rate: 1 };
-    // The fields and the wrong action leave out the kind-only cases.
+    // The fields and the wrong action leave out the kind-only cases. cases.json has none now.
     const m = cases.filter((c) => c.kindOnly === undefined).length;
-    expect(m).toBe(n - 1);
+    expect(m).toBe(n);
     const scored = { count: m, of: m, rate: 1 };
     expect(scores).toHaveLength(n);
     expect(totals).toEqual({

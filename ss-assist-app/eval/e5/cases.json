@@ -149,17 +149,6 @@
   },
   {
     "id": "e5-filter-08",
-    "seed": 12,
-    "request": "Anything filed under both First Premium and Renewal that should be one rule under All?",
-    "expected": {
-      "kind": "filter",
-      "recordType": "First Premium"
-    },
-    "kindOnly": "No ViewRequest kind opens the Warnings tab, which answers this request better. The fields have no single correct answer. Nic decides whether a kind opens the Warnings tab.",
-    "theme": "Rules filed twice. The Warnings tab answers this better."
-  },
-  {
-    "id": "e5-filter-09",
     "request": "Show the rules that apply to any insurer",
     "expected": {
       "kind": "filter",
@@ -168,7 +157,7 @@
     "theme": "Rules for any insurer"
   },
   {
-    "id": "e5-filter-10",
+    "id": "e5-filter-09",
     "request": "Clear the insurer filter and show the Quotation rules",
     "expected": {
       "kind": "filter",
@@ -404,6 +393,42 @@
       "from": 27003
     },
     "theme": "Change of insurer"
+  },
+  {
+    "id": "e5-open-warnings-01",
+    "seed": 12,
+    "request": "Anything filed under both First Premium and Renewal that should be one rule under All?",
+    "expected": {
+      "kind": "open-warnings",
+      "checkId": "same-rule-two-types"
+    },
+    "theme": "Rules filed twice"
+  },
+  {
+    "id": "e5-open-warnings-02",
+    "request": "Show me the warnings on this scheme",
+    "expected": {
+      "kind": "open-warnings"
+    },
+    "theme": "Warnings"
+  },
+  {
+    "id": "e5-open-warnings-03",
+    "request": "Do any rules add an endorsement with no remove before it?",
+    "expected": {
+      "kind": "open-warnings",
+      "checkId": "include-without-remove"
+    },
+    "theme": "Remove before add"
+  },
+  {
+    "id": "e5-open-warnings-04",
+    "request": "Is one insurer on the panel missing most of its rules?",
+    "expected": {
+      "kind": "open-warnings",
+      "checkId": "insurer-few-rules"
+    },
+    "theme": "Panel of insurers"
   },
   {
     "id": "e5-refuse-01",

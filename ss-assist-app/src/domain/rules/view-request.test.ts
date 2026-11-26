@@ -1,6 +1,16 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_RULES_VIEW_STATE } from "./filter";
-import { applyFilter, checkViewRequest, NOT_UNDERSTOOD_REASON_MAX, parseViewRequest, VIEW_REQUEST_KINDS, type ViewRequest, type ViewRequestContext } from "./view-request";
+import { RULE_CHECKS } from "../checks/rules/run-rule-checks";
+import {
+  applyFilter,
+  checkViewRequest,
+  NOT_UNDERSTOOD_REASON_MAX,
+  parseViewRequest,
+  RULE_CHECK_IDS,
+  VIEW_REQUEST_KINDS,
+  type ViewRequest,
+  type ViewRequestContext,
+} from "./view-request";
 
 // A synthetic curated context. No value comes from inputs/.
 const context: ViewRequestContext = {
@@ -21,6 +31,7 @@ const VALID: Record<ViewRequest["kind"], unknown> = {
   "compare-schemes": { kind: "compare-schemes", otherSchemeId: 56 },
   "insurer-change": { kind: "insurer-change", from: 41, mode: "run-off" },
   test: { kind: "test", caseRecordId: 900001, status: "Quotation", insurer: 42, includeOff: true, includeRuleId: 3 },
+  "open-warnings": { kind: "open-warnings", checkId: "include-without-remove" },
   "not-understood": { kind: "not-understood", reason: "The request asks for a write." },
 };
 
@@ -33,6 +44,7 @@ const REQUIRED: Record<ViewRequest["kind"], string> = {
   "compare-schemes": "otherSchemeId",
   "insurer-change": "mode",
   test: "caseRecordId",
+  "open-warnings": "kind",
   "not-understood": "reason",
 };
 
@@ -43,7 +55,7 @@ function without(value: unknown, key: string): unknown {
 }
 
 describe("parseViewRequest", () => {
-  it("lists eight kinds", () => {
+  it("lists nine kinds", () => {
     expect([...VIEW_REQUEST_KINDS].sort()).toEqual(Object.keys(VALID).sort());
   });
 
@@ -95,6 +107,20 @@ describe("parseViewRequest", () => {
     expect(parseViewRequest({ kind: "not-understood", reason: "a".repeat(NOT_UNDERSTOOD_REASON_MAX) }).ok).toBe(true);
     expect(parseViewRequest({ kind: "not-understood", reason: "a".repeat(NOT_UNDERSTOOD_REASON_MAX + 1) }).ok).toBe(false);
     expect(NOT_UNDERSTOOD_REASON_MAX).toBe(300);
+  });
+
+  it("parses an open-warnings request with no check id, and refuses a check id that is not a rule check", () => {
+    expect(parseViewRequest({ kind: "open-warnings" })).toEqual({ ok: true, request: { kind: "open-warnings" } });
+    for (const checkId of RULE_CHECK_IDS) {
+      expect(parseViewRequest({ kind: "open-warnings", checkId })).toEqual({ ok: true, request: { kind: "open-warnings", checkId } });
+    }
+    expect(parseViewRequest({ kind: "open-warnings", checkId: "history" }).ok).toBe(false);
+    expect(parseViewRequest({ kind: "open-warnings", checkId: null }).ok).toBe(false);
+    expect(parseViewRequest({ kind: "open-warnings", checkId: "include-without-remove", ruleId: 2 }).ok).toBe(false);
+  });
+
+  it("names the six rule checks of the Warnings tab as the check ids, in their order", () => {
+    expect([...RULE_CHECK_IDS]).toEqual(RULE_CHECKS.map((check) => check.id));
   });
 
   it("refuses a filter with no field to set", () => {
@@ -166,6 +192,13 @@ describe("checkViewRequest", () => {
     if (result.ok) return;
     expect(result.request.kind).toBe("not-understood");
     expect(result.request.reason.length).toBeGreaterThan(0);
+  });
+
+  it("accepts an open-warnings request with and with no check id", () => {
+    for (const value of [{ kind: "open-warnings" }, { kind: "open-warnings", checkId: "insurer-few-rules" }]) {
+      const request = parsed(value);
+      expect(checkViewRequest(request, context)).toEqual({ ok: true, request });
+    }
   });
 
   it("accepts a filter that clears a selector with null", () => {

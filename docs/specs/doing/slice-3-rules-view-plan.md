@@ -352,7 +352,7 @@ T4, T6, and T9 can run in parallel after T3. T10 depends only on Task 4 for word
 
 #### Task 20: Requests in the UI
 
-**Description:** With the rules view open, the composer sends the request with the curated context to `/api/act`. The browser checks the `ViewRequest` and runs it: it sets `RulesViewState`, opens a rule, fills the test inputs, or shows a comparison or an insurer-change list as a group with counts. For `compare-schemes`, it reads the other scheme's rules first. The reply comes from a fixed template for each kind. A request for a write gets the reply that the write comes in a later slice.
+**Description:** With the rules view open, the composer sends the request with the curated context to `/api/act`. The browser checks the `ViewRequest` and runs it: it sets `RulesViewState`, opens a rule, fills the test inputs, opens the Warnings tab, or shows a comparison or an insurer-change list as a group with counts. For `open-warnings` with a `checkId`, the Warnings tab scrolls to that check and expands it. For `compare-schemes`, it reads the other scheme's rules first. The reply comes from a fixed template for each kind. A request for a write gets the reply that the write comes in a later slice.
 
 **Acceptance criteria:**
 - [ ] With the fake model, each kind sets the view as expected. Each control stays editable after it.
@@ -361,7 +361,7 @@ T4, T6, and T9 can run in parallel after T3. T10 depends only on Task 4 for word
 
 **Verification:** `pnpm test`, `pnpm build`. Manual: Nic compares two insurers and asks for a run-off on scheme 71616 on dev.
 **Dependencies:** Task 19, the E5 checkpoint, Task 5, Task 16.
-**Files likely touched:** `src/ui/rules/useRulesRequest.ts`, `src/ui/rules/RulesView.tsx`, `src/ui/LoopWorkspace.tsx`, `src/ui/rules/ComparisonGroup.tsx`, tests.
+**Files likely touched:** `src/ui/rules/useRulesRequest.ts`, `src/ui/rules/RulesView.tsx`, `src/ui/LoopWorkspace.tsx`, `src/ui/rules/ComparisonGroup.tsx`, `src/ui/rules/WarningsTab.tsx`, tests.
 **Estimated scope:** Medium.
 
 ### Checkpoint: Requests in words

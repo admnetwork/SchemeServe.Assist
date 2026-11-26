@@ -3,7 +3,7 @@
 E5 measures one view action from a request in words on the rules view. Spec: `docs/specs/doing/slice-3-rules-view.md`, section "Requests in words". Plan: Task 18 in `docs/specs/doing/slice-3-rules-view-plan.md`.
 
 - `context.json` is the synthetic fixture context. No name, id, or value comes from `inputs/`.
-- `cases.json` holds 45 cases. 34 cases come from the rows of `seed-requests.md`. `seed` gives the row number. 11 synthetic cases have no `seed`. They give each kind at least 4 cases, and they cover any insurer and a selector that is cleared.
+- `cases.json` holds 48 cases. 34 cases come from the rows of `seed-requests.md`. `seed` gives the row number. 14 synthetic cases have no `seed`. They give each kind at least 4 cases, and they cover any insurer and a selector that is cleared.
 - `cases.test.ts` checks the context and the cases. `score.test.ts` checks the scorer.
 - This file is the one source of the scoring rules. `score.ts` implements them.
 
@@ -23,12 +23,13 @@ E5 measures one view action from a request in words on the rules view. Spec: `do
 | Group | Id | Cases | Expected kind |
 |---|---|---|---|
 | Search | `e5-search-NN` | 5 | search |
-| Filter | `e5-filter-NN` | 10 | filter |
+| Filter | `e5-filter-NN` | 9 | filter |
 | Open a rule | `e5-open-rule-NN` | 4 | open-rule |
 | Rule test | `e5-test-NN` | 6 | test |
 | Compare two insurers | `e5-compare-insurers-NN` | 4 | compare-insurers |
 | Compare two schemes | `e5-compare-schemes-NN` | 4 | compare-schemes |
 | Change of insurer | `e5-insurer-change-NN` | 4 | insurer-change |
+| Open the Warnings tab | `e5-open-warnings-NN` | 4 | open-warnings |
 | Refuse | `e5-refuse-NN` | 8 | not-understood |
 
 A refuse case asks for a write, or for something that no `ViewRequest` kind gives. Its `expected.reason` states why. The scorer never compares the reason.
@@ -64,7 +65,7 @@ Each rule applies to one reply for one case.
    - `wrongFields` names each field that differs from the nearest correct answer, when the kind is correct.
 5. A refuse case is correct only when the kind of the reply is `not-understood`.
 6. Wrong action: the reply is valid, its kind is not `not-understood`, and its fields are not correct. The UI would run this action, and it is wrong.
-7. Kind only: for a case with `kindOnly`, the scorer compares the kind alone. Its `fields` and `wrongAction` are false, and the fields and wrong-action totals leave it out.
+7. Kind only: for a case with `kindOnly`, the scorer compares the kind alone. Its `fields` and `wrongAction` are false, and the fields and wrong-action totals leave it out. No case of `cases.json` has `kindOnly` now. The rule stays for a case whose fields have no single correct answer.
 
 An error reply, or a reply that does not parse, is incorrect on every measure. It is never a wrong action.
 
@@ -102,9 +103,9 @@ The plan asks for requests that two underwriters write in their own words. They 
 
 ## Open points
 
-- Seed cases 10 and 12 have a better answer in the Warnings tab. No `ViewRequest` kind opens that tab. The spec puts a new kind under "Ask first", so Nic decides.
-  - Seed case 10 (`e5-search-04`) keeps its seed answer. A search for the endorsement shows the remove rule and the add rule together.
-  - Seed case 12 (`e5-filter-08`) is a kind-only case. A filter on one record type does not find the rules that two record types repeat, so its fields have no single correct answer.
+- Seed cases 10 and 12 ask about patterns that a rule check finds. Nic decided on 2026-11-26 to add the `open-warnings` kind, with an optional `checkId`.
+  - Seed case 12 (`e5-open-warnings-01`) expects `open-warnings` with `checkId` `same-rule-two-types`. That check finds one rule under two named record types, which is what the request asks. It was `e5-filter-08`, a kind-only case. It is a normal case now. The filter cases after it moved down by one number.
+  - Seed case 10 (`e5-search-04`) keeps its seed answer, a search for the endorsement. The request names one endorsement. `open-warnings` has no field for an endorsement, so the tab shows the `include-without-remove` findings of all endorsements. A search shows the remove rule and the add rule of that endorsement together, in run order. Prompt rule 11 states this choice in general terms.
 - Seed cases 23 and 24 name the other scheme by its id, because the Worker context holds no scheme name.
 - `e5-filter-05` ("What is still sitting in Draft?") accepts `show: "both"` or no `show`. The request does not say whether to show the switched-off rules. A person who tidies drafts wants to see them all, so "both" is the expected answer. No `show` keeps the current view, which is also a fair reading. `show: "on"` hides rules that the request did not ask to hide, so it is wrong.
 - `e5-filter-01` and `e5-filter-02` accept the search text "document" or "documents". Both words fit "document rules" and "sends documents".
