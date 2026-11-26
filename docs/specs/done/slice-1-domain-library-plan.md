@@ -8,7 +8,7 @@ timestamp: 2026-11-25T00:00:00Z
 
 # Plan: Slice 1, the domain library
 
-Status: approved by Nic, 2026-11-25.
+Status: approved by Nic, 2026-11-25. Complete, 2026-11-26. Moved to `done/`.
 Spec: [Slice 1, the domain library](slice-1-domain-library.md). The plan of record is this file. `/build` reads it directly.
 
 All commands run in `ss-assist-app/`. Each task ends with `pnpm test` and `pnpm build` passing.
@@ -19,7 +19,7 @@ Slice 1 builds in four phases:
 
 1. Open a scheme. The types and the parser carry the most risk, so they come first. Then find, open, and the tree. At the end of this phase, Nic opens a real scheme on dev.
 2. The checks. The runner and its UI come with the first check. Each later task adds a group of checks that shows in the UI at once.
-3. E1, the evaluation of one change. [Model Analysis](model-analysis.md#decisions) decision 3 puts E1 in this slice, and E1 gates slice 2. Added on 2026-11-25 at Nic's request.
+3. E1, the evaluation of one change. [Model Analysis](../doing/model-analysis.md#decisions) decision 3 puts E1 in this slice, and E1 gates slice 2. Added on 2026-11-25 at Nic's request.
 4. The docs, with the first E1 result.
 
 **Start condition.** Start after `fix/slice-0-echo-polish` merges to `main`. That branch changes `src/domain/proposal.ts` and `src/domain/validate-proposal.ts`, and Task 5 changes them too. Slice 0 Tasks 11 and 12 do not block slice 1.
@@ -265,7 +265,7 @@ Spec: [E1 evaluation](slice-1-domain-library.md#e1-evaluation).
 
 **Status:** done, 2026-11-25. `ModelRequest.output` is `tools`, `response_format`, or `json`. `tools` and `response_format` take an optional `strict`, which the adapter sends only when it is set, so E1 can measure both settings. `tools` sends `tool_choice: "required"` and `parallel_tool_calls: false`. All three methods need a JSON object. A `finish_reason` other than `stop` or `tool_calls` is a `bad-reply`, and so is the platform error "JSON Mode couldn't be met". `ModelReply` has optional `value`, `promptTokens`, and `completionTokens`. Source: the GLM 5.3 model page and its `sync-output.json`, read 2026-11-25.
 
-**Description:** [Model Analysis](model-analysis.md#rules-for-glm-53-calls) rule 3 measures three output methods: `tools` with `tool_choice: required`, `response_format`, and plain JSON that code parses. Add an optional `output` to `ModelRequest` that selects one of them with a JSON schema. The reply gives the structured value for `tools` and `response_format`. With no `output`, the adapter works as now.
+**Description:** [Model Analysis](../doing/model-analysis.md#rules-for-glm-53-calls) rule 3 measures three output methods: `tools` with `tool_choice: required`, `response_format`, and plain JSON that code parses. Add an optional `output` to `ModelRequest` that selects one of them with a JSON schema. The reply gives the structured value for `tools` and `response_format`. With no `output`, the adapter works as now.
 
 **Acceptance criteria:**
 - [ ] With no `output`, the request to `env.AI` is unchanged. The existing tests pass without change.
@@ -303,12 +303,14 @@ Spec: [E1 evaluation](slice-1-domain-library.md#e1-evaluation).
 
 #### Task 10: Docs
 
+**Status:** done, 2026-11-26. `docs/model-results.md` records the first E1 run. GLM 5.3 scores 30/30 on every measure with `json` and with `response_format`, strict on or off. `tools` with strict off sends nested values as text and scores 10/30. `tools` with strict on hangs to the provider limit on half its calls. The choice for slice 2 is `response_format` with strict on. E1 is saturated for GLM 5.3, so a harder set is needed to compare methods. An agent session ran E1 with Nic's approval, in the sandpit account. Both specs now record that approval. `testing-patterns.md` describes the synthetic question-set fixtures, the one-fault test, and the E1 tests.
+
 **Description:** Record what slice 1 established, and the first E1 result.
 
 **Acceptance criteria:**
 - [x] `docs/core-contract-questions.md` has the answers to questions 6, 7, 8, and 9, with file and line. Done early on 2026-11-25, so that slice 2 can plan.
 - [x] The slice table in `docs/rewrite-brief.md` says that apply and diff are in slice 2, and that E1 is in slice 1. Done early on 2026-11-25.
-- [ ] `docs/core-contract-questions.md` question 9 still holds after Task 6. Check the path of `control-types.ts`.
+- [x] `docs/core-contract-questions.md` question 9 still holds after Task 6. The path of `control-types.ts` is correct.
 - [ ] `docs/testing-patterns.md` describes the synthetic question-set fixtures and the rule that no fixture comes from `inputs/`.
 - [ ] `docs/model-results.md` records the E1 run: model, output method, the four measures, duration, cost, and the method to keep. It holds no case or client data.
 - [ ] `docs/index.md` lists the slice 1 spec and plan, and `docs/model-results.md`.
@@ -317,6 +319,109 @@ Spec: [E1 evaluation](slice-1-domain-library.md#e1-evaluation).
 **Dependencies:** Tasks 3 to 9, Task 14, and Nic's E1 run.
 **Files likely touched:** `docs/testing-patterns.md`, `docs/model-results.md`, `docs/index.md`.
 **Estimated scope:** Small. Docs only.
+
+### Phase 5: Dev test feedback
+
+Nic tested phases 1 and 2 on dev on 2026-11-26. Find worked, including names with `/`. These four tasks fix the rest. Nic's decisions on 2026-11-26:
+
+- Debug details sit behind a Debug switch in the top bar. The switch shows only in local dev and for `AdmSuperUsers`.
+- Part 2 shows one summary line and the exceptions only. The checks that passed sit in a closed list.
+- On Published, the checks that apply only to the saved version are left out.
+- A question whose risk group is blank or white space only is correct. A rule or a rating file formula fills it.
+
+#### Task 15: Debug switch
+
+**Status:** done, 2026-11-26. `src/ui/debug.tsx` has `DebugProvider` and `useDebug()`. The Worker's session route decides: local dev mode, or an `AdmSuperUsers` access group in cookie mode. Own login opens only in local dev, so it needs no claim check.
+
+**Description:** Add a Debug switch to the top bar. It shows only in local dev mode, or when the session's access group is `AdmSuperUsers`. Its state is kept in `localStorage` under `ss-assist.debug`, wrapped in try and catch, and the default is off. The UI reads it through one React context, `useDebug()`.
+
+**Acceptance criteria:**
+- [ ] The switch does not show for an `Administrators` user on a deployed host. A test proves it.
+- [ ] The switch shows in local dev mode and for `AdmSuperUsers`. Its state survives a reload.
+- [ ] With storage that throws, the page works and the switch is off.
+
+**Verification:** `pnpm test`, `pnpm build`. Manual: Nic turns the switch on and off on localhost.
+**Dependencies:** None.
+**Files likely touched:** `src/ui/TopBar.tsx`, `src/ui/debug.tsx`, `src/ui/App.tsx`, tests.
+**Estimated scope:** Small.
+
+#### Task 16: The scheme source as the design shows it
+
+**Status:** done, 2026-11-26. Part 1 shows one scheme row, open in place, with the A02 icons. Each question shows on one line: plain text, then the form name, then a type label from `control-type-labels.ts`. `plain-text.ts` parses with an inert `DOMParser` document only when the text holds `<` or `&`. The calculation page and the underwriting page, which SchemeServe generates and the admin screen does not show, are left out with Debug off, by Nic's decision. With Debug on, they show tagged, together with the API paths, the read times, and the field names. Departures from A02: no "N more" rows, because the pages start closed, and no "change lands here", because opening a scheme makes no change.
+
+**Description:** Follow the source row of design A02 and B02.
+- Part 1 shows one source row for the open scheme: the scheme name, the environment tag, the scheme id in mono, the time read, and "N pages, M questions". The row is open in place.
+- The page rows show a chevron, the page title, the page id in mono, and "N questions" on the right.
+- An open page lists one line for each question: the question text as plain text, then the form name in mono, then a plain type label on the right.
+- The question text has its HTML tags removed and its entities decoded. It never renders as HTML. A long text is cut with an ellipsis, and the full text is in the `title`.
+- A table or a multi-page question lists its columns the same way, indented.
+- In Debug, the row also shows the API paths, the read time of each read, and the field names. The proposal data still holds two sources.
+
+**Acceptance criteria:**
+- [ ] One source row for the scheme, open in place, with the design's fields. No API path and no field names show when Debug is off.
+- [ ] A question line shows plain text: `<b>Can you confirm</b>` shows as "Can you confirm". A test proves that no element from the text reaches the DOM.
+- [ ] The type labels come from one map in `src/ui/control-type-labels.ts`. Examples: `DropDown` is "List", `Radio` with only the options Yes and No is "Yes/No", any other `Radio` is "Choice", `TableControl` is "Table". A type with no label shows its Core name. A test covers each label.
+
+**Verification:** `pnpm test`, `pnpm build`. Manual: Nic compares part 1 with A02 in light and dark themes.
+**Dependencies:** Task 15.
+**Files likely touched:** `src/ui/QuestionSetTree.tsx`, `src/ui/parts/SourceRow.tsx`, `src/ui/LoopWorkspace.tsx`, `src/ui/control-type-labels.ts`, `src/ui/plain-text.ts`, `parts.css`, tests.
+**Estimated scope:** Medium.
+
+#### Task 17: Checks in plain words
+
+**Status:** done, 2026-11-26. Part 2 shows the Code badge with a summary, then the problems, notes, and checks that did not run, in plain words. The checks that passed sit in a closed list. A row shows 5 findings, and the rest sit under "Show N more". The Core source, the check id, the finding target, and the parse path show only in Debug. On Published, `checksForVersion` leaves out the two saved-only checks and adds a note. A page is named by its title and page id, and a page that SchemeServe generates says so. The `check:<id>` issues still control Confirm, and part 2 shows each failure once.
+
+**Description:** Part 2 shows the Code badge with one summary line, for example "11 checks: 10 passed, 1 note.". Below it, only the checks that failed or did not run show, each in plain words. A closed list, "Show all checks", holds the checks that passed.
+- Each check has a plain title and a plain message for each finding. For example: "The question CommissionFromInsurer names a risk group that does not exist."
+- Each check keeps its Core source, but the source shows only in Debug.
+- On Published, `reserved-form-name` and `form-name-whitespace` are left out and not counted. A note says "Two checks apply to the saved version only."
+- A check that did not run gives a reason in plain words, such as "The risk groups are visible only to a user of the owning account."
+
+**Acceptance criteria:**
+- [ ] With Debug off, part 2 shows no Core path. With Debug on, each row shows its source.
+- [ ] The summary counts match the results. A Published proposal does not list or count the two saved-only checks.
+- [ ] Every finding message and every reason that does not run is plain words, with no Core terms such as "save-check pass". A test lists each message.
+
+**Verification:** `pnpm test`, `pnpm build`. Manual: Nic opens a scheme with Saved and with Published, and reads part 2.
+**Dependencies:** Task 15.
+**Files likely touched:** `src/ui/CheckList.tsx`, `src/ui/Proposal.tsx`, `src/domain/checks/*.ts` (titles and messages), `src/ui/useOpenScheme.ts`, tests.
+**Estimated scope:** Medium.
+
+#### Task 18: A blank risk group is correct
+
+**Status:** done, 2026-11-26. `risk-group-exists` uses `isBlank`, so a null, empty, or white-space-only risk group gives no finding. A non-blank unknown name still does.
+
+**Description:** `risk-group-exists` treats a risk group that is null, empty, or white space only as "no group", and gives no finding for it. Core files such a question under group 0, and Nic confirmed that this result is intended: a rule or a rating file formula fills it. A name that is not blank and matches no group stays a finding.
+
+**Acceptance criteria:**
+- [ ] A question whose risk group is `" "` gives no finding. A test proves it, together with the one-fault test.
+- [ ] The spec row for `risk-group-exists` records Nic's decision.
+
+**Verification:** `pnpm test`, `pnpm build`. Manual: scheme 71616 on dev shows no risk-group finding.
+**Dependencies:** None.
+**Files likely touched:** `src/domain/checks/warn/risk-group-exists.ts`, its test, `src/domain/checks/all-checks.test.ts`, `docs/specs/done/slice-1-domain-library.md`.
+**Estimated scope:** Small.
+
+#### Task 19: Theme control
+
+**Status:** done, 2026-11-26. `src/ui/theme.tsx` keeps the choice in `localStorage` and sets `data-theme` on the root element. The top bar shows three toggle buttons for System, Light, and Dark beside the Debug switch, and `main.tsx` applies the stored theme before React renders.
+
+**Description:** Nic asked on 2026-11-26 why he could not see a light and dark toggle. The design has none, and the theme follows the system. Add a theme control to the top bar, beside the Debug switch, for every user. The choices are System (the default), Light, and Dark. The choice stays in `localStorage` under `ss-assist.theme`.
+
+**Acceptance criteria:**
+- [ ] The control shows for every user, in the top bar beside the Debug switch, in light and dark.
+- [ ] Light and Dark set `data-theme` on the root element. System removes it. A test proves each.
+- [ ] The choice survives a reload (storage double). With storage that throws, the page works and the theme is System.
+- [ ] No flash of the wrong theme on load (inline script or early apply), and the CSP still holds.
+
+**Verification:** `pnpm test`, `pnpm build`. Manual: choose each theme, reload, and check that the choice stays.
+**Dependencies:** Task 15.
+**Files likely touched:** `src/ui/theme.tsx`, its test, `src/ui/TopBar.tsx`, its test, `src/ui/App.tsx`, `src/ui/main.tsx`, `src/ui/shell.css`.
+**Estimated scope:** Small.
+
+### Checkpoint: Dev test feedback
+
+- [ ] Nic opens scheme 71616 with Saved and with Published, with Debug off and on, and compares part 1 with design A02.
 
 ### Checkpoint: Complete
 

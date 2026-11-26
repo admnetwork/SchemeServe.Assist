@@ -3,7 +3,7 @@ import { createApiClient, type ApiClient, type ApiFailureKind } from "../client/
 import type { FetchLike } from "../client/auth";
 import { getQuestionSet, getScheme, type QuestionSetVersion } from "../client/schemes";
 import { StaleSessionError, type Session, type SessionIdentity } from "../client/session";
-import { ALL_CHECKS, checkIssues, runChecks } from "../domain/checks/run-checks";
+import { ALL_CHECKS, checkIssues, checksForVersion, runChecks } from "../domain/checks/run-checks";
 import type { Check, CheckResult } from "../domain/checks/types";
 import type { Issue, Proposal, Source } from "../domain/proposal";
 import { buildNameIndex, formNames } from "../domain/question-set/names";
@@ -23,7 +23,8 @@ const TEXT = {
   schemeUnreadable: "Assist could not read the scheme from SchemeServe.",
   setUnreadable: "Assist could not read the question set from SchemeServe.",
   unexpected: "Assist stopped because of an unexpected error.",
-  parseTitle: "The question set does not match Core's model",
+  parseTitle: "Assist cannot read this question set",
+  parseReason: "SchemeServe sent the question set in a form that Assist does not expect. Assist runs no checks on it.",
   riskGroupsNotRead: "Risk groups: Core returns them only to a user of the owning account",
   repeatedId: "The proposal has the id of an earlier proposal in this session.",
 } as const;
@@ -57,14 +58,16 @@ function setSize(set: QuestionSet): Record<string, number> {
   };
 }
 
-// The parse issues as one blocking issue. It names the place and the expected shape, never an input value.
+// The parse issues as one blocking issue in plain words. The debug field names the place and the expected shape,
+// never an input value. The UI shows it only in Debug.
 function parseIssue(issues: readonly { path: string; message: string }[]): Issue {
+  const issue: Issue = { id: "open-scheme:parse", title: TEXT.parseTitle, reason: TEXT.parseReason, blocking: true };
   const first = issues[0];
-  const count = issues.length === 1 ? "1 place" : `${issues.length} places`;
-  const reason = first
-    ? `Assist found ${count} that do not match. The first is ${first.path}: ${first.message}.`
-    : "Assist could not read the question set.";
-  return { id: "open-scheme:parse", title: TEXT.parseTitle, reason, blocking: true };
+  if (first) {
+    const count = issues.length === 1 ? "1 place does not match" : `${issues.length} places do not match`;
+    issue.debug = `${count}. The first is ${first.path}: ${first.message}.`;
+  }
+  return issue;
 }
 
 // The form names of the last saved set, for the checks. For the saved version, the opened set is the last saved set.
@@ -76,7 +79,6 @@ function savedNames(set: QuestionSet, version: QuestionSetVersion): ReadonlySet<
 
 export type OpenedScheme = OtherProposal & { riskGroupsRead: boolean };
 
-// The id of the question-set source. LoopWorkspace gives this source the tree as its body.
 export const QUESTION_SET_SOURCE_ID = "question-set";
 
 // The state of the last open. The chip shows "Not opened" after a failure.
@@ -131,7 +133,7 @@ export function buildSchemeProposal(input: {
 
   // Act runs the checks in the browser, only on a set that parses.
   // A parse failure gives a blocking issue and no check results.
-  const act: { issues: Issue[]; checks?: CheckResult[] } = { issues: [] };
+  const act: { issues: Issue[]; checks?: CheckResult[]; checkNotes?: string[] } = { issues: [] };
   if (parsed.ok) {
     // Build the name index once. Each check reads the same index.
     const checkInput = {
@@ -141,8 +143,11 @@ export function buildSchemeProposal(input: {
       savedNames: savedNames(parsed.set, choice.version),
       riskGroupsRead,
     };
-    act.checks = runChecks(checkInput, checks ?? ALL_CHECKS);
+    // The published version leaves out the checks that need the saved names. Part 2 says so in a note.
+    const chosen = checksForVersion(choice.version, checks ?? ALL_CHECKS);
+    act.checks = runChecks(checkInput, chosen.checks);
     act.issues = checkIssues(act.checks);
+    if (chosen.note !== null) act.checkNotes = [chosen.note];
   } else {
     act.issues = [parseIssue(parsed.issues)];
   }
@@ -163,7 +168,12 @@ export function buildSchemeProposal(input: {
     change: { steps: [] },
     result: null,
   };
-  const opened: OpenedScheme = { proposal, sources: proposal.context.sources, riskGroupsRead };
+  const opened: OpenedScheme = {
+    proposal,
+    sources: proposal.context.sources,
+    riskGroupsRead,
+    scheme: { schemeId: choice.schemeId, name: schemeTitle(choice) },
+  };
   if (parsed.ok) opened.questionSet = parsed.set;
   return opened;
 }

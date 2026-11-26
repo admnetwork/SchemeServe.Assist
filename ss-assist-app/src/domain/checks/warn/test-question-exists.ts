@@ -2,6 +2,7 @@ import { isBlank } from "../../question-set/blank";
 import { isMultiRow } from "../../question-set/control-types";
 import type { NameIndex } from "../../question-set/names";
 import type { QuestionSet, Rule } from "../../question-set/types";
+import { pageLabel } from "../plain-words";
 import { failed, passed, type Check, type Finding } from "../types";
 
 // The save writes the test question of each question trigger, validator, and page trigger rule as it is, with no
@@ -33,7 +34,9 @@ import { failed, passed, type Check, type Finding } from "../types";
 // the test question (ValidationData.cs:847-850, RuleEvaluationService.cs:93). This check reads testQuestionName only.
 // So the effect text states only that no answer has the name. It does not state what the rule compares.
 
-const EFFECT = "Core saves the rule without an error, and a new quote has no answer with that name.";
+// "SchemeServe does not add that name" means that the name is not one that Core generates. See the rules above.
+const EFFECT =
+  "SchemeServe does not add that name either. SchemeServe saves the rule and shows no error, and a new quote has no answer with that name.";
 
 // The answer suffixes of a multi-row question. TableChild.cs:10-11.
 const ROW_COUNT_SUFFIXES: readonly string[] = ["_RowCount", "_DeletedRowCount"];
@@ -66,7 +69,7 @@ export const testQuestionExists: Check = {
   source:
     "SchemeServe.QuestionSetsApi/BLL/QuestionSetSerializerService.cs:1270-1290, :1300-1310, :1425-1435; " +
     "SchemeServe.QuoteApi/BLL/RuleEvaluationService.cs:141; SchemeServe.QuoteApi/Models/Answers.cs:62, :70-81",
-  title: "Each trigger and validator rule tests a question of the set",
+  title: "Each trigger and validator rule tests a question in the scheme",
   run: ({ set, nameIndex }) => {
     const names = testNames(set, nameIndex);
     const findings: Finding[] = [];
@@ -77,16 +80,17 @@ export const testQuestionExists: Check = {
         if (isBlank(name) || names.has(fold(name ?? ""))) return;
         findings.push({
           target: `${path}.rules[${index}].testQuestionName`,
-          message: `Rule ${index + 1} of ${owner} tests "${name ?? ""}". No question or column of the set has that name, and Core does not add it. ${EFFECT}`,
+          message: `Rule ${index + 1} of ${owner} tests "${name ?? ""}", but no question or column in the scheme has that name. ${EFFECT}`,
         });
       });
     };
     (set.questionPages ?? []).forEach((page, pageIndex) => {
+      const pageOwner = pageLabel(page, pageIndex);
       (page.questionTriggers ?? []).forEach((trigger, index) => {
-        scan(trigger.rules, `questionPages[${pageIndex}].questionTriggers[${index}]`, `question trigger ${index + 1} of page ${pageIndex + 1}`);
+        scan(trigger.rules, `questionPages[${pageIndex}].questionTriggers[${index}]`, `question trigger ${index + 1} on ${pageOwner}`);
       });
       (page.validators ?? []).forEach((validator, index) => {
-        scan(validator.rules, `questionPages[${pageIndex}].validators[${index}]`, `validator ${index + 1} of page ${pageIndex + 1}`);
+        scan(validator.rules, `questionPages[${pageIndex}].validators[${index}]`, `validator ${index + 1} on ${pageOwner}`);
       });
     });
     (set.pageTriggers ?? []).forEach((trigger, index) => {

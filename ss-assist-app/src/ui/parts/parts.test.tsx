@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Source } from "../../domain/proposal";
 import { Banner } from "./Banner";
 import { ConfirmBox, TYPED_REPLY_NOTE } from "./ConfirmBox";
+import { DebugProvider } from "../debug";
 import { IssueRow } from "./IssueRow";
 import { formatDuration, MethodBadge } from "./MethodBadge";
 import { NotReadRow, SourceRow } from "./SourceRow";
@@ -75,23 +76,12 @@ describe("SourceRow", () => {
     expect(screen.queryByText("Read only")).toBeNull();
   });
 
-  it("keeps the field names body for a source with no body prop", () => {
+  it("shows the field names under a Field names toggle", () => {
     render(<SourceRow source={userSource} />);
-    expect(screen.getByRole("button", { name: "Field names" })).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Pages and questions" })).toBeNull();
-  });
-
-  it("shows the given body under its label in place of the field names", () => {
-    render(<SourceRow source={userSource} bodyLabel="Pages and questions" body={<p>Synthetic body</p>} />);
-    expect(screen.queryByRole("button", { name: "Field names" })).toBeNull();
-    const toggle = screen.getByRole("button", { name: "Pages and questions" });
-    const body = document.getElementById(toggle.getAttribute("aria-controls") ?? "");
-    expect(body?.hidden).toBe(true);
+    const toggle = screen.getByRole("button", { name: "Field names" });
     fireEvent.click(toggle);
     expect(toggle.getAttribute("aria-expanded")).toBe("true");
-    expect(body?.hidden).toBe(false);
-    expect(within(body ?? document.body).getByText("Synthetic body")).toBeTruthy();
-    expect(screen.queryByText("FirstName")).toBeNull();
+    expect(screen.getByText("FirstName")).toBeTruthy();
   });
 
   it("shows a not read row", () => {
@@ -129,6 +119,19 @@ describe("IssueRow", () => {
     expect(screen.getByText("Blocks sign-off")).toBeTruthy();
     expect(screen.getByText("Live is read only")).toBeTruthy();
     expect(screen.getByText("A proposal on live must have no steps.")).toBeTruthy();
+  });
+
+  it("shows the Debug detail of an issue only when Debug is on", () => {
+    const issue = { id: "x", title: "A synthetic issue", reason: "A synthetic reason.", blocking: true, debug: "$.questionPages: a synthetic detail" };
+    const off = render(<IssueRow issue={issue} />);
+    expect(screen.queryByText(issue.debug)).toBeNull();
+    off.unmount();
+    render(
+      <DebugProvider available storage={{ getItem: () => "true", setItem: () => {} }}>
+        <IssueRow issue={issue} />
+      </DebugProvider>,
+    );
+    expect(screen.getByText(issue.debug).className).toMatch(/\bmono\b/);
   });
 
   it("does not say that a non-blocking issue blocks sign-off", () => {

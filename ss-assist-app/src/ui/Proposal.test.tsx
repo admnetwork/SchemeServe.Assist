@@ -5,6 +5,15 @@ import type { Proposal } from "../domain/proposal";
 import { makeProposal, makeStep } from "../../test/make-proposal";
 import { ContextPart } from "./ContextPart";
 import { ProposalView, type SessionItem } from "./Proposal";
+import { validSet } from "../../test/question-set-builder";
+import { checkIssues, runChecks } from "../domain/checks/run-checks";
+import { failed, notEvaluated, passed, type CheckInput } from "../domain/checks/types";
+import { buildNameIndex } from "../domain/question-set/names";
+
+function checkInput(): CheckInput {
+  const set = validSet();
+  return { set, nameIndex: buildNameIndex(set), version: "saved", savedNames: null, riskGroupsRead: true };
+}
 
 afterEach(cleanup);
 
@@ -90,7 +99,7 @@ describe("ProposalView", () => {
     const change = part("Change");
     const button = within(change).getByRole("button", { name: "Confirm 1 change on dev" }) as HTMLButtonElement;
     expect(button.disabled).toBe(true);
-    expect(within(change).getByText("An issue in part 2 blocks sign-off.")).toBeTruthy();
+    expect(within(change).getByText("A problem in part 2 blocks sign-off.")).toBeTruthy();
     expect(within(change).getByText("rule 101").tagName).toBe("CODE");
   });
 
@@ -168,6 +177,57 @@ describe("ProposalView", () => {
     const action = part("Action");
     expect(within(action).queryByText("Note from the producer")).toBeNull();
     expect(within(action).getAllByText("Blocks sign-off")).toHaveLength(1);
+  });
+
+  it("shows a failed check once in part 2, in the check row, and still blocks sign-off", () => {
+    const base = makeProposal();
+    const results = runChecks(checkInput(), [
+      { id: "fail-check", level: "fail", source: "Core.cs:1", title: "A synthetic fail check", run: () => failed([{ target: "Premises", message: "A synthetic finding." }]) },
+      { id: "warn-check", level: "warn", source: "Core.cs:2", title: "A synthetic warn check", run: () => failed([{ target: "Premises", message: "A synthetic note." }]) },
+      { id: "not-run", level: "fail", source: "Core.cs:3", title: "A synthetic check that did not run", run: () => notEvaluated("A synthetic reason.") },
+    ]);
+    const proposal = makeProposal({ action: { ...base.action, method: { kind: "code" }, evidence: [], checks: results, issues: checkIssues(results) } });
+    render(<ProposalView proposal={proposal} number={1} session={session} readOnly={false} />);
+    const action = within(part("Action"));
+    expect(action.getAllByText("A synthetic fail check")).toHaveLength(1);
+    expect(action.getAllByText("A synthetic warn check")).toHaveLength(1);
+    expect(action.getAllByText("A synthetic check that did not run")).toHaveLength(1);
+    expect(action.getAllByText("A synthetic reason.")).toHaveLength(1);
+    expect(action.queryByText(/A check found|A check did not run/)).toBeNull();
+    expect(action.getAllByText("Blocks sign-off")).toHaveLength(1);
+    expect(action.queryByText(/No issues block sign-off/)).toBeNull();
+  });
+
+  it("shows the Code badge with the check summary, the check notes, and the sign-off line", () => {
+    const base = makeProposal();
+    const results = runChecks(checkInput(), [{ id: "a", level: "fail", source: "Core.cs:1", title: "A synthetic check", run: () => passed() }]);
+    const proposal = makeProposal({
+      action: { ...base.action, method: { kind: "code" }, evidence: [], checks: results, checkNotes: ["Two checks apply to the saved version only."] },
+    });
+    render(<ProposalView proposal={proposal} number={1} session={session} readOnly={false} />);
+    const action = within(part("Action"));
+    expect(action.getByText("Code").closest(".method-badge")?.textContent).toBe("Code1 check: 1 passed.");
+    expect(action.getByText("Two checks apply to the saved version only.")).toBeTruthy();
+    expect(action.getByText("No questions for you. No issues block sign-off.")).toBeTruthy();
+  });
+
+  it("blocks sign-off for a failed fail check when the action has no issue for it", () => {
+    const base = makeProposal();
+    const results = runChecks(checkInput(), [
+      { id: "fail-check", level: "fail", source: "Core.cs:1", title: "A synthetic fail check", run: () => failed([{ target: "Premises", message: "A synthetic finding." }]) },
+    ]);
+    render(<ProposalView proposal={makeProposal({ action: { ...base.action, checks: results, issues: [] } })} number={1} session={session} readOnly={false} />);
+    const action = within(part("Action"));
+    expect(action.getAllByText("Blocks sign-off")).toHaveLength(1);
+    expect(action.queryByText(/No issues block sign-off/)).toBeNull();
+  });
+
+  it("still shows an action note with the id of a check that passed", () => {
+    const base = makeProposal();
+    const results = runChecks(checkInput(), [{ id: "a", level: "warn", source: "Core.cs:1", title: "A synthetic check", run: () => passed() }]);
+    const note = { id: "check:a", title: "A synthetic note from the producer", reason: "A note.", blocking: false };
+    render(<ProposalView proposal={makeProposal({ action: { ...base.action, checks: results, issues: [note] } })} number={1} session={session} readOnly={false} />);
+    expect(within(part("Action")).getByText("A synthetic note from the producer")).toBeTruthy();
   });
 
   it("names each session chip with its title", () => {

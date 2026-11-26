@@ -33,9 +33,10 @@ describe("risk-group-exists", () => {
     expect(riskGroupExists.run(input(setWithRiskGroup("Contents cover")))).toEqual(PASSED);
   });
 
-  it("skips a null or empty risk group, because Core treats it as no group", () => {
-    expect(riskGroupExists.run(input(setWithRiskGroup(null)))).toEqual(PASSED);
-    expect(riskGroupExists.run(input(setWithRiskGroup("")))).toEqual(PASSED);
+  it("skips a blank risk group, because a rule or a rating file formula fills it", () => {
+    for (const riskGroup of [null, "", " ", "   ", "\t", "\u00a0"]) {
+      expect(riskGroupExists.run(input(setWithRiskGroup(riskGroup)))).toEqual(PASSED);
+    }
     const set = validSet();
     set.questionPages[0].questions.push({ ...question("Extra"), riskGroup: undefined });
     expect(riskGroupExists.run(input(set))).toEqual(PASSED);
@@ -48,7 +49,8 @@ describe("risk-group-exists", () => {
         {
           target: "Extra",
           message:
-            'The question at page 1, question 5 names the risk group "Buildings". No risk group has that name or report name, so at the next publish Core files the question under risk group 0, without an error.',
+            'The question Extra names the risk group "Buildings", but the scheme has no risk group with that name or report name. ' +
+            "When the scheme is published, the question has no risk group.",
         },
       ],
     });
@@ -59,8 +61,8 @@ describe("risk-group-exists", () => {
     expect(riskGroupExists.run(input(setWithRiskGroup("contents cover"))).state).toBe("failed");
   });
 
-  it("fails for a risk group of white space only, because Core skips only null and empty", () => {
-    expect(riskGroupExists.run(input(setWithRiskGroup(" "))).state).toBe("failed");
+  it("fails for a name with text around white space that matches no group", () => {
+    expect(riskGroupExists.run(input(setWithRiskGroup(" Buildings "))).state).toBe("failed");
   });
 
   it("does not check a discount or a charge, because Core resolves their risk group at quote time", () => {
@@ -80,7 +82,7 @@ describe("risk-group-exists", () => {
     expect(riskGroupExists.run(input({ ...setWithRiskGroup("Buildings"), riskGroups: [] }, false))).toEqual({
       state: "not evaluated",
       findings: [],
-      reason: "The risk groups were not read.",
+      reason: "Assist received no risk groups for this scheme. SchemeServe sends them only to a user of the account that owns the scheme.",
     });
   });
 });

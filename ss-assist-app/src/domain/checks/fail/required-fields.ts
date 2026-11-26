@@ -1,6 +1,6 @@
-import { isBlank } from "../../question-set/blank";
+import { hasText, isBlank } from "../../question-set/blank";
 import type { Rule } from "../../question-set/types";
-import { capitalize } from "../name-collisions";
+import { capitalize, pageLabel, questionLabel, SAVE_FAILS } from "../plain-words";
 import { failed, passed, type Check, type Finding } from "../types";
 
 // Core refuses a save with a 400 error when a field fails its data annotation. The route has [ApiController], so
@@ -59,14 +59,14 @@ class Findings {
 
   // Add a finding when the condition is true. The owner starts with a lower-case letter.
   add(condition: boolean, target: string, owner: string, problem: string): void {
-    if (condition) this.list.push({ target, message: `${capitalize(owner)} ${problem}.` });
+    if (condition) this.list.push({ target, message: `${capitalize(owner)} ${problem}. ${SAVE_FAILS}` });
   }
 
   rules(rules: readonly Rule[] | null | undefined, path: string, owner: string): void {
     (rules ?? []).forEach((rule, index) => {
       const rulePath = `${path}.rules[${index}]`;
       const ruleOwner = `rule ${index + 1} of ${owner}`;
-      this.add(isBlank(rule.testQuestionName), `${rulePath}.testQuestionName`, ruleOwner, "has no test question name");
+      this.add(isBlank(rule.testQuestionName), `${rulePath}.testQuestionName`, ruleOwner, "has no test question");
       this.add(isAbsent(rule.testValue), `${rulePath}.testValue`, ruleOwner, "has no test value");
     });
   }
@@ -79,24 +79,27 @@ export const requiredFields: Check = {
   title: "Each required field has a value",
   run: ({ set }) => {
     const found = new Findings();
-    found.add(set.questionPages.length === 0, "questionPages", "the set", "has no pages");
+    found.add(set.questionPages.length === 0, "questionPages", "the scheme", "has no pages");
 
     set.questionPages.forEach((page, pageIndex) => {
       const pagePath = `questionPages[${pageIndex}]`;
-      const pageOwner = `page ${pageIndex + 1}`;
+      const pageOwner = pageLabel(page, pageIndex);
       found.add(isBlank(page.questionPageId), `${pagePath}.questionPageId`, pageOwner, "has no page id");
-      found.add(isAbsent(page.questions), `${pagePath}.questions`, pageOwner, "has no question list");
+      found.add(isAbsent(page.questions), `${pagePath}.questions`, pageOwner, "has no list of questions");
 
       (page.questions ?? []).forEach((question, questionIndex) => {
         const path = `${pagePath}.questions[${questionIndex}]`;
-        const owner = `the question at page ${pageIndex + 1}, question ${questionIndex + 1}`;
+        const owner = questionLabel(question, questionIndex, pageOwner);
         found.add(isBlank(question.formName), `${path}.formName`, owner, "has no form name");
-        found.add(isAbsent(question.controlType), `${path}.controlType`, owner, "has no control type");
+        found.add(isAbsent(question.controlType), `${path}.controlType`, owner, "has no type");
         (question.columns ?? []).forEach((column, columnIndex) => {
           const columnPath = `${path}.columns[${columnIndex}]`;
-          const columnOwner = `the column at page ${pageIndex + 1}, question ${questionIndex + 1}, column ${columnIndex + 1}`;
+          const columnOwner =
+            hasText(question.formName) && hasText(column.formName)
+              ? `the column ${question.formName}_${column.formName}`
+              : `column ${columnIndex + 1} of ${owner}`;
           found.add(isBlank(column.formName), `${columnPath}.formName`, columnOwner, "has no form name");
-          found.add(isAbsent(column.controlType), `${columnPath}.controlType`, columnOwner, "has no control type");
+          found.add(isAbsent(column.controlType), `${columnPath}.controlType`, columnOwner, "has no type");
         });
         (question.modifiers ?? []).forEach((discount, index) => {
           found.add(isBlank(discount.riskGroup), `${path}.modifiers[${index}].riskGroup`, `discount ${index + 1} of ${owner}`, "has no risk group");
@@ -107,13 +110,13 @@ export const requiredFields: Check = {
       });
 
       (page.validators ?? []).forEach((validator, index) => {
-        found.rules(validator.rules, `${pagePath}.validators[${index}]`, `validator ${index + 1} of ${pageOwner}`);
+        found.rules(validator.rules, `${pagePath}.validators[${index}]`, `validator ${index + 1} on ${pageOwner}`);
       });
 
       (page.questionTriggers ?? []).forEach((trigger, index) => {
         const path = `${pagePath}.questionTriggers[${index}]`;
-        const owner = `question trigger ${index + 1} of ${pageOwner}`;
-        found.add(isAbsent(trigger.rules), `${path}.rules`, owner, "has no rule list");
+        const owner = `question trigger ${index + 1} on ${pageOwner}`;
+        found.add(isAbsent(trigger.rules), `${path}.rules`, owner, "has no list of rules");
         found.add(isBlank(trigger.targetQuestion), `${path}.targetQuestion`, owner, "has no target question");
         found.rules(trigger.rules, path, owner);
       });
@@ -122,16 +125,16 @@ export const requiredFields: Check = {
     (set.pageTriggers ?? []).forEach((trigger, index) => {
       const path = `pageTriggers[${index}]`;
       const owner = `page trigger ${index + 1}`;
-      found.add(isAbsent(trigger.rules), `${path}.rules`, owner, "has no rule list");
-      found.add(isBlank(trigger.pageName), `${path}.pageName`, owner, "has no page name");
+      found.add(isAbsent(trigger.rules), `${path}.rules`, owner, "has no list of rules");
+      found.add(isBlank(trigger.pageName), `${path}.pageName`, owner, "has no target page");
       found.rules(trigger.rules, path, owner);
     });
 
     set.riskGroups.forEach((group, groupIndex) => {
       const path = `riskGroups[${groupIndex}]`;
-      const owner = `risk group ${groupIndex + 1}`;
+      const owner = hasText(group.name) ? `the risk group "${group.name}"` : `risk group ${groupIndex + 1}`;
       found.add(isBlank(group.name), `${path}.name`, owner, "has no name");
-      found.add(!isHexOrEmpty(group.colour), `${path}.colour`, owner, "has a colour that is not an RGB hex value, such as #336699");
+      found.add(!isHexOrEmpty(group.colour), `${path}.colour`, owner, "has a colour that is not a hex colour code, such as #336699");
       (group.modifiers ?? []).forEach((modifier, modifierIndex) => {
         const modifierPath = `${path}.modifiers[${modifierIndex}]`;
         const modifierOwner = `modifier ${modifierIndex + 1} of ${owner}`;

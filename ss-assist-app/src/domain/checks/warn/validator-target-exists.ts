@@ -1,4 +1,5 @@
 import type { QuestionPage } from "../../question-set/types";
+import { pageLabel } from "../plain-words";
 import { failed, passed, type Check, type Finding } from "../types";
 
 // When Core reads a set, it removes each validator that has a rule whose test question it does not find, and gives
@@ -24,7 +25,7 @@ export const validatorTargetExists: Check = {
   id: "validator-target-exists",
   level: "warn",
   source: "SchemeServe.QuestionSetsApi/BLL/QuestionSetSerializerService.cs:278-279, :329-368",
-  title: "Each validator rule tests a question of its page",
+  title: "Each validator rule tests a question on its own page",
   run: ({ set }) => {
     const findings: Finding[] = [];
     set.questionPages.forEach((page, pageIndex) => {
@@ -35,8 +36,9 @@ export const validatorTargetExists: Check = {
           findings.push({
             target: `questionPages[${pageIndex}].validators[${validatorIndex}].rules[${ruleIndex}].testQuestionName`,
             message:
-              `Rule ${ruleIndex + 1} of validator ${validatorIndex + 1} of page ${pageIndex + 1} tests "${rule.testQuestionName ?? ""}". ` +
-              `Page ${pageIndex + 1} has no question or column with that name, so Core removes the validator at the next read, without an error.`,
+              `Rule ${ruleIndex + 1} of validator ${validatorIndex + 1} on ${pageLabel(page, pageIndex)} tests "${rule.testQuestionName ?? ""}", ` +
+              "but that page has no question or column with that form name. " +
+              "SchemeServe removes the validator when it next loads the scheme, and shows no error.",
           });
         });
       });

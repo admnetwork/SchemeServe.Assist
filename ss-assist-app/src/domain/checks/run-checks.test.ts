@@ -5,7 +5,7 @@ import { buildNameIndex } from "../question-set/names";
 import { parseQuestionSet } from "../question-set/parse";
 import type { QuestionSet } from "../question-set/types";
 import { validateProposal } from "../validate-proposal";
-import { ALL_CHECKS, checkIssues, runChecks } from "./run-checks";
+import { ALL_CHECKS, checkIssues, checksForVersion, runChecks } from "./run-checks";
 import { failed, notEvaluated, passed, type Check, type CheckInput, type CheckOutcome, type CheckResult } from "./types";
 
 function validSet(): QuestionSet {
@@ -107,6 +107,38 @@ describe("ALL_CHECKS", () => {
   });
 });
 
+describe("checksForVersion", () => {
+  it("runs every check on the saved version, and leaves out none", () => {
+    expect(checksForVersion("saved", ALL_CHECKS)).toEqual({ checks: ALL_CHECKS, note: null });
+  });
+
+  it("leaves out the two saved-only checks on the published version, and gives a note", () => {
+    const { checks, note } = checksForVersion("published", ALL_CHECKS);
+    expect(checks.map((item) => item.id)).toEqual([
+      "main-risk-group",
+      "unique-form-name",
+      "composite-suffix-conflict",
+      "control-type-known",
+      "required-fields",
+      "no-load-discount-on-page",
+      "rule-test-type",
+      "modifier-insurer-values",
+      "risk-group-exists",
+      "trigger-target-exists",
+      "validator-target-exists",
+      "test-question-exists",
+    ]);
+    expect(note).toBe("Two checks apply to the saved version only.");
+  });
+
+  it("says one check when one saved-only check is left out", () => {
+    const savedOnly = check({ id: "saved-only", savedOnly: true });
+    const { checks, note } = checksForVersion("published", [savedOnly, check()]);
+    expect(checks.map((item) => item.id)).toEqual(["test-check"]);
+    expect(note).toBe("One check applies to the saved version only.");
+  });
+});
+
 describe("checkIssues", () => {
   const results = runChecks(input(), [
     check({ id: "fail-passed" }),
@@ -125,7 +157,7 @@ describe("checkIssues", () => {
 
   it("adds an issue that does not block for a fail check that was not evaluated", () => {
     const issue = checkIssues(results).find((item) => item.id === "check:fail-not-evaluated");
-    expect(issue).toEqual({ id: "check:fail-not-evaluated", title: "Check not evaluated: A test check", reason: "Not read.", blocking: false });
+    expect(issue).toEqual({ id: "check:fail-not-evaluated", title: "A check did not run: A test check", reason: "Not read.", blocking: false });
   });
 
   it("adds no issue for a warn check that was not evaluated", () => {
@@ -133,9 +165,12 @@ describe("checkIssues", () => {
     expect(checkIssues(warn)).toEqual([]);
   });
 
-  it("says that Core changes the set at the next save for a failed warn check", () => {
-    const issue = checkIssues(results).find((item) => item.id === "check:warn-failed");
-    expect(issue?.reason).toContain("Core changes this set at the next save and shows no error.");
+  it("gives each issue a plain title and reason, with the count of the findings", () => {
+    expect(checkIssues(results).map((issue) => [issue.title, issue.reason])).toEqual([
+      ["A check found a problem: A test check", "The check found 2 problems. Each problem blocks sign-off."],
+      ["A check did not run: A test check", "Not read."],
+      ["A check found a note: A test check", "The check found 1 note. SchemeServe changes the scheme and shows no error."],
+    ]);
   });
 
   it("puts no finding message in the issue", () => {

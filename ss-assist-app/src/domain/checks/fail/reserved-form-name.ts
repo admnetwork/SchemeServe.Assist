@@ -1,5 +1,6 @@
 import { isReservedName } from "../../question-set/reserved-names";
-import { capitalize, describeEntry } from "../name-collisions";
+import { describeEntry } from "../name-collisions";
+import { capitalize, SAVE_FAILS } from "../plain-words";
 import { newNames, savedNamesNotRead } from "../new-names";
 import { failed, passed, type Check } from "../types";
 
@@ -10,11 +11,12 @@ export const reservedFormName: Check = {
   id: "reserved-form-name",
   level: "fail",
   source: "SchemeServe.QuestionSetsApi/BLL/QuestionSetsService.cs:23-292, :352-368, :377-381, :415-425",
-  title: "No new form name is a name that Core reserves",
-  run: ({ nameIndex, savedNames }) => {
+  title: "No new form name is one that SchemeServe keeps for its own use",
+  savedOnly: true,
+  run: ({ set, nameIndex, savedNames }) => {
     if (savedNames === null) return savedNamesNotRead();
     const found = newNames(nameIndex, savedNames).filter((entry) => isReservedName(entry.name));
     if (found.length === 0) return passed();
-    return failed(found.map((entry) => ({ target: entry.name, message: `${capitalize(describeEntry(entry))} has a name that Core reserves.` })));
+    return failed(found.map((entry) => ({ target: entry.name, message: `${capitalize(describeEntry(entry, set))} has a form name that SchemeServe keeps for its own use. ${SAVE_FAILS}` })));
   },
 };

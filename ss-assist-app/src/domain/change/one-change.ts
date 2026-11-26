@@ -8,7 +8,7 @@ import type { Question, QuestionOption, QuestionPage, QuestionSet } from "../que
 import { hasWhiteSpace } from "../question-set/whitespace";
 
 // One change to a question set, as the model proposes it for E1 and slice 2.
-// Spec: docs/specs/doing/slice-1-domain-library.md, "The one-change shape", and
+// Spec: docs/specs/done/slice-1-domain-library.md, "The one-change shape", and
 // docs/specs/doing/slice-2-scheme-edit.md, "The operations". The shape has no apply.
 
 export type NewOption = { key: string; value: string };

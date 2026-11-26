@@ -27,8 +27,8 @@ describe("form-name-whitespace", () => {
     expect(formNameWhitespace.run(input(set))).toEqual({
       state: "failed",
       findings: [
-        { target: "Start Date", message: "The question at page 1, question 2 has a name with a whitespace character." },
-        { target: "Tab\tName", message: "The question at page 2, question 1 has a name with a whitespace character." },
+        { target: "Start Date", message: `The question Start Date on the page "Shop details" (Page1) has a space or another blank character in its form name. The next save of the scheme fails.` },
+        { target: "Tab\tName", message: `The question Tab\tName on the page "Shop details" (Page2) has a space or another blank character in its form name. The next save of the scheme fails.` },
       ],
     });
   });
@@ -37,7 +37,7 @@ describe("form-name-whitespace", () => {
     const set = setWithPages([question("Grid", "MultiPage", [column("Row"), column("Next\u00A0Row")])]);
     expect(formNameWhitespace.run(input(set))).toEqual({
       state: "failed",
-      findings: [{ target: "Grid_Next\u00A0Row", message: "The column at page 1, question 1, column 2 has a name with a whitespace character." }],
+      findings: [{ target: "Grid_Next\u00A0Row", message: `The column Grid_Next\u00A0Row on the page "Shop details" (Page1) has a space or another blank character in its form name. The next save of the scheme fails.` }],
     });
   });
 
@@ -58,7 +58,7 @@ describe("form-name-whitespace", () => {
     expect(formNameWhitespace.run(input(setWithPages([question("Start Date")]), null))).toEqual({
       state: "not evaluated",
       findings: [],
-      reason: "Assist did not read the last saved set. Core accepts a name that the saved set has, so Assist cannot find the names that Core refuses.",
+      reason: "This check needs the saved version of the scheme, and Assist did not read it.",
     });
   });
 

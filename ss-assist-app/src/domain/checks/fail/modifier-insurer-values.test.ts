@@ -17,7 +17,7 @@ function runOn(change: (set: QuestionSet) => void): CheckOutcome {
   return modifierInsurerValues.run(input(set));
 }
 
-const EFFECT = "Core cannot read the XML that its save makes for them, so the save gives a 500 error before it writes the set.";
+const EFFECT = "SchemeServe cannot read the data that its save makes for them. The next save of the scheme fails. SchemeServe writes no part of the scheme.";
 
 const PASSED = { state: "passed", findings: [] };
 
@@ -49,7 +49,7 @@ describe("modifier-insurer-values", () => {
       findings: [
         {
           target: "riskGroups[1].modifiers[0].insurerValues",
-          message: `Modifier 1 of risk group 2 has insurer values. ${EFFECT}`,
+          message: `Modifier 1 of the risk group "Contents" has insurer values. ${EFFECT}`,
         },
       ],
     });
@@ -73,7 +73,7 @@ describe("modifier-insurer-values", () => {
     expect(modifierInsurerValues.run(input({ ...validSet(), riskGroups: [] }, false))).toEqual({
       state: "not evaluated",
       findings: [],
-      reason: "The risk groups were not read.",
+      reason: "Assist received no risk groups for this scheme. SchemeServe sends them only to a user of the account that owns the scheme.",
     });
   });
 

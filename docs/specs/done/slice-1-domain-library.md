@@ -8,7 +8,7 @@ timestamp: 2026-11-25T00:00:00Z
 
 # Spec: Slice 1, the domain library
 
-Status: approved by Nic, 2026-11-25.
+Status: approved by Nic, 2026-11-25. Complete, 2026-11-26. Moved to `done/`.
 Source: slice 1 in [Rewrite Brief](../../rewrite-brief.md#slice-order). Core facts cite Core at commit `247c7db46`.
 
 - [Objective](#objective)
@@ -57,7 +57,7 @@ Nic's answers on 2026-11-25:
 | Topic | Decision |
 |---|---|
 | Apply and diff | Move to slice 2, with its first operation. Slice 1 builds the types, the parser, the name index, and the checks. Update the brief's slice table in this slice. |
-| E1 | In this slice, as [Model Analysis](model-analysis.md#decisions) decision 3 requires. Added on 2026-11-25. The E1 scorer checks a proposed change against the set without an apply, so apply stays in slice 2. |
+| E1 | In this slice, as [Model Analysis](../doing/model-analysis.md#decisions) decision 3 requires. Added on 2026-11-25. The E1 scorer checks a proposed change against the set without an apply, so apply stays in slice 2. |
 | Version | Read either version. The open step offers Saved (default) and Published. A change of version reads that version again. |
 | Warn checks | Only where Core changes the set without an error. Source: Core file and line. See [The checks](#the-checks) for which of them a read set can show. |
 | Where the checks run | In the browser. The question set never goes to the Worker. The proposal method is `code`. The Worker keeps the model calls. This is a departure from "Act is Worker code" in the loop contract. It applies when Act needs no model. |
@@ -188,7 +188,7 @@ Warn checks:
 
 | Id | Condition | Source | On a read set |
 |---|---|---|---|
-| `risk-group-exists` | A page question names a `riskGroup` that no risk group has as its `Name` or `ReportName`. The match is case-sensitive. Publish then files the question under group 0. Not evaluated when the risk groups were not read. | `QSD:557-576` | Yes |
+| `risk-group-exists` | A page question names a `riskGroup` that no risk group has as its `Name` or `ReportName`. The match is case-sensitive. Publish then files the question under group 0. A blank or white-space-only risk group is not a finding, by Nic's decision of 2026-11-26: a rule or a rating file formula fills it. Not evaluated when the risk groups were not read. | `QSD:557-576` | Yes |
 | `trigger-target-exists` | A question trigger names a missing question, or a page trigger names a missing page id. Core removes the trigger on read. | `SER:289-326` | No: the read removed it |
 | `validator-target-exists` | A validator rule names a missing question. Core removes the validator on read. | `SER:329-368` | No, as above |
 
@@ -206,7 +206,7 @@ A failed fail check also adds a blocking issue. A failed warn check also adds an
 
 ## E1 evaluation
 
-Source: [Model Analysis](model-analysis.md#evaluation-sets), rows E1 and "How a run works". E1 measures GLM 5.3 on the slice 2 task: propose one change to a question set from a request in words.
+Source: [Model Analysis](../doing/model-analysis.md#evaluation-sets), rows E1 and "How a run works". E1 measures GLM 5.3 on the slice 2 task: propose one change to a question set from a request in words.
 
 ### The one-change shape
 
@@ -302,7 +302,7 @@ Never:
 
 - Write to SchemeServe, or send a non-GET call, in this slice.
 - Send the scheme or the question set to the Worker. The E1 eval Worker is local only, and it reads only the synthetic E1 set.
-- Run E1 against the real AI binding from an agent session.
+- Run E1 against the real AI binding from an agent session without Nic's approval. Nic approved the run of 2026-11-26.
 - Store the scheme or the question set in browser storage.
 - Commit a file from `inputs/`, or build a fixture from one.
 - Call SchemeServe from an agent session.

@@ -38,7 +38,7 @@ Each source is a summary with only `name` (no more than 80 characters), `environ
 
 ## Run E1
 
-E1 measures one change to a question set on GLM 5.3. Spec: `docs/specs/doing/slice-1-domain-library.md`, "The run". Only Nic runs it. An agent session never runs it.
+E1 measures one change to a question set on GLM 5.3. Spec: `docs/specs/done/slice-1-domain-library.md`, "The run". Nic runs it, or an agent session with Nic's approval. See `docs/model-results.md`.
 
 1. Select Node 22: `nvm use 22`.
 2. Start the local eval Worker in one terminal: `npm run eval:worker`. This runs `wrangler dev --config eval/wrangler.toml --remote --port 8790`. `--remote` needs a Cloudflare login (`npx wrangler login`). If the login has more than one account, set `CLOUDFLARE_ACCOUNT_ID` to the sandpit account. Each call uses the shared rate limit of the account and costs money.

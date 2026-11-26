@@ -108,11 +108,36 @@ describe("buildSchemeProposal, checks", () => {
     expect(seen[0].nameIndex.entries.map((entry) => entry.name)).toContain("StockItems_Value");
   });
 
+  it("leaves out the two saved-only checks on the published version, and adds a note", () => {
+    const opened = build(validSet(), 7, { ...CHOICE, version: "published" });
+    const ids = opened.proposal.action.checks?.map((result) => result.id) ?? [];
+    expect(ids).toHaveLength(12);
+    expect(ids).not.toContain("reserved-form-name");
+    expect(ids).not.toContain("form-name-whitespace");
+    expect(opened.proposal.action.checkNotes).toEqual(["Two checks apply to the saved version only."]);
+    expect(validateProposal(opened.proposal)).toEqual([]);
+  });
+
+  it("runs every check on the saved version, and adds no check note", () => {
+    const opened = build(validSet());
+    expect(opened.proposal.action.checks).toHaveLength(14);
+    expect(opened.proposal.action.checkNotes).toBeUndefined();
+  });
+
   it("gives null savedNames for the published version", () => {
     const seen: CheckInput[] = [];
     build(validSet(), 7, { ...CHOICE, version: "published" }, [recorder(seen)]);
     expect(seen[0].version).toBe("published");
     expect(seen[0].savedNames).toBeNull();
+  });
+
+  it("gives a plain parse issue, with the place in a separate field for Debug", () => {
+    const opened = build({ ...validSet(), questionPages: "x" });
+    const [issue] = opened.proposal.action.issues;
+    expect(issue.title).toBe("Assist cannot read this question set");
+    expect(issue.reason).toBe("SchemeServe sent the question set in a form that Assist does not expect. Assist runs no checks on it.");
+    expect(issue.debug).toMatch(/^1 place does not match\. The first is \$\.questionPages: /);
+    expect(validateProposal(opened.proposal).map((item) => item.id)).toEqual(["open-scheme:parse"]);
   });
 
   it("runs no check when the set does not parse", () => {

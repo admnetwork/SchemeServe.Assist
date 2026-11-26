@@ -47,6 +47,8 @@ export type SessionProposal = {
   sources: Source[];
   questionSet?: QuestionSet;
   riskGroupsRead?: boolean;
+  // The open scheme, for the one scheme row in part 1. Only open-scheme proposals have it.
+  scheme?: { schemeId: number; name: string };
 };
 
 // A proposal from another loop of this session, such as open a scheme. The session list gives it its number.

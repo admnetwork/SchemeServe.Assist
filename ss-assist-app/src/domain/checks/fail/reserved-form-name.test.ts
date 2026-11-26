@@ -32,7 +32,7 @@ describe("reserved-form-name", () => {
     const set = setWithPages([question("Alpha")], [question("Beta"), question("RowCount")]);
     expect(reservedFormName.run(input(set))).toEqual({
       state: "failed",
-      findings: [{ target: "RowCount", message: "The question at page 2, question 2 has a name that Core reserves." }],
+      findings: [{ target: "RowCount", message: `The question RowCount on the page "Shop details" (Page2) has a form name that SchemeServe keeps for its own use. The next save of the scheme fails.` }],
     });
   });
 
@@ -40,7 +40,7 @@ describe("reserved-form-name", () => {
     const set = setWithPages([question("Excess_1", "TableControl", [column("Office"), column("Fire")])]);
     expect(reservedFormName.run(input(set))).toEqual({
       state: "failed",
-      findings: [{ target: "Excess_1_Fire", message: "The column at page 1, question 1, column 2 has a name that Core reserves." }],
+      findings: [{ target: "Excess_1_Fire", message: `The column Excess_1_Fire on the page "Shop details" (Page1) has a form name that SchemeServe keeps for its own use. The next save of the scheme fails.` }],
     });
   });
 
@@ -58,7 +58,7 @@ describe("reserved-form-name", () => {
     expect(outcome).toEqual({
       state: "not evaluated",
       findings: [],
-      reason: "Assist did not read the last saved set. Core accepts a name that the saved set has, so Assist cannot find the names that Core refuses.",
+      reason: "This check needs the saved version of the scheme, and Assist did not read it.",
     });
   });
 

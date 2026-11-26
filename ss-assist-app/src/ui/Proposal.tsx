@@ -1,7 +1,7 @@
 import { useId, type ReactNode } from "react";
 import type { Issue, Proposal } from "../domain/proposal";
 import { validateProposal } from "../domain/validate-proposal";
-import { CheckList } from "./CheckList";
+import { CheckList, checkSummary } from "./CheckList";
 import { Banner } from "./parts/Banner";
 import { ConfirmBox, type ConfirmState } from "./parts/ConfirmBox";
 import { IssueRow } from "./parts/IssueRow";
@@ -90,6 +90,11 @@ export function ProposalView({ proposal, number, session, readOnly }: ProposalVi
   // A note with the id of a blocking issue is left out, so one id shows one state.
   const blockingIds = new Set(issues.map((issue) => issue.id));
   const notes = proposal.action.issues.filter((issue) => !issue.blocking && !blockingIds.has(issue.id));
+  // A check result shows once, in its check row. Its issue keeps the Confirm rule but does not show as a second row.
+  const checks = proposal.action.checks;
+  const checkIssueIds = new Set((checks ?? []).filter((check) => check.state !== "passed").map((check) => `check:${check.id}`));
+  const shownIssues = [...issues, ...notes].filter((issue) => !checkIssueIds.has(issue.id));
+  const blocked = issues.some((issue) => issue.blocking);
   const steps = proposal.change.steps;
   const included = steps.filter((step) => step.included).length;
 
@@ -98,7 +103,7 @@ export function ProposalView({ proposal, number, session, readOnly }: ProposalVi
     included === 0
       ? { kind: "blocked", reason: "Nothing to confirm" }
       : issues.length > 0
-        ? { kind: "blocked", reason: "An issue in part 2 blocks sign-off." }
+        ? { kind: "blocked", reason: "A problem in part 2 blocks sign-off." }
         : { kind: "blocked", reason: "Confirm comes in a later slice." };
 
   const applyStatus = live
@@ -130,8 +135,8 @@ export function ProposalView({ proposal, number, session, readOnly }: ProposalVi
       {live && <Banner kind="read-only" />}
 
       <Part n={2} title="Action" subtitle="how the change was produced">
-        <MethodBadge method={proposal.action.method} />
-        {proposal.action.checks && <CheckList results={proposal.action.checks} />}
+        <MethodBadge method={proposal.action.method} detail={checks ? checkSummary(checks) : undefined} />
+        {checks && <CheckList results={checks} notes={proposal.action.checkNotes} />}
         {proposal.action.evidence.length > 0 && (
           <ul className="evidence-list" aria-label="Evidence">
             {proposal.action.evidence.map((item, index) => (
@@ -143,7 +148,7 @@ export function ProposalView({ proposal, number, session, readOnly }: ProposalVi
             ))}
           </ul>
         )}
-        <IssueList issues={[...issues, ...notes]} questions={proposal.action.questions.length} />
+        <IssueList issues={shownIssues} blocked={blocked} questions={proposal.action.questions.length} />
       </Part>
 
       <Part n={3} title="Change" subtitle="the exact thing to sign off">
@@ -198,8 +203,8 @@ function LiveChange() {
   );
 }
 
-function IssueList({ issues, questions }: { issues: Issue[]; questions: number }) {
-  const blocked = issues.some((issue) => issue.blocking);
+// blocked is true when any issue blocks sign-off, also an issue that the list does not show.
+function IssueList({ issues, questions, blocked = issues.some((issue) => issue.blocking) }: { issues: Issue[]; questions: number; blocked?: boolean }) {
   return (
     <>
       {issues.length > 0 && (

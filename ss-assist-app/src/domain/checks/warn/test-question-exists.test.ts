@@ -12,7 +12,15 @@ function input(set: QuestionSet, indexSet: QuestionSet = set): CheckInput {
 
 const PASSED = { state: "passed", findings: [] };
 
-const EFFECT = "Core saves the rule without an error, and a new quote has no answer with that name.";
+const EFFECT =
+  "SchemeServe does not add that name either. SchemeServe saves the rule and shows no error, and a new quote has no answer with that name.";
+
+const PAGE = 'on the page "Shop details" (Page1)';
+
+// The message for a rule that tests a missing name.
+function missing(owner: string, name: string): string {
+  return `${owner} tests "${name}", but no question or column in the scheme has that name. ${EFFECT}`;
+}
 
 // The valid set with the test question of the rule of its question trigger on page 1 changed.
 function withTriggerTest(testQuestionName: string | null): QuestionSet {
@@ -99,7 +107,7 @@ describe("test-question-exists", () => {
       findings: [
         {
           target: "questionPages[0].questionTriggers[0].rules[0].testQuestionName",
-          message: `Rule 1 of question trigger 1 of page 1 tests "NoSuchQuestion". No question or column of the set has that name, and Core does not add it. ${EFFECT}`,
+          message: missing(`Rule 1 of question trigger 1 ${PAGE}`, "NoSuchQuestion"),
         },
       ],
     });
@@ -114,7 +122,7 @@ describe("test-question-exists", () => {
       findings: [
         {
           target: "questionPages[0].validators[0].rules[1].testQuestionName",
-          message: `Rule 2 of validator 1 of page 1 tests "NoSuchAnswer". No question or column of the set has that name, and Core does not add it. ${EFFECT}`,
+          message: missing(`Rule 2 of validator 1 ${PAGE}`, "NoSuchAnswer"),
         },
       ],
     });
@@ -135,13 +143,13 @@ describe("test-question-exists", () => {
       findings: [
         {
           target: "pageTriggers[0].rules[0].testQuestionName",
-          message: `Rule 1 of page trigger 1 tests "Gone". No question or column of the set has that name, and Core does not add it. ${EFFECT}`,
+          message: missing("Rule 1 of page trigger 1", "Gone"),
         },
       ],
     });
   });
 
-  it("passes for a page trigger rule that tests a question of the set", () => {
+  it("passes for a page trigger rule that tests a question in the scheme", () => {
     const set = validSet();
     set.pageTriggers[0] = { ...set.pageTriggers[0], rules: [{ ...set.pageTriggers[0].rules[0], testQuestionName: "CoverTerm" }] };
     expect(testQuestionExists.run(input(set))).toEqual(PASSED);

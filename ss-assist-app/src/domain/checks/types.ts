@@ -12,7 +12,8 @@ export type CheckState = "passed" | "failed" | "not evaluated";
 export type CheckVersion = "saved" | "published";
 
 // One finding of a failed check. The target is a name that Core uses as an identifier, such as a form name.
-// The message holds fixed text and identifiers only, never question text or other values from the set.
+// The message is plain words for an underwriter. It holds fixed text, identifiers, and page titles only,
+// never question text or answer values.
 export type Finding = {
   target: string;
   message: string;
@@ -42,7 +43,10 @@ export type Check = {
   level: CheckLevel;
   // The Core file and line, or the named convention, that the check comes from.
   source: string;
+  // Plain words for an underwriter.
   title: string;
+  // True when the check applies to the saved version only. checksForVersion leaves it out on the published version.
+  savedOnly?: boolean;
   run: (input: CheckInput) => CheckOutcome;
 };
 

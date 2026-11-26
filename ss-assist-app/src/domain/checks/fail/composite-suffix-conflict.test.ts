@@ -32,7 +32,8 @@ describe("composite-suffix-conflict", () => {
       findings: [
         {
           target: "Home",
-          message: 'Core generates the name "Home_Postcode" for "Home" at page 1, question 2. The question at page 1, question 1 has the same name.',
+          message: 'SchemeServe adds the name Home_Postcode for the question with parts Home on the page "Shop details" (Page1). ' +
+            'The question Home_Postcode on the page "Shop details" (Page1) already has this name. The next save of the scheme fails.',
         },
       ],
     });
@@ -46,7 +47,8 @@ describe("composite-suffix-conflict", () => {
         {
           target: "Fleet_Office_taxOfficeNumber",
           message:
-            'Core generates the name "Fleet_Office_taxOfficeNumber" for "Fleet_Office" at page 1, question 1, column 2. The column at page 1, question 1, column 1 has the same name.',
+            'SchemeServe adds the name Fleet_Office_taxOfficeNumber for the column with parts Fleet_Office on the page "Shop details" (Page1). ' +
+            'The column Fleet_Office_taxOfficeNumber on the page "Shop details" (Page1) already has this name. The next save of the scheme fails.',
         },
       ],
     });

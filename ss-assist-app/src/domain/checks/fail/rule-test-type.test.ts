@@ -23,7 +23,10 @@ function withType(rule: Rule, testType: ComparisonType): Rule {
 }
 
 const EFFECT =
-  "Core writes this test type at save but has no read for it. The save gives a 500 error after it writes the set, and each later read of the saved set fails.";
+  "SchemeServe saves this test type but cannot read it. The next save of the scheme fails. " +
+  "SchemeServe writes the scheme before the error, so each later load of the saved scheme also fails.";
+
+const PAGE = 'on the page "Shop details" (Page1)';
 
 const PASSED = { state: "passed", findings: [] };
 
@@ -78,7 +81,7 @@ describe("rule-test-type", () => {
       findings: [
         {
           target: "questionPages[0].questionTriggers[0].rules[1].testType",
-          message: `Rule 2 of question trigger 1 of page 1 has the test type ${testType}. ${EFFECT}`,
+          message: `Rule 2 of question trigger 1 ${PAGE} has the test type ${testType}. ${EFFECT}`,
         },
       ],
     });
@@ -107,7 +110,7 @@ describe("rule-test-type", () => {
       findings: [
         {
           target: "questionPages[0].validators[1].rules[0].testType",
-          message: `Rule 1 of validator 2 of page 1 has the test type ${testType}. ${EFFECT}`,
+          message: `Rule 1 of validator 2 ${PAGE} has the test type ${testType}. ${EFFECT}`,
         },
       ],
     });

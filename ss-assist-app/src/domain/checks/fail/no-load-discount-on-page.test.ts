@@ -10,7 +10,10 @@ function input(set: QuestionSet): CheckInput {
 }
 
 function message(type: string): string {
-  return `The question at page 1, question 2 has the type ${type}. Core refuses this type on a page at publish, with a 500 error, after it writes the template row.`;
+  return (
+    `The question Adjust has the type ${type}. This type is not allowed on a page. ` +
+    "The next publish of the scheme stops with an error, after SchemeServe writes a part of it."
+  );
 }
 
 describe("no-load-discount-on-page", () => {

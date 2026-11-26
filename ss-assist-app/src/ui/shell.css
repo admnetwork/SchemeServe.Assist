@@ -133,6 +133,48 @@
   cursor: default;
 }
 
+/* A toggle in the top bar, such as Debug, when it is on. */
+.bar-button[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--accent-text);
+  font-weight: 700;
+}
+
+/* The Theme control: three bar buttons joined into one group. */
+.theme-control {
+  display: inline-flex;
+}
+
+.theme-control__button {
+  justify-content: center;
+  width: 32px;
+  padding: 0;
+}
+
+.theme-control__button:not(:first-child) {
+  margin-left: -1px;
+}
+
+.theme-control__button:not(:first-child):not(:last-child) {
+  border-radius: 0;
+}
+
+.theme-control__button:first-child {
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+}
+
+.theme-control__button:last-child {
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+}
+
+/* Keep the border of the pressed button on top of its neighbours. */
+.theme-control__button[aria-pressed="true"] {
+  position: relative;
+}
+
 /* Environment tag */
 .env-tag {
   display: inline-flex;

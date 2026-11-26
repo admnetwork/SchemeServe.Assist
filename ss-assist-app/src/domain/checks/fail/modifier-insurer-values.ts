@@ -1,3 +1,5 @@
+import { hasText } from "../../question-set/blank";
+import { RISK_GROUPS_HIDDEN, SAVE_FAILS } from "../plain-words";
 import { failed, notEvaluated, passed, type Check, type Finding } from "../types";
 
 // Core cannot save a risk group modifier with insurer values. The failure occurs at save, before the write:
@@ -9,7 +11,8 @@ import { failed, notEvaluated, passed, type Check, type Finding } from "../types
 // 3. The exception handler gives 500 for this exception (SchemeServe.BaseApi/Middleware/ExceptionWriter.cs:145-149).
 // So Core does not write the file. A null or empty list gives no InsurerValues element, and the save passes.
 
-const EFFECT = "Core cannot read the XML that its save makes for them, so the save gives a 500 error before it writes the set.";
+// The save gives a 500 error before it writes the file. The message says this in plain words.
+const EFFECT = `SchemeServe cannot read the data that its save makes for them. ${SAVE_FAILS} SchemeServe writes no part of the scheme.`;
 
 export const modifierInsurerValues: Check = {
   id: "modifier-insurer-values",
@@ -20,14 +23,16 @@ export const modifierInsurerValues: Check = {
     "SchemeServe.QuestionSetsApi/DAL/QuestionSetsData.cs:125-128",
   title: "No risk group modifier has insurer values",
   run: ({ set, riskGroupsRead }) => {
-    if (!riskGroupsRead) return notEvaluated("The risk groups were not read.");
+    if (!riskGroupsRead) return notEvaluated(RISK_GROUPS_HIDDEN);
     const findings: Finding[] = [];
     (set.riskGroups ?? []).forEach((group, groupIndex) => {
+      // The risk group by its name, as required-fields names it. A group with no name is named by its place.
+      const owner = hasText(group.name) ? `the risk group "${group.name}"` : `risk group ${groupIndex + 1}`;
       (group.modifiers ?? []).forEach((modifier, modifierIndex) => {
         if ((modifier.insurerValues ?? []).length === 0) return;
         findings.push({
           target: `riskGroups[${groupIndex}].modifiers[${modifierIndex}].insurerValues`,
-          message: `Modifier ${modifierIndex + 1} of risk group ${groupIndex + 1} has insurer values. ${EFFECT}`,
+          message: `Modifier ${modifierIndex + 1} of ${owner} has insurer values. ${EFFECT}`,
         });
       });
     });

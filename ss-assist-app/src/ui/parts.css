@@ -231,7 +231,7 @@
   background: var(--danger-surface);
 }
 
-.issue-row__label {
+.blocks-sign-off {
   font-size: 11px;
   font-weight: 700;
   color: var(--danger-text);
@@ -246,7 +246,29 @@
   color: var(--text);
 }
 
+.issue-row__debug {
+  font-size: 12px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
 /* Check list */
+.check-list-part {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.check-list__toggle {
+  cursor: pointer;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.check-list__all[open] > .check-list__toggle {
+  margin-bottom: 8px;
+}
+
 .check-list {
   display: flex;
   flex-direction: column;
@@ -269,6 +291,14 @@
 
 .check-row--failed {
   border-color: var(--danger);
+}
+
+.check-row--note {
+  border-color: var(--warning-text);
+}
+
+.check-row--note .check-row__state {
+  color: var(--warning-text);
 }
 
 .check-row--not-evaluated {
@@ -306,9 +336,10 @@
   color: var(--text-strong);
 }
 
-.check-row__level {
-  font-size: 11px;
-  color: var(--muted);
+.check-row__debug {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
 }
 
 .check-row__source {
@@ -335,6 +366,12 @@
 /* The flex display would override the hidden attribute. */
 .check-row__findings[hidden] {
   display: none;
+}
+
+.check-row__more > summary {
+  cursor: pointer;
+  font-size: 12px;
+  color: var(--muted);
 }
 
 .check-row__finding {
@@ -504,94 +541,205 @@
   color: var(--muted);
 }
 
-/* The question-set tree, the open body of the question-set source row. */
-.qs-tree,
-.qs-tree__questions,
-.qs-tree__columns {
-  display: flex;
-  flex-direction: column;
-  margin: 0;
+/* The open scheme as one source row, design A02. It starts open in place. */
+.source-row--scheme {
+  align-items: stretch;
+  gap: 0;
   padding: 0;
-  list-style: none;
+  overflow: hidden;
 }
 
-.qs-tree {
-  gap: 4px;
-  font-size: 12px;
+.source-row--scheme:has(> .scheme-source__head[aria-expanded="true"]) {
+  border-color: var(--accent);
 }
 
-.qs-tree__toggle {
+.scheme-source__head {
   display: flex;
-  align-items: baseline;
-  flex-wrap: wrap;
   gap: 8px;
   width: 100%;
-  padding: 4px 8px;
-  border: 1px solid var(--border-soft);
-  border-radius: 5px;
-  background: var(--surface);
+  padding: 10px 12px;
+  border: 0;
+  background: transparent;
   color: var(--text);
   font: inherit;
   text-align: left;
   cursor: pointer;
 }
 
-.qs-tree__toggle::before {
-  /* The empty alternative text keeps the marker out of the button name. */
-  content: "\25B8";
-  content: "\25B8" / "";
-  color: var(--muted);
+.scheme-source__head .chevron {
+  margin-top: 2px;
 }
 
-.qs-tree__toggle[aria-expanded="true"]::before {
-  content: "\25BE";
-  content: "\25BE" / "";
+.scheme-source__icon {
+  margin-top: 1px;
+  color: var(--accent);
 }
 
-.qs-tree__toggle[aria-expanded="true"] {
-  border-color: var(--border);
+.scheme-source__summary {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
 }
 
-.qs-tree__title {
-  font-weight: 700;
+.scheme-source__summary .source-row__name {
+  font-size: 13px;
+}
+
+.scheme-source__id {
+  font-size: 12px;
   color: var(--text-strong);
 }
 
-.qs-tree__count {
+.scheme-source__counts {
+  font-size: 12px;
+  color: var(--text);
+}
+
+.scheme-source__body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 10px 12px;
+  border-top: 1px solid var(--border-soft);
+  background: var(--surface-page);
+}
+
+/* The question-set tree, the open body of the scheme source row. Each row is one line. */
+.qs-tree {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  font-size: 12px;
+}
+
+.qs-tree__pages,
+.qs-tree__questions,
+.qs-tree__columns {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.qs-tree__group {
+  margin: 8px 0 2px;
+  padding: 0 6px;
+  font-size: 11px;
+  font-weight: 700;
   color: var(--muted);
 }
 
-.qs-tree__questions {
-  gap: 4px;
-  padding: 6px 0 4px 18px;
-}
-
-.qs-tree__columns {
-  gap: 2px;
-  margin-top: 2px;
-  padding-left: 18px;
-  border-left: 1px solid var(--border-soft);
-}
-
-.qs-tree__fields {
+.qs-tree__toggle,
+.qs-tree__line {
   display: flex;
-  align-items: baseline;
-  flex-wrap: wrap;
-  gap: 2px 10px;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 3px 6px;
+  border-radius: 5px;
+}
+
+.qs-tree__toggle {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.qs-tree__toggle:hover {
+  background: var(--surface);
+}
+
+/* The chevrons of design A02: 12 px, stroke 1.6 from .icon, muted. */
+.chevron,
+.qs-tree__icon {
+  color: var(--muted);
+}
+
+/* A long title or text is cut on one line. The full text is in the title attribute. */
+.qs-tree .ellipsis {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* In a narrow panel the title or label shrinks first, then the id or form name.
+   The tag, the type label, and the count do not shrink, so they stay visible. */
+.qs-tree__title {
+  flex-shrink: 10;
+  color: var(--text-strong);
+}
+
+.qs-tree__label {
+  flex-shrink: 10;
+  color: var(--text-strong);
+}
+
+.qs-tree__page-id {
+  min-width: 0;
+  flex-shrink: 1;
+  overflow: hidden;
+  font-size: 12px;
+  color: var(--muted);
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
 .qs-tree__form-name {
-  color: var(--text-strong);
-  overflow-wrap: anywhere;
+  min-width: 0;
+  flex-shrink: 1;
+  overflow: hidden;
+  font-size: 12px;
+  color: var(--muted);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.qs-tree__tag {
+  flex-shrink: 0;
+  padding: 0 6px;
+  border-radius: 5px;
+  background: var(--info-surface);
+  color: var(--info-text);
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.qs-tree__spacer {
+  flex: 1 1 0;
+  min-width: 4px;
+}
+
+.qs-tree__count {
+  flex-shrink: 0;
+  font-size: 11px;
+  color: var(--muted);
+  white-space: nowrap;
 }
 
 .qs-tree__type {
+  flex-shrink: 0;
+  font-size: 11px;
   color: var(--muted);
+  white-space: nowrap;
 }
 
-.qs-tree__text {
-  color: var(--text);
-  overflow-wrap: anywhere;
+/* Questions sit 22px in, in line with the page title. Columns sit one level deeper. */
+.qs-tree__line {
+  padding-left: 22px;
+}
+
+.qs-tree__column > .qs-tree__line {
+  padding-left: 40px;
 }
 
 .qs-tree__none {

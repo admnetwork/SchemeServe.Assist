@@ -125,7 +125,7 @@ E1 is in the slice 1 plan and gates slice 2. E2 has its own plan and gates slice
 ## How a run works
 
 1. The runner is a script in `ss-assist-app/eval/`. It calls the same adapter code that the Worker uses.
-2. Nic runs it with `wrangler dev --remote`, so the AI binding is real. An agent session holds no credential and does not run it.
+2. Nic runs it with `wrangler dev --remote`, so the AI binding is real. An agent session holds no credential and does not run it, unless Nic approves a run. On 2026-11-26 Nic approved the first E1 run from an agent session. It ran in the sandpit account, with the keychain token passed only to the wrangler child and never printed.
 3. The script writes each result to `inputs/eval-runs/<date>/`. Git ignores that folder.
 4. The agent reads the results and writes the summary in `docs/model-results.md`, with no case or client data.
 5. Unit tests of the runner and the scorers use the fake AI binding and run offline.

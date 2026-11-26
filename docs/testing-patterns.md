@@ -20,7 +20,7 @@ The stack-specific sections describe the vitest setup of `ss-assist-app/`, as sl
 ## Where tests live and how to run them
 
 - A test sits beside the code that it tests: `src/client/api.ts` has `src/client/api.test.ts`. UI tests use `*.test.tsx`. Script tests use `scripts/*.test.mjs`.
-- `vitest.config.ts` includes `src/**/*.test.{ts,tsx}` and `scripts/**/*.test.mjs`. A test file in another place does not run.
+- `vitest.config.ts` includes `src/**/*.test.{ts,tsx}`, `eval/**/*.test.ts`, and `scripts/**/*.test.mjs`. A test file in another place does not run.
 - Shared test helpers live in `ss-assist-app/test/`. They are not tests.
 - The default environment is `node`. A UI test starts with `// @vitest-environment jsdom` on its first line.
 - Run all tests from `ss-assist-app/` with `pnpm test` (`vitest run`). See CLAUDE.md, Common Commands.
@@ -48,6 +48,9 @@ Inject a double. Do not patch a global. Code that calls the network takes its `f
 - Each test makes its own doubles. No double is shared between tests.
 - A UI test calls `cleanup()` from Testing Library in `afterEach`. A test that uses jsdom storage clears `localStorage` and `sessionStorage` in its setup.
 - A fixture holds synthetic data only. Never copy a file or a value from `inputs/` into a test. See CLAUDE.md, Data rules.
+- Question-set fixtures are synthetic sets written from Core's models, not exports. `test/fixtures/question-sets/valid.json` is the small valid set. `test/question-set-builder.ts` builds variants. Each control type in a fixture must be in Core's `All` list (`src/domain/question-set/control-types.ts`), because a real read turns any other type into `Text`.
+- A check test builds the smallest set that makes the check pass, fail, or give `not evaluated`. It asserts the exact findings: targets and messages. `src/domain/checks/all-checks.test.ts` holds one set with exactly one fault for each check in `ALL_CHECKS`. A new check must add its fault to that set.
+- The E1 set and cases in `eval/e1/` are synthetic too. `eval/e1/cases.test.ts` checks that each case is self-consistent, and `eval/e1/score.test.ts` scores every expected change at 100%. Change a case only together with these tests.
 - `src/worker/config.test.ts` reads `wrangler.toml` as text with `?raw` and parses it with `smol-toml`. It checks the config without a deploy.
 - `src/domain/imports.test.ts` reads each `src/domain` file as text with `import.meta.glob`. It checks that no file imports from `client`, `worker`, or `ui`. The checker is `test/import-check.ts`.
 

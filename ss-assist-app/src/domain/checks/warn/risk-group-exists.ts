@@ -1,12 +1,16 @@
-import { hasText } from "../../question-set/blank";
+import { hasText, isBlank } from "../../question-set/blank";
 import type { QuestionSet } from "../../question-set/types";
-import { capitalize } from "../name-collisions";
+import { RISK_GROUPS_HIDDEN } from "../plain-words";
 import { failed, notEvaluated, passed, type Check, type Finding } from "../types";
 
 // At publish, Core looks up the risk group of each page question by name. A group matches when its Name or its
-// ReportName equals the value. The match is case-sensitive (C# string ==). A null or empty value means no group,
-// and Core skips the lookup. A value of white space only is not skipped. When no group matches, Core files the
-// question under risk group 0 and gives no error (QuestionSetsData.cs:557-576).
+// ReportName equals the value. The match is case-sensitive (C# string ==). Core skips the lookup for a null or empty
+// value (QuestionSetsData.cs:562-566). A value of white space only is looked up. When no group matches, Core files the
+// question under risk group 0 and gives no error (QuestionSetsData.cs:576).
+//
+// A blank value (null, empty, or white space only) is not a finding. Core files such a question under risk group 0.
+// Nic confirmed on 2026-11-26 that this result is intended, because a rule or a rating file formula fills it.
+// A value that is not blank and matches no group is a finding.
 //
 // Not checked here:
 // - A column. TableColumn has no RiskGroup property in Core (QSA/Models/QuestionSets/TableColumn.cs).
@@ -26,30 +30,31 @@ function groupNames(set: QuestionSet): ReadonlySet<string> {
   return names;
 }
 
-// True when Core's lookup runs for the value and finds no group.
+// True when the value is not blank and no group has it as its name or report name.
 function isMissing(value: string | null | undefined, names: ReadonlySet<string>): value is string {
-  return typeof value === "string" && value !== "" && !names.has(value);
+  return !isBlank(value) && !names.has(value as string);
 }
 
 export const riskGroupExists: Check = {
   id: "risk-group-exists",
   level: "warn",
   source: "SchemeServe.QuestionSetsApi/DAL/QuestionSetsData.cs:557-576",
-  title: "Each risk group that a page question names exists",
+  title: "Each risk group that a question names exists",
   run: ({ set, riskGroupsRead }) => {
-    if (!riskGroupsRead) return notEvaluated("The risk groups were not read.");
+    if (!riskGroupsRead) return notEvaluated(RISK_GROUPS_HIDDEN);
     const names = groupNames(set);
     const findings: Finding[] = [];
-    set.questionPages.forEach((page, pageIndex) => {
-      (page.questions ?? []).forEach((question, questionIndex) => {
-        if (!hasText(question.formName) || !isMissing(question.riskGroup, names)) return;
-        const owner = `the question at page ${pageIndex + 1}, question ${questionIndex + 1}`;
+    for (const page of set.questionPages) {
+      for (const question of page.questions ?? []) {
+        if (!hasText(question.formName) || !isMissing(question.riskGroup, names)) continue;
         findings.push({
           target: question.formName,
-          message: `${capitalize(owner)} names the risk group "${question.riskGroup}". No risk group has that name or report name, so at the next publish Core files the question under risk group 0, without an error.`,
+          message:
+            `The question ${question.formName} names the risk group "${question.riskGroup}", but the scheme has no risk group with that name or report name. ` +
+            "When the scheme is published, the question has no risk group.",
         });
-      });
-    });
+      }
+    }
     return findings.length === 0 ? passed() : failed(findings);
   },
 };
