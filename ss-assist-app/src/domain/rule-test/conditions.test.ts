@@ -263,6 +263,12 @@ describe("evaluateCondition: Table Row Count", () => {
     expect(run(item("Less_Than", "10"), data)).toEqual(TRUE);
   });
 
+  it("compares a count of 0 for a table with no rows", () => {
+    const empty: FakeCase = { rows: { SynthEmptyTable: [] } };
+    expect(run(item("Equal_To", "0", "SynthEmptyTable"), empty)).toEqual(TRUE);
+    expect(run(item("Greater_Than", "0", "SynthEmptyTable"), empty)).toEqual(FALSE);
+  });
+
   it("does not evaluate a table with no row count answer, and names the quote API's walk of rows 0 to 99", () => {
     expectNotEvaluated(run(item("Equal_To", "0", "SynthNone"), data), /SynthNone_RowCount/);
     expectNotEvaluated(run(item("Equal_To", "0", "SynthNone"), data), /quote API .* 0 to 99/);

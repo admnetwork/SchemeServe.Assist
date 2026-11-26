@@ -666,6 +666,26 @@ describe("runRuleTest: the fact names that a rule reads", () => {
   });
 });
 
+describe("runRuleTest: a table that the case does not hold", () => {
+  it("does not fire a rule with a row condition on the table, and reads its row count as 0", () => {
+    const rows = condition("Get Multipage Child (by name)", { QuestionName: "NoTable", ColumnName: "Kind" }, "Flour", "Not_Equal_To");
+    const count = condition("Table Row Count", { QuestionName: "NoTable" }, "0");
+    const result = run([rule(140, { priority: 1, conditions: [rows] }), rule(141, { priority: 2, conditions: [count] })]);
+    expect(entry(result, 140).outcome).toEqual({ kind: "did not fire" });
+    expect(entry(result, 141).outcome).toEqual({ kind: "fired" });
+  });
+
+  it("names the earlier rule that set an answer of the table, when the table count is then not known", () => {
+    const count = condition("Table Row Count", { QuestionName: "NewTable" }, "0");
+    const result = run([
+      rule(142, { priority: 1, actions: [setAnswer("NewTable_Item_Row#0", "1")] }),
+      rule(143, { priority: 2, conditions: [count] }),
+    ]);
+    expect(entry(result, 143).outcome.kind).toBe("not evaluated");
+    expect(entry(result, 143).usedSetAnswers).toEqual([{ questionName: "NewTable_Item_Row#0", setBy: [142] }]);
+  });
+});
+
 describe("runRuleTest: totals and commission after an action", () => {
   const above = (reference: string) => formula(`[${reference}] > 0`);
 

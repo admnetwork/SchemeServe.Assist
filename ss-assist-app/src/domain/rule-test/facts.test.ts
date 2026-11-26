@@ -39,6 +39,8 @@ function read(fields: Partial<CaseRead> = {}): CaseRead {
       { questionName: "Bad_RowCount", value: "two" },
       // Row answers with no count answer. Assist does not know the rows of Orphan.
       { questionName: "Orphan_Item_Row#0", value: "1" },
+      // A question that is not a row cell, with a name that starts with "Premises_".
+      { questionName: "Premises_Total", value: "3" },
       { questionName: "Twice", value: "A" },
       { questionName: "Twice", value: "B" },
     ],
@@ -129,13 +131,23 @@ describe("caseFacts", () => {
     expect(facts.rowIndexes("orphan")).toEqual({ kind: "missing" });
   });
 
-  it("does not give 0 rows when an earlier rule set or may set an answer of the table", () => {
-    const set = caseFacts(read(), inputs());
+  it("does not give 0 rows when an earlier rule set or may set an answer of the table, and names the answer", () => {
+    const seen: string[] = [];
+    const set = caseFacts(read(), inputs(), { answer: (name) => seen.push(name) });
     set.setAnswer("NewTable_Item_Row#0", "1", 48310);
-    expect(set.rowIndexes("NewTable")).toEqual({ kind: "missing" });
+    const fact = set.rowIndexes("NewTable");
+    expect(fact.kind).toBe("not-read");
+    if (fact.kind === "not-read") expect(fact.reason).toMatch(/earlier rule .* NewTable/);
+    expect(seen).toContain("NewTable_Item_Row#0");
     const unknown = caseFacts(read(), inputs());
     unknown.setAnswerUnknown("NewTable_Item_Row#0", "Rule 48311 may set NewTable_Item_Row#0.");
-    expect(unknown.rowCount("NewTable")).toEqual({ kind: "missing" });
+    expect(unknown.rowCount("NewTable").kind).toBe("not-read");
+  });
+
+  // Core matches the answers of a table by the prefix "<Parent>_" (QuoteApi/BLL/CaseRecordCreationService.cs:1243-1244).
+  it("does not give 0 rows when the case holds an answer of another question whose name starts with the table name", () => {
+    const facts = caseFacts(read(), inputs());
+    expect(facts.rowCount("Premises")).toEqual({ kind: "missing" });
   });
 
   it("gives the indexes of the rows that are not deleted, for the any-row and every-row readings", () => {
