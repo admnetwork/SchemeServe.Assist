@@ -290,10 +290,35 @@ T8 needs T1, T4, and T7. Its manual check also needs Nic's acceptance of the E1 
 **Files likely touched:** `docs/core-contract-questions.md`, `docs/model-results.md`, `docs/specs/doing/slice-2-scheme-edit.md`.
 **Estimated scope:** Small. Docs only.
 
+### Phase 6: Review the Mono question set editor
+
+#### Task 14: Review the Mono question set editor
+
+**Status:** to do. Nic added this task on 2026-11-26.
+
+**Description:** The Mono repo has a new question set editor, `apps/questionseteditor` in `../SchemeServe.Frontend.Mono`. Assist does not need or want all of its features. But some of its features may be worth borrowing, in particular the question search and the way it edits the insurer of the main risk group, which the experiment struggled with. Read the editor, read only, and write a short report of what Assist should borrow, as design, not code.
+
+Start points:
+- `apps/questionseteditor/src/App/index.tsx` for the question search ("Search for a question..." in the page header).
+- `apps/questionseteditor/src/components/RiskGroupEditor/RiskGroups/EditRiskGroupModal/`, with `GeneralTab`, for the risk group and its insurer.
+- The page list with "Edit pages" and "Edit risk groups", the question rows with form name and control type, the version choice with "Compare", and the "Get quote" action.
+
+**Acceptance criteria:**
+- [ ] A report in `docs/` lists each editor feature that the review looked at, what it does, and a recommendation for Assist: borrow, adapt, or leave out, with the reason.
+- [ ] For the question search, the report says how it matches (text, form name, or both), and whether Assist's question-set tree or its proposals should use the same rule.
+- [ ] For the main risk group insurer, the report says which fields and API calls the editor uses, with file and line in the Mono repo and the matching Core contract in `../SchemeServe.Core`. It says what Assist would need to support it, for example a new operation or a risk-group change in a later slice.
+- [ ] No file in the Mono repo changes. No code is copied. The report describes designs in Assist's own words.
+
+**Verification:** Nic reads the report and decides what goes into a later slice.
+**Dependencies:** None. It can run at any time, and it does not block Tasks 7 to 11.
+**Files likely touched:** a new report in `docs/`, `docs/index.md`.
+**Estimated scope:** Small. Read and write only.
+
 ### Checkpoint: Complete
 
 - [ ] All tests pass and the build is clean.
 - [ ] Spec success criteria 1 to 10 are met.
+- [ ] Task 14 report is written, and Nic has decided what to borrow.
 
 ## Risks and mitigations
 
