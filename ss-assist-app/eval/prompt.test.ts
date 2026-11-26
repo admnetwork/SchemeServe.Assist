@@ -8,7 +8,10 @@ import type { QuestionSet } from "../src/domain/question-set/types";
 import lookupsJson from "./e1/lookups.json";
 import setJson from "./e1/question-set.json";
 import { oneChangeMessages } from "../src/worker/prompts/one-change";
-import { e1Messages, e1PromptHash, fixedPart } from "./prompt";
+import { e1Messages, e1PromptHash, e5FixedPart, e5Messages, e5PromptHash, fixedPart } from "./prompt";
+import e5ContextJson from "./e5/context.json";
+import type { RulesRequestContext } from "../src/domain/rules/request-context";
+import { rulesRequestFixedPart, rulesRequestMessages } from "../src/worker/prompts/rules-request";
 
 function e1Set(): QuestionSet {
   const parsed = parseQuestionSet(setJson);
@@ -123,5 +126,41 @@ describe("e1PromptHash", () => {
 
   it("changes when the loaded lookups change, because the shortlists then change", async () => {
     expect(await e1PromptHash(set, lookups.slice(1))).not.toBe(await e1PromptHash(set, lookups));
+  });
+});
+
+describe("e5Messages sends the production prompt", () => {
+  const context = e5ContextJson.worker as RulesRequestContext;
+
+  it("gives the messages of the rules-request act task for the worker part of the fixture", () => {
+    const request = "Compare Aldgate with Brackwell";
+    expect(e5Messages(context, request)).toEqual(rulesRequestMessages(context, request));
+    expect(e5FixedPart()).toBe(rulesRequestFixedPart());
+  });
+
+  it("sends no browser field of the fixture: no rule id and no other scheme id", () => {
+    const user = e5Messages(context, "Any request.")[1]?.content ?? "";
+    for (const key of ["ruleIds", "otherSchemeIds"]) expect(user, key).not.toContain(key);
+    for (const id of [...e5ContextJson.browser.ruleIds, ...e5ContextJson.browser.otherSchemeIds]) expect(user).not.toContain(String(id));
+  });
+});
+
+describe("e5PromptHash", () => {
+  it("is the SHA-256 of the fixed part and the worker context, as hex", async () => {
+    const context = e5ContextJson.worker as RulesRequestContext;
+    const hash = await e5PromptHash(context);
+    expect(hash).toMatch(/^[0-9a-f]{64}$/);
+    expect(hash).toBe(await sha256(`${e5FixedPart()}\n${JSON.stringify(context)}`));
+  });
+
+  it("is the fixed hash of the prompt that the rules-request act task sends, so that a change to the prompt is never silent", async () => {
+    // A change to the fixed part, the view request schema, or the E5 fixture context changes this hash. E5 must then
+    // run again. E5 has not run with this hash yet.
+    expect(await e5PromptHash(e5ContextJson.worker as RulesRequestContext)).toBe("587e2c03a42e046d0734a2d6229ee234aac83b82667d09d2217c0754a1a067f7");
+  });
+
+  it("changes when the context changes", async () => {
+    const context = e5ContextJson.worker as RulesRequestContext;
+    expect(await e5PromptHash({ ...context, statuses: context.statuses.slice(1) })).not.toBe(await e5PromptHash(context));
   });
 });

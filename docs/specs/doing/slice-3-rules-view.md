@@ -331,6 +331,8 @@ The import rule stays: `domain` imports nothing from the other parts.
 - `compare.ts`: `ruleKey(rule)` is a stable text of the status, the record type, and the sorted conditions and actions with their non-empty parameters. It leaves out the insurer and the ids. `compareRuleSets(left, right)` returns the rules on each side with no equal key on the other side.
 - `view-request.ts`: `parseViewRequest` reads the model's JSON strictly. `checkViewRequest` refuses an insurer id, scheme id, rule id, or status that is not in the context.
 - `insurer-change.ts`: for `run-off`, the rules under `from`, by status. For `add`, the rules under `from` with no equal key under `to`. Each line has a reason in words.
+- `request-context.ts`: `RulesRequestContext` holds the Worker context of a request in words. `readRulesRequestContext` reads it strictly and refuses any other field.
+- `view-request-schema.ts`: `VIEW_REQUEST_SCHEMA` is the JSON schema of one `ViewRequest`. The prompt and the output methods of the adapter use it.
 
 ### domain/formula
 
@@ -359,7 +361,7 @@ The import rule stays: `domain` imports nothing from the other parts.
 
 ### worker
 
-- `routes/act.ts`: a new task, `rules-request`. The body holds the request text and the curated context in [Requests in words](#requests-in-words). The Worker calls GLM 5.3 through the adapter and returns the model's JSON, the model id, and the duration. The browser parses and checks it.
+- `routes/act.ts`: a new task, `rules-request`. The body holds the request text and the curated context in [Requests in words](#requests-in-words). The Worker calls GLM 5.3 through the adapter. It parses the reply with `parseViewRequest`. It returns the request, the model id, and the duration. If the reply does not parse, it returns null and one blocking issue. The browser parses the request again and runs `checkViewRequest`.
 - The Worker stores nothing from the body, and logs no field of the context.
 
 ### ui/rules

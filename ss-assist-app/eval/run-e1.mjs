@@ -1,7 +1,8 @@
-// The E1 runner. Run it with Node 22 from ss-assist-app/: npm run eval:e1 -- [options]
-// Start the eval Worker first: npm run eval:worker. See README.md, "Run E1".
+// The E1 and E5 runner. Run it with Node 22 from ss-assist-app/: pnpm eval:e1 [options], or
+// pnpm eval:e5 [options]. Start the eval Worker first: pnpm eval:worker. See README.md, "Run E1" and "Run E5".
 //
 // Options:
+//   --set <name>         e1 or e5. Default e1. pnpm eval:e5 gives --set e5.
 //   --base <url>         The eval Worker. Default http://localhost:8790. Only an http URL on localhost.
 //   --methods <names>    A comma list of tools:strict-off, tools:strict-on, response_format:strict-off,
 //                        response_format:strict-on, json, or a bare method name. Default: all but
@@ -11,9 +12,10 @@
 //                        Default 3.
 //   --out <folder>       The output folder. Default inputs/eval-runs/<YYYY-MM-DD>/ in the repo root.
 //
-// The output folder gets e1.jsonl (one line for each result, appended as it arrives) and summary.json.
+// The output folder gets e1.jsonl (one line for each result, appended as it arrives) and summary.json for E1, or
+// e5.jsonl and e5-summary.json for E5. The line and summary formats are the same for both sets.
 // A second run with the same folder resumes: it skips each case and configuration pair that has a model result
-// (a value or a bad-reply) in e1.jsonl.
+// (a value or a bad-reply) in the .jsonl file of the set.
 // Git ignores inputs/. Never commit a results file.
 //
 // The core is eval/runner.ts. Node cannot import TypeScript with extensionless imports and JSON imports, so this
@@ -57,30 +59,15 @@ async function main() {
     const args = runner.parseRunArgs(process.argv.slice(2));
     const outDir = args.outDir === undefined ? join(repoRoot, "inputs", "eval-runs", today()) : resolve(process.cwd(), args.outDir);
     mkdirSync(outDir, { recursive: true });
-    const resultsFile = join(outDir, "e1.jsonl");
-    const summaryFile = join(outDir, "summary.json");
-    const { cases, set, nameIndex, lookups, lookupIds } = runner.loadE1();
-    const existing = runner.readLines(existsSync(resultsFile) ? readFileSync(resultsFile, "utf8") : "");
-
-    console.log(`e1: ${args.configurations.length} configurations, ${cases.length} cases, results in ${outDir}`);
-    const lines = await runner.runE1({
-      baseUrl: args.baseUrl,
-      configurations: args.configurations,
-      cases,
-      existing,
+    await runner.runCommand(args, outDir, {
       fetch: (url, init) => fetch(url, init),
       now: () => Date.now(),
       sleep: (ms) => new Promise((done) => setTimeout(done, ms)),
-      append: (text) => appendFileSync(resultsFile, text),
       progress: (text) => console.log(text),
-      promptHash: await runner.e1PromptHash(set, lookups),
-      intervalMs: args.intervalMs,
-      maxSetupErrors: args.maxSetupErrors,
+      read: (path) => (existsSync(path) ? readFileSync(path, "utf8") : undefined),
+      append: (path, text) => appendFileSync(path, text),
+      write: (path, text) => writeFileSync(path, text),
     });
-
-    const summary = runner.summarize(lines, args.configurations, cases, set, nameIndex, lookupIds);
-    writeFileSync(summaryFile, `${JSON.stringify(summary, null, 2)}\n`);
-    console.log(`e1: wrote ${summaryFile}`);
   } finally {
     await close();
   }
@@ -88,6 +75,6 @@ async function main() {
 
 main().catch((error) => {
   // The runner throws fixed text only.
-  console.error(error instanceof Error ? error.message : "The E1 run failed.");
+  console.error(error instanceof Error ? error.message : "The run failed.");
   process.exitCode = 1;
 });

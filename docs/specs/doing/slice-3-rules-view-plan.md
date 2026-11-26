@@ -332,9 +332,9 @@ T4, T6, and T9 can run in parallel after T3. T10 depends only on Task 4 for word
 **Description:** Add the `rules-request` task to `src/worker/routes/act.ts` with its prompt in `src/worker/prompts/rules-request.ts`. The fixed part of the prompt goes first. Extend the E1 runner so that `pnpm eval:e5` runs the E5 cases through the local Worker and writes the scores.
 
 **Acceptance criteria:**
-- [ ] With the fake AI binding: a valid reply, a reply that does not parse, and a model error each have a test.
-- [ ] A test proves that the body holds no rule body, case, or answer, and that the Worker logs no context field.
-- [ ] `pnpm eval:e5` runs offline against the fake binding in a test.
+- [x] With the fake AI binding: a valid reply, a reply that does not parse, and a model error each have a test.
+- [x] A test proves that the body holds no rule body, case, or answer, and that the Worker logs no context field.
+- [x] `pnpm eval:e5` runs offline against the fake binding in a test.
 
 **Verification:** `pnpm test`, `pnpm build`. Manual: Nic runs E5 with `wrangler dev --remote`.
 **Dependencies:** Task 18.

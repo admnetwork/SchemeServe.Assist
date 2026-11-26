@@ -1,7 +1,8 @@
-// The core of the E1 runner. eval/run-e1.mjs gives it the real fetch, clock, sleep, and file. A test gives doubles.
-// Spec: docs/specs/done/slice-1-domain-library.md, "The run".
+// The core of the E1 and E5 runner. eval/run-e1.mjs gives it the real fetch, clock, sleep, and file. A test gives doubles.
+// Spec: docs/specs/done/slice-1-domain-library.md, "The run". E5: docs/specs/doing/slice-3-rules-view-plan.md, Task 19.
 //
-// For each configuration and each case, the runner posts { caseId, method, strict } to the eval Worker.
+// For each configuration and each case, the runner posts { caseId, method, strict } to the eval Worker, at /e1 or /e5.
+// E1 and E5 have the same configurations, the same line format, and the same summary format. Only the scorer differs.
 // - It waits at least intervalMs between the starts of two calls, so it stays under 20 calls a minute.
 // - On a 429 it waits with backoff and tries again, up to maxRetries times. The line records each 429.
 // - It appends one JSON line for each result as the result arrives.
@@ -22,9 +23,18 @@ import casesJson from "./e1/cases.json";
 import lookupsJson from "./e1/lookups.json";
 import setJson from "./e1/question-set.json";
 import { scoreRun, type CaseScore, type E1Case, type E1Reply, type E1Totals } from "./e1/score";
+import e5CasesJson from "./e5/cases.json";
+import e5ContextJson from "./e5/context.json";
+import { scoreRun as scoreE5Run, viewRequestContext, type CaseScore as E5CaseScore, type E5Case, type E5Context, type E5Totals } from "./e5/score";
+import type { RulesRequestContext } from "../src/domain/rules/request-context";
+import { e1PromptHash, e5PromptHash } from "./prompt";
 import type { E1CallResult, E1Method } from "./worker";
 
-export { e1PromptHash } from "./prompt";
+export { e1PromptHash, e5PromptHash };
+
+// The evaluation sets that the runner runs. Each one has its path on the eval Worker.
+export const EVAL_SETS = ["e1", "e5"] as const;
+export type EvalSet = (typeof EVAL_SETS)[number];
 
 export type Configuration = { key: string; method: E1Method; strict?: boolean };
 
@@ -61,7 +71,7 @@ export type E1Line = Omit<E1CallResult, "promptHash" | "durationMs" | "model"> &
 export type RunOptions = {
   baseUrl: string;
   configurations: readonly Configuration[];
-  cases: readonly E1Case[];
+  cases: readonly { id: string }[];
   // The lines that the results file holds when the run starts.
   existing: readonly E1Line[];
   fetch: (url: string, init: RequestInit) => Promise<Response>;
@@ -109,12 +119,21 @@ function readResult(body: unknown, caseId: string, method: E1Method, status: num
   return body as E1CallResult;
 }
 
-export async function runE1(options: RunOptions): Promise<E1Line[]> {
+export function runE1(options: RunOptions): Promise<E1Line[]> {
+  return runSet("e1", options);
+}
+
+// The E5 run. The lines have the format of E1Line.
+export function runE5(options: RunOptions): Promise<E1Line[]> {
+  return runSet("e5", options);
+}
+
+async function runSet(evalSet: EvalSet, options: RunOptions): Promise<E1Line[]> {
   const intervalMs = Math.max(options.intervalMs ?? MIN_INTERVAL_MS, MIN_INTERVAL_MS);
   const maxRetries = options.maxRetries ?? 4;
   const backoffMs = options.backoffMs ?? 15_000;
   const maxSetupErrors = options.maxSetupErrors ?? DEFAULT_MAX_SETUP_ERRORS;
-  const url = `${options.baseUrl.replace(/\/+$/, "")}/e1`;
+  const url = `${options.baseUrl.replace(/\/+$/, "")}/${evalSet}`;
   const lines = [...options.existing];
   const done = donePairs(lines);
   if (lines.some((line) => line.promptHash !== options.promptHash)) {
@@ -135,14 +154,14 @@ export async function runE1(options: RunOptions): Promise<E1Line[]> {
     try {
       return await options.fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
     } catch {
-      throw new Error(`The eval Worker did not answer at ${options.baseUrl}. Start it with npm run eval:worker.`);
+      throw new Error(`The eval Worker did not answer at ${options.baseUrl}. Start it with pnpm eval:worker.`);
     }
   };
 
   for (const config of options.configurations) {
     const total = options.cases.length;
     let count = options.cases.filter((c) => done.has(pairKey(config.key, c.id))).length;
-    options.progress(`e1 ${config.key}: ${count}/${total}`);
+    options.progress(`${evalSet} ${config.key}: ${count}/${total}`);
     for (const c of options.cases) {
       if (done.has(pairKey(config.key, c.id))) continue;
       const body = { caseId: c.id, method: config.method, ...(config.strict === undefined ? {} : { strict: config.strict }) };
@@ -160,14 +179,14 @@ export async function runE1(options: RunOptions): Promise<E1Line[]> {
         }
         result = readResult(parsed, c.id, config.method, response.status);
         if (result.promptHash !== options.promptHash) {
-          throw new Error("The eval Worker gives another prompt hash than eval/prompt.ts. Restart npm run eval:worker.");
+          throw new Error("The eval Worker gives another prompt hash than eval/prompt.ts. Restart pnpm eval:worker.");
         }
         attemptDurationsMs.push(result.durationMs);
         if (result.error !== "rate-limited") break;
         rateLimited += 1;
         if (rateLimited > maxRetries) break;
         const wait = backoffMs * 2 ** (rateLimited - 1);
-        options.progress(`e1 ${config.key}: 429, retry ${rateLimited} of ${maxRetries} in ${Math.round(wait / 1000)} s`);
+        options.progress(`${evalSet} ${config.key}: 429, retry ${rateLimited} of ${maxRetries} in ${Math.round(wait / 1000)} s`);
         await options.sleep(wait);
       }
       const line: E1Line = { ...result, configuration: config.key, rateLimited, attempts, attemptDurationsMs };
@@ -176,11 +195,11 @@ export async function runE1(options: RunOptions): Promise<E1Line[]> {
       if (isModelResult(line)) {
         setupErrors = 0;
         count += 1;
-        options.progress(`e1 ${config.key}: ${count}/${total}`);
+        options.progress(`${evalSet} ${config.key}: ${count}/${total}`);
         continue;
       }
       setupErrors += 1;
-      options.progress(`e1 ${config.key}: ${count}/${total}, ${result.error ?? "failed"} error`);
+      options.progress(`${evalSet} ${config.key}: ${count}/${total}, ${result.error ?? "failed"} error`);
       if (setupErrors >= maxSetupErrors) {
         const errors = setupErrors === 1 ? "1 error" : `${setupErrors} errors`;
         throw new Error(
@@ -211,7 +230,7 @@ export function readLines(text: string): E1Line[] {
 
 export type DurationSummary = { mean: number | null; p95: number | null; count: number };
 
-export type ConfigurationSummary = {
+export type ConfigurationSummary<Totals = E1Totals, Score = CaseScore> = {
   configuration: string;
   method: E1Method;
   strict: boolean | null;
@@ -222,8 +241,8 @@ export type ConfigurationSummary = {
   missing: number;
   complete: boolean;
   // The scores of scoreRun. They are null until each case has a model result.
-  totals: E1Totals | null;
-  scores: CaseScore[] | null;
+  totals: Totals | null;
+  scores: Score[] | null;
   durationMs: DurationSummary;
   tokens: { prompt: number; completion: number; callsWithUsage: number };
   // Each 429 answer of each line, the superseded lines included.
@@ -254,14 +273,15 @@ function replyOf(line: E1Line): E1Reply {
   return line.error === undefined ? { value: line.value } : { error: line.error };
 }
 
-function summarizeConfiguration(
+// The scorer of one set: the scores and the totals of a complete run, from one reply for each case id.
+type Scorer<Totals, Score> = (replies: ReadonlyMap<string, E1Reply>) => { totals: Totals; cases: Score[] };
+
+function summarizeConfiguration<Totals, Score>(
   all: readonly E1Line[],
   config: Configuration,
-  cases: readonly E1Case[],
-  set: QuestionSet,
-  nameIndex: NameIndex,
-  lookups: LoadedLookups,
-): ConfigurationSummary {
+  cases: readonly { id: string }[],
+  score: Scorer<Totals, Score>,
+): ConfigurationSummary<Totals, Score> {
   const ids = new Set(cases.map((c) => c.id));
   const own = all.filter((line) => line.configuration === config.key && ids.has(line.caseId));
   // The last line of each case is its final line. Only a final line with a model result is scored.
@@ -272,7 +292,7 @@ function summarizeConfiguration(
   const finals = new Map([...lastLines].filter(([, line]) => isModelResult(line)));
   const lines = [...finals.values()];
   const complete = finals.size === cases.length;
-  const run = complete ? scoreRun(cases, new Map(lines.map((line) => [line.caseId, replyOf(line)])), set, nameIndex, lookups) : null;
+  const run = complete ? score(new Map(lines.map((line) => [line.caseId, replyOf(line)]))) : null;
   const usage = lines.filter((line) => line.promptTokens !== undefined || line.completionTokens !== undefined);
   return {
     configuration: config.key,
@@ -306,7 +326,17 @@ export function summarize(
   nameIndex: NameIndex,
   lookups: LoadedLookups,
 ): E1Summary {
-  return { cases: cases.length, configurations: configurations.map((config) => summarizeConfiguration(lines, config, cases, set, nameIndex, lookups)) };
+  const score: Scorer<E1Totals, CaseScore> = (replies) => scoreRun(cases, replies, set, nameIndex, lookups);
+  return { cases: cases.length, configurations: configurations.map((config) => summarizeConfiguration(lines, config, cases, score)) };
+}
+
+export type E5Summary = { cases: number; configurations: ConfigurationSummary<E5Totals, E5CaseScore>[] };
+
+// Score each configuration of an E5 run with the E5 scorer, on the fixture context. The same format as E1Summary.
+export function summarizeE5(lines: readonly E1Line[], configurations: readonly Configuration[], cases: readonly E5Case[], context: E5Context): E5Summary {
+  const checkContext = viewRequestContext(context);
+  const score: Scorer<E5Totals, E5CaseScore> = (replies) => scoreE5Run(cases, replies, checkContext);
+  return { cases: cases.length, configurations: configurations.map((config) => summarizeConfiguration(lines, config, cases, score)) };
 }
 
 export type E1Input = { cases: E1Case[]; set: QuestionSet; nameIndex: NameIndex; lookups: DataLookup[]; lookupIds: ReadonlySet<string> };
@@ -319,7 +349,15 @@ export function loadE1(): E1Input {
   return { cases: casesJson as E1Case[], set: parsed.set, nameIndex: buildNameIndex(parsed.set), lookups, lookupIds: lookupIds(lookups) };
 }
 
+export type E5Input = { cases: E5Case[]; context: E5Context };
+
+// The bundled E5 cases and the fixture context, for run-e1.mjs.
+export function loadE5(): E5Input {
+  return { cases: e5CasesJson as E5Case[], context: e5ContextJson as E5Context };
+}
+
 export type RunArgs = {
+  set: EvalSet;
   baseUrl: string;
   configurations: readonly Configuration[];
   intervalMs: number;
@@ -352,9 +390,11 @@ function readConfigurations(value: string): Configuration[] {
   return [...new Set(all)];
 }
 
-// Read the command line: --base <url>, --methods <names>, --interval-ms <ms>, --max-setup-errors <n>, --out <folder>.
+// Read the command line: --set <e1 or e5>, --base <url>, --methods <names>, --interval-ms <ms>,
+// --max-setup-errors <n>, --out <folder>.
 export function parseRunArgs(argv: readonly string[]): RunArgs {
   const args: RunArgs = {
+    set: "e1",
     baseUrl: DEFAULT_BASE_URL,
     configurations: DEFAULT_CONFIGURATIONS,
     intervalMs: MIN_INTERVAL_MS,
@@ -366,6 +406,12 @@ export function parseRunArgs(argv: readonly string[]): RunArgs {
     const value = argv[index + 1];
     if (value === undefined) throw new Error(`${flag ?? "An option"} needs a value.`);
     switch (flag) {
+      case "--set": {
+        const evalSet = EVAL_SETS.find((item) => item === value);
+        if (evalSet === undefined) throw new Error(`--set takes ${EVAL_SETS.join(" or ")}.`);
+        args.set = evalSet;
+        break;
+      }
       case "--base":
         args.baseUrl = readBase(value);
         break;
@@ -388,8 +434,60 @@ export function parseRunArgs(argv: readonly string[]): RunArgs {
         args.outDir = value;
         break;
       default:
-        throw new Error("Use --base, --methods, --interval-ms, --max-setup-errors, or --out.");
+        throw new Error("Use --set, --base, --methods, --interval-ms, --max-setup-errors, or --out.");
     }
   }
   return args;
+}
+
+// What the command needs from outside: the real fetch, clock, sleep, console, and files in run-e1.mjs, doubles in a test.
+// read gives the text of a file, or undefined when the file does not exist.
+export type CommandIo = Pick<RunOptions, "fetch" | "now" | "sleep" | "progress"> & {
+  read: (path: string) => string | undefined;
+  append: (path: string, text: string) => void;
+  write: (path: string, text: string) => void;
+};
+
+// The files of one set in the output folder. E1 keeps the names of its first runs.
+function filesOf(evalSet: EvalSet, outDir: string): { resultsFile: string; summaryFile: string } {
+  const dir = outDir.replace(/\/+$/, "");
+  return { resultsFile: `${dir}/${evalSet}.jsonl`, summaryFile: `${dir}/${evalSet === "e1" ? "summary.json" : `${evalSet}-summary.json`}` };
+}
+
+// The command of pnpm eval:e1 and pnpm eval:e5. It runs the set of args against the eval Worker, appends each
+// line to the results file, and writes the summary. A second run with the same folder resumes.
+export async function runCommand(args: RunArgs, outDir: string, io: CommandIo): Promise<{ resultsFile: string; summaryFile: string }> {
+  const files = filesOf(args.set, outDir);
+  const existing = readLines(io.read(files.resultsFile) ?? "");
+  const run = (cases: readonly { id: string }[], promptHash: string) => {
+    io.progress(`${args.set}: ${args.configurations.length} configurations, ${cases.length} cases, results in ${outDir}`);
+    const options: RunOptions = {
+      baseUrl: args.baseUrl,
+      configurations: args.configurations,
+      cases,
+      existing,
+      fetch: io.fetch,
+      now: io.now,
+      sleep: io.sleep,
+      append: (text) => io.append(files.resultsFile, text),
+      progress: io.progress,
+      promptHash,
+      intervalMs: args.intervalMs,
+      maxSetupErrors: args.maxSetupErrors,
+    };
+    return args.set === "e1" ? runE1(options) : runE5(options);
+  };
+  let summary: E1Summary | E5Summary;
+  if (args.set === "e1") {
+    const { cases, set, nameIndex, lookups, lookupIds: ids } = loadE1();
+    const lines = await run(cases, await e1PromptHash(set, lookups));
+    summary = summarize(lines, args.configurations, cases, set, nameIndex, ids);
+  } else {
+    const { cases, context } = loadE5();
+    const lines = await run(cases, await e5PromptHash(context.worker as RulesRequestContext));
+    summary = summarizeE5(lines, args.configurations, cases, context);
+  }
+  io.write(files.summaryFile, `${JSON.stringify(summary, null, 2)}\n`);
+  io.progress(`${args.set}: wrote ${files.summaryFile}`);
+  return files;
 }

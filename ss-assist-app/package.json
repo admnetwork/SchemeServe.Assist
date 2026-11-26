@@ -11,7 +11,8 @@
     "deploy:dev": "wrangler deploy --env dev",
     "copy:workers": "bash scripts/copy-to-workers.sh",
     "eval:worker": "wrangler dev --config eval/wrangler.toml --remote --port 8790",
-    "eval:e1": "node eval/run-e1.mjs"
+    "eval:e1": "node eval/run-e1.mjs",
+    "eval:e5": "node eval/run-e1.mjs --set e5"
   },
   "dependencies": {
     "react": "18.3.1",
