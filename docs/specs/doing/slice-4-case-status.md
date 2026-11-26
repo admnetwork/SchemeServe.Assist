@@ -143,7 +143,9 @@ The model turns one typed request into one `CaseRequest`. Code checks it against
 | `propose-status` | `caseId?`, `status` | Opens the case if needed, then builds the status proposal. It never confirms. |
 | `none` | `reason` | Shows the reason. For example, a request for a quote says that quotes come in slice 5. |
 
-The curated context: the request text, the open scheme id, the open case id, the 10 target status labels, the 3 type labels, the date types, and today's date.
+The curated context: the request text, the open scheme id, the open case id, the status labels, the 3 type labels, the date types, and today's date.
+The `statuses` filter of `list-scheme-cases` takes all 12 statuses: the 10 target statuses, then `Error` and `Imminent`. A list is a read.
+The `status` of `propose-status` takes only the 10 target statuses. Nic decided this on 2026-11-26.
 The context holds no answer, no client name from a search result, no record list, and no figure.
 The typed text can hold a client name. The Worker receives it for one request, stores nothing, and logs no field of the body.
 
