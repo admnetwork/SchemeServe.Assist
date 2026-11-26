@@ -20,8 +20,9 @@ const OTHER_ACCOUNT = 99;
 const SCHEME_ID = 55;
 const SCHEME_NAME = "Synthetic cargo";
 const COUNTS = "3 pages, 5 questions, 2 columns, 1 question trigger, 1 page trigger, 1 validator, 2 risk groups";
-// The counts in the head of the source row. The calculation and underwriting pages count.
-const SHOWN_COUNTS = "3 pages, 5 questions";
+// The counts in the head of the source row. With Debug off, the calculation and underwriting pages do not count.
+const SHOWN_COUNTS = "1 page, 4 questions";
+const DEBUG_COUNTS = "3 pages, 5 questions";
 const RISK_GROUPS_NOT_READ = "Risk groups: Core returns them only to a user of the owning account";
 // Form names and texts from the synthetic fixture. None of them may reach storage or the Worker.
 const SET_VALUES = ["ShopName", "StockItems", "BasicPremiumTotal", "Shop name", "Stock items"];
@@ -185,6 +186,8 @@ describe("open a scheme", () => {
     expect(context.queryByText("Question set, saved")).toBeNull();
     expect(context.queryByRole("button", { name: "Field names" })).toBeNull();
     expect(context.queryByText(COUNTS)).toBeNull();
+    expect(context.getByText(SHOWN_COUNTS)).toBeTruthy();
+    expect(context.queryByText("PageCalculation")).toBeNull();
   });
 
   it("shows each read with its API path, read time, counts, and field names when Debug is on", async () => {
@@ -201,8 +204,9 @@ describe("open a scheme", () => {
     expect(reads.getByText(COUNTS)).toBeTruthy();
     expect(reads.getByText("6 fields")).toBeTruthy();
     expect(reads.getAllByRole("button", { name: "Field names" })).toHaveLength(2);
-    // The head counts stay the same.
-    expect(contextPanel().getByText(SHOWN_COUNTS)).toBeTruthy();
+    // With Debug on, the head counts the calculation and underwriting pages, as the tree shows them.
+    expect(contextPanel().getByText(DEBUG_COUNTS)).toBeTruthy();
+    expect(within(contextPanel().getByRole("group", { name: "Question-set pages" })).getAllByRole("button")).toHaveLength(3);
   });
 
   it("shows the question set as a tree of pages in part 1", async () => {
@@ -211,7 +215,7 @@ describe("open a scheme", () => {
     await proposalPanel().findByRole("heading", { name: `Proposal 1: Open ${SCHEME_NAME}` });
     const tree = within(contextPanel().getByRole("group", { name: "Question-set pages" }));
     const pages = tree.getAllByRole("button");
-    expect(pages.map((page) => page.getAttribute("aria-expanded"))).toEqual(["false", "false", "false"]);
+    expect(pages.map((page) => page.getAttribute("aria-expanded"))).toEqual(["false"]);
     expect(tree.queryByText("ShopName")).toBeNull();
     fireEvent.click(pages[0]);
     expect(tree.getByText("ShopName")).toBeTruthy();

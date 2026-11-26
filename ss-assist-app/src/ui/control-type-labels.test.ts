@@ -25,6 +25,8 @@ describe("controlTypeLabel", () => {
     ["FileUpload", "File upload"],
     ["FileLookup", "Lookup"],
     ["Total", "Total"],
+    ["YesNo", "Yes/No"],
+    ["YesNoDropDown", "Yes/No"],
   ])("shows %s as %s", (type, label) => {
     expect(controlTypeLabel(type, [])).toBe(label);
   });
@@ -49,6 +51,8 @@ describe("controlTypeLabel", () => {
         "textarea",
         "title",
         "total",
+        "yesno",
+        "yesnodropdown",
       ].sort(),
     );
   });

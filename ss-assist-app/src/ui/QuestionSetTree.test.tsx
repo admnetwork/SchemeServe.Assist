@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import validRaw from "../../test/fixtures/question-sets/valid.json?raw";
 import { parseQuestionSet } from "../domain/question-set/parse";
 import type { QuestionPage, QuestionSet } from "../domain/question-set/types";
+import { DebugProvider } from "./debug";
 import { QuestionSetTree } from "./QuestionSetTree";
 
 afterEach(cleanup);
@@ -14,6 +15,16 @@ function validSet(): QuestionSet {
   const parsed = parseQuestionSet(JSON.parse(validRaw));
   if (!parsed.ok) throw new Error("The valid fixture does not parse.");
   return parsed.set;
+}
+
+// Render the tree with the Debug switch available and set as given. The default is off.
+function renderTree(set: QuestionSet, debug = false) {
+  const storage = { getItem: () => String(debug), setItem: () => {} };
+  return render(
+    <DebugProvider available storage={storage}>
+      <QuestionSetTree set={set} />
+    </DebugProvider>,
+  );
 }
 
 function tree() {
@@ -43,7 +54,7 @@ function plainPage(set: QuestionSet, overrides: Partial<QuestionPage>): Question
 
 describe("QuestionSetTree", () => {
   it("shows each page closed, with its title, page id in mono, and question count", () => {
-    render(<QuestionSetTree set={validSet()} />);
+    renderTree(validSet(), true);
     const toggles = pageToggles();
     expect(toggles).toHaveLength(3);
     for (const toggle of toggles) expect(toggle.getAttribute("aria-expanded")).toBe("false");
@@ -58,23 +69,38 @@ describe("QuestionSetTree", () => {
     const set = validSet();
     const long = "Documents Only ** Do not change or delete any details on this page unless instructed to do so **";
     set.questionPages[0] = { ...set.questionPages[0], pageTitle: long };
-    render(<QuestionSetTree set={set} />);
+    renderTree(set);
     const title = within(pageToggles()[0]).getByText(long);
     expect(title.classList.contains("qs-tree__title")).toBe(true);
     expect(title.classList.contains("ellipsis")).toBe(true);
     expect(title.getAttribute("title")).toBe(long);
   });
 
-  it("shows the calculation and underwriting pages with a tag", () => {
-    render(<QuestionSetTree set={validSet()} />);
+  it("leaves out the calculation and underwriting pages when Debug is off", () => {
+    renderTree(validSet());
     const toggles = pageToggles();
-    expect(within(toggles[0]).queryByText("Calculation")).toBeNull();
-    expect(within(toggles[0]).queryByText("Underwriting")).toBeNull();
-    expect(within(toggles[1]).getByText("PageCalculation")).toBeTruthy();
-    expect(within(toggles[1]).getByText("Calculation")).toBeTruthy();
-    expect(within(toggles[2]).getByText("PageUnderwriting")).toBeTruthy();
-    expect(within(toggles[2]).getByText("Underwriting")).toBeTruthy();
-    expect(screen.queryByText("System page")).toBeNull();
+    expect(toggles).toHaveLength(1);
+    expect(within(toggles[0]).getByText("Page1")).toBeTruthy();
+    expect(screen.queryByText("PageCalculation")).toBeNull();
+    expect(screen.queryByText("PageUnderwriting")).toBeNull();
+    // The underwriting page is the only post-quote page, so no heading shows.
+    expect(tree().queryByRole("heading", { name: "Post quotation" })).toBeNull();
+  });
+
+  it("shows the calculation and underwriting pages at the end with a tag and a note when Debug is on", () => {
+    const set = validSet();
+    // Put the core pages first and add a post-quote page, to prove that they move to the end.
+    const [page1, calculation, underwriting] = set.questionPages;
+    set.questionPages = [calculation, underwriting, page1, plainPage(set, { questionPageId: "PageAfter", pageTitle: "After", isPostQuote: true })];
+    renderTree(set, true);
+    const ids = pageToggles().map((toggle) => toggle.querySelector("code")?.textContent);
+    expect(ids).toEqual(["Page1", "PageAfter", "PageCalculation", "PageUnderwriting"]);
+    const core = within(tree().getByRole("list", { name: "Pages that SchemeServe generates" }));
+    const [calculationToggle, underwritingToggle] = core.getAllByRole("button");
+    const note = "SchemeServe generates this page. The admin screen does not show it.";
+    expect(within(calculationToggle).getByText("Calculation").getAttribute("title")).toBe(note);
+    expect(within(underwritingToggle).getByText("Underwriting").getAttribute("title")).toBe(note);
+    expect(within(pageToggles()[0]).queryByText("Calculation")).toBeNull();
   });
 
   it("lists the post-quote pages under a Post quotation heading, each group in Core's order", () => {
@@ -85,7 +111,7 @@ describe("QuestionSetTree", () => {
       plainPage(set, { questionPageId: "PageC", pageTitle: "Page C" }),
       plainPage(set, { questionPageId: "PageD", pageTitle: "Page D", isPostQuote: true }),
     ];
-    render(<QuestionSetTree set={set} />);
+    renderTree(set);
     const heading = tree().getByRole("heading", { name: "Post quotation" });
     const before = within(tree().getByRole("list", { name: "Pages before the quotation" }));
     const after = within(tree().getByRole("list", { name: "Post quotation pages" }));
@@ -97,12 +123,12 @@ describe("QuestionSetTree", () => {
   it("shows no Post quotation heading when no page is post quote", () => {
     const set = validSet();
     set.questionPages = [plainPage(set, {})];
-    render(<QuestionSetTree set={set} />);
+    renderTree(set);
     expect(tree().queryByRole("heading", { name: "Post quotation" })).toBeNull();
   });
 
   it("keeps the questions of a closed page out of the DOM", () => {
-    render(<QuestionSetTree set={validSet()} />);
+    renderTree(validSet());
     expect(screen.queryByText("ShopName")).toBeNull();
     openPage(0);
     expect(screen.getByText("ShopName")).toBeTruthy();
@@ -111,7 +137,7 @@ describe("QuestionSetTree", () => {
   });
 
   it("makes each page toggle a button with aria-expanded and aria-controls", () => {
-    render(<QuestionSetTree set={validSet()} />);
+    renderTree(validSet());
     const toggle = pageToggles()[0];
     expect(toggle.tagName).toBe("BUTTON");
     const body = document.getElementById(toggle.getAttribute("aria-controls") ?? "");
@@ -123,7 +149,7 @@ describe("QuestionSetTree", () => {
   });
 
   it("lists each question as text, then form name in mono, then the type label", () => {
-    render(<QuestionSetTree set={validSet()} />);
+    renderTree(validSet());
     openPage(0);
     const rows = rowsOf(pageToggles()[0]);
     const first = rows[0];
@@ -138,7 +164,7 @@ describe("QuestionSetTree", () => {
 
   it("lists the columns of a table one level deeper, in the same form", () => {
     const set = validSet();
-    render(<QuestionSetTree set={set} />);
+    renderTree(set);
     openPage(0);
     const table = rowsOf(pageToggles()[0])[2];
     const columns = within(within(table).getByRole("list", { name: "Columns of StockItems" })).getAllByRole("listitem");
@@ -156,7 +182,7 @@ describe("QuestionSetTree", () => {
       formName: "Drivers",
       columns: [{ ...set.questionPages[0].questions[2].columns[0], formName: "DriverName", controlType: null, text: "Driver name" }],
     };
-    render(<QuestionSetTree set={set} />);
+    renderTree(set);
     openPage(0);
     const row = rowsOf(pageToggles()[0])[0];
     expect(within(row).getByText("Repeating section")).toBeTruthy();
@@ -171,7 +197,7 @@ describe("QuestionSetTree", () => {
       ...set.questionPages[0].questions[0],
       text: '<b id="planted">Can you confirm</b> &amp; <img src="x"> agree?',
     };
-    const { container } = render(<QuestionSetTree set={set} />);
+    const { container } = renderTree(set);
     openPage(0);
     const label = rowsOf(pageToggles()[0])[0].querySelector(".qs-tree__label");
     expect(label?.textContent).toBe("Can you confirm & agree?");
@@ -185,7 +211,7 @@ describe("QuestionSetTree", () => {
     const set = validSet();
     const long = `Please ${"confirm the details ".repeat(20)}now`;
     set.questionPages[0].questions[0] = { ...set.questionPages[0].questions[0], text: `<p>${long}</p>` };
-    render(<QuestionSetTree set={set} />);
+    renderTree(set);
     openPage(0);
     const label = rowsOf(pageToggles()[0])[0].querySelector(".qs-tree__label");
     expect(label?.getAttribute("title")).toBe(long.replace(/\s+/g, " ").trim());
@@ -194,7 +220,7 @@ describe("QuestionSetTree", () => {
   it("shows the form name as the label when the text is empty", () => {
     const set = validSet();
     set.questionPages[0].questions[0] = { ...set.questionPages[0].questions[0], text: "<br> " };
-    render(<QuestionSetTree set={set} />);
+    renderTree(set);
     openPage(0);
     const row = rowsOf(pageToggles()[0])[0];
     expect(row.querySelector(".qs-tree__label")?.textContent).toBe("ShopName");
@@ -204,7 +230,7 @@ describe("QuestionSetTree", () => {
     const set = validSet();
     set.questionPages[0] = { ...set.questionPages[0], pageTitle: null, questionPageId: null };
     set.questionPages[0].questions[0] = { ...set.questionPages[0].questions[0], formName: null, text: null };
-    render(<QuestionSetTree set={set} />);
+    renderTree(set);
     expect(within(pageToggles()[0]).getByText("No title")).toBeTruthy();
     expect(within(pageToggles()[0]).getByText("No page id")).toBeTruthy();
     openPage(0);
