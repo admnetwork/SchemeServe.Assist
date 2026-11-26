@@ -15,6 +15,8 @@ const TAKE_URL = `${DEV}/interfaceaccess/access`;
 const ACCESS_ID = "cXVlc3Rpb24tc2V0LWVkaXRvcl81NV80Mg==";
 const RELEASE_URL = `${DEV}/interfaceaccess/access/${ACCESS_ID}:release`;
 const EXPIRY = "2026-11-26T10:05:00+00:00";
+// The scheme and the user of the run. A release goes out only for the id that Core makes from them.
+const RUN = { schemeId: 55, userId: 42 };
 
 function lockBody() {
   return { accessId: ACCESS_ID, interfaceName: EDIT_LOCK_INTERFACE, objectId: 55, ownerId: 42, interfaceAccessExpiry: EXPIRY };
@@ -125,7 +127,7 @@ describe("takeEditLock", () => {
 describe("releaseEditLock", () => {
   it("sends POST /interfaceaccess/access/{accessId}:release with no body, and gives ok for 202", async () => {
     const { api, fake } = client(() => new Response(null, { status: 202 }));
-    expect(await releaseEditLock(api, ACCESS_ID)).toEqual({ ok: true });
+    expect(await releaseEditLock(api, ACCESS_ID, RUN)).toEqual({ ok: true });
     expect(fake.calls).toHaveLength(1);
     const [call] = fake.calls;
     expect(call.url).toBe(RELEASE_URL);
@@ -133,26 +135,32 @@ describe("releaseEditLock", () => {
     expect(call.init.body).toBeUndefined();
   });
 
-  it("keeps a plus sign in the access id", async () => {
+  it.each<[string, string]>([
+    ["another scheme", "question-set-editor_56_42"],
+    ["another user", "question-set-editor_55_43"],
+    ["another interface", "case-editor_55_42"],
+    ["a longer id", "question-set-editor_55_42_1"],
+    ["a leading zero", "question-set-editor_055_42"],
+  ])("sends no call for the id of %s", async (_name, decoded) => {
     const { api, fake } = client(() => new Response(null, { status: 202 }));
-    expect(await releaseEditLock(api, "ab+c")).toEqual({ ok: true });
-    expect(fake.calls[0].url).toBe(`${DEV}/interfaceaccess/access/ab+c:release`);
+    expect(await releaseEditLock(api, btoa(decoded), RUN)).toEqual({ ok: false, kind: "bad-id" });
+    expect(fake.calls).toEqual([]);
   });
 
   it("gives the failure for a 404, when the id is bad or another user holds the lock", async () => {
     const { api } = client(() => json(404, {}));
-    expect(await releaseEditLock(api, ACCESS_ID)).toEqual({ ok: false, kind: "http", status: 404 });
+    expect(await releaseEditLock(api, ACCESS_ID, RUN)).toEqual({ ok: false, kind: "http", status: 404 });
   });
 
   it("sends the release once after a 401 and a refresh", async () => {
     const { api, fake } = await ownApi(() => json(401, {}));
-    expect(await releaseEditLock(api, ACCESS_ID)).toEqual({ ok: false, kind: "unauthorized-after-send", status: 401 });
+    expect(await releaseEditLock(api, ACCESS_ID, RUN)).toEqual({ ok: false, kind: "unauthorized-after-send", status: 401 });
     expect(fake.calls.filter((call) => call.url === RELEASE_URL)).toHaveLength(1);
   });
 
   it.each(["", "a/b", "a b", "a?b", "a#b", "a%2Fb", "a=b", "=", "abc==="])("sends no call for the access id %j", async (accessId) => {
     const { api, fake } = client(() => new Response(null, { status: 202 }));
-    expect(await releaseEditLock(api, accessId)).toEqual({ ok: false, kind: "bad-id" });
+    expect(await releaseEditLock(api, accessId, RUN)).toEqual({ ok: false, kind: "bad-id" });
     expect(fake.calls).toEqual([]);
   });
 });

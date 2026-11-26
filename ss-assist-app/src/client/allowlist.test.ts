@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { canSend, canWrite } from "./allowlist";
+import { canSend, canWrite, WRITE_ROUTES } from "./allowlist";
 
 const dev = { environment: "dev", base: "https://api.dev.schemeserve.com", readOnly: false } as const;
 const live = { environment: "live", base: "https://api.schemeserve.com", readOnly: false } as const;
@@ -174,6 +174,16 @@ describe("canSend with the question set file route", () => {
 // (InterfaceAccessApi/Controllers/InterfaceAccessController.cs:12, :23-41). Release: POST
 // /interfaceaccess/access/{accessId}:release (:63-76). The access id is Base64 (InterfaceAccessService.cs:157-158).
 // The lock configuration is under /interfaceaccess/config (InterfaceAccessConfigurationController.cs:20).
+describe("WRITE_ROUTES", () => {
+  // A route with a capture group must check that capture as an id, so a new capture cannot skip the MAX_ID check.
+  it("marks each route with a capture group as a route with an id, and no other route", () => {
+    for (const route of WRITE_ROUTES) {
+      const groups = (new RegExp(`${route.pattern.source}|`).exec("") ?? []).length - 1;
+      expect(route.id).toBe(groups > 0);
+    }
+  });
+});
+
 describe("canSend with the edit lock routes", () => {
   const ACCESS_ID = "cXVlc3Rpb24tc2V0LWVkaXRvcl81NV80Mg==";
 
@@ -196,7 +206,7 @@ describe("canSend with the edit lock routes", () => {
   });
 
   it.each([
-    // Assist does not use refresh. See editLock in src/ui/save-step.ts.
+    // Assist does not use refresh. See createEditLock in src/ui/save-step.ts.
     `/interfaceaccess/access/${ACCESS_ID}:refresh`,
     "/interfaceaccess/access/",
     "/interfaceaccess/access?x=1",

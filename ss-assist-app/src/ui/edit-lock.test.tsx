@@ -31,9 +31,12 @@ const RELEASE_URL = `${DEV}/interfaceaccess/access/${ACCESS_ID}:release`;
 const FULL_RUN = [`POST ${TAKE_URL}`, `GET ${SAVED_URL}`, `POST ${SAVE_URL}`, `POST ${PUBLISH_URL}`, `GET ${PUBLISHED_URL}`, `POST ${RELEASE_URL}`];
 
 const TEXT = {
-  held: "Another user is editing this scheme in SchemeServe. Try again when they finish.",
-  failed: "Assist could not take the edit lock of the scheme in SchemeServe. Assist did not save. Nothing was saved.",
-  timeout: "SchemeServe did not answer the request for the edit lock within 2 minutes. Assist did not save. Nothing was saved.",
+  held: "Another user has this scheme open in the SchemeServe question set editor, or had it open recently. Try again later.",
+  failed: "Assist could not take the edit lock of the scheme in SchemeServe. Nothing was saved.",
+  mayStay: "SchemeServe may have given you the edit lock. If so, the lock stays until it ends by itself.",
+  forbidden:
+    "You do not have permission to use the edit lock of the question set editor in SchemeServe. Nothing was saved. An administrator can give you this permission.",
+  timeout: "SchemeServe did not answer the request for the edit lock within 2 minutes. Nothing was saved.",
   notReleased: "Assist could not release the edit lock. It ends by itself after the time that SchemeServe sets.",
   dependsOn: "Step 1 did not finish, so this step did not run.",
 } as const;
@@ -220,14 +223,14 @@ describe("the edit lock in the Confirm run", () => {
   });
 
   it.each<[string, FetchHandler, string]>([
-    ["a 500", () => json(500, {}), TEXT.failed],
-    ["a 403", () => json(403, {}), TEXT.failed],
+    ["a 500", () => json(500, {}), `${TEXT.failed} ${TEXT.mayStay}`],
+    ["a 403", () => json(403, {}), TEXT.forbidden],
     [
       "a timeout",
       () => {
         throw new DOMException("The operation timed out.", "TimeoutError");
       },
-      TEXT.timeout,
+      `${TEXT.timeout} ${TEXT.mayStay}`,
     ],
   ])("sends no save after %s of the take", async (_name, take, message) => {
     const api = await start(server({ [TAKE_URL]: take }));

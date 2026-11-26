@@ -185,7 +185,7 @@ describe("saveStep with the edit lock", () => {
   it("takes the lock first, then reads the saved set, then saves, and the release lets the lock go", async () => {
     const pending = pendingSave();
     const { fake, api } = await lockServer(pending, () => json(200, lockBody()));
-    const lock = createEditLock(api, SCHEME_ID, () => NOW);
+    const lock = createEditLock(api, { schemeId: SCHEME_ID, userId: 42 }, () => NOW);
     const outcome = await saveStep({ api, pending, isCurrentBase: () => true, onSaved: vi.fn(), lock });
     expect(outcome.state).toBe("done");
     expect(calls(fake)).toEqual([`POST ${TAKE_URL}`, `GET ${SAVED_URL}`, `POST ${SAVE_URL}`]);
@@ -201,7 +201,7 @@ describe("saveStep with the edit lock", () => {
   it("sends the release once when the runner calls it twice", async () => {
     const pending = pendingSave();
     const { fake, api } = await lockServer(pending, () => json(200, lockBody()));
-    const lock = createEditLock(api, SCHEME_ID, () => NOW);
+    const lock = createEditLock(api, { schemeId: SCHEME_ID, userId: 42 }, () => NOW);
     await saveStep({ api, pending, isCurrentBase: () => true, onSaved: vi.fn(), lock });
     await lock.release();
     await lock.release();
@@ -211,10 +211,12 @@ describe("saveStep with the edit lock", () => {
   it("stops before any other call on 423, and says that another user is editing the scheme", async () => {
     const pending = pendingSave();
     const { fake, api } = await lockServer(pending, () => json(423, { ...lockBody(), ownerId: 77 }));
-    const lock = createEditLock(api, SCHEME_ID, () => NOW);
+    const lock = createEditLock(api, { schemeId: SCHEME_ID, userId: 42 }, () => NOW);
     const outcome = await saveStep({ api, pending, isCurrentBase: () => true, onSaved: vi.fn(), lock });
     expect(outcome).toEqual({ state: "not run", message: LOCK_TEXT.held });
-    expect(LOCK_TEXT.held).toBe("Another user is editing this scheme in SchemeServe. Try again when they finish.");
+    expect(LOCK_TEXT.held).toBe(
+      "Another user has this scheme open in the SchemeServe question set editor, or had it open recently. Try again later.",
+    );
     expect(LOCK_TEXT.held).not.toContain("77");
     expect(calls(fake)).toEqual([`POST ${TAKE_URL}`]);
 
@@ -224,15 +226,16 @@ describe("saveStep with the edit lock", () => {
   });
 
   it.each<[string, FetchHandler, string, string[]]>([
-    ["a 500", () => json(500, {}), LOCK_TEXT.failed, ["http", "500"]],
-    ["a 403", () => json(403, {}), LOCK_TEXT.failed, ["http", "403"]],
-    ["a body with no lock id", () => json(200, { ...lockBody(), accessId: undefined }), LOCK_TEXT.failed, ["bad-reply"]],
+    ["a 500", () => json(500, {}), `${LOCK_TEXT.failed} ${LOCK_TEXT.mayStay}`, ["http", "500"]],
+    ["a 403", () => json(403, {}), LOCK_TEXT.forbidden, ["http", "403"]],
+    ["a 404", () => json(404, {}), LOCK_TEXT.failed, ["http", "404"]],
+    ["a body with no lock id", () => json(200, { ...lockBody(), accessId: undefined }), `${LOCK_TEXT.failed} ${LOCK_TEXT.mayStay}`, ["bad-reply"]],
     [
       "a timeout",
       () => {
         throw new DOMException("The operation timed out.", "TimeoutError");
       },
-      LOCK_TEXT.timeout,
+      `${LOCK_TEXT.timeout} ${LOCK_TEXT.mayStay}`,
       ["timeout"],
     ],
     [
@@ -240,13 +243,13 @@ describe("saveStep with the edit lock", () => {
       () => {
         throw new TypeError("Failed to fetch");
       },
-      LOCK_TEXT.failed,
+      `${LOCK_TEXT.failed} ${LOCK_TEXT.mayStay}`,
       ["network"],
     ],
   ])("stops before any write after %s of the take", async (_name, take, message, detail) => {
     const pending = pendingSave();
     const { fake, api } = await lockServer(pending, take);
-    const lock = createEditLock(api, SCHEME_ID, () => NOW);
+    const lock = createEditLock(api, { schemeId: SCHEME_ID, userId: 42 }, () => NOW);
     const outcome = await saveStep({ api, pending, isCurrentBase: () => true, onSaved: vi.fn(), lock });
     expect(outcome).toEqual({ state: "not run", message });
     expect(calls(fake)).toEqual([`POST ${TAKE_URL}`]);
@@ -265,16 +268,39 @@ describe("saveStep with the edit lock", () => {
   ])("says in Debug whether a lock may exist with no id after %s", async (_name, take, mayExist) => {
     const pending = pendingSave();
     const { api } = await lockServer(pending, take);
-    const lock = createEditLock(api, SCHEME_ID, () => NOW);
+    const lock = createEditLock(api, { schemeId: SCHEME_ID, userId: 42 }, () => NOW);
     await saveStep({ api, pending, isCurrentBase: () => true, onSaved: vi.fn(), lock });
     const notes = await lock.release();
     expect(notes.debugNotes.includes(LOCK_TEXT.debugNoId)).toBe(mayExist);
   });
 
+  it("gives the plain texts with no repeated sentence, and a text for a missing permission", () => {
+    expect(LOCK_TEXT.failed).toBe("Assist could not take the edit lock of the scheme in SchemeServe. Nothing was saved.");
+    expect(LOCK_TEXT.timeout).toBe("SchemeServe did not answer the request for the edit lock within 2 minutes. Nothing was saved.");
+    expect(LOCK_TEXT.mayStay).toBe("SchemeServe may have given you the edit lock. If so, the lock stays until it ends by itself.");
+    expect(LOCK_TEXT.forbidden).toBe(
+      "You do not have permission to use the edit lock of the question set editor in SchemeServe. Nothing was saved. An administrator can give you this permission.",
+    );
+    expect(LOCK_TEXT.debugNone).toContain("no lock is set up");
+    expect(LOCK_TEXT.debugNone).toContain("could not delete an expired lock");
+    expect(LOCK_TEXT.debugTaken()).toContain("another user can open the scheme");
+  });
+
+  it("sends no release for a lock id of another scheme or user, and gives the plain note", async () => {
+    const pending = pendingSave();
+    const { fake, api } = await lockServer(pending, () => json(200, { ...lockBody(), accessId: btoa("question-set-editor_55_43") }));
+    const lock = createEditLock(api, { schemeId: SCHEME_ID, userId: 42 }, () => NOW);
+    const outcome = await saveStep({ api, pending, isCurrentBase: () => true, onSaved: vi.fn(), lock });
+    expect(outcome.state).toBe("done");
+    const notes = await lock.release();
+    expect(notes.notes).toEqual([LOCK_TEXT.notReleased(5)]);
+    expect(fake.calls.filter((call) => call.url.includes(":release"))).toEqual([]);
+  });
+
   it("sends the take once after a 401 and a refresh, and saves nothing", async () => {
     const pending = pendingSave();
     const { fake, api } = await lockServer(pending, () => json(401, {}));
-    const lock = createEditLock(api, SCHEME_ID, () => NOW);
+    const lock = createEditLock(api, { schemeId: SCHEME_ID, userId: 42 }, () => NOW);
     const outcome = await saveStep({ api, pending, isCurrentBase: () => true, onSaved: vi.fn(), lock });
     expect(outcome).toEqual({ state: "not run", message: LOCK_TEXT.failed });
     expect(calls(fake)).toEqual([`POST ${TAKE_URL}`]);
@@ -283,7 +309,7 @@ describe("saveStep with the edit lock", () => {
   it("goes on when no lock is set up, records that no lock applied, and sends no release", async () => {
     const pending = pendingSave();
     const { fake, api } = await lockServer(pending, () => new Response(null, { status: 200 }));
-    const lock = createEditLock(api, SCHEME_ID, () => NOW);
+    const lock = createEditLock(api, { schemeId: SCHEME_ID, userId: 42 }, () => NOW);
     const outcome = await saveStep({ api, pending, isCurrentBase: () => true, onSaved: vi.fn(), lock });
     expect(outcome.state).toBe("done");
     const notes = await lock.release();
@@ -294,7 +320,7 @@ describe("saveStep with the edit lock", () => {
   it("takes no lock for a proposal from an older base, or for a base with an unknown field", async () => {
     const pending = pendingSave();
     const { fake, api } = await lockServer(pending, () => json(200, lockBody()));
-    const lock = createEditLock(api, SCHEME_ID, () => NOW);
+    const lock = createEditLock(api, { schemeId: SCHEME_ID, userId: 42 }, () => NOW);
     await saveStep({ api, pending, isCurrentBase: () => false, onSaved: vi.fn(), lock });
     pending.base = { ...pending.base, unknownFields: ["$.futureField"] };
     await saveStep({ api, pending, isCurrentBase: () => true, onSaved: vi.fn(), lock });
@@ -314,7 +340,7 @@ describe("saveStep with the edit lock", () => {
   ])("gives a plain note with the minutes left after %s of the release", async (_name, release) => {
     const pending = pendingSave();
     const { api } = await lockServer(pending, () => json(200, lockBody()), release);
-    const lock = createEditLock(api, SCHEME_ID, () => NOW);
+    const lock = createEditLock(api, { schemeId: SCHEME_ID, userId: 42 }, () => NOW);
     await saveStep({ api, pending, isCurrentBase: () => true, onSaved: vi.fn(), lock });
     const notes = await lock.release();
     // 4 minutes and 30 seconds are left, so the note says 5 minutes.
@@ -330,7 +356,7 @@ describe("saveStep with the edit lock", () => {
   ])("gives the plain note with no minutes for a lock with %s", async (_name, body) => {
     const pending = pendingSave();
     const { api } = await lockServer(pending, () => json(200, body), () => json(404, {}));
-    const lock = createEditLock(api, SCHEME_ID, () => NOW);
+    const lock = createEditLock(api, { schemeId: SCHEME_ID, userId: 42 }, () => NOW);
     await saveStep({ api, pending, isCurrentBase: () => true, onSaved: vi.fn(), lock });
     const notes = await lock.release();
     expect(notes.notes).toEqual([LOCK_TEXT.notReleased()]);
@@ -340,7 +366,7 @@ describe("saveStep with the edit lock", () => {
   it("gives the plain note and sends no release for a lock id that the route cannot hold", async () => {
     const pending = pendingSave();
     const { fake, api } = await lockServer(pending, () => json(200, { ...lockBody(), accessId: "ab/c" }));
-    const lock = createEditLock(api, SCHEME_ID, () => NOW);
+    const lock = createEditLock(api, { schemeId: SCHEME_ID, userId: 42 }, () => NOW);
     const outcome = await saveStep({ api, pending, isCurrentBase: () => true, onSaved: vi.fn(), lock });
     expect(outcome.state).toBe("done");
     const notes = await lock.release();
@@ -357,7 +383,7 @@ describe("saveStep with the edit lock", () => {
         if (url === SAVED_URL) return json(200, asJson(pending.base.set));
         return answer();
       });
-      const lock = createEditLock(api, SCHEME_ID, () => NOW);
+      const lock = createEditLock(api, { schemeId: SCHEME_ID, userId: 42 }, () => NOW);
       const outcome = await saveStep({ api, pending, isCurrentBase: () => true, onSaved: vi.fn(), lock });
       expect(["failed", "outcome unknown"]).toContain(outcome.state);
       await lock.release();
@@ -370,7 +396,7 @@ describe("saveStep with the edit lock", () => {
     const { api } = await lockServer(pending, () => json(200, lockBody()), () => {
       throw new Error("boom");
     });
-    const lock = createEditLock(api, SCHEME_ID, () => NOW);
+    const lock = createEditLock(api, { schemeId: SCHEME_ID, userId: 42 }, () => NOW);
     const outcome = await saveStep({ api, pending, isCurrentBase: () => true, onSaved: vi.fn(), lock });
     expect(outcome.state).toBe("done");
     const notes = await lock.release();
