@@ -3,11 +3,14 @@ import { compositeSuffixConflict } from "./fail/composite-suffix-conflict";
 import { controlTypeKnown } from "./fail/control-type-known";
 import { formNameWhitespace } from "./fail/form-name-whitespace";
 import { mainRiskGroup } from "./fail/main-risk-group";
+import { modifierInsurerValues } from "./fail/modifier-insurer-values";
 import { noLoadDiscountOnPage } from "./fail/no-load-discount-on-page";
 import { requiredFields } from "./fail/required-fields";
 import { reservedFormName } from "./fail/reserved-form-name";
+import { ruleTestType } from "./fail/rule-test-type";
 import { uniqueFormName } from "./fail/unique-form-name";
 import { riskGroupExists } from "./warn/risk-group-exists";
+import { testQuestionExists } from "./warn/test-question-exists";
 import { triggerTargetExists } from "./warn/trigger-target-exists";
 import { validatorTargetExists } from "./warn/validator-target-exists";
 import { notEvaluated, type Check, type CheckInput, type CheckOutcome, type CheckResult, type CheckVersion } from "./types";
@@ -22,9 +25,12 @@ export const ALL_CHECKS: readonly Check[] = [
   controlTypeKnown,
   requiredFields,
   noLoadDiscountOnPage,
+  ruleTestType,
+  modifierInsurerValues,
   riskGroupExists,
   triggerTargetExists,
   validatorTargetExists,
+  testQuestionExists,
 ];
 
 // Fixed text. The reason never holds the error message, because it can hold values from the set.

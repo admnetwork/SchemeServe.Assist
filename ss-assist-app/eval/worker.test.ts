@@ -1,12 +1,24 @@
 import { describe, expect, it } from "vitest";
+import { shortlistLookups, type DataLookup } from "../src/domain/change/lookups";
 import { ONE_CHANGE_SCHEMA } from "../src/domain/change/one-change-schema";
+import { parseQuestionSet } from "../src/domain/question-set/parse";
+import type { QuestionSet } from "../src/domain/question-set/types";
 import { FakeAi, choicesReply, platformError, toolCallsReply, withUsage, type FakeAiStep } from "../test/fake-ai";
 import casesJson from "./e1/cases.json";
+import lookupsJson from "./e1/lookups.json";
+import setJson from "./e1/question-set.json";
 import type { E1Case } from "./e1/score";
-import { E1_OUTPUT_NAME } from "./prompt";
+import { E1_OUTPUT_NAME, e1Messages, lookupContext } from "./prompt";
 import worker, { type EvalEnv } from "./worker";
 
 const MODEL = "@cf/zai-org/glm-5.3";
+
+function parsedSet(): QuestionSet {
+  const parsed = parseQuestionSet(setJson);
+  if (!parsed.ok) throw new Error("The E1 question set does not parse.");
+  return parsed.set;
+}
+
 const BASE = "http://localhost:8790";
 const cases = casesJson as E1Case[];
 const first = cases[0] as E1Case;
@@ -44,6 +56,18 @@ describe("eval worker, POST /e1", () => {
     expect(messages[0]?.role).toBe("system");
     expect(messages[1]?.content.endsWith(first.request)).toBe(true);
     for (const key of ["max_tokens", "max_completion_tokens", "reasoning_effort"]) expect(inputs).not.toHaveProperty(key);
+  });
+
+  it("sends the shortlist of the E1 lookups for the request of a lookup case, as the act route will", async () => {
+    const c = cases.find((item) => item.id === "e1-lookup-03") as E1Case;
+    const { env, ai } = makeEnv([{ reply: choicesReply(JSON.stringify(c.expected)) }]);
+    const { status } = await call(env, post({ caseId: c.id, method: "json" }));
+    expect(status).toBe(200);
+    const messages = ai.calls[0]?.inputs.messages as { role: string; content: string }[];
+    const lookups = lookupsJson as DataLookup[];
+    const shortlist = shortlistLookups(lookups, c.request).lookups;
+    expect(messages[1]?.content).toContain(JSON.stringify(lookupContext(shortlist)));
+    expect(messages).toEqual(e1Messages(parsedSet(), lookups, c.request));
   });
 
   it("sends response_format with the schema, and no strict when the body has none", async () => {

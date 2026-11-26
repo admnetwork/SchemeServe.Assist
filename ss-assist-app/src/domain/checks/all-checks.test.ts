@@ -24,6 +24,8 @@ function oneFaultEachSet(): QuestionSet {
   set.riskGroups[0] = { ...set.riskGroups[0], name: "Primary", reportName: "Main" };
   // required-fields: a colour that is not an RGB hex value.
   set.riskGroups[1] = { ...set.riskGroups[1], colour: "blue" };
+  // modifier-insurer-values: a modifier with insurer values.
+  set.riskGroups[1].modifiers[0] = { ...set.riskGroups[1].modifiers[0], insurerValues: [{ insurerId: 5, value: 10.5 }] };
 
   page.questions.push(
     // unique-form-name: a second question with the name of question 1.
@@ -45,9 +47,14 @@ function oneFaultEachSet(): QuestionSet {
 
   // trigger-target-exists: a question trigger that targets a missing name.
   page.questionTriggers.push({ ...page.questionTriggers[0], targetQuestion: "NoSuchQuestion" });
-  // validator-target-exists: a validator rule that tests a missing name.
+  // test-question-exists: the rule of question trigger 1 tests a missing name. The trigger keeps its target.
+  page.questionTriggers[0] = { ...page.questionTriggers[0], rules: [{ ...page.questionTriggers[0].rules[0], testQuestionName: "NoSuchTest" }] };
+  // validator-target-exists: a validator rule that tests a name of another page. test-question-exists reads the names
+  // of every page, so it gives no finding for this rule.
   const rule = page.validators[0].rules[0];
-  page.validators.push({ rules: [{ ...rule, testQuestionName: "NoSuchAnswer" }] });
+  page.validators.push({ rules: [{ ...rule, testQuestionName: "BasicPremiumTotal" }] });
+  // rule-test-type: a page trigger rule with a test type that Core cannot read. trigger-target-exists does not read rules.
+  set.pageTriggers[0] = { ...set.pageTriggers[0], rules: [{ ...set.pageTriggers[0].rules[0], testType: "EMAIL" }] };
   return set;
 }
 
@@ -91,6 +98,16 @@ describe("ALL_CHECKS on one set with one fault for each check", () => {
         "The question Uplift has the type TotalLoad. This type is not allowed on a page. " +
           "The next publish of the scheme stops with an error, after SchemeServe writes a part of it.",
       ),
+      "rule-test-type": one(
+        "pageTriggers[0].rules[0].testType",
+        `Rule 1 of page trigger 1 has the test type EMAIL. SchemeServe saves this test type but cannot read it. ${SAVE_FAILS} ` +
+          "SchemeServe writes the scheme before the error, so each later load of the saved scheme also fails.",
+      ),
+      "modifier-insurer-values": one(
+        "riskGroups[1].modifiers[0].insurerValues",
+        `Modifier 1 of the risk group "Contents" has insurer values. SchemeServe cannot read the data that its save makes for them. ${SAVE_FAILS} ` +
+          "SchemeServe writes no part of the scheme.",
+      ),
       "risk-group-exists": one(
         "Premises",
         'The question Premises names the risk group "Buildings", but the scheme has no risk group with that name or report name. ' +
@@ -103,8 +120,13 @@ describe("ALL_CHECKS on one set with one fault for each check", () => {
       ),
       "validator-target-exists": one(
         "questionPages[0].validators[1].rules[0].testQuestionName",
-        `Rule 1 of validator 2 ${PAGE} tests "NoSuchAnswer", but that page has no question or column with that form name. ` +
+        `Rule 1 of validator 2 ${PAGE} tests "BasicPremiumTotal", but that page has no question or column with that form name. ` +
           "SchemeServe removes the validator when it next loads the scheme, and shows no error.",
+      ),
+      "test-question-exists": one(
+        "questionPages[0].questionTriggers[0].rules[0].testQuestionName",
+        `Rule 1 of question trigger 1 ${PAGE} tests "NoSuchTest", but no question or column in the scheme has that name. ` +
+          "SchemeServe does not add that name either. SchemeServe saves the rule and shows no error, and a new quote has no answer with that name.",
       ),
     });
   });
@@ -117,7 +139,7 @@ describe("ALL_CHECKS on one set with one fault for each check", () => {
 
   it("covers every check in ALL_CHECKS", () => {
     expect(Object.keys(summary(oneFaultEachSet())).sort()).toEqual(ALL_CHECKS.map((check) => check.id).sort());
-    expect(ALL_CHECKS).toHaveLength(11);
+    expect(ALL_CHECKS).toHaveLength(14);
   });
 });
 
@@ -200,9 +222,12 @@ describe("plain words in part 2", () => {
       "Each question and column has a type that SchemeServe knows",
       "Each required field has a value",
       "No question on a page has a load or discount type",
+      "Each trigger and validator rule has a test type that SchemeServe can read",
+      "No risk group modifier has insurer values",
       "Each risk group that a question names exists",
       "Each trigger points to a question or a page that exists",
       "Each validator rule tests a question on its own page",
+      "Each trigger and validator rule tests a question in the scheme",
     ]);
   });
 
@@ -212,6 +237,7 @@ describe("plain words in part 2", () => {
       ["main-risk-group", RISK_GROUPS_HIDDEN],
       ["reserved-form-name", SAVED_NOT_READ],
       ["form-name-whitespace", SAVED_NOT_READ],
+      ["modifier-insurer-values", RISK_GROUPS_HIDDEN],
       ["risk-group-exists", RISK_GROUPS_HIDDEN],
     ]);
   });

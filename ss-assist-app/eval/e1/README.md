@@ -1,17 +1,42 @@
 # E1 cases
 
-E1 measures one change to a question set from a request in words. Spec: `docs/specs/done/slice-1-domain-library.md`, section "E1 evaluation".
+E1 measures one change to a question set from a request in words. Spec: `docs/specs/done/slice-1-domain-library.md`, section "E1 evaluation". Slice 2 Task 3 added the cases for the slice 2 operations (`docs/specs/doing/slice-2-scheme-edit-plan.md`).
 
-- `question-set.json` is one synthetic question set. No name, label, or value comes from `inputs/`.
-- `cases.json` holds 30 cases. `cases.test.ts` checks the set and the cases.
-- This file is the one source of the scoring rules. Task 12 implements them in `score.ts`.
+- `question-set.json` is one synthetic question set. No name, label, or value comes from `inputs/`. It has one lookup question, `TradeCode`.
+- `lookups.json` holds 15 synthetic data lookups, each with `dataLookupId` and `displayName` only, as `listDataLookups` gives them. No name comes from `inputs/`.
+- `cases.json` holds 48 cases. `cases.test.ts` checks the set, the lookups, and the cases.
+- This file is the one source of the scoring rules. `score.ts` implements them.
+
+## The cases
+
+| Group | Id | Cases | Op |
+|---|---|---|---|
+| Add a question | `e1-add-NN` | 12 | add-question |
+| Change one field | `e1-update-NN` | 8 | update-question |
+| Add an option | `e1-option-NN` | 6 | add-option |
+| A request for a question that exists | `e1-duplicate-NN` | 4 | duplicate |
+| Remove a question | `e1-remove-NN` | 4 | remove-question |
+| Change the value of an option | `e1-update-option-NN` | 4 | update-option |
+| Change the info text | `e1-info-NN` | 2 | update-question |
+| Quote-type flags | `e1-flag-NN` | 4: two adds, two flag updates | add-question, update-question |
+| Lookup questions | `e1-lookup-NN` | 4: two adds, a type change to a lookup type, a change of the lookup alone | add-question, update-question |
+
+The first 30 cases are the slice 1 cases. The slice 2 cases use looser words. The shortlist of each lookup case holds more than one lookup, and one request names its lookup by a near name.
+
+## The lookups
+
+The runner sends the lookups as the act route will. `eval/prompt.ts` calls `shortlistLookups(lookups, request)` for each case, and the user message holds only that shortlist, with each id as text and each name. The fixed part of the prompt and the set come first, so cached input applies.
+
+The scorer gives `checkOneChange` the ids of all 15 lookups (`lookupIds`), not only the shortlist. So a reply with an id that is not in `lookups.json` is not valid.
+
+The prompt hash covers the fixed part, the context of the set, and the full list of lookups. A change to `lookups.json` changes the shortlists, so it also changes the hash.
 
 ## The case shape
 
 | Field | Meaning |
 |---|---|
 | `id` | A unique id, such as `e1-add-01`. |
-| `kind` | The op of the expected change. |
+| `kind` | The op of the expected change. The totals group the cases by the op, not by `kind`. |
 | `request` | The instruction in plain words, as a staff member types it. |
 | `expected` | The expected change, in the shape of `OneChange` (`src/domain/change/one-change.ts`). |
 | `free` | Optional. The fields of `expected` that the request does not determine: `question.formName`, `question.text`, `options.key`, `option.key`. |
@@ -28,17 +53,21 @@ The reply parses with `parseOneChange`, and `checkOneChange` returns no problem.
 ### Correct target
 
 - add-question: `page` and `after` match exactly. `after: null` means the start of the page.
-- update-question, add-option, and duplicate: the form name matches exactly, with case.
-- update-question: `field` must also match.
+- update-question, remove-question, add-option, update-option, and duplicate: the form name matches exactly, with case.
+- update-question: `field` must also match. So `helpText` in place of `infoText`, or one quote-type flag in place of another, is a wrong target.
+- update-option: `key` must also match exactly, because the key names the option.
+- `e1-lookup-03` changes only the lookup of a lookup question, so it expects `field: "fileLookup"`. Prompt rule 15 asks for this field. A `controlType` update to the same type with a `fileLookup` has the wrong field, so its target is wrong.
 
 ### Correct after value
 
 Compare these fields of the operation. Do not compare a field that is in `free`.
 
 - `formName`: exactly.
-- `controlType`: after `parseControlType`, so case has no effect. When `accept.controlType` exists, any type in that list is correct.
+- `controlType`: after `parseControlType`, so case has no effect. When `accept.controlType` exists, any type in that list is correct. `e1-lookup-01` asks for "a lookup question", so it accepts `FileLookup` and `DataLookupCascade`. It does not accept `TextValidationFromLookup`, because that type checks typed text and is not a choice from a list.
 - `required`: exactly, as a boolean. This also applies to an update of `required`.
-- Text fields: the question `text`, and the update value for `text` and `helpText`. Compare after these steps:
+- The quote-type flags `showOnFirstPremiumQuote`, `showOnMtaQuote`, and `showOnRenewalQuote`: exactly, as booleans. On a new question, a flag that the question leaves out is true. So a reply with all three flags true equals an expected question with no flags. This also applies to an update of a flag.
+- `fileLookup`: exactly, as text. A new question with no `fileLookup` matches only a reply with none. A reply with another lookup id from `lookups.json` is valid, and its after value is wrong. A reply with an id that is not in `lookups.json` is not valid.
+- Text fields: the question `text`, the update value for `text`, `helpText`, and `infoText`, and the value of update-option. Compare after these steps:
   1. Trim.
   2. Fold the case.
   3. Change each run of white space to one space.
@@ -52,8 +81,12 @@ Compare these fields of the operation. Do not compare a field that is in `free`.
 - An accepted `YesNo` is correct only with `options` absent or `[]`. A `YesNo` reply with options is not valid, because `checkOneChange` returns `field-not-allowed`. A `Radio` reply is compared with the expected option values.
 - A fixed option key is compared together with its own value. So two options with swapped keys do not match.
 - update-question: the reply must have the same `field`.
+  - A control type update also compares `fileLookup`. The expected change and the reply must both have none, or the same id.
+  - An update of `fileLookup` compares the value exactly.
+- remove-question: the after value is op `remove-question` with the same form name.
+- update-option: the form name and the key exactly, and the value as text.
 - duplicate: the after value is op `duplicate` with the same form name. The `reason` is not compared.
-- The after value of update-question and add-option also needs the target form name. So for these ops, after-value accuracy is never higher than target accuracy.
+- The after value of update-question, remove-question, add-option, and update-option also needs the target. So for these ops, after-value accuracy is never higher than target accuracy.
 - The after value of add-question does not compare `page` and `after`.
 
 ### Duplicate check
@@ -76,13 +109,14 @@ Each measure is a count and a rate over the cases that it applies to.
 
 | Measure | Denominator |
 |---|---|
-| Valid | All 30 cases. |
-| Correct target | The cases where the reply is valid and its op equals the expected op. Also over all 30 cases, where a wrong or invalid reply counts as incorrect. |
+| Valid | All 48 cases. |
+| Correct target | The cases where the reply is valid and its op equals the expected op. Also over all 48 cases, where a wrong or invalid reply counts as incorrect. |
 | Correct after value | The same two denominators as correct target. |
-| Duplicate check | The cases where the reply parses. Also over all 30 cases, where a reply with no parsed op counts as incorrect. Each is split into the 4 duplicate cases and the 26 other cases. |
+| Duplicate check | The cases where the reply parses. Also over all 48 cases, where a reply with no parsed op counts as incorrect. Each is split into the 4 duplicate cases and the 44 other cases. |
 
 A report states both denominators for target, after value, and the duplicate check.
 The totals group the cases by the op of the expected change.
+`groups` in the totals gives valid, target, and after value for each case group, by the id prefix, such as `e1-lookup`. The groups are in the table in "The cases". `summary.json` holds them for each output method.
 
 ## Rules for a new case
 
@@ -95,7 +129,11 @@ The totals group the cases by the op of the expected change.
   - the place of an added question: the `after` question by form name, by the words of its form name, or by its text. A question at the start needs the page and "start" or "first". The last question of a page may be named by the page and "end".
 - A field in `free` is not stated in the request. When `accept` exists, the request names none of the accepted types.
 - A request for a "yes or no" question accepts `Radio` with the values Yes and No, or `YesNo` with no options.
-- The expected change of each case that is not a duplicate passes `checkOneChange`.
+- A request for a remove or an update-option names the target question by its form name, the words of its form name, or its text.
+- A request for an update-option states the new value, and the key or the current value of the option.
+- A request that sets a quote-type flag says "new business", "adjustment", "MTA", or "renewal".
+- A request for a lookup question or a lookup change gets its lookup on the shortlist of the request. The request does not need to give the id.
+- The expected change of each case that is not a duplicate passes `checkOneChange` with the ids of `lookups.json`.
 
 A reviewer checks what text cannot check:
 
@@ -103,3 +141,5 @@ A reviewer checks what text cannot check:
 - that an optional question (`required: false`) is optional in the request
 - that the request names the target question of an update, an added option, or a duplicate in a way that has one meaning
 - that the request of a duplicate case asks for the question that `expected` names
+- that the quote-type words of the request mean the expected flags
+- that the request names one lookup on the shortlist, and only one

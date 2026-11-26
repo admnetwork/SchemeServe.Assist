@@ -200,7 +200,7 @@ A `duplicate` change makes a proposal with no steps. Part 2 shows the named ques
 
 ## Quote types and lookup questions
 
-Status: the quote-type part is decided. The lookup part is a proposal for Nic's review, 2026-11-26.
+Status: decided. Nic approved the lookup design on 2026-11-26.
 
 ### Quote types (decided)
 
@@ -210,7 +210,7 @@ Nic's answers on 2026-11-26. Many schemes have questions that show on one quote 
 - `update-question` may change each of the three flags. Each is a boolean field.
 - Part 3 shows the three flags of an added question, so the person sees them before Confirm.
 
-### Lookup questions (proposal)
+### Lookup questions (decided)
 
 Nic needs to create questions that use a data lookup. Today the operations cannot carry the lookup, so a lookup question would save with no lookup.
 
@@ -220,21 +220,21 @@ Facts from Core:
 - Core keeps `fileLookup` only for `FileLookup`, `DataLookupCascade`, and `TextValidationFromLookup` (`SER:108-113`). For any other type, the save and the read clear it (`SER:1043-1046`, `SER:676-679`).
 - `GET /datalookups/?search=` lists the data lookups, with paging (`SchemeServe.DataLookupsApi/Controllers/DataLookupsController.cs:57-58`). `Administrators` may read it (`BaseApi/PermissionsJson/Administrators.json:686-687`).
 
-Proposal:
+Design:
 
 1. **Load.** When a Saved set is open, the browser also reads every page of `GET /datalookups/`. It records a source with the count. It keeps each lookup's id and name in memory. It reads no lookup rows.
-2. **Context.** The curated context sends each lookup's id and name to the model. It sends no lookup rows and no columns.
+2. **Context.** Some accounts have thousands of lookups, so the curated context sends a shortlist, not every lookup. Code picks the lookups whose names share a word with the request, and sends their ids and names. It sends no lookup rows and no columns. Part 1 says how many lookups went out of how many, for example "Lookups: 12 of 2,340 sent, matched by words in the request".
 3. **add-question** takes an optional `fileLookup`, the lookup id. It is required for the three lookup types, and refused for every other type.
 4. **update-question** of `controlType` to a lookup type must carry a `fileLookup` in the same change. A change from a lookup type to another type is allowed. Part 3 then shows that Core clears the lookup.
 5. **update-question** may also change `fileLookup` alone on a lookup question.
-6. `checkOneChange` refuses a `fileLookup` that is not in the loaded list. When Assist could not read the list, it refuses every change that sets a `fileLookup`, and `notRead` says why.
+6. `checkOneChange` refuses a `fileLookup` that is not in the full loaded list, not only the shortlist. When the request needs a lookup and the model finds none on the shortlist that fits, the proposal shows the blocking issue "Name the lookup to use." The model never guesses a lookup id. When Assist could not read the list, it refuses every change that sets a `fileLookup`, and `notRead` says why.
 7. Before the build, Task 13 reads Core to learn whether `DataLookupCascade` or `TextValidationFromLookup` needs more than the lookup id, for example a parent question or a column. If one does, the build stops and asks Nic.
 8. Columns stay out of scope. A table column also has `fileLookup` (`TableColumn.cs:50`), but slice 2 does not edit columns.
 
-Questions for Nic:
+Nic's answers on 2026-11-26:
 
-1. Is one id for each lookup question enough, or do some lookup questions also need a column choice?
-2. Are the lookups of an account few enough to send all names to the model? If an account has hundreds, the browser can send only the lookups whose names match words in the request, and say so in part 1.
+1. One lookup id for each lookup question is enough.
+2. Some accounts have thousands of lookups. So the context sends a shortlist, as point 2 says.
 
 ## The new checks
 

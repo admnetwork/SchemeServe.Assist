@@ -1,14 +1,16 @@
 import { newNameCollisions } from "../checks/name-collisions";
-import { parseControlType, type ControlType } from "../question-set/control-types";
+import { CALCULATION_PAGE_ID } from "../question-set/calculation-page";
+import { isMultiRow, loadOrDiscountType, parseControlType, type ControlType } from "../question-set/control-types";
 import type { NameIndex } from "../question-set/names";
 import type { ParseIssue } from "../question-set/parse";
 import { isReservedName } from "../question-set/reserved-names";
-import type { Question, QuestionOption, QuestionSet } from "../question-set/types";
+import type { Question, QuestionOption, QuestionPage, QuestionSet } from "../question-set/types";
 import { hasWhiteSpace } from "../question-set/whitespace";
+import { isLookupType } from "./lookups";
 
 // One change to a question set, as the model proposes it for E1 and slice 2.
-// Spec: docs/specs/done/slice-1-domain-library.md, "The one-change shape".
-// The shape has no apply. Slice 2 adds the apply, and may extend the shape.
+// Spec: docs/specs/done/slice-1-domain-library.md, "The one-change shape", and
+// docs/specs/doing/slice-2-scheme-edit.md, "The operations". The shape has no apply.
 
 export type NewOption = { key: string; value: string };
 
@@ -18,10 +20,31 @@ export type NewQuestion = {
   text: string;
   required: boolean;
   options?: NewOption[];
+  // The quote-type flags. A flag that the change leaves out is true, as Core's XML default is
+  // (QSA/Models/SchemeServeObjects/QuestionFromXml.cs:93, :103-104).
+  showOnFirstPremiumQuote?: boolean;
+  showOnMtaQuote?: boolean;
+  showOnRenewalQuote?: boolean;
+  // The id of a data lookup (QSA/Models/QuestionSets/Question.cs:105). Required for a lookup type, and refused for
+  // every other type.
+  fileLookup?: string;
 };
 
-// The fields that update-question may change, each with the type of its value.
-export type FieldValues = { text: string; helpText: string; required: boolean; controlType: string };
+// The quote-type flags of a question. A false flag skips the question for that quote type
+// (SchemeServe.QuoteApi/DAL/ValidationData.cs:83-96).
+export const QUOTE_TYPE_FLAGS = ["showOnFirstPremiumQuote", "showOnMtaQuote", "showOnRenewalQuote"] as const;
+export type QuoteTypeFlag = (typeof QUOTE_TYPE_FLAGS)[number];
+
+// The fields that update-question may change, each with the type of its value. fileLookup alone changes the lookup of
+// a lookup question.
+export type FieldValues = {
+  text: string;
+  helpText: string;
+  infoText: string;
+  required: boolean;
+  controlType: string;
+  fileLookup: string;
+} & Record<QuoteTypeFlag, boolean>;
 export type UpdateField = keyof FieldValues;
 
 export type AddQuestion = {
@@ -33,17 +56,26 @@ export type AddQuestion = {
   question: NewQuestion;
 };
 
-export type UpdateQuestion = { [F in UpdateField]: { op: "update-question"; formName: string; field: F; value: FieldValues[F] } }[UpdateField];
+// A change of the control type to a lookup type carries the lookup in fileLookup, in the same change. No other
+// update takes fileLookup beside its field.
+export type UpdateQuestion = {
+  [F in UpdateField]: { op: "update-question"; formName: string; field: F; value: FieldValues[F] } & (F extends "controlType" ? { fileLookup?: string } : unknown);
+}[UpdateField];
+
+export type RemoveQuestion = { op: "remove-question"; formName: string };
 
 export type AddOption = { op: "add-option"; formName: string; option: NewOption };
+
+// Change the value of the option with this key. The key does not change.
+export type UpdateOption = { op: "update-option"; formName: string; key: string; value: string };
 
 // The request asks for a question that exists. The change names it and changes nothing.
 export type Duplicate = { op: "duplicate"; formName: string; reason: string };
 
-export type OneChange = AddQuestion | UpdateQuestion | AddOption | Duplicate;
+export type OneChange = AddQuestion | UpdateQuestion | RemoveQuestion | AddOption | UpdateOption | Duplicate;
 
-export const OPS = ["add-question", "update-question", "add-option", "duplicate"] as const;
-export const UPDATE_FIELDS: readonly UpdateField[] = ["text", "helpText", "required", "controlType"];
+export const OPS = ["add-question", "update-question", "remove-question", "add-option", "update-option", "duplicate"] as const;
+export const UPDATE_FIELDS: readonly UpdateField[] = ["text", "helpText", "infoText", "required", "controlType", ...QUOTE_TYPE_FLAGS, "fileLookup"];
 
 export type ParseOneChangeResult = { ok: true; change: OneChange } | { ok: false; issues: ParseIssue[] };
 
@@ -102,7 +134,7 @@ class Reader {
   }
 
   question(value: unknown, path: string): NewQuestion {
-    const fields = this.object(value, path, ["formName", "controlType", "text", "required", "options"]);
+    const fields = this.object(value, path, ["formName", "controlType", "text", "required", "options", ...QUOTE_TYPE_FLAGS, "fileLookup"]);
     if (fields === null) return { formName: "", controlType: "", text: "", required: false };
     const question: NewQuestion = {
       formName: this.string(fields.formName, `${path}.formName`, true),
@@ -110,6 +142,11 @@ class Reader {
       text: this.string(fields.text, `${path}.text`),
       required: this.boolean(fields.required, `${path}.required`),
     };
+    // Each flag is optional. A flag that is present must be true or false.
+    for (const flag of QUOTE_TYPE_FLAGS) {
+      if (flag in fields) question[flag] = this.boolean(fields[flag], `${path}.${flag}`);
+    }
+    if ("fileLookup" in fields) question.fileLookup = this.string(fields.fileLookup, `${path}.fileLookup`, true);
     if (!("options" in fields)) return question;
     if (!Array.isArray(fields.options)) {
       this.issue(`${path}.options`, "expected a list");
@@ -128,8 +165,16 @@ class Reader {
     const value = fields.value;
     switch (field) {
       case "required":
+      case "showOnFirstPremiumQuote":
+      case "showOnMtaQuote":
+      case "showOnRenewalQuote":
         return { op: "update-question", formName, field, value: this.boolean(value, "$.value") };
-      case "controlType":
+      case "controlType": {
+        const change: UpdateQuestion = { op: "update-question", formName, field, value: this.string(value, "$.value", true) };
+        if (!("fileLookup" in fields)) return change;
+        return { ...change, fileLookup: this.string(fields.fileLookup, "$.fileLookup", true) };
+      }
+      case "fileLookup":
         return { op: "update-question", formName, field, value: this.string(value, "$.value", true) };
       default:
         return { op: "update-question", formName, field, value: this.string(value, "$.value") };
@@ -155,13 +200,27 @@ class Reader {
         return { op, page, after, question: this.question(fields.question, "$.question") };
       }
       case "update-question": {
-        const fields = this.object(json, "$", ["op", "formName", "field", "value"]);
+        // Only a control type update may carry fileLookup.
+        const keys = json.field === "controlType" ? ["op", "formName", "field", "value", "fileLookup"] : ["op", "formName", "field", "value"];
+        const fields = this.object(json, "$", keys);
         return fields === null ? null : this.update(fields);
+      }
+      case "remove-question": {
+        const fields = this.object(json, "$", ["op", "formName"]);
+        if (fields === null) return null;
+        return { op, formName: this.string(fields.formName, "$.formName", true) };
       }
       case "add-option": {
         const fields = this.object(json, "$", ["op", "formName", "option"]);
         if (fields === null) return null;
         return { op, formName: this.string(fields.formName, "$.formName", true), option: this.option(fields.option, "$.option") };
+      }
+      case "update-option": {
+        const fields = this.object(json, "$", ["op", "formName", "key", "value"]);
+        if (fields === null) return null;
+        const formName = this.string(fields.formName, "$.formName", true);
+        // The key is read as the key of add-option is read.
+        return { op, formName, key: this.string(fields.key, "$.key"), value: this.string(fields.value, "$.value") };
       }
       case "duplicate": {
         const fields = this.object(json, "$", ["op", "formName", "reason"]);
@@ -198,6 +257,17 @@ export type ChangeProblem =
   | { kind: "name-has-whitespace"; formName: string }
   | { kind: "name-reserved"; formName: string }
   | { kind: "unknown-control-type"; controlType: string }
+  // The new question has a multi-row, load, or discount type. The one-change shape has no columns, and Publish
+  // refuses a load or discount type on a page (QSA/DAL/QuestionSetsData.cs:641-644).
+  | { kind: "control-type-not-allowed"; formName: string; controlType: string }
+  // The update changes the control type to or from a multi-row, load, or discount type. controlType is the new type.
+  | { kind: "control-type-change-not-allowed"; formName: string; controlType: string }
+  // The update changes the control type to a select type, and the question has no options.
+  | { kind: "no-options-for-type"; formName: string; controlType: string }
+  // The question to remove is on the calculation page.
+  | { kind: "calculation-page-question"; formName: string }
+  // The question has no option with the key of update-option.
+  | { kind: "option-not-found"; formName: string; key: string }
   // The new question has a list with options, and its type is not a select type.
   | { kind: "field-not-allowed"; formName: string; field: "options" }
   // Two options of the new question have the same key.
@@ -206,9 +276,19 @@ export type ChangeProblem =
   | { kind: "option-value-repeated"; formName: string }
   | { kind: "not-a-select-question"; formName: string }
   | { kind: "no-options-list"; formName: string }
-  // The added option has the key or the value of an option that the question has.
+  // The added option has the key or the value of an option that the question has. For update-option, another option
+  // of the question has the new value.
   | { kind: "option-key-exists"; formName: string; key: string }
-  | { kind: "option-value-exists"; formName: string };
+  | { kind: "option-value-exists"; formName: string }
+  // A new lookup question, or a control type change to a lookup type, has no fileLookup. controlType is the new type.
+  | { kind: "lookup-required"; formName: string; controlType: string }
+  // The change sets fileLookup on a type that is not a lookup type. Core clears it (SER:1043-1046, :676-679).
+  // controlType is the type of the question after the change.
+  | { kind: "lookup-not-allowed"; formName: string; controlType: string | null }
+  // The fileLookup is not the id of a lookup in the full loaded list.
+  | { kind: "lookup-not-found"; formName: string; fileLookup: string }
+  // The change sets a fileLookup, and Assist could not read the list of lookups.
+  | { kind: "lookups-not-read"; formName: string };
 
 // The types whose options a person chooses from. The read turns YesNo and YesNoDropDown into Radio and DropDown
 // (QSA/BLL/QuestionSetSerializerService.cs:589-603), so a read set holds only these two.
@@ -219,17 +299,43 @@ function isSelect(controlType: string): boolean {
   return type !== null && SELECT_TYPES.includes(type);
 }
 
-function findQuestion(set: QuestionSet, formName: string): Question | undefined {
+// A multi-row type (QCT:330-335, :376-382) or a load or discount type (QCT:150-156), as control-types.ts lists them.
+// The match ignores case, as QCT:628-637 does.
+function isRowOrLoadType(controlType: string | null): boolean {
+  return isMultiRow(controlType) || loadOrDiscountType(controlType) !== null;
+}
+
+// The question with the form name, and its page. A column is not a question.
+function findQuestion(set: QuestionSet, formName: string): { question: Question; page: QuestionPage } | undefined {
   for (const page of set.questionPages) {
     const question = page.questions.find((item) => item.formName === formName);
-    if (question) return question;
+    if (question) return { question, page };
   }
   return undefined;
 }
 
-function checkAdd(change: AddQuestion, set: QuestionSet, nameIndex: NameIndex): ChangeProblem[] {
+// The ids of the loaded data lookups, from lookupIds in lookups.ts. Undefined when Assist could not read the list.
+export type LoadedLookups = ReadonlySet<string> | undefined;
+
+// The lookup problems of a change that leaves the question with the type controlType and the lookup fileLookup.
+// fileLookup is undefined when the change sets no lookup. needsLookup is true when the change must set one.
+function lookupProblems(
+  formName: string,
+  controlType: string | null,
+  fileLookup: string | undefined,
+  needsLookup: boolean,
+  lookups: LoadedLookups,
+): ChangeProblem[] {
+  if (fileLookup === undefined) return needsLookup ? [{ kind: "lookup-required", formName, controlType: controlType ?? "" }] : [];
+  if (!isLookupType(controlType)) return [{ kind: "lookup-not-allowed", formName, controlType }];
+  if (lookups === undefined) return [{ kind: "lookups-not-read", formName }];
+  // The full loaded list, not only the shortlist that the model saw.
+  return lookups.has(fileLookup) ? [] : [{ kind: "lookup-not-found", formName, fileLookup }];
+}
+
+function checkAdd(change: AddQuestion, set: QuestionSet, nameIndex: NameIndex, lookups: LoadedLookups): ChangeProblem[] {
   const problems: ChangeProblem[] = [];
-  const { formName, controlType, options } = change.question;
+  const { formName, controlType, options, fileLookup } = change.question;
   // The name index has no map of pages, so find the page in the set.
   const page = set.questionPages.find((item) => item.questionPageId === change.page);
   if (page === undefined) problems.push({ kind: "page-not-found", page: change.page });
@@ -240,6 +346,7 @@ function checkAdd(change: AddQuestion, set: QuestionSet, nameIndex: NameIndex): 
   if (hasWhiteSpace(formName)) problems.push({ kind: "name-has-whitespace", formName });
   if (isReservedName(formName)) problems.push({ kind: "name-reserved", formName });
   if (parseControlType(controlType) === null) problems.push({ kind: "unknown-control-type", controlType });
+  else if (isRowOrLoadType(controlType)) problems.push({ kind: "control-type-not-allowed", formName, controlType });
   // An empty options list is allowed on any type, because the read gives a list to each question with no file lookup
   // (QSA/BLL/QuestionSetSerializerService.cs:681-690). A list with options is allowed on a select type only.
   else if (options !== undefined && options.length > 0 && !isSelect(controlType)) {
@@ -253,6 +360,7 @@ function checkAdd(change: AddQuestion, set: QuestionSet, nameIndex: NameIndex): 
     keys.add(key);
     values.add(normalizeText(value));
   }
+  problems.push(...lookupProblems(formName, controlType, fileLookup, isLookupType(controlType), lookups));
   return problems;
 }
 
@@ -275,17 +383,58 @@ function optionProblems(change: AddOption, options: readonly QuestionOption[]): 
 // The problems of a parsed change against the set. An empty list means that the change can apply.
 // nameIndex is buildNameIndex(set). The function does not apply the change.
 // It checks the change only, not the rest of the set. Slice 2 runs the full check list on the set after the apply.
-export function checkOneChange(change: OneChange, set: QuestionSet, nameIndex: NameIndex): ChangeProblem[] {
-  if (change.op === "add-question") return checkAdd(change, set, nameIndex);
-  const question = findQuestion(set, change.formName);
-  if (question === undefined) return [{ kind: "question-not-found", formName: change.formName }];
-  if (change.op === "update-question" && change.field === "controlType" && parseControlType(change.value) === null) {
-    return [{ kind: "unknown-control-type", controlType: change.value }];
+// lookups holds the ids of the loaded data lookups. A caller that has no list gives none, and then each change that
+// sets a fileLookup gets the problem lookups-not-read.
+export function checkOneChange(change: OneChange, set: QuestionSet, nameIndex: NameIndex, lookups?: LoadedLookups): ChangeProblem[] {
+  if (change.op === "add-question") return checkAdd(change, set, nameIndex, lookups);
+  const found = findQuestion(set, change.formName);
+  if (found === undefined) return [{ kind: "question-not-found", formName: change.formName }];
+  const { question, page } = found;
+  const { formName } = change;
+  switch (change.op) {
+    case "update-question":
+      // parseOneChange refuses a field that is not in UPDATE_FIELDS, so a parsed change holds only a listed field.
+      if (change.field === "controlType") return checkTypeUpdate(formName, question, change.value, change.fileLookup, lookups);
+      if (change.field === "fileLookup") return lookupProblems(formName, question.controlType, change.value, true, lookups);
+      return [];
+    case "remove-question":
+      // Core's calculation page is the page with this id, with a case-sensitive match. QuestionPage.cs:42.
+      return page.questionPageId === CALCULATION_PAGE_ID ? [{ kind: "calculation-page-question", formName }] : [];
+    case "add-option":
+      if (!isSelect(question.controlType)) return [{ kind: "not-a-select-question", formName }];
+      if (question.options === undefined) return [{ kind: "no-options-list", formName }];
+      return optionProblems(change, question.options);
+    case "update-option": {
+      // A key is an identifier, so its match is exact.
+      const options = question.options ?? [];
+      if (!options.some((item) => item.key === change.key)) return [{ kind: "option-not-found", formName, key: change.key }];
+      // Another option has the new value, with the match of add-option. The option's own value is allowed.
+      const others = options.filter((item) => item.key !== change.key);
+      if (others.some((item) => normalizeText(item.value) === normalizeText(change.value))) return [{ kind: "option-value-exists", formName }];
+      return [];
+    }
+    case "duplicate":
+      return [];
   }
-  if (change.op === "add-option") {
-    if (!isSelect(question.controlType)) return [{ kind: "not-a-select-question", formName: change.formName }];
-    if (question.options === undefined) return [{ kind: "no-options-list", formName: change.formName }];
-    return optionProblems(change, question.options);
+}
+
+// The problems of a control type update.
+function checkTypeUpdate(formName: string, question: Question, value: string, fileLookup: string | undefined, lookups: LoadedLookups): ChangeProblem[] {
+  const type = parseControlType(value);
+  if (type === null) return [{ kind: "unknown-control-type", controlType: value }];
+  // The same type in another case is not a change. A current type that is not in All, such as TableLoad, always
+  // differs, because the new type is in All.
+  const changes = parseControlType(question.controlType) !== type;
+  if (changes && (isRowOrLoadType(question.controlType) || isRowOrLoadType(value))) {
+    return [{ kind: "control-type-change-not-allowed", formName, controlType: value }];
   }
-  return [];
+  // A select type with no options gives the person nothing to choose. Radio and DropDown do not need a file lookup, so
+  // Core clears the file lookup at save and at read (SER:1043-1046, :676-679). The read then takes the options from
+  // the saved list (SER:681-690). So an empty list and no list both give a select question with no options.
+  // YesNo and YesNoDropDown are not select types here, because the read gives each of them two options (SER:589-603).
+  // SER is QSA/BLL/QuestionSetSerializerService.cs.
+  if (isSelect(value) && (question.options ?? []).length === 0) return [{ kind: "no-options-for-type", formName, controlType: value }];
+  // A change to a lookup type needs a lookup in the same change. The same type in another case is not a change, so
+  // the question keeps its lookup. A change away from a lookup type needs none, and the apply clears the lookup.
+  return lookupProblems(formName, value, fileLookup, changes && isLookupType(value), lookups);
 }

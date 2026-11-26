@@ -2,7 +2,9 @@ import {
   checkOneChange,
   normalizeText,
   parseOneChange,
+  QUOTE_TYPE_FLAGS,
   type ChangeProblem,
+  type LoadedLookups,
   type NewOption,
   type NewQuestion,
   type OneChange,
@@ -59,6 +61,9 @@ export type TwoDenominators = { whereOpMatches: Measure; overAll: Measure };
 // The duplicate check has two denominators: the cases with a reply that parses, and all cases.
 export type ParsedDenominators = { whereParsed: Measure; overAll: Measure };
 
+// The totals of one case group: the cases whose id has the same prefix, such as e1-lookup.
+export type GroupTotals = { cases: number; valid: Measure; target: TwoDenominators; afterValue: TwoDenominators };
+
 export type E1Totals = {
   cases: number;
   valid: Measure;
@@ -66,6 +71,8 @@ export type E1Totals = {
   afterValue: TwoDenominators;
   duplicateCheck: { all: ParsedDenominators; duplicateCases: ParsedDenominators; otherCases: ParsedDenominators };
   errors: Partial<Record<ModelErrorKind, number>>;
+  // The totals of each case group, by the id prefix. The E1 checkpoint needs the valid rate of each kind of change.
+  groups: Record<string, GroupTotals>;
 };
 
 export type E1RunScore = { cases: CaseScore[]; totals: E1Totals };
@@ -79,8 +86,12 @@ function sameTarget(reply: OneChange, expected: OneChange): boolean {
     case "update-question":
       return reply.op === "update-question" && reply.formName === expected.formName && reply.field === expected.field;
     case "add-option":
+    case "remove-question":
     case "duplicate":
       return reply.op === expected.op && reply.formName === expected.formName;
+    case "update-option":
+      // The key names the option, so it is part of the target.
+      return reply.op === "update-option" && reply.formName === expected.formName && reply.key === expected.key;
   }
 }
 
@@ -107,6 +118,10 @@ function sameQuestion(reply: NewQuestion, expected: NewQuestion, rules: Rules): 
   if (!rules.free.has("question.formName") && reply.formName !== expected.formName) return false;
   if (!rules.free.has("question.text") && normalizeText(reply.text) !== normalizeText(expected.text)) return false;
   if (reply.required !== expected.required) return false;
+  // A flag that a question leaves out is true.
+  if (QUOTE_TYPE_FLAGS.some((flag) => (reply[flag] ?? true) !== (expected[flag] ?? true))) return false;
+  // A lookup id is an identifier, so its match is exact.
+  if (reply.fileLookup !== expected.fileLookup) return false;
   if (!sameControlType(reply.controlType, expected.controlType, rules)) return false;
   const replyOptions = reply.options ?? [];
   // An accepted YesNo has no options. checkOneChange refuses a YesNo with options, so the reply here has none.
@@ -120,8 +135,14 @@ function sameAfterValue(reply: OneChange, expected: OneChange, rules: Rules): bo
       return reply.op === "add-question" && sameQuestion(reply.question, expected.question, rules);
     case "update-question": {
       if (reply.op !== "update-question" || reply.formName !== expected.formName || reply.field !== expected.field) return false;
-      if (expected.field === "required") return reply.value === expected.value;
-      if (expected.field === "controlType") return typeof reply.value === "string" && sameControlType(reply.value, expected.value, rules);
+      // required and the quote-type flags hold true or false.
+      if (typeof expected.value === "boolean") return reply.value === expected.value;
+      if (expected.field === "controlType") {
+        const fileLookup = reply.field === "controlType" ? reply.fileLookup : undefined;
+        return typeof reply.value === "string" && sameControlType(reply.value, expected.value, rules) && fileLookup === expected.fileLookup;
+      }
+      // A lookup id is an identifier, so its match is exact.
+      if (expected.field === "fileLookup") return reply.value === expected.value;
       return typeof reply.value === "string" && normalizeText(reply.value) === normalizeText(expected.value);
     }
     case "add-option":
@@ -131,6 +152,11 @@ function sameAfterValue(reply: OneChange, expected: OneChange, rules: Rules): bo
         (rules.free.has("option.key") || reply.option.key === expected.option.key) &&
         normalizeText(reply.option.value) === normalizeText(expected.option.value)
       );
+    case "update-option":
+      return reply.op === "update-option" && reply.formName === expected.formName && reply.key === expected.key && normalizeText(reply.value) === normalizeText(expected.value);
+    case "remove-question":
+      // The op has only formName.
+      return reply.op === "remove-question" && reply.formName === expected.formName;
     case "duplicate":
       // The op has formName and reason. The README never compares the reason.
       return reply.op === "duplicate" && reply.formName === expected.formName;
@@ -144,14 +170,15 @@ function expectedChange(c: E1Case): OneChange {
 }
 
 // Score one reply against its case. A reply that is an error, or that does not parse, is incorrect on every measure.
-export function scoreCase(c: E1Case, reply: E1Reply, set: QuestionSet, nameIndex: NameIndex): CaseScore {
+// lookups holds the ids of the E1 lookups (lookupIds of lookups.json), which checkOneChange takes.
+export function scoreCase(c: E1Case, reply: E1Reply, set: QuestionSet, nameIndex: NameIndex, lookups: LoadedLookups): CaseScore {
   const expected = expectedChange(c);
   const none = { id: c.id, kind: c.kind, expectedOp: expected.op, parsed: false, valid: false, opMatches: false, target: false, afterValue: false, duplicateCheck: false };
   if ("error" in reply) return { ...none, error: reply.error, issues: [], problems: [] };
   const parsed = parseOneChange(reply.value);
   if (!parsed.ok) return { ...none, issues: parsed.issues, problems: [] };
   const change = parsed.change;
-  const problems = checkOneChange(change, set, nameIndex);
+  const problems = checkOneChange(change, set, nameIndex, lookups);
   const valid = problems.length === 0;
   const rules: Rules = { free: new Set(c.free ?? []), accept: c.accept?.controlType ?? [] };
   const duplicateCheck = expected.op === "duplicate" ? change.op === "duplicate" && change.formName === expected.formName : change.op !== "duplicate";
@@ -190,6 +217,27 @@ function duplicateDenominators(scores: readonly CaseScore[]): ParsedDenominators
   return { whereParsed: measure(countOf(parsed, isCorrect), parsed.length), overAll: measure(countOf(scores, isCorrect), scores.length) };
 }
 
+// The group of a case: its id less the final "-" and number. "e1-update-option-02" is in "e1-update-option".
+export function groupOf(id: string): string {
+  return id.replace(/-\d+$/, "");
+}
+
+function groupTotals(scores: readonly CaseScore[]): Record<string, GroupTotals> {
+  const groups = new Map<string, CaseScore[]>();
+  for (const score of scores) groups.set(groupOf(score.id), [...(groups.get(groupOf(score.id)) ?? []), score]);
+  return Object.fromEntries(
+    [...groups].map(([group, list]) => [
+      group,
+      {
+        cases: list.length,
+        valid: measure(countOf(list, (score) => score.valid), list.length),
+        target: twoDenominators(list, (score) => score.target),
+        afterValue: twoDenominators(list, (score) => score.afterValue),
+      },
+    ]),
+  );
+}
+
 export function totalsOf(scores: readonly CaseScore[]): E1Totals {
   const duplicates = scores.filter((score) => score.expectedOp === "duplicate");
   const others = scores.filter((score) => score.expectedOp !== "duplicate");
@@ -206,6 +254,7 @@ export function totalsOf(scores: readonly CaseScore[]): E1Totals {
       otherCases: duplicateDenominators(others),
     },
     errors,
+    groups: groupTotals(scores),
   };
 }
 
@@ -218,13 +267,13 @@ function checkRunInput(cases: readonly E1Case[], replies: ReadonlyMap<string, E1
 }
 
 // Score one run: one reply for each case id.
-export function scoreRun(cases: readonly E1Case[], replies: ReadonlyMap<string, E1Reply>, set: QuestionSet, nameIndex: NameIndex): E1RunScore {
+export function scoreRun(cases: readonly E1Case[], replies: ReadonlyMap<string, E1Reply>, set: QuestionSet, nameIndex: NameIndex, lookups: LoadedLookups): E1RunScore {
   checkRunInput(cases, replies);
   const scores = cases.map((c) => {
     const reply = replies.get(c.id);
     // checkRunInput makes sure that each case has a reply.
     if (reply === undefined) throw new Error("A case has no reply.");
-    return scoreCase(c, reply, set, nameIndex);
+    return scoreCase(c, reply, set, nameIndex, lookups);
   });
   return { cases: scores, totals: totalsOf(scores) };
 }

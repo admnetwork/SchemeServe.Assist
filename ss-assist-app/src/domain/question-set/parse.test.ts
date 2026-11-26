@@ -100,7 +100,6 @@ describe("parseQuestionSet", () => {
     [["pageTriggers", 0, "pageName"], ["PageUnderwriting"]],
     [["riskGroups", 0, "position"], null],
     [["riskGroups", 0, "modifiers", 0, "type"], "Fee"],
-    [["riskGroups", 0, "modifiers", 0, "insurerValues", 0, "value"], "10.5"],
     [["schemeId"], "101"],
   ])("gives a parse issue for the wrong type at %j", (path, value) => {
     expect(issuePaths(withValue(path, value))).toEqual([toPath(path)]);
@@ -156,6 +155,18 @@ describe("parseQuestionSet", () => {
     [["questionPages", 0, "questions", 0, "controlType"], null],
   ])("gives a parse issue for %j with the value %j", (path, value) => {
     expect(issuePaths(withValue(path, value))).toEqual([toPath(path)]);
+  });
+
+  // The fixture has no insurer values, because modifier-insurer-values fails on them. These tests add them.
+  const INSURER_VALUES = ["riskGroups", 0, "modifiers", 0, "insurerValues"];
+
+  it("keeps the insurer values of a modifier", () => {
+    const json = withValue(INSURER_VALUES, [{ insurerId: 5, value: 10.5 }]);
+    expect(parseQuestionSet(json)).toEqual({ ok: true, set: withValue(INSURER_VALUES, [{ insurerId: 5, value: 10.5 }]) });
+  });
+
+  it("gives a parse issue for an insurer value of the wrong type", () => {
+    expect(issuePaths(withValue(INSURER_VALUES, [{ insurerId: 5, value: "10.5" }]))).toEqual([toPath([...INSURER_VALUES, 0, "value"])]);
   });
 
   it("ignores an unknown field", () => {

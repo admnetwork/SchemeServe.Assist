@@ -1,0 +1,193 @@
+import { loadOrDiscountType, parseControlType } from "../question-set/control-types";
+import { buildNameIndex } from "../question-set/names";
+import type { Question, QuestionSet } from "../question-set/types";
+import { isLookupType } from "./lookups";
+import {
+  checkOneChange,
+  type AddOption,
+  type AddQuestion,
+  type ChangeProblem,
+  type LoadedLookups,
+  type NewQuestion,
+  type OneChange,
+  type RemoveQuestion,
+  type UpdateOption,
+  type UpdateQuestion,
+} from "./one-change";
+
+// Apply one change to a copy of a question set. Spec: docs/specs/doing/slice-2-scheme-edit.md, "domain/change".
+// Source: ../SchemeServe.Core at 247c7db46. QSA is SchemeServe.QuestionSetsApi.
+// SER is QSA/BLL/QuestionSetSerializerService.cs.
+
+// A problem of the change, or "apply-failed" when the apply stops on an error. "apply-failed" holds no text.
+export type ApplyProblem = ChangeProblem | { kind: "apply-failed" };
+
+export type ApplyResult = { ok: true; set: QuestionSet } | { ok: false; problems: ApplyProblem[] };
+
+// The question with the form name, as checkOneChange finds it: the first match, page by page.
+function findQuestion(set: QuestionSet, formName: string): { question: Question; questions: Question[] } {
+  for (const page of set.questionPages) {
+    const question = page.questions.find((item) => item.formName === formName);
+    if (question) return { question, questions: page.questions };
+  }
+  // checkOneChange returns a problem for a question that is not found, so the apply does not get here.
+  throw new Error("The question is not in the set.");
+}
+
+// Core's control type name for the value. checkOneChange refuses an unknown type, so the fallback does not occur.
+function controlTypeName(value: string): string {
+  return parseControlType(value) ?? value;
+}
+
+// The group that Core's read gives a question in the group All. TemplateParser.cs:310-318.
+function readGroup(controlType: string): string {
+  return loadOrDiscountType(controlType) !== null || parseControlType(controlType) === "Total" ? "Calculation" : "Standard";
+}
+
+// A new question with Core's defaults. The change gives formName, controlType, text, required, and options.
+// QSA/Models/QuestionSets/Question.cs is Q.
+function newQuestion(fields: NewQuestion): Question {
+  const group = readGroup(fields.controlType);
+  return {
+    // Q:73.
+    cancellationCalculation: "ProRata",
+    controlType: controlTypeName(fields.controlType),
+    formName: fields.formName,
+    // Core's read form, so the diff that the person confirms shows what Core stores. Q:110-111 has no initial value,
+    // so the JSON default is All (QSA/Models/SchemeServeObjects/IQuestionControl.cs:12). The read gives Calculation
+    // for a load, discount, or Total type, and Standard for each other type
+    // (QSA/Models/SchemeServeObjects/TemplateParser.cs:310-318).
+    group,
+    // The change gives no risk group. The read gives a Calculation question with no risk group the risk group Main
+    // (QSA/Models/SchemeServeObjects/TemplateParser.cs:325-328), so the new question has it too.
+    ...(group === "Calculation" ? { riskGroup: "Main" } : {}),
+    required: fields.required,
+    // Q:175 has no initial value, so it is false.
+    resetIfHidden: false,
+    // A flag that the change leaves out is true. The C# default of the JSON model is false (Q:183-190), but the XML model
+    // defaults each flag to true (QSA/Models/SchemeServeObjects/QuestionFromXml.cs:93, :103-104). The quote skips a
+    // question whose flag is false for its quote type (SchemeServe.QuoteApi/DAL/ValidationData.cs:83-96). Core also
+    // sets all three to true for each question of a new set (QSA/Models/QuestionSets/QuestionSetInput.cs:66-68).
+    showOnFirstPremiumQuote: fields.showOnFirstPremiumQuote ?? true,
+    showOnMtaQuote: fields.showOnMtaQuote ?? true,
+    showOnRenewalQuote: fields.showOnRenewalQuote ?? true,
+    text: fields.text,
+    // Each list is empty, as the constructor makes it (Q:65-72). A missing list keeps the constructor list. Only an
+    // explicit null fails the save, because the save reads each list with no null check (SER:1029, :1061, :1094,
+    // :1226, :1244).
+    terms: [],
+    charges: [],
+    modifiers: [],
+    columns: [],
+    // An option needs only its key and value. The save writes them in list order (SER:1074-1086).
+    // checkOneChange refuses options on a lookup type, so a lookup question gets the empty list that Core's read gives
+    // it (Q:71, SER:681-692).
+    options: (fields.options ?? []).map(({ key, value }) => ({ key, value })),
+    // The lookup id in Core's read form, with no prefix DATALOOKUP_ID_ (SER:694-698). checkOneChange allows it only on
+    // a lookup type and only for an id in the loaded list, which holds plain ids.
+    ...(fields.fileLookup === undefined ? {} : { fileLookup: fields.fileLookup }),
+    // The read joins the upload types, so no upload types read back as "" (SER:673).
+    uploadTypes: "",
+    // Each other property is optional, and its C# default is absent from Core's JSON (DefaultValueHandling.Ignore).
+  };
+}
+
+function addQuestion(set: QuestionSet, change: AddQuestion): QuestionSet {
+  const page = set.questionPages.find((item) => item.questionPageId === change.page);
+  if (page === undefined) throw new Error("The page is not in the set.");
+  let index = 0;
+  if (change.after !== null) {
+    const afterIndex = page.questions.findIndex((item) => item.formName === change.after);
+    // checkOneChange returns a problem when after is not on the page, so the apply does not get here.
+    if (afterIndex === -1) throw new Error("The question for after is not on the page.");
+    index = afterIndex + 1;
+  }
+  page.questions.splice(index, 0, newQuestion(change.question));
+  return set;
+}
+
+function updateQuestion(set: QuestionSet, change: UpdateQuestion): QuestionSet {
+  const { question } = findQuestion(set, change.formName);
+  switch (change.field) {
+    case "controlType":
+      question.controlType = controlTypeName(change.value);
+      if (!isLookupType(question.controlType)) {
+        // Core clears the lookup of a type that is not a lookup type at save and at read (SER:1043-1046, :676-679).
+        // The read then has no fileLookup field, so the apply removes the field.
+        delete question.fileLookup;
+      } else if (change.fileLookup !== undefined) {
+        // Core saves a lookup question with no options (SER:1048-1057), and the read gives it an empty list
+        // (Q:71, SER:681-692).
+        question.fileLookup = change.fileLookup;
+        question.options = [];
+      }
+      break;
+    case "fileLookup":
+      // Core's save writes no options when a lookup id is set (SER:1048-1060), so the read gives an empty list.
+      question.fileLookup = change.value;
+      question.options = [];
+      break;
+    case "required":
+    case "showOnFirstPremiumQuote":
+    case "showOnMtaQuote":
+    case "showOnRenewalQuote":
+      question[change.field] = change.value;
+      break;
+    default:
+      question[change.field] = change.value;
+  }
+  return set;
+}
+
+// The triggers and validators that name the question stay. The checks report them.
+function removeQuestion(set: QuestionSet, change: RemoveQuestion): QuestionSet {
+  const { question, questions } = findQuestion(set, change.formName);
+  questions.splice(questions.indexOf(question), 1);
+  return set;
+}
+
+// Core keeps the options in list order (SER:1074-1086, read: SER:685-688), so the new option goes last.
+function addOption(set: QuestionSet, change: AddOption): QuestionSet {
+  const { question } = findQuestion(set, change.formName);
+  question.options = [...(question.options ?? []), { key: change.option.key, value: change.option.value }];
+  return set;
+}
+
+// The first option with the key, as checkOneChange matches it.
+function updateOption(set: QuestionSet, change: UpdateOption): QuestionSet {
+  const { question } = findQuestion(set, change.formName);
+  const option = (question.options ?? []).find((item) => item.key === change.key);
+  if (option === undefined) throw new Error("The option is not in the question.");
+  option.value = change.value;
+  return set;
+}
+
+function applyTo(set: QuestionSet, change: OneChange): QuestionSet {
+  switch (change.op) {
+    case "add-question":
+      return addQuestion(set, change);
+    case "update-question":
+      return updateQuestion(set, change);
+    case "remove-question":
+      return removeQuestion(set, change);
+    case "add-option":
+      return addOption(set, change);
+    case "update-option":
+      return updateOption(set, change);
+    case "duplicate":
+      return set;
+  }
+}
+
+// Apply the change to a copy of the set. It calls checkOneChange first and returns its problems with no set.
+// lookups holds the ids of the loaded data lookups, as checkOneChange takes them.
+// It never changes the input and never throws.
+export function applyChange(set: QuestionSet, change: OneChange, lookups?: LoadedLookups): ApplyResult {
+  try {
+    const problems = checkOneChange(change, set, buildNameIndex(set), lookups);
+    if (problems.length > 0) return { ok: false, problems };
+    return { ok: true, set: applyTo(structuredClone(set), change) };
+  } catch {
+    return { ok: false, problems: [{ kind: "apply-failed" }] };
+  }
+}

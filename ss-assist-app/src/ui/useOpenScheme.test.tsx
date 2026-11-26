@@ -79,9 +79,12 @@ describe("buildSchemeProposal, checks", () => {
       ["control-type-known", "passed"],
       ["required-fields", "passed"],
       ["no-load-discount-on-page", "passed"],
+      ["rule-test-type", "passed"],
+      ["modifier-insurer-values", "passed"],
       ["risk-group-exists", "passed"],
       ["trigger-target-exists", "passed"],
       ["validator-target-exists", "passed"],
+      ["test-question-exists", "passed"],
     ]);
     expect(validateProposal(opened.proposal)).toEqual([]);
   });
@@ -108,7 +111,7 @@ describe("buildSchemeProposal, checks", () => {
   it("leaves out the two saved-only checks on the published version, and adds a note", () => {
     const opened = build(validSet(), 7, { ...CHOICE, version: "published" });
     const ids = opened.proposal.action.checks?.map((result) => result.id) ?? [];
-    expect(ids).toHaveLength(9);
+    expect(ids).toHaveLength(12);
     expect(ids).not.toContain("reserved-form-name");
     expect(ids).not.toContain("form-name-whitespace");
     expect(opened.proposal.action.checkNotes).toEqual(["Two checks apply to the saved version only."]);
@@ -117,7 +120,7 @@ describe("buildSchemeProposal, checks", () => {
 
   it("runs every check on the saved version, and adds no check note", () => {
     const opened = build(validSet());
-    expect(opened.proposal.action.checks).toHaveLength(11);
+    expect(opened.proposal.action.checks).toHaveLength(14);
     expect(opened.proposal.action.checkNotes).toBeUndefined();
   });
 

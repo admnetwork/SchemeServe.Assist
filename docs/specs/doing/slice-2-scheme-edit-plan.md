@@ -118,6 +118,8 @@ T8 needs T1, T4, and T7. Its manual check also needs Nic's acceptance of the E1 
 
 #### Task 5: Read-back compare
 
+**Status:** done, 2026-11-26. `compareReadBack` returns `{ matches, rows, allowed }`. It has about 30 allowances, each with its Core citation, and each accepts both the sent value and Core's changed form (Nic's rule). Beyond the spec's list, Core's read changes the group `All`, empty values, control type case, contact-name titles, page and trigger order, the added calculation page, column names, and several risk group fields. A YesNo question passes as Radio only with Yes and No options. A review probe of 64 near-miss pairs found no false pass that Core cannot produce. Known false fails, never false passes: trigger and validator predictions use the sent column names. `applyChange` now sends Core's read form for a new question: group `Standard` or `Calculation`, `uploadTypes: ""`, and `riskGroup: "Main"` for a calculation question.
+
 **Description:** Add `src/domain/change/read-back.ts` with `compareReadBack(expected, returned)`. It parses the returned set and diffs it with the expected set. It ignores each change that Core makes on save and on read, each with its source in a comment. It returns `ReadBackRow` rows for the proposal.
 
 **Acceptance criteria:**
@@ -137,17 +139,18 @@ T8 needs T1, T4, and T7. Its manual check also needs Nic's acceptance of the E1 
 
 #### Task 13: Quote-type flags and lookup questions
 
-**Status:** the quote-type part is decided. The lookup part waits for Nic's review of [Quote types and lookup questions](slice-2-scheme-edit.md#quote-types-and-lookup-questions).
+**Status:** done, 2026-11-26. All three lookup types need only the lookup id in Core. The list comes from `GET /datalookups/` with `SortBy=DataLookupId&SortDirection=ASC`, 100 for each page, and holds only the user's master account (`DataLookupDb.cs:94`). No lookup from another account appears. A page set that does not join gives `incomplete`, and no list. The shortlist word rule splits camelCase, folds the case, keeps words of 3 or more characters that are not common request words, folds a final "s", and a final "es" when 4 or more characters remain, and joins adjacent request words. A lookup question reads back with `options: []`, so `applyChange` sends that. Task 3 must add the three flags and `fileLookup` to `ONE_CHANGE_SCHEMA` and to the E1 scorer. The task touched 9 files in two RED and GREEN pairs.
 
-**Description:** Add the three quote-type flags to `add-question` and `update-question`. If Nic approves the lookup proposal, add `fileLookup` to both operations, load the data lookups, add them to the curated context input, and add the lookup rules to `checkOneChange` and `applyChange`.
+**Description:** Add the three quote-type flags to `add-question` and `update-question`. Add `fileLookup` to both operations, load the data lookups, add `shortlistLookups(lookups, request)` for the curated context, and add the lookup rules to `checkOneChange` and `applyChange`.
 
 **Acceptance criteria:**
 - [ ] `add-question` takes the three optional flags. A flag that the change leaves out is true. `update-question` may change each flag. `parseOneChange` reads them strictly.
-- [ ] Lookup part: `checkOneChange` requires `fileLookup` for the three lookup types, refuses it for other types, and refuses an id that is not in the loaded list. A change of `controlType` to a lookup type without `fileLookup` is refused.
-- [ ] Lookup part: `listDataLookups` reads every page of `GET /datalookups/` with GET only. A test proves the paging and that no lookup row is read.
+- [ ] `checkOneChange` requires `fileLookup` for the three lookup types, refuses it for other types, and refuses an id that is not in the full loaded list. A change of `controlType` to a lookup type without `fileLookup` is refused.
+- [ ] `shortlistLookups` returns the lookups whose names share a word with the request, and the counts for part 1. A test with 3,000 synthetic lookups proves the shortlist and the counts.
+- [ ] `listDataLookups` reads every page of `GET /datalookups/` with GET only. A test proves the paging and that no lookup row is read.
 
 **Verification:** `pnpm test`, `pnpm build`.
-**Dependencies:** Tasks 2 and 4, and Nic's review of the lookup proposal.
+**Dependencies:** Tasks 2 and 4.
 **Files likely touched:** `src/domain/change/one-change.ts`, `src/domain/change/apply.ts`, `src/client/data-lookups.ts`, tests.
 **Estimated scope:** Medium. If the lookup part grows past 5 files, split it into its own task.
 
@@ -155,13 +158,15 @@ T8 needs T1, T4, and T7. Its manual check also needs Nic's acceptance of the E1 
 
 #### Task 3: E1 cases for the new operations
 
+**Status:** code done, 2026-11-26. Nic's run is still to do. E1 has 48 cases: 30 from slice 1 and 18 new (remove 4, update-option 4, infoText 2, quote-type flags 4, lookups 4). `eval/e1/lookups.json` holds 15 synthetic lookups, and the prompt gets a shortlist from `shortlistLookups`. `ONE_CHANGE_SCHEMA` has 12 strict variants, because strict mode allows no optional field. It uses the same keywords and depth as the schema that scored 30 of 30, but it is about 7,400 characters, not 4,400. `summary.json` gives valid, target, and after value for each case group. The default methods leave out `tools:strict-on`. Prompt hash `8260fdd4e159144a971a0a21f3751322e19ebf4ac115ee7cffa49f5779536376`. A review probe found no wrong reply that scores as correct.
+
 **Description:** Add cases to `eval/e1/cases.json` for the new operations: 4 for `remove-question`, 4 for `update-option`, and 2 for `infoText`. Extend the scorer rules in `eval/e1/README.md` and `score.ts` for them. Nic then runs E1 with all cases.
 
 **Acceptance criteria:**
 - [ ] Each expected change passes `checkOneChange` on the E1 set.
 - [ ] The scorer measures target and after value for the new operations. A test scores the expected changes and gets 100% on every measure.
 - [ ] The prompt that the runner sends describes all six operations.
-- [ ] E1 has cases for the quote-type flags, and, if Nic approves the lookup proposal, for lookup questions. The E1 set holds data lookups for those cases.
+- [ ] E1 has cases for the quote-type flags and for lookup questions. The E1 set holds data lookups for those cases.
 - [ ] `ONE_CHANGE_SCHEMA` holds all six operations and `infoText`. `one-change-schema.test.ts` has no filter, and `eval/e1/score.ts` has no `return false` branch for the new operations. Task 2 left both in place.
 
 **Verification:** `pnpm test`, `pnpm build`. Manual: Nic runs E1 with `wrangler dev --remote`.
