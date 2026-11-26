@@ -109,6 +109,7 @@ const OPERATION_LABEL: Readonly<Record<Operation, string>> = {
   "question-set.save": "Save the question set",
   "question-set.publish": "Publish the saved set",
   "scheme.add-insurer": "Add an insurer to the scheme",
+  "case.set-status": "Set the case status",
 };
 
 // The reason on a blocked Confirm when no problem blocks it and Assist has no way to apply the proposal.

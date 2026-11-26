@@ -1,8 +1,17 @@
+import { isTargetStatus } from "./case/statuses";
 import { ENVIRONMENTS, isEnvironmentName } from "./environments";
 import type { CheckLevel, CheckState } from "./checks/types";
 import type { Issue, Operation, Proposal, RecordValues } from "./proposal";
 
-const OPERATIONS: ReadonlySet<string> = new Set<Operation>(["create", "update", "delete", "question-set.save", "question-set.publish", "scheme.add-insurer"]);
+const OPERATIONS: ReadonlySet<string> = new Set<Operation>([
+  "create",
+  "update",
+  "delete",
+  "question-set.save",
+  "question-set.publish",
+  "scheme.add-insurer",
+  "case.set-status",
+]);
 
 // The id of the issue that a scheme-edit proposal holds for a duplicate change: the request asks for a question that
 // exists. A proposal with this issue must have no steps. Spec: docs/specs/doing/slice-2-scheme-edit.md, "Contracts".
@@ -10,7 +19,8 @@ export const DUPLICATE_ISSUE_ID = "scheme-edit:duplicate";
 
 // These operations change an existing record, so the step must hold the record's values before the change.
 // A create makes a new record, so it has no before values. scheme.add-insurer changes the scheme's insurer list.
-const CHANGES_EXISTING: ReadonlySet<string> = new Set<Operation>(["update", "delete", "scheme.add-insurer"]);
+// case.set-status changes the status of a case record.
+const CHANGES_EXISTING: ReadonlySet<string> = new Set<Operation>(["update", "delete", "scheme.add-insurer", "case.set-status"]);
 
 function blocking(id: string, title: string, reason: string): Issue {
   return { id, title, reason, blocking: true };
@@ -32,6 +42,13 @@ function isObjectList(value: unknown): value is Record<string, unknown>[] {
 
 function isString(value: unknown): value is string {
   return typeof value === "string";
+}
+
+// A status step sets one field: the status, as one of the labels that Core accepts.
+function isStatusAfter(after: RecordValues | null): boolean {
+  if (!isObject(after)) return false;
+  const keys = Object.keys(after);
+  return keys.length === 1 && keys[0] === "status" && isString(after.status) && isTargetStatus(after.status);
 }
 
 function isStringList(value: unknown): boolean {
@@ -252,6 +269,19 @@ export function validateProposal(p: Proposal): Issue[] {
           `validate:publish-depends:${step.n}`,
           `Step ${step.n} publishes without a save`,
           "A publish step must depend on a save step in the same proposal.",
+        ),
+      );
+    }
+  }
+
+  // A status step sets one target label. The UI and the write send this label.
+  for (const step of steps) {
+    if (step.operation === "case.set-status" && !isStatusAfter(step.after)) {
+      add(
+        blocking(
+          `validate:status-after:${step.n}`,
+          `Step ${step.n} sets no known status`,
+          "A status step must set the status to one of the labels that Core accepts.",
         ),
       );
     }

@@ -68,8 +68,15 @@ export type Method =
 
 // question-set.save and question-set.publish are the two steps of a scheme edit.
 // Spec: docs/specs/doing/slice-2-scheme-edit.md, "Contracts". scheme.add-insurer adds an account insurer to the scheme
-// (plan Task 25).
-export type Operation = "create" | "update" | "delete" | "question-set.save" | "question-set.publish" | "scheme.add-insurer";
+// (plan Task 25). case.set-status sets the status of one case record. Spec: docs/specs/doing/slice-4-case-status.md.
+export type Operation =
+  | "create"
+  | "update"
+  | "delete"
+  | "question-set.save"
+  | "question-set.publish"
+  | "scheme.add-insurer"
+  | "case.set-status";
 
 export type Destination = {
   environment: EnvironmentName;
