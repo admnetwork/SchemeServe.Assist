@@ -213,9 +213,9 @@ T4, T6, and T9 can run in parallel after T3. T10 depends only on Task 4 for word
 **Description:** Add `src/domain/formula/evaluate.ts`. `evaluate(tree, facts)` returns a value with a kind, or "not evaluated" with the reason. `Facts` gives an answer, a matrix value, a row cell, a record field, a risk group's insurer name, the case's endorsement identifiers, and now. A reference that `Facts` cannot give is "not evaluated". `Agent.*` gives a question for the person. Number and text comparisons use the two-readings rule from the spec.
 
 **Acceptance criteria:**
-- [ ] Each operator and function of Task 10 has a test with numbers, text, and dates.
-- [ ] A comparison where case changes the result is "not evaluated", with the reason that names question 23.
-- [ ] Division by zero and a wrong kind give "not evaluated", never an exception.
+- [x] Each operator and function of Task 10 has a test with numbers, text, and dates.
+- [x] A comparison where case changes the result is "not evaluated", with the reason that names question 23.
+- [x] Division by zero and a wrong kind give "not evaluated", never an exception.
 
 **Verification:** `pnpm test`, `pnpm build`.
 **Dependencies:** Task 10.
