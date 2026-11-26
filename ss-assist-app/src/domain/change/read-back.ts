@@ -16,7 +16,7 @@ import type {
   Validator,
 } from "../question-set/types";
 import { diffSets, fieldNames, sameJson, type DiffEntry } from "./diff";
-import { LOOKUP_TYPES } from "./lookups";
+import { LOOKUP_TYPES } from "./lookups"; // The types that keep a lookup id. SER:108-113.
 
 // Compare the set that Core returns after a save with the set that Assist sent.
 // Spec: docs/specs/doing/slice-2-scheme-edit.md, "domain/change".
@@ -51,8 +51,6 @@ const UNREADABLE: ReadBackRow = {
   readBack: "A response that Assist cannot read as a question set",
   matches: false,
 };
-
-// LOOKUP_TYPES, from lookups.ts, holds the types that keep a lookup id. SER:108-113.
 
 // The types that get the default titles as options. SER:605-606, :1065-1066.
 const CONTACT_NAME_TYPES: readonly ControlType[] = ["Client.ContactName", "Standard.ContactName"];

@@ -59,6 +59,11 @@ describe("shortlistLookups", () => {
     expect(shortlistLookups(lookups, "makes").lookups.map((item) => item.dataLookupId)).toEqual([3]);
   });
 
+  it("does not remove an es ending that leaves fewer than 4 characters", () => {
+    const lookups = [lookup(1, "Rat"), lookup(2, "Not applicable"), lookup(3, "Mak"), lookup(4, "Rate bands")];
+    expect(shortlistLookups(lookups, "rates notes makes").lookups.map((item) => item.dataLookupId)).toEqual([4]);
+  });
+
   it("joins each pair of adjacent request words as one more word", () => {
     const lookups = [lookup(1, "Postcode"), lookup(2, "Email domains"), lookup(3, "Post office")];
     expect(shortlistLookups(lookups, "the post code").lookups.map((item) => item.dataLookupId)).toEqual([1, 3]);

@@ -73,7 +73,8 @@ export function lookupWords(text: string): Set<string> {
 function forms(word: string): string[] {
   const all = [word];
   if (word.length >= MIN_FOLD_LENGTH && word.endsWith("s")) all.push(word.slice(0, -1));
-  if (word.length >= MIN_FOLD_LENGTH && word.endsWith("es")) all.push(word.slice(0, -2));
+  // An "es" ending is removed only when 4 or more characters remain, so "rates" does not also give "rat".
+  if (word.endsWith("es") && word.length - 2 >= MIN_FOLD_LENGTH) all.push(word.slice(0, -2));
   return all.filter((form) => form.length >= MIN_WORD_LENGTH);
 }
 
