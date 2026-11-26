@@ -103,6 +103,13 @@ describe("e1Messages", () => {
     }
     expect(rules).toMatch(/never invent a lookup id/i);
   });
+
+  it("describes add-page: the page fields, the place, the reserved page ids, and the post-quote pages", () => {
+    const rules = fixedPart().slice(fixedPart().indexOf("Rules:"));
+    for (const word of ['"add-page"', "questionPageId", "pageTitle", "stubTitle", "PageCalculation", "PageUnderwriting", "postQuote"]) {
+      expect(rules, word).toContain(word);
+    }
+  });
 });
 
 describe("e1PromptHash", () => {

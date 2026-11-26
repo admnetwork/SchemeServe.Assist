@@ -402,7 +402,7 @@ function e1Set() {
 }
 
 // The context size of the E1 set, in bytes of the act body, measured on 2026-11-26.
-const E1_BODY_BYTES = 12_486;
+const E1_BODY_BYTES = 12_571;
 
 describe("POST /apps/assist/api/act, task scheme-edit", () => {
   it("returns the parsed change, the model id, and the duration, and applies nothing", async () => {

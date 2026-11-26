@@ -68,6 +68,16 @@ describe("curatedContext", () => {
     expect(context.pages.map((page) => page.questions.map((item) => item.formName))).toEqual([["Alpha", "Beta"], ["Gamma"]]);
   });
 
+  // The model needs it to place a new page before the post-quote pages (QSA/BLL/QuestionSetSerializerService.cs:135-138).
+  it("marks each post-quote page, so that the model can place a new page", () => {
+    const context = curatedContext(validSet(), [], "Add a page.");
+    expect(context.pages.map((page) => [page.id, page.postQuote])).toEqual([
+      ["Page1", false],
+      ["PageCalculation", false],
+      ["PageUnderwriting", true],
+    ]);
+  });
+
   it("gives each question only the curated fields, with null for a text that the set does not hold", () => {
     const set = validSet();
     const shopName = set.questionPages[0]!.questions[0]!;
@@ -111,7 +121,7 @@ describe("curatedContext", () => {
     expect(Object.keys(context.lookups).sort()).toEqual(["sent", "shortlist", "total"]);
     for (const lookup of context.lookups.shortlist) expect(Object.keys(lookup).sort()).toEqual(["id", "name"]);
     for (const page of context.pages) {
-      expect(Object.keys(page).sort()).toEqual(["id", "questions", "title"]);
+      expect(Object.keys(page).sort()).toEqual(["id", "postQuote", "questions", "title"]);
       for (const item of page.questions) {
         expect(Object.keys(item).sort()).toEqual(QUESTION_KEYS);
         for (const option of item.options) expect(Object.keys(option).sort()).toEqual(["key", "value"]);
@@ -182,6 +192,8 @@ describe("readCuratedContext", () => {
     ["a page with an extra key", ["pages", 0, "validators"], []],
     ["a page with no questions list", ["pages", 0, "questions"], DELETE],
     ["a page id that is a number", ["pages", 0, "id"], 1],
+    ["a page with no postQuote", ["pages", 0, "postQuote"], DELETE],
+    ["a postQuote that is text", ["pages", 0, "postQuote"], "false"],
     ["a question with an extra key", [...Q0, "riskGroup"], "Main"],
     ["a question with no helpText", [...Q0, "helpText"], DELETE],
     ["a control type that is null", [...Q0, "controlType"], null],

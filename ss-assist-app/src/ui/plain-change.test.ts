@@ -170,6 +170,30 @@ describe("describeChange", () => {
     });
   });
 
+  describe("add-page", () => {
+    it("names the new page by its title and short title, the page before it, and the quote types", () => {
+      const plain = describeOf({
+        op: "add-page",
+        page: { questionPageId: "PageClaims", pageTitle: "Claims history", stubTitle: "Claims" },
+        after: "Page1",
+      });
+      expect(plain.groups[0].page).toBe("Claims history");
+      expect(onlyItem(plain)).toMatchObject({ kind: "add", action: "Add page", subject: "Claims history", rows: [], details: [] });
+      expect(onlyItem(plain).text).toBe("Add page Claims history (short title Claims) after Shop details. Shown on all quote types.");
+      expect(plain.pages).toBe(1);
+      expect(plain.questions).toBe(0);
+    });
+
+    it("says the start of the question set and the quote types that show the page", () => {
+      const plain = describeOf({
+        op: "add-page",
+        page: { questionPageId: "PageRenewal", pageTitle: "Renewal review", stubTitle: "Review", showOnFirstPremiumQuote: false, showOnMtaQuote: false },
+        after: null,
+      });
+      expect(onlyItem(plain).text).toBe("Add page Renewal review (short title Review) at the start of the question set. Shown on renewals only.");
+    });
+  });
+
   describe("remove-question", () => {
     it("names the question and its page, then each trigger that tests it", () => {
       const plain = describeOf({ op: "remove-question", formName: "ShopType" });
@@ -380,13 +404,14 @@ describe("describeChange", () => {
       { op: "remove-question", formName: "ShopType" },
       { op: "add-option", formName: "ShopType", option: { key: "Trade", value: "Trade" } },
       { op: "update-option", formName: "ShopType", key: "Retail", value: "Retail shop" },
+      { op: "add-page", page: { questionPageId: "PageClaims", pageTitle: "Claims history", stubTitle: "Claims" }, after: "Page1" },
     ];
     for (const change of changes) {
       const plain = describeOf(change);
       const text = plain.groups
         .flatMap((group) => [group.page, ...group.items.flatMap((item) => [item.subject, item.action, item.text, ...lines(item), ...item.details])])
         .join("\n");
-      for (const internal of ["Page1", "41", "showOn", "fileLookup", "controlType", "options[", "{"]) expect(text).not.toContain(internal);
+      for (const internal of ["Page1", "PageClaims", "41", "showOn", "fileLookup", "controlType", "options[", "{"]) expect(text).not.toContain(internal);
     }
   });
 });
