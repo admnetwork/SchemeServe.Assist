@@ -337,6 +337,8 @@ describe("Publish as step 2", () => {
     expect(rows.map((row) => within(row).getAllByRole("cell").map((cell) => cell.textContent))).toEqual([
       ["Shop details / Shop name (ShopName) / Question text", "Shop name", "Business name"],
     ]);
+    // Review finding O5: a failed publish also offers to read the Published set.
+    expect(part("Result").getByRole("button", { name: TEXT.readPublished })).toBeTruthy();
   });
 
   it("sends one save and one publish for a double click", async () => {

@@ -439,9 +439,10 @@ function calculationPageNamesPass(page: unknown): boolean {
 // (QSA/DAL/QuestionSetsData.cs:109, :469). The read gives that id as questionSetId (SER:129). The published read takes
 // the template of the current row (QSA/DAL/QuestionSetsData.cs:234-250). A read of the saved file gives the id 0
 // (QSA/DAL/QuestionSetsData.cs:220), and JSON leaves out 0 (QSA/Models/QuestionSets/QuestionSet.cs:16-17).
-// So after a publish, the id is a new whole number above 0 in place of no id or the id of an older row.
-function publishedIdPasses(before: unknown, after: unknown): boolean {
-  return isTemplateId(after) && (before === undefined || isTemplateId(before));
+// So after a publish, the id is a new whole number above 0 in place of no id or the id of an older row. It must equal
+// the id that the publish response gave (QSA/DAL/QuestionSetsData.cs:109, :116, SER:129), so that no other row passes.
+function publishedIdPasses(before: unknown, after: unknown, publishedId: unknown): boolean {
+  return isTemplateId(after) && after === publishedId && (before === undefined || isTemplateId(before));
 }
 
 function isTemplateId(value: unknown): boolean {
@@ -461,7 +462,9 @@ function savedIdPasses(before: unknown, after: unknown): boolean {
 function setEntryAllowed(entry: DiffEntry, sent: QuestionSet, kind: ReadBackKind): boolean {
   switch (entry.path.field) {
     case "questionSetId":
-      return kind === "publish" ? publishedIdPasses(entry.before, entry.after) : savedIdPasses(entry.before, entry.after);
+      return kind.kind === "publish"
+        ? publishedIdPasses(entry.before, entry.after, kind.publishedId)
+        : savedIdPasses(entry.before, entry.after);
     case "order":
       return pageOrderPasses(sent, entry.before, entry.after);
     case "pageTriggers":
@@ -522,13 +525,14 @@ function isAllowed(entry: DiffEntry, sent: QuestionSet, back: QuestionSet, kind:
 }
 
 // What the read-back follows. "save": the save response against the set that Assist sent. "publish": the published
-// read against the set that the save returned. A publish adds one allowance, publishedIdPasses.
-export type ReadBackKind = "save" | "publish";
+// read against the set that the save returned. For a publish, publishedId is the questionSetId of the publish
+// response, and publishedIdPasses takes it in place of savedIdPasses.
+export type ReadBackKind = { kind: "save" } | { kind: "publish"; publishedId: unknown };
 
 // Compare the returned set with the expected set. For a save, expected is the set that Assist sent, and returned is
 // the raw JSON of the save response. For a publish, expected is the set that the save returned, and returned is the
 // raw JSON of the published read. It never throws: a response that Assist cannot read gives one mismatch row.
-export function compareReadBack(expected: QuestionSet, returned: unknown, kind: ReadBackKind = "save"): ReadBackResult {
+export function compareReadBack(expected: QuestionSet, returned: unknown, kind: ReadBackKind = { kind: "save" }): ReadBackResult {
   try {
     const parsed = parseQuestionSet(returned);
     if (!parsed.ok) return { matches: false, rows: [UNREADABLE], allowed: 0 };

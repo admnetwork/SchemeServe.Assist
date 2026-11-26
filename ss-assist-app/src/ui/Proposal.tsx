@@ -44,8 +44,8 @@ type ProposalViewProps = {
   progress?: ConfirmProgress;
   // Opens the scheme of the proposal again. Part 4 offers it when the run says to load again.
   onLoadAgain?: () => void;
-  // Opens the Published version of the scheme. Part 4 offers it when the outcome of a publish step is unknown, because
-  // Publish may be partial. It only reads.
+  // Opens the Published version of the scheme. Part 4 offers it when a publish step is "failed" or its outcome is unknown,
+  // because the Published set may not be what the person expects. It only reads.
   onReadPublished?: () => void;
   // A reason that blocks Confirm for now, such as another run that is going. It applies after the issue checks.
   waitReason?: string;
@@ -355,10 +355,13 @@ export function ProposalView({
         : { label: "Left out", kind: "left-out" },
     detail: debug ? <PublishDebug step={publishStep} /> : undefined,
   };
-  // A publish step with an unknown outcome may have published part of the set, so part 4 offers to read it.
-  const publishUnknown =
+  // A publish step with an unknown outcome may have published part of the set, and a failed one published a set that
+  // does not match. So part 4 offers to read the Published set for both.
+  const publishToCheck =
     progress?.kind === "finished" &&
-    progress.run.result.steps.some((item) => item.state === "outcome unknown" && stepByN.get(item.n)?.operation === "question-set.publish");
+    progress.run.result.steps.some(
+      (item) => (item.state === "outcome unknown" || item.state === "failed") && stepByN.get(item.n)?.operation === "question-set.publish",
+    );
   const dependsOnLeftOut = (step: Step) =>
     (step.dependsOn ?? []).some((n) => {
       const other = stepByN.get(n);
@@ -467,7 +470,7 @@ export function ProposalView({
                 Load again
               </button>
             )}
-            {publishUnknown && onReadPublished && (
+            {publishToCheck && onReadPublished && (
               <button type="button" className="small-button" onClick={onReadPublished}>
                 {READ_PUBLISHED}
               </button>

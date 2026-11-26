@@ -23,6 +23,9 @@ export const ORDER_TEXT = {
   leftOut: (n: number, of: number) => `You left out the save of change ${n} of ${of}.`,
   unknown: (n: number, of: number) => `Assist does not know if the save of change ${n} of ${of} landed.`,
   notFinished: (n: number, of: number) => `The save of change ${n} of ${of} did not finish.`,
+  publishFailed: (n: number, of: number) => `The publish of change ${n} of ${of} failed.`,
+  publishUnknown: (n: number, of: number) => `Assist does not know if the publish of change ${n} of ${of} landed.`,
+  publishNotRun: (n: number, of: number) => `The publish of change ${n} of ${of} did not run.`,
   unreadable: (n: number, of: number) => `Assist could not read the set that the save of change ${n} of ${of} returned.`,
   otherOpen: "You opened the scheme again, or another scheme or version.",
   otherSave: "Another change saved the question set first.",
@@ -63,6 +66,13 @@ export function saveDropReason(result: Pick<StepResult, "state" | "message"> | u
     default:
       return ORDER_TEXT.notFinished(n, of);
   }
+}
+
+// Why the changes after change n do not run, from the result of an included publish step that is not "done".
+function publishDropReason(state: StepResult["state"], n: number, of: number): string {
+  if (state === "failed") return ORDER_TEXT.publishFailed(n, of);
+  if (state === "outcome unknown") return ORDER_TEXT.publishUnknown(n, of);
+  return ORDER_TEXT.publishNotRun(n, of);
 }
 
 // What happens to the later changes after Assist shows the proposal of change n.
@@ -109,9 +119,18 @@ export function runDecision(input: {
   baseReason: () => string;
   n: number;
   of: number;
+  // The result of step 2, Publish. Absent for a proposal with no publish step.
+  publish?: Pick<StepResult, "state" | "message">;
 }): RunDecision {
   const { save, n, of } = input;
   if (save?.state !== "done") return { kind: "drop", saved: false, reason: input.olderBase ? input.baseReason() : saveDropReason(save, n, of) };
+  // An included publish that is not "done" may have written a template row. Core's saved read then gives that row
+  // (QSA/DAL/QuestionSetsData.cs:213-217), so the next save would stop at the check of the saved set. A left-out
+  // publish changes nothing, so the later changes go on.
+  const publish = input.publish;
+  if (publish && publish.state !== "done" && !(publish.state === "not run" && publish.message === RUNNER_TEXT.leftOut)) {
+    return { kind: "drop", saved: true, reason: publishDropReason(publish.state, n, of) };
+  }
   if (input.next === "open") return { kind: "next" };
   if (input.next === "none" && input.baseOpen) return { kind: "drop", saved: true, reason: ORDER_TEXT.unreadable(n, of) };
   return { kind: "drop", saved: true, reason: input.baseReason() };

@@ -461,7 +461,8 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
   // After the Confirm run of a proposal: show the next change of its queue, or drop the queue and say why. The next
   // change applies only when step 1 is "done", so its read-back matches, and the returned set is still the open base.
   // It makes no model call. The run ends after step 2 too, whatever its result. So the next proposal never shows while
-  // the publish runs, and two writes of one request never overlap (plan Task 10).
+  // the publish runs, and two writes of one request never overlap (plan Task 10). An included step 2 that is not "done"
+  // drops the later changes too (runDecision).
   const afterRun = useCallback(
     async (id: string, run: ConfirmRun) => {
       const queue = queues.current.get(id);
@@ -469,6 +470,7 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
       queues.current.delete(id);
       const { n, of } = queue;
       const save = run.result.steps.find((result) => result.n === 1);
+      const publish = run.result.steps.find((result) => result.n === 2);
       const next = queue.next;
       // The decision reads the open base now, each time that it runs.
       const decide = (): RunDecision =>
@@ -481,6 +483,7 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
           baseReason: () => baseReason(next ?? queue.base),
           n,
           of,
+          publish,
         });
       const drop = (decision: RunDecision) => {
         if (decision.kind !== "drop") return;

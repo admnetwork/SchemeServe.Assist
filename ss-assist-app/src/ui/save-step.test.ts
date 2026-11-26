@@ -184,6 +184,21 @@ describe("publishStep", () => {
     expect(onPublished).toHaveBeenCalledWith({ ...saved, questionSetId: 3002 }, publishedOf(saved));
   });
 
+  it("gives failed when the published set has another template id than the publish response", async () => {
+    const saved = savedSet();
+    const { api } = await ownApi((url) => {
+      if (url === PUBLISH_URL) return json(200, publishedOf(saved));
+      return json(200, { ...(publishedOf(saved) as Record<string, unknown>), questionSetId: 3003 });
+    });
+    const outcome = await publishStep({ api, schemeId: SCHEME_ID, saved, onPublished: vi.fn() });
+    expect(outcome).toEqual({
+      state: "failed",
+      message: PUBLISH_TEXT.differs,
+      check: "differs",
+      readBack: [{ field: "questionSetId", intended: undefined, readBack: 3003, matches: false }],
+    });
+  });
+
   it("gives the plain match text when the published set equals the saved set", async () => {
     const saved = { ...savedSet(), questionSetId: 3002 };
     const { api } = await ownApi(() => json(200, asJson(saved)));
@@ -196,7 +211,7 @@ describe("publishStep", () => {
     const saved = savedSet();
     const published = publishedOf(saved) as { questionPages: { questions: Record<string, unknown>[] }[] };
     published.questionPages[0].questions[0].text = "Business name";
-    const { fake, api } = await ownApi((url) => json(200, url === PUBLISHED_URL ? published : {}));
+    const { fake, api } = await ownApi((url) => json(200, url === PUBLISHED_URL ? published : publishedOf(saved)));
     const onPublished = vi.fn();
 
     const outcome = await publishStep({ api, schemeId: SCHEME_ID, saved, onPublished });

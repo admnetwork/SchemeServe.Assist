@@ -135,7 +135,8 @@ export type PublishStepInput = {
 // QSA/DAL/QuestionSetsData.cs:68-71, :98-121). Core writes a template row, patches, creates, and deletes risk groups, and
 // writes the pages in parallel, with no transaction around them (QSA/DAL/QuestionSetsData.cs:467-549). So every failure
 // after the POST is "outcome unknown": SchemeServe may have published part of the set. Nothing here sends the publish
-// twice. The publish response is not compared: the published read is the record.
+// twice. The published read is the record. Of the publish response, only its template id is used, to check the id of
+// the published read.
 //
 // A publish failure does not retire the base. Publish with the default file does not write the saved file
 // (QSA/DAL/QuestionSetsData.cs:111-114), so the saved set is still the set that step 1 saved. A later save still reads
@@ -167,7 +168,11 @@ export async function publishStep({ api, schemeId, saved, onPublished }: Publish
   if (!read.ok) return { state: "outcome unknown", message: PUBLISH_TEXT.readFailed };
 
   // c. Compare the published set with the set that the save returned.
-  const back = compareReadBack(saved, read.data, "publish");
+  // The published read may have only the template id that the publish response gave (QSA/DAL/QuestionSetsData.cs:109,
+  // :116). A response with no id gives no allowance, so a new id is then a mismatch row.
+  const body: unknown = published.data;
+  const publishedId = typeof body === "object" && body !== null ? (body as Record<string, unknown>).questionSetId : undefined;
+  const back = compareReadBack(saved, read.data, { kind: "publish", publishedId });
   if (!back.matches) return { state: "failed", message: PUBLISH_TEXT.differs, check: "differs", readBack: back.rows };
   const parsed = parseQuestionSet(read.data);
   if (parsed.ok) onPublished(parsed.set, read.data);

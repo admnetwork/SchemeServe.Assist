@@ -825,25 +825,44 @@ describe("compareReadBack after a save, for the template id", () => {
 // The published read-back compares the published set with the set that the save of step 1 returned.
 // Plan: docs/specs/doing/slice-2-scheme-edit-plan.md, Task 10. The Core sources are in read-back.ts.
 describe("compareReadBack after a publish", () => {
+  // The publish response gave the id 3002 for the new template row.
+  const PUBLISHED_3002 = { kind: "publish", publishedId: 3002 } as const;
+
+  it("gives a mismatch row for a template id that is not the id of the publish response", () => {
+    const saved = { ...validSet(), questionSetId: 2001 };
+    const published = { ...structuredClone(saved), questionSetId: 3003 };
+
+    expect(compareReadBack(saved, asJson(published), PUBLISHED_3002).rows.map((row) => row.field)).toEqual(["questionSetId"]);
+  });
+
+  it("gives a mismatch row for a new template id when the publish response gave no id", () => {
+    const saved = { ...validSet(), questionSetId: 2001 };
+    const published = { ...structuredClone(saved), questionSetId: 3002 };
+
+    expect(compareReadBack(saved, asJson(published), { kind: "publish", publishedId: undefined }).rows.map((row) => row.field)).toEqual([
+      "questionSetId",
+    ]);
+  });
+
   it("passes a published set that has the id of the new template row", () => {
     const saved = validSet();
     delete saved.questionSetId;
     const published = { ...structuredClone(saved), questionSetId: 3002 };
 
-    expect(compareReadBack(saved, asJson(published), "publish")).toEqual({ matches: true, rows: [], allowed: 1 });
+    expect(compareReadBack(saved, asJson(published), PUBLISHED_3002)).toEqual({ matches: true, rows: [], allowed: 1 });
   });
 
   it("passes a new template id in place of the id that the saved set had", () => {
     const saved = { ...validSet(), questionSetId: 2001 };
     const published = { ...structuredClone(saved), questionSetId: 3002 };
 
-    expect(compareReadBack(saved, asJson(published), "publish")).toEqual({ matches: true, rows: [], allowed: 1 });
+    expect(compareReadBack(saved, asJson(published), PUBLISHED_3002)).toEqual({ matches: true, rows: [], allowed: 1 });
   });
 
   it("passes the same id", () => {
     const saved = { ...validSet(), questionSetId: 2001 };
 
-    expect(compareReadBack(saved, asJson(saved), "publish")).toEqual({ matches: true, rows: [], allowed: 0 });
+    expect(compareReadBack(saved, asJson(saved), PUBLISHED_3002)).toEqual({ matches: true, rows: [], allowed: 0 });
   });
 
   it.each<[string, unknown]>([
@@ -853,7 +872,7 @@ describe("compareReadBack after a publish", () => {
     const saved = { ...validSet(), questionSetId: 2001 };
     const published = { ...(asJson(saved) as Record<string, unknown>), questionSetId: id };
 
-    expect(compareReadBack(saved, JSON.parse(JSON.stringify(published)), "publish").rows.map((row) => row.field)).toEqual(["questionSetId"]);
+    expect(compareReadBack(saved, JSON.parse(JSON.stringify(published)), PUBLISHED_3002).rows.map((row) => row.field)).toEqual(["questionSetId"]);
   });
 
   it("does not accept a new template id after a save", () => {
@@ -868,7 +887,7 @@ describe("compareReadBack after a publish", () => {
     const published = { ...structuredClone(saved), questionSetId: 3002 };
     questionIn(published, "ShopName").text = "Business name";
 
-    expect(compareReadBack(saved, asJson(published), "publish")).toEqual({
+    expect(compareReadBack(saved, asJson(published), PUBLISHED_3002)).toEqual({
       matches: false,
       rows: [{ field: "Page1 / ShopName / text", intended: "Shop name", readBack: "Business name", matches: false }],
       allowed: 1,

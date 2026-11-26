@@ -59,6 +59,8 @@ const TEXT = {
   // The saved set has a template id, as after a publish. The save response leaves it out: a known change.
   matches: "SchemeServe saved the set. The read-back matches the new set. 1 difference is a known change that SchemeServe makes on a save.",
   failed: "The save of change 1 of 2 failed. Assist did not make a proposal for change 2 of 2.",
+  publishFailed: "The publish of change 1 of 2 failed. Assist did not make a proposal for change 2 of 2.",
+  publishUnknown: "Assist does not know if the publish of change 1 of 2 landed. Assist did not make a proposal for change 2 of 2.",
   unknown: "Assist does not know if the save of change 1 of 2 landed. Assist did not make a proposal for change 2 of 2.",
   notRun: "The save of change 1 of 2 did not run. Assist did not make a proposal for change 2 of 2.",
   otherOpen: "You opened the scheme again, or another scheme or version. Assist did not make a proposal for change 2 of 2.",
@@ -436,6 +438,9 @@ describe("changes in order", () => {
           body = String(init.body);
           return held.promise;
         },
+        // The publish of the saved set passes, so only the open changes what Assist does next.
+        [PUBLISH_URL]: () => json(200, { ...savedReply(body), questionSetId: 3002 }),
+        [PUBLISHED_URL]: () => json(200, { ...savedReply(body), questionSetId: 3002 }),
       }),
     );
     request();
@@ -509,18 +514,39 @@ describe("changes in order", () => {
     expect(stepResult(2).getByText("done")).toBeTruthy();
   });
 
-  it("shows the next change after a publish with an unknown outcome too, and does not publish again", async () => {
-    const api = await start(server({ [PUBLISH_URL]: () => json(500, {}) }));
+  // Review finding O4: after an included publish that is not "done", the next save would stop at the check of the saved
+  // set, so the later changes do not run.
+  it.each<[string, Record<string, FetchHandler>, string, string]>([
+    ["an unknown outcome", { [PUBLISH_URL]: () => json(500, {}) }, "outcome unknown", TEXT.publishUnknown],
+    [
+      "a read-back that does not match",
+      { [PUBLISHED_URL]: () => json(200, { ...validSet(), questionSetId: 3002 }) },
+      "failed",
+      TEXT.publishFailed,
+    ],
+  ])("says that the save passed, then drops the later change, after a publish with %s", async (_name, extra, state, reason) => {
+    const api = await start(server(extra));
     request();
     await proposal(2);
+    await confirmAndWait();
+    expect(stepResult(2).getByText(state)).toBeTruthy();
+    expect(await messages().findByText(reason)).toBeTruthy();
+    expect(messages().getByText(TEXT.saved)).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: /change 2 of 2/ })).toBeNull();
+    expect(messages().queryByText("Proposal 3 is ready.")).toBeNull();
+    expect(publishes(api)).toHaveLength(1);
+    expect(posts(api)).toHaveLength(1);
+  });
+
+  it("shows the next change when the person left out step 2", async () => {
+    const api = await start();
+    request();
+    await proposal(2);
+    fireEvent.click(part("Change").getByRole("checkbox", { name: "Include step 2" }));
     fireEvent.click(confirmButton());
     await proposal(3, LATER);
     expect(messages().getByText(TEXT.saved)).toBeTruthy();
-    expect(publishes(api)).toHaveLength(1);
-    expect(posts(api)).toHaveLength(1);
-    fireEvent.click(screen.getByRole("button", { name: "Proposal 2: 1 change" }));
-    await proposal(2);
-    expect(stepResult(2).getByText("outcome unknown")).toBeTruthy();
+    expect(publishes(api)).toEqual([]);
   });
 
   // Review finding 3: a change that needs no save leaves the saved set as the open base.
