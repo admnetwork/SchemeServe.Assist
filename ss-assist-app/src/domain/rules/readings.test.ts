@@ -128,6 +128,7 @@ describe("READINGS", () => {
     expect(EMPTY_TEST_VALUE.source).toMatch(/Nic decided .* on 2026-11-26/);
     expect(EMPTY_TEST_VALUE.reading).toMatch(/compares as text/);
     expect(EMPTY_TEST_VALUE.reading).toMatch(/reads an empty text as 0/);
+    expect(EMPTY_TEST_VALUE.reading).toMatch(/test value only/);
   });
 
   it("lists the readings of the formula evaluator", () => {

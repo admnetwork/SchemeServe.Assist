@@ -187,18 +187,25 @@ describe("conditionWords", () => {
   });
 
   // Reading EMPTY_TEST_VALUE: an ordered operator compares with an empty test value as text.
-  it("words an ordered operator with an empty test value as an order of text", () => {
+  it("words an ordered operator with an empty test value by its effect", () => {
     const words = (operator: RuleOperator, negated = false) =>
       wordsText(comparisonWords(condition("Get Answer", { QuestionName: "SynthFlatRoof" }, operator, ""), negated) ?? []);
-    expect(words("Greater_Than")).toBe(" is after an empty text in text order");
-    expect(words("Greater_Than_Or_EqualTo")).toBe(" is an empty text or after it in text order");
-    expect(words("Less_Than")).toBe(" is before an empty text in text order");
-    expect(words("Less_Than_Or_Equal_To")).toBe(" is an empty text or before it in text order");
-    expect(words("Greater_Than", true)).toBe(" is not after an empty text in text order");
-    expect(words("Greater_Than_Or_EqualTo", true)).toBe(" is before an empty text in text order");
-    expect(words("Less_Than", true)).toBe(" is not before an empty text in text order");
-    expect(words("Less_Than_Or_Equal_To", true)).toBe(" is after an empty text in text order");
+    expect(words("Greater_Than")).toBe(" is not empty");
+    expect(words("Greater_Than_Or_EqualTo")).toBe(" is any value (always true)");
+    expect(words("Less_Than")).toBe(" is never true");
+    expect(words("Less_Than_Or_Equal_To")).toBe(" is empty");
+    expect(words("Greater_Than", true)).toBe(" is empty");
+    expect(words("Greater_Than_Or_EqualTo", true)).toBe(" is never false");
+    expect(words("Less_Than", true)).toBe(" is any value (always false)");
+    expect(words("Less_Than_Or_Equal_To", true)).toBe(" is not empty");
     expect(comparisonWords(condition("Get Answer", { QuestionName: "SynthFlatRoof" }, "Greater_Than", " "))).toBeNull();
+  });
+
+  it("does not word a test value of only spaces as empty", () => {
+    const words = (operator: RuleOperator) =>
+      wordsText(comparisonWords(condition("Get Answer", { QuestionName: "SynthFlatRoof" }, operator, " ")) ?? []);
+    expect(words("Equal_To")).not.toMatch(/empty/);
+    expect(words("Not_Equal_To")).not.toMatch(/empty/);
   });
 });
 

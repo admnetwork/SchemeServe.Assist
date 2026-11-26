@@ -121,9 +121,11 @@ describe("compare: an empty test value", () => {
     expect(compare(op("Not_Equal_To"), text(""), text(""))).toEqual(FALSE);
   });
 
-  it("compares a number and an empty value as text when the empty text is on the left", () => {
-    expect(compare(op("Less_Than"), text(""), num(5))).toEqual(TRUE);
-    expect(compare(op("Greater_Than_Or_EqualTo"), text(""), text("5"))).toEqual(FALSE);
+  // The decision covers the test value only. An empty case value against a number keeps the refusal.
+  it("does not order an empty case value with a test value that reads as a number", () => {
+    expectNotEvaluated(compare(op("Less_Than"), text(""), num(5)), /cannot order/);
+    expectNotEvaluated(compare(op("Greater_Than_Or_EqualTo"), text(""), text("5")), /cannot order/);
+    expect(compare(op("Equal_To"), text(""), text("5"))).toEqual(FALSE);
   });
 });
 

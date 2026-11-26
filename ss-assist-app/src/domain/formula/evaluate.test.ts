@@ -371,6 +371,12 @@ describe("evaluate: comparisons with dates", () => {
     expectNotEvaluated(run("#2026-01-01# = (1 = 1)"), /date/);
   });
 
+  // Reading EMPTY_TEST_VALUE covers a number or a text only.
+  it("does not order a date or true or false with an empty text literal", () => {
+    expectNotEvaluated(run('#2026-01-01# > ""'));
+    expectNotEvaluated(run('(1 = 1) >= ""'));
+  });
+
   it("compares true and false with = and <> only", () => {
     expect(run("(1 = 1) = (2 = 2)")).toEqual({ kind: "boolean", value: true });
     expect(run("(1 = 1) <> (2 = 2)")).toEqual({ kind: "boolean", value: false });
