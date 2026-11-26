@@ -387,7 +387,7 @@ export type ChangeProblem =
   | { kind: "page-id-reserved"; page: string }
   | { kind: "after-page-not-found"; after: string }
   | { kind: "page-after-post-quote"; page: string; after: string }
-  // risk-group.set-insurer. riskGroup is the name of the change. insurerName is the name of the change. See
+  // risk-group.set-insurer. riskGroup is the risk group name of the change. insurerName is its insurer name. See
   // checkSetInsurer and checkRiskGroupEdit.
   | { kind: "risk-group-not-found"; riskGroup: string }
   | { kind: "risk-group-repeated"; riskGroup: string }
