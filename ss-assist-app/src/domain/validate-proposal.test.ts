@@ -441,6 +441,11 @@ describe("validateProposal, scheme-edit steps", () => {
     expect(issues[0].blocking).toBe(true);
   });
 
+  it("gives the shape issue, and does not throw, for a dependsOn that is not a list of numbers", () => {
+    const steps = [save(), { ...publish(), dependsOn: "1" } as unknown as Step];
+    expect(ids(validateProposal(withSteps(steps)))).toEqual(["validate:shape"]);
+  });
+
   it("names the five operations when it refuses an unknown operation", () => {
     const p = withSteps([makeStep({ operation: "replace" as Step["operation"], before: null })]);
     expect(validateProposal(p)[0].reason).toBe(

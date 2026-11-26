@@ -66,7 +66,9 @@ export type Method =
   | { kind: "code" }
   | { kind: "model"; model: string; task: string; durationMs: number };
 
-export type Operation = "create" | "update" | "delete";
+// question-set.save and question-set.publish are the two steps of a scheme edit.
+// Spec: docs/specs/doing/slice-2-scheme-edit.md, "Contracts".
+export type Operation = "create" | "update" | "delete" | "question-set.save" | "question-set.publish";
 
 export type Destination = {
   environment: EnvironmentName;
