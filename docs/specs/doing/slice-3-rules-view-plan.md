@@ -94,7 +94,7 @@ T4, T6, and T9 can run in parallel after T3. T10 depends only on Task 4 for word
 
 **Acceptance criteria:**
 - [x] A test with a fake `fetch` proves the call: `GET /rules/?Schemes=<id>`, and one `GET /insurers/<id>` for each insurer of the scheme. A 403 shows Core's reason in a `LoopFailure` and does not retry.
-- [ ] The view on the fixture shows the groups, the order, the tie note, and the hidden count of `R01`. A live session shows the same view.
+- [x] The view on the fixture shows the groups, the order, the tie note, and the hidden count of `R01`. A live session shows the same view. Nic checked scheme 71616 on dev on 2026-11-26: 1,003 rules, 237 switched off. The tie note was removed later at Nic's request.
 - [x] Nothing new goes to browser storage. A test proves it.
 
 **Verification:** `pnpm test`, `pnpm build`. Manual: Nic opens the rules of scheme 71616 on dev. The counts match query A: 1,003 rules, 237 switched off. Spec success criterion 2.
@@ -188,8 +188,12 @@ T4, T6, and T9 can run in parallel after T3. T10 depends only on Task 4 for word
 ### Checkpoint: The rules view
 
 - [x] `pnpm test` and `pnpm build` pass.
-- [ ] Spec success criteria 2, 3, 4, and 6 pass on dev and live.
-- [ ] Nic shows the view to James or Ben. Their notes go here.
+- [ ] Spec success criteria 2, 3, 4, and 6 pass on dev and live. Done on dev on 2026-11-26: criterion 2 (the 71616 counts), and Nic read three rules of 71616 against the admin screen (Task 4). Open on dev: criterion 3 (the search check, Task 5), criterion 4 (the six checks show), and criterion 6. Open: all four criteria on live. The narrow window check of Task 9 is also open.
+- [x] Nic shows the view to James or Ben. Their notes go here.
+  - 2026-11-26, Ben, from a screenshot in Slack: the large gain is a request that adds a targeted new rule to any site in any environment, so that rules do not need manual entry on the admin page. Rules are the hardest part of a scheme to copy or move, so the other parts follow from them. In time, a scheme specification could give proposals for each part: question set, rating, rules, endorsements, and documents. Proposals only, with a person's approval. Live stays read-only in this project. Ben will send examples later.
+  - Questions for James and Ben:
+    - Does the platform ignore the case of a formula suffix? One formula on 71616 uses a known suffix in another case. It is probably old data.
+    - Does an empty test value compare as text?
 - [ ] Review with Nic before phase 2.
 
 ### Phase 2: The rule test
@@ -396,4 +400,4 @@ T4, T6, and T9 can run in parallel after T3. T10 depends only on Task 4 for word
 
 ## Open questions
 
-1. Core's list gives no marker for a deleted condition. Should Nic raise a Core request, R9, for the list to leave deleted children out? It is one line in `RulesDb.cs:209-228`.
+1. Core's list gives no marker for a deleted condition. Should Nic raise a Core request, R9, for the list to leave deleted children out? It is one line in `RulesDb.cs:209-228`. Nic decided on 2026-11-26 to record it as a stub: see [R9](/docs/core-issues/r9-rules-list-deleted-children.md). It is not raised yet.

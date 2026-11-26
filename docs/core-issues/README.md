@@ -1,0 +1,26 @@
+---
+type: Reference
+title: Core Requests
+description: The index of backend changes that Assist asks of SchemeServe.Core, R1 to R9, with a link to the detail of each.
+tags: [api, reference]
+timestamp: 2026-11-26T00:00:00Z
+---
+
+# Core Requests
+
+Each request is a backend change that an Assist feature depends on. None is in Assist's scope.
+R1 to R8 have their detail in the [Rewrite Brief](/docs/rewrite-brief.md#requests-for-core) table.
+A request from R9 on has its own file in this directory.
+Give the next request the next free number.
+
+| Id | Change | Detail | Status |
+|---|---|---|---|
+| R1 | A rule run with no side effects on a case record. | Rewrite Brief | - |
+| R2 | `PATCH /rules/{id}` saves the rule row. A delete or a working disable. | Rewrite Brief | - |
+| R3 | Accept `InsurerId` 0 on `POST /rules` on every environment. | Rewrite Brief | - |
+| R4 | An automatic or manual flag on a case record's endorsement. | Rewrite Brief | - |
+| R5 | Generate documents without a new referral after a referral is cleared. | Rewrite Brief | - |
+| R6 | Name the rule in an error and in the referral text. | Rewrite Brief | - |
+| R7 | Return the insurer that a quote selected. | Rewrite Brief | - |
+| R8 | A route that lists condition and action types. | Rewrite Brief | - |
+| R9 | `GET /rules` leaves out deleted conditions, actions, and parameters. | [R9](/docs/core-issues/r9-rules-list-deleted-children.md) | Stub. Not raised yet. |
