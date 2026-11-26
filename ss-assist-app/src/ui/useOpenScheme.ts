@@ -76,7 +76,6 @@ function savedNames(set: QuestionSet, version: QuestionSetVersion): ReadonlySet<
 
 export type OpenedScheme = OtherProposal & { riskGroupsRead: boolean };
 
-// The id of the question-set source.
 export const QUESTION_SET_SOURCE_ID = "question-set";
 
 // The state of the last open. The chip shows "Not opened" after a failure.

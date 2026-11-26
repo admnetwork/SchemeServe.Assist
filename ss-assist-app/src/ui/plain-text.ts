@@ -11,6 +11,8 @@ const BREAKS = "br, p, div, li, tr, td, th, h1, h2, h3, h4, h5, h6";
 // The text without tags, with the entities decoded and the white space collapsed.
 export function plainText(html: string | null | undefined): string {
   if (!html) return "";
+  // A text with no tag and no entity needs no parse.
+  if (!html.includes("<") && !html.includes("&")) return html.replace(/\s+/g, " ").trim();
   const body = new DOMParser().parseFromString(html, "text/html").body;
   for (const element of Array.from(body.querySelectorAll(NOT_TEXT))) element.remove();
   for (const element of Array.from(body.querySelectorAll(BREAKS))) element.after(" ");

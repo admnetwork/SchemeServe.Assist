@@ -3,6 +3,7 @@ import type { Source } from "../../domain/proposal";
 import type { QuestionSet } from "../../domain/question-set/types";
 import { useDebug } from "../debug";
 import { EnvTag } from "../EnvTag";
+import { Chevron, SchemeIcon } from "../icons";
 import { setCounts } from "../question-counts";
 import { formatTime, SourceRow } from "./SourceRow";
 
@@ -39,6 +40,8 @@ export function SchemeSourceRow({ name, schemeId, set, tree, reads }: SchemeSour
         aria-controls={bodyId}
         onClick={() => setOpen((value) => !value)}
       >
+        <Chevron open={open} size={14} />
+        <SchemeIcon />
         <span className="scheme-source__summary">
           <span className="source-row__head">
             <span className="source-row__name">{name}</span>

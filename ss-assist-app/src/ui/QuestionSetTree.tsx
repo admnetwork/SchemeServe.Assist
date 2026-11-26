@@ -3,27 +3,11 @@ import type { Question, QuestionOption, QuestionPage, QuestionSet } from "../dom
 import { controlTypeLabel } from "./control-type-labels";
 import { plainText } from "./plain-text";
 import { useDebug } from "./debug";
+import { Chevron, PageIcon, QuestionIcon } from "./icons";
 import { isCorePage, questionCount } from "./question-counts";
 
 // The note on the tag of a page that SchemeServe generates.
 const CORE_PAGE_NOTE = "SchemeServe generates this page. The admin screen does not show it.";
-
-function PageIcon() {
-  return (
-    <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" className="icon qs-tree__icon">
-      <path d="M6 3h8l4 4v14H6z" />
-      <path d="M14 3v4h4" />
-    </svg>
-  );
-}
-
-function QuestionIcon() {
-  return (
-    <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" className="icon qs-tree__icon">
-      <circle cx="12" cy="12" r="8.5" />
-    </svg>
-  );
-}
 
 type LineProps = {
   formName: string | null;
@@ -35,7 +19,8 @@ type LineProps = {
 // One question or one column: the text, the form name in mono, and the type label on the right.
 // The text is plain text from plainText. React writes it as a text node, so it never renders as HTML.
 // An empty text shows the form name as the label.
-function Line({ formName, controlType, options, text }: LineProps) {
+// memo keeps a line from parsing its text again when its page renders for another reason.
+const Line = memo(function Line({ formName, controlType, options, text }: LineProps) {
   const plain = plainText(text);
   const label = plain || formName;
   return (
@@ -48,13 +33,17 @@ function Line({ formName, controlType, options, text }: LineProps) {
       ) : (
         <span className="qs-tree__label qs-tree__none">No text</span>
       )}
-      {plain && formName ? <code className="qs-tree__form-name">{formName}</code> : null}
+      {plain && formName ? (
+        <code className="qs-tree__form-name" title={formName}>
+          {formName}
+        </code>
+      ) : null}
       {!formName && <span className="qs-tree__none">No form name</span>}
       <span className="qs-tree__spacer" />
       <span className="qs-tree__type">{controlTypeLabel(controlType, options)}</span>
     </div>
   );
-}
+});
 
 // A table or multi-page question also lists its columns, one level deeper. Any question with columns shows them.
 function QuestionRow({ question }: { question: Question }) {
@@ -86,6 +75,7 @@ function pageTag(page: QuestionPage): string | null {
 function PageRow({ page }: { page: QuestionPage }) {
   const [open, setOpen] = useState(false);
   const bodyId = useId();
+  const noteId = useId();
   const tag = pageTag(page);
   return (
     <li className="qs-tree__page">
@@ -94,8 +84,10 @@ function PageRow({ page }: { page: QuestionPage }) {
         className="qs-tree__toggle"
         aria-expanded={open}
         aria-controls={bodyId}
+        aria-describedby={tag ? noteId : undefined}
         onClick={() => setOpen((value) => !value)}
       >
+        <Chevron open={open} />
         <PageIcon />
         {page.pageTitle ? (
           <span className="qs-tree__title ellipsis" title={page.pageTitle}>
@@ -105,7 +97,9 @@ function PageRow({ page }: { page: QuestionPage }) {
           <span className="qs-tree__title qs-tree__none">No title</span>
         )}
         {page.questionPageId ? (
-          <code className="qs-tree__page-id">{page.questionPageId}</code>
+          <code className="qs-tree__page-id" title={page.questionPageId}>
+            {page.questionPageId}
+          </code>
         ) : (
           <span className="qs-tree__none">No page id</span>
         )}
@@ -117,6 +111,11 @@ function PageRow({ page }: { page: QuestionPage }) {
         <span className="qs-tree__spacer" />
         <span className="qs-tree__count">{questionCount(page.questions.length)}</span>
       </button>
+      {tag && (
+        <span id={noteId} hidden>
+          {CORE_PAGE_NOTE}
+        </span>
+      )}
       <div id={bodyId} className="qs-tree__body" hidden={!open}>
         {open && (
           <ol className="qs-tree__questions">
