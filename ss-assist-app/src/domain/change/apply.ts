@@ -35,6 +35,7 @@ function readGroup(controlType: string): string {
 // A new question with Core's defaults. The change gives formName, controlType, text, required, and options.
 // QSA/Models/QuestionSets/Question.cs is Q.
 function newQuestion(fields: NewQuestion): Question {
+  const group = readGroup(fields.controlType);
   return {
     // Q:73.
     cancellationCalculation: "ProRata",
@@ -44,7 +45,10 @@ function newQuestion(fields: NewQuestion): Question {
     // so the JSON default is All (QSA/Models/SchemeServeObjects/IQuestionControl.cs:12). The read gives Calculation
     // for a load, discount, or Total type, and Standard for each other type
     // (QSA/Models/SchemeServeObjects/TemplateParser.cs:310-318).
-    group: readGroup(fields.controlType),
+    group,
+    // The change gives no risk group. The read gives a Calculation question with no risk group the risk group Main
+    // (QSA/Models/SchemeServeObjects/TemplateParser.cs:325-328), so the new question has it too.
+    ...(group === "Calculation" ? { riskGroup: "Main" } : {}),
     required: fields.required,
     // Q:175 has no initial value, so it is false.
     resetIfHidden: false,
