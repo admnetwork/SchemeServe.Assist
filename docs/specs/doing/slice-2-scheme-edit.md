@@ -71,6 +71,9 @@ Decisions that follow from these answers and from the rules. Nic confirmed each 
 | E1 for the new operations | Add cases for remove-question, update-option, and the `infoText` field to E1, and run E1 again before the model proposes them. | Model Analysis: build each set before the slice that uses the task. |
 | Risk groups not read | When the risk groups were not read, step 1 is blocked. | Save needs at least one risk group (`QuestionSetInput.cs:21-22`). Publish deletes each risk group, except `Main`, that the set does not hold (`QSD:525-532`). An empty list would delete them. |
 | Write routes | The client allows a non-GET call only to the two routes of this slice. | The brief keeps a write allowlist. Today `canSend` lets any non-GET call through when `canWrite` is true. |
+| Orphan test question | A warn check reports a trigger rule that tests a missing question. Nic's answer on 2026-11-26. | Core saves it without a check, and the read keeps it. |
+| Repeated option value | `update-option` refuses a value that another option of the question has, as `add-option` does. Nic's answer on 2026-11-26. | The same rule for both option operations. |
+| Output method | `response_format` with `strict: true`. `json` is the fallback. | The first E1 run, in [Model Results](../../model-results.md#choices). |
 
 ## Facts from Core
 
@@ -158,7 +161,7 @@ The import rule stays: `domain` imports nothing from the other parts.
 
 ### client
 
-- `question-sets.ts`: `saveQuestionSet(api, schemeId, set)` and `publishQuestionSet(api, schemeId)`. Each returns the `ApiResult`. A 400 from save keeps Core's error object as typed issues.
+- `question-sets.ts`: `saveQuestionSet(api, schemeId, set)` and `publishQuestionSet(api, schemeId)`. Publish returns the `ApiResult`. Save returns `SaveResult`: the `ApiResult`, or an `invalid` result with typed issues for a 400. Core writes the 400 as ProblemDetails, with the object of form name to errors as JSON text in `title` (`BaseApi/.../BadRequestExceptionWriter.cs:58-73`).
 - `allowlist.ts`: `canSend` allows a non-GET call only to an entry in `WRITE_ROUTES`: `POST /questionsets/scheme/{id}/` and `POST /questionsets/scheme/{id}:publish`, where `{id}` is a whole number. The auth routes stay as they are.
 
 ### worker
@@ -184,7 +187,7 @@ Each operation changes one item. The model returns one change for each request.
 | `update-question` | `formName`, `field` (`text`, `helpText`, `infoText`, `required`, `controlType`), `value` | No such question. The field is not in the list. A control type change to or from a multi-row, load, or discount type. A change to a type with options when the question has none. |
 | `remove-question` | `formName` | No such question. The question is on the calculation page. |
 | `add-option` | `formName`, `option`: `key`, `value` | No such question. The question has no options list. The key exists on that question. |
-| `update-option` | `formName`, `key`, `value` | No such question. No option with that key. |
+| `update-option` | `formName`, `key`, `value` | No such question. No option with that key. Another option of the question has the value. |
 | `duplicate` | `formName`, `reason` | No such question. |
 
 A `duplicate` change makes a proposal with no steps. Part 2 shows the named question and the reason.
@@ -193,16 +196,17 @@ A `duplicate` change makes a proposal with no steps. Part 2 shows the named ques
 
 - Core removes a question trigger whose `TargetQuestion` is the removed question, on the next read (`SER:288-326`). The warn check `trigger-target-exists` reports it.
 - Core removes a validator when any of its rules names the removed question, on the next read (`SER:328-368`). The warn check `validator-target-exists` reports it.
-- A trigger whose rule tests the removed question as its `TestQuestion` stays. The save writes it without a check (`SER:1270-1290`). No slice 1 check reports it.
+- A trigger whose rule tests the removed question as its `TestQuestion` stays. The save writes it without a check (`SER:1270-1290`). The warn check `test-question-exists` reports it. Part 3 lists it as a trigger that stays.
 
 ## The new checks
 
-Both are fail checks. Each makes Core fail at save, as [Facts from Core](#facts-from-core) shows.
+The first two are fail checks. Each makes Core fail at save, as [Facts from Core](#facts-from-core) shows. `test-question-exists` is a warn check, which Nic chose on 2026-11-26.
 
 | Id | Condition | Source | On a read set |
 |---|---|---|---|
 | `rule-test-type` | A trigger or validator rule has the test type `NotContains`, `Email`, or `DataType`. | `SER:455-536`, `SER:1285`, `:1307`, `:1432` | No: the read fails first |
 | `modifier-insurer-values` | A risk group modifier has a non-empty `insurerValues`. | `SER:1379-1389` | Yes |
+| `test-question-exists` (warn) | A question trigger, page trigger, or validator rule tests a question that does not exist. Core saves it without a check. | `SER:1270-1290` | Yes |
 
 `modifier-insurer-values` can fail on a set that Assist did not change. Then no save of that set can pass. Part 2 says so, and Confirm is blocked.
 

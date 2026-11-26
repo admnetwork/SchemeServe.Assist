@@ -3,7 +3,7 @@ type: Standard
 title: Coding Standards
 description: Baseline coding standards for this project — principles, rule levels, and stack-specific conventions.
 tags: [standards]
-timestamp: 2026-11-25T00:00:00Z
+timestamp: 2026-11-26T00:00:00Z
 ---
 
 # Coding Standards
@@ -96,6 +96,7 @@ The project is TypeScript in `ss-assist-app/`. The rules below come from the sli
 * Throw only for a broken rule, such as a stale session. `assertCurrent` in `src/client/session.ts` throws `StaleSessionError`.
 * A validator returns issues and never throws. `validateProposal` returns a `validate:shape` issue for malformed input.
 * An error message that a person or a log can see holds fixed text only. It never holds a token, record values, platform text, or model text. See `ModelError` in `src/worker/model.ts`.
+  * Exception: a save issue holds Core's validation message for scheme configuration. The UI renders it as plain text only, and no log gets it. See `SaveIssue` in `src/client/question-sets.ts`.
 
 **May**
 
