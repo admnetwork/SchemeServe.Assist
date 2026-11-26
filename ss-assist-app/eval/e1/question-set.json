@@ -1175,6 +1175,18 @@
       "reportName_Active": false,
       "reportName_AsTotal": false,
       "modifiers": []
+    },
+    {
+      "id": 2,
+      "name": "Legal Expenses",
+      "position": 1,
+      "colour": null,
+      "defaultInsurer": 2,
+      "reportName": null,
+      "isAddOn": true,
+      "reportName_Active": false,
+      "reportName_AsTotal": false,
+      "modifiers": []
     }
   ]
 }

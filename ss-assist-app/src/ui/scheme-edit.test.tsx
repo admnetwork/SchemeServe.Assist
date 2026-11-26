@@ -29,10 +29,11 @@ const LOOKUPS = [
   { dataLookupId: 42, displayName: "Occupations" },
   { dataLookupId: 43, displayName: "Vehicle Colours" },
 ];
-// Values of the fixture that must never reach the Worker: risk group names, modifier names, and validator text.
+// Values of the fixture that must never reach the Worker: risk group report names, modifier names, and validator text.
 const NOT_IN_BODY = ["Claims free discount", "ClaimsFreeDiscount", "SecurityLoad", "Security load", "Contents cover", "Enter the shop name."];
-// Words that name a part of the set that must never reach the Worker.
-const NOT_IN_BODY_WORDS = ["riskgroup", "modifier", "trigger", "validator", "rate", "insurer"];
+// Words that name a part of the set that must never reach the Worker. Since plan Task 15, the risk group names and the
+// insurer names go to the model (Nic's decision of 2026-11-26). No insurer id and no other risk group field goes.
+const NOT_IN_BODY_WORDS = ["modifier", "trigger", "validator", "rate", "defaultinsurer", "insurerid", "reportname"];
 // Values of the set and of the lookups that must never reach browser storage.
 const NOT_IN_STORAGE = ["ShopName", "StockItems", "Shop name", "Vehicle Makes", "Occupations", SCHEME_NAME];
 const PUBLISH_TEXT =
