@@ -158,6 +158,8 @@ T8 needs T1, T4, and T7. Its manual check also needs Nic's acceptance of the E1 
 
 #### Task 3: E1 cases for the new operations
 
+**Status:** code done, 2026-11-26. Nic's run is still to do. E1 has 48 cases: 30 from slice 1 and 18 new (remove 4, update-option 4, infoText 2, quote-type flags 4, lookups 4). `eval/e1/lookups.json` holds 15 synthetic lookups, and the prompt gets a shortlist from `shortlistLookups`. `ONE_CHANGE_SCHEMA` has 12 strict variants, because strict mode allows no optional field. It uses the same keywords and depth as the schema that scored 30 of 30, but it is about 7,400 characters, not 4,400. `summary.json` gives valid, target, and after value for each case group. The default methods leave out `tools:strict-on`. Prompt hash `8260fdd4e159144a971a0a21f3751322e19ebf4ac115ee7cffa49f5779536376`. A review probe found no wrong reply that scores as correct.
+
 **Description:** Add cases to `eval/e1/cases.json` for the new operations: 4 for `remove-question`, 4 for `update-option`, and 2 for `infoText`. Extend the scorer rules in `eval/e1/README.md` and `score.ts` for them. Nic then runs E1 with all cases.
 
 **Acceptance criteria:**
