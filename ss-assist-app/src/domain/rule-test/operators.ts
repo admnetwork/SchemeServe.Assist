@@ -266,7 +266,8 @@ export function compare(operator: ConditionOperator, left: FormulaValue, right: 
     const reason = operatorReason(operator);
     if (reason !== null || !operator.known) return notEvaluated(reason ?? "Assist does not know the operator.");
     const ordered = ORDERED[operator.name];
-    if (ordered) return fromEvaluation(compareValues(ordered, left, right));
+    // Reading EMPTY_TEST_VALUE: only an empty test value, on the right, compares as text.
+    if (ordered) return fromEvaluation(compareValues(ordered, left, right, "right"));
     switch (operator.name) {
       case "Contains":
       case "Not_Contains":

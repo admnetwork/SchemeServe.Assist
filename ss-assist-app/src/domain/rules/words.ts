@@ -101,25 +101,25 @@ const NEGATED_PHRASES: Readonly<Record<RuleOperator, (v: string) => Words>> = {
   In_Sanctions_Data: () => [text(" is not in the sanctions data")],
 };
 
-// The phrases for an empty test value. Reading EMPTY_TEST_VALUE: the comparison is an order of text. The negated
-// phrases follow NEGATED_PHRASES.
-const EMPTY_AFTER = [text(" is after an empty text in text order")];
-const EMPTY_BEFORE = [text(" is before an empty text in text order")];
+// The phrases for an empty test value. They state the effect under reading EMPTY_TEST_VALUE: each value is
+// after the empty text, except an empty value. The negated phrases say why the outcome is false.
+const EMPTY = [text(" is empty")];
+const NOT_EMPTY = [text(" is not empty")];
 const EMPTY_PHRASES: Partial<Record<RuleOperator, Words>> = {
-  Equal_To: [text(" is empty")],
-  Not_Equal_To: [text(" is not empty")],
-  Greater_Than: EMPTY_AFTER,
-  Greater_Than_Or_EqualTo: [text(" is an empty text or after it in text order")],
-  Less_Than: EMPTY_BEFORE,
-  Less_Than_Or_Equal_To: [text(" is an empty text or before it in text order")],
+  Equal_To: EMPTY,
+  Not_Equal_To: NOT_EMPTY,
+  Greater_Than: NOT_EMPTY,
+  Greater_Than_Or_EqualTo: [text(" is any value (always true)")],
+  Less_Than: [text(" is never true")],
+  Less_Than_Or_Equal_To: EMPTY,
 };
 const NEGATED_EMPTY_PHRASES: Partial<Record<RuleOperator, Words>> = {
-  Equal_To: EMPTY_PHRASES.Not_Equal_To,
-  Not_Equal_To: EMPTY_PHRASES.Equal_To,
-  Greater_Than: [text(" is not after an empty text in text order")],
-  Greater_Than_Or_EqualTo: EMPTY_BEFORE,
-  Less_Than: [text(" is not before an empty text in text order")],
-  Less_Than_Or_Equal_To: EMPTY_AFTER,
+  Equal_To: NOT_EMPTY,
+  Not_Equal_To: EMPTY,
+  Greater_Than: EMPTY,
+  Greater_Than_Or_EqualTo: [text(" is never false")],
+  Less_Than: [text(" is any value (always false)")],
+  Less_Than_Or_Equal_To: NOT_EMPTY,
 };
 
 // The operator and the test value, after the subject. With negated, the phrase says what the value is not.
@@ -129,11 +129,10 @@ export function comparisonWords(condition: RuleCondition, negated = false): Word
   const phrases = negated ? NEGATED_PHRASES : OPERATOR_PHRASES;
   const testValue = condition.testValue ?? "";
   if (operator === "In_Sanctions_Data") return testValue.trim() === "" ? phrases.In_Sanctions_Data("") : null;
-  if (testValue.trim() === "") {
-    // The rule test orders only an empty text as EMPTY_TEST_VALUE says. A text of spaces is not empty there.
-    if (testValue !== "" && operator !== "Equal_To" && operator !== "Not_Equal_To") return null;
-    return (negated ? NEGATED_EMPTY_PHRASES : EMPTY_PHRASES)[operator] ?? null;
-  }
+  // The rule test reads a test value of spaces as that text, not as empty, so these words do not either.
+  if (testValue === "") return (negated ? NEGATED_EMPTY_PHRASES : EMPTY_PHRASES)[operator] ?? null;
+  // An ordered operator with a test value of spaces has no phrase that states its effect.
+  if (testValue.trim() === "" && operator !== "Equal_To" && operator !== "Not_Equal_To") return null;
   return phrases[operator](testValue);
 }
 
