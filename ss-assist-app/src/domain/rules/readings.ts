@@ -234,7 +234,7 @@ export const FORMULA_TWO_READINGS: Reading = {
   id: "formula-two-readings",
   topic: "Numbers, text, and case in a comparison",
   reading:
-    "When both sides of a comparison read as numbers (reading FORMULA_TEXT_AS_NUMBER), they compare as numbers only. The formula language is open question 41. When one side is not a number, the sides compare as text. The operators <, >, <=, and >= between a number and a text that is not a number are not evaluated. A text comparison works out two readings: exact case, and case ignored. When the two readings differ, the comparison is not evaluated, and the reason names open question 23. Assist never chooses one reading of case.",
+    "When both sides of a comparison read as numbers (reading FORMULA_TEXT_AS_NUMBER), they compare as numbers only. The formula language is open question 41. When one side is not a number, the sides compare as text. The operators <, >, <=, and >= between a value that reads as a number and a value that does not, such as an empty text, are not evaluated. A text comparison works out two readings: exact case, and case ignored. When the two readings differ, the comparison is not evaluated, and the reason names open question 23. Assist never chooses one reading of case.",
   basis: "assumption",
   source:
     'Nic decided the rule for numbers and text on 2026-11-26. The rule for case: docs/specs/doing/slice-3-rules-view.md, "Two readings, one outcome". Questions 23 and 41 in docs/core-contract-questions.md are open.',
@@ -330,7 +330,7 @@ export const CONDITION_OPERATORS: Reading = {
   id: "condition-operators",
   topic: "Operators of a condition",
   reading:
-    "The value of the condition is on the left and the test value is on the right. Equal_To is =, Not_Equal_To is <>, Greater_Than is >, Greater_Than_Or_EqualTo is >=, Less_Than is <, and Less_Than_Or_Equal_To is <=. They use the rule of reading FORMULA_TWO_READINGS. Contains is true when the value holds the test value, and Not_Contains is its opposite. Contains and Not_Contains read a number as its decimal text, and use the two readings of case. A test value with no value reads as an empty text. An operator that is not one of the 13 is not evaluated.",
+    "The value of the condition is on the left and the test value is on the right. Equal_To is =, Not_Equal_To is <>, Greater_Than is >, Greater_Than_Or_EqualTo is >=, Less_Than is <, and Less_Than_Or_Equal_To is <=. They use the rule of reading FORMULA_TWO_READINGS. Contains is true when the value holds the test value, and Not_Contains is its opposite. Contains and Not_Contains read a number as its decimal text, and use the two readings of case. A test value with no value reads as an empty text. An operator that is not one of the 13 is not evaluated. Open question 23 also asks in which direction a validator fires. That half is open too: no source confirms that the condition value is on the left.",
   basis: "assumption",
   source:
     "RA/Models/RuleCondition.cs:15-30 gives the names of the 13 operators only. The rule engine is in the legacy library, and Core has no source for it. Question 23 in docs/core-contract-questions.md, on case, is open.",
@@ -341,7 +341,7 @@ export const REGULAR_EXPRESSION_ENGINE: Reading = {
   id: "regular-expression-engine",
   topic: "Regular_Expression",
   reading:
-    "The test value is a pattern. The condition is true when the pattern matches the value at any position, as .NET Regex.IsMatch does. Assist uses the JavaScript engine, with the two readings of case. A pattern with a construct that .NET and JavaScript read differently is not evaluated: inline options, atomic groups, named groups in quotes, balancing groups, conditionals, comments, class subtraction, Unicode categories, the anchors \\A, \\Z, \\z, and \\G, lookbehind, the escapes \\a and \\e, an escape of a letter that .NET does not know, a quantifier after a quantifier, a ] at the start of a class, and a group number with named groups. A shorthand such as \\d or \\w on a value outside ASCII, $ on a value that ends with a line end, and . on a value with a carriage return are also not evaluated. A pattern that does not compile is not evaluated.",
+    "The test value is a pattern. The condition is true when the pattern matches the value at any position, as .NET Regex.IsMatch does. Assist uses the JavaScript engine, with the two readings of case. A pattern with a construct that .NET and JavaScript read differently is not evaluated: inline options, atomic groups, named groups in quotes, balancing groups, conditionals, comments, class subtraction, Unicode categories, the anchors \\A, \\Z, \\z, and \\G, lookbehind, the escapes \\a and \\e, an escape of a letter that .NET does not know, a quantifier after a quantifier, a ] at the start of a class, and a group number with named groups. A shorthand such as \\d or \\w on a value outside ASCII, $ on a value that ends with a line end, and . on a value with a carriage return are also not evaluated. A nested quantifier, such as (a+)+, and a repeated group with an alternation, such as (a|b)*, are not evaluated. Such a pattern can take a very long time to match, and JavaScript cannot stop a match in the browser. A pattern that does not compile is not evaluated.",
   basis: "assumption",
   source:
     "No source says whether the platform uses Regex.IsMatch, or which RegexOptions it sets. The construct list comes from the .NET and JavaScript regular expression references. Lookbehind is in both engines, but Assist does not prove that both read it the same.",
@@ -415,10 +415,10 @@ export const COLUMN_INDEX: Reading = {
   id: "column-index",
   topic: "Get Table Column, Get Multipage",
   reading:
-    "QuestionName is the table, and ColumnIndex is the column in question-set order. Assist works out two readings: the first column is 0, and the first column is 1. When the two readings differ, the condition is not evaluated.",
+    "QuestionName is the table, and ColumnIndex is the column in question-set order. The first column is 0. An index with no column is not evaluated.",
   basis: "assumption",
   source:
-    'The experiment\'s dev reads. No source gives the base of ColumnIndex. docs/specs/doing/slice-3-rules-view.md, "Assist\'s reading of the rules".',
+    'Nic decided on 2026-11-26. Evidence: 47 of 76 ColumnIndex conditions on scheme 71616 on dev use index 0. No Core source gives the base of ColumnIndex. The order: the experiment\'s dev reads. docs/specs/doing/slice-3-rules-view.md, "Two readings, one outcome".',
 };
 
 // Assumption, from the spec. See rule-test/conditions.ts combineRows.
@@ -438,9 +438,9 @@ export const ROW_COUNT_MISSING: Reading = {
   topic: "Table Row Count",
   reading:
     "Table Row Count reads the answer <QuestionName>_RowCount, the count of rows that are not deleted. When the case has no such answer, the condition is not evaluated.",
-  basis: "source",
+  basis: "assumption",
   source:
-    "CaseRecordCreationService.cs:1236-1239 stores the count. With no count answer, QuoteApi/BLL/MultiRowIterator.cs:89-90 walks rows 0 to 99 by trial, so the count that the platform uses is not known.",
+    "Core stores the count when it writes the case (QuoteApi/BLL/CaseRecordCreationService.cs:1236-1239). With no count answer, the quote API walks rows 0 to 99 by trial when it writes the case (QuoteApi/BLL/MultiRowIterator.cs:89-90). That is the case-write path, not the rule engine. The rule engine is in the legacy library, and Core has no source for it (question 36 in docs/core-contract-questions.md). So no source says how a rule counts the rows.",
 };
 
 // Assumption. See rule-test/conditions.ts, Formula.
@@ -448,10 +448,10 @@ export const FORMULA_BOOLEAN_TEST_VALUE: Reading = {
   id: "formula-boolean-test-value",
   topic: "A true or false formula result",
   reading:
-    "When a formula gives true or false, a test value of true or false in any case reads as true or false. Each other test value with such a result is not evaluated.",
+    "When a formula gives true or false, a test value of true or false in any case reads as true or false. Each other test value with such a result is not evaluated. The other reading compares the text of the result, True or False, with the test value with exact case. Under that reading, a test value of true does not match. Assist does not use that reading. Case is open question 23.",
   basis: "assumption",
   source:
-    'The test value is True or true on 790 of 797 formula conditions of scheme 71616 on dev. docs/specs/doing/slice-3-rules-view.md, "The formula subset". .NET bool.Parse ignores case, but no source says that the platform uses it.',
+    'Nic decided on 2026-11-26. The test value is True or true on 790 of 797 formula conditions of scheme 71616 on dev. docs/specs/doing/slice-3-rules-view.md, "The formula subset". .NET bool.Parse ignores case, but no source says that the platform uses it.',
 };
 
 export const READINGS: readonly Reading[] = [

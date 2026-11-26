@@ -67,6 +67,10 @@ function contains(name: "Contains" | "Not_Contains", left: FormulaValue, right: 
   return result(name === "Contains" ? exact : !exact);
 }
 
+// A bounded quantifier, such as {2} or {2,5}.
+const BOUND = /^\{\d+(,\d*)?\}/;
+const NESTED_QUANTIFIER = "a nested quantifier, such as (a+)+, or a repeated group with an alternation, such as (a|b)*";
+
 // The constructs of a .NET pattern that Assist refuses, because .NET and JavaScript read them differently.
 // Reading REGULAR_EXPRESSION_ENGINE.
 export const NET_ONLY_CONSTRUCTS: readonly string[] = [
@@ -85,6 +89,8 @@ export const NET_ONLY_CONSTRUCTS: readonly string[] = [
   "a quantifier after a quantifier, such as a possessive quantifier a++",
   "a ] at the start of a class",
   "a group number, such as \\1, in a pattern with named groups",
+  // A slow pattern. The match can take exponential time, and JavaScript cannot stop a match, so the browser stops.
+  NESTED_QUANTIFIER,
 ];
 
 // Escapes of a letter that both engines read the same way. Each other letter escape is refused.
@@ -95,8 +101,11 @@ const SHORTHANDS = new Set(["d", "D", "w", "W", "s", "S", "b", "B"]);
 
 type Scan = { refusal: string | null; shorthand: boolean; dollar: boolean; dot: boolean };
 
-function refuse(construct: string): Scan {
-  return { refusal: `The pattern has ${construct}. .NET and JavaScript read it differently, so Assist does not evaluate it.`, shorthand: false, dollar: false, dot: false };
+const DIFFERENT = ".NET and JavaScript read it differently, so Assist does not evaluate it.";
+const SLOW = "Such a pattern can take a very long time to match, and JavaScript cannot stop a match, so Assist does not evaluate it.";
+
+function refuse(construct: string, why = DIFFERENT): Scan {
+  return { refusal: `The pattern has ${construct}. ${why}`, shorthand: false, dollar: false, dot: false };
 }
 
 function letterEscape(letter: string, inClass: boolean): Scan | null {
@@ -127,6 +136,11 @@ function scanPattern(pattern: string): Scan & { named: boolean; numbered: boolea
   let quantified = false;
   let named = false;
   let numbered = false;
+  // One entry for each open group: true when the group holds a quantifier or an alternation.
+  const groups: boolean[] = [];
+  const markGroup = () => {
+    if (groups.length > 0) groups[groups.length - 1] = true;
+  };
   const found = { shorthand: false, dollar: false, dot: false };
   const stop = (scan: Scan) => ({ ...scan, named, numbered });
   for (let i = 0; i < pattern.length; i += 1) {
@@ -162,19 +176,42 @@ function scanPattern(pattern: string): Scan & { named: boolean; numbered: boolea
       const refused = groupStart(pattern, i);
       if (refused) return stop(refused);
       if (pattern[i + 2] === "<") named = true;
+      groups.push(false);
       i += 1;
       quantified = false;
       continue;
     }
+    if (char === "(") {
+      groups.push(false);
+      quantified = false;
+      continue;
+    }
+    if (char === ")") {
+      const risky = groups.pop() ?? false;
+      // The inner quantifier or alternation stays inside each outer group.
+      if (risky) markGroup();
+      const next = pattern[i + 1];
+      const repeated = next === "*" || next === "+" || (next === "{" && BOUND.test(pattern.slice(i + 1)));
+      if (risky && repeated) return stop(refuse(NESTED_QUANTIFIER, SLOW));
+      quantified = false;
+      continue;
+    }
+    if (char === "|") {
+      markGroup();
+      quantified = false;
+      continue;
+    }
     if (char === "{") {
-      const bound = /^\{\d+(,\d*)?\}/.exec(pattern.slice(i));
+      const bound = BOUND.exec(pattern.slice(i));
       if (bound) {
         i += bound[0].length - 1;
         quantified = true;
+        markGroup();
         continue;
       }
     }
     if (char === "*" || char === "+" || char === "?") {
+      markGroup();
       // A ? after a quantifier makes it lazy. Both engines read it the same way.
       if (quantified && char !== "?") return stop(refuse("a quantifier after a quantifier, such as a possessive quantifier a++"));
       quantified = char !== "?" || !quantified;
@@ -227,8 +264,7 @@ function fromEvaluation(evaluation: ReturnType<typeof compareValues>): Compariso
 export function compare(operator: ConditionOperator, left: FormulaValue, right: FormulaValue): Comparison {
   try {
     const reason = operatorReason(operator);
-    if (reason !== null) return notEvaluated(reason);
-    if (!operator.known) return notEvaluated("Assist does not know the operator.");
+    if (reason !== null || !operator.known) return notEvaluated(reason ?? "Assist does not know the operator.");
     const ordered = ORDERED[operator.name];
     if (ordered) return fromEvaluation(compareValues(ordered, left, right));
     switch (operator.name) {

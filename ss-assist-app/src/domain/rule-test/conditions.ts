@@ -127,7 +127,7 @@ function byColumnName(condition: RuleCondition, facts: Facts, parameters: Parame
   return columnRows(condition, facts, parent, child);
 }
 
-// Reading COLUMN_INDEX: two readings of the index base, 0 and 1.
+// Reading COLUMN_INDEX: the first column is 0. Nic decided on 2026-11-26.
 function byColumnIndex(condition: RuleCondition, facts: Facts, parameters: Parameters, context: ConditionContext): ConditionOutcome {
   const table = required(parameters, "QuestionName");
   if (isNotEvaluated(table)) return table;
@@ -136,21 +136,9 @@ function byColumnIndex(condition: RuleCondition, facts: Facts, parameters: Param
   if (!/^\d+$/.test(indexText)) return notEvaluated("The ColumnIndex of the condition is not a whole number.");
   const columns = context.columns?.(table);
   if (columns === undefined) return notEvaluated(`Assist did not read the column order of ${table} in the Published question set.`);
-  const index = Number(indexText);
-  const readings = [index, index - 1].map((position) => {
-    const child = columns[position];
-    return child === undefined
-      ? notEvaluated(`${table} has no column at ColumnIndex ${indexText} when the first column is ${index - position}.`)
-      : columnRows(condition, facts, table, child);
-  });
-  const [fromZero, fromOne] = readings;
-  if (fromZero.kind === fromOne.kind && !isNotEvaluated(fromZero)) return fromZero;
-  if (!isNotEvaluated(fromZero) && !isNotEvaluated(fromOne)) {
-    return notEvaluated(
-      `The base of ColumnIndex changes the result: when the first column is 0 it is ${fromZero.kind}, and when the first column is 1 it is ${fromOne.kind}. No source gives the base of the index, so Assist does not choose one.`,
-    );
-  }
-  return isNotEvaluated(fromZero) ? fromZero : (fromOne as NotEvaluated);
+  const child = columns[Number(indexText)];
+  if (child === undefined) return notEvaluated(`${table} has no column at ColumnIndex ${indexText}. The first column is 0.`);
+  return columnRows(condition, facts, table, child);
 }
 
 // Reading ROW_COUNT_MISSING.
@@ -163,7 +151,7 @@ function tableRowCount(condition: RuleCondition, facts: Facts, parameters: Param
       return compare(condition.operator, { kind: "number", value: count.value }, testValue(condition));
     case "missing":
       return notEvaluated(
-        `The case has no answer ${name}_RowCount. With no count, the platform walks rows 0 to 99 by trial (QuoteApi/BLL/MultiRowIterator.cs:89-90), so Assist does not know the count.`,
+        `The case has no answer ${name}_RowCount. With no count, the quote API walks rows 0 to 99 by trial when it writes the case (QuoteApi/BLL/MultiRowIterator.cs:89-90). No source says how the rule engine counts the rows, so Assist does not count them.`,
       );
     case "conflict":
       return notEvaluated(`The case gives two different values for ${name}_RowCount. Assist does not choose one.`);
