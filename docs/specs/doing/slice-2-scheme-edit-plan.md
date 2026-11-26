@@ -456,13 +456,38 @@ Spec: [Additions from the Mono editor review](slice-2-scheme-edit.md#additions-f
 **Dependencies:** Tasks 9 and 10.
 **Estimated scope:** Small to medium.
 
+### Phase 8: Add an insurer to the scheme
+
+Nic tested slice 2 on labs on 2026-11-26. He signed off every part except the insurers. A request to set the insurer of `Main` to an insurer that is not on the scheme gets a block, as Task 15 intends. A request that names no insurer gets "The model did not give a change that Assist can read". The person must be able to add the insurer to the scheme first.
+
+#### Task 25: Add an insurer to the scheme
+
+**Description:** Add the operation `scheme.add-insurer`. It takes `insurerName`. Code resolves the name against every insurer of the account (`GET /insurers/` with no `schemes=` key, all pages). The model never gives an id. After Confirm, the calls are, in this order: GET the scheme, PATCH `/schemes/{id}` with one JSON Patch `add` operation on `/insurers/-` whose value is the insurer id, GET the scheme again, and read the scheme's insurers again. Core has no other route that adds a scheme insurer (`SchemesService.cs:109-125`, `SchemeInsurersData.cs:28-36`). Administrators have U on `/schemes/{id}` (`Administrators.json:1280-1281`). The change needs no question set save, no edit lock, and no Publish. One request can give the add and then `risk-group.set-insurer` as two changes in order (Task 23). Each change is its own proposal with its own Confirm. The second proposal resolves the name against the insurer list that Assist read again after the add. Also add a prompt rule for a request that names no insurer: the model gives the operation with `insurerName: ""`, and a check blocks it with the reason "The request names no insurer. Name one insurer."
+
+**Acceptance criteria:**
+- [ ] `parseOneChange` reads `scheme.add-insurer` strictly. `checkOneChange` blocks an empty name, a name with no match or more than one match in the account list, an account list that is not complete, and an insurer that is already on the scheme. The block for no match says that Assist cannot create an insurer.
+- [ ] Part 3 shows the scheme's insurer names before and after. Both lists come from Core reads, never from model text.
+- [ ] The PATCH body holds the one `add` operation and nothing else. A test proves it.
+- [ ] The read-back passes only when the scheme read after the PATCH holds the new id and every id that it held before. Any other result is "failed" with the ids. A failed read gives "outcome unknown".
+- [ ] With an empty insurer name, `risk-group.set-insurer` and `scheme.add-insurer` each block with the reason above, not with the unreadable reply.
+- [ ] E1 has cases for the add, for an add followed by a set, and for a request that names no insurer. A run scores at the gate.
+- [ ] On live, the proposal has no steps, as for every slice 2 change.
+
+**Verification:** `pnpm test`, `pnpm build`. Manual: on labs, Nic asks "Add Niccox to this scheme and make it the insurer of the Main risk group" on scheme 16293, and confirms the two proposals.
+**Dependencies:** Tasks 15 and 23.
+**Files likely touched:** `src/domain/` operation, check, and apply files, `src/client/schemes.ts`, `src/client/insurers.ts`, `src/worker/prompts/one-change.ts`, the E1 cases, `src/ui/useSchemeEdit.ts`, tests.
+**Estimated scope:** Medium. Split the account insurer list and the prompt rule into their own task if it grows past 8 files.
+
 ### Checkpoint: Complete
 
-- [ ] All tests pass and the build is clean.
-- [ ] Spec success criteria 1 to 10 are met.
+Nic signed off slice 2 on labs on 2026-11-26, except the insurers. Task 25 and its manual check close the slice.
+
+- [x] All tests pass and the build is clean.
+- [ ] Spec success criteria 1 to 10 are met. All except the insurer change, which waits for Task 25.
 - [ ] Task 14 report is written, and Nic has decided what to borrow.
-- [ ] Tasks 15 to 20 are done. Task 21 is done or moved to a later slice.
-- [ ] Tasks 22 and 23 are done.
+- [x] Tasks 15 to 20 are done. Task 21 is done or moved to a later slice.
+- [x] Tasks 22 and 23 are done.
+- [ ] Task 25 is done, and Nic adds an insurer and sets it on `Main` on labs.
 
 ## Risks and mitigations
 
@@ -472,7 +497,10 @@ Spec: [Additions from the Mono editor review](slice-2-scheme-edit.md#additions-f
 | E1 shows a low valid rate for a new operation. | High | The E1 checkpoint gates Task 8's manual check. Nic can drop an operation from the prompt before the UI calls the model. |
 | Task 8 grows past 5 files. | Medium | Split `validateProposal` and the `Operation` change into their own task. |
 | A partial publish on dev. | Medium | Nic tests Publish on a dev scheme that he can repair. Step 2 says that Publish may be partial. |
+| The scheme PATCH casts each insurer value with `(int)op.value` (`SchemesService.cs:113-122`). If Core reads the JSON number as a `long`, the cast throws, and the PATCH gives 500. | High | Open question 1. Task 25 does not start its UI work until Nic saves one PATCH response from labs. |
+| The scheme PATCH also writes the whole scheme and its settings again (`SchemesService.cs:105-107`). | Medium | The body holds one `add` operation only. The read-back compares the insurer ids. Task 25 records the other fields of the scheme read before and after in Debug. |
 
 ## Open questions
 
-None.
+1. Does `PATCH /schemes/{id}` with `[{ "op": "add", "path": "/insurers/-", "value": <id> }]` add the insurer on labs, or does the cast in `SchemesService.cs:113-122` give 500? Nic runs it on a labs scheme that he can repair, and saves the response and the scheme read after it in `inputs/`.
+2. `AdmSuperUsers.json` has no `/schemes` entry. Can an `AdmSuperUsers` user PATCH a scheme? The same question is open for the insurer read.
