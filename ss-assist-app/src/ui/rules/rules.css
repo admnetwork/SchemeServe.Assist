@@ -256,3 +256,36 @@
   font-size: 12px;
   color: var(--warning-text);
 }
+
+/* Below 640 the selector chips wrap under the id. Design note "rulesview" in canvas.json, narrow width item 3.
+   The ::after item takes a full line, so the chips start a new line. The ::before item indents them
+   by the width of the run position, so they line up with the id and with the conditions and actions.
+   The empty line of ::after adds a second row gap, so each row gap is 3px, half of the normal 6px. */
+.workspace.narrow .rule-row__head {
+  row-gap: 3px;
+}
+
+.workspace.narrow .rule-row__head::after {
+  content: "";
+  order: 1;
+  flex-basis: 100%;
+  height: 0;
+}
+
+.workspace.narrow .rule-row__head > .rule-chip {
+  order: 2;
+}
+
+.workspace.narrow .rule-row__head::before {
+  content: "";
+  order: 2;
+  flex: none;
+  width: 30px;
+}
+
+/* A long selector or type wraps in its chip. It never pushes the row wider than the column. */
+.workspace.narrow .rule-chip,
+.workspace.narrow .rule-type {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
