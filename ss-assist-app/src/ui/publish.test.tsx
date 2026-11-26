@@ -281,7 +281,17 @@ describe("Publish as step 2", () => {
   });
 
   it("keeps the base after a publish error, so a new request can save without a new load", async () => {
-    const api = await start(server({ [PUBLISH_URL]: () => json(500, {}) }));
+    const makeRequired: OneChange = { op: "update-question", formName: "ShopName", field: "required", value: true };
+    let acts = 0;
+    const api = await start(
+      server({
+        [PUBLISH_URL]: () => json(500, {}),
+        [ACT_URL]: () => {
+          acts += 1;
+          return json(200, editReply(acts === 1 ? UPDATE_REQUIRED : makeRequired));
+        },
+      }),
+    );
     await openScheme();
     await proposalReady();
     await confirmAndWait();
@@ -289,7 +299,7 @@ describe("Publish as step 2", () => {
     expect(stepResult(2).getByText("outcome unknown")).toBeTruthy();
 
     expect(screen.queryByText(TEXT.reload, { selector: "[role=status]" })).toBeNull();
-    await proposalReady(3, "Make the shop name optional again.");
+    await proposalReady(3, "Make the shop name required.");
     expect(confirmButton().disabled).toBe(false);
     expect(writes(api, SAVE_URL)).toHaveLength(1);
   });

@@ -34,6 +34,9 @@ type ProposalViewProps = {
   progress?: ConfirmProgress;
   // Opens the scheme of the proposal again. Part 4 offers it when the run says to load again.
   onLoadAgain?: () => void;
+  // Opens the Published version of the scheme. Part 4 offers it when the outcome of a publish step is unknown, because
+  // Publish may be partial. It only reads.
+  onReadPublished?: () => void;
   // A reason that blocks Confirm for now, such as another run that is going. It applies after the issue checks.
   waitReason?: string;
   // The plain words of a scheme edit. With them and Debug off, the view shows the change in plain words, as design
@@ -262,6 +265,7 @@ export function ProposalView({
   onConfirm,
   progress,
   onLoadAgain,
+  onReadPublished,
   waitReason,
   plain,
   fieldLabel,
@@ -318,6 +322,10 @@ export function ProposalView({
   // A scheme edit keeps the model reply, the change as JSON, for Debug.
   const evidence = plain && !debug ? proposal.action.evidence.filter((item) => item.kind !== "model-reply") : proposal.action.evidence;
   const stepByN = new Map(steps.map((step) => [step.n, step]));
+  // A publish step with an unknown outcome may have published part of the set, so part 4 offers to read it.
+  const publishUnknown =
+    progress?.kind === "finished" &&
+    progress.run.result.steps.some((item) => item.state === "outcome unknown" && stepByN.get(item.n)?.operation === "question-set.publish");
   const dependsOnLeftOut = (step: Step) =>
     (step.dependsOn ?? []).some((n) => {
       const other = stepByN.get(n);
@@ -419,6 +427,11 @@ export function ProposalView({
                 Load again
               </button>
             )}
+            {publishUnknown && onReadPublished && (
+              <button type="button" className="small-button" onClick={onReadPublished}>
+                {READ_PUBLISHED}
+              </button>
+            )}
           </>
         )}
       </Part>
@@ -427,6 +440,7 @@ export function ProposalView({
 }
 
 const APPLYING = "Assist is applying the change.";
+export const READ_PUBLISHED = "Read the published set";
 
 // The plain words of a read-back result.
 const CHECK_LABEL: Readonly<Record<NonNullable<StepResult["check"]>, string>> = {

@@ -18,8 +18,9 @@ import type {
 import { diffSets, fieldNames, sameJson, type DiffEntry } from "./diff";
 import { LOOKUP_TYPES } from "./lookups"; // The types that keep a lookup id. SER:108-113.
 
-// Compare the set that Core returns after a save with the set that Assist sent.
-// Spec: docs/specs/doing/slice-2-scheme-edit.md, "domain/change".
+// Compare the set that Core returns after a save with the set that Assist sent. After a publish, compare the published
+// read with the set that the save returned, in the same way.
+// Spec: docs/specs/doing/slice-2-scheme-edit.md, "domain/change". Publish: plan Task 10.
 // Source: ../SchemeServe.Core at 247c7db46. QSA is SchemeServe.QuestionSetsApi.
 // SER is QSA/BLL/QuestionSetSerializerService.cs. QSS is QSA/BLL/QuestionSetsService.cs.
 // TP is QSA/Models/SchemeServeObjects/TemplateParser.cs. Q is QSA/Models/QuestionSets/Question.cs.
@@ -434,8 +435,20 @@ function calculationPageNamesPass(page: unknown): boolean {
   return Array.isArray(questions) && sameJson(questions.map((question: Question) => question.formName), CALCULATION_PAGE_NAMES);
 }
 
-function setEntryAllowed(entry: DiffEntry, sent: QuestionSet): boolean {
+// The id of the template row that a publish creates. Publish writes a new row and puts its id on the template
+// (QSA/DAL/QuestionSetsData.cs:109, :469). The read gives that id as questionSetId (SER:129). The published read takes
+// the template of the current row (QSA/DAL/QuestionSetsData.cs:234-250). A read of the saved file gives the id 0
+// (QSA/DAL/QuestionSetsData.cs:220), and JSON leaves out 0 (QSA/Models/QuestionSets/QuestionSet.cs:16-17).
+// So after a publish, the id is a new whole number above 0 in place of no id or the id of an older row.
+function publishedIdPasses(before: unknown, after: unknown): boolean {
+  const isId = (value: unknown) => typeof value === "number" && Number.isInteger(value) && value > 0;
+  return isId(after) && (before === undefined || isId(before));
+}
+
+function setEntryAllowed(entry: DiffEntry, sent: QuestionSet, kind: ReadBackKind): boolean {
   switch (entry.path.field) {
+    case "questionSetId":
+      return kind === "publish" && publishedIdPasses(entry.before, entry.after);
     case "order":
       return pageOrderPasses(sent, entry.before, entry.after);
     case "pageTriggers":
@@ -484,10 +497,10 @@ function questionEntryAllowed(entry: DiffEntry, sent: QuestionSet, back: Questio
   return QUESTION_ALLOWANCES.some((allows) => allows(fields));
 }
 
-function isAllowed(entry: DiffEntry, sent: QuestionSet, back: QuestionSet): boolean {
+function isAllowed(entry: DiffEntry, sent: QuestionSet, back: QuestionSet, kind: ReadBackKind): boolean {
   switch (entry.path.level) {
     case "set":
-      return setEntryAllowed(entry, sent);
+      return setEntryAllowed(entry, sent, kind);
     case "page":
       return pageEntryAllowed(entry, sent);
     default:
@@ -495,16 +508,21 @@ function isAllowed(entry: DiffEntry, sent: QuestionSet, back: QuestionSet): bool
   }
 }
 
-// Compare the returned set with the expected set. expected is the set that Assist sent to save. returned is the
-// raw JSON of the save response. It never throws: a response that Assist cannot read gives one mismatch row.
-export function compareReadBack(expected: QuestionSet, returned: unknown): ReadBackResult {
+// What the read-back follows. "save": the save response against the set that Assist sent. "publish": the published
+// read against the set that the save returned. A publish adds one allowance, publishedIdPasses.
+export type ReadBackKind = "save" | "publish";
+
+// Compare the returned set with the expected set. For a save, expected is the set that Assist sent, and returned is
+// the raw JSON of the save response. For a publish, expected is the set that the save returned, and returned is the
+// raw JSON of the published read. It never throws: a response that Assist cannot read gives one mismatch row.
+export function compareReadBack(expected: QuestionSet, returned: unknown, kind: ReadBackKind = "save"): ReadBackResult {
   try {
     const parsed = parseQuestionSet(returned);
     if (!parsed.ok) return { matches: false, rows: [UNREADABLE], allowed: 0 };
     const rows: ReadBackRow[] = [];
     let allowed = 0;
     for (const entry of diffSets(expected, parsed.set)) {
-      if (isAllowed(entry, expected, parsed.set)) allowed += 1;
+      if (isAllowed(entry, expected, parsed.set, kind)) allowed += 1;
       else rows.push({ field: entry.path.display, intended: entry.before, readBack: entry.after, matches: false });
     }
     return { matches: rows.length === 0, rows, allowed };
