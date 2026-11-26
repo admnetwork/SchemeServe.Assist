@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_RULES_VIEW_STATE, type RulesViewState } from "../../domain/rules/filter";
 import type { Rule, RuleAction, RuleCondition } from "../../domain/rules/types";
 import tokensCss from "../tokens.css?raw";
+import viewCss from "./rules-view.css?raw";
 import { RulesColumn } from "./RulesColumn";
 import { RulesView } from "./RulesView";
 import type { RulesData } from "./useRules";
@@ -121,7 +122,7 @@ function shownIds(name: string): number[] {
 
 function regionNames(): string[] {
   return screen
-    .getAllByRole("region")
+    .queryAllByRole("region")
     .map((item) => item.getAttribute("aria-label") ?? "")
     .filter((label) => !label.endsWith(" in words"));
 }
@@ -385,6 +386,8 @@ describe("the controls", () => {
     const selectors = (rule?.[1] ?? "").split(",").map((item) => item.trim());
     for (const tag of ["button", "input", "select"]) expect(selectors).toContain(tag);
     expect(rule?.[2]).toMatch(/outline:\s*2px solid var\(--focus\)/);
+    expect(viewCss.length).toBeGreaterThan(0);
+    expect(viewCss).not.toMatch(/outline:\s*(none|0)\b/);
   });
 
   it("keep the view state out of browser storage", () => {

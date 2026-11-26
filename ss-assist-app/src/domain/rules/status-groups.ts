@@ -32,7 +32,8 @@ export type StatusGroups = {
 // A switched-off rule does not run (reading TIES). So it gets no run position and no tie mark.
 export const runsWhenOn = (rule: Rule): boolean => rule.enabled;
 
-function compareStatus(a: string, b: string): number {
+// The display order of two statuses: STATUS_ORDER first, then the other statuses by name.
+export function compareStatus(a: string, b: string): number {
   const ia = STATUS_ORDER.indexOf(a);
   const ib = STATUS_ORDER.indexOf(b);
   if (ia !== -1 || ib !== -1) return (ia === -1 ? STATUS_ORDER.length : ia) - (ib === -1 ? STATUS_ORDER.length : ib);
