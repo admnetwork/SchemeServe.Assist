@@ -408,13 +408,16 @@ Same as slice 1. In addition:
 ```ts
 // Assumption: a rule fires when every condition is true. Core stores no AND or OR (RuleCondition.cs:32-43).
 export function ruleFires(outcomes: readonly ConditionOutcome[]): RuleOutcome {
+  if (outcomes.length === 0) return { kind: "not evaluated", reason: NO_CONDITION_REASON };
   if (outcomes.some((o) => o.kind === "false")) return { kind: "did not fire" };
-  const open = outcomes.find((o) => o.kind !== "true");
+  const fields = outcomes.flatMap((o) => (o.kind === "question" ? o.fields : []));
+  if (fields.length > 0) return { kind: "question", fields: [...new Set(fields)] };
+  const open = outcomes.find((o) => o.kind === "not evaluated");
   return open ? { kind: "not evaluated", reason: open.reason } : { kind: "fired" };
 }
 ```
 
-A false condition decides the rule even when another condition is not evaluated. Under the all-true assumption, the rule cannot fire.
+A false condition decides the rule even when another condition is not evaluated or needs an answer. Under the all-true assumption, the rule cannot fire. With no false condition, a question comes before "not evaluated", because the answer of the person can decide the rule. A rule with no condition is not evaluated, because no source says whether the platform runs it. The `ALL_CONDITIONS` reading records these rules.
 
 ## Testing strategy
 
