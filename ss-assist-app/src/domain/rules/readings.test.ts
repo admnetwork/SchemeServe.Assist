@@ -2,8 +2,10 @@ import { describe, expect, it } from "vitest";
 import {
   ALL_CONDITIONS,
   ANY_INSURER,
+  BARE_QUESTION_REFERENCE,
   ANY_RECORD_TYPE,
   EXACT_CASE_SELECTORS,
+  FORMULA_RESULT,
   NO_DELETED_MARKER,
   NULL_RECORD_TYPE,
   NULL_STATUS,
@@ -98,5 +100,15 @@ describe("READINGS", () => {
     expect(INSURER_RUN_OFF.basis).toBe("assumption");
     expect(INSURER_ADD.basis).toBe("assumption");
     expect(INSURER_ADD.reading).toMatch(/under the new insurer or under any insurer/);
+  });
+
+  it("lists the formula readings as assumptions", () => {
+    expect(READINGS).toContain(FORMULA_RESULT);
+    expect(READINGS).toContain(BARE_QUESTION_REFERENCE);
+    expect(FORMULA_RESULT.basis).toBe("assumption");
+    expect(FORMULA_RESULT.reading).toMatch(/compares that value with the test value/);
+    expect(FORMULA_RESULT.source).toMatch(/D1/);
+    expect(BARE_QUESTION_REFERENCE.basis).toBe("assumption");
+    expect(BARE_QUESTION_REFERENCE.reading).toMatch(/answer to that question/);
   });
 });
