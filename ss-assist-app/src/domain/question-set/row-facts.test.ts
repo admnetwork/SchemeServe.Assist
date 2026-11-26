@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { column, question, setWithPages, validSet } from "../../../test/question-set-builder";
 import { buildNameIndex } from "./names";
-import { buildRowFacts, factsOf, type RowFacts } from "./row-facts";
+import { buildRowFacts, factsOf, HIDDEN_TRIGGER_VALUE, type RowFacts } from "./row-facts";
 import type { QuestionSet, Rule } from "./types";
 
 function facts(set: QuestionSet) {
@@ -128,6 +128,35 @@ describe("buildRowFacts", () => {
     const index = facts(set);
     expect(factsOf(index, 1, 0).hasValidators).toBe(false);
     expect(factsOf(index, 1, 0).usedInTrigger).toBe(true);
+  });
+
+  it("resolves each bare column name of a validator on its page, and marks each column as used", () => {
+    const set = tableSet();
+    set.questionPages[0].validators = [{ rules: [rule("C1"), rule("C2")] }];
+    const index = facts(set);
+    expect(factsOf(index, 0, 1, 0)).toEqual({ ...NONE, usedInTrigger: true });
+    expect(factsOf(index, 0, 1, 1)).toEqual({ ...NONE, usedInTrigger: true });
+    expect(factsOf(index, 0, 1).usedInTrigger).toBe(false);
+  });
+
+  // The Mono editor writes a hidden trigger: one rule that tests the row itself with a marker value.
+  it("keeps the trigger fact of a question with a hidden trigger, but does not mark it as used", () => {
+    const set = tableSet();
+    set.questionPages[0].questionTriggers = [
+      { rules: [{ ...rule("A"), testValue: HIDDEN_TRIGGER_VALUE }], action: "Show", targetQuestion: "A" },
+    ];
+    expect(factsOf(facts(set), 0, 0)).toEqual({ ...NONE, hasTriggers: true });
+  });
+
+  it("keeps the trigger fact of a column with a hidden trigger, but does not mark it as used", () => {
+    const set = tableSet();
+    set.questionPages[0].questionTriggers = [
+      { rules: [{ ...rule("C1"), testValue: HIDDEN_TRIGGER_VALUE }], action: "Show", targetQuestion: "T_C1" },
+      { rules: [{ ...rule("T_C2"), testValue: HIDDEN_TRIGGER_VALUE }], action: "Show", targetQuestion: "T_C2" },
+    ];
+    const index = facts(set);
+    expect(factsOf(index, 0, 1, 0)).toEqual({ ...NONE, hasTriggers: true });
+    expect(factsOf(index, 0, 1, 1)).toEqual({ ...NONE, hasTriggers: true });
   });
 
   it("gives a question with no form name only its required flag", () => {

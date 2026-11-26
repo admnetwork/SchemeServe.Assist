@@ -82,21 +82,36 @@ describe("question row details", () => {
     render(tree(validSet()));
     openShopDetails();
     expect(factLabels("ShopName")).toEqual(["Required", "Has validators"]);
-    expect(factLabels("ShopType")).toEqual(["Required", "Used in a trigger"]);
+    expect(factLabels("ShopType")).toEqual(["Required", "Used in another rule"]);
     expect(factLabels("StockItems")).toEqual(["Has triggers"]);
-    expect(factLabels("Description")).toEqual(["Required"]);
+    expect(factLabels("StockItems_Description")).toEqual(["Required"]);
     expect(factLabels("CoverTerm")).toEqual(["Required"]);
   });
 
-  it("gives each fact a visible tool tip and a text label, and hides the icon from screen readers", () => {
+  it("gives each fact a visible tool tip and one spoken text label", () => {
     render(tree(validSet()));
     openShopDetails();
     const facts = Array.from(line("ShopName").querySelectorAll(".qs-tree__fact"));
+    expect(facts).toHaveLength(2);
     for (const fact of facts) {
-      expect(fact.getAttribute("title")).toBe(fact.textContent);
-      expect(fact.querySelector("svg")?.getAttribute("aria-hidden")).toBe("true");
+      // The tool tip is on the icon, which screen readers do not read. Only the hidden text label is spoken.
+      expect(fact.hasAttribute("title")).toBe(false);
+      const mark = fact.querySelector("[title]");
+      expect(mark?.getAttribute("title")).toBe(fact.textContent);
+      expect(mark?.getAttribute("aria-hidden")).toBe("true");
+      expect(mark?.querySelector("svg")).not.toBeNull();
       expect(fact.querySelector(".visually-hidden")?.textContent).toBe(fact.textContent);
     }
+  });
+
+  it("shows the full <question>_<column> name in a column row", () => {
+    render(tree(validSet()));
+    openShopDetails();
+    const columns = screen.getByRole("list", { name: "Columns of StockItems" });
+    expect(Array.from(columns.querySelectorAll("code")).map((code) => code.textContent)).toEqual([
+      "StockItems_Description",
+      "StockItems_Value",
+    ]);
   });
 
   it("builds the row facts once for each set, not on each render or search", () => {
@@ -120,13 +135,28 @@ describe("question row details", () => {
     expect(clipboard.writeText).toHaveBeenCalledWith("ShopName");
     expect(copyStatus().textContent).toBe("Copied ShopName");
     expect(copyStatus().getAttribute("aria-live")).toBe("polite");
+    // The tick on the button shows the result, so the note of a copy is for screen readers only.
+    expect(copyStatus().classList.contains("visually-hidden")).toBe(true);
+  });
+
+  it("announces a second copy of the same name again", async () => {
+    vi.useFakeTimers();
+    render(tree(validSet(), okClipboard()));
+    openShopDetails();
+    const button = within(line("ShopName")).getByRole("button", { name: /Copy/ });
+    await act(async () => fireEvent.click(button));
+    expect(copyStatus().textContent).toBe("Copied ShopName");
+    await act(async () => fireEvent.click(button));
+    expect(copyStatus().textContent).toBe("");
+    act(() => vi.advanceTimersByTime(200));
+    expect(copyStatus().textContent).toBe("Copied ShopName");
   });
 
   it("copies the full <question>_<column> name of a column", async () => {
     const clipboard = okClipboard();
     render(tree(validSet(), clipboard));
     openShopDetails();
-    const button = within(line("Description")).getByRole("button", { name: "Copy the form name StockItems_Description" });
+    const button = within(line("StockItems_Description")).getByRole("button", { name: "Copy the form name StockItems_Description" });
     await act(async () => fireEvent.click(button));
     expect(clipboard.writeText).toHaveBeenCalledWith("StockItems_Description");
     expect(copyStatus().textContent).toBe("Copied StockItems_Description");
@@ -147,14 +177,24 @@ describe("question row details", () => {
     render(tree(validSet(), clipboard));
     openShopDetails();
     await act(async () => fireEvent.click(within(line("ShopName")).getByRole("button", { name: /Copy/ })));
-    expect(copyStatus().textContent).toBe("Assist cannot copy ShopName. The browser does not give access to the clipboard. Select the form name and copy it.");
+    expect(copyStatus().textContent).toBe("Assist cannot copy ShopName. Select the form name and copy it.");
+    expect(copyStatus().classList.contains("visually-hidden")).toBe(false);
+  });
+
+  it("clears the note of a failed copy when the set changes", async () => {
+    const { rerender } = render(tree(validSet(), null));
+    openShopDetails();
+    await act(async () => fireEvent.click(within(line("ShopName")).getByRole("button", { name: /Copy/ })));
+    expect(copyStatus().textContent).not.toBe("");
+    rerender(tree(validSet(), null));
+    expect(copyStatus().textContent).toBe("");
   });
 
   it("says so when the page has no clipboard, for example on an insecure connection", async () => {
     render(tree(validSet(), null));
     openShopDetails();
     await act(async () => fireEvent.click(within(line("ShopName")).getByRole("button", { name: /Copy/ })));
-    expect(copyStatus().textContent).toBe("Assist cannot copy ShopName. The browser does not give access to the clipboard. Select the form name and copy it.");
+    expect(copyStatus().textContent).toBe("Assist cannot copy ShopName. Select the form name and copy it.");
   });
 
   it("keeps the page open and the search text when the person clicks a copy button or an icon", async () => {
