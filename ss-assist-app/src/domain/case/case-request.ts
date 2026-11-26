@@ -3,17 +3,33 @@
 // Spec: docs/specs/doing/slice-4-case-status.md, "Requests in words". Plan Task 12.
 import type { EnvironmentName } from "../environments";
 import type { ParseIssue } from "../question-set/parse";
-import { CASE_DATE_TYPES, CASE_TYPES, TARGET_STATUSES, type CaseDateType, type CaseType, type TargetStatus } from "./statuses";
+import {
+  CASE_DATE_TYPES,
+  CASE_TYPES,
+  READ_ONLY_STATUSES,
+  TARGET_STATUSES,
+  type CaseDateType,
+  type CaseType,
+  type ReadOnlyStatus,
+  type TargetStatus,
+} from "./statuses";
 
 // Sets the filters of the scheme list and reads it. Each field is optional. A date is a calendar date, YYYY-MM-DD.
+// A list is a read, so statuses takes all 12 statuses: the 10 targets, then the read-only statuses. Nic decided this
+// on 2026-11-26.
 export type ListSchemeCasesRequest = {
   kind: "list-scheme-cases";
-  statuses?: TargetStatus[];
+  statuses?: ListStatus[];
   types?: CaseType[];
   dateType?: CaseDateType;
   from?: string;
   to?: string;
 };
+export type ListStatus = TargetStatus | ReadOnlyStatus;
+
+// The statuses of a list request: the targets first, then the read-only statuses.
+export const LIST_STATUSES: readonly ListStatus[] = [...TARGET_STATUSES, ...READ_ONLY_STATUSES];
+
 export type SearchClientsRequest = { kind: "search-clients"; text: string };
 // The case id that the SchemeServe case screen shows.
 export type OpenCaseRequest = { kind: "open-case"; caseId: number };
@@ -120,7 +136,7 @@ class Reader {
 function readList(r: Reader): ListSchemeCasesRequest {
   r.only(["statuses", "types", "dateType", "from", "to"]);
   const request: ListSchemeCasesRequest = { kind: "list-scheme-cases" };
-  if (r.has("statuses")) request.statuses = r.someOf("statuses", TARGET_STATUSES);
+  if (r.has("statuses")) request.statuses = r.someOf("statuses", LIST_STATUSES);
   if (r.has("types")) request.types = r.someOf("types", CASE_TYPES);
   if (r.has("dateType")) request.dateType = r.oneOf("dateType", CASE_DATE_TYPES);
   if (r.has("from")) request.from = r.date("from");

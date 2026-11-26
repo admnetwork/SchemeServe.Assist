@@ -1,4 +1,4 @@
-import { CASE_REQUEST_TEXT_MAX } from "./case-request";
+import { CASE_REQUEST_TEXT_MAX, LIST_STATUSES } from "./case-request";
 import { CASE_DATE_TYPES, CASE_TYPES, TARGET_STATUSES } from "./statuses";
 
 // The JSON schema of one CaseRequest (case-request.ts). It is the one source of the schema for the prompt and for the
@@ -33,7 +33,7 @@ export const CASE_REQUEST_SCHEMA = {
     object(
       {
         kind: kind("list-scheme-cases"),
-        statuses: { type: "array", items: status },
+        statuses: { type: "array", items: { type: "string", enum: [...LIST_STATUSES] } },
         types: { type: "array", items: { type: "string", enum: [...CASE_TYPES] } },
         dateType: { type: "string", enum: [...CASE_DATE_TYPES] },
         from: date,
