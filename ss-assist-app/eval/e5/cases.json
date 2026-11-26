@@ -167,6 +167,25 @@
     "theme": "See all the rules"
   },
   {
+    "id": "e5-filter-10",
+    "request": "Show me all the Renewal rules",
+    "expected": {
+      "kind": "filter",
+      "recordType": "Renewal"
+    },
+    "theme": "All means the other filters, not the switched-off rules"
+  },
+  {
+    "id": "e5-filter-11",
+    "request": "Every Corran rule please, the switched-off ones as well",
+    "expected": {
+      "kind": "filter",
+      "insurer": 27003,
+      "show": "both"
+    },
+    "theme": "See all the rules"
+  },
+  {
     "id": "e5-open-rule-01",
     "seed": 13,
     "request": "Open rule 48213",
@@ -265,6 +284,27 @@
     "expected": {
       "kind": "test",
       "caseId": 790312,
+      "includeOff": true
+    },
+    "theme": "Test before go-live"
+  },
+  {
+    "id": "e5-test-07",
+    "request": "Run case 790312 and include rule 48240 even though it is off",
+    "expected": {
+      "kind": "test",
+      "caseId": 790312,
+      "includeRuleId": 48240
+    },
+    "theme": "Test before go-live"
+  },
+  {
+    "id": "e5-test-08",
+    "request": "Test case 790312 at Pending with every rule, the off ones too",
+    "expected": {
+      "kind": "test",
+      "caseId": 790312,
+      "status": "Pending",
       "includeOff": true
     },
     "theme": "Test before go-live"

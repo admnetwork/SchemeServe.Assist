@@ -43,8 +43,8 @@ describe("the E5 fixture context", () => {
 });
 
 describe("the E5 cases", () => {
-  it("has 48 cases with unique ids, each named by the group of its expected kind", () => {
-    expect(cases).toHaveLength(48);
+  it("has 52 cases with unique ids, each named by the group of its expected kind", () => {
+    expect(cases).toHaveLength(52);
     expect(new Set(cases.map((c) => c.id)).size).toBe(cases.length);
     for (const c of cases) {
       const kind = (c.expected as { kind: ViewRequest["kind"] }).kind;
@@ -61,9 +61,9 @@ describe("the E5 cases", () => {
     }
     expect(counts).toEqual({
       search: 5,
-      filter: 9,
+      filter: 11,
       "open-rule": 4,
-      test: 6,
+      test: 8,
       "compare-insurers": 4,
       "compare-schemes": 4,
       "insurer-change": 4,

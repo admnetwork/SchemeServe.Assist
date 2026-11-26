@@ -224,11 +224,50 @@ Fields by group, for `response_format` with strict on: search 5/5, filter 6/9, o
 4. **`tools` with strict off fails as in E1.** It is valid for search, filter, open-warnings, and refuse only.
 5. The method of the act route stays `response_format` with strict on. `json` has one more correct reply and the same valid count, but a higher p95.
 
+## E5 with the prompt fix: 2026-11-26
+
+Nic accepted the first E5 run on 2026-11-26, and asked for a fix of the two weak prompt rules before the UI calls the model. Prompt rules 2, 3, and 8 changed:
+
+- "All" or "every" alone does not set `show`. `show: "both"` is for a request to include the switched-off rules.
+- A status, a record type, or an insurer that the request names sets its control, also when the request gives a search word. `groupBy` is set only when the request asks to group.
+- When the request names one rule to include in a test, the reply gives `includeRuleId` and not `includeOff`.
+
+Four new cases test these rules with requests that the rules were not written against: `e5-filter-10`, `e5-filter-11`, `e5-test-07`, and `e5-test-08`.
+
+| Item | Value |
+|---|---|
+| Model | `@cf/zai-org/glm-5.3` |
+| Account | Sandpit, through `wrangler dev` with the keychain token. |
+| Run by | An agent session, at Nic's request of 2026-11-26. |
+| Prompt hash | `4901ccfc0aa0e073864e6d4c89669f67325adae047edfc1fd2a938dc110d87d1` |
+| Cases | 52: the 48 of the first run, and the 4 new cases. |
+| Pacing | One call every 3 s. No 429 and no error occurred. |
+
+| Configuration | Complete | Valid | Kind | Fields | Wrong action | Mean | p95 | Max | Tokens in | Tokens out |
+|---|---|---|---|---|---|---|---|---|---|---|
+| `response_format`, strict on | yes | 52/52 | 52/52 | 50/52 | 2 | 2,328 ms | 8,835 ms | 18,032 ms | 102,030 | 12,626 |
+| `json` | yes | 52/52 | 51/52 | 50/52 | 2 | 5,203 ms | 30,512 ms | 101,869 ms | 102,030 | 33,779 |
+| `response_format`, strict off | yes | 52/52 | 52/52 | 50/52 | 2 | 3,407 ms | 7,802 ms | 68,907 ms | 102,030 | 22,139 |
+| `tools`, strict off | yes | 23/52 | 23/52 | 23/52 | 0 | 1,901 ms | 7,061 ms | 10,506 ms | 159,802 | 10,195 |
+
+Fields by group, for `response_format` with strict on: search 5/5, filter 9/11, open-rule 4/4, test 8/8, compare-insurers 4/4, compare-schemes 4/4, insurer-change 4/4, open-warnings 4/4, refuse 8/8.
+
+### Findings
+
+1. **The three cases of the weak rules now pass** with `response_format` and strict on: `e5-filter-03`, `e5-filter-04`, and `e5-test-05`. The four new cases also pass.
+2. **Two filter cases fail with the act route's method.**
+   - `e5-filter-01`, "What sends documents at User Saved?": the reply sets the status, but leaves out the search text `document`. It passed in the first run.
+   - `e5-filter-02`, "List the document rules at Invited for renewals": the reply now gives the text and the status, but it leaves out the record type `Renewal`, and adds `show: "on"` and `groupBy: "recordType"`. It reads "for renewals" as a grouping.
+   Both failures keep the view editable, and neither one writes. `e5-filter-01` shows that one run does not give a fixed result for each case. A case can pass in one run and fail in the next.
+3. **`json` had very slow calls.** Its p95 is 30.5 s and its slowest call took 102 s. `response_format` with strict off also had one call of 69 s. The act route's method had no call over 18 s.
+4. The method of the act route stays `response_format` with strict on: the same fields score as the other JSON methods, and the lowest p95 of the three.
+
 ## Choices
 
 | Task | Choice | Evidence |
 |---|---|---|
 | Slice 2, propose one change | GLM 5.3 with `response_format` and `strict: true`. | 30/30 in the first run, 48/48 with the slice 2 operations and the larger schema, 48/48 with the production context, 52/52 with `add-page`, 55/55 with changes in order, and 59/59 with the risk group insurer. The platform enforces the schema. `json` is the fallback, with the same score. |
+| Slice 3, one view action from a request in words | GLM 5.3 with `response_format` and `strict: true`. | E5: 44/48 fields in the first run, 50/52 with the prompt fix. Every reply valid, with the right kind. Nic accepted E5 on 2026-11-26. |
 | Do not use | `tools` with GLM 5.3, strict on or off. | Strict off sends nested values as text. Strict on hangs to the time limit. |
 
 E1 gates slice 2. On each of the six runs above, GLM 5.3 passes the gate with the chosen method. Nic accepted the second run on 2026-11-26 for the slice 2 UI. He also asked for a harder set, because underwriters' requests will be harder: see [E1 with harder requests](specs/idea/e1-hard-requests.md).
