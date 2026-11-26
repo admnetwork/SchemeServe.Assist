@@ -136,7 +136,7 @@ describe("question search in the tree", () => {
   it("shows only the matching column of a table, under its question", () => {
     render(tree(validSet()));
     type("StockItems_Value");
-    expect(shownNames()).toEqual(["StockItems", "Value"]);
+    expect(shownNames()).toEqual(["StockItems", "StockItems_Value"]);
     // The question shows for context only. The column is the match.
     expect(status().textContent).toBe("1 match on 1 page");
   });
@@ -145,7 +145,7 @@ describe("question search in the tree", () => {
     render(tree(validSet()));
     type("shop details");
     expect(toggles()[0].getAttribute("aria-expanded")).toBe("true");
-    expect(shownNames()).toEqual(["ShopName", "ShopType", "StockItems", "Description", "Value", "CoverTerm"]);
+    expect(shownNames()).toEqual(["ShopName", "ShopType", "StockItems", "StockItems_Description", "StockItems_Value", "CoverTerm"]);
     // The count is the rows that show: 4 questions and 2 columns.
     expect(status().textContent).toBe("6 matches on 1 page");
   });

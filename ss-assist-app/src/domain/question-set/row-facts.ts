@@ -16,6 +16,8 @@ import type { QuestionSet, Rule } from "./types";
 //   row tests the row. The quote resolves a test question without case (RuleEvaluationService.cs:141), so this match
 //   ignores case. The name index resolves the name: a column name gives the column, and a name that Core generates
 //   gives the question or column that it belongs to. A name that the name index does not hold marks no row.
+//   A validator rule first matches a question name or a bare column name of its page exactly, as Core does.
+//   The rules of a hidden trigger mark no row. See HIDDEN_TRIGGER_VALUE.
 //
 // The facts come from the set and the name index only. Build them once for each loaded set.
 
@@ -27,6 +29,17 @@ export type RowFacts = Readonly<{
 }>;
 
 export type RowFactsIndex = { rows: ReadonlyMap<string, RowFacts> };
+
+// The test value of a hidden trigger. The Mono editor writes a hidden trigger as a question trigger with one rule that
+// tests the row itself with this value (../SchemeServe.Frontend.Mono, apps/questionseteditor/src/utils/index.jsx:774-787
+// for a question, :824-837 for a column). The Mono editor finds a hidden trigger when any rule has this value, and
+// leaves it out of its link icon (transforms/index.js:163-178, :272-282). It still shows the trigger icon
+// (QuestionCardTooltips/index.jsx:67). So a hidden trigger gives hasTriggers, and its rules mark no row as used.
+export const HIDDEN_TRIGGER_VALUE = "_DO_NOT_SHOW_HAS_HIDDEN_TRIGGER_DO_NOT_SHOW_";
+
+function isHiddenTrigger(rules: readonly Rule[] | null | undefined): boolean {
+  return (rules ?? []).some((rule) => rule.testValue === HIDDEN_TRIGGER_VALUE);
+}
 
 const NO_FACTS: RowFacts = { required: false, hasTriggers: false, usedInTrigger: false, hasValidators: false };
 
@@ -69,9 +82,16 @@ export function buildRowFacts(set: QuestionSet, nameIndex: NameIndex): RowFactsI
     if (list) list.push(entry);
     else folded.set(key, [entry]);
   }
-  const markTested = (rules: readonly Rule[] | null | undefined) => {
+  // Mark each row that a rule tests as used. For a validator, pageNames gives the rows of its page by each exact name
+  // first, as Core reads a validator (SER:357). A name that is not on the page goes to the name index.
+  const markTested = (rules: readonly Rule[] | null | undefined, pageNames?: ReadonlyMap<string, readonly string[]>) => {
     for (const rule of rules ?? []) {
       if (typeof rule.testQuestionName !== "string") continue;
+      const onPage = pageNames?.get(rule.testQuestionName);
+      if (onPage) {
+        for (const key of onPage) mark(key, "usedInTrigger");
+        continue;
+      }
       for (const entry of folded.get(rule.testQuestionName.toUpperCase()) ?? []) mark(entryKey(entry), "usedInTrigger");
     }
   };
@@ -83,7 +103,7 @@ export function buildRowFacts(set: QuestionSet, nameIndex: NameIndex): RowFactsI
           if (entry.kind !== "composite") mark(entryKey(entry), "hasTriggers");
         }
       }
-      markTested(trigger.rules);
+      if (!isHiddenTrigger(trigger.rules)) markTested(trigger.rules);
     }
 
     // The rows of this page by each name that a validator of the page can test: a question form name, or a bare
@@ -104,7 +124,7 @@ export function buildRowFacts(set: QuestionSet, nameIndex: NameIndex): RowFactsI
       const first = rules[0]?.testQuestionName;
       const own = typeof first === "string" && rules.every((rule) => rule.testQuestionName === first) ? pageNames.get(first) : undefined;
       if (own) for (const key of own) mark(key, "hasValidators");
-      else markTested(rules);
+      else markTested(rules, pageNames);
     }
   });
 

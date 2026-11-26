@@ -1065,12 +1065,14 @@
   gap: 4px;
 }
 
-.qs-tree__fact {
+.qs-tree__fact,
+.qs-tree__fact-mark {
   display: inline-flex;
   color: var(--muted);
 }
 
-/* The note of the last copy. A polite live region, so it stays in the DOM, also when empty. */
+/* The note of the last copy. A polite live region, so it stays in the DOM, also when empty.
+   A note of a copy also has .visually-hidden, so only the note of a failed copy takes space. */
 .qs-tree__copy-status {
   margin: 0;
   font-size: 11px;

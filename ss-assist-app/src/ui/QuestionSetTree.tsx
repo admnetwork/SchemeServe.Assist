@@ -44,22 +44,26 @@ type CopyName = (name: string) => Promise<boolean>;
 const CopyContext = createContext<CopyName | null>(null);
 
 // The facts that a row shows, in the order of the Mono editor. Each label is the text for screen readers and the tool tip.
+// "Used in another rule" covers question trigger rules, page trigger rules, and validators of other rows.
 const FACTS: readonly { name: FactIconName & keyof RowFacts; label: string }[] = [
   { name: "required", label: "Required" },
   { name: "hasValidators", label: "Has validators" },
   { name: "hasTriggers", label: "Has triggers" },
-  { name: "usedInTrigger", label: "Used in a trigger" },
+  { name: "usedInTrigger", label: "Used in another rule" },
 ];
 
-// The icons of the facts of a row. Each icon is decorative. The text label beside it carries the meaning.
+// The icons of the facts of a row. The text label beside each icon carries the meaning.
+// The tool tip is on the icon, which screen readers do not read, so a screen reader speaks the label once.
 function Facts({ facts }: { facts: RowFacts }) {
   const shown = FACTS.filter(({ name }) => facts[name]);
   if (shown.length === 0) return null;
   return (
     <span className="qs-tree__facts">
       {shown.map(({ name, label }) => (
-        <span key={name} className="qs-tree__fact" title={label}>
-          <FactIcon name={name} />
+        <span key={name} className="qs-tree__fact">
+          <span className="qs-tree__fact-mark" aria-hidden="true" title={label}>
+            <FactIcon name={name} />
+          </span>
           <span className="visually-hidden">{label}</span>
         </span>
       ))}
@@ -157,18 +161,23 @@ function QuestionRow({ question, columnFilter = "all", facts, pageIndex, questio
       />
       {columns.length > 0 && (
         <ol className="qs-tree__columns" aria-label={`Columns of ${question.formName ?? "the question"}`}>
-          {columns.map(({ column, index }) => (
+          {columns.map(({ column, index }) => {
+            // A column shows and copies its full "<question>_<column>" name, the name that triggers and the name index use.
+            // When the question has no form name, the column shows its own form name and has no copy button.
+            const fullName = question.formName !== null && column.formName !== null ? `${question.formName}_${column.formName}` : null;
+            return (
             <li key={index} className="qs-tree__column">
               <Line
-                formName={column.formName}
-                copyName={question.formName !== null && column.formName !== null ? `${question.formName}_${column.formName}` : null}
+                formName={fullName ?? column.formName}
+                copyName={fullName}
                 facts={factsOf(facts, pageIndex, questionIndex, index)}
                 controlType={column.controlType}
                 options={column.options}
                 text={column.text}
               />
             </li>
-          ))}
+            );
+          })}
         </ol>
       )}
     </li>
@@ -334,8 +343,11 @@ function copiedNote(name: string): CopyNote {
 }
 
 function failedNote(name: string): CopyNote {
-  return { text: `Assist cannot copy ${name}. The browser does not give access to the clipboard. Select the form name and copy it.`, failed: true };
+  return { text: `Assist cannot copy ${name}. Select the form name and copy it.`, failed: true };
 }
+
+// The pause in milliseconds before the tree sets the same note again. See showNote.
+const REANNOUNCE_MS = 100;
 
 function defaultClipboard(): ClipboardWriter | null {
   if (typeof navigator === "undefined") return null;
@@ -404,16 +416,31 @@ function QuestionSearch({ text, onText, summary }: { text: string; onText: (text
 // A change of Debug renders the tree again through the context.
 // The search filters the pages that the tree shows. With Debug off, the generated pages do not count as matches.
 // The copy button of a row copies the form name. The tree says the result in a polite live region.
-// A note of a copy goes after a short time. A note of a failed copy stays until the next copy.
+// A note of a copy is for screen readers only, because the tick on the button shows the result. It goes after a short time.
+// A note of a failed copy shows, and stays until the next copy or a new set.
 type QuestionSetTreeProps = { set: QuestionSet; clipboard?: ClipboardWriter | null };
 
 export const QuestionSetTree = memo(function QuestionSetTree({ set, clipboard }: QuestionSetTreeProps) {
   const { debug } = useDebug();
   const facts = rowFactsFor(set);
   const [copyNote, setCopyNote] = useState<CopyNote | null>(null);
-  // The ref keeps the copy function the same across renders, so a line does not render again for it.
+  // The refs keep the copy function the same across renders, so a line does not render again for it.
   const clipboardRef = useRef(clipboard);
   clipboardRef.current = clipboard;
+  const shownNoteRef = useRef(copyNote);
+  shownNoteRef.current = copyNote;
+  const reannounceRef = useRef<ReturnType<typeof setTimeout>>();
+  // A live region does not announce the same text again. When the note is already shown, the tree clears it and
+  // sets it again after a short pause, so that a second copy of the same name is announced too.
+  const showNote = useCallback((note: CopyNote) => {
+    clearTimeout(reannounceRef.current);
+    if (shownNoteRef.current?.text !== note.text) {
+      setCopyNote(note);
+      return;
+    }
+    setCopyNote(null);
+    reannounceRef.current = setTimeout(() => setCopyNote(note), REANNOUNCE_MS);
+  }, []);
   const copy = useCallback(async (name: string) => {
     const writer = clipboardRef.current === undefined ? defaultClipboard() : clipboardRef.current;
     let note = failedNote(name);
@@ -425,14 +452,20 @@ export const QuestionSetTree = memo(function QuestionSetTree({ set, clipboard }:
         // The browser refused the write. The note says so.
       }
     }
-    setCopyNote(note);
+    showNote(note);
     return !note.failed;
-  }, []);
+  }, [showNote]);
   useEffect(() => {
     if (!copyNote || copyNote.failed) return;
     const timer = setTimeout(() => setCopyNote(null), COPY_NOTE_MS);
     return () => clearTimeout(timer);
   }, [copyNote]);
+  // A note of a failed copy is about the set that the tree showed. A new set clears it.
+  useEffect(() => {
+    clearTimeout(reannounceRef.current);
+    setCopyNote(null);
+  }, [set]);
+  useEffect(() => () => clearTimeout(reannounceRef.current), []);
   const [text, setText] = useState("");
   // The input shows each keystroke at once. The filter of a large set follows when React has time.
   const deferredText = useDeferredValue(text);
@@ -456,7 +489,7 @@ export const QuestionSetTree = memo(function QuestionSetTree({ set, clipboard }:
     <CopyContext.Provider value={copy}>
       <div className="qs-tree-view">
         <QuestionSearch text={text} onText={setText} summary={summary} />
-        <p className={copyNote?.failed ? "qs-tree__copy-status qs-tree__copy-status--failed" : "qs-tree__copy-status"} aria-live="polite">
+        <p className={copyNote?.failed ? "qs-tree__copy-status qs-tree__copy-status--failed" : "qs-tree__copy-status visually-hidden"} aria-live="polite">
           {copyNote?.text ?? ""}
         </p>
         <div className="qs-tree" role="group" aria-label="Question-set pages">
