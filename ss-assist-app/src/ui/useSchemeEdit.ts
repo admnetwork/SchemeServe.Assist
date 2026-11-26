@@ -4,7 +4,6 @@ import type { FetchLike } from "../client/auth";
 import type { Session } from "../client/session";
 import { curatedContext, type CuratedContext } from "../domain/change/context";
 import { parseOneChange, type OneChange } from "../domain/change/one-change";
-import { needsInsurerValueRemoval, REMOVE_INSURER_VALUES, type EditChange } from "../domain/change/remove-insurer-values";
 import type { Issue } from "../domain/proposal";
 import type { QuestionSet } from "../domain/question-set/types";
 import { validateProposal } from "../domain/validate-proposal";
@@ -26,11 +25,6 @@ import { ACT_ROUTE, loopIssue, type Loop } from "./useLoop";
 // the base, and Assist applies the next change to it with no new model call. If the save does not pass, or the base
 // changes in another way, the queue is dropped and the conversation says why. Nothing is built from a set that was not
 // saved. Each proposal holds one change and needs its own Confirm.
-//
-// Insurer values on modifiers (plan Task 20). Core cannot save a set in which a risk group modifier has insurer values,
-// so when the modifier-insurer-values check fails on the open set, no change to it can save. Then Assist puts a
-// code-made change first, as change 1, that removes those values. The changes of the model follow it in order. The
-// removal needs no model call: the one model call of the request gives only the requested changes.
 
 const TEXT = {
   title: "Working on your request",
@@ -62,9 +56,8 @@ async function settledNow<T>(promise: Promise<T>): Promise<T | undefined> {
 // True when the change sets the insurer of a risk group. Only the proposal of such a change waits for the insurer read.
 // Known limit: a change that follows at once on the same set, after a change that needs no save, does not wait. If the
 // insurer read has not finished then, its proposal says that Assist could not read the insurers.
-// The code-made removal of modifier insurer values also waits, so that part 3 can name the insurers.
-function needsInsurers(change: EditChange | null | undefined): boolean {
-  return change?.op === "risk-group.set-insurer" || change?.op === "remove-insurer-values";
+function needsInsurers(change: OneChange | null | undefined): boolean {
+  return change?.op === "risk-group.set-insurer";
 }
 
 function isObject(value: unknown): value is Record<string, unknown> {
@@ -172,7 +165,7 @@ type Present = {
   model: string;
   durationMs: number;
   issues: SchemeEditReply["issues"];
-  change: EditChange | null;
+  change: OneChange | null;
   n: number;
   of: number;
   // The changes after this one, in order.
@@ -400,13 +393,7 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
       if (!isOpenBase(openBase)) return drop();
       if (outcome.kind === "failed") return stop("Act", loopIssue("Act", outcome.reason), base.sources);
 
-      const { model, durationMs, issues } = outcome.reply;
-      // When the open set fails the modifier-insurer-values check, the code-made removal goes first. Only a proposal
-      // that can save gets it: live is read-only, and a read-only session never writes. A reply with no change gives
-      // its own issue, with no removal.
-      const removeFirst =
-        identity.environment !== "live" && !identity.readOnly && outcome.reply.changes.length > 0 && needsInsurerValueRemoval(base.set, base.riskGroupsRead);
-      const changes: EditChange[] = removeFirst ? [REMOVE_INSURER_VALUES, ...outcome.reply.changes] : outcome.reply.changes;
+      const { changes, model, durationMs, issues } = outcome.reply;
       // A risk group insurer change needs the insurer list to find the id. Only then does the proposal wait for the
       // read. A change of the open base stops the wait.
       if (needsInsurers(changes[0]) && base.insurers === undefined) {
@@ -426,8 +413,7 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
         base = withLookups(openBase, read, identity.environment, insurers);
       }
 
-      // Proposal 1 holds change 1 on the open base. The other changes wait for its save. Only change 1 can be the
-      // code-made change, so the later changes are all changes of the model.
+      // Proposal 1 holds change 1 on the open base. The other changes wait for its save.
       present({
         request: text,
         base,
@@ -439,7 +425,7 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
         change: changes[0] ?? null,
         n: 1,
         of: changes.length,
-        rest: removeFirst ? outcome.reply.changes : outcome.reply.changes.slice(1),
+        rest: changes.slice(1),
         afterSave: true,
       });
     },
