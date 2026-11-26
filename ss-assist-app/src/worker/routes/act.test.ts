@@ -1137,6 +1137,16 @@ describe("POST /apps/assist/api/act, task case-status", () => {
     expect(ai.calls).toEqual([]);
   });
 
+  it.each([
+    ["case-request", () => caseBody()],
+    ["case-status", () => statusBody()],
+  ])("gives 401 for task %s with no ss_access cookie, and calls no model", async (_task, build) => {
+    const { env, ai } = makeEnv([{ reply: clefChoiceReply(statusProbabilities("NTU")) }]);
+    const response = await worker.fetch(post(DEV, { cookie: null, raw: build() }), env);
+    expect(response.status).toBe(401);
+    expect(ai.calls).toEqual([]);
+  });
+
   it("refuses an unknown task and names the case tasks", async () => {
     const { env, ai } = makeEnv();
     const response = await worker.fetch(post(DEV, { raw: JSON.stringify({ task: "case-quote", request: "x" }) }), env);
