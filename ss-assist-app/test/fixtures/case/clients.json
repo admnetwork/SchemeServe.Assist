@@ -1,0 +1,31 @@
+{
+  "skip": 0,
+  "size": 100,
+  "sortBy": null,
+  "sortDirection": "DESC",
+  "totalItemCount": 2,
+  "items": [
+    {
+      "clientId": 700001,
+      "agentId": 600001,
+      "masterAccountId": 500001,
+      "clientRef": "CL-0001",
+      "name": "Example Trading Ltd",
+      "title": "",
+      "firstname": "",
+      "surname": "",
+      "badClient": false
+    },
+    {
+      "clientId": 700002,
+      "agentId": 600001,
+      "masterAccountId": 500001,
+      "clientRef": "CL-0002",
+      "name": "Sam Sample",
+      "title": "Mx",
+      "firstname": "Sam",
+      "surname": "Sample",
+      "badClient": true
+    }
+  ]
+}

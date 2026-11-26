@@ -1,0 +1,130 @@
+{
+  "skip": 0,
+  "size": 100,
+  "sortBy": null,
+  "sortDirection": "DESC",
+  "totalItemCount": 3,
+  "items": [
+    {
+      "caseRecordId": 900003,
+      "clientId": 700001,
+      "schemeId": 800001,
+      "agentId": 600001,
+      "masterAccountId": 500001,
+      "schemeSiteId": 400001,
+      "referred": true,
+      "renewalDueDate": "2031-01-01T00:00:00",
+      "totalPremiumNet": 900.0,
+      "tax": 108.0,
+      "policyFee": 25.0,
+      "totalPremium": 1033.0,
+      "commissionToAgent": 90.0,
+      "commissionFromInsurer": 180.0,
+      "createdByIp": "192.0.2.10",
+      "createdById": 300001,
+      "createdDate": "2030-01-15T10:00:00",
+      "modifiedLastByIp": "192.0.2.11",
+      "modifiedLastById": 300002,
+      "modifiedLastDate": "2030-01-15T10:00:00",
+      "questionSetId": 200001,
+      "caseId": 910002,
+      "caseRecordRiskGroups": [
+        {
+          "caseRecordRiskGroupId": 100011,
+          "paymentFlow": 0,
+          "riskGroupId": 11
+        },
+        {
+          "caseRecordRiskGroupId": 100012,
+          "paymentFlow": 0,
+          "riskGroupId": 12
+        }
+      ],
+      "tags": [],
+      "lcid": 2057,
+      "status": "Quotation",
+      "type": "First Premium",
+      "inceptionDate": "2030-02-01T00:00:00",
+      "expiryDate": "2031-01-31T00:00:00"
+    },
+    {
+      "caseRecordId": 900002,
+      "clientId": 700001,
+      "schemeId": 800001,
+      "agentId": 600001,
+      "masterAccountId": 500001,
+      "schemeSiteId": 400001,
+      "referred": false,
+      "renewalDueDate": "2031-01-01T00:00:00",
+      "totalPremiumNet": 900.0,
+      "tax": 108.0,
+      "policyFee": 25.0,
+      "totalPremium": 1033.0,
+      "commissionToAgent": 90.0,
+      "commissionFromInsurer": 180.0,
+      "createdByIp": "192.0.2.10",
+      "createdById": 300001,
+      "createdDate": "2030-01-10T09:30:00",
+      "modifiedLastByIp": "192.0.2.11",
+      "modifiedLastById": 300002,
+      "modifiedLastDate": "2030-01-10T09:30:00",
+      "questionSetId": 200001,
+      "caseId": 910001,
+      "caseRecordRiskGroups": [
+        {
+          "caseRecordRiskGroupId": 100011,
+          "paymentFlow": 0,
+          "riskGroupId": 11
+        }
+      ],
+      "tags": [
+        {
+          "caseRecordTagId": 120001,
+          "tagId": 31
+        }
+      ],
+      "lcid": 2057,
+      "status": "On Cover",
+      "type": "Adjustment",
+      "inceptionDate": "2030-02-01T00:00:00",
+      "expiryDate": "2031-01-31T00:00:00"
+    },
+    {
+      "caseRecordId": 900001,
+      "clientId": 700001,
+      "schemeId": 800001,
+      "agentId": 600001,
+      "masterAccountId": 500001,
+      "schemeSiteId": 400001,
+      "referred": false,
+      "renewalDueDate": "2031-01-01T00:00:00",
+      "totalPremiumNet": 900.0,
+      "tax": 108.0,
+      "policyFee": 25.0,
+      "totalPremium": 1033.0,
+      "commissionToAgent": 90.0,
+      "commissionFromInsurer": 180.0,
+      "createdByIp": "192.0.2.10",
+      "createdById": 300001,
+      "createdDate": "2030-01-05T08:00:00",
+      "modifiedLastByIp": "192.0.2.11",
+      "modifiedLastById": 300002,
+      "modifiedLastDate": "2030-01-05T08:00:00",
+      "questionSetId": 200001,
+      "caseId": 910001,
+      "caseRecordRiskGroups": [
+        {
+          "caseRecordRiskGroupId": 100011,
+          "paymentFlow": 0,
+          "riskGroupId": 11
+        }
+      ],
+      "tags": [],
+      "lcid": 2057,
+      "status": "User Saved",
+      "type": "First Premium",
+      "inceptionDate": "2030-02-01T00:00:00",
+      "expiryDate": "2031-01-31T00:00:00"
+    }
+  ]
+}

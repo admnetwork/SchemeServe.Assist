@@ -1,0 +1,50 @@
+[
+  {
+    "referralAuthLevel": 1,
+    "reason": "Sum insured above the scheme limit",
+    "referralId": 950001,
+    "masterAccountId": 500001,
+    "caseRecordId": 900003,
+    "createdById": 1,
+    "createdByIP": "192.0.2.10",
+    "createdDate": "2030-01-15T10:00:00",
+    "modifiedLastById": 1,
+    "modifiedLastByIP": "192.0.2.10",
+    "modifiedLastDate": "2030-01-15T10:00:00",
+    "deletedByIP": null,
+    "deletedById": 0,
+    "deletedDate": null
+  },
+  {
+    "referralAuthLevel": 3,
+    "reason": "Claims history needs review",
+    "referralId": 950002,
+    "masterAccountId": 500001,
+    "caseRecordId": 900003,
+    "createdById": 1,
+    "createdByIP": "192.0.2.10",
+    "createdDate": "2030-01-15T10:00:00",
+    "modifiedLastById": 1,
+    "modifiedLastByIP": "192.0.2.10",
+    "modifiedLastDate": "2030-01-15T10:00:00",
+    "deletedByIP": null,
+    "deletedById": 0,
+    "deletedDate": null
+  },
+  {
+    "referralAuthLevel": 1,
+    "reason": "Old reason that a user removed",
+    "referralId": 950003,
+    "masterAccountId": 500001,
+    "caseRecordId": 900003,
+    "createdById": 1,
+    "createdByIP": "192.0.2.10",
+    "createdDate": "2030-01-15T10:00:00",
+    "modifiedLastById": 1,
+    "modifiedLastByIP": "192.0.2.10",
+    "modifiedLastDate": "2030-01-15T10:00:00",
+    "deletedByIP": "192.0.2.12",
+    "deletedById": 300002,
+    "deletedDate": "2030-01-16T11:00:00"
+  }
+]
