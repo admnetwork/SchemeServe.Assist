@@ -412,4 +412,14 @@ describe("problemText", () => {
     expect(problemText({ kind: "question-not-found", formName: long })).toBe(`The question set has no question with the form name ${"A".repeat(80)}….`);
     expect(problemText({ kind: "question-not-found", formName: "A".repeat(80) })).toBe(`The question set has no question with the form name ${"A".repeat(80)}.`);
   });
+
+  it("gives a reason for each problem of add-page, with the page ids only", () => {
+    expect(problemText({ kind: "page-id-exists", page: "Page1" })).toBe("The question set has a page with the id Page1.");
+    expect(problemText({ kind: "page-id-has-whitespace", page: "Page 2" })).toBe("The page id Page 2 has white space. Assist does not add a page id with white space.");
+    expect(problemText({ kind: "page-id-reserved", page: "PageCalculation" })).toBe("SchemeServe keeps the page id PageCalculation for its own page. Assist does not add it.");
+    expect(problemText({ kind: "after-page-not-found", after: "PageMissing" })).toBe("The question set has no page with the id PageMissing.");
+    expect(problemText({ kind: "page-after-post-quote", page: "PageClaims", after: "PageUnderwriting" })).toBe(
+      "Assist cannot add the page PageClaims after PageUnderwriting, because a page that shows after the quote comes before that place. A new page goes before the pages that show after the quote.",
+    );
+  });
 });

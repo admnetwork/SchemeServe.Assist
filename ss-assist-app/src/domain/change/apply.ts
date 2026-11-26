@@ -1,13 +1,15 @@
 import { loadOrDiscountType, parseControlType } from "../question-set/control-types";
 import { buildNameIndex } from "../question-set/names";
-import type { Question, QuestionSet } from "../question-set/types";
+import type { Question, QuestionPage, QuestionSet } from "../question-set/types";
 import { isLookupType } from "./lookups";
 import {
   checkOneChange,
   type AddOption,
+  type AddPage,
   type AddQuestion,
   type ChangeProblem,
   type LoadedLookups,
+  type NewPage,
   type NewQuestion,
   type OneChange,
   type RemoveQuestion,
@@ -162,6 +164,48 @@ function updateOption(set: QuestionSet, change: UpdateOption): QuestionSet {
   return set;
 }
 
+// A new page in Core's read form, so that the read-back after the save matches it. QP is
+// QSA/Models/QuestionSets/QuestionPage.cs. TP is QSA/Models/SchemeServeObjects/TemplateParser.cs.
+// - The save writes the title, the id, the short title, and the three flags as attributes (SER:943-950). The read
+//   gives them back as they are (TP:116-124), and copies them to the JSON model with no change (SER:259-269).
+// - The read gives a page with no questions an empty list (TP:126-134, SER:272-274), and empty lists of validators and
+//   question triggers (SER:271-280).
+// - isPostQuote is false, because the save writes the page to QuestionPages (SER:1407-1414) and the read marks only
+//   the pages of PostQuotePages (SER:135-138, :264).
+// - isCalculationPage and isUnwritingPage are computed from the id (QP:42-43). checkOneChange refuses both ids, so
+//   both are false.
+// - pageType is absent: the save does not write it (SER:943-950), the read does not set it (TP:116-124), and the JSON
+//   leaves out a null page type (QP:36-37).
+function newPage(fields: NewPage): QuestionPage {
+  return {
+    questions: [],
+    showOnFirstPremiumQuote: fields.showOnFirstPremiumQuote ?? true,
+    showOnMtaQuote: fields.showOnMtaQuote ?? true,
+    showOnRenewalQuote: fields.showOnRenewalQuote ?? true,
+    pageTitle: fields.pageTitle,
+    questionPageId: fields.questionPageId,
+    stubTitle: fields.stubTitle,
+    validators: [],
+    questionTriggers: [],
+    isPostQuote: false,
+    isCalculationPage: false,
+    isUnwritingPage: false,
+  };
+}
+
+// The new page goes after the named page, or first for null.
+function addPage(set: QuestionSet, change: AddPage): QuestionSet {
+  let index = 0;
+  if (change.after !== null) {
+    const afterIndex = set.questionPages.findIndex((page) => page.questionPageId === change.after);
+    // checkOneChange returns a problem when the after page does not exist, so the apply does not get here.
+    if (afterIndex === -1) throw new Error("The page for after is not in the set.");
+    index = afterIndex + 1;
+  }
+  set.questionPages.splice(index, 0, newPage(change.page));
+  return set;
+}
+
 function applyTo(set: QuestionSet, change: OneChange): QuestionSet {
   switch (change.op) {
     case "add-question":
@@ -176,6 +220,8 @@ function applyTo(set: QuestionSet, change: OneChange): QuestionSet {
       return updateOption(set, change);
     case "duplicate":
       return set;
+    case "add-page":
+      return addPage(set, change);
   }
 }
 

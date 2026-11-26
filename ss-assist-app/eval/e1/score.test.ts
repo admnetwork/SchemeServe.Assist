@@ -386,6 +386,59 @@ describe("scoreCase", () => {
     expect(score("e1-lookup-03", value(reply))).toMatchObject({ valid: true, opMatches: true, target: false, afterValue: false });
   });
 
+  it("scores a correct add-page reply as correct on every measure", () => {
+    expect(score("e1-page-01", value(expectedOf("e1-page-01")))).toMatchObject({ expectedOp: "add-page", valid: true, opMatches: true, target: true, afterValue: true });
+  });
+
+  it("scores a wrong after page of add-page as a wrong target with a correct after value", () => {
+    const reply = { ...expectedOf("e1-page-01"), after: "PageCover" };
+    expect(score("e1-page-01", value(reply))).toMatchObject({ valid: true, target: false, afterValue: true });
+  });
+
+  it("scores the start in place of a named page as a wrong target", () => {
+    expect(score("e1-page-01", value({ ...expectedOf("e1-page-01"), after: null }))).toMatchObject({ valid: true, target: false });
+  });
+
+  it("scores a page id that is not free by an exact match, and any valid free page id as correct", () => {
+    const fixed = expectedOf("e1-page-01");
+    (fixed.page as Record<string, unknown>).questionPageId = "PageSecurityMeasures";
+    expect(score("e1-page-01", value(fixed))).toMatchObject({ valid: true, target: true, afterValue: false });
+    const free = expectedOf("e1-page-02");
+    (free.page as Record<string, unknown>).questionPageId = "PageStart";
+    expect(score("e1-page-02", value(free))).toMatchObject({ valid: true, target: true, afterValue: true });
+  });
+
+  it("scores a free page id that exists as not valid", () => {
+    const reply = expectedOf("e1-page-02");
+    (reply.page as Record<string, unknown>).questionPageId = "PageCover";
+    expect(score("e1-page-02", value(reply))).toMatchObject({ valid: false, problems: [{ kind: "page-id-exists", page: "PageCover" }] });
+  });
+
+  it("normalises the title and the short title, and scores a wrong title or short title as a wrong after value", () => {
+    const normalised = expectedOf("e1-page-04");
+    normalised.page = { ...(normalised.page as object), pageTitle: "  claims   DETAILS. ", stubTitle: "Claim Details" };
+    expect(score("e1-page-04", value(normalised))).toMatchObject({ valid: true, target: true, afterValue: true });
+    const wrongTitle = expectedOf("e1-page-04");
+    wrongTitle.page = { ...(wrongTitle.page as object), pageTitle: "Claims and history" };
+    expect(score("e1-page-04", value(wrongTitle))).toMatchObject({ valid: true, afterValue: false });
+    const wrongStub = expectedOf("e1-page-04");
+    wrongStub.page = { ...(wrongStub.page as object), stubTitle: "Claims" };
+    expect(score("e1-page-04", value(wrongStub))).toMatchObject({ valid: true, afterValue: false });
+  });
+
+  it("scores the flags of a new page with a left-out flag as true", () => {
+    const allTrue = expectedOf("e1-page-01");
+    allTrue.page = { ...(allTrue.page as object), showOnFirstPremiumQuote: true, showOnMtaQuote: true, showOnRenewalQuote: true };
+    expect(score("e1-page-01", value(allTrue))).toMatchObject({ afterValue: true });
+    const wrongFlag = expectedOf("e1-page-03");
+    wrongFlag.page = { ...(wrongFlag.page as object), showOnMtaQuote: true };
+    expect(score("e1-page-03", value(wrongFlag))).toMatchObject({ valid: true, target: true, afterValue: false });
+  });
+
+  it("scores an add-question reply to an add-page case as a wrong op", () => {
+    expect(score("e1-page-01", value(expectedOf("e1-add-04")))).toMatchObject({ opMatches: false, target: false, afterValue: false });
+  });
+
   it("scores an error reply as not valid and incorrect on every measure, with its kind", () => {
     const result = score("e1-add-04", { error: "rate-limited" });
     expect(result).toEqual({
@@ -409,17 +462,17 @@ describe("scoreRun", () => {
   it("scores the expected change of each case as correct on every measure", () => {
     const replies = new Map(cases.map((c) => [c.id, value(c.expected)] as const));
     const { totals, cases: scores } = scoreRun(cases, replies, set, nameIndex, lookups);
-    expect(scores).toHaveLength(48);
-    const all = { count: 48, of: 48, rate: 1 };
+    expect(scores).toHaveLength(52);
+    const all = { count: 52, of: 52, rate: 1 };
     expect(totals).toEqual({
-      cases: 48,
+      cases: 52,
       valid: all,
       target: { whereOpMatches: all, overAll: all },
       afterValue: { whereOpMatches: all, overAll: all },
       duplicateCheck: {
         all: { whereParsed: all, overAll: all },
         duplicateCases: { whereParsed: { count: 4, of: 4, rate: 1 }, overAll: { count: 4, of: 4, rate: 1 } },
-        otherCases: { whereParsed: { count: 44, of: 44, rate: 1 }, overAll: { count: 44, of: 44, rate: 1 } },
+        otherCases: { whereParsed: { count: 48, of: 48, rate: 1 }, overAll: { count: 48, of: 48, rate: 1 } },
       },
       errors: {},
       groups: expect.any(Object),
@@ -429,7 +482,7 @@ describe("scoreRun", () => {
   it("gives the valid rate, the target, and the after value for each case group", () => {
     const replies = new Map(cases.map((c) => [c.id, value(c.expected)] as const));
     const { totals } = scoreRun(cases, replies, set, nameIndex, lookups);
-    const sizes = { "e1-add": 12, "e1-update": 8, "e1-option": 6, "e1-duplicate": 4, "e1-remove": 4, "e1-update-option": 4, "e1-info": 2, "e1-flag": 4, "e1-lookup": 4 };
+    const sizes = { "e1-add": 12, "e1-update": 8, "e1-option": 6, "e1-duplicate": 4, "e1-remove": 4, "e1-update-option": 4, "e1-info": 2, "e1-flag": 4, "e1-lookup": 4, "e1-page": 4 };
     expect(Object.keys(totals.groups).sort()).toEqual(Object.keys(sizes).sort());
     for (const [group, size] of Object.entries(sizes)) {
       const all = { count: size, of: size, rate: 1 };
@@ -461,6 +514,16 @@ describe("scoreRun", () => {
     expect(slice1).toHaveLength(30);
     const { totals } = scoreRun(slice1, new Map(slice1.map((c) => [c.id, value(c.expected)] as const)), set, nameIndex, lookups);
     const all = { count: 30, of: 30, rate: 1 };
+    expect(totals.valid).toEqual(all);
+    expect(totals.target).toEqual({ whereOpMatches: all, overAll: all });
+    expect(totals.afterValue).toEqual({ whereOpMatches: all, overAll: all });
+  });
+
+  it("scores the expected change of each of the 48 cases before add-page as correct, as before", () => {
+    const old = cases.filter((c) => !c.id.startsWith("e1-page-"));
+    expect(old).toHaveLength(48);
+    const { totals } = scoreRun(old, new Map(old.map((c) => [c.id, value(c.expected)] as const)), set, nameIndex, lookups);
+    const all = { count: 48, of: 48, rate: 1 };
     expect(totals.valid).toEqual(all);
     expect(totals.target).toEqual({ whereOpMatches: all, overAll: all });
     expect(totals.afterValue).toEqual({ whereOpMatches: all, overAll: all });

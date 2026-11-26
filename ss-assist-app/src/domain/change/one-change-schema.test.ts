@@ -105,6 +105,9 @@ describe("ONE_CHANGE_SCHEMA", () => {
     expect(keys("add-option")).toEqual([["formName", "op", "option"]]);
     expect(keys("update-option")).toEqual([["formName", "key", "op", "value"]]);
     expect(keys("duplicate")).toEqual([["formName", "op", "reason"]]);
+    expect(keys("add-page")).toEqual([["after", "op", "page"]]);
+    const page = props(props(variantsOf("add-page")[0] ?? {}).page ?? {});
+    expect(Object.keys(page).sort()).toEqual(["pageTitle", "questionPageId", "stubTitle", ...QUOTE_TYPE_FLAGS].sort());
     for (const variant of variantsOf("update-question")) {
       // Only a change of the control type to a lookup type carries fileLookup beside its field.
       const lookup = (props(variant).value?.enum as string[] | undefined)?.every((type) => (LOOKUP_TYPES as readonly string[]).includes(type)) ?? false;
@@ -181,6 +184,14 @@ describe("ONE_CHANGE_SCHEMA", () => {
     expect(props(updateOf("required")).field?.enum).toEqual(["required"]);
     expect(props(updateOf("showOnMtaQuote")).field?.enum).toEqual([...QUOTE_TYPE_FLAGS]);
     for (const field of ["required", ...QUOTE_TYPE_FLAGS]) expect(props(updateOf(field)).value?.type, field).toBe("boolean");
+  });
+
+  it("gives add-page a page id, a title, and a short title that are not empty, the three flags, and after as a page id or null", () => {
+    const [variant] = variantsOf("add-page");
+    const page = props(props(variant ?? {}).page ?? {});
+    for (const field of ["questionPageId", "pageTitle", "stubTitle"]) expect(page[field], field).toEqual({ type: "string", minLength: 1 });
+    for (const flag of QUOTE_TYPE_FLAGS) expect(page[flag]?.type, flag).toBe("boolean");
+    expect(props(variant ?? {}).after).toEqual({ anyOf: [{ type: "string", minLength: 1 }, { type: "null" }] });
   });
 
   it("gives the three text fields of update-question one variant with a string value", () => {

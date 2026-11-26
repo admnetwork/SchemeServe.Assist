@@ -103,6 +103,13 @@ describe("e1Messages", () => {
     }
     expect(rules).toMatch(/never invent a lookup id/i);
   });
+
+  it("describes add-page: the page fields, the place, the reserved page ids, and the post-quote pages", () => {
+    const rules = fixedPart().slice(fixedPart().indexOf("Rules:"));
+    for (const word of ['"add-page"', "questionPageId", "pageTitle", "stubTitle", "PageCalculation", "PageUnderwriting", "postQuote"]) {
+      expect(rules, word).toContain(word);
+    }
+  });
 });
 
 describe("e1PromptHash", () => {
@@ -117,8 +124,10 @@ describe("e1PromptHash", () => {
     // E1 sends the messages of the scheme-edit act task. A change to the fixed part, the schema, the curated context,
     // the E1 set, or the E1 lookups changes this hash, and E1 must then run again. The accepted run of 2026-11-26
     // (docs/specs/doing/slice-2-scheme-edit-plan.md, Task 3) had hash 8260fdd4…6376, with 5 fields for each question.
-    // This hash is for the curated context with 11 fields for each question. E1 has not run with it yet.
-    expect(await e1PromptHash(set, lookups)).toBe("287e4c8529e46bc1d9259d9113735d485225ea2a87473eeef51cea7f930f79b6");
+    // Task 7 ran E1 with hash 287e4c85…79b6, the curated context with 11 fields for each question.
+    // This hash adds the op add-page, its rules, and the post-quote mark of each page (Task 22). E1 has not run with it
+    // yet, and must run before the UI uses add-page.
+    expect(await e1PromptHash(set, lookups)).toBe("2e93b26300eaea10a256438dca95cd12092d6ad5307d20329c385ba884c99bdc");
   });
 
   it("changes when the loaded lookups change, because the shortlists then change", async () => {

@@ -6,6 +6,7 @@ import {
   type ChangeProblem,
   type LoadedLookups,
   type NewOption,
+  type NewPage,
   type NewQuestion,
   type OneChange,
 } from "../../src/domain/change/one-change";
@@ -18,7 +19,7 @@ import type { ModelErrorKind } from "../../src/worker/model";
 // The E1 scorer. README.md in this folder is the one source of the scoring rules.
 // It never calls a model. It compares each reply with the expected change of its case, and counts the totals.
 
-export type FreeField = "question.formName" | "question.text" | "options.key" | "option.key";
+export type FreeField = "question.formName" | "question.text" | "options.key" | "option.key" | "page.questionPageId";
 
 // One case of cases.json.
 export type E1Case = {
@@ -92,7 +93,19 @@ function sameTarget(reply: OneChange, expected: OneChange): boolean {
     case "update-option":
       // The key names the option, so it is part of the target.
       return reply.op === "update-option" && reply.formName === expected.formName && reply.key === expected.key;
+    case "add-page":
+      // The place of the new page. after: null means the start of the set.
+      return reply.op === "add-page" && reply.after === expected.after;
   }
+}
+
+// The fields of a new page: the id exactly unless it is free, the title and the short title as text, and the flags.
+function samePage(reply: NewPage, expected: NewPage, rules: Rules): boolean {
+  if (!rules.free.has("page.questionPageId") && reply.questionPageId !== expected.questionPageId) return false;
+  if (normalizeText(reply.pageTitle) !== normalizeText(expected.pageTitle)) return false;
+  if (normalizeText(reply.stubTitle) !== normalizeText(expected.stubTitle)) return false;
+  // A flag that a page leaves out is true.
+  return QUOTE_TYPE_FLAGS.every((flag) => (reply[flag] ?? true) === (expected[flag] ?? true));
 }
 
 // The control type of the reply is the expected type, or a type in accept. The match ignores case.
@@ -160,6 +173,9 @@ function sameAfterValue(reply: OneChange, expected: OneChange, rules: Rules): bo
     case "duplicate":
       // The op has formName and reason. The README never compares the reason.
       return reply.op === "duplicate" && reply.formName === expected.formName;
+    case "add-page":
+      // As for add-question, the after value does not compare the place.
+      return reply.op === "add-page" && samePage(reply.page, expected.page, rules);
   }
 }
 

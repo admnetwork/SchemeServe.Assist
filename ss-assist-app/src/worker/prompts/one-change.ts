@@ -42,8 +42,12 @@ const RULES = [
   '13. FileLookup, DataLookupCascade, and TextValidationFromLookup are the lookup types. A question of a lookup type needs "fileLookup": the id of a data lookup. Only a lookup type takes fileLookup.',
   "14. The user message lists the data lookups whose names share a word with the request. Use only an id from that list. Never invent a lookup id.",
   '15. To change a question to a lookup type, give the type and the fileLookup in the same change. To change only the lookup of a lookup question, update the field "fileLookup".',
-  "16. Use only the form names, page ids, option keys, lookup ids, and control types that the set, the lookups, and the schema give.",
-  "17. Reply with the JSON object only. Do not add text before or after it.",
+  '16. "add-page" adds one new page with no questions. "pageTitle" is the title of the page. "stubTitle" is its short title. If the request gives no short title, use the title. "after" is the id of the page before the new page, or null for the start of the question set.',
+  '17. A new page id ("questionPageId") starts with "Page", is PascalCase, has no white space, and must not equal a page id that exists in the set. Never use PageCalculation or PageUnderwriting for a new page.',
+  '18. A page with "postQuote": true shows after the quote. Put a new page before every such page. A new page with a title close to the title of a page that exists is still a new page.',
+  "19. Each page has the same three quote-type flags as a question. For a new page, set each flag to true, unless the request limits the page to some quote types.",
+  "20. Use only the form names, page ids, option keys, lookup ids, and control types that the set, the lookups, and the schema give.",
+  "21. Reply with the JSON object only. Do not add text before or after it.",
 ].join("\n");
 
 // The fixed part of the prompt: the system message.

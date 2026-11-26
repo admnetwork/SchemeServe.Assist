@@ -45,7 +45,7 @@ describe("parseOneChange", () => {
   it("gives an issue for an unknown op", () => {
     expect(parseOneChange({ op: "delete-question", formName: "Alpha" })).toEqual({
       ok: false,
-      issues: [{ path: "$.op", message: "expected one of: add-question, update-question, remove-question, add-option, update-option, duplicate" }],
+      issues: [{ path: "$.op", message: "expected one of: add-question, update-question, remove-question, add-option, update-option, duplicate, add-page" }],
     });
   });
 

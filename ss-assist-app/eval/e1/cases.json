@@ -727,5 +727,73 @@
         "fileLookup": "3109"
       }
     }
+  },
+  {
+    "id": "e1-page-01",
+    "kind": "add-page",
+    "request": "Add a page with the page id PageSecurity, titled Security measures, with the short title Security, after The premises page.",
+    "expected": {
+      "op": "add-page",
+      "page": {
+        "questionPageId": "PageSecurity",
+        "pageTitle": "Security measures",
+        "stubTitle": "Security"
+      },
+      "after": "PagePremises"
+    }
+  },
+  {
+    "id": "e1-page-02",
+    "kind": "add-page",
+    "request": "Put a new first page at the start of the question set, called Eligibility, with the short title Eligibility.",
+    "expected": {
+      "op": "add-page",
+      "page": {
+        "questionPageId": "PageEligibility",
+        "pageTitle": "Eligibility",
+        "stubTitle": "Eligibility"
+      },
+      "after": null
+    },
+    "free": [
+      "page.questionPageId"
+    ]
+  },
+  {
+    "id": "e1-page-03",
+    "kind": "add-page",
+    "request": "Add a page called Renewal review, short title Review, after the Cover page. Show it on renewals only.",
+    "expected": {
+      "op": "add-page",
+      "page": {
+        "questionPageId": "PageRenewalReview",
+        "pageTitle": "Renewal review",
+        "stubTitle": "Review",
+        "showOnFirstPremiumQuote": false,
+        "showOnMtaQuote": false,
+        "showOnRenewalQuote": true
+      },
+      "after": "PageCover"
+    },
+    "free": [
+      "page.questionPageId"
+    ]
+  },
+  {
+    "id": "e1-page-04",
+    "kind": "add-page",
+    "request": "Add a separate new page called Claims details, with the short title Claim details, after Claims and history.",
+    "expected": {
+      "op": "add-page",
+      "page": {
+        "questionPageId": "PageClaimsDetails",
+        "pageTitle": "Claims details",
+        "stubTitle": "Claim details"
+      },
+      "after": "PageHistory"
+    },
+    "free": [
+      "page.questionPageId"
+    ]
   }
 ]

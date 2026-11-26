@@ -12,10 +12,10 @@ import { says, wordsOf } from "./request-text";
 import setRaw from "./question-set.json?raw";
 
 // One E1 case. README.md in this folder gives the case shape and the scoring rules for Task 12.
-type FreeField = "question.formName" | "question.text" | "options.key" | "option.key";
+type FreeField = "question.formName" | "question.text" | "options.key" | "option.key" | "page.questionPageId";
 type Case = { id: string; kind: string; request: string; expected: unknown; free?: FreeField[]; accept?: { controlType: string[] } };
 
-const FREE_FIELDS: readonly string[] = ["question.formName", "question.text", "options.key", "option.key"];
+const FREE_FIELDS: readonly string[] = ["question.formName", "question.text", "options.key", "option.key", "page.questionPageId"];
 
 // The words that a request can use for a control type. A type that is not listed uses its own name.
 // A reviewer checks that the words mean the type. See README.md.
@@ -49,6 +49,16 @@ function statesPlace(request: string, set: QuestionSet, expected: Extract<OneCha
   if (expected.after === null) return pageNamed && (says(request, "start") || says(request, "first"));
   const last = page.questions[page.questions.length - 1]?.formName === expected.after;
   return statesQuestion(request, set, expected.after) || (last && pageNamed && says(request, "end"));
+}
+
+// True when the request states the place of a new page.
+// A page at the start: the request says "start" or "first".
+// A page after another: the request names that page by its id, its title, or its short title.
+function statesPagePlace(request: string, set: QuestionSet, expected: Extract<OneChange, { op: "add-page" }>): boolean {
+  if (expected.after === null) return says(request, "start") || says(request, "first");
+  const page = set.questionPages.find((item) => item.questionPageId === expected.after);
+  if (page === undefined) return false;
+  return [page.questionPageId, page.pageTitle, page.stubTitle].some((name) => name !== null && says(request, name));
 }
 
 function change(c: Case): OneChange {
@@ -114,21 +124,35 @@ describe("the E1 lookups", () => {
 });
 
 describe("the E1 cases", () => {
-  it("has 48 cases with unique ids", () => {
-    expect(cases).toHaveLength(48);
-    expect(new Set(cases.map((c) => c.id)).size).toBe(48);
+  it("has 52 cases with unique ids", () => {
+    expect(cases).toHaveLength(52);
+    expect(new Set(cases.map((c) => c.id)).size).toBe(52);
   });
 
-  it("has 16 add-question, 14 update-question, 4 remove-question, 6 add-option, 4 update-option, and 4 duplicate cases", () => {
+  it("has 16 add-question, 14 update-question, 4 remove-question, 6 add-option, 4 update-option, 4 duplicate, and 4 add-page cases", () => {
     const count = (kind: string) => cases.filter((c) => c.kind === kind).length;
-    const kinds = ["add-question", "update-question", "remove-question", "add-option", "update-option", "duplicate"];
-    expect(kinds.map(count)).toEqual([16, 14, 4, 6, 4, 4]);
+    const kinds = ["add-question", "update-question", "remove-question", "add-option", "update-option", "duplicate", "add-page"];
+    expect(kinds.map(count)).toEqual([16, 14, 4, 6, 4, 4, 4]);
   });
 
-  it("has the 30 slice 1 cases and 18 slice 2 cases, grouped by the id", () => {
+  it("has add-page cases after a named page, at the start, for one quote type, and with a title close to a page that exists", () => {
+    const pages = cases.map(change).flatMap((item) => (item.op === "add-page" ? [item] : []));
+    expect(pages.some((item) => item.after !== null)).toBe(true);
+    expect(pages.some((item) => item.after === null)).toBe(true);
+    expect(pages.some((item) => QUOTE_TYPE_FLAGS.filter((flag) => item.page[flag] !== false).length === 1)).toBe(true);
+    // A new title that shares a word with the title of a page that exists, and is not that title.
+    const titles = e1Set().questionPages.map((page) => (page.pageTitle ?? "").toLowerCase());
+    const close = pages.filter((item) => {
+      const title = item.page.pageTitle.toLowerCase();
+      return !titles.includes(title) && titles.some((other) => title.split(" ").some((word) => other.split(" ").includes(word)));
+    });
+    expect(close.length).toBeGreaterThanOrEqual(1);
+  });
+
+  it("has the 30 slice 1 cases and 22 slice 2 cases, grouped by the id", () => {
     const count = (prefix: string) => cases.filter((c) => new RegExp(`^${prefix}-\\d+$`).test(c.id)).length;
-    const groups = ["e1-add", "e1-update", "e1-option", "e1-duplicate", "e1-remove", "e1-update-option", "e1-info", "e1-flag", "e1-lookup"];
-    expect(groups.map(count)).toEqual([12, 8, 6, 4, 4, 4, 2, 4, 4]);
+    const groups = ["e1-add", "e1-update", "e1-option", "e1-duplicate", "e1-remove", "e1-update-option", "e1-info", "e1-flag", "e1-lookup", "e1-page"];
+    expect(groups.map(count)).toEqual([12, 8, 6, 4, 4, 4, 2, 4, 4, 4]);
   });
 
   it("covers each field of update-question except showOnRenewalQuote, which an add covers", () => {
@@ -201,6 +225,7 @@ describe("the E1 cases", () => {
       for (const field of c.free ?? []) {
         expect(FREE_FIELDS, c.id).toContain(field);
         if (field === "option.key") expect(expected.op, c.id).toBe("add-option");
+        else if (field === "page.questionPageId") expect(expected.op, c.id).toBe("add-page");
         else expect(expected.op, c.id).toBe("add-question");
         if (field === "options.key" && expected.op === "add-question") expect(expected.question.options?.length ?? 0, c.id).toBeGreaterThan(0);
       }
@@ -215,6 +240,7 @@ describe("the E1 cases", () => {
         if (free.has("question.formName")) expect(says(c.request, expected.question.formName), c.id).toBe(false);
         if (free.has("question.text")) expect(says(c.request, expected.question.text), c.id).toBe(false);
       }
+      if (expected.op === "add-page" && free.has("page.questionPageId")) expect(says(c.request, expected.page.questionPageId), c.id).toBe(false);
       if (expected.op === "add-question" && c.accept !== undefined) {
         // The request leaves the control type open, so it names none of the accepted types.
         for (const controlType of c.accept.controlType) expect(statesType(c.request, controlType), `${c.id} ${controlType}`).toBe(false);
@@ -239,6 +265,12 @@ describe("the E1 cases", () => {
         if (c.accept === undefined) expect(statesType(c.request, expected.question.controlType), c.id).toBe(true);
         expect(statesPlace(c.request, set, expected), c.id).toBe(true);
       }
+      if (expected.op === "add-page") {
+        if (!free.has("page.questionPageId")) expect(says(c.request, expected.page.questionPageId), c.id).toBe(true);
+        expect(says(c.request, expected.page.pageTitle), c.id).toBe(true);
+        expect(says(c.request, expected.page.stubTitle), c.id).toBe(true);
+        expect(statesPagePlace(c.request, set, expected), c.id).toBe(true);
+      }
       if (expected.op === "update-question" && expected.field === "required" && expected.value) expect(says(c.request, "required"), c.id).toBe(true);
       const options = expected.op === "add-question" ? (expected.question.options ?? []) : expected.op === "add-option" ? [expected.option] : [];
       for (const option of options) {
@@ -258,6 +290,7 @@ describe("the E1 cases", () => {
       }
       const flagChange =
         (expected.op === "add-question" && QUOTE_TYPE_FLAGS.some((flag) => expected.question[flag] === false)) ||
+        (expected.op === "add-page" && QUOTE_TYPE_FLAGS.some((flag) => expected.page[flag] === false)) ||
         (expected.op === "update-question" && (QUOTE_TYPE_FLAGS as readonly string[]).includes(expected.field));
       if (flagChange) expect(QUOTE_TYPE_WORDS.some((words) => says(c.request, words)), c.id).toBe(true);
     }
