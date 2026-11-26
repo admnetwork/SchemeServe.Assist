@@ -402,6 +402,8 @@ Spec: [Additions from the Mono editor review](slice-2-scheme-edit.md#additions-f
 
 #### Task 18: Compare two versions
 
+**Status:** done, 2026-11-26. A "Compare versions" button in the subject bar opens the compare view. It is off while a run is in progress. The person picks From and To: Saved, Published, or an older published version from `GET questionsets/scheme/{id}` (`QuestionSetsController.cs:93-108`), read with `GET questionsets/{id}` (`:116-131`). The view shows `diffSets` in plain words, grouped by page, with the B02 cards, and paths only with Debug on. It leaves out the record ids (`questionSetId`, `schemeId`, `masterAccountId`), so equal content says "The two versions are the same." Nothing writes, and a test proves that only GET calls go out. The compare never changes the edit base. The obsolete `GET questionsets/scheme/{id}/{fileName}` can save a set (`QSD:345-356`). Assist never calls it, and `canSend` refuses it. So saves that were never published are not offered. Known limits for the Task 11 docs: each question set read replaces IPT and the policy fee with the current scheme rates, and can insert the question name "IPT" (`QSD:273-342`, `QuestionsDb.cs:157-167`), so the compare cannot show a change to them; version times are SchemeServe server time; Core's `GetCurrentId` orders by its filter column (`QuestionSetDb.cs:105-117`), so which row is "Published" is not defined when rows differ. A read-only query for Nic can check this.
+
 **Description:** Show a structured diff of two versions of the question set, for example Saved against Published, with `diffSets`. No revert.
 
 **Acceptance criteria:**
