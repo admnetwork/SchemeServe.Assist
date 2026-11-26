@@ -366,6 +366,18 @@
   color: var(--text-strong);
 }
 
+/* A heading of the group keeps the type of the part that it holds. */
+.comparison-group__heading {
+  margin: 0;
+  font-size: inherit;
+  font-weight: inherit;
+}
+
+.status-group__name.comparison-group__heading {
+  font-size: 13px;
+  font-weight: 700;
+}
+
 /* The counts of each side, one line each, as the summary line of the rules tab. */
 .comparison-group__summary {
   display: flex;

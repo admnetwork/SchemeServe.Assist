@@ -52,7 +52,7 @@ function Frame({ name, counts, startOpen, children }: { name: string; counts: st
         >
           <Chevron open={open} size={14} />
         </button>
-        <span className="status-group__name">{name}</span>
+        <h3 className="status-group__name comparison-group__heading">{name}</h3>
         <span className="status-group__counts">{counts}</span>
       </div>
       <div id={bodyId} className="status-group__body" hidden={!open}>
@@ -63,23 +63,28 @@ function Frame({ name, counts, startOpen, children }: { name: string; counts: st
 }
 
 // A closed list with its count, as the scope groups of the rules view (R01). The lines render only when open.
-function Collapsible({ name, count, children }: { name: string; count: number; children: () => ReactNode }) {
+// The button is in a heading of the given level, so that a screen reader lists each group.
+function Collapsible({ name, count, level, children }: { name: string; count: number; level: 3 | 4; children: () => ReactNode }) {
   const [open, setOpen] = useState(false);
   const bodyId = useId();
+  const Heading = level === 3 ? "h3" : "h4";
+  const label = `${name}, ${plural(count, "rule", "rules")}`;
   return (
     <div className="scope-group">
-      <button
-        type="button"
-        className="scope-group__head"
-        aria-expanded={open}
-        aria-controls={bodyId}
-        aria-label={`${name}, ${plural(count, "rule", "rules")}`}
-        onClick={() => setOpen((value) => !value)}
-      >
-        <Chevron open={open} size={14} />
-        <span>{name}</span>
-        <span className="scope-group__count">{plural(count, "rule", "rules")}</span>
-      </button>
+      <Heading className="comparison-group__heading" aria-label={label}>
+        <button
+          type="button"
+          className="scope-group__head"
+          aria-expanded={open}
+          aria-controls={bodyId}
+          aria-label={label}
+          onClick={() => setOpen((value) => !value)}
+        >
+          <Chevron open={open} size={14} />
+          <span>{name}</span>
+          <span className="scope-group__count">{plural(count, "rule", "rules")}</span>
+        </button>
+      </Heading>
       <div id={bodyId} className="scope-group__body" hidden={!open}>
         {open && children()}
       </div>
@@ -117,7 +122,7 @@ function Lines({ lines, debug, onOpenRule }: { lines: readonly ComparisonLine[];
 
 function StatusGroup({ group, debug, onOpenRule }: { group: StatusLines; debug: boolean; onOpenRule: (ruleId: number) => void }) {
   return (
-    <Collapsible name={group.status} count={group.lines.length}>
+    <Collapsible name={group.status} count={group.lines.length} level={4}>
       {() => <Lines lines={group.lines} debug={debug} onOpenRule={onOpenRule} />}
     </Collapsible>
   );
@@ -142,7 +147,7 @@ function Side({ name, rule, side, debug, onOpenRule }: { name: string; rule: Rul
       <span className="change-grid__title">
         {name}, rule <RuleLink rule={rule} onOpenRule={onOpenRule} />
       </span>
-      <div className="change-grid__box comparison-pair__box">
+      <div className={side.literal ? "change-grid__box" : "change-grid__box comparison-pair__box"}>
         {side.lines.map((words, index) => (
           <div key={index}>
             <WordsText words={words} />
@@ -154,7 +159,7 @@ function Side({ name, rule, side, debug, onOpenRule }: { name: string; rule: Rul
   );
 }
 
-// A pair as a change card (A05): the rule in words, its status and record type, then each value that differs side by
+// A pair as a change card (A05): the rule in words with no value that differs, its status and record type, then each value that differs side by
 // side under the two names.
 function Pair({ pair, names, debug, onOpenRule }: { pair: ComparisonPair; names: [string, string]; debug: boolean; onOpenRule: (ruleId: number) => void }) {
   return (
@@ -244,7 +249,7 @@ export function ComparisonGroup({
         <OnlyList key={list.heading} list={list} debug={debug} onOpenRule={onOpenRule} />
       ))}
       {same !== null && (
-        <Collapsible name={same.heading} count={same.lines.length}>
+        <Collapsible name={same.heading} count={same.lines.length} level={3}>
           {() => <Lines lines={same.lines} debug={debug} onOpenRule={onOpenRule} />}
         </Collapsible>
       )}

@@ -5,8 +5,8 @@
 import { RULE_CHECKS } from "../../domain/checks/rules/run-rule-checks";
 import { pairRules, switchedOffCount, switchedOnRulesOf, type RuleDifference, type RulePairing } from "../../domain/rules/compare";
 import { insurerChange, type InsurerChange } from "../../domain/rules/insurer-change";
-import type { Rule, RuleCondition, RuleParameter } from "../../domain/rules/types";
-import { actionRaw, conditionRaw, conditionWords, ruleSummary, type QuestionTexts, type WordPart, type Words } from "../../domain/rules/words";
+import type { Rule, RuleCondition, RuleOperator, RuleParameter } from "../../domain/rules/types";
+import { actionRaw, conditionRaw, conditionSubject, conditionWords, ruleSummary, wordsText, type QuestionTexts, type WordPart, type Words } from "../../domain/rules/words";
 import type { FilterRequest, RuleCheckId, TestRequest } from "../../domain/rules/view-request";
 import { plural } from "../text";
 import { insurerLabel, type InsurerNames } from "./insurer-label";
@@ -44,10 +44,12 @@ export type StatusLines = { status: string; lines: ComparisonLine[] };
 export type ComparisonList = { heading: string; note: string | null; count: number; statuses: StatusLines[] };
 
 // One side of a value that differs: one or more lines in words, and the raw form for Debug only.
-export type DifferenceSide = { lines: Words[]; raw: string };
+// literal is true when the words of both sides read the same: the lines then give the values themselves, in quotes,
+// and the box keeps their white space.
+export type DifferenceSide = { lines: Words[]; raw: string; literal: boolean };
 export type ValueDifference = { label: string; left: DifferenceSide; right: DifferenceSide };
 
-// Two rules that differ in a value. words says what the left rule does.
+// Two rules that differ in a value. words names the rule with no value that differs.
 export type ComparisonPair = {
   words: Words;
   status: string | null;
@@ -152,56 +154,122 @@ function list(heading: string, note: string | null, rules: readonly Rule[], name
   return { heading, note, count: rules.length, statuses: byStatus(rules.map((rule) => ({ status: rule.caseRecordStatus, line: lineOf(rule, names, canOpen) }))) };
 }
 
-// The non-empty parameters by name, in the order of the record.
-function filledParameters(parameters: readonly RuleParameter[]): Map<string, string> {
+// The operator in words, for a condition with no words from code. The phrases match the words of words.ts.
+const OPERATOR_WORDS: Readonly<Record<RuleOperator, string>> = {
+  Equal_To: "is",
+  Not_Equal_To: "is not",
+  Greater_Than: "is over",
+  Greater_Than_Or_EqualTo: "is the test value or over",
+  Less_Than: "is under",
+  Less_Than_Or_Equal_To: "is the test value or under",
+  Contains: "contains",
+  Not_Contains: "does not contain",
+  Regular_Expression: "matches the pattern",
+  Contained_In_List: "is in the list",
+  In_File: "is in the file",
+  Not_In_File: "is not in the file",
+  In_Sanctions_Data: "is in the sanctions data",
+};
+
+const NO_NAME = "Parameter with no name";
+
+// The parameters by name. With literal, the filter is the filter of ruleKey: a value of spaces and a parameter with
+// no name stay. Otherwise the filter is the filter of the words: each value of spaces and each nameless parameter goes.
+function parameterFields(parameters: readonly RuleParameter[], literal: boolean): Map<string, string> {
   const map = new Map<string, string>();
   for (const parameter of parameters) {
-    if (parameter.name === null || parameter.value === null || parameter.value.trim() === "") continue;
-    map.set(parameter.name, parameter.value);
+    if (parameter.value === null || parameter.value === "") continue;
+    if (!literal && (parameter.name === null || parameter.value.trim() === "")) continue;
+    const name = parameter.name ?? NO_NAME;
+    const before = map.get(name);
+    map.set(name, before === undefined ? parameter.value : `${before}, ${parameter.value}`);
   }
   return map;
 }
 
-// "Name: value" for each field that differs between the two sides. A field with no value says so.
-function fieldLines(left: ReadonlyMap<string, string>, right: ReadonlyMap<string, string>): [Words[], Words[]] {
+// "Name: value" for each field that differs between the two sides. A field with no value says so. With literal,
+// the value is in quotes, so that white space shows.
+function fieldLines(left: ReadonlyMap<string, string>, right: ReadonlyMap<string, string>, literal: boolean): [Words[], Words[]] {
   const fields = [...new Set([...left.keys(), ...right.keys()])].filter((name) => left.get(name) !== right.get(name));
   const side = (values: ReadonlyMap<string, string>) =>
     fields.map((name): Words => {
       const found = values.get(name);
-      return found === undefined ? [text(`${name}: no value`)] : [text(`${name}: `), value(found)];
+      if (found === undefined) return [text(`${name}: no value`)];
+      return [text(`${name}: `), value(literal ? JSON.stringify(found) : found)];
     });
   return [side(left), side(right)];
 }
 
-// The operator, the test value, and the non-empty parameters of a condition, by name.
-function conditionFields(condition: RuleCondition): Map<string, string> {
+// The operator, the test value, and the parameters of a condition, by name.
+function conditionFields(condition: RuleCondition, literal: boolean): Map<string, string> {
   const fields = new Map<string, string>();
-  fields.set("Operator", condition.operator.known ? condition.operator.name : condition.operator.text);
+  fields.set("Operator", condition.operator.known ? OPERATOR_WORDS[condition.operator.name] : `unknown operator ${condition.operator.text}`);
   if (condition.testValue !== null && condition.testValue !== "") fields.set("Test value", condition.testValue);
-  for (const [name, found] of filledParameters(condition.parameters)) fields.set(name, found);
+  for (const [name, found] of parameterFields(condition.parameters, literal)) fields.set(name, found);
   return fields;
+}
+
+// The lines as one text, with each run of white space as one space. Two sides with one text read the same.
+function readsAs(lines: readonly Words[]): string {
+  return lines.map((line) => wordsText(line)).join("\n").replace(/\s+/g, " ").trim();
+}
+
+// The two sides of a difference. When the words read the same on both sides, each side shows the values that
+// differ, in quotes, as record text that keeps its white space.
+function sides(words: [Words[], Words[]], literal: () => [Words[], Words[]], raw: [string, string]): Pick<ValueDifference, "left" | "right"> {
+  const same = readsAs(words[0]) === readsAs(words[1]);
+  const [left, right] = same ? literal() : words;
+  return { left: { lines: left, raw: raw[0], literal: same }, right: { lines: right, raw: raw[1], literal: same } };
 }
 
 // A difference in words. A condition shows the words of conditionWords. An action, or a condition with no words,
 // shows each field that differs by its name and its value.
 function differenceWords(difference: RuleDifference, leftNames: QuestionTexts, rightNames: QuestionTexts): ValueDifference {
   if (difference.kind === "condition") {
-    const left = conditionWords(difference.left, leftNames);
-    const right = conditionWords(difference.right, rightNames);
-    const [leftFields, rightFields] = fieldLines(conditionFields(difference.left), conditionFields(difference.right));
+    const { left, right } = difference;
+    const leftWords = conditionWords(left, leftNames);
+    const rightWords = conditionWords(right, rightNames);
+    const words: [Words[], Words[]] =
+      leftWords === null || rightWords === null ? fieldLines(conditionFields(left, false), conditionFields(right, false), false) : [[leftWords], [rightWords]];
     return {
       label: "Condition",
-      left: { lines: left === null || right === null ? leftFields : [left], raw: conditionRaw(difference.left) },
-      right: { lines: left === null || right === null ? rightFields : [right], raw: conditionRaw(difference.right) },
+      ...sides(words, () => fieldLines(conditionFields(left, true), conditionFields(right, true), true), [conditionRaw(left), conditionRaw(right)]),
     };
   }
-  const [leftFields, rightFields] = fieldLines(filledParameters(difference.left.parameters), filledParameters(difference.right.parameters));
-  const type = difference.left.actionTypeName ?? `Type ${difference.left.actionTypeId}`;
+  const { left, right } = difference;
+  const words = fieldLines(parameterFields(left.parameters, false), parameterFields(right.parameters, false), false);
   return {
-    label: `Action ${type}`,
-    left: { lines: leftFields, raw: actionRaw(difference.left) },
-    right: { lines: rightFields, raw: actionRaw(difference.right) },
+    label: `Action ${left.actionTypeName ?? `Type ${left.actionTypeId}`}`,
+    ...sides(words, () => fieldLines(parameterFields(left.parameters, true), parameterFields(right.parameters, true), true), [actionRaw(left), actionRaw(right)]),
   };
+}
+
+function lowerFirst(words: Words): Words {
+  const [first, ...rest] = words;
+  if (!first || first.kind !== "text" || first.text === "") return words;
+  return [{ ...first, text: first.text[0].toLowerCase() + first.text.slice(1) }, ...rest];
+}
+
+// A pair in words with no value that differs: the action kinds, then what the conditions read.
+// For example "Refer, on the answer to “Shop type”".
+function pairWords(rule: Rule, names: QuestionTexts): Words {
+  const kinds = [...new Set(rule.actions.map((a) => a.actionTypeName ?? `Type ${a.actionTypeId}`))];
+  const head = text(kinds.length === 0 ? "No action" : kinds.join(", "));
+  const subjects: Words[] = [];
+  for (const condition of rule.conditions) {
+    if (condition.conditionTypeName === "Always Run") continue;
+    const subject = conditionSubject(condition, names);
+    if (subject !== null) subjects.push(lowerFirst(subject));
+    else if (condition.conditionTypeName === "Formula") subjects.push([text("a formula")]);
+    else subjects.push([text(`a condition of type ${condition.conditionTypeName ?? condition.conditionTypeId}`)]);
+  }
+  if (subjects.length === 0) return [head, text(rule.conditions.length === 0 ? ", with no condition" : ", always")];
+  const out: WordPart[] = [head, text(", on ")];
+  subjects.forEach((subject, index) => {
+    if (index > 0) out.push(text(index === subjects.length - 1 ? " and " : ", "));
+    out.push(...subject);
+  });
+  return out;
 }
 
 // The parts of a comparison that both kinds share. place is "under" an insurer or "in" a scheme.
@@ -215,7 +283,7 @@ function pairedComparison(result: RulePairing, left: SideSpec, right: SideSpec, 
     sideNames: [left.name, right.name] as [string, string],
     pairs: result.pairs.map(
       (pair): ComparisonPair => ({
-        words: ruleWords(pair.left, left.names),
+        words: pairWords(pair.left, left.names),
         status: pair.left.caseRecordStatus,
         recordType: pair.left.caseRecordType,
         left: { ruleId: pair.left.ruleId, canOpen: left.canOpen },
