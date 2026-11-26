@@ -169,13 +169,13 @@ export const RULE_PAIR: Reading = {
   id: "rule-pair",
   topic: "Rules that differ in a value",
   reading:
-    "Two rules with no equal rule are a pair that differs in a value when they have the same status, the same record type, the same condition types on the same questions and columns, and the same action types. The operator, the test value, and the other parameters are values. A rule takes the free candidate with the most conditions in common, then the first in run order. Each rule is in at most one pair.",
+    "Two rules with no equal rule are a pair that differs in a value when they have the same status, the same record type, the same condition types on the same questions, columns, and formulas, and the same action types. The operator, the test value, and the other parameters are values. A rule takes the free candidate with the most conditions in common, then the first in run order. A rule with two or more conditions needs at least one condition in common. Each rule is in at most one pair. The left rules choose in run order, one at a time, so the pairs can change when the two sides change places.",
   basis: "assumption",
   source:
     "docs/specs/doing/slice-3-rules-view-plan.md, Task 22. No source says which two rules of two insurers are the same rule with another value.",
 };
 
-// Assumption. See compare.ts compareInsurers and insurer-change.ts.
+// Assumption. See compare.ts switchedOnRulesOf and pairRules, and insurer-change.ts.
 export const COMPARE_READS_ON_RULES: Reading = {
   id: "compare-reads-on-rules",
   topic: "Switched-off rules in a comparison",

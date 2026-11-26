@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { byRunOrder, compareInsurers, compareRuleSets, pairKey, pairRules, ruleKey } from "./compare";
+import { byRunOrder, pairKey, pairRules, ruleKey, switchedOffCount, switchedOnRulesOf } from "./compare";
 import type { Rule, RuleAction, RuleCondition, RuleParameter } from "./types";
 
 // Synthetic rules. No value comes from inputs/.
@@ -106,42 +106,32 @@ describe("ruleKey", () => {
   });
 });
 
-describe("compareRuleSets", () => {
-  it("returns the rules on each side with no equal key on the other side", () => {
-    const shared = rule(1, { insurerId: 41 });
-    const sharedTwin = rule(2, { insurerId: 42 });
-    const leftOnly = rule(3, { insurerId: 41, caseRecordStatus: "Pending" });
-    const rightOnly = rule(4, { insurerId: 42, conditions: [condition(400, { testValue: "No" })] });
-    const result = compareRuleSets([shared, leftOnly], [sharedTwin, rightOnly]);
-    expect(result.leftOnly).toEqual([leftOnly]);
-    expect(result.rightOnly).toEqual([rightOnly]);
-  });
-
+describe("pairRules with equal sets", () => {
   it("returns empty lists for two equal sets", () => {
-    expect(compareRuleSets([rule(1)], [rule(2, { insurerId: 42 })])).toEqual({ leftOnly: [], rightOnly: [] });
+    const result = pairRules([rule(1)], [rule(2, { insurerId: 42 })]);
+    expect(result.sameLeft.map((r) => r.ruleId)).toEqual([1]);
+    expect(result.sameRight.map((r) => r.ruleId)).toEqual([2]);
+    expect([result.pairs, result.leftOnly, result.rightOnly]).toEqual([[], [], []]);
   });
 });
 
-describe("compareInsurers", () => {
-  it("compares the switched-on rules under two insurers and leaves out other insurers and switched-off rules", () => {
+describe("switchedOnRulesOf and switchedOffCount", () => {
+  it("reads the switched-on rules under one insurer and leaves out other insurers and switched-off rules", () => {
     const rules = [
       rule(1, { insurerId: 41 }),
       rule(2, { insurerId: 42 }),
       rule(3, { insurerId: 41, caseRecordStatus: "Pending" }),
       rule(4, { insurerId: 42, caseRecordStatus: "Pending", enabled: false }),
       rule(5, { insurerId: 0, caseRecordStatus: "On Cover" }),
-      rule(6, { insurerId: 43, caseRecordStatus: "NTU" }),
     ];
-    const result = compareInsurers(rules, 41, 42);
-    expect(result.leftOnly.map((r) => r.ruleId)).toEqual([3]);
-    expect(result.rightOnly.map((r) => r.ruleId)).toEqual([]);
+    expect(switchedOnRulesOf(rules, 41).map((r) => r.ruleId)).toEqual([1, 3]);
+    expect(switchedOnRulesOf(rules, 42).map((r) => r.ruleId)).toEqual([2]);
   });
 
-  it("counts the switched-off rules under each insurer that the comparison leaves out", () => {
+  it("counts the switched-off rules under each insurer that a comparison leaves out", () => {
     const rules = [rule(1, { insurerId: 41, enabled: false }), rule(2, { insurerId: 41, enabled: false }), rule(3, { insurerId: 42 })];
-    const result = compareInsurers(rules, 41, 42);
-    expect(result.leftSwitchedOff).toBe(2);
-    expect(result.rightSwitchedOff).toBe(0);
+    expect(switchedOffCount(rules, 41)).toBe(2);
+    expect(switchedOffCount(rules, 42)).toBe(0);
   });
 });
 

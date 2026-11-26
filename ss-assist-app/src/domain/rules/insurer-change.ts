@@ -42,7 +42,10 @@ export function insurerChange(rules: readonly Rule[], change: InsurerChange, nam
   const toRules = switchedOnRulesOf(rules, change.to);
   const coveredKeys = new Set([...toRules, ...switchedOnRulesOf(rules, 0)].map(ruleKey));
   const missing = fromRules.filter((rule) => !coveredKeys.has(ruleKey(rule)));
-  const pairedWith = new Map(pairRules(fromRules, toRules).pairs.map((pair) => [pair.left, pair.right]));
+  // A rule under to that equals a rule under from is taken. Only the missing rules look for a pair.
+  const fromKeys = new Set(fromRules.map(ruleKey));
+  const free = toRules.filter((rule) => !fromKeys.has(ruleKey(rule)));
+  const pairedWith = new Map(pairRules(missing, free).pairs.map((pair) => [pair.left, pair.right]));
   const to = insurerWords(change.to, names);
   const lines = missing.map((rule) => {
     const other = pairedWith.get(rule);
