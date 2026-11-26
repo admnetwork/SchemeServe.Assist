@@ -2,6 +2,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { FetchLike } from "../client/auth";
 import type { Session } from "../client/session";
 import type { SchemeChoice } from "./FindScheme";
+import { CaseColumn, CaseContext } from "./case/CaseContext";
+import { openCaseReply, useOpenCase } from "./case/useOpenCase";
 import { Composer } from "./Composer";
 import { CompareVersions } from "./CompareVersions";
 import { ContextPart } from "./ContextPart";
@@ -69,6 +71,8 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onProposalCount,
   const confirmer = useConfirm();
   // The proposals whose Load again the person used. Part 4 then hides it.
   const [loadedAgain, setLoadedAgain] = useState<ReadonlySet<string>>(() => new Set());
+  // The one open case of the workspace. The subject bar shows its chip whenever a case is open.
+  const cases = useOpenCase({ session, fetch, onSessionEnded });
   // The case of the rule test belongs to the open of the scheme whose rules the view shows.
   const ruleTest = useRuleTest({ session, fetch, onSessionEnded, scheme: rules.data?.scheme });
   // A request in words on the rules view. It acts only while the rules view shows.
@@ -111,6 +115,30 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onProposalCount,
     const opened = await scheme.open({ schemeId, name: name ?? "", version: scheme.subject?.version ?? "published" });
     if (opened) await rules.open(opened);
   }
+  // The "Case id" box of the find panel. A case on another scheme, or with no scheme open, opens its scheme too,
+  // with the Published question set. Then the case view takes the proposal column again.
+  async function openCaseById(caseId: number) {
+    loop.showCase();
+    const result = await cases.open(caseId, { openSchemeId: scheme.subject?.schemeId, otherScheme: "open" });
+    if (result.kind === "failed") {
+      loop.say("assist", result.text);
+      return;
+    }
+    if (result.kind !== "open") return;
+    const { otherScheme } = result;
+    if (otherScheme) await scheme.open({ schemeId: otherScheme.schemeId, name: otherScheme.name ?? "", version: "published" });
+    loop.showCase(openCaseReply(result.openCase));
+  }
+  // A case belongs to its scheme. When the person opens another scheme, the case closes.
+  const subjectSchemeId = scheme.subject?.schemeId;
+  const caseSchemeId = cases.openCase?.record.schemeId;
+  const closeCase = cases.close;
+  const lastSubject = useRef(subjectSchemeId);
+  useEffect(() => {
+    if (lastSubject.current === subjectSchemeId) return;
+    lastSubject.current = subjectSchemeId;
+    if (caseSchemeId !== undefined && caseSchemeId !== subjectSchemeId) closeCase();
+  }, [subjectSchemeId, caseSchemeId, closeCase]);
   const { view } = loop;
   // "Compare versions" in the subject bar: the compare view of the open scheme takes the proposal column.
   const compareSchemeId = scheme.subject?.schemeId;
@@ -221,6 +249,10 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onProposalCount,
         onCompare={(from, to) => void versions.compare(from, to)}
       />
     );
+  } else if (view.kind === "case") {
+    // The case view has no proposal. Context lists the record, the history, and the referrals of the open case.
+    context = <CaseContext state={cases.state} />;
+    proposal = <CaseColumn state={cases.state} />;
   } else if (view.kind === "rules" && rules.data) {
     // The rules view takes the proposal column when no proposal is selected. Context lists its sources only.
     // A case that the rule test read comes first, as in artboard R06.
@@ -323,9 +355,14 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onProposalCount,
         subject={scheme.subject}
         subjectFailed={scheme.status === "failed"}
         openCase={
-          view.kind === "rules" && loadedCase ? { caseId: loadedCase.caseId, caseRecordId: loadedCase.read.record.caseRecordId } : undefined
+          cases.openCase
+            ? { caseId: cases.openCase.caseId, caseRecordId: cases.openCase.record.caseRecordId }
+            : view.kind === "rules" && loadedCase
+              ? { caseId: loadedCase.caseId, caseRecordId: loadedCase.read.record.caseRecordId }
+              : undefined
         }
         onOpen={(choice) => void openChoice(choice)}
+        onOpenCase={(caseId) => void openCaseById(caseId)}
         onVersion={scheme.changeVersion}
         onCompare={onCompare}
         compareOff={compareOff}
