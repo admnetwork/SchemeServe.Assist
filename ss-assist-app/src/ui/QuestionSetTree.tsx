@@ -2,7 +2,11 @@ import { memo, useId, useState } from "react";
 import type { Question, QuestionOption, QuestionPage, QuestionSet } from "../domain/question-set/types";
 import { controlTypeLabel } from "./control-type-labels";
 import { plainText } from "./plain-text";
-import { questionCount } from "./question-counts";
+import { useDebug } from "./debug";
+import { isCorePage, questionCount } from "./question-counts";
+
+// The note on the tag of a page that SchemeServe generates.
+const CORE_PAGE_NOTE = "SchemeServe generates this page. The admin screen does not show it.";
 
 function PageIcon() {
   return (
@@ -105,7 +109,11 @@ function PageRow({ page }: { page: QuestionPage }) {
         ) : (
           <span className="qs-tree__none">No page id</span>
         )}
-        {tag && <span className="qs-tree__tag">{tag}</span>}
+        {tag && (
+          <span className="qs-tree__tag" title={CORE_PAGE_NOTE}>
+            {tag}
+          </span>
+        )}
         <span className="qs-tree__spacer" />
         <span className="qs-tree__count">{questionCount(page.questions.length)}</span>
       </button>
@@ -135,11 +143,16 @@ function PageList({ label, pages }: { label: string; pages: { page: QuestionPage
 
 // The open body of the scheme source row. It reads the parsed set from memory and stores nothing.
 // The post-quote pages follow under a heading, as the admin screen groups them. Each group keeps Core's order.
+// The pages that SchemeServe generates show only with Debug on, at the end.
 // The set reference does not change, so memo keeps the tree from a render on each composer keystroke.
+// A change of Debug renders the tree again through the context.
 export const QuestionSetTree = memo(function QuestionSetTree({ set }: { set: QuestionSet }) {
+  const { debug } = useDebug();
   const indexed = set.questionPages.map((page, index) => ({ page, index }));
-  const before = indexed.filter(({ page }) => !page.isPostQuote);
-  const after = indexed.filter(({ page }) => page.isPostQuote);
+  const admin = indexed.filter(({ page }) => !isCorePage(page));
+  const before = admin.filter(({ page }) => !page.isPostQuote);
+  const after = admin.filter(({ page }) => page.isPostQuote);
+  const core = debug ? indexed.filter(({ page }) => isCorePage(page)) : [];
   return (
     <div className="qs-tree" role="group" aria-label="Question-set pages">
       {before.length > 0 && <PageList label="Pages before the quotation" pages={before} />}
@@ -149,6 +162,7 @@ export const QuestionSetTree = memo(function QuestionSetTree({ set }: { set: Que
           <PageList label="Post quotation pages" pages={after} />
         </>
       )}
+      {core.length > 0 && <PageList label="Pages that SchemeServe generates" pages={core} />}
     </div>
   );
 });

@@ -49,7 +49,7 @@ export function SchemeSourceRow({ name, schemeId, set, tree, reads }: SchemeSour
             <code className="scheme-source__id">{schemeId}</code>
             {last && <time dateTime={last.readAt}>read {formatTime(last.readAt)}</time>}
           </span>
-          {set && <span className="scheme-source__counts">{setCounts(set)}</span>}
+          {set && <span className="scheme-source__counts">{setCounts(set, debug)}</span>}
         </span>
       </button>
       <div id={bodyId} className="scheme-source__body" hidden={!open}>

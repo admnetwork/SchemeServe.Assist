@@ -20,6 +20,8 @@ export const CONTROL_TYPE_LABELS: Readonly<Record<string, string>> = {
   fileupload: "File upload",
   filelookup: "Lookup",
   total: "Total",
+  yesno: "Yes/No",
+  yesnodropdown: "Yes/No",
 };
 
 // True when the option values are exactly Yes and No, in any case.
