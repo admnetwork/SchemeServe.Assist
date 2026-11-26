@@ -1,16 +1,22 @@
 import { describe, expect, it } from "vitest";
+import historyRaw from "../../test/fixtures/case/history.json?raw";
+import referralsRaw from "../../test/fixtures/case/referrals.json?raw";
 import { fakeFetch, json, type FetchHandler } from "../../test/fake-fetch";
 import { isReferred } from "../domain/rule-test/case";
 import { createApiClient, type ApiClient } from "./api";
 import {
   CASE_ENDORSEMENTS_PAGE_SIZE,
+  caseHistoryPath,
   caseRecordPath,
   getAnswers,
   getCaseEndorsements,
+  getCaseHistory,
   getCaseRecord,
   getLatestCaseRecord,
   getMatrix,
+  getReferrals,
   parseCaseId,
+  referralsPath,
 } from "./cases";
 import { openSession, StaleSessionError, type Session } from "./session";
 import { bindToken } from "./token-access";
@@ -398,6 +404,57 @@ describe("the latest case record of a case id", () => {
     const { api, fake } = client(() => json(200, listPage(0, [], 0)));
     for (const id of [0, -1, 1.5, Number.NaN, 2_147_483_648]) {
       expect(await getLatestCaseRecord(api, id)).toEqual({ ok: false, kind: "bad-path" });
+    }
+    expect(fake.calls).toHaveLength(0);
+  });
+});
+
+describe("the history and the referrals of a case", () => {
+  it("reads one page of the history with GET, and sorts it newest first", async () => {
+    const { api, fake } = client(() => json(200, JSON.parse(historyRaw)));
+    const result = await getCaseHistory(api, 910001);
+    expect(fake.calls.map((call) => call.url)).toEqual([`${DEV}/cases/910001/history?Skip=0&Size=100`]);
+    expect(fake.calls[0].init.method).toBe("GET");
+    expect(caseHistoryPath(910001)).toBe("/cases/910001/history");
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.data.page?.items.map((row) => row.caseRecordId)).toEqual([900004, 900002, 900001]);
+    expect(result.data.latest?.caseRecordId).toBe(900004);
+  });
+
+  it("reads the referrals of a record with GET, and keeps the live ones apart", async () => {
+    const { api, fake } = client(() => json(200, JSON.parse(referralsRaw)));
+    const result = await getReferrals(api, 900003);
+    expect(fake.calls.map((call) => call.url)).toEqual([`${DEV}/cases/caserecords/900003/referrals`]);
+    expect(fake.calls[0].init.method).toBe("GET");
+    expect(referralsPath(900003)).toBe("/cases/caserecords/900003/referrals");
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.data.live.map((item) => item.referralId)).toEqual([950001, 950002]);
+    expect(result.data.deleted).toBe(1);
+  });
+
+  it("gives bad-json when the history is not a page or the referrals are not a list", async () => {
+    const history = client(() => json(200, { items: "none" }));
+    expect(await getCaseHistory(history.api, 910001)).toEqual({ ok: false, kind: "bad-json", status: 200 });
+    const referrals = client(() => json(200, { items: [] }));
+    expect(await getReferrals(referrals.api, 900003)).toEqual({ ok: false, kind: "bad-json", status: 200 });
+  });
+
+  it("gives a 403 as an http failure and sends the call once", async () => {
+    const history = client(() => json(403, {}));
+    expect(await getCaseHistory(history.api, 910001)).toEqual({ ok: false, kind: "http", status: 403 });
+    expect(history.fake.calls).toHaveLength(1);
+    const referrals = client(() => json(403, {}));
+    expect(await getReferrals(referrals.api, 900003)).toEqual({ ok: false, kind: "http", status: 403 });
+    expect(referrals.fake.calls).toHaveLength(1);
+  });
+
+  it("sends no call for an id that is not a whole number from 1", async () => {
+    const { api, fake } = client(() => json(200, []));
+    for (const id of [0, -1, 1.5, Number.NaN, 2_147_483_648]) {
+      expect(await getCaseHistory(api, id)).toEqual({ ok: false, kind: "bad-path" });
+      expect(await getReferrals(api, id)).toEqual({ ok: false, kind: "bad-path" });
     }
     expect(fake.calls).toHaveLength(0);
   });
