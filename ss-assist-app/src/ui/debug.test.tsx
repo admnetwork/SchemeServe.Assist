@@ -2,7 +2,7 @@
 import { act, cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { fakeStorage } from "../../test/fake-fetch";
-import { DEBUG_KEY, DebugProvider, hasSuperUserGroup, useDebug, type DebugStorage } from "./debug";
+import { DEBUG_KEY, DebugProvider, hasAssistGroup, useDebug, type DebugStorage } from "./debug";
 
 afterEach(cleanup);
 
@@ -95,17 +95,19 @@ describe("useDebug", () => {
   });
 });
 
-describe("hasSuperUserGroup", () => {
+describe("hasAssistGroup", () => {
   it.each([
     ["AdmSuperUsers", true],
+    ["Administrators", true],
     ["Administrators, AdmSuperUsers", true],
-    ["Administrators|AdmSuperUsers", true],
-    ["Administrators", false],
+    ["Brokers|Administrators", true],
+    ["Brokers", false],
     ["AdmSuperUsersX", false],
+    ["AdministratorsX", false],
     ["", false],
     [undefined, false],
     [7, false],
   ])("gives %j as %s", (group, expected) => {
-    expect(hasSuperUserGroup(group)).toBe(expected);
+    expect(hasAssistGroup(group)).toBe(expected);
   });
 });

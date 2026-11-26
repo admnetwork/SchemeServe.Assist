@@ -10,7 +10,7 @@ import {
 } from "../client/cookie-session";
 import { isEnvironmentName, type EnvironmentName } from "../client/environments";
 import { StaleSessionError, type Session } from "../client/session";
-import { DebugProvider, hasSuperUserGroup } from "./debug";
+import { DebugProvider, hasAssistGroup } from "./debug";
 import { LoopWorkspace } from "./LoopWorkspace";
 import { SignIn } from "./SignIn";
 import { ThemeProvider } from "./theme";
@@ -53,7 +53,7 @@ type User = { status: "loading" } | { status: "ready"; name: string } | { status
 
 type RouteAnswer =
   | { kind: "local" }
-  | { kind: "cookie"; environment: EnvironmentName; superUser: boolean }
+  | { kind: "cookie"; environment: EnvironmentName; debug: boolean }
   | { kind: "message"; text: string };
 
 function browserFetch(url: string, init: RequestInit): Promise<Response> {
@@ -86,7 +86,7 @@ async function askWorker(send: FetchLike): Promise<RouteAnswer> {
   const record = body as Record<string, unknown>;
   if (record.mode === "local") return { kind: "local" };
   if (isEnvironmentName(record.environment)) {
-    return { kind: "cookie", environment: record.environment, superUser: hasSuperUserGroup(record.accessGroup) };
+    return { kind: "cookie", environment: record.environment, debug: hasAssistGroup(record.accessGroup) };
   }
   return { kind: "message", text: TEXT.checkFailed };
 }
@@ -114,7 +114,7 @@ export function App({ fetch, page }: AppProps = {}) {
   // The number of proposals in the loop of this session. A sign-out or an ended session sets it to 0,
   // so that the first render of the next session does not show the count of the earlier session.
   const [proposalCount, setProposalCount] = useState(0);
-  // The Debug switch shows only in local dev mode and for an AdmSuperUsers session.
+  // The Debug switch shows in local dev mode and for a session of Administrators or AdmSuperUsers.
   // Own login opens only in local dev mode, so the Worker's answer decides for both sign-in modes.
   const [debugAvailable, setDebugAvailable] = useState(false);
 
@@ -135,7 +135,7 @@ export function App({ fetch, page }: AppProps = {}) {
         result.session.signOut();
         return setView({ kind: "message", text: TEXT.mismatch });
       }
-      setDebugAvailable(answer.superUser);
+      setDebugAvailable(answer.debug);
       setView({ kind: "workspace", session: result.session });
     });
     return () => {

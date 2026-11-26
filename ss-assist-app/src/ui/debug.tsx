@@ -3,7 +3,9 @@ import { createContext, useCallback, useContext, useMemo, useState, type ReactNo
 // The key holds "true" or "false" only. It is a per-browser preference, not case or client data.
 export const DEBUG_KEY = "ss-assist.debug";
 
-const SUPER_USER_GROUP = "AdmSuperUsers";
+// The groups that may open Assist. Each of them may also use Debug (Nic, 2026-11-26).
+// The same list as ALLOWED_GROUPS in src/worker/access.ts, which decides on the server.
+const ASSIST_GROUPS: readonly string[] = ["Administrators", "AdmSuperUsers"];
 
 export type DebugStorage = {
   getItem(key: string): string | null;
@@ -22,10 +24,11 @@ const OFF: DebugState = { debug: false, available: false, setDebug: () => {} };
 
 const DebugContext = createContext<DebugState>(OFF);
 
-// The same split as the Worker's access check in src/worker/access.ts.
-export function hasSuperUserGroup(accessGroup: unknown): boolean {
+// True when the access group names a group that may open Assist. The same split as the Worker's access check in
+// src/worker/access.ts.
+export function hasAssistGroup(accessGroup: unknown): boolean {
   if (typeof accessGroup !== "string") return false;
-  return accessGroup.split(/[,\s|]+/).includes(SUPER_USER_GROUP);
+  return accessGroup.split(/[,\s|]+/).some((group) => ASSIST_GROUPS.includes(group));
 }
 
 function browserStorage(): DebugStorage | null {
@@ -53,7 +56,7 @@ function writeDebug(storage: DebugStorage | null, value: boolean) {
 }
 
 type DebugProviderProps = {
-  // True in local dev mode and for an AdmSuperUsers session.
+  // True in local dev mode and for a session of a group that may open Assist.
   available: boolean;
   // Tests give a double. The page uses localStorage.
   storage?: DebugStorage | null;

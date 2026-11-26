@@ -347,10 +347,20 @@ describe("own login", () => {
 });
 
 describe("Debug switch", () => {
-  it("does not show for an Administrators user on a deployed host", async () => {
-    localStorage.setItem("ss-assist.debug", "true");
+  it("shows for an Administrators user on a deployed host, and starts off", async () => {
     const api = routes({
       [SESSION_URL]: () => json(200, { environment: "dev", accessGroup: "Administrators", userId: 42 }),
+      [`${DEV}/users/self`]: () => json(200, USER),
+    });
+    render(<App fetch={api.fetch} page={cookiePage("acme.dev.schemeserve.com")} />);
+    expect(await screen.findByText("Ada Lovelace")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Debug" }).getAttribute("aria-pressed")).toBe("false");
+  });
+
+  it("does not show when the session names no group that may open Assist", async () => {
+    localStorage.setItem("ss-assist.debug", "true");
+    const api = routes({
+      [SESSION_URL]: () => json(200, { environment: "dev", accessGroup: "Brokers", userId: 42 }),
       [`${DEV}/users/self`]: () => json(200, USER),
     });
     render(<App fetch={api.fetch} page={cookiePage("acme.dev.schemeserve.com")} />);
