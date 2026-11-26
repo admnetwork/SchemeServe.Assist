@@ -155,4 +155,35 @@ describe("the warnings of the rules view", () => {
     expect(passed.getByText("An Include Endorsement with no earlier remove")).toBeTruthy();
     expect(passed.getAllByText("Passed")).toHaveLength(2);
   });
+
+  it("opens the rule in place from a finding, with the warnings on this rule", () => {
+    show();
+    openWarnings(4);
+    fireEvent.click(screen.getByRole("button", { name: "Open rule 7" }));
+    const row = within(screen.getByRole("listitem", { name: "Rule 7" }));
+    expect(row.getByRole("button", { name: "Close rule 7" }).getAttribute("aria-expanded")).toBe("true");
+    const detail = within(row.getByRole("region", { name: "Rule 7 in words" }));
+    const warnings = within(detail.getByRole("region", { name: "Warnings on this rule" }));
+    expect(warnings.getByText("1 warning")).toBeTruthy();
+    expect(warnings.getByText("An Include Endorsement with no earlier remove")).toBeTruthy();
+    expect(warnings.getByText("Note")).toBeTruthy();
+    expect(warnings.getByText(/^Underwriter convention, bespoke schemes\./)).toBeTruthy();
+    expect(warnings.getByText(/^Rule 7 includes endorsement SYN84A at Quotation\./)).toBeTruthy();
+  });
+
+  it("shows on the open rule only the findings about that rule", () => {
+    show();
+    openWarnings(4);
+    fireEvent.click(screen.getAllByRole("button", { name: "Open rule 11" })[0]);
+    const warnings = within(screen.getByRole("region", { name: "Warnings on this rule" }));
+    expect(warnings.getByText(/^Rule 11 under First Premium has the same/)).toBeTruthy();
+    expect(warnings.queryByText(/^Rule 12 under Renewal/)).toBeNull();
+  });
+
+  it("shows no warnings part on an open rule with no warning", () => {
+    show();
+    fireEvent.click(screen.getByRole("button", { name: "Open rule 1" }));
+    expect(screen.getByRole("region", { name: "Rule 1 in words" })).toBeTruthy();
+    expect(screen.queryByRole("region", { name: "Warnings on this rule" })).toBeNull();
+  });
 });
