@@ -2,11 +2,10 @@ import { useEffect, useMemo, useRef } from "react";
 import type { FetchLike } from "../client/auth";
 import type { Session } from "../client/session";
 import { Composer } from "./Composer";
-import { ContextPart, type SourceBodies } from "./ContextPart";
+import { ContextPart } from "./ContextPart";
 import { Conversation } from "./Conversation";
 import { greetingText, NothingRead } from "./EmptyPanels";
 import { LoopFailure, LoopProgress, ProposalView, type SessionItem } from "./Proposal";
-import { QUESTION_SET_SOURCE_ID } from "./useOpenScheme";
 import { QuestionSetTree } from "./QuestionSetTree";
 import { EmptyProposal } from "./StartingPoints";
 import { SubjectBar } from "./SubjectBar";
@@ -42,11 +41,9 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onProposalCount,
   // The tree reads the parsed set from memory. A set that does not parse has none, so it shows no tree.
   // useMemo keeps the same element while the set is the same, so a composer keystroke does not render the tree.
   const questionSet = shown?.questionSet;
-  const bodies = useMemo(() => {
-    const result: SourceBodies = {};
-    if (questionSet) result[QUESTION_SET_SOURCE_ID] = { label: "Pages and questions", body: <QuestionSetTree set={questionSet} /> };
-    return result;
-  }, [questionSet]);
+  const tree = useMemo(() => (questionSet ? <QuestionSetTree set={questionSet} /> : undefined), [questionSet]);
+  const schemeOfShown = shown?.scheme;
+  const schemeSource = schemeOfShown ? { ...schemeOfShown, set: questionSet, tree } : undefined;
 
   const proposalCount = loop.proposals.length;
   useEffect(() => {
@@ -79,7 +76,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onProposalCount,
       <ContextPart
         key={shown.proposal.id}
         context={{ sources: shown.sources, notRead: shown.proposal.context.notRead }}
-        bodies={bodies}
+        scheme={schemeSource}
       />
     );
     proposal = <ProposalView proposal={shown.proposal} number={shown.number} session={items} readOnly={readOnly} />;

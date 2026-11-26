@@ -347,6 +347,8 @@ Nic tested phases 1 and 2 on dev on 2026-11-26. Find worked, including names wit
 
 #### Task 16: The scheme source as the design shows it
 
+**Status:** done, 2026-11-26. Part 1 shows one scheme row, open in place, with the A02 icons. Each question shows on one line: plain text, then the form name, then a type label from `control-type-labels.ts`. `plain-text.ts` parses with an inert `DOMParser` document only when the text holds `<` or `&`. The calculation page and the underwriting page, which SchemeServe generates and the admin screen does not show, are left out with Debug off, by Nic's decision. With Debug on, they show tagged, together with the API paths, the read times, and the field names. Departures from A02: no "N more" rows, because the pages start closed, and no "change lands here", because opening a scheme makes no change.
+
 **Description:** Follow the source row of design A02 and B02.
 - Part 1 shows one source row for the open scheme: the scheme name, the environment tag, the scheme id in mono, the time read, and "N pages, M questions". The row is open in place.
 - The page rows show a chevron, the page title, the page id in mono, and "N questions" on the right.
