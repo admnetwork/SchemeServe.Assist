@@ -117,8 +117,9 @@ describe("curatedContext", () => {
 
   it("holds only the listed keys at each level", () => {
     const context = curatedContext(setWithMarkers(), LOOKUPS, "Add a vehicle make question.");
-    expect(Object.keys(context).sort()).toEqual(["insurers", "lookups", "pages", "riskGroups"]);
+    expect(Object.keys(context).sort()).toEqual(["accountInsurers", "insurers", "lookups", "pages", "riskGroups"]);
     expect(Object.keys(context.insurers).sort()).toEqual(["names", "read"]);
+    expect(Object.keys(context.accountInsurers).sort()).toEqual(["names", "read"]);
     for (const group of context.riskGroups) expect(Object.keys(group).sort()).toEqual(["insurer", "name"]);
     expect(Object.keys(context.lookups).sort()).toEqual(["sent", "shortlist", "total"]);
     for (const lookup of context.lookups.shortlist) expect(Object.keys(lookup).sort()).toEqual(["id", "name"]);
@@ -197,6 +198,8 @@ describe("readCuratedContext", () => {
     ["an insurer name that is a number", ["riskGroups", 0, "insurer"], 7],
     ["insurers with an extra key", ["insurers", "ids"], []],
     ["an insurer read flag that is text", ["insurers", "read"], "true"],
+    ["no account insurers", ["accountInsurers"], DELETE],
+    ["account insurers with an extra key", ["accountInsurers", "ids"], []],
     ["no lookups", ["lookups"], DELETE],
     ["pages that are not a list", ["pages"], {}],
     ["a page with an extra key", ["pages", 0, "validators"], []],
