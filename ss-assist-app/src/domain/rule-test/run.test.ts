@@ -6,13 +6,15 @@ import {
   NOT_EVALUATED_ACTIONS,
   READINGS,
   REFERRED_EMAIL,
+  MATRIX_AFTER_ACTIONS,
   RULES_THAT_APPLY,
   SET_ANSWER_VALUE,
+  TEST_NEEDS_INSURER,
+  TEST_WITHOUT_RECORD_TYPE,
 } from "../rules/readings";
 import type { Rule, RuleAction, RuleCondition, RuleOperator } from "../rules/types";
 import type { CaseRead } from "./case";
 import type { ConditionOutcome } from "./conditions";
-import { caseFacts } from "./facts";
 import { columnsOf, ruleFires, runRuleTest, type RuleTestInputs, type RuleTestResult } from "./run";
 
 // Synthetic rules and a synthetic case. No value comes from inputs/.
@@ -80,7 +82,26 @@ function read(fields: Partial<CaseRead["record"]> = {}): CaseRead {
       { questionName: "Stock_Kind_Row#0", value: "Flour" },
       { questionName: "Stock_RowCount", value: "1" },
     ],
-    matrix: { riskGroups: [{ riskGroupId: 1721, insurerId: 41, questions: [] }] },
+    matrix: {
+      riskGroups: [
+        {
+          riskGroupId: 1721,
+          insurerId: 41,
+          questions: [
+            { name: "BuildingSI", insurerId: 0, cover: 10000, result: 50, rate: 0.5, rows: [] },
+            { name: "Contents", insurerId: 0, cover: 2000, result: 20, rate: 1, rows: [] },
+            {
+              name: "Stock",
+              insurerId: 0,
+              cover: 0,
+              result: 0,
+              rate: null,
+              rows: [{ rowIndex: 0, questions: [{ name: "Value", insurerId: 0, cover: 100, result: 1, rate: 0.01, rows: [] }] }],
+            },
+          ],
+        },
+      ],
+    },
     endorsements: [{ endorsementId: 1, identifier: "084A", deleted: false }],
   };
 }
@@ -88,18 +109,11 @@ function read(fields: Partial<CaseRead["record"]> = {}): CaseRead {
 const NOW = new Date("2026-11-26T10:00:00Z");
 
 function inputs(fields: Partial<RuleTestInputs> = {}): RuleTestInputs {
-  return { recordType: "First Premium", status: "Quotation", insurerId: 41, referred: false, ...fields };
+  return { status: "Quotation", insurerId: 41, insurerName: "Synthetic Re", now: NOW, ...fields };
 }
 
-function run(rules: Rule[], fields: Partial<RuleTestInputs> = {}): RuleTestResult {
-  const testInputs = inputs(fields);
-  const facts = caseFacts(read({ referred: testInputs.referred }), {
-    status: testInputs.status,
-    insurerId: testInputs.insurerId,
-    insurerName: "Synthetic Re",
-    now: NOW,
-  });
-  return runRuleTest(rules, facts, testInputs);
+function run(rules: Rule[], fields: Partial<RuleTestInputs> = {}, record: Partial<CaseRead["record"]> = {}): RuleTestResult {
+  return runRuleTest(rules, read(record), inputs(fields));
 }
 
 function entry(result: RuleTestResult, ruleId: number) {
@@ -166,21 +180,37 @@ describe("runRuleTest: the rules that apply and the run order", () => {
     for (const item of result.trace) expect(item).not.toHaveProperty("tieWith");
   });
 
-  it("does not evaluate a rule under a named insurer when the test has no insurer", () => {
+  it("refuses the test with no insurer when a rule at the status is under a named insurer", () => {
     const result = run([rule(1), rule(2, { insurerId: 41 })], { insurerId: null });
-    expect(entry(result, 1).outcome).toEqual({ kind: "fired" });
-    expect(entry(result, 2).outcome).toEqual({ kind: "not evaluated", reason: expect.stringMatching(/insurer/) });
+    expect(result.refused).toMatch(/Choose the insurer/);
+    expect(result.trace).toEqual([]);
+    expect(result.combined).toEqual([]);
+    expect(result.coverage).toEqual({ rules: 0, fired: 0, didNotFire: 0, notEvaluated: 0, questions: 0, notReached: 0 });
+    expect(READINGS).toContain(TEST_NEEDS_INSURER);
+  });
+
+  it("runs with no insurer when every rule at the status is under any insurer", () => {
+    const result = run([rule(1), rule(2, { insurerId: 41, caseRecordStatus: "Pending" }), rule(3, { insurerId: 41, enabled: false })], {
+      insurerId: null,
+    });
+    expect(result.refused).toBeNull();
+    expect(result.trace.map((item) => item.rule.ruleId)).toEqual([1]);
+    expect(run([rule(1)]).refused).toBeNull();
   });
 
   it("does not evaluate a rule under a named record type when the case has no record type", () => {
-    const result = run([rule(1), rule(2, { caseRecordType: "First Premium" })], { recordType: null });
+    const result = run([rule(1), rule(2, { caseRecordType: "First Premium" })], {}, { type: null });
     expect(entry(result, 1).outcome).toEqual({ kind: "fired" });
     expect(entry(result, 2).outcome).toEqual({ kind: "not evaluated", reason: expect.stringMatching(/record type/) });
+    expect(READINGS).toContain(TEST_WITHOUT_RECORD_TYPE);
+    expect(TEST_WITHOUT_RECORD_TYPE.basis).toBe("assumption");
   });
 
-  it("records the reading of the rules that apply", () => {
+  it("records the reading of the rules that apply, with a source", () => {
     expect(READINGS).toContain(RULES_THAT_APPLY);
+    expect(RULES_THAT_APPLY.basis).toBe("source");
     expect(RULES_THAT_APPLY.reading).toMatch(/enabled|switched on/);
+    expect(RULES_THAT_APPLY.reading).not.toMatch(/no record type|no insurer/);
   });
 });
 
@@ -350,7 +380,7 @@ describe("runRuleTest: email actions", () => {
   ];
 
   it('shows "may not send" for an email action without (Even if Referred) on a referred case', () => {
-    const result = run(rules(), { referred: true });
+    const result = run(rules(), {}, { referred: true });
     expect(result.combined.map((line) => [line.actionType, line.send])).toEqual([
       ["Send Email", "may not send"],
       ["Send Email (Even if Referred)", "would send"],
@@ -466,3 +496,149 @@ describe("columnsOf and Get Table Column", () => {
     expect(entry(run([rule(1, { conditions: [byIndex] })]), 1).outcome.kind).toBe("not evaluated");
   });
 });
+
+describe("runRuleTest: a clean state for each run", () => {
+  const rules = () => [
+    rule(10, { priority: 1, actions: [setAnswer("ShopType", "Butcher"), action("Include Endorsement", { EndorsementValue: "090A" })] }),
+    rule(40, { priority: 2, conditions: [formula('[Agent.Group] = "A"')], actions: [action("Remove Endorsement", { EndorsementValue: "090A" })] }),
+    rule(11, { priority: 3, conditions: [getAnswer("ShopType", "Butcher"), formula('[Record].HasEndorsement("090A")')] }),
+  ];
+
+  it("gives the same result for two runs with the same inputs, and does not change the case read", () => {
+    const source = read();
+    const before = JSON.stringify(source);
+    const first = runRuleTest(rules(), source, inputs({ agentAnswers: new Map([["Group", "B"]]) }));
+    const second = runRuleTest(rules(), source, inputs({ agentAnswers: new Map([["Group", "B"]]) }));
+    expect(second).toEqual(first);
+    expect(JSON.stringify(source)).toBe(before);
+    expect(entry(first, 11).outcome).toEqual({ kind: "fired" });
+  });
+
+  it("starts a run with a changed Agent answer from the case again", () => {
+    const source = read();
+    runRuleTest(rules(), source, inputs({ agentAnswers: new Map([["Group", "A"]]) }));
+    const result = runRuleTest(rules(), source, inputs({ agentAnswers: new Map([["Group", "B"]]) }));
+    expect(entry(result, 40).outcome).toEqual({ kind: "did not fire" });
+    expect(entry(result, 11).outcome).toEqual({ kind: "fired" });
+    expect(entry(result, 11).usedSetAnswers).toEqual([{ questionName: "ShopType", setBy: [10] }]);
+    expect(entry(result, 11).usedEndorsementChanges).toEqual([{ identifier: "090A", changedBy: [10] }]);
+  });
+});
+
+describe("runRuleTest: matrix values after an action", () => {
+  const coverAbove = (name: string) => formula(`[${name}_Cover] > 0`);
+
+  it.each([
+    ["Set Cover", { QuestionName: "BuildingSI", Cover: "5000" }],
+    ["Set Fee", { QuestionName: "BuildingSI", Fee: "25" }],
+    ["Set Rate", { QuestionName: "BuildingSI", Rate: "2" }],
+    ["Set Cover", { QuestionName: "Other", Cover: "5000", QuestionName1: "BuildingSI" }],
+  ] as const)("makes the matrix values of the question unknown after a fired %s", (type, parameters) => {
+    const result = run([
+      rule(100, { priority: 1, actions: [action(type, parameters)] }),
+      rule(101, { priority: 2, conditions: [coverAbove("BuildingSI")] }),
+      rule(102, { priority: 3, conditions: [coverAbove("Contents")] }),
+    ]);
+    expect(entry(result, 101).outcome).toEqual({ kind: "not evaluated", reason: expect.stringMatching(/Rule 100/) });
+    expect(entry(result, 101).usedMatrixChanges).toEqual([{ question: "BuildingSI", field: "cover", changedBy: [100] }]);
+    expect(entry(result, 102).outcome).toEqual({ kind: "fired" });
+    expect(READINGS).toContain(MATRIX_AFTER_ACTIONS);
+  });
+
+  it("makes the matrix values unknown after a Set Cover of a rule that is not evaluated", () => {
+    const result = run([
+      rule(100, { priority: 1, conditions: [unsupported()], actions: [action("Set Cover", { QuestionName: "BuildingSI", Cover: "1" })] }),
+      rule(101, { priority: 2, conditions: [coverAbove("BuildingSI")] }),
+    ]);
+    expect(entry(result, 101).outcome).toEqual({ kind: "not evaluated", reason: expect.stringMatching(/Rule 100/) });
+  });
+
+  it("makes the matrix values of a row cell unknown after a Set Cover of its table", () => {
+    const result = run([
+      rule(100, { priority: 1, actions: [action("Set Cover", { QuestionName: "Stock", Cover: "1" })] }),
+      rule(101, { priority: 2, conditions: [formula("[Stock_Value_Row#0_Cover] > 0")] }),
+    ]);
+    expect(entry(result, 101).outcome).toEqual({ kind: "not evaluated", reason: expect.stringMatching(/Rule 100/) });
+  });
+
+  it("makes the matrix values of a question unknown after a Set Answer of that question", () => {
+    const result = run([
+      rule(100, { priority: 1, actions: [setAnswer("BuildingSI", "500")] }),
+      rule(101, { priority: 2, conditions: [coverAbove("BuildingSI")] }),
+      rule(102, { priority: 3, conditions: [coverAbove("Contents")] }),
+    ]);
+    expect(entry(result, 101).outcome).toEqual({ kind: "not evaluated", reason: expect.stringMatching(/Rule 100/) });
+    expect(entry(result, 102).outcome).toEqual({ kind: "fired" });
+  });
+
+  it.each([
+    ["Set Risk Group Commission", { RiskGroup: "1721", Commission: "15" }],
+    ["Set Fee", { QuestionName: "BuildingSI", Fee: "25" }],
+  ] as const)("makes every later result unknown after %s, and keeps the cover of another question", (type, parameters) => {
+    const result = run([
+      rule(100, { priority: 1, actions: [action(type, parameters)] }),
+      rule(101, { priority: 2, conditions: [formula("[Contents_Result] > 0")] }),
+      rule(102, { priority: 3, conditions: [coverAbove("Contents")] }),
+    ]);
+    expect(entry(result, 101).outcome).toEqual({ kind: "not evaluated", reason: expect.stringMatching(/Rule 100/) });
+    expect(entry(result, 101).usedMatrixChanges).toEqual([{ question: "Contents", field: "result", changedBy: [100] }]);
+    expect(entry(result, 102).outcome).toEqual({ kind: "fired" });
+  });
+
+  it("makes every later result unknown after a commission action of a rule that is not evaluated", () => {
+    const result = run([
+      rule(100, { priority: 1, conditions: [unsupported()], actions: [action("Set Risk Group Commission", { RiskGroup: "1721", Commission: "15" })] }),
+      rule(101, { priority: 2, conditions: [formula("[Contents_Result] > 0")] }),
+    ]);
+    expect(entry(result, 101).outcome).toEqual({ kind: "not evaluated", reason: expect.stringMatching(/Rule 100/) });
+  });
+});
+
+describe("runRuleTest: a line that a later rule may replace", () => {
+  it("marks a fired line that a later rule that is not evaluated may replace", () => {
+    const result = run([
+      rule(110, { priority: 1, actions: [setAnswer("ShopType", "Butcher"), action("Include Endorsement", { EndorsementValue: "090A" })] }),
+      rule(111, {
+        priority: 2,
+        conditions: [unsupported()],
+        actions: [setAnswer("ShopType", "Grocer"), action("Remove Endorsement", { EndorsementValue: "090a" })],
+      }),
+      rule(112, { priority: 3, actions: [action("Remove Endorsement", { EndorsementValue: "084A" })] }),
+    ]);
+    expect(result.combined.map((line) => [line.ruleId, line.mayBeReplacedBy])).toEqual([
+      [110, [111]],
+      [110, [111]],
+      [112, undefined],
+    ]);
+  });
+
+  it("does not mark a line for a rule that is not evaluated after the rule that replaces it", () => {
+    const result = run([
+      rule(120, { priority: 1, actions: [setAnswer("ShopType", "Butcher")] }),
+      rule(121, { priority: 2, actions: [setAnswer("ShopType", "Grocer")] }),
+      rule(122, { priority: 3, conditions: [unsupported()], actions: [setAnswer("ShopType", "Baker")] }),
+    ]);
+    expect(result.combined.map((line) => [line.ruleId, line.replacedBy, line.mayBeReplacedBy])).toEqual([
+      [120, 121, undefined],
+      [121, undefined, [122]],
+    ]);
+  });
+});
+
+describe("runRuleTest: the fact names that a rule reads", () => {
+  it("names a Set Answer of a deleted-row flag for a condition on the rows, and not for Table Row Count", () => {
+    const rows = condition("Get Multipage Child (by name)", { QuestionName: "Stock", ColumnName: "Kind" }, "Flour");
+    const count = condition("Table Row Count", { QuestionName: "Stock" }, "1");
+    const result = run([
+      rule(130, { priority: 1, actions: [setAnswer("Stock_DeletedTableRow_Row#0", "false"), setAnswer("Stock_DeletedRowCount", "0")] }),
+      rule(131, { priority: 2, conditions: [rows] }),
+      rule(132, { priority: 3, conditions: [count] }),
+    ]);
+    expect(entry(result, 131).usedSetAnswers).toEqual([
+      { questionName: "Stock_DeletedRowCount", setBy: [130] },
+      { questionName: "Stock_DeletedTableRow_Row#0", setBy: [130] },
+    ]);
+    expect(entry(result, 132).usedSetAnswers).toEqual([]);
+  });
+});
+

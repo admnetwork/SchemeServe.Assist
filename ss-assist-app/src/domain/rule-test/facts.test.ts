@@ -248,4 +248,62 @@ describe("caseFacts", () => {
     facts.setAnswerUnknown("Stock_RowCount", "Rule 48306 may set Stock_RowCount.");
     expect(facts.rowCount("Stock")).toEqual({ kind: "not-read", reason: "Rule 48306 may set Stock_RowCount." });
   });
+
+  it("does not read an unknown <Parent>_DeletedRowCount as 0", () => {
+    const facts = caseFacts(read(), inputs());
+    // The case holds Stock_Extra_RowCount and no Stock_Extra_DeletedRowCount.
+    expect(facts.rowIndexes("Stock_Extra")).toEqual({ kind: "known", value: [0] });
+    facts.setAnswerUnknown("Stock_Extra_DeletedRowCount", "Rule 48307 may set Stock_Extra_DeletedRowCount.");
+    expect(facts.rowIndexes("Stock_Extra")).toEqual({ kind: "not-read", reason: "Rule 48307 may set Stock_Extra_DeletedRowCount." });
+  });
+
+  it("makes the matrix values of one question unknown, with the reason and the rule", () => {
+    const facts = caseFacts(read(), inputs());
+    facts.setMatrixUnknown("BuildingSI", "Rule 48308 may change BuildingSI.", 48308);
+    facts.setMatrixUnknown("Stock", "Rule 48309 may change Stock.", 48309);
+    expect(facts.matrixValue("BuildingSI", "cover")).toEqual({ kind: "not-read", reason: "Rule 48308 may change BuildingSI." });
+    expect(facts.matrixValue("BuildingSI", "rate")).toEqual({ kind: "not-read", reason: "Rule 48308 may change BuildingSI." });
+    expect(facts.matrixRowValue("Stock_Value", 0, "cover")).toEqual({ kind: "not-read", reason: "Rule 48309 may change Stock." });
+    expect(facts.matrixValue("Split", "cover").kind).not.toBe("not-read");
+    expect(facts.matrixChangedBy("BuildingSI", "cover")).toEqual([48308]);
+    expect(facts.matrixChangedBy("Stock_Value", "cover")).toEqual([48309]);
+    expect(facts.matrixChangedBy("Split", "cover")).toEqual([]);
+  });
+
+  it("makes every later result value unknown after an action that can change the totals", () => {
+    const facts = caseFacts(read(), inputs());
+    facts.setResultsUnknown("Rule 48310 may change the totals.", 48310);
+    expect(facts.matrixValue("BuildingSI", "result")).toEqual({ kind: "not-read", reason: "Rule 48310 may change the totals." });
+    expect(facts.matrixRowValue("Stock_Value", 0, "result")).toEqual({ kind: "not-read", reason: "Rule 48310 may change the totals." });
+    expect(facts.matrixValue("BuildingSI", "cover")).toEqual({ kind: "known", value: 10000 });
+    expect(facts.matrixChangedBy("BuildingSI", "result")).toEqual([48310]);
+    expect(facts.matrixChangedBy("BuildingSI", "cover")).toEqual([]);
+  });
+
+  it("tells an observer each fact name that it reads", () => {
+    const answers: string[] = [];
+    const endorsements: string[] = [];
+    const matrix: string[] = [];
+    const facts = caseFacts(read(), inputs(), {
+      answer: (name) => answers.push(name),
+      endorsement: (identifier) => endorsements.push(identifier),
+      matrix: (name, field) => matrix.push(`${name}|${field}`),
+    });
+    facts.rowCount("Stock");
+    expect(answers).toEqual(["Stock_RowCount"]);
+    answers.length = 0;
+    facts.rowIndexes("Stock");
+    expect(answers).toEqual([
+      "Stock_RowCount",
+      "Stock_DeletedRowCount",
+      "Stock_DeletedTableRow_Row#0",
+      "Stock_DeletedTableRow_Row#1",
+      "Stock_DeletedTableRow_Row#2",
+    ]);
+    facts.hasEndorsement("084A");
+    facts.matrixValue("BuildingSI", "cover");
+    facts.matrixRowValue("Stock_Value", 0, "rate");
+    expect(endorsements).toEqual(["084A"]);
+    expect(matrix).toEqual(["BuildingSI|cover", "Stock_Value|rate"]);
+  });
 });
