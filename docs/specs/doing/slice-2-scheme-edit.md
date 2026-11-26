@@ -48,7 +48,7 @@ User stories:
 8. When the request asks for a question that exists, the proposal names that question and has no steps.
 9. On live, the proposal shows, but it has no steps. Confirm is blocked with the reason "Live is read-only".
 
-Out of scope: a form editor for a person's own edit, more than one change in one proposal, risk groups, modifiers, triggers, validators, columns, a change to the Published version without a save, the rules view, case work, and Clef.
+Out of scope: a form editor for a person's own edit, more than one change in one proposal, risk groups, modifiers, triggers, validators, columns (including a column's lookup), a change to the Published version without a save, the rules view, case work, and Clef.
 
 ## Decisions for this slice
 
@@ -197,6 +197,44 @@ A `duplicate` change makes a proposal with no steps. Part 2 shows the named ques
 - Core removes a question trigger whose `TargetQuestion` is the removed question, on the next read (`SER:288-326`). The warn check `trigger-target-exists` reports it.
 - Core removes a validator when any of its rules names the removed question, on the next read (`SER:328-368`). The warn check `validator-target-exists` reports it.
 - A trigger whose rule tests the removed question as its `TestQuestion` stays. The save writes it without a check (`SER:1270-1290`). The warn check `test-question-exists` reports it. Part 3 lists it as a trigger that stays.
+
+## Quote types and lookup questions
+
+Status: the quote-type part is decided. The lookup part is a proposal for Nic's review, 2026-11-26.
+
+### Quote types (decided)
+
+Nic's answers on 2026-11-26. Many schemes have questions that show on one quote type only.
+
+- `add-question` takes three optional flags: `showOnFirstPremiumQuote`, `showOnMtaQuote`, and `showOnRenewalQuote`. A flag that the change leaves out is true. Core's XML default is true (`QSA/Models/SchemeServeObjects/QuestionFromXml.cs:93`, `:103-104`). A false flag skips the question for that quote type (`SchemeServe.QuoteApi/DAL/ValidationData.cs:83-96`).
+- `update-question` may change each of the three flags. Each is a boolean field.
+- Part 3 shows the three flags of an added question, so the person sees them before Confirm.
+
+### Lookup questions (proposal)
+
+Nic needs to create questions that use a data lookup. Today the operations cannot carry the lookup, so a lookup question would save with no lookup.
+
+Facts from Core:
+
+- The question field is `fileLookup`. It holds the id of a data lookup (`QSA/Models/QuestionSets/Question.cs:105`). The save adds the prefix `DATALOOKUP_ID_` to an id that starts with a digit (`SER:1048-1054`). The read removes it (`SER:694-698`).
+- Core keeps `fileLookup` only for `FileLookup`, `DataLookupCascade`, and `TextValidationFromLookup` (`SER:108-113`). For any other type, the save and the read clear it (`SER:1043-1046`, `SER:676-679`).
+- `GET /datalookups/?search=` lists the data lookups, with paging (`SchemeServe.DataLookupsApi/Controllers/DataLookupsController.cs:57-58`). `Administrators` may read it (`BaseApi/PermissionsJson/Administrators.json:686-687`).
+
+Proposal:
+
+1. **Load.** When a Saved set is open, the browser also reads every page of `GET /datalookups/`. It records a source with the count. It keeps each lookup's id and name in memory. It reads no lookup rows.
+2. **Context.** The curated context sends each lookup's id and name to the model. It sends no lookup rows and no columns.
+3. **add-question** takes an optional `fileLookup`, the lookup id. It is required for the three lookup types, and refused for every other type.
+4. **update-question** of `controlType` to a lookup type must carry a `fileLookup` in the same change. A change from a lookup type to another type is allowed. Part 3 then shows that Core clears the lookup.
+5. **update-question** may also change `fileLookup` alone on a lookup question.
+6. `checkOneChange` refuses a `fileLookup` that is not in the loaded list. When Assist could not read the list, it refuses every change that sets a `fileLookup`, and `notRead` says why.
+7. Before the build, Task 13 reads Core to learn whether `DataLookupCascade` or `TextValidationFromLookup` needs more than the lookup id, for example a parent question or a column. If one does, the build stops and asks Nic.
+8. Columns stay out of scope. A table column also has `fileLookup` (`TableColumn.cs:50`), but slice 2 does not edit columns.
+
+Questions for Nic:
+
+1. Is one id for each lookup question enough, or do some lookup questions also need a column choice?
+2. Are the lookups of an account few enough to send all names to the model? If an account has hundreds, the browser can send only the lookups whose names match words in the request, and say so in part 1.
 
 ## The new checks
 

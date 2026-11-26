@@ -42,6 +42,7 @@ T2 new operations ──┬── T3 E1 cases ── Nic runs E1 ────┐
 T6 write routes ────────────────────────────┤              │        │
 T7 act task ── (needs T2) ──────────────────┴── T8 proposal in UI ── T9 Confirm and save ── T10 Publish
 T1 + T2 ── T12 orphan check and option value rule ── T4
+T2 + T4 ── T13 quote types and lookups ── T3
 T1 to T10 ── T11 docs
 ```
 
@@ -134,6 +135,22 @@ T8 needs T1, T4, and T7. Its manual check also needs Nic's acceptance of the E1 
 - [ ] `pnpm test` and `pnpm build` pass.
 - [ ] Review with Nic before the model and UI tasks.
 
+#### Task 13: Quote-type flags and lookup questions
+
+**Status:** the quote-type part is decided. The lookup part waits for Nic's review of [Quote types and lookup questions](slice-2-scheme-edit.md#quote-types-and-lookup-questions).
+
+**Description:** Add the three quote-type flags to `add-question` and `update-question`. If Nic approves the lookup proposal, add `fileLookup` to both operations, load the data lookups, add them to the curated context input, and add the lookup rules to `checkOneChange` and `applyChange`.
+
+**Acceptance criteria:**
+- [ ] `add-question` takes the three optional flags. A flag that the change leaves out is true. `update-question` may change each flag. `parseOneChange` reads them strictly.
+- [ ] Lookup part: `checkOneChange` requires `fileLookup` for the three lookup types, refuses it for other types, and refuses an id that is not in the loaded list. A change of `controlType` to a lookup type without `fileLookup` is refused.
+- [ ] Lookup part: `listDataLookups` reads every page of `GET /datalookups/` with GET only. A test proves the paging and that no lookup row is read.
+
+**Verification:** `pnpm test`, `pnpm build`.
+**Dependencies:** Tasks 2 and 4, and Nic's review of the lookup proposal.
+**Files likely touched:** `src/domain/change/one-change.ts`, `src/domain/change/apply.ts`, `src/client/data-lookups.ts`, tests.
+**Estimated scope:** Medium. If the lookup part grows past 5 files, split it into its own task.
+
 ### Phase 2: E1 for the new operations
 
 #### Task 3: E1 cases for the new operations
@@ -144,10 +161,11 @@ T8 needs T1, T4, and T7. Its manual check also needs Nic's acceptance of the E1 
 - [ ] Each expected change passes `checkOneChange` on the E1 set.
 - [ ] The scorer measures target and after value for the new operations. A test scores the expected changes and gets 100% on every measure.
 - [ ] The prompt that the runner sends describes all six operations.
+- [ ] E1 has cases for the quote-type flags, and, if Nic approves the lookup proposal, for lookup questions. The E1 set holds data lookups for those cases.
 - [ ] `ONE_CHANGE_SCHEMA` holds all six operations and `infoText`. `one-change-schema.test.ts` has no filter, and `eval/e1/score.ts` has no `return false` branch for the new operations. Task 2 left both in place.
 
 **Verification:** `pnpm test`, `pnpm build`. Manual: Nic runs E1 with `wrangler dev --remote`.
-**Dependencies:** Task 2, and slice 1 Task 14.
+**Dependencies:** Tasks 2 and 13, and slice 1 Task 14.
 **Files likely touched:** `eval/e1/cases.json`, `eval/e1/README.md`, `eval/e1/score.ts`, its test, `src/domain/change/one-change-schema.ts`, `one-change-schema.test.ts`, the E1 prompt.
 **Estimated scope:** Medium.
 
