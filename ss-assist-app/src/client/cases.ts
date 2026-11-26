@@ -42,11 +42,6 @@ export function caseRecordPath(id: number): string {
   return `/cases/caserecords/${id}`;
 }
 
-// The path of the list of the case records of one case, as Context shows it.
-export function caseRecordsOfCasePath(caseId: number): string {
-  return `/cases/caserecords/?Cases=${caseId}`;
-}
-
 // The fields of a list item that the choice of the latest record needs.
 type CaseRecordOfCase = { caseRecordId: number; caseId: number };
 

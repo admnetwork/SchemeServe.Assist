@@ -91,9 +91,17 @@ function schemeNameOf(record: Record<string, unknown>): string | null {
 
 // The reason of a failed read of a route of the case record. Core gives 403 when the record belongs to a site other
 // than the site of the signed-in user (BaseApi/Controllers/CrudController.cs:48-58,
-// SchemeServe.Libs/SchemeServe.Core.Auth/Authorisation/CrudOperationAuthHandler.cs:43-47).
+// SchemeServe.Libs/SchemeServe.Core.Auth/Authorisation/CrudOperationAuthHandler.cs:43-47). Core gives 403 for other
+// reasons too, so the text says "may".
 function recordFailure(base: string, kind: ApiFailureKind, status: number | undefined): string {
-  if (kind === "http" && status === 403) return `${base} SchemeServe returned status 403: the record belongs to another site.`;
+  if (kind === "http" && status === 403) return `${base} SchemeServe returned status 403: the record may belong to another site.`;
+  return failureReason(base, kind, status);
+}
+
+// The reason of a failed read of the list. Core gives 403 for the whole list when the user may not read one item
+// (BaseApi/Controllers/CrudController.cs:116-127).
+function listFailure(base: string, kind: ApiFailureKind, status: number | undefined): string {
+  if (kind === "http" && status === 403) return `${base} SchemeServe returned status 403: a record of the case may belong to another site.`;
   return failureReason(base, kind, status);
 }
 
@@ -118,11 +126,17 @@ export async function loadCase(
     return {
       kind: "failed",
       caseId,
-      text: failureReason(`Assist could not read the case records of case ${caseId}.`, latest.kind as ApiFailureKind, latest.status),
+      text: listFailure(`Assist could not read the case records of case ${caseId}.`, latest.kind as ApiFailureKind, latest.status),
     };
   }
   const { caseRecordId, count, unread } = latest.data;
-  if (caseRecordId === null) return { kind: "failed", caseId, text: `Case ${caseId} has no case record that your site can read.` };
+  if (caseRecordId === null) {
+    const text =
+      unread > 0
+        ? `Assist could not read the ${plural(unread, "case record", "case records")} that SchemeServe listed for case ${caseId}.`
+        : `Case ${caseId} has no case record that your site can read.`;
+    return { kind: "failed", caseId, text };
+  }
 
   const recordRead = await getCaseRecord(api, caseRecordId);
   if (!recordRead.ok && ended(recordRead.kind)) return { kind: "session-ended" };
@@ -135,6 +149,10 @@ export async function loadCase(
     };
   }
   const { record, fields } = recordRead.data;
+  // The list chose the record by its caseId. The record itself must name the same case.
+  if (record.values.CaseId !== caseId) {
+    return { kind: "failed", caseId, text: `Record ${caseRecordId} is not a record of case ${caseId}. Assist stopped the read.` };
+  }
 
   // A case on another scheme: read only the name of that scheme, so that the refusal can name it.
   if (record.schemeId !== scheme.schemeId) {

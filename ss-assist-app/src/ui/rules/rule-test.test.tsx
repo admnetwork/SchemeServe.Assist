@@ -281,9 +281,50 @@ describe("open a case on the Test tab", () => {
     enterCase(String(CASE_ID));
     expect(
       await proposalPanel().findByText(
-        `Assist could not read record ${RECORD_ID} of case ${CASE_ID}. SchemeServe returned status 403: the record belongs to another site.`,
+        `Assist could not read record ${RECORD_ID} of case ${CASE_ID}. SchemeServe returned status 403: the record may belong to another site.`,
       ),
     ).toBeTruthy();
+  });
+
+  it("says plainly that a 403 on the list may come from a record of another site", async () => {
+    const api = await start(routes({ [LIST_URL]: () => json(403, {}) }));
+    await openTestTab();
+    enterCase(String(CASE_ID));
+    expect(
+      await proposalPanel().findByText(
+        `Assist could not read the case records of case ${CASE_ID}. SchemeServe returned status 403: a record of the case may belong to another site.`,
+      ),
+    ).toBeTruthy();
+    expect(caseCalls(api)).toHaveLength(1);
+  });
+
+  it("says that Assist could not read the listed records when it can read none of them, and reads no record", async () => {
+    const api = await start(routes({ [LIST_URL]: () => json(200, recordList([{ caseId: CASE_ID }, { caseId: CASE_ID, caseRecordId: "x" }])) }));
+    await openTestTab();
+    enterCase(String(CASE_ID));
+    expect(await proposalPanel().findByText(`Assist could not read the 2 case records that SchemeServe listed for case ${CASE_ID}.`)).toBeTruthy();
+    expect(caseCalls(api)).toHaveLength(1);
+  });
+
+  it("lists the list items that Assist could not read as not read, and still opens the latest record it read", async () => {
+    await start(routes({ [LIST_URL]: () => json(200, recordList([listItem(RECORD_ID), { caseId: CASE_ID }])) }));
+    await openTestTab();
+    enterCase(String(CASE_ID));
+    await proposalPanel().findByRole("group", { name: "Test inputs" });
+    expect(
+      contextPanel().getByText(
+        `Case records of case ${CASE_ID}: Assist could not read 1 of the items that SchemeServe listed. Record ${RECORD_ID} may not be the latest record.`,
+      ),
+    ).toBeTruthy();
+  });
+
+  it("refuses a record that is not a record of the case, and reads nothing more", async () => {
+    const api = await start(routes({ [`${DEV}${CASE_PATH}`]: () => json(200, caseRecord({ caseId: CASE_ID + 1 })) }));
+    await openTestTab();
+    enterCase(String(CASE_ID));
+    expect(await proposalPanel().findByText(`Record ${RECORD_ID} is not a record of case ${CASE_ID}. Assist stopped the read.`)).toBeTruthy();
+    expect(caseCalls(api).map((call) => new URL(call.url).pathname)).toEqual(["/cases/caserecords/", CASE_PATH]);
+    expect(proposalPanel().queryByRole("group", { name: "Test inputs" })).toBeNull();
   });
 
   it("sends no call for a case id that is not a whole number", async () => {
