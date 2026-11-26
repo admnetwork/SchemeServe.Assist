@@ -227,9 +227,9 @@ T4, T6, and T9 can run in parallel after T3. T10 depends only on Task 4 for word
 **Description:** Add `getCaseRecord`, `getAnswers`, `getMatrix`, and `getCaseEndorsements` in `src/client/cases.ts`. `getCaseEndorsements` reads every page. Add `src/domain/rule-test/facts.ts` with `caseFacts`. On the Test tab, the person enters a case record id. Assist reads the three routes, and the case shows in the subject bar and in Context, as in `R06`. A case on another scheme refuses the test, names the scheme, and offers one control that opens that scheme. The test inputs show the record type from the case, the status to test, with the case status as default, and the insurer from `/matrix` when exactly one exists, or a choice of the scheme's insurers.
 
 **Acceptance criteria:**
-- [ ] A fake `fetch` test proves the four calls, and that an id that is not a whole number sends no call.
-- [ ] A case on another scheme shows the refusal and the control. A test proves that no test runs.
-- [ ] The case, its answers, and its matrix are not in browser storage. Spec success criterion 8.
+- [x] A fake `fetch` test proves the four calls, and that an id that is not a whole number sends no call.
+- [x] A case on another scheme shows the refusal and the control. A test proves that no test runs.
+- [x] The case, its answers, and its matrix are not in browser storage. Spec success criterion 8.
 
 **Verification:** `pnpm test`, `pnpm build`. Manual: Nic opens a dev case on scheme 71616 and checks that its type and status labels match the rule labels. Nic saves the four responses in `inputs/`, as spec open question 2 asks.
 **Dependencies:** Task 3.

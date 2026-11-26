@@ -218,6 +218,17 @@ export const BARE_QUESTION_REFERENCE: Reading = {
     'The grounding corpus says that a bare name usually fails or reads the wrong value. The spec counts 29 bare references on scheme 71616 on dev. The parser reads 28 in the 794 formulas that it reads, after it refuses a known suffix in another case. docs/specs/doing/slice-3-rules-view.md, "The formula subset".',
 };
 
+// Assumption: no source says which matrix questions apply to which insurer. See forInsurer in src/domain/rule-test/facts.ts.
+export const MATRIX_OTHER_INSURER: Reading = {
+  id: "matrix-other-insurer",
+  topic: "Matrix values and the test insurer",
+  reading:
+    "The rule test leaves out a matrix question under a named insurer other than the test insurer. A question under insurer 0 applies to every insurer. With no test insurer, every question applies.",
+  basis: "assumption",
+  source:
+    "CA/Models/MatrixQuestions.cs:95-96 gives each matrix question an insurerId, and leaves it out when it is 0. No Core file or saved response says how the platform picks a value for one insurer.",
+};
+
 export const READINGS: readonly Reading[] = [
   NO_DELETED_MARKER,
   SCOPE_GROUPS,
@@ -238,4 +249,5 @@ export const READINGS: readonly Reading[] = [
   INSURER_ADD,
   FORMULA_RESULT,
   BARE_QUESTION_REFERENCE,
+  MATRIX_OTHER_INSURER,
 ];

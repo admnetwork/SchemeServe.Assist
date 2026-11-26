@@ -1,4 +1,4 @@
-import { useCallback, useId, useMemo, useRef, useState } from "react";
+import { useCallback, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { runRuleChecks, warningCount, warningsByRule, warningsOnRules } from "../../domain/checks/rules/run-rule-checks";
 import { formulaCount } from "../../domain/rules/formula-words";
 import { DEFAULT_RULES_VIEW_STATE, revealRule, type RulesViewState } from "../../domain/rules/filter";
@@ -57,7 +57,8 @@ function RulesTab({
   );
 }
 
-export function RulesColumn({ data }: { data: RulesData }) {
+// test is the content of the Test on a case tab. LoopWorkspace gives it, because the case also shows in the subject bar.
+export function RulesColumn({ data, test }: { data: RulesData; test?: ReactNode }) {
   const [tab, setTab] = useState<TabId>("rules");
   // One plain object for the search, the grouping, the filters, and the raw form. React state only.
   const [view, setView] = useState<RulesViewState>(DEFAULT_RULES_VIEW_STATE);
@@ -132,7 +133,7 @@ export function RulesColumn({ data }: { data: RulesData }) {
         <RuleMarksProvider marks={marks}>
           {tab === "rules" && <RulesTab data={data} warnings={warnings} state={view} onStateChange={changeView} />}
           {tab === "warnings" && <WarningsTab results={results} onOpenRule={openRule} />}
-          {tab === "test" && <p className="proposal-part__text">Not built yet</p>}
+          {tab === "test" && test}
         </RuleMarksProvider>
       </div>
     </article>
