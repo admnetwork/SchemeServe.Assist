@@ -53,6 +53,8 @@ type CheckListOptions = {
   // The id of a check to expand: its row takes tabIndex -1, so a caller can focus it, and its closed lists open.
   // The Warnings tab sets it for a request in words that names a check.
   openCheckId?: string;
+  // A new number for each request for openCheckId. A closed list then opens again.
+  openSeq?: number;
 };
 
 function FindingList({
@@ -81,7 +83,7 @@ function FindingList({
 
 // One check in part 2, and one warning in the open rule of the rules view. The check id and the finding targets show only in Debug. The source shows only in Debug,
 // unless showSource is true.
-export function CheckRow({ result, showSource = false, findingExtra, openCheckId }: { result: CheckResult } & CheckListOptions) {
+export function CheckRow({ result, showSource = false, findingExtra, openCheckId, openSeq }: { result: CheckResult } & CheckListOptions) {
   const { debug } = useDebug();
   const state = plainState(result);
   const expand = openCheckId === result.id;
@@ -109,7 +111,7 @@ export function CheckRow({ result, showSource = false, findingExtra, openCheckId
         />
       )}
       {result.state === "failed" && result.findings.length > SHOWN_FINDINGS && (
-        <details className="check-row__more" open={expand || undefined}>
+        <details key={expand ? `open-${openSeq ?? 0}` : "more"} className="check-row__more" open={expand || undefined}>
           <summary>Show {result.findings.length - SHOWN_FINDINGS} more</summary>
           <FindingList
             findings={result.findings.slice(SHOWN_FINDINGS)}
@@ -146,7 +148,11 @@ export function CheckList({
         </ul>
       )}
       {passed.length > 0 && (
-        <details className="check-list__all" open={passed.some((result) => result.id === options.openCheckId) || undefined}>
+        <details
+          key={passed.some((result) => result.id === options.openCheckId) ? `open-${options.openSeq ?? 0}` : "all"}
+          className="check-list__all"
+          open={passed.some((result) => result.id === options.openCheckId) || undefined}
+        >
           <summary className="check-list__toggle">
             Show the {passed.length} {passed.length === 1 ? "check" : "checks"} that passed
           </summary>

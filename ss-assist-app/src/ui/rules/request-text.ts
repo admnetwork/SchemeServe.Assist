@@ -65,7 +65,8 @@ export function openRuleReply(ruleId: number): string {
 }
 
 export function testReplyStart(request: TestRequest): string {
-  return `I set the test inputs on the Test on a case tab and read case ${request.caseId}.`;
+  // The read of the case has not finished yet. A failed read shows its own text on the Test tab.
+  return `I set the test inputs on the Test on a case tab and started the read of case ${request.caseId}.`;
 }
 
 export function warningsReply(checkId?: RuleCheckId): string {
@@ -73,11 +74,11 @@ export function warningsReply(checkId?: RuleCheckId): string {
   return title === undefined ? "I opened the Warnings tab." : `I opened the Warnings tab at the check “${title}”.`;
 }
 
-// from "model": the reason is model text, so the template marks it. from "check": the reason is a fixed text of the
-// check in the browser.
+// from "model": the reason is model text, so the template marks it, and says that a change comes later.
+// from "check": the reason is a fixed text of the check in the browser.
 export function notUnderstoodReply(reason: string, from: "model" | "check"): string {
-  const said = from === "model" ? `The model gave this reason, in its own words: “${reason}”` : `${reason} Nothing changed.`;
-  return `I did not run the request. ${said} ${REQUEST_TEXT.readOnly}`;
+  if (from === "check") return `I did not run the request. ${reason} Nothing changed.`;
+  return `I did not run the request. The model gave this reason, in its own words: “${reason}” ${REQUEST_TEXT.readOnly}`;
 }
 
 function placeWords(rule: Rule): string {
@@ -131,6 +132,9 @@ export function schemeComparison(openName: string, rules: readonly Rule[], other
   const result = compareRuleSets(rules, otherRules);
   const other = `scheme ${otherSchemeId}`;
   const notes: string[] = [];
+  // With no rule of the other scheme, each rule of the open scheme is on the list. The note says why.
+  const noneRead = otherRules.length === 0 ? `Assist read 0 rules of ${other}, so each rule of ${openName} shows as no match.` : null;
+  if (noneRead !== null) notes.push(noneRead);
   if (notRead > 0) notes.push(rulesNotReadText(notRead).replace(/^(\d+ rules?) not read/, `$1 of ${other} not read`));
   notes.push("The match leaves out the insurer, the switch, the priority, and every id.");
   notes.push(REQUEST_TEXT.nothingChanges);
@@ -141,7 +145,9 @@ export function schemeComparison(openName: string, rules: readonly Rule[], other
       { heading: `In ${other}, with no match in ${openName}`, lines: result.rightOnly.map((rule) => line(rule, `No rule of ${openName}`, false)) },
     ],
     notes,
-    reply: `I compared the rules of ${openName} with the rules of ${other}. ${countOf(result.leftOnly.length, openName)} no match in ${other}. ${countOf(result.rightOnly.length, other)} no match in ${openName}.`,
+    reply:
+      `I compared the rules of ${openName} with the rules of ${other}. ${countOf(result.leftOnly.length, openName)} no match in ${other}. ${countOf(result.rightOnly.length, other)} no match in ${openName}.` +
+      (noneRead === null ? "" : ` ${noneRead}`),
   };
 }
 

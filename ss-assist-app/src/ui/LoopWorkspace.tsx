@@ -184,10 +184,12 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onProposalCount,
   const runRuleTest = ruleTest.run;
   const sayLine = loop.say;
   const rulesData = rules.data;
+  const rulesShown = view.kind === "rules";
   useEffect(() => {
     const pending = pendingRun.current;
     if (!pending) return;
-    if (!rulesData || rulesData.scheme.openId !== pending.openId) {
+    // The run belongs to the rules view of that open. When the person leaves the view, the run is dropped.
+    if (!rulesShown || !rulesData || rulesData.scheme.openId !== pending.openId) {
       pendingRun.current = null;
       return;
     }
@@ -196,7 +198,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onProposalCount,
     if (ruleTestView.kind !== "loaded" || ruleTestView.caseId !== pending.caseId || ruleTestView.result !== null) return;
     const result = runRuleTest(rulesData);
     if (result) sayLine("assist", testReply(result));
-  }, [ruleTestView, runRuleTest, sayLine, rulesData]);
+  }, [ruleTestView, runRuleTest, sayLine, rulesData, rulesShown]);
   let context = <NothingRead />;
   let proposal = <EmptyProposal onRules={findForRules} />;
   // Only the rules view gives a rail. Below 1000 its Context then collapses to the rail first.

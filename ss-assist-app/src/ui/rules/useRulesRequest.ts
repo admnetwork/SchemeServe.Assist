@@ -162,7 +162,7 @@ export function useRulesRequest({ session, fetch, onSessionEnded, loop, data, on
 
   // Run a checked request with code. Each reply comes from a template of request-text.ts.
   const run = useCallback(
-    async (used: RulesData, request: ViewRequest, current: () => boolean) => {
+    async (used: RulesData, request: ViewRequest, current: () => boolean, sameSession: () => boolean) => {
       switch (request.kind) {
         case "search":
           return dispatch({
@@ -193,8 +193,9 @@ export function useRulesRequest({ session, fetch, onSessionEnded, loop, data, on
         case "compare-schemes": {
           const result = await compareSchemes(used, request.otherSchemeId, current);
           if (result === "ended") return endedRef.current();
-          if (result === "dropped" || !mounted.current) return;
-          if (!current()) return say("assist", REQUEST_TEXT.otherOpen);
+          if (!mounted.current) return;
+          // The view or the open changed during the read. A change of session says nothing.
+          if (result === "dropped" || !current()) return sameSession() ? say("assist", REQUEST_TEXT.otherOpen) : undefined;
           if (typeof result === "string") return say("assist", result);
           dispatch({ kind: "comparison", comparison: result });
           return say("assist", result.reply);
@@ -260,7 +261,7 @@ export function useRulesRequest({ session, fetch, onSessionEnded, loop, data, on
       }
       try {
         // The composer stays busy while a comparison reads the rules of the other scheme.
-        await run(used, checked.request, current);
+        await run(used, checked.request, current, sameSession);
       } catch (error) {
         if (!(error instanceof StaleSessionError) && current()) say("assist", REQUEST_TEXT.unexpected);
       }

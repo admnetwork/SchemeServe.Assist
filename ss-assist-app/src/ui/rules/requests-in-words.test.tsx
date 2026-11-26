@@ -568,6 +568,7 @@ describe("review fixes", () => {
     // Back on the rules view, the case shows with no result.
     fireEvent.click(contextPanel().getByRole("button", { name: "Rules" }));
     await proposalPanel().findByRole("heading", { name: `Rules of ${SCHEME_NAME}: no proposal open` });
+    fireEvent.click(tab("Test on a case"));
     expect(proposalPanel().getByText("Run the test to see the trace and the combined result.")).toBeTruthy();
     expect(log().queryByText(/^This is my reading of the rules/)).toBeNull();
   });

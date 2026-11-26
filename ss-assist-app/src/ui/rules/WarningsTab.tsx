@@ -63,7 +63,7 @@ export function WarningsTab({
   return (
     <div ref={container} className="warnings-tab">
       <p className="rules-tab__summary">{warningsLine(results)}</p>
-      <CheckList results={results} showSource findingExtra={ruleControls} openCheckId={checkId} />
+      <CheckList results={results} showSource findingExtra={ruleControls} openCheckId={checkId} openSeq={seq} />
     </div>
   );
 }
