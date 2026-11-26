@@ -312,6 +312,88 @@ describe("Workspace collapse", () => {
   });
 });
 
+// The rules view gives a source count. Below 1000 the Context panel then collapses to its rail first.
+// Design note "rulesview" in canvas.json, narrow width item 2, and artboard R09a.
+describe("Workspace with the Context rail", () => {
+  function renderWithRail(width: number, sources = 4) {
+    return render(
+      <Workspace
+        width={width}
+        storage={memoryStorage().storage}
+        conversation={<p>Greeting text</p>}
+        composer={<textarea aria-label="Message to Assist" disabled />}
+        lastReply="Greeting text"
+        messageCount={1}
+        context={<p>Rule sources</p>}
+        contextRail={{ sources }}
+        proposal={<p>Proposal content</p>}
+      />,
+    );
+  }
+
+  function railButton(sources = 4) {
+    return screen.getByRole("button", { name: `Open context panel: ${plural(sources)}` });
+  }
+
+  function plural(count: number) {
+    return `${count} source${count === 1 ? "" : "s"}`;
+  }
+
+  it("shows the Context rail at 990 with the rules view open", () => {
+    renderWithRail(990);
+    expect(railButton().getAttribute("aria-expanded")).toBe("false");
+    expect(screen.getByText("Context, 4 sources")).toBeTruthy();
+    expect(screen.queryByRole("region", { name: "Context" })).toBeNull();
+    expect(screen.queryByText("Rule sources")).toBeNull();
+    expect(screen.queryByRole("separator", { name: "Resize context panel" })).toBeNull();
+    expect(within(screen.getByRole("region", { name: "Proposal" })).getByText("Proposal content")).toBeTruthy();
+  });
+
+  it("opens Context over the view with one press, and closes it with a second press", () => {
+    renderWithRail(990);
+    fireEvent.click(railButton());
+    expect(railButton().getAttribute("aria-expanded")).toBe("true");
+    const context = screen.getByRole("region", { name: "Context" });
+    expect(within(context).getByText("Rule sources")).toBeTruthy();
+    expect(railButton().getAttribute("aria-controls")).toBe(context.id);
+    expect(context.className).toMatch(/\bpanel--context-over\b/);
+    // The view stays under the open panel.
+    expect(within(screen.getByRole("region", { name: "Proposal" })).getByText("Proposal content")).toBeTruthy();
+    fireEvent.click(railButton());
+    expect(railButton().getAttribute("aria-expanded")).toBe("false");
+    expect(screen.queryByRole("region", { name: "Context" })).toBeNull();
+  });
+
+  it("says 1 source for one source", () => {
+    renderWithRail(990, 1);
+    expect(railButton(1)).toBeTruthy();
+    expect(screen.getByText("Context, 1 source")).toBeTruthy();
+  });
+
+  it("keeps the Context panel and its divider at 1000 with the rules view open", () => {
+    renderWithRail(1000);
+    expect(screen.queryByRole("button", { name: /^Open context panel/ })).toBeNull();
+    expect(within(screen.getByRole("region", { name: "Context" })).getByText("Rule sources")).toBeTruthy();
+    expect(screen.getByRole("separator", { name: "Resize context panel" })).toBeTruthy();
+  });
+
+  it.each([760, 600])("keeps the rail at %i, and does not stack Context above the view", (width) => {
+    renderWithRail(width);
+    expect(railButton()).toBeTruthy();
+    expect(screen.queryByRole("region", { name: "Context" })).toBeNull();
+  });
+
+  it("keeps the slice 1 behaviour at 990 with a proposal open", () => {
+    renderWorkspace(990);
+    expect(screen.queryByRole("button", { name: /^Open context panel/ })).toBeNull();
+    const proposal = screen.getByRole("region", { name: "Proposal" });
+    const context = screen.getByRole("region", { name: "Context" });
+    expect(proposal.contains(context)).toBe(false);
+    expect(within(context).getByText("Nothing read yet.")).toBeTruthy();
+    expect(screen.getByRole("separator", { name: "Resize context panel" })).toBeTruthy();
+  });
+});
+
 describe("Empty proposal", () => {
   it("shows six inactive starting points, each with the note", () => {
     render(<StartingPoints />);

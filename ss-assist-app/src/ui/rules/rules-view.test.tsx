@@ -484,3 +484,39 @@ describe("the Update rules starting point", () => {
     expect(api.calls.filter((call) => call.url.startsWith(`${DEV}/rules`))).toHaveLength(0);
   });
 });
+
+describe("the rules view at a narrow width", () => {
+  // jsdom measures no width. The fake observer gives the workspace its width.
+  function narrowTo(width: number) {
+    let report: ((value: number) => void) | undefined;
+    class FakeResizeObserver {
+      constructor(callback: ResizeObserverCallback) {
+        report = (value) => callback([{ contentRect: { width: value } } as ResizeObserverEntry], this as unknown as ResizeObserver);
+      }
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    }
+    vi.stubGlobal("ResizeObserver", FakeResizeObserver);
+    return () => act(() => report!(width));
+  }
+
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("collapses Context to its rail at 990, with the source count, and the proposal brings the panel back", async () => {
+    const resize = narrowTo(990);
+    await start();
+    resize();
+    await openScheme();
+    expect(screen.queryByRole("button", { name: /^Open context panel/ })).toBeNull();
+    await openRules();
+    expect(screen.queryByRole("region", { name: "Context" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Open context panel: 2 sources" }));
+    expect(within(contextPanel().getByRole("list", { name: "Sources" })).getAllByRole("listitem")).toHaveLength(2);
+
+    fireEvent.click(screen.getByRole("button", { name: "Proposal 1: 0 changes" }));
+    await proposalPanel().findByRole("heading", { name: `Proposal 1: Open ${SCHEME_NAME}` });
+    expect(screen.queryByRole("button", { name: /^Open context panel/ })).toBeNull();
+    expect(screen.getByRole("separator", { name: "Resize context panel" })).toBeTruthy();
+  });
+});
