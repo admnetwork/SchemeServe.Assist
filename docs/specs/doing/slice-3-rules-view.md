@@ -205,19 +205,20 @@ Each rule of reading below has a source or is marked as an assumption. The Debug
 | Formula condition | The formula in `FormulaOne` gives a value. The condition compares that value with `testValue` through the operator. | Query D1 shows the parameter shape. |
 | Get Answer | Compares the answer that `QuestionName` names with `testValue`. When `TestValueHidden` has a value, the condition is not evaluated. | Query D1. The purpose of `TestValueHidden` is not known. |
 | Get Multipage Child (by name) | `QuestionName` is the parent, `ColumnName` the child. | The experiment's dev reads. |
-| Get Table Column, Get Multipage | `QuestionName` is the table, `ColumnIndex` the column, in question-set order. | The experiment's dev reads. |
+| Get Table Column, Get Multipage | `QuestionName` is the table, `ColumnIndex` the column, in question-set order. The first column is 0. | The experiment's dev reads. |
 | Referred cases | An email action without "(Even if Referred)" may not send when the case is referred. The result says "may not send". | The action names. |
 | Switched-off rules in the checks | The rule checks read switched-on rules only. A switched-off rule gets no warning. It does not count as a match for another rule, such as an earlier remove. The `RULE_CHECKS_READ_ON_RULES` reading records the assumption. | The six checks do not say it for `same-rule-two-types` and `include-without-remove`. `include-without-remove` compares run order, and a switched-off rule has no run position. `two-document-rules` and `insurer-few-rules` name switched-on rules. |
 | Document actions | Each of the four document action types names its document in `DocumentName`. The action type name gives the recipient kind: `Generate Document` is document only, and `Generate document and send to agent`, `to client`, and `to client and agent` name the recipient. The `DOCUMENT_NAME_PARAMETER` reading records the assumption. | Query D1 shows `DocumentName` on `Generate Document` only. Scheme 71616 uses none of the other three types. Query B gives the four type names. |
 
 **Two readings, one outcome.** Some open questions have two possible readings. For each one, the evaluator works out both. When both give the same outcome, it shows that outcome. When they differ, the condition is not evaluated, and the reason names the open question. It never chooses one reading.
-The row for a number or a text is a rule that Nic decided. It is not two readings.
 
 | Open question | Readings |
 |---|---|
 | Case of text (question 23) | Exact case, and case ignored. |
 | Rows of a multi-row answer | True when any row matches, and true when every row matches. |
-| A number or a text (question 41) | Not two readings. Nic decided this rule on 2026-11-26. When both sides parse as numbers, compare as numbers only. When one side is not a number, compare as text. The operators `<`, `>`, `<=`, and `>=` between a number and a text that is not a number give "not evaluated". |
+| A number or a text (question 41) | Not two readings. Nic decided this rule on 2026-11-26. When both sides parse as numbers, compare as numbers only. When one side is not a number, compare as text. The operators `<`, `>`, `<=`, and `>=` between a value that reads as a number and a value that does not, such as an empty text, give "not evaluated". |
+| A formula result of true or false (question 23) | Not two readings. Nic decided this rule on 2026-11-26. A test value of true or false in any case reads as true or false. Assist does not compare the result text, `True` or `False`, with the test value with exact case. The `FORMULA_BOOLEAN_TEST_VALUE` reading records it. |
+| The base of `ColumnIndex` | Not two readings. Nic decided this rule on 2026-11-26. The first column is 0. 47 of 76 `ColumnIndex` conditions on scheme 71616 use index 0. The `COLUMN_INDEX` reading records it. |
 
 ## The six checks
 
