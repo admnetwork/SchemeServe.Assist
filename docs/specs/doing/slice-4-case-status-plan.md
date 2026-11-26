@@ -352,16 +352,34 @@ Status: done. Merged to `main` in `7298a9a` on 2026-11-26.
 
 ## Open points from the build, 2026-11-26
 
-Nic decides these. None of them blocks a merged task.
+Nic decided these on 2026-11-26:
 
-- Task 2: the history rows show id, type, status, the referred mark, and "latest". Artboard C03 also shows the inception and expiry dates on each row.
-- Task 3: a table cell shows "row 0", because Core starts rows at 0 (`QuoteApi/BLL/MultiRowIterator.cs:111`). Artboard C03 shows "row 1".
-- Task 3: the answers of a deleted table row show with no marker.
+- Task 2: each history row shows the inception and expiry dates, as artboard C03 does. Done, merged in `8d6b085`.
+- Task 3: a table cell keeps "row 0", because Core starts rows at 0 (`QuoteApi/BLL/MultiRowIterator.cs:111`). This differs from artboard C03, which shows "row 1".
+- Task 3: the answers of a deleted table row show a "deleted row" marker. Done, merged in `8d6b085`.
+- Task 12: the list filter takes all 12 statuses. The status proposal takes the 10 targets.
+- E6 checkpoint: Task 16 uses GLM 5.3 alone, with `response_format` strict on. It gives the status in the same call. Clef is not called.
+- Task 6: the rule test offers the rule-only statuses with a reason. Nic stated that the platform runs the rule set on certain actions, and a status change is one. A change to User Saved runs the rules. A change to Referred does not, because Referred is a status that the rules apply. The trigger for "On Save Questions" is still open.
+
+Still open:
+
 - Task 3: the answers source gives the count only. Artboard C03 also counts the table cells.
-- Task 6: the rule test does not offer "Referral" or "On Save Questions". The reading `RULE_ONLY_STATUS_NOT_TESTED` is an assumption until someone reads the rule run in the monolith.
-- Task 12: Nic decided that the list filter takes all 12 statuses, and the status proposal takes the 10 targets.
-- Task 14: the Clef window check keeps 1,024 tokens free. Cloudflare does not publish this size. The E6 run can measure it from `usage.input_tokens`.
+- Task 14: the Clef window check keeps 1,024 tokens free. Cloudflare does not publish this size. Clef is not used now.
 - Task 17: record the Core defect at `RulesApi/DAL/RulesDb.cs:150`. The status filter sets the record type filter.
+
+## E6 run, 2026-11-26
+
+132 calls, no errors, prompt hash `9ae2720e...24fdc0`. The results are in `inputs/eval-runs/2026-11-26/`. Task 17 records the run in `docs/model-results.md`.
+
+| Method | Whole request, checked | Status only |
+|---|---|---|
+| GLM 5.3, `response_format` strict on | 30/30 | 12/12 |
+| GLM 5.3, `response_format` strict off | 29/30 | 12/12 |
+| GLM 5.3, `json` | 29/30 | 12/12 |
+| GLM 5.3, `tools` strict off | 14/30 | 5/12 |
+| Clef | not run | 12/12 |
+
+The `tools` replies gave lists and case ids as text, so 16 of them did not parse. Strict off and `json` each read `e6-search-01` as a request that Assist cannot do.
 
 ## Risks and mitigations
 
