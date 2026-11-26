@@ -37,7 +37,7 @@ Core at commit `247c7db`. `SA` is `SchemeServe.SchemesApi`.
 Calls on dev:
 
 - 2026-10-13, the experiment's config probe: a `replace` of `/policyLengthInMonths` returned 500 `NotImplementedException`. The read after it showed the new term. So the scheme row is written before the 500.
-- 2026-11-26, scheme 72154: `[{ "op": "add", "path": "/insurers/-", "value": <id> }]` with `Content-Type: application/json-patch+json` returned 500 `NotImplementedException`. The stack trace names `SchemeSettingsService.cs:55` and `SchemesService.cs:107`. Nic saves the response in `inputs/` as `slice2-t25-patch-add.json`, with the reads of the scheme after it.
+- 2026-11-26, scheme 72154: `[{ "op": "add", "path": "/insurers/-", "value": <id> }]` with `Content-Type: application/json-patch+json` returned 500 `NotImplementedException`. The stack trace names `SchemeSettingsService.cs:55` and `SchemesService.cs:107`. The scheme read after it held the same 9 insurer ids. Only `modifiedLastDate` changed, to the time of the call. So the row write ran and the insurer add did not. Nic saved the responses in `inputs/Assist slice 2 - add an insurer to a scheme.postman_collection.json`, requests 1, 4, and 5.
 
 ## Second fault
 
