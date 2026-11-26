@@ -95,6 +95,10 @@ export const QUESTION_SET_SOURCE_ID = "question-set";
 // The state of the last open. The chip shows "Not opened" after a failure.
 export type OpenStatus = "opening" | "opened" | "failed";
 
+// The parsed question set of the last open that passed. set is null when the set did not parse.
+// Another part, such as the answers of a case, uses it so that it does not read the same set again.
+export type OpenedSet = { schemeId: number; version: QuestionSetVersion; set: QuestionSet | null };
+
 // Build the proposal for one open. The sources hold counts and field names only, never values.
 export function buildSchemeProposal(input: {
   id: string;
@@ -265,6 +269,7 @@ export function useOpenScheme({ session, fetch, onSessionEnded, loop }: OpenSche
   // The open scheme and its version. Its values stay in React state only.
   const [subject, setSubject] = useState<SchemeChoice | undefined>(undefined);
   const [status, setStatus] = useState<OpenStatus>("opening");
+  const [openedSet, setOpenedSet] = useState<OpenedSet | undefined>(undefined);
   // The base of a scheme edit: the parsed Saved set of the last open, with its sources and lookups. In memory only.
   // The ref holds the same base, so a late reply can check that the base it used is still the open base.
   const [editBase, setEditBase] = useState<OpenBase | undefined>(undefined);
@@ -299,6 +304,7 @@ export function useOpenScheme({ session, fetch, onSessionEnded, loop }: OpenSche
       const request = ++latest.current;
       setSubject(choice);
       setStatus("opening");
+      setOpenedSet(undefined);
       changeBase(undefined);
       begin(`Opening ${schemeTitle(choice)}`);
       const id = `open-scheme-${session.identity.revision}-${nextId.current++}`;
@@ -356,6 +362,7 @@ export function useOpenScheme({ session, fetch, onSessionEnded, loop }: OpenSche
             scheme: opened.scheme,
           });
         }
+        setOpenedSet({ schemeId: choice.schemeId, version: choice.version, set: opened.questionSet ?? null });
         setStatus("opened");
         return opened.scheme;
       }
@@ -411,5 +418,5 @@ export function useOpenScheme({ session, fetch, onSessionEnded, loop }: OpenSche
     [changeBase],
   );
 
-  return { subject, status, editBase, currentBase, isOpenBase, isRetired, retireBase, replaceBase, open, changeVersion };
+  return { subject, status, openedSet, editBase, currentBase, isOpenBase, isRetired, retireBase, replaceBase, open, changeVersion };
 }

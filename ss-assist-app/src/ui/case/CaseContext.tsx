@@ -2,7 +2,10 @@ import { REFERRED_NO_READABLE_REASON } from "../../domain/case/referrals";
 import { isReferred, recordText } from "../../domain/rule-test/case";
 import { NothingRead } from "../EmptyPanels";
 import { NotReadRow, SourceRow } from "../parts/SourceRow";
+import { CaseAnswers } from "./CaseAnswers";
+import type { CaseQuestions } from "./useCaseQuestions";
 import {
+  CASE_ANSWERS_SOURCE_ID,
   CASE_HISTORY_SOURCE_ID,
   CASE_RECORD_SOURCE_ID,
   CASE_REFERRALS_SOURCE_ID,
@@ -65,24 +68,35 @@ function HistoryLines({ openCase }: { openCase: OpenCase }) {
   );
 }
 
-// Part 1 for the open case: the record, the history, and the referrals, each with its time and counts.
-export function CaseContext({ state }: { state: OpenCaseState }) {
+// Part 1 for the open case: the record, the history, the answers, and the referrals, each with its time and counts.
+// The answers show in a table under their source, with the question text from questions.
+export function CaseContext({ state, questions }: { state: OpenCaseState; questions: CaseQuestions }) {
   if (state.kind !== "open") return <NothingRead />;
   const { openCase } = state;
   const source = (id: string) => openCase.sources.find((item) => item.id === id);
   const record = source(CASE_RECORD_SOURCE_ID);
   const history = source(CASE_HISTORY_SOURCE_ID);
+  const answers = source(CASE_ANSWERS_SOURCE_ID);
   const referrals = source(CASE_REFERRALS_SOURCE_ID);
+  const setSource = questions.kind === "read" ? questions.source : null;
   return (
     <ul className="source-list" aria-label="Sources">
       {record && <SourceRow source={record} />}
       {history && <SourceRow source={history} />}
       {history && <HistoryLines openCase={openCase} />}
+      {answers && <SourceRow source={answers} />}
+      {answers && openCase.answers.ok && (
+        <li className="source-row source-row--note">
+          <CaseAnswers key={openCase.openId} answers={openCase.answers.answers} names={questions.kind === "read" ? questions.names : null} />
+        </li>
+      )}
+      {setSource && <SourceRow source={setSource} />}
       {referrals && <SourceRow source={referrals} />}
       {referrals && openCase.referrals && <ReferralLines referrals={openCase.referrals} />}
       {openCase.notRead.map((text, index) => (
         <NotReadRow key={`${index}:${text}`} text={text} />
       ))}
+      {questions.kind === "not-read" && <NotReadRow text={questions.text} />}
     </ul>
   );
 }

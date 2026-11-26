@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createApiClient, type ApiClient, type ApiFailureKind } from "../../client/api";
 import type { FetchLike } from "../../client/auth";
-import { caseRecordPath, getAnswers, getCaseEndorsements, getMatrix, parseCaseId } from "../../client/cases";
+import { caseRecordPath, getCaseEndorsements, getMatrix, parseCaseId } from "../../client/cases";
 import type { IsCurrent } from "../../client/library";
 import { StaleSessionError, type Session, type SessionIdentity } from "../../client/session";
 import type { Source } from "../../domain/proposal";
@@ -15,8 +15,8 @@ import type { RulesData } from "./useRules";
 
 // The Load of the rule test. The test reads the one open case of the workspace (useOpenCase).
 // The case id box opens a case through useOpenCase, which reads the latest record of the case, its history, and its
-// referrals. A case on a scheme other than the scheme of the rules is refused and not opened.
-// Then the test reads the answers, the matrix, and the endorsements of the latest record.
+// referrals and answers. A case on a scheme other than the scheme of the rules is refused and not opened.
+// Then the test reads the matrix and the endorsements of the latest record. It uses the answers of the open case.
 // The case and its parts stay in React state only. Nothing here writes to browser storage.
 // The Source record holds counts and field names only, never an answer value.
 
@@ -99,25 +99,15 @@ export function recordLine(caseId: number, caseRecordId: number, records: number
 export async function loadCase(api: ApiClient, identity: SessionIdentity, openCase: OpenCase, isCurrent: IsCurrent): Promise<Outcome> {
   const { caseId, record, fields, records: count } = openCase;
   const { caseRecordId } = record;
-  const [answersRead, matrixRead, endorsementsRead] = await Promise.all([
-    getAnswers(api, caseRecordId),
-    getMatrix(api, caseRecordId),
-    getCaseEndorsements(api, caseRecordId, isCurrent),
-  ]);
-  if ([answersRead, matrixRead, endorsementsRead].some((result) => !result.ok && ended(result.kind))) return { kind: "session-ended" };
+  // The open read the answers once. A failed read is not tried again: the test cannot run without the answers.
+  if (!openCase.answers.ok) return { kind: "failed", caseId, text: openCase.answers.text };
+  const { answers } = openCase.answers;
+  const [matrixRead, endorsementsRead] = await Promise.all([getMatrix(api, caseRecordId), getCaseEndorsements(api, caseRecordId, isCurrent)]);
+  if ([matrixRead, endorsementsRead].some((result) => !result.ok && ended(result.kind))) return { kind: "session-ended" };
   if (!isCurrent() || (!endorsementsRead.ok && endorsementsRead.kind === "dropped")) return { kind: "dropped" };
-  if (!answersRead.ok) {
-    return {
-      kind: "failed",
-      caseId,
-      text: recordFailure(`Assist could not read the answers of record ${caseRecordId} of case ${caseId}.`, answersRead.kind, answersRead.status),
-    };
-  }
 
-  // The not-read lines of the open come first, such as the list items that Assist could not read.
+  // The not-read lines of the open come first, such as the list items and the answers that Assist could not read.
   const notRead: string[] = [...openCase.notRead];
-  const { answers, unread: unnamed } = answersRead.data;
-  if (unnamed > 0) notRead.push(`${plural(unnamed, "answer", "answers")} of case ${caseId} not read: no question name.`);
   const matrix = matrixRead.ok ? matrixRead.data : null;
   if (!matrixRead.ok) {
     notRead.push(

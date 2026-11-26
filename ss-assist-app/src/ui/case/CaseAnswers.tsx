@@ -1,0 +1,64 @@
+import { useMemo, useState } from "react";
+import { answerRows, searchAnswers, type AnswerNames } from "../../domain/case/answers";
+import type { CaseAnswer } from "../../domain/rule-test/case";
+
+// The answers of the latest record in a table with a search, from artboard C03.
+// Each row shows the question text, the form name in mono, and the value in the record style.
+// The answers come from React state. They never go to a Source, a log, or browser storage.
+
+// The number of rows that the table shows at first, and adds on each request.
+export const ANSWERS_PAGE = 20;
+
+export function CaseAnswers({ answers, names }: { answers: readonly CaseAnswer[]; names: AnswerNames | null }) {
+  const [search, setSearch] = useState("");
+  const [limit, setLimit] = useState(ANSWERS_PAGE);
+  const rows = useMemo(() => answerRows(answers, names), [answers, names]);
+  const matches = useMemo(() => searchAnswers(rows, search), [rows, search]);
+  const shown = matches.slice(0, limit);
+
+  return (
+    <div className="case-answers">
+      <input
+        type="search"
+        className="case-answers__search"
+        aria-label="Search the answers"
+        placeholder={`Search ${rows.length} answers by question or value`}
+        value={search}
+        onChange={(event) => {
+          setSearch(event.target.value);
+          setLimit(ANSWERS_PAGE);
+        }}
+      />
+      {matches.length === 0 ? (
+        <p className="case-answers__none">No answer matches the search.</p>
+      ) : (
+        <div className="case-answers__scroll">
+          <table className="case-answers__table" aria-label="Answers of the latest record">
+            <thead>
+              <tr>
+                <th scope="col">Question</th>
+                <th scope="col">Value</th>
+              </tr>
+            </thead>
+            <tbody>
+              {shown.map((row, index) => (
+                <tr key={`${index}:${row.name}`}>
+                  <td>
+                    {row.text !== null && <span className="case-answers__text">{row.text}</span>}
+                    <code className="mono case-answers__name">{row.name}</code>
+                  </td>
+                  <td>{row.value === null ? <span className="case-answers__empty">No value</span> : <span className="case-value">{row.value}</span>}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {matches.length > limit && (
+        <button type="button" className="small-button case-answers__more" onClick={() => setLimit((value) => value + ANSWERS_PAGE)}>
+          Showing {limit} of {matches.length} answers. Show the next {ANSWERS_PAGE}.
+        </button>
+      )}
+    </div>
+  );
+}

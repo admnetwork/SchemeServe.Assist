@@ -4,6 +4,7 @@ import type { FetchLike } from "../../client/auth";
 import {
   caseHistoryPath,
   caseRecordPath,
+  getAnswers,
   getCaseHistory,
   getCaseRecord,
   getLatestCaseRecord,
@@ -16,13 +17,14 @@ import { StaleSessionError, type Session, type SessionIdentity } from "../../cli
 import type { ParsedHistory } from "../../domain/case/history";
 import { referralReasons, type ParsedReferrals, type ReferralReasons } from "../../domain/case/referrals";
 import type { Source } from "../../domain/proposal";
-import { isReferred, type CaseRecord } from "../../domain/rule-test/case";
+import { isReferred, type CaseAnswer, type CaseRecord } from "../../domain/rule-test/case";
 import { failureReason, plural } from "../text";
 
 // The one open case of the workspace. The Load reads, with GET only:
 // 1. the case records of the case id, to find the latest record (getLatestCaseRecord),
 // 2. that record,
-// 3. the history of the case and the referrals of the record, side by side.
+// 3. the history of the case, the referrals of the record, and the answers of the record, side by side.
+// The rule test uses these answers. It does not read them again.
 // The case and its parts stay in React state only. Nothing here writes to browser storage.
 // A Source record holds counts and field names only, never a case value.
 
@@ -35,8 +37,12 @@ export const OPEN_CASE_TEXT = {
 export const CASE_RECORD_SOURCE_ID = "case-record";
 export const CASE_HISTORY_SOURCE_ID = "case-history";
 export const CASE_REFERRALS_SOURCE_ID = "case-referrals";
+export const CASE_ANSWERS_SOURCE_ID = "case-answers";
 
 export type CaseReferrals = { parsed: ParsedReferrals; reasons: ReferralReasons };
+
+// The answers of the latest record. When Assist could not read them, text says why. The text is also a not-read line.
+export type CaseAnswersRead = { ok: true; answers: CaseAnswer[] } | { ok: false; text: string };
 
 export type OpenCase = {
   // A new id for each open. A view that belongs to one open compares it.
@@ -51,6 +57,7 @@ export type OpenCase = {
   // Null when Assist could not read it. notRead then says why.
   history: ParsedHistory | null;
   referrals: CaseReferrals | null;
+  answers: CaseAnswersRead;
   sources: Source[];
   notRead: string[];
 };
@@ -119,6 +126,7 @@ function joinWords(words: string[]): string {
 export function openCaseReply(openCase: OpenCase): string {
   const words = ["its latest record"];
   if (openCase.history?.page) words.push(`${plural(openCase.history.page.items.length, "record", "records")} of history`);
+  if (openCase.answers.ok) words.push(plural(openCase.answers.answers.length, "answer", "answers"));
   if (openCase.referrals) words.push(plural(openCase.referrals.parsed.live.length, "live referral", "live referrals"));
   return `Case ${openCase.caseId} is open. Assist read ${joinWords(words)}.`;
 }
@@ -193,8 +201,12 @@ export async function loadOpenCase(
     }
   }
 
-  const [historyRead, referralsRead] = await Promise.all([getCaseHistory(api, caseId), getReferrals(api, caseRecordId)]);
-  if ([historyRead, referralsRead].some((result) => !result.ok && ended(result.kind))) return { kind: "session-ended" };
+  const [historyRead, referralsRead, answersRead] = await Promise.all([
+    getCaseHistory(api, caseId),
+    getReferrals(api, caseRecordId),
+    getAnswers(api, caseRecordId),
+  ]);
+  if ([historyRead, referralsRead, answersRead].some((result) => !result.ok && ended(result.kind))) return { kind: "session-ended" };
   if (!isCurrent()) return { kind: "dropped" };
 
   const readAt = new Date().toISOString();
@@ -232,6 +244,26 @@ export async function loadOpenCase(
     notRead.push(listFailure(`Assist could not read the history of case ${caseId}.`, historyRead.kind, historyRead.status));
   }
 
+  // The Source holds the count only. The names and the values of the answers stay in openCase.answers.
+  let answers: CaseAnswersRead;
+  if (answersRead.ok) {
+    const { answers: list, unread: unnamed } = answersRead.data;
+    answers = { ok: true, answers: list };
+    sources.push({
+      id: CASE_ANSWERS_SOURCE_ID,
+      name: `Answers, record ${caseRecordId}`,
+      environment: identity.environment,
+      path: `${caseRecordPath(caseRecordId)}/answers`,
+      readAt,
+      size: { answers: list.length },
+    });
+    if (unnamed > 0) notRead.push(`${plural(unnamed, "answer", "answers")} of case ${caseId} not read: no question name.`);
+  } else {
+    const text = recordFailure(`Assist could not read the answers of record ${caseRecordId} of case ${caseId}.`, answersRead.kind, answersRead.status);
+    answers = { ok: false, text };
+    notRead.push(text);
+  }
+
   let referrals: CaseReferrals | null = null;
   if (referralsRead.ok) {
     const parsed = referralsRead.data;
@@ -248,7 +280,7 @@ export async function loadOpenCase(
     notRead.push(recordFailure(`Assist could not read the referrals of record ${caseRecordId}.`, referralsRead.kind, referralsRead.status));
   }
 
-  const openCase: OpenCase = { openId, caseId, records: count, record, fields, history, referrals, sources, notRead };
+  const openCase: OpenCase = { openId, caseId, records: count, record, fields, history, referrals, answers, sources, notRead };
   return { kind: "open", openCase, otherScheme };
 }
 
