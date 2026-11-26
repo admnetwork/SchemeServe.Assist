@@ -519,7 +519,7 @@ describe("parseRunArgs --set", () => {
   });
 });
 
-// The command of npm run eval:e1 and npm run eval:e5 (eval/run-e1.mjs), with the fake AI binding, a fake clock,
+// The command of pnpm eval:e1 and pnpm eval:e5 (eval/run-e1.mjs), with the fake AI binding, a fake clock,
 // and files in memory. It is the code that the script runs, with no real fetch, sleep, or file.
 function commandHarness(steps: FakeAiStep[], files: Map<string, string> = new Map()) {
   const run = harness(steps);

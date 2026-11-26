@@ -1,8 +1,8 @@
-// The E1 and E5 runner. Run it with Node 22 from ss-assist-app/: npm run eval:e1 -- [options], or
-// npm run eval:e5 -- [options]. Start the eval Worker first: npm run eval:worker. See README.md, "Run E1" and "Run E5".
+// The E1 and E5 runner. Run it with Node 22 from ss-assist-app/: pnpm eval:e1 [options], or
+// pnpm eval:e5 [options]. Start the eval Worker first: pnpm eval:worker. See README.md, "Run E1" and "Run E5".
 //
 // Options:
-//   --set <name>         e1 or e5. Default e1. npm run eval:e5 gives --set e5.
+//   --set <name>         e1 or e5. Default e1. pnpm eval:e5 gives --set e5.
 //   --base <url>         The eval Worker. Default http://localhost:8790. Only an http URL on localhost.
 //   --methods <names>    A comma list of tools:strict-off, tools:strict-on, response_format:strict-off,
 //                        response_format:strict-on, json, or a bare method name. Default: all but

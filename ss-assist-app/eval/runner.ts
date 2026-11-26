@@ -154,7 +154,7 @@ async function runSet(evalSet: EvalSet, options: RunOptions): Promise<E1Line[]> 
     try {
       return await options.fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
     } catch {
-      throw new Error(`The eval Worker did not answer at ${options.baseUrl}. Start it with npm run eval:worker.`);
+      throw new Error(`The eval Worker did not answer at ${options.baseUrl}. Start it with pnpm eval:worker.`);
     }
   };
 
@@ -179,7 +179,7 @@ async function runSet(evalSet: EvalSet, options: RunOptions): Promise<E1Line[]> 
         }
         result = readResult(parsed, c.id, config.method, response.status);
         if (result.promptHash !== options.promptHash) {
-          throw new Error("The eval Worker gives another prompt hash than eval/prompt.ts. Restart npm run eval:worker.");
+          throw new Error("The eval Worker gives another prompt hash than eval/prompt.ts. Restart pnpm eval:worker.");
         }
         attemptDurationsMs.push(result.durationMs);
         if (result.error !== "rate-limited") break;
@@ -454,7 +454,7 @@ function filesOf(evalSet: EvalSet, outDir: string): { resultsFile: string; summa
   return { resultsFile: `${dir}/${evalSet}.jsonl`, summaryFile: `${dir}/${evalSet === "e1" ? "summary.json" : `${evalSet}-summary.json`}` };
 }
 
-// The command of npm run eval:e1 and npm run eval:e5. It runs the set of args against the eval Worker, appends each
+// The command of pnpm eval:e1 and pnpm eval:e5. It runs the set of args against the eval Worker, appends each
 // line to the results file, and writes the summary. A second run with the same folder resumes.
 export async function runCommand(args: RunArgs, outDir: string, io: CommandIo): Promise<{ resultsFile: string; summaryFile: string }> {
   const files = filesOf(args.set, outDir);

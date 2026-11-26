@@ -37,7 +37,7 @@ const RULES = [
   '7. "insurer-change" lists the rules that a change of insurer touches. mode "run-off" with from: the insurer that stops. mode "add" with from and to: the new insurer to takes the rules of the insurer from.',
   '8. "test" runs the rules on one case. Use it only when the request gives the case record id, which is a number. status, insurer, includeOff, and includeRuleId are optional. includeOff true also runs the switched-off rules. includeRuleId is a rule id that the request gives.',
   '9. An insurer id comes from insurers. Find the insurer by its name in the request. Insurer 0 is any insurer. Use 0 only in a filter.',
-  "10. A status comes from statuses, and a record type comes from recordTypes. Use the value with the same case as the context.",
+  "10. A status comes from statuses, and a record type comes from recordTypes. Write the value exactly as the context spells it, with the same capital letters.",
   "11. Never invent an id. Each id comes from the context or from the request.",
   `12. Use "not-understood" when the request asks to change, add, remove, copy, move, or switch anything, when no other kind fits, or when it names an insurer, a status, or a record type that the context does not have.`,
   `13. The reason of "not-understood" says in one or two short sentences what Assist cannot do. It has no more than ${NOT_UNDERSTOOD_REASON_MAX} characters.`,
