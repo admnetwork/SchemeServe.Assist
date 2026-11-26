@@ -60,12 +60,14 @@ T3, T4, and T6 can run in parallel after T2. T12 and T14 can run in parallel wit
 
 #### Task 1: Case statuses and parsers
 
+Status: done. Merged to `main` in `edd1c9a` on 2026-11-26.
+
 **Description:** Add `src/domain/case/`. `statuses.ts` holds the 10 target labels in Core's order, `Error` and `Imminent` as read only, the 3 type labels, and the picker label "Pending (Invited)" for `Pending`. Add strict parsers that never throw: `record-list.ts` for a page of case records, `history.ts` (sorted by `caseRecordId` in code, newest first, because Core returns oldest first), `clients.ts` for the client list, and `referrals.ts` (keeps the referrals with `deletedById` 0 and no `deletedDate`). Fixtures copy the shape of the saved dev responses, never their values.
 
 **Acceptance criteria:**
-- [ ] Each parser has a test for each missing and wrong field, and for `null`, an object, and a list of numbers. Null `caseRecordRiskGroups` and `tags` in history parse.
-- [ ] `referrals.ts` reports "referred with no readable reason" when `referred` is true and no live referral is in the list.
-- [ ] Each label cites its Core file and line.
+- [x] Each parser has a test for each missing and wrong field, and for `null`, an object, and a list of numbers. Null `caseRecordRiskGroups` and `tags` in history parse.
+- [x] `referrals.ts` reports "referred with no readable reason" when `referred` is true and no live referral is in the list.
+- [x] Each label cites its Core file and line.
 
 **Verification:** `pnpm test`, `pnpm build`.
 **Dependencies:** None.
@@ -74,12 +76,14 @@ T3, T4, and T6 can run in parallel after T2. T12 and T14 can run in parallel wit
 
 #### Task 2: Open a case by id as a workspace subject
 
+Status: done. Merged to `main` in `1faa8b3` on 2026-11-26.
+
 **Description:** The first vertical slice. Add `useOpenCase`, which reads the latest record (with `getLatestCaseRecord`), the history, and the referrals of a case id. Add `getCaseHistory` and `getReferrals` to `src/client/cases.ts`. The subject bar shows the case chip whenever a case is open. A case on another scheme opens that scheme too. Context lists the record, the history, and the referrals as sources, with times and counts. A referred record with no readable reason says that the reasons are above the person's referral authority level. Move the rule test to read the open case. Its case id box opens a case through `useOpenCase`. Until Task 4, a "Case id" box under "Open or find" opens a case.
 
 **Acceptance criteria:**
-- [ ] With a fake `fetch`: the paths of the four reads, and a 403 that shows Core's reason and does not retry.
-- [ ] A case on another scheme opens that scheme, and the subject bar shows both chips. The rule test still refuses a case whose scheme differs from the open rules, as slice 3 does.
-- [ ] Nothing new goes to browser storage. A test proves it.
+- [x] With a fake `fetch`: the paths of the four reads, and a 403 that shows Core's reason and does not retry.
+- [x] A case on another scheme opens that scheme, and the subject bar shows both chips. The rule test still refuses a case whose scheme differs from the open rules, as slice 3 does.
+- [x] Nothing new goes to browser storage. A test proves it.
 
 **Verification:** `pnpm test`, `pnpm build`. Manual: Nic opens a dev case by id and sees its record, history, and referrals.
 **Dependencies:** Task 1.
@@ -88,12 +92,14 @@ T3, T4, and T6 can run in parallel after T2. T12 and T14 can run in parallel wit
 
 #### Task 3: Answers with question text
 
+Status: done. Merged to `main` in `88aa1e5` on 2026-11-26.
+
 **Description:** Read the answers of the latest record and the Published question set of the case's scheme. Show the answers in a table under the answers source, with question text, the form name in mono, and the value in the record style. Add a search over question text, form name, and value. Table cells keep their `<Parent>_<Child>_Row#<n>` names. The `Source` record holds the count only.
 
 **Acceptance criteria:**
-- [ ] A test with a fixture shows the question text, and the form name when no question matches.
-- [ ] The search finds a question by text, by form name, and by value.
-- [ ] The answers never reach a `Source`, a log line, or browser storage. A test proves it.
+- [x] A test with a fixture shows the question text, and the form name when no question matches.
+- [x] The search finds a question by text, by form name, and by value.
+- [x] The answers never reach a `Source`, a log line, or browser storage. A test proves it.
 
 **Verification:** `pnpm test`, `pnpm build`. Manual: Nic searches the answers of a dev case.
 **Dependencies:** Task 2.
@@ -132,12 +138,14 @@ T3, T4, and T6 can run in parallel after T2. T12 and T14 can run in parallel wit
 
 #### Task 6: Rule statuses that are not case statuses
 
+Status: done. Merged to `main` in `45e0a55` on 2026-11-26.
+
 **Description:** The spec's follow-up. The admin status list of a rule also has "Referral" and "On Save Questions". Find how the slice 3 rules view, `rulesInRunOrder`, the status filter, and the rule test handle a rule filed under either one. Fix what is wrong, and add a reading for each choice. If the right behaviour is not clear from Core, stop and ask Nic.
 
 **Acceptance criteria:**
-- [ ] A test with a rule at each status shows it in the view and in its own status group.
-- [ ] The rule test does not offer either status as a test status, or it offers it with a reason that Nic accepts.
-- [ ] `READINGS` records the choice with its source.
+- [x] A test with a rule at each status shows it in the view and in its own status group.
+- [x] The rule test does not offer either status as a test status, or it offers it with a reason that Nic accepts.
+- [x] `READINGS` records the choice with its source.
 
 **Verification:** `pnpm test`, `pnpm build`.
 **Dependencies:** Task 2.
@@ -168,12 +176,14 @@ T3, T4, and T6 can run in parallel after T2. T12 and T14 can run in parallel wit
 
 #### Task 8: Status proposal and warnings
 
+Status: done. Merged to `main` in `4a18bb8` on 2026-11-26.
+
 **Description:** Add `case.set-status` to `Operation`. Add `src/domain/case/status-proposal.ts`: `buildStatusProposal(record, target, environment)` gives a `Proposal` with one step. The target is `{ caseId, caseRecordId }`. Before is the record's `status`. After is the target label. Add `src/domain/checks/case/` with the seven warnings of the spec, each one file with its source, and `run-status-checks.ts`.
 
 **Acceptance criteria:**
-- [ ] A test for each target gives the step, and `validateProposal` accepts it.
-- [ ] Each warning has a test where it shows and a test where it does not. Each one is a note and never blocks.
-- [ ] Before comes from the record. A test proves that no model text can set it.
+- [x] A test for each target gives the step, and `validateProposal` accepts it.
+- [x] Each warning has a test where it shows and a test where it does not. Each one is a note and never blocks.
+- [x] Before comes from the record. A test proves that no model text can set it.
 
 **Verification:** `pnpm test`, `pnpm build`.
 **Dependencies:** Task 1.
@@ -235,11 +245,13 @@ T3, T4, and T6 can run in parallel after T2. T12 and T14 can run in parallel wit
 
 #### Task 12: The CaseRequest
 
+Status: done. Merged to `main` in `39c5204` on 2026-11-26.
+
 **Description:** Add `src/domain/case/case-request.ts` and `case-request-schema.ts`: the five kinds of the spec, `parseCaseRequest`, and `checkCaseRequest(request, context)`. All of it is code, with no model.
 
 **Acceptance criteria:**
-- [ ] Each kind parses. An extra field, a missing field, a status that is not a target, and a date that is not a date are refused.
-- [ ] `checkCaseRequest` refuses a `propose-status` on live.
+- [x] Each kind parses. An extra field, a missing field, a status that is not a target, and a date that is not a date are refused.
+- [x] `checkCaseRequest` refuses a `propose-status` on live.
 
 **Verification:** `pnpm test`, `pnpm build`.
 **Dependencies:** Task 8.
@@ -248,12 +260,14 @@ T3, T4, and T6 can run in parallel after T2. T12 and T14 can run in parallel wit
 
 #### Task 13: E6 cases and scorer
 
+Status: done. Merged to `main` in `5e9bc13` on 2026-11-26.
+
 **Description:** The agent drafts 30 synthetic requests for find, open, and status, with the expected `CaseRequest` for each, in `eval/e6/cases.json`. Nic corrects the words and the expectations. Add `eval/e6/score.ts`: kind first, then each field. Add a status-only score, which compares only the target status of the `propose-status` cases.
 
 **Acceptance criteria:**
-- [ ] Every expected request passes `checkCaseRequest` on the fixture context.
-- [ ] The scorer gives 100% on the expected answers. A test scores one wrong kind, one wrong field, and one wrong status.
-- [ ] No case holds a real client name, person, or case id.
+- [x] Every expected request passes `checkCaseRequest` on the fixture context.
+- [x] The scorer gives 100% on the expected answers. A test scores one wrong kind, one wrong field, and one wrong status.
+- [x] No case holds a real client name, person, or case id.
 
 **Verification:** `pnpm test`, `pnpm build`. Nic edits the cases.
 **Dependencies:** Task 12.
@@ -262,12 +276,14 @@ T3, T4, and T6 can run in parallel after T2. T12 and T14 can run in parallel wit
 
 #### Task 14: Clef in the adapter
 
+Status: done. Merged to `main` in `7d0ddad` on 2026-11-26.
+
 **Description:** Add a decision call to the model adapter for a fixed list of answers, with `@cf/cloudflare/clef` and `@cf/cloudflare/clef-flash`. Check the input and the reply shape on developers.cloudflare.com first, and cite the page. Follow the spec's rules for Clef calls: code measures the state before the call, a reply is read strictly, and a 429, 502, or 504 is a blocking issue. Add the fake to the test binding.
 
 **Acceptance criteria:**
-- [ ] With the fake binding: a valid reply gives each answer with its probability. A missing, extra, or unknown answer is an error.
-- [ ] A state that does not fit the window is refused before the call.
-- [ ] The source page and the date are in a comment.
+- [x] With the fake binding: a valid reply gives each answer with its probability. A missing, extra, or unknown answer is an error.
+- [x] A state that does not fit the window is refused before the call.
+- [x] The source page and the date are in a comment.
 
 **Verification:** `pnpm test`, `pnpm build`.
 **Dependencies:** None.
@@ -276,12 +292,14 @@ T3, T4, and T6 can run in parallel after T2. T12 and T14 can run in parallel wit
 
 #### Task 15: Worker task and E6 runner
 
+Status: done. Merged to `main` in `7298a9a` on 2026-11-26.
+
 **Description:** Add the `case-request` task to `src/worker/routes/act.ts`, with its prompt in `src/worker/prompts/case-request.ts`. GLM 5.3 gives the whole request. Add a status task for Clef, which picks one of the 10 labels. Extend the runner so that `pnpm eval:e6` runs both and writes the two scores.
 
 **Acceptance criteria:**
-- [ ] With the fake binding: a valid reply, a reply that does not parse, and a model error each have a test, for both tasks.
-- [ ] A test proves that the body holds no answer, no record list, and no client name from a search result, and that the Worker logs no context field.
-- [ ] `pnpm eval:e6` runs offline against the fake binding in a test.
+- [x] With the fake binding: a valid reply, a reply that does not parse, and a model error each have a test, for both tasks.
+- [x] A test proves that the body holds no answer, no record list, and no client name from a search result, and that the Worker logs no context field.
+- [x] `pnpm eval:e6` runs offline against the fake binding in a test.
 
 **Verification:** `pnpm test`, `pnpm build`. Manual: Nic runs E6 with `wrangler dev --remote`.
 **Dependencies:** Task 13, Task 14.
@@ -331,6 +349,19 @@ T3, T4, and T6 can run in parallel after T2. T12 and T14 can run in parallel wit
 
 - [ ] Spec success criteria 1 to 9 pass, or Nic recorded why one was dropped.
 - [ ] Ready to move to `done/`.
+
+## Open points from the build, 2026-11-26
+
+Nic decides these. None of them blocks a merged task.
+
+- Task 2: the history rows show id, type, status, the referred mark, and "latest". Artboard C03 also shows the inception and expiry dates on each row.
+- Task 3: a table cell shows "row 0", because Core starts rows at 0 (`QuoteApi/BLL/MultiRowIterator.cs:111`). Artboard C03 shows "row 1".
+- Task 3: the answers of a deleted table row show with no marker.
+- Task 3: the answers source gives the count only. Artboard C03 also counts the table cells.
+- Task 6: the rule test does not offer "Referral" or "On Save Questions". The reading `RULE_ONLY_STATUS_NOT_TESTED` is an assumption until someone reads the rule run in the monolith.
+- Task 12: Nic decided that the list filter takes all 12 statuses, and the status proposal takes the 10 targets.
+- Task 14: the Clef window check keeps 1,024 tokens free. Cloudflare does not publish this size. The E6 run can measure it from `usage.input_tokens`.
+- Task 17: record the Core defect at `RulesApi/DAL/RulesDb.cs:150`. The status filter sets the record type filter.
 
 ## Risks and mitigations
 
