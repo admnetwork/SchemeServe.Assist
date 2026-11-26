@@ -107,9 +107,9 @@ T4, T6, and T9 can run in parallel after T3. T10 depends only on Task 4 for word
 **Description:** Add `src/domain/rules/words.ts`. `conditionWords` and `actionWords` give plain words from fixed templates for the supported condition types and for the action types that query D lists. They use the question text from the Published set, or the form name in mono. They return null for any other type, and for a `Formula` condition until Task 10. `ruleSummary` joins them: "Refers when buildings sum insured is over 1,000,000". Read the Published set in `useRules` as a source. The row shows the summary. The open rule shows each condition and action in words with the raw form under it, "Fires when all conditions are true" with the assumption marked, the run position, and the rules just before and after it at that status, as in `R02`. A condition with no words shows the raw form only, as in `R04`.
 
 **Acceptance criteria:**
-- [ ] Each supported condition type and each listed action type has a words test. An empty parameter is skipped.
-- [ ] A rule whose words are null shows the raw form and "No wording from code". A test proves it.
-- [ ] The question text is plain text. Words never hold an answer value from a case.
+- [x] Each supported condition type and each listed action type has a words test. An empty parameter is skipped.
+- [x] A rule whose words are null shows the raw form and "No wording from code". A test proves it.
+- [x] The question text is plain text. Words never hold an answer value from a case.
 
 **Verification:** `pnpm test`, `pnpm build`. Manual: Nic opens three rules of scheme 71616 and reads them against the admin screen.
 **Dependencies:** Task 3.
