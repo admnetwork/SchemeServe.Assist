@@ -218,15 +218,14 @@ describe("the scheme-edit proposal", () => {
     expect(publish.getByText(PUBLISH_TEXT)).toBeTruthy();
     const include = publish.getByRole("checkbox", { name: "Include step 2" }) as HTMLInputElement;
     expect(include.checked).toBe(true);
-    expect(confirmButton().disabled).toBe(true);
+    expect(confirmButton().disabled).toBe(false);
     expect(confirmButton().textContent).toBe("Confirm 2 changes on dev");
-    expect(change.getByText("Confirm comes in the next task")).toBeTruthy();
 
-    // The person can leave out step 2. Confirm stays blocked.
+    // The person can leave out step 2. Confirm stays enabled.
     fireEvent.click(include);
     expect(include.checked).toBe(false);
     expect(confirmButton().textContent).toBe("Confirm 1 change on dev");
-    expect(confirmButton().disabled).toBe(true);
+    expect(confirmButton().disabled).toBe(false);
 
     // The proposal joins the session list of the open-scheme proposal.
     const strip = within(proposalPanel().getByRole("group", { name: "This session" }));
