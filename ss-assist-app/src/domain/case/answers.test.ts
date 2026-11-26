@@ -122,6 +122,23 @@ describe("answerRows for a deleted table row", () => {
     ]);
   });
 
+  it("marks a cell of a column that the question set does not have, in a deleted row", () => {
+    const names: AnswerNames = { texts: new Map(), parents: new Map([["Vehicle_Make", "Vehicle"]]) };
+    const rows = answerRows(
+      [
+        { questionName: "Vehicle_DeletedTableRow_Row#1", value: "true" },
+        { questionName: "Vehicle_OldColour_Row#1", value: "Synthetic red" },
+        { questionName: "Vehicle_OldColour_Row#0", value: "Synthetic blue" },
+      ],
+      names,
+    );
+    expect(rows.map((row) => [row.name, row.deleted])).toEqual([
+      ["Vehicle_DeletedTableRow_Row#1", true],
+      ["Vehicle_OldColour_Row#1", true],
+      ["Vehicle_OldColour_Row#0", false],
+    ]);
+  });
+
   it("keeps every row, its order, and the row 0 numbering", () => {
     const rows = answerRows(DELETED_ROW_ANSWERS, answerNames(validSet(), plain));
     expect(rows.map((row) => row.name)).toEqual(DELETED_ROW_ANSWERS.map((item) => item.questionName));
