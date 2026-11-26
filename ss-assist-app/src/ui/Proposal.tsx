@@ -92,7 +92,7 @@ export function ProposalView({ proposal, number, session, readOnly }: ProposalVi
   const notes = proposal.action.issues.filter((issue) => !issue.blocking && !blockingIds.has(issue.id));
   // A check result shows once, in its check row. Its issue keeps the Confirm rule but does not show as a second row.
   const checks = proposal.action.checks;
-  const checkIssueIds = new Set((checks ?? []).map((check) => `check:${check.id}`));
+  const checkIssueIds = new Set((checks ?? []).filter((check) => check.state !== "passed").map((check) => `check:${check.id}`));
   const shownIssues = [...issues, ...notes].filter((issue) => !checkIssueIds.has(issue.id));
   const blocked = issues.some((issue) => issue.blocking);
   const steps = proposal.change.steps;
@@ -103,7 +103,7 @@ export function ProposalView({ proposal, number, session, readOnly }: ProposalVi
     included === 0
       ? { kind: "blocked", reason: "Nothing to confirm" }
       : issues.length > 0
-        ? { kind: "blocked", reason: "An issue in part 2 blocks sign-off." }
+        ? { kind: "blocked", reason: "A problem in part 2 blocks sign-off." }
         : { kind: "blocked", reason: "Confirm comes in a later slice." };
 
   const applyStatus = live

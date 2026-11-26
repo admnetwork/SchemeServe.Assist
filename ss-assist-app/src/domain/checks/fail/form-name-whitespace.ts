@@ -11,7 +11,7 @@ export const formNameWhitespace: Check = {
   id: "form-name-whitespace",
   level: "fail",
   source: "SchemeServe.QuestionSetsApi/BLL/QuestionSetsService.cs:352-368, :397-401, :415, :440-444",
-  title: "No new form name has a space",
+  title: "No new form name has a space or another blank character",
   savedOnly: true,
   run: ({ set, nameIndex, savedNames }) => {
     if (savedNames === null) return savedNamesNotRead();

@@ -23,7 +23,8 @@ const TEXT = {
   schemeUnreadable: "Assist could not read the scheme from SchemeServe.",
   setUnreadable: "Assist could not read the question set from SchemeServe.",
   unexpected: "Assist stopped because of an unexpected error.",
-  parseTitle: "The question set does not match Core's model",
+  parseTitle: "Assist cannot read this question set",
+  parseReason: "SchemeServe sent the question set in a form that Assist does not expect. Assist runs no checks on it.",
   riskGroupsNotRead: "Risk groups: Core returns them only to a user of the owning account",
   repeatedId: "The proposal has the id of an earlier proposal in this session.",
 } as const;
@@ -57,14 +58,16 @@ function setSize(set: QuestionSet): Record<string, number> {
   };
 }
 
-// The parse issues as one blocking issue. It names the place and the expected shape, never an input value.
+// The parse issues as one blocking issue in plain words. The debug field names the place and the expected shape,
+// never an input value. The UI shows it only in Debug.
 function parseIssue(issues: readonly { path: string; message: string }[]): Issue {
+  const issue: Issue = { id: "open-scheme:parse", title: TEXT.parseTitle, reason: TEXT.parseReason, blocking: true };
   const first = issues[0];
-  const count = issues.length === 1 ? "1 place" : `${issues.length} places`;
-  const reason = first
-    ? `Assist found ${count} that do not match. The first is ${first.path}: ${first.message}.`
-    : "Assist could not read the question set.";
-  return { id: "open-scheme:parse", title: TEXT.parseTitle, reason, blocking: true };
+  if (first) {
+    const count = issues.length === 1 ? "1 place does not match" : `${issues.length} places do not match`;
+    issue.debug = `${count}. The first is ${first.path}: ${first.message}.`;
+  }
+  return issue;
 }
 
 // The form names of the last saved set, for the checks. For the saved version, the opened set is the last saved set.

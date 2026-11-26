@@ -1,5 +1,9 @@
-import type { CheckResult } from "../domain/checks/types";
+import type { CheckResult, Finding } from "../domain/checks/types";
 import { useDebug } from "./debug";
+import { BlocksSignOff } from "./parts/BlocksSignOff";
+
+// A row shows this many findings. The rest sit in a closed list.
+const SHOWN_FINDINGS = 5;
 
 // The state of a check result in plain words. A failed fail check is a problem. A failed warn check is a note.
 type PlainState = "passed" | "problem" | "note" | "not run";
@@ -39,6 +43,19 @@ export function checkSummary(results: readonly CheckResult[]): string {
   return `${plural(results.length, "check")}: ${parts.join(", ")}.`;
 }
 
+function FindingList({ findings, label, debug }: { findings: readonly Finding[]; label: string; debug: boolean }) {
+  return (
+    <ul className="check-row__findings" aria-label={label}>
+      {findings.map((finding, index) => (
+        <li key={index} className="check-row__finding">
+          {debug && <code className="mono">{finding.target}</code>}
+          <span>{finding.message}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 // One check in part 2. The source, the check id, and the finding targets show only in Debug.
 function CheckRow({ result }: { result: CheckResult }) {
   const { debug } = useDebug();
@@ -48,7 +65,7 @@ function CheckRow({ result }: { result: CheckResult }) {
       <div className="check-row__head">
         <span className="check-row__state">{STATE_LABEL[state]}</span>
         <span className="check-row__title">{result.title}</span>
-        {state === "problem" && <span className="issue-row__label">Blocks sign-off</span>}
+        {state === "problem" && <BlocksSignOff />}
       </div>
       {debug && (
         <div className="check-row__debug">
@@ -58,14 +75,13 @@ function CheckRow({ result }: { result: CheckResult }) {
       )}
       {result.state === "not evaluated" && <p className="check-row__reason">{result.reason}</p>}
       {result.state === "failed" && result.findings.length > 0 && (
-        <ul className="check-row__findings" aria-label={`Findings of ${result.title}`}>
-          {result.findings.map((finding, index) => (
-            <li key={index} className="check-row__finding">
-              {debug && <code className="mono">{finding.target}</code>}
-              <span>{finding.message}</span>
-            </li>
-          ))}
-        </ul>
+        <FindingList findings={result.findings.slice(0, SHOWN_FINDINGS)} label={`Findings of ${result.title}`} debug={debug} />
+      )}
+      {result.state === "failed" && result.findings.length > SHOWN_FINDINGS && (
+        <details className="check-row__more">
+          <summary>Show {result.findings.length - SHOWN_FINDINGS} more</summary>
+          <FindingList findings={result.findings.slice(SHOWN_FINDINGS)} label={`More findings of ${result.title}`} debug={debug} />
+        </details>
       )}
     </li>
   );
@@ -91,7 +107,9 @@ export function CheckList({ results, notes = [] }: { results: readonly CheckResu
       )}
       {passed.length > 0 && (
         <details className="check-list__all">
-          <summary className="check-list__toggle">Show all checks</summary>
+          <summary className="check-list__toggle">
+            Show the {passed.length} {passed.length === 1 ? "check" : "checks"} that passed
+          </summary>
           <ul className="check-list" aria-label="Checks that passed">
             {passed.map((result) => (
               <CheckRow key={result.id} result={result} />

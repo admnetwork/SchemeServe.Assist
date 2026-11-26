@@ -42,13 +42,13 @@ export function serializerCollisions(index: NameIndex): Collision[] {
 
 // The page of an entry for a finding message. A question of the calculation page that Core adds is on no page of the set.
 export function entryPage(entry: NameEntry, set: QuestionSet): string {
-  if (entry.pageIndex >= set.questionPages.length) return `the calculation page that SchemeServe adds (${CALCULATION_PAGE_ID})`;
+  if (entry.pageIndex >= set.questionPages.length) return `the calculation page (${CALCULATION_PAGE_ID})`;
   return pageLabel(set.questionPages[entry.pageIndex], entry.pageIndex);
 }
 
 // The question or the column that Core generates a composite name for.
 export function compositeOwner(entry: NameEntry): string {
-  return `the ${entry.columnIndex === null ? "question" : "column"} ${entry.owner ?? ""}`;
+  return `the ${entry.columnIndex === null ? "question" : "column"} with parts ${entry.owner ?? ""}`;
 }
 
 // The entry for a finding message: its kind, its name, and its page.

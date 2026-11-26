@@ -58,6 +58,8 @@ export type Issue = {
   title: string;
   reason: string;
   blocking: boolean;
+  // A detail for a developer, such as a place in the JSON. The UI shows it only in Debug.
+  debug?: string;
 };
 
 export type Method =

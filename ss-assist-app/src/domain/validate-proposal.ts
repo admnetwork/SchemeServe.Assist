@@ -84,7 +84,7 @@ function isQuestion(question: Record<string, unknown>): boolean {
 }
 
 function isIssue(issue: Record<string, unknown>): boolean {
-  return isString(issue.id) && isString(issue.title) && isString(issue.reason) && typeof issue.blocking === "boolean";
+  return isString(issue.id) && isString(issue.title) && isString(issue.reason) && typeof issue.blocking === "boolean" && optional(issue.debug, isString);
 }
 
 const CHECK_LEVELS: ReadonlySet<string> = new Set<CheckLevel>(["fail", "warn"]);

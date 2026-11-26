@@ -19,7 +19,7 @@ export const compositeSuffixConflict: Check = {
   level: "fail",
   source:
     "SchemeServe.QuestionSetsApi/BLL/QuestionSetsService.cs:403-413, :446-456; SchemeServe.QuestionSetsApi/Models/SchemeServeObjects/QuestionControlTypes.cs:163-290",
-  title: "No form name clashes with a name that SchemeServe adds for a multi-part question",
+  title: "No form name is the same as a name that SchemeServe adds for a question with parts",
   run: ({ set, nameIndex }) => {
     const found = saveCheckCollisions(nameIndex).filter(({ entry }) => entry.kind === "composite");
     return found.length === 0 ? passed() : failed(found.map((collision) => finding(collision, set)));

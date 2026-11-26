@@ -53,7 +53,7 @@ function plural(count: number, word: string): string {
   return `${count} ${word}${count === 1 ? "" : "s"}`;
 }
 
-const COUNT_WORDS = ["No", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten"];
+const COUNT_WORDS = ["One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten"];
 
 // The checks to run on a version, and a note for part 2 when some are left out.
 // reserved-form-name and form-name-whitespace accept every name that the saved version has (QuestionSetsService.cs:352-368).
@@ -63,7 +63,7 @@ export function checksForVersion(version: CheckVersion, checks: readonly Check[]
   const kept = checks.filter((check) => check.savedOnly !== true);
   const count = checks.length - kept.length;
   if (count === 0) return { checks, note: null };
-  const word = COUNT_WORDS[count] ?? String(count);
+  const word = COUNT_WORDS[count - 1] ?? String(count);
   const note = count === 1 ? `${word} check applies to the saved version only.` : `${word} checks apply to the saved version only.`;
   return { checks: kept, note };
 }
