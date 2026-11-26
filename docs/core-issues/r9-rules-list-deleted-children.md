@@ -56,5 +56,5 @@ When R9 ships on an environment, remove the reading for that environment and dro
 
 ## Related
 
-- [Core requests](/docs/core-issues/README.md) lists R1 to R9.
+- [Core requests](/docs/core-issues/README.md) lists R1 to R10.
 - [Plan: Slice 3, rules view and rule test](/docs/specs/doing/slice-3-rules-view-plan.md), open question 1.
