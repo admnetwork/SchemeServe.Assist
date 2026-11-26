@@ -22,7 +22,9 @@ function table(parent: Table, key: string): Table | undefined {
   return isTable(value) ? value : undefined;
 }
 
-// Repeat the rules of tests/worker-logs.test.mjs in the Workers repo.
+// Repeat the rules of tests/worker-logs.test.mjs in the Workers repo, with its
+// exception for Assist: invocation logs are off, because they record the request
+// headers, and the Cookie header holds the ss_access session token.
 // An environment that sets any observability key does not inherit the
 // top-level block, so it must restate the full logs block.
 function assertLogsEnabled(config: Table, environment?: string): void {
@@ -34,7 +36,7 @@ function assertLogsEnabled(config: Table, environment?: string): void {
   if (observability.enabled === false) throw new Error("observability must not disable logs");
   if (!logs) throw new Error("explicit logs configuration is required");
   if (logs.enabled !== true) throw new Error("application logs must be enabled");
-  if (logs.invocation_logs !== true) throw new Error("invocation logs must be enabled");
+  if (logs.invocation_logs !== false) throw new Error("invocation logs must be off: they would record the ss_access cookie");
   if (logs.persist === false) throw new Error("logs must not be non-persistent");
   for (const settings of [observability, logs]) {
     if (settings.head_sampling_rate !== undefined && settings.head_sampling_rate !== 1) {
@@ -73,15 +75,18 @@ describe("wrangler.toml logs", () => {
 });
 
 describe("logs rule regression detection", () => {
-  const baseline = "[observability.logs]\nenabled = true\ninvocation_logs = true\n";
+  const baseline = "[observability.logs]\nenabled = true\ninvocation_logs = false\n";
   const check = (text: string, environment?: string) => () =>
     assertLogsEnabled(parse(text) as Table, environment);
 
   it("accepts the baseline", () => {
     expect(check(baseline)).not.toThrow();
   });
-  it("rejects disabled invocation logs", () => {
-    expect(check(baseline.replace("invocation_logs = true", "invocation_logs = false"))).toThrow();
+  it("rejects enabled invocation logs", () => {
+    expect(check(baseline.replace("invocation_logs = false", "invocation_logs = true"))).toThrow();
+  });
+  it("rejects a logs block that leaves invocation logs to the default", () => {
+    expect(check(baseline.replace("invocation_logs = false\n", ""))).toThrow();
   });
   it("rejects disabled observability despite enabled logs", () => {
     expect(check(`[observability]\nenabled = false\n${baseline}`)).toThrow();
