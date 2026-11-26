@@ -352,17 +352,13 @@ function listPage(skip: number, items: unknown[], total: number) {
 }
 
 describe("the latest case record of a case id", () => {
-  it("reads the list with Cases=<id>, sorted by record id, ascending, and takes the latest record of the case", async () => {
+  // SortBy=EndorsementId gives a 500 on this route (CasesApi/DAL/CaseRecordsDb.cs:208-218). So the read sends no sort.
+  it("reads the list with Cases=<id> and no SortBy or SortDirection, and takes the latest record of the case", async () => {
     const { api, fake } = client(() => json(200, listPage(0, [listItem(790001), listItem(789500)], 2)));
     const result = await getLatestCaseRecord(api, CASE);
     expect(result).toEqual({ ok: true, status: 200, data: { caseRecordId: 790001, count: 2, unread: 0 } });
     expect(fake.calls).toHaveLength(1);
-    const url = new URL(fake.calls[0].url);
-    expect(`${url.origin}${url.pathname}`).toBe(`${DEV}/cases/caserecords/`);
-    expect(url.searchParams.get("Cases")).toBe(String(CASE));
-    expect(url.searchParams.get("Size")).toBe("100");
-    expect(url.searchParams.get("SortBy")).toBe("EndorsementId");
-    expect(url.searchParams.get("SortDirection")).toBe("ASC");
+    expect(fake.calls[0].url).toBe(`${DEV}/cases/caserecords/?Cases=${CASE}&Skip=0&Size=100`);
     expect(fake.calls[0].init.method).toBe("GET");
   });
 
@@ -386,7 +382,10 @@ describe("the latest case record of a case id", () => {
     });
     const result = await getLatestCaseRecord(api, CASE);
     expect(result.ok && result.data).toEqual({ caseRecordId: 900150, count: 150, unread: 0 });
-    expect(fake.calls.map((call) => query(call.url, "Skip"))).toEqual(["0", "100"]);
+    expect(fake.calls.map((call) => call.url)).toEqual([
+      `${DEV}/cases/caserecords/?Cases=${CASE}&Skip=0&Size=100`,
+      `${DEV}/cases/caserecords/?Cases=${CASE}&Skip=100&Size=100`,
+    ]);
   });
 
   it("counts the items that it cannot read", async () => {

@@ -218,9 +218,7 @@ describe("open a case on the Test tab", () => {
     enterCase(String(CASE_ID));
     await proposalPanel().findByRole("group", { name: "Test inputs" });
     const calls = caseCalls(api);
-    const first = new URL(calls[0].url);
-    expect(first.pathname).toBe("/cases/caserecords/");
-    expect(first.searchParams.get("Cases")).toBe(String(CASE_ID));
+    expect(calls[0].url).toBe(`${LIST_URL}?Cases=${CASE_ID}&Skip=0&Size=100`);
     const paths = calls.slice(1).map((call) => new URL(call.url).pathname);
     expect(paths).toEqual(
       expect.arrayContaining([CASE_PATH, `${CASE_PATH}/answers`, `${CASE_PATH}/matrix`, `${CASE_PATH}/endorsements`]),
@@ -262,7 +260,10 @@ describe("open a case on the Test tab", () => {
     enterCase(String(CASE_ID));
     await proposalPanel().findByRole("group", { name: "Test inputs" });
     const lists = caseCalls(api).filter((call) => new URL(call.url).pathname === "/cases/caserecords/");
-    expect(lists.map((call) => new URL(call.url).searchParams.get("Skip"))).toEqual(["0", "100"]);
+    expect(lists.map((call) => call.url)).toEqual([
+      `${LIST_URL}?Cases=${CASE_ID}&Skip=0&Size=100`,
+      `${LIST_URL}?Cases=${CASE_ID}&Skip=100&Size=100`,
+    ]);
     expect(proposalPanel().getByText(`Case ${CASE_ID}, record ${LATEST} (the latest of 150 records)`)).toBeTruthy();
   });
 
