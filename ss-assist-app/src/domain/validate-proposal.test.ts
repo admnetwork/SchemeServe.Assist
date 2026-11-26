@@ -453,3 +453,23 @@ describe("validateProposal, scheme-edit steps", () => {
     );
   });
 });
+
+describe("validateProposal, case.set-status steps", () => {
+  const step = (overrides: Partial<Step> = {}): Step =>
+    makeStep({ operation: "case.set-status", target: "case 910001, case record 900101", before: { status: "Quotation" }, after: { status: "User Saved" }, ...overrides });
+
+  it("accepts a step with the record's status before and a target label after", () => {
+    expect(validateProposal(withSteps([step()]))).toEqual([]);
+  });
+
+  it("blocks a step with no before values", () => {
+    expect(ids(validateProposal(withSteps([step({ before: null })])))).toEqual(["validate:before:1"]);
+  });
+
+  it.each([null, {}, { status: "Imminent" }, { status: "on cover" }, { status: 3 }, { status: "Draft", extra: 1 }])(
+    "blocks a step whose after is not one target label: %j",
+    (after) => {
+      expect(ids(validateProposal(withSteps([step({ after: after as Step["after"] })])))).toEqual(["validate:status-after:1"]);
+    },
+  );
+});
