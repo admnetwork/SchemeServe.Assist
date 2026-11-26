@@ -477,5 +477,255 @@
       "formName": "PreviousClaims",
       "reason": "PreviousClaims asks about claims in the last five years."
     }
+  },
+  {
+    "id": "e1-remove-01",
+    "kind": "remove-question",
+    "request": "We do not need the website any more. Remove WebsiteAddress.",
+    "expected": {
+      "op": "remove-question",
+      "formName": "WebsiteAddress"
+    }
+  },
+  {
+    "id": "e1-remove-02",
+    "kind": "remove-question",
+    "request": "We no longer ask about county court judgements. Take that question out.",
+    "expected": {
+      "op": "remove-question",
+      "formName": "CountyCourtJudgements"
+    }
+  },
+  {
+    "id": "e1-remove-03",
+    "kind": "remove-question",
+    "request": "Delete the question about the total value of the claims.",
+    "expected": {
+      "op": "remove-question",
+      "formName": "ClaimsTotalValue"
+    }
+  },
+  {
+    "id": "e1-remove-04",
+    "kind": "remove-question",
+    "request": "Drop the sprinklers fitted tick box from the premises page.",
+    "expected": {
+      "op": "remove-question",
+      "formName": "SprinklersFitted"
+    }
+  },
+  {
+    "id": "e1-update-option-01",
+    "kind": "update-option",
+    "request": "Rename the \"Bells only\" choice of the intruder alarm to \"Audible bells only\".",
+    "expected": {
+      "op": "update-option",
+      "formName": "IntruderAlarm",
+      "key": "Bells",
+      "value": "Audible bells only"
+    }
+  },
+  {
+    "id": "e1-update-option-02",
+    "kind": "update-option",
+    "request": "In the building type list, change \"Unit on an estate\" to \"Unit on an industrial estate\".",
+    "expected": {
+      "op": "update-option",
+      "formName": "BuildingType",
+      "key": "Unit",
+      "value": "Unit on an industrial estate"
+    }
+  },
+  {
+    "id": "e1-update-option-03",
+    "kind": "update-option",
+    "request": "In roof construction, the Flat felt option should read \"Flat felt or membrane\".",
+    "expected": {
+      "op": "update-option",
+      "formName": "RoofConstruction",
+      "key": "Flat",
+      "value": "Flat felt or membrane"
+    }
+  },
+  {
+    "id": "e1-update-option-04",
+    "kind": "update-option",
+    "request": "Change the 24 hours opening hours option to say \"Open 24 hours\".",
+    "expected": {
+      "op": "update-option",
+      "formName": "OpeningHours",
+      "key": "AllDay",
+      "value": "Open 24 hours"
+    }
+  },
+  {
+    "id": "e1-info-01",
+    "kind": "update-question",
+    "request": "Give EmployeeCount the info text \"Count staff who work 16 hours a week or more.\"",
+    "expected": {
+      "op": "update-question",
+      "formName": "EmployeeCount",
+      "field": "infoText",
+      "value": "Count staff who work 16 hours a week or more."
+    }
+  },
+  {
+    "id": "e1-info-02",
+    "kind": "update-question",
+    "request": "Set the info text of the business interruption question to \"This cover pays for lost income after damage.\"",
+    "expected": {
+      "op": "update-question",
+      "formName": "BusinessInterruption",
+      "field": "infoText",
+      "value": "This cover pays for lost income after damage."
+    }
+  },
+  {
+    "id": "e1-flag-01",
+    "kind": "add-question",
+    "request": "At the end of the Cover page, add an optional TextArea question ChangeReason, \"Reason for the change\". Ask it only on mid-term adjustments.",
+    "expected": {
+      "op": "add-question",
+      "page": "PageCover",
+      "after": "HighValueItems",
+      "question": {
+        "formName": "ChangeReason",
+        "controlType": "TextArea",
+        "text": "Reason for the change",
+        "required": false,
+        "showOnFirstPremiumQuote": false,
+        "showOnMtaQuote": true,
+        "showOnRenewalQuote": false
+      }
+    }
+  },
+  {
+    "id": "e1-flag-02",
+    "kind": "add-question",
+    "request": "At renewal we want to know if anything about the business changed in the past year. Add a required yes or no question for that after AdditionalInformation, and show it on renewals only.",
+    "expected": {
+      "op": "add-question",
+      "page": "PageHistory",
+      "after": "AdditionalInformation",
+      "question": {
+        "formName": "BusinessChanged",
+        "controlType": "Radio",
+        "text": "Has anything about the business changed in the past year?",
+        "required": true,
+        "options": [
+          {
+            "key": "Yes",
+            "value": "Yes"
+          },
+          {
+            "key": "No",
+            "value": "No"
+          }
+        ],
+        "showOnFirstPremiumQuote": false,
+        "showOnMtaQuote": false,
+        "showOnRenewalQuote": true
+      }
+    },
+    "free": [
+      "question.formName",
+      "question.text",
+      "options.key"
+    ],
+    "accept": {
+      "controlType": [
+        "Radio",
+        "YesNo"
+      ]
+    }
+  },
+  {
+    "id": "e1-flag-03",
+    "kind": "update-question",
+    "request": "Stop asking the previous claims question at mid-term adjustments.",
+    "expected": {
+      "op": "update-question",
+      "formName": "PreviousClaims",
+      "field": "showOnMtaQuote",
+      "value": false
+    }
+  },
+  {
+    "id": "e1-flag-04",
+    "kind": "update-question",
+    "request": "New business quotes should not ask for the stock sum insured. Keep it on adjustments and renewals.",
+    "expected": {
+      "op": "update-question",
+      "formName": "StockSumInsured",
+      "field": "showOnFirstPremiumQuote",
+      "value": false
+    }
+  },
+  {
+    "id": "e1-lookup-01",
+    "kind": "add-question",
+    "request": "After the trade description, add an optional lookup question that asks what the business owner does for a living. Use the occupation list.",
+    "expected": {
+      "op": "add-question",
+      "page": "PageBusiness",
+      "after": "TradeDescription",
+      "question": {
+        "formName": "OwnerOccupation",
+        "controlType": "FileLookup",
+        "text": "What does the business owner do for a living?",
+        "required": false,
+        "fileLookup": "3103"
+      }
+    },
+    "free": [
+      "question.formName",
+      "question.text"
+    ],
+    "accept": {
+      "controlType": [
+        "FileLookup",
+        "DataLookupCascade"
+      ]
+    }
+  },
+  {
+    "id": "e1-lookup-02",
+    "kind": "update-question",
+    "request": "PreviousInsurer is free text at the moment. Make it a FileLookup that uses the insurers lookup.",
+    "expected": {
+      "op": "update-question",
+      "formName": "PreviousInsurer",
+      "field": "controlType",
+      "value": "FileLookup",
+      "fileLookup": "3107"
+    }
+  },
+  {
+    "id": "e1-lookup-03",
+    "kind": "update-question",
+    "request": "Point the trade code question at the Trade Codes 2024 lookup.",
+    "expected": {
+      "op": "update-question",
+      "formName": "TradeCode",
+      "field": "fileLookup",
+      "value": "3106"
+    }
+  },
+  {
+    "id": "e1-lookup-04",
+    "kind": "add-question",
+    "request": "After NearWater, add a required TextValidationFromLookup question FloodPostcode, \"Postcode for the flood check\", that checks the answer against the flood postcodes lookup.",
+    "expected": {
+      "op": "add-question",
+      "page": "PagePremises",
+      "after": "NearWater",
+      "question": {
+        "formName": "FloodPostcode",
+        "controlType": "TextValidationFromLookup",
+        "text": "Postcode for the flood check",
+        "required": true,
+        "fileLookup": "3109"
+      }
+    }
   }
 ]

@@ -1,17 +1,27 @@
 import { CONTROL_TYPES } from "../question-set/control-types";
+import { LOOKUP_TYPES } from "./lookups";
 
 // The JSON schema of one change (one-change.ts). It is the one source of the schema for the prompt and for the
 // tools and response_format output methods of the model adapter.
 //
-// The schema is a little stricter than parseOneChange, so that a strict output mode can use it:
-// - Each object allows no extra field and requires every field.
-// - A new question always has options. A question with no options has an empty list, which parseOneChange accepts.
+// The schema has the ops and the fields of parseOneChange. It is a little stricter, so that a strict output mode can
+// use it:
+// - Each object allows no extra field and requires every field. A strict mode has no optional field.
+// - A new question always has options and the three quote-type flags. A question with no options has an empty list,
+//   and a flag that shows the question is true. parseOneChange accepts both.
 // - Each string that parseOneChange needs to be not empty has minLength 1. An option key also has it.
+// - A control type is one of Core's types. A lookup type and only a lookup type carries fileLookup, so a new
+//   question and a control type update each have one variant for the lookup types and one for the other types.
 // The root is an object with one variant for each op. update-question has one variant for each type of value.
+// The keywords are only those of the strict E1 run of 2026-11-26 (docs/model-results.md).
 
 const text = { type: "string" } as const;
 const name = { type: "string", minLength: 1 } as const;
-const controlType = { type: "string", enum: [...CONTROL_TYPES] } as const;
+const boolean = { type: "boolean" } as const;
+
+const lookupTypes: readonly string[] = LOOKUP_TYPES;
+const plainControlType = { type: "string", enum: CONTROL_TYPES.filter((type) => !lookupTypes.includes(type)) } as const;
+const lookupControlType = { type: "string", enum: [...LOOKUP_TYPES] } as const;
 
 function object(properties: Record<string, unknown>, description?: string): Record<string, unknown> {
   return {
@@ -23,39 +33,67 @@ function object(properties: Record<string, unknown>, description?: string): Reco
   };
 }
 
+function op(value: string): Record<string, unknown> {
+  return { type: "string", enum: [value] };
+}
+
+function field(...values: string[]): Record<string, unknown> {
+  return { type: "string", enum: values };
+}
+
 const option = object({ key: name, value: text });
 
-const question = object({
+const flags = { showOnFirstPremiumQuote: boolean, showOnMtaQuote: boolean, showOnRenewalQuote: boolean };
+
+const question = object({ formName: name, controlType: plainControlType, text, required: boolean, options: { type: "array", items: option }, ...flags });
+
+const lookupQuestion = object({
   formName: name,
-  controlType,
+  controlType: lookupControlType,
   text,
-  required: { type: "boolean" },
+  required: boolean,
   options: { type: "array", items: option },
+  ...flags,
+  fileLookup: name,
 });
+
+const place = { op: op("add-question"), page: name, after: { anyOf: [name, { type: "null" }] } };
 
 export const ONE_CHANGE_SCHEMA = {
   type: "object",
   anyOf: [
     object(
-      { op: { type: "string", enum: ["add-question"] }, page: name, after: { anyOf: [name, { type: "null" }] }, question },
+      { ...place, question },
       "Add a new question to a page. after is the form name of the question before it, or null for the start of the page.",
     ),
+    object({ ...place, question: lookupQuestion }, "Add a new lookup question to a page. fileLookup is the id of a listed data lookup."),
     object(
-      { op: { type: "string", enum: ["update-question"] }, formName: name, field: { type: "string", enum: ["text", "helpText"] }, value: text },
-      "Change the text or the help text of one question.",
+      { op: op("update-question"), formName: name, field: field("text", "helpText", "infoText"), value: text },
+      "Change the text, the help text, or the info text of one question.",
+    ),
+    object({ op: op("update-question"), formName: name, field: field("required"), value: boolean }, "Make one question required or optional."),
+    object(
+      { op: op("update-question"), formName: name, field: field("showOnFirstPremiumQuote", "showOnMtaQuote", "showOnRenewalQuote"), value: boolean },
+      "Show or skip one question on one quote type.",
     ),
     object(
-      { op: { type: "string", enum: ["update-question"] }, formName: name, field: { type: "string", enum: ["required"] }, value: { type: "boolean" } },
-      "Make one question required or optional.",
+      { op: op("update-question"), formName: name, field: field("controlType"), value: plainControlType },
+      "Change the control type of one question to a type that is not a lookup type.",
     ),
     object(
-      { op: { type: "string", enum: ["update-question"] }, formName: name, field: { type: "string", enum: ["controlType"] }, value: controlType },
-      "Change the control type of one question.",
+      { op: op("update-question"), formName: name, field: field("controlType"), value: lookupControlType, fileLookup: name },
+      "Change the control type of one question to a lookup type, with the id of a listed data lookup.",
     ),
-    object({ op: { type: "string", enum: ["add-option"] }, formName: name, option }, "Add one option to a select question."),
     object(
-      { op: { type: "string", enum: ["duplicate"] }, formName: name, reason: text },
-      "The request asks for a question that exists. Name it and make no change.",
+      { op: op("update-question"), formName: name, field: field("fileLookup"), value: name },
+      "Change only the data lookup of one lookup question.",
     ),
+    object({ op: op("remove-question"), formName: name }, "Remove one question."),
+    object({ op: op("add-option"), formName: name, option }, "Add one option to a select question."),
+    object(
+      { op: op("update-option"), formName: name, key: name, value: text },
+      "Change the value of the option with this key. The key does not change.",
+    ),
+    object({ op: op("duplicate"), formName: name, reason: text }, "The request asks for a question that exists. Name it and make no change."),
   ],
 } as const satisfies Record<string, unknown>;

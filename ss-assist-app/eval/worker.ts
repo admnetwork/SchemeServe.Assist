@@ -1,15 +1,18 @@
 // The local E1 eval Worker. Only `wrangler dev --config eval/wrangler.toml --remote` runs it. It is never deployed.
 // eval/wrangler.toml gives it no route and no deploy environment, and scripts/copy-files.sh leaves eval/ out of the copy.
 //
-// POST /e1 takes { caseId, method, strict? }. The Worker builds the prompt of that case from the bundled E1 set,
-// calls the model through the same adapter as the act route, and returns the record of the call.
+// POST /e1 takes { caseId, method, strict? }. The Worker builds the prompt of that case from the bundled E1 set and
+// the shortlist of the bundled E1 lookups for the request. It calls the model through the same adapter as the act
+// route, and returns the record of the call.
 // It reads only the bundled JSON. It never calls SchemeServe. It holds no case or client data. It logs nothing.
 
+import type { DataLookup } from "../src/domain/change/lookups";
 import { parseQuestionSet } from "../src/domain/question-set/parse";
 import type { QuestionSet } from "../src/domain/question-set/types";
 import { ONE_CHANGE_SCHEMA } from "../src/domain/change/one-change-schema";
 import { ModelError, workersAiModel, type ModelEnv, type ModelErrorKind, type ModelOutput } from "../src/worker/model";
 import casesJson from "./e1/cases.json";
+import lookupsJson from "./e1/lookups.json";
 import setJson from "./e1/question-set.json";
 import type { E1Case } from "./e1/score";
 import { E1_OUTPUT_NAME, e1Messages, e1PromptHash } from "./prompt";
@@ -36,6 +39,7 @@ export type E1CallResult = {
 };
 
 const cases = casesJson as E1Case[];
+const lookups = lookupsJson as DataLookup[];
 
 function loadSet(): QuestionSet {
   const parsed = parseQuestionSet(setJson);
@@ -77,10 +81,10 @@ function outputOf(method: E1Method, strict: boolean | null): ModelOutput {
 }
 
 async function callModel(env: EvalEnv, { c, method, strict }: CallRequest): Promise<Response> {
-  const base = { caseId: c.id, method, strict, promptHash: await e1PromptHash(set) };
+  const base = { caseId: c.id, method, strict, promptHash: await e1PromptHash(set, lookups) };
   const started = Date.now();
   try {
-    const reply = await workersAiModel(env).run({ task: "e1", messages: e1Messages(set, c.request), output: outputOf(method, strict) });
+    const reply = await workersAiModel(env).run({ task: "e1", messages: e1Messages(set, lookups, c.request), output: outputOf(method, strict) });
     const result: E1CallResult = {
       ...base,
       model: reply.model,

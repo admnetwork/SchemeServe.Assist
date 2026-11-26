@@ -4,7 +4,8 @@
 // Options:
 //   --base <url>         The eval Worker. Default http://localhost:8790. Only an http URL on localhost.
 //   --methods <names>    A comma list of tools:strict-off, tools:strict-on, response_format:strict-off,
-//                        response_format:strict-on, json, or a bare method name. Default: all five.
+//                        response_format:strict-on, json, or a bare method name. Default: all but
+//                        tools:strict-on, which hangs. Name it to run it.
 //   --interval-ms <ms>   The least time between the starts of two calls. Default 3000, which is the least allowed.
 //   --max-setup-errors <n>  Stop after n setup errors in a row (rate-limited, unavailable, failed, no-binding).
 //                        Default 3.
@@ -58,7 +59,7 @@ async function main() {
     mkdirSync(outDir, { recursive: true });
     const resultsFile = join(outDir, "e1.jsonl");
     const summaryFile = join(outDir, "summary.json");
-    const { cases, set, nameIndex } = runner.loadE1();
+    const { cases, set, nameIndex, lookups, lookupIds } = runner.loadE1();
     const existing = runner.readLines(existsSync(resultsFile) ? readFileSync(resultsFile, "utf8") : "");
 
     console.log(`e1: ${args.configurations.length} configurations, ${cases.length} cases, results in ${outDir}`);
@@ -72,12 +73,12 @@ async function main() {
       sleep: (ms) => new Promise((done) => setTimeout(done, ms)),
       append: (text) => appendFileSync(resultsFile, text),
       progress: (text) => console.log(text),
-      promptHash: await runner.e1PromptHash(set),
+      promptHash: await runner.e1PromptHash(set, lookups),
       intervalMs: args.intervalMs,
       maxSetupErrors: args.maxSetupErrors,
     });
 
-    const summary = runner.summarize(lines, args.configurations, cases, set, nameIndex);
+    const summary = runner.summarize(lines, args.configurations, cases, set, nameIndex, lookupIds);
     writeFileSync(summaryFile, `${JSON.stringify(summary, null, 2)}\n`);
     console.log(`e1: wrote ${summaryFile}`);
   } finally {

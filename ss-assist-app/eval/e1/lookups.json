@@ -1,0 +1,62 @@
+[
+  {
+    "dataLookupId": 3101,
+    "displayName": "Vehicle Makes"
+  },
+  {
+    "dataLookupId": 3102,
+    "displayName": "Vehicle Models"
+  },
+  {
+    "dataLookupId": 3103,
+    "displayName": "Occupations"
+  },
+  {
+    "dataLookupId": 3104,
+    "displayName": "Business Types"
+  },
+  {
+    "dataLookupId": 3105,
+    "displayName": "Trade Codes 2015"
+  },
+  {
+    "dataLookupId": 3106,
+    "displayName": "Trade Codes 2024"
+  },
+  {
+    "dataLookupId": 3107,
+    "displayName": "Insurers"
+  },
+  {
+    "dataLookupId": 3108,
+    "displayName": "Insurer Panels"
+  },
+  {
+    "dataLookupId": 3109,
+    "displayName": "Flood Postcodes"
+  },
+  {
+    "dataLookupId": 3110,
+    "displayName": "Postcode Districts"
+  },
+  {
+    "dataLookupId": 3111,
+    "displayName": "Bank Sort Codes"
+  },
+  {
+    "dataLookupId": 3112,
+    "displayName": "Countries"
+  },
+  {
+    "dataLookupId": 3113,
+    "displayName": "Alarm Companies"
+  },
+  {
+    "dataLookupId": 3114,
+    "displayName": "Fire Brigade Areas"
+  },
+  {
+    "dataLookupId": 3115,
+    "displayName": "Construction Materials"
+  }
+]

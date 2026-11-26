@@ -238,6 +238,25 @@
           "modifiers": [],
           "columns": [],
           "options": []
+        },
+        {
+          "cancellationCalculation": "ProRata",
+          "controlType": "FileLookup",
+          "fileLookup": "3105",
+          "formName": "TradeCode",
+          "group": "Standard",
+          "required": true,
+          "resetIfHidden": false,
+          "showOnFirstPremiumQuote": true,
+          "showOnMtaQuote": true,
+          "showOnRenewalQuote": true,
+          "text": "Trade code",
+          "uploadTypes": "",
+          "terms": [],
+          "charges": [],
+          "modifiers": [],
+          "columns": [],
+          "options": []
         }
       ],
       "showOnFirstPremiumQuote": true,
