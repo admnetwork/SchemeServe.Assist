@@ -130,7 +130,7 @@ export function RuleRow({
   useEffect(() => {
     if (!selected) return;
     setOpen(true);
-    if (marks.takeFocus && !marks.takeFocus(rule.ruleId)) return;
+    if (!marks.takeFocus(rule.ruleId)) return;
     rowRef.current?.scrollIntoView?.({ block: "nearest" });
     rowRef.current?.focus();
   }, [selected, marks, rule.ruleId]);

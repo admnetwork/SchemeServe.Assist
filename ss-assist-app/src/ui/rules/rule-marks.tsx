@@ -14,8 +14,7 @@ export type RuleMarks = {
   selectedRuleId: number | null;
   // True once for each selection: the row of the selected rule takes the focus only on the first call.
   // So a row that mounts again, for example in a group that opens again, does not take the focus.
-  // With no takeFocus, the row of the selected rule takes the focus each time that it mounts.
-  takeFocus?: (ruleId: number) => boolean;
+  takeFocus: (ruleId: number) => boolean;
 };
 
 const NO_MARKS: RuleMarks = { warnings: new Map(), findings: new Map(), selectedRuleId: null, takeFocus: () => false };
