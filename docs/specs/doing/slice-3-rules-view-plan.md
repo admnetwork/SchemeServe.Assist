@@ -269,9 +269,9 @@ T4, T6, and T9 can run in parallel after T3. T10 depends only on Task 4 for word
 **Description:** Show the result of `R06` on the Test tab: the coverage line, the trace with fired, did not fire, and not evaluated rows with reasons, a filter by outcome, and the combined result with the rule that caused each line. Each result carries "Assist's reading of the rules, not a platform run." The conversation gets one line made by code.
 
 **Acceptance criteria:**
-- [ ] The trace on a fixture case matches the `R06` states. Colour is never the only signal for an outcome.
-- [ ] The label "Assist's reading of the rules, not a platform run." shows on the trace and on the combined result. A test proves it.
-- [ ] The Debug view lists `READINGS`.
+- [x] The trace on a fixture case matches the `R06` states. Colour is never the only signal for an outcome.
+- [x] The label "Assist's reading of the rules, not a platform run." shows on the trace and on the combined result. A test proves it.
+- [x] The Debug view lists `READINGS`.
 
 **Verification:** `pnpm test`, `pnpm build`. Manual: Nic runs the test on a dev case.
 **Dependencies:** Task 14.
