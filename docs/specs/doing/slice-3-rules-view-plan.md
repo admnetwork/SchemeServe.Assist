@@ -65,9 +65,9 @@ T4, T6, and T9 can run in parallel after T3. T10 depends only on Task 4 for word
 **Description:** Add `src/domain/rules/types.ts` with `Rule`, `RuleCondition`, `RuleAction`, and `RuleParameter`, each with its Core file and line. Add `parse.ts` with `parseRules(json)`, which returns the rules and a list of problems and never throws. A missing `conditions` or `actions` is an empty list (`RA/Models/Rule.cs:71-72`). A field of the wrong type is a problem that names the rule. The rule stays out of the result, and "Not read" counts it. The 13 operators are a union type. An unknown operator is kept as text and marked, so a later evaluator gives "not evaluated". Add `READINGS` in `src/domain/rules/readings.ts`, starting with "Core's list gives no marker for a deleted condition".
 
 **Acceptance criteria:**
-- [ ] A synthetic fixture with the shape of the saved 76344 response parses with no problems. A test proves that each field of the fixture reaches the result.
-- [ ] A rule with a missing child list, a wrong field type, an unknown operator, and a parameter with an empty value each has a test.
-- [ ] `parseRules` never throws on any JSON value. A test tries `null`, an object, and a list of numbers.
+- [x] A synthetic fixture with the shape of the saved 76344 response parses with no problems. A test proves that each field of the fixture reaches the result.
+- [x] A rule with a missing child list, a wrong field type, an unknown operator, and a parameter with an empty value each has a test.
+- [x] `parseRules` never throws on any JSON value. A test tries `null`, an object, and a list of numbers.
 
 **Verification:** `pnpm test`, `pnpm build`.
 **Dependencies:** None.
