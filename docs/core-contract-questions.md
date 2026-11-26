@@ -30,7 +30,7 @@ Answer a question before the slice that depends on it. Write the answer under th
 Cite the file and line. Say whether the behaviour is documented, implemented, or still unknown.
 Remove nothing: an answered question stays here as the contract note.
 
-Questions 1, 3, 6, 7, 8, 9, 20, 21, and 22 have answers from 2026-11-25. Questions 2 and 33 have partial answers from 2026-11-25. Questions 45, 46, and 47 have answers from 2026-11-26. Slice 2 added the save half of questions 6 and 7, and the read half of question 6, on 2026-11-26. All answers cite Core at commit `247c7db`. The other questions have no answer yet.
+Questions 1, 3, 6, 7, 8, 9, 20, 21, and 22 have answers from 2026-11-25. Questions 2 and 33 have partial answers from 2026-11-25. Questions 45, 46, and 47 have answers from 2026-11-26. Slice 2 added the save half of questions 6 and 7, and the read half of question 6, on 2026-11-26. Slice 3 added partial answers to questions 4, 40, 41, 42, 43, and 44, a note to question 47 in [Cases and quotes](#cases-and-quotes), and the result of query D2 with the saved rules lists, on 2026-11-26. All answers cite Core at commit `247c7db`. The other questions have no answer yet.
 
 ## Session and access
 
@@ -50,6 +50,10 @@ Needed by slice 0.
     - Each service passes its prefix to the base `Startup` (`SchemeServe.BaseApi/Startup.cs:74-80`). The prefixes are constants in `SchemeServe.Libs/SchemeServe.Core.Common/RoutePrefixes.cs`, for example `SchemesApi = "schemes"` at line 69.
     - So only the root of each service redirects, such as `/schemes` to `/schemes/`. A deeper path without a trailing slash does not get this redirect.
 4. Which roles can read the insurer, lookup, and template lists?
+    - **Partial answer from slice 3, the insurer read. Implemented.** `GET /insurers/{id}` returns one insurer, with its name in `name` (`SchemeServe.InsurersApi/Controllers/InsurersController.cs:61-65`, `SchemeServe.InsurersApi/Models/Insurer.cs:39`). The route has `ReadAuthorise` and `UserAccess("Insurers")` (`InsurersController.cs:61`).
+    - `Administrators` has `R` on `/insurers/{id}`, as part of `RUD`, and `CR` on `/insurers` (`SchemeServe.BaseApi/PermissionsJson/Administrators.json:888-893`).
+    - Assist reads the name of each insurer of the scheme with this route, for the rules view and for `[RiskGroup_N.Insurer.Name]` in the rule test. See `getInsurer` in `ss-assist-app/src/client/rules.ts`.
+    - Still unknown: the lookup and template lists, and the access of `AdmSuperUsers`. `AdmSuperUsers.json` has no insurer route.
 5. How is a tenant Admin hostname built?
 
 Note from slice 0: Core gives a guest token from the `Origin` header. Implemented.
@@ -175,11 +179,35 @@ Needed by slices 3, 5, and 8. Found on 2026-11-25. Questions 41 to 44 are for th
 38. How do the admin screens copy, import, and move rules? Core has no route for these.
 39. After a first premium quote, where can the selected insurer be read? The quote response has no insurer. The experiment read insurer values from the case record totals.
 40. Which record types and statuses can a rule be filed under? The rules API takes free strings. The underwriters use "Any type" and "Invited", which are not in the quote API's lists.
+    - **Partial answer from slice 3, the case label check. Implemented.** The rule test matches the rule labels with the case labels, so both must use the same text.
+    - The rule selectors are free strings (`SchemeServe.RulesApi/Models/Rule.cs:37-38`). Query A shows the stored rule values: `All`, `First Premium`, `Adjustment`, and `Renewal` for the record type, and `Quotation`, `Pending`, `On Cover`, `Cancelled`, `Lapsed`, `NTU`, and `Draft` for the status.
+    - The case record gives `status` and `type` as free strings from the case record table (`SchemeServe.CasesApi/Models/CaseRecord.cs:14-21`).
+    - Core stores the case labels with spaces, in the display form. `:setstatus` writes `On Cover`, `More Info`, and `User Saved` from the `Display` name of the enum (`SchemeServe.QuoteApi/BLL/CaseRecordCreationService.cs:2458-2471`, `SchemeServe.Libs/SchemeServe.Core.Common/Extensions/Enum.cs:13-27`). The quote response removes the spaces before it parses the stored type and status (`CaseRecordCreationService.cs:2429-2432`). The quote controller compares the stored type with `First Premium`, `Adjustment`, and `Renewal` (`SchemeServe.QuoteApi/Controllers/QuoteController.cs:212`, `:270-282`).
+    - So the case labels and the rule labels use the same text, for example `First Premium` and `On Cover`. The rule test compares them with exact case. The `EXACT_CASE_SELECTORS` reading in `ss-assist-app/src/domain/rules/readings.ts` records this as an assumption, because question 23 on case is open.
+    - Still open: no saved case response confirms the labels on dev. Spec open question 2 in [Slice 3](specs/doing/slice-3-rules-view.md#open-questions) asks Nic to save one. `Any type` is stored as `All` (query A). No source shows where `Invited` is stored.
 
 41. What is the grammar of a rule formula, and which functions and references can it use? The grounding corpus calls it C#-style, with references in square brackets and suffixes such as `_Value`, `_Cover`, `_DateValue`, and `_RowCount`. The evaluator is inside the legacy library. Sources to read: the Help Centre formula pages, and the grounding corpus.
+    - **Partial answer from slice 3. Not in the source.** The formula evaluator is in the legacy library `admSchemeServeDBLib`, a package with no source in Core (`SchemeServe.QuoteApi/SchemeServe.QuoteApi.csproj:26`). `QuoteApi/BLL/RuleEvaluationService.cs` evaluates question-set validators and triggers, not scheme rules.
+    - Assist reads a subset of the language. The subset comes from the grounding corpus and from the formulas in the saved `GET /rules?Schemes=71616` response from dev, 2026-11-26. The subset reads 795 of the 797 formulas of that scheme. [Slice 3, the formula subset](specs/doing/slice-3-rules-view.md#the-formula-subset) lists each form with its count.
+    - Forms in use on scheme 71616 that the corpus does not list: `[RiskGroup_N.Insurer.Name]`, a bare question reference, `[Record].HasEndorsement("X")`, and `Policy.*` and `Agent.*` references.
+    - A `Formula` condition holds the formula in the parameter `FormulaOne` (query D1). The test value is `True` or `true` on 790 of the 797 formula conditions. This supports the reading that the condition compares the formula result with the test value.
+    - Still unknown: how the platform compares a number with a text, whether it ignores case, how it orders text and dates, and whether `+` joins two texts. Nic decided a rule for each one for the rule test. The readings in `ss-assist-app/src/domain/rules/readings.ts` mark each one as an assumption.
 42. What are the parameters of each condition type and action type? The grounding corpus has tables of the type ids (`inputs/02-SchemeServe-Build-Configuration-Standards-v23.md`, "Rule Condition Type IDs" and "Rule Action Type IDs"). Query B confirms them.
+    - **Partial answer from query D1, 2026-11-26.** The parameter names of each type in use on scheme 71616 are in the D1 table under [Queries for Nic to run](#queries-for-nic-to-run). A type stores a row for a parameter that it does not use, with an empty value.
+    - The saved `GET /rules?Schemes=71616` response from dev, 2026-11-26, gives each parameter as `name`, `value`, and `parameterValueId` (`SchemeServe.RulesApi/Models/ParameterValue.cs:16-20`, `SchemeServe.RulesApi/DAL/RulesDb.cs:280-288`).
+    - Still unknown: the parameters of `Set Rate`, `Set Excess`, `Send Email`, and the other types that scheme 71616 does not use. The purpose of `TestValueHidden` on `Get Answer` is not known.
 43. In which order do rules run? The grounding corpus gives the order of the four scopes. The experiment recorded priority, then rule id, within a status, and that rating runs before the rules. Core sorts the list by priority only.
+    - **Partial answer from slice 3. Not in the source.** Core sorts the list by `Priority` only, and gives no order for two rules with the same priority (`SchemeServe.RulesApi/DAL/RulesDb.cs:187`). The rule engine is in the legacy library (question 41).
+    - Assist's reading: at one status, the rules run in the four scope groups of the corpus, then by priority from low to high, then by rule id. The readings `SCOPE_GROUPS`, `PRIORITY_IN_GROUP`, and `TIES` in `ss-assist-app/src/domain/rules/readings.ts` record it.
+    - An underwriter observed on 2026-11-26 that rules run in the order that the admin "Editing Rules" screen shows. No Core source confirms the order by rule id, so `TIES` is an assumption.
+    - Still unknown: whether rating runs before the rules, and whether the platform rates again between two rules. The `MATRIX_AFTER_ACTIONS` reading makes a matrix value unknown after an action that can change it.
 44. Which facts can a rule read that a case record does not hold? Known so far: the kind of user, agent and client groups, claims figures, and sanctions data.
+    - **Partial answer from slice 3. Implemented for the reads.** The rule test reads these facts from routes other than the case record:
+      - Cover, result, and rate, and the insurer of each risk group: `GET /cases/caserecords/{id}/matrix` (`SchemeServe.CasesApi/Controllers/CaseRecordsController.cs:97-111`, `SchemeServe.CasesApi/Models/MatrixRiskGroup.cs:10-14`, `SchemeServe.CasesApi/Models/MatrixQuestions.cs:13-27`). The answers route has no cover, result, or rate (`SchemeServe.CasesApi/Models/Answer.cs:8-44`).
+      - The name of a risk group's insurer, for `[RiskGroup_N.Insurer.Name]`: `GET /insurers/{id}` (question 4).
+      - The endorsements of the case, for `.HasEndorsement`: `GET /cases/caserecords/{id}/endorsements` (`CaseRecordsController.cs:76-95`). Deleted rows are in the list (question 45).
+      - Whether the case is referred: `referred` on the case record (`SchemeServe.CasesApi/Models/CaseRecord.cs:79`). A rule can need it for an email action without "(Even if Referred)".
+    - Facts that Assist cannot read: `Agent.*` references, which the rule test asks the person for, and the data of `In_File`, `Not_In_File`, and `In_Sanctions_Data`, which the rule test does not evaluate. No source gives the list form of `Contained_In_List`.
 45. Is `totalItemCount` of `GET /cases/caserecords/{id}/endorsements` the count of all endorsements on the case?
     - **Answer: no. Implemented.** The query sets the count from `@@ROWCOUNT` after the paged select (`SchemeServe.CasesApi/DAL/CaseRecordsDb.cs:106-113`). So the count is the number of rows on that page. A full page of 100 gives 100, also when more endorsements exist.
     - Assist reads the next page until a page has fewer than 100 rows. It does not compare the count with a total. See `getCaseEndorsements` in `ss-assist-app/src/client/cases.ts`.
@@ -197,6 +225,7 @@ Needed by slices 3, 5, and 8. Found on 2026-11-25. Questions 41 to 44 are for th
     - `SortBy=EndorsementId` gives a 500 on this route. Seen on dev, 2026-11-26. The table variable already has an `EndorsementId` column (`CaseRecordsDb.cs:216-218`). Core adds the `SortBy` column to it again (`CaseRecordsDb.cs:208-211`), so the SQL fails on a duplicate column. See [R10](/docs/core-issues/r10-case-records-sort-duplicate-column.md).
     - With no `SortBy`, Core sorts by `ORDER BY 1`, the first column (`SchemeServe.Libs/SchemeServe.Core.Data/DataMapper/Db.cs:418-424`). The first column is `EndorsementId`, so the default order is by case record id.
     - Assist sends no `SortBy` and no `SortDirection`. It reads every page, keeps the items of that case id, and takes the largest `caseRecordId`. See `getLatestCaseRecord` in `ss-assist-app/src/client/cases.ts`.
+    - Note from slice 3, 2026-11-26: a case id sent as a case record id gives 403, not 404. Nic saw this on dev, when the Test tab sent the case id to `GET /cases/caserecords/{id}`. The id named a case record of another site. Core finds the record, then checks access, and the access check fails (`SchemeServe.BaseApi/Controllers/CrudController.cs:48-58`, `SchemeServe.Libs/SchemeServe.Core.Auth/Authorisation/CrudOperationAuthHandler.cs:43-47`). So the Test tab takes the case id and reads the case record list first.
 
 ## Edit lock
 
@@ -388,7 +417,14 @@ D1, parameter names. No parameter row has the `Deleted` flag. A type stores a ro
 - `Get Answer` has `TestValueHidden` on 16 uses. What it does is not known yet.
 - This scheme uses no `Set Rate`, `Set Excess`, or `Send Email` action. Their parameter names need another scheme.
 
-D2, deleted children under live rules: 1 condition on 1 rule. No action. So the list route can return a deleted condition, and Assist must find and ignore it.
+D2, deleted children under live rules: 1 condition on 1 rule. No action. So the list route can return a deleted condition.
+
+Slice 3 found that Assist cannot find that condition. Nic saved `GET /rules?Schemes=76344` and `GET /rules?Schemes=71616` from dev on 2026-11-26.
+
+- No condition, action, or parameter in either response has an audit field. The keys of a condition are `conditionId`, `conditionTypeId`, `conditionTypeName`, `operator`, `testValue`, and `parameters`. The keys of an action are `actionId`, `actionTypeId`, `actionTypeName`, and `parameters`. The keys of a parameter are `name`, `value`, and `parameterValueId`.
+- This matches Core. The list item types have no audit field (`SchemeServe.RulesApi/Models/RuleCondition.cs:71-79`, `SchemeServe.RulesApi/Models/RuleAction.cs:47-55`). The child queries do not filter deleted rows (`SchemeServe.RulesApi/DAL/RulesDb.cs:209-228`, `:247-266`, `:280-288`).
+- The 71616 response holds 1,003 rules and 2,071 conditions. Query C counts 2,070 live conditions. So the list returns the deleted condition, with no marker.
+- Assist shows every condition in the list. The `NO_DELETED_MARKER` reading in `ss-assist-app/src/domain/rules/readings.ts` says so, and the Debug view lists it. [R9](/docs/core-issues/r9-rules-list-deleted-children.md) asks Core to leave deleted children out.
 
 D3, conditions and actions for each live rule:
 
