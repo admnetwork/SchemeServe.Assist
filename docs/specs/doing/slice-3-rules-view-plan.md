@@ -318,9 +318,9 @@ T4, T6, and T9 can run in parallel after T3. T10 depends only on Task 4 for word
 **Description:** Turn `eval/e5/seed-requests.md` and the requests from James and Ben into `eval/e5/cases.json`, with a synthetic fixture context. Remove every client name and detail first. Add `eval/e5/score.ts`: kind first, then each field. A refuse case is correct only as `not-understood`.
 
 **Acceptance criteria:**
-- [ ] Every expected `ViewRequest` in `cases.json` passes `checkViewRequest` on the fixture context.
-- [ ] The scorer gives 100% on the expected answers, and a test scores one wrong kind and one wrong field.
-- [ ] No case holds a client name, a person, or a real case id.
+- [x] Every expected `ViewRequest` in `cases.json` passes `checkViewRequest` on the fixture context.
+- [x] The scorer gives 100% on the expected answers, and a test scores one wrong kind and one wrong field.
+- [x] No case holds a client name, a person, or a real case id.
 
 **Verification:** `pnpm test`, `pnpm build`.
 **Dependencies:** Task 17, and the requests from James and Ben.
