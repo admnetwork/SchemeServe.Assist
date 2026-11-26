@@ -111,4 +111,4 @@ The three complete methods score 100% in each case group: add 12, update 8, add 
 | Slice 2, propose one change | GLM 5.3 with `response_format` and `strict: true`. | 30/30 in the first run, and 48/48 with the slice 2 operations and the larger schema. The platform enforces the schema. `json` is the fallback, with the same score. |
 | Do not use | `tools` with GLM 5.3, strict on or off. | Strict off sends nested values as text. Strict on hangs to the time limit. |
 
-E1 gates slice 2. On both runs, GLM 5.3 passes the gate with the chosen method. Nic's acceptance of the second run gates the model call in the slice 2 UI.
+E1 gates slice 2. On both runs, GLM 5.3 passes the gate with the chosen method. Nic accepted the second run on 2026-11-26 for the slice 2 UI. He also asked for a harder set, because underwriters' requests will be harder: see [E1 with harder requests](specs/idea/e1-hard-requests.md).

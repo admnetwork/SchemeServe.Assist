@@ -24,6 +24,7 @@ Catalog of all pages in this wiki. Read this first when answering a query, then 
 * [Spec: Slice 3, rules view and rule test](specs/doing/slice-3-rules-view.md) - Every rule of a scheme in one read-only view, in run order, in words, with six warn checks. Then a rule test that works out in the browser what the rules would do on one case. Then a model that turns a typed request into view actions and code comparisons. No write.
 * [Plan: Slice 3, rules view and rule test](specs/doing/slice-3-rules-view-plan.md) - Ordered tasks with acceptance criteria and checkpoints for slice 3. The rules view and its six checks, the formula subset and the rule test, requests in words with E5, and the docs.
 * [Spec stub: Scheme context and checks design](specs/idea/scheme-context-design.md) - A stub to revisit the design of the open-scheme view, part 1 Context and part 2 Checks, after slice 1. It lists what the build added or changed beside design A02 and B02, and the questions for a design pass.
+* [Spec stub: E1 with harder requests](specs/idea/e1-hard-requests.md) - A stub for an evaluation set of harder one-change requests, in the words that underwriters use, so that Assist can measure accuracy where E1 is saturated.
 
 ## Architecture & Structure
 
