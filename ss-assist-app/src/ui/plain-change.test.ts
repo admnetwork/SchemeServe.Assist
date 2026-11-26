@@ -171,6 +171,15 @@ describe("describeChange", () => {
   });
 
   describe("add-page", () => {
+    it("leaves out the short title when it reads the same as the title", () => {
+      const plain = describeOf({
+        op: "add-page",
+        page: { questionPageId: "PageEligibility", pageTitle: "Eligibility", stubTitle: "Eligibility" },
+        after: "Page1",
+      });
+      expect(onlyItem(plain).text).toBe("Add page Eligibility after Shop details. Shown on all quote types.");
+    });
+
     it("names the new page by its title and short title, the page before it, and the quote types", () => {
       const plain = describeOf({
         op: "add-page",

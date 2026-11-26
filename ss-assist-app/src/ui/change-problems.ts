@@ -68,13 +68,13 @@ export function problemText(problem: ApplyProblem): string {
     case "page-id-exists":
       return `The question set has a page with the id ${shown(problem.page)}.`;
     case "page-id-has-whitespace":
-      return `The page id ${shown(problem.page)} has a space. Assist does not add a page id with a space.`;
+      return `The page id ${shown(problem.page)} has white space. Assist does not add a page id with white space.`;
     case "page-id-reserved":
       return `SchemeServe keeps the page id ${shown(problem.page)} for its own page. Assist does not add it.`;
     case "after-page-not-found":
       return `The question set has no page with the id ${shown(problem.after)}.`;
     case "page-after-post-quote":
-      return `Assist cannot add the page ${shown(problem.page)} after ${shown(problem.after)}, because that page shows after the quote. A new page goes before the pages that show after the quote.`;
+      return `Assist cannot add the page ${shown(problem.page)} after ${shown(problem.after)}, because a page that shows after the quote comes before that place. A new page goes before the pages that show after the quote.`;
     case "apply-failed":
       return "Assist stopped while it applied the change. Nothing changes.";
   }

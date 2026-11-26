@@ -123,7 +123,8 @@ function addPageText(page: QuestionPage | undefined, title: string, pages: reado
   const neighbour = index > 0 ? pages[index - 1] : undefined;
   const place = neighbour ? `after ${pageName(neighbour, pages)}` : "at the start of the question set";
   const stub = plainOf(page.stubTitle);
-  const short = stub === "" ? "" : ` (short title ${stub})`;
+  // The short title adds nothing when it reads the same as the title.
+  const short = stub === "" || stub === title ? "" : ` (short title ${stub})`;
   return `Add page ${title}${short} ${place}. ${quoteTypes(page)}`;
 }
 
