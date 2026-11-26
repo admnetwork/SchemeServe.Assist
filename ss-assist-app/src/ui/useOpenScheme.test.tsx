@@ -187,3 +187,90 @@ describe("useOpenScheme, repeated id", () => {
     expect(issue.reason).toBe("The proposal has the id of an earlier proposal in this session.");
   });
 });
+
+describe("useOpenScheme, the scheme's insurers", () => {
+  // Synthetic insurers in the list item shape of InsurersApi/Models/InsurerListItem.cs. Assist keeps the id and name.
+  const INSURERS = [
+    { insurerId: 12, masterAccountId: 7, name: "Synthetic insurer A", prefix: "SA", fullname: "Synthetic A Limited" },
+    { insurerId: 14, masterAccountId: 7, name: "Synthetic insurer B", prefix: "SB", fullname: "Synthetic B Limited" },
+  ];
+
+  function pageOf(items: unknown[], totalItemCount = items.length) {
+    return { skip: 0, size: 100, sortBy: "InsurerId", sortDirection: "ASC", totalItemCount, items };
+  }
+
+  function api(insurers: () => Response) {
+    return fakeFetch((url) => {
+      const parsed = new URL(url);
+      const path = parsed.origin + parsed.pathname;
+      if (path === `${DEV}/schemes/55`) return json(200, { schemeId: 55, name: "Synthetic cargo", masterAccountId: 7 });
+      if (path === `${DEV}/questionsets/scheme/55/saved`) return json(200, validSet());
+      if (path === `${DEV}/questionsets/scheme/55/published`) return json(200, validSet());
+      if (path === `${DEV}/datalookups/`) return json(200, { ...pageOf([{ dataLookupId: 41, displayName: "Synthetic list" }]), sortBy: null });
+      if (path === `${DEV}/insurers/`) return insurers();
+      return json(404, {});
+    });
+  }
+
+  type Choice = typeof CHOICE | { schemeId: number; name: string; version: "published" };
+
+  async function openWith(fake: ReturnType<typeof api>, choice: Choice = CHOICE) {
+    const session = devSession();
+    const loop = { begin: vi.fn(), stop: vi.fn(), add: vi.fn((): number | undefined => 1) };
+    const { result } = renderHook(() => useOpenScheme({ session, fetch: fake.fetch, onSessionEnded: () => {}, loop }));
+    await act(async () => {
+      await result.current.open(choice);
+    });
+    return result;
+  }
+
+  function insurerCalls(fake: ReturnType<typeof api>) {
+    return fake.calls.filter((call) => call.url.startsWith(`${DEV}/insurers/`));
+  }
+
+  it("reads the insurers of the scheme with GET when the Saved set opens, and keeps the id and the name", async () => {
+    const fake = api(() => json(200, pageOf(INSURERS)));
+    const result = await openWith(fake);
+    const base = result.current.editBase;
+    if (!base) throw new Error("No base.");
+    const read = await base.insurers;
+    if (read.status !== "loaded") throw new Error("The insurers did not load.");
+    expect(read.list).toEqual([
+      { insurerId: 12, name: "Synthetic insurer A" },
+      { insurerId: 14, name: "Synthetic insurer B" },
+    ]);
+    expect(Number.isNaN(Date.parse(read.readAt))).toBe(false);
+    const calls = insurerCalls(fake);
+    expect(calls).toHaveLength(1);
+    expect(new URL(calls[0].url).searchParams.get("schemes")).toBe("55");
+    expect(calls[0].init.method).toBe("GET");
+  });
+
+  it("gives not complete when the count does not match the total, and the open and the lookups still load", async () => {
+    const fake = api(() => json(200, pageOf(INSURERS, 5)));
+    const result = await openWith(fake);
+    const base = result.current.editBase;
+    if (!base) throw new Error("No base.");
+    expect(await base.insurers).toEqual({ status: "incomplete" });
+    expect(result.current.status).toBe("opened");
+    expect((await base.lookups).ok).toBe(true);
+  });
+
+  it("gives failed when the read fails, and the open and the lookups still load", async () => {
+    const fake = api(() => json(500, {}));
+    const result = await openWith(fake);
+    const base = result.current.editBase;
+    if (!base) throw new Error("No base.");
+    expect(await base.insurers).toEqual({ status: "failed" });
+    expect(result.current.status).toBe("opened");
+    expect((await base.lookups).ok).toBe(true);
+  });
+
+  it("does not read the insurers for the Published set, which a scheme edit does not use", async () => {
+    const fake = api(() => json(200, pageOf(INSURERS)));
+    const result = await openWith(fake, { ...CHOICE, version: "published" });
+    expect(result.current.status).toBe("opened");
+    expect(result.current.editBase).toBeUndefined();
+    expect(insurerCalls(fake)).toEqual([]);
+  });
+});
