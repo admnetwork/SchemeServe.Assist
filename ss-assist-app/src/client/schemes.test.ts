@@ -3,7 +3,7 @@ import { fakeFetch, json, type FetchHandler } from "../../test/fake-fetch";
 import { createApiClient, type ApiClient } from "./api";
 import { openSession, StaleSessionError, type Session } from "./session";
 import { bindToken } from "./token-access";
-import { findSchemes, getQuestionSet, getQuestionSetById, getScheme, listQuestionSetVersions, SEARCH_SIZE } from "./schemes";
+import { findSchemes, getQuestionSet, getQuestionSetById, getScheme, listQuestionSetVersions, SEARCH_SIZE, type QuestionSetVersion } from "./schemes";
 
 const DEV = "https://api.dev.schemeserve.com";
 
@@ -159,6 +159,12 @@ describe("getQuestionSet", () => {
     expect(await getQuestionSet(api, Number.NaN, "saved")).toEqual({ ok: false, kind: "bad-path" });
     expect(fake.calls).toHaveLength(0);
   });
+
+  it("refuses a version other than saved or published, with no call", async () => {
+    const { api, fake } = client(() => json(200, {}));
+    expect(await getQuestionSet(api, 12, "qbuilding.xml" as QuestionSetVersion)).toEqual({ ok: false, kind: "bad-path" });
+    expect(fake.calls).toHaveLength(0);
+  });
 });
 
 // One row of the version list in the shape that Core sends (QSA/Models/QuestionSetSummary.cs:11-30). Synthetic names.
@@ -174,7 +180,7 @@ describe("listQuestionSetVersions", () => {
     const rows = [
       versionRow(undefined, "0001-01-01T00:00:00", "qbuilding.xml"),
       versionRow(301, "2026-10-01T09:15:00"),
-      versionRow(undefined, "2026-10-20T11:00:00", "qbuilding_20261020110000a.tester.xml"),
+      versionRow(undefined, "2026-10-20T11:00:00", "qbuilding_2026-10-20 11-00_a.tester.xml"),
       versionRow(305, "2026-11-02T16:40:00"),
     ];
     const { api, fake } = client(() => json(200, rows));

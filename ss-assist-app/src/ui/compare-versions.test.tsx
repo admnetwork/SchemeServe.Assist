@@ -2,7 +2,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import validRaw from "../../test/fixtures/question-sets/valid.json?raw";
-import { fakeAccessToken, fakeFetch, json, type FetchHandler } from "../../test/fake-fetch";
+import { deferred, fakeAccessToken, fakeFetch, json, type FetchHandler } from "../../test/fake-fetch";
 import { SEARCH_SIZE } from "../client/schemes";
 import { diffSets } from "../domain/change/diff";
 import { App } from "./App";
@@ -20,17 +20,33 @@ const PAGE = { cookie: `ss_access=${fakeAccessToken()}`, hostname: "acme.dev.sch
 const SCHEME_ID = 55;
 const SCHEME_NAME = "Synthetic cargo";
 const SAME = "The two versions are the same.";
-const OLDER = "Published on 2026-11-02 16:40 by a.tester";
+const OLDER = "Published on 2026-11-02 16:40 (SchemeServe server time) by a.tester";
+const SAME_CHOICE = "From and To are the same version. Choose two versions.";
+const GONE = "The chosen version is no longer in the list of versions. Choose another version.";
+const RATES = "IPT and the policy fee show the scheme's current rates in every version, so the compare cannot show a change to them.";
+const ACT_URL = "/apps/assist/api/act";
 
+// The Published set: Core sets questionSetId from the id of the published record
+// (QSA/BLL/QuestionSetSerializerService.cs:129).
 function validSet(): Record<string, unknown> {
-  return JSON.parse(validRaw) as Record<string, unknown>;
+  const set = JSON.parse(validRaw) as Record<string, unknown>;
+  set.schemeId = SCHEME_ID;
+  set.questionSetId = 2001;
+  return set;
+}
+
+// The Saved set from the file has the id 0, which Core leaves out of the JSON (QSA/Models/QuestionSets/QuestionSet.cs:14-17).
+function savedSame(): Record<string, unknown> {
+  const set = validSet();
+  delete set.questionSetId;
+  return set;
 }
 
 type Page = { pageTitle: string; questions: { formName: string; text: string; options: { key: string; value: string }[] }[] };
 
 // The Saved set differs from the Published set: a new question text, a new option, and one risk group less.
 function savedSet(): Record<string, unknown> {
-  const set = validSet();
+  const set = savedSame();
   const pages = set.questionPages as Page[];
   pages[0].questions[0].text = "Trading name";
   pages[0].questions[1].options.push({ key: "Online", value: "Online" });
@@ -41,7 +57,7 @@ function savedSet(): Record<string, unknown> {
 // An older published version, for the same scheme, with another page title.
 function olderSet(): Record<string, unknown> {
   const set = validSet();
-  set.schemeId = SCHEME_ID;
+  set.questionSetId = 305;
   (set.questionPages as Page[])[0].pageTitle = "Shop";
   return set;
 }
@@ -58,7 +74,7 @@ function page(items: unknown[]) {
 const VERSION_LIST = [
   { schemeId: SCHEME_ID, quotationTemplateFilePath: "qbuilding.xml", createdByUsername: null, createdDate: "0001-01-01T00:00:00", masterAccountId: 7, hasBeenPublished: false },
   { schemeId: SCHEME_ID, questionSetId: 305, createdByUsername: "a.tester", createdDate: "2026-11-02T16:40:00", masterAccountId: 7, hasBeenPublished: true },
-  { schemeId: SCHEME_ID, quotationTemplateFilePath: "qbuilding_20261103.xml", createdByUsername: "a.tester", createdDate: "2026-11-03T10:00:00", masterAccountId: 7, hasBeenPublished: false },
+  { schemeId: SCHEME_ID, quotationTemplateFilePath: "qbuilding_2026-11-03 10-00_a.tester.xml", createdByUsername: "a.tester", createdDate: "2026-11-03T10:00:00", masterAccountId: 7, hasBeenPublished: false },
 ];
 
 // A session in the group AdmSuperUsers, so the Debug switch is available.
@@ -168,14 +184,97 @@ describe("Compare versions", () => {
     expect(proposalPanel().getByText("Page1 / ShopName / text")).toBeTruthy();
   });
 
-  it("says that two equal versions are the same", async () => {
-    await start();
+  it("says that two versions with the same content and different ids are the same", async () => {
+    await start(routes({ [`${DEV}/questionsets/scheme/${SCHEME_ID}/saved`]: () => json(200, savedSame()) }));
     await openCompare();
-    choose("From", "Saved");
-    choose("To", "Saved");
     await compare();
     expect(proposalPanel().getByText(SAME)).toBeTruthy();
     expect(proposalPanel().queryByRole("list", { name: "Changes in plain words" })).toBeNull();
+  });
+
+  it("says that an older version with the same content as Published is the same", async () => {
+    await start(routes({ [`${DEV}/questionsets/305`]: () => json(200, { ...validSet(), questionSetId: 305 }) }));
+    await openCompare();
+    await waitFor(() => expect(proposalPanel().getAllByRole("option", { name: OLDER })).toHaveLength(2));
+    choose("From", OLDER);
+    choose("To", "Published");
+    await compare();
+    expect(proposalPanel().getByText(SAME)).toBeTruthy();
+  });
+
+  it("says that From and To are the same version, and sends no read", async () => {
+    const api = await start();
+    await openCompare();
+    await waitFor(() => expect(proposalPanel().getAllByRole("option", { name: OLDER })).toHaveLength(2));
+    const before = api.calls.length;
+    choose("From", "Saved");
+    choose("To", "Saved");
+    expect(proposalPanel().getByText(SAME_CHOICE)).toBeTruthy();
+    const button = proposalPanel().getByRole("button", { name: "Compare" }) as HTMLButtonElement;
+    expect(button.disabled).toBe(true);
+    fireEvent.click(button);
+    await act(async () => {});
+    expect(api.calls.length).toBe(before);
+  });
+
+  it("says that the compare cannot show a change to IPT or the policy fee, and that it writes nothing", async () => {
+    await start();
+    await openCompare();
+    expect(proposalPanel().getByText(RATES)).toBeTruthy();
+    expect(proposalPanel().getByText(/Assist writes nothing\./)).toBeTruthy();
+  });
+
+  it("moves the focus to the compare heading when the view opens", async () => {
+    await start();
+    await openCompare();
+    await waitFor(() => expect(document.activeElement).toBe(proposalPanel().getByRole("heading", { name: `Compare versions of ${SCHEME_NAME}` })));
+  });
+
+  it("announces the status line only, not the whole diff", async () => {
+    await start();
+    await openCompare();
+    await compare();
+    const live = proposalPanel().getByRole("status");
+    expect(live.textContent).toBe("Changes from Published to Saved.");
+    expect(within(live).queryByRole("list")).toBeNull();
+    expect(proposalPanel().queryByRole("alert")).toBeNull();
+  });
+
+  it("says why Compare is off when the chosen older version leaves the list", async () => {
+    let list: unknown[] = VERSION_LIST;
+    await start(routes({ [`${DEV}/questionsets/scheme/${SCHEME_ID}`]: () => json(200, list) }));
+    await openCompare();
+    await waitFor(() => expect(proposalPanel().getAllByRole("option", { name: OLDER })).toHaveLength(2));
+    choose("From", OLDER);
+    list = VERSION_LIST.filter((row) => row.questionSetId === undefined);
+    fireEvent.click(screen.getByRole("button", { name: "Compare versions" }));
+    await proposalPanel().findByText(GONE);
+    expect((proposalPanel().getByRole("button", { name: "Compare" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("turns off Compare versions while a scheme open runs", async () => {
+    const held = deferred<Response>();
+    await start(routes({ [`${DEV}/questionsets/scheme/${SCHEME_ID}/published`]: () => held.promise }));
+    fireEvent.click(within(screen.getByRole("group", { name: "Question set version" })).getByRole("button", { name: "Published" }));
+    const button = screen.getByRole("button", { name: "Compare versions" }) as HTMLButtonElement;
+    await waitFor(() => expect(button.disabled).toBe(true));
+    fireEvent.click(button);
+    expect(proposalPanel().queryByRole("heading", { name: `Compare versions of ${SCHEME_NAME}` })).toBeNull();
+    held.resolve(json(200, validSet()));
+    await waitFor(() => expect(button.disabled).toBe(false));
+  });
+
+  it("turns off Compare versions while a scheme edit runs", async () => {
+    const held = deferred<Response>();
+    await start(routes({ [ACT_URL]: () => held.promise }));
+    fireEvent.change(screen.getByRole("textbox", { name: "Message to Assist" }), { target: { value: "Add a question" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    const button = screen.getByRole("button", { name: "Compare versions" }) as HTMLButtonElement;
+    await waitFor(() => expect(button.disabled).toBe(true));
+    fireEvent.click(button);
+    expect(proposalPanel().queryByRole("heading", { name: `Compare versions of ${SCHEME_NAME}` })).toBeNull();
+    held.resolve(json(500, {}));
+    await waitFor(() => expect(button.disabled).toBe(false));
   });
 
   it("reads an older published version by its id", async () => {
@@ -201,7 +300,7 @@ describe("Compare versions", () => {
   });
 
   it("refuses an older version of another scheme", async () => {
-    await start(routes({ [`${DEV}/questionsets/305`]: () => json(200, validSet()) }));
+    await start(routes({ [`${DEV}/questionsets/305`]: () => json(200, { ...validSet(), schemeId: 101, questionSetId: 305 }) }));
     await openCompare();
     await waitFor(() => expect(proposalPanel().getAllByRole("option", { name: OLDER })).toHaveLength(2));
     choose("From", OLDER);
