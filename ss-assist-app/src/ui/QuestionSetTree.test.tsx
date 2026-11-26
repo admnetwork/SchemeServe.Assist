@@ -54,6 +54,17 @@ describe("QuestionSetTree", () => {
     expect(within(toggles[2]).getByText("0 questions")).toBeTruthy();
   });
 
+  it("cuts a long page title with an ellipsis on one line and puts the full title in the title attribute", () => {
+    const set = validSet();
+    const long = "Documents Only ** Do not change or delete any details on this page unless instructed to do so **";
+    set.questionPages[0] = { ...set.questionPages[0], pageTitle: long };
+    render(<QuestionSetTree set={set} />);
+    const title = within(pageToggles()[0]).getByText(long);
+    expect(title.classList.contains("qs-tree__title")).toBe(true);
+    expect(title.classList.contains("ellipsis")).toBe(true);
+    expect(title.getAttribute("title")).toBe(long);
+  });
+
   it("shows the calculation and underwriting pages with a tag", () => {
     render(<QuestionSetTree set={validSet()} />);
     const toggles = pageToggles();
