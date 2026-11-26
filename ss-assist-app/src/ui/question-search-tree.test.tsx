@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import validRaw from "../../test/fixtures/question-sets/valid.json?raw";
 import { largeSearchSet } from "../../test/question-set-builder";
@@ -45,12 +45,10 @@ function tree(set: QuestionSet, debug = false) {
   );
 }
 
-function pages() {
-  return within(screen.getByRole("group", { name: "Question-set pages" }));
-}
-
-function toggles() {
-  return pages().queryAllByRole("button");
+// The page toggles that show, in DOM order. A page or a list with no match is hidden.
+// A selector reads them, because each open row also has a copy button, and a role query of a large set is slow.
+function toggles(): HTMLElement[] {
+  return Array.from(document.querySelectorAll<HTMLElement>(".qs-tree__toggle")).filter((toggle) => !toggle.closest("[hidden]"));
 }
 
 function box() {
