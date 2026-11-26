@@ -12,7 +12,7 @@ function input(set: QuestionSet, indexSet: QuestionSet = set): CheckInput {
 
 const PASSED = { state: "passed", findings: [] };
 
-const EFFECT = "Core saves the rule without an error, and at quote time no answer has that name.";
+const EFFECT = "Core saves the rule without an error, and a new quote has no answer with that name.";
 
 // The valid set with the test question of the rule of its question trigger on page 1 changed.
 function withTriggerTest(testQuestionName: string | null): QuestionSet {

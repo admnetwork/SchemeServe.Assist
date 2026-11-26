@@ -20,8 +20,8 @@ import { failed, passed, type Check, type Finding } from "../types";
 // - A question form name, a "<question>_<column>" name, and a composite name that Core generates are answer names
 //   (QuestionSetsService.cs:403-413, QuoteController.cs:247-264, ValidationData.cs:385-400).
 // - A multi-row question has the answers "<question>_RowCount" and "<question>_DeletedRowCount" (TableChild.cs:10-11,
-//   MultiRowIterator.cs:83, :103). The quote reads them from the request answers (InternalValidationServiceDataProcessor
-//   .cs:78-108), so TryGetAnswer finds them with the same case-insensitive match.
+//   MultiRowIterator.cs:83, :103). The quote reads them from the request answers
+//   (InternalValidationServiceDataProcessor.cs:78-108), so TryGetAnswer finds them with the same case-insensitive match.
 // - The quote changes a bare column name to "<question>_<column>" when a multi-row question has that column
 //   (ValidationData.cs:117-127, :792-804). The check accepts a bare column name of any question. Core is not
 //   exact for a column of a question that is not multi-row, so the check takes the wider match.
@@ -33,7 +33,7 @@ import { failed, passed, type Check, type Finding } from "../types";
 // the test question (ValidationData.cs:847-850, RuleEvaluationService.cs:93). This check reads testQuestionName only.
 // So the effect text states only that no answer has the name. It does not state what the rule compares.
 
-const EFFECT = "Core saves the rule without an error, and at quote time no answer has that name.";
+const EFFECT = "Core saves the rule without an error, and a new quote has no answer with that name.";
 
 // The answer suffixes of a multi-row question. TableChild.cs:10-11.
 const ROW_COUNT_SUFFIXES: readonly string[] = ["_RowCount", "_DeletedRowCount"];
