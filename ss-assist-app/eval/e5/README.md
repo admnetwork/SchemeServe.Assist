@@ -3,7 +3,7 @@
 E5 measures one view action from a request in words on the rules view. Spec: `docs/specs/doing/slice-3-rules-view.md`, section "Requests in words". Plan: Task 18 in `docs/specs/doing/slice-3-rules-view-plan.md`.
 
 - `context.json` is the synthetic fixture context. No name, id, or value comes from `inputs/`.
-- `cases.json` holds 48 cases. 34 cases come from the rows of `seed-requests.md`. `seed` gives the row number. 14 synthetic cases have no `seed`. They give each kind at least 4 cases, and they cover any insurer and a selector that is cleared.
+- `cases.json` holds 52 cases. 34 cases come from the rows of `seed-requests.md`. `seed` gives the row number. 18 synthetic cases have no `seed`. 14 of them give each kind at least 4 cases, and they cover any insurer and a selector that is cleared. 4 of them (`e5-filter-10`, `e5-filter-11`, `e5-test-07`, `e5-test-08`) came after the first E5 run. They test the prompt rules for `show` and for one included rule with requests that the rules were not written against.
 - `cases.test.ts` checks the context and the cases. `score.test.ts` checks the scorer.
 - This file is the one source of the scoring rules. `score.ts` implements them.
 
@@ -23,9 +23,9 @@ E5 measures one view action from a request in words on the rules view. Spec: `do
 | Group | Id | Cases | Expected kind |
 |---|---|---|---|
 | Search | `e5-search-NN` | 5 | search |
-| Filter | `e5-filter-NN` | 9 | filter |
+| Filter | `e5-filter-NN` | 11 | filter |
 | Open a rule | `e5-open-rule-NN` | 4 | open-rule |
-| Rule test | `e5-test-NN` | 6 | test |
+| Rule test | `e5-test-NN` | 8 | test |
 | Compare two insurers | `e5-compare-insurers-NN` | 4 | compare-insurers |
 | Compare two schemes | `e5-compare-schemes-NN` | 4 | compare-schemes |
 | Change of insurer | `e5-insurer-change-NN` | 4 | insurer-change |
