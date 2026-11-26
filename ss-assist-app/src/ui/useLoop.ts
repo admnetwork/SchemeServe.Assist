@@ -47,8 +47,10 @@ export type SessionProposal = {
   sources: Source[];
   questionSet?: QuestionSet;
   riskGroupsRead?: boolean;
-  // The open scheme, for the one scheme row in part 1. Only open-scheme proposals have it.
+  // The open scheme, for the one scheme row in part 1. Open-scheme and scheme-edit proposals have it.
   scheme?: { schemeId: number; name: string };
+  // Plain lines for part 1 that the proposal contract has no field for, such as the lookup shortlist count.
+  contextNotes?: string[];
 };
 
 // A proposal from another loop of this session, such as open a scheme. The session list gives it its number.
@@ -271,8 +273,9 @@ export function useLoop({ session, fetch, onSessionEnded }: LoopOptions) {
 
   // Another loop of this session, such as open a scheme, reports its progress, its stop, and its proposal here.
   // Its proposals join the same list, so the "This session" strip and the top bar count show all of them.
-  const begin = useCallback((title: string) => {
-    if (mounted.current) setView({ kind: "running", stage: "Load", title });
+  // A loop that starts at Act, such as a scheme edit, uses the open set as its Load.
+  const begin = useCallback((title: string, stage: LoopStage = "Load") => {
+    if (mounted.current) setView({ kind: "running", stage, title });
   }, []);
 
   const stop = useCallback(
@@ -299,7 +302,7 @@ export function useLoop({ session, fetch, onSessionEnded }: LoopOptions) {
     [say],
   );
 
-  return { messages, draft, setDraft, proposals, view, busy, send, select, begin, stop, add };
+  return { messages, draft, setDraft, proposals, view, busy, send, select, begin, stop, add, say };
 }
 
 export type Loop = ReturnType<typeof useLoop>;

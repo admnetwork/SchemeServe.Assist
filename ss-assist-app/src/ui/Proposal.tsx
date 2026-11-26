@@ -1,11 +1,12 @@
-import { useId, type ReactNode } from "react";
-import type { Issue, Proposal } from "../domain/proposal";
+import { useId, useState, type ReactNode } from "react";
+import type { Issue, Operation, Proposal, Step } from "../domain/proposal";
 import { validateProposal } from "../domain/validate-proposal";
 import { CheckList, checkSummary } from "./CheckList";
 import { Banner } from "./parts/Banner";
 import { ConfirmBox, type ConfirmState } from "./parts/ConfirmBox";
 import { IssueRow } from "./parts/IssueRow";
 import { MethodBadge } from "./parts/MethodBadge";
+import { StepDiff } from "./StepDiff";
 
 // One earlier or current proposal in the "This session" strip.
 export type SessionItem = { id: string; number: number; title: string };
@@ -58,6 +59,66 @@ function SessionStrip({ items, current }: { items: SessionItem[]; current: strin
   );
 }
 
+// The name of each step operation in plain words.
+const OPERATION_LABEL: Readonly<Record<Operation, string>> = {
+  create: "Create",
+  update: "Update",
+  delete: "Delete",
+  "question-set.save": "Save the question set",
+  "question-set.publish": "Publish the saved set",
+};
+
+// The reason on a blocked Confirm when no problem blocks it. Task 9 adds the write path.
+export const CONFIRM_NEXT_TASK = "Confirm comes in the next task";
+export const LIVE_READ_ONLY = "Live is read-only";
+
+// One change row in part 3. A save step shows its diff rows. A publish step shows the risk groups before and after,
+// and its include control. Step 1 of a scheme edit cannot be left out.
+function StepRow({ step, included, onInclude }: { step: Step; included: boolean; onInclude: (included: boolean) => void }) {
+  const label = OPERATION_LABEL[step.operation] ?? step.operation;
+  const comments = step.comment ? step.comment.split("\n") : [];
+  const riskGroups = (values: Step["before"]) => {
+    const names = values?.riskGroups;
+    return Array.isArray(names) ? names.join(", ") : "Not read";
+  };
+  return (
+    <li className={included ? "step-row" : "step-row step-row--left-out"} aria-label={`Step ${step.n}: ${label}`}>
+      <div className="step-row__head">
+        <span className="step-list__n">{step.n}</span>
+        <span className="step-row__label">{label}</span>
+        <code className="step-row__target">{step.target}</code>
+        {step.operation === "question-set.publish" && (
+          <label className="step-row__include">
+            <input type="checkbox" checked={included} onChange={(event) => onInclude(event.target.checked)} />
+            <span className="visually-hidden">Include step {step.n}</span>
+            <span aria-hidden="true">Include</span>
+          </label>
+        )}
+      </div>
+      {step.dependsOn && step.dependsOn.length > 0 && (
+        <p className="step-row__depends">Depends on step {step.dependsOn.join(", ")}</p>
+      )}
+      {step.operation === "question-set.publish" ? (
+        <dl className="step-row__groups">
+          <dt>Risk groups before</dt>
+          <dd>{riskGroups(step.before)}</dd>
+          <dt>Risk groups after</dt>
+          <dd>{riskGroups(step.after)}</dd>
+        </dl>
+      ) : step.operation === "question-set.save" ? (
+        <StepDiff before={step.before} after={step.after} />
+      ) : null}
+      {comments.length > 0 && (
+        <ul className="step-row__comments" aria-label={`Notes on step ${step.n}`}>
+          {comments.map((line, index) => (
+            <li key={index}>{line}</li>
+          ))}
+        </ul>
+      )}
+    </li>
+  );
+}
+
 export type Stage = { name: string; status: string; done: boolean; current: boolean };
 
 export function LoopStrip({ stages }: { stages: Stage[] }) {
@@ -81,6 +142,8 @@ export function LoopStrip({ stages }: { stages: Stage[] }) {
 
 // The proposal header and parts 2 to 4. Part 1 is ContextPart, in the Context panel.
 export function ProposalView({ proposal, number, session, readOnly }: ProposalViewProps) {
+  // The steps that the person left out. Only a publish step has an include control.
+  const [leftOut, setLeftOut] = useState<ReadonlySet<number>>(() => new Set());
   // Validate before anything shows as ready. A proposal with any issue never enables Confirm.
   const issues = validateProposal(proposal);
   const malformed = issues.some((issue) => issue.id === "validate:shape");
@@ -96,15 +159,25 @@ export function ProposalView({ proposal, number, session, readOnly }: ProposalVi
   const shownIssues = [...issues, ...notes].filter((issue) => !checkIssueIds.has(issue.id));
   const blocked = issues.some((issue) => issue.blocking);
   const steps = proposal.change.steps;
-  const included = steps.filter((step) => step.included).length;
+  const isIncluded = (step: Step) => step.included && !leftOut.has(step.n);
+  const included = steps.filter(isIncluded).length;
+  const include = (n: number, value: boolean) =>
+    setLeftOut((current) => {
+      const next = new Set(current);
+      if (value) next.delete(n);
+      else next.add(n);
+      return next;
+    });
 
-  // Slice 0 has no write path, so every state is blocked. Task 10 and later slices add the enabled state.
+  // No write path exists yet, so every state is blocked. Task 9 adds the enabled state.
+  // The reason names the first issue that blocks sign-off, such as a failed fail check.
+  const firstBlocking = issues.find((issue) => issue.blocking);
   const confirm: ConfirmState =
     included === 0
       ? { kind: "blocked", reason: "Nothing to confirm" }
-      : issues.length > 0
-        ? { kind: "blocked", reason: "A problem in part 2 blocks sign-off." }
-        : { kind: "blocked", reason: "Confirm comes in a later slice." };
+      : firstBlocking
+        ? { kind: "blocked", reason: firstBlocking.title }
+        : { kind: "blocked", reason: CONFIRM_NEXT_TASK };
 
   const applyStatus = live
     ? "not available on live"
@@ -161,11 +234,7 @@ export function ProposalView({ proposal, number, session, readOnly }: ProposalVi
             ) : (
               <ol className="step-list" aria-label="Changes">
                 {steps.map((step, index) => (
-                  <li key={index} className="step-list__item">
-                    <span className="step-list__n">{step.n}</span>
-                    <span>{step.operation}</span>
-                    <code>{step.target}</code>
-                  </li>
+                  <StepRow key={index} step={step} included={isIncluded(step)} onInclude={(value) => include(step.n, value)} />
                 ))}
               </ol>
             )}
@@ -199,6 +268,7 @@ function LiveChange() {
     <>
       <p className="proposal-part__strong">No change can be signed off here</p>
       <p className="proposal-part__text">Live has no sign-off control, in any proposal, for any user.</p>
+      <p className="confirm-box__reason">{LIVE_READ_ONLY}</p>
     </>
   );
 }

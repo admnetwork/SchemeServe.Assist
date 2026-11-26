@@ -11,6 +11,7 @@ import { EmptyProposal } from "./StartingPoints";
 import { SubjectBar } from "./SubjectBar";
 import { useLoop } from "./useLoop";
 import { useOpenScheme } from "./useOpenScheme";
+import { useSchemeEdit } from "./useSchemeEdit";
 import { Workspace, type PanelStorage } from "./Workspace";
 
 export type LoopWorkspaceProps = {
@@ -24,12 +25,18 @@ export type LoopWorkspaceProps = {
   storage?: PanelStorage | null;
 };
 
-// The subject bar and the workspace with the loops of this session: the echo loop and open a scheme.
+// The subject bar and the workspace with the loops of this session: the echo loop, open a scheme, and scheme edit.
 // The loop state lives here, above Workspace, so the draft and the messages stay when the composer moves to the dock and back.
-// Both loops add to the one session list in useLoop.
+// All loops add to the one session list in useLoop.
+
+const TEXT = {
+  openSaved: "Open the Saved version to make a change.",
+  setUnreadable: "Assist could not read this question set, so it cannot make a change.",
+} as const;
 export function LoopWorkspace({ session, fetch, onSessionEnded, onProposalCount, width, storage }: LoopWorkspaceProps) {
   const loop = useLoop({ session, fetch, onSessionEnded });
   const scheme = useOpenScheme({ session, fetch, onSessionEnded, loop });
+  const edit = useSchemeEdit({ session, fetch, loop, base: scheme.editBase });
   const { environment, readOnly } = session.identity;
   const { view } = loop;
 
@@ -63,6 +70,16 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onProposalCount,
     panel.current?.querySelector<HTMLElement>("h1[tabindex='-1']")?.focus();
   });
 
+  // The composer sends a scheme edit when a Saved set is open, and the echo message when no scheme is open.
+  // A change applies to the Saved version only, so with the Published version open it sends nothing.
+  let onSend = loop.send;
+  let composerNote: string | undefined;
+  const subject = scheme.subject;
+  if (subject?.version === "published") composerNote = TEXT.openSaved;
+  else if (subject && scheme.editBase) onSend = edit.send;
+  else if (subject && scheme.status !== "opening") composerNote = TEXT.setUnreadable;
+  const composerBusy = loop.busy || edit.busy || (subject !== undefined && scheme.status === "opening");
+
   let context = <NothingRead />;
   let proposal = <EmptyProposal />;
   if (view.kind === "running") {
@@ -77,9 +94,11 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onProposalCount,
         key={shown.proposal.id}
         context={{ sources: shown.sources, notRead: shown.proposal.context.notRead }}
         scheme={schemeSource}
+        notes={shown.contextNotes}
       />
     );
-    proposal = <ProposalView proposal={shown.proposal} number={shown.number} session={items} readOnly={readOnly} />;
+    // The key gives each proposal its own include state in part 3.
+    proposal = <ProposalView key={shown.proposal.id} proposal={shown.proposal} number={shown.number} session={items} readOnly={readOnly} />;
   }
 
   return (
@@ -105,7 +124,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onProposalCount,
             onSelect={select}
           />
         }
-        composer={<Composer draft={loop.draft} busy={loop.busy} onDraft={loop.setDraft} onSend={loop.send} />}
+        composer={<Composer draft={loop.draft} busy={composerBusy} onDraft={loop.setDraft} onSend={onSend} note={composerNote} />}
         lastReply={lastReply}
         messageCount={1 + loop.messages.length}
         context={context}

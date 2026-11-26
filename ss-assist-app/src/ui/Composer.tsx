@@ -7,12 +7,15 @@ type ComposerProps = {
   busy: boolean;
   onDraft: (text: string) => void;
   onSend: (text: string) => void;
+  // A note that says why the composer sends nothing now, such as "Open the Saved version to make a change.".
+  // With a note, Send stays off.
+  note?: string;
 };
 
 // The composer. The draft comes from useLoop, so it stays when Workspace mounts the composer again.
 // Enter sends. Shift+Enter adds a line. A typed reply is a message. It never confirms a proposal.
-export function Composer({ draft, busy, onDraft, onSend }: ComposerProps) {
-  const canSend = !busy && draft.trim() !== "";
+export function Composer({ draft, busy, onDraft, onSend, note }: ComposerProps) {
+  const canSend = !busy && note === undefined && draft.trim() !== "";
 
   function submit() {
     if (canSend) onSend(draft);
@@ -50,6 +53,11 @@ export function Composer({ draft, busy, onDraft, onSend }: ComposerProps) {
           </button>
         </div>
       </div>
+      {note !== undefined && (
+        <p className="composer__note composer__note--strong" role="status">
+          {note}
+        </p>
+      )}
       <p className="composer__note">{COMPOSER_NOTE}</p>
     </form>
   );

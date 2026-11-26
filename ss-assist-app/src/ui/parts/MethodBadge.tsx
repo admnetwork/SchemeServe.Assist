@@ -7,7 +7,7 @@ export function formatDuration(ms: number): string {
 }
 
 // How the action was produced. A model method shows the real model id, the task, and the duration.
-// A code method shows a one-line detail when it has one, such as the check summary.
+// Either method shows a one-line detail when it has one, such as the check summary.
 export function MethodBadge({ method, detail }: { method: Method; detail?: string }) {
   if (method.kind === "code") {
     return (
@@ -23,6 +23,7 @@ export function MethodBadge({ method, detail }: { method: Method; detail?: strin
       <code className="method-badge__model">{method.model}</code>
       <span className="method-badge__task">{method.task}</span>
       <span className="method-badge__duration">{formatDuration(method.durationMs)}</span>
+      {detail && <span className="method-badge__task">{detail}</span>}
     </div>
   );
 }
