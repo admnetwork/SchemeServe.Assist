@@ -235,10 +235,21 @@ export const FORMULA_TWO_READINGS: Reading = {
   id: "formula-two-readings",
   topic: "Numbers, text, and case in a comparison",
   reading:
-    "When both sides of a comparison read as numbers (reading FORMULA_TEXT_AS_NUMBER), they compare as numbers only. The formula language is open question 41. When one side is not a number, the sides compare as text. The operators <, >, <=, and >= between a value that reads as a number and a value that does not, such as an empty text, are not evaluated. A text comparison works out two readings: exact case, and case ignored. When the two readings differ, the comparison is not evaluated, and the reason names open question 23. Assist never chooses one reading of case.",
+    "When both sides of a comparison read as numbers (reading FORMULA_TEXT_AS_NUMBER), they compare as numbers only. The formula language is open question 41. When one side is not a number, the sides compare as text. When one side is an empty text, the sides compare as text (reading EMPTY_TEST_VALUE). The operators <, >, <=, and >= between a value that reads as a number and a text that is not empty and does not read as a number are not evaluated. A text comparison works out two readings: exact case, and case ignored. When the two readings differ, the comparison is not evaluated, and the reason names open question 23. Assist never chooses one reading of case.",
   basis: "assumption",
   source:
     'Nic decided the rule for numbers and text on 2026-11-26. The rule for case: docs/specs/doing/slice-3-rules-view.md, "Two readings, one outcome". Questions 23 and 41 in docs/core-contract-questions.md are open.',
+};
+
+// Assumption, decided by Nic. See formula/evaluate.ts compareValues.
+export const EMPTY_TEST_VALUE: Reading = {
+  id: "empty-test-value",
+  topic: "An empty test value",
+  reading:
+    'An empty test value compares as text with a number or a text. This includes a formula comparison with the empty text "". Each text that is not empty is after the empty text. So each value is >= the empty text, and each value that is not empty is > it. No value is < the empty text, and only an empty value is <= it. = and <> compare as text. The case readings cannot differ. The alternative reading is that the platform reads an empty text as 0. Assist does not use that reading.',
+  basis: "assumption",
+  source:
+    'Nic decided the rule for an empty test value on 2026-11-26: the platform compares it as text. On scheme 71616, 95 of 191 conditions with <, >, <=, or >= and all 16 Table Row Count conditions have an empty test value. docs/specs/doing/slice-3-rules-view.md, "Two readings, one outcome".',
 };
 
 // Assumption. See formula/evaluate.ts textNumber and asText.
@@ -577,6 +588,7 @@ export const READINGS: readonly Reading[] = [
   BARE_QUESTION_REFERENCE,
   MATRIX_OTHER_INSURER,
   FORMULA_TWO_READINGS,
+  EMPTY_TEST_VALUE,
   FORMULA_TEXT_AS_NUMBER,
   FORMULA_TEXT_ORDER,
   FORMULA_DATES,

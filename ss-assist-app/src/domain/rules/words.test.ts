@@ -198,6 +198,7 @@ describe("conditionWords", () => {
     expect(words("Greater_Than_Or_EqualTo", true)).toBe(" is before an empty text in text order");
     expect(words("Less_Than", true)).toBe(" is not before an empty text in text order");
     expect(words("Less_Than_Or_Equal_To", true)).toBe(" is after an empty text in text order");
+    expect(comparisonWords(condition("Get Answer", { QuestionName: "SynthFlatRoof" }, "Greater_Than", " "))).toBeNull();
   });
 });
 
