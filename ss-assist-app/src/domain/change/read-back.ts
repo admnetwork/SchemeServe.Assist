@@ -348,17 +348,34 @@ function modifiersPass(sent: readonly RiskGroupModifier[], back: readonly RiskGr
   );
 }
 
-function riskGroupsPass(sent: readonly RiskGroup[], back: readonly RiskGroup[]): boolean {
-  return pairsPass(sent, back, (a, b, index) =>
-    fieldsPass(a, b, (field, before, after) => {
-      // Read: the position is the place of the risk group in the list (TP:137-146).
-      if (field === "position") return after === index;
-      // Save: a null report name is written as the name (SER:1337).
-      if (field === "reportName") return before === null && after === a.name;
-      if (field === "modifiers") return modifiersPass(a.modifiers, b.modifiers);
+// The one risk group with the name, or undefined when no risk group or more than one has it. A repeated name gives no
+// allowance, so it can give a false mismatch row, never a false pass.
+function onlyRiskGroup(groups: readonly RiskGroup[], name: string | null | undefined): RiskGroup | undefined {
+  const found = groups.filter((group) => group.name === name);
+  return found.length === 1 ? found[0] : undefined;
+}
+
+// A changed field of a risk group that is in both sets. diffSets matches the risk groups by name. An added or a removed
+// risk group, and a move, have no allowance. defaultInsurer has no allowance: the read keeps DefaultInsurer from the
+// saved file (QSA/Models/SchemeServeObjects/TemplateParser.cs:153, SER:175-182), so a save reads back the insurer that
+// Assist sent, and any other value is a mismatch.
+function riskGroupEntryAllowed(entry: DiffEntry, sent: QuestionSet, back: QuestionSet): boolean {
+  if (entry.path.field === null) return false;
+  const a = onlyRiskGroup(sent.riskGroups, entry.path.riskGroup);
+  const b = onlyRiskGroup(back.riskGroups, entry.path.riskGroup);
+  if (a === undefined || b === undefined) return false;
+  switch (entry.path.field) {
+    // Read: the position is the place of the risk group in the list (TP:137-146).
+    case "position":
+      return entry.after === back.riskGroups.indexOf(b);
+    // Save: a null report name is written as the name (SER:1337).
+    case "reportName":
+      return entry.before === null && entry.after === a.name;
+    case "modifiers":
+      return modifiersPass(a.modifiers, b.modifiers);
+    default:
       return false;
-    }),
-  );
+  }
 }
 
 // The pages in the order of the read. Save: a post-quote page goes in the post-quote list (SER:1407-1414).
@@ -469,8 +486,6 @@ function setEntryAllowed(entry: DiffEntry, sent: QuestionSet, kind: ReadBackKind
       return pageOrderPasses(sent, entry.before, entry.after);
     case "pageTriggers":
       return sameJson(entry.after, readPageTriggers(sent));
-    case "riskGroups":
-      return Array.isArray(entry.after) && riskGroupsPass(sent.riskGroups, entry.after);
     default:
       return false;
   }
@@ -519,6 +534,8 @@ function isAllowed(entry: DiffEntry, sent: QuestionSet, back: QuestionSet, kind:
       return setEntryAllowed(entry, sent, kind);
     case "page":
       return pageEntryAllowed(entry, sent);
+    case "risk-group":
+      return riskGroupEntryAllowed(entry, sent, back);
     default:
       return questionEntryAllowed(entry, sent, back);
   }

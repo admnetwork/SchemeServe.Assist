@@ -6,6 +6,8 @@ import type { ParseIssue } from "../question-set/parse";
 import { isReservedName } from "../question-set/reserved-names";
 import type { Question, QuestionOption, QuestionPage, QuestionSet } from "../question-set/types";
 import { hasWhiteSpace } from "../question-set/whitespace";
+import { sameJson } from "./diff";
+import { insurerById, resolveInsurer, type InsurerList } from "./insurers";
 import { isLookupType } from "./lookups";
 
 // One change to a question set, as the model proposes it for E1 and slice 2.
@@ -94,9 +96,24 @@ export type AddPage = {
   after: string | null;
 };
 
-export type OneChange = AddQuestion | UpdateQuestion | RemoveQuestion | AddOption | UpdateOption | Duplicate | AddPage;
+// Set the insurer of one risk group. Plan: docs/specs/doing/slice-2-scheme-edit-plan.md, Task 15. riskGroup is the
+// exact name of a risk group in the set. insurerName is the name of the insurer as the request gives it. The model
+// never gives an insurer id: code finds the id in the scheme's loaded insurer list (resolveInsurer in insurers.ts).
+// An empty name is read, so that code can block it with a plain reason. Assist does not clear an insurer.
+export type SetInsurer = { op: "risk-group.set-insurer"; riskGroup: string; insurerName: string };
 
-export const OPS = ["add-question", "update-question", "remove-question", "add-option", "update-option", "duplicate", "add-page"] as const;
+export type OneChange = AddQuestion | UpdateQuestion | RemoveQuestion | AddOption | UpdateOption | Duplicate | AddPage | SetInsurer;
+
+export const OPS = [
+  "add-question",
+  "update-question",
+  "remove-question",
+  "add-option",
+  "update-option",
+  "duplicate",
+  "add-page",
+  "risk-group.set-insurer",
+] as const;
 export const UPDATE_FIELDS: readonly UpdateField[] = ["text", "helpText", "infoText", "required", "controlType", ...QUOTE_TYPE_FLAGS, "fileLookup"];
 
 export type ParseOneChangeResult = { ok: true; change: OneChange } | { ok: false; issues: ParseIssue[] };
@@ -270,6 +287,11 @@ class Reader {
         const page = this.page(fields.page, "$.page");
         return { op, page, after: this.after(fields.after, "$.after", "page id") };
       }
+      case "risk-group.set-insurer": {
+        const fields = this.object(json, "$", ["op", "riskGroup", "insurerName"]);
+        if (fields === null) return null;
+        return { op, riskGroup: this.string(fields.riskGroup, "$.riskGroup", true), insurerName: this.string(fields.insurerName, "$.insurerName") };
+      }
     }
   }
 }
@@ -364,7 +386,17 @@ export type ChangeProblem =
   | { kind: "page-id-has-whitespace"; page: string }
   | { kind: "page-id-reserved"; page: string }
   | { kind: "after-page-not-found"; after: string }
-  | { kind: "page-after-post-quote"; page: string; after: string };
+  | { kind: "page-after-post-quote"; page: string; after: string }
+  // risk-group.set-insurer. riskGroup is the name of the change. insurerName is the name of the change. See
+  // checkSetInsurer and checkRiskGroupEdit.
+  | { kind: "risk-group-not-found"; riskGroup: string }
+  | { kind: "risk-group-repeated"; riskGroup: string }
+  | { kind: "insurer-name-empty"; riskGroup: string }
+  | { kind: "insurers-not-read"; riskGroup: string }
+  | { kind: "insurer-not-found"; insurerName: string }
+  | { kind: "insurer-name-repeated"; insurerName: string }
+  | { kind: "insurer-not-on-scheme"; riskGroup: string }
+  | { kind: "risk-group-other-change"; riskGroup: string };
 
 // The types whose options a person chooses from. The read turns YesNo and YesNoDropDown into Radio and DropDown
 // (QSA/BLL/QuestionSetSerializerService.cs:589-603), so a read set holds only these two.
@@ -495,14 +527,61 @@ function optionProblems(change: AddOption, options: readonly QuestionOption[]): 
   return problems;
 }
 
+// The problems of a risk group insurer change. Source: ../SchemeServe.Core at 247c7db46. QSD is
+// QSA/DAL/QuestionSetsData.cs.
+// - The risk group: Publish finds the record of each risk group by its name, with an exact match, and takes the first
+//   one (QSD:478). So the name must name one risk group of the set, with the case as the set has it.
+// - The insurer: the name must name one insurer of the scheme's loaded list (resolveInsurer). The model never gives an
+//   id. An empty name is a request to clear the insurer, which Assist does not do. An incomplete or failed list blocks
+//   this change only.
+function checkSetInsurer(change: SetInsurer, set: QuestionSet, insurers: InsurerList | undefined): ChangeProblem[] {
+  const problems: ChangeProblem[] = [];
+  const { riskGroup, insurerName } = change;
+  const groups = set.riskGroups.filter((group) => group.name === riskGroup);
+  if (groups.length === 0) problems.push({ kind: "risk-group-not-found", riskGroup });
+  else if (groups.length > 1) problems.push({ kind: "risk-group-repeated", riskGroup });
+  const match = resolveInsurer(insurerName, insurers);
+  if (!match.ok) {
+    if (match.reason === "empty") problems.push({ kind: "insurer-name-empty", riskGroup });
+    else if (match.reason === "not-read") problems.push({ kind: "insurers-not-read", riskGroup });
+    else if (match.reason === "not-found") problems.push({ kind: "insurer-not-found", insurerName });
+    else problems.push({ kind: "insurer-name-repeated", insurerName });
+  }
+  return problems;
+}
+
+// The problems of a set after a risk group insurer change, against the set before it. The apply changes only
+// defaultInsurer of the named risk group, so this guard proves it on the result:
+// - Each other risk group, and each other field of the named risk group, is the same. So Main is never renamed: a
+//   rename makes Publish post a new risk group, and Publish never deletes Main (QSD:478-492, :525-531).
+// - The new defaultInsurer is the id of an insurer on the scheme's loaded list. Core does not check it: the save
+//   writes any int (QSA/BLL/QuestionSetSerializerService.cs:1330), and the risk group API takes any int
+//   (SchemeServe.RiskGroupsApi/Models/RiskGroup.cs:19).
+export function checkRiskGroupEdit(before: QuestionSet, after: QuestionSet, riskGroup: string, insurers: InsurerList | undefined): ChangeProblem[] {
+  const index = before.riskGroups.findIndex((group) => group.name === riskGroup);
+  const was = before.riskGroups[index];
+  const now = after.riskGroups[index];
+  const same =
+    was !== undefined &&
+    now !== undefined &&
+    before.riskGroups.length === after.riskGroups.length &&
+    before.riskGroups.every((group, at) => at === index || sameJson(group, after.riskGroups[at])) &&
+    sameJson({ ...was, defaultInsurer: 0 }, { ...now, defaultInsurer: 0 });
+  if (!same) return [{ kind: "risk-group-other-change", riskGroup }];
+  return insurerById(now.defaultInsurer, insurers) === undefined ? [{ kind: "insurer-not-on-scheme", riskGroup }] : [];
+}
+
 // The problems of a parsed change against the set. An empty list means that the change can apply.
 // nameIndex is buildNameIndex(set). The function does not apply the change.
 // It checks the change only, not the rest of the set. Slice 2 runs the full check list on the set after the apply.
 // lookups holds the ids of the loaded data lookups. A caller that has no list gives none, and then each change that
 // sets a fileLookup gets the problem lookups-not-read.
-export function checkOneChange(change: OneChange, set: QuestionSet, nameIndex: NameIndex, lookups?: LoadedLookups): ChangeProblem[] {
+// insurers is the scheme's insurer list. A caller that has no list gives none, and then each risk group insurer change
+// gets the problem insurers-not-read.
+export function checkOneChange(change: OneChange, set: QuestionSet, nameIndex: NameIndex, lookups?: LoadedLookups, insurers?: InsurerList): ChangeProblem[] {
   if (change.op === "add-question") return checkAdd(change, set, nameIndex, lookups);
   if (change.op === "add-page") return checkAddPage(change, set);
+  if (change.op === "risk-group.set-insurer") return checkSetInsurer(change, set, insurers);
   const found = findQuestion(set, change.formName);
   if (found === undefined) return [{ kind: "question-not-found", formName: change.formName }];
   const { question, page } = found;

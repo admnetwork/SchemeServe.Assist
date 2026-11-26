@@ -33,7 +33,10 @@ function parsed(json: unknown): OneChange {
   return result.change;
 }
 
-function check(json: unknown, insurers: InsurerList | undefined = INSURERS, set: QuestionSet = validSet()) {
+// With two arguments, insurers may be undefined on purpose, so the default list applies only to a call with one.
+function check(json: unknown, ...rest: [] | [InsurerList | undefined] | [InsurerList | undefined, QuestionSet]) {
+  const insurers = rest.length === 0 ? INSURERS : rest[0];
+  const set = rest[1] ?? validSet();
   return checkOneChange(parsed(json), set, buildNameIndex(set), undefined, insurers);
 }
 
