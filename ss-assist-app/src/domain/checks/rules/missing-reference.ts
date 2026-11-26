@@ -39,8 +39,9 @@ const ENDORSEMENT_ACTIONS = new Set(["Include Endorsement", "Remove Endorsement"
 // each of them names its document in DocumentName. D1 shows DocumentName on Generate Document only.
 const DOCUMENT_ACTIONS: ReadonlySet<string> = new Set(DOCUMENT_ACTION_TYPES.keys());
 
+// The last sentence states reading DOCUMENT_NAME_PARAMETER. The UI shows the source text, so it holds no reading id.
 const LEFT_OUT =
-  "It does not check QuestionName on other types, such as Formula, Refer, and Set Fee, and it does not check QuestionName1 or ColumnName. It reads EndorsementValue only on the endorsement actions, and DocumentName only on the four document actions. The reading DOCUMENT_NAME_PARAMETER assumes that each document action names its document in DocumentName.";
+  "It does not check QuestionName on other types, such as Formula, Refer, and Set Fee, and it does not check QuestionName1 or ColumnName. It reads EndorsementValue only on the endorsement actions, and DocumentName only on the four document actions. Assist assumes that each document action names its document in DocumentName.";
 
 const LOOKUPS = "Lookup names are not checked until the parameter that names a lookup is known.";
 

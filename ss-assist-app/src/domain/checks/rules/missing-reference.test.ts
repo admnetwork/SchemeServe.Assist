@@ -106,9 +106,11 @@ describe("missing-reference", () => {
 
   it("says in its source what it leaves out: lookup names, and the parameters with no known meaning", () => {
     expect(missingReference.source).toMatch(/[Ll]ookup names/);
-    for (const text of ["Formula", "Refer", "Set Fee", "QuestionName1", "ColumnName", "EndorsementValue", "DocumentName", "DOCUMENT_NAME_PARAMETER"]) {
+    for (const text of ["Formula", "Refer", "Set Fee", "QuestionName1", "ColumnName", "EndorsementValue", "DocumentName"]) {
       expect(missingReference.source).toContain(text);
     }
+    expect(missingReference.source).toContain("Assist assumes that each document action names its document in DocumentName.");
+    expect(missingReference.source).not.toMatch(/DOCUMENT_NAME_PARAMETER/);
   });
 
   it("does not read QuestionName on Set Fee, or EndorsementValue and DocumentName on other action types", () => {
