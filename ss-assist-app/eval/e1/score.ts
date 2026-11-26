@@ -61,6 +61,9 @@ export type TwoDenominators = { whereOpMatches: Measure; overAll: Measure };
 // The duplicate check has two denominators: the cases with a reply that parses, and all cases.
 export type ParsedDenominators = { whereParsed: Measure; overAll: Measure };
 
+// The totals of one case group: the cases whose id has the same prefix, such as e1-lookup.
+export type GroupTotals = { cases: number; valid: Measure; target: TwoDenominators; afterValue: TwoDenominators };
+
 export type E1Totals = {
   cases: number;
   valid: Measure;
@@ -68,6 +71,8 @@ export type E1Totals = {
   afterValue: TwoDenominators;
   duplicateCheck: { all: ParsedDenominators; duplicateCases: ParsedDenominators; otherCases: ParsedDenominators };
   errors: Partial<Record<ModelErrorKind, number>>;
+  // The totals of each case group, by the id prefix. The E1 checkpoint needs the valid rate of each kind of change.
+  groups: Record<string, GroupTotals>;
 };
 
 export type E1RunScore = { cases: CaseScore[]; totals: E1Totals };
@@ -212,6 +217,27 @@ function duplicateDenominators(scores: readonly CaseScore[]): ParsedDenominators
   return { whereParsed: measure(countOf(parsed, isCorrect), parsed.length), overAll: measure(countOf(scores, isCorrect), scores.length) };
 }
 
+// The group of a case: its id less the final "-" and number. "e1-update-option-02" is in "e1-update-option".
+export function groupOf(id: string): string {
+  return id.replace(/-\d+$/, "");
+}
+
+function groupTotals(scores: readonly CaseScore[]): Record<string, GroupTotals> {
+  const groups = new Map<string, CaseScore[]>();
+  for (const score of scores) groups.set(groupOf(score.id), [...(groups.get(groupOf(score.id)) ?? []), score]);
+  return Object.fromEntries(
+    [...groups].map(([group, list]) => [
+      group,
+      {
+        cases: list.length,
+        valid: measure(countOf(list, (score) => score.valid), list.length),
+        target: twoDenominators(list, (score) => score.target),
+        afterValue: twoDenominators(list, (score) => score.afterValue),
+      },
+    ]),
+  );
+}
+
 export function totalsOf(scores: readonly CaseScore[]): E1Totals {
   const duplicates = scores.filter((score) => score.expectedOp === "duplicate");
   const others = scores.filter((score) => score.expectedOp !== "duplicate");
@@ -228,6 +254,7 @@ export function totalsOf(scores: readonly CaseScore[]): E1Totals {
       otherCases: duplicateDenominators(others),
     },
     errors,
+    groups: groupTotals(scores),
   };
 }
 

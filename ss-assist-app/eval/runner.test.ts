@@ -11,6 +11,7 @@ import type { E1Case } from "./e1/score";
 import { E1_OUTPUT_NAME, e1PromptHash } from "./prompt";
 import {
   CONFIGURATIONS,
+  DEFAULT_CONFIGURATIONS,
   loadE1,
   parseRunArgs,
   readLines,
@@ -326,6 +327,9 @@ describe("summarize", () => {
       expect(totals?.afterValue).toEqual({ whereOpMatches: all, overAll: all });
       expect(totals?.duplicateCheck.all).toEqual({ whereParsed: all, overAll: all });
       expect(totals?.duplicateCheck.duplicateCases.overAll).toEqual({ count: 4, of: 4, rate: 1 });
+      // The summary that run-e1.mjs writes holds the totals of each case group.
+      expect(totals?.groups["e1-lookup"]?.valid).toEqual({ count: 4, of: 4, rate: 1 });
+      expect(Object.keys(totals?.groups ?? {})).toHaveLength(9);
     }
     expect(summary.configurations.find((item) => item.configuration === "tools:strict-on")).toMatchObject({ method: "tools", strict: true });
     expect(summary.configurations.find((item) => item.configuration === "json")).toMatchObject({ method: "json", strict: null });
@@ -376,8 +380,12 @@ describe("readLines", () => {
 });
 
 describe("parseRunArgs", () => {
-  it("gives the defaults: the local base, all five configurations, 3 s, and no output folder", () => {
-    expect(parseRunArgs([])).toEqual({ baseUrl: "http://localhost:8790", configurations: CONFIGURATIONS, intervalMs: 3000, maxSetupErrors: 3, outDir: undefined });
+  it("gives the defaults: the local base, four configurations with no tools:strict-on, 3 s, and no output folder", () => {
+    const defaults = CONFIGURATIONS.filter((item) => item.key !== "tools:strict-on");
+    expect(parseRunArgs([])).toEqual({ baseUrl: "http://localhost:8790", configurations: defaults, intervalMs: 3000, maxSetupErrors: 3, outDir: undefined });
+    // tools with strict on hangs to the time limit (docs/model-results.md), so only its name runs it.
+    expect(DEFAULT_CONFIGURATIONS).toEqual(defaults);
+    expect(parseRunArgs(["--methods", "tools:strict-on"]).configurations).toEqual([configuration("tools:strict-on")]);
     expect(CONFIGURATIONS.map((item) => item.key)).toEqual(["tools:strict-off", "tools:strict-on", "response_format:strict-off", "response_format:strict-on", "json"]);
   });
 

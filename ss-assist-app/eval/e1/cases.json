@@ -680,7 +680,13 @@
     "free": [
       "question.formName",
       "question.text"
-    ]
+    ],
+    "accept": {
+      "controlType": [
+        "FileLookup",
+        "DataLookupCascade"
+      ]
+    }
   },
   {
     "id": "e1-lookup-02",

@@ -2,7 +2,8 @@
 // eval/wrangler.toml gives it no route and no deploy environment, and scripts/copy-files.sh leaves eval/ out of the copy.
 //
 // POST /e1 takes { caseId, method, strict? }. The Worker builds the prompt of that case from the bundled E1 set and
-// the shortlist of the bundled E1 lookups for the request. It calls the model through the same adapter as the act route, and returns the record of the call.
+// the shortlist of the bundled E1 lookups for the request. It calls the model through the same adapter as the act
+// route, and returns the record of the call.
 // It reads only the bundled JSON. It never calls SchemeServe. It holds no case or client data. It logs nothing.
 
 import type { DataLookup } from "../src/domain/change/lookups";

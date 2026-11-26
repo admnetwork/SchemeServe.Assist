@@ -56,13 +56,14 @@ The reply parses with `parseOneChange`, and `checkOneChange` returns no problem.
 - update-question, remove-question, add-option, update-option, and duplicate: the form name matches exactly, with case.
 - update-question: `field` must also match. So `helpText` in place of `infoText`, or one quote-type flag in place of another, is a wrong target.
 - update-option: `key` must also match exactly, because the key names the option.
+- `e1-lookup-03` changes only the lookup of a lookup question, so it expects `field: "fileLookup"`. Prompt rule 15 asks for this field. A `controlType` update to the same type with a `fileLookup` has the wrong field, so its target is wrong.
 
 ### Correct after value
 
 Compare these fields of the operation. Do not compare a field that is in `free`.
 
 - `formName`: exactly.
-- `controlType`: after `parseControlType`, so case has no effect. When `accept.controlType` exists, any type in that list is correct.
+- `controlType`: after `parseControlType`, so case has no effect. When `accept.controlType` exists, any type in that list is correct. `e1-lookup-01` asks for "a lookup question", so it accepts `FileLookup` and `DataLookupCascade`. It does not accept `TextValidationFromLookup`, because that type checks typed text and is not a choice from a list.
 - `required`: exactly, as a boolean. This also applies to an update of `required`.
 - The quote-type flags `showOnFirstPremiumQuote`, `showOnMtaQuote`, and `showOnRenewalQuote`: exactly, as booleans. On a new question, a flag that the question leaves out is true. So a reply with all three flags true equals an expected question with no flags. This also applies to an update of a flag.
 - `fileLookup`: exactly, as text. A new question with no `fileLookup` matches only a reply with none. A reply with another lookup id from `lookups.json` is valid, and its after value is wrong. A reply with an id that is not in `lookups.json` is not valid.
@@ -115,6 +116,7 @@ Each measure is a count and a rate over the cases that it applies to.
 
 A report states both denominators for target, after value, and the duplicate check.
 The totals group the cases by the op of the expected change.
+`groups` in the totals gives valid, target, and after value for each case group, by the id prefix, such as `e1-lookup`. The groups are in the table in "The cases". `summary.json` holds them for each output method.
 
 ## Rules for a new case
 

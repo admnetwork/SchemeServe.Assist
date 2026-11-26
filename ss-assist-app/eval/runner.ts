@@ -37,6 +37,10 @@ export const CONFIGURATIONS: readonly Configuration[] = [
   { key: "json", method: "json" },
 ];
 
+// The configurations of a run with no --methods. tools with strict on hangs to the time limit of about 235 s
+// (docs/model-results.md), so only its name in --methods runs it.
+export const DEFAULT_CONFIGURATIONS: readonly Configuration[] = CONFIGURATIONS.filter((config) => config.key !== "tools:strict-on");
+
 export const DEFAULT_BASE_URL = "http://localhost:8790";
 export const MIN_INTERVAL_MS = 3000;
 export const DEFAULT_MAX_SETUP_ERRORS = 3;
@@ -352,7 +356,7 @@ function readConfigurations(value: string): Configuration[] {
 export function parseRunArgs(argv: readonly string[]): RunArgs {
   const args: RunArgs = {
     baseUrl: DEFAULT_BASE_URL,
-    configurations: CONFIGURATIONS,
+    configurations: DEFAULT_CONFIGURATIONS,
     intervalMs: MIN_INTERVAL_MS,
     maxSetupErrors: DEFAULT_MAX_SETUP_ERRORS,
     outDir: undefined,

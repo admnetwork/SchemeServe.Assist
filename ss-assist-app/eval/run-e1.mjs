@@ -4,7 +4,8 @@
 // Options:
 //   --base <url>         The eval Worker. Default http://localhost:8790. Only an http URL on localhost.
 //   --methods <names>    A comma list of tools:strict-off, tools:strict-on, response_format:strict-off,
-//                        response_format:strict-on, json, or a bare method name. Default: all five.
+//                        response_format:strict-on, json, or a bare method name. Default: all but
+//                        tools:strict-on, which hangs. Name it to run it.
 //   --interval-ms <ms>   The least time between the starts of two calls. Default 3000, which is the least allowed.
 //   --max-setup-errors <n>  Stop after n setup errors in a row (rate-limited, unavailable, failed, no-binding).
 //                        Default 3.

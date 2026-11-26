@@ -22,7 +22,8 @@ const FREE_FIELDS: readonly string[] = ["question.formName", "question.text", "o
 const TYPE_WORDS: Readonly<Record<string, readonly string[]>> = {
   DropDown: ["DropDown", "drop-down"],
   DatePicker: ["DatePicker", "date picker"],
-  FileLookup: ["FileLookup", "lookup question"],
+  FileLookup: ["FileLookup", "file lookup"],
+  DataLookupCascade: ["DataLookupCascade", "cascade"],
 };
 
 // The words that a request can use for a quote type.
@@ -270,6 +271,9 @@ describe("the E1 cases", () => {
     for (const id of ["e1-add-04", "e1-add-10"]) expect(byId.get(id)?.free, id).toEqual(["options.key"]);
     for (const id of ["e1-option-01", "e1-option-02", "e1-option-05"]) expect(byId.get(id)?.free, id).toEqual(["option.key"]);
     expect(byId.get("e1-option-04")?.request).toContain("36 months");
+    // "A lookup question" allows each lookup type that a person chooses from. TextValidationFromLookup checks typed
+    // text, so it is not a choice from a list.
+    expect(byId.get("e1-lookup-01")?.accept).toEqual({ controlType: ["FileLookup", "DataLookupCascade"] });
   });
 
   it("accepts only known control types, and each accepted type gives a change that passes checkOneChange", () => {

@@ -35,7 +35,7 @@ export type ContextLookup = { id: string; name: string };
 const TASK = [
   "You edit the question set of an insurance scheme in SchemeServe.",
   "A staff member asks for one change in plain words. You propose exactly one change as one JSON object.",
-  "The user message gives the question set and then the request.",
+  "The user message gives the question set, the shortlist of data lookups, and then the request.",
 ].join("\n");
 
 const RULES = [
@@ -50,7 +50,7 @@ const RULES = [
   '8. "remove-question" removes one question. Do not remove a question on the page PageCalculation.',
   '9. "add-option" adds one option to a Radio or DropDown question.',
   '10. "update-option" changes the value of one option. "key" is the key of that option as the set gives it. The key does not change.',
-  "11. Each question has three quote-type flags: showOnFirstPremiumQuote for a new business quote, showOnMtaQuote for a mid-term adjustment (MTA), and showOnRenewalQuote for a renewal. true shows the question on that quote type. false skips it.",
+  "11. Each question has three quote-type flags. showOnFirstPremiumQuote is for a new business quote. showOnMtaQuote is for a mid-term adjustment (MTA). showOnRenewalQuote is for a renewal. true shows the question on that quote type. false skips it.",
   "12. For a new question, set each flag to true, unless the request limits the question to some quote types.",
   '13. FileLookup, DataLookupCascade, and TextValidationFromLookup are the lookup types. A question of a lookup type needs "fileLookup": the id of a data lookup. Only a lookup type takes fileLookup.',
   "14. The user message lists the data lookups whose names share a word with the request. Use only an id from that list. Never invent a lookup id.",

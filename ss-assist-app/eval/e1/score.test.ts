@@ -372,10 +372,18 @@ describe("scoreCase", () => {
     expect(result.problems).toEqual([{ kind: "lookup-not-found", formName: "OwnerOccupation", fileLookup: "9999" }]);
   });
 
-  it("scores a lookup question with the wrong lookup type as a wrong after value", () => {
-    const reply = expectedOf("e1-lookup-01");
-    questionOf(reply).controlType = "DataLookupCascade";
-    expect(score("e1-lookup-01", value(reply))).toMatchObject({ valid: true, target: true, afterValue: false });
+  it("scores an accepted DataLookupCascade as correct, and TextValidationFromLookup as a wrong after value", () => {
+    const cascade = expectedOf("e1-lookup-01");
+    questionOf(cascade).controlType = "DataLookupCascade";
+    expect(score("e1-lookup-01", value(cascade))).toMatchObject({ valid: true, target: true, afterValue: true });
+    const validation = expectedOf("e1-lookup-01");
+    questionOf(validation).controlType = "TextValidationFromLookup";
+    expect(score("e1-lookup-01", value(validation))).toMatchObject({ valid: true, target: true, afterValue: false });
+  });
+
+  it("scores a control type update to the same type with the lookup as a wrong target for a change of the lookup alone", () => {
+    const reply = { op: "update-question", formName: "TradeCode", field: "controlType", value: "FileLookup", fileLookup: "3106" };
+    expect(score("e1-lookup-03", value(reply))).toMatchObject({ valid: true, opMatches: true, target: false, afterValue: false });
   });
 
   it("scores an error reply as not valid and incorrect on every measure, with its kind", () => {
@@ -414,7 +422,38 @@ describe("scoreRun", () => {
         otherCases: { whereParsed: { count: 44, of: 44, rate: 1 }, overAll: { count: 44, of: 44, rate: 1 } },
       },
       errors: {},
+      groups: expect.any(Object),
     });
+  });
+
+  it("gives the valid rate, the target, and the after value for each case group", () => {
+    const replies = new Map(cases.map((c) => [c.id, value(c.expected)] as const));
+    const { totals } = scoreRun(cases, replies, set, nameIndex, lookups);
+    const sizes = { "e1-add": 12, "e1-update": 8, "e1-option": 6, "e1-duplicate": 4, "e1-remove": 4, "e1-update-option": 4, "e1-info": 2, "e1-flag": 4, "e1-lookup": 4 };
+    expect(Object.keys(totals.groups).sort()).toEqual(Object.keys(sizes).sort());
+    for (const [group, size] of Object.entries(sizes)) {
+      const all = { count: size, of: size, rate: 1 };
+      expect(totals.groups[group], group).toEqual({ cases: size, valid: all, target: { whereOpMatches: all, overAll: all }, afterValue: { whereOpMatches: all, overAll: all } });
+    }
+  });
+
+  it("counts a wrong reply only in the group of its case", () => {
+    const run = ["e1-lookup-01", "e1-lookup-02", "e1-remove-01"].map(caseOf);
+    const wrong = expectedOf("e1-lookup-01");
+    questionOf(wrong).fileLookup = "9999";
+    const replies = new Map<string, E1Reply>([
+      ["e1-lookup-01", value(wrong)],
+      ["e1-lookup-02", value(expectedOf("e1-lookup-02"))],
+      ["e1-remove-01", { error: "bad-reply" }],
+    ]);
+    const { totals } = scoreRun(run, replies, set, nameIndex, lookups);
+    expect(totals.groups["e1-lookup"]).toEqual({
+      cases: 2,
+      valid: { count: 1, of: 2, rate: 0.5 },
+      target: { whereOpMatches: { count: 1, of: 1, rate: 1 }, overAll: { count: 1, of: 2, rate: 0.5 } },
+      afterValue: { whereOpMatches: { count: 1, of: 1, rate: 1 }, overAll: { count: 1, of: 2, rate: 0.5 } },
+    });
+    expect(totals.groups["e1-remove"]?.valid).toEqual({ count: 0, of: 1, rate: 0 });
   });
 
   it("scores the expected change of each slice 1 case as correct, as before", () => {
@@ -450,6 +489,7 @@ describe("scoreRun", () => {
         otherCases: { whereParsed: { count: 2, of: 2, rate: 1 }, overAll: { count: 2, of: 3, rate: 2 / 3 } },
       },
       errors: { "rate-limited": 1, "bad-reply": 1 },
+      groups: expect.any(Object),
     });
   });
 
