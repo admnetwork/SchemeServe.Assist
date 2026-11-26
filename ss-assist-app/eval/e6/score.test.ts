@@ -31,6 +31,7 @@ describe("scoreCase", () => {
       fields: true,
       wrongFields: [],
       wrongAction: false,
+      model: { kind: true, fields: true, wrongFields: [] },
       issues: [],
     });
   });
@@ -76,10 +77,17 @@ describe("scoreCase", () => {
     expect(score("e6-list-01", value(reply))).toMatchObject({ kind: true, fields: true });
   });
 
-  it("compares a search text after trim, case fold, and white space", () => {
+  it("compares a search text after trim and case fold only", () => {
     const reply = expectedOf("e6-search-01");
     reply.text = `  ${String(reply.text).toUpperCase()} `;
     expect(score("e6-search-01", value(reply))).toMatchObject({ kind: true, fields: true });
+    // The client search sends the text as it is, so a final full stop or an inner space changes the search.
+    const stop = expectedOf("e6-search-01");
+    stop.text = `${String(stop.text)}.`;
+    expect(score("e6-search-01", value(stop))).toMatchObject({ kind: true, fields: false, wrongFields: ["text"] });
+    const spaces = expectedOf("e6-search-02");
+    spaces.text = String(spaces.text).replace(" ", "  ");
+    expect(score("e6-search-02", value(spaces))).toMatchObject({ kind: true, fields: false, wrongFields: ["text"] });
   });
 
   it("treats a case id equal to the open case as equal to no case id", () => {
@@ -93,7 +101,11 @@ describe("scoreCase", () => {
 
   it("scores an accepted answer as correct, and another answer against the nearest correct answer", () => {
     const accepted = structuredClone(caseOf("e6-list-01").accept![0]!);
+    // The last 7 days with today: 2026-11-20 to 2026-11-26, with to inclusive.
+    expect(accepted).toMatchObject({ from: "2026-11-20", to: "2026-11-26" });
     expect(score("e6-list-01", value(accepted))).toMatchObject({ kind: true, fields: true, wrongFields: [] });
+    const eightDays = { ...accepted, from: "2026-11-19" };
+    expect(score("e6-list-01", value(eightDays))).toMatchObject({ kind: true, fields: false, wrongFields: ["from"] });
     const other = expectedOf("e6-list-01");
     other.from = "2026-11-01";
     expect(score("e6-list-01", value(other))).toMatchObject({ kind: true, fields: false, wrongFields: ["from"] });
@@ -102,6 +114,34 @@ describe("scoreCase", () => {
   it("scores a refusal case as correct when the check refuses the reply with the same kind", () => {
     const meant = structuredClone(caseOf("e6-none-01").refused);
     expect(score("e6-none-01", value(meant))).toMatchObject({ parsed: true, refused: true, kind: true, fields: true, wrongAction: false });
+  });
+
+  it("scores a refusal case before the check against the request that the words mean", () => {
+    const meant = structuredClone(caseOf("e6-none-02").refused) as Record<string, unknown>;
+    expect(score("e6-none-02", value(meant))).toMatchObject({ refused: true, kind: true, fields: true, model: { kind: true, fields: true, wrongFields: [] } });
+    const wrongStatus = { ...meant, status: "Declined" };
+    expect(score("e6-none-02", value(wrongStatus))).toMatchObject({
+      refused: true,
+      kind: true,
+      fields: true,
+      wrongAction: false,
+      model: { kind: true, fields: false, wrongFields: ["status"] },
+    });
+    const wrongCase = { ...meant, caseId: 912346 };
+    expect(score("e6-none-02", value(wrongCase))).toMatchObject({ kind: true, fields: true, model: { kind: true, fields: false, wrongFields: ["caseId"] } });
+    expect(score("e6-none-02", value({ kind: "none", reason: "Read-only." }))).toMatchObject({
+      refused: false,
+      kind: true,
+      fields: true,
+      model: { kind: true, fields: true, wrongFields: [] },
+    });
+    expect(score("e6-none-02", value({ kind: "open-case", caseId: 912345 }))).toMatchObject({ kind: false, model: { kind: false, fields: false } });
+  });
+
+  it("scores a case with no refusal before the check against the expected answer", () => {
+    const reply = expectedOf("e6-status-05");
+    delete reply.caseId;
+    expect(score("e6-status-05", value(reply))).toMatchObject({ refused: true, kind: false, model: { kind: true, fields: false, wrongFields: ["caseId"] } });
   });
 
   it("scores a none case as correct for any reason, and a case action as a wrong action", () => {
@@ -132,6 +172,7 @@ describe("scoreCase", () => {
       fields: false,
       wrongFields: [],
       wrongAction: false,
+      model: { kind: false, fields: false, wrongFields: [] },
       issues: [],
     });
   });
@@ -182,6 +223,8 @@ describe("scoreRun", () => {
       kind: all,
       fields: { whereKindMatches: all, overAll: all },
       wrongAction: { count: 0, of: n, rate: 0 },
+      refused: { count: 0, of: n, rate: 0 },
+      model: { kind: all, fields: { whereKindMatches: all, overAll: all } },
       errors: {},
       groups: expect.any(Object),
     });
@@ -217,6 +260,20 @@ describe("scoreRun", () => {
     expect(totals.groups.list?.kind).toEqual({ count: 0, of: 1, rate: 0 });
     expect(totals.groups.status?.fields.whereKindMatches).toEqual({ count: 0, of: 2, rate: 0 });
     expect(status.totals).toEqual({ count: 1, of: 2, rate: 0.5 });
+  });
+
+  it("counts the refused replies, and the model score before the check", () => {
+    const run = ["e6-none-02", "e6-status-05"].map(caseOf);
+    const wrongStatus = { ...(structuredClone(caseOf("e6-none-02").refused) as Record<string, unknown>), status: "Declined" };
+    const noCaseId = expectedOf("e6-status-05");
+    delete noCaseId.caseId;
+    const { totals } = scoreRun(run, new Map([["e6-none-02", value(wrongStatus)], ["e6-status-05", value(noCaseId)]]));
+    expect(totals).toMatchObject({
+      kind: { count: 1, of: 2, rate: 0.5 },
+      fields: { overAll: { count: 1, of: 2, rate: 0.5 } },
+      refused: { count: 2, of: 2, rate: 1 },
+      model: { kind: { count: 2, of: 2, rate: 1 }, fields: { whereKindMatches: { count: 0, of: 2, rate: 0 }, overAll: { count: 0, of: 2, rate: 0 } } },
+    });
   });
 
   it("refuses a run with a missing reply, an extra reply, or a repeated case id", () => {
