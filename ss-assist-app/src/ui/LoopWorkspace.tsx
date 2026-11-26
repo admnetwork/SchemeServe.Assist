@@ -74,7 +74,16 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onProposalCount,
   // The one open case of the workspace. The subject bar shows its chip whenever a case is open.
   const cases = useOpenCase({ session, fetch, onSessionEnded });
   // The case of the rule test belongs to the open of the scheme whose rules the view shows.
-  const ruleTest = useRuleTest({ session, fetch, onSessionEnded, scheme: rules.data?.scheme });
+  // The test reads the open case. Its case id box opens a case through useOpenCase.
+  const ruleTest = useRuleTest({
+    session,
+    fetch,
+    onSessionEnded,
+    scheme: rules.data?.scheme,
+    openCase: cases.openCase,
+    open: cases.open,
+    active: loop.view.kind === "rules",
+  });
   // A request in words on the rules view. It acts only while the rules view shows.
   // A test request fills the inputs, reads the case, and asks for a run. The run starts when the case is loaded.
   const pendingRun = useRef<{ openId: string; caseId: number } | null>(null);
@@ -354,13 +363,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onProposalCount,
         fetch={fetch}
         subject={scheme.subject}
         subjectFailed={scheme.status === "failed"}
-        openCase={
-          cases.openCase
-            ? { caseId: cases.openCase.caseId, caseRecordId: cases.openCase.record.caseRecordId }
-            : view.kind === "rules" && loadedCase
-              ? { caseId: loadedCase.caseId, caseRecordId: loadedCase.read.record.caseRecordId }
-              : undefined
-        }
+        openCase={cases.openCase ? { caseId: cases.openCase.caseId, caseRecordId: cases.openCase.record.caseRecordId } : undefined}
         onOpen={(choice) => void openChoice(choice)}
         onOpenCase={(caseId) => void openCaseById(caseId)}
         onVersion={scheme.changeVersion}
