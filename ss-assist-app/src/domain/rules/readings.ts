@@ -196,6 +196,28 @@ export const INSURER_ADD: Reading = {
     'docs/specs/doing/slice-3-rules-view.md, user story 17 and the insurer-change.ts entry in "Module structure". No source says that a new insurer needs every rule of the old insurer.',
 };
 
+// Assumption. See the Formula template in rules/words.ts.
+export const FORMULA_RESULT: Reading = {
+  id: "formula-result",
+  topic: "Formula condition",
+  reading:
+    "The formula in FormulaOne gives a value. The condition compares that value with the test value through the operator.",
+  basis: "assumption",
+  source:
+    'Query D1 on dev, scheme 71616, shows FormulaOne as the only parameter of a Formula condition. The test value is True or true on 790 of 797 formula conditions of the scheme. docs/specs/doing/slice-3-rules-view.md, "The formula subset".',
+};
+
+// Assumption. See formula/parse.ts readReference and rules/formula-words.ts.
+export const BARE_QUESTION_REFERENCE: Reading = {
+  id: "bare-question-reference",
+  topic: "Bare question reference",
+  reading:
+    "A formula reference with no suffix of the subset, such as [SynthTrade], gives the answer to that question.",
+  basis: "assumption",
+  source:
+    'The grounding corpus says that a bare name usually fails or reads the wrong value. Scheme 71616 on dev has 29 bare references. docs/specs/doing/slice-3-rules-view.md, "The formula subset".',
+};
+
 export const READINGS: readonly Reading[] = [
   NO_DELETED_MARKER,
   SCOPE_GROUPS,
@@ -214,4 +236,6 @@ export const READINGS: readonly Reading[] = [
   COMPARE_READS_ON_RULES,
   INSURER_RUN_OFF,
   INSURER_ADD,
+  FORMULA_RESULT,
+  BARE_QUESTION_REFERENCE,
 ];
