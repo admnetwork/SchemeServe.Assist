@@ -8,6 +8,16 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 // The file selection step of copy-to-workers.sh, in a temporary git repository. It needs git and rsync.
 // It never touches the Workers repo.
 
+// The CircleCI image of the Workers repo has no rsync. The copy tool is never used there, so skip.
+function hasRsync() {
+  try {
+    execFileSync("rsync", ["--version"], { stdio: "ignore" });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 const scriptDir = dirname(fileURLToPath(import.meta.url));
 const copyFiles = join(scriptDir, "copy-files.sh");
 
@@ -69,7 +79,7 @@ function run() {
   execFileSync("bash", [copyFiles, pkg, dest], { stdio: "pipe" });
 }
 
-describe("copy-files.sh", () => {
+describe.skipIf(!hasRsync())("copy-files.sh", () => {
   it("copies the tracked files and leaves out eval/", () => {
     run();
     expect(existsSync(join(dest, "package.json"))).toBe(true);
