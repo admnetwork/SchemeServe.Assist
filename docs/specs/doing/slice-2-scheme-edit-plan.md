@@ -101,6 +101,8 @@ T8 needs T1, T4, and T7. Its manual check also needs Nic's acceptance of the E1 
 
 #### Task 4: Apply and diff
 
+**Status:** done, 2026-11-26. A new question takes Core's defaults: `cancellationCalculation: "ProRata"`, `group: "All"`, empty lists, and the three quote-type flags true (`QuestionFromXml.cs:93`, `:103-104`; false skips the question at quote time, `QuoteApi/DAL/ValidationData.cs:83-96`). Nic confirmed true on all three as the default. `add-option` appends the option. `diffSets` reports every difference, so an empty result means equal JSON. A reordered list gives one `changed` entry with `field: "order"` and the matched ids in each order. Each step is linear: 10,000 questions take about 50 ms. A failed internal step gives the problem kind `apply-failed`. For Task 5: the read gives `uploadTypes: ""`, HTML-decodes `text` and `infoText`, drops an empty `helpText` or `infoText`, and gives `YesNo` questions Yes and No options.
+
 **Description:** Add `src/domain/change/apply.ts` with `applyChange(set, change)`, and `src/domain/change/diff.ts` with `diffSets(before, after)`. One case for each operation. `duplicate` applies no change.
 
 **Acceptance criteria:**
