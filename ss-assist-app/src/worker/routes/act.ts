@@ -7,6 +7,12 @@
 // - task "rules-request": the route calls the model once for one view action on the rules view, and returns the parsed
 //   ViewRequest. The body holds the request text and the curated context only: no rule body, case, or answer.
 //   Spec: docs/specs/doing/slice-3-rules-view.md, "Requests in words" and "worker".
+// - task "case-request": the route calls GLM 5.3 once for one case action, and returns the parsed CaseRequest. The body
+//   holds the request text and the curated context only: today, the open scheme id, and the open case id. No answer,
+//   no record list, and no client name from a search result.
+// - task "case-status": the route calls Clef once to pick one of the 10 target statuses from the request text alone,
+//   and returns the label with the probability of each label.
+//   Spec: docs/specs/doing/slice-4-case-status.md, "Requests in words" and "worker".
 // It logs no request body, no field of the context, no model text, and no token. It stores nothing.
 
 import { isEnvironmentName } from "../../domain/environments";
@@ -17,12 +23,18 @@ import { parseChanges, type OneChange } from "../../domain/change/one-change";
 import type { Issue, Proposal, Source } from "../../domain/proposal";
 import { validateProposal } from "../../domain/validate-proposal";
 import { isLocalDev, type AccessAllowed, type AccessEnv } from "../access";
-import { ModelError, type ChatMessage, type Model, type ModelReply, type ModelRequest } from "../model";
+import { ModelError, type ChatMessage, type Decider, type Model, type ModelErrorKind, type ModelReply, type ModelRequest } from "../model";
 import { ONE_CHANGE_OUTPUT_NAME, oneChangeMessages } from "../prompts/one-change";
 import { RULES_REQUEST_OUTPUT_NAME, rulesRequestMessages } from "../prompts/rules-request";
 import { readRulesRequestContext } from "../../domain/rules/request-context";
 import { parseViewRequest, type ViewRequest } from "../../domain/rules/view-request";
 import { VIEW_REQUEST_SCHEMA } from "../../domain/rules/view-request-schema";
+import { parseCaseRequest, type CaseRequest } from "../../domain/case/case-request";
+import { readCaseRequestContext } from "../../domain/case/case-request-context";
+import { CASE_REQUEST_SCHEMA } from "../../domain/case/case-request-schema";
+import { TARGET_STATUSES, type TargetStatus } from "../../domain/case/statuses";
+import { CASE_REQUEST_OUTPUT_NAME, caseRequestMessages } from "../prompts/case-request";
+import { CASE_STATUS_ANSWER_IDS, caseStatusDecision, statusOfAnswerId } from "../prompts/case-status";
 
 export type ActResult = { status: number; body: unknown };
 
@@ -35,6 +47,21 @@ export type SchemeEditReply = { changes: OneChange[]; model: string; durationMs:
 // holds one blocking issue. The Worker parses the reply. It does not run checkViewRequest, because the rule ids and the
 // other scheme ids are not in its context. The browser parses the reply again and checks it before it runs it.
 export type RulesRequestReply = { request: ViewRequest | null; model: string; durationMs: number; issues: Issue[] };
+
+// The reply of the case-request task. request is null when the model reply is not one CaseRequest, and issues then
+// holds one blocking issue. The Worker parses the reply. It does not run checkCaseRequest, because the environment and
+// canWrite are not in its context. The browser parses the reply again and checks it before it runs it.
+export type CaseRequestReply = { request: CaseRequest | null; model: string; durationMs: number; issues: Issue[] };
+
+// The reply of the case-status task. status is the label of Clef's choice, never the picker text. probabilities holds
+// each of the 10 labels in Core's order. The browser compares confidence with the threshold that E6 sets.
+export type CaseStatusReply = {
+  status: TargetStatus;
+  confidence: number;
+  probabilities: Record<TargetStatus, number>;
+  model: string;
+  durationMs: number;
+};
 
 // One body limit for every task. Slice 0 sized 256 KiB for the echo body, which holds no scheme data.
 // The curated context of a large question set can be larger. Nic chose one limit of 10 MiB for all tasks on
@@ -77,6 +104,13 @@ const UNREADABLE_REQUEST: Issue = {
   id: "act:unreadable-request",
   title: "The model did not give a view action that Assist can read",
   reason: "The reply of the model is not one view action in the expected form. Nothing changes. Send the request again, or say it in other words.",
+  blocking: true,
+};
+
+const UNREADABLE_CASE_REQUEST: Issue = {
+  id: "act:unreadable-case-request",
+  title: "The model did not give a case action that Assist can read",
+  reason: "The reply of the model is not one case action in the expected form. Nothing changes. Send the request again, or say it in other words.",
   blocking: true,
 };
 
@@ -178,6 +212,7 @@ export async function act(
   env: AccessEnv,
   access: AccessAllowed | "local",
   model: Model,
+  decider: Decider,
 ): Promise<ActResult> {
   if (request.method !== "POST") return error(405, "method_not_allowed", "Use POST.");
 
@@ -217,7 +252,9 @@ export async function act(
   if (body.task !== undefined) {
     if (body.task === "scheme-edit") return schemeEdit(body, model);
     if (body.task === "rules-request") return rulesRequest(body, model);
-    return bad("task must be scheme-edit or rules-request, or absent for the echo task.");
+    if (body.task === "case-request") return caseRequest(body, model);
+    if (body.task === "case-status") return caseStatus(body, decider);
+    return bad("task must be scheme-edit, rules-request, case-request, or case-status, or absent for the echo task.");
   }
   if (Object.keys(body).some((key) => key !== "message" && key !== "sources" && key !== "environment"))
     return bad("The request body can hold only message, sources, and environment.");
@@ -293,17 +330,41 @@ function estimatedTokens(messages: readonly ChatMessage[]): number {
   return Math.ceil(bytes / BYTES_PER_TOKEN);
 }
 
-// Call the model once. A model error gives 429 for a rate limit and 502 for any other kind.
-async function runModel(model: Model, request: ModelRequest): Promise<ModelReply | ActResult> {
+// The HTTP status of a model error.
+// - rate-limited: 429.
+// - too-large: 413. Code measured the input before the call and refused it, as for too_large_for_model.
+// - bad-request: 500. Assist built a request that the model does not accept. It is an Assist fault, not a platform fault.
+// - Any other kind: 502. The platform or the model failed.
+function modelErrorStatus(kind: ModelErrorKind): number {
+  switch (kind) {
+    case "rate-limited":
+      return 429;
+    case "too-large":
+      return 413;
+    case "bad-request":
+      return 500;
+    default:
+      return 502;
+  }
+}
+
+// Make one model call. A model error gives the status of modelErrorStatus.
+async function runCall<T>(call: () => Promise<T>): Promise<T | ActResult> {
   try {
-    return await model.run(request);
+    return await call();
   } catch (caught) {
     const failure = caught instanceof ModelError ? caught : new ModelError("failed");
     // Log the kind only. The error holds no model text, but log no more than the kind.
     console.warn(JSON.stringify({ event: "act.model_error", kind: failure.kind }));
-    return error(failure.kind === "rate-limited" ? 429 : 502, failure.kind, failure.message);
+    return error(modelErrorStatus(failure.kind), failure.kind, failure.message);
   }
 }
+
+// Call the model once.
+function runModel(model: Model, request: ModelRequest): Promise<ModelReply | ActResult> {
+  return runCall(() => model.run(request));
+}
+
 
 // The scheme-edit task. The body holds exactly task, request, and context.
 async function schemeEdit(body: Record<string, unknown>, model: Model): Promise<ActResult> {
@@ -364,5 +425,59 @@ async function rulesRequest(body: Record<string, unknown>, model: Model): Promis
   const result: RulesRequestReply = parsed.ok
     ? { request: parsed.request, model: reply.model, durationMs: reply.durationMs, issues: [] }
     : { request: null, model: reply.model, durationMs: reply.durationMs, issues: [UNREADABLE_REQUEST] };
+  return { status: 200, body: result };
+}
+
+// The request text of a case task: text that is not blank, with no more than MAX_MESSAGE_CHARS characters.
+function caseRequestText(request: unknown): string | ActResult {
+  if (typeof request !== "string" || !request.trim()) return bad("request must be text that is not empty.");
+  if (request.length > MAX_MESSAGE_CHARS) return bad(`request can hold no more than ${MAX_MESSAGE_CHARS} characters.`);
+  return request;
+}
+
+// The case-request task. The body holds exactly task, request, and context. The context holds only today, the open
+// scheme id, and the open case id, so an answer, a record list, or a client name gives 400.
+async function caseRequest(body: Record<string, unknown>, model: Model): Promise<ActResult> {
+  if (Object.keys(body).some((key) => key !== "task" && key !== "request" && key !== "context"))
+    return bad("The case-request body can hold only task, request, and context.");
+  const request = caseRequestText(body.request);
+  if (typeof request !== "string") return request;
+  const read = readCaseRequestContext(body.context);
+  if (!read.ok) return bad(read.message);
+
+  // The context has a fixed size and the request has a limit, so the prompt is far below the model window.
+  const reply = await runModel(model, {
+    task: "case-request",
+    messages: caseRequestMessages(read.context, request),
+    // The method of the act route for E5 (docs/model-results.md, "Choices"). E6 measures it for this task.
+    // No token cap and no reasoning setting.
+    output: { method: "response_format", name: CASE_REQUEST_OUTPUT_NAME, schema: CASE_REQUEST_SCHEMA, strict: true },
+  });
+  if ("status" in reply) return reply;
+
+  const parsed = parseCaseRequest(reply.value);
+  const result: CaseRequestReply = parsed.ok
+    ? { request: parsed.request, model: reply.model, durationMs: reply.durationMs, issues: [] }
+    : { request: null, model: reply.model, durationMs: reply.durationMs, issues: [UNREADABLE_CASE_REQUEST] };
+  return { status: 200, body: result };
+}
+
+// The case-status task. The body holds exactly task and request. Clef gets the request text alone as the state.
+// The decider measures the input before the call. An input that may not fit gives 413, and Clef never cuts a state.
+async function caseStatus(body: Record<string, unknown>, decider: Decider): Promise<ActResult> {
+  if (Object.keys(body).some((key) => key !== "task" && key !== "request")) return bad("The case-status body can hold only task and request.");
+  const request = caseRequestText(body.request);
+  if (typeof request !== "string") return request;
+
+  const reply = await runCall(() => decider.decide(caseStatusDecision(request)));
+  if ("status" in reply) return reply;
+
+  // The decider reads the reply strictly against the 10 answer ids, so the choice always has a label.
+  const status = statusOfAnswerId(reply.choice);
+  if (status === undefined) return error(502, "bad-reply", new ModelError("bad-reply").message);
+  const probabilities = Object.fromEntries(
+    TARGET_STATUSES.map((label) => [label, reply.probabilities[CASE_STATUS_ANSWER_IDS[label]] ?? 0]),
+  ) as Record<TargetStatus, number>;
+  const result: CaseStatusReply = { status, confidence: reply.confidence, probabilities, model: reply.model, durationMs: reply.durationMs };
   return { status: 200, body: result };
 }

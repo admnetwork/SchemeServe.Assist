@@ -1,7 +1,7 @@
 import { ENVIRONMENTS, environmentFromHostname, isEnvironmentName } from "../domain/environments";
 import { checkAccess, isLocalDev, type AccessAllowed } from "./access";
 import { loadAccessConfig, type KeyEnv } from "./keys";
-import { workersAiModel, type ModelEnv } from "./model";
+import { workersAiDecider, workersAiModel, type ModelEnv } from "./model";
 import { act } from "./routes/act";
 import { session } from "./routes/session";
 
@@ -99,7 +99,7 @@ async function api(request: Request, env: Env, pathname: string, access: AccessA
     return json(session(access));
   }
   if (pathname === `${API_PATH}/act`) {
-    const result = await act(request, env, access, workersAiModel(env));
+    const result = await act(request, env, access, workersAiModel(env), workersAiDecider(env));
     return json(result.body, result.status);
   }
   return json({ error: "not_found" }, 404);
