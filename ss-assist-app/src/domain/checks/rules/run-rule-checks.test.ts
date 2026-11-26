@@ -5,14 +5,18 @@ import { include, rule } from "./test-rules";
 import { ruleNotEvaluated, type RuleCheck } from "./types";
 
 describe("runRuleChecks", () => {
-  it("runs the two checks in order, each as a warn check with its id, title, and source", () => {
-    const results = runRuleChecks({ rules: [rule(1)] }, RULE_CHECKS);
-    expect(results.map((result) => result.id)).toEqual(["same-rule-two-types", "include-without-remove"]);
+  it("runs the checks in order, each as a warn check with its id, title, and source", () => {
+    const results = runRuleChecks({ rules: [rule(1)], insurerIds: [41, 42] }, RULE_CHECKS);
+    const ids = results.map((result) => result.id);
+    expect(ids.slice(0, 2)).toEqual(["same-rule-two-types", "include-without-remove"]);
+    expect(ids).toContain("two-document-rules");
+    expect(ids).toContain("insurer-few-rules");
+    expect(ids.indexOf("insurer-few-rules")).toBe(ids.indexOf("two-document-rules") + 1);
     for (const result of results) {
       expect(result.level).toBe("warn");
-      expect(result.state).toBe("passed");
+      expect(result.state).not.toBe("failed");
       expect(result.title).not.toBe("");
-      expect(result.source).toMatch(/Underwriter convention/);
+      expect(result.source).toMatch(/^(Underwriter convention|Underwriter need|Platform fact)/);
     }
   });
 

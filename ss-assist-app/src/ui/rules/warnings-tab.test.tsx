@@ -52,9 +52,18 @@ function warningRules(): Rule[] {
   ];
 }
 
-function data(rules: Rule[]): RulesData {
+function generate(documentName: string): RuleAction {
   return {
-    scheme: { schemeId: 55, name: "Synthetic cargo", insurerIds: [], openId: "open-1" },
+    actionId: 3,
+    actionTypeId: 44,
+    actionTypeName: "Generate document and send to client",
+    parameters: [{ parameterValueId: 3, name: "DocumentName", value: documentName }],
+  };
+}
+
+function data(rules: Rule[], insurerIds: readonly number[] = []): RulesData {
+  return {
+    scheme: { schemeId: 55, name: "Synthetic cargo", insurerIds, openId: "open-1" },
     total: rules.length,
     rules,
     problems: [],
@@ -65,8 +74,8 @@ function data(rules: Rule[]): RulesData {
   };
 }
 
-function show(rules: Rule[] = warningRules()) {
-  render(<RulesColumn data={data(rules)} />);
+function show(rules: Rule[] = warningRules(), insurerIds: readonly number[] = []) {
+  render(<RulesColumn data={data(rules, insurerIds)} />);
 }
 
 function openWarnings(count: number) {
@@ -92,7 +101,7 @@ describe("the warnings of the rules view", () => {
   it("shows each check with its state, its source, and its findings, and says that a warning never blocks", () => {
     show();
     const panel = openWarnings(4);
-    expect(panel.getByText("4 warnings. 2 checks: 0 passed, 2 notes. A warning never blocks anything.")).toBeTruthy();
+    expect(panel.getByText("4 warnings. 4 checks: 1 passed, 2 notes, 1 not run. A warning never blocks anything.")).toBeTruthy();
 
     const same = check("The same rule under two record types");
     expect(same.getByText("Note")).toBeTruthy();
@@ -151,11 +160,39 @@ describe("the warnings of the rules view", () => {
   it("shows the checks that passed when no rule gives a warning", () => {
     show([rule(1), rule(2)]);
     const panel = openWarnings(0);
-    expect(panel.getByText("0 warnings. 2 checks: 2 passed. A warning never blocks anything.")).toBeTruthy();
+    expect(panel.getByText("0 warnings. 4 checks: 3 passed, 1 not run. A warning never blocks anything.")).toBeTruthy();
     const passed = within(panel.getByRole("list", { name: "Checks that passed" }));
     expect(passed.getByText("The same rule under two record types")).toBeTruthy();
     expect(passed.getByText("An Include Endorsement with no earlier remove")).toBeTruthy();
-    expect(passed.getAllByText("Passed")).toHaveLength(2);
+    expect(passed.getByText("Two document rules that can both fire")).toBeTruthy();
+    expect(passed.getAllByText("Passed")).toHaveLength(3);
+  });
+
+  it("shows the document check and the insurer check with their sources and findings", () => {
+    // Insurer 41 has 1 rule. Insurers 42 and 43 have 8 rules each, so the median of the others is 8.
+    // Rules 101 and 102 generate the same document for the client at Quotation, under any insurer and All.
+    const few = [
+      rule(101, { actions: [generate("SYN Schedule")] }),
+      rule(102, { actions: [generate("SYN Schedule")] }),
+      rule(200, { insurerId: 41 }),
+      ...Array.from({ length: 8 }, (_, index) => rule(300 + index, { insurerId: 42 })),
+      ...Array.from({ length: 8 }, (_, index) => rule(400 + index, { insurerId: 43 })),
+    ];
+    show(few, [41, 42, 43]);
+    const panel = openWarnings(3);
+    expect(panel.getByText("3 warnings. 4 checks: 2 passed, 2 notes. A warning never blocks anything.")).toBeTruthy();
+
+    const documents = check("Two document rules that can both fire");
+    expect(documents.getByText("Note")).toBeTruthy();
+    expect(documents.getByText(/^Underwriter need\. Session of 2026-11-23\./)).toBeTruthy();
+    expect(documents.getByText(/^Rule 101 and rule 102 can both fire at Quotation, in overlapping scopes\./)).toBeTruthy();
+    expect(documents.getAllByRole("button", { name: "Open rule 102" })).toHaveLength(2);
+
+    const insurers = check("An insurer with few rules");
+    expect(insurers.getByText("Note")).toBeTruthy();
+    expect(insurers.getByText(/^Underwriter need, the panel of insurers\./)).toBeTruthy();
+    expect(insurers.getByText(/^Insurer 41 has 1 switched-on rule\. The other named insurers on the scheme have a median of 8 switched-on rules\./)).toBeTruthy();
+    expect(insurers.queryByRole("button", { name: /^Open rule/ })).toBeNull();
   });
 
   it("opens the rule in place from a finding, with the warnings on this rule", () => {
