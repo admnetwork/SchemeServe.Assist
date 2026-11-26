@@ -79,13 +79,19 @@ export function ruleOnlyStatusesInUse(data: RulesData): string[] {
   return [...statuses].sort(compareStatus);
 }
 
+// Each stored value in quotes, so that a stored space is visible. Three or more values take commas and a final "and".
+function quotedList(values: readonly string[]): string {
+  const quoted = values.map((value) => `"${value}"`);
+  return quoted.length <= 1 ? quoted.join("") : `${quoted.slice(0, -1).join(", ")} and ${quoted[quoted.length - 1]}`;
+}
+
 // The note under the status to test when a rule uses a rule-only status.
-function ruleOnlyNote(statuses: readonly string[]): string {
+export function ruleOnlyNote(statuses: readonly string[]): string {
   const why =
     statuses.length === 1
       ? "It is a rule status, not a status that a case record can have. Assist does not know when the platform runs the rules at it."
       : "They are rule statuses, not statuses that a case record can have. Assist does not know when the platform runs the rules at them.";
-  return `Not offered: ${statuses.join(" and ")}. ${why}`;
+  return `Not offered: ${quotedList(statuses)}. ${why}`;
 }
 
 // The insurers of the scheme record, then any other named insurer of the matrix.
