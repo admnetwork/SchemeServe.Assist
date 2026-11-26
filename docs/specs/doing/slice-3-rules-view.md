@@ -116,7 +116,7 @@ Phase 3. GLM 5.3 maps a typed request to one `ViewRequest`. Code validates it, t
 | `compare-schemes` | `otherSchemeId` | Reads the other scheme's rules, then lists the rules of each scheme with no match in the other. |
 | `insurer-change` | `from`, `to` (insurer ids, `to` only for `add`), `mode`: `run-off` or `add` | Lists the rules under `from` that the change would touch, and for `add`, the rules that `to` lacks. Each line has its reason. Read-only. |
 | `test` | `caseRecordId`, optional `status`, `insurer`, `includeOff`, `includeRuleId` | Fills the test inputs and runs the test. |
-| `open-warnings` | optional `checkId` (one of the six check ids in [The six checks](#the-six-checks)) | Opens the Warnings tab. When `checkId` is present, the view shows that check. |
+| `open-warnings` | optional `checkId` (one of the six check ids in [The six checks](#the-six-checks)) | Opens the Warnings tab. When `checkId` is present, the view scrolls to that check and expands it. |
 | `not-understood` | `reason` | Shows the reason. Sets nothing. |
 
 - Nic decided on 2026-11-26 to add `open-warnings`, so that a request for the warnings has one meaning. Before this kind, no kind opened the Warnings tab. The expected answer of such a request was a search or a filter, and neither one finds what a check finds.
