@@ -206,12 +206,45 @@ describe("pairRules", () => {
   });
 
   it("matches the candidate with the most conditions in common, then the first in run order", () => {
-    const left = rule(1, { conditions: [answer(10, "SynthFlatRoof", "Yes"), answer(11, "SynthWallType", "Brick")] });
-    const fewer = rule(2, { priority: 1, conditions: [answer(20, "SynthFlatRoof", "No"), answer(21, "SynthWallType", "Stone")] });
-    const more = rule(3, { priority: 9, conditions: [answer(30, "SynthFlatRoof", "No"), answer(31, "SynthWallType", "Brick")] });
+    const left = rule(1, { conditions: [answer(10, "SynthFlatRoof", "Yes"), answer(11, "SynthWallType", "Brick"), answer(12, "SynthFloor", "Wood")] });
+    const fewer = rule(2, { priority: 1, conditions: [answer(20, "SynthFlatRoof", "No"), answer(21, "SynthWallType", "Stone"), answer(22, "SynthFloor", "Wood")] });
+    const more = rule(3, { priority: 9, conditions: [answer(30, "SynthFlatRoof", "No"), answer(31, "SynthWallType", "Brick"), answer(32, "SynthFloor", "Wood")] });
     expect(pairRules([left], [fewer, more]).pairs[0].right).toBe(more);
-    const later = rule(4, { priority: 9, conditions: [answer(40, "SynthFlatRoof", "No"), answer(41, "SynthWallType", "Stone")] });
+    const later = rule(4, { priority: 9, conditions: [answer(40, "SynthFlatRoof", "No"), answer(41, "SynthWallType", "Stone"), answer(42, "SynthFloor", "Wood")] });
     expect(pairRules([left], [later, fewer]).pairs[0].right).toBe(fewer);
+  });
+
+  it("keeps two Formula rules on different formulas apart: the formula is the subject", () => {
+    const formula = (id: number, source: string): RuleCondition =>
+      condition(id, { conditionTypeId: 9, conditionTypeName: "Formula", testValue: "True", parameters: [parameter(id * 10, "FormulaOne", source)] });
+    const a = rule(1, { insurerId: 41, conditions: [formula(10, "[SynthA] > 1")] });
+    const b = rule(2, { insurerId: 42, conditions: [formula(20, "[SynthB] = 'x'")] });
+    expect(pairKey(a)).not.toBe(pairKey(b));
+    const result = pairRules([a], [b]);
+    expect(result.pairs).toEqual([]);
+    expect(result.leftOnly).toEqual([a]);
+    expect(result.rightOnly).toEqual([b]);
+  });
+
+  it("needs at least one condition in common for a rule with two or more conditions", () => {
+    const a = rule(1, { conditions: [answer(10, "SynthFlatRoof", "Yes"), answer(11, "SynthWallType", "Brick")] });
+    const b = rule(2, { conditions: [answer(20, "SynthFlatRoof", "No"), answer(21, "SynthWallType", "Stone")] });
+    const result = pairRules([a], [b]);
+    expect(result.pairs).toEqual([]);
+    expect(result.leftOnly).toEqual([a]);
+  });
+
+  it("pairs 500 rules with 500 candidates of one pair key in a sane time", () => {
+    const left: Rule[] = [];
+    const right: Rule[] = [];
+    for (let i = 0; i < 500; i += 1) {
+      left.push(rule(1000 + i, { insurerId: 41, conditions: [answer(i * 4 + 1, "SynthFlatRoof", `L${i}`), answer(i * 4 + 2, "SynthWallType", "Brick")] }));
+      right.push(rule(3000 + i, { insurerId: 42, conditions: [answer(i * 4 + 3, "SynthFlatRoof", `R${i}`), answer(i * 4 + 4, "SynthWallType", "Brick")] }));
+    }
+    const start = performance.now();
+    const result = pairRules(left, right);
+    expect(performance.now() - start).toBeLessThan(1000);
+    expect(result.pairs).toHaveLength(500);
   });
 
   it("puts a rule in at most one pair", () => {

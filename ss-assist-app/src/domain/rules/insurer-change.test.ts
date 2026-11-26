@@ -91,6 +91,18 @@ describe("insurerChange add", () => {
     expect(insurerChange(set, { mode: "add", from: 41, to: 42 }, names).lines.map((l) => l.ruleId)).toEqual([3]);
   });
 
+  it("does not let a rule that an any-insurer rule covers take the pair of a missing rule", () => {
+    const cond = (id: number, testValue: string) => [{ ...rule(0).conditions[0], conditionId: id, testValue }];
+    const set = [
+      rule(1, { insurerId: 41 }),
+      rule(2, { insurerId: 41, conditions: cond(20, "Maybe") }),
+      rule(3, { insurerId: 0 }),
+      rule(4, { insurerId: 42, conditions: cond(40, "No") }),
+    ];
+    const { lines } = insurerChange(set, { mode: "add", from: 41, to: 42 }, names);
+    expect(lines.map((line) => [line.ruleId, line.reason])).toEqual([[2, "Rule 4 under Synth Insurer B has the same conditions and actions, with another value."]]);
+  });
+
   it("keeps the case of an insurer name and names an insurer with no name by its id", () => {
     const set = [rule(1, { insurerId: 41 }), rule(2, { insurerId: 77, conditions: [{ ...rule(0).conditions[0], conditionId: 20, testValue: "No" }] })];
     const lower = new Map([[77, "synth lower insurer"]]);
