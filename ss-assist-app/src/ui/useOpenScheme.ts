@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createApiClient, type ApiClient, type ApiFailureKind } from "../client/api";
 import type { FetchLike } from "../client/auth";
-import { getQuestionSet, getScheme, type QuestionSetVersion } from "../client/schemes";
+import { getQuestionSet, getScheme, isId, type QuestionSetVersion } from "../client/schemes";
 import { StaleSessionError, type Session, type SessionIdentity } from "../client/session";
 import { ALL_CHECKS, checkIssues, checksForVersion, runChecks } from "../domain/checks/run-checks";
 import type { Check, CheckResult } from "../domain/checks/types";
@@ -29,7 +29,7 @@ const TEXT = {
   repeatedId: "The proposal has the id of an earlier proposal in this session.",
 } as const;
 
-function failureReason(base: string, kind: ApiFailureKind, status: number | undefined): string {
+export function failureReason(base: string, kind: ApiFailureKind, status: number | undefined): string {
   if (kind === "http" && status !== undefined) return `${base} SchemeServe returned status ${status}.`;
   if (kind === "network") return `${base} Assist could not connect to SchemeServe.`;
   if (kind === "bad-json") return `${base} The answer is not JSON that Assist can read.`;
@@ -38,6 +38,14 @@ function failureReason(base: string, kind: ApiFailureKind, status: number | unde
 
 function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+// The insurers list of the scheme record (SchemesApi/Models/Schemes/Scheme.cs:104, a List<int>).
+// Null when the field is absent or holds a value that is not an id. Ids only, never names.
+export function schemeInsurerIds(scheme: Record<string, unknown>): number[] | null {
+  const value = scheme.insurers;
+  if (!Array.isArray(value) || !value.every(isId)) return null;
+  return [...new Set(value)];
 }
 
 export function schemeTitle(choice: SchemeChoice): string {
@@ -172,7 +180,7 @@ export function buildSchemeProposal(input: {
     proposal,
     sources: proposal.context.sources,
     riskGroupsRead,
-    scheme: { schemeId: choice.schemeId, name: schemeTitle(choice) },
+    scheme: { schemeId: choice.schemeId, name: schemeTitle(choice), insurerIds: schemeInsurerIds(scheme) },
   };
   if (parsed.ok) opened.questionSet = parsed.set;
   return opened;

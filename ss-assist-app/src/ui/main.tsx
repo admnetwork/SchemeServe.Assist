@@ -6,6 +6,7 @@ import "./tokens.css";
 import "./shell.css";
 import "./layout.css";
 import "./parts.css";
+import "./rules/rules.css";
 
 // The Worker's CSP blocks inline scripts, so the stored theme applies here, before React renders.
 applyStoredTheme();

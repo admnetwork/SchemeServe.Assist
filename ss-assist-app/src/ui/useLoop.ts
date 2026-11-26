@@ -48,8 +48,12 @@ export type SessionProposal = {
   questionSet?: QuestionSet;
   riskGroupsRead?: boolean;
   // The open scheme, for the one scheme row in part 1. Only open-scheme proposals have it.
-  scheme?: { schemeId: number; name: string };
+  scheme?: OpenSchemeRef;
 };
+
+// The open scheme of an open-scheme proposal. insurerIds holds the insurers list of the scheme record
+// (SchemesApi/Models/Schemes/Scheme.cs:104), or null when the record has no valid list. Ids only, no names.
+export type OpenSchemeRef = { schemeId: number; name: string; insurerIds: readonly number[] | null };
 
 // A proposal from another loop of this session, such as open a scheme. The session list gives it its number.
 export type OtherProposal = Omit<SessionProposal, "number">;
@@ -59,7 +63,9 @@ export type LoopView =
   // The title names the work, for example "Opening <scheme>". With no title, the panel names the message.
   | { kind: "running"; stage: LoopStage; title?: string }
   | { kind: "failed"; stage: LoopStage; issue: Issue; sources: Source[] }
-  | { kind: "proposal"; id: string };
+  | { kind: "proposal"; id: string }
+  // The rules view of the open scheme. It has no proposal. useRules holds the rules.
+  | { kind: "rules" };
 
 type Outcome =
   | { kind: "proposal"; proposal: Proposal; sources: Source[]; ready: boolean }
@@ -299,7 +305,18 @@ export function useLoop({ session, fetch, onSessionEnded }: LoopOptions) {
     [say],
   );
 
-  return { messages, draft, setDraft, proposals, view, busy, send, select, begin, stop, add };
+  // The rules view takes the proposal column. With a reply, the conversation says what was read.
+  // Without a reply, the view comes back with no new message.
+  const showRules = useCallback(
+    (reply?: string) => {
+      if (!mounted.current) return;
+      setView({ kind: "rules" });
+      if (reply !== undefined) say("assist", reply);
+    },
+    [say],
+  );
+
+  return { messages, draft, setDraft, proposals, view, busy, send, select, begin, stop, add, showRules };
 }
 
 export type Loop = ReturnType<typeof useLoop>;

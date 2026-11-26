@@ -7,6 +7,8 @@ import { Conversation } from "./Conversation";
 import { greetingText, NothingRead } from "./EmptyPanels";
 import { LoopFailure, LoopProgress, ProposalView, type SessionItem } from "./Proposal";
 import { QuestionSetTree } from "./QuestionSetTree";
+import { RulesColumn } from "./rules/RulesColumn";
+import { useRules } from "./rules/useRules";
 import { EmptyProposal } from "./StartingPoints";
 import { SubjectBar } from "./SubjectBar";
 import { useLoop } from "./useLoop";
@@ -24,12 +26,13 @@ export type LoopWorkspaceProps = {
   storage?: PanelStorage | null;
 };
 
-// The subject bar and the workspace with the loops of this session: the echo loop and open a scheme.
+// The subject bar and the workspace with the loops of this session: the echo loop, open a scheme, and the rules view.
 // The loop state lives here, above Workspace, so the draft and the messages stay when the composer moves to the dock and back.
 // Both loops add to the one session list in useLoop.
 export function LoopWorkspace({ session, fetch, onSessionEnded, onProposalCount, width, storage }: LoopWorkspaceProps) {
   const loop = useLoop({ session, fetch, onSessionEnded });
   const scheme = useOpenScheme({ session, fetch, onSessionEnded, loop });
+  const rules = useRules({ session, fetch, onSessionEnded, loop });
   const { environment, readOnly } = session.identity;
   const { view } = loop;
 
@@ -43,7 +46,10 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onProposalCount,
   const questionSet = shown?.questionSet;
   const tree = useMemo(() => (questionSet ? <QuestionSetTree set={questionSet} /> : undefined), [questionSet]);
   const schemeOfShown = shown?.scheme;
-  const schemeSource = schemeOfShown ? { ...schemeOfShown, set: questionSet, tree } : undefined;
+  const openRules = rules.open;
+  const schemeSource = schemeOfShown
+    ? { ...schemeOfShown, set: questionSet, tree, onRules: () => void openRules(schemeOfShown) }
+    : undefined;
 
   const proposalCount = loop.proposals.length;
   useEffect(() => {
@@ -70,6 +76,10 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onProposalCount,
   } else if (view.kind === "failed") {
     context = <ContextPart context={{ sources: view.sources, notRead: [] }} />;
     proposal = <LoopFailure stage={view.stage} issue={view.issue} readOnly={readOnly} />;
+  } else if (view.kind === "rules" && rules.data) {
+    // The rules view takes the proposal column when no proposal is selected. Context lists its sources only.
+    context = <ContextPart context={{ sources: rules.data.sources, notRead: rules.data.notRead }} />;
+    proposal = <RulesColumn data={rules.data} />;
   } else if (shown) {
     // The key gives each proposal its own open state, so a page open on one proposal is not open on the next.
     context = (

@@ -1,0 +1,258 @@
+/* The rules view, artboard R01. It takes the proposal column when no proposal is open. */
+.rules-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  border-bottom: 1px solid var(--border);
+}
+
+.rules-tabs__tab {
+  padding: 6px 12px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: var(--text);
+  font-family: var(--font-sans);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.rules-tabs__tab[aria-selected="true"] {
+  border-bottom-color: var(--accent);
+  color: var(--text-strong);
+  font-weight: 700;
+}
+
+.rules-tab {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 10px;
+}
+
+.rules-tab__summary {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--text-strong);
+}
+
+.rules-tab__hidden,
+.rules-tab__note {
+  margin: 0;
+  font-size: 12px;
+  color: var(--text);
+}
+
+.rules-tab__not-read {
+  padding: 10px 12px;
+  border: 1px dashed var(--border);
+  border-radius: 5px;
+  font-size: 12px;
+}
+
+.rules-tab__not-read ul {
+  margin: 3px 0 0;
+  padding-left: 16px;
+}
+
+.status-group {
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--surface);
+  overflow: hidden;
+}
+
+.status-group__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 12px;
+}
+
+.status-group__toggle {
+  display: inline-flex;
+  padding: 4px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.status-group__name {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text-strong);
+}
+
+.status-group__counts {
+  font-size: 12px;
+  color: var(--text);
+}
+
+.status-group__badge {
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: var(--surface-page);
+  font-size: 11px;
+  color: var(--text);
+}
+
+.status-group__body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 12px;
+  border-top: 1px solid var(--border-soft);
+  background: var(--surface-page);
+}
+
+.scope-group__head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 5px 4px;
+  border: 0;
+  background: transparent;
+  color: var(--text-strong);
+  font-family: var(--font-sans);
+  font-size: 12px;
+  font-weight: 700;
+  text-align: left;
+  cursor: pointer;
+}
+
+.scope-group__count {
+  font-weight: 400;
+  color: var(--text);
+}
+
+.scope-group__body {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 6px 0 4px 14px;
+}
+
+.rule-list {
+  display: flex;
+  flex-direction: column;
+  align-self: stretch;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* A rule row never drops a selector at any width. It wraps. */
+.rule-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 7px 10px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--surface);
+}
+
+.rule-row__head,
+.rule-row__body {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.rule-row__body {
+  padding-left: 36px;
+  gap: 6px 14px;
+}
+
+.rule-row__types {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+
+.rule-row__label,
+.rule-row__none {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.rule-row__value {
+  font-size: 12px;
+  color: var(--text-strong);
+}
+
+.rule-position {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  min-width: 30px;
+  height: 20px;
+  padding: 0 4px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--surface-page);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text-strong);
+}
+
+.rule-position--none {
+  border-style: dashed;
+  color: var(--muted);
+}
+
+.rule-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--surface);
+  font-size: 11px;
+  color: var(--text-strong);
+  white-space: nowrap;
+}
+
+.rule-chip code {
+  font-size: 11px;
+}
+
+.rule-chip--on {
+  border-color: var(--success);
+  color: var(--success-text);
+  font-weight: 700;
+}
+
+.rule-chip--off {
+  border-color: var(--blocked-border);
+  color: var(--muted);
+  font-weight: 700;
+}
+
+.rule-type {
+  padding: 1px 6px;
+  border: 1px solid var(--border-soft);
+  border-radius: 5px;
+  background: var(--surface-page);
+  font-size: 11px;
+  color: var(--text-strong);
+  white-space: nowrap;
+}
+
+.rule-row__tie {
+  margin: 0;
+  padding-left: 36px;
+  font-size: 12px;
+  color: var(--warning-text);
+}
