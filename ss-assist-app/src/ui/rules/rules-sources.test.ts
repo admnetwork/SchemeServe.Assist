@@ -1,0 +1,131 @@
+import { describe, expect, it } from "vitest";
+import validRaw from "../../../test/fixtures/question-sets/valid.json?raw";
+import type { ApiClient, ApiResult } from "../../client/api";
+import { openSession } from "../../client/session";
+import type { OpenSchemeRef } from "../useLoop";
+import { DOCUMENT_TEMPLATES_SOURCE_ID, ENDORSEMENT_LIBRARY_SOURCE_ID, loadRules } from "./useRules";
+
+// The check sources of the rules view: the endorsement library, the document templates, the insurer ids of the
+// scheme, and the name index of the Published set. Synthetic data only.
+// The fake client answers each GET by its route, the path before the query. createApiClient has its own tests.
+
+const SCHEME_ID = 900;
+const SCHEME: OpenSchemeRef = { schemeId: SCHEME_ID, name: "Synthetic Scheme", insurerIds: [41], openId: "open-1" };
+const IDENTITY = openSession({ mode: "cookie", environment: "dev", accountId: 7, userId: 42 }).identity;
+
+function page(items: unknown[], totalItemCount = items.length) {
+  return { skip: 0, size: 100, sortBy: null, sortDirection: "ASC", totalItemCount, items };
+}
+
+const ENDORSEMENTS = [
+  { endorsementLibId: 1, schemeId: SCHEME_ID, insurerId: 0, title: "T", body: "B", type: "Conditions", identifier: "SYN01A" },
+  { endorsementLibId: 2, schemeId: SCHEME_ID, insurerId: 0, title: "T", body: "B", type: "Conditions", identifier: "SYN01M" },
+];
+const TEMPLATES = [{ documentTemplateId: 1, type: "Docx", name: "Synthetic Schedule", schemeId: SCHEME_ID, insurerId: 41, history: 1 }];
+
+type Answer = () => ApiResult;
+
+function ok(data: unknown): ApiResult {
+  return { ok: true, status: 200, data };
+}
+
+function routes(extra: Record<string, Answer> = {}) {
+  const table: Record<string, Answer> = {
+    "/rules": () => ok([]),
+    "/insurers/41": () => ok({ insurerId: 41, name: "Synthetic Mutual" }),
+    [`/questionsets/scheme/${SCHEME_ID}/published`]: () => ok(JSON.parse(validRaw)),
+    "/endorsements": () => ok(page(ENDORSEMENTS)),
+    "/documenttemplates": () => ok(page(TEMPLATES)),
+    ...extra,
+  };
+  const calls: string[] = [];
+  const refuse = () => {
+    throw new Error("only GET is allowed");
+  };
+  const api: ApiClient = {
+    get: async <T,>(path: string) => {
+      calls.push(path);
+      const answer = table[path.split("?")[0]];
+      return (answer ? answer() : { ok: false, kind: "http", status: 404 }) as ApiResult<T>;
+    },
+    post: refuse,
+    put: refuse,
+    patch: refuse,
+    delete: refuse,
+  };
+  return { api, calls };
+}
+
+async function load(extra: Record<string, Answer> = {}, scheme = SCHEME) {
+  const fake = routes(extra);
+  const outcome = await loadRules(fake.api, IDENTITY, scheme, () => true);
+  if (outcome.kind !== "loaded") throw new Error(`The rules do not load: ${outcome.kind}`);
+  return { data: outcome.data, calls: fake.calls };
+}
+
+describe("the check sources of the rules view", () => {
+  it("reads the library and the templates once each, lists them in Context, and gives every source to the checks", async () => {
+    const { data, calls } = await load();
+    expect(calls.filter((path) => path.startsWith("/endorsements?"))).toHaveLength(1);
+    expect(calls.filter((path) => path.startsWith("/documenttemplates?"))).toHaveLength(1);
+    const library = data.sources.find((source) => source.id === ENDORSEMENT_LIBRARY_SOURCE_ID);
+    expect(library).toMatchObject({ name: "Endorsement library", path: `/endorsements/?Schemes=${SCHEME_ID}`, size: { endorsements: 2 } });
+    const templates = data.sources.find((source) => source.id === DOCUMENT_TEMPLATES_SOURCE_ID);
+    expect(templates).toMatchObject({ name: "Document templates", path: `/documenttemplates/?Schemes=${SCHEME_ID}`, size: { templates: 1 } });
+    expect(data.notRead).toEqual([]);
+    expect(data.checkSources.library?.map((item) => item.identifier)).toEqual(["SYN01A", "SYN01M"]);
+    expect(data.checkSources.templates?.map((item) => item.name)).toEqual(["Synthetic Schedule"]);
+    expect(data.checkSources.insurerIds).toEqual([41]);
+    expect(data.checkSources.nameIndex?.entries.length).toBeGreaterThan(0);
+  });
+
+  it("lists a short count in Not read, and gives the checks no library", async () => {
+    const { data } = await load({ "/endorsements": () => ok(page(ENDORSEMENTS, 5)) });
+    expect(data.notRead).toContain("Endorsement library: the count differs from the count that SchemeServe reported. SchemeServe reported 5 endorsements, and Assist read 2.");
+    expect(data.checkSources.library).toBeNull();
+    expect(data.sources.find((source) => source.id === ENDORSEMENT_LIBRARY_SOURCE_ID)?.size).toEqual({ endorsements: 2 });
+  });
+
+  it("lists a failed read in Not read, and gives the checks no templates", async () => {
+    const { data } = await load({ "/documenttemplates": () => ({ ok: false, kind: "http", status: 403 }) });
+    expect(data.notRead).toContain("Document templates not read. SchemeServe returned status 403.");
+    expect(data.checkSources.templates).toBeNull();
+    expect(data.sources.some((source) => source.id === DOCUMENT_TEMPLATES_SOURCE_ID)).toBe(false);
+  });
+
+  it("gives the checks no name index when the Published set was not read", async () => {
+    const { data } = await load({ [`/questionsets/scheme/${SCHEME_ID}/published`]: () => ({ ok: false, kind: "http", status: 404 }) });
+    expect(data.checkSources.nameIndex).toBeNull();
+  });
+
+  it("gives the checks no insurer ids when the scheme record has no insurer list", async () => {
+    const { data } = await load({}, { ...SCHEME, insurerIds: null });
+    expect(data.checkSources.insurerIds).toBeNull();
+  });
+
+  it("lists a count above the reported count in Not read with the same words", async () => {
+    const { data } = await load({ "/endorsements": () => ok(page(ENDORSEMENTS, 1)) });
+    expect(data.notRead).toContain(
+      "Endorsement library: the count differs from the count that SchemeServe reported. SchemeServe reported 1 endorsement, and Assist read 2.",
+    );
+    expect(data.checkSources.library).toBeNull();
+  });
+
+  it("drops the load when the library read is no longer current between two pages", async () => {
+    let current = true;
+    const full = Array.from({ length: 100 }, (_value, index) => ({ ...ENDORSEMENTS[0], endorsementLibId: index + 1 }));
+    const fake = routes({
+      "/endorsements": () => {
+        current = false;
+        return ok(page(full, 250));
+      },
+    });
+    expect((await loadRules(fake.api, IDENTITY, SCHEME, () => current)).kind).toBe("dropped");
+    expect(fake.calls.filter((path) => path.startsWith("/endorsements?"))).toHaveLength(1);
+  });
+
+  it("ends the session when the library read ends it", async () => {
+    const fake = routes({ "/endorsements": () => ({ ok: false, kind: "session-ended", status: 401 }) });
+    expect((await loadRules(fake.api, IDENTITY, SCHEME, () => true)).kind).toBe("session-ended");
+  });
+});

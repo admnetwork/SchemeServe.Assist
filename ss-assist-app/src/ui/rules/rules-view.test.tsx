@@ -134,6 +134,9 @@ function routes(extra: Record<string, FetchHandler> = {}) {
     [`${DEV}/rules/`]: () => json(200, fixture()),
     [`${DEV}/insurers/${MUTUAL}`]: () => json(200, { insurerId: MUTUAL, name: INSURER_NAMES[MUTUAL], prefix: "SM" }),
     [`${DEV}/insurers/${RE}`]: () => json(200, { insurerId: RE, name: INSURER_NAMES[RE], prefix: "SR" }),
+    // The scheme has an empty endorsement library and no document template.
+    [`${DEV}/endorsements/`]: () => json(200, page([])),
+    [`${DEV}/documenttemplates/`]: () => json(200, page([])),
     ...extra,
   };
   return fakeFetch((url, init) => {
@@ -243,7 +246,7 @@ describe("the rules view", () => {
     expect(panel.getByRole("tab", { name: "Warnings, 1" }).getAttribute("aria-selected")).toBe("false");
     expect(panel.getByRole("tab", { name: "Test on a case" }).getAttribute("aria-selected")).toBe("false");
     const loop = within(panel.getByRole("list", { name: "The loop" }));
-    expect(loop.getByText("3 sources read")).toBeTruthy();
+    expect(loop.getByText("5 sources read")).toBeTruthy();
     expect(loop.getByText("no change asked for")).toBeTruthy();
     expect(loop.getByText("nothing to apply")).toBeTruthy();
     expect(panel.getByText("13 rules: 3 insurer scopes, 3 record types, 3 statuses. 2 switched off. 1 warning. 1 rule not read.")).toBeTruthy();
@@ -646,7 +649,7 @@ describe("the words and the rule open in place", () => {
     expect(
       contextPanel().getByText("Published question set not read. SchemeServe returned status 404. The rules show form names, not question text."),
     ).toBeTruthy();
-    expect(within(proposalPanel().getByRole("list", { name: "The loop" })).getByText("2 sources read")).toBeTruthy();
+    expect(within(proposalPanel().getByRole("list", { name: "The loop" })).getByText("4 sources read")).toBeTruthy();
     const summary = row(102).getByText((_, element) => element?.textContent === "Refers when the answer to ShopType is Yes" && element.tagName === "P");
     expect(within(summary).getByText("ShopType").tagName).toBe("CODE");
   });
@@ -810,7 +813,7 @@ describe("the rules view at a narrow width", () => {
     expect(screen.queryByRole("button", { name: /^Open context panel/ })).toBeNull();
     await openRules();
     expect(screen.queryByRole("region", { name: "Context" })).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Open context panel: 3 sources, 1 not read" }));
+    fireEvent.click(screen.getByRole("button", { name: "Open context panel: 5 sources, 1 not read" }));
     expect(contextPanel().getByText(RULES_PATH)).toBeTruthy();
     expect(contextPanel().getByText("Insurers on the scheme")).toBeTruthy();
 

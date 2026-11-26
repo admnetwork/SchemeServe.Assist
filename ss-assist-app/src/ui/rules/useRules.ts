@@ -1,12 +1,23 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createApiClient, type ApiClient, type ApiFailureKind } from "../../client/api";
 import type { FetchLike } from "../../client/auth";
+import {
+  documentTemplatesPath,
+  endorsementLibraryPath,
+  getDocumentTemplates,
+  getEndorsementLibrary,
+  type IsCurrent,
+  type PagedResult,
+} from "../../client/library";
 import { getInsurer, getRules, insurerName, rulesPath } from "../../client/rules";
 import { getQuestionSet } from "../../client/schemes";
 import { StaleSessionError, type Session, type SessionIdentity } from "../../client/session";
+import type { RuleCheckInput } from "../../domain/checks/rules/types";
 import type { Issue, Source } from "../../domain/proposal";
+import { buildNameIndex, type NameIndex } from "../../domain/question-set/names";
 import { parseQuestionSet } from "../../domain/question-set/parse";
 import { summarizeQuestionSet } from "../../domain/question-set/summary";
+import type { DocumentTemplateItem, LibraryEndorsement } from "../../domain/rules/library";
 import { parseRules, type RuleProblem } from "../../domain/rules/parse";
 import { questionTextIndex } from "../../domain/rules/question-text";
 import type { QuestionTexts } from "../../domain/rules/words";
@@ -15,7 +26,8 @@ import type { Rule } from "../../domain/rules/types";
 import { failureReason, plural } from "../text";
 import { fieldNames, loopIssue, type Loop, type OpenSchemeRef } from "../useLoop";
 
-// The Load of the rules view: the rules of the open scheme, and the name of each insurer of the scheme.
+// The Load of the rules view: the rules of the open scheme, the name of each insurer of the scheme, the Published set,
+// and the endorsement library and the document templates for the rule checks.
 // Act parses the rules in the browser. Apply has nothing to do.
 // The rules, the insurer names, and the parse result stay in React state only. Nothing here writes to browser storage.
 // The Source records hold counts and field names only.
@@ -39,6 +51,11 @@ const TEXT = {
 export const RULES_SOURCE_ID = "rules";
 export const INSURERS_SOURCE_ID = "insurers";
 export const PUBLISHED_SET_SOURCE_ID = "published-set";
+export const ENDORSEMENT_LIBRARY_SOURCE_ID = "endorsement-library";
+export const DOCUMENT_TEMPLATES_SOURCE_ID = "document-templates";
+
+// The sources of the rule checks. A source that Assist did not read, or did not read in full, is null.
+export type RuleCheckSources = Omit<RuleCheckInput, "rules">;
 
 export type RulesData = {
   scheme: OpenSchemeRef;
@@ -52,6 +69,7 @@ export type RulesData = {
   // The plain question text of each form name of the Published set, for the rule words.
   // Empty when Assist did not read the set. The words then use the form names.
   questionTexts: QuestionTexts;
+  checkSources: RuleCheckSources;
   sources: Source[];
   notRead: string[];
 };
@@ -117,7 +135,7 @@ function publishedNotRead(reason: string): string {
 }
 
 type PublishedRead =
-  | { kind: "read"; source: Source; texts: QuestionTexts }
+  | { kind: "read"; source: Source; texts: QuestionTexts; nameIndex: NameIndex }
   | { kind: "not-read"; text: string }
   | { kind: "session-ended" };
 
@@ -136,6 +154,7 @@ async function readPublishedSet(api: ApiClient, identity: SessionIdentity, schem
   return {
     kind: "read",
     texts: questionTextIndex(parsed.set, plainText),
+    nameIndex: buildNameIndex(parsed.set),
     source: {
       id: PUBLISHED_SET_SOURCE_ID,
       name: "Question set, published",
@@ -146,6 +165,68 @@ async function readPublishedSet(api: ApiClient, identity: SessionIdentity, schem
       fields: typeof data === "object" && data !== null && !Array.isArray(data) ? fieldNames(data as Record<string, unknown>) : [],
     },
   };
+}
+
+type ListSource<T> = {
+  id: string;
+  name: string;
+  // The singular and the plural noun of an item, such as "endorsement". The plural is also the key of the Source size.
+  one: string;
+  noun: string;
+  read: (api: ApiClient, schemeId: number, isCurrent: IsCurrent) => Promise<PagedResult<T>>;
+};
+
+const LIBRARY_SOURCE: ListSource<LibraryEndorsement> = {
+  id: ENDORSEMENT_LIBRARY_SOURCE_ID,
+  name: "Endorsement library",
+  one: "endorsement",
+  noun: "endorsements",
+  read: getEndorsementLibrary,
+};
+
+const TEMPLATES_SOURCE: ListSource<DocumentTemplateItem> = {
+  id: DOCUMENT_TEMPLATES_SOURCE_ID,
+  name: "Document templates",
+  one: "template",
+  noun: "templates",
+  read: getDocumentTemplates,
+};
+
+type ListRead<T> =
+  | { kind: "read"; source: Source; items: T[] | null; notRead: string | null }
+  | { kind: "not-read"; text: string }
+  | { kind: "session-ended" }
+  | { kind: "dropped" };
+
+// One paged list for the rule checks. A count that differs from the count that Core reported is a "Not read" entry,
+// and the checks get null, so that a check never runs on part of a list. The Source still shows what Assist read.
+// The walk stops between two pages when the read is no longer current.
+async function readList<T>(
+  api: ApiClient,
+  identity: SessionIdentity,
+  schemeId: number,
+  list: ListSource<T>,
+  path: string,
+  isCurrent: IsCurrent,
+): Promise<ListRead<T>> {
+  const result = await list.read(api, schemeId, isCurrent);
+  if (!result.ok) {
+    if (result.kind === "dropped") return { kind: "dropped" };
+    if (ended(result.kind)) return { kind: "session-ended" };
+    return { kind: "not-read", text: failureReason(`${list.name} not read.`, result.kind, result.status) };
+  }
+  const { items, reported } = result.data;
+  const source: Source = {
+    id: list.id,
+    name: list.name,
+    environment: identity.environment,
+    path,
+    readAt: new Date().toISOString(),
+    size: { [list.noun]: items.length },
+  };
+  if (items.length === reported) return { kind: "read", source, items, notRead: null };
+  const notRead = `${list.name}: the count differs from the count that SchemeServe reported. SchemeServe reported ${plural(reported, list.one, list.noun)}, and Assist read ${items.length}.`;
+  return { kind: "read", source, items: null, notRead };
 }
 
 // Load, then Act. Each SchemeServe call is a GET. A failed read is not tried again.
@@ -190,6 +271,11 @@ export async function loadRules(
   const publishedRead = readPublishedSet(api, identity, scheme.schemeId);
   // A return before the await below must not leave a rejection with no handler. The await still sees the rejection.
   publishedRead.catch(() => undefined);
+  // The endorsement library and the document templates read beside them, for the rule checks.
+  const libraryRead = readList(api, identity, scheme.schemeId, LIBRARY_SOURCE, endorsementLibraryPath(scheme.schemeId), isCurrent);
+  const templatesRead = readList(api, identity, scheme.schemeId, TEMPLATES_SOURCE, documentTemplatesPath(scheme.schemeId), isCurrent);
+  libraryRead.catch(() => undefined);
+  templatesRead.catch(() => undefined);
   if (scheme.insurerIds !== null || ids.length > 0) {
     const reads = await Promise.all(ids.map(async (id) => ({ id, result: await getInsurer(api, id) })));
     if (reads.some(({ result }) => !result.ok && ended(result.kind))) return { kind: "session-ended" };
@@ -220,16 +306,38 @@ export async function loadRules(
   if (published.kind === "session-ended") return { kind: "session-ended" };
   if (!isCurrent()) return { kind: "dropped" };
   let questionTexts: QuestionTexts = new Map();
+  let nameIndex: NameIndex | null = null;
   if (published.kind === "read") {
     sources.push(published.source);
     questionTexts = published.texts;
+    nameIndex = published.nameIndex;
   } else {
     notRead.push(published.text);
   }
 
+  const [libraryList, templatesList] = await Promise.all([libraryRead, templatesRead]);
+  if (libraryList.kind === "session-ended" || templatesList.kind === "session-ended") return { kind: "session-ended" };
+  if (libraryList.kind === "dropped" || templatesList.kind === "dropped" || !isCurrent()) return { kind: "dropped" };
+  const listItems = <T,>(read: ListRead<T>): T[] | null => {
+    if (read.kind === "not-read") {
+      notRead.push(read.text);
+      return null;
+    }
+    if (read.kind !== "read") return null;
+    sources.push(read.source);
+    if (read.notRead !== null) notRead.push(read.notRead);
+    return read.items;
+  };
+  const checkSources: RuleCheckSources = {
+    library: listItems(libraryList),
+    templates: listItems(templatesList),
+    insurerIds: scheme.insurerIds,
+    nameIndex,
+  };
+
   return {
     kind: "loaded",
-    data: { scheme, total: list.length, rules: parsed.rules, problems: parsed.problems, insurerNames, questionTexts, sources, notRead },
+    data: { scheme, total: list.length, rules: parsed.rules, problems: parsed.problems, insurerNames, questionTexts, checkSources, sources, notRead },
   };
 }
 

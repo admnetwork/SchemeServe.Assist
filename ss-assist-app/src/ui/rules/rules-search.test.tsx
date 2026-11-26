@@ -99,6 +99,8 @@ function data(): RulesData {
       ["SynthBuildingSI", "Buildings sum insured"],
       ["SynthRoof", "Flat roof"],
     ]),
+    // Only the insurers of the scheme were read for the checks.
+    checkSources: { insurerIds: [MUTUAL, RE] },
     sources: [],
     notRead: [],
   };

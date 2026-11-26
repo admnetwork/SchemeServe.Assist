@@ -1,0 +1,199 @@
+import { describe, expect, it } from "vitest";
+import { fakeFetch, json, type FetchHandler } from "../../test/fake-fetch";
+import { createApiClient, type ApiClient } from "./api";
+import { getDocumentTemplates, getEndorsementLibrary, LIBRARY_PAGE_SIZE } from "./library";
+import { openSession, StaleSessionError, type Session } from "./session";
+import { bindToken } from "./token-access";
+
+const DEV = "https://api.dev.schemeserve.com";
+const SCHEME_ID = 900;
+
+function devSession(): Session {
+  const state = openSession({ mode: "cookie", environment: "dev", accountId: 7, userId: 42 });
+  const identity = state.identity;
+  const session: Session = {
+    identity,
+    current: () => identity,
+    assertCurrent: (seen) => {
+      if (seen !== identity) throw new StaleSessionError();
+    },
+    signOut: () => {},
+  };
+  bindToken(session, () => "t-1");
+  return session;
+}
+
+// A synthetic library item in the camelCase shape of EndorsementLibsListItem (EndorsementsApi/Models/EndorsementLibs.cs:39-58,
+// :124-162). It has a title and a body, which Assist does not keep.
+function endorsement(id: number) {
+  return {
+    endorsementLibId: id,
+    schemeId: SCHEME_ID,
+    insurerId: 0,
+    title: `Synthetic endorsement ${id}`,
+    body: "<p>Synthetic body</p>",
+    type: "Conditions",
+    identifier: `SYN${id}A`,
+    orderByField: id,
+    masterAccountId: 7,
+  };
+}
+
+// A synthetic template in the camelCase shape of DocumentTemplateListItem (DocumentTemplatesApi/Models/DocumentTemplateListItem.cs:9-53).
+function template(id: number) {
+  return { documentTemplateId: id, type: "Docx", name: `Synthetic document ${id}`, schemeId: SCHEME_ID, insurerId: 41, history: 1 };
+}
+
+function range<T>(from: number, count: number, make: (id: number) => T): T[] {
+  return Array.from({ length: count }, (_value, index) => make(from + index));
+}
+
+// A PagedList in the shape that Core sends. PagedList.cs:15-20.
+function page(skip: number, list: unknown[], totalItemCount: number) {
+  return { skip, size: LIBRARY_PAGE_SIZE, sortBy: null, sortDirection: "ASC", totalItemCount, items: list };
+}
+
+function query(url: string, name: string): string | null {
+  return new URL(url).searchParams.get(name);
+}
+
+// The client, and a guard that fails the test if any method other than get is used.
+function client(handler: FetchHandler) {
+  const fake = fakeFetch(handler);
+  const real = createApiClient(devSession(), { fetch: fake.fetch });
+  const refuse = () => {
+    throw new Error("only GET is allowed");
+  };
+  const api: ApiClient = { get: real.get, post: refuse, put: refuse, patch: refuse, delete: refuse };
+  return { api, fake };
+}
+
+// A list of the given items that Core serves page by page, with the given total.
+function served(all: unknown[], total = all.length): FetchHandler {
+  return (url) => {
+    const skip = Number(query(url, "Skip"));
+    return json(200, page(skip, all.slice(skip, skip + LIBRARY_PAGE_SIZE), total));
+  };
+}
+
+describe("getEndorsementLibrary", () => {
+  it("walks three pages with GET, filtered by the scheme and sorted by id, and keeps the identifier and the insurer", async () => {
+    const { api, fake } = client(served(range(1, 250, endorsement)));
+    const result = await getEndorsementLibrary(api, SCHEME_ID);
+    if (!result.ok) throw new Error("The library does not load.");
+    expect(result.data.reported).toBe(250);
+    expect(result.data.items).toHaveLength(250);
+    expect(result.data.items[0]).toEqual({ endorsementLibId: 1, identifier: "SYN1A", insurerId: 0 });
+    expect(result.data.items[249]).toEqual({ endorsementLibId: 250, identifier: "SYN250A", insurerId: 0 });
+    expect(fake.calls.map((call) => Number(query(call.url, "Skip")))).toEqual([0, 100, 200]);
+    for (const call of fake.calls) {
+      expect(call.init.method).toBe("GET");
+      expect(new URL(call.url).pathname).toBe("/endorsements/");
+      expect(query(call.url, "Schemes")).toBe(String(SCHEME_ID));
+      expect(query(call.url, "Size")).toBe(String(LIBRARY_PAGE_SIZE));
+      expect(query(call.url, "SortBy")).toBe("EndorsementLibId");
+      expect(query(call.url, "SortDirection")).toBe("ASC");
+    }
+  });
+
+  it("reports the count that Core gave when the pages hold fewer items", async () => {
+    // Core reports 250, but the list ends after 230 items.
+    const { api, fake } = client(served(range(1, 230, endorsement), 250));
+    const result = await getEndorsementLibrary(api, SCHEME_ID);
+    if (!result.ok) throw new Error("The library does not load.");
+    expect(result.data.items).toHaveLength(230);
+    expect(result.data.reported).toBe(250);
+    expect(fake.calls).toHaveLength(3);
+  });
+
+  it("does not keep an item that it cannot read, so the count shows the difference", async () => {
+    const all: unknown[] = range(1, 5, endorsement);
+    all[2] = { endorsementLibId: "three" };
+    const { api } = client(served(all));
+    const result = await getEndorsementLibrary(api, SCHEME_ID);
+    if (!result.ok) throw new Error("The library does not load.");
+    expect(result.data.items.map((item) => item.endorsementLibId)).toEqual([1, 2, 4, 5]);
+    expect(result.data.reported).toBe(5);
+  });
+
+  it("keeps an id that comes twice only once, so the count shows the difference", async () => {
+    const all = [...range(1, 100, endorsement), endorsement(100), ...range(101, 49, endorsement)];
+    const { api } = client(served(all));
+    const result = await getEndorsementLibrary(api, SCHEME_ID);
+    if (!result.ok) throw new Error("The library does not load.");
+    expect(result.data.items).toHaveLength(149);
+    expect(result.data.reported).toBe(150);
+  });
+
+  it("gives the failure of a page and keeps no item", async () => {
+    const all = range(1, 250, endorsement);
+    const { api } = client((url) => (query(url, "Skip") === "100" ? json(500, {}) : served(all)(url, {})));
+    expect(await getEndorsementLibrary(api, SCHEME_ID)).toEqual({ ok: false, kind: "http", status: 500 });
+  });
+
+  it("gives bad-json for an answer that is not a page", async () => {
+    const { api } = client(() => json(200, [endorsement(1)]));
+    expect(await getEndorsementLibrary(api, SCHEME_ID)).toEqual({ ok: false, kind: "bad-json", status: 200 });
+  });
+
+  it("sends no request for a scheme id that is not a whole number", async () => {
+    const { api, fake } = client(served([]));
+    expect(await getEndorsementLibrary(api, 1.5)).toEqual({ ok: false, kind: "bad-path" });
+    expect(fake.calls).toHaveLength(0);
+  });
+
+  it("stops between two pages when the read is no longer current, and keeps no item", async () => {
+    let current = true;
+    const all = range(1, 250, endorsement);
+    const { api, fake } = client((url) => {
+      current = false;
+      return served(all)(url, {});
+    });
+    expect(await getEndorsementLibrary(api, SCHEME_ID, () => current)).toEqual({ ok: false, kind: "dropped" });
+    expect(fake.calls).toHaveLength(1);
+  });
+
+  it("reads an empty library with one request", async () => {
+    const { api, fake } = client(served([]));
+    expect(await getEndorsementLibrary(api, SCHEME_ID)).toEqual({ ok: true, status: 200, data: { items: [], reported: 0 } });
+    expect(fake.calls).toHaveLength(1);
+  });
+});
+
+describe("getDocumentTemplates", () => {
+  it("walks three pages with GET, filtered by the scheme and sorted by id, and keeps the name and the insurer", async () => {
+    const { api, fake } = client(served(range(1, 201, template)));
+    const result = await getDocumentTemplates(api, SCHEME_ID);
+    if (!result.ok) throw new Error("The templates do not load.");
+    expect(result.data.reported).toBe(201);
+    expect(result.data.items).toHaveLength(201);
+    expect(result.data.items[200]).toEqual({ documentTemplateId: 201, name: "Synthetic document 201", insurerId: 41 });
+    expect(fake.calls.map((call) => Number(query(call.url, "Skip")))).toEqual([0, 100, 200]);
+    for (const call of fake.calls) {
+      expect(new URL(call.url).pathname).toBe("/documenttemplates/");
+      expect(query(call.url, "Schemes")).toBe(String(SCHEME_ID));
+      expect(query(call.url, "SortBy")).toBe("DocumentTemplateId");
+      expect(query(call.url, "SortDirection")).toBe("ASC");
+    }
+  });
+
+  it("reports the count that Core gave when the pages hold more items than the first total", async () => {
+    // The first page reports 150, a later page reports 160: the list grew during the read.
+    const all = range(1, 160, template);
+    const { api } = client((url) => {
+      const skip = Number(query(url, "Skip"));
+      return json(200, page(skip, all.slice(skip, skip + LIBRARY_PAGE_SIZE), skip === 0 ? 150 : 160));
+    });
+    const result = await getDocumentTemplates(api, SCHEME_ID);
+    if (!result.ok) throw new Error("The templates do not load.");
+    expect(result.data.items).toHaveLength(160);
+    expect(result.data.reported).toBe(160);
+  });
+
+  it("keeps a template with a null name, so the count stays whole", async () => {
+    const { api } = client(served([{ ...template(1), name: null }]));
+    const result = await getDocumentTemplates(api, SCHEME_ID);
+    if (!result.ok) throw new Error("The templates do not load.");
+    expect(result.data.items).toEqual([{ documentTemplateId: 1, name: null, insurerId: 41 }]);
+  });
+});
