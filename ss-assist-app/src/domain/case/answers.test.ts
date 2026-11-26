@@ -99,6 +99,29 @@ describe("answerRows for a deleted table row", () => {
     expect(rows.map((row) => row.deleted)).toEqual([true, true]);
   });
 
+  it("finds the parent of a cell from the question set, so a deleted row of Vehicle does not mark a row of Vehicle_Drivers", () => {
+    const names: AnswerNames = {
+      texts: new Map(),
+      parents: new Map([
+        ["Vehicle_Make", "Vehicle"],
+        ["Vehicle_Drivers_Name", "Vehicle_Drivers"],
+      ]),
+    };
+    const rows = answerRows(
+      [
+        { questionName: "Vehicle_DeletedTableRow_Row#1", value: "true" },
+        { questionName: "Vehicle_Make_Row#1", value: "Synthetic make" },
+        { questionName: "Vehicle_Drivers_Name_Row#1", value: "Synthetic driver" },
+      ],
+      names,
+    );
+    expect(rows.map((row) => [row.name, row.deleted])).toEqual([
+      ["Vehicle_DeletedTableRow_Row#1", true],
+      ["Vehicle_Make_Row#1", true],
+      ["Vehicle_Drivers_Name_Row#1", false],
+    ]);
+  });
+
   it("keeps every row, its order, and the row 0 numbering", () => {
     const rows = answerRows(DELETED_ROW_ANSWERS, answerNames(validSet(), plain));
     expect(rows.map((row) => row.name)).toEqual(DELETED_ROW_ANSWERS.map((item) => item.questionName));
