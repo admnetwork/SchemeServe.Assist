@@ -130,6 +130,28 @@ export const RULE_CHECKS_READ_ON_RULES: Reading = {
     'The spec does not say it for same-rule-two-types and include-without-remove. include-without-remove compares run order, and a switched-off rule has no run position (reading TIES). The spec names switched-on rules for two-document-rules and insurer-few-rules. docs/specs/doing/slice-3-rules-view.md, "The six checks".',
 };
 
+// Source: the reading of the rules that apply to a test. See run-order.ts scopesOverlap.
+export const OVERLAPPING_SCOPES: Reading = {
+  id: "overlapping-scopes",
+  topic: "Overlapping scopes",
+  reading:
+    "The scopes of two rules overlap when some case can get both rules: insurer 0 or the same insurer on one side, and All or the same record type on one side. Any insurer overlaps every insurer, and All overlaps every record type. A null record type overlaps only All and null (reading NULL_RECORD_TYPE).",
+  basis: "source",
+  source:
+    'A rule applies to a case when its insurerId is 0 or the test insurer, and its caseRecordType is All or the case type. docs/specs/doing/slice-3-rules-view.md, "Assist\'s reading of the rules", the four selectors.',
+};
+
+// Assumption. See checks/rules/two-document-rules.ts.
+export const DOCUMENT_NAME_PARAMETER: Reading = {
+  id: "document-name-parameter",
+  topic: "Document actions",
+  reading:
+    "Each of the four document action types names its document in the DocumentName parameter. The action type name gives the recipient kind: document only, to agent, to client, or to client and agent.",
+  basis: "assumption",
+  source:
+    "Query D1 on dev, scheme 71616, shows DocumentName on Generate Document only. The scheme uses no Generate document and send to agent, to client, or to client and agent action. Query B gives the four type names. docs/core-contract-questions.md, queries B and D1.",
+};
+
 export const READINGS: readonly Reading[] = [
   NO_DELETED_MARKER,
   SCOPE_GROUPS,
@@ -142,4 +164,6 @@ export const READINGS: readonly Reading[] = [
   TIES,
   ALL_CONDITIONS,
   RULE_CHECKS_READ_ON_RULES,
+  OVERLAPPING_SCOPES,
+  DOCUMENT_NAME_PARAMETER,
 ];

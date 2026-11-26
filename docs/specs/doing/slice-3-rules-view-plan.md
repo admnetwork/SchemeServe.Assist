@@ -163,8 +163,8 @@ T4, T6, and T9 can run in parallel after T3. T10 depends only on Task 4 for word
 **Description:** Add `two-document-rules` and `insurer-few-rules`. Recipient kinds come from the action type names: document only, to agent, to client, to client and agent. The threshold of `insurer-few-rules` is one constant, a quarter of the median, with a comment that names spec open question 4.
 
 **Acceptance criteria:**
-- [ ] `two-document-rules` fails for two switched-on rules at one status, in overlapping scopes, with the same document and recipient kind. It passes when the scopes do not overlap.
-- [ ] `insurer-few-rules` fails for an insurer with 12 rules beside two with over 100. It does not run with fewer than two named insurers.
+- [x] `two-document-rules` fails for two switched-on rules at one status, in overlapping scopes, with the same document and recipient kind. It passes when the scopes do not overlap.
+- [x] `insurer-few-rules` fails for an insurer with 12 rules beside two with over 100. It does not run with fewer than two named insurers.
 - [ ] All six checks show in the Warnings tab. Spec success criterion 4.
 
 **Verification:** `pnpm test`, `pnpm build`.

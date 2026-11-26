@@ -193,6 +193,7 @@ Each rule of reading below has a source or is marked as an assumption. The Debug
 | Rules that apply to a test | Same scheme, `caseRecordStatus` equal to the test status, `caseRecordType` `All` or equal to the case type, `insurerId` 0 or equal to the test insurer, `enabled`. Plus the rules that the person includes. | The four selectors |
 | Any insurer | `insurerId` 0. | Query A |
 | Checkbox values | The value `checked` is lower case and case-sensitive. | Grounding corpus, `rules-and-referrals.md` |
+| Overlapping scopes | The scopes of two rules overlap when some case can get both rules. Any insurer overlaps every insurer, and `All` overlaps every record type. A null record type overlaps only `All` and null (`NULL_RECORD_TYPE`). `two-document-rules` uses it. The `OVERLAPPING_SCOPES` reading records it. | "Rules that apply to a test", above |
 
 **Assumptions:**
 
@@ -206,6 +207,7 @@ Each rule of reading below has a source or is marked as an assumption. The Debug
 | Get Table Column, Get Multipage | `QuestionName` is the table, `ColumnIndex` the column, in question-set order. | The experiment's dev reads. |
 | Referred cases | An email action without "(Even if Referred)" may not send when the case is referred. The result says "may not send". | The action names. |
 | Switched-off rules in the checks | The rule checks read switched-on rules only. A switched-off rule gets no warning. It does not count as a match for another rule, such as an earlier remove. The `RULE_CHECKS_READ_ON_RULES` reading records the assumption. | The six checks do not say it for `same-rule-two-types` and `include-without-remove`. `include-without-remove` compares run order, and a switched-off rule has no run position. `two-document-rules` and `insurer-few-rules` name switched-on rules. |
+| Document actions | Each of the four document action types names its document in `DocumentName`. The action type name gives the recipient kind: `Generate Document` is document only, and `Generate document and send to agent`, `to client`, and `to client and agent` name the recipient. The `DOCUMENT_NAME_PARAMETER` reading records the assumption. | Query D1 shows `DocumentName` on `Generate Document` only. Scheme 71616 uses none of the other three types. Query B gives the four type names. |
 
 **Two readings, one outcome.** Some open questions have two possible readings. For each one, the evaluator works out both. When both give the same outcome, it shows that outcome. When they differ, the condition is not evaluated, and the reason names the open question. It never chooses one reading.
 
