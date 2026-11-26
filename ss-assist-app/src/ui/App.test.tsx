@@ -345,3 +345,67 @@ describe("own login", () => {
     expect(document.cookie).toBe(cookieBefore);
   });
 });
+
+describe("Debug switch", () => {
+  it("does not show for an Administrators user on a deployed host", async () => {
+    localStorage.setItem("ss-assist.debug", "true");
+    const api = routes({
+      [SESSION_URL]: () => json(200, { environment: "dev", accessGroup: "Administrators", userId: 42 }),
+      [`${DEV}/users/self`]: () => json(200, USER),
+    });
+    render(<App fetch={api.fetch} page={cookiePage("acme.dev.schemeserve.com")} />);
+    expect(await screen.findByText("Ada Lovelace")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Debug" })).toBeNull();
+  });
+
+  it("shows for an AdmSuperUsers user on a deployed host", async () => {
+    const api = routes({
+      [SESSION_URL]: () => json(200, { environment: "dev", accessGroup: "AdmSuperUsers", userId: 42 }),
+      [`${DEV}/users/self`]: () => json(200, USER),
+    });
+    render(<App fetch={api.fetch} page={cookiePage("acme.dev.schemeserve.com")} />);
+    expect(await screen.findByText("Ada Lovelace")).toBeTruthy();
+    const debug = screen.getByRole("button", { name: "Debug" });
+    expect(debug.getAttribute("aria-pressed")).toBe("false");
+  });
+
+  it("shows in local dev mode and keeps its state across a reload", async () => {
+    const api = routes({
+      [SESSION_URL]: () => json(200, { mode: "local" }),
+      [`${DEV}/auth/token`]: () => tokenResponse(),
+      [`${DEV}/users/self`]: () => json(200, USER),
+    });
+    const first = render(<App fetch={api.fetch} page={LOCAL_PAGE} />);
+    await fillSignIn();
+    fireEvent.click(screen.getByRole("button", { name: "Sign in to dev" }));
+    expect(await screen.findByText("Ada Lovelace")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Debug" }));
+    expect(screen.getByRole("button", { name: "Debug" }).getAttribute("aria-pressed")).toBe("true");
+    first.unmount();
+
+    render(<App fetch={api.fetch} page={LOCAL_PAGE} />);
+    await fillSignIn();
+    fireEvent.click(screen.getByRole("button", { name: "Sign in to dev" }));
+    expect(await screen.findByText("Ada Lovelace")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Debug" }).getAttribute("aria-pressed")).toBe("true");
+  });
+
+  it("works and stays off when storage throws", async () => {
+    vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
+      throw new Error("blocked");
+    });
+    setItem.mockImplementation(() => {
+      throw new Error("blocked");
+    });
+    const api = routes({
+      [SESSION_URL]: () => json(200, { environment: "dev", accessGroup: "AdmSuperUsers", userId: 42 }),
+      [`${DEV}/users/self`]: () => json(200, USER),
+    });
+    render(<App fetch={api.fetch} page={cookiePage("acme.dev.schemeserve.com")} />);
+    expect(await screen.findByText("Ada Lovelace")).toBeTruthy();
+    const debug = screen.getByRole("button", { name: "Debug" });
+    expect(debug.getAttribute("aria-pressed")).toBe("false");
+    fireEvent.click(debug);
+    expect(debug.getAttribute("aria-pressed")).toBe("true");
+  });
+});

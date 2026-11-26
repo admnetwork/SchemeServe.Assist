@@ -331,6 +331,8 @@ Nic tested phases 1 and 2 on dev on 2026-11-26. Find worked, including names wit
 
 #### Task 15: Debug switch
 
+**Status:** done, 2026-11-26. `src/ui/debug.tsx` has `DebugProvider` and `useDebug()`. The Worker's session route decides: local dev mode, or an `AdmSuperUsers` access group in cookie mode. Own login opens only in local dev, so it needs no claim check.
+
 **Description:** Add a Debug switch to the top bar. It shows only in local dev mode, or when the session's access group is `AdmSuperUsers`. Its state is kept in `localStorage` under `ss-assist.debug`, wrapped in try and catch, and the default is off. The UI reads it through one React context, `useDebug()`.
 
 **Acceptance criteria:**

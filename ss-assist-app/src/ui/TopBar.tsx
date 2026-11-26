@@ -1,4 +1,5 @@
 import type { SessionIdentity } from "../client/session";
+import { useDebug } from "./debug";
 import { EnvTag } from "./EnvTag";
 
 type TopBarProps = {
@@ -19,6 +20,7 @@ function initials(name: string): string {
 }
 
 export function TopBar({ identity, userName, proposalCount = 0, onSignOut }: TopBarProps) {
+  const { debug, available, setDebug } = useDebug();
   return (
     <header className="top-bar">
       <div className="top-bar__start">
@@ -34,6 +36,16 @@ export function TopBar({ identity, userName, proposalCount = 0, onSignOut }: Top
             </svg>
             History, {proposalCount} {proposalCount === 1 ? "proposal" : "proposals"}
           </button>
+          {available && (
+            <button
+              type="button"
+              className="bar-button"
+              aria-pressed={debug}
+              onClick={() => setDebug(!debug)}
+            >
+              Debug
+            </button>
+          )}
           <span className="top-bar__account">
             <code className="mono">acct {identity.accountId}</code>
           </span>
