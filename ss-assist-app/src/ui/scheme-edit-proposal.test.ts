@@ -382,6 +382,48 @@ describe("buildSchemeEditProposal", () => {
     ]);
   });
 
+  // Plan: docs/specs/doing/slice-2-scheme-edit-plan.md, Task 23.
+  it("adds a note that is not blocking with the place of the change in the order, when the request gave more than one", () => {
+    const editBase = base();
+    const request = "Change the shop questions.";
+    const input = {
+      id: "scheme-edit-1",
+      identity: { environment: "dev" as const, accountId: 7 },
+      request,
+      base: editBase,
+      context: curatedContext(editBase.set, editBase.lookups ?? [], request),
+      reply: reply(UPDATE_REQUIRED),
+    };
+    const first = buildSchemeEditProposal({ ...input, order: { n: 1, of: 2 } }).proposal;
+    expect(first.action.issues).toContainEqual({
+      id: "scheme-edit:order",
+      title: "Change 1 of 2",
+      reason: "Assist shows the next change after you confirm this one and the save passes.",
+      blocking: false,
+    });
+    expect(validateProposal(first)).toEqual([]);
+    expect(first.change.steps).toHaveLength(2);
+    expect(issueIds(buildSchemeEditProposal(input).proposal)).not.toContain("scheme-edit:order");
+    expect(issueIds(buildSchemeEditProposal({ ...input, order: { n: 1, of: 1 } }).proposal)).not.toContain("scheme-edit:order");
+  });
+
+  it("keeps the order note on a later change that does not apply, beside the reason", () => {
+    const editBase = base();
+    const request = "Change the shop questions.";
+    const missing: OneChange = { op: "remove-question", formName: "NoSuchQuestion" };
+    const { proposal } = buildSchemeEditProposal({
+      id: "scheme-edit-2",
+      identity: { environment: "dev", accountId: 7 },
+      request,
+      base: editBase,
+      context: curatedContext(editBase.set, editBase.lookups ?? [], request),
+      reply: reply(missing),
+      order: { n: 2, of: 2 },
+    });
+    expect(proposal.change.steps).toEqual([]);
+    expect(issueIds(proposal)).toEqual(["apply:1:question-not-found", "scheme-edit:order"]);
+  });
+
   it("names the proposal after the first line of the request", () => {
     expect(build(UPDATE_REQUIRED, { request: "Make the shop name optional\nThanks" }).proposal.title).toBe("Make the shop name optional");
   });

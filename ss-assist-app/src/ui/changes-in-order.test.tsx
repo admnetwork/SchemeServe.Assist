@@ -1,0 +1,384 @@
+// @vitest-environment jsdom
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import validRaw from "../../test/fixtures/question-sets/valid.json?raw";
+import { fakeAccessToken, fakeFetch, json, type FetchCall, type FetchHandler } from "../../test/fake-fetch";
+import { SEARCH_SIZE } from "../client/schemes";
+import type { OneChange } from "../domain/change/one-change";
+import { App } from "./App";
+
+// Changes in order. Spec: docs/specs/doing/slice-2-scheme-edit.md, "Add a page, and changes in order".
+// Plan: docs/specs/doing/slice-2-scheme-edit-plan.md, Task 23. All names and values are synthetic.
+// One request gives an ordered list of changes. Assist shows a proposal for the first change. After its Confirm and a
+// save that passes its read-back, Assist applies the next change to the saved set and shows its proposal, with no new
+// model call. Each proposal needs its own Confirm.
+
+const SESSION_URL = "/apps/assist/api/session";
+const ACT_URL = "/apps/assist/api/act";
+const DEV = "https://api.dev.schemeserve.com";
+const MODEL = "@cf/zai-org/glm-5.3";
+const SCHEME_ID = 55;
+const SCHEME_NAME = "Synthetic cargo";
+const REQUEST = "Add a Claims page with a question about claims in the last five years.";
+const SAVED_URL = `${DEV}/questionsets/scheme/${SCHEME_ID}/saved`;
+const SAVE_URL = `${DEV}/questionsets/scheme/${SCHEME_ID}/`;
+
+const ADD_PAGE: OneChange = {
+  op: "add-page",
+  page: { questionPageId: "PageClaims", pageTitle: "Claims", stubTitle: "Claims", showOnFirstPremiumQuote: true, showOnMtaQuote: true, showOnRenewalQuote: true },
+  after: "Page1",
+};
+const ADD_QUESTION: OneChange = {
+  op: "add-question",
+  page: "PageClaims",
+  after: null,
+  question: {
+    formName: "ClaimsLastFiveYears",
+    controlType: "Radio",
+    text: "Has the client had a claim in the last five years?",
+    required: true,
+    options: [
+      { key: "Yes", value: "Yes" },
+      { key: "No", value: "No" },
+    ],
+    showOnFirstPremiumQuote: true,
+    showOnMtaQuote: true,
+    showOnRenewalQuote: true,
+  },
+};
+const UPDATE_REQUIRED: OneChange = { op: "update-question", formName: "ShopName", field: "required", value: false };
+
+const TEXT = {
+  next: "Assist shows the next change after you confirm this one and the save passes.",
+  last: "Assist made this change from the set that the save of change 1 of 2 returned. This is the last change of your request.",
+  matches: "SchemeServe saved the set. The read-back matches the new set.",
+  failed: "The save of change 1 of 2 failed. Assist did not make change 2 of 2.",
+  unknown: "Assist does not know if the save of change 1 of 2 landed. Assist did not make change 2 of 2.",
+  notRun: "The save of change 1 of 2 did not run. Assist did not make change 2 of 2.",
+  otherOpen: "You opened another scheme or version. Assist did not make change 2 of 2.",
+  otherSave: "Another change saved the question set first. Assist did not make change 2 of 2.",
+  retired: "Assist does not know if an earlier save landed. Assist did not make change 2 of 2.",
+  doesNotApply: "Change 2 of 3 does not apply to the question set. Assist did not make change 3 of 3.",
+  firstDoesNotApply: "Change 1 of 2 does not apply to the question set. Assist did not make change 2 of 2.",
+} as const;
+
+type QuestionSetJson = { questionPages: { questionPageId: string; questions: Record<string, unknown>[] }[] } & Record<string, unknown>;
+
+function validSet(): QuestionSetJson {
+  return JSON.parse(validRaw) as QuestionSetJson;
+}
+
+function scheme() {
+  return { schemeId: SCHEME_ID, name: SCHEME_NAME, description: "Test only", lcid: 2057, currencyCode: "GBP", masterAccountId: 7 };
+}
+
+function page(items: unknown[], size = SEARCH_SIZE) {
+  return { skip: 0, size, sortBy: null, sortDirection: 0, totalItemCount: items.length, items };
+}
+
+function editReply(changes: OneChange[]) {
+  return { changes, model: MODEL, durationMs: 1500, issues: [] };
+}
+
+// The act route gives each reply in turn, then the last one again.
+function acts(...replies: OneChange[][]): FetchHandler {
+  let index = 0;
+  return () => json(200, editReply(replies[Math.min(index++, replies.length - 1)] ?? []));
+}
+
+// A small SchemeServe double. The saved set is state: a save replaces it, unless a test gives its own handler.
+function server(extra: Record<string, FetchHandler> = {}) {
+  let saved: unknown = validSet();
+  const table: Record<string, FetchHandler> = {
+    [SESSION_URL]: () => json(200, { environment: "dev", accessGroup: "Administrators", userId: 42 }),
+    [`${DEV}/users/self`]: () => json(200, { firstname: "Test", surname: "Person" }),
+    [`${DEV}/schemes/`]: () => json(200, page([scheme()])),
+    [`${DEV}/schemes/${SCHEME_ID}`]: () => json(200, scheme()),
+    [SAVED_URL]: (_url, init) => (init.method === "GET" ? json(200, saved) : json(405, {})),
+    [`${DEV}/questionsets/scheme/${SCHEME_ID}/published`]: () => json(200, validSet()),
+    [SAVE_URL]: (_url, init) => {
+      saved = JSON.parse(String(init.body));
+      return json(200, saved);
+    },
+    [`${DEV}/datalookups/`]: () => json(200, page([], 100)),
+    [ACT_URL]: acts([ADD_PAGE, ADD_QUESTION]),
+    ...extra,
+  };
+  return fakeFetch((url, init) => {
+    const parsed = new URL(url, "https://assist.invalid");
+    const key = url.startsWith("/") ? parsed.pathname : parsed.origin + parsed.pathname;
+    const handler = table[key];
+    return handler ? handler(url, init) : json(404, { error: "not_found" });
+  });
+}
+
+async function start(api = server()) {
+  render(<App fetch={api.fetch} page={{ cookie: `ss_access=${fakeAccessToken()}`, hostname: "acme.dev.schemeserve.com" }} />);
+  await screen.findByText("Test Person");
+  await openScheme();
+  return api;
+}
+
+async function openScheme() {
+  fireEvent.click(screen.getByRole("button", { name: "Open or find" }));
+  fireEvent.change(screen.getByLabelText("Scheme name or id"), { target: { value: "Synthetic" } });
+  fireEvent.click(screen.getByRole("button", { name: "Find" }));
+  fireEvent.click(await screen.findByRole("button", { name: `Open ${SCHEME_NAME}, id ${SCHEME_ID}` }));
+  await proposalPanel().findByRole("heading", { name: `Proposal 1: Open ${SCHEME_NAME}` });
+}
+
+function request(text = REQUEST) {
+  fireEvent.change(screen.getByLabelText("Message to Assist"), { target: { value: text } });
+  fireEvent.click(screen.getByRole("button", { name: "Send" }));
+}
+
+async function proposal(n: number, title = REQUEST) {
+  await proposalPanel().findByRole("heading", { name: `Proposal ${n}: ${title}` });
+}
+
+function proposalPanel() {
+  return within(screen.getByRole("region", { name: "Proposal" }));
+}
+
+function part(name: "Action" | "Change" | "Result") {
+  return within(proposalPanel().getByRole("region", { name }));
+}
+
+function confirmButton() {
+  return part("Change").getByRole("button", { name: /^Confirm/ }) as HTMLButtonElement;
+}
+
+async function confirmAndWait() {
+  fireEvent.click(confirmButton());
+  await part("Result").findByRole("list", { name: "Results" });
+}
+
+function stepResult(n: number) {
+  return within(part("Result").getByRole("listitem", { name: new RegExp(`^Step ${n}:`) }));
+}
+
+function messages() {
+  return within(screen.getByRole("log", { name: "Messages" }));
+}
+
+function posts(api: { calls: FetchCall[] }): FetchCall[] {
+  return api.calls.filter((call) => call.init.method === "POST" && call.url.startsWith("https://"));
+}
+
+function actCalls(api: { calls: FetchCall[] }): FetchCall[] {
+  return api.calls.filter((call) => call.url === ACT_URL);
+}
+
+function sentSet(call: FetchCall | undefined): QuestionSetJson {
+  return JSON.parse(String(call?.init.body)) as QuestionSetJson;
+}
+
+function pageOf(set: QuestionSetJson, id: string) {
+  return set.questionPages.find((item) => item.questionPageId === id);
+}
+
+beforeEach(() => {
+  localStorage.clear();
+  sessionStorage.clear();
+});
+
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+  localStorage.clear();
+  sessionStorage.clear();
+});
+
+describe("changes in order", () => {
+  it("gives proposal 1 for the page, then after Confirm and the save, proposal 2 for the question on the new page, which saves after its own Confirm", async () => {
+    const api = await start();
+    request();
+    await proposal(2);
+    expect(part("Action").getByText("Change 1 of 2")).toBeTruthy();
+    expect(part("Action").getByText(TEXT.next)).toBeTruthy();
+    expect(confirmButton().disabled).toBe(false);
+
+    await confirmAndWait();
+    expect(stepResult(1).getByText("done")).toBeTruthy();
+    expect(stepResult(1).getByText(TEXT.matches)).toBeTruthy();
+    // The first save holds the new page and no question on it.
+    expect(posts(api)).toHaveLength(1);
+    expect(pageOf(sentSet(posts(api)[0]), "PageClaims")?.questions).toEqual([]);
+
+    // Proposal 2 comes with no typing and no new model call.
+    await proposal(3);
+    expect(actCalls(api)).toHaveLength(1);
+    expect(part("Action").getByText("Change 2 of 2")).toBeTruthy();
+    expect(part("Action").getByText(TEXT.last)).toBeTruthy();
+    expect(messages().getByText("Proposal 3 is ready.")).toBeTruthy();
+    // Proposal 2 needs its own Confirm. Nothing saves before it.
+    expect(posts(api)).toHaveLength(1);
+    expect(confirmButton().disabled).toBe(false);
+
+    const before = api.calls.length;
+    await confirmAndWait();
+    expect(api.calls.slice(before).filter((call) => call.url.startsWith(DEV)).map((call) => `${call.init.method ?? "GET"} ${call.url}`)).toEqual([
+      `GET ${SAVED_URL}`,
+      `POST ${SAVE_URL}`,
+    ]);
+    expect(stepResult(1).getByText("done")).toBeTruthy();
+    const second = sentSet(posts(api)[1]);
+    expect(pageOf(second, "PageClaims")?.questions.map((question) => question.formName)).toEqual(["ClaimsLastFiveYears"]);
+    expect(posts(api)).toHaveLength(2);
+    expect(actCalls(api)).toHaveLength(1);
+  });
+
+  it("shows no order note for a reply with one change", async () => {
+    await start(server({ [ACT_URL]: acts([UPDATE_REQUIRED]) }));
+    request("Make the shop name optional.");
+    await proposal(2, "Make the shop name optional.");
+    expect(part("Action").queryByText(/^Change 1 of/)).toBeNull();
+  });
+
+  it("never saves the later change for a typed yes", async () => {
+    const api = await start(server({ [ACT_URL]: acts([ADD_PAGE, ADD_QUESTION], [UPDATE_REQUIRED]) }));
+    request();
+    await proposal(2);
+    await confirmAndWait();
+    await proposal(3);
+    expect(posts(api)).toHaveLength(1);
+
+    request("yes");
+    await proposal(4, "yes");
+    // The typed yes is a new request. It saves nothing.
+    expect(posts(api)).toHaveLength(1);
+  });
+
+  it("drops the later change when the save of the first change fails, and says why", async () => {
+    const api = await start(server({ [SAVE_URL]: () => json(400, { title: "One or more validation errors occurred.", errors: { Page: ["Refused."] } }) }));
+    request();
+    await proposal(2);
+    await confirmAndWait();
+    expect(stepResult(1).getByText("failed")).toBeTruthy();
+    expect(await messages().findByText(TEXT.failed)).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: `Proposal 3: ${REQUEST}` })).toBeNull();
+    expect(posts(api)).toHaveLength(1);
+    expect(actCalls(api)).toHaveLength(1);
+  });
+
+  it("drops the later change when the read-back does not match", async () => {
+    const api = await start(
+      server({
+        [SAVE_URL]: (_url, init) => {
+          const back = JSON.parse(String(init.body)) as QuestionSetJson;
+          back.questionPages = back.questionPages.filter((item) => item.questionPageId !== "PageClaims");
+          return json(200, back);
+        },
+      }),
+    );
+    request();
+    await proposal(2);
+    await confirmAndWait();
+    expect(stepResult(1).getByText("failed")).toBeTruthy();
+    expect(await messages().findByText(TEXT.failed)).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: `Proposal 3: ${REQUEST}` })).toBeNull();
+    expect(posts(api)).toHaveLength(1);
+  });
+
+  it("drops the later change when the outcome of the first save is unknown", async () => {
+    const api = await start(server({ [SAVE_URL]: () => json(500, {}) }));
+    request();
+    await proposal(2);
+    await confirmAndWait();
+    expect(stepResult(1).getByText("outcome unknown")).toBeTruthy();
+    expect(await messages().findByText(TEXT.unknown)).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: `Proposal 3: ${REQUEST}` })).toBeNull();
+    expect(posts(api)).toHaveLength(1);
+  });
+
+  it("drops the later change when the first save does not run because the saved set changed", async () => {
+    let reads = 0;
+    const api = await start(
+      server({
+        [SAVED_URL]: () => {
+          reads += 1;
+          const set = validSet();
+          if (reads > 1) (set.questionPages[0]?.questions[0] ?? {}).text = "Trading name";
+          return json(200, set);
+        },
+      }),
+    );
+    request();
+    await proposal(2);
+    await confirmAndWait();
+    expect(stepResult(1).getByText("not run")).toBeTruthy();
+    expect(await messages().findByText(TEXT.notRun)).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: `Proposal 3: ${REQUEST}` })).toBeNull();
+    expect(posts(api)).toEqual([]);
+  });
+
+  it("drops the later change when the person opens another version, and says why", async () => {
+    const api = await start();
+    request();
+    await proposal(2);
+    fireEvent.click(within(screen.getByRole("group", { name: "Open scheme" })).getByRole("button", { name: "Published" }));
+    await proposalPanel().findByRole("heading", { name: `Proposal 3: Open ${SCHEME_NAME}` });
+    expect(await messages().findByText(TEXT.otherOpen)).toBeTruthy();
+    expect(posts(api)).toEqual([]);
+  });
+
+  it("drops the later change when another proposal saves the question set first", async () => {
+    const other = "Make the shop name optional.";
+    const api = await start(server({ [ACT_URL]: acts([ADD_PAGE, ADD_QUESTION], [UPDATE_REQUIRED]) }));
+    request();
+    await proposal(2);
+    request(other);
+    await proposal(3, other);
+    await confirmAndWait();
+    expect(stepResult(1).getByText("done")).toBeTruthy();
+    expect(await messages().findByText(TEXT.otherSave)).toBeTruthy();
+    expect(posts(api)).toHaveLength(1);
+    // Proposal 2 starts from the earlier load, so its Confirm is blocked.
+    fireEvent.click(screen.getByRole("button", { name: "Proposal 2: 1 change" }));
+    await proposal(2);
+    expect(confirmButton().disabled).toBe(true);
+  });
+
+  it("drops the later change when another save of the same load has an unknown outcome", async () => {
+    const other = "Make the shop name optional.";
+    const api = await start(server({ [ACT_URL]: acts([ADD_PAGE, ADD_QUESTION], [UPDATE_REQUIRED]), [SAVE_URL]: () => json(500, {}) }));
+    request();
+    await proposal(2);
+    request(other);
+    await proposal(3, other);
+    await confirmAndWait();
+    expect(stepResult(1).getByText("outcome unknown")).toBeTruthy();
+    expect(await messages().findByText(TEXT.retired)).toBeTruthy();
+    expect(posts(api)).toHaveLength(1);
+  });
+
+  it("shows a later change that no longer applies with the reason and no steps, and drops the rest", async () => {
+    const onMissingPage: OneChange = { ...ADD_QUESTION, page: "PageMissing" } as OneChange;
+    const third: OneChange = { op: "add-option", formName: "ClaimsLastFiveYears", option: { key: "Unsure", value: "Not sure" } };
+    const api = await start(server({ [ACT_URL]: acts([ADD_PAGE, onMissingPage, third]) }));
+    request();
+    await proposal(2);
+    expect(part("Action").getByText("Change 1 of 3")).toBeTruthy();
+    await confirmAndWait();
+    await proposal(3);
+    expect(part("Action").getByText("Change 2 of 3")).toBeTruthy();
+    expect(part("Action").getByText("Assist cannot apply the change")).toBeTruthy();
+    expect(part("Change").getByText("No changes.")).toBeTruthy();
+    expect(part("Change").queryByRole("button", { name: /^Confirm/ })?.hasAttribute("disabled") ?? true).toBe(true);
+    expect(await messages().findByText(TEXT.doesNotApply)).toBeTruthy();
+    await act(async () => {});
+    expect(screen.queryByRole("heading", { name: `Proposal 4: ${REQUEST}` })).toBeNull();
+    expect(posts(api)).toHaveLength(1);
+    expect(actCalls(api)).toHaveLength(1);
+  });
+
+  it("drops the later changes when the first change does not apply", async () => {
+    const onMissingPage: OneChange = { ...ADD_QUESTION, page: "PageMissing" } as OneChange;
+    const api = await start(server({ [ACT_URL]: acts([onMissingPage, ADD_PAGE]) }));
+    request();
+    await proposal(2);
+    expect(part("Action").getByText("Assist cannot apply the change")).toBeTruthy();
+    expect(await messages().findByText(TEXT.firstDoesNotApply)).toBeTruthy();
+    await waitFor(() => expect(posts(api)).toEqual([]));
+  });
+});
