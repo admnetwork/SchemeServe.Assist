@@ -241,6 +241,8 @@ T8 needs T1, T4, and T7. Its manual check also needs Nic's acceptance of the E1 
 
 #### Task 9: Confirm and save
 
+**Status:** done, 2026-11-26. After Confirm, the calls are GET saved, then POST save, and nothing else. `useConfirm` runs the included steps in order, once for each proposal, and only one run goes at a time in the workspace. The stale check compares the raw re-read JSON with the raw base JSON. A set that holds a field Assist does not know blocks the save (`findUnknownFields`), so no save drops a field that a newer Core adds. The client never resends a write after a 401 and a refresh: it returns `unauthorized-after-send`. Writes time out after 120 s. Each unclear result (timeout, network, 5xx, 401 after the send, a throw) shows "outcome unknown" with "Load again", and retires the base, so no other proposal from that load can save until a new open. Known limits for the Task 11 docs: a save that times out can still land at Core, and a load within that time can read the old set; a C# decimal with more than about 15 significant digits loses precision through `JSON.parse`; a remount during a run hides its result.
+
 **Description:** Add `useConfirm`, the step runner. Enable Confirm. Step 1 reads the Saved set again and compares it with the base. On a difference it stops and offers "Load again". Else it saves, compares the reply with `compareReadBack`, and fills part 4. After a pass, the returned set becomes the base. Step 2 stays "not run" with the reason "Publish comes in the next task".
 
 **Acceptance criteria:**
