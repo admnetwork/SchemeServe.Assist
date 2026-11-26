@@ -110,6 +110,19 @@ export async function getScheme(api: ApiClient, id: number): Promise<ApiResult<R
   return { ok: true, status: result.status, data: result.data };
 }
 
+// One JSON Patch operation that adds an insurer to a scheme. Plan: slice 2, Task 25.
+export type AddInsurerPatch = [{ op: "add"; path: "/insurers/-"; value: number }];
+
+// The body of PATCH /schemes/{id} that adds one insurer to the scheme, and nothing else. Source: ../SchemeServe.Core
+// at 247c7db46. SchemesApi/BLL/SchemesService.cs:109-125 takes each "add" operation whose path holds "insurers" and
+// adds its value, cast to int, as an insurer id of the scheme. It is the only route that adds a scheme insurer.
+// The cast of the value is not checked on a real call (plan Task 25, open question 1). An id that is not a valid id
+// gives no body.
+export function addInsurerPatch(insurerId: number): AddInsurerPatch | undefined {
+  if (!isId(insurerId)) return undefined;
+  return [{ op: "add", path: "/insurers/-", value: insurerId }];
+}
+
 // The raw question set JSON. The parser in domain/question-set checks its shape.
 // The version must be "saved" or "published" at run time too. Any other name goes to the obsolete file route,
 // which can save a set (see isDeniedRead in allowlist.ts).
