@@ -71,7 +71,7 @@ The slice order is from the brief. Rows marked "inferred" are this spec's propos
 | Slice | Code | Clef | GLM 5.3 |
 |---|---|---|---|
 | 2 Scheme edit | Apply, diff, checks | Duplicate question: is the new question the same as one that exists? (inferred) | Propose the one change. |
-| 3 Rules view and test | All of it | None | None |
+| 3 Rules view and test | All of it, and every comparison | None | Map a typed request to one view action, phase 3. Added 2026-11-26 by Nic's direction. |
 | 5 Case quotes | Build answers from typed values | Pick the option of a select question from the typed value (inferred) | Only for free text that code and Clef cannot place. |
 | 6 Ingestion | Extract text, find candidate questions | Attachment kind (stub #6). Fact to option, as in slice 5. Is this fact relevant to this question? (inferred) | Extract facts with their quoted source. |
 | 7, 8, 10 Copies | All of it | None | None |
@@ -112,6 +112,7 @@ Build each set before the slice that uses the task. Each set has fixed inputs, a
 | E1 One change | 2 | 30 requests, each for one change on a fixture question set | Valid proposal rate, correct target, correct after value, duplicate check accuracy |
 | E2 Option choice | 5 | Typed and submission values, each with its select question and the correct option | Clef accuracy, accuracy at each threshold, share that is asked, wrong answers above the threshold |
 | E3 Submission mapping | 6 | The synthetic submissions in `inputs/`, rewritten as fixtures | Accepted proposals, facts mapped, facts with a correct quote, quote check passed |
+| E5 Rules request | 3 | Typed requests from the underwriters, each with the expected view action on a fixture scheme context | Valid request rate, correct kind, correct ids and fields, wrong action rate |
 | E4 Build | 11 | The 76-question specification of the experiment's Task 17 | Questions found, same type, exact, of 76. Risk groups of 8. Triggers of 20. |
 
 Scorer rules:

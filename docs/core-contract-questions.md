@@ -236,3 +236,108 @@ Result on dev, scheme 71616, 2026-11-25: 2,070 conditions in 33 type and operato
 - Three types cover 93% of the conditions. The rule test in slice 3 supports these three first, with `Always Run`.
 - `Equal_To` is the most used operator. Others in use: `Contains`, `Not_Contains`, `Greater_Than`, `Greater_Than_Or_EqualTo`, `Less_Than`, `Less_Than_Or_Equal_To`, `Not_Equal_To`, `Regular_Expression`, `In_Sanctions_Data`, `In_File`.
 - `In_Sanctions_Data` and `In_File` need data that Assist cannot read. The rule test shows "not evaluated" for them.
+
+**Query D: the parameters of each condition and action type.** It must prove three things on one scheme:
+
+1. The parameter names that each condition type and action type uses. The rule-in-words text and the rule test in slice 3 read the parameters by name.
+2. Whether a live rule holds deleted conditions, actions, or parameters. The list route does not filter them (`SchemeServe.RulesApi/DAL/RulesDb.cs:209-228`, `:247-266`, `:280-288`). If deleted rows occur, Assist must ignore them, and needs a field in the response to do so.
+3. How many conditions and actions each rule has, to size the rule detail view.
+
+It returns names and counts only, never a parameter value, because a value can hold an email address or other personal data.
+`ParameterValues.ObjectId` is the condition id or the action id. `ParameterValues.Type` is 0 for a condition and 1 for an action (`SchemeServe.RulesApi/DAL/RulesData.cs:40-44`, `Models/ParameterValue.cs:33-48`).
+
+Each query stands alone and has no `DECLARE`. DBeaver shows only the first result of a batch, and a `DECLARE` gives no result. Set the scheme id in each query. Run each one on its own with Execute statement (Ctrl+Enter).
+
+D1: parameter names for each type. `Deleted` counts the rows of each name that have the `Deleted` flag.
+
+```sql
+SELECT 'Condition' AS Kind, mw.Name AS TypeName, p.Name AS ParameterName,
+       COUNT(*) AS Uses, SUM(CASE WHEN p.Deleted = 1 THEN 1 ELSE 0 END) AS Deleted,
+       SUM(CASE WHEN p.Value IS NULL OR p.Value = '' THEN 1 ELSE 0 END) AS EmptyValues
+FROM dbo.ParameterValues p
+JOIN dbo.RuleConditions c ON c.RuleConditionId = p.ObjectId AND p.Type = 0
+JOIN dbo.Rules r ON r.RuleId = c.RuleId
+JOIN dbo.MethodWrappers mw ON mw.MethodWrapperId = c.MethodWrapperId
+WHERE r.SchemeId = 71616 AND r.DeletedById = 0 AND c.DeletedById = 0
+GROUP BY mw.Name, p.Name
+UNION ALL
+SELECT 'Action', mw.Name, p.Name,
+       COUNT(*), SUM(CASE WHEN p.Deleted = 1 THEN 1 ELSE 0 END),
+       SUM(CASE WHEN p.Value IS NULL OR p.Value = '' THEN 1 ELSE 0 END)
+FROM dbo.ParameterValues p
+JOIN dbo.RuleActions a ON a.RuleActionId = p.ObjectId AND p.Type = 1
+JOIN dbo.Rules r ON r.RuleId = a.RuleId
+JOIN dbo.MethodWrappers mw ON mw.MethodWrapperId = a.MethodWrapperId
+WHERE r.SchemeId = 71616 AND r.DeletedById = 0 AND a.DeletedById = 0
+GROUP BY mw.Name, p.Name
+ORDER BY 1, 2, 3;
+```
+
+D2: deleted conditions and actions under live rules. The list route returns these rows.
+
+```sql
+SELECT 'Condition' AS Kind, COUNT(*) AS DeletedRows, COUNT(DISTINCT c.RuleId) AS Rules
+FROM dbo.RuleConditions c
+JOIN dbo.Rules r ON r.RuleId = c.RuleId
+WHERE r.SchemeId = 71616 AND r.DeletedById = 0 AND c.DeletedById > 0
+UNION ALL
+SELECT 'Action', COUNT(*), COUNT(DISTINCT a.RuleId)
+FROM dbo.RuleActions a
+JOIN dbo.Rules r ON r.RuleId = a.RuleId
+WHERE r.SchemeId = 71616 AND r.DeletedById = 0 AND a.DeletedById > 0;
+```
+
+D3: conditions and actions for each live rule, as a distribution.
+
+```sql
+SELECT Conditions, Actions, COUNT(*) AS Rules
+FROM (
+  SELECT r.RuleId,
+         (SELECT COUNT(*) FROM dbo.RuleConditions c WHERE c.RuleId = r.RuleId AND c.DeletedById = 0) AS Conditions,
+         (SELECT COUNT(*) FROM dbo.RuleActions a WHERE a.RuleId = r.RuleId AND a.DeletedById = 0) AS Actions
+  FROM dbo.Rules r
+  WHERE r.SchemeId = 71616 AND r.DeletedById = 0
+) t
+GROUP BY Conditions, Actions
+ORDER BY Rules DESC;
+```
+
+Run it on dev, scheme 71616, so that the result matches queries A to C. Save the three result sets in `inputs/`.
+
+Result on dev, scheme 71616, 2026-11-26. Raw rows: `inputs/core-contract-query-d-2026-11-26.json`.
+
+D1, parameter names. No parameter row has the `Deleted` flag. A type stores a row for a parameter it does not use, with an empty value. So the rule-in-words text and the rule test skip an empty parameter.
+
+| Kind | Type | Parameters with a value on most uses | Parameters that are always or mostly empty |
+|---|---|---|---|
+| Condition | `Formula` | `FormulaOne` (796) | `QuestionName`, `QuestionName1`, `QuestionName2`, `ColumnName` |
+| Condition | `Get Multipage Child (by name)` | `QuestionName` (873), `ColumnName` (873) | `FormulaOne`, `ColumnIndex` |
+| Condition | `Get Answer` | `QuestionName` (257), `TestValueHidden` (16) | `FormulaOne`, `ColumnName`, `ColumnIndex` |
+| Condition | `Get Table Column` | `QuestionName` (63), `ColumnIndex` (63) | `ColumnName` |
+| Condition | `Get Multipage` | `QuestionName` (13), `ColumnIndex` (13) | - |
+| Condition | `Get Table Column (by name)` | `QuestionName` (2), `ColumnName` (2) | `FormulaOne` |
+| Condition | `Table Row Count` | `QuestionName` (16) | `FormulaOne`, `ColumnName` |
+| Condition | `Get Cover`, `Get Result` | `QuestionName` | - |
+| Condition | `Always Run` | - | `QuestionName`, `ColumnName`, `FormulaOne` |
+| Action | `Refer` | `Reason` (762), `AuthLevel` (762) | `Fee`, `QuestionName`, and five others |
+| Action | `Decline` | `Reason` (106) | `AuthLevel` (91 of 91 empty) |
+| Action | `Set Answer` | `QuestionName` (140), `AnswerValue` (140) | `AuthLevel`, `Fee`, `Rate`, `Reason` |
+| Action | `Include Endorsement` | `EndorsementValue` (36) | `Fee`, `QuestionName`, `Reason` |
+| Action | `Remove Endorsement` | `EndorsementValue` (43) | - |
+| Action | `Set Cover` | `QuestionName` (13), `Cover` (13), `QuestionName1` (9 of 13) | - |
+| Action | `Set Fee` | `QuestionName` (7), `Fee` (7) | - |
+| Action | `Set Risk Group Commission` | `RiskGroup` (29), `Commission` (29) | - |
+| Action | `Set Risk Group Insurer Commission` | `RiskGroup` (8), `Commission` (8) | `AuthLevel`, `Reason` |
+| Action | `Generate Document` | `DocumentName`, `EmailTemplateSystemName`, `SendEmail`, `Visible` (5 each) | `AuthLevel`, `Reason` |
+
+- A `Formula` condition holds its formula in `FormulaOne`. The condition's own `testValue` and `operator` probably then compare the result. The parameter shape supports this, but no source confirms it. The slice 3 spec lists it as an open question.
+- `Get Answer` has `TestValueHidden` on 16 uses. What it does is not known yet.
+- This scheme uses no `Set Rate`, `Set Excess`, or `Send Email` action. Their parameter names need another scheme.
+
+D2, deleted children under live rules: 1 condition on 1 rule. No action. So the list route can return a deleted condition, and Assist must find and ignore it.
+
+D3, conditions and actions for each live rule:
+
+- 488 rules have 2 conditions and 1 action. 229 have 1 and 1. 187 have 3 and 1. Together these are 904 of 1,003 rules.
+- The most conditions on one rule is 6. The most actions is 9.
+- 1 rule has no condition and no action.
