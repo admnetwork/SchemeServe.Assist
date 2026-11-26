@@ -11,6 +11,13 @@ import setJson from "./e1/question-set.json";
 import type { E1Case } from "./e1/score";
 import { E1_OUTPUT_NAME, e1Messages } from "./prompt";
 import worker, { type EvalEnv } from "./worker";
+import e5CasesJson from "./e5/cases.json";
+import e5ContextJson from "./e5/context.json";
+import type { E5Case } from "./e5/score";
+import { E5_OUTPUT_NAME, e5PromptHash } from "./prompt";
+import type { RulesRequestContext } from "../src/domain/rules/request-context";
+import { VIEW_REQUEST_SCHEMA } from "../src/domain/rules/view-request-schema";
+import { rulesRequestMessages } from "../src/worker/prompts/rules-request";
 
 const MODEL = "@cf/zai-org/glm-5.3";
 
@@ -129,6 +136,58 @@ describe("eval worker, POST /e1", () => {
     const { env, ai } = makeEnv([]);
     expect((await worker.fetch(new Request(`${BASE}/e1`), env)).status).toBe(405);
     expect((await worker.fetch(post({ caseId: first.id, method: "json" }, "/act"), env)).status).toBe(404);
+    expect(ai.calls).toHaveLength(0);
+  });
+});
+
+describe("eval worker, POST /e5", () => {
+  const e5Cases = e5CasesJson as E5Case[];
+  const e5First = e5Cases[0] as E5Case;
+  const workerContext = e5ContextJson.worker as RulesRequestContext;
+
+  it("calls the model with the rules-request prompt and returns the record of the call", async () => {
+    const reply = withUsage(choicesReply(JSON.stringify(e5First.expected)), 900, 20);
+    const { env, ai } = makeEnv([{ reply }]);
+    const { status, body } = await call(env, post({ caseId: e5First.id, method: "response_format", strict: true }, "/e5"));
+    expect(status).toBe(200);
+    expect(body).toMatchObject({ caseId: e5First.id, method: "response_format", strict: true, model: MODEL, promptTokens: 900, completionTokens: 20, value: e5First.expected });
+    expect(body.promptHash).toBe(await e5PromptHash(workerContext));
+    expect(typeof body.durationMs).toBe("number");
+
+    const inputs = ai.calls[0]?.inputs ?? {};
+    expect(inputs.response_format).toEqual({ type: "json_schema", json_schema: { name: E5_OUTPUT_NAME, schema: VIEW_REQUEST_SCHEMA, strict: true } });
+    // The same messages as the act route, from the worker part of the fixture alone.
+    expect(inputs.messages).toEqual(rulesRequestMessages(workerContext, e5First.request));
+    for (const key of ["max_tokens", "max_completion_tokens", "reasoning_effort"]) expect(inputs).not.toHaveProperty(key);
+  });
+
+  it("sends the tools method with the view request schema", async () => {
+    const { env, ai } = makeEnv([{ reply: toolCallsReply([{ name: E5_OUTPUT_NAME, arguments: JSON.stringify(e5First.expected) }]) }]);
+    const { status, body } = await call(env, post({ caseId: e5First.id, method: "tools", strict: false }, "/e5"));
+    expect(status).toBe(200);
+    expect(body.value).toEqual(e5First.expected);
+    expect(ai.calls[0]?.inputs.tools).toEqual([{ type: "function", function: { name: E5_OUTPUT_NAME, parameters: VIEW_REQUEST_SCHEMA, strict: false } }]);
+  });
+
+  it("answers 502 with the error kind for a model error", async () => {
+    const { env } = makeEnv([{ error: platformError(503) }]);
+    const { status, body } = await call(env, post({ caseId: e5First.id, method: "json" }, "/e5"));
+    expect(status).toBe(502);
+    expect(body).toMatchObject({ caseId: e5First.id, error: "unavailable" });
+  });
+
+  it.each([
+    ["an E1 case id", { caseId: "e1-add-01", method: "json" }],
+    ["an extra key", { caseId: "e5-search-01", method: "json", context: {} }],
+  ])("answers 400 for %s and calls no model", async (_name, body) => {
+    const { env, ai } = makeEnv([]);
+    expect((await call(env, post(body, "/e5"))).status).toBe(400);
+    expect(ai.calls).toHaveLength(0);
+  });
+
+  it("refuses an E5 case id on /e1", async () => {
+    const { env, ai } = makeEnv([]);
+    expect((await call(env, post({ caseId: e5First.id, method: "json" }))).status).toBe(400);
     expect(ai.calls).toHaveLength(0);
   });
 });
