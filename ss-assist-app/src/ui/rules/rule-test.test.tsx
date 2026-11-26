@@ -606,7 +606,7 @@ function includeGroup() {
 }
 
 function chooseRule(text: string) {
-  fireEvent.click(includeGroup().getByRole("switch", { name: "Include one rule you choose" }));
+  fireEvent.click(includeGroup().getByRole("switch", { name: "One rule you choose" }));
   fireEvent.change(includeGroup().getByLabelText("Rule id to include"), { target: { value: text } });
   fireEvent.click(includeGroup().getByRole("button", { name: "Include the rule" }));
 }
@@ -680,6 +680,36 @@ describe("a question from the run", () => {
     expect(proposalPanel().queryByText(AGENT_VALUE)).toBeNull();
   });
 
+  it("moves focus to the answers after an answer, and to the reopened input, with the old value, after Change answer", async () => {
+    await readCaseForRun(runRoutes({ [`${DEV}/rules/`]: () => json(200, questionRules()) }));
+    runTest();
+    answerQuestion(1, AGENT_VALUE);
+    await waitFor(() => expect(document.activeElement).toBe(proposalPanel().getByRole("group", { name: "Your answers" })));
+    fireEvent.click(proposalPanel().getByRole("button", { name: "Change answer to question 1" }));
+    const input = questionCard(1).getByLabelText("Value of Agent.Group") as HTMLInputElement;
+    await waitFor(() => expect(document.activeElement).toBe(input));
+    expect(input.value).toBe(AGENT_VALUE);
+  });
+
+  it("keeps the number of each question in the order it was first asked", async () => {
+    const rules = [
+      ...questionRules(),
+      rule(212, { priority: 5, conditions: [rawCondition("Formula", { FormulaOne: '[Agent.Team] = "Synthetic team"' }, "true")] }),
+    ];
+    await readCaseForRun(runRoutes({ [`${DEV}/rules/`]: () => json(200, rules) }));
+    runTest();
+    expect(proposalPanel().getByRole("heading", { name: /Questions from the run/ })).toBeTruthy();
+    answerQuestion(1, AGENT_VALUE);
+    fireEvent.change(questionCard(2).getByLabelText("Value of Agent.Team"), { target: { value: "Synthetic team" } });
+    fireEvent.click(questionCard(2).getByRole("button", { name: "Use this answer" }));
+    expect(traceRow(212).getByText("Fired")).toBeTruthy();
+    fireEvent.click(proposalPanel().getByRole("button", { name: "Change answer to question 1" }));
+    expect(questionCard(1).getByLabelText("Value of Agent.Group")).toBeTruthy();
+    const answered = within(proposalPanel().getByRole("group", { name: "Your answers" }));
+    expect(answered.getByText("Your answer to question 2, used for the whole test:")).toBeTruthy();
+    expect(answered.queryByText("Your answer to question 1, used for the whole test:")).toBeNull();
+  });
+
   it("does not use an empty answer", async () => {
     await readCaseForRun(runRoutes({ [`${DEV}/rules/`]: () => json(200, questionRules()) }));
     runTest();
@@ -713,8 +743,12 @@ describe("include switched-off rules in the test", () => {
 
   it("runs every switched-off rule at the status with the switch", async () => {
     await readCaseForRun(runRoutes({ [`${DEV}/rules/`]: () => json(200, offRules()) }));
-    fireEvent.click(includeGroup().getByRole("switch", { name: "Include switched-off rules" }));
-    expect(includeGroup().getByRole("switch", { name: "Include switched-off rules" }).getAttribute("aria-checked")).toBe("true");
+    fireEvent.click(includeGroup().getByRole("switch", { name: "Switched-off rules at this status" }));
+    expect(includeGroup().getByRole("switch", { name: "Switched-off rules at this status" }).getAttribute("aria-checked")).toBe("true");
+    // A click on the visible text also toggles the switch.
+    fireEvent.click(includeGroup().getByText("Switched-off rules at this status"));
+    expect(includeGroup().getByRole("switch", { name: "Switched-off rules at this status" }).getAttribute("aria-checked")).toBe("false");
+    fireEvent.click(includeGroup().getByText("Switched-off rules at this status"));
     runTest();
     expect(traceIds()).toEqual(["Rule 301", "Rule 250", "Rule 302", "Rule 251"]);
     expect(proposalPanel().getByText("2 rules that are on, plus 2 switched-off rules that you included.")).toBeTruthy();
@@ -748,7 +782,7 @@ describe("include switched-off rules in the test", () => {
   it("stops including the chosen rule when the person turns the switch off", async () => {
     await readCaseForRun(runRoutes({ [`${DEV}/rules/`]: () => json(200, offRules()) }));
     chooseRule("250");
-    fireEvent.click(includeGroup().getByRole("switch", { name: "Include one rule you choose" }));
+    fireEvent.click(includeGroup().getByRole("switch", { name: "One rule you choose" }));
     runTest();
     expect(traceIds()).toEqual(["Rule 301", "Rule 302"]);
   });
