@@ -264,6 +264,8 @@ T8 needs T1, T4, and T7. Its manual check also needs Nic's acceptance of the E1 
 
 #### Task 22: Add a page
 
+**Status:** done, 2026-11-26. `add-page` takes `questionPageId`, `pageTitle`, `stubTitle`, the three quote-type flags, and `after`. `checkOneChange` refuses an id that exists, an id with white space, `PageCalculation` and `PageUnderwriting`, a missing `after` page, and a place at or after a post-quote page. A new page with no questions saves, reads back, and publishes in Core, and the read-back needs no allowance. The curated context marks each page `postQuote`. E1 scored 52/52 with prompt hash `2e93b263…9bdc`. For later: add a post-quote page and an "at the end" case to E1, and decide whether a request for a post-quote page gets a blocking issue.
+
 **Description:** Nic's request of 2026-11-26. Add the operation `add-page` to the one-change shape, the strict schema, `checkOneChange`, `applyChange`, `diffSets`, and `compareReadBack`. Read Core first for the page fields that a save needs and for Core's page defaults (`QuestionPage.cs`, and the serializer save and read of a page), with file and line. Extend E1 with cases for it, and run E1 again.
 
 **Acceptance criteria:**

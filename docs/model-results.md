@@ -12,6 +12,7 @@ timestamp: 2026-11-26T00:00:00Z
 - [E1, one change: 2026-11-26](#e1-one-change-2026-11-26)
 - [E1 with the slice 2 operations: 2026-11-26](#e1-with-the-slice-2-operations-2026-11-26)
 - [E1 with the production context: 2026-11-26](#e1-with-the-production-context-2026-11-26)
+- [E1 with add-page: 2026-11-26](#e1-with-add-page-2026-11-26)
 - [Choices](#choices)
 
 ## How to read this page
@@ -125,11 +126,31 @@ The Task 7 review found that E1 sent 5 fields for each question, while the act r
 
 The larger context adds about 44% more input tokens and no loss of accuracy. E1 now measures what production sends. A change to the fixed prompt or to `curatedContext` changes the prompt hash, and a test then fails until E1 runs again.
 
+## E1 with add-page: 2026-11-26
+
+Task 22 added the operation `add-page`, four E1 cases for it, prompt rules 16 to 19, and a `postQuote` mark on each page of the curated context. These change the prompt for every request.
+
+| Item | Value |
+|---|---|
+| Model | `@cf/zai-org/glm-5.3` |
+| Account | Sandpit, through `wrangler dev` with the keychain token. |
+| Run by | An agent session, at Nic's request of 2026-11-26. |
+| Prompt hash | `2e93b26300eaea10a256438dca95cd12092d6ad5307d20329c385ba884c99bdc` |
+| Cases | 52: the 48 of the last run, and 4 for `add-page`. |
+| Pacing | One call every 6 s. No 429 occurred. |
+
+| Configuration | Complete | Valid | Target | After value | Duplicate (4) | Mean | p95 | Tokens in | Tokens out |
+|---|---|---|---|---|---|---|---|---|---|
+| `response_format`, strict on | yes | 52/52 | 52/52 | 52/52 | 4/4 | 2,416 ms | 6,284 ms | 322,471 | 12,346 |
+| `json` | yes | 52/52 | 52/52 | 52/52 | 4/4 | 2,158 ms | 4,572 ms | 322,471 | 10,952 |
+
+The p95 of `response_format` with strict on rose from 3,491 ms to 6,284 ms. The schema now has more variants. This is far below the time limit of about 230 s, but watch it as the schema grows. The E1 set has no post-quote page, so E1 does not yet measure the rule that keeps a new page before the post-quote pages. `checkOneChange` blocks a wrong place.
+
 ## Choices
 
 | Task | Choice | Evidence |
 |---|---|---|
-| Slice 2, propose one change | GLM 5.3 with `response_format` and `strict: true`. | 30/30 in the first run, 48/48 with the slice 2 operations and the larger schema, and 48/48 with the production context. The platform enforces the schema. `json` is the fallback, with the same score. |
+| Slice 2, propose one change | GLM 5.3 with `response_format` and `strict: true`. | 30/30 in the first run, 48/48 with the slice 2 operations and the larger schema, 48/48 with the production context, and 52/52 with `add-page`. The platform enforces the schema. `json` is the fallback, with the same score. |
 | Do not use | `tools` with GLM 5.3, strict on or off. | Strict off sends nested values as text. Strict on hangs to the time limit. |
 
 E1 gates slice 2. On both runs, GLM 5.3 passes the gate with the chosen method. Nic accepted the second run on 2026-11-26 for the slice 2 UI. He also asked for a harder set, because underwriters' requests will be harder: see [E1 with harder requests](specs/idea/e1-hard-requests.md).
