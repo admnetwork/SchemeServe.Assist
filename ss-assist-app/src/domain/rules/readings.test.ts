@@ -24,6 +24,8 @@ import {
   INSURER_RUN_OFF,
   RULE_MATCH,
   RULE_PAIR,
+  RULE_ONLY_STATUS_GROUPS,
+  RULE_ONLY_STATUS_NOT_TESTED,
   COMPARE_READS_ON_RULES,
   OVERLAPPING_SCOPES,
   PRIORITY_IN_GROUP,
@@ -171,5 +173,26 @@ describe("READINGS", () => {
     expect(FORMULA_POLICY_DATE.reading).toMatch(/open for Nic/);
     expect(FORMULA_ARITHMETIC.reading).toMatch(/join two texts/);
     expect(FORMULA_ARITHMETIC.reading).toMatch(/question 41/);
+  });
+});
+
+describe("the readings of the rule-only statuses", () => {
+  it("records that a rule at Referral or On Save Questions has its own status group, from Core's rule store", () => {
+    expect(READINGS).toContain(RULE_ONLY_STATUS_GROUPS);
+    expect(RULE_ONLY_STATUS_GROUPS.basis).toBe("source");
+    expect(RULE_ONLY_STATUS_GROUPS.reading).toMatch(/Referral/);
+    expect(RULE_ONLY_STATUS_GROUPS.reading).toMatch(/On Save Questions/);
+    expect(RULE_ONLY_STATUS_GROUPS.reading).toMatch(/own status group/);
+    expect(RULE_ONLY_STATUS_GROUPS.source).toMatch(/RuleTranslationService\.cs:36/);
+    expect(RULE_ONLY_STATUS_GROUPS.source).toMatch(/rulesAPI_data\.ts/);
+  });
+
+  it("records that the rule test does not offer either status, with the case statuses of Core as the source", () => {
+    expect(READINGS).toContain(RULE_ONLY_STATUS_NOT_TESTED);
+    expect(RULE_ONLY_STATUS_NOT_TESTED.basis).toBe("assumption");
+    expect(RULE_ONLY_STATUS_NOT_TESTED.reading).toMatch(/does not offer/);
+    expect(RULE_ONLY_STATUS_NOT_TESTED.source).toMatch(/CaseRecordsSearch\.cs/);
+    expect(RULE_ONLY_STATUS_NOT_TESTED.source).toMatch(/CaseRecordCreationService\.cs:2458-2471/);
+    expect(RULE_ONLY_STATUS_NOT_TESTED.source).toMatch(/admSchemeServeDBLib/);
   });
 });

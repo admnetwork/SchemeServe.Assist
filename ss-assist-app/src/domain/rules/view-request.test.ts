@@ -194,6 +194,19 @@ describe("checkViewRequest", () => {
     expect(result.request.reason.length).toBeGreaterThan(0);
   });
 
+  // Reading RULE_ONLY_STATUS_NOT_TESTED. A rule uses each status, so the context has it. The filter accepts it.
+  it("refuses a test at Referral or On Save Questions, and accepts a filter at either", () => {
+    const withRuleOnly: ViewRequestContext = { ...context, statuses: [...context.statuses, "Referral", "On Save Questions"] };
+    for (const status of ["Referral", "On Save Questions"]) {
+      const result = checkViewRequest(parsed({ kind: "test", caseId: 900001, status }), withRuleOnly);
+      expect(result).toEqual({
+        ok: false,
+        request: { kind: "not-understood", reason: "The request names a rule status that is not a case status. The rule test does not test it." },
+      });
+      expect(checkViewRequest(parsed({ kind: "filter", status }), withRuleOnly).ok).toBe(true);
+    }
+  });
+
   it("accepts an open-warnings request with and with no check id", () => {
     for (const value of [{ kind: "open-warnings" }, { kind: "open-warnings", checkId: "insurer-few-rules" }]) {
       const request = parsed(value);

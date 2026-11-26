@@ -315,6 +315,24 @@ describe("the rules view", () => {
     expect(shownRuleIds("Quotation")).toContain(301);
   });
 
+  // Task 6 of slice 4, reading RULE_ONLY_STATUS_GROUPS. The admin status list of a rule also has Referral and On Save Questions.
+  it("shows a rule at Referral and a rule at On Save Questions, each in its own status group, and offers both in the status filter", async () => {
+    const withRuleOnly = () =>
+      json(200, [...fixture(), rule(801, { caseRecordStatus: "Referral" }), rule(802, { caseRecordStatus: "On Save Questions" })]);
+    await start(routes({ [`${DEV}/rules/`]: withRuleOnly }));
+    await openScheme();
+    await openRules();
+    const panel = proposalPanel();
+    const statuses = panel.getAllByRole("region").map((region) => region.getAttribute("aria-label"));
+    expect(statuses).toEqual(["Status Quotation", "Status Pending", "Status On Save Questions", "Status Referral"]);
+    fireEvent.click(status("Referral").getByRole("button", { name: "Open group Referral" }));
+    expect(shownRuleIds("Referral")).toEqual([801]);
+    fireEvent.click(status("On Save Questions").getByRole("button", { name: "Open group On Save Questions" }));
+    expect(shownRuleIds("On Save Questions")).toEqual([802]);
+    const filter = panel.getByLabelText("Status") as HTMLSelectElement;
+    expect(Array.from(filter.options).map((option) => option.value)).toEqual(expect.arrayContaining(["=On Save Questions", "=Referral"]));
+  });
+
   it("shows each selector, on or off, the action kinds, and no tie note on a row", async () => {
     await start();
     await openScheme();
