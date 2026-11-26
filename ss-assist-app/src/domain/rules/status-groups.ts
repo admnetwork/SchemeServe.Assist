@@ -12,9 +12,12 @@ export const STATUS_ORDER: readonly string[] = ["Quotation", "Pending", "On Cove
 // STATUS_ORDER (reading RULE_ONLY_STATUS_GROUPS). The rule test does not offer them (reading RULE_ONLY_STATUS_NOT_TESTED).
 export const RULE_ONLY_STATUSES: readonly string[] = ["Referral", "On Save Questions"];
 
-// The comparison uses the exact case (reading EXACT_CASE_SELECTORS).
+// The comparison ignores case and the spaces at the ends, so that the rule test offers no form of a rule-only status.
+// The view grouping keeps the exact text (reading EXACT_CASE_SELECTORS).
+const ruleOnlyKeys: ReadonlySet<string> = new Set(RULE_ONLY_STATUSES.map((status) => status.toLowerCase()));
+
 export function isRuleOnlyStatus(status: string): boolean {
-  return RULE_ONLY_STATUSES.includes(status);
+  return ruleOnlyKeys.has(status.trim().toLowerCase());
 }
 
 export type ScopeGroupRules = {

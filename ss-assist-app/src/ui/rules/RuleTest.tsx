@@ -83,8 +83,8 @@ export function ruleOnlyStatusesInUse(data: RulesData): string[] {
 function ruleOnlyNote(statuses: readonly string[]): string {
   const why =
     statuses.length === 1
-      ? "It is a rule status, not a case status. Assist does not know when the platform runs the rules at it."
-      : "They are rule statuses, not case statuses. Assist does not know when the platform runs the rules at them.";
+      ? "It is a rule status, not a status that a case record can have. Assist does not know when the platform runs the rules at it."
+      : "They are rule statuses, not statuses that a case record can have. Assist does not know when the platform runs the rules at them.";
   return `Not offered: ${statuses.join(" and ")}. ${why}`;
 }
 
