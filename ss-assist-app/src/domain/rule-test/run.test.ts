@@ -236,6 +236,18 @@ describe("runRuleTest: included rules", () => {
     expect(entry(result, 50).includedByYou).toBe(true);
   });
 
+  it("lists the included rules that apply to the test, also when the run stops before them", () => {
+    const rules = [
+      rule(51, { priority: 10, conditions: [formula('[Agent.Group] = "A"')] }),
+      rule(50, { priority: 15, enabled: false }),
+      rule(53, { priority: 20, enabled: false, caseRecordStatus: "Pending" }),
+    ];
+    const result = run(rules, { includeSwitchedOff: true });
+    expect(result.stoppedAt).toBe(51);
+    expect(result.includedRuleIds).toEqual([50]);
+    expect(run(rules).includedRuleIds).toEqual([]);
+  });
+
   it("lists an included rule that does not apply to the test, with the reason", () => {
     const result = run([rule(60, { enabled: false, caseRecordStatus: "Pending" })], { includeRuleIds: [60, 999] });
     expect(result.trace).toEqual([]);
