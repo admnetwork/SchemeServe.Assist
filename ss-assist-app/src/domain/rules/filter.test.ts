@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_RULES_VIEW_STATE, filterChoices, isFiltered, passesFilters, type RulesViewState } from "./filter";
+import { DEFAULT_RULES_VIEW_STATE, filterChoices, isFiltered, passesFilters, revealRule, type RulesViewState } from "./filter";
 import type { Rule } from "./types";
 
 // Synthetic rules. No value comes from inputs/.
@@ -107,5 +107,23 @@ describe("filterChoices", () => {
       recordTypes: ["All", "First Premium", "Renewal"],
       statuses: ["Quotation", "Pending", "Synthetic Status"],
     });
+  });
+});
+
+describe("revealRule", () => {
+  const target = rule(9, { insurerId: 41, caseRecordType: "Renewal", caseRecordStatus: "Pending", enabled: false });
+
+  it("changes nothing when the state already shows the rule", () => {
+    const shown = state({ text: "x", groupBy: "insurer", show: "both", insurer: 41, recordType: "Renewal", status: "Pending", showRaw: true });
+    expect(revealRule(shown, target, true)).toEqual(shown);
+  });
+
+  it("clears the search, each selector filter that hides the rule, and sets Both, but keeps the grouping and the raw form", () => {
+    const hidden = state({ text: "x", groupBy: "recordType", show: "on", insurer: 0, recordType: "All", status: "Quotation", showRaw: true });
+    expect(revealRule(hidden, target, false)).toEqual({ ...hidden, text: "", show: "both", insurer: null, recordType: null, status: null });
+  });
+
+  it("sets Both when Off only hides a switched-on rule", () => {
+    expect(revealRule(state({ show: "off" }), rule(10), true).show).toBe("both");
   });
 });
