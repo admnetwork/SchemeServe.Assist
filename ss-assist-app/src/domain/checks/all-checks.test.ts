@@ -43,9 +43,12 @@ function oneFaultEachSet(): QuestionSet {
 
   // trigger-target-exists: a question trigger that targets a missing name.
   page.questionTriggers.push({ ...page.questionTriggers[0], targetQuestion: "NoSuchQuestion" });
-  // validator-target-exists: a validator rule that tests a missing name.
+  // test-question-exists: the rule of question trigger 1 tests a missing name. The trigger keeps its target.
+  page.questionTriggers[0] = { ...page.questionTriggers[0], rules: [{ ...page.questionTriggers[0].rules[0], testQuestionName: "NoSuchTest" }] };
+  // validator-target-exists: a validator rule that tests a name of another page. test-question-exists reads the names
+  // of every page, so it gives no finding for this rule.
   const rule = page.validators[0].rules[0];
-  page.validators.push({ rules: [{ ...rule, testQuestionName: "NoSuchAnswer" }] });
+  page.validators.push({ rules: [{ ...rule, testQuestionName: "BasicPremiumTotal" }] });
   // rule-test-type: a page trigger rule with a test type that Core cannot read. trigger-target-exists does not read rules.
   set.pageTriggers[0] = { ...set.pageTriggers[0], rules: [{ ...set.pageTriggers[0].rules[0], testType: "EMAIL" }] };
   return set;
@@ -105,7 +108,11 @@ describe("ALL_CHECKS on one set with one fault for each check", () => {
       ),
       "validator-target-exists": one(
         "questionPages[0].validators[1].rules[0].testQuestionName",
-        'Rule 1 of validator 2 of page 1 tests "NoSuchAnswer". Page 1 has no question or column with that name, so Core removes the validator at the next read, without an error.',
+        'Rule 1 of validator 2 of page 1 tests "BasicPremiumTotal". Page 1 has no question or column with that name, so Core removes the validator at the next read, without an error.',
+      ),
+      "test-question-exists": one(
+        "questionPages[0].questionTriggers[0].rules[0].testQuestionName",
+        'Rule 1 of question trigger 1 of page 1 tests "NoSuchTest". No question or column of the set has that name, and Core does not add it. Core saves the rule without an error, and a new quote has no answer with that name.',
       ),
     });
   });
@@ -118,6 +125,6 @@ describe("ALL_CHECKS on one set with one fault for each check", () => {
 
   it("covers every check in ALL_CHECKS", () => {
     expect(Object.keys(summary(oneFaultEachSet())).sort()).toEqual(ALL_CHECKS.map((check) => check.id).sort());
-    expect(ALL_CHECKS).toHaveLength(13);
+    expect(ALL_CHECKS).toHaveLength(14);
   });
 });

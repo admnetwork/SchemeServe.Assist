@@ -93,6 +93,7 @@ describe("ALL_CHECKS", () => {
       "risk-group-exists",
       "trigger-target-exists",
       "validator-target-exists",
+      "test-question-exists",
     ]);
   });
 

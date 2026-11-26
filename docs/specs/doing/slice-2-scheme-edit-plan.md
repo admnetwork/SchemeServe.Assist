@@ -86,6 +86,8 @@ T8 needs T1, T4, and T7. Its manual check also needs Nic's acceptance of the E1 
 
 #### Task 12: The orphan test-question check and the option value rule
 
+**Status:** done, 2026-11-26. Core never checks a rule's test question at save or read, so `test-question-exists` copies the quote: a case-insensitive match (`RuleEvaluationService.cs:141`, `Answers.cs:62`) on any page. It accepts question, `<question>_<column>`, bare column, and composite names, `<question>_RowCount` and `_DeletedRowCount` for a multi-row question, and the calculation-page names when the set has no `PageCalculation` page. Where Core is not exact, it takes the wider match, so it does not warn on a name that Core can resolve. A blank name is left to `required-fields`. A `Field` rule also reads `TestValue` as a name, and the check does not test that name. `update-option` refuses a value that another option of the question has, with the `normalizeText` match of `add-option`.
+
 **Description:** Nic's answers of 2026-11-26. Add the warn check `test-question-exists`: a question trigger, page trigger, or validator rule tests a question that does not exist (`SER:1270-1290`). Add the problem to `checkOneChange` for `update-option`: another option of the question has the value, as `add-option` already refuses.
 
 **Acceptance criteria:**

@@ -372,6 +372,19 @@ describe("checkOneChange", () => {
     expect(problems({ op: "update-option", formName: "Choice", key: "a", value: "V" })).toEqual([{ kind: "option-not-found", formName: "Choice", key: "a" }]);
   });
 
+  it("finds an update-option whose value another option of the question has, after trim and case fold", () => {
+    const target = setWithPages([{ ...question("Choice", "DropDown"), options: [{ key: "A", value: "A" }, { key: "B", value: "Shop" }] }]);
+    expect(problems({ op: "update-option", formName: "Choice", key: "A", value: " shop. " }, target)).toEqual([
+      { kind: "option-value-exists", formName: "Choice" },
+    ]);
+  });
+
+  it("finds no problem in an update-option that sets the option's own value, in any case", () => {
+    const target = setWithPages([{ ...question("Choice", "DropDown"), options: [{ key: "A", value: "Shop" }, { key: "B", value: "Office" }] }]);
+    expect(problems({ op: "update-option", formName: "Choice", key: "A", value: "Shop" }, target)).toEqual([]);
+    expect(problems({ op: "update-option", formName: "Choice", key: "A", value: "SHOP" }, target)).toEqual([]);
+  });
+
   it("finds an update-option on a question that has no options list", () => {
     expect(problems({ op: "update-option", formName: "NoList", key: "A", value: "V" })).toEqual([{ kind: "option-not-found", formName: "NoList", key: "A" }]);
   });
