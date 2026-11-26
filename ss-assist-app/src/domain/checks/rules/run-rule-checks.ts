@@ -1,11 +1,20 @@
 import { includeWithoutRemove } from "./include-without-remove";
 import { insurerFewRules } from "./insurer-few-rules";
+import { missingManualTwin } from "./missing-manual-twin";
+import { missingReference } from "./missing-reference";
 import { sameRuleTwoTypes } from "./same-rule-two-types";
 import { twoDocumentRules } from "./two-document-rules";
 import { ruleNotEvaluated, type RuleCheck, type RuleCheckInput, type RuleCheckOutcome, type RuleCheckResult, type RuleFinding } from "./types";
 
 // Every rule check, in the order of the Warnings tab. Tasks 7 and 8 add their checks here.
-export const RULE_CHECKS: readonly RuleCheck[] = [sameRuleTwoTypes, includeWithoutRemove, twoDocumentRules, insurerFewRules];
+export const RULE_CHECKS: readonly RuleCheck[] = [
+  sameRuleTwoTypes,
+  includeWithoutRemove,
+  missingManualTwin,
+  missingReference,
+  twoDocumentRules,
+  insurerFewRules,
+];
 
 // Fixed text. The reason never holds the error message, because it can hold values from the rules.
 const THREW = "The check stopped with an error, so Assist shows no result for it.";

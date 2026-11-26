@@ -63,6 +63,8 @@ function data(): RulesData {
     problems: [],
     insurerNames: new Map([[MUTUAL, "Synthetic Mutual"]]),
     questionTexts: new Map(),
+    // Only the insurers of the scheme were read for the checks.
+    checkSources: { insurerIds: [MUTUAL] },
     sources: [],
     notRead: [],
   };

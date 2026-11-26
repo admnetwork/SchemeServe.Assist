@@ -69,6 +69,9 @@ function data(rules: Rule[], insurerIds: readonly number[] = []): RulesData {
     problems: [],
     insurerNames: new Map(),
     questionTexts: new Map(),
+    // Only the insurers of the scheme were read. The library, the templates, and the Published set were not, so the
+    // checks that need them do not run.
+    checkSources: { insurerIds },
     sources: [],
     notRead: [],
   };
@@ -101,7 +104,7 @@ describe("the warnings of the rules view", () => {
   it("shows each check with its state, its source, and its findings, and says that a warning never blocks", () => {
     show();
     const panel = openWarnings(4);
-    expect(panel.getByText("4 warnings. 4 checks: 1 passed, 2 notes, 1 not run. A warning never blocks anything.")).toBeTruthy();
+    expect(panel.getByText("4 warnings. 6 checks: 1 passed, 2 notes, 3 not run. A warning never blocks anything.")).toBeTruthy();
 
     const same = check("The same rule under two record types");
     expect(same.getByText("Note")).toBeTruthy();
@@ -160,7 +163,7 @@ describe("the warnings of the rules view", () => {
   it("shows the checks that passed when no rule gives a warning", () => {
     show([rule(1), rule(2)]);
     const panel = openWarnings(0);
-    expect(panel.getByText("0 warnings. 4 checks: 3 passed, 1 not run. A warning never blocks anything.")).toBeTruthy();
+    expect(panel.getByText("0 warnings. 6 checks: 3 passed, 3 not run. A warning never blocks anything.")).toBeTruthy();
     const passed = within(panel.getByRole("list", { name: "Checks that passed" }));
     expect(passed.getByText("The same rule under two record types")).toBeTruthy();
     expect(passed.getByText("An Include Endorsement with no earlier remove")).toBeTruthy();
@@ -180,7 +183,7 @@ describe("the warnings of the rules view", () => {
     ];
     show(few, [41, 42, 43]);
     const panel = openWarnings(3);
-    expect(panel.getByText("3 warnings. 4 checks: 2 passed, 2 notes. A warning never blocks anything.")).toBeTruthy();
+    expect(panel.getByText("3 warnings. 6 checks: 2 passed, 2 notes, 2 not run. A warning never blocks anything.")).toBeTruthy();
 
     const documents = check("Two document rules that can both fire at one status");
     expect(documents.getByText("Note")).toBeTruthy();

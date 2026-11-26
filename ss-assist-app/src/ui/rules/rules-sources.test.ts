@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import validRaw from "../../../test/fixtures/question-sets/valid.json?raw";
 import type { ApiClient, ApiResult } from "../../client/api";
 import { openSession } from "../../client/session";
+import type { OpenSchemeRef } from "../useLoop";
 import { DOCUMENT_TEMPLATES_SOURCE_ID, ENDORSEMENT_LIBRARY_SOURCE_ID, loadRules } from "./useRules";
 
 // The check sources of the rules view: the endorsement library, the document templates, the insurer ids of the
@@ -9,7 +10,7 @@ import { DOCUMENT_TEMPLATES_SOURCE_ID, ENDORSEMENT_LIBRARY_SOURCE_ID, loadRules 
 // The fake client answers each GET by its route, the path before the query. createApiClient has its own tests.
 
 const SCHEME_ID = 900;
-const SCHEME = { schemeId: SCHEME_ID, name: "Synthetic Scheme", insurerIds: [41], openId: "open-1" };
+const SCHEME: OpenSchemeRef = { schemeId: SCHEME_ID, name: "Synthetic Scheme", insurerIds: [41], openId: "open-1" };
 const IDENTITY = openSession({ mode: "cookie", environment: "dev", accountId: 7, userId: 42 }).identity;
 
 function page(items: unknown[], totalItemCount = items.length) {

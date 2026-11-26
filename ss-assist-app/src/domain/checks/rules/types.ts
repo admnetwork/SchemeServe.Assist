@@ -1,3 +1,5 @@
+import type { NameIndex } from "../../question-set/names";
+import type { DocumentTemplateItem, LibraryEndorsement } from "../../rules/library";
 import type { Rule } from "../../rules/types";
 import type { Finding } from "../types";
 
@@ -16,6 +18,12 @@ export type RuleCheckInput = {
   insurerIds?: readonly number[] | null;
   // The names of the insurers that Assist read, by insurer id. An insurer with no name here shows as "insurer <id>".
   insurerNames?: ReadonlyMap<number, string>;
+  // The endorsement library of the scheme. Null or absent when Assist did not read all of it.
+  library?: readonly LibraryEndorsement[] | null;
+  // The document templates of the scheme. Null or absent when Assist did not read all of them.
+  templates?: readonly DocumentTemplateItem[] | null;
+  // The name index of the Published set. Null or absent when Assist did not read the set.
+  nameIndex?: NameIndex | null;
 };
 
 // One finding of a rule check. target is the id of the rule that the finding is about, as text.
