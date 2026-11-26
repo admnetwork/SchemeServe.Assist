@@ -116,8 +116,11 @@ Phase 3. GLM 5.3 maps a typed request to one `ViewRequest`. Code validates it, t
 | `compare-schemes` | `otherSchemeId` | Reads the other scheme's rules, then lists the rules of each scheme with no match in the other. |
 | `insurer-change` | `from`, `to` (insurer ids, `to` only for `add`), `mode`: `run-off` or `add` | Lists the rules under `from` that the change would touch, and for `add`, the rules that `to` lacks. Each line has its reason. Read-only. |
 | `test` | `caseRecordId`, optional `status`, `insurer`, `includeOff`, `includeRuleId` | Fills the test inputs and runs the test. |
+| `open-warnings` | optional `checkId` (one of the six check ids in [The six checks](#the-six-checks)) | Opens the Warnings tab. When `checkId` is present, the view shows that check. |
 | `not-understood` | `reason` | Shows the reason. Sets nothing. |
 
+- Nic decided on 2026-11-26 to add `open-warnings`, so that a request for the warnings has one meaning. Before this kind, no kind opened the Warnings tab. The expected answer of such a request was a search or a filter, and neither one finds what a check finds.
+- `checkId` is optional. A request such as "show me the warnings" names no check. A request about one pattern, such as one rule under two record types, names the check that finds it. The parser refuses a `checkId` that is not one of the six check ids.
 - The Worker gets the request text and a curated context: the scheme id, the insurer ids and names, the record types and statuses in use, and the question form names. No rule body, case, or answer goes to the Worker.
 - An id in a `ViewRequest` that is not in the context makes the request `not-understood`.
 - The match of two rules is code: same status, same record type, the same conditions by type, operator, test value, and parameters, and the same actions. Insurer and rule id are left out of the match.

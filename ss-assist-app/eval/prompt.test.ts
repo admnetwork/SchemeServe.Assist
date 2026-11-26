@@ -156,7 +156,7 @@ describe("e5PromptHash", () => {
   it("is the fixed hash of the prompt that the rules-request act task sends, so that a change to the prompt is never silent", async () => {
     // A change to the fixed part, the view request schema, or the E5 fixture context changes this hash. E5 must then
     // run again. E5 has not run with this hash yet.
-    expect(await e5PromptHash(e5ContextJson.worker as RulesRequestContext)).toBe("587e2c03a42e046d0734a2d6229ee234aac83b82667d09d2217c0754a1a067f7");
+    expect(await e5PromptHash(e5ContextJson.worker as RulesRequestContext)).toBe("d8e55645326e378c0efc796f1e1c917c4bbbc25a4db01867f13667d6799ba0ef");
   });
 
   it("changes when the context changes", async () => {

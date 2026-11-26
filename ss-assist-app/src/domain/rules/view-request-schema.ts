@@ -1,11 +1,12 @@
 import { GROUP_BY_VALUES, SHOW_VALUES } from "./filter";
+import { RULE_CHECK_IDS } from "./view-request";
 
 // The JSON schema of one ViewRequest (view-request.ts). It is the one source of the schema for the prompt and for the
 // tools and response_format output methods of the model adapter.
 //
 // The schema has the kinds and the fields of parseViewRequest:
 // - Each variant allows no extra field.
-// - The optional fields of filter and test are not in required. This is different from ONE_CHANGE_SCHEMA, which
+// - The optional fields of filter, test, and open-warnings are not in required. This is different from ONE_CHANGE_SCHEMA, which
 //   requires every field. A filter field set to null clears that control, so null cannot also mean "no change".
 //   A strict output mode that needs every field required would refuse this schema. E5 measures it.
 // - The limits that the schema keywords of E1 cannot state stay in parseViewRequest: at least one filter field, an id
@@ -58,6 +59,11 @@ export const VIEW_REQUEST_SCHEMA = {
       { kind: kind("test"), caseRecordId: integer, status: name, insurer: integer, includeOff: boolean, includeRuleId: integer },
       "Run the rules on one case by its case record id.",
       ["kind", "caseRecordId"],
+    ),
+    object(
+      { kind: kind("open-warnings"), checkId: { type: "string", enum: [...RULE_CHECK_IDS] } },
+      "Open the Warnings tab. Give checkId only when the request asks about one check.",
+      ["kind"],
     ),
     object({ kind: kind("not-understood"), reason: name }, "No view action fits the request. Say why in a short reason."),
   ],

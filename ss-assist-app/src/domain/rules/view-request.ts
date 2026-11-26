@@ -34,6 +34,21 @@ export type TestRequest = {
 };
 export type NotUnderstoodRequest = { kind: "not-understood"; reason: string };
 
+// The ids of the six rule checks, in the order of the Warnings tab (RULE_CHECKS in run-rule-checks.ts).
+export const RULE_CHECK_IDS = [
+  "same-rule-two-types",
+  "include-without-remove",
+  "missing-manual-twin",
+  "missing-reference",
+  "two-document-rules",
+  "insurer-few-rules",
+] as const;
+
+export type RuleCheckId = (typeof RULE_CHECK_IDS)[number];
+
+// Opens the Warnings tab. checkId names the one check that the request asks about. Nic decided on 2026-11-26.
+export type OpenWarningsRequest = { kind: "open-warnings"; checkId?: RuleCheckId };
+
 // The longest reason that parseViewRequest accepts. The UI shows the reason as the model's text.
 export const NOT_UNDERSTOOD_REASON_MAX = 300;
 
@@ -45,6 +60,7 @@ export type ViewRequest =
   | CompareSchemesRequest
   | InsurerChangeRequest
   | TestRequest
+  | OpenWarningsRequest
   | NotUnderstoodRequest;
 
 export const VIEW_REQUEST_KINDS = [
@@ -55,6 +71,7 @@ export const VIEW_REQUEST_KINDS = [
   "compare-schemes",
   "insurer-change",
   "test",
+  "open-warnings",
   "not-understood",
 ] as const satisfies readonly ViewRequest["kind"][];
 
@@ -184,6 +201,9 @@ function read(r: Reader, fields: Fields, kind: ViewRequest["kind"]): ViewRequest
       return readInsurerChange(r);
     case "test":
       return readTest(r);
+    case "open-warnings":
+      r.only(["checkId"]);
+      return r.has("checkId") ? { kind, checkId: r.oneOf("checkId", RULE_CHECK_IDS) } : { kind };
     case "not-understood":
       r.only(["reason"]);
       return { kind, reason: r.text("reason", NOT_UNDERSTOOD_REASON_MAX) };
@@ -246,6 +266,7 @@ function refusal(request: ViewRequest, context: ViewRequestContext): string | nu
   const statusOk = (status: string | null | undefined) => status === null || status === undefined || context.statuses.includes(status);
   switch (request.kind) {
     case "search":
+    case "open-warnings":
     case "not-understood":
       return null;
     case "filter":
