@@ -4,6 +4,7 @@ import type { ApiClient, ApiResult } from "./api";
 // Read calls for schemes and question sets. Each function uses GET only.
 // Routes: SchemeServe.Core CrudController.cs:116-127 (list), SchemesController.cs:52-89 (one scheme),
 // QSA/Controllers/QuestionSetsController.cs:39-55 (published) and :69-85 (saved).
+// The version list: QuestionSetsController.cs:93-108. One published version by its id: QuestionSetsController.cs:116-131.
 
 // The largest page that Core gives. PageOptions.cs:25-50.
 export const SEARCH_SIZE = 100;
@@ -110,7 +111,61 @@ export async function getScheme(api: ApiClient, id: number): Promise<ApiResult<R
 }
 
 // The raw question set JSON. The parser in domain/question-set checks its shape.
+// The version must be "saved" or "published" at run time too. Any other name goes to the obsolete file route,
+// which can save a set (see isDeniedRead in allowlist.ts).
 export async function getQuestionSet(api: ApiClient, id: number, version: QuestionSetVersion): Promise<ApiResult<unknown>> {
   if (!isId(id)) return { ok: false, kind: "bad-path" };
+  if (version !== "saved" && version !== "published") return { ok: false, kind: "bad-path" };
   return api.get(`/questionsets/scheme/${id}/${version}`);
+}
+
+// One published version of a question set, from the version list. The version list gives a row for each publish,
+// with the id of the record that Publish wrote (QSA/BLL/QuestionSetTranslationService.cs:22-33).
+// createdBy is the user name that Core gives. It shows in the UI only and is never stored.
+// createdAt is the server time of SchemeServe, with no zone: Core writes DateTime.Now (QSA/DAL/QuestionSetDb.cs:38).
+export type PublishedVersion = { questionSetId: number; createdBy: string; createdAt: string };
+
+// unpublished counts the saves that were never published. Core reads them only through the deprecated route
+// GET questionsets/scheme/{id}/{fileName} (QuestionSetsController.cs:139-155). For the default file, that route can
+// save a new set when the file is missing (QSA/DAL/QuestionSetsData.cs:345-356). Assist does not use it.
+export type VersionList = { published: PublishedVersion[]; unpublished: number };
+
+// The default file name of the saved set (QSA/Models/QuestionSets/QuestionSet.cs:11). The version
+// list always holds a row for it (QSA/DAL/QuestionSetsData.cs:165-187). It is the Saved version.
+const DEFAULT_FILE = "qbuilding.xml";
+
+// The list of the current and older versions of the question set. Assist sends no sortDirection, so Core binds the
+// default ASC (SchemeServe.Core.Data/DataStructures/PageOptions.cs:11-15) and sorts oldest first, with the default
+// file last (QSA/DAL/QuestionSetsData.cs:160-187). Assist does not use that order. It sorts the published versions
+// newest first.
+// UserAccess includes Administrators (SchemeServe.Core.Auth/Authorisation/UserAccessAttributes.cs:19-60).
+export async function listQuestionSetVersions(api: ApiClient, schemeId: number): Promise<ApiResult<VersionList>> {
+  if (!isId(schemeId)) return { ok: false, kind: "bad-path" };
+  const result = await api.get(`/questionsets/scheme/${schemeId}`);
+  if (!result.ok) return result;
+  if (!Array.isArray(result.data)) return { ok: false, kind: "bad-json", status: result.status };
+  const published: PublishedVersion[] = [];
+  let unpublished = 0;
+  for (const row of result.data) {
+    if (!isObject(row)) continue;
+    if (isId(row.questionSetId)) {
+      published.push({
+        questionSetId: row.questionSetId,
+        createdBy: typeof row.createdByUsername === "string" ? row.createdByUsername : "",
+        createdAt: typeof row.createdDate === "string" ? row.createdDate : "",
+      });
+    } else if (typeof row.quotationTemplateFilePath === "string" && row.quotationTemplateFilePath !== DEFAULT_FILE) {
+      unpublished += 1;
+    }
+  }
+  // An ISO date sorts as text.
+  published.sort((a, b) => (a.createdAt < b.createdAt ? 1 : a.createdAt > b.createdAt ? -1 : b.questionSetId - a.questionSetId));
+  return { ok: true, status: result.status, data: { published, unpublished } };
+}
+
+// One published version by the id from the version list. Core checks that the user may read its scheme
+// (QuestionSetsController.cs:127). It does not check that the scheme is the open scheme. The caller checks that.
+export async function getQuestionSetById(api: ApiClient, questionSetId: number): Promise<ApiResult<unknown>> {
+  if (!isId(questionSetId)) return { ok: false, kind: "bad-path" };
+  return api.get(`/questionsets/${questionSetId}`);
 }

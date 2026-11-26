@@ -1,4 +1,5 @@
 import { applyChange, type ApplyProblem } from "../../src/domain/change/apply";
+import type { InsurerList } from "../../src/domain/change/insurers";
 import {
   normalizeText,
   parseChanges,
@@ -23,6 +24,8 @@ import type { ModelErrorKind } from "../../src/worker/model";
 export type FreeField = "question.formName" | "question.text" | "options.key" | "option.key" | "page.questionPageId";
 
 // One case of cases.json. expected is one change, or for a case of the kind "in-order" a list of changes in order.
+// blocked is the problem kind that the expected change gives, for a request that Assist must block, such as a request
+// to clear an insurer. README.md, "Valid".
 export type E1Case = {
   id: string;
   kind: string;
@@ -30,6 +33,7 @@ export type E1Case = {
   expected: unknown;
   free?: FreeField[];
   accept?: { controlType: string[] };
+  blocked?: ApplyProblem["kind"];
 };
 
 // The reply of one run for one case: the structured value (ModelReply.value), or the kind of the ModelError. The value
@@ -101,7 +105,15 @@ function sameTarget(reply: OneChange, expected: OneChange): boolean {
     case "add-page":
       // The place of the new page. after: null means the start of the set.
       return reply.op === "add-page" && reply.after === expected.after;
+    case "risk-group.set-insurer":
+      // The risk group name is an identifier, so its match is exact.
+      return reply.op === "risk-group.set-insurer" && reply.riskGroup === expected.riskGroup;
   }
+}
+
+// An insurer name as code matches it (resolveInsurer in src/domain/change/insurers.ts): trim it and fold the case.
+function insurerKey(name: string): string {
+  return name.trim().toLowerCase();
 }
 
 // The fields of a new page: the id exactly unless it is free, the title and the short title as text, and the flags.
@@ -181,6 +193,9 @@ function sameAfterValue(reply: OneChange, expected: OneChange, rules: Rules): bo
     case "add-page":
       // As for add-question, the after value does not compare the place.
       return reply.op === "add-page" && samePage(reply.page, expected.page, rules);
+    case "risk-group.set-insurer":
+      // The after value also needs the target, as for update-question.
+      return reply.op === "risk-group.set-insurer" && reply.riskGroup === expected.riskGroup && insurerKey(reply.insurerName) === insurerKey(expected.insurerName);
   }
 }
 
@@ -218,6 +233,9 @@ function renamed(expected: OneChange, renames: Renames): OneChange {
       return { ...expected, page: rename(expected.page, renames), after: expected.after === null ? null : rename(expected.after, renames) };
     case "add-page":
       return { ...expected, after: expected.after === null ? null : rename(expected.after, renames) };
+    case "risk-group.set-insurer":
+      // No change in the list adds a risk group.
+      return expected;
     default:
       return { ...expected, formName: rename(expected.formName, renames) };
   }
@@ -232,10 +250,10 @@ function recordRename(reply: OneChange, expected: OneChange, renames: Renames): 
 // The problems of the first change of the list that does not apply. Each change is checked on the set after the
 // changes before it, so a change can name a page or a question that an earlier change adds. applyChange runs
 // checkOneChange on that set.
-function listProblems(changes: readonly OneChange[], set: QuestionSet, lookups: LoadedLookups): ApplyProblem[] {
+function listProblems(changes: readonly OneChange[], set: QuestionSet, lookups: LoadedLookups, insurers: InsurerList): ApplyProblem[] {
   let current = set;
   for (const change of changes) {
-    const applied = applyChange(current, change, lookups);
+    const applied = applyChange(current, change, lookups, insurers);
     if (!applied.ok) return applied.problems;
     current = applied.set;
   }
@@ -256,10 +274,11 @@ function duplicateCheckOf(changes: readonly OneChange[], expected: readonly OneC
 }
 
 // Score one reply against its case. A reply that is an error, or that does not parse, is incorrect on every measure.
-// lookups holds the ids of the E1 lookups (lookupIds of lookups.json), which checkOneChange takes.
+// lookups holds the ids of the E1 lookups (lookupIds of lookups.json), and insurers the E1 insurer list
+// (insurers.json), which checkOneChange takes.
 // A list scores the count first. Then target and after value compare each change with the expected change at the same
 // place, in order. README.md, "A list of changes".
-export function scoreCase(c: E1Case, reply: E1Reply, set: QuestionSet, _nameIndex: NameIndex, lookups: LoadedLookups): CaseScore {
+export function scoreCase(c: E1Case, reply: E1Reply, set: QuestionSet, _nameIndex: NameIndex, lookups: LoadedLookups, insurers: InsurerList): CaseScore {
   const expected = expectedChanges(c);
   // expectedChanges gives at least one change.
   const expectedOp = expected[0].op;
@@ -268,8 +287,9 @@ export function scoreCase(c: E1Case, reply: E1Reply, set: QuestionSet, _nameInde
   const parsed = parseChanges(reply.value);
   if (!parsed.ok) return { ...none, issues: parsed.issues, problems: [] };
   const changes = parsed.changes;
-  const problems = listProblems(changes, set, lookups);
-  const valid = problems.length === 0;
+  const problems = listProblems(changes, set, lookups, insurers);
+  // A blocked case is valid when each problem is the problem of the case, so the proposal shows that blocking issue.
+  const valid = c.blocked === undefined ? problems.length === 0 : problems.length > 0 && problems.every((problem) => problem.kind === c.blocked);
   const count = changes.length === expected.length;
   const rules: Rules = { free: new Set(c.free ?? []), accept: c.accept?.controlType ?? [] };
   const renames: Renames = new Map();
@@ -373,13 +393,20 @@ function checkRunInput(cases: readonly E1Case[], replies: ReadonlyMap<string, E1
 }
 
 // Score one run: one reply for each case id.
-export function scoreRun(cases: readonly E1Case[], replies: ReadonlyMap<string, E1Reply>, set: QuestionSet, nameIndex: NameIndex, lookups: LoadedLookups): E1RunScore {
+export function scoreRun(
+  cases: readonly E1Case[],
+  replies: ReadonlyMap<string, E1Reply>,
+  set: QuestionSet,
+  nameIndex: NameIndex,
+  lookups: LoadedLookups,
+  insurers: InsurerList,
+): E1RunScore {
   checkRunInput(cases, replies);
   const scores = cases.map((c) => {
     const reply = replies.get(c.id);
     // checkRunInput makes sure that each case has a reply.
     if (reply === undefined) throw new Error("A case has no reply.");
-    return scoreCase(c, reply, set, nameIndex, lookups);
+    return scoreCase(c, reply, set, nameIndex, lookups, insurers);
   });
   return { cases: scores, totals: totalsOf(scores) };
 }

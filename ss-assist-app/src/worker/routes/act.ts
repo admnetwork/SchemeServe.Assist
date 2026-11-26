@@ -316,7 +316,7 @@ async function schemeEdit(body: Record<string, unknown>, model: Model): Promise<
   if (!read.ok) return bad(read.message);
   const { context } = read;
 
-  const messages = oneChangeMessages(context.pages, context.lookups.shortlist, request);
+  const messages = oneChangeMessages(context, request);
   if (estimatedTokens(messages) > MODEL_WINDOW_TOKENS) {
     return error(413, "too_large_for_model", "The question set is too large for one model call.");
   }

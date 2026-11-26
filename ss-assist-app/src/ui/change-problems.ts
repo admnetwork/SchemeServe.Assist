@@ -1,7 +1,8 @@
 import type { ApplyProblem } from "../domain/change/apply";
 
 // The reason in plain words for each problem that applyChange finds. The reason names identifiers from the parsed
-// change only, such as a form name, a page id, or an option key, because they help the person find the item.
+// change only, such as a form name, a page id, an option key, a risk group name, or an insurer name, because they help
+// the person find the item.
 // These identifiers come from the model, so the reason is an exception to the fixed-text rule. See
 // docs/coding-standards.md, "Error Handling". The UI shows the reason as plain text only, and no log gets it.
 // A reason never holds question text, option values, or the reason text of the model.
@@ -75,6 +76,23 @@ export function problemText(problem: ApplyProblem): string {
       return `The question set has no page with the id ${shown(problem.after)}.`;
     case "page-after-post-quote":
       return `Assist cannot add the page ${shown(problem.page)} after ${shown(problem.after)}, because a page that shows after the quote comes before that place. A new page goes before the pages that show after the quote.`;
+    // Plan: docs/specs/doing/slice-2-scheme-edit-plan.md, Task 15. The insurer name is the name that the model gave.
+    case "risk-group-not-found":
+      return `The question set has no risk group with the name ${shown(problem.riskGroup)}.`;
+    case "risk-group-repeated":
+      return `Two risk groups of the question set have the name ${shown(problem.riskGroup)}. Assist cannot tell which one to change.`;
+    case "insurer-name-empty":
+      return `Assist cannot clear the insurer of the risk group ${shown(problem.riskGroup)}. Name the insurer to set.`;
+    case "insurers-not-read":
+      return `Assist could not read all the insurers of this scheme, so it cannot set the insurer of the risk group ${shown(problem.riskGroup)}.`;
+    case "insurer-not-found":
+      return `This scheme has no insurer with the name ${shown(problem.insurerName)}. Name one of the scheme's insurers.`;
+    case "insurer-name-repeated":
+      return `More than one insurer of this scheme has the name ${shown(problem.insurerName)}. Assist cannot tell which one to use.`;
+    case "insurer-not-on-scheme":
+      return `The new insurer of the risk group ${shown(problem.riskGroup)} is not one of this scheme's insurers.`;
+    case "risk-group-other-change":
+      return `The change of the risk group ${shown(problem.riskGroup)} changes more than its insurer. Assist does not save it.`;
     case "apply-failed":
       return "Assist stopped while it applied the change. Nothing changes.";
   }

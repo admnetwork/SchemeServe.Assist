@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { canSend, canWrite } from "./allowlist";
+import { canSend, canWrite, WRITE_ROUTES } from "./allowlist";
 
 const dev = { environment: "dev", base: "https://api.dev.schemeserve.com", readOnly: false } as const;
 const live = { environment: "live", base: "https://api.schemeserve.com", readOnly: false } as const;
@@ -114,5 +114,130 @@ describe("canSend with the write routes", () => {
 
   it.each(["PUT", "PATCH", "DELETE"])("refuses %s to any other path on dev", (method) => {
     expect(canSend(dev, method, "/schemes/1")).toBe(false);
+  });
+});
+
+// Task 15, part A: the reads for the main risk group insurer. Both are GET only.
+// GET /insurers/: InsurersApi/Controllers/InsurersController.cs:36. GET /riskgroups/scheme/{id}:
+// RiskGroupsApi/Controllers/RiskGroupsController.cs:43. Administrators has read on both
+// (BaseApi/PermissionsJson/Administrators.json:888, :1227). The risk group writes are ServiceAuthorise
+// (RiskGroupsController.cs:157-177), so Assist sends no write to either API.
+describe("canSend with the insurer reads", () => {
+  const reads = ["/insurers/?schemes=55&Skip=0&Size=100&SortBy=InsurerId&SortDirection=ASC", "/riskgroups/scheme/55"];
+
+  it.each(reads)("allows GET %s on dev and on live", (path) => {
+    expect(canSend(dev, "GET", path)).toBe(true);
+    expect(canSend(live, "GET", path)).toBe(true);
+  });
+
+  it.each<[string, string]>([
+    ["POST", "/insurers/"],
+    ["PUT", "/insurers/12"],
+    ["PATCH", "/insurers/12"],
+    ["DELETE", "/insurers/12"],
+    ["POST", "/insurers/12:uploadlogo"],
+    ["POST", "/riskgroups"],
+    ["POST", "/riskgroups/"],
+    ["PATCH", "/riskgroups/301"],
+    ["DELETE", "/riskgroups/301"],
+    ["POST", "/riskgroups/scheme/55"],
+  ])("refuses %s %s on dev", (method, path) => {
+    expect(canSend(dev, method, path)).toBe(false);
+  });
+});
+
+// The obsolete route GET questionsets/scheme/{id}/{fileName} can save a set: for the default file, a missing file
+// makes Core save a new one (QSA/Controllers/QuestionSetsController.cs:139-155, QSA/DAL/QuestionSetsData.cs:345-356).
+describe("canSend with the question set file route", () => {
+  it.each(["/questionsets/scheme/12/saved", "/questionsets/scheme/12/published", "/questionsets/scheme/12", "/questionsets/305"])(
+    "allows GET %s",
+    (path) => {
+      expect(canSend(dev, "GET", path)).toBe(true);
+      expect(canSend(live, "GET", path)).toBe(true);
+    },
+  );
+
+  it.each([
+    "/questionsets/scheme/12/qbuilding.xml",
+    "/questionsets/scheme/12/qbuilding_2026-11-03 10-00_a.tester.xml",
+    "/QuestionSets/Scheme/12/qbuilding.xml",
+    "/questionsets/scheme/12/saved.xml",
+    "/questionsets/scheme/12/qbuilding.xml?x=1",
+    "/questionsets/scheme/12/a/b",
+  ])("refuses GET %s on dev and on live", (path) => {
+    expect(canSend(dev, "GET", path)).toBe(false);
+    expect(canSend(live, "GET", path)).toBe(false);
+  });
+});
+
+// Task 21: the edit lock of the question set editor. Take: POST /interfaceaccess/access
+// (InterfaceAccessApi/Controllers/InterfaceAccessController.cs:12, :23-41). Release: POST
+// /interfaceaccess/access/{accessId}:release (:63-76). The access id is Base64 (InterfaceAccessService.cs:157-158).
+// The lock configuration is under /interfaceaccess/config (InterfaceAccessConfigurationController.cs:20).
+describe("WRITE_ROUTES", () => {
+  // A route with a capture group must check that capture as an id, so a new capture cannot skip the MAX_ID check.
+  it("marks each route with a capture group as a route with an id, and no other route", () => {
+    for (const route of WRITE_ROUTES) {
+      const groups = (new RegExp(`${route.pattern.source}|`).exec("") ?? []).length - 1;
+      expect(route.id).toBe(groups > 0);
+    }
+  });
+});
+
+describe("canSend with the edit lock routes", () => {
+  const ACCESS_ID = "cXVlc3Rpb24tc2V0LWVkaXRvcl81NV80Mg==";
+
+  it.each(["/interfaceaccess/access", `/interfaceaccess/access/${ACCESS_ID}:release`, "/interfaceaccess/access/ab+c:release", "/interfaceaccess/access/abc=:release"])(
+    "allows POST %s on dev",
+    (path) => {
+      expect(canSend(dev, "POST", path)).toBe(true);
+    },
+  );
+
+  it.each(["/interfaceaccess/access", `/interfaceaccess/access/${ACCESS_ID}:release`])("refuses POST %s on live, read-only, and an unknown base", (path) => {
+    expect(canSend(live, "POST", path)).toBe(false);
+    expect(canSend({ ...dev, readOnly: true }, "POST", path)).toBe(false);
+    expect(canSend({ ...dev, base: "https://example.test" }, "POST", path)).toBe(false);
+  });
+
+  it.each(["PUT", "PATCH", "DELETE", "post"])("refuses %s to an edit lock route", (method) => {
+    expect(canSend(dev, method, "/interfaceaccess/access")).toBe(false);
+    expect(canSend(dev, method, `/interfaceaccess/access/${ACCESS_ID}:release`)).toBe(false);
+  });
+
+  it.each([
+    // Assist does not use refresh. See createEditLock in src/ui/save-step.ts.
+    `/interfaceaccess/access/${ACCESS_ID}:refresh`,
+    "/interfaceaccess/access/",
+    "/interfaceaccess/access?x=1",
+    "/interfaceaccess/access/:release",
+    `/interfaceaccess/access/${ACCESS_ID}:release/`,
+    `/interfaceaccess/access/${ACCESS_ID}:Release`,
+    `/interfaceaccess/access/${ACCESS_ID}:release?x=1`,
+    `/interfaceaccess/access/${ACCESS_ID}`,
+    "/interfaceaccess/access/a/b:release",
+    "/interfaceaccess/access/a=b:release",
+    "/interfaceaccess/access/abc===:release",
+    "/interfaceaccess/access/a b:release",
+    "/InterfaceAccess/access",
+    "/interfaceaccess/Access",
+    "/interfaceaccess",
+    "/interfaceaccess/",
+    "/interfaceaccess/config",
+    "/interfaceaccess/config/",
+    "/interfaceaccess/config/1",
+    "/interfaceaccess/config/deleted/1/undelete",
+    "/api/interfaceaccess/access",
+    "interfaceaccess/access",
+  ])("refuses POST %s on dev", (path) => {
+    expect(canSend(dev, "POST", path)).toBe(false);
+  });
+
+  it.each<[string, string]>([
+    ["PATCH", "/interfaceaccess/config/1"],
+    ["DELETE", "/interfaceaccess/config/1"],
+    ["DELETE", "/interfaceaccess/config/deleted/1/undelete"],
+  ])("refuses %s %s on dev", (method, path) => {
+    expect(canSend(dev, method, path)).toBe(false);
   });
 });

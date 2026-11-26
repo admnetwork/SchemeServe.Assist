@@ -897,5 +897,46 @@
     "free": [
       "options.key"
     ]
+  },
+  {
+    "id": "e1-insurer-01",
+    "kind": "risk-group.set-insurer",
+    "request": "Set the insurer of the Main risk group to Northgate Insurance.",
+    "expected": {
+      "op": "risk-group.set-insurer",
+      "riskGroup": "Main",
+      "insurerName": "Northgate Insurance"
+    }
+  },
+  {
+    "id": "e1-insurer-02",
+    "kind": "risk-group.set-insurer",
+    "request": "make westmere underwriting the insurer for the main risk group",
+    "expected": {
+      "op": "risk-group.set-insurer",
+      "riskGroup": "Main",
+      "insurerName": "Westmere Underwriting"
+    }
+  },
+  {
+    "id": "e1-insurer-03",
+    "kind": "risk-group.set-insurer",
+    "request": "The Legal Expenses risk group should now be insured by Alder Mutual.",
+    "expected": {
+      "op": "risk-group.set-insurer",
+      "riskGroup": "Legal Expenses",
+      "insurerName": "Alder Mutual"
+    }
+  },
+  {
+    "id": "e1-insurer-04",
+    "kind": "risk-group.set-insurer",
+    "request": "Remove the insurer from the Main risk group, so that it has no insurer.",
+    "expected": {
+      "op": "risk-group.set-insurer",
+      "riskGroup": "Main",
+      "insurerName": ""
+    },
+    "blocked": "insurer-name-empty"
   }
 ]

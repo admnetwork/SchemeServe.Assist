@@ -208,13 +208,13 @@ describe("QuestionSetTree", () => {
     expect(within(rows[3]).getByText("TermChoice")).toBeTruthy();
   });
 
-  it("lists the columns of a table one level deeper, in the same form", () => {
+  it("lists the columns of a table one level deeper, in the same form, with the full <question>_<column> name", () => {
     const set = validSet();
     renderTree(set);
     openPage(0);
     const table = rowsOf(pageToggles()[0])[2];
     const columns = within(within(table).getByRole("list", { name: "Columns of StockItems" })).getAllByRole("listitem");
-    expect(columns.map((column) => column.querySelector("code")?.textContent)).toEqual(["Description", "Value"]);
+    expect(columns.map((column) => column.querySelector("code")?.textContent)).toEqual(["StockItems_Description", "StockItems_Value"]);
     expect(within(columns[1]).getByText("Money")).toBeTruthy();
     expect(within(columns[1]).getByText("Value", { selector: ".qs-tree__label" })).toBeTruthy();
   });
@@ -232,7 +232,7 @@ describe("QuestionSetTree", () => {
     openPage(0);
     const row = rowsOf(pageToggles()[0])[0];
     expect(within(row).getByText("Repeating section")).toBeTruthy();
-    expect(within(row).getByText("DriverName").tagName).toBe("CODE");
+    expect(within(row).getByText("Drivers_DriverName").tagName).toBe("CODE");
     expect(within(row).getByText("Driver name")).toBeTruthy();
     expect(within(row).getByText("No type")).toBeTruthy();
   });

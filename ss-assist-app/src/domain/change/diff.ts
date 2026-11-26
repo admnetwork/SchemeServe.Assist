@@ -1,4 +1,4 @@
-import type { QuestionOption, QuestionPage, QuestionSet } from "../question-set/types";
+import type { QuestionOption, QuestionPage, QuestionSet, RiskGroup } from "../question-set/types";
 
 // The differences between two question sets. Spec: docs/specs/doing/slice-2-scheme-edit.md, "domain/change".
 // diffSets works on any two sets, not only on a set that applyChange made. The read-back compare also uses it.
@@ -8,8 +8,8 @@ import type { QuestionOption, QuestionPage, QuestionSet } from "../question-set/
 export type DiffKind = "added" | "removed" | "changed";
 
 // "set" is a field of the set. "page" is a page or a field of a page. "question" and "option" are the same for a
-// question or an option.
-export type DiffLevel = "set" | "page" | "question" | "option";
+// question or an option. "risk-group" is a risk group or a field of a risk group.
+export type DiffLevel = "set" | "page" | "question" | "option" | "risk-group";
 
 export type DiffPath = {
   level: DiffLevel;
@@ -19,9 +19,14 @@ export type DiffPath = {
   formName: string | null;
   // Null above the option level.
   optionKey: string | null;
-  // The field that changed. Null for an added or a removed page, question, or option.
+  // The name of the risk group, and its place among the risk groups with that name, from 0. Present only at the
+  // risk-group level. diffList matches the nth risk group with a name to the nth one in the other set.
+  riskGroup?: string | null;
+  riskGroupOccurrence?: number;
+  // The field that changed. Null for an added or a removed page, question, option, or risk group.
   field: string | null;
-  // The path as text for the UI, for example "Page1 / ShopType / options[Retail] / value".
+  // The path as text for the UI, for example "Page1 / ShopType / options[Retail] / value" or
+  // "riskGroups[Main] / defaultInsurer".
   display: string;
 };
 
@@ -44,7 +49,8 @@ const SET_LOCATION: Location = { level: "set", page: null, formName: null, optio
 
 function displayOf(location: Location, field: string | null): string {
   const parts: string[] = [];
-  if (location.level !== "set") parts.push(String(location.page));
+  if (location.level === "risk-group") parts.push(`riskGroups[${String(location.riskGroup)}]`);
+  else if (location.level !== "set") parts.push(String(location.page));
   if (location.level === "question" || location.level === "option") parts.push(String(location.formName));
   if (location.level === "option") parts.push(`options[${String(location.optionKey)}]`);
   if (field !== null) parts.push(field);
@@ -76,11 +82,11 @@ export function fieldNames(a: Record<string, unknown>, b: Record<string, unknown
 }
 
 // One changed entry for each field that differs. The child list, such as questions, is left to its own diff.
-function fieldEntries(before: object, after: object, location: Location, skip: string | null): DiffEntry[] {
+function fieldEntries(before: object, after: object, location: Location, ...skip: string[]): DiffEntry[] {
   const a = before as Record<string, unknown>;
   const b = after as Record<string, unknown>;
   return fieldNames(a, b)
-    .filter((key) => key !== skip && !sameJson(a[key], b[key]))
+    .filter((key) => !skip.includes(key) && !sameJson(a[key], b[key]))
     .map((key) => entry("changed", location, key, a[key], b[key]));
 }
 
@@ -152,10 +158,11 @@ function listEntries<T extends object>(
   idOf: (item: T) => string | null,
   locate: (item: T) => Location,
   matchedEntries: (before: T, after: T, location: Location) => DiffEntry[],
+  orderField: string = ORDER,
 ): DiffEntry[] {
   const { steps, beforeOrder, afterOrder } = diffList(before, after, idOf);
   // The nth match of an id keeps the order of the ids that are the same, so two equal id lists mean the same order.
-  const order = sameJson(beforeOrder, afterOrder) ? [] : [entry("changed", owner, ORDER, beforeOrder, afterOrder)];
+  const order = sameJson(beforeOrder, afterOrder) ? [] : [entry("changed", owner, orderField, beforeOrder, afterOrder)];
   return [
     ...order,
     ...steps.flatMap((step): DiffEntry[] => {
@@ -201,8 +208,36 @@ function pageEntries(before: readonly QuestionPage[], after: readonly QuestionPa
   );
 }
 
+// The order field of the risk groups. It differs from "order", the order of the pages, so that the two never mix.
+export const RISK_GROUP_ORDER = "riskGroupOrder";
+
+// The entries of the risk groups, matched by name. A changed field of a risk group, such as defaultInsurer, gives one
+// entry at the risk-group level. The modifiers of a risk group are one field. A move gives the set field
+// riskGroupOrder. Publish also matches a risk group to its record by name (QSA/DAL/QuestionSetsData.cs:478).
+function riskGroupEntries(before: readonly RiskGroup[], after: readonly RiskGroup[]): DiffEntry[] {
+  // The place of the risk group among the risk groups with its name, in the list that holds it.
+  const occurrence = (group: RiskGroup): number => {
+    const list = after.includes(group) ? after : before;
+    return list.slice(0, list.indexOf(group)).filter((item) => item.name === group.name).length;
+  };
+  return listEntries(
+    SET_LOCATION,
+    before,
+    after,
+    (group) => group.name,
+    (group) => ({ level: "risk-group", page: null, formName: null, optionKey: null, riskGroup: group.name, riskGroupOccurrence: occurrence(group) }),
+    (a, b, location) => fieldEntries(a, b, location),
+    RISK_GROUP_ORDER,
+  );
+}
+
 // The differences from before to after. The order entry of the pages, if any, comes first. Then come the page
-// entries in page order, each with its question entries in question order. The other set fields come last.
+// entries in page order, each with its question entries in question order. The risk group entries follow, in the
+// order of the risk groups. The other set fields come last.
 export function diffSets(before: QuestionSet, after: QuestionSet): DiffEntry[] {
-  return [...pageEntries(before.questionPages, after.questionPages), ...fieldEntries(before, after, SET_LOCATION, "questionPages")];
+  return [
+    ...pageEntries(before.questionPages, after.questionPages),
+    ...riskGroupEntries(before.riskGroups, after.riskGroups),
+    ...fieldEntries(before, after, SET_LOCATION, "questionPages", "riskGroups"),
+  ];
 }

@@ -11,12 +11,14 @@ import { ConfirmBox, type ConfirmState, type PublishInBox } from "./parts/Confir
 import { IssueRow } from "./parts/IssueRow";
 import { MethodBadge } from "./parts/MethodBadge";
 import { StepDiff, Value } from "./StepDiff";
-import type { PlainEdit } from "./scheme-edit-proposal";
+import { isStepIncluded, type PlainEdit } from "./scheme-edit-proposal";
+import { insurerLabel } from "./plain-values";
 import { changeCount } from "./plain-change";
 import {
   AssistSays,
   ChangeTiles,
   PlainChangeList,
+  PUBLISH_AFTER_SAVE,
   PUBLISH_ORDER,
   publishText,
   RESULT_LABEL,
@@ -302,7 +304,8 @@ export function ProposalView({
   const shownIssues = [...issues, ...notes].filter((issue) => !checkIssueIds.has(issue.id));
   const blocked = issues.some((issue) => issue.blocking);
   const steps = proposal.change.steps;
-  const isIncluded = (step: Step) => step.included && !leftOut.has(step.n);
+  // A publish step that the change requires stays included, whatever the include control holds.
+  const isIncluded = (step: Step) => isStepIncluded(step, leftOut, plain);
   const included = steps.filter(isIncluded).length;
   const include = (n: number, value: boolean) => onInclude?.(n, value);
 
@@ -343,10 +346,12 @@ export function ProposalView({
   const publishStep = plain ? steps.find((step) => step.operation === "question-set.publish") : undefined;
   const publishResult = publishStep ? result?.steps.find((item) => item.n === publishStep.n) : undefined;
   const publishIncluded = publishStep !== undefined && isIncluded(publishStep);
+  const publishRequired = plain?.publishRequired;
   const publishBox: PublishInBox | undefined = publishStep && {
-    text: `${publishText(publishStep)} ${PUBLISH_ORDER}`,
+    text: `${publishText(publishStep)} ${publishRequired === undefined ? PUBLISH_ORDER : PUBLISH_AFTER_SAVE}`,
     included: publishIncluded,
     locked: progress !== undefined,
+    ...(publishRequired === undefined ? {} : { required: publishRequired }),
     onInclude: (value) => include(publishStep.n, value),
     state: publishResult
       ? { label: RESULT_LABEL[publishResult.state], kind: publishResult.state.replace(" ", "-") }
@@ -435,6 +440,8 @@ export function ProposalView({
             ) : (
               <ol className="step-list" aria-label="Changes">
                 {steps.map((step, index) => (
+                  // This view has no plain words, so it is never a scheme edit, and no step here is a required Publish. A
+                  // scheme edit shows step 2 in the Confirm box, with Debug on or off.
                   <StepRow key={index} step={step} included={isIncluded(step)} locked={progress !== undefined} onInclude={(value) => include(step.n, value)} />
                 ))}
               </ol>
@@ -464,7 +471,23 @@ export function ProposalView({
                 <ResultRow key={index} result={stepResult} step={steps.find((step) => step.n === stepResult.n)} />
               ))}
             </ol>
-            {result.readBack.length > 0 && <ReadBackTable rows={result.readBack} label={plain && !debug ? fieldLabel : undefined} />}
+            {result.readBack.length > 0 && (
+              <ReadBackTable rows={result.readBack} label={plain && !debug ? fieldLabel : undefined} value={(field, value) => readBackValue(field, value, plain)} />
+            )}
+            {/* Notes of the run that are not step results, such as a lock that Assist could not release. */}
+            {progress?.kind === "finished" &&
+              progress.run.notes?.map((note, index) => (
+                <p key={index} className="proposal-part__text">
+                  {note}
+                </p>
+              ))}
+            {debug && progress?.kind === "finished" && progress.run.debugNotes && progress.run.debugNotes.length > 0 && (
+              <ul className="step-result__details" aria-label="Debug notes">
+                {progress.run.debugNotes.map((note, index) => (
+                  <li key={index}>{note}</li>
+                ))}
+              </ul>
+            )}
             {progress?.kind === "finished" && progress.run.loadAgain && onLoadAgain && (
               <button type="button" className="small-button" onClick={onLoadAgain}>
                 Load again
@@ -517,10 +540,24 @@ function ResultRow({ result, step }: { result: StepResult; step: Step | undefine
   );
 }
 
+// A read-back value in plain words. The insurer of a risk group shows by its name in the scheme's loaded list.
+function readBackValue(field: string, value: unknown, plain: PlainEdit | undefined): string {
+  if (plain && /^riskGroups\[.*\] \/ defaultInsurer$/.test(field)) return insurerLabel(value, plain.insurers);
+  return plainCell(value);
+}
+
 // The read-back rows: each difference between the intended value and the value that the record holds.
 // With a label, the rows show in plain words: the field by its label, and no JSON. Debug shows the paths.
 // A10 also has a Comparison column. The build lists the differences only, so each row would say "Differs".
-function ReadBackTable({ rows, label }: { rows: readonly ReadBackRow[]; label?: (field: string) => string }) {
+function ReadBackTable({
+  rows,
+  label,
+  value = plainCell,
+}: {
+  rows: readonly ReadBackRow[];
+  label?: (field: string) => string;
+  value?: (field: string, value: unknown) => string;
+}) {
   if (label) {
     return (
       <div className="step-diff__scroll" role="region" aria-label="Read-back" tabIndex={0}>
@@ -536,8 +573,8 @@ function ReadBackTable({ rows, label }: { rows: readonly ReadBackRow[]; label?: 
             {rows.map((row, index) => (
               <tr key={index}>
                 <td>{label(row.field)}</td>
-                <td>{plainCell(row.intended)}</td>
-                <td>{plainCell(row.readBack)}</td>
+                <td>{value(row.field, row.intended)}</td>
+                <td>{value(row.field, row.readBack)}</td>
               </tr>
             ))}
           </tbody>

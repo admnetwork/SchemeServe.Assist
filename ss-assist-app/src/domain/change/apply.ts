@@ -1,9 +1,12 @@
 import { loadOrDiscountType, parseControlType } from "../question-set/control-types";
 import { buildNameIndex } from "../question-set/names";
 import type { Question, QuestionPage, QuestionSet } from "../question-set/types";
+import { resolveInsurer, type InsurerList } from "./insurers";
 import { isLookupType } from "./lookups";
 import {
   checkOneChange,
+  checkRiskGroupEdit,
+  type SetInsurer,
   type AddOption,
   type AddPage,
   type AddQuestion,
@@ -206,6 +209,17 @@ function addPage(set: QuestionSet, change: AddPage): QuestionSet {
   return set;
 }
 
+// Write the insurer id on the named risk group. The save writes it as the DefaultInsurer attribute of the risk group
+// (SER:1330), and the read keeps it from the saved file (QSA/Models/SchemeServeObjects/TemplateParser.cs:153,
+// SER:175-182). Publish then patches the risk group record with it (QSA/DAL/QuestionSetsData.cs:478-485, :906-909).
+// checkOneChange makes sure that one risk group has the name.
+function setInsurer(set: QuestionSet, change: SetInsurer, insurerId: number): QuestionSet {
+  const group = set.riskGroups.find((item) => item.name === change.riskGroup);
+  if (group === undefined) throw new Error("The risk group is not in the set.");
+  group.defaultInsurer = insurerId;
+  return set;
+}
+
 function applyTo(set: QuestionSet, change: OneChange): QuestionSet {
   switch (change.op) {
     case "add-question":
@@ -222,16 +236,28 @@ function applyTo(set: QuestionSet, change: OneChange): QuestionSet {
       return set;
     case "add-page":
       return addPage(set, change);
+    case "risk-group.set-insurer":
+      // applyChange applies this change with the id that it finds in the insurer list.
+      throw new Error("A risk group insurer change needs the insurer list.");
   }
 }
 
 // Apply the change to a copy of the set. It calls checkOneChange first and returns its problems with no set.
-// lookups holds the ids of the loaded data lookups, as checkOneChange takes them.
+// lookups holds the ids of the loaded data lookups, and insurers the scheme's insurer list, as checkOneChange takes
+// them. A risk group insurer change gets its id from the list, and checkRiskGroupEdit checks the result.
 // It never changes the input and never throws.
-export function applyChange(set: QuestionSet, change: OneChange, lookups?: LoadedLookups): ApplyResult {
+export function applyChange(set: QuestionSet, change: OneChange, lookups?: LoadedLookups, insurers?: InsurerList): ApplyResult {
   try {
-    const problems = checkOneChange(change, set, buildNameIndex(set), lookups);
+    const problems = checkOneChange(change, set, buildNameIndex(set), lookups, insurers);
     if (problems.length > 0) return { ok: false, problems };
+    if (change.op === "risk-group.set-insurer") {
+      const match = resolveInsurer(change.insurerName, insurers);
+      // checkOneChange returns a problem for a name that does not match, so the apply does not get here.
+      if (!match.ok) return { ok: false, problems: [{ kind: "apply-failed" }] };
+      const after = setInsurer(structuredClone(set), change, match.insurer.insurerId);
+      const guard = checkRiskGroupEdit(set, after, change.riskGroup, insurers);
+      return guard.length > 0 ? { ok: false, problems: guard } : { ok: true, set: after };
+    }
     return { ok: true, set: applyTo(structuredClone(set), change) };
   } catch {
     return { ok: false, problems: [{ kind: "apply-failed" }] };

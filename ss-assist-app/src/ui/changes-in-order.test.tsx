@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import validRaw from "../../test/fixtures/question-sets/valid.json?raw";
 import { deferred, fakeAccessToken, fakeFetch, json, type FetchCall, type FetchHandler } from "../../test/fake-fetch";
+import { lockUrls, lockRoutes } from "../../test/edit-lock-double";
 import { SEARCH_SIZE } from "../client/schemes";
 import type { OneChange } from "../domain/change/one-change";
 import { App } from "./App";
@@ -27,6 +28,7 @@ const SAVED_URL = `${DEV}/questionsets/scheme/${SCHEME_ID}/saved`;
 const SAVE_URL = `${DEV}/questionsets/scheme/${SCHEME_ID}/`;
 const PUBLISH_URL = `${DEV}/questionsets/scheme/${SCHEME_ID}:publish`;
 const PUBLISHED_URL = `${DEV}/questionsets/scheme/${SCHEME_ID}/published`;
+const { take: TAKE_URL, release: RELEASE_URL } = lockUrls(DEV);
 
 const ADD_PAGE: OneChange = {
   op: "add-page",
@@ -132,6 +134,7 @@ function server(extra: Record<string, FetchHandler> = {}, base = DEV, environmen
       return json(200, published);
     },
     [`${base}/datalookups/`]: () => json(200, page([], 100)),
+    ...lockRoutes(base),
     [ACT_URL]: acts([ADD_PAGE, ADD_QUESTION]),
     ...extra,
   };
@@ -262,10 +265,12 @@ describe("changes in order", () => {
     // The saved set changed with the publish of proposal 2. The check of the saved set still passes, because the base
     // is the published set that Assist read back.
     expect(api.calls.slice(before).filter((call) => call.url.startsWith(DEV)).map((call) => `${call.init.method ?? "GET"} ${call.url}`)).toEqual([
+      `POST ${TAKE_URL}`,
       `GET ${SAVED_URL}`,
       `POST ${SAVE_URL}`,
       `POST ${PUBLISH_URL}`,
       `GET ${PUBLISHED_URL}`,
+      `POST ${RELEASE_URL}`,
     ]);
     expect(stepResult(1).getByText("done")).toBeTruthy();
     expect(stepResult(2).getByText("done")).toBeTruthy();

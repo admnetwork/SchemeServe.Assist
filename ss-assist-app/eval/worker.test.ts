@@ -1,11 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { contextLookups } from "../src/domain/change/context";
+import type { InsurerList, SchemeInsurer } from "../src/domain/change/insurers";
 import { shortlistLookups, type DataLookup } from "../src/domain/change/lookups";
 import { CHANGES_SCHEMA } from "../src/domain/change/one-change-schema";
 import { parseQuestionSet } from "../src/domain/question-set/parse";
 import type { QuestionSet } from "../src/domain/question-set/types";
 import { FakeAi, choicesReply, platformError, toolCallsReply, withUsage, type FakeAiStep } from "../test/fake-ai";
 import casesJson from "./e1/cases.json";
+import insurersJson from "./e1/insurers.json";
 import lookupsJson from "./e1/lookups.json";
 import setJson from "./e1/question-set.json";
 import type { E1Case } from "./e1/score";
@@ -20,6 +22,7 @@ import { VIEW_REQUEST_SCHEMA } from "../src/domain/rules/view-request-schema";
 import { rulesRequestMessages } from "../src/worker/prompts/rules-request";
 
 const MODEL = "@cf/zai-org/glm-5.3";
+const insurers: InsurerList = { status: "loaded", list: insurersJson as SchemeInsurer[] };
 
 function parsedSet(): QuestionSet {
   const parsed = parseQuestionSet(setJson);
@@ -75,7 +78,7 @@ describe("eval worker, POST /e1", () => {
     const lookups = lookupsJson as DataLookup[];
     const shortlist = shortlistLookups(lookups, c.request).lookups;
     expect(messages[1]?.content).toContain(JSON.stringify(contextLookups(shortlist)));
-    expect(messages).toEqual(e1Messages(parsedSet(), lookups, c.request));
+    expect(messages).toEqual(e1Messages(parsedSet(), lookups, c.request, insurers));
   });
 
   it("sends response_format with the schema, and no strict when the body has none", async () => {

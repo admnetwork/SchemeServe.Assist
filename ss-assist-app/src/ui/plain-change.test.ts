@@ -230,6 +230,14 @@ describe("describeChange", () => {
         details: ["Question trigger 1 on Shop details shows or hides this question. SchemeServe removes the trigger when it next loads the scheme."],
       });
     });
+
+    it("gives no effect lines when removeEffects is false, as the compare of two versions asks", () => {
+      const before = validSet();
+      const after = structuredClone(before);
+      after.questionPages[0].questions = after.questionPages[0].questions.filter((question) => question.formName !== "StockItems");
+      const plain = describeChange({ entries: diffSets(before, after), before, after, removeEffects: false });
+      expect(pick(onlyItem(plain))).toEqual({ text: "Remove question Stock items (StockItems) from Shop details.", details: [] });
+    });
   });
 
   describe("options", () => {

@@ -188,6 +188,12 @@ function reads(api: ReturnType<typeof routes>, path: string) {
   return api.calls.filter((call) => call.url === `${DEV}${path}`);
 }
 
+// The reads of one insurer by id, which the rules view sends. The open of the Saved set also reads the list route
+// GET /insurers/?schemes=<id> for a scheme edit. That read is not a read of the rules view.
+function insurerReads(api: ReturnType<typeof routes>) {
+  return api.calls.filter((call) => call.url.startsWith(`${DEV}/insurers/`) && new URL(call.url).pathname !== "/insurers/");
+}
+
 function status(name: string) {
   return within(proposalPanel().getByRole("region", { name: `Status ${name}` }));
 }
@@ -236,7 +242,9 @@ describe("the rules view", () => {
     const schemeServe = api.calls.filter((call) => call.url.startsWith(`${DEV}/`));
     expect(schemeServe.every((call) => call.init.method === "GET")).toBe(true);
     expect(api.calls.filter((call) => call.url.startsWith(`${DEV}/rules`))).toHaveLength(1);
-    expect(api.calls.filter((call) => call.url.startsWith(`${DEV}/insurers`))).toHaveLength(2);
+    expect(insurerReads(api)).toHaveLength(2);
+    // The open of the Saved set reads the scheme's insurer list once, for a scheme edit.
+    expect(api.calls.filter((call) => call.url.startsWith(`${DEV}/insurers/?schemes=${SCHEME_ID}&`))).toHaveLength(1);
   });
 
   it("shows the three tabs, the loop, and the summary line", async () => {
@@ -405,7 +413,7 @@ describe("the rules view", () => {
       "Assist could not read the rules from SchemeServe. SchemeServe returned status 403. SchemeServe refuses the whole list when you may not read rules, or may not read one rule of the scheme.";
     expect(proposalPanel().getByText(reason)).toBeTruthy();
     await waitFor(() => expect(reads(api, RULES_PATH)).toHaveLength(1));
-    expect(api.calls.filter((call) => call.url.startsWith(`${DEV}/insurers`))).toHaveLength(0);
+    expect(insurerReads(api)).toHaveLength(0);
   });
 
   it("shows the proposal when the person selects it, and the Rules control brings the view back without a new read", async () => {

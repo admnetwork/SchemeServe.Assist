@@ -1,4 +1,5 @@
 import type { DiffEntry } from "../domain/change/diff";
+import type { InsurerList } from "../domain/change/insurers";
 import type { DataLookup } from "../domain/change/lookups";
 import { QUOTE_TYPE_FLAGS, type QuoteTypeFlag } from "../domain/change/one-change";
 import { removeEffects, type RemoveEffect } from "../domain/change/remove-effects";
@@ -10,6 +11,8 @@ import {
   FIELD_LABELS,
   findPage,
   findQuestion,
+  insurerLabel,
+  RISK_GROUP_FIELD_LABELS,
   lookupName,
   NO_NAME,
   NOT_SET,
@@ -59,9 +62,15 @@ export type DescribeInput = {
   after: QuestionSet;
   // The loaded data lookups, to name a lookup. Undefined when Assist could not read the list.
   lookups?: readonly DataLookup[];
+  // The scheme's insurer list, to name an insurer. Undefined when its read did not finish.
+  insurers?: InsurerList;
+  // False leaves out the lines about the effects of a removed question, and does not work them out. Those lines
+  // describe a change still to apply. The compare of two versions describes a change that already exists. Default true.
+  removeEffects?: boolean;
 };
 
 const SET_GROUP = "The question set";
+const RISK_GROUP_GROUP = "Risk groups";
 
 // The plain name of each quote type, for the quote-type flags.
 const QUOTE_TYPE_NAMES: Readonly<Record<QuoteTypeFlag, string>> = {
@@ -207,8 +216,17 @@ function effectLine(effect: RemoveEffect, pages: readonly QuestionPage[]): strin
   return `Validator ${on} tests this question. ${REMOVE_TEXT.removedValidator}`;
 }
 
+// One row of a risk group field. The insurer shows by its name in the loaded list, never by model text.
+function riskGroupRow(entry: DiffEntry, insurers: InsurerList | undefined): PlainRow {
+  const field = entry.path.field ?? "";
+  const label = RISK_GROUP_FIELD_LABELS[field];
+  if (label === undefined) return unnamedRow(field, entry.before, entry.after);
+  if (field === "defaultInsurer") return { label, before: insurerLabel(entry.before, insurers), after: insurerLabel(entry.after, insurers) };
+  return valueRow(label, entry.before, entry.after);
+}
+
 // One group for each page, in the order of the entries. One item for each question, page, or set change.
-export function describeChange({ entries, before, after, lookups }: DescribeInput): PlainChange {
+export function describeChange({ entries, before, after, lookups, insurers, removeEffects: withEffects = true }: DescribeInput): PlainChange {
   const sets: Sets = { before, after, lookups };
   const groups = new Map<string, PlainGroup>();
   const items = new Map<string, PlainItem>();
@@ -243,7 +261,29 @@ export function describeChange({ entries, before, after, lookups }: DescribeInpu
     if (level === "set") {
       const item = changeItem("set", null, () => ({ kind: "change", action: "Change the question set", subject: SET_GROUP, text: "Change the question set.", rows: [], details: [] }));
       if (entry.path.field === "order") item.details.push("The order of the pages changes.");
+      else if (entry.path.field === "riskGroupOrder") item.details.push("The order of the risk groups changes.");
       else item.rows.push(unnamedRow(entry.path.field ?? "", entry.before, entry.after));
+      continue;
+    }
+    if (level === "risk-group") {
+      // The risk groups have their own group, after the pages. The key keeps it apart from the set and each page.
+      const name = entry.path.riskGroup ?? "";
+      const subject = name === "" ? "a risk group with no name" : name;
+      const groupKey = "risk-groups";
+      if (!groups.has(groupKey)) groups.set(groupKey, { page: RISK_GROUP_GROUP, items: [] });
+      const group = groups.get(groupKey) as PlainGroup;
+      const base = { subject, rows: [], details: [] };
+      if (entry.kind === "added") group.items.push({ ...base, kind: "add", action: "Add risk group", text: `Add the risk group ${subject}.` });
+      else if (entry.kind === "removed") group.items.push({ ...base, kind: "remove", action: "Remove risk group", text: `Remove the risk group ${subject}.` });
+      else {
+        let item = items.get(`risk-group:${name}`);
+        if (!item) {
+          item = { ...base, kind: "change", action: "Change risk group", text: `Change the risk group ${subject}.` };
+          items.set(`risk-group:${name}`, item);
+          group.items.push(item);
+        }
+        item.rows.push(riskGroupRow(entry, insurers));
+      }
       continue;
     }
     if (level === "page") {
@@ -272,7 +312,7 @@ export function describeChange({ entries, before, after, lookups }: DescribeInpu
         subject,
         text: `Remove question ${subject} from ${pageOf(before, pageId)}.`,
         rows: [],
-        details: formName === null ? [] : removeEffects(before, formName).map((effect) => effectLine(effect, before.questionPages)),
+        details: formName === null || !withEffects ? [] : removeEffects(before, formName).map((effect) => effectLine(effect, before.questionPages)),
       });
       continue;
     }

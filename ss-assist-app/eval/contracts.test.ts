@@ -5,6 +5,7 @@ import { parseQuestionSet } from "../src/domain/question-set/parse";
 import { RULES_REQUEST_CONTEXT_KEYS, readRulesRequestContext } from "../src/domain/rules/request-context";
 import { MAX_BODY_BYTES } from "../src/worker/routes/act";
 import { accepts, variantOf } from "../test/view-request-schema-check";
+import e1InsurersJson from "./e1/insurers.json";
 import e1LookupsJson from "./e1/lookups.json";
 import e1SetJson from "./e1/question-set.json";
 import e5CasesJson from "./e5/cases.json";
@@ -37,13 +38,14 @@ describe("the copy to the Workers repo", () => {
 
 describe("E1 fixture and the act route", () => {
   // The context size of the E1 set, in bytes of the act body, measured on 2026-11-26. Each page has its post-quote mark.
-  const E1_BODY_BYTES = 12_576;
+  // Since plan Task 15, the context also holds the risk group names with their insurer names, and the E1 insurer names.
+  const E1_BODY_BYTES = 12_824;
 
   it("records the size of the act body for the E1 set, which is far below the limit", () => {
     const parsed = parseQuestionSet(e1SetJson);
     if (!parsed.ok) throw new Error("The E1 question set does not parse.");
     const request = "Add a question for the vehicle make.";
-    const context = curatedContext(parsed.set, e1LookupsJson as DataLookup[], request);
+    const context = curatedContext(parsed.set, e1LookupsJson as DataLookup[], request, { status: "loaded", list: e1InsurersJson });
     const bytes = new TextEncoder().encode(JSON.stringify({ task: "scheme-edit", request, context })).length;
     expect(bytes).toBe(E1_BODY_BYTES);
     expect(bytes).toBeLessThan(MAX_BODY_BYTES / 100);

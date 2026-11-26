@@ -34,7 +34,15 @@ export type StepRun = () => Promise<StepOutcome>;
 // The function of one step, with the operation of the step that it is for.
 export type StepFn = { operation: Operation; run: StepRun };
 
-export type ConfirmRun = { result: NonNullable<Proposal["result"]>; loadAgain: boolean };
+// Notes about a run that are not the result of a step. A note shows in plain words. A Debug note shows only with
+// Debug on. Neither changes a step result.
+export type RunNotes = { notes: string[]; debugNotes: string[] };
+
+// Runs once after the last step of a run, on every path, such as the release of the edit lock. The runner does not
+// wait for it to show the step results. It must not throw, and a throw is ignored.
+export type RunCleanup = () => Promise<RunNotes>;
+
+export type ConfirmRun = { result: NonNullable<Proposal["result"]>; loadAgain: boolean; notes?: string[]; debugNotes?: string[] };
 
 export type ConfirmProgress = { kind: "running" } | { kind: "finished"; run: ConfirmRun };
 
@@ -85,6 +93,9 @@ export function useConfirm() {
   const started = useRef(new Set<string>());
   // One run at a time in the workspace. A save of a second proposal could overwrite the save of the first.
   const active = useRef(false);
+  // The cleanup of the last run. The next run starts its first step only after it ends, so that the release of an
+  // edit lock cannot end the lock of the next run. It never rejects.
+  const cleaning = useRef<Promise<void>>(Promise.resolve());
   const mounted = useRef(false);
 
   useEffect(() => {
@@ -98,25 +109,44 @@ export function useConfirm() {
     if (mounted.current) setRuns((current) => new Map(current).set(id, progress));
   }, []);
 
+  // Call the cleanup, and add its notes to the finished run. A cleanup that throws adds nothing.
+  const cleanAfter = useCallback(
+    async (id: string, cleanup: RunCleanup, run: ConfirmRun | undefined): Promise<void> => {
+      let notes: RunNotes;
+      try {
+        notes = await cleanup();
+      } catch {
+        return;
+      }
+      if (run === undefined || (notes.notes.length === 0 && notes.debugNotes.length === 0)) return;
+      record(id, { kind: "finished", run: { ...run, notes: notes.notes, debugNotes: notes.debugNotes } });
+    },
+    [record],
+  );
+
   // Returns undefined when it does not run: another run is going, the proposal ran before, it is on live, or it has
-  // an issue.
+  // an issue. The cleanup runs after the last step on every path, also after an unmount, because the run still ends
+  // then. It does not delay the result: its notes join the finished run when it ends.
   const confirm = useCallback(
-    async (proposal: Proposal, runs: readonly StepFn[], isIncluded: (step: Step) => boolean): Promise<ConfirmRun | undefined> => {
+    async (proposal: Proposal, runs: readonly StepFn[], isIncluded: (step: Step) => boolean, cleanup?: RunCleanup): Promise<ConfirmRun | undefined> => {
       if (active.current || started.current.has(proposal.id)) return undefined;
       // Live is read-only. A proposal with any issue never enables Confirm. The runner checks both again.
       if (proposal.environment === "live" || validateProposal(proposal).length > 0) return undefined;
       active.current = true;
       started.current.add(proposal.id);
       record(proposal.id, { kind: "running" });
+      let run: ConfirmRun | undefined;
       try {
-        const run = await runSteps(proposal.change.steps, runs, isIncluded);
+        await cleaning.current;
+        run = await runSteps(proposal.change.steps, runs, isIncluded);
         record(proposal.id, { kind: "finished", run });
         return run;
       } finally {
         active.current = false;
+        if (cleanup) cleaning.current = cleanAfter(proposal.id, cleanup, run);
       }
     },
-    [record],
+    [record, cleanAfter],
   );
 
   // True while a run is going. The UI blocks Confirm on every proposal then.

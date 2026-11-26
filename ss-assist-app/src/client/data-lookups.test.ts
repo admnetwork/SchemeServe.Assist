@@ -76,7 +76,8 @@ describe("listDataLookups", () => {
     expect(result.data).toHaveLength(250);
     expect(result.data[0]).toEqual({ dataLookupId: 1, displayName: "Synthetic lookup 1" });
     expect(result.data[249]).toEqual({ dataLookupId: 250, displayName: "Synthetic lookup 250" });
-    expect(fake.calls.map((call) => skipOf(call.url))).toEqual([0, 100, 200]);
+    // The last call reads the first page again, to check that the list did not change during the read.
+    expect(fake.calls.map((call) => skipOf(call.url))).toEqual([0, 100, 200, 0]);
     for (const call of fake.calls) {
       const url = new URL(call.url);
       // The list route only. No call reads a lookup by id, so no row and no column is read.

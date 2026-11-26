@@ -1,3 +1,4 @@
+import { insurerById, type InsurerList } from "../domain/change/insurers";
 import type { DataLookup } from "../domain/change/lookups";
 import { hasText } from "../domain/question-set/blank";
 import type { Question, QuestionOption, QuestionPage, QuestionSet } from "../domain/question-set/types";
@@ -25,6 +26,11 @@ export const FIELD_LABELS: Readonly<Record<string, string>> = {
   showOnFirstPremiumQuote: "Shown on new business",
   showOnMtaQuote: "Shown on adjustments",
   showOnRenewalQuote: "Shown on renewals",
+};
+
+// The plain label of each risk group field that a scheme edit can change (QSA/Models/QuestionSets/RiskGroup.cs).
+export const RISK_GROUP_FIELD_LABELS: Readonly<Record<string, string>> = {
+  defaultInsurer: "Insurer",
 };
 
 // The plain label of each page field (QSA/Models/QuestionSets/QuestionPage.cs). The question list has its own diff.
@@ -96,4 +102,16 @@ export function findPage(set: QuestionSet, pageId: string | null): QuestionPage 
 
 export function findQuestion(set: QuestionSet, pageId: string | null, formName: string | null): Question | undefined {
   return findPage(set, pageId)?.questions.find((question) => question.formName === formName);
+}
+
+export const NO_INSURER = "No insurer";
+
+// The insurer of a risk group by its name in the scheme's loaded list. 0 is no insurer (QSA/Models/QuestionSets/RiskGroup.cs:20).
+// An id that is not on the list shows with a note and does not fail: dev has deleted and shared insurers. An id when
+// the list is not loaded shows with another note. The name comes from the list, never from model text.
+export function insurerLabel(value: unknown, insurers: InsurerList | undefined): string {
+  if (value === 0) return NO_INSURER;
+  if (typeof value !== "number") return plainValue(value);
+  if (insurers?.status !== "loaded") return `${value}, insurer list not read`;
+  return insurerById(value, insurers)?.name ?? `${value}, not in this scheme's insurer list`;
 }

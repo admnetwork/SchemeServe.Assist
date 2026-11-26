@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import type { InsurerList, SchemeInsurer } from "../../src/domain/change/insurers";
 import { lookupIds, shortlistLookups, type DataLookup } from "../../src/domain/change/lookups";
 import { applyChange } from "../../src/domain/change/apply";
 import { checkOneChange, parseOneChange, QUOTE_TYPE_FLAGS, type OneChange } from "../../src/domain/change/one-change";
@@ -8,13 +9,15 @@ import { buildNameIndex, formNames } from "../../src/domain/question-set/names";
 import { parseQuestionSet } from "../../src/domain/question-set/parse";
 import type { QuestionSet } from "../../src/domain/question-set/types";
 import casesRaw from "./cases.json?raw";
+import insurersRaw from "./insurers.json?raw";
 import lookupsRaw from "./lookups.json?raw";
 import { says, wordsOf } from "./request-text";
 import setRaw from "./question-set.json?raw";
 
 // One E1 case. README.md in this folder gives the case shape and the scoring rules for Task 12.
 type FreeField = "question.formName" | "question.text" | "options.key" | "option.key" | "page.questionPageId";
-type Case = { id: string; kind: string; request: string; expected: unknown; free?: FreeField[]; accept?: { controlType: string[] } };
+// blocked names the one problem kind that the expected change must give, for a request that Assist must block.
+type Case = { id: string; kind: string; request: string; expected: unknown; free?: FreeField[]; accept?: { controlType: string[] }; blocked?: string };
 
 const FREE_FIELDS: readonly string[] = ["question.formName", "question.text", "options.key", "option.key", "page.questionPageId"];
 
@@ -83,13 +86,15 @@ function e1Set(): QuestionSet {
 const cases = JSON.parse(casesRaw) as Case[];
 const lookups = JSON.parse(lookupsRaw) as DataLookup[];
 const ids = lookupIds(lookups);
+const insurerList = JSON.parse(insurersRaw) as SchemeInsurer[];
+const insurers: InsurerList = { status: "loaded", list: insurerList };
 
 // Each expected change of each case, with the set before it: the E1 set after the changes before it in the list.
 function stepsOf(c: Case): { expected: OneChange; set: QuestionSet }[] {
   let set = e1Set();
   return changesOf(c).map((expected) => {
     const before = set;
-    const applied = applyChange(set, expected, ids);
+    const applied = applyChange(set, expected, ids, insurers);
     if (applied.ok) set = applied.set;
     return { expected, set: before };
   });
@@ -128,6 +133,16 @@ describe("the E1 question set", () => {
     expect(set.riskGroups.map((group) => group.name)).toContain("Main");
   });
 
+  // Plan: docs/specs/doing/slice-2-scheme-edit-plan.md, Task 15.
+  it("has Main with no insurer and a second risk group whose insurer is on the E1 list", () => {
+    const groups = e1Set().riskGroups;
+    expect(groups.map((group) => [group.name, group.defaultInsurer])).toEqual([
+      ["Main", 0],
+      ["Legal Expenses", 2],
+    ]);
+    expect(insurerList.map((insurer) => insurer.insurerId)).toContain(2);
+  });
+
   it("passes every slice 1 check", () => {
     const set = e1Set();
     const input = { set, nameIndex: buildNameIndex(set), version: "saved" as const, savedNames: formNames(set), riskGroupsRead: true };
@@ -148,16 +163,44 @@ describe("the E1 lookups", () => {
   });
 });
 
+describe("the E1 insurers", () => {
+  it("holds synthetic insurers, each with a unique whole id and a unique name", () => {
+    expect(insurerList.length).toBeGreaterThanOrEqual(4);
+    for (const insurer of insurerList) {
+      expect(Object.keys(insurer).sort()).toEqual(["insurerId", "name"]);
+      expect(Number.isInteger(insurer.insurerId) && insurer.insurerId > 0).toBe(true);
+    }
+    expect(new Set(insurerList.map((insurer) => insurer.insurerId)).size).toBe(insurerList.length);
+    expect(new Set(insurerList.map((insurer) => insurer.name.toLowerCase())).size).toBe(insurerList.length);
+  });
+});
+
 describe("the E1 cases", () => {
-  it("has 55 cases with unique ids", () => {
-    expect(cases).toHaveLength(55);
-    expect(new Set(cases.map((c) => c.id)).size).toBe(55);
+  it("has 59 cases with unique ids", () => {
+    expect(cases).toHaveLength(59);
+    expect(new Set(cases.map((c) => c.id)).size).toBe(59);
   });
 
-  it("has 16 add-question, 14 update-question, 4 remove-question, 6 add-option, 4 update-option, 4 duplicate, 4 add-page, and 3 in-order cases", () => {
+  it("has 16 add-question, 14 update-question, 4 remove-question, 6 add-option, 4 update-option, 4 duplicate, 4 add-page, 3 in-order, and 4 risk-group.set-insurer cases", () => {
     const count = (kind: string) => cases.filter((c) => c.kind === kind).length;
-    const kinds = ["add-question", "update-question", "remove-question", "add-option", "update-option", "duplicate", "add-page", "in-order"];
-    expect(kinds.map(count)).toEqual([16, 14, 4, 6, 4, 4, 4, 3]);
+    const kinds = ["add-question", "update-question", "remove-question", "add-option", "update-option", "duplicate", "add-page", "in-order", "risk-group.set-insurer"];
+    expect(kinds.map(count)).toEqual([16, 14, 4, 6, 4, 4, 4, 3, 4]);
+  });
+
+  // Plan: docs/specs/doing/slice-2-scheme-edit-plan.md, Task 15.
+  it("has insurer cases for Main, a name in another case, a risk group other than Main, and a request to clear the insurer", () => {
+    const insurerCases = cases.filter((c) => c.kind === "risk-group.set-insurer");
+    const changes = insurerCases.flatMap(changesOf).flatMap((item) => (item.op === "risk-group.set-insurer" ? [item] : []));
+    expect(changes.some((item) => item.riskGroup === "Main" && item.insurerName !== "")).toBe(true);
+    expect(changes.some((item) => item.riskGroup !== "Main")).toBe(true);
+    // The request gives the name in another case than the list.
+    const otherCase = insurerCases.filter((c) => {
+      const change = changesOf(c)[0];
+      return change?.op === "risk-group.set-insurer" && change.insurerName !== "" && !c.request.includes(change.insurerName) && says(c.request, change.insurerName);
+    });
+    expect(otherCase.length).toBeGreaterThanOrEqual(1);
+    const clear = insurerCases.filter((c) => c.blocked !== undefined);
+    expect(clear.map((c) => [c.blocked, changesOf(c)[0]])).toEqual([["insurer-name-empty", { op: "risk-group.set-insurer", riskGroup: "Main", insurerName: "" }]]);
   });
 
   // Plan: docs/specs/doing/slice-2-scheme-edit-plan.md, Task 23.
@@ -189,10 +232,10 @@ describe("the E1 cases", () => {
     expect(close.length).toBeGreaterThanOrEqual(1);
   });
 
-  it("has the 30 slice 1 cases and 25 slice 2 cases, grouped by the id", () => {
+  it("has the 30 slice 1 cases and 29 slice 2 cases, grouped by the id", () => {
     const count = (prefix: string) => cases.filter((c) => new RegExp(`^${prefix}-\\d+$`).test(c.id)).length;
-    const groups = ["e1-add", "e1-update", "e1-option", "e1-duplicate", "e1-remove", "e1-update-option", "e1-info", "e1-flag", "e1-lookup", "e1-page", "e1-order"];
-    expect(groups.map(count)).toEqual([12, 8, 6, 4, 4, 4, 2, 4, 4, 4, 3]);
+    const groups = ["e1-add", "e1-update", "e1-option", "e1-duplicate", "e1-remove", "e1-update-option", "e1-info", "e1-flag", "e1-lookup", "e1-page", "e1-order", "e1-insurer"];
+    expect(groups.map(count)).toEqual([12, 8, 6, 4, 4, 4, 2, 4, 4, 4, 3, 4]);
   });
 
   it("covers each field of update-question except showOnRenewalQuote, which an add covers", () => {
@@ -251,8 +294,12 @@ describe("the E1 cases", () => {
     }
   });
 
+  // A blocked case expects one change that gives exactly its problem kind.
   it.each(cases.map((c) => [c.id, c] as const))("%s has expected changes that pass checkOneChange, each on the set after the changes before it", (_id, c) => {
-    for (const { expected, set } of stepsOf(c)) expect(checkOneChange(expected, set, buildNameIndex(set), ids)).toEqual([]);
+    for (const { expected, set } of stepsOf(c)) {
+      const problems = checkOneChange(expected, set, buildNameIndex(set), ids, insurers).map((problem) => problem.kind);
+      expect(problems).toEqual(c.blocked === undefined ? [] : [c.blocked]);
+    }
   });
 
   it("names a question that exists in each duplicate case", () => {
@@ -339,6 +386,11 @@ describe("the E1 cases", () => {
         (expected.op === "add-page" && QUOTE_TYPE_FLAGS.some((flag) => expected.page[flag] === false)) ||
         (expected.op === "update-question" && (QUOTE_TYPE_FLAGS as readonly string[]).includes(expected.field));
       if (flagChange) expect(QUOTE_TYPE_WORDS.some((words) => says(c.request, words)), c.id).toBe(true);
+      // A risk group insurer change: the request names the risk group, and the insurer unless it asks to clear it.
+      if (expected.op === "risk-group.set-insurer") {
+        expect(says(c.request, expected.riskGroup), c.id).toBe(true);
+        if (expected.insurerName !== "") expect(says(c.request, expected.insurerName), c.id).toBe(true);
+      }
     }
   });
 

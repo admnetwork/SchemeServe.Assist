@@ -3,6 +3,7 @@ import type { FetchLike } from "../client/auth";
 import type { Session } from "../client/session";
 import type { SchemeChoice } from "./FindScheme";
 import { Composer } from "./Composer";
+import { CompareVersions } from "./CompareVersions";
 import { ContextPart } from "./ContextPart";
 import { Conversation } from "./Conversation";
 import { greetingText, NothingRead } from "./EmptyPanels";
@@ -17,6 +18,8 @@ import { useRuleTest, type TestChoices } from "./rules/useRuleTest";
 import { EmptyProposal } from "./StartingPoints";
 import { SubjectBar } from "./SubjectBar";
 import { SAVE_TEXT } from "./save-step";
+import { isStepIncluded } from "./scheme-edit-proposal";
+import { useCompareVersions } from "./useCompareVersions";
 import { useConfirm } from "./useConfirm";
 import { useLoop } from "./useLoop";
 import { useOpenScheme } from "./useOpenScheme";
@@ -34,8 +37,8 @@ export type LoopWorkspaceProps = {
   storage?: PanelStorage | null;
 };
 
-// The subject bar and the workspace with the loops of this session: the echo loop, open a scheme, scheme edit, and the
-// rules view.
+// The subject bar and the workspace with the loops of this session: the echo loop, open a scheme, scheme edit, the
+// rules view, and the compare of two versions.
 // The loop state lives here, above Workspace, so the draft and the messages stay when the composer moves to the dock and back.
 // All loops add to the one session list in useLoop.
 
@@ -58,6 +61,8 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onProposalCount,
     isRetired: scheme.isRetired,
   });
   const rules = useRules({ session, fetch, onSessionEnded, loop });
+  // The compare reads its own sets. It reads the lookups and insurers of the edit base, and never changes the base.
+  const versions = useCompareVersions({ session, fetch, onSessionEnded, base: scheme.editBase });
   // The runs of Confirm live here, above Workspace, so a result stays when the person selects another proposal.
   const confirmer = useConfirm();
   // The proposals whose Load again the person used. Part 4 then hides it.
@@ -89,6 +94,20 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onProposalCount,
     if (opened) await rules.open(opened);
   }
   const { view } = loop;
+  // "Compare versions" in the subject bar: the compare view of the open scheme takes the proposal column.
+  const compareSchemeId = scheme.subject?.schemeId;
+  const startCompare = versions.start;
+  const showCompare = loop.showCompare;
+  // It is off while any run is in progress: an open, a scheme edit, a Confirm, or the echo loop.
+  const compareOff = loop.busy || edit.busy || confirmer.running || scheme.status === "opening" || view.kind === "running";
+  const onCompare =
+    compareSchemeId !== undefined
+      ? () => {
+          if (compareOff) return;
+          startCompare(compareSchemeId);
+          showCompare();
+        }
+      : undefined;
 
   const replies = loop.messages.filter((message) => message.speaker === "assist");
   const lastReply = replies.length > 0 ? replies[replies.length - 1].text : greetingText(environment);
@@ -145,6 +164,19 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onProposalCount,
   } else if (view.kind === "failed") {
     context = <ContextPart context={{ sources: view.sources, notRead: [] }} />;
     proposal = <LoopFailure stage={view.stage} issue={view.issue} readOnly={readOnly} />;
+  } else if (view.kind === "compare" && scheme.subject && versions.schemeId === scheme.subject.schemeId) {
+    // The compare view has no proposal. Context lists the two reads of the last compare.
+    const compared = versions.state.status === "compared" ? versions.state.sources : [];
+    context = <ContextPart context={{ sources: compared, notRead: [] }} />;
+    proposal = (
+      <CompareVersions
+        key={versions.schemeId}
+        name={scheme.subject.name || `scheme ${scheme.subject.schemeId}`}
+        list={versions.list}
+        state={versions.state}
+        onCompare={(from, to) => void versions.compare(from, to)}
+      />
+    );
   } else if (view.kind === "rules" && rules.data) {
     // The rules view takes the proposal column when no proposal is selected. Context lists its sources only.
     // A case that the rule test read comes first, as in artboard R06.
@@ -190,7 +222,8 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onProposalCount,
           const runs = edit.stepRuns(proposalId);
           if (!runs) return;
           // After the run, the next change of the request shows, or the conversation says why it does not.
-          void confirmer.confirm(shownProposal, runs, (step) => step.included && !leftOut?.has(step.n)).then((run) => {
+          // A publish step that the change requires runs whatever the include control holds.
+          void confirmer.confirm(shownProposal, runs.steps, (step) => isStepIncluded(step, leftOut, shown.plain), runs.cleanup).then((run) => {
             if (run) void edit.afterRun(proposalId, run);
           });
         }
@@ -250,6 +283,8 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onProposalCount,
         }
         onOpen={(choice) => void openChoice(choice)}
         onVersion={scheme.changeVersion}
+        onCompare={onCompare}
+        compareOff={compareOff}
         onSessionEnded={onSessionEnded}
         finding={finding}
         onFinding={onFinding}

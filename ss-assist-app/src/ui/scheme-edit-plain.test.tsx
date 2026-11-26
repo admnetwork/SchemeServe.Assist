@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen, within } from "@testing-librar
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import validRaw from "../../test/fixtures/question-sets/valid.json?raw";
 import { fakeAccessToken, fakeFetch, json, type FetchHandler } from "../../test/fake-fetch";
+import { lockRoutes } from "../../test/edit-lock-double";
 import { SEARCH_SIZE } from "../client/schemes";
 import type { OneChange } from "../domain/change/one-change";
 import { App } from "./App";
@@ -78,6 +79,7 @@ function server({ change = UPDATE_REQUIRED, superUser = false, extra = {} }: Ser
       return json(200, published);
     },
     [`${DEV}/datalookups/`]: () => json(200, page(LOOKUPS, 100)),
+    ...lockRoutes(DEV),
     [ACT_URL]: () => json(200, { changes: [change], model: MODEL, durationMs: 1500, issues: [] }),
     ...extra,
   };

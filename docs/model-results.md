@@ -14,6 +14,7 @@ timestamp: 2026-11-26T00:00:00Z
 - [E1 with the production context: 2026-11-26](#e1-with-the-production-context-2026-11-26)
 - [E1 with add-page: 2026-11-26](#e1-with-add-page-2026-11-26)
 - [E1 with changes in order: 2026-11-26](#e1-with-changes-in-order-2026-11-26)
+- [E1 with the risk group insurer: 2026-11-26](#e1-with-the-risk-group-insurer-2026-11-26)
 - [Choices](#choices)
 
 ## How to read this page
@@ -169,11 +170,31 @@ The first run, with prompt hash `413950025f4e6ab7ad575540bf2099e45dacc2e321ef68e
 
 The ten add cases that ask for a required question kept `required: true`, so rule 8 did not change them. The p95 of `response_format` with strict on has risen with each schema change: 3,459, 3,645, 3,491, 6,284, and now 7,131 ms. It is far below the time limit, but watch it.
 
+## E1 with the risk group insurer: 2026-11-26
+
+Task 15 added the operation `risk-group.set-insurer`, prompt rules 22 and 23, and four E1 cases. The curated context now holds each risk group name with its insurer name, and the scheme's insurer names. It holds no id. The model gives an insurer name. Code finds the id in the scheme's insurer list. A request to clear an insurer must give an empty name, which code blocks. The E1 set has a second risk group and a synthetic list of five insurers.
+
+| Item | Value |
+|---|---|
+| Model | `@cf/zai-org/glm-5.3` |
+| Account | Sandpit, through `wrangler dev` with the keychain token. |
+| Run by | An agent session, at Nic's request of 2026-11-26. |
+| Prompt hash | `236cac2e45cb2cd209eceb79c0f787136461c20df2e1c3da51cffbcc0010ea1d` |
+| Cases | 59: the 55 of the last run, and 4 for the insurer. |
+| Pacing | One call every 6 s. No 429 occurred. |
+
+| Configuration | Complete | Valid | Target | After value | Duplicate (4) | Insurer (4) | Mean | p95 | Tokens in | Tokens out |
+|---|---|---|---|---|---|---|---|---|---|---|
+| `response_format`, strict on | yes | 59/59 | 59/59 | 59/59 | 4/4 | 4/4 | 2,366 ms | 6,624 ms | 391,439 | 14,291 |
+| `json` | yes | 59/59 | 59/59 | 59/59 | 4/4 | 4/4 | 2,306 ms | 6,281 ms | 391,439 | 13,670 |
+
+The prompt hash covers the rules, the schema, the context, and the lookups. It does not cover the fixed words of the user message. A change to those words alone does not change the hash. E1 always has a loaded insurer list, so it does not send the text for a list that is not loaded yet.
+
 ## Choices
 
 | Task | Choice | Evidence |
 |---|---|---|
-| Slice 2, propose one change | GLM 5.3 with `response_format` and `strict: true`. | 30/30 in the first run, 48/48 with the slice 2 operations and the larger schema, 48/48 with the production context, 52/52 with `add-page`, and 55/55 with changes in order. The platform enforces the schema. `json` is the fallback, with the same score. |
+| Slice 2, propose one change | GLM 5.3 with `response_format` and `strict: true`. | 30/30 in the first run, 48/48 with the slice 2 operations and the larger schema, 48/48 with the production context, 52/52 with `add-page`, 55/55 with changes in order, and 59/59 with the risk group insurer. The platform enforces the schema. `json` is the fallback, with the same score. |
 | Do not use | `tools` with GLM 5.3, strict on or off. | Strict off sends nested values as text. Strict on hangs to the time limit. |
 
-E1 gates slice 2. On both runs, GLM 5.3 passes the gate with the chosen method. Nic accepted the second run on 2026-11-26 for the slice 2 UI. He also asked for a harder set, because underwriters' requests will be harder: see [E1 with harder requests](specs/idea/e1-hard-requests.md).
+E1 gates slice 2. On each of the six runs above, GLM 5.3 passes the gate with the chosen method. Nic accepted the second run on 2026-11-26 for the slice 2 UI. He also asked for a harder set, because underwriters' requests will be harder: see [E1 with harder requests](specs/idea/e1-hard-requests.md).

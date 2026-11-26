@@ -116,8 +116,10 @@ export function publishText(step: Step): string {
   return `${first} The published set gets the ${plural(groups.length, "risk group")} of the saved set, and loses each other risk group except Main.`;
 }
 
-// The second sentence of step 2 in the Confirm box: when Publish runs, and how to save only.
-export const PUBLISH_ORDER = "Assist publishes only after the save passes its read-back. Leave out this step to save only.";
+// The second sentence of step 2 in the Confirm box: when Publish runs, and how to save only. A change that requires
+// Publish gets the first part only.
+export const PUBLISH_AFTER_SAVE = "Assist publishes only after the save passes its read-back.";
+export const PUBLISH_ORDER = `${PUBLISH_AFTER_SAVE} Leave out this step to save only.`;
 
 // What step 1 does, in plain words, for the Confirm box, as A02 "Step 1 of 2: save" shows. A save does not change the
 // published set, which new quotes use (QSA/DAL/QuestionSetsData.cs:123-131 writes only the saved file).

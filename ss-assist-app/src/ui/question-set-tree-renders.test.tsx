@@ -7,8 +7,18 @@ import { openCookieSession } from "../client/cookie-session";
 import { SEARCH_SIZE } from "../client/schemes";
 import { LoopWorkspace } from "./LoopWorkspace";
 
-// Counts each render of the tree. The real tree renders inside the counter.
-const renders = vi.hoisted(() => ({ count: 0 }));
+// Counts each render of the tree and of the proposal. The real components render inside the counters.
+const renders = vi.hoisted(() => ({ count: 0, proposal: 0 }));
+vi.mock("./Proposal", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./Proposal")>();
+  return {
+    ...actual,
+    ProposalView: (props: Parameters<typeof actual.ProposalView>[0]) => {
+      renders.proposal += 1;
+      return <actual.ProposalView {...props} />;
+    },
+  };
+});
 vi.mock("./QuestionSetTree", async (importOriginal) => {
   const actual = await importOriginal<typeof import("./QuestionSetTree")>();
   return {
@@ -39,16 +49,23 @@ function routes() {
 
 afterEach(cleanup);
 
+// Open the synthetic scheme through the subject bar. Gives the fake fetch, so a test can count the calls.
+async function openScheme() {
+  const opened = openCookieSession(PAGE);
+  if (!opened.ok) throw new Error("no session");
+  const fake = routes();
+  render(<LoopWorkspace session={opened.session} fetch={fake.fetch} onSessionEnded={vi.fn()} width={1440} />);
+  fireEvent.click(screen.getByRole("button", { name: "Open or find" }));
+  fireEvent.change(screen.getByLabelText("Scheme name or id"), { target: { value: "Synthetic" } });
+  fireEvent.click(screen.getByRole("button", { name: "Find" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Open Synthetic cargo, id 55" }));
+  await screen.findByRole("heading", { name: "Proposal 1: Open Synthetic cargo" });
+  return fake;
+}
+
 describe("QuestionSetTree renders", () => {
   it("does not render the tree again when the person types in the composer", async () => {
-    const opened = openCookieSession(PAGE);
-    if (!opened.ok) throw new Error("no session");
-    render(<LoopWorkspace session={opened.session} fetch={routes().fetch} onSessionEnded={vi.fn()} width={1440} />);
-    fireEvent.click(screen.getByRole("button", { name: "Open or find" }));
-    fireEvent.change(screen.getByLabelText("Scheme name or id"), { target: { value: "Synthetic" } });
-    fireEvent.click(screen.getByRole("button", { name: "Find" }));
-    fireEvent.click(await screen.findByRole("button", { name: "Open Synthetic cargo, id 55" }));
-    await screen.findByRole("heading", { name: "Proposal 1: Open Synthetic cargo" });
+    await openScheme();
 
     const tree = within(screen.getByRole("group", { name: "Question-set pages" }));
     fireEvent.click(tree.getAllByRole("button")[0]);
@@ -59,5 +76,18 @@ describe("QuestionSetTree renders", () => {
     const composer = screen.getByLabelText("Message to Assist");
     for (const value of ["H", "He", "Hel"]) fireEvent.change(composer, { target: { value } });
     expect(renders.count).toBe(before);
+  });
+
+  it("does not call SchemeServe or render the proposal again when the person types in the tree search", async () => {
+    const fake = await openScheme();
+    const calls = fake.calls.length;
+    const proposalRenders = renders.proposal;
+    const search = screen.getByRole("searchbox", { name: "Search the questions" });
+    for (const value of ["S", "Sh", "Shop", "StockItems_Value", ""]) fireEvent.change(search, { target: { value } });
+    fireEvent.change(search, { target: { value: "shopname" } });
+    expect(screen.getByText("ShopName")).toBeTruthy();
+    expect(fake.calls.length).toBe(calls);
+    expect(renders.proposal).toBe(proposalRenders);
+    expect(screen.getByRole("heading", { name: "Proposal 1: Open Synthetic cargo" })).toBeTruthy();
   });
 });

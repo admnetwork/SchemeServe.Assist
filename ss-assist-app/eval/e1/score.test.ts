@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
+import type { InsurerList, SchemeInsurer } from "../../src/domain/change/insurers";
 import { lookupIds, type DataLookup } from "../../src/domain/change/lookups";
 import { buildNameIndex } from "../../src/domain/question-set/names";
 import { parseQuestionSet } from "../../src/domain/question-set/parse";
 import type { QuestionSet } from "../../src/domain/question-set/types";
 import casesRaw from "./cases.json?raw";
+import insurersRaw from "./insurers.json?raw";
 import lookupsRaw from "./lookups.json?raw";
 import setRaw from "./question-set.json?raw";
 import { expectedReply, scoreCase, scoreRun, type E1Case, type E1Reply } from "./score";
@@ -18,6 +20,7 @@ const set = e1Set();
 const nameIndex = buildNameIndex(set);
 const cases = JSON.parse(casesRaw) as E1Case[];
 const lookups = lookupIds(JSON.parse(lookupsRaw) as DataLookup[]);
+const insurers: InsurerList = { status: "loaded", list: JSON.parse(insurersRaw) as SchemeInsurer[] };
 
 function caseOf(id: string): E1Case {
   const found = cases.find((c) => c.id === id);
@@ -35,7 +38,7 @@ function questionOf(change: Record<string, unknown>): Record<string, unknown> {
 }
 
 function score(id: string, reply: E1Reply) {
-  return scoreCase(caseOf(id), reply, set, nameIndex, lookups);
+  return scoreCase(caseOf(id), reply, set, nameIndex, lookups, insurers);
 }
 
 // A reply with one change. The act reply holds a list of changes (Task 23).
@@ -254,13 +257,13 @@ describe("scoreCase", () => {
       { key: "Owned", value: "Rented" },
       { key: "Rented", value: "Owned" },
     ];
-    expect(scoreCase(fixedKeys, value(swapped), set, nameIndex, lookups)).toMatchObject({ valid: true, afterValue: false });
+    expect(scoreCase(fixedKeys, value(swapped), set, nameIndex, lookups, insurers)).toMatchObject({ valid: true, afterValue: false });
     const reordered = expectedOf("e1-add-10");
     questionOf(reordered).options = [
       { key: "Rented", value: "Rented" },
       { key: "Owned", value: "Owned" },
     ];
-    expect(scoreCase(fixedKeys, value(reordered), set, nameIndex, lookups)).toMatchObject({ valid: true, afterValue: true });
+    expect(scoreCase(fixedKeys, value(reordered), set, nameIndex, lookups, insurers)).toMatchObject({ valid: true, afterValue: true });
   });
 
   it("scores options with no expected options as correct when the reply has none", () => {
@@ -268,7 +271,7 @@ describe("scoreCase", () => {
     if (base === undefined) throw new Error("No add-question case with no options.");
     const reply = structuredClone(base.expected) as Record<string, unknown>;
     questionOf(reply).options = [];
-    expect(scoreCase(base, value(reply), set, nameIndex, lookups)).toMatchObject({ valid: true, afterValue: true });
+    expect(scoreCase(base, value(reply), set, nameIndex, lookups, insurers)).toMatchObject({ valid: true, afterValue: true });
   });
 
   it("normalises the case, the white space, and one final full stop of a text value", () => {
@@ -550,18 +553,18 @@ describe("scoreCase with a list of changes", () => {
 describe("scoreRun", () => {
   it("scores the expected change of each case as correct on every measure", () => {
     const replies = new Map(cases.map((c) => [c.id, correct(c)] as const));
-    const { totals, cases: scores } = scoreRun(cases, replies, set, nameIndex, lookups);
-    expect(scores).toHaveLength(55);
-    const all = { count: 55, of: 55, rate: 1 };
+    const { totals, cases: scores } = scoreRun(cases, replies, set, nameIndex, lookups, insurers);
+    expect(scores).toHaveLength(59);
+    const all = { count: 59, of: 59, rate: 1 };
     expect(totals).toEqual({
-      cases: 55,
+      cases: 59,
       valid: all,
       target: { whereOpMatches: all, overAll: all },
       afterValue: { whereOpMatches: all, overAll: all },
       duplicateCheck: {
         all: { whereParsed: all, overAll: all },
         duplicateCases: { whereParsed: { count: 4, of: 4, rate: 1 }, overAll: { count: 4, of: 4, rate: 1 } },
-        otherCases: { whereParsed: { count: 51, of: 51, rate: 1 }, overAll: { count: 51, of: 51, rate: 1 } },
+        otherCases: { whereParsed: { count: 55, of: 55, rate: 1 }, overAll: { count: 55, of: 55, rate: 1 } },
       },
       errors: {},
       groups: expect.any(Object),
@@ -570,8 +573,8 @@ describe("scoreRun", () => {
 
   it("gives the valid rate, the target, and the after value for each case group", () => {
     const replies = new Map(cases.map((c) => [c.id, correct(c)] as const));
-    const { totals } = scoreRun(cases, replies, set, nameIndex, lookups);
-    const sizes = { "e1-add": 12, "e1-update": 8, "e1-option": 6, "e1-duplicate": 4, "e1-remove": 4, "e1-update-option": 4, "e1-info": 2, "e1-flag": 4, "e1-lookup": 4, "e1-page": 4, "e1-order": 3 };
+    const { totals } = scoreRun(cases, replies, set, nameIndex, lookups, insurers);
+    const sizes = { "e1-add": 12, "e1-update": 8, "e1-option": 6, "e1-duplicate": 4, "e1-remove": 4, "e1-update-option": 4, "e1-info": 2, "e1-flag": 4, "e1-lookup": 4, "e1-page": 4, "e1-order": 3, "e1-insurer": 4 };
     expect(Object.keys(totals.groups).sort()).toEqual(Object.keys(sizes).sort());
     for (const [group, size] of Object.entries(sizes)) {
       const all = { count: size, of: size, rate: 1 };
@@ -588,7 +591,7 @@ describe("scoreRun", () => {
       ["e1-lookup-02", value(expectedOf("e1-lookup-02"))],
       ["e1-remove-01", { error: "bad-reply" }],
     ]);
-    const { totals } = scoreRun(run, replies, set, nameIndex, lookups);
+    const { totals } = scoreRun(run, replies, set, nameIndex, lookups, insurers);
     expect(totals.groups["e1-lookup"]).toEqual({
       cases: 2,
       valid: { count: 1, of: 2, rate: 0.5 },
@@ -601,7 +604,7 @@ describe("scoreRun", () => {
   it("scores the expected change of each slice 1 case as correct, as before", () => {
     const slice1 = cases.filter((c) => /^e1-(add|update|option|duplicate)-\d+$/.test(c.id));
     expect(slice1).toHaveLength(30);
-    const { totals } = scoreRun(slice1, new Map(slice1.map((c) => [c.id, correct(c)] as const)), set, nameIndex, lookups);
+    const { totals } = scoreRun(slice1, new Map(slice1.map((c) => [c.id, correct(c)] as const)), set, nameIndex, lookups, insurers);
     const all = { count: 30, of: 30, rate: 1 };
     expect(totals.valid).toEqual(all);
     expect(totals.target).toEqual({ whereOpMatches: all, overAll: all });
@@ -609,9 +612,9 @@ describe("scoreRun", () => {
   });
 
   it("scores the expected change of each of the 48 cases before add-page as correct, as before", () => {
-    const old = cases.filter((c) => !c.id.startsWith("e1-page-") && !c.id.startsWith("e1-order-"));
+    const old = cases.filter((c) => !c.id.startsWith("e1-page-") && !c.id.startsWith("e1-order-") && !c.id.startsWith("e1-insurer-"));
     expect(old).toHaveLength(48);
-    const { totals } = scoreRun(old, new Map(old.map((c) => [c.id, correct(c)] as const)), set, nameIndex, lookups);
+    const { totals } = scoreRun(old, new Map(old.map((c) => [c.id, correct(c)] as const)), set, nameIndex, lookups, insurers);
     const all = { count: 48, of: 48, rate: 1 };
     expect(totals.valid).toEqual(all);
     expect(totals.target).toEqual({ whereOpMatches: all, overAll: all });
@@ -619,10 +622,10 @@ describe("scoreRun", () => {
   });
 
   it("scores the expected change of each of the 52 cases before changes in order as correct, with a reply of one change", () => {
-    const old = cases.filter((c) => !c.id.startsWith("e1-order-"));
+    const old = cases.filter((c) => !c.id.startsWith("e1-order-") && !c.id.startsWith("e1-insurer-"));
     expect(old).toHaveLength(52);
     const replies = new Map(old.map((c) => [c.id, { value: { changes: [c.expected] } }] as const));
-    const { totals } = scoreRun(old, replies, set, nameIndex, lookups);
+    const { totals } = scoreRun(old, replies, set, nameIndex, lookups, insurers);
     const all = { count: 52, of: 52, rate: 1 };
     expect(totals.valid).toEqual(all);
     expect(totals.target).toEqual({ whereOpMatches: all, overAll: all });
@@ -640,7 +643,7 @@ describe("scoreRun", () => {
       ["e1-duplicate-01", { error: "rate-limited" }],
       ["e1-option-01", { error: "bad-reply" }],
     ]);
-    const { totals } = scoreRun(run, replies, set, nameIndex, lookups);
+    const { totals } = scoreRun(run, replies, set, nameIndex, lookups, insurers);
     expect(totals).toEqual({
       cases: 4,
       valid: { count: 2, of: 4, rate: 0.5 },
@@ -663,7 +666,7 @@ describe("scoreRun", () => {
       ["e1-add-04", { error: "rate-limited" }],
       ["e1-update-01", value({ op: "nothing" })],
     ]);
-    const { totals } = scoreRun(run, replies, set, nameIndex, lookups);
+    const { totals } = scoreRun(run, replies, set, nameIndex, lookups, insurers);
     expect(totals.target.whereOpMatches).toEqual({ count: 0, of: 0, rate: null });
     expect(totals.afterValue.whereOpMatches).toEqual({ count: 0, of: 0, rate: null });
     expect(totals.duplicateCheck.all.whereParsed).toEqual({ count: 0, of: 0, rate: null });
@@ -674,31 +677,31 @@ describe("scoreRun", () => {
   });
 
   it("gives a rate of null for every measure of an empty run", () => {
-    const { totals } = scoreRun([], new Map(), set, nameIndex, lookups);
+    const { totals } = scoreRun([], new Map(), set, nameIndex, lookups, insurers);
     expect(totals.valid).toEqual({ count: 0, of: 0, rate: null });
     expect(totals.duplicateCheck.all).toEqual({ whereParsed: { count: 0, of: 0, rate: null }, overAll: { count: 0, of: 0, rate: null } });
   });
 
   it("groups the totals by the expected op, not by the kind of the case", () => {
     const relabelled: E1Case = { ...caseOf("e1-duplicate-01"), kind: "add-question" };
-    const { cases: scores, totals } = scoreRun([relabelled], new Map([[relabelled.id, correct(relabelled)]]), set, nameIndex, lookups);
+    const { cases: scores, totals } = scoreRun([relabelled], new Map([[relabelled.id, correct(relabelled)]]), set, nameIndex, lookups, insurers);
     expect(scores[0]?.expectedOp).toBe("duplicate");
     expect(totals.duplicateCheck.duplicateCases.overAll).toEqual({ count: 1, of: 1, rate: 1 });
     expect(totals.duplicateCheck.otherCases.overAll).toEqual({ count: 0, of: 0, rate: null });
   });
 
   it("throws when the number of replies is not the number of cases", () => {
-    expect(() => scoreRun([caseOf("e1-add-04")], new Map(), set, nameIndex, lookups)).toThrow("The number of replies is not the number of cases.");
+    expect(() => scoreRun([caseOf("e1-add-04")], new Map(), set, nameIndex, lookups, insurers)).toThrow("The number of replies is not the number of cases.");
     const extra = new Map<string, E1Reply>([
       ["e1-add-04", { error: "failed" }],
       ["e1-add-02", { error: "failed" }],
     ]);
-    expect(() => scoreRun([caseOf("e1-add-04")], extra, set, nameIndex, lookups)).toThrow("The number of replies is not the number of cases.");
+    expect(() => scoreRun([caseOf("e1-add-04")], extra, set, nameIndex, lookups, insurers)).toThrow("The number of replies is not the number of cases.");
   });
 
   it("throws when a reply id is not a case id", () => {
     const replies = new Map<string, E1Reply>([["e1-unknown", { error: "failed" }]]);
-    expect(() => scoreRun([caseOf("e1-add-04")], replies, set, nameIndex, lookups)).toThrow("A reply id is not a case id.");
+    expect(() => scoreRun([caseOf("e1-add-04")], replies, set, nameIndex, lookups, insurers)).toThrow("A reply id is not a case id.");
   });
 
   it("throws when a case id repeats", () => {
@@ -706,6 +709,49 @@ describe("scoreRun", () => {
       ["e1-add-04", { error: "failed" }],
       ["e1-add-02", { error: "failed" }],
     ]);
-    expect(() => scoreRun([caseOf("e1-add-04"), caseOf("e1-add-04")], replies, set, nameIndex, lookups)).toThrow("A case id repeats.");
+    expect(() => scoreRun([caseOf("e1-add-04"), caseOf("e1-add-04")], replies, set, nameIndex, lookups, insurers)).toThrow("A case id repeats.");
+  });
+});
+
+// Plan: docs/specs/doing/slice-2-scheme-edit-plan.md, Task 15. README.md, "Correct target" and "Correct after value".
+describe("scoreCase for risk-group.set-insurer", () => {
+  it("scores the expected change as correct on every measure", () => {
+    for (const id of ["e1-insurer-01", "e1-insurer-02", "e1-insurer-03"]) {
+      expect(score(id, correct(caseOf(id))), id).toMatchObject({ valid: true, opMatches: true, target: true, afterValue: true, duplicateCheck: true });
+    }
+  });
+
+  it("compares the insurer name as code matches it: the white space at each end and the case have no effect", () => {
+    const reply = expectedOf("e1-insurer-02");
+    reply.insurerName = "  westmere UNDERWRITING ";
+    expect(score("e1-insurer-02", value(reply))).toMatchObject({ valid: true, target: true, afterValue: true });
+  });
+
+  it("gives a wrong after value for another insurer on the list, and a reply that is not valid for a name not on the list", () => {
+    const other = expectedOf("e1-insurer-01");
+    other.insurerName = "Alder Mutual";
+    expect(score("e1-insurer-01", value(other))).toMatchObject({ valid: true, target: true, afterValue: false });
+    other.insurerName = "Northgate";
+    expect(score("e1-insurer-01", value(other))).toMatchObject({ valid: false, target: false, afterValue: false, problems: [{ kind: "insurer-not-found", insurerName: "Northgate" }] });
+  });
+
+  it("gives a wrong target for another risk group, and a reply that is not valid for a risk group name in another case", () => {
+    const other = expectedOf("e1-insurer-01");
+    other.riskGroup = "Legal Expenses";
+    expect(score("e1-insurer-01", value(other))).toMatchObject({ valid: true, target: false, afterValue: false });
+    other.riskGroup = "main";
+    expect(score("e1-insurer-01", value(other))).toMatchObject({ valid: false, problems: [{ kind: "risk-group-not-found", riskGroup: "main" }] });
+  });
+
+  it("scores a request to clear the insurer as valid only when the reply gives the blocking problem of the case", () => {
+    expect(score("e1-insurer-04", correct(caseOf("e1-insurer-04")))).toMatchObject({ valid: true, target: true, afterValue: true, problems: [{ kind: "insurer-name-empty", riskGroup: "Main" }] });
+    // A reply that sets an insurer is not what the case expects, so it is not valid.
+    const set = expectedOf("e1-insurer-04");
+    set.insurerName = "Northgate Insurance";
+    expect(score("e1-insurer-04", value(set))).toMatchObject({ valid: false, target: false, afterValue: false });
+  });
+
+  it("does not score a valid reply when the insurer list is not read", () => {
+    expect(scoreCase(caseOf("e1-insurer-01"), correct(caseOf("e1-insurer-01")), set, nameIndex, lookups, { status: "failed" })).toMatchObject({ valid: false, problems: [{ kind: "insurers-not-read", riskGroup: "Main" }] });
   });
 });

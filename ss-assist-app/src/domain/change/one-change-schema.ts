@@ -105,6 +105,11 @@ export const ONE_CHANGE_SCHEMA = {
       { op: op("add-page"), page: newPage, after },
       "Add a new page with no questions. after is the id of the page before it, or null for the start of the question set.",
     ),
+    // The insurer name may be empty, so that a request to clear the insurer gives a change that code blocks.
+    object(
+      { op: op("risk-group.set-insurer"), riskGroup: name, insurerName: text },
+      "Set the insurer of one risk group. riskGroup is the exact name of a listed risk group. insurerName is the insurer name that the request gives, or empty text when the request asks to clear the insurer.",
+    ),
   ],
 } as const satisfies Record<string, unknown>;
 

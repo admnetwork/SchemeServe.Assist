@@ -319,6 +319,8 @@ T8 needs T1, T4, and T7. Its manual check also needs Nic's acceptance of the E1 
 
 #### Task 11: Docs
 
+**Status:** done, 2026-11-26. `docs/core-contract-questions.md` has the save half of questions 6 and 7 and the read half of question 6, each citation checked in Core at `247c7db`. It corrects an earlier line that put the modifier failure after the write. Its status line now lists questions 45 and 46. `docs/model-results.md` already had every E1 run and the choice. One stale sentence changed. The spec has two new sections: "Read-back allowances", a table of each allowance in `compareReadBack` with its Core source, and "Known limits", with the limits from the status lines of Tasks 9, 10, 15, 16, 18, 21, and 24. The spec text for the loop, the contracts, the operations, the new checks, the module structure, and success criterion 9 now matches the build. The two lists of allowances agree. One citation in a code comment is off by one: `read-back.ts` cites `QSD:129` for the read after the save, and the line is `:130`. The code was not changed. No new doc, so `docs/index.md` and the brief's slice table did not change.
+
 **Description:** Record what slice 2 established.
 
 **Acceptance criteria:**
@@ -361,6 +363,8 @@ Spec: [Additions from the Mono editor review](slice-2-scheme-edit.md#additions-f
 
 #### Task 15: Set the main risk group insurer
 
+**Status:** done, 2026-11-26. When a Saved set opens, Assist reads every page of `GET /insurers/?schemes={id}` (`readAllPages`, shared with the data lookups). With more than one page, it reads page 1 again at the end. A list that does not join gives "incomplete", and Assist keeps none of it. The operation `risk-group.set-insurer` takes `riskGroup` and `insurerName`. Code resolves the name (trim, any case, whole name) and blocks no match, more than one match, an empty name, and a list that is not complete. Only a proposal whose own change sets an insurer waits for the list. `checkRiskGroupEdit` refuses any change other than `defaultInsurer` of that group. Part 3 shows insurer names: "No insurer" for 0, and the id with a note when it is not on the list. Publish is required: its control is disabled, and the text says that Publish publishes the whole saved set. After Publish, Assist reads `GET /riskgroups/scheme/{id}` and compares the first record with the same name, as Publish does (`QSD:471-485`). A failed read gives "outcome unknown". The diff now gives one entry for each risk group field, matched by name and occurrence. The context sends risk group and insurer names, never an id. E1 scored 59/59 with prompt hash `236cac2e…ea1d`. Known limits for the Task 11 docs: the prompt hash does not cover the fixed words of the user message; a change with no save followed at once by an insurer change can find the insurer list not read yet; Core's insurer list holds only insurers of the user's master account that are not deleted (`InsurersDb.cs:56-57`), and the lower-case `schemes=` key and the field casing are not checked on a real call.
+
 **Description:** Add the operation `risk-group.set-insurer` to the one-change shape, apply, diff, and read-back. Load every page of the scheme's insurers (`GET /insurers/?schemes={id}`, with paging, unlike the Mono editor). Code resolves an insurer name to an id. Extend E1 with cases for it, and run E1 again.
 
 **Acceptance criteria:**
@@ -374,6 +378,8 @@ Spec: [Additions from the Mono editor review](slice-2-scheme-edit.md#additions-f
 
 #### Task 16: Question search in the tree
 
+**Status:** done, 2026-11-26. The tree has a search box. It matches part of a form name, the question text, the Core control type or the type label that the tree shows, a `<question>_<column>` name, and a page title, in any case. A page with a match opens and shows only the matching questions. A matching page title shows the whole page. The count is the rows that show. The index is built on the first search and cached for each set object. Typing sends no request and does not render the proposal again. A visually hidden live region reads the count 400 ms after typing stops. Options, help text, and triggers are not searched. Known limit for the Task 11 docs: a first letter that matches the whole set renders every row. The largest dev set has not been measured, so a cap on the rows shown may be necessary.
+
 **Description:** Add a search to the question-set tree. It matches form name, question text, control type, `<question>_<column>` names, and page titles, case-insensitive and partial.
 
 **Acceptance criteria:**
@@ -384,6 +390,8 @@ Spec: [Additions from the Mono editor review](slice-2-scheme-edit.md#additions-f
 **Estimated scope:** Small to medium.
 
 #### Task 17: Question row details
+
+**Status:** done, 2026-11-26. Each question and column row shows icons for Required, Has validators, Has triggers, and Used in another rule. Each icon has a tooltip and one spoken label. The facts come from the set and the name index, built once for each set object (`domain/question-set/row-facts.ts`). A trigger target matches exactly (`SER:297-308`). A validator rule matches the names of its own page first, exactly (`SER:357`). "Used in another rule" counts question triggers, page triggers, and validators of other rows. It leaves out the rules of a Mono hidden trigger (`HIDDEN_TRIGGER_VALUE`), which tests its own row. A column row shows and copies `<question>_<column>`. The copy result goes to a polite live region. A failed copy says so and tells the person to select and copy the name. Bare column names in trigger targets and trigger rules, and `_RowCount` names, mark no row.
 
 **Description:** Each tree row shows icons for required, has triggers, is used in a trigger, and has validators, and a button that copies the form name. A column row copies its full `<question>_<column>` name.
 
@@ -396,6 +404,8 @@ Spec: [Additions from the Mono editor review](slice-2-scheme-edit.md#additions-f
 
 #### Task 18: Compare two versions
 
+**Status:** done, 2026-11-26. A "Compare versions" button in the subject bar opens the compare view. It is off while a run is in progress. The person picks From and To: Saved, Published, or an older published version from `GET questionsets/scheme/{id}` (`QuestionSetsController.cs:93-108`), read with `GET questionsets/{id}` (`:116-131`). The view shows `diffSets` in plain words, grouped by page, with the B02 cards, and paths only with Debug on. It leaves out the record ids (`questionSetId`, `schemeId`, `masterAccountId`), so equal content says "The two versions are the same." Nothing writes, and a test proves that only GET calls go out. The compare never changes the edit base. The obsolete `GET questionsets/scheme/{id}/{fileName}` can save a set (`QSD:345-356`). Assist never calls it, and `canSend` refuses it. So saves that were never published are not offered. Known limits for the Task 11 docs: each question set read replaces IPT and the policy fee with the current scheme rates, and can insert the question name "IPT" (`QSD:273-342`, `QuestionsDb.cs:157-167`), so the compare cannot show a change to them; version times are SchemeServe server time; Core's `GetCurrentId` orders by its filter column (`QuestionSetDb.cs:105-117`), so which row is "Published" is not defined when rows differ. A read-only query for Nic can check this.
+
 **Description:** Show a structured diff of two versions of the question set, for example Saved against Published, with `diffSets`. No revert.
 
 **Acceptance criteria:**
@@ -406,6 +416,8 @@ Spec: [Additions from the Mono editor review](slice-2-scheme-edit.md#additions-f
 **Estimated scope:** Medium.
 
 #### Task 19: Read the edit lock and block
+
+**Status:** replaced, 2026-11-26. Core has no read-only route for the lock. The only route that gives the lock state takes or extends it ([Core Contract Questions](../../core-contract-questions.md), question 47). Nic decided to take the lock after Confirm. Task 21 now holds this work.
 
 **Description:** Read the Core contract of the edit lock that the Mono editor uses, with file and line. Before Confirm, read the lock for the scheme. Block Confirm while another person holds it, and name that person if the route gives a name.
 
@@ -418,6 +430,8 @@ Spec: [Additions from the Mono editor review](slice-2-scheme-edit.md#additions-f
 
 #### Task 20: Remove modifier insurer values
 
+**Status:** not reachable, 2026-11-26. Core cannot read a set whose modifiers hold insurer values: the parser calls `Add` on a null dictionary (`TemplateParser.cs:359-368`, `QuestionFromXml.cs:9-19`, `:61`). Every read goes through that parser (`QSD:107`, `:215`, `:221`, `:361`, `:374`). So the base never holds them, and the code-made removal could never run. It was built and reverted (commits `e7550e7` and `256c643`, reverted on the branch `feat/slice-2-remove-insurer-values`). The fail check stays. Its header comment records the finding.
+
 **Description:** When `modifier-insurer-values` fails, offer a code-made proposal that removes the insurer values from each modifier. It shows the before values in part 3. The person confirms it like any change.
 
 **Acceptance criteria:**
@@ -429,13 +443,17 @@ Spec: [Additions from the Mono editor review](slice-2-scheme-edit.md#additions-f
 
 #### Task 21: Take the edit lock
 
+**Status:** done, 2026-11-26. After Confirm, the run is: take the lock (`POST /interfaceaccess/access`), GET saved, POST save, then POST publish and GET published when Publish is included, then release (`POST .../access/{accessId}:release`). This replaces the call lists in the Task 9 and Task 10 status lines. Nothing writes to the lock store before Confirm. 423 stops the run before any write, with "Another user has this scheme open in the SchemeServe question set editor, or had it open recently. Try again later." 403 has its own text and also stops the run: Nic confirmed on 2026-11-26 that every Mono editor user takes this lock, so Administrators have the permission. Any other failure stops the run before any write. After a timeout, a network failure, or a 5xx, the text says that the lock may stay until it ends by itself. 200 with no body means no lock applied, and the run goes on. Each run releases its own lock once, on every path, and the next run waits for that release. Assist releases only an id that decodes to `question-set-editor_{schemeId}_{userId}` of this run. Assist always releases, as Nic decided. Core gives the same reply for a new lock and an extended one, so the release also ends the same user's lock in a Mono tab. If another user opens the scheme in Mono before that tab refreshes, both can edit, because Mono ignores the 423 on refresh (Mono `App/index.tsx:384-391`). Refresh is not used: Core's save and publish do not check the lock. Not checked on a real call: the 202, 423, and empty 200 replies, the JSON casing, and that the session `userId` equals Core's `LoggedInUser.UserId`.
+
+**Change, 2026-11-26:** Task 21 now also does the work of Task 19. After Confirm, Assist takes the lock with `POST /interfaceaccess/access` just before the read of the saved set. On 423 the run stops before any write, and step 1 is "not run" with the reason. The 423 body gives only `ownerId`, so the text says "another user". A lock that the same user holds, for example in a Mono tab, gives 200, so Assist cannot see it. A failed take stops the run before any write. Assist lets the lock go on every path. It is no longer lower priority.
+
 **Description:** Lower priority. Take the edit lock for the length of a save and publish, and let it go after, so that the Mono editor sees Assist. This task can move to a later slice without loss.
 
 **Acceptance criteria:**
 - [ ] Assist takes the lock only after Confirm, and lets it go on every path: success, failure, and a stop.
 - [ ] The write route is added to the allowlist with its Core citation.
 
-**Dependencies:** Task 19.
+**Dependencies:** Tasks 9 and 10.
 **Estimated scope:** Small to medium.
 
 ### Checkpoint: Complete

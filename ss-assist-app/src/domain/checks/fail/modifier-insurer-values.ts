@@ -10,6 +10,10 @@ import { failed, notEvaluated, passed, type Check, type Finding } from "../types
 //    QuestionFromXml has no InsurerId property, so the parser throws an ArgumentException (TemplateParser.cs:280-284).
 // 3. The exception handler gives 500 for this exception (SchemeServe.BaseApi/Middleware/ExceptionWriter.cs:145-149).
 // So Core does not write the file. A null or empty list gives no InsurerValues element, and the save passes.
+// Core also cannot read a set that holds insurer values. An InsurerValues element with a child makes the parser call Add on
+// a null dictionary (TemplateParser.cs:359-368, QuestionFromXml.cs:9-19, :61). So a set that Assist loads from Core never
+// has them, and this check fails only on a set that a change made. Slice 2 Task 20 built a code-made removal and reverted it,
+// because it could not run. Do not build it again unless Core can read such a set.
 
 // The save gives a 500 error before it writes the file. The message says this in plain words.
 const EFFECT = `SchemeServe cannot read the data that its save makes for them. ${SAVE_FAILS} SchemeServe writes no part of the scheme.`;

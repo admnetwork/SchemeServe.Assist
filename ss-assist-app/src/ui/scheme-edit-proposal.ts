@@ -2,6 +2,7 @@ import type { SessionIdentity } from "../client/session";
 import { applyChange } from "../domain/change/apply";
 import type { CuratedContext } from "../domain/change/context";
 import { diffSets, type DiffEntry } from "../domain/change/diff";
+import type { InsurerList, SchemeInsurer } from "../domain/change/insurers";
 import { lookupIds, type DataLookup } from "../domain/change/lookups";
 import type { OneChange } from "../domain/change/one-change";
 import { pageLabel } from "../domain/checks/plain-words";
@@ -9,6 +10,7 @@ import { ALL_CHECKS, checkIssues, runChecks } from "../domain/checks/run-checks"
 import type { CheckResult } from "../domain/checks/types";
 import { ENVIRONMENTS } from "../domain/environments";
 import type { Destination, Evidence, Issue, Proposal, RecordValues, Source, Step } from "../domain/proposal";
+import type { InsurerCheck } from "./save-step";
 import { buildNameIndex, formNames } from "../domain/question-set/names";
 import type { QuestionSet } from "../domain/question-set/types";
 import { DUPLICATE_ISSUE_ID } from "../domain/validate-proposal";
@@ -50,28 +52,70 @@ const TEXT = {
 } as const;
 
 export const DATA_LOOKUPS_SOURCE_ID = "data-lookups";
+export const INSURERS_SOURCE_ID = "insurers";
+
+// Why step 2 cannot be left out for a risk group insurer change. The save writes defaultInsurer in the saved file only.
+// Publish patches the risk group record (QSA/DAL/QuestionSetsData.cs:478-485), and the quote reads the record.
+// Publish publishes the whole saved file (QSD:68-71), so it also publishes each earlier save that was not published.
+export const PUBLISH_REQUIRED =
+  "This change needs Publish. SchemeServe changes the risk group record, and so the quote, only when it publishes the set. " +
+  "Publish publishes the whole saved set, with each earlier change that was saved and not published. You cannot leave out this step.";
+
+const INSURERS_NOT_READ_LINE = "Insurers: Assist could not read all the insurers of this scheme, so no change can set an insurer";
 
 // The result of the lookup read of an open. The list holds ids and names only.
 export type LookupsRead = { ok: true; list: readonly DataLookup[]; readAt: string } | { ok: false };
 
+// The result of the insurer read of an open. "loaded" holds every insurer of the scheme, with ids and names only.
+// "incomplete" means that the pages did not join to one whole list, so Assist keeps none of it. "failed" means that
+// the read failed. Only the operation that sets an insurer needs the list. Other changes do not wait for it.
+export type InsurersRead = { status: "loaded"; list: readonly SchemeInsurer[]; readAt: string } | { status: "incomplete" } | { status: "failed" };
+
 // The open Saved set. The open shows before the lookups finish, so the lookups are a promise. A scheme edit waits
 // for it. It never builds a context without the lookups. scheme is the open scheme for the scheme row of part 1.
-export type OpenBase = Omit<EditBase, "lookups"> & { lookups: Promise<LookupsRead>; scheme: OpenSchemeRef };
+// The insurers are also a promise. They stay in memory only, as the rest of the base does.
+export type OpenBase = Omit<EditBase, "lookups" | "insurers"> & {
+  lookups: Promise<LookupsRead>;
+  insurers: Promise<InsurersRead>;
+  scheme: OpenSchemeRef;
+};
 
 // The base of a scheme edit with the lookup read: a source with the count, or a not read line and no list.
-export function withLookups(open: OpenBase, read: LookupsRead, environment: Source["environment"]): EditBase {
-  const { lookups: _promise, scheme: _scheme, ...rest } = open;
-  if (!read.ok) return { ...rest, notRead: [...open.notRead, TEXT.lookupsNotRead] };
-  const source: Source = {
-    id: DATA_LOOKUPS_SOURCE_ID,
-    name: "Data lookups",
-    environment,
-    path: "/datalookups",
-    readAt: read.readAt,
-    size: { lookups: read.list.length },
-    fields: ["dataLookupId", "displayName"],
+// insurers is the insurer read of the open, when it finished: a source with the count, or a not read line. Undefined
+// when it did not finish yet. Only a risk group insurer change waits for it.
+export function withLookups(open: OpenBase, read: LookupsRead, environment: Source["environment"], insurers?: InsurersRead): EditBase {
+  const { lookups: _promise, insurers: _insurers, scheme: _scheme, ...rest } = open;
+  const sources = [...open.sources];
+  const notRead = [...open.notRead];
+  if (read.ok) {
+    sources.push({
+      id: DATA_LOOKUPS_SOURCE_ID,
+      name: "Data lookups",
+      environment,
+      path: "/datalookups",
+      readAt: read.readAt,
+      size: { lookups: read.list.length },
+      fields: ["dataLookupId", "displayName"],
+    });
+  } else notRead.push(TEXT.lookupsNotRead);
+  if (insurers?.status === "loaded") {
+    sources.push({
+      id: INSURERS_SOURCE_ID,
+      name: "Scheme insurers",
+      environment,
+      path: "/insurers",
+      readAt: insurers.readAt,
+      size: { insurers: insurers.list.length },
+      fields: ["insurerId", "name"],
+    });
+  } else if (insurers !== undefined) notRead.push(INSURERS_NOT_READ_LINE);
+  return {
+    ...rest,
+    sources,
+    notRead,
+    ...(read.ok ? { lookups: read.list } : {}),
+    ...(insurers === undefined ? {} : { insurers }),
   };
-  return { ...rest, sources: [...open.sources, source], lookups: read.list };
 }
 
 // The open Saved set that a change applies to, with what the open read. It stays in memory only.
@@ -88,6 +132,9 @@ export type EditBase = {
   unknownFields: readonly string[];
   // Undefined when Assist could not read the list. Every change that sets a lookup is then refused.
   lookups?: readonly DataLookup[];
+  // The insurer read of the open. Undefined when it did not finish. A risk group insurer change is refused unless the
+  // list is loaded.
+  insurers?: InsurersRead;
 };
 
 // The reply of the act route for the scheme-edit task: the changes in the order that they must apply. See
@@ -115,11 +162,22 @@ export type SchemeEditInput = {
 // The plain words of the proposal for the view with Debug off. The proposal contract has no field for them.
 // change describes step 1 from the diff and the sets. modelReason is the reason of a duplicate, in the words of the
 // model. The view labels it as the words of the model.
-export type PlainEdit = { change: PlainChange; modelReason?: string };
+// publishRequired is the reason why step 2 cannot be left out, for a risk group insurer change. insurers is the
+// scheme's insurer list, so that the read-back rows can name an insurer.
+export type PlainEdit = { change: PlainChange; modelReason?: string; publishRequired?: string; insurers?: InsurerList };
 
 // The proposal, the plain lines for part 1, and the plain words for parts 2 and 3. The proposal contract has no field
 // for them. newSet is the set that step 1 saves. It is present only when the proposal has steps. It stays in memory only.
-export type SchemeEdit = { proposal: Proposal; contextNotes: string[]; plain?: PlainEdit; newSet?: QuestionSet };
+// insurerCheck is the record check after Publish, for a risk group insurer change with steps.
+export type SchemeEdit = { proposal: Proposal; contextNotes: string[]; plain?: PlainEdit; newSet?: QuestionSet; insurerCheck?: InsurerCheck };
+
+// True when the step runs at Confirm: it is included, and the person did not leave it out. A publish step that the
+// change requires stays included, whatever the include control holds.
+export function isStepIncluded(step: Step, leftOut: ReadonlySet<number> | undefined, plain: PlainEdit | undefined): boolean {
+  if (!step.included) return false;
+  if (step.operation === "question-set.publish" && plain?.publishRequired !== undefined) return true;
+  return !(leftOut?.has(step.n) ?? false);
+}
 
 function blocking(id: string, title: string, reason: string): Issue {
   return { id, title, reason, blocking: true };
@@ -210,12 +268,19 @@ function steps(input: SchemeEditInput, newSet: QuestionSet, values: { before: Re
     checks: [],
     included: true,
     dependsOn: [1],
-    comment: PUBLISH_COMMENT,
+    comment: reply.change?.op === "risk-group.set-insurer" ? `${PUBLISH_COMMENT}\n${PUBLISH_REQUIRED}` : PUBLISH_COMMENT,
   };
   return [save, publish];
 }
 
-type Act = { evidence: Evidence[]; issues: Issue[]; checks?: CheckResult[]; steps: Step[]; plain?: PlainEdit; newSet?: QuestionSet };
+type Act = { evidence: Evidence[]; issues: Issue[]; checks?: CheckResult[]; steps: Step[]; plain?: PlainEdit; newSet?: QuestionSet; insurerCheck?: InsurerCheck };
+
+// The record check after Publish: the risk group and the insurer id that the new set gives it.
+function insurerCheckOf(change: OneChange, set: QuestionSet): InsurerCheck | undefined {
+  if (change.op !== "risk-group.set-insurer") return undefined;
+  const group = set.riskGroups.find((item) => item.name === change.riskGroup);
+  return group ? { riskGroup: change.riskGroup, insurerId: group.defaultInsurer } : undefined;
+}
 
 // Part 2 and part 3 from the change. Each before and after value comes from the base set or the new set.
 function act(input: SchemeEditInput): Act {
@@ -224,7 +289,7 @@ function act(input: SchemeEditInput): Act {
   if (change === null) return { evidence: [], issues: [blocking("act:unreadable-change", TEXT.unreadableTitle, TEXT.unreadableReason)], steps: [] };
 
   const evidence: Evidence[] = [{ kind: "model-reply", quote: JSON.stringify(change, null, 2) }];
-  const applied = applyChange(base.set, change, base.lookups ? lookupIds(base.lookups) : undefined);
+  const applied = applyChange(base.set, change, base.lookups ? lookupIds(base.lookups) : undefined, base.insurers);
   if (!applied.ok) {
     const issues = applied.problems.map((problem, index) => blocking(`apply:${index + 1}:${problem.kind}`, TEXT.applyTitle, problemText(problem)));
     return { evidence, issues, steps: [] };
@@ -251,10 +316,15 @@ function act(input: SchemeEditInput): Act {
       debug: `Unknown fields: ${base.unknownFields.join(", ")}`,
     });
   }
-  const plain: PlainEdit = { change: describeChange({ entries, before: base.set, after: applied.set, lookups: base.lookups }) };
+  const plain: PlainEdit = {
+    change: describeChange({ entries, before: base.set, after: applied.set, lookups: base.lookups, insurers: base.insurers }),
+    ...(change.op === "risk-group.set-insurer" ? { publishRequired: PUBLISH_REQUIRED } : {}),
+    ...(base.insurers ? { insurers: base.insurers } : {}),
+  };
   const values = diffValues(entries);
   if (values.repeated.length > 0) issues.unshift(blocking("scheme-edit:repeated-path", TEXT.repeatedTitle, TEXT.repeatedReason));
-  return { evidence, issues, checks, steps: steps(input, applied.set, values, checks), plain, newSet: applied.set };
+  const insurerCheck = insurerCheckOf(change, applied.set);
+  return { evidence, issues, checks, steps: steps(input, applied.set, values, checks), plain, newSet: applied.set, ...(insurerCheck ? { insurerCheck } : {}) };
 }
 
 // Build the proposal of one scheme edit. It never calls the network. The caller validates the proposal.
@@ -289,5 +359,6 @@ export function buildSchemeEditProposal(input: SchemeEditInput): SchemeEdit {
     contextNotes,
     ...(result.plain ? { plain: result.plain } : {}),
     ...(result.newSet ? { newSet: result.newSet } : {}),
+    ...(result.insurerCheck ? { insurerCheck: result.insurerCheck } : {}),
   };
 }

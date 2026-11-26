@@ -436,7 +436,7 @@ describe("POST /apps/assist/api/act, task scheme-edit", () => {
     }
   });
 
-  it("sends the fixed part first, then the curated set, the lookup shortlist, and the request", async () => {
+  it("sends the fixed part first, then the curated set, the risk groups, the insurers, the lookup shortlist, and the request", async () => {
     const { env, ai } = makeEnv([changeReply({ changes: [CHANGE] })]);
     await worker.fetch(post(DEV, { raw: editBody() }), env);
     const messages = ai.calls[0]!.inputs.messages as { role: string; content: string }[];
@@ -446,6 +446,8 @@ describe("POST /apps/assist/api/act, task scheme-edit", () => {
         role: "user",
         content:
           `The question set:\n${JSON.stringify(editContext().pages)}\n\n` +
+          `The risk groups, each with the name of its insurer (null when it has none or Assist cannot name it):\n${JSON.stringify(editContext().riskGroups)}\n\n` +
+          `The insurers of the scheme:\nThe insurer list is not loaded yet. Give the insurer name as the request gives it.\n\n` +
           `The data lookups whose names share a word with the request:\n${JSON.stringify([{ id: "41", name: "Vehicle Makes" }])}\n\n` +
           `The request:\n${EDIT_REQUEST}`,
       },
@@ -516,7 +518,10 @@ describe("POST /apps/assist/api/act, task scheme-edit", () => {
     ["a request longer than 20,000 characters", editBody({ request: "x".repeat(20_001) })],
     ["no context", JSON.stringify({ task: "scheme-edit", request: EDIT_REQUEST })],
     ["a context that is not an object", editBody({ context: "set" })],
-    ["a context with risk groups", editBody({ context: { ...editContext(), riskGroups: [] } })],
+    // Since plan Task 15, a risk group holds its name and its insurer name only.
+    ["a risk group with its modifiers", editBody({ context: { ...editContext(), riskGroups: [{ name: "Main", insurer: null, modifiers: [] }] } })],
+    ["a risk group with an insurer id", editBody({ context: { ...editContext(), riskGroups: [{ name: "Main", insurer: 7 }] } })],
+    ["insurer ids", editBody({ context: { ...editContext(), insurers: { read: true, names: [], ids: [7] } } })],
     [
       "a question with a risk group",
       editBody({ context: { ...editContext(), pages: [{ ...editContext().pages[0], questions: [{ ...editContext().pages[0]!.questions[0], riskGroup: "Main" }] }] } }),

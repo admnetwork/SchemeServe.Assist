@@ -198,7 +198,7 @@ describe("diffSets", () => {
     ]);
   });
 
-  it("gives the set fields after the pages", () => {
+  it("gives the risk group entries after the pages", () => {
     const before = setWithPages([question("Alpha")]);
     const after = structuredClone(before);
     after.riskGroups = [];
@@ -210,12 +210,12 @@ describe("diffSets", () => {
         before: before.questionPages[0].questions[0].text,
         after: "Alpha new",
       },
-      {
-        kind: "changed",
-        path: { level: "set", page: null, formName: null, optionKey: null, field: "riskGroups", display: "riskGroups" },
-        before: before.riskGroups,
-        after: [],
-      },
+      ...before.riskGroups.map((group) => ({
+        kind: "removed",
+        path: { level: "risk-group", page: null, formName: null, optionKey: null, riskGroup: group.name, riskGroupOccurrence: 0, field: null, display: `riskGroups[${group.name}]` },
+        before: group,
+        after: undefined,
+      })),
     ]);
   });
 
