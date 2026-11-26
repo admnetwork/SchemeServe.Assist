@@ -177,6 +177,11 @@ Needed by slices 3, 5, and 8. Found on 2026-11-25. Questions 41 to 44 are for th
     - A row is deleted when its answer `<Parent>_DeletedTableRow_Row#<n>` is true (`CaseRecordCreationService.cs:1312-1321`, `:1460-1466`).
     - The platform reads `<Parent>_RowCount`, adds `<Parent>_DeletedRowCount`, and walks rows 0 to that total less 1. It skips the deleted rows (`MultiRowIterator.cs:83-87`, `:100-115`).
     - In `/matrix`, Core keys a multi-row question by the text of the cell name before the first "_", and the cell by the text after it (`SchemeServe.CasesApi/Models/Matrix.cs:79`, `:115`). So Assist cannot match a parent name or a child name that holds "_" in the matrix.
+47. How does Assist find the case record of a case id that the SchemeServe case screen shows?
+    - **Answer: implemented.** `GET /cases/caserecords/?Cases=<id>` filters on the policy id, which is the case id (`SchemeServe.CasesApi/Models/CaseRecordsSearch.cs:57`, `SchemeServe.CasesApi/DAL/CaseRecordsDb.cs:288-291`). The list holds only the records of the signed-in site (`CaseRecordsDb.cs:227-230`).
+    - Each item is a `CaseRecord` (`SchemeServe.CasesApi/Models/CaseRecord.cs:69-117`). `caseRecordId` is the `EndorsementId`, and `caseId` is the `PolicyId` (`SchemeServe.CasesApi/BLL/CaseRecordsTranslationService.cs:37`, `:39`).
+    - `totalItemCount` counts the whole list (`CaseRecordsDb.cs:339`). `SortBy` must name a property of `DboCaseRecord`, such as `EndorsementId` (`CaseRecordsDb.cs:208`, `SchemeServe.Libs/SchemeServe.Core.Data/DataMapper/Db.cs:381-402`).
+    - Assist reads every page, keeps the items of that case id, and takes the largest `caseRecordId`. See `getLatestCaseRecord` in `ss-assist-app/src/client/cases.ts`.
 
 ## Queries for Nic to run
 

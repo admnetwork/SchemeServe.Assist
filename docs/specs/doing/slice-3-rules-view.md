@@ -55,7 +55,7 @@ User stories, phase 1, the rules view:
 
 User stories, phase 2, the rule test:
 
-9. On the Test on a case tab, I enter a case record id. Assist reads the case record, its answers, and its risk group values. The subject bar shows the case beside the scheme.
+9. On the Test on a case tab, I enter the case id that the SchemeServe case screen shows. Assist reads the latest case record of that case, its answers, and its risk group values. The subject bar shows the case beside the scheme.
 10. The test inputs show the record type of the case, the status to test, and the insurer. I can change the status and the insurer. I can include the switched-off rules at that status, or one rule that I choose. Artboards `R06`, `R07`.
 11. When a condition needs a fact that the case does not hold, Assist asks with a question card. One answer applies to the whole test. Artboard `R05`.
 12. The trace lists each rule that applies, in run order, as fired, did not fire, or not evaluated, each with its reason in words. A `Set Answer` changes the answer for the rules after it, and the trace says so.
@@ -83,7 +83,7 @@ Nic's answers on 2026-11-26:
 | History check | Deferred to a later slice. |
 | Checks | All six checks of the brief. |
 | Design | The R artboards, which Nic ran in Claude Design on 2026-11-26. |
-| Open a case | By case record id only. No route reads a case by reference (`CasesApi/Models/CasesSearch.cs:17-28`). Case search is slice 4. |
+| Open a case | By case id only. Assist reads `GET /cases/caserecords/?Cases=<id>` on every page (`CasesApi/Models/CaseRecordsSearch.cs:57`, `CasesApi/DAL/CaseRecordsDb.cs:288-291`). It keeps the items whose `caseId` is that id, and takes the largest `caseRecordId`. Then it reads that record. The list holds only the records of the signed-in site (`CaseRecordsDb.cs:227-230`). An empty list gives "Case N has no case record that your site can read." No route reads a case by reference (`CasesApi/Models/CasesSearch.cs:17-28`). Case search is slice 4. |
 | A case on another scheme | The test is refused. Assist names the case's scheme and offers one control that opens it and reads its rules. |
 | Insurer for the test | The `insurerId` of the case's risk groups in `/matrix`, when there is exactly one. Otherwise the person chooses from the scheme's insurers. The person can always change it. The case record has no insurer field (`CasesApi/Models/CaseRecord.cs:69-117`). |
 | Question set for words | Read the Published question set as a source in Context. Rule words use question text, such as "Buildings sum insured". Cases run on the published set. |
@@ -153,6 +153,7 @@ Cases:
 
 | Need | Route | Source |
 |---|---|---|
+| Case records of a case | `GET /cases/caserecords/?Cases={caseId}`, paged, 100 a page, sorted by `EndorsementId`. Each item is a `CaseRecord` with `caseRecordId` and `caseId`. `totalItemCount` counts the whole list. | `CA/DAL/CaseRecordsDb.cs:202-363`, `:339`, `CA/BLL/CaseRecordsTranslationService.cs:37-39` |
 | Case record | `GET /cases/caserecords/{id}`: `schemeId`, `status`, `type`, `inceptionDate`, `expiryDate`, `agentId`, `caseRecordRiskGroups`, `tags`, and others. No insurer. | `CA/Models/CaseRecord.cs:14-32`, `:69-117` |
 | Answers | `GET /cases/caserecords/{id}/answers`: `questionId`, `questionName`, `value`, `questionType`. Multi-page and table answers come one row for each cell, named `<Parent>_<Child>_Row#<n>`. No cover, result, or rate. | `CA/Controllers/CaseRecordsController.cs:54-74`, `CA/Models/Answer.cs:8-44` |
 | Case endorsements | `GET /cases/caserecords/{id}/endorsements`, paged, 100 a page. Items have `identifier`. For `.HasEndorsement`. | `CaseRecordsController.cs:76-95`, `CA/Models/Endorsement.cs:8-50` |
@@ -378,7 +379,7 @@ The import rule stays: `domain` imports nothing from the other parts.
 - A search or a filter shows every match, with no "N more" control. This is different from artboard `R02`, which shows "3 more matching rules at this status". A person who searches must see every rule that matches, so no match is hidden behind a control.
 - The Debug view adds the raw rule JSON fields, the API paths, the readings table, and the formula count.
 - The case in the rule test is different from artboard `R06` in four ways:
-  - The subject bar chip and the Context row say "Case N", with the case record id. They do not show a client name, because the case record holds only a client id.
+  - The subject bar chip and the Context row say "Case N", with the case id. The record id of the latest case record shows beside it. They do not show a client name, because the case record holds only a client id. Nic reported a bug on 2026-11-26. The tab asked for a case record id and sent it to `GET /cases/caserecords/{id}`. People have the case id from the case screen, so the read gave 403. Core gives 403 when the record belongs to another site (`BaseApi/Controllers/CrudController.cs:48-58`, `Core.Auth/Authorisation/CrudOperationAuthHandler.cs:43-47`). The tab now takes the case id and shows which record Assist used: "Case N, record M (the latest of K records)".
   - The Context row of the case shows counts and field names only. It does not list answer values, because a `Source` record never holds a value.
   - The Load stage of the loop strip counts the sources of the rules view. It does not count the case.
   - The combined result shows each `Set Answer` line separately. When a later rule sets the same answer, the earlier line says "Replaced by rule N." `R06` shows the two values on one merged line. Separate lines keep one rule for each line, so each line names the rule that caused it.
