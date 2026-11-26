@@ -118,6 +118,8 @@ describe("matchSummary", () => {
     expect(matchSummary(0, 0)).toBe("No question matches");
     expect(matchSummary(1, 1)).toBe("1 match on 1 page");
     expect(matchSummary(5, 2)).toBe("5 matches on 2 pages");
+    // A page whose title matches, with no questions.
+    expect(matchSummary(0, 1)).toBe("0 matches on 1 page");
   });
 });
 
