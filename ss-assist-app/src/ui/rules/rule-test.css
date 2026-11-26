@@ -482,6 +482,10 @@
   width: 16px;
   height: 16px;
   border-radius: 50%;
+  background: var(--surface);
+}
+
+.switch__control[aria-checked="true"] .switch__knob {
   background: var(--accent-text);
 }
 
@@ -490,6 +494,7 @@
 }
 
 .switch__text {
+  cursor: pointer;
   font-size: 12px;
   font-weight: 500;
   color: var(--text-strong);

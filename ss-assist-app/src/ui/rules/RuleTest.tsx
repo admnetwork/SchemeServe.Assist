@@ -1,4 +1,4 @@
-import { useId, useRef, useState, type FormEvent, type RefObject } from "react";
+import { createContext, useContext, useEffect, useId, useRef, useState, type FormEvent, type RefObject } from "react";
 import { QuestionCard } from "../parts/QuestionCard";
 import { plural } from "../text";
 import { NO_INSURER_REASON, type RuleTestResult } from "../../domain/rule-test/run";
@@ -38,7 +38,7 @@ const TEXT = {
   includeRule: "Include the rule",
   changeRule: "Change rule",
   invalidRuleId: "Enter the rule id as a whole number.",
-  questions: "Question before the test",
+  questions: "Questions from the run",
   useAnswer: "Use this answer",
   changeAnswer: "Change answer",
 } as const;
@@ -77,14 +77,18 @@ export function insurerOptions(data: RulesData, matrixInsurers: readonly number[
 
 type LoadedView = Extract<CaseView, { kind: "loaded" }>;
 
-// A switch, as in artboard R07. The state is in aria-checked and in the label, so colour is never the only signal.
-function Switch({ label, text, checked, onToggle }: { label: string; text: string; checked: boolean; onToggle: () => void }) {
+// A switch, as in artboard R07. The state is in aria-checked, so colour is never the only signal. The visible text is
+// the label of the switch, so its name holds the visible text, and a click on the text also toggles it.
+function Switch({ text, checked, onToggle }: { text: string; checked: boolean; onToggle: () => void }) {
+  const id = useId();
   return (
     <span className="switch">
-      <button type="button" role="switch" aria-checked={checked} aria-label={label} className="switch__control" onClick={onToggle}>
+      <button id={id} type="button" role="switch" aria-checked={checked} className="switch__control" onClick={onToggle}>
         <span className="switch__knob" />
       </button>
-      <span className="switch__text">{text}</span>
+      <label htmlFor={id} className="switch__text">
+        {text}
+      </label>
     </span>
   );
 }
@@ -134,12 +138,11 @@ function IncludeControls({ data, view, onChoose }: { data: RulesData; view: Load
       <div className="rule-test__include-row">
         <span className="rule-test__name">{TEXT.alsoInclude}</span>
         <Switch
-          label="Include switched-off rules"
           text={TEXT.switchedOff}
           checked={includeSwitchedOff}
           onToggle={() => onChoose({ includeSwitchedOff: !includeSwitchedOff })}
         />
-        <Switch label="Include one rule you choose" text={TEXT.oneRule} checked={oneOn} onToggle={toggleOne} />
+        <Switch text={TEXT.oneRule} checked={oneOn} onToggle={toggleOne} />
         {oneOn && (editing || includeRuleId === null) && (
           <form className="rule-test__include-form" onSubmit={submit}>
             <label htmlFor={inputId} className="visually-hidden">
@@ -318,17 +321,48 @@ function CoverageBar({ result }: { result: RuleTestResult }) {
   );
 }
 
-// One open question: the value of an Agent field. The answer runs the test again at once.
-function AgentQuestion({ number, field, stoppedAt, onAnswer }: { number: number; field: string; stoppedAt: number; onAnswer: (value: string) => void }) {
-  const [value, setValue] = useState("");
+// The answer controls of the loaded test. An answer and Change answer run the test again at once, then move focus:
+// after an answer to the answers, after Change answer to the input of the reopened question.
+type AnswerControls = {
+  answer: (field: string, value: string) => void;
+  changeAnswer: (field: string) => void;
+  // The field of the reopened question that takes focus when it shows, or null.
+  focusField: string | null;
+  focused: () => void;
+  answersRef: RefObject<HTMLDivElement>;
+};
+
+const AnswerContext = createContext<AnswerControls | null>(null);
+
+function useAnswerControls(): AnswerControls {
+  const controls = useContext(AnswerContext);
+  if (!controls) throw new Error("AnswerContext is missing.");
+  return controls;
+}
+
+// The number of a question: its place in the order that the runs first asked the fields.
+function questionNumber(view: LoadedView, field: string): number {
+  return view.choices.questionOrder.indexOf(field) + 1;
+}
+
+// One open question: the value of an Agent field. A reopened question starts with the old answer.
+function AgentQuestion({ view, field, stoppedAt }: { view: LoadedView; field: string; stoppedAt: number }) {
+  const { answer, focusField, focused } = useAnswerControls();
+  const [value, setValue] = useState(() => view.choices.reopened.get(field) ?? "");
   const inputId = useId();
+  const inputRef = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (focusField !== field) return;
+    inputRef.current?.focus();
+    focused();
+  }, [focusField, field, focused]);
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    if (value.trim() !== "") onAnswer(value.trim());
+    if (value.trim() !== "") answer(field, value.trim());
   };
   return (
     <QuestionCard
-      label={`Assist asks, question ${number}`}
+      label={`Assist asks, question ${questionNumber(view, field)}`}
       question={
         <>
           {`The run stopped at rule ${stoppedAt}. The rule reads `}
@@ -341,7 +375,14 @@ function AgentQuestion({ number, field, stoppedAt, onAnswer }: { number: number;
         <label htmlFor={inputId} className="rule-test__name">
           Value of Agent.{field}
         </label>
-        <input id={inputId} className="rule-test__value" autoComplete="off" value={value} onChange={(event) => setValue(event.target.value)} />
+        <input
+          ref={inputRef}
+          id={inputId}
+          className="rule-test__value"
+          autoComplete="off"
+          value={value}
+          onChange={(event) => setValue(event.target.value)}
+        />
         <button type="submit" className="small-button" disabled={value.trim() === ""}>
           {TEXT.useAnswer}
         </button>
@@ -350,51 +391,48 @@ function AgentQuestion({ number, field, stoppedAt, onAnswer }: { number: number;
   );
 }
 
-// The questions that stopped the run, as in artboard R05. Each number counts after the answers already given.
-function Questions({ view, result, onRun }: { view: LoadedView; result: RuleTestResult; onRun: RuleTestProps["onRun"] }) {
+// The questions that stopped the run, as in artboard R05.
+function Questions({ view, result }: { view: LoadedView; result: RuleTestResult }) {
   const { stoppedAt, questions } = result;
   if (stoppedAt === null || questions.length === 0) return null;
-  const answers = view.choices.agentAnswers;
   return (
     <section className="rule-test__section" aria-label={TEXT.questions}>
       <h3 className="rule-test__heading">
         {TEXT.questions} <span className="rule-test__heading-note">{questions.length} open. One answer applies to the whole test.</span>
       </h3>
-      {questions.map((field, index) => (
-        <AgentQuestion
-          key={field}
-          number={answers.size + index + 1}
-          field={field}
-          stoppedAt={stoppedAt}
-          onAnswer={(value) => onRun({ agentAnswers: new Map([...answers, [field, value]]) })}
-        />
+      {questions.map((field) => (
+        <AgentQuestion key={field} view={view} field={field} stoppedAt={stoppedAt} />
       ))}
     </section>
   );
 }
 
-// The answers of the person, as in artboard R07. Change answer removes the answer and runs the test again at once,
-// so the question shows again.
-function Answers({ view, onRun }: { view: LoadedView; onRun: RuleTestProps["onRun"] }) {
-  const answers = [...view.choices.agentAnswers];
+// The answers of the person, as in artboard R07, in the order of their question numbers. Change answer removes the
+// answer and runs the test again at once, so the question shows again.
+function Answers({ view }: { view: LoadedView }) {
+  const { changeAnswer, answersRef } = useAnswerControls();
+  const answers = [...view.choices.agentAnswers].sort(([a], [b]) => questionNumber(view, a) - questionNumber(view, b));
   if (answers.length === 0) return null;
   return (
-    <div role="group" aria-label="Your answers" className="rule-test__answers">
-      {answers.map(([field, value], index) => (
-        <div key={field} className="rule-test__answered">
-          <span className="rule-test__name">Your answer to question {index + 1}, used for the whole test:</span>
-          <code>{value}</code>
-          <button
-            type="button"
-            className="small-button"
-            aria-label={`Change answer to question ${index + 1}`}
-            disabled={view.choices.status === null}
-            onClick={() => onRun({ agentAnswers: new Map(answers.filter(([name]) => name !== field)) })}
-          >
-            {TEXT.changeAnswer}
-          </button>
-        </div>
-      ))}
+    <div ref={answersRef} role="group" aria-label="Your answers" tabIndex={-1} className="rule-test__answers">
+      {answers.map(([field, value]) => {
+        const number = questionNumber(view, field);
+        return (
+          <div key={field} className="rule-test__answered">
+            <span className="rule-test__name">Your answer to question {number}, used for the whole test:</span>
+            <code>{value}</code>
+            <button
+              type="button"
+              className="small-button"
+              aria-label={`Change answer to question ${number}`}
+              disabled={view.choices.status === null}
+              onClick={() => changeAnswer(field)}
+            >
+              {TEXT.changeAnswer}
+            </button>
+          </div>
+        );
+      })}
     </div>
   );
 }
@@ -404,13 +442,11 @@ function TestResult({
   view,
   result,
   onChooseInsurer,
-  onRun,
 }: {
   data: RulesData;
   view: LoadedView;
   result: RuleTestResult;
   onChooseInsurer: () => void;
-  onRun: RuleTestProps["onRun"];
 }) {
   if (result.refused !== null) {
     return (
@@ -430,7 +466,7 @@ function TestResult({
         What the rules would do on case <code>{view.read.record.caseRecordId}</code> at <code>{view.choices.status}</code>
       </p>
       <ReadingLabel />
-      <Questions view={view} result={result} onRun={onRun} />
+      <Questions view={view} result={result} />
       <CoverageBar result={result} />
       {result.trace.length > 0 && <RuleTrace result={result} names={data.questionTexts} />}
       {result.stoppedAt === null ? (
@@ -462,11 +498,11 @@ function RunControl({
         </button>
         <span className="rule-test__note">{choices.status === null ? TEXT.chooseStatusFirst : TEXT.readingOnly}</span>
       </div>
-      <Answers view={view} onRun={onRun} />
+      <Answers view={view} />
       {result === null ? (
         <p className="rule-test__note">{TEXT.notRun}</p>
       ) : (
-        <TestResult data={data} view={view} result={result} onChooseInsurer={() => insurerRef.current?.focus()} onRun={onRun} />
+        <TestResult data={data} view={view} result={result} onChooseInsurer={() => insurerRef.current?.focus()} />
       )}
     </>
   );
@@ -485,11 +521,39 @@ function LoadedTest({
   onRun: RuleTestProps["onRun"];
 }) {
   const insurerRef = useRef<HTMLSelectElement>(null);
+  const answersRef = useRef<HTMLDivElement>(null);
+  // Where focus goes after the next run: the answers, or the input of a reopened question.
+  const [focus, setFocus] = useState<{ kind: "answers" } | { kind: "question"; field: string } | null>(null);
+  const { agentAnswers, reopened } = view.choices;
+
+  useEffect(() => {
+    if (focus?.kind !== "answers" || !answersRef.current) return;
+    answersRef.current.focus();
+    setFocus(null);
+  }, [focus, view]);
+
+  const controls: AnswerControls = {
+    answer: (field, value) => {
+      const stillOpen = new Map(reopened);
+      stillOpen.delete(field);
+      onRun({ agentAnswers: new Map([...agentAnswers, [field, value]]), reopened: stillOpen });
+      setFocus({ kind: "answers" });
+    },
+    changeAnswer: (field) => {
+      const answers = new Map(agentAnswers);
+      answers.delete(field);
+      onRun({ agentAnswers: answers, reopened: new Map([...reopened, [field, agentAnswers.get(field) ?? ""]]) });
+      setFocus({ kind: "question", field });
+    },
+    focusField: focus?.kind === "question" ? focus.field : null,
+    focused: () => setFocus(null),
+    answersRef,
+  };
   return (
-    <>
+    <AnswerContext.Provider value={controls}>
       <TestInputs data={data} view={view} onChoose={onChoose} insurerRef={insurerRef} />
       <RunControl data={data} view={view} onRun={onRun} insurerRef={insurerRef} />
-    </>
+    </AnswerContext.Provider>
   );
 }
 

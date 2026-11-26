@@ -36,12 +36,18 @@ export type TestChoices = {
   // The answers of the person to Agent questions, by field name, in the order of the answers.
   // One answer applies to the whole test.
   agentAnswers: AgentAnswers;
+  // The Agent fields in the order that the runs first asked them. The number of a question is its place here.
+  questionOrder: readonly string[];
+  // The old answers of the questions that the person reopened with Change answer. The input starts with this value.
+  reopened: AgentAnswers;
 };
 
 export const NO_CHOICES: Omit<TestChoices, "status" | "insurerId"> = {
   includeSwitchedOff: false,
   includeRuleId: null,
   agentAnswers: new Map(),
+  questionOrder: [],
+  reopened: new Map(),
 };
 
 export type CaseView =
@@ -251,10 +257,12 @@ export function useRuleTest({ session, fetch, onSessionEnded, scheme }: RuleTest
         includeSwitchedOff: choices.includeSwitchedOff,
         includeRuleIds: choices.includeRuleId === null ? [] : [choices.includeRuleId],
       });
+      const asked = result.questions.filter((field) => !choices.questionOrder.includes(field));
+      const after = asked.length > 0 ? { ...choices, questionOrder: [...choices.questionOrder, ...asked] } : choices;
       const openId = state.openId;
       // The result belongs to this case and these choices only.
       const same = (view: CaseView) => view.kind === "loaded" && view.read === read && view.choices === before;
-      setState((old) => (old && old.openId === openId && same(old.view) ? { ...old, view: { ...old.view, choices, result } as CaseView } : old));
+      setState((old) => (old && old.openId === openId && same(old.view) ? { ...old, view: { ...old.view, choices: after, result } as CaseView } : old));
       return result;
     },
     [state, scheme],
