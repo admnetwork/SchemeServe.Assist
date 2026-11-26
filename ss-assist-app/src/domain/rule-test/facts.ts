@@ -65,8 +65,8 @@ export function rowAnswerName(parent: string, child: string, row: number): strin
   return `${parent}_${child}_Row#${row}`;
 }
 
-// Assumption: a matrix question that names another insurer does not apply to the test insurer.
-// A question with insurer 0 applies to every insurer.
+// Reading MATRIX_OTHER_INSURER, an assumption: a matrix question under another named insurer does not apply to the
+// test insurer. A question with insurer 0 applies to every insurer. See src/domain/rules/readings.ts.
 function forInsurer(question: MatrixQuestion, insurerId: number | null): boolean {
   return question.insurerId === 0 || insurerId === null || question.insurerId === insurerId;
 }
