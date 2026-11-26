@@ -241,6 +241,8 @@ T8 needs T1, T4, and T7. Its manual check also needs Nic's acceptance of the E1 
 
 #### Task 9: Confirm and save
 
+**Status:** done, 2026-11-26. After Confirm, the calls are GET saved, then POST save, and nothing else. `useConfirm` runs the included steps in order, once for each proposal, and only one run goes at a time in the workspace. The stale check compares the raw re-read JSON with the raw base JSON. A set that holds a field Assist does not know blocks the save (`findUnknownFields`), so no save drops a field that a newer Core adds. The client never resends a write after a 401 and a refresh: it returns `unauthorized-after-send`. Writes time out after 120 s. Each unclear result (timeout, network, 5xx, 401 after the send, a throw) shows "outcome unknown" with "Load again", and retires the base, so no other proposal from that load can save until a new open. Known limits for the Task 11 docs: a save that times out can still land at Core, and a load within that time can read the old set; a C# decimal with more than about 15 significant digits loses precision through `JSON.parse`; a remount during a run hides its result.
+
 **Description:** Add `useConfirm`, the step runner. Enable Confirm. Step 1 reads the Saved set again and compares it with the base. On a difference it stops and offers "Load again". Else it saves, compares the reply with `compareReadBack`, and fills part 4. After a pass, the returned set becomes the base. Step 2 stays "not run" with the reason "Publish comes in the next task".
 
 **Acceptance criteria:**
@@ -255,6 +257,10 @@ T8 needs T1, T4, and T7. Its manual check also needs Nic's acceptance of the E1 
 **Dependencies:** Tasks 5, 6, and 8.
 **Files likely touched:** `src/ui/useConfirm.ts`, `src/ui/useSchemeEdit.ts`, `src/ui/Proposal.tsx`, tests.
 **Estimated scope:** Medium.
+
+#### Task 24: The proposal view to the design
+
+**Status:** done, 2026-11-26. Nic tested Task 8 on dev and asked for a plain default view that matches the design, with the technical detail behind Debug. With Debug off, part 3 shows summary tiles and one card for each business change, titled by its subject, with the B02 Before | After grid of record values in plain labels. When two record values read the same in plain words, the row shows the record values and a note. Part 2 shows "drafted the change in N s" and no model reply. Part 1 and every source card in every loop hide API paths and field names. Check findings drop the page id unless two pages share a title or a title is empty. Save and Publish are "steps", and business changes are "changes". With Debug on, everything shows as before. Nic's decisions on 2026-11-26: Debug opens for `Administrators` and `AdmSuperUsers`; the grid now; Publish moves into the Confirm box in Task 10. Known: the Debug choice stays in browser storage, so on a shared browser it stays on for the next user.
 
 #### Task 22: Add a page
 

@@ -30,6 +30,38 @@ export function pageLabel(page: Pick<QuestionPage, "pageTitle" | "questionPageId
   return `a page with no title and no page id, number ${pageIndex + 1} in the scheme`;
 }
 
+type PageName = Pick<QuestionPage, "pageTitle" | "questionPageId">;
+
+function titleKey(page: PageName): string | null {
+  return hasText(page.pageTitle) ? page.pageTitle.trim().toLowerCase() : null;
+}
+
+// The page for the view with Debug off: by its title alone (Nic, decision D3 of 2026-11-26). The label keeps the
+// page id when the title is empty or another page has the same title, so that it still names one page.
+// pageLabel stays the Debug form.
+export function plainPageLabel(page: PageName, pageIndex: number, pages: readonly PageName[]): string {
+  const key = titleKey(page);
+  if (key === null || pages.some((other) => other !== page && titleKey(other) === key)) return pageLabel(page, pageIndex);
+  const title = page.pageTitle ?? "";
+  const generated = hasText(page.questionPageId) && GENERATED_PAGE_IDS.has(page.questionPageId);
+  return generated ? `the page "${title}" (${GENERATED})` : `the page "${title}"`;
+}
+
+// The calculation page that Core adds, as name-collisions.ts names it, and its plain form.
+const ADDED_CALCULATION_PAGE = "the calculation page (PageCalculation)";
+
+// The finding message for the view with Debug off. Each page label of the slice 1 rule becomes the plain label.
+// The match is exact text that pageLabel gives for a page of the set, so no other text changes.
+export function plainMessage(message: string, pages: readonly PageName[]): string {
+  let out = message.split(ADDED_CALCULATION_PAGE).join("the calculation page");
+  pages.forEach((page, pageIndex) => {
+    const full = pageLabel(page, pageIndex);
+    const plain = plainPageLabel(page, pageIndex, pages);
+    if (full !== plain) out = out.split(full).join(plain);
+  });
+  return out;
+}
+
 // The question, by its form name. A question with no form name is named by its place on its page.
 export function questionLabel(question: Pick<Question, "formName">, questionIndex: number, page: string): string {
   return hasText(question.formName) ? `the question ${question.formName}` : `question ${questionIndex + 1} on ${page}`;

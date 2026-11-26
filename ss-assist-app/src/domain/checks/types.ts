@@ -14,9 +14,12 @@ export type CheckVersion = "saved" | "published";
 // One finding of a failed check. The target is a name that Core uses as an identifier, such as a form name.
 // The message is plain words for an underwriter. It holds fixed text, identifiers, and page titles only,
 // never question text or answer values.
+// runChecks gives the message a page by its title alone, and keeps the message with page ids in debug.
+// debug is absent when the two are the same.
 export type Finding = {
   target: string;
   message: string;
+  debug?: string;
 };
 
 // The input of every check.

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import validRaw from "../../../test/fixtures/question-sets/valid.json?raw";
-import { parseQuestionSet } from "./parse";
+import { findUnknownFields, parseQuestionSet } from "./parse";
 
 type Key = string | number;
 type Node = Record<Key, unknown>;
@@ -213,6 +213,35 @@ describe("parseQuestionSet", () => {
 
   it("gives one root issue for input that is not an object", () => {
     expect(parseQuestionSet("x")).toEqual({ ok: false, issues: [{ path: "$", message: "expected an object" }] });
+  });
+});
+
+describe("findUnknownFields", () => {
+  it("finds no unknown field in the synthetic set", () => {
+    expect(findUnknownFields(fixture())).toEqual([]);
+  });
+
+  it.each<[string, Key[]]>([
+    ["the set", ["futureField"]],
+    ["a page", ["questionPages", 0, "futureField"]],
+    ["a question", ["questionPages", 0, "questions", 0, "futureField"]],
+    ["a column", ["questionPages", 0, "questions", 2, "columns", 0, "futureField"]],
+    ["an option", ["questionPages", 0, "questions", 1, "options", 0, "futureField"]],
+    ["a risk group", ["riskGroups", 0, "futureField"]],
+    ["a modifier of a risk group", ["riskGroups", 0, "modifiers", 0, "futureField"]],
+  ])("names an unknown field on %s with its path", (_name, path) => {
+    expect(findUnknownFields(withValue(path, 1))).toEqual([toPath(path)]);
+  });
+
+  it("names each unknown field, also two on one object", () => {
+    const json = withValue(["questionPages", 0, "questions", 0, "a"], 1) as Node;
+    ((json.questionPages as Node[])[0].questions as Node[])[0].b = 2;
+    expect(findUnknownFields(json)).toEqual(["$.questionPages[0].questions[0].a", "$.questionPages[0].questions[0].b"]);
+  });
+
+  it("still parses a set with an unknown field, and leaves the field out", () => {
+    const result = parseQuestionSet(withValue(["futureField"], 1));
+    expect(result).toEqual({ ok: true, set: fixture() });
   });
 });
 

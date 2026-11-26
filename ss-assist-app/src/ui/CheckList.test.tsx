@@ -36,6 +36,23 @@ function renderWithDebug(results: CheckResult[], debug: boolean) {
 
 afterEach(cleanup);
 
+describe("CheckList and page ids", () => {
+  const plain = { target: "X", message: 'Validator 1 on the page "Shop details" tests "X".', debug: 'Validator 1 on the page "Shop details" (Page1) tests "X".' };
+  const withPageId = result("page-id", { level: "warn", state: "failed", findings: [plain] });
+
+  it("shows the message without the page id with Debug off", () => {
+    renderWithDebug([withPageId], false);
+    expect(screen.getByText(plain.message)).toBeTruthy();
+    expect(screen.queryByText(plain.debug)).toBeNull();
+  });
+
+  it("shows the message with the page id with Debug on", () => {
+    renderWithDebug([withPageId], true);
+    expect(screen.getByText(plain.debug)).toBeTruthy();
+    expect(screen.queryByText(plain.message)).toBeNull();
+  });
+});
+
 describe("checkSummary", () => {
   it("counts the checks that passed, the problems, the notes, and the checks that did not run", () => {
     expect(checkSummary([PASSED, PASSED, PROBLEM, NOTE, { ...NOTE, id: "note-2" }, NOT_RUN])).toBe(

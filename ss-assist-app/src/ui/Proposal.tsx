@@ -1,12 +1,20 @@
 import { useId, type ReactNode } from "react";
-import type { Issue, Operation, Proposal, Step } from "../domain/proposal";
+import type { EnvironmentName } from "../domain/environments";
+import type { Issue, Operation, Proposal, ReadBackRow, Step, StepResult } from "../domain/proposal";
 import { validateProposal } from "../domain/validate-proposal";
 import { CheckList, checkSummary } from "./CheckList";
+import { useDebug } from "./debug";
+import { EnvTag } from "./EnvTag";
+import { plainCell } from "./plain-read-back";
 import { Banner } from "./parts/Banner";
 import { ConfirmBox, type ConfirmState } from "./parts/ConfirmBox";
 import { IssueRow } from "./parts/IssueRow";
 import { MethodBadge } from "./parts/MethodBadge";
-import { StepDiff } from "./StepDiff";
+import { StepDiff, Value } from "./StepDiff";
+import type { PlainEdit } from "./scheme-edit-proposal";
+import { changeCount } from "./plain-change";
+import { AssistSays, ChangeTiles, PlainChangeList, publishText, RESULT_LABEL, ResultSummary, stepOrderText } from "./SchemeEditParts";
+import type { ConfirmProgress } from "./useConfirm";
 
 // One earlier or current proposal in the "This session" strip.
 export type SessionItem = { id: string; number: number; title: string };
@@ -20,6 +28,19 @@ type ProposalViewProps = {
   // useLoop, so they stay when this view mounts again.
   leftOut?: ReadonlySet<number>;
   onInclude?: (n: number, included: boolean) => void;
+  // The Confirm handler. Only a proposal that Assist can apply has one. Confirm is enabled only with it.
+  onConfirm?: () => void;
+  // The run of the steps after Confirm. Its result replaces proposal.result in part 4.
+  progress?: ConfirmProgress;
+  // Opens the scheme of the proposal again. Part 4 offers it when the run says to load again.
+  onLoadAgain?: () => void;
+  // A reason that blocks Confirm for now, such as another run that is going. It applies after the issue checks.
+  waitReason?: string;
+  // The plain words of a scheme edit. With them and Debug off, the view shows the change in plain words, as design
+  // A02 does, and keeps the model reply, the raw diff, and the targets for Debug.
+  plain?: PlainEdit;
+  // The plain label of a read-back field. Only a scheme edit gives one.
+  fieldLabel?: (field: string) => string;
 };
 
 const NONE_LEFT_OUT: ReadonlySet<number> = new Set();
@@ -74,20 +95,26 @@ const OPERATION_LABEL: Readonly<Record<Operation, string>> = {
   "question-set.publish": "Publish the saved set",
 };
 
-// The reason on a blocked Confirm when no problem blocks it. Task 9 adds the write path.
-export const CONFIRM_NEXT_TASK = "Confirm comes in the next task";
+// The reason on a blocked Confirm when no problem blocks it and Assist has no way to apply the proposal.
+export const NO_APPLY = "Assist has no way to apply this proposal";
 export const LIVE_READ_ONLY = "Live is read-only";
+
+// The environments that take a write. Live is read-only.
+const WRITABLE: ReadonlySet<EnvironmentName> = new Set(["dev", "labs", "beta"]);
+
+// The risk group names of a publish step, for the raw view.
+function riskGroupText(values: Step["before"]): string {
+  const names = values?.riskGroups;
+  if (!Array.isArray(names)) return "Not read";
+  return names.length === 0 ? "None" : names.join(", ");
+}
 
 // One change row in part 3. A save step shows its diff rows. A publish step shows the risk groups before and after,
 // and its include control. Step 1 of a scheme edit cannot be left out.
-function StepRow({ step, included, onInclude }: { step: Step; included: boolean; onInclude: (included: boolean) => void }) {
+// After Confirm the include control is locked, because the run already used the choice.
+function StepRow({ step, included, locked, onInclude }: { step: Step; included: boolean; locked: boolean; onInclude: (included: boolean) => void }) {
   const label = OPERATION_LABEL[step.operation] ?? step.operation;
   const comments = step.comment ? step.comment.split("\n") : [];
-  const riskGroups = (values: Step["before"]) => {
-    const names = values?.riskGroups;
-    if (!Array.isArray(names)) return "Not read";
-    return names.length === 0 ? "None" : names.join(", ");
-  };
   return (
     <li className={included ? "step-row" : "step-row step-row--left-out"} aria-label={`Step ${step.n}: ${label}`}>
       <div className="step-row__head">
@@ -96,7 +123,7 @@ function StepRow({ step, included, onInclude }: { step: Step; included: boolean;
         <code className="step-row__target">{step.target}</code>
         {step.operation === "question-set.publish" && (
           <label className="step-row__include">
-            <input type="checkbox" checked={included} onChange={(event) => onInclude(event.target.checked)} />
+            <input type="checkbox" checked={included} disabled={locked} onChange={(event) => onInclude(event.target.checked)} />
             <span className="visually-hidden">Include step {step.n}</span>
             <span aria-hidden="true">Include</span>
           </label>
@@ -108,9 +135,9 @@ function StepRow({ step, included, onInclude }: { step: Step; included: boolean;
       {step.operation === "question-set.publish" ? (
         <dl className="step-row__groups">
           <dt>Risk groups before</dt>
-          <dd>{riskGroups(step.before)}</dd>
+          <dd>{riskGroupText(step.before)}</dd>
           <dt>Risk groups after</dt>
-          <dd>{riskGroups(step.after)}</dd>
+          <dd>{riskGroupText(step.after)}</dd>
         </dl>
       ) : step.operation === "question-set.save" ? (
         <StepDiff n={step.n} before={step.before} after={step.after} />
@@ -121,6 +148,83 @@ function StepRow({ step, included, onInclude }: { step: Step; included: boolean;
             <li key={index}>{line}</li>
           ))}
         </ul>
+      )}
+    </li>
+  );
+}
+
+type PlainStepRowProps = {
+  step: Step;
+  included: boolean;
+  // True when the step depends on a step that is left out, so it does not run.
+  notIncluded: boolean;
+  locked: boolean;
+  onInclude: (included: boolean) => void;
+  plain: PlainEdit;
+  debug: boolean;
+  result: StepResult | undefined;
+};
+
+// One step of a scheme edit as a card, as B02 "Change row" shows it: the number, the operation, the state, where it
+// lands, and the change in plain words. After Confirm the result takes the place of the include control, as in A10.
+// Debug adds the target, the raw diff with its paths, the risk groups, and the notes with page ids.
+// The build differs from B02 in two places: the include control is a checkbox, not a switch, and "Lands on" names the
+// question set, not the scheme id and page id, so that no id shows with Debug off.
+function PlainStepRow({ step, included, notIncluded, locked, onInclude, plain, debug, result }: PlainStepRowProps) {
+  const label = OPERATION_LABEL[step.operation] ?? step.operation;
+  const publish = step.operation === "question-set.publish";
+  const state = result ? RESULT_LABEL[result.state] : notIncluded ? "Not included" : included ? "Included" : "Left out";
+  const stateClass = result ? result.state.replace(" ", "-") : notIncluded ? "not-included" : included ? "included" : "left-out";
+  const failedChecks = step.checks.filter((check) => !check.passed).length;
+  const comments = step.comment ? step.comment.split("\n") : [];
+  return (
+    <li className={included && !notIncluded ? "step-row" : "step-row step-row--left-out"} aria-label={`Step ${step.n}: ${label}`}>
+      <div className="step-row__head">
+        <span className="step-row__n">{step.n}</span>
+        <span className="step-row__label">{label}</span>
+        <span className="step-row__state">
+          {publish && !result && (
+            <label className="step-row__include">
+              <input type="checkbox" checked={included} disabled={locked} onChange={(event) => onInclude(event.target.checked)} />
+              <span className="visually-hidden">Include step {step.n}</span>
+            </label>
+          )}
+          <span className={`state-label state-label--${stateClass}`}>{state}</span>
+        </span>
+      </div>
+      <div className="step-row__lands">
+        <span className="step-row__lands-label">Lands on</span>
+        <EnvTag environment={step.destination.environment} />
+        <span>{publish ? "Published question set" : "Saved question set"}</span>
+        {debug && <code className="step-row__target">{step.target}</code>}
+      </div>
+      {step.dependsOn && step.dependsOn.length > 0 && <p className="step-row__depends">Depends on step {step.dependsOn.join(", ")}</p>}
+      {publish ? <p className="step-row__plain">{publishText(step)}</p> : <PlainChangeList change={plain.change} />}
+      {step.checks.length > 0 && (
+        <span className={failedChecks === 0 ? "check-pill check-pill--passed" : "check-pill check-pill--failed"}>
+          {failedChecks === 0 ? "Checks passed" : `${failedChecks} ${failedChecks === 1 ? "check did" : "checks did"} not pass`}
+        </span>
+      )}
+      {debug && (
+        <div className="step-row__debug">
+          {publish ? (
+            <dl className="step-row__groups">
+              <dt>Risk groups before</dt>
+              <dd>{riskGroupText(step.before)}</dd>
+              <dt>Risk groups after</dt>
+              <dd>{riskGroupText(step.after)}</dd>
+            </dl>
+          ) : (
+            <StepDiff n={step.n} before={step.before} after={step.after} />
+          )}
+          {comments.length > 0 && (
+            <ul className="step-row__comments" aria-label={`Notes on step ${step.n}`}>
+              {comments.map((line, index) => (
+                <li key={index}>{line}</li>
+              ))}
+            </ul>
+          )}
+        </div>
       )}
     </li>
   );
@@ -148,7 +252,21 @@ export function LoopStrip({ stages }: { stages: Stage[] }) {
 }
 
 // The proposal header and parts 2 to 4. Part 1 is ContextPart, in the Context panel.
-export function ProposalView({ proposal, number, session, readOnly, leftOut = NONE_LEFT_OUT, onInclude }: ProposalViewProps) {
+export function ProposalView({
+  proposal,
+  number,
+  session,
+  readOnly,
+  leftOut = NONE_LEFT_OUT,
+  onInclude,
+  onConfirm,
+  progress,
+  onLoadAgain,
+  waitReason,
+  plain,
+  fieldLabel,
+}: ProposalViewProps) {
+  const { debug } = useDebug();
   // Validate before anything shows as ready. A proposal with any issue never enables Confirm.
   const issues = validateProposal(proposal);
   const malformed = issues.some((issue) => issue.id === "validate:shape");
@@ -168,30 +286,49 @@ export function ProposalView({ proposal, number, session, readOnly, leftOut = NO
   const included = steps.filter(isIncluded).length;
   const include = (n: number, value: boolean) => onInclude?.(n, value);
 
-  // No write path exists yet, so every state is blocked. Task 9 adds the enabled state.
-  // The reason names the first issue that blocks sign-off, such as a failed fail check.
+  // Confirm is enabled only for a valid proposal with included steps, on dev, labs, or beta, with a handler.
+  // The reason names the first issue that blocks sign-off, such as a failed fail check. After Confirm the box says
+  // Confirmed, so the button cannot start a second run.
   const firstBlocking = issues.find((issue) => issue.blocking);
-  const confirm: ConfirmState =
-    included === 0
+  const result = progress?.kind === "finished" ? progress.run.result : proposal.result;
+  const confirm: ConfirmState = progress
+    ? { kind: "confirmed" }
+    : included === 0
       ? { kind: "blocked", reason: "Nothing to confirm" }
       : firstBlocking
         ? { kind: "blocked", reason: firstBlocking.title }
-        : { kind: "blocked", reason: CONFIRM_NEXT_TASK };
+        : issues.length > 0 || !onConfirm || !WRITABLE.has(proposal.environment)
+          ? { kind: "blocked", reason: NO_APPLY }
+          : waitReason
+            ? { kind: "blocked", reason: waitReason }
+            : { kind: "enabled", onConfirm };
 
   const applyStatus = live
     ? "not available on live"
-    : proposal.result
-      ? "done"
-      : included === 0
-        ? "nothing to confirm"
-        : issues.length > 0
-          ? "blocked"
-          : "waiting for Confirm";
+    : progress?.kind === "running"
+      ? "running"
+      : result
+        ? "done"
+        : included === 0
+          ? "nothing to confirm"
+          : issues.length > 0
+            ? "blocked"
+            : "waiting for Confirm";
+
+  // A scheme edit keeps the model reply, the change as JSON, for Debug.
+  const evidence = plain && !debug ? proposal.action.evidence.filter((item) => item.kind !== "model-reply") : proposal.action.evidence;
+  const stepByN = new Map(steps.map((step) => [step.n, step]));
+  const dependsOnLeftOut = (step: Step) =>
+    (step.dependsOn ?? []).some((n) => {
+      const other = stepByN.get(n);
+      return other !== undefined && !isIncluded(other);
+    });
 
   const stages: Stage[] = [
     { name: "Load", status: `${plural(proposal.context.sources.length, "source")} read`, done: true, current: false },
-    { name: "Act", status: `${plural(steps.length, "change")} drafted`, done: true, current: false },
-    { name: "Apply", status: applyStatus, done: proposal.result !== null, current: proposal.result === null },
+    // A scheme edit counts business changes. Save and Publish are its steps.
+    { name: "Act", status: `${plural(plain ? changeCount(plain.change) : steps.length, "change")} drafted`, done: true, current: false },
+    { name: "Apply", status: applyStatus, done: result !== null, current: result === null },
   ];
 
   return (
@@ -209,9 +346,10 @@ export function ProposalView({ proposal, number, session, readOnly, leftOut = NO
       <Part n={2} title="Action" subtitle="how the change was produced">
         <MethodBadge method={proposal.action.method} detail={checks ? checkSummary(checks) : undefined} />
         {checks && <CheckList results={checks} notes={proposal.action.checkNotes} />}
-        {proposal.action.evidence.length > 0 && (
+        {plain?.modelReason !== undefined && <AssistSays text={plain.modelReason} />}
+        {evidence.length > 0 && (
           <ul className="evidence-list" aria-label="Evidence">
-            {proposal.action.evidence.map((item, index) => (
+            {evidence.map((item, index) => (
               <li key={index} className="evidence-item">
                 <span className="evidence-item__state">{item.kind === "model-reply" ? "Model reply" : item.state}</span>
                 <p className="evidence-item__quote">{item.quote}</p>
@@ -223,41 +361,160 @@ export function ProposalView({ proposal, number, session, readOnly, leftOut = NO
         <IssueList issues={shownIssues} blocked={blocked} questions={proposal.action.questions.length} />
       </Part>
 
-      <Part n={3} title="Change" subtitle="the exact thing to sign off">
+      <Part n={3} title="Change" subtitle={plain && result ? "what was signed off" : "the exact thing to sign off"}>
         {live ? (
           <LiveChange />
         ) : (
           <>
             {steps.length === 0 ? (
               <p className="proposal-part__text">No changes.</p>
+            ) : plain ? (
+              <>
+                <ChangeTiles pages={plain.change.pages} questions={plain.change.questions} changes={changeCount(plain.change)} />
+                <p className="proposal-part__text">{stepOrderText(steps.length)}</p>
+                <ol className="step-list" aria-label="Changes">
+                  {steps.map((step, index) => (
+                    <PlainStepRow
+                      key={index}
+                      step={step}
+                      included={isIncluded(step)}
+                      notIncluded={dependsOnLeftOut(step)}
+                      locked={progress !== undefined}
+                      onInclude={(value) => include(step.n, value)}
+                      plain={plain}
+                      debug={debug}
+                      result={result?.steps.find((item) => item.n === step.n)}
+                    />
+                  ))}
+                </ol>
+              </>
             ) : (
               <ol className="step-list" aria-label="Changes">
                 {steps.map((step, index) => (
-                  <StepRow key={index} step={step} included={isIncluded(step)} onInclude={(value) => include(step.n, value)} />
+                  <StepRow key={index} step={step} included={isIncluded(step)} locked={progress !== undefined} onInclude={(value) => include(step.n, value)} />
                 ))}
               </ol>
             )}
-            <ConfirmBox count={included} environment={proposal.environment} state={confirm} />
+            <ConfirmBox count={included} environment={proposal.environment} state={confirm} unit={plain ? "step" : "change"} />
           </>
         )}
       </Part>
 
       <Part n={4} title="Result" subtitle="what happened">
-        {proposal.result === null ? (
+        {progress?.kind === "running" ? (
+          <p className="proposal-part__text">{APPLYING}</p>
+        ) : result === null ? (
           <p className="proposal-part__text">Not run</p>
         ) : (
-          <ol className="step-list" aria-label="Results">
-            {proposal.result.steps.map((result, index) => (
-              <li key={index} className="step-list__item">
-                <span className="step-list__n">{result.n}</span>
-                <span>{result.state}</span>
-                {result.newId && <code>{result.newId}</code>}
-              </li>
-            ))}
-          </ol>
+          <>
+            {plain && <ResultSummary results={result.steps} />}
+            <ol className="step-list" aria-label="Results">
+              {result.steps.map((stepResult, index) => (
+                <ResultRow key={index} result={stepResult} step={steps.find((step) => step.n === stepResult.n)} />
+              ))}
+            </ol>
+            {result.readBack.length > 0 && <ReadBackTable rows={result.readBack} label={plain && !debug ? fieldLabel : undefined} />}
+            {progress?.kind === "finished" && progress.run.loadAgain && onLoadAgain && (
+              <button type="button" className="small-button" onClick={onLoadAgain}>
+                Load again
+              </button>
+            )}
+          </>
         )}
       </Part>
     </article>
+  );
+}
+
+const APPLYING = "Assist is applying the change.";
+
+// The plain words of a read-back result.
+const CHECK_LABEL: Readonly<Record<NonNullable<StepResult["check"]>, string>> = {
+  matches: "Read-back: matches",
+  differs: "Read-back: differs",
+};
+
+// One step result in part 4: its state, its message lines, and its read-back result. Text from Core shows as plain
+// text only. The first message line is the result. Each other line is a detail, such as one error from Core.
+function ResultRow({ result, step }: { result: StepResult; step: Step | undefined }) {
+  const label = step ? (OPERATION_LABEL[step.operation] ?? step.operation) : "";
+  const [first, ...details] = result.message ? result.message.split("\n") : [];
+  return (
+    <li className="step-result" aria-label={`Step ${result.n}: ${label}`}>
+      <div className="step-result__head">
+        <span className="step-list__n">{result.n}</span>
+        <span className="step-result__label">{label}</span>
+        <span className={`step-result__state step-result__state--${result.state.replace(" ", "-")}`}>{result.state}</span>
+        {result.newId && <code>{result.newId}</code>}
+      </div>
+      {first !== undefined && <p className="step-result__message">{first}</p>}
+      {details.length > 0 && (
+        <ul className="step-result__details" aria-label={`Details of step ${result.n}`}>
+          {details.map((line, index) => (
+            <li key={index}>{line}</li>
+          ))}
+        </ul>
+      )}
+      {result.check && <p className="step-result__check">{CHECK_LABEL[result.check]}</p>}
+    </li>
+  );
+}
+
+// The read-back rows: each difference between the intended value and the value that the record holds.
+// With a label, the rows show in plain words: the field by its label, and no JSON. Debug shows the paths.
+// A10 also has a Comparison column. The build lists the differences only, so each row would say "Differs".
+function ReadBackTable({ rows, label }: { rows: readonly ReadBackRow[]; label?: (field: string) => string }) {
+  if (label) {
+    return (
+      <div className="step-diff__scroll" role="region" aria-label="Read-back" tabIndex={0}>
+        <table className="step-diff" aria-label="Read-back differences">
+          <thead>
+            <tr>
+              <th scope="col">Field</th>
+              <th scope="col">Intended</th>
+              <th scope="col">Read back</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((row, index) => (
+              <tr key={index}>
+                <td>{label(row.field)}</td>
+                <td>{plainCell(row.intended)}</td>
+                <td>{plainCell(row.readBack)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    );
+  }
+  return (
+    <div className="step-diff__scroll" role="region" aria-label="Read-back" tabIndex={0}>
+      <table className="step-diff" aria-label="Read-back differences">
+        <thead>
+          <tr>
+            <th scope="col">Path</th>
+            <th scope="col">Intended</th>
+            <th scope="col">Read back</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((row, index) => (
+            <tr key={index}>
+              <td>
+                <code className="step-diff__path">{row.field}</code>
+              </td>
+              <td>
+                <Value value={row.intended} present={row.intended !== undefined} />
+              </td>
+              <td>
+                <Value value={row.readBack} present={row.readBack !== undefined} />
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
   );
 }
 

@@ -7,6 +7,7 @@ import { ContextPart } from "./ContextPart";
 import { Conversation } from "./Conversation";
 import { greetingText, NothingRead } from "./EmptyPanels";
 import { LoopFailure, LoopProgress, ProposalView, type SessionItem } from "./Proposal";
+import { readBackFieldLabel } from "./plain-read-back";
 import { QuestionSetTree } from "./QuestionSetTree";
 import { RuleTest } from "./rules/RuleTest";
 import { RulesColumn } from "./rules/RulesColumn";
@@ -14,6 +15,8 @@ import { useRules } from "./rules/useRules";
 import { useRuleTest } from "./rules/useRuleTest";
 import { EmptyProposal } from "./StartingPoints";
 import { SubjectBar } from "./SubjectBar";
+import { SAVE_TEXT } from "./save-step";
+import { useConfirm } from "./useConfirm";
 import { useLoop } from "./useLoop";
 import { useOpenScheme } from "./useOpenScheme";
 import { useSchemeEdit } from "./useSchemeEdit";
@@ -42,8 +45,21 @@ const TEXT = {
 export function LoopWorkspace({ session, fetch, onSessionEnded, onProposalCount, width, storage }: LoopWorkspaceProps) {
   const loop = useLoop({ session, fetch, onSessionEnded });
   const scheme = useOpenScheme({ session, fetch, onSessionEnded, loop });
-  const edit = useSchemeEdit({ session, fetch, loop, base: scheme.editBase, isOpenBase: scheme.isOpenBase });
+  const edit = useSchemeEdit({
+    session,
+    fetch,
+    loop,
+    base: scheme.editBase,
+    isOpenBase: scheme.isOpenBase,
+    replaceBase: scheme.replaceBase,
+    retireBase: scheme.retireBase,
+    isRetired: scheme.isRetired,
+  });
   const rules = useRules({ session, fetch, onSessionEnded, loop });
+  // The runs of Confirm live here, above Workspace, so a result stays when the person selects another proposal.
+  const confirmer = useConfirm();
+  // The proposals whose Load again the person used. Part 4 then hides it.
+  const [loadedAgain, setLoadedAgain] = useState<ReadonlySet<string>>(() => new Set());
   // The case of the rule test belongs to the open of the scheme whose rules the view shows.
   const ruleTest = useRuleTest({ session, fetch, onSessionEnded, scheme: rules.data?.scheme });
   const { environment, readOnly } = session.identity;
@@ -79,7 +95,8 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onProposalCount,
 
   // The tree reads the parsed set from memory. A set that does not parse has none, so it shows no tree.
   // useMemo keeps the same element while the set is the same, so a composer keystroke does not render the tree.
-  const questionSet = shown?.questionSet;
+  // After a save that passed, the tree of that proposal shows the set that Core returned.
+  const questionSet = (shown && edit.savedSets.get(shown.proposal.id)) ?? shown?.questionSet;
   const tree = useMemo(() => (questionSet ? <QuestionSetTree set={questionSet} /> : undefined), [questionSet]);
   const schemeOfShown = shown?.scheme;
   const openRules = rules.open;
@@ -111,6 +128,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onProposalCount,
   let composerNote: string | undefined;
   const subject = scheme.subject;
   if (subject?.version === "published") composerNote = TEXT.openSaved;
+  else if (subject && scheme.editBase && scheme.isRetired(scheme.editBase)) composerNote = SAVE_TEXT.reload;
   else if (subject && scheme.editBase) onSend = edit.send;
   else if (subject && scheme.status !== "opening") composerNote = TEXT.setUnreadable;
   const composerBusy = loop.busy || edit.busy || (subject !== undefined && scheme.status === "opening");
@@ -153,15 +171,52 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onProposalCount,
       />
     );
     // The include choices live in useLoop, so they stay when the person selects another proposal and comes back.
-    const proposalId = shown.proposal.id;
+    const shownProposal = shown.proposal;
+    const proposalId = shownProposal.id;
+    const leftOut = loop.leftOut.get(proposalId);
+    // Only the Confirm button runs the steps. The step functions are made when the person selects it.
+    const onConfirm = edit.canConfirm(proposalId)
+      ? () => {
+          const runs = edit.stepRuns(proposalId);
+          if (runs) void confirmer.confirm(shownProposal, runs, (step) => step.included && !leftOut?.has(step.n));
+        }
+      : undefined;
+    // One run at a time. A proposal from an older base would undo a later save.
+    // A save with an unknown outcome retires its base, so no proposal from it can race that save.
+    const waitReason = confirmer.running
+      ? SAVE_TEXT.wait
+      : !onConfirm
+        ? undefined
+        : edit.isRetired(proposalId)
+          ? SAVE_TEXT.reload
+          : !edit.isCurrent(proposalId)
+            ? SAVE_TEXT.olderBase
+            : undefined;
+    // The read-back rows name a field by its path. The set of the proposal gives each page title and question text.
+    const labelSet = questionSet;
+    const fieldLabel = labelSet ? (field: string) => readBackFieldLabel(field, labelSet) : undefined;
+    const shownScheme = shown.scheme;
+    const onLoadAgain =
+      shownScheme && !loadedAgain.has(proposalId)
+        ? () => {
+            setLoadedAgain((current) => new Set(current).add(proposalId));
+            void scheme.open({ ...shownScheme, version: "saved" });
+          }
+        : undefined;
     proposal = (
       <ProposalView
-        proposal={shown.proposal}
+        proposal={shownProposal}
         number={shown.number}
         session={items}
         readOnly={readOnly}
-        leftOut={loop.leftOut.get(proposalId)}
+        leftOut={leftOut}
         onInclude={(n, included) => loop.setIncluded(proposalId, n, included)}
+        onConfirm={onConfirm}
+        progress={confirmer.runs.get(proposalId)}
+        onLoadAgain={onLoadAgain}
+        waitReason={waitReason}
+        plain={shown.plain}
+        fieldLabel={fieldLabel}
       />
     );
   }

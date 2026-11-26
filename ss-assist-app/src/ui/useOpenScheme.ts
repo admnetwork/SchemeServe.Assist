@@ -8,7 +8,7 @@ import { ALL_CHECKS, checkIssues, checksForVersion, runChecks } from "../domain/
 import type { Check, CheckResult } from "../domain/checks/types";
 import type { Issue, Proposal, Source } from "../domain/proposal";
 import { buildNameIndex, formNames } from "../domain/question-set/names";
-import { parseQuestionSet } from "../domain/question-set/parse";
+import { findUnknownFields, parseQuestionSet } from "../domain/question-set/parse";
 import { summarizeQuestionSet } from "../domain/question-set/summary";
 import type { QuestionSet } from "../domain/question-set/types";
 import type { SchemeChoice } from "./FindScheme";
@@ -186,7 +186,7 @@ export function buildSchemeProposal(input: {
 }
 
 type Outcome =
-  | { kind: "opened"; opened: OpenedScheme }
+  | { kind: "opened"; opened: OpenedScheme; raw: unknown }
   | { kind: "failed"; issue: Issue; sources: Source[] }
   | { kind: "session-ended" }
   | { kind: "dropped" };
@@ -216,7 +216,7 @@ async function runOpen(
     return { kind: "failed", issue: loopIssue("Load", failureReason(TEXT.setUnreadable, set.kind, set.status)), sources: [] };
   }
   const opened = buildSchemeProposal({ id, identity, choice, scheme: scheme.data, questionSet: set.data, readAt: new Date() });
-  return { kind: "opened", opened };
+  return { kind: "opened", opened, raw: set.data };
 }
 
 // Read every page of the data lookups. A session that ended gives "session-ended". Any other failure, also an
@@ -249,6 +249,10 @@ export function useOpenScheme({ session, fetch, onSessionEnded, loop }: OpenSche
   // The ref holds the same base, so a late reply can check that the base it used is still the open base.
   const [editBase, setEditBase] = useState<OpenBase | undefined>(undefined);
   const editBaseRef = useRef<OpenBase | undefined>(undefined);
+  // The bases that a save with an unknown outcome retired. A save from such a base could race the unclear save.
+  // A new open gives a new base. The state is a count, so a retire renders the workspace again.
+  const retired = useRef(new WeakSet<OpenBase>());
+  const [, setRetiredCount] = useState(0);
   const changeBase = useCallback((base: OpenBase | undefined) => {
     editBaseRef.current = base;
     setEditBase(base);
@@ -315,6 +319,8 @@ export function useOpenScheme({ session, fetch, onSessionEnded, loop }: OpenSche
             sources: opened.sources,
             notRead: opened.proposal.context.notRead,
             riskGroupsRead: opened.riskGroupsRead,
+            raw: outcome.raw,
+            unknownFields: findUnknownFields(outcome.raw),
             lookups: read.then((result) => (result === "session-ended" ? { ok: false } : result)),
             scheme: opened.scheme,
           });
@@ -342,7 +348,33 @@ export function useOpenScheme({ session, fetch, onSessionEnded, loop }: OpenSche
   );
 
   // True while the base is the base of the last open. A new open, also of the same scheme and version, gives a new base.
-  const isOpenBase = useCallback((base: OpenBase) => editBaseRef.current === base, []);
+  const isOpenBase = useCallback((base: OpenBase) => editBaseRef.current === base && !retired.current.has(base), []);
 
-  return { subject, status, editBase, isOpenBase, open, changeVersion };
+  // True when a save with an unknown outcome retired the base.
+  const isRetired = useCallback((base: OpenBase) => retired.current.has(base), []);
+
+  // After step 1 ends "outcome unknown", the save may still land at Core. No proposal from this base may save, and no
+  // new request may start from it, until a new open.
+  const retireBase = useCallback((used: OpenBase) => {
+    if (retired.current.has(used)) return;
+    retired.current.add(used);
+    setRetiredCount((count) => count + 1);
+  }, []);
+
+  // After a save that passes its read-back, the set that Core returned becomes the base, so the next request starts
+  // from it. Plan: docs/specs/doing/slice-2-scheme-edit-plan.md, "Architecture decisions". The base changes only
+  // while it is still the base that the save used. Returns the new base, or undefined when another open replaced it.
+  const replaceBase = useCallback(
+    (used: OpenBase, set: QuestionSet, raw: unknown): OpenBase | undefined => {
+      if (editBaseRef.current !== used) return undefined;
+      const readAt = new Date().toISOString();
+      const sources = used.sources.map((source) => (source.id === QUESTION_SET_SOURCE_ID ? { ...source, readAt, size: setSize(set) } : source));
+      const next: OpenBase = { ...used, set, sources, raw, unknownFields: findUnknownFields(raw) };
+      changeBase(next);
+      return next;
+    },
+    [changeBase],
+  );
+
+  return { subject, status, editBase, isOpenBase, isRetired, retireBase, replaceBase, open, changeVersion };
 }

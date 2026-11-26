@@ -12,7 +12,9 @@ import type { Destination, Evidence, Issue, Proposal, RecordValues, Source, Step
 import { buildNameIndex, formNames } from "../domain/question-set/names";
 import type { QuestionSet } from "../domain/question-set/types";
 import { DUPLICATE_ISSUE_ID } from "../domain/validate-proposal";
+import { removeEffects } from "../domain/change/remove-effects";
 import { problemText } from "./change-problems";
+import { describeChange, NO_CHANGE, REMOVE_TEXT, type PlainChange } from "./plain-change";
 import type { OpenSchemeRef } from "./useLoop";
 
 // The proposal of a scheme edit. Spec: docs/specs/doing/slice-2-scheme-edit.md, "The loop" and "Contracts".
@@ -37,14 +39,13 @@ const TEXT = {
   // Publish deletes each risk group, except Main, that the set does not hold (QSA/DAL/QuestionSetsData.cs:525-532).
   riskGroupsReason:
     "SchemeServe sent no risk groups for this scheme. A save needs the risk group Main, and Publish deletes each risk group that the set does not hold.",
+  unknownFieldTitle: "Step 1 cannot save: SchemeServe sent a field that Assist does not know",
+  unknownFieldReason: "SchemeServe sent a field that Assist does not know, so Assist does not save, to keep that field.",
   repeatedTitle: "Assist cannot show the change",
   repeatedReason: "Two changed items have the same path, so Assist cannot show each value before and after.",
   lookupsNotRead: "Data lookups: Assist could not read the list, so no change can set a lookup",
   noDifferenceTitle: "The change makes no difference",
   noDifferenceReason: "The question set after the change is the same as before. Assist has nothing to save.",
-  removed: "SchemeServe removes the trigger when it next loads the scheme.",
-  removedValidator: "SchemeServe removes the validator when it next loads the scheme.",
-  stays: "The trigger stays, and its rule tests a question that does not exist.",
 } as const;
 
 export const DATA_LOOKUPS_SOURCE_ID = "data-lookups";
@@ -80,6 +81,10 @@ export type EditBase = {
   sources: Source[];
   notRead: string[];
   riskGroupsRead: boolean;
+  // The set as SchemeServe sent it. Step 1 compares the set that it reads again with it.
+  raw: unknown;
+  // The path of each field in raw that Assist does not know. A save would lose such a field, so step 1 is blocked.
+  unknownFields: readonly string[];
   // Undefined when Assist could not read the list. Every change that sets a lookup is then refused.
   lookups?: readonly DataLookup[];
 };
@@ -97,8 +102,14 @@ export type SchemeEditInput = {
   reply: SchemeEditReply;
 };
 
-// The proposal, and the plain lines for part 1 that the proposal contract has no field for.
-export type SchemeEdit = { proposal: Proposal; contextNotes: string[] };
+// The plain words of the proposal for the view with Debug off. The proposal contract has no field for them.
+// change describes step 1 from the diff and the sets. modelReason is the reason of a duplicate, in the words of the
+// model. The view labels it as the words of the model.
+export type PlainEdit = { change: PlainChange; modelReason?: string };
+
+// The proposal, the plain lines for part 1, and the plain words for parts 2 and 3. The proposal contract has no field
+// for them. newSet is the set that step 1 saves. It is present only when the proposal has steps. It stays in memory only.
+export type SchemeEdit = { proposal: Proposal; contextNotes: string[]; plain?: PlainEdit; newSet?: QuestionSet };
 
 function blocking(id: string, title: string, reason: string): Issue {
   return { id, title, reason, blocking: true };
@@ -136,34 +147,16 @@ function riskGroupNames(set: QuestionSet): string[] {
   return set.riskGroups.map((group) => group.name ?? "");
 }
 
-// The triggers and validators that name a removed question. Spec: "The operations", remove-question.
-// - Core removes a question trigger whose target is the question, on the next read (SER:288-326). The match is exact.
-// - Core removes a validator when one of its rules tests the question, on the next read (SER:328-368). Exact match.
-// - A question trigger or a page trigger whose rule tests the question stays (SER:1270-1290). Core resolves a test
-//   question without case (RuleEvaluationService.cs:141), so this match ignores case.
-function removeEffects(set: QuestionSet, formName: string): string[] {
-  const lines: string[] = [];
-  const tests = (rules: readonly { testQuestionName: string | null }[] | undefined) =>
-    (rules ?? []).some((rule) => typeof rule.testQuestionName === "string" && rule.testQuestionName.toLowerCase() === formName.toLowerCase());
-  set.questionPages.forEach((page, pageIndex) => {
-    const label = pageLabel(page, pageIndex);
-    (page.questionTriggers ?? []).forEach((trigger, index) => {
-      if (trigger.targetQuestion === formName) {
-        lines.push(`Question trigger ${index + 1} on ${label} shows or hides ${formName}. ${TEXT.removed}`);
-      } else if (tests(trigger.rules)) {
-        lines.push(`Question trigger ${index + 1} on ${label} tests ${formName} in a rule. ${TEXT.stays}`);
-      }
-    });
-    (page.validators ?? []).forEach((validator, index) => {
-      if ((validator.rules ?? []).some((rule) => rule.testQuestionName === formName)) {
-        lines.push(`Validator ${index + 1} on ${label} tests ${formName}. ${TEXT.removedValidator}`);
-      }
-    });
+// The triggers and validators that name a removed question, with page ids and form names, for the Debug view.
+// removeEffects in src/domain/change/remove-effects.ts finds them.
+function removeEffectLines(set: QuestionSet, formName: string): string[] {
+  return removeEffects(set, formName).map((effect) => {
+    if (effect.kind === "page-trigger-test") return `Page trigger ${effect.index + 1} tests ${formName} in a rule. ${REMOVE_TEXT.stays}`;
+    const label = pageLabel(effect.page, effect.pageIndex);
+    if (effect.kind === "trigger-target") return `Question trigger ${effect.index + 1} on ${label} shows or hides ${formName}. ${REMOVE_TEXT.removed}`;
+    if (effect.kind === "trigger-test") return `Question trigger ${effect.index + 1} on ${label} tests ${formName} in a rule. ${REMOVE_TEXT.stays}`;
+    return `Validator ${effect.index + 1} on ${label} tests ${formName}. ${REMOVE_TEXT.removedValidator}`;
   });
-  (set.pageTriggers ?? []).forEach((trigger, index) => {
-    if (tests(trigger.rules)) lines.push(`Page trigger ${index + 1} tests ${formName} in a rule. ${TEXT.stays}`);
-  });
-  return lines;
 }
 
 function runAllChecks(base: EditBase, set: QuestionSet): CheckResult[] {
@@ -193,7 +186,7 @@ function steps(input: SchemeEditInput, newSet: QuestionSet, values: { before: Re
     included: true,
   };
   if (reply.change?.op === "remove-question") {
-    const effects = removeEffects(base.set, reply.change.formName);
+    const effects = removeEffectLines(base.set, reply.change.formName);
     if (effects.length > 0) save.comment = effects.join("\n");
   }
   const publish: Step = {
@@ -211,7 +204,7 @@ function steps(input: SchemeEditInput, newSet: QuestionSet, values: { before: Re
   return [save, publish];
 }
 
-type Act = { evidence: Evidence[]; issues: Issue[]; checks?: CheckResult[]; steps: Step[] };
+type Act = { evidence: Evidence[]; issues: Issue[]; checks?: CheckResult[]; steps: Step[]; plain?: PlainEdit; newSet?: QuestionSet };
 
 // Part 2 and part 3 from the change. Each before and after value comes from the base set or the new set.
 function act(input: SchemeEditInput): Act {
@@ -227,7 +220,7 @@ function act(input: SchemeEditInput): Act {
   }
   if (change.op === "duplicate") {
     const issue: Issue = { id: DUPLICATE_ISSUE_ID, title: `The question ${change.formName} exists`, reason: TEXT.duplicateReason, blocking: false };
-    return { evidence, issues: [issue], steps: [] };
+    return { evidence, issues: [issue], steps: [], plain: { change: NO_CHANGE, modelReason: change.reason } };
   }
 
   const checks = runAllChecks(base, applied.set);
@@ -240,9 +233,17 @@ function act(input: SchemeEditInput): Act {
   // Live is read-only, so a proposal on live has no steps.
   if (identity.environment === "live") return { evidence, issues, checks, steps: [] };
   if (!base.riskGroupsRead) issues.unshift(blocking("scheme-edit:risk-groups-not-read", TEXT.riskGroupsTitle, TEXT.riskGroupsReason));
+  // The save sends the parsed set, which leaves out each unknown field. The debug view alone names the fields.
+  if (base.unknownFields.length > 0) {
+    issues.unshift({
+      ...blocking("scheme-edit:unknown-field", TEXT.unknownFieldTitle, TEXT.unknownFieldReason),
+      debug: `Unknown fields: ${base.unknownFields.join(", ")}`,
+    });
+  }
+  const plain: PlainEdit = { change: describeChange({ entries, before: base.set, after: applied.set, lookups: base.lookups }) };
   const values = diffValues(entries);
   if (values.repeated.length > 0) issues.unshift(blocking("scheme-edit:repeated-path", TEXT.repeatedTitle, TEXT.repeatedReason));
-  return { evidence, issues, checks, steps: steps(input, applied.set, values, checks) };
+  return { evidence, issues, checks, steps: steps(input, applied.set, values, checks), plain, newSet: applied.set };
 }
 
 // Build the proposal of one scheme edit. It never calls the network. The caller validates the proposal.
@@ -267,6 +268,11 @@ export function buildSchemeEditProposal(input: SchemeEditInput): SchemeEdit {
     result: null,
   };
   const { sent, total } = context.lookups;
-  const contextNotes = base.lookups ? [`Lookups: ${count(sent)} of ${count(total)} sent, matched by words in the request`] : [];
-  return { proposal, contextNotes };
+  const contextNotes = base.lookups ? [`${count(sent)} of ${count(total)} data lookups sent to the model, matched by words in the request`] : [];
+  return {
+    proposal,
+    contextNotes,
+    ...(result.plain ? { plain: result.plain } : {}),
+    ...(result.newSet ? { newSet: result.newSet } : {}),
+  };
 }
