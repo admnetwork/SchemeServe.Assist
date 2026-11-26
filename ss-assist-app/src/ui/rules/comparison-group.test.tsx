@@ -80,7 +80,7 @@ describe("ComparisonGroup for two insurers", () => {
     const group = show(insurerComparison(rules, MUTUAL, RE, names, questions), onOpenRule);
     const pairs = within(group.getByRole("region", { name: "Differ in a value, 1 pair" }));
     const pair = within(pairs.getByRole("listitem", { name: "Rule 3 and rule 4" }));
-    expect(pair.getByText("Refers when the number of rows in “Shop type” is 3")).toBeTruthy();
+    expect(pair.getByText("Refer, on the number of rows in “Shop type”")).toBeTruthy();
     const left = within(pair.getByRole("group", { name: "Synthetic Mutual" }));
     const right = within(pair.getByRole("group", { name: "Synthetic Re" }));
     expect(left.getByText("The number of rows in “Shop type” is 3")).toBeTruthy();
@@ -110,6 +110,24 @@ describe("ComparisonGroup for two insurers", () => {
     fireEvent.click(same);
     expect(group.getByRole("button", { name: "Open rule 1" })).toBeTruthy();
     expect(group.getAllByText("Refers when the answer to “Shop type” is Yes").length).toBeGreaterThan(0);
+  });
+
+  it("gives each section and each status group a heading", () => {
+    const group = show(insurerComparison(rules, MUTUAL, RE, names, questions));
+    expect(group.getByRole("heading", { level: 3, name: "Differ in a value" })).toBeTruthy();
+    expect(group.getByRole("heading", { level: 3, name: "Only under Synthetic Mutual" })).toBeTruthy();
+    expect(group.getByRole("heading", { level: 3, name: "Only under Synthetic Re" })).toBeTruthy();
+    expect(group.getByRole("heading", { level: 3, name: "The same under both, 1 rule" })).toBeTruthy();
+    expect(group.getByRole("heading", { level: 4, name: "Pending, 1 rule" })).toBeTruthy();
+  });
+
+  it("keeps the white space of a value that the words cannot show", () => {
+    const set = [rule(11, MUTUAL, "Yes"), rule(12, RE, "Yes  ")];
+    const group = show(insurerComparison(set, MUTUAL, RE, names, questions));
+    const right = group.getByRole("group", { name: "Synthetic Re" });
+    const box = right.querySelector(".change-grid__box") as HTMLElement;
+    expect(box.textContent).toBe('Test value: "Yes  "');
+    expect(box.classList.contains("comparison-pair__box")).toBe(false);
   });
 
   it("uses a button for each control, so each one can be reached with the keyboard", () => {

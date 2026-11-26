@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { Rule } from "../../domain/rules/types";
+import type { Rule, RuleOperator, RuleParameter } from "../../domain/rules/types";
 import { wordsText, type Words } from "../../domain/rules/words";
 import {
   filterReply,
@@ -145,12 +145,58 @@ describe("insurerComparison", () => {
     const [pair] = comparison.pairs;
     expect(pair.left).toEqual({ ruleId: 302, canOpen: true });
     expect(pair.right).toEqual({ ruleId: 404, canOpen: true });
-    expect(text(pair.words)).toBe("Takes no action when the answer to “Shop type” is No");
+    expect(text(pair.words)).toBe("No action, on the answer to “Shop type”");
     expect(pair.differences).toHaveLength(1);
     expect(pair.differences[0].label).toBe("Condition");
     expect(pair.differences[0].left.lines.map(text)).toEqual(["The answer to “Shop type” is No"]);
     expect(pair.differences[0].right.lines.map(text)).toEqual(["The answer to “Shop type” is Maybe"]);
     expect(pair.differences[0].left.raw).toBe("Get Answer   ShopType   Equal_To   No");
+    expect(pair.differences[0].left.literal).toBe(false);
+  });
+
+  it("names the pair without the values that differ", () => {
+    const set = [rule(801, { insurerId: MUTUAL, actions: [refer(8010, "Synthetic reason A")] }), rule(802, { insurerId: RE, ...testValue("No"), actions: [refer(8020, "Synthetic reason A")] })];
+    const [pair] = insurerComparison(set, MUTUAL, RE, names, questions).pairs;
+    expect(text(pair.words)).toBe("Refer, on the answer to “Shop type”");
+  });
+
+  it("shows the value itself when the words of both sides read the same", () => {
+    const set = [rule(701, { insurerId: MUTUAL }), rule(702, { insurerId: RE, ...testValue("Yes  ") })];
+    const [difference] = insurerComparison(set, MUTUAL, RE, names, questions).pairs[0].differences;
+    expect(difference.left.lines.map(text)).toEqual(['Test value: "Yes"']);
+    expect(difference.right.lines.map(text)).toEqual(['Test value: "Yes  "']);
+    expect(difference.left.literal).toBe(true);
+    expect(difference.right.literal).toBe(true);
+  });
+
+  it("shows an action parameter of spaces, and a parameter with no name, by its value", () => {
+    const action = (actionId: number, parameters: RuleParameter[]): Partial<Rule> => ({
+      actions: [{ actionId, actionTypeId: 911, actionTypeName: "Refer", parameters }],
+    });
+    const spaces = [
+      rule(711, { insurerId: MUTUAL, ...action(7110, [{ parameterValueId: 1, name: "Reason", value: " " }]) }),
+      rule(712, { insurerId: RE, ...action(7120, [{ parameterValueId: 2, name: "Reason", value: "" }]) }),
+    ];
+    const [blank] = insurerComparison(spaces, MUTUAL, RE, names, questions).pairs[0].differences;
+    expect(blank.left.lines.map(text)).toEqual(['Reason: " "']);
+    expect(blank.right.lines.map(text)).toEqual(["Reason: no value"]);
+    const noName = [
+      rule(721, { insurerId: MUTUAL, ...action(7210, [{ parameterValueId: 3, name: null, value: "Synthetic x" }]) }),
+      rule(722, { insurerId: RE, ...action(7220, [{ parameterValueId: 4, name: null, value: "Synthetic y" }]) }),
+    ];
+    const [unnamed] = insurerComparison(noName, MUTUAL, RE, names, questions).pairs[0].differences;
+    expect(unnamed.left.lines.map(text)).toEqual(['Parameter with no name: "Synthetic x"']);
+    expect(unnamed.right.lines.map(text)).toEqual(['Parameter with no name: "Synthetic y"']);
+  });
+
+  it("gives the operator in words when code has no words for the condition", () => {
+    const typed = (id: number, operator: RuleOperator): Partial<Rule> => ({
+      conditions: [{ conditionId: id, conditionTypeId: 905, conditionTypeName: "Synthetic type", operator: { known: true, name: operator }, testValue: "3", parameters: [] }],
+    });
+    const set = [rule(731, { insurerId: MUTUAL, ...typed(7310, "Equal_To") }), rule(732, { insurerId: RE, ...typed(7320, "Greater_Than") })];
+    const [difference] = insurerComparison(set, MUTUAL, RE, names, questions).pairs[0].differences;
+    expect(difference.left.lines.map(text)).toEqual(["Operator: is"]);
+    expect(difference.right.lines.map(text)).toEqual(["Operator: is over"]);
   });
 
   it("lists the rules under one insurer only by status, each in words with its id, and no fixed reason", () => {
