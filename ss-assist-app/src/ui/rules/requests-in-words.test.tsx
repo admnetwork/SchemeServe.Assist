@@ -317,7 +317,7 @@ describe("each kind sets the view, and each control stays editable", () => {
     await openRules();
     send("Open rule 402", { kind: "open-rule", ruleId: 402 });
     await replyText("I opened rule 402 on the Rules tab.");
-    expect(proposalPanel().getByRole("region", { name: "Rule 402 in words" })).toBeTruthy();
+    expect(await proposalPanel().findByRole("region", { name: "Rule 402 in words" })).toBeTruthy();
     expect(proposalPanel().getByRole("listitem", { name: "Rule 402" }).getAttribute("aria-current")).toBe("true");
     fireEvent.change(searchBox(), { target: { value: "Refer" } });
     expect(searchBox().value).toBe("Refer");
@@ -342,8 +342,10 @@ describe("each kind sets the view, and each control stays editable", () => {
     fireEvent.change(searchBox(), { target: { value: "Renewal" } });
     expect(searchBox().value).toBe("Renewal");
     fireEvent.click(right.getByRole("button", { name: "Open rule 402" }));
-    expect(proposalPanel().getByRole("region", { name: "Rule 402 in words" })).toBeTruthy();
-    fireEvent.click(group.getByRole("button", { name: "Close" }));
+    expect(await proposalPanel().findByRole("region", { name: "Rule 402 in words" })).toBeTruthy();
+    // The group stays after an open-rule, until Close.
+    const again = within(proposalPanel().getByRole("region", { name: "Compare Synthetic Mutual and Synthetic Re" }));
+    fireEvent.click(again.getByRole("button", { name: "Close" }));
     expect(proposalPanel().queryByRole("region", { name: "Compare Synthetic Mutual and Synthetic Re" })).toBeNull();
   });
 
