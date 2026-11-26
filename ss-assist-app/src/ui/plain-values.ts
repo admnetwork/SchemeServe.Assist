@@ -107,10 +107,11 @@ export function findQuestion(set: QuestionSet, pageId: string | null, formName: 
 export const NO_INSURER = "No insurer";
 
 // The insurer of a risk group by its name in the scheme's loaded list. 0 is no insurer (QSA/Models/QuestionSets/RiskGroup.cs:20).
-// An id that is not on the list shows with a note and does not fail: dev has deleted and shared insurers. The name
-// comes from the list, never from model text.
+// An id that is not on the list shows with a note and does not fail: dev has deleted and shared insurers. An id when
+// the list is not loaded shows with another note. The name comes from the list, never from model text.
 export function insurerLabel(value: unknown, insurers: InsurerList | undefined): string {
   if (value === 0) return NO_INSURER;
   if (typeof value !== "number") return plainValue(value);
+  if (insurers?.status !== "loaded") return `${value}, insurer list not read`;
   return insurerById(value, insurers)?.name ?? `${value}, not in this scheme's insurer list`;
 }

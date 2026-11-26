@@ -250,7 +250,7 @@ function recordRename(reply: OneChange, expected: OneChange, renames: Renames): 
 // The problems of the first change of the list that does not apply. Each change is checked on the set after the
 // changes before it, so a change can name a page or a question that an earlier change adds. applyChange runs
 // checkOneChange on that set.
-function listProblems(changes: readonly OneChange[], set: QuestionSet, lookups: LoadedLookups, insurers: InsurerList | undefined): ApplyProblem[] {
+function listProblems(changes: readonly OneChange[], set: QuestionSet, lookups: LoadedLookups, insurers: InsurerList): ApplyProblem[] {
   let current = set;
   for (const change of changes) {
     const applied = applyChange(current, change, lookups, insurers);
@@ -278,7 +278,7 @@ function duplicateCheckOf(changes: readonly OneChange[], expected: readonly OneC
 // (insurers.json), which checkOneChange takes.
 // A list scores the count first. Then target and after value compare each change with the expected change at the same
 // place, in order. README.md, "A list of changes".
-export function scoreCase(c: E1Case, reply: E1Reply, set: QuestionSet, _nameIndex: NameIndex, lookups: LoadedLookups, insurers?: InsurerList): CaseScore {
+export function scoreCase(c: E1Case, reply: E1Reply, set: QuestionSet, _nameIndex: NameIndex, lookups: LoadedLookups, insurers: InsurerList): CaseScore {
   const expected = expectedChanges(c);
   // expectedChanges gives at least one change.
   const expectedOp = expected[0].op;
@@ -399,7 +399,7 @@ export function scoreRun(
   set: QuestionSet,
   nameIndex: NameIndex,
   lookups: LoadedLookups,
-  insurers?: InsurerList,
+  insurers: InsurerList,
 ): E1RunScore {
   checkRunInput(cases, replies);
   const scores = cases.map((c) => {

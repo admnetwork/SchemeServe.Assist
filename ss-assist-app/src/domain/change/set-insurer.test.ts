@@ -217,7 +217,7 @@ describe("diffSets for a risk group", () => {
     expect(diffSets(before, after)).toEqual([
       {
         kind: "changed",
-        path: { level: "risk-group", page: null, formName: null, optionKey: null, riskGroup: "Main", field: "defaultInsurer", display: "riskGroups[Main] / defaultInsurer" },
+        path: { level: "risk-group", page: null, formName: null, optionKey: null, riskGroup: "Main", riskGroupOccurrence: 0, field: "defaultInsurer", display: "riskGroups[Main] / defaultInsurer" },
         before: 0,
         after: 7,
       },

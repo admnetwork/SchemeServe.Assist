@@ -61,9 +61,10 @@ export function oneChangeFixedPart(): string {
   return [TASK, "The JSON schema of the reply:", JSON.stringify(CHANGES_SCHEMA), RULES].join("\n\n");
 }
 
-// The insurer names, or a fixed line when the list is not loaded. No insurer id goes to the model.
+// The insurer names, or a fixed line when the list is not loaded. No insurer id goes to the model. The line is the same
+// for a read that did not finish and a read that failed: code blocks the change for a failed or incomplete list.
 function insurersText(context: CuratedContext): string {
-  return context.insurers.read ? JSON.stringify(context.insurers.names) : "Assist could not read the insurers of this scheme.";
+  return context.insurers.read ? JSON.stringify(context.insurers.names) : "The insurer list is not loaded yet. Give the insurer name as the request gives it.";
 }
 
 // The messages for one request. context is the curated context, which code builds. Only the lookup shortlist of the

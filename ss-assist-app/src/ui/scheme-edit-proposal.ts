@@ -56,8 +56,10 @@ export const INSURERS_SOURCE_ID = "insurers";
 
 // Why step 2 cannot be left out for a risk group insurer change. The save writes defaultInsurer in the saved file only.
 // Publish patches the risk group record (QSA/DAL/QuestionSetsData.cs:478-485), and the quote reads the record.
+// Publish publishes the whole saved file (QSD:68-71), so it also publishes each earlier save that was not published.
 export const PUBLISH_REQUIRED =
-  "This change needs Publish. SchemeServe changes the risk group record, and so the quote, only when it publishes the set. You cannot leave out this step.";
+  "This change needs Publish. SchemeServe changes the risk group record, and so the quote, only when it publishes the set. " +
+  "Publish publishes the whole saved set, with each earlier change that was saved and not published. You cannot leave out this step.";
 
 const INSURERS_NOT_READ_LINE = "Insurers: Assist could not read all the insurers of this scheme, so no change can set an insurer";
 

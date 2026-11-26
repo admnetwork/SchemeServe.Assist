@@ -212,7 +212,7 @@ describe("diffSets", () => {
       },
       ...before.riskGroups.map((group) => ({
         kind: "removed",
-        path: { level: "risk-group", page: null, formName: null, optionKey: null, riskGroup: group.name, field: null, display: `riskGroups[${group.name}]` },
+        path: { level: "risk-group", page: null, formName: null, optionKey: null, riskGroup: group.name, riskGroupOccurrence: 0, field: null, display: `riskGroups[${group.name}]` },
         before: group,
         after: undefined,
       })),

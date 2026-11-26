@@ -127,7 +127,10 @@ export const PUBLISH_TEXT = {
   notSent: "Assist did not send the publish, because this session cannot write now. Nothing was published.",
   noSaved: "Assist has no saved set to compare with, so it did not publish.",
   recordMatches: "The risk group record has the new insurer.",
-  recordDiffers: "SchemeServe published the set, but the risk group record does not have the new insurer. The difference is in the table below.",
+  // The saved set already has the new insurer, so a request for the same insurer gives no change.
+  recordDiffers:
+    "SchemeServe published the set, but the risk group record does not have the new insurer. The difference is in the table below. " +
+    "To set the insurer, publish the set in SchemeServe, or make another change with Publish included. A request for the same insurer gives no change, because the saved set has it already.",
   noRecord: "SchemeServe published the set, but Assist found no risk group record with the name of the changed risk group.",
   recordNotChecked:
     "SchemeServe published the set, and the published set matches the saved set. Assist could not read the risk group records, so it could not check the insurer. Check the insurer of the risk group in SchemeServe.",

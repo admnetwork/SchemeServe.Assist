@@ -440,6 +440,8 @@ export function ProposalView({
             ) : (
               <ol className="step-list" aria-label="Changes">
                 {steps.map((step, index) => (
+                  // This view has no plain words, so it is never a scheme edit, and no step here is a required Publish. A
+                  // scheme edit shows step 2 in the Confirm box, with Debug on or off.
                   <StepRow key={index} step={step} included={isIncluded(step)} locked={progress !== undefined} onInclude={(value) => include(step.n, value)} />
                 ))}
               </ol>

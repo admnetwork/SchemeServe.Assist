@@ -348,11 +348,10 @@ function modifiersPass(sent: readonly RiskGroupModifier[], back: readonly RiskGr
   );
 }
 
-// The one risk group with the name, or undefined when no risk group or more than one has it. A repeated name gives no
-// allowance, so it can give a false mismatch row, never a false pass.
-function onlyRiskGroup(groups: readonly RiskGroup[], name: string | null | undefined): RiskGroup | undefined {
-  const found = groups.filter((group) => group.name === name);
-  return found.length === 1 ? found[0] : undefined;
+// The nth risk group with the name, as diffSets pairs them: the nth one with a name in one set matches the nth one in
+// the other set. Undefined when the set has no such risk group.
+function nthRiskGroup(groups: readonly RiskGroup[], name: string | null | undefined, n: number | undefined): RiskGroup | undefined {
+  return groups.filter((group) => group.name === name)[n ?? 0];
 }
 
 // A changed field of a risk group that is in both sets. diffSets matches the risk groups by name. An added or a removed
@@ -361,8 +360,8 @@ function onlyRiskGroup(groups: readonly RiskGroup[], name: string | null | undef
 // Assist sent, and any other value is a mismatch.
 function riskGroupEntryAllowed(entry: DiffEntry, sent: QuestionSet, back: QuestionSet): boolean {
   if (entry.path.field === null) return false;
-  const a = onlyRiskGroup(sent.riskGroups, entry.path.riskGroup);
-  const b = onlyRiskGroup(back.riskGroups, entry.path.riskGroup);
+  const a = nthRiskGroup(sent.riskGroups, entry.path.riskGroup, entry.path.riskGroupOccurrence);
+  const b = nthRiskGroup(back.riskGroups, entry.path.riskGroup, entry.path.riskGroupOccurrence);
   if (a === undefined || b === undefined) return false;
   switch (entry.path.field) {
     // Read: the position is the place of the risk group in the list (TP:137-146).

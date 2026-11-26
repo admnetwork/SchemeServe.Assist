@@ -229,6 +229,12 @@ export function readCuratedContext(value: unknown): ReadContextResult {
     const pages = list(fields.pages, "context pages").map((page, index) => readPage(page, `context page ${index + 1}`));
     const riskGroups = readRiskGroups(fields.riskGroups);
     const insurers = readInsurers(fields.insurers);
+    // An insurer name of a risk group comes from the list, so it needs a read list that holds it.
+    riskGroups.forEach((group, index) => {
+      if (group.insurer !== null && !(insurers.read && insurers.names.includes(group.insurer))) {
+        throw new Refusal(`context risk group ${index + 1} insurer must be a name of the read insurer list.`);
+      }
+    });
     return { ok: true, context: { pages, riskGroups, insurers, lookups: readLookups(fields.lookups) } };
   } catch (caught) {
     if (caught instanceof Refusal) return { ok: false, message: caught.message };

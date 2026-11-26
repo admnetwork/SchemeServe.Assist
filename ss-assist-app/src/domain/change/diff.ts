@@ -19,8 +19,10 @@ export type DiffPath = {
   formName: string | null;
   // Null above the option level.
   optionKey: string | null;
-  // The name of the risk group. Present only at the risk-group level.
+  // The name of the risk group, and its place among the risk groups with that name, from 0. Present only at the
+  // risk-group level. diffList matches the nth risk group with a name to the nth one in the other set.
   riskGroup?: string | null;
+  riskGroupOccurrence?: number;
   // The field that changed. Null for an added or a removed page, question, option, or risk group.
   field: string | null;
   // The path as text for the UI, for example "Page1 / ShopType / options[Retail] / value" or
@@ -213,12 +215,17 @@ export const RISK_GROUP_ORDER = "riskGroupOrder";
 // entry at the risk-group level. The modifiers of a risk group are one field. A move gives the set field
 // riskGroupOrder. Publish also matches a risk group to its record by name (QSA/DAL/QuestionSetsData.cs:478).
 function riskGroupEntries(before: readonly RiskGroup[], after: readonly RiskGroup[]): DiffEntry[] {
+  // The place of the risk group among the risk groups with its name, in the list that holds it.
+  const occurrence = (group: RiskGroup): number => {
+    const list = after.includes(group) ? after : before;
+    return list.slice(0, list.indexOf(group)).filter((item) => item.name === group.name).length;
+  };
   return listEntries(
     SET_LOCATION,
     before,
     after,
     (group) => group.name,
-    (group) => ({ level: "risk-group", page: null, formName: null, optionKey: null, riskGroup: group.name }),
+    (group) => ({ level: "risk-group", page: null, formName: null, optionKey: null, riskGroup: group.name, riskGroupOccurrence: occurrence(group) }),
     (a, b, location) => fieldEntries(a, b, location),
     RISK_GROUP_ORDER,
   );

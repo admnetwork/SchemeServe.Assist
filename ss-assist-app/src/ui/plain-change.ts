@@ -213,15 +213,16 @@ function effectLine(effect: RemoveEffect, pages: readonly QuestionPage[]): strin
   return `Validator ${on} tests this question. ${REMOVE_TEXT.removedValidator}`;
 }
 
-// One group for each page, in the order of the entries. One item for each question, page, or set change.
 // One row of a risk group field. The insurer shows by its name in the loaded list, never by model text.
 function riskGroupRow(entry: DiffEntry, insurers: InsurerList | undefined): PlainRow {
   const field = entry.path.field ?? "";
   const label = RISK_GROUP_FIELD_LABELS[field];
   if (label === undefined) return unnamedRow(field, entry.before, entry.after);
-  return { label, before: insurerLabel(entry.before, insurers), after: insurerLabel(entry.after, insurers) };
+  if (field === "defaultInsurer") return { label, before: insurerLabel(entry.before, insurers), after: insurerLabel(entry.after, insurers) };
+  return valueRow(label, entry.before, entry.after);
 }
 
+// One group for each page, in the order of the entries. One item for each question, page, or set change.
 export function describeChange({ entries, before, after, lookups, insurers }: DescribeInput): PlainChange {
   const sets: Sets = { before, after, lookups };
   const groups = new Map<string, PlainGroup>();
