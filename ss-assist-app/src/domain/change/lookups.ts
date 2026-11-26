@@ -48,25 +48,52 @@ const COMMON_WORDS: ReadonlySet<string> = new Set([
 // The shortest word that counts.
 const MIN_WORD_LENGTH = 3;
 
-// The words of a text. A word is a run of letters and digits, in any script. Each other character, such as a space,
-// a mark, "-", or "_", ends a word. The case is folded. A word of 1 or 2 characters and a word in COMMON_WORDS are
-// dropped. The rule does not change a word to its stem, so "postcode" and "postcodes" are two words.
+// The shortest word that a final "s" or "es" is folded on.
+const MIN_FOLD_LENGTH = 4;
+
+// The tokens of a text, in order: split camelCase, fold the case, and split on each character that is not a letter or
+// a digit, in any script. "VehicleMakes" gives "vehicle" and "makes". "UKPostcodes" gives "uk" and "postcodes".
+function tokens(text: string): string[] {
+  const split = text.replace(/(\p{Ll}|\p{N})(\p{Lu})/gu, "$1 $2").replace(/(\p{Lu})(\p{Lu}\p{Ll})/gu, "$1 $2");
+  return split.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((token) => token !== "");
+}
+
+function isWord(token: string): boolean {
+  return token.length >= MIN_WORD_LENGTH && !COMMON_WORDS.has(token);
+}
+
+// The words of a text: its tokens, less each token of 1 or 2 characters and each token in COMMON_WORDS.
 export function lookupWords(text: string): Set<string> {
-  const words = new Set<string>();
-  for (const word of text.toLowerCase().split(/[^\p{L}\p{N}]+/u)) {
-    if (word.length >= MIN_WORD_LENGTH && !COMMON_WORDS.has(word)) words.add(word);
-  }
-  return words;
+  return new Set(tokens(text).filter(isWord));
+}
+
+// The forms of a word that a match compares. A word of 4 or more characters that ends in "s" also counts without the
+// "s", and a word that ends in "es" also counts without the "es". So "postcodes" matches "postcode", "classes"
+// matches "class", and "makes" matches "make". A form of 1 or 2 characters is dropped.
+function forms(word: string): string[] {
+  const all = [word];
+  if (word.length >= MIN_FOLD_LENGTH && word.endsWith("s")) all.push(word.slice(0, -1));
+  if (word.length >= MIN_FOLD_LENGTH && word.endsWith("es")) all.push(word.slice(0, -2));
+  return all.filter((form) => form.length >= MIN_WORD_LENGTH);
+}
+
+// The forms of the request words, and of each pair of adjacent request tokens joined as one more word. So
+// "post code" also gives "postcode", and "e mail" also gives "email".
+function requestForms(request: string): Set<string> {
+  const list = tokens(request);
+  const pairs = list.slice(1).map((token, index) => `${list[index]}${token}`);
+  return new Set([...list, ...pairs].filter(isWord).flatMap(forms));
 }
 
 // The lookups for the curated context. sent and total give part 1 its count, for example "12 of 2,340".
 export type LookupShortlist = { lookups: DataLookup[]; sent: number; total: number };
 
-// The lookups whose names share a word with the request, in the order of the loaded list. There is no limit on the
-// count, so no match is dropped. The function is linear in the length of the names.
+// The lookups whose names share a word with the request, in the order of the loaded list. Two words match when they
+// share a form. There is no limit on the count, so no match is dropped. The function is linear in the length of the
+// names.
 export function shortlistLookups(lookups: readonly DataLookup[], request: string): LookupShortlist {
-  const requestWords = lookupWords(request);
+  const wanted = requestForms(request);
   const shortlist =
-    requestWords.size === 0 ? [] : lookups.filter((lookup) => [...lookupWords(lookup.displayName)].some((word) => requestWords.has(word)));
+    wanted.size === 0 ? [] : lookups.filter((lookup) => [...lookupWords(lookup.displayName)].some((word) => forms(word).some((form) => wanted.has(form))));
   return { lookups: shortlist, sent: shortlist.length, total: lookups.length };
 }

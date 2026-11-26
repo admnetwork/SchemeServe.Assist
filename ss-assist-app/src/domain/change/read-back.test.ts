@@ -192,16 +192,18 @@ const ALLOWANCES: Allowance[] = [
       delete questionIn(set, "ShopName").options;
     },
     core: (set) => {
-      questionIn(set, "ShopName").fileLookup = "12";
+      Object.assign(questionIn(set, "ShopName"), { fileLookup: "12", options: [] });
     },
   },
   {
-    name: "the options of a lookup question read back as absent",
+    // Core's read form: the constructor gives the empty list (Question.cs:71, :162-163), and the read does not fill
+    // it for a question with a lookup id (SER:681-692).
+    name: "the options of a lookup question read back as an empty list",
     sent: (set) => {
-      Object.assign(questionIn(set, "ShopName"), { controlType: "DataLookupCascade", fileLookup: "12", options: [] });
+      Object.assign(questionIn(set, "ShopName"), { controlType: "DataLookupCascade", fileLookup: "12", options: [{ key: "A", value: "Apple" }] });
     },
     core: (set) => {
-      delete questionIn(set, "ShopName").options;
+      questionIn(set, "ShopName").options = [];
     },
   },
   {
@@ -693,6 +695,18 @@ describe("compareReadBack", () => {
       questionIn(returned, "ShopName").group = "Calculation";
 
       expect(compareReadBack(sent, asJson(returned)).matches).toBe(false);
+    });
+
+    it("does not accept options that read back on a lookup question, or a lookup question with no options list", () => {
+      const sent = validSet();
+      Object.assign(questionIn(sent, "ShopName"), { controlType: "FileLookup", fileLookup: "12", options: [{ key: "A", value: "Apple" }] });
+      const withOther = structuredClone(sent);
+      questionIn(withOther, "ShopName").options = [{ key: "B", value: "Banana" }];
+      const withNone = structuredClone(sent);
+      delete questionIn(withNone, "ShopName").options;
+
+      expect(compareReadBack(sent, asJson(withOther)).matches).toBe(false);
+      expect(compareReadBack(sent, asJson(withNone)).matches).toBe(false);
     });
 
     it("does not accept a lookup id that is not the sent id without its prefix", () => {

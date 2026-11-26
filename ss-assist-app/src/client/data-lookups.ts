@@ -6,7 +6,11 @@ import { isId } from "./schemes";
 // Route: SchemeServe.DataLookupsApi/Controllers/DataLookupsController.cs:57-58, GET with the query
 // options search and PageOptions. "datalookups" is the root route of the service
 // (SchemeServe.Libs/SchemeServe.Core.Common/RoutePrefixes.cs:36), so the collection option adds the slash.
-// The function never reads a lookup by id, so it reads no rows and no columns.
+// The function never reads a lookup by id. It keeps no rows and no column names.
+// The pages sort by id, ascending: Core maps SortBy to the Dbo property DataLookupId
+// (SchemeServe.BaseApi/Middleware/AttributeTranslationSupport.cs:14-54, DataLookupsApi/Models/DataLookup.cs:41).
+// Core's default direction is DESC (PageOptions.cs:49-50). With DESC, a lookup made during the read moves each later
+// page. With ASC, it goes to the end.
 
 // The largest page that Core gives. SchemeServe.Libs/SchemeServe.Core.Data/DataStructures/PageOptions.cs:25.
 export const LOOKUP_PAGE_SIZE = 100;
@@ -51,7 +55,8 @@ export async function listDataLookups(api: ApiClient): Promise<DataLookupsResult
   const seen = new Set<number>();
   let total: number | undefined;
   for (;;) {
-    const result = await api.get(`/datalookups?Skip=${lookups.length}&Size=${LOOKUP_PAGE_SIZE}`, { collection: true });
+    const path = `/datalookups?Skip=${lookups.length}&Size=${LOOKUP_PAGE_SIZE}&SortBy=DataLookupId&SortDirection=ASC`;
+    const result = await api.get(path, { collection: true });
     if (!result.ok) return result;
     const page = toPage(result.data);
     if (!page) return { ok: false, kind: "bad-json", status: result.status };

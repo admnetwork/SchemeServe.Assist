@@ -32,20 +32,41 @@ describe("lookupWords", () => {
   it("drops the common words that name no lookup", () => {
     expect(lookupWords("Add a new question for the lookup list, and use the data from this")).toEqual(new Set());
   });
+
+  it("splits a camelCase name into words before it folds the case", () => {
+    expect(lookupWords("VehicleMakes UKPostcodes postCode")).toEqual(new Set(["vehicle", "makes", "postcodes", "post", "code"]));
+  });
 });
 
 describe("shortlistLookups", () => {
   it("keeps the lookups whose names share a word with the request, out of 3,000, with the counts", () => {
     const lookups = manyLookups();
     const result = shortlistLookups(lookups, "Add a question for the vehicle make, from the Postcodes lookup");
-    // "vehicle" matches the 30 "Vehicle makes" lookups. "postcodes" matches "UK Postcodes (2024)" only, because the
-    // rule does not change "postcodes" to "postcode". "make" does not match "makes" for the same reason.
-    expect(result.sent).toBe(31);
+    // "vehicle" and "make" match the 30 "Vehicle makes" lookups. "postcodes" matches "UK Postcodes (2024)", and also
+    // "postcode-areas", because the rule folds the final "s".
+    expect(result.sent).toBe(32);
     expect(result.total).toBe(3000);
-    expect(result.lookups).toHaveLength(31);
+    expect(result.lookups).toHaveLength(32);
     expect(result.lookups.filter((item) => item.displayName.startsWith("Vehicle makes"))).toHaveLength(30);
     expect(result.lookups).toContainEqual(lookup(1501, "UK Postcodes (2024)"));
-    expect(result.lookups).not.toContainEqual(lookup(2001, "postcode-areas"));
+    expect(result.lookups).toContainEqual(lookup(2001, "postcode-areas"));
+  });
+
+  it("matches a singular word with a plural name, and a plural word with a singular name", () => {
+    const lookups = [lookup(1, "UK Postcodes"), lookup(2, "Business class"), lookup(3, "Vehicle make")];
+    expect(shortlistLookups(lookups, "postcode").lookups.map((item) => item.dataLookupId)).toEqual([1]);
+    expect(shortlistLookups(lookups, "classes").lookups.map((item) => item.dataLookupId)).toEqual([2]);
+    expect(shortlistLookups(lookups, "makes").lookups.map((item) => item.dataLookupId)).toEqual([3]);
+  });
+
+  it("joins each pair of adjacent request words as one more word", () => {
+    const lookups = [lookup(1, "Postcode"), lookup(2, "Email domains"), lookup(3, "Post office")];
+    expect(shortlistLookups(lookups, "the post code").lookups.map((item) => item.dataLookupId)).toEqual([1, 3]);
+    expect(shortlistLookups(lookups, "an e mail").lookups.map((item) => item.dataLookupId)).toEqual([2]);
+  });
+
+  it("matches a word in a camelCase name", () => {
+    expect(shortlistLookups([lookup(1, "VehicleMakes"), lookup(2, "Occupations")], "vehicle").lookups).toEqual([lookup(1, "VehicleMakes")]);
   });
 
   it("keeps the order of the loaded list and each id and name unchanged", () => {
@@ -65,8 +86,8 @@ describe("shortlistLookups", () => {
   });
 
   it("matches a word with any case and any marks around it", () => {
-    const lookups = [lookup(1, "OCCUPATIONS"), lookup(2, "Trade_Occupations"), lookup(3, "Occupation codes")];
-    expect(shortlistLookups(lookups, "Use the occupations list.").lookups.map((item) => item.dataLookupId)).toEqual([1, 2]);
+    const lookups = [lookup(1, "OCCUPATIONS"), lookup(2, "Trade_Occupations"), lookup(3, "Occupation codes"), lookup(4, "Trades")];
+    expect(shortlistLookups(lookups, "Use the occupations list.").lookups.map((item) => item.dataLookupId)).toEqual([1, 2, 3]);
   });
 
   it("never matches a lookup with an empty name", () => {

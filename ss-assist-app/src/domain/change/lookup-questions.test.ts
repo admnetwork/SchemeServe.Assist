@@ -52,12 +52,12 @@ describe("parseOneChange: lookup questions", () => {
     expect(parseOneChange(json)).toEqual({ ok: true, change: json });
   });
 
-  it("gives an issue for a lookup of a new question that is not a string that is not empty", () => {
+  it("gives an issue for a lookup of a new question that is empty or not text", () => {
     expect(issuePaths(addLookup("FileLookup", ""))).toEqual(["$.question.fileLookup"]);
     expect(issuePaths({ ...addLookup("FileLookup"), question: { ...addLookup("FileLookup").question, fileLookup: 12 } })).toEqual(["$.question.fileLookup"]);
   });
 
-  it("gives an issue for a lookup of a control type update that is not a string that is not empty", () => {
+  it("gives an issue for a lookup of a control type update that is empty or not text", () => {
     expect(issuePaths(typeUpdate("Alpha", "FileLookup", ""))).toEqual(["$.fileLookup"]);
     expect(issuePaths({ ...typeUpdate("Alpha", "FileLookup"), fileLookup: null })).toEqual(["$.fileLookup"]);
   });
@@ -242,6 +242,15 @@ describe("applyChange: lookup questions", () => {
     if (!result.ok) throw new Error("The change does not apply.");
     expect(result.set.questionPages[0].questions[0].fileLookup).toBe("12");
     expect(diffSets(set, result.set)).toEqual([]);
+  });
+
+  it("drops the options when it changes the lookup alone, as Core's save writes no options for a lookup id", () => {
+    // SER:1048-1060.
+    const alpha: Question = { ...lookupQuestion("Alpha"), options: [{ key: "A", value: "Apple" }] };
+    const set = setWithPages([alpha]);
+    const result = applyChange(set, { op: "update-question", formName: "Alpha", field: "fileLookup", value: "34" }, LOADED);
+    if (!result.ok) throw new Error("The change does not apply.");
+    expect(result.set.questionPages[0].questions[0]).toEqual({ ...alpha, fileLookup: "34", options: [] });
   });
 
   it("changes the lookup alone, and the diff shows one changed entry", () => {

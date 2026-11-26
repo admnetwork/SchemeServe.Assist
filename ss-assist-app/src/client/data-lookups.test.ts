@@ -82,6 +82,9 @@ describe("listDataLookups", () => {
       // The list route only. No call reads a lookup by id, so no row and no column is read.
       expect(url.origin + url.pathname).toBe(`${DEV}/datalookups/`);
       expect(url.searchParams.get("Size")).toBe(String(LOOKUP_PAGE_SIZE));
+      // Ascending by id, so a lookup that is made during the read goes to the end and does not move a later page.
+      expect(url.searchParams.get("SortBy")).toBe("DataLookupId");
+      expect(url.searchParams.get("SortDirection")).toBe("ASC");
       expect(call.init.method).toBe("GET");
     }
   });

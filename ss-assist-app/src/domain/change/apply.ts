@@ -123,7 +123,9 @@ function updateQuestion(set: QuestionSet, change: UpdateQuestion): QuestionSet {
       }
       break;
     case "fileLookup":
+      // Core's save writes no options when a lookup id is set (SER:1048-1060), so the read gives an empty list.
       question.fileLookup = change.value;
+      question.options = [];
       break;
     case "required":
     case "showOnFirstPremiumQuote":
