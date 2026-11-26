@@ -22,7 +22,7 @@ No other route adds an insurer to an existing scheme.
 
 ## Evidence
 
-Core at commit `247c7db`. `SA` is `SchemeServe.SchemesApi`.
+Core at commit `247c7db`, and again at `e4dafc793`, master, 2026-11-26. The lines are the same. `SA` is `SchemeServe.SchemesApi`.
 
 | File and line | What it shows |
 |---|---|

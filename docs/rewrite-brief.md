@@ -348,7 +348,7 @@ These are the backend changes that the needs above depend on. None is in Assist'
 |---|---|---|
 | R1 | A rule run with no side effects on a case record. It returns the rules that fired, the referrals, the endorsements, and the documents and emails that would be produced. | The rule tester. The consequences block on every case proposal. A safe test before a rule goes live. |
 | R2 | `PATCH /rules/{id}` saves the rule row. Add a delete or a working disable. Checked in Core `247c7db` on 2026-11-26: `RulesData.Update` (`RulesApi/DAL/RulesData.cs:67-78`) builds the row and never writes it, so `Enabled`, `Priority`, `InsurerId`, status, and record type do not change. It writes the values of the existing conditions, actions, and parameters (`:179-195`), so an edit of those values works today. It cannot add or remove a condition or an action. `DELETE /rules/{id}` always gives 404 (`RulesApi/Controllers/RulesController.cs:110-113`). | Move, reorder, disable, and tidy rules. |
-| R3 | Merge the existing fix that accepts `InsurerId` 0 on `POST /rules`, and deploy it to every environment. Checked on 2026-11-26: `RuleBase.InsurerId` has `[Range(1, double.MaxValue)]` on master (`RulesApi/Models/Rule.cs:24`). The fix is commit `cc6b06df4` on branch `simon/fixed-Rules-validation`. At least one environment runs it. See [R3](/docs/core-issues/r3-rule-post-insurer-zero.md). | Copy a whole rule set through the API. This is the one request that the bulk moves depend on. |
+| R3 | Merge the existing fix that accepts `InsurerId` 0 on `POST /rules`, and deploy it to every environment. Checked on 2026-11-26: `RuleBase.InsurerId` has `[Range(1, double.MaxValue)]` on master (`RulesApi/Models/Rule.cs:24`). Done: Simon merged PR #611 to master as `73a86e308` on 2026-11-26. See [R3](/docs/core-issues/r3-rule-post-insurer-zero.md). | Copy a whole rule set through the API. This is the one request that the bulk moves depend on. |
 | R4 | A flag on a case record's endorsement: automatic or manual. A removal that keeps manual ones. | Change insurer on a case without loss of manual endorsements. |
 | R5 | Generate documents without a new referral after a referral is cleared. | Remove the status workaround. |
 | R6 | Name the rule in an error and in the referral text. | Faster fault finding. |
@@ -388,7 +388,7 @@ Scheme work and case work alternate, so the product joins up early.
 
 None on 2026-11-25.
 
-Nic will have the insurer id fix (R3) merged and deployed when a copy of rules needs it on an environment.
+The insurer id fix (R3) is on Core master since 2026-11-26. Nic deploys a branch of a service to dev and labs when a test needs it. Beta and live take R3 with the next master deploy of the Rules API.
 The design handoff arrived and Nic accepted it. `design/README.md` records it and lists where the build differs from the artboards.
 
 ## Sources

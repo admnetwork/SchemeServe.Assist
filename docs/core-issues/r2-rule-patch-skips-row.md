@@ -8,7 +8,7 @@ timestamp: 2026-11-26T00:00:00Z
 
 # R2: Rule PATCH does not save the rule row, and rules cannot be deleted
 
-Status: stub. Nic has not raised it with the Core team yet. The [Rewrite Brief](/docs/rewrite-brief.md#requests-for-core) holds the first form of this request.
+Status: stub. Nic has not raised it with the Core team yet. Nic can deploy a branch of the Rules API to dev and labs, so a fix can be checked there before it is merged. The [Rewrite Brief](/docs/rewrite-brief.md#requests-for-core) holds the first form of this request.
 
 ## Problem
 
@@ -19,7 +19,7 @@ A patch can change the values of the existing conditions, actions, and parameter
 
 ## Evidence
 
-Core at commit `247c7db`, master, 2026-11-24. `RA` is `SchemeServe.RulesApi`.
+Core at commit `247c7db`, master, 2026-11-24. Nic pulled Core on 2026-11-26, and each line below is the same at `e4dafc793`. `RA` is `SchemeServe.RulesApi`.
 
 | File and line | What it shows |
 |---|---|
