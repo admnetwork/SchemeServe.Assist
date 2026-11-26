@@ -1,0 +1,29 @@
+import { createContext, useContext, type ReactNode } from "react";
+
+// The marks that the rule checks put on the rules of the rules view: the count of warnings on each rule,
+// and the rule that the person selected from a finding on the Warnings tab.
+// A context keeps them out of the props of each group between the column and the row.
+
+export type RuleMarks = {
+  // The count of warnings on each rule, by rule id. A rule with no warning is not in the map.
+  warnings: ReadonlyMap<number, number>;
+  // The rule that the person selected from a finding, or null.
+  selectedRuleId: number | null;
+};
+
+const NO_MARKS: RuleMarks = { warnings: new Map(), selectedRuleId: null };
+
+const RuleMarksContext = createContext<RuleMarks>(NO_MARKS);
+
+export function RuleMarksProvider({ marks, children }: { marks: RuleMarks; children: ReactNode }) {
+  return <RuleMarksContext.Provider value={marks}>{children}</RuleMarksContext.Provider>;
+}
+
+export function useRuleMarks(): RuleMarks {
+  return useContext(RuleMarksContext);
+}
+
+// "1 warning", "2 warnings".
+export function warningsLabel(count: number): string {
+  return `${count} ${count === 1 ? "warning" : "warnings"}`;
+}

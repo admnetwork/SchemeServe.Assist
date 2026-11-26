@@ -119,6 +119,17 @@ export const ALL_CONDITIONS: Reading = {
     "Core stores no AND or OR between conditions, and no order of conditions (RA/Models/RuleCondition.cs:32-43). One corpus screenshot shows AND.",
 };
 
+// Assumption. See checks/rules/types.ts rulesThatRun.
+export const RULE_CHECKS_READ_ON_RULES: Reading = {
+  id: "rule-checks-read-on-rules",
+  topic: "Switched-off rules in the checks",
+  reading:
+    "The rule checks read switched-on rules only. A switched-off rule gets no warning, and it does not count as a match for another rule, such as an earlier remove.",
+  basis: "assumption",
+  source:
+    'The spec does not say it for same-rule-two-types and include-without-remove. include-without-remove compares run order, and a switched-off rule has no run position (reading TIES). The spec names switched-on rules for two-document-rules and insurer-few-rules. docs/specs/doing/slice-3-rules-view.md, "The six checks".',
+};
+
 export const READINGS: readonly Reading[] = [
   NO_DELETED_MARKER,
   SCOPE_GROUPS,
@@ -130,4 +141,5 @@ export const READINGS: readonly Reading[] = [
   NULL_STATUS,
   TIES,
   ALL_CONDITIONS,
+  RULE_CHECKS_READ_ON_RULES,
 ];

@@ -1,4 +1,4 @@
-import { useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import type { RuleInRunOrder } from "../../domain/rules/run-order";
 import type { Rule } from "../../domain/rules/types";
 import { actionRaw, actionWords, conditionRaw, conditionWords, ruleSummary, type QuestionTexts, type Words } from "../../domain/rules/words";
@@ -6,6 +6,7 @@ import { Chevron } from "../icons";
 import { plural } from "../text";
 import { insurerLabel, type InsurerNames } from "./insurer-label";
 import { RuleDetail } from "./RuleDetail";
+import { useRuleMarks, warningsLabel } from "./rule-marks";
 import { WordsText } from "./WordsText";
 
 // One rule in the rules view, as artboards R01, R02, and R04 show it: the selectors, the summary in words,
@@ -117,8 +118,24 @@ export function RuleRow({
   const [open, setOpen] = useState(false);
   const detailId = useId();
   const kinds = actionTypes(rule);
+  // Task 6: the count of warnings, and the rule that the person selected from a finding on the Warnings tab.
+  const marks = useRuleMarks();
+  const warnings = marks.warnings.get(rule.ruleId) ?? 0;
+  const selected = marks.selectedRuleId === rule.ruleId;
+  const rowRef = useRef<HTMLLIElement>(null);
+  useEffect(() => {
+    if (!selected) return;
+    rowRef.current?.scrollIntoView?.({ block: "nearest" });
+    rowRef.current?.focus();
+  }, [selected]);
   return (
-    <li className="rule-row" aria-label={`Rule ${rule.ruleId}`}>
+    <li
+      ref={rowRef}
+      className={selected ? "rule-row rule-row--selected" : "rule-row"}
+      aria-label={`Rule ${rule.ruleId}`}
+      aria-current={selected ? "true" : undefined}
+      tabIndex={selected ? -1 : undefined}
+    >
       <div className="rule-row__head">
         <button
           type="button"
@@ -147,6 +164,7 @@ export function RuleRow({
         <Selector value={rule.caseRecordType} empty="No record type" />
         <Selector value={rule.caseRecordStatus} empty="No status" />
         {rule.enabled ? <span className="rule-chip rule-chip--on">On</span> : <span className="rule-chip rule-chip--off">Off</span>}
+        {warnings > 0 && <span className="rule-warnings">{warningsLabel(warnings)}</span>}
       </div>
       <div className="rule-row__body">
         <Summary rule={rule} names={questionTexts} showRaw={showRaw} />

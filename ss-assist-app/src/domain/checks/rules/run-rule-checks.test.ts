@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { notEvaluated } from "../types";
 import { RULE_CHECKS, runRuleChecks, warningCount, warningsByRule } from "./run-rule-checks";
 import { include, rule } from "./test-rules";
-import type { RuleCheck } from "./types";
+import { ruleNotEvaluated, type RuleCheck } from "./types";
 
 describe("runRuleChecks", () => {
   it("runs the two checks in order, each as a warn check with its id, title, and source", () => {
@@ -53,6 +53,6 @@ describe("warning counts", () => {
   });
 
   it("counts no warning for a check that was not evaluated", () => {
-    expect(warningCount([{ id: "x", level: "warn", title: "X", source: "S", ...notEvaluated("Not read.") }])).toBe(0);
+    expect(warningCount([{ id: "x", level: "warn", title: "X", source: "S", ...ruleNotEvaluated("Not read.") }])).toBe(0);
   });
 });

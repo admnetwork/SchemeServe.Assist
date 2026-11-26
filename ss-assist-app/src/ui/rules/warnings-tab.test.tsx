@@ -59,6 +59,7 @@ function data(rules: Rule[]): RulesData {
     rules,
     problems: [],
     insurerNames: new Map(),
+    questionTexts: new Map(),
     sources: [],
     notRead: [],
   };
@@ -129,7 +130,7 @@ describe("the warnings of the rules view", () => {
     fireEvent.click(screen.getByRole("button", { name: "Open rule 7" }));
     const seventh = screen.getByRole("listitem", { name: "Rule 7" });
     expect(seventh.getAttribute("aria-current")).toBe("true");
-    expect(screen.getByRole("listitem", { name: "Rule 30" }).getAttribute("aria-current")).toBeNull();
+    expect(document.querySelectorAll('[aria-current="true"]')).toHaveLength(1);
 
     openWarnings(4);
     fireEvent.click(screen.getAllByRole("button", { name: "Open rule 12" })[0]);

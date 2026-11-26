@@ -284,3 +284,41 @@
   white-space: normal;
   overflow-wrap: anywhere;
 }
+
+/* Task 6: the warnings of the rule checks. A warning never blocks, so it uses the warning colour, not the blocked one. */
+.rule-warnings {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border: 1px solid var(--warning-text);
+  border-radius: 5px;
+  background: var(--warning-surface);
+  font-size: 11px;
+  color: var(--warning-text);
+  white-space: nowrap;
+}
+
+.rule-row--selected {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+
+.warning-rules {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  margin-left: 6px;
+}
+
+.warning-rules__rule {
+  padding: 1px 7px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--surface);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--accent-hover);
+  text-decoration: underline;
+  cursor: pointer;
+}
