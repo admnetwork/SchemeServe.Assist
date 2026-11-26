@@ -37,6 +37,8 @@ function read(fields: Partial<CaseRead> = {}): CaseRead {
       { questionName: "Stock_Extra_Item_Row#0", value: "1" },
       { questionName: "Stock_Extra_RowCount", value: "1" },
       { questionName: "Bad_RowCount", value: "two" },
+      // Row answers with no count answer. Assist does not know the rows of Orphan.
+      { questionName: "Orphan_Item_Row#0", value: "1" },
       { questionName: "Twice", value: "A" },
       { questionName: "Twice", value: "B" },
     ],
@@ -111,15 +113,35 @@ describe("caseFacts", () => {
     const facts = caseFacts(read(), inputs());
     expect(facts.rowCount("Stock")).toEqual({ kind: "known", value: 2 });
     expect(facts.rowCount("Stock_Extra")).toEqual({ kind: "known", value: 1 });
-    expect(facts.rowCount("NoSuchTable")).toEqual({ kind: "missing" });
     expect(facts.rowCount("Bad").kind).toBe("not-read");
+  });
+
+  // Core writes <Parent>_RowCount only when the request holds row answers (QuoteApi/BLL/CaseRecordCreationService.cs:1247).
+  it("gives 0 rows for a table with no count answer and no answer of its own", () => {
+    const facts = caseFacts(read(), inputs());
+    expect(facts.rowCount("NoSuchTable")).toEqual({ kind: "known", value: 0 });
+    expect(facts.rowIndexes("NoSuchTable")).toEqual({ kind: "known", value: [] });
+  });
+
+  it("does not give 0 rows when the case holds an answer of the table and no count answer", () => {
+    const facts = caseFacts(read(), inputs());
+    expect(facts.rowCount("Orphan")).toEqual({ kind: "missing" });
+    expect(facts.rowIndexes("orphan")).toEqual({ kind: "missing" });
+  });
+
+  it("does not give 0 rows when an earlier rule set or may set an answer of the table", () => {
+    const set = caseFacts(read(), inputs());
+    set.setAnswer("NewTable_Item_Row#0", "1", 48310);
+    expect(set.rowIndexes("NewTable")).toEqual({ kind: "missing" });
+    const unknown = caseFacts(read(), inputs());
+    unknown.setAnswerUnknown("NewTable_Item_Row#0", "Rule 48311 may set NewTable_Item_Row#0.");
+    expect(unknown.rowCount("NewTable")).toEqual({ kind: "missing" });
   });
 
   it("gives the indexes of the rows that are not deleted, for the any-row and every-row readings", () => {
     const facts = caseFacts(read(), inputs());
     expect(facts.rowIndexes("Stock")).toEqual({ kind: "known", value: [0, 2] });
     expect(facts.rowIndexes("Stock_Extra")).toEqual({ kind: "known", value: [0] });
-    expect(facts.rowIndexes("NoSuchTable")).toEqual({ kind: "missing" });
   });
 
   it("gives cover, result, and rate from /matrix", () => {
