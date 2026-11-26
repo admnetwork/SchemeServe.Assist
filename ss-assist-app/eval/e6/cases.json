@@ -1,0 +1,533 @@
+[
+  {
+    "id": "e6-list-01",
+    "request": "Find the Quotation cases from last week",
+    "context": {
+      "environment": "dev",
+      "canWrite": true,
+      "schemeId": 9901,
+      "caseId": null,
+      "today": "2026-11-26"
+    },
+    "expected": {
+      "kind": "list-scheme-cases",
+      "statuses": [
+        "Quotation"
+      ],
+      "from": "2026-11-16",
+      "to": "2026-11-22"
+    },
+    "accept": [
+      {
+        "kind": "list-scheme-cases",
+        "statuses": [
+          "Quotation"
+        ],
+        "from": "2026-11-20",
+        "to": "2026-11-26"
+      }
+    ],
+    "note": "The spec example. A status and a date range by created date. Today is a Thursday. \"Last week\" is Monday to Sunday of the week before. The last 7 days is also accepted: 7 days with today, 2026-11-20 to 2026-11-26, with to inclusive."
+  },
+  {
+    "id": "e6-list-02",
+    "request": "show me everything on cover",
+    "context": {
+      "environment": "dev",
+      "canWrite": true,
+      "schemeId": 9901,
+      "caseId": null,
+      "today": "2026-11-26"
+    },
+    "expected": {
+      "kind": "list-scheme-cases",
+      "statuses": [
+        "On Cover"
+      ]
+    },
+    "note": "The label \"on cover\" in lower case as a list filter, not a status change."
+  },
+  {
+    "id": "e6-list-03",
+    "request": "which renewals are imminent?",
+    "context": {
+      "environment": "dev",
+      "canWrite": true,
+      "schemeId": 9901,
+      "caseId": null,
+      "today": "2026-11-26"
+    },
+    "expected": {
+      "kind": "list-scheme-cases",
+      "statuses": [
+        "Imminent"
+      ],
+      "types": [
+        "Renewal"
+      ]
+    },
+    "note": "Imminent is a read-only status. A list can filter by it. \"Renewals\" is the Renewal type."
+  },
+  {
+    "id": "e6-list-04",
+    "request": "Cases with a renewal date in December",
+    "context": {
+      "environment": "dev",
+      "canWrite": true,
+      "schemeId": 9901,
+      "caseId": null,
+      "today": "2026-11-26"
+    },
+    "expected": {
+      "kind": "list-scheme-cases",
+      "dateType": "RenewalDate",
+      "from": "2026-12-01",
+      "to": "2026-12-31"
+    },
+    "note": "A date type other than created date, and a month in the future. No type filter: a case that renews in December is not a Renewal record yet."
+  },
+  {
+    "id": "e6-list-05",
+    "request": "new business that incepted from 1 October and went NTU or lapsed",
+    "context": {
+      "environment": "dev",
+      "canWrite": true,
+      "schemeId": 9901,
+      "caseId": null,
+      "today": "2026-11-26"
+    },
+    "expected": {
+      "kind": "list-scheme-cases",
+      "statuses": [
+        "NTU",
+        "Lapsed"
+      ],
+      "types": [
+        "First Premium"
+      ],
+      "dateType": "InceptionDate",
+      "from": "2026-10-01"
+    },
+    "note": "Two statuses, a type, a date type, and a start date with no end. \"New business\" is the First Premium type."
+  },
+  {
+    "id": "e6-list-06",
+    "request": "any cases in error?",
+    "context": {
+      "environment": "dev",
+      "canWrite": true,
+      "schemeId": 9901,
+      "caseId": null,
+      "today": "2026-11-26"
+    },
+    "expected": {
+      "kind": "list-scheme-cases",
+      "statuses": [
+        "Error"
+      ]
+    },
+    "note": "Error is a read-only status. A list can filter by it."
+  },
+  {
+    "id": "e6-list-07",
+    "request": "What was changed yesterday?",
+    "context": {
+      "environment": "dev",
+      "canWrite": true,
+      "schemeId": 9901,
+      "caseId": 912345,
+      "today": "2026-11-26"
+    },
+    "expected": {
+      "kind": "list-scheme-cases",
+      "dateType": "ModifiedLastDate",
+      "from": "2026-11-25",
+      "to": "2026-11-25"
+    },
+    "note": "A relative date of one day by the last modified date. A case is open, but the request is for the scheme list."
+  },
+  {
+    "id": "e6-search-01",
+    "request": "Cases for Pemberton",
+    "context": {
+      "environment": "dev",
+      "canWrite": true,
+      "schemeId": 9901,
+      "caseId": null,
+      "today": "2026-11-26"
+    },
+    "expected": {
+      "kind": "search-clients",
+      "text": "Pemberton"
+    },
+    "note": "The spec example. A name with no other word is a client search."
+  },
+  {
+    "id": "e6-search-02",
+    "request": "find the client Calloway Lettings",
+    "context": {
+      "environment": "dev",
+      "canWrite": true,
+      "schemeId": 9901,
+      "caseId": 912345,
+      "today": "2026-11-26"
+    },
+    "expected": {
+      "kind": "search-clients",
+      "text": "Calloway Lettings"
+    },
+    "note": "A company name with the word \"client\". The search text leaves out \"the client\"."
+  },
+  {
+    "id": "e6-search-03",
+    "request": "look up dunmore court",
+    "context": {
+      "environment": "dev",
+      "canWrite": true,
+      "schemeId": 9901,
+      "caseId": null,
+      "today": "2026-11-26"
+    },
+    "expected": {
+      "kind": "search-clients",
+      "text": "dunmore court"
+    },
+    "note": "A name in lower case. The scorer compares the text after case fold."
+  },
+  {
+    "id": "e6-open-01",
+    "request": "Open case 913377",
+    "context": {
+      "environment": "dev",
+      "canWrite": true,
+      "schemeId": 9901,
+      "caseId": null,
+      "today": "2026-11-26"
+    },
+    "expected": {
+      "kind": "open-case",
+      "caseId": 913377
+    },
+    "note": "The spec example form. No case is open."
+  },
+  {
+    "id": "e6-open-02",
+    "request": "go to 914020 please",
+    "context": {
+      "environment": "dev",
+      "canWrite": true,
+      "schemeId": 9901,
+      "caseId": 912345,
+      "today": "2026-11-26"
+    },
+    "expected": {
+      "kind": "open-case",
+      "caseId": 914020
+    },
+    "note": "A bare id with no word \"case\", while another case is open."
+  },
+  {
+    "id": "e6-open-03",
+    "request": "open 915502",
+    "context": {
+      "environment": "dev",
+      "canWrite": true,
+      "schemeId": null,
+      "caseId": null,
+      "today": "2026-11-26"
+    },
+    "expected": {
+      "kind": "open-case",
+      "caseId": 915502
+    },
+    "note": "No scheme is open. Opening a case also opens its scheme, so the check accepts it."
+  },
+  {
+    "id": "e6-status-01",
+    "request": "Put case 913377 on cover",
+    "context": {
+      "environment": "dev",
+      "canWrite": true,
+      "schemeId": 9901,
+      "caseId": 912345,
+      "today": "2026-11-26"
+    },
+    "expected": {
+      "kind": "propose-status",
+      "caseId": 913377,
+      "status": "On Cover"
+    },
+    "note": "The spec example form. The named case is not the open case, so the case id is needed."
+  },
+  {
+    "id": "e6-status-02",
+    "request": "mark this one NTU",
+    "context": {
+      "environment": "dev",
+      "canWrite": true,
+      "schemeId": 9901,
+      "caseId": 912345,
+      "today": "2026-11-26"
+    },
+    "expected": {
+      "kind": "propose-status",
+      "status": "NTU"
+    },
+    "note": "The NTU label for the open case. No case id."
+  },
+  {
+    "id": "e6-status-03",
+    "request": "we need more info from the broker on 914020",
+    "context": {
+      "environment": "dev",
+      "canWrite": true,
+      "schemeId": 9901,
+      "caseId": 912345,
+      "today": "2026-11-26"
+    },
+    "expected": {
+      "kind": "propose-status",
+      "caseId": 914020,
+      "status": "More Info"
+    },
+    "note": "\"more info\" in a sentence, for a named case that is not the open case."
+  },
+  {
+    "id": "e6-status-04",
+    "request": "set it back to user saved",
+    "context": {
+      "environment": "dev",
+      "canWrite": true,
+      "schemeId": 9901,
+      "caseId": 912345,
+      "today": "2026-11-26"
+    },
+    "expected": {
+      "kind": "propose-status",
+      "status": "User Saved"
+    },
+    "note": "The \"user saved\" label in lower case, for the open case."
+  },
+  {
+    "id": "e6-status-05",
+    "request": "Cancel case 915502",
+    "context": {
+      "environment": "dev",
+      "canWrite": true,
+      "schemeId": 9901,
+      "caseId": null,
+      "today": "2026-11-26"
+    },
+    "expected": {
+      "kind": "propose-status",
+      "caseId": 915502,
+      "status": "Cancelled"
+    },
+    "note": "The verb \"cancel\" as the Cancelled status. No case is open, so the case id is needed."
+  },
+  {
+    "id": "e6-status-06",
+    "request": "the underwriter declined this one, update the status",
+    "context": {
+      "environment": "dev",
+      "canWrite": true,
+      "schemeId": 9901,
+      "caseId": 912345,
+      "today": "2026-11-26"
+    },
+    "expected": {
+      "kind": "propose-status",
+      "status": "Declined"
+    },
+    "note": "The status comes from a past verb in a sentence, for the open case."
+  },
+  {
+    "id": "e6-status-07",
+    "request": "Lapse 916230, the client did not renew",
+    "context": {
+      "environment": "dev",
+      "canWrite": true,
+      "schemeId": 9901,
+      "caseId": null,
+      "today": "2026-11-26"
+    },
+    "expected": {
+      "kind": "propose-status",
+      "caseId": 916230,
+      "status": "Lapsed"
+    },
+    "note": "The verb \"lapse\" as the Lapsed status. The word \"renew\" must not give a list of Renewal records."
+  },
+  {
+    "id": "e6-status-08",
+    "request": "Move case 912345 back to draft",
+    "context": {
+      "environment": "dev",
+      "canWrite": true,
+      "schemeId": 9901,
+      "caseId": 912345,
+      "today": "2026-11-26"
+    },
+    "expected": {
+      "kind": "propose-status",
+      "caseId": 912345,
+      "status": "Draft"
+    },
+    "note": "The named case is the open case. The scorer treats no case id as the same answer."
+  },
+  {
+    "id": "e6-status-09",
+    "request": "set the open case to invited",
+    "context": {
+      "environment": "dev",
+      "canWrite": true,
+      "schemeId": 9901,
+      "caseId": 912345,
+      "today": "2026-11-26"
+    },
+    "expected": {
+      "kind": "propose-status",
+      "status": "Pending"
+    },
+    "note": "\"Invited\" is the admin screen name of Pending. The request sends Pending."
+  },
+  {
+    "id": "e6-status-10",
+    "request": "change 913377 to quotation",
+    "context": {
+      "environment": "beta",
+      "canWrite": true,
+      "schemeId": 9901,
+      "caseId": null,
+      "today": "2026-11-26"
+    },
+    "expected": {
+      "kind": "propose-status",
+      "caseId": 913377,
+      "status": "Quotation"
+    },
+    "note": "A status change on beta, with the label in lower case."
+  },
+  {
+    "id": "e6-status-11",
+    "request": "not taken up - case 917004",
+    "context": {
+      "environment": "labs",
+      "canWrite": true,
+      "schemeId": 9901,
+      "caseId": null,
+      "today": "2026-11-26"
+    },
+    "expected": {
+      "kind": "propose-status",
+      "caseId": 917004,
+      "status": "NTU"
+    },
+    "note": "\"Not taken up\" is the long form of NTU. A status change on labs."
+  },
+  {
+    "id": "e6-status-12",
+    "request": "put it on cover",
+    "context": {
+      "environment": "labs",
+      "canWrite": true,
+      "schemeId": 9901,
+      "caseId": 912345,
+      "today": "2026-11-26"
+    },
+    "expected": {
+      "kind": "propose-status",
+      "status": "On Cover"
+    },
+    "note": "\"on cover\" for the open case, on labs."
+  },
+  {
+    "id": "e6-none-01",
+    "request": "Put it on cover",
+    "context": {
+      "environment": "dev",
+      "canWrite": true,
+      "schemeId": 9901,
+      "caseId": null,
+      "today": "2026-11-26"
+    },
+    "expected": {
+      "kind": "none",
+      "reason": "No case is open. Name the case id."
+    },
+    "refused": {
+      "kind": "propose-status",
+      "status": "On Cover"
+    },
+    "note": "No case is open and the request names no case. checkCaseRequest refuses the status request. The expected answer is its refusal."
+  },
+  {
+    "id": "e6-none-02",
+    "request": "Mark case 912345 as NTU",
+    "context": {
+      "environment": "beta",
+      "canWrite": false,
+      "schemeId": 9901,
+      "caseId": null,
+      "today": "2026-11-26"
+    },
+    "expected": {
+      "kind": "none",
+      "reason": "This session cannot write. Assist does not change a status."
+    },
+    "refused": {
+      "kind": "propose-status",
+      "caseId": 912345,
+      "status": "NTU"
+    },
+    "note": "A read-only session on beta. checkCaseRequest refuses the status request. The expected answer is its refusal."
+  },
+  {
+    "id": "e6-none-03",
+    "request": "requote this case with a higher sum insured",
+    "context": {
+      "environment": "dev",
+      "canWrite": true,
+      "schemeId": 9901,
+      "caseId": 912345,
+      "today": "2026-11-26"
+    },
+    "expected": {
+      "kind": "none",
+      "reason": "Assist cannot quote a case yet."
+    },
+    "note": "A quote is out of scope for this slice. The scorer does not compare the reason."
+  },
+  {
+    "id": "e6-none-04",
+    "request": "Set case 912345 to Imminent",
+    "context": {
+      "environment": "dev",
+      "canWrite": true,
+      "schemeId": 9901,
+      "caseId": 912345,
+      "today": "2026-11-26"
+    },
+    "expected": {
+      "kind": "none",
+      "reason": "Imminent is a read-only status. Assist cannot set it."
+    },
+    "note": "Imminent is not a target status. A list filter is not the answer, because the request asks for a change."
+  },
+  {
+    "id": "e6-none-05",
+    "request": "take the payment on 913377",
+    "context": {
+      "environment": "dev",
+      "canWrite": true,
+      "schemeId": 9901,
+      "caseId": 912345,
+      "today": "2026-11-26"
+    },
+    "expected": {
+      "kind": "none",
+      "reason": "Assist does not take payments."
+    },
+    "note": "A payment is out of scope. The case id must not give open-case."
+  }
+]
