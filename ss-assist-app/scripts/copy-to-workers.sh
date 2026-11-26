@@ -33,7 +33,12 @@ target_root="$(cd "$target_root" && pwd -P)"
 [[ "$target_root" == "$target" ]] || fail "The target is not the root of its git repository. The root is $target_root."
 
 branch="$(git -C "$target" symbolic-ref --quiet --short HEAD 2>/dev/null || true)"
-[[ "$branch" == "dev" ]] || fail "The target branch is '${branch:-detached HEAD}'. Check out 'dev' in the target first."
+# CircleCI deploys the Workers repo from main only. The copy goes on a feature branch that a PR merges to main.
+# dev, labs, and beta are the old Cloudflare Builds branches. They no longer deploy.
+case "$branch" in
+  "") fail "The target is on a detached HEAD. Check out a feature branch in the target first." ;;
+  main|dev|labs|beta) fail "The target branch is '$branch'. Check out a feature branch in the target first." ;;
+esac
 
 if [[ -n "$(git -C "$target" status --porcelain --untracked-files=all)" ]]; then
   fail "The target has uncommitted changes. Commit or remove them first."

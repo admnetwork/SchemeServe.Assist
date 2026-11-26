@@ -59,7 +59,7 @@ Git ignores `inputs/`. Never commit a results file. If a run stops, start `npm r
 
 ## Deploy by copy
 
-The Workers repo (`SchemeServe.CloudFlare.Workers`) deploys this package from `workers/ss-assist-app/`. Nic requests each real copy. Do not run the script into the Workers repo without that request.
+The Workers repo (`SchemeServe.CloudFlare.Workers`) deploys this package from `workers/ss-assist-app/`. CircleCI deploys it from `main` only, as the Workers `ss-assist-ui-dev`, `-labs`, `-beta`, and `-live`. A deployed Worker name is `api` or `ui`, never `app`. One Worker serves the UI and the API. Dev deploys automatically after a merge to `main`. Labs, beta, and live each need an approval in CircleCI. Nic requests each real copy. Do not run the script into the Workers repo without that request.
 
 Run the script from this folder with Node 22:
 
@@ -71,12 +71,12 @@ bash scripts/copy-to-workers.sh <path-to-workers-repo>
 
 The script does these steps:
 
-1. It refuses the target if it is not the root of a git repository, has uncommitted changes, is not on branch `dev`, or has no `workers/` folder. It also refuses this repository or a folder in it. It refuses this folder if it has uncommitted or untracked changes, so the copy always matches a commit. It prints the commit that it copies.
+1. It refuses the target if it is not the root of a git repository, has uncommitted changes, is on `main`, `dev`, `labs`, `beta`, or a detached HEAD, or has no `workers/` folder. Check out a feature branch in the Workers repo first. `dev`, `labs`, and `beta` are old Cloudflare Builds branches that no longer deploy. It also refuses this repository or a folder in it. It refuses this folder if it has uncommitted or untracked changes, so the copy always matches a commit. It prints the commit that it copies.
 2. It copies only the files that git tracks in this folder to `<repo>/workers/ss-assist-app/`, with `rsync --delete`. It leaves out `eval/`. As a second guard, it leaves out `node_modules/`, `dist/`, `.wrangler/`, `pnpm-lock.yaml`, `.dev.vars*`, `.env*`, and `*.local.*`. It writes nothing outside `workers/ss-assist-app/`. `scripts/copy-files.sh` does this step, and `scripts/copy-files.test.mjs` tests it.
 3. In the copy, it runs `npx npm@11.6.2 install --package-lock-only` to write `package-lock.json`. The npm that Node 22 bundles (10.9.7) fails on vitest 5.1.0 with `Cannot read properties of null (reading 'edgesOut')`.
 4. In the copy, it runs `npm ci`, `npm test`, and `npm run build` with the bundled npm.
 5. From the Workers repo root, it runs `node --test tests/worker-logs.test.mjs`.
-6. It prints `git status --short` for the Workers repo and stops. Nic reviews the diff and commits it in the Workers repo. The script never commits, pushes, or switches branches.
+6. It prints `git status --short` for the Workers repo and stops. Nic reviews the diff and commits it in the Workers repo, then opens a PR to `main`. The script never commits, pushes, or switches branches.
 
 If a step fails, or you stop the script, it leaves the copy in place for review. It prints the reset command:
 

@@ -72,7 +72,7 @@ Sibling repositories sit beside this one. `../SchemeServe.Home/AGENTS.md` lists 
 | Model | Cloudflare Workers AI through `env.AI`, behind one adapter. Claude through Azure Foundry is a possible later addition. |
 | Tests | vitest |
 | Backend | SchemeServe API. Writes on dev, labs, and beta. Live is read-only. |
-| Deploy | Copy `ss-assist-app/` into the Workers repo. Cloudflare Workers Builds deploys each branch to its environment. |
+| Deploy | Copy `ss-assist-app/` into a feature branch of the Workers repo. After the PR merges to `main`, CircleCI deploys dev automatically. Labs, beta, and live each need an approval in CircleCI. The deployed Workers are `ss-assist-ui-{env}`. |
 
 
 ## Common Commands
