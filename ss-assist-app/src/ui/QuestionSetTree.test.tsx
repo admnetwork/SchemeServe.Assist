@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
+import partsCss from "./parts.css?raw";
 import validRaw from "../../test/fixtures/question-sets/valid.json?raw";
 import { parseQuestionSet } from "../domain/question-set/parse";
 import type { QuestionPage, QuestionSet } from "../domain/question-set/types";
@@ -65,6 +66,45 @@ describe("QuestionSetTree", () => {
     expect(within(toggles[2]).getByText("0 questions")).toBeTruthy();
   });
 
+  it("shows the A02 chevron, page icon, and question icon, all hidden from screen readers", () => {
+    renderTree(validSet());
+    const toggle = pageToggles()[0];
+    const paths = () => Array.from(toggle.querySelectorAll("svg path")).map((path) => path.getAttribute("d"));
+    expect(paths()).toContain("M9 6l6 6-6 6");
+    expect(paths()).not.toContain("M6 9l6 6 6-6");
+    openPage(0);
+    expect(paths()).toContain("M6 9l6 6 6-6");
+    expect(paths()).not.toContain("M9 6l6 6-6 6");
+    const line = rowsOf(toggle)[0];
+    expect(line.querySelector("svg circle")?.getAttribute("r")).toBe("8.5");
+    expect(Array.from(line.querySelectorAll("svg path")).map((path) => path.getAttribute("d"))).toContain(
+      "M9.5 9.5a2.5 2.5 0 114 2c-.9.6-1.5 1.2-1.5 2.2M12 16.8v.1",
+    );
+    for (const svg of Array.from(document.querySelectorAll("svg"))) expect(svg.getAttribute("aria-hidden")).toBe("true");
+  });
+
+  it("lets a long form name and page id shrink with an ellipsis after the label, so the type and count stay", () => {
+    const rule = (selector: string) => {
+      const match = new RegExp(`(?:^|\\n)${selector.replace(/[.*]/g, "\\$&")}\\s*\\{([^}]*)\\}`).exec(partsCss);
+      return match ? match[1] : "";
+    };
+    const shrink = (body: string) => Number(/flex-shrink:\s*(\d+)/.exec(body)?.[1] ?? "NaN");
+    for (const selector of [".qs-tree__form-name", ".qs-tree__page-id"]) {
+      const body = rule(selector);
+      expect(body).toMatch(/min-width:\s*0/);
+      expect(body).toMatch(/text-overflow:\s*ellipsis/);
+      expect(shrink(body)).toBe(1);
+    }
+    for (const selector of [".qs-tree__label", ".qs-tree__title"]) expect(shrink(rule(selector))).toBeGreaterThan(1);
+    for (const selector of [".qs-tree__type", ".qs-tree__count"]) expect(shrink(rule(selector))).toBe(0);
+  });
+
+  it("puts the full form name in its title", () => {
+    renderTree(validSet());
+    openPage(0);
+    expect(rowsOf(pageToggles()[0])[0].querySelector(".qs-tree__form-name")?.getAttribute("title")).toBe("ShopName");
+  });
+
   it("cuts a long page title with an ellipsis on one line and puts the full title in the title attribute", () => {
     const set = validSet();
     const long = "Documents Only ** Do not change or delete any details on this page unless instructed to do so **";
@@ -101,6 +141,12 @@ describe("QuestionSetTree", () => {
     expect(within(calculationToggle).getByText("Calculation").getAttribute("title")).toBe(note);
     expect(within(underwritingToggle).getByText("Underwriting").getAttribute("title")).toBe(note);
     expect(within(pageToggles()[0]).queryByText("Calculation")).toBeNull();
+    // The note reaches a screen reader through the description of the toggle.
+    for (const toggle of [calculationToggle, underwritingToggle]) {
+      const ids = (toggle.getAttribute("aria-describedby") ?? "").split(" ").filter(Boolean);
+      expect(ids.map((id) => document.getElementById(id)?.textContent)).toContain(note);
+    }
+    expect(pageToggles()[0].hasAttribute("aria-describedby")).toBe(false);
   });
 
   it("lists the post-quote pages under a Post quotation heading, each group in Core's order", () => {

@@ -1,8 +1,21 @@
 // @vitest-environment jsdom
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { plainText } from "./plain-text";
 
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
 describe("plainText", () => {
+  it("does not parse a text with no tag and no entity", () => {
+    const parser = vi.spyOn(window, "DOMParser");
+    expect(plainText("  Shop \n name  ")).toBe("Shop name");
+    expect(parser).not.toHaveBeenCalled();
+    expect(plainText("Shop &amp; name")).toBe("Shop & name");
+    expect(plainText("<b>Shop</b>")).toBe("Shop");
+    expect(parser).toHaveBeenCalledTimes(2);
+  });
+
   it("removes the tags and keeps the text", () => {
     expect(plainText("<b>Can you confirm</b>")).toBe("Can you confirm");
     expect(plainText('<span style="color:red">Shop</span> <i>name</i>')).toBe("Shop name");
