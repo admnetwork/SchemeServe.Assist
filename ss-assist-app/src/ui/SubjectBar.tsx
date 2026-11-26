@@ -1,6 +1,7 @@
 import { useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import type { FetchLike } from "../client/auth";
 import { parseCaseId } from "../client/cases";
+import { OPEN_CASE_TEXT } from "./case/useOpenCase";
 import type { QuestionSetVersion } from "../client/schemes";
 import type { Session } from "../client/session";
 import { FindScheme, type SchemeChoice } from "./FindScheme";
@@ -113,7 +114,7 @@ const CASE_TEXT = {
   title: "Open a case",
   field: "Case id",
   hint: "The case id that the SchemeServe case screen shows.",
-  invalid: "Enter the case id as a whole number, such as 790312.",
+  invalid: OPEN_CASE_TEXT.invalidId,
 } as const;
 
 // The "Case id" box of the find panel. An id that is not a whole number sends no call, and the panel stays open.

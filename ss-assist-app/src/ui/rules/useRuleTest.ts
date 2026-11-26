@@ -8,7 +8,7 @@ import type { Source } from "../../domain/proposal";
 import { caseRiskGroupIds, matrixInsurerIds, recordText, type CaseRead } from "../../domain/rule-test/case";
 import type { AgentAnswers } from "../../domain/formula/evaluate";
 import { runRuleTest, type RuleTestResult } from "../../domain/rule-test/run";
-import { recordFailure, type OpenCase, type OpenCaseResult, type OpenOptions } from "../case/useOpenCase";
+import { OPEN_CASE_TEXT, recordFailure, type OpenCase, type OpenCaseResult, type OpenOptions } from "../case/useOpenCase";
 import { plural } from "../text";
 import type { OpenSchemeRef } from "../useLoop";
 import type { RulesData } from "./useRules";
@@ -23,7 +23,7 @@ import type { RulesData } from "./useRules";
 export const CASE_SOURCE_ID = "case";
 
 export const RULE_TEST_TEXT = {
-  invalidId: "Enter the case id as a whole number, such as 790312.",
+  invalidId: OPEN_CASE_TEXT.invalidId,
   unexpected: "Assist stopped because of an unexpected error.",
 } as const;
 
@@ -183,7 +183,11 @@ type RuleTestOptions = {
 export function useRuleTest({ session, fetch, onSessionEnded, scheme, openCase, open, active }: RuleTestOptions) {
   const api = useMemo(() => createApiClient(session, { fetch }), [session, fetch]);
   // The case of one open of the scheme. React state only.
-  const [state, setState] = useState<{ openId: string; view: CaseView } | undefined>(undefined);
+  // caseOpenId is the open of the workspace case when the test set an invalid, failed, or other-scheme view.
+  // A later open of a case replaces such a view. The same open does not.
+  const [state, setState] = useState<{ openId: string; view: CaseView; caseOpenId?: string } | undefined>(undefined);
+  const openCaseIdRef = useRef(openCase?.openId);
+  openCaseIdRef.current = openCase?.openId;
   const latest = useRef(0);
   const mounted = useRef(false);
   const openIdRef = useRef(scheme?.openId);
@@ -229,9 +233,10 @@ export function useRuleTest({ session, fetch, onSessionEnded, scheme, openCase, 
       if (!scheme) return;
       const schemeOpenId = scheme.openId;
       const request = ++latest.current;
+      const before = openCaseIdRef.current;
       const caseId = parseCaseId(text);
       if (caseId === null) {
-        setState({ openId: schemeOpenId, view: { kind: "invalid" } });
+        setState({ openId: schemeOpenId, view: { kind: "invalid" }, caseOpenId: before });
         return;
       }
       setState({ openId: schemeOpenId, view: { kind: "reading", caseId } });
@@ -244,8 +249,13 @@ export function useRuleTest({ session, fetch, onSessionEnded, scheme, openCase, 
         result = { kind: "failed", caseId, text: RULE_TEST_TEXT.unexpected };
       }
       if (result.kind === "dropped" || !current()) return;
-      if (result.kind !== "open") {
+      // A failed open closes the workspace case. A refusal keeps the case that was open before.
+      if (result.kind === "failed") {
         setState({ openId: schemeOpenId, view: result });
+        return;
+      }
+      if (result.kind === "other-scheme") {
+        setState({ openId: schemeOpenId, view: result, caseOpenId: before });
         return;
       }
       await readParts(result.openCase, schemeOpenId, request, preset);
@@ -254,17 +264,22 @@ export function useRuleTest({ session, fetch, onSessionEnded, scheme, openCase, 
   );
 
   // A case that another control opened, such as the "Case id" box of the find panel. While the rules view shows,
-  // the test reads it when the test has no case, or when its case belongs to an earlier open.
-  // A case on another scheme stays out of the test. The case id box then refuses it, as before.
+  // the test reads it when the test has no case, when its case belongs to an earlier open, or when an invalid, failed,
+  // or other-scheme view came before this open. A case on another scheme stays out of the test.
   const viewKind = view.kind;
   const viewOpenId = view.kind === "loaded" ? view.openId : undefined;
+  const viewCaseOpenId = state && scheme && state.openId === scheme.openId ? state.caseOpenId : undefined;
   useEffect(() => {
     if (!active || !scheme || !openCase || openCase.record.schemeId !== scheme.schemeId) return;
-    if (viewKind !== "none" && !(viewKind === "loaded" && viewOpenId !== openCase.openId)) return;
+    const replace =
+      viewKind === "none" ||
+      (viewKind === "loaded" && viewOpenId !== openCase.openId) ||
+      ((viewKind === "invalid" || viewKind === "failed" || viewKind === "other-scheme") && viewCaseOpenId !== openCase.openId);
+    if (!replace) return;
     const request = ++latest.current;
     setState({ openId: scheme.openId, view: { kind: "reading", caseId: openCase.caseId } });
     void readParts(openCase, scheme.openId, request);
-  }, [active, scheme, openCase, viewKind, viewOpenId, readParts]);
+  }, [active, scheme, openCase, viewKind, viewOpenId, viewCaseOpenId, readParts]);
 
   // A change of the status or the insurer to test. It changes only the loaded case of the current open.
   const choose = useCallback((choices: Partial<TestChoices>) => {

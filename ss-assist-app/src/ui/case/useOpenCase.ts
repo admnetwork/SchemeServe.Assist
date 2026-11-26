@@ -26,6 +26,7 @@ import { failureReason, plural } from "../text";
 // The case and its parts stay in React state only. Nothing here writes to browser storage.
 // A Source record holds counts and field names only, never a case value.
 
+// invalidId is the one text for a case id that is not a whole number, in each case id box.
 export const OPEN_CASE_TEXT = {
   invalidId: "Enter the case id as a whole number, such as 790312.",
   unexpected: "Assist stopped because of an unexpected error.",
@@ -84,10 +85,11 @@ function schemeNameOf(record: Record<string, unknown>): string | null {
   return typeof record.name === "string" && record.name.trim() !== "" ? record.name : null;
 }
 
-// The reason of a failed read of a route of the case record. Core gives 403 when the record belongs to a site other
-// than the site of the signed-in user (BaseApi/Controllers/CrudController.cs:48-58,
-// SchemeServe.Libs/SchemeServe.Core.Auth/Authorisation/CrudOperationAuthHandler.cs:43-47). Core gives 403 for other
-// reasons too, so the text says "may".
+// The reason of a failed read of a route of the case record. Core gives 403 for other reasons too, so the text says "may".
+// - The record: Core gives 403 when the record belongs to a site other than the site of the signed-in user
+//   (BaseApi/Controllers/CrudController.cs:48-58, SchemeServe.Libs/SchemeServe.Core.Auth/Authorisation/CrudOperationAuthHandler.cs:43-47).
+// - The referrals: the route checks that the user may read the record before it reads the referrals
+//   (SchemeServe.CasesApi/Controllers/CaseRecordsController.cs:134-141).
 export function recordFailure(base: string, kind: ApiFailureKind, status: number | undefined): string {
   if (kind === "http" && status === 403) return `${base} SchemeServe returned status 403: the record may belong to another site.`;
   return failureReason(base, kind, status);
@@ -260,6 +262,12 @@ export function useOpenCase({ session, fetch, onSessionEnded }: OpenCaseOptions)
   const api = useMemo(() => createApiClient(session, { fetch }), [session, fetch]);
   // React state only.
   const [state, setState] = useState<OpenCaseState>({ kind: "none" });
+  // The state now, for a check after an await. Each change goes through change.
+  const stateRef = useRef<OpenCaseState>(state);
+  const change = useCallback((next: OpenCaseState) => {
+    stateRef.current = next;
+    setState(next);
+  }, []);
   const latest = useRef(0);
   const nextOpen = useRef(1);
   const mounted = useRef(false);
@@ -278,7 +286,9 @@ export function useOpenCase({ session, fetch, onSessionEnded }: OpenCaseOptions)
   const open = useCallback(
     async (caseId: number, options: OpenOptions): Promise<OpenCaseResult> => {
       const request = ++latest.current;
-      setState({ kind: "reading", caseId });
+      // A refusal keeps the case that was open before.
+      const before = stateRef.current;
+      change({ kind: "reading", caseId });
       const openId = `case-${session.identity.revision}-${nextOpen.current++}`;
       const current = () => mounted.current && request === latest.current && session.current() === session.identity;
 
@@ -295,20 +305,26 @@ export function useOpenCase({ session, fetch, onSessionEnded }: OpenCaseOptions)
         return { kind: "dropped" };
       }
       if (outcome.kind === "dropped" || !current()) return { kind: "dropped" };
-      if (outcome.kind === "open") setState({ kind: "open", openCase: outcome.openCase });
-      else if (outcome.kind === "failed") setState({ kind: "failed", caseId, text: outcome.text });
-      // A refused case is not open.
-      else setState({ kind: "none" });
+      if (outcome.kind === "open") change({ kind: "open", openCase: outcome.openCase });
+      else if (outcome.kind === "failed") change({ kind: "failed", caseId, text: outcome.text });
+      // A refused case is not open. The case that was open before stays open.
+      else change(before.kind === "open" ? before : { kind: "none" });
       return outcome;
     },
-    [api, session],
+    [api, session, change],
   );
 
   const close = useCallback(() => {
     latest.current += 1;
-    setState({ kind: "none" });
+    change({ kind: "none" });
+  }, [change]);
+
+  // True while the open with this id is the open case. A caller checks it after an await.
+  const isOpen = useCallback((openId: string) => {
+    const now = stateRef.current;
+    return now.kind === "open" && now.openCase.openId === openId;
   }, []);
 
   const openCase = state.kind === "open" ? state.openCase : undefined;
-  return { state, openCase, open, close };
+  return { state, openCase, open, close, isOpen };
 }

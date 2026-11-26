@@ -136,6 +136,8 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onProposalCount,
     if (result.kind !== "open") return;
     const { otherScheme } = result;
     if (otherScheme) await scheme.open({ schemeId: otherScheme.schemeId, name: otherScheme.name ?? "", version: "published" });
+    // A later open of another case replaced this one while its scheme opened. That open says what it read.
+    if (!cases.isOpen(result.openCase.openId)) return;
     loop.showCase(openCaseReply(result.openCase));
   }
   // A case belongs to its scheme. When the person opens another scheme, the case closes.
