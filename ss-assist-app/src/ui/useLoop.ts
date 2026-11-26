@@ -48,8 +48,13 @@ export type SessionProposal = {
   questionSet?: QuestionSet;
   riskGroupsRead?: boolean;
   // The open scheme, for the one scheme row in part 1. Only open-scheme proposals have it.
-  scheme?: { schemeId: number; name: string };
+  scheme?: OpenSchemeRef;
 };
+
+// The open scheme of an open-scheme proposal. insurerIds holds the insurers list of the scheme record
+// (SchemesApi/Models/Schemes/Scheme.cs:104), or null when the record has no valid list. Ids only, no names.
+// openId is the id of the open-scheme proposal. Each open gives a new id, so the rules view reads the rules again.
+export type OpenSchemeRef = { schemeId: number; name: string; insurerIds: readonly number[] | null; openId: string };
 
 // A proposal from another loop of this session, such as open a scheme. The session list gives it its number.
 export type OtherProposal = Omit<SessionProposal, "number">;
@@ -59,7 +64,9 @@ export type LoopView =
   // The title names the work, for example "Opening <scheme>". With no title, the panel names the message.
   | { kind: "running"; stage: LoopStage; title?: string }
   | { kind: "failed"; stage: LoopStage; issue: Issue; sources: Source[] }
-  | { kind: "proposal"; id: string };
+  | { kind: "proposal"; id: string }
+  // The rules view of the open scheme. It has no proposal. useRules holds the rules.
+  | { kind: "rules" };
 
 type Outcome =
   | { kind: "proposal"; proposal: Proposal; sources: Source[]; ready: boolean }
@@ -199,6 +206,9 @@ export function useLoop({ session, fetch, onSessionEnded }: LoopOptions) {
   ended.current = onSessionEnded;
   // False after unmount. A loop that ends after unmount changes no state.
   const mounted = useRef(false);
+  // The token of the view. Each action that sets the view takes a new token. A loop that began with an older
+  // token gives no view and no reply, so a late read cannot replace what the person chose after it.
+  const viewToken = useRef(0);
 
   useEffect(() => {
     mounted.current = true;
@@ -219,6 +229,7 @@ export function useLoop({ session, fetch, onSessionEnded }: LoopOptions) {
       setBusy(true);
       setDraft("");
       say("you", text);
+      viewToken.current += 1;
       setView({ kind: "running", stage: "Load" });
 
       // The same session is still open and the workspace is still on the page.
@@ -266,18 +277,24 @@ export function useLoop({ session, fetch, onSessionEnded }: LoopOptions) {
 
   // A reply link selects its proposal. A loop that runs keeps the panel.
   const select = useCallback((id: string) => {
-    if (!running.current) setView({ kind: "proposal", id });
+    if (running.current) return;
+    viewToken.current += 1;
+    setView({ kind: "proposal", id });
   }, []);
 
   // Another loop of this session, such as open a scheme, reports its progress, its stop, and its proposal here.
   // Its proposals join the same list, so the "This session" strip and the top bar count show all of them.
-  const begin = useCallback((title: string) => {
+  // begin returns the token of its view. stop and showRules with that token act only while it is current.
+  const begin = useCallback((title: string): number => {
+    const token = ++viewToken.current;
     if (mounted.current) setView({ kind: "running", stage: "Load", title });
+    return token;
   }, []);
 
   const stop = useCallback(
-    (stage: LoopStage, issue: Issue, sources: Source[]) => {
+    (stage: LoopStage, issue: Issue, sources: Source[], token?: number) => {
       if (!mounted.current) return;
+      if (token !== undefined && token !== viewToken.current) return;
       setView({ kind: "failed", stage, issue, sources });
       say("assist", issue.reason);
     },
@@ -291,6 +308,7 @@ export function useLoop({ session, fetch, onSessionEnded }: LoopOptions) {
       const number = nextProposal.current++;
       seen.current.add(entry.proposal.id);
       setProposals((list) => [...list, { ...entry, number }]);
+      viewToken.current += 1;
       setView({ kind: "proposal", id: entry.proposal.id });
       const ready = validateProposal(entry.proposal).length === 0;
       say("assist", ready ? `Proposal ${number} is ready.` : `Proposal ${number} has an issue that blocks sign-off.`, entry.proposal.id);
@@ -299,7 +317,22 @@ export function useLoop({ session, fetch, onSessionEnded }: LoopOptions) {
     [say],
   );
 
-  return { messages, draft, setDraft, proposals, view, busy, send, select, begin, stop, add };
+  // The rules view takes the proposal column. With a reply, the conversation says what was read.
+  // Without a reply, the view comes back with no new message.
+  // With a token from begin, it acts only while that token is current. It returns false when it does nothing.
+  const showRules = useCallback(
+    (reply?: string, token?: number): boolean => {
+      if (!mounted.current) return false;
+      if (token !== undefined && token !== viewToken.current) return false;
+      if (token === undefined) viewToken.current += 1;
+      setView({ kind: "rules" });
+      if (reply !== undefined) say("assist", reply);
+      return true;
+    },
+    [say],
+  );
+
+  return { messages, draft, setDraft, proposals, view, busy, send, select, begin, stop, add, showRules };
 }
 
 export type Loop = ReturnType<typeof useLoop>;

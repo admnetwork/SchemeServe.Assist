@@ -15,10 +15,18 @@ export type SubjectBarProps = {
   onOpen?: (choice: SchemeChoice) => void;
   onVersion?: (version: QuestionSetVersion) => void;
   onSessionEnded?: () => void;
+  // Give both to control the find panel from outside, such as from a starting point.
+  // Without them, the bar keeps the open state itself.
+  finding?: boolean;
+  onFinding?: (open: boolean) => void;
 };
 
-export function SubjectBar({ session, fetch, subject, subjectFailed, onOpen, onVersion, onSessionEnded }: SubjectBarProps) {
-  const [finding, setFinding] = useState(false);
+export function SubjectBar(props: SubjectBarProps) {
+  const { session, fetch, subject, subjectFailed, onOpen, onVersion, onSessionEnded } = props;
+  const [ownFinding, setOwnFinding] = useState(false);
+  const controlled = props.finding !== undefined && props.onFinding !== undefined;
+  const finding = controlled ? props.finding === true : ownFinding;
+  const setFinding = (open: boolean) => (controlled ? props.onFinding?.(open) : setOwnFinding(open));
   const button = useRef<HTMLButtonElement>(null);
 
   // The focus goes back to "Open or find", so a keyboard user does not lose the place.
@@ -42,7 +50,7 @@ export function SubjectBar({ session, fetch, subject, subjectFailed, onOpen, onV
           className="small-button"
           aria-expanded={finding}
           aria-controls={finding ? "find-scheme" : undefined}
-          onClick={() => setFinding((open) => !open)}
+          onClick={() => setFinding(!finding)}
         >
           <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" className="icon">
             <circle cx="11" cy="11" r="6" />

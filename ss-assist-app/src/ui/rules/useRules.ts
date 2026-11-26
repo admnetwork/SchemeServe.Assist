@@ -1,0 +1,231 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createApiClient, type ApiClient, type ApiFailureKind } from "../../client/api";
+import type { FetchLike } from "../../client/auth";
+import { getInsurer, getRules, insurerName, rulesPath } from "../../client/rules";
+import { StaleSessionError, type Session, type SessionIdentity } from "../../client/session";
+import type { Issue, Source } from "../../domain/proposal";
+import { parseRules, type RuleProblem } from "../../domain/rules/parse";
+import type { Rule } from "../../domain/rules/types";
+import { failureReason, plural } from "../text";
+import { fieldNames, loopIssue, type Loop, type OpenSchemeRef } from "../useLoop";
+
+// The Load of the rules view: the rules of the open scheme, and the name of each insurer of the scheme.
+// Act parses the rules in the browser. Apply has nothing to do.
+// The rules, the insurer names, and the parse result stay in React state only. Nothing here writes to browser storage.
+// The Source records hold counts and field names only.
+
+const TEXT = {
+  rulesUnreadable: "Assist could not read the rules from SchemeServe.",
+  // GET /rules has AdministratorAccess("Rules"), and returns Forbid() for the whole list when one rule fails
+  // the access check (RA/Controllers/RulesController.cs:28-44). Forbid() sends no body, so this text gives Core's reason.
+  rulesForbidden: "SchemeServe refuses the whole list when you may not read rules, or may not read one rule of the scheme.",
+  rulesForbiddenDebug:
+    'RulesController.cs:28-44: AdministratorAccess("Rules") on the list, and Forbid() when one rule fails Crud.UserCanAccess. Forbid() sends no body.',
+  rulesNotList: "SchemeServe sent the rules in a form that Assist does not expect.",
+  unexpected: "Assist stopped because of an unexpected error.",
+  insurersNotRead: "Insurers of the scheme not read: the scheme record has no insurer list that Assist can read.",
+  noName: "The answer has no name that Assist can read.",
+} as const;
+
+export const RULES_SOURCE_ID = "rules";
+export const INSURERS_SOURCE_ID = "insurers";
+
+export type RulesData = {
+  scheme: OpenSchemeRef;
+  // The number of items in the list that SchemeServe sent, read or not.
+  total: number;
+  rules: Rule[];
+  // The rules that parseRules left out. The view counts them as "Not read" and shows each problem.
+  problems: RuleProblem[];
+  // The names of the insurers of the scheme that Assist read, by insurer id.
+  insurerNames: ReadonlyMap<number, string>;
+  sources: Source[];
+  notRead: string[];
+};
+
+type Outcome =
+  | { kind: "loaded"; data: RulesData }
+  | { kind: "failed"; issue: Issue; sources: Source[] }
+  | { kind: "session-ended" }
+  | { kind: "dropped" };
+
+function ended(kind: ApiFailureKind): boolean {
+  return kind === "session-ended" || kind === "signed-out";
+}
+
+// The field names of each item of a list, without repeats. Names only, never values.
+function listFieldNames(items: readonly unknown[]): string[] {
+  const names = new Set<string>();
+  for (const item of items) {
+    if (typeof item === "object" && item !== null && !Array.isArray(item)) {
+      for (const name of fieldNames(item as Record<string, unknown>)) names.add(name);
+    }
+  }
+  return [...names];
+}
+
+function rulesIssue(kind: ApiFailureKind, status: number | undefined): Issue {
+  if (kind === "http" && status === 403) {
+    const issue = loopIssue("Load", `${failureReason(TEXT.rulesUnreadable, kind, status)} ${TEXT.rulesForbidden}`);
+    issue.debug = TEXT.rulesForbiddenDebug;
+    return issue;
+  }
+  return loopIssue("Load", failureReason(TEXT.rulesUnreadable, kind, status));
+}
+
+function insurerNotRead(id: number, kind: ApiFailureKind | "no-name", status: number | undefined): string {
+  const base = `Name of insurer ${id} not read.`;
+  return kind === "no-name" ? `${base} ${TEXT.noName}` : failureReason(base, kind, status);
+}
+
+export function rulesNotReadText(count: number): string {
+  return count === 1
+    ? "1 rule not read: its fields do not match the rule list that Assist expects."
+    : `${count} rules not read: their fields do not match the rule list that Assist expects.`;
+}
+
+// The reply in the conversation after the rules are read.
+export function rulesReply(data: RulesData, live: boolean): string {
+  const text = `I read ${plural(data.total, "rule", "rules")} of ${data.scheme.name}. The rules view is open, grouped by status in run order. Nothing here changes the scheme.`;
+  return live ? `${text} Live is read only, and this view only reads.` : text;
+}
+
+// The scheme record's insurer ids first, then the other named insurer ids of the rules, from low to high.
+export function insurerIdsToRead(schemeIds: readonly number[] | null, rules: readonly Rule[]): number[] {
+  const fromScheme = schemeIds ?? [];
+  const fromRules = [...new Set(rules.map((rule) => rule.insurerId))]
+    .filter((id) => id !== 0 && !fromScheme.includes(id))
+    .sort((a, b) => a - b);
+  return [...new Set(fromScheme), ...fromRules];
+}
+
+// Load, then Act. Each SchemeServe call is a GET. A failed read is not tried again.
+export async function loadRules(
+  api: ApiClient,
+  identity: SessionIdentity,
+  scheme: OpenSchemeRef,
+  isCurrent: () => boolean,
+): Promise<Outcome> {
+  const read = await getRules(api, scheme.schemeId);
+  // A session that ended has no current identity, so check the end before the identity.
+  if (!read.ok && ended(read.kind)) return { kind: "session-ended" };
+  if (!isCurrent()) return { kind: "dropped" };
+  if (!read.ok) return { kind: "failed", issue: rulesIssue(read.kind, read.status), sources: [] };
+  if (!Array.isArray(read.data)) {
+    return { kind: "failed", issue: loopIssue("Load", `${TEXT.rulesUnreadable} ${TEXT.rulesNotList}`), sources: [] };
+  }
+  const list: unknown[] = read.data;
+  const rulesSource: Source = {
+    id: RULES_SOURCE_ID,
+    name: "Rules",
+    environment: identity.environment,
+    path: rulesPath(scheme.schemeId),
+    readAt: new Date().toISOString(),
+    size: { rules: list.length },
+    fields: listFieldNames(list),
+  };
+
+  // Act: parse in the browser. A rule that does not parse stays out of the view, and "Not read" counts it.
+  const parsed = parseRules(list);
+
+  const sources: Source[] = [rulesSource];
+  const notRead: string[] = [];
+  if (parsed.problems.length > 0) notRead.push(rulesNotReadText(parsed.problems.length));
+  if (scheme.insurerIds === null) notRead.push(TEXT.insurersNotRead);
+
+  // The names of the insurers of the scheme record and of every named insurer on a rule, so that each
+  // "Insurer <id>" on a row has a "Not read" entry. Insurer 0 is any insurer and has no record.
+  const insurerNames = new Map<number, string>();
+  const ids = insurerIdsToRead(scheme.insurerIds, parsed.rules);
+  if (scheme.insurerIds !== null || ids.length > 0) {
+    const reads = await Promise.all(ids.map(async (id) => ({ id, result: await getInsurer(api, id) })));
+    if (reads.some(({ result }) => !result.ok && ended(result.kind))) return { kind: "session-ended" };
+    if (!isCurrent()) return { kind: "dropped" };
+    const records: Record<string, unknown>[] = [];
+    for (const { id, result } of reads) {
+      if (!result.ok) {
+        notRead.push(insurerNotRead(id, result.kind, result.status));
+        continue;
+      }
+      records.push(result.data);
+      const name = insurerName(result.data);
+      if (name === null) notRead.push(insurerNotRead(id, "no-name", undefined));
+      else insurerNames.set(id, name);
+    }
+    sources.push({
+      id: INSURERS_SOURCE_ID,
+      name: "Insurers on the scheme",
+      environment: identity.environment,
+      path: "/insurers/{id}",
+      readAt: new Date().toISOString(),
+      size: { insurers: insurerNames.size },
+      fields: listFieldNames(records),
+    });
+  }
+
+  return {
+    kind: "loaded",
+    data: { scheme, total: list.length, rules: parsed.rules, problems: parsed.problems, insurerNames, sources, notRead },
+  };
+}
+
+type RulesOptions = {
+  session: Session;
+  fetch: FetchLike;
+  onSessionEnded: () => void;
+  loop: Pick<Loop, "begin" | "stop" | "showRules">;
+};
+
+export function useRules({ session, fetch, onSessionEnded, loop }: RulesOptions) {
+  const api = useMemo(() => createApiClient(session, { fetch }), [session, fetch]);
+  // The rules of the last scheme that Assist read. React state only.
+  const [data, setData] = useState<RulesData | undefined>(undefined);
+  const latest = useRef(0);
+  const mounted = useRef(false);
+  const endedRef = useRef(onSessionEnded);
+  endedRef.current = onSessionEnded;
+  const { begin, stop, showRules } = loop;
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      latest.current += 1;
+    };
+  }, []);
+
+  // Opens the rules view of the scheme. When the rules of this open of the scheme are already read, the view comes back
+  // with no new read. Otherwise it reads them. A failed read is not tried again until the person asks.
+  const open = useCallback(
+    async (scheme: OpenSchemeRef) => {
+      // The rules in memory belong to one open of the scheme. A new open of the same scheme reads them again.
+      if (data && data.scheme.openId === scheme.openId) {
+        showRules();
+        return;
+      }
+      const request = ++latest.current;
+      const token = begin(`Reading the rules of ${scheme.name}`);
+      const current = () => mounted.current && request === latest.current && session.current() === session.identity;
+
+      let outcome: Outcome;
+      try {
+        outcome = await loadRules(api, session.identity, scheme, current);
+      } catch (error) {
+        // A stale answer belongs to a session that is already gone. Drop it.
+        outcome =
+          error instanceof StaleSessionError ? { kind: "dropped" } : { kind: "failed", issue: loopIssue("Load", TEXT.unexpected), sources: [] };
+      }
+
+      if (!mounted.current) return;
+      if (outcome.kind === "session-ended") return endedRef.current();
+      if (outcome.kind === "dropped" || !current()) return;
+      // A view that the person chose after the read began wins. The late outcome gives no view and no reply.
+      if (outcome.kind === "failed") return stop("Load", outcome.issue, outcome.sources, token);
+      const live = session.identity.readOnly || session.identity.environment === "live";
+      if (showRules(rulesReply(outcome.data, live), token)) setData(outcome.data);
+    },
+    [api, session, data, begin, stop, showRules],
+  );
+
+  return { data, open };
+}

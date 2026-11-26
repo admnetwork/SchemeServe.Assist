@@ -14,6 +14,8 @@ export type SchemeSource = {
   set?: QuestionSet;
   // The tree element. LoopWorkspace keeps it in a memo, so a keystroke does not render the tree again.
   tree?: ReactNode;
+  // Opens the rules view of the scheme. Absent when the row has no Rules control.
+  onRules?: () => void;
 };
 
 type SchemeSourceRowProps = SchemeSource & {
@@ -24,7 +26,7 @@ type SchemeSourceRowProps = SchemeSource & {
 // The open scheme as one source row, as design A02 shows it. It starts open in place.
 // The head shows the name, the environment, the id, the time read, and the counts.
 // Debug adds each read with its API path, its read time, and its field names.
-export function SchemeSourceRow({ name, schemeId, set, tree, reads }: SchemeSourceRowProps) {
+export function SchemeSourceRow({ name, schemeId, set, tree, reads, onRules }: SchemeSourceRowProps) {
   const [open, setOpen] = useState(true);
   const bodyId = useId();
   const { debug } = useDebug();
@@ -55,6 +57,13 @@ export function SchemeSourceRow({ name, schemeId, set, tree, reads }: SchemeSour
           {set && <span className="scheme-source__counts">{setCounts(set, debug)}</span>}
         </span>
       </button>
+      {onRules && (
+        <div className="scheme-source__actions">
+          <button type="button" className="small-button" onClick={onRules}>
+            Rules
+          </button>
+        </div>
+      )}
       <div id={bodyId} className="scheme-source__body" hidden={!open}>
         {tree}
         {debug && (

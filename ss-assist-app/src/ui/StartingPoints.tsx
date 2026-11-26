@@ -1,4 +1,5 @@
-// The empty proposal column, from the Main artboard. Slice 0 has no workflow, so each card is inactive.
+// The empty proposal column, from the Main artboard. Only "Update rules" is active. It opens the rules view of a scheme.
+// The other cards stay inactive until a later slice.
 
 const STARTING_POINTS = [
   {
@@ -46,22 +47,34 @@ const PARTS = [
   { number: 4, name: "Result", text: "What happened, change by change, with a read-back." },
 ] as const;
 
-export function StartingPoints() {
+const RULES_TITLE = "Update rules";
+
+// onRules makes the "Update rules" card active. Without it, every card is inactive.
+export function StartingPoints({ onRules }: { onRules?: () => void }) {
   return (
     <div className="starting-points">
-      {STARTING_POINTS.map((point) => (
-        <button key={point.title} type="button" className="card starting-point" disabled>
-          <span className="starting-point__title">{point.title}</span>
-          <span className="starting-point__example">{point.example}</span>
-          <span className="starting-point__reads">{point.reads}</span>
-          <span className="starting-point__later">Comes in a later slice</span>
-        </button>
-      ))}
+      {STARTING_POINTS.map((point) => {
+        const active = point.title === RULES_TITLE && onRules !== undefined;
+        return (
+          <button
+            key={point.title}
+            type="button"
+            className="card starting-point"
+            disabled={!active}
+            onClick={active ? onRules : undefined}
+          >
+            <span className="starting-point__title">{point.title}</span>
+            <span className="starting-point__example">{point.example}</span>
+            <span className="starting-point__reads">{point.reads}</span>
+            {!active && <span className="starting-point__later">Comes in a later slice</span>}
+          </button>
+        );
+      })}
     </div>
   );
 }
 
-export function EmptyProposal() {
+export function EmptyProposal({ onRules }: { onRules?: () => void }) {
   return (
     <div className="empty-proposal">
       <div>
@@ -70,7 +83,7 @@ export function EmptyProposal() {
           Say it, type it or attach it. Pick a starting point, or open a scheme or case in the subject bar.
         </p>
       </div>
-      <StartingPoints />
+      <StartingPoints onRules={onRules} />
       <div className="card loop-card">
         <h2 className="loop-card__title">Every piece of work is the same loop</h2>
         <ol className="loop-steps">

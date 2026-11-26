@@ -93,9 +93,9 @@ T4, T6, and T9 can run in parallel after T3. T10 depends only on Task 4 for word
 **Description:** The first vertical slice in the UI. Add `getRules(api, schemeId)` in `src/client/rules.ts`, with the collection option and no filter. Add `getInsurer(api, id)`. Add `useRules`, which reads the rules and the names of the scheme's insurers, parses, and orders. Add a "Rules" control on the scheme source row and a "Rules" starting point. Add the view kind in `LoopWorkspace`. Add `RulesColumn` with the three tabs of `R01`: Rules works, Warnings and Test on a case show "Not built yet". The Rules tab shows the summary line, the statuses as groups, the four scope groups inside each status, and one row for each rule: run position, id, priority, insurer name, record type, status, on or off, action kinds, and the tie note. Rows show the raw condition and action types, not words. A group shows its first 5 rows and "N more rules in this group". Switched-off rules are hidden by default, with the count and "Show them". Context lists the rules and the insurers as sources, with times and counts.
 
 **Acceptance criteria:**
-- [ ] A test with a fake `fetch` proves the call: `GET /rules/?Schemes=<id>`, and one `GET /insurers/<id>` for each insurer of the scheme. A 403 shows Core's reason in a `LoopFailure` and does not retry.
+- [x] A test with a fake `fetch` proves the call: `GET /rules/?Schemes=<id>`, and one `GET /insurers/<id>` for each insurer of the scheme. A 403 shows Core's reason in a `LoopFailure` and does not retry.
 - [ ] The view on the fixture shows the groups, the order, the tie note, and the hidden count of `R01`. A live session shows the same view.
-- [ ] Nothing new goes to browser storage. A test proves it.
+- [x] Nothing new goes to browser storage. A test proves it.
 
 **Verification:** `pnpm test`, `pnpm build`. Manual: Nic opens the rules of scheme 71616 on dev. The counts match query A: 1,003 rules, 237 switched off. Spec success criterion 2.
 **Dependencies:** Task 2.

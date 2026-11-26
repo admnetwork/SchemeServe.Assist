@@ -1,0 +1,242 @@
+import { useId, useMemo, useState } from "react";
+import type { RuleProblem } from "../../domain/rules/parse";
+import type { ScopeGroup } from "../../domain/rules/run-order";
+import { statusGroups, type ScopeGroupRules, type StatusGroup } from "../../domain/rules/status-groups";
+import { summarizeRules } from "../../domain/rules/summary";
+import { Chevron } from "../icons";
+import { LoopStrip, type Stage } from "../Proposal";
+import { plural } from "../text";
+import { RuleRow, type InsurerNames } from "./RuleRow";
+import type { RulesData } from "./useRules";
+
+// The rules view, artboard R01. It takes the proposal column when no proposal is open.
+// It has no parts 2, 3, or 4, so nothing looks like a sign-off. Design note "rulesview" in canvas.json.
+
+// A group shows its first rows. "N more rules in this group" shows the rest.
+export const ROWS_PER_GROUP = 5;
+
+const TABS = [
+  { id: "rules", label: "Rules" },
+  { id: "warnings", label: "Warnings" },
+  { id: "test", label: "Test on a case" },
+] as const;
+type TabId = (typeof TABS)[number]["id"];
+
+const SCOPE_LABELS: Readonly<Record<ScopeGroup, string>> = {
+  1: "1st: any insurer, record type All",
+  2: "2nd: any insurer, a named record type",
+  3: "3rd: a named insurer, record type All",
+  4: "4th: a named insurer, a named record type",
+};
+
+export function summaryLine(data: RulesData): string {
+  const summary = summarizeRules(data.rules);
+  const text =
+    `${plural(summary.rules, "rule", "rules")}: ${plural(summary.insurerScopes, "insurer scope", "insurer scopes")}, ` +
+    `${plural(summary.recordTypes, "record type", "record types")}, ${plural(summary.statuses, "status", "statuses")}. ` +
+    `${summary.switchedOff} switched off.`;
+  const notRead = data.problems.length;
+  return notRead === 0 ? text : `${text} ${plural(notRead, "rule", "rules")} not read.`;
+}
+
+function visibleRules(group: ScopeGroupRules, showOff: boolean) {
+  return showOff ? group.rules : group.rules.filter((item) => item.rule.enabled);
+}
+
+function ScopeGroupSection({
+  group,
+  showOff,
+  startOpen,
+  insurerNames,
+}: {
+  group: ScopeGroupRules;
+  showOff: boolean;
+  startOpen: boolean;
+  insurerNames: InsurerNames;
+}) {
+  const [open, setOpen] = useState(startOpen);
+  const [all, setAll] = useState(false);
+  const bodyId = useId();
+  const rules = visibleRules(group, showOff);
+  const shown = all ? rules : rules.slice(0, ROWS_PER_GROUP);
+  const rest = rules.length - shown.length;
+  return (
+    <div className="scope-group">
+      <button
+        type="button"
+        className="scope-group__head"
+        aria-expanded={open}
+        aria-controls={bodyId}
+        onClick={() => setOpen((value) => !value)}
+      >
+        <Chevron open={open} size={14} />
+        <span>{SCOPE_LABELS[group.group]}</span>
+        <span className="scope-group__count">{plural(rules.length, "rule", "rules")}</span>
+      </button>
+      <div id={bodyId} className="scope-group__body" hidden={!open}>
+        {open && shown.length > 0 && (
+          <ul className="rule-list">
+            {shown.map((item) => (
+              <RuleRow key={item.rule.ruleId} item={item} insurerNames={insurerNames} />
+            ))}
+          </ul>
+        )}
+        {open && rest > 0 && (
+          <button type="button" className="small-button" onClick={() => setAll(true)}>
+            {rest === 1 ? "1 more rule in this group" : `${rest} more rules in this group`}
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function StatusSection({
+  group,
+  showOff,
+  startOpen,
+  insurerNames,
+}: {
+  group: StatusGroup;
+  showOff: boolean;
+  startOpen: boolean;
+  insurerNames: InsurerNames;
+}) {
+  const [open, setOpen] = useState(startOpen);
+  const bodyId = useId();
+  const firstWithRules = group.groups.findIndex((scope) => visibleRules(scope, showOff).length > 0);
+  const counts =
+    group.off === 0
+      ? `${plural(group.on, "rule", "rules")} on`
+      : `${plural(group.on, "rule", "rules")} on, ${group.off} off${showOff ? "" : " hidden"}`;
+  return (
+    <section className="status-group" aria-label={`Status ${group.status}`}>
+      <div className="status-group__head">
+        <button
+          type="button"
+          className="status-group__toggle"
+          aria-expanded={open}
+          aria-controls={bodyId}
+          aria-label={`${open ? "Close" : "Open"} group ${group.status}`}
+          onClick={() => setOpen((value) => !value)}
+        >
+          <Chevron open={open} size={14} />
+        </button>
+        <span className="status-group__name">{group.status}</span>
+        <span className="status-group__counts">{counts}</span>
+        <span className="status-group__badge">In run order</span>
+      </div>
+      <div id={bodyId} className="status-group__body" hidden={!open}>
+        {open &&
+          group.groups.map((scope, index) => (
+            <ScopeGroupSection
+              key={scope.group}
+              group={scope}
+              showOff={showOff}
+              startOpen={index === firstWithRules}
+              insurerNames={insurerNames}
+            />
+          ))}
+      </div>
+    </section>
+  );
+}
+
+function problemText(problem: RuleProblem): string {
+  const who = problem.ruleId !== null ? `Rule ${problem.ruleId}` : `Item ${problem.index ?? "?"}`;
+  return `${who}: ${problem.issues.map((issue) => `${issue.path}: ${issue.message}`).join(", ")}`;
+}
+
+function RulesTab({ data }: { data: RulesData }) {
+  const [showOff, setShowOff] = useState(false);
+  const groups = useMemo(() => statusGroups(data.rules), [data.rules]);
+  const off = groups.statuses.reduce((sum, group) => sum + group.off, 0);
+  const shown = groups.statuses.reduce((sum, group) => sum + group.on + (showOff ? group.off : 0), 0);
+  const noStatus = groups.noStatus.length;
+
+  return (
+    <div className="rules-tab">
+      <p className="rules-tab__summary">{summaryLine(data)}</p>
+      {off > 0 && (
+        <p className="rules-tab__hidden">
+          {showOff ? `${plural(off, "switched-off rule", "switched-off rules")} shown.` : `${plural(off, "switched-off rule", "switched-off rules")} hidden.`}{" "}
+          <button type="button" className="small-button" onClick={() => setShowOff((value) => !value)}>
+            {showOff ? "Hide them" : "Show them"}
+          </button>
+        </p>
+      )}
+      <p className="rules-tab__note">
+        {showOff
+          ? `Showing ${plural(shown, "rule", "rules")}, on and off, grouped by status.`
+          : `Showing ${plural(shown, "rule", "rules")} that ${shown === 1 ? "is" : "are"} switched on, grouped by status.`}{" "}
+        Inside a status the rules are listed in the order they run.
+      </p>
+      {noStatus > 0 && (
+        <p className="rules-tab__note">
+          {noStatus === 1 ? "1 rule has no status, so it is in no status group." : `${noStatus} rules have no status, so they are in no status group.`}
+        </p>
+      )}
+      {data.problems.length > 0 && (
+        <div className="rules-tab__not-read">
+          <span className="source-row__not-read">Not read</span>
+          <ul aria-label="Rules not read">
+            {data.problems.map((problem, index) => (
+              <li key={index}>
+                <code>{problemText(problem)}</code>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {groups.statuses.map((group, index) => (
+        <StatusSection
+          key={group.status}
+          group={group}
+          showOff={showOff}
+          startOpen={index === 0}
+          insurerNames={data.insurerNames}
+        />
+      ))}
+    </div>
+  );
+}
+
+export function RulesColumn({ data }: { data: RulesData }) {
+  const [tab, setTab] = useState<TabId>("rules");
+  const baseId = useId();
+  const stages: Stage[] = [
+    { name: "Load", status: `${plural(data.sources.length, "source", "sources")} read`, done: true, current: false },
+    { name: "Act", status: "no change asked for", done: false, current: false },
+    { name: "Apply", status: "nothing to apply", done: false, current: false },
+  ];
+
+  return (
+    <article className="proposal rules-column">
+      <header className="proposal__header">
+        <h1 className="proposal__title" tabIndex={-1}>
+          Rules of {data.scheme.name}: no proposal open
+        </h1>
+        <LoopStrip stages={stages} />
+      </header>
+      <div role="tablist" aria-label="Rules view" className="rules-tabs">
+        {TABS.map((item) => (
+          <button
+            key={item.id}
+            type="button"
+            role="tab"
+            id={`${baseId}-${item.id}`}
+            aria-selected={tab === item.id}
+            aria-controls={`${baseId}-${item.id}-panel`}
+            className="rules-tabs__tab"
+            onClick={() => setTab(item.id)}
+          >
+            {item.label}
+          </button>
+        ))}
+      </div>
+      <div role="tabpanel" id={`${baseId}-${tab}-panel`} aria-labelledby={`${baseId}-${tab}`}>
+        {tab === "rules" ? <RulesTab data={data} /> : <p className="proposal-part__text">Not built yet</p>}
+      </div>
+    </article>
+  );
+}

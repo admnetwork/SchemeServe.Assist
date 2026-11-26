@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createApiClient, type ApiClient, type ApiFailureKind } from "../client/api";
 import type { FetchLike } from "../client/auth";
-import { getQuestionSet, getScheme, type QuestionSetVersion } from "../client/schemes";
+import { getQuestionSet, getScheme, isId, type QuestionSetVersion } from "../client/schemes";
 import { StaleSessionError, type Session, type SessionIdentity } from "../client/session";
 import { ALL_CHECKS, checkIssues, checksForVersion, runChecks } from "../domain/checks/run-checks";
 import type { Check, CheckResult } from "../domain/checks/types";
@@ -11,7 +11,8 @@ import { parseQuestionSet } from "../domain/question-set/parse";
 import { summarizeQuestionSet } from "../domain/question-set/summary";
 import type { QuestionSet } from "../domain/question-set/types";
 import type { SchemeChoice } from "./FindScheme";
-import { fieldNames, loopIssue, type Loop, type OtherProposal } from "./useLoop";
+import { failureReason } from "./text";
+import { fieldNames, loopIssue, type Loop, type OpenSchemeRef, type OtherProposal } from "./useLoop";
 
 // The loop for "open a scheme". Load reads the scheme and the chosen version of the question set.
 // Act parses the set and runs the checks in the browser, with code. Apply has no steps.
@@ -29,15 +30,16 @@ const TEXT = {
   repeatedId: "The proposal has the id of an earlier proposal in this session.",
 } as const;
 
-function failureReason(base: string, kind: ApiFailureKind, status: number | undefined): string {
-  if (kind === "http" && status !== undefined) return `${base} SchemeServe returned status ${status}.`;
-  if (kind === "network") return `${base} Assist could not connect to SchemeServe.`;
-  if (kind === "bad-json") return `${base} The answer is not JSON that Assist can read.`;
-  return base;
-}
-
 function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+// The insurers list of the scheme record (SchemesApi/Models/Schemes/Scheme.cs:104, a List<int>).
+// Null when the field is absent or holds a value that is not an id. Ids only, never names.
+export function schemeInsurerIds(scheme: Record<string, unknown>): number[] | null {
+  const value = scheme.insurers;
+  if (!Array.isArray(value) || !value.every(isId)) return null;
+  return [...new Set(value)];
 }
 
 export function schemeTitle(choice: SchemeChoice): string {
@@ -172,7 +174,7 @@ export function buildSchemeProposal(input: {
     proposal,
     sources: proposal.context.sources,
     riskGroupsRead,
-    scheme: { schemeId: choice.schemeId, name: schemeTitle(choice) },
+    scheme: { schemeId: choice.schemeId, name: schemeTitle(choice), insurerIds: schemeInsurerIds(scheme), openId: input.id },
   };
   if (parsed.ok) opened.questionSet = parsed.set;
   return opened;
@@ -242,7 +244,8 @@ export function useOpenScheme({ session, fetch, onSessionEnded, loop }: OpenSche
   }, []);
 
   const open = useCallback(
-    async (choice: SchemeChoice) => {
+    // It gives the open scheme when the open added its proposal, else undefined.
+    async (choice: SchemeChoice): Promise<OpenSchemeRef | undefined> => {
       const request = ++latest.current;
       setSubject(choice);
       setStatus("opening");
@@ -258,18 +261,26 @@ export function useOpenScheme({ session, fetch, onSessionEnded, loop }: OpenSche
         outcome = error instanceof StaleSessionError ? { kind: "dropped" } : { kind: "failed", issue: loopIssue("Load", TEXT.unexpected), sources: [] };
       }
 
-      if (!mounted.current) return;
+      if (!mounted.current) return undefined;
       // A session that ended has no current identity, so check the end before the identity.
-      if (outcome.kind === "session-ended") return endedRef.current();
-      if (outcome.kind === "dropped" || !current()) return;
+      if (outcome.kind === "session-ended") {
+        endedRef.current();
+        return undefined;
+      }
+      if (outcome.kind === "dropped" || !current()) return undefined;
       if (outcome.kind === "failed") {
         setStatus("failed");
-        return stop("Load", outcome.issue, outcome.sources);
+        stop("Load", outcome.issue, outcome.sources);
+        return undefined;
       }
-      if (add(outcome.opened)) return setStatus("opened");
+      if (add(outcome.opened)) {
+        setStatus("opened");
+        return outcome.opened.scheme;
+      }
       // The session list refused the id. Stop with a blocking issue, so the view does not stay on "Opening".
       setStatus("failed");
       stop("Act", loopIssue("Act", TEXT.repeatedId), outcome.opened.sources);
+      return undefined;
     },
     [api, session, begin, stop, add],
   );
