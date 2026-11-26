@@ -139,7 +139,7 @@ T8 needs T1, T4, and T7. Its manual check also needs Nic's acceptance of the E1 
 
 #### Task 13: Quote-type flags and lookup questions
 
-**Status:** decided. Nic approved the lookup design on 2026-11-26. See [Quote types and lookup questions](slice-2-scheme-edit.md#quote-types-and-lookup-questions).
+**Status:** done, 2026-11-26. All three lookup types need only the lookup id in Core. The list comes from `GET /datalookups/` with `SortBy=DataLookupId&SortDirection=ASC`, 100 for each page, and holds only the user's master account (`DataLookupDb.cs:94`). No lookup from another account appears. A page set that does not join gives `incomplete`, and no list. The shortlist word rule splits camelCase, folds the case, keeps words of 3 or more characters that are not common request words, folds a final "s", and a final "es" when 4 or more characters remain, and joins adjacent request words. A lookup question reads back with `options: []`, so `applyChange` sends that. Task 3 must add the three flags and `fileLookup` to `ONE_CHANGE_SCHEMA` and to the E1 scorer. The task touched 9 files in two RED and GREEN pairs.
 
 **Description:** Add the three quote-type flags to `add-question` and `update-question`. Add `fileLookup` to both operations, load the data lookups, add `shortlistLookups(lookups, request)` for the curated context, and add the lookup rules to `checkOneChange` and `applyChange`.
 
