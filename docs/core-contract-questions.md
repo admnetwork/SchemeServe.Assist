@@ -3,7 +3,7 @@ type: Reference
 title: Core Contract Questions
 description: SchemeServe API contract questions that the experiment could only probe or guess, now answerable from the SchemeServe.Core source, grouped by the slice that needs them.
 tags: [api, reference]
-timestamp: 2026-11-25T00:00:00Z
+timestamp: 2026-11-26T00:00:00Z
 ---
 
 # Core Contract Questions
@@ -17,6 +17,7 @@ timestamp: 2026-11-25T00:00:00Z
 - [Templates and documents](#templates-and-documents)
 - [Schemes and insurers](#schemes-and-insurers)
 - [Rule runs and panels](#rule-runs-and-panels)
+- [Edit lock](#edit-lock)
 - [Queries for Nic to run](#queries-for-nic-to-run)
 
 ## How to use this page
@@ -29,7 +30,7 @@ Answer a question before the slice that depends on it. Write the answer under th
 Cite the file and line. Say whether the behaviour is documented, implemented, or still unknown.
 Remove nothing: an answered question stays here as the contract note.
 
-Questions 1, 3, 6, 7, 8, 9, 20, 21, 22, and 33 have answers from 2026-11-25. Question 2 has a partial answer. They cite Core at commit `247c7db`. The other questions have no answer yet.
+Questions 1, 3, 6, 7, 8, 9, 20, 21, 22, and 33 have answers from 2026-11-25. Question 2 has a partial answer. They cite Core at commit `247c7db`. Question 47 has an answer from 2026-11-26. The other questions have no answer yet.
 
 ## Session and access
 
@@ -177,6 +178,29 @@ Needed by slices 3, 5, and 8. Found on 2026-11-25. Questions 41 to 44 are for th
     - A row is deleted when its answer `<Parent>_DeletedTableRow_Row#<n>` is true (`CaseRecordCreationService.cs:1312-1321`, `:1460-1466`).
     - The platform reads `<Parent>_RowCount`, adds `<Parent>_DeletedRowCount`, and walks rows 0 to that total less 1. It skips the deleted rows (`MultiRowIterator.cs:83-87`, `:100-115`).
     - In `/matrix`, Core keys a multi-row question by the text of the cell name before the first "_", and the cell by the text after it (`SchemeServe.CasesApi/Models/Matrix.cs:79`, `:115`). So Assist cannot match a parent name or a child name that holds "_" in the matrix.
+
+## Edit lock
+
+Needed by slice 2, Tasks 19 and 21. Found on 2026-11-26 at Core commit `247c7db`.
+
+47. Can Assist read the edit lock of a scheme with no side effect, and what does the lock hold?
+    - **Answer: no read-only route exists. Implemented.** The lock API has three routes, and each one is a `POST` (`SchemeServe.InterfaceAccessApi/Controllers/InterfaceAccessController.cs:12`, `:23`, `:43`, `:63`). The service prefix is `interfaceaccess` (`SchemeServe.Libs/SchemeServe.Core.Common/RoutePrefixes.cs:50`). The `GET` routes of the same service read the lock configuration, not the lock (`SchemeServe.InterfaceAccessApi/Controllers/InterfaceAccessConfigurationController.cs:20`, `:38`, `:86`).
+    - `POST /interfaceaccess/access` with `interfaceName` and `objectId` is a take, not a read (`InterfaceAccessService.cs:26-76`). The Mono editor sends `interfaceName` `question-set-editor` and the scheme id (`../SchemeServe.Frontend.Mono/apps/questionseteditor/src/App/index.tsx:297-301`).
+      - No lock, or an expired lock: Core deletes the expired row and creates a new lock for the caller (`InterfaceAccessService.cs:46-58`, `:73`). The answer is 200 with the new lock.
+      - The caller holds the lock: Core extends the expiry (`:63-69`). The answer is 200.
+      - Another user holds the lock: Core writes nothing and answers 423 with that lock (`:59-61`, `InterfaceAccessController.cs:35-38`).
+      - No configuration row for the interface name: Core answers 200 with no body, and no lock applies (`InterfaceAccessService.cs:28-32`, `InterfaceAccessController.cs:30-33`).
+    - The lock body holds `accessId`, `interfaceName`, `objectId`, `ownerId`, and `interfaceAccessExpiry` (`SchemeServe.InterfaceAccessApi/Models/InterfaceAccessRequest.cs:18-25`). It holds the owner's user id only. It holds no name and no start time.
+    - The lock expires. Its length comes from `InterfaceAccessRestrictionDurationMinutes` in the configuration (`Models/InterfaceAccessConfiguration.cs:18`, `InterfaceAccessService.cs:38`). The data layer sets the expiry to now plus that length on create and on update (`DAL/InterfaceAccessData.cs:40`, `:67`).
+    - The lock belongs to a user, not to a browser session. Core keys it by interface name and object id, and stores the user id as the owner (`DAL/InterfaceAccessData.cs:37`, `:48`). So Core cannot tell the same user in Assist from that user in the Mono editor in another tab.
+    - Access: the controller uses `ClientAccess("InterfaceAccess")` (`InterfaceAccessController.cs:12`). `Administrators` has `C` on `/interfaceaccess/access`, `U` on `:refresh`, and `D` on `:release` (`SchemeServe.BaseApi/PermissionsJson/Administrators.json:946-963`). Core also checks that the caller may see the scheme (`InterfaceAccessService.cs:41`, `:195-196`).
+    - Routes for Task 21:
+      - Take: `POST /interfaceaccess/access`, `CreateAuthorise` (`InterfaceAccessController.cs:23-41`).
+      - Refresh: `POST /interfaceaccess/access/{accessId}:refresh`, `UpdateAuthorise` (`:43-61`). It answers 404 for a bad id and 423 when another user holds the lock.
+      - Release: `POST /interfaceaccess/access/{accessId}:release`, `DeleteAuthorise` (`:63-76`). It answers 202, or 404 when the id is bad or another user holds the lock (`InterfaceAccessService.cs:141-149`).
+      - The `accessId` encodes the interface name, the object id, and the owner id (`InterfaceAccessService.cs:157-158`, `../SchemeServe.Frontend.Mono/apps/questionseteditor/src/actions/index.js:62`).
+    - The Mono editor takes the lock when it opens a scheme, and refreshes it when less than 30 seconds remain (`App/index.tsx:378-395`). It defines a release but never calls it (`App/index.tsx:311-316`). So a lock stays until it expires after the editor closes.
+    - Effect on Task 19: Assist cannot read the lock without a write to the lock store. A check before Confirm would take the lock for the signed-in user, or extend it. Task 19 needs a decision before code. One option is to merge Task 19 into Task 21: take the lock after Confirm, stop on 423, and release it on every path.
 
 ## Queries for Nic to run
 
