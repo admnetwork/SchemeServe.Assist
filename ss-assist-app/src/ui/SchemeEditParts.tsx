@@ -9,8 +9,8 @@ function plural(count: number, word: string): string {
   return `${count} ${word}${count === 1 ? "" : "s"}`;
 }
 
-// The summary tiles of part 3, as in A04: the pages and the questions that the change touches, and the changes in
-// total. The space between the number and the label keeps the text whole for assistive technology.
+// The summary tiles of part 3, as in A04: the pages and the questions that the change touches, and the business
+// changes in total. Save and Publish are steps, not changes. The space between the number and the label keeps the text whole for assistive technology.
 export function ChangeTiles({ pages, questions, changes }: { pages: number; questions: number; changes: number }) {
   const tiles = [
     { n: pages, label: pages === 1 ? "page" : "pages" },
@@ -28,9 +28,10 @@ export function ChangeTiles({ pages, questions, changes }: { pages: number; ques
   );
 }
 
-// "2 changes, applied in this order." as in A02.
-export function changeOrderText(count: number): string {
-  return `${plural(count, "change")}, applied in this order.`;
+// "2 steps, applied in this order." A02 says "changes". The build says "steps" for Save and Publish, and "changes"
+// for the business changes in the tiles and the cards.
+export function stepOrderText(count: number): string {
+  return `${plural(count, "step")}, applied in this order.`;
 }
 
 // One side of the Before | After grid, as the B02 "Change row" shows it: a label, then a box of "Label: value" lines.
@@ -71,6 +72,7 @@ function ChangeCard({ item }: { item: PlainItem }) {
       {notes.map((row, index) => (
         <p key={index} className="change-grid__note">
           {row.label}: {row.note}
+          {row.hint !== undefined && ` ${row.hint}`}
         </p>
       ))}
       {item.details.length > 0 && (
@@ -133,7 +135,7 @@ export function ResultSummary({ results }: { results: readonly StepResult[] }) {
     <ul className="result-summary" aria-label="Result summary">
       {rows.map((row) => (
         <li key={row.state} className={`state-label state-label--${row.state.replace(" ", "-")}`}>
-          {RESULT_LABEL[row.state]}: {plural(row.count, "change")}
+          {RESULT_LABEL[row.state]}: {plural(row.count, "step")}
         </li>
       ))}
     </ul>

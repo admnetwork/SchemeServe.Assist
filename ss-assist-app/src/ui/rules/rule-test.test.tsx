@@ -226,6 +226,9 @@ describe("open a case on the Test tab", () => {
     expect(chip.getByText("Case")).toBeTruthy();
     expect(chip.getByText(String(CASE_ID))).toBeTruthy();
     expect(contextPanel().getByText(`Case ${CASE_ID}`)).toBeTruthy();
+    // The API path shows only with Debug on (decision D4 of 2026-11-26).
+    expect(contextPanel().queryByText(CASE_PATH)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Debug" }));
     expect(contextPanel().getByText(CASE_PATH)).toBeTruthy();
     expect(contextPanel().getByText("2 answers, 1 risk group, 1 endorsement")).toBeTruthy();
     // Context shows counts and field names, never an answer value.

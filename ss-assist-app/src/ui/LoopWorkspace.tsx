@@ -7,7 +7,7 @@ import { ContextPart } from "./ContextPart";
 import { Conversation } from "./Conversation";
 import { greetingText, NothingRead } from "./EmptyPanels";
 import { LoopFailure, LoopProgress, ProposalView, type SessionItem } from "./Proposal";
-import { readBackFieldLabel } from "./plain-change";
+import { readBackFieldLabel } from "./plain-read-back";
 import { QuestionSetTree } from "./QuestionSetTree";
 import { RuleTest } from "./rules/RuleTest";
 import { RulesColumn } from "./rules/RulesColumn";

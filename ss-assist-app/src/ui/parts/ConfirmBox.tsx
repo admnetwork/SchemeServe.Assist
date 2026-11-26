@@ -12,10 +12,12 @@ type ConfirmBoxProps = {
   count: number;
   environment: EnvironmentName;
   state: ConfirmState;
+  // What the count counts. A scheme edit confirms steps: Save and Publish.
+  unit?: "change" | "step";
 };
 
 // The box at the end of part 3. Its button is the only control that writes.
-export function ConfirmBox({ count, environment, state }: ConfirmBoxProps) {
+export function ConfirmBox({ count, environment, state, unit = "change" }: ConfirmBoxProps) {
   if (state.kind === "confirmed") {
     return (
       <div className="confirm-box confirm-box--confirmed">
@@ -27,7 +29,7 @@ export function ConfirmBox({ count, environment, state }: ConfirmBoxProps) {
   // The label is one span. The button is a flex box, and a flex box drops the space at the end of a text run.
   const label = (
     <span>
-      Confirm {count} {count === 1 ? "change" : "changes"} on <code>{environment}</code>
+      Confirm {count} {count === 1 ? unit : `${unit}s`} on <code>{environment}</code>
     </span>
   );
   return (

@@ -26,6 +26,15 @@ function check(overrides: Partial<Check> = {}): Check {
 const finding = { target: "riskGroups", message: "A synthetic finding." };
 
 describe("runChecks", () => {
+  it("gives each finding a message without page ids, and keeps the slice 1 message for Debug", () => {
+    const withId = 'Question trigger 1 on the page "Shop details" (Page1) points to "X".';
+    const results = runChecks(input(), [check({ run: () => failed([{ target: "X", message: withId }, finding]) })]);
+    expect(results[0].findings).toEqual([
+      { target: "X", message: 'Question trigger 1 on the page "Shop details" points to "X".', debug: withId },
+      finding,
+    ]);
+  });
+
   it("returns one result for each check, with the id, level, title, and source of the check", () => {
     const results = runChecks(input(), [
       check({ id: "a" }),

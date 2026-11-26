@@ -5,14 +5,15 @@ import { validateProposal } from "../domain/validate-proposal";
 import { CheckList, checkSummary } from "./CheckList";
 import { useDebug } from "./debug";
 import { EnvTag } from "./EnvTag";
-import { plainCell } from "./plain-change";
+import { plainCell } from "./plain-read-back";
 import { Banner } from "./parts/Banner";
 import { ConfirmBox, type ConfirmState } from "./parts/ConfirmBox";
 import { IssueRow } from "./parts/IssueRow";
 import { MethodBadge } from "./parts/MethodBadge";
 import { StepDiff, Value } from "./StepDiff";
 import type { PlainEdit } from "./scheme-edit-proposal";
-import { AssistSays, ChangeTiles, changeOrderText, PlainChangeList, publishText, RESULT_LABEL, ResultSummary } from "./SchemeEditParts";
+import { changeCount } from "./plain-change";
+import { AssistSays, ChangeTiles, PlainChangeList, publishText, RESULT_LABEL, ResultSummary, stepOrderText } from "./SchemeEditParts";
 import type { ConfirmProgress } from "./useConfirm";
 
 // One earlier or current proposal in the "This session" strip.
@@ -325,7 +326,8 @@ export function ProposalView({
 
   const stages: Stage[] = [
     { name: "Load", status: `${plural(proposal.context.sources.length, "source")} read`, done: true, current: false },
-    { name: "Act", status: `${plural(steps.length, "change")} drafted`, done: true, current: false },
+    // A scheme edit counts business changes. Save and Publish are its steps.
+    { name: "Act", status: `${plural(plain ? changeCount(plain.change) : steps.length, "change")} drafted`, done: true, current: false },
     { name: "Apply", status: applyStatus, done: result !== null, current: result === null },
   ];
 
@@ -368,8 +370,8 @@ export function ProposalView({
               <p className="proposal-part__text">No changes.</p>
             ) : plain ? (
               <>
-                <ChangeTiles pages={plain.change.pages} questions={plain.change.questions} changes={steps.length} />
-                <p className="proposal-part__text">{changeOrderText(steps.length)}</p>
+                <ChangeTiles pages={plain.change.pages} questions={plain.change.questions} changes={changeCount(plain.change)} />
+                <p className="proposal-part__text">{stepOrderText(steps.length)}</p>
                 <ol className="step-list" aria-label="Changes">
                   {steps.map((step, index) => (
                     <PlainStepRow
@@ -393,7 +395,7 @@ export function ProposalView({
                 ))}
               </ol>
             )}
-            <ConfirmBox count={included} environment={proposal.environment} state={confirm} />
+            <ConfirmBox count={included} environment={proposal.environment} state={confirm} unit={plain ? "step" : "change"} />
           </>
         )}
       </Part>

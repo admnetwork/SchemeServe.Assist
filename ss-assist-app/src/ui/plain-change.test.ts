@@ -5,7 +5,7 @@ import { applyChange } from "../domain/change/apply";
 import { diffSets } from "../domain/change/diff";
 import type { DataLookup } from "../domain/change/lookups";
 import type { OneChange } from "../domain/change/one-change";
-import type { Question } from "../domain/question-set/types";
+import type { Question, QuestionSet } from "../domain/question-set/types";
 import { describeChange, type PlainChange, type PlainItem } from "./plain-change";
 
 // The plain words of a scheme edit, built in code from the diff entries and the two sets.
@@ -35,9 +35,16 @@ function pick(item: PlainItem) {
   return { text: item.text, details: item.details };
 }
 
-// The Before | After rows of a change card as lines, with the note after the values.
+// The Before | After rows of a change card as lines, with the note and the hint after the values.
 function lines(item: PlainItem): string[] {
-  return item.rows.map((row) => `${row.label}: ${row.before} → ${row.after}${row.note ? `. ${row.note}` : ""}`);
+  return item.rows.map((row) => `${row.label}: ${row.before} → ${row.after}${row.note ? `. ${row.note}` : ""}${row.hint ? ` ${row.hint}` : ""}`);
+}
+
+// Describes the change from before to after, where edit changes a copy of before.
+function describeSets(before: QuestionSet, edit: (after: QuestionSet) => void): PlainChange {
+  const after = structuredClone(before);
+  edit(after);
+  return describeChange({ entries: diffSets(before, after), before, after, lookups: LOOKUPS });
 }
 
 describe("describeChange", () => {
@@ -52,7 +59,7 @@ describe("describeChange", () => {
       expect(plain.groups[0].page).toBe("Shop details");
       expect(onlyItem(plain)).toMatchObject({ kind: "add", action: "Add question", subject: "Fee (Fee)", rows: [] });
       expect(pick(onlyItem(plain))).toEqual({
-        text: "Add question Fee (Money) to Shop details, after Shop type. Shown on all quote types. Not required.",
+        text: "Add question Fee (Fee), type Money, to Shop details, after Shop type. Shown on all quote types. Not required.",
         details: [],
       });
       expect(plain.pages).toBe(1);
@@ -77,7 +84,7 @@ describe("describeChange", () => {
         },
       });
       expect(pick(onlyItem(plain))).toEqual({
-        text: "Add question Trade (List) to Shop details, at the start of the page. Shown on new business and adjustments only. Required.",
+        text: "Add question Trade (Trade), type List, to Shop details, at the start of the page. Shown on new business and adjustments only. Required.",
         details: ["Options: Retail, Trade"],
       });
     });
@@ -97,7 +104,7 @@ describe("describeChange", () => {
           showOnRenewalQuote: false,
         },
       });
-      expect(onlyItem(plain).text).toBe("Add question Shop notes (Long text) to Shop details, after Cover term. Not shown on any quote type. Not required.");
+      expect(onlyItem(plain).text).toBe("Add question Shop notes (ShopNotes), type Long text, to Shop details, after Cover term. Not shown on any quote type. Not required.");
     });
 
     it("names the lookup by its name, not its id", () => {
@@ -108,7 +115,7 @@ describe("describeChange", () => {
         question: { formName: "VehicleMake", controlType: "FileLookup", text: "Vehicle make", required: false, fileLookup: "41" },
       });
       expect(pick(onlyItem(plain))).toEqual({
-        text: "Add question Vehicle make (Lookup) to Shop details, after Cover term. Shown on all quote types. Not required. Uses the lookup Vehicle Makes.",
+        text: "Add question Vehicle make (VehicleMake), type Lookup, to Shop details, after Cover term. Shown on all quote types. Not required. Uses the lookup Vehicle Makes.",
         details: [],
       });
     });
@@ -196,12 +203,80 @@ describe("describeChange", () => {
     it("names a new option by its value", () => {
       const plain = describeOf({ op: "add-option", formName: "ShopType", option: { key: "Trade", value: "Trade counter" } });
       expect(onlyItem(plain)).toMatchObject({ kind: "change", subject: "Shop type (ShopType)" });
-      expect(lines(onlyItem(plain))).toEqual(["Option: does not exist yet → Trade counter"]);
+      expect(lines(onlyItem(plain))).toEqual(["Option: does not exist yet → Trade counter with the key Trade"]);
     });
 
     it("gives the option value before and after", () => {
       const plain = describeOf({ op: "update-option", formName: "ShopType", key: "Retail", value: "Retail shop" });
-      expect(lines(onlyItem(plain))).toEqual(["Option: Retail → Retail shop"]);
+      expect(lines(onlyItem(plain))).toEqual(["Option: Retail → Retail shop with the key Retail"]);
+    });
+  });
+
+  describe("option keys", () => {
+    it("names the key of an option of a new question when it differs from the value", () => {
+      const plain = describeOf({
+        op: "add-question",
+        page: "Page1",
+        after: null,
+        question: {
+          formName: "Trade",
+          controlType: "DropDown",
+          text: "Trade",
+          required: false,
+          options: [
+            { key: "Retail", value: "Retail" },
+            { key: "Trade", value: "Trade counter" },
+          ],
+        },
+      });
+      expect(onlyItem(plain).details).toEqual(["Options: Retail, Trade counter with the key Trade"]);
+    });
+  });
+
+  describe("a field that has no plain label", () => {
+    it("names the field and its values, then says that Debug shows it", () => {
+      const plain = describeSets(validSet(), (after) => (after.questionPages[0].questions[0].resetIfHidden = true));
+      expect(lines(onlyItem(plain))).toEqual(["resetIfHidden: no → yes. A setting changes, and Assist has no plain name for it. Debug shows it."]);
+    });
+
+    it("gives a page field its plain label, with the page as the subject", () => {
+      const plain = describeSets(validSet(), (after) => (after.questionPages[0].stubTitle = "Shop front"));
+      expect(onlyItem(plain)).toMatchObject({ kind: "change", action: "Change page", subject: "Shop details" });
+      expect(lines(onlyItem(plain))).toEqual(["Short title: Shop → Shop front"]);
+    });
+
+    it("gives a change of the page title before and after", () => {
+      const plain = describeSets(validSet(), (after) => (after.questionPages[0].pageTitle = "Shop facts"));
+      expect(lines(onlyItem(plain))).toEqual(["Page title: Shop details → Shop facts"]);
+    });
+  });
+
+  describe("page names", () => {
+    // Two pages with the title "Details", each with a copy of the first question of the fixture.
+    function twinPages(secondTitle: string): QuestionSet {
+      const set = validSet();
+      const page = set.questionPages[0];
+      const first = { ...page, pageTitle: "Details", questionPageId: "Page1", questions: [page.questions[0]] };
+      const second = { ...page, pageTitle: secondTitle, questionPageId: "Page2", questions: [{ ...page.questions[0], formName: "OtherName" }] };
+      return { ...set, questionPages: [first, second] };
+    }
+
+    it("adds the page id when two pages share a title", () => {
+      const plain = describeSets(twinPages("Details"), (after) => (after.questionPages[1].questions[0].required = false));
+      expect(plain.groups[0].page).toBe("Details, page id Page2");
+      expect(onlyItem(plain).text).toBe("Change question Shop name (OtherName) on Details, page id Page2.");
+    });
+
+    it("adds the page id when a page has no title", () => {
+      const plain = describeSets(twinPages(""), (after) => (after.questionPages[1].questions[0].required = false));
+      expect(plain.groups[0].page).toBe("a page with no title, page id Page2");
+    });
+
+    it("names a question with no text and no form name in plain words", () => {
+      const start = validSet();
+      start.questionPages[0].questions.push({ ...start.questionPages[0].questions[0], formName: null, text: "" });
+      const plain = describeSets(start, (after) => after.questionPages[0].questions.pop());
+      expect(onlyItem(plain)).toMatchObject({ kind: "remove", subject: "a question with no text and no form name" });
     });
   });
 
@@ -272,7 +347,7 @@ describe("describeChange", () => {
         (question) => (question.options = [{ key: "A", value: "Retail  shop" }]),
         (question) => (question.options = [{ key: "A", value: "Retail shop" }]),
       );
-      expect(details).toEqual(["Option: Retail  shop → Retail shop. Only the formatting changes."]);
+      expect(details).toEqual(["Option: Retail  shop with the key A → Retail shop with the key A. Only the formatting changes."]);
     });
 
     it("says that two lookups with the same name are different lists", () => {

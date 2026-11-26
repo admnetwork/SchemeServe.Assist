@@ -62,9 +62,14 @@ function input(set: QuestionSet): CheckInput {
   return { set, nameIndex: buildNameIndex(set), version: "saved", savedNames: formNames(validSet()), riskGroupsRead: true };
 }
 
+// The finding in the Debug form: the message of the slice 1 rule, with page ids. runChecks keeps it in debug.
+function debugForm(finding: Finding): Finding {
+  return { target: finding.target, message: finding.debug ?? finding.message };
+}
+
 // The state and the findings of each check, by id.
 function summary(set: QuestionSet): Record<string, { state: string; findings: Finding[] }> {
-  return Object.fromEntries(runChecks(input(set), ALL_CHECKS).map((result) => [result.id, { state: result.state, findings: result.findings }]));
+  return Object.fromEntries(runChecks(input(set), ALL_CHECKS).map((result) => [result.id, { state: result.state, findings: result.findings.map(debugForm) }]));
 }
 
 const SAVE_FAILS = "The next save of the scheme fails.";
@@ -244,7 +249,7 @@ describe("plain words in part 2", () => {
 
   it("lists every required-field message in plain words", () => {
     const shop = 'on the page "Shop details" (Page1)';
-    expect(runChecks(missingFieldsInput(), [ALL_CHECKS[6]])[0].findings.map((f) => f.message)).toEqual(
+    expect(runChecks(missingFieldsInput(), [ALL_CHECKS[6]])[0].findings.map((f) => f.debug ?? f.message)).toEqual(
       [
         "The question ShopName has no type.",
         `Question 2 ${shop} has no form name.`,

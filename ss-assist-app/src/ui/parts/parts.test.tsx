@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import type { ReactElement } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Source } from "../../domain/proposal";
 import { Banner } from "./Banner";
@@ -21,9 +22,28 @@ const userSource: Source = {
   fields: ["Id", "FirstName", "LastName", "Email"],
 };
 
+// Debug on: the API path and the field names show.
+function renderDebug(element: ReactElement) {
+  return render(
+    <DebugProvider available storage={{ getItem: () => "true", setItem: () => {} }}>
+      {element}
+    </DebugProvider>,
+  );
+}
+
 describe("SourceRow", () => {
-  it("shows the name, environment tag, path in mono, time read, and size when closed", () => {
+  it("hides the API path and the Field names button with Debug off", () => {
     render(<SourceRow source={userSource} />);
+    expect(screen.getByText("Signed-in user")).toBeTruthy();
+    expect(screen.getByText("DEV")).toBeTruthy();
+    expect(screen.getByText("4 fields")).toBeTruthy();
+    expect(screen.queryByText("/users/self")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Field names" })).toBeNull();
+    expect(screen.queryByText("FirstName")).toBeNull();
+  });
+
+  it("shows the name, environment tag, path in mono, time read, and size when closed", () => {
+    renderDebug(<SourceRow source={userSource} />);
     expect(screen.getByText("Signed-in user")).toBeTruthy();
     expect(screen.getByText("DEV")).toBeTruthy();
     expect(screen.getByText("/users/self").tagName).toBe("CODE");
@@ -35,7 +55,7 @@ describe("SourceRow", () => {
   });
 
   it("shows the field names in mono when open", () => {
-    render(<SourceRow source={userSource} />);
+    renderDebug(<SourceRow source={userSource} />);
     const toggle = screen.getByRole("button", { name: "Field names" });
     expect(toggle.getAttribute("aria-expanded")).toBe("false");
     fireEvent.click(toggle);
@@ -45,7 +65,7 @@ describe("SourceRow", () => {
   });
 
   it("keeps the field names in the DOM, hidden, so aria-controls resolves when closed", () => {
-    render(<SourceRow source={userSource} />);
+    renderDebug(<SourceRow source={userSource} />);
     const toggle = screen.getByRole("button", { name: "Field names" });
     const body = document.getElementById(toggle.getAttribute("aria-controls") ?? "");
     expect(body).not.toBeNull();
@@ -55,7 +75,7 @@ describe("SourceRow", () => {
   });
 
   it("says that the open source has no field names when the read gave none", () => {
-    render(<SourceRow source={{ ...userSource, fields: undefined }} />);
+    renderDebug(<SourceRow source={{ ...userSource, fields: undefined }} />);
     fireEvent.click(screen.getByRole("button", { name: "Field names" }));
     expect(screen.getByText("No field names were recorded.")).toBeTruthy();
   });
@@ -66,18 +86,18 @@ describe("SourceRow", () => {
   });
 
   it("marks a source from live as read only", () => {
-    render(<SourceRow source={{ ...userSource, environment: "live" }} />);
+    renderDebug(<SourceRow source={{ ...userSource, environment: "live" }} />);
     expect(screen.getByText("Read only")).toBeTruthy();
     expect(screen.getByText("LIVE, read only")).toBeTruthy();
   });
 
   it("does not mark a source from dev as read only", () => {
-    render(<SourceRow source={userSource} />);
+    renderDebug(<SourceRow source={userSource} />);
     expect(screen.queryByText("Read only")).toBeNull();
   });
 
   it("shows the field names under a Field names toggle", () => {
-    render(<SourceRow source={userSource} />);
+    renderDebug(<SourceRow source={userSource} />);
     const toggle = screen.getByRole("button", { name: "Field names" });
     fireEvent.click(toggle);
     expect(toggle.getAttribute("aria-expanded")).toBe("true");
@@ -92,10 +112,16 @@ describe("SourceRow", () => {
 });
 
 describe("MethodBadge", () => {
-  it("shows the exact model id in mono, the task, and the duration", () => {
-    render(<MethodBadge method={{ kind: "model", model: "@cf/zai-org/glm-5.3", task: "echo", durationMs: 120 }} />);
+  it("shows the exact model id in mono, and what the task did in plain words, with Debug off", () => {
+    render(<MethodBadge method={{ kind: "model", model: "@cf/zai-org/glm-5.3", task: "scheme-edit", durationMs: 6900 }} />);
     expect(screen.getByText("Model")).toBeTruthy();
     expect(screen.getByText("@cf/zai-org/glm-5.3").tagName).toBe("CODE");
+    expect(screen.getByText("drafted the change in 6.900 s")).toBeTruthy();
+    expect(screen.queryByText("scheme-edit")).toBeNull();
+  });
+
+  it("shows the task key and the duration with Debug on", () => {
+    renderDebug(<MethodBadge method={{ kind: "model", model: "@cf/zai-org/glm-5.3", task: "echo", durationMs: 120 }} />);
     expect(screen.getByText("echo")).toBeTruthy();
     expect(screen.getByText("0.120 s")).toBeTruthy();
   });

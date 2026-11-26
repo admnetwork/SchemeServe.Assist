@@ -12,8 +12,9 @@ import type { Destination, Evidence, Issue, Proposal, RecordValues, Source, Step
 import { buildNameIndex, formNames } from "../domain/question-set/names";
 import type { QuestionSet } from "../domain/question-set/types";
 import { DUPLICATE_ISSUE_ID } from "../domain/validate-proposal";
+import { removeEffects } from "../domain/change/remove-effects";
 import { problemText } from "./change-problems";
-import { describeChange, REMOVE_TEXT, removeEffects, type PlainChange } from "./plain-change";
+import { describeChange, NO_CHANGE, REMOVE_TEXT, type PlainChange } from "./plain-change";
 import type { OpenSchemeRef } from "./useLoop";
 
 // The proposal of a scheme edit. Spec: docs/specs/doing/slice-2-scheme-edit.md, "The loop" and "Contracts".
@@ -147,7 +148,7 @@ function riskGroupNames(set: QuestionSet): string[] {
 }
 
 // The triggers and validators that name a removed question, with page ids and form names, for the Debug view.
-// removeEffects in plain-change.ts finds them.
+// removeEffects in src/domain/change/remove-effects.ts finds them.
 function removeEffectLines(set: QuestionSet, formName: string): string[] {
   return removeEffects(set, formName).map((effect) => {
     if (effect.kind === "page-trigger-test") return `Page trigger ${effect.index + 1} tests ${formName} in a rule. ${REMOVE_TEXT.stays}`;
@@ -219,7 +220,7 @@ function act(input: SchemeEditInput): Act {
   }
   if (change.op === "duplicate") {
     const issue: Issue = { id: DUPLICATE_ISSUE_ID, title: `The question ${change.formName} exists`, reason: TEXT.duplicateReason, blocking: false };
-    return { evidence, issues: [issue], steps: [], plain: { change: describeChange({ entries: [], before: base.set, after: applied.set }), modelReason: change.reason } };
+    return { evidence, issues: [issue], steps: [], plain: { change: NO_CHANGE, modelReason: change.reason } };
   }
 
   const checks = runAllChecks(base, applied.set);

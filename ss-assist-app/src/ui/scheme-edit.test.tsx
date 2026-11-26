@@ -231,12 +231,12 @@ describe("the scheme-edit proposal", () => {
     const include = publish.getByRole("checkbox", { name: "Include step 2" }) as HTMLInputElement;
     expect(include.checked).toBe(true);
     expect(confirmButton().disabled).toBe(false);
-    expect(confirmButton().textContent).toBe("Confirm 2 changes on dev");
+    expect(confirmButton().textContent).toBe("Confirm 2 steps on dev");
 
     // The person can leave out step 2. Confirm stays enabled.
     fireEvent.click(include);
     expect(include.checked).toBe(false);
-    expect(confirmButton().textContent).toBe("Confirm 1 change on dev");
+    expect(confirmButton().textContent).toBe("Confirm 1 step on dev");
     expect(confirmButton().disabled).toBe(false);
 
     // The proposal joins the session list of the open-scheme proposal.
@@ -566,10 +566,10 @@ describe("the scheme-edit proposal", () => {
     fireEvent.click(part("Change").getByRole("checkbox", { name: "Include step 2" }));
     fireEvent.click(screen.getByRole("button", { name: "Proposal 1: 0 changes" }));
     await proposalPanel().findByRole("heading", { name: `Proposal 1: Open ${SCHEME_NAME}` });
-    fireEvent.click(screen.getByRole("button", { name: "Proposal 2: 2 changes" }));
+    fireEvent.click(screen.getByRole("button", { name: "Proposal 2: 1 change" }));
     await proposal2();
     expect((part("Change").getByRole("checkbox", { name: "Include step 2" }) as HTMLInputElement).checked).toBe(false);
-    expect(confirmButton().textContent).toBe("Confirm 1 change on dev");
+    expect(confirmButton().textContent).toBe("Confirm 1 step on dev");
   });
 
   it("shows the open before the lookups finish, and sends the request only after them", async () => {

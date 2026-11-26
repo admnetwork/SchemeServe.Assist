@@ -1,5 +1,6 @@
 import { useId, useState } from "react";
 import type { Source } from "../../domain/proposal";
+import { useDebug } from "../debug";
 import { EnvTag } from "../EnvTag";
 
 // "4 fields", "1 field". The size keys are plural nouns.
@@ -25,10 +26,13 @@ export type SourceRowProps = {
   source: Source;
 };
 
-// One source that the Load stage read. Closed, it shows the summary. Open, it shows the field names.
+// One source that the Load stage read, in every loop. It shows the name, the environment, the time read, and the size.
+// Debug adds the API path and the Field names control (Nic, decision D4 of 2026-11-26). Open, the control shows the
+// field names.
 export function SourceRow({ source }: SourceRowProps) {
   const [open, setOpen] = useState(false);
   const bodyId = useId();
+  const { debug } = useDebug();
   const readOnly = source.environment === "live";
   const fields = source.fields ?? [];
 
@@ -40,32 +44,36 @@ export function SourceRow({ source }: SourceRowProps) {
       </div>
       <div className="source-row__meta">
         <EnvTag environment={source.environment} />
-        <code className="source-row__path">{source.path}</code>
+        {debug && <code className="source-row__path">{source.path}</code>}
         <time dateTime={source.readAt}>read {formatTime(source.readAt)}</time>
         <span>{formatSize(source.size)}</span>
       </div>
-      <button
-        type="button"
-        className="small-button source-row__toggle"
-        aria-expanded={open}
-        aria-controls={bodyId}
-        onClick={() => setOpen((value) => !value)}
-      >
-        Field names
-      </button>
-      <div id={bodyId} className="source-row__body" hidden={!open}>
-        {fields.length === 0 ? (
-          <p className="source-row__empty">No field names were recorded.</p>
-        ) : (
-          <ul className="source-row__fields">
-            {fields.map((field, index) => (
-              <li key={`${index}:${field}`}>
-                <code>{field}</code>
-              </li>
-            ))}
-          </ul>
-        )}
-      </div>
+      {debug && (
+        <>
+          <button
+            type="button"
+            className="small-button source-row__toggle"
+            aria-expanded={open}
+            aria-controls={bodyId}
+            onClick={() => setOpen((value) => !value)}
+          >
+            Field names
+          </button>
+          <div id={bodyId} className="source-row__body" hidden={!open}>
+            {fields.length === 0 ? (
+              <p className="source-row__empty">No field names were recorded.</p>
+            ) : (
+              <ul className="source-row__fields">
+                {fields.map((field, index) => (
+                  <li key={`${index}:${field}`}>
+                    <code>{field}</code>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        </>
+      )}
     </li>
   );
 }

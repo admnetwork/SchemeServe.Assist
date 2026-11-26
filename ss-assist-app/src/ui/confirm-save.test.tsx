@@ -242,7 +242,7 @@ describe("Confirm and save", () => {
     expect(posts(api)).toEqual([]);
 
     // After the person used it, Load again does not show on that proposal.
-    fireEvent.click(screen.getByRole("button", { name: "Proposal 2: 2 changes" }));
+    fireEvent.click(screen.getByRole("button", { name: "Proposal 2: 1 change" }));
     await proposalPanel().findByRole("heading", { name: `Proposal 2: ${REQUEST}` });
     expect(part("Result").queryByRole("button", { name: "Load again" })).toBeNull();
   });
@@ -282,7 +282,7 @@ describe("Confirm and save", () => {
     await confirmAndWait();
     expect(stepResult(1).getByText("outcome unknown")).toBeTruthy();
 
-    fireEvent.click(screen.getByRole("button", { name: "Proposal 2: 2 changes" }));
+    fireEvent.click(screen.getByRole("button", { name: "Proposal 2: 1 change" }));
     await proposalPanel().findByRole("heading", { name: `Proposal 2: ${REQUEST}` });
     expect(confirmButton().disabled).toBe(true);
     expect(part("Change").getByText(TEXT.reload)).toBeTruthy();
@@ -295,7 +295,7 @@ describe("Confirm and save", () => {
     expect(screen.getByText(TEXT.reload, { selector: "[role=status]" })).toBeTruthy();
 
     // Load again gives a new base.
-    fireEvent.click(screen.getByRole("button", { name: "Proposal 3: 2 changes" }));
+    fireEvent.click(screen.getByRole("button", { name: "Proposal 3: 1 change" }));
     await proposalPanel().findByRole("heading", { name: `Proposal 3: ${next}` });
     fireEvent.click(part("Result").getByRole("button", { name: "Load again" }));
     await proposalPanel().findByRole("heading", { name: `Proposal 4: Open ${SCHEME_NAME}` });
@@ -393,7 +393,7 @@ describe("Confirm and save", () => {
     await waitFor(() => expect(posts(api)).toHaveLength(1));
 
     // Proposal 2 cannot run while the save of proposal 3 runs.
-    fireEvent.click(screen.getByRole("button", { name: "Proposal 2: 2 changes" }));
+    fireEvent.click(screen.getByRole("button", { name: "Proposal 2: 1 change" }));
     await proposalPanel().findByRole("heading", { name: `Proposal 2: ${REQUEST}` });
     expect(confirmButton().disabled).toBe(true);
     expect(part("Change").getByText(TEXT.wait)).toBeTruthy();
@@ -427,7 +427,7 @@ describe("Confirm and save", () => {
     await confirmAndWait();
     fireEvent.click(screen.getByRole("button", { name: "Proposal 1: 0 changes" }));
     await proposalPanel().findByRole("heading", { name: `Proposal 1: Open ${SCHEME_NAME}` });
-    fireEvent.click(screen.getByRole("button", { name: "Proposal 2: 2 changes" }));
+    fireEvent.click(screen.getByRole("button", { name: "Proposal 2: 1 change" }));
     await proposalPanel().findByRole("heading", { name: `Proposal 2: ${REQUEST}` });
     expect(stepResult(1).getByText("done")).toBeTruthy();
     expect(part("Change").queryByRole("button", { name: /^Confirm/ })).toBeNull();
@@ -439,7 +439,7 @@ describe("Confirm and save", () => {
     await openScheme();
     await proposalReady();
     fireEvent.click(part("Change").getByRole("checkbox", { name: "Include step 2" }));
-    expect(confirmButton().textContent).toBe("Confirm 1 change on dev");
+    expect(confirmButton().textContent).toBe("Confirm 1 step on dev");
     await confirmAndWait();
     expect(stepResult(1).getByText("done")).toBeTruthy();
     expect(stepResult(2).getByText(TEXT.leftOut)).toBeTruthy();

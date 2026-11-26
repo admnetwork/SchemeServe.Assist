@@ -68,7 +68,7 @@ function FindingList({
       {findings.map((finding, index) => (
         <li key={index} className="check-row__finding">
           {debug && <code className="mono">{finding.target}</code>}
-          <span>{finding.message}</span>
+          <span>{debug && finding.debug !== undefined ? finding.debug : finding.message}</span>
           {findingExtra?.(finding)}
         </li>
       ))}

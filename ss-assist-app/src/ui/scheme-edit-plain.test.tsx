@@ -46,7 +46,7 @@ function page(items: unknown[], size = SEARCH_SIZE) {
   return { skip: 0, size, sortBy: null, sortDirection: 0, totalItemCount: items.length, items };
 }
 
-type ServerOptions = { change?: OneChange; superUser?: boolean; extra?: Record<string, FetchHandler> };
+type ServerOptions = { change?: OneChange; superUser?: boolean; extra?: Record<string, FetchHandler>; waitFor?: string };
 
 // A small SchemeServe double. A save returns the set that it got.
 function server({ change = UPDATE_REQUIRED, superUser = false, extra = {} }: ServerOptions = {}) {
@@ -85,7 +85,7 @@ async function proposalFor(options: ServerOptions = {}) {
   await proposalPanel().findByRole("heading", { name: `Proposal 1: Open ${SCHEME_NAME}` });
   fireEvent.change(screen.getByLabelText("Message to Assist"), { target: { value: REQUEST } });
   fireEvent.click(screen.getByRole("button", { name: "Send" }));
-  await proposalPanel().findByRole("heading", { name: `Proposal 2: ${REQUEST}` });
+  await proposalPanel().findByRole("heading", { name: options.waitFor ?? `Proposal 2: ${REQUEST}` });
   return api;
 }
 
@@ -140,12 +140,9 @@ function expectNoTechnicalDetail() {
     expect(region.querySelector(".source-row__fields")).toBeNull();
   }
   // The question-set tree in part 1 shows page ids and form names, as A02 does. Parts 2 to 4 show neither ids nor paths.
-  // A check finding names a page by its title and page id, by the slice 1 rule in src/domain/checks/plain-words.ts,
-  // so the scan leaves out the check list.
-  const copy = proposal.cloneNode(true) as HTMLElement;
-  copy.querySelector(".check-list-part")?.remove();
-  const parts = copy.textContent ?? "";
-  for (const internal of ["Model reply", `scheme ${SCHEME_ID}`, "Page1", "Risk groups before", "Risk groups after", "Main, Contents", "question-set.save"]) {
+  // A check finding names a page by its title alone, as the decision D3 of 2026-11-26 says.
+  const parts = proposal.textContent ?? "";
+  for (const internal of ["Model reply", "scheme-edit", `scheme ${SCHEME_ID}`, "Page1", "Risk groups before", "Risk groups after", "Main, Contents", "question-set.save"]) {
     expect(parts).not.toContain(internal);
   }
   expect(within(proposal).queryByRole("table")).toBeNull();
@@ -168,7 +165,7 @@ describe("the scheme-edit proposal with Debug off", () => {
     [
       "add-question",
       { op: "add-question", page: "Page1", after: "ShopType", question: { formName: "Fee", controlType: "Money", text: "Fee", required: false } },
-      card({ head: "Add question Fee (Fee)", lead: ["Add question Fee (Money) to Shop details, after Shop type. Shown on all quote types. Not required."] }),
+      card({ head: "Add question Fee (Fee)", lead: ["Add question Fee (Fee), type Money, to Shop details, after Shop type. Shown on all quote types. Not required."] }),
     ],
     [
       "update-question",
@@ -205,12 +202,12 @@ describe("the scheme-edit proposal with Debug off", () => {
     [
       "add-option",
       { op: "add-option", formName: "ShopType", option: { key: "Trade", value: "Trade counter" } },
-      card({ head: "Change question Shop type (ShopType)", before: ["Option: does not exist yet"], after: ["Option: Trade counter"] }),
+      card({ head: "Change question Shop type (ShopType)", before: ["Option: does not exist yet"], after: ["Option: Trade counter with the key Trade"] }),
     ],
     [
       "update-option",
       { op: "update-option", formName: "ShopType", key: "Retail", value: "Retail shop" },
-      card({ head: "Change question Shop type (ShopType)", before: ["Option: Retail"], after: ["Option: Retail shop"] }),
+      card({ head: "Change question Shop type (ShopType)", before: ["Option: Retail"], after: ["Option: Retail shop with the key Retail"] }),
     ],
   ])("shows %s as a change card, grouped by page, with no technical detail", async (_name, change, expected) => {
     await proposalFor({ change });
@@ -235,11 +232,27 @@ describe("the scheme-edit proposal with Debug off", () => {
     expect(contextPanel().getAllByRole("listitem").filter((item) => item.classList.contains("source-row--note"))).toEqual([]);
   });
 
-  it("shows summary tiles for the pages, the questions, and the changes", async () => {
+  it("counts business changes as changes, and Save and Publish as steps", async () => {
     await proposalFor();
     const tiles = within(part("Change").getByRole("list", { name: "Summary" }));
-    expect(tiles.getAllByRole("listitem").map((tile) => tile.textContent)).toEqual(["1 page", "1 question", "2 changes in total"]);
-    expect(part("Change").getByText("2 changes, applied in this order.")).toBeTruthy();
+    expect(tiles.getAllByRole("listitem").map((tile) => tile.textContent)).toEqual(["1 page", "1 question", "1 change in total"]);
+    expect(part("Change").getByText("2 steps, applied in this order.")).toBeTruthy();
+    expect(part("Change").getByRole("button", { name: /^Confirm/ }).textContent).toBe("Confirm 2 steps on dev");
+    expect(within(proposalPanel().getByRole("list", { name: "The loop" })).getByText("1 change drafted")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Proposal 2: 1 change" })).toBeTruthy();
+  });
+
+  it("says how the model drafted the change in plain words, with no task key", async () => {
+    await proposalFor();
+    expect(part("Action").getByText("drafted the change in 1.500 s")).toBeTruthy();
+    expect(part("Action").queryByText("scheme-edit")).toBeNull();
+  });
+
+  it("shows no API path or Field names control in Context after the loop stops", async () => {
+    await proposalFor({ extra: { [ACT_URL]: () => json(500, { error: "x", message: "x" }) }, waitFor: "The loop stopped" });
+    const context = screen.getByRole("region", { name: "Context" });
+    expect(context.textContent).not.toContain("/questionsets/");
+    expect(within(context).queryByRole("button", { name: "Field names" })).toBeNull();
   });
 
   it("shows each step as a card with its state label, where it lands, and its checks", async () => {
@@ -282,7 +295,7 @@ describe("the scheme-edit proposal with Debug off", () => {
     expect(stepCard(1).getByText("Failed")).toBeTruthy();
     expect(stepCard(2).getByText("Not run")).toBeTruthy();
     const summary = within(part("Result").getByRole("list", { name: "Result summary" }));
-    expect(summary.getAllByRole("listitem").map((item) => item.textContent)).toEqual(["Failed: 1 change", "Not run: 1 change"]);
+    expect(summary.getAllByRole("listitem").map((item) => item.textContent)).toEqual(["Failed: 1 step", "Not run: 1 step"]);
     const table = within(part("Result").getByRole("table", { name: "Read-back differences" }));
     const rows = table.getAllByRole("row").slice(1);
     expect(rows.map((row) => within(row).getAllByRole("cell").map((cell) => cell.textContent))).toEqual([
@@ -298,6 +311,7 @@ describe("the scheme-edit proposal with Debug on", () => {
     fireEvent.click(screen.getByRole("button", { name: "Debug" }));
 
     expect(part("Action").getByText("Model reply")).toBeTruthy();
+    expect(part("Action").getByText("scheme-edit")).toBeTruthy();
     expect(part("Action").getByText(/"op": "update-question"/)).toBeTruthy();
 
     const save = stepCard(1);
