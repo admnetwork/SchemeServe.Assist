@@ -200,4 +200,52 @@ describe("caseFacts", () => {
     // A second facts object starts from the case again.
     expect(caseFacts(source, inputs()).answer("ShopType")).toEqual({ kind: "known", value: "Bakery" });
   });
+
+  it("adds and removes an endorsement in the working state, and records the rule", () => {
+    const facts = caseFacts(read(), inputs());
+    facts.includeEndorsement("090A", 48300);
+    facts.removeEndorsement("084A", 48301);
+    expect(facts.hasEndorsement("090A")).toEqual({ kind: "known", value: true });
+    expect(facts.hasEndorsement("084A")).toEqual({ kind: "known", value: false });
+    expect(facts.endorsementChangedBy("090A")).toEqual([48300]);
+    expect(facts.endorsementChangedBy("084A")).toEqual([48301]);
+    expect(facts.endorsementChangedBy("061A")).toEqual([]);
+    // The last change wins.
+    facts.includeEndorsement("084A", 48302);
+    expect(facts.hasEndorsement("084A")).toEqual({ kind: "known", value: true });
+  });
+
+  it("applies the two readings of case to an endorsement change", () => {
+    const facts = caseFacts(read(), inputs());
+    // abc1 is on the case. A remove of ABC1 removes it only when case is ignored.
+    facts.removeEndorsement("ABC1", 48303);
+    expect(facts.hasEndorsement("abc1")).toEqual({ kind: "conflict" });
+    expect(facts.hasEndorsement("ABC1")).toEqual({ kind: "known", value: false });
+  });
+
+  it("knows an added endorsement when Assist did not read the endorsements of the case", () => {
+    const facts = caseFacts(read({ endorsements: null }), inputs());
+    facts.includeEndorsement("090A", 48300);
+    expect(facts.hasEndorsement("090A")).toEqual({ kind: "known", value: true });
+    expect(facts.hasEndorsement("084A")).toEqual({ kind: "not-read" });
+  });
+
+  it("makes an answer and an endorsement unknown with a reason, until a rule sets them again", () => {
+    const facts = caseFacts(read(), inputs());
+    facts.setAnswerUnknown("ShopType", "Rule 48304 may set ShopType.");
+    facts.setEndorsementUnknown("084A", "Rule 48304 may remove 084A.");
+    expect(facts.answer("ShopType")).toEqual({ kind: "not-read", reason: "Rule 48304 may set ShopType." });
+    expect(facts.hasEndorsement("084A")).toEqual({ kind: "not-read", reason: "Rule 48304 may remove 084A." });
+    expect(facts.hasEndorsement("084a")).toEqual({ kind: "not-read", reason: "Rule 48304 may remove 084A." });
+    facts.setAnswer("ShopType", "Butcher", 48305);
+    facts.includeEndorsement("084A", 48305);
+    expect(facts.answer("ShopType")).toEqual({ kind: "known", value: "Butcher" });
+    expect(facts.hasEndorsement("084A")).toEqual({ kind: "known", value: true });
+  });
+
+  it("gives an unknown row count when a rule may set the count answer", () => {
+    const facts = caseFacts(read(), inputs());
+    facts.setAnswerUnknown("Stock_RowCount", "Rule 48306 may set Stock_RowCount.");
+    expect(facts.rowCount("Stock")).toEqual({ kind: "not-read", reason: "Rule 48306 may set Stock_RowCount." });
+  });
 });
