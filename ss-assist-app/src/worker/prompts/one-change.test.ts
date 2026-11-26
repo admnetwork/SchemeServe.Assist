@@ -47,6 +47,20 @@ describe("the rules for changes in order", () => {
   });
 });
 
+// Nic's decision of 2026-11-26, after the E1 run of Task 23.
+describe("the rule for required on a new question", () => {
+  it("makes a new question not required unless the request says that it must be answered", () => {
+    const rules = oneChangeFixedPart().slice(oneChangeFixedPart().indexOf("Rules:"));
+    expect(rules).toMatch(/a new question is not required/i);
+    expect(rules).toMatch(/unless the request says that the question must be answered/i);
+  });
+
+  it("numbers the rules from 1 with no gap", () => {
+    const numbers = [...oneChangeFixedPart().matchAll(/^(\d+)\. /gm)].map((match) => Number(match[1]));
+    expect(numbers).toEqual(numbers.map((_n, index) => index + 1));
+  });
+});
+
 describe("oneChangeMessages", () => {
   it("puts the fixed part first as the system message, then the set, the shortlist, and the request", () => {
     const request = "Add a vehicle make question after ShopName.";

@@ -33,6 +33,8 @@ The scorer gives `checkOneChange` the ids of all 15 lookups (`lookupIds`), not o
 
 The prompt hash covers the fixed part, the context of the set, and the full list of lookups. A change to `lookups.json` changes the shortlists, so it also changes the hash.
 
+The current prompt hash is `6d3324602fddbd1797e07c74f591a4eb4d3831d33d618a5cc6445f19a2d68f1f`. It adds prompt rule 8: a new question is not required unless the request says that it must be answered. `eval/prompt.test.ts` checks it.
+
 ## The case shape
 
 | Field | Meaning |
@@ -63,7 +65,7 @@ The reply parses with `parseChanges`, and each change applies with `applyChange`
 - update-question: `field` must also match. So `helpText` in place of `infoText`, or one quote-type flag in place of another, is a wrong target.
 - update-option: `key` must also match exactly, because the key names the option.
 - add-page: `after` matches exactly. `after: null` means the start of the question set.
-- `e1-lookup-03` changes only the lookup of a lookup question, so it expects `field: "fileLookup"`. Prompt rule 16 asks for this field. A `controlType` update to the same type with a `fileLookup` has the wrong field, so its target is wrong.
+- `e1-lookup-03` changes only the lookup of a lookup question, so it expects `field: "fileLookup"`. Prompt rule 17 asks for this field. A `controlType` update to the same type with a `fileLookup` has the wrong field, so its target is wrong.
 
 ### Correct after value
 
