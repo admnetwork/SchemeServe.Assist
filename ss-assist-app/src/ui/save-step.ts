@@ -24,6 +24,7 @@ export const SAVE_TEXT = {
   publishNext: "Publish comes in the next task",
   olderBase: "This proposal starts from an earlier load of the scheme. Send the request again.",
   wait: "Assist is applying another change. Wait for it to finish.",
+  reload: "Load the scheme again before a new save.",
   unknownField: "SchemeServe sent a field that Assist does not know, so Assist does not save, to keep that field.",
 } as const;
 
@@ -55,6 +56,10 @@ export type SaveStepInput = {
   onSaved: (set: QuestionSet, raw: unknown) => void;
 };
 
+// Known limit: JSON.parse reads each number as a double. A C# decimal with more than about 15 significant digits
+// loses precision in the read, and the save writes back the rounded value. The read-back cannot see it, because both
+// sides hold the rounded value.
+//
 // Step 1: read the Saved set again, save the new set, and compare the returned set with the new set.
 // A failure before the POST is "not run". A 400 is "failed". Any other failure after the POST is "outcome unknown",
 // because the save may have landed. Nothing here sends the save twice.

@@ -34,6 +34,7 @@ const TEXT = {
   leftOut: "You left out this step.",
   otherOpen: "You opened another scheme or version. Send the request again.",
   wait: "Assist is applying another change. Wait for it to finish.",
+  reload: "Load the scheme again before a new save.",
   olderBase: "This proposal starts from an earlier load of the scheme. Send the request again.",
 } as const;
 
@@ -261,6 +262,46 @@ describe("Confirm and save", () => {
     expect(stepResult(1).getByText(TEXT.refused)).toBeTruthy();
     expect(stepResult(1).getByText("ShopName: The form name is not valid.")).toBeTruthy();
     expect(stepResult(2).getByText("not run")).toBeTruthy();
+  });
+
+  it.each<[string, FetchHandler]>([
+    [
+      "a timeout",
+      () => {
+        throw new DOMException("The operation timed out.", "TimeoutError");
+      },
+    ],
+    ["a 500", () => json(500, {})],
+  ])("after %s, blocks Confirm on every proposal from the same load and sends no call", async (_name, handler) => {
+    const api = await start(server({ [SAVE_URL]: handler }));
+    await openScheme();
+    await proposalReady();
+    const next = "Make the shop name optional again.";
+    request(next);
+    await proposalPanel().findByRole("heading", { name: `Proposal 3: ${next}` });
+    await confirmAndWait();
+    expect(stepResult(1).getByText("outcome unknown")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Proposal 2: 2 changes" }));
+    await proposalPanel().findByRole("heading", { name: `Proposal 2: ${REQUEST}` });
+    expect(confirmButton().disabled).toBe(true);
+    expect(part("Change").getByText(TEXT.reload)).toBeTruthy();
+    const before = api.calls.length;
+    act(() => confirmButton().click());
+    await act(async () => {});
+    expect(api.calls.slice(before)).toEqual([]);
+    expect(posts(api)).toHaveLength(1);
+    // A new request needs a new load too.
+    expect(screen.getByText(TEXT.reload, { selector: "[role=status]" })).toBeTruthy();
+
+    // Load again gives a new base.
+    fireEvent.click(screen.getByRole("button", { name: "Proposal 3: 2 changes" }));
+    await proposalPanel().findByRole("heading", { name: `Proposal 3: ${next}` });
+    fireEvent.click(part("Result").getByRole("button", { name: "Load again" }));
+    await proposalPanel().findByRole("heading", { name: `Proposal 4: Open ${SCHEME_NAME}` });
+    request();
+    await proposalPanel().findByRole("heading", { name: `Proposal 5: ${REQUEST}` });
+    expect(confirmButton().disabled).toBe(false);
   });
 
   it.each<[string, FetchHandler]>([

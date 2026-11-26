@@ -120,9 +120,12 @@ type SchemeEditOptions = {
   isOpenBase: (base: OpenBase) => boolean;
   // Makes the returned set of a save the open base, while the base is still the one that the save used.
   replaceBase: (used: OpenBase, set: QuestionSet, raw: unknown) => OpenBase | undefined;
+  // Retires the base after a save with an unknown outcome. Then no proposal from it can save.
+  retireBase: (used: OpenBase) => void;
+  isRetired: (base: OpenBase) => boolean;
 };
 
-export function useSchemeEdit({ session, fetch, loop, base: openBase, isOpenBase, replaceBase }: SchemeEditOptions) {
+export function useSchemeEdit({ session, fetch, loop, base: openBase, isOpenBase, replaceBase, retireBase, isRetired }: SchemeEditOptions) {
   const [busy, setBusy] = useState(false);
   // The set that each proposal saved, for the tree. In memory only.
   const [savedSets, setSavedSets] = useState<ReadonlyMap<string, QuestionSet>>(() => new Map());
@@ -246,11 +249,33 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, isOpenBase
         if (mounted.current) setSavedSets((current) => new Map(current).set(id, set));
       };
       return [
-        { operation: "question-set.save", run: () => saveStep({ api, pending: save, isCurrentBase: isOpenBase, onSaved }) },
+        {
+          operation: "question-set.save",
+          // An unclear save may still land at Core, so it retires the base. A throw is unclear too.
+          run: async () => {
+            try {
+              const outcome = await saveStep({ api, pending: save, isCurrentBase: isOpenBase, onSaved });
+              if (outcome.state === "outcome unknown") retireBase(save.base);
+              return outcome;
+            } catch (error) {
+              retireBase(save.base);
+              throw error;
+            }
+          },
+        },
         { operation: "question-set.publish", run: publishStep },
       ];
     },
-    [api, canConfirm, replaceBase, isOpenBase],
+    [api, canConfirm, replaceBase, isOpenBase, retireBase],
+  );
+
+  // True when an unclear save retired the base of the proposal.
+  const isRetiredProposal = useCallback(
+    (id: string) => {
+      const save = pending.current.get(id);
+      return save !== undefined && isRetired(save.base);
+    },
+    [isRetired],
   );
 
   // True while the proposal starts from the open base. After a save or a new open, an older proposal is blocked.
@@ -262,5 +287,5 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, isOpenBase
     [isOpenBase],
   );
 
-  return { busy, send, canConfirm, isCurrent, stepRuns, savedSets };
+  return { busy, send, canConfirm, isCurrent, isRetired: isRetiredProposal, stepRuns, savedSets };
 }

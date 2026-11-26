@@ -45,6 +45,8 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onProposalCount,
     base: scheme.editBase,
     isOpenBase: scheme.isOpenBase,
     replaceBase: scheme.replaceBase,
+    retireBase: scheme.retireBase,
+    isRetired: scheme.isRetired,
   });
   // The runs of Confirm live here, above Workspace, so a result stays when the person selects another proposal.
   const confirmer = useConfirm();
@@ -90,6 +92,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onProposalCount,
   let composerNote: string | undefined;
   const subject = scheme.subject;
   if (subject?.version === "published") composerNote = TEXT.openSaved;
+  else if (subject && scheme.editBase && scheme.isRetired(scheme.editBase)) composerNote = SAVE_TEXT.reload;
   else if (subject && scheme.editBase) onSend = edit.send;
   else if (subject && scheme.status !== "opening") composerNote = TEXT.setUnreadable;
   const composerBusy = loop.busy || edit.busy || (subject !== undefined && scheme.status === "opening");
@@ -123,7 +126,16 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onProposalCount,
         }
       : undefined;
     // One run at a time. A proposal from an older base would undo a later save.
-    const waitReason = confirmer.running ? SAVE_TEXT.wait : onConfirm && !edit.isCurrent(proposalId) ? SAVE_TEXT.olderBase : undefined;
+    // A save with an unknown outcome retires its base, so no proposal from it can race that save.
+    const waitReason = confirmer.running
+      ? SAVE_TEXT.wait
+      : !onConfirm
+        ? undefined
+        : edit.isRetired(proposalId)
+          ? SAVE_TEXT.reload
+          : !edit.isCurrent(proposalId)
+            ? SAVE_TEXT.olderBase
+            : undefined;
     const shownScheme = shown.scheme;
     const onLoadAgain =
       shownScheme && !loadedAgain.has(proposalId)

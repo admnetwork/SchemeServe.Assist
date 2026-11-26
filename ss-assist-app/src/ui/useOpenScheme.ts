@@ -247,6 +247,10 @@ export function useOpenScheme({ session, fetch, onSessionEnded, loop }: OpenSche
   // The ref holds the same base, so a late reply can check that the base it used is still the open base.
   const [editBase, setEditBase] = useState<OpenBase | undefined>(undefined);
   const editBaseRef = useRef<OpenBase | undefined>(undefined);
+  // The bases that a save with an unknown outcome retired. A save from such a base could race the unclear save.
+  // A new open gives a new base. The state is a count, so a retire renders the workspace again.
+  const retired = useRef(new WeakSet<OpenBase>());
+  const [, setRetiredCount] = useState(0);
   const changeBase = useCallback((base: OpenBase | undefined) => {
     editBaseRef.current = base;
     setEditBase(base);
@@ -334,7 +338,18 @@ export function useOpenScheme({ session, fetch, onSessionEnded, loop }: OpenSche
   );
 
   // True while the base is the base of the last open. A new open, also of the same scheme and version, gives a new base.
-  const isOpenBase = useCallback((base: OpenBase) => editBaseRef.current === base, []);
+  const isOpenBase = useCallback((base: OpenBase) => editBaseRef.current === base && !retired.current.has(base), []);
+
+  // True when a save with an unknown outcome retired the base.
+  const isRetired = useCallback((base: OpenBase) => retired.current.has(base), []);
+
+  // After step 1 ends "outcome unknown", the save may still land at Core. No proposal from this base may save, and no
+  // new request may start from it, until a new open.
+  const retireBase = useCallback((used: OpenBase) => {
+    if (retired.current.has(used)) return;
+    retired.current.add(used);
+    setRetiredCount((count) => count + 1);
+  }, []);
 
   // After a save that passes its read-back, the set that Core returned becomes the base, so the next request starts
   // from it. Plan: docs/specs/doing/slice-2-scheme-edit-plan.md, "Architecture decisions". The base changes only
@@ -351,5 +366,5 @@ export function useOpenScheme({ session, fetch, onSessionEnded, loop }: OpenSche
     [changeBase],
   );
 
-  return { subject, status, editBase, isOpenBase, replaceBase, open, changeVersion };
+  return { subject, status, editBase, isOpenBase, isRetired, retireBase, replaceBase, open, changeVersion };
 }

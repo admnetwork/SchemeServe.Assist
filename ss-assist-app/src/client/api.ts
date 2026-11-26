@@ -203,9 +203,10 @@ export function createApiClient(session: Session, options: { fetch?: FetchLike }
     let text: string;
     try {
       text = await response.text();
-    } catch {
+    } catch (error) {
+      // The time limit of a write also covers the read of the body.
       session.assertCurrent(identity);
-      return { kind: "done", result: { ok: false, kind: "network" } };
+      return { kind: "done", result: { ok: false, kind: isTimeout(error) ? "timeout" : "network" } };
     }
     session.assertCurrent(identity);
     if (text === "") return { kind: "done", result: { ok: true, status, data: undefined as T } };

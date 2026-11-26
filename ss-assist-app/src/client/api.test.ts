@@ -382,6 +382,14 @@ describe("401 and refresh", () => {
     expect(fake.calls).toHaveLength(1);
   });
 
+  it("gives the kind timeout when the time limit ends while the body of a write is read", async () => {
+    const response = json(200, {});
+    vi.spyOn(response, "text").mockRejectedValue(new DOMException("The operation timed out.", "TimeoutError"));
+    const fake = fakeFetch(() => response);
+    const api = createApiClient(handSession(), { fetch: fake.fetch });
+    expect(await api.post("/questionsets/scheme/1/", {}, { errorBody: true })).toEqual({ ok: false, kind: "timeout" });
+  });
+
   it("ends the session when the refresh fails", async () => {
     const { fake, session } = await ownSession("dev", (url) => {
       if (url.endsWith("/auth/token")) return tokenResponse();
