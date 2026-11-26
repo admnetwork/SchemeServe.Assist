@@ -339,6 +339,31 @@ describe("401 and refresh", () => {
     expect(fake.calls.map((call) => new URL(call.url).pathname)).toEqual(["/auth/token", "/a", "/auth/refresh", "/a"]);
   });
 
+  it("never sends a write again after a refresh, and keeps the new token for later calls", async () => {
+    const second = fakeAccessToken({ n: 2 });
+    const { fake, session } = await ownSession("dev", (url, init) => {
+      if (url.endsWith("/auth/token")) return tokenResponse();
+      if (url.endsWith("/auth/refresh")) return tokenResponse(second, "refresh-2");
+      if (init.method === "POST") return json(401, {});
+      return json(200, {});
+    });
+    const api = createApiClient(session, { fetch: fake.fetch });
+    expect(await api.post("/questionsets/scheme/1/", { name: "A" })).toEqual({ ok: false, kind: "unauthorized-after-send", status: 401 });
+    expect(fake.calls.map((call) => new URL(call.url).pathname)).toEqual(["/auth/token", "/questionsets/scheme/1/", "/auth/refresh"]);
+    expect((await api.get("/a")).ok).toBe(true);
+    expect(header(fake.calls[3].init, "authorization")).toBe(`Bearer ${second}`);
+  });
+
+  it("never sends a write again after a refresh, also with the error body option", async () => {
+    const { fake, session } = await ownSession("dev", (url, init) => {
+      if (url.endsWith("/auth/token") || url.endsWith("/auth/refresh")) return tokenResponse();
+      return init.method === "POST" ? json(401, {}) : json(200, {});
+    });
+    const api = createApiClient(session, { fetch: fake.fetch });
+    expect(await api.post("/questionsets/scheme/1/", {}, { errorBody: true })).toEqual({ ok: false, kind: "unauthorized-after-send", status: 401 });
+    expect(fake.calls.filter((call) => call.init.method === "POST" && !call.url.includes("/auth/"))).toHaveLength(1);
+  });
+
   it("ends the session when the refresh fails", async () => {
     const { fake, session } = await ownSession("dev", (url) => {
       if (url.endsWith("/auth/token")) return tokenResponse();

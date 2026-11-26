@@ -1,19 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { createApiClient, type ApiClient, type ApiFailureKind } from "../client/api";
+import { createApiClient } from "../client/api";
 import type { FetchLike } from "../client/auth";
-import { saveQuestionSet, type SaveIssue, type SaveResult } from "../client/question-sets";
-import { getQuestionSet } from "../client/schemes";
 import type { Session } from "../client/session";
 import { curatedContext, type CuratedContext } from "../domain/change/context";
-import { sameJson } from "../domain/change/diff";
 import { parseOneChange } from "../domain/change/one-change";
-import { compareReadBack } from "../domain/change/read-back";
 import type { Issue } from "../domain/proposal";
-import { parseQuestionSet } from "../domain/question-set/parse";
 import type { QuestionSet } from "../domain/question-set/types";
 import { validateProposal } from "../domain/validate-proposal";
+import { publishStep, saveStep, type PendingSave } from "./save-step";
 import { buildSchemeEditProposal, withLookups, type OpenBase, type SchemeEditReply } from "./scheme-edit-proposal";
-import type { StepOutcome, StepRun } from "./useConfirm";
+import type { StepRun } from "./useConfirm";
 import { ACT_ROUTE, loopIssue, type Loop } from "./useLoop";
 
 // The scheme-edit loop. Spec: docs/specs/doing/slice-2-scheme-edit.md, "The loop", Load and Act.
@@ -36,80 +32,6 @@ const TEXT = {
   unexpected: "Assist stopped because of an unexpected error.",
   otherOpen: "You opened another scheme or version. Send the request again.",
 } as const;
-
-// The results of the steps in plain words. Spec: docs/specs/doing/slice-2-scheme-edit.md, "The loop", Apply.
-export const SAVE_TEXT = {
-  changed: "The saved set changed after the load.",
-  rereadFailed: "Assist could not read the saved set again, so it did not save.",
-  notSent: "Assist did not send the save, because this session cannot write now. Nothing was saved.",
-  refused: "SchemeServe refused the save. Nothing was saved.",
-  unknown: "Assist did not get a clear answer from SchemeServe. The save may have landed. Load the scheme again to see the saved set.",
-  matches: "SchemeServe saved the set. The read-back matches the new set.",
-  differs: "SchemeServe saved the set, but the read-back does not match the new set. Each difference is in the table below.",
-  publishNext: "Publish comes in the next task",
-} as const;
-
-// The client refuses these before it sends the call, so SchemeServe did not get the save. "no-token" also comes after
-// a 401, which Core gives before it writes. See createApiClient in src/client/api.ts.
-const NOT_SENT: ReadonlySet<ApiFailureKind> = new Set(["signed-out", "unknown-base", "bad-path", "auth-route", "read-only", "no-token"]);
-
-function savedText(allowed: number): string {
-  if (allowed === 0) return SAVE_TEXT.matches;
-  const count = allowed === 1 ? "1 difference is a known change" : `${allowed} differences are known changes`;
-  return `${SAVE_TEXT.matches} ${count} that SchemeServe makes on a save.`;
-}
-
-// Core's errors, one on each line under the fixed first line. The UI shows them as plain text only.
-function refusedText(issues: readonly SaveIssue[]): string {
-  return [SAVE_TEXT.refused, ...issues.map((issue) => (issue.name ? `${issue.name}: ${issue.message}` : issue.message))].join("\n");
-}
-
-// What step 1 needs to save: the open base that the proposal used, and the new set. In memory only.
-type PendingSave = { base: OpenBase; newSet: QuestionSet };
-
-// Step 1: read the Saved set again, save the new set, and compare the returned set with the new set.
-// A failure before the POST is "not run". A 400 is "failed". Any other failure after the POST is "outcome unknown",
-// because the save may have landed. Nothing here sends the save twice.
-async function saveStep(api: ApiClient, pending: PendingSave, onSaved: (set: QuestionSet) => void): Promise<StepOutcome> {
-  const { base, newSet } = pending;
-  // a. Core has no concurrency token, and the last save wins (QSA/DAL/QuestionSetsData.cs:401). So compare first.
-  let again: Awaited<ReturnType<typeof getQuestionSet>>;
-  try {
-    again = await getQuestionSet(api, base.schemeId, "saved");
-  } catch {
-    return { state: "not run", message: SAVE_TEXT.rereadFailed, loadAgain: true };
-  }
-  if (!again.ok) return { state: "not run", message: SAVE_TEXT.rereadFailed, loadAgain: true };
-  const parsed = parseQuestionSet(again.data);
-  if (!parsed.ok || !sameJson(parsed.set, base.set)) return { state: "not run", message: SAVE_TEXT.changed, loadAgain: true };
-
-  // b. One POST. A failure never sends it again.
-  let saved: SaveResult;
-  try {
-    saved = await saveQuestionSet(api, base.schemeId, newSet);
-  } catch {
-    return { state: "outcome unknown", message: SAVE_TEXT.unknown, loadAgain: true };
-  }
-  if (!saved.ok) {
-    if (saved.kind === "invalid") return { state: "failed", message: refusedText(saved.issues) };
-    if (NOT_SENT.has(saved.kind)) return { state: "not run", message: SAVE_TEXT.notSent };
-    return { state: "outcome unknown", message: SAVE_TEXT.unknown, loadAgain: true };
-  }
-
-  // c. The read-back compares the set that Core returned with the new set.
-  const back = compareReadBack(newSet, saved.data);
-  if (!back.matches) return { state: "failed", message: SAVE_TEXT.differs, check: "differs", readBack: back.rows, loadAgain: true };
-
-  // d. The returned set becomes the base. A set that matches the read-back parses.
-  const returned = parseQuestionSet(saved.data);
-  if (returned.ok) onSaved(returned.set);
-  return { state: "done", message: savedText(back.allowed), check: "matches" };
-}
-
-// Step 2 runs in Task 10. It sends no call.
-async function publishStep(): Promise<StepOutcome> {
-  return { state: "not run", message: SAVE_TEXT.publishNext };
-}
 
 type Outcome =
   | { kind: "reply"; reply: SchemeEditReply }
@@ -323,7 +245,7 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, isOpenBase
         replaceBase(save.base, set);
         if (mounted.current) setSavedSets((current) => new Map(current).set(id, set));
       };
-      return [() => saveStep(api, save, onSaved), publishStep];
+      return [() => saveStep({ api, pending: save, onSaved }), publishStep];
     },
     [api, canConfirm, replaceBase],
   );

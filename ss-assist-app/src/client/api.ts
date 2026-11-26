@@ -13,6 +13,9 @@ export type ApiFailureKind =
   | "no-token"
   | "network"
   | "unauthorized"
+  // A call other than GET got 401, and the refresh passed. The client did not send it again, because the write may
+  // have landed.
+  | "unauthorized-after-send"
   | "session-ended"
   | "http"
   | "bad-json";
@@ -135,6 +138,11 @@ export function createApiClient(session: Session, options: { fetch?: FetchLike }
     // A failed refresh ends the session. Report that before the identity check.
     if (!(await session.refresh(first.token))) return { ok: false, kind: "session-ended" };
     session.assertCurrent(identity);
+    // A write is never sent twice. Core can answer 401 after the write landed: the read after a save calls other
+    // services with the user's token (QSA/DAL/QuestionSetsData.cs:126-130, QSA/BLL/QuestionSetSerializerService.cs:146,
+    // :608), and the exception writer keeps their status (BaseApi/Middleware/ExceptionWriter.cs:137-139).
+    // The refresh still gives later calls the new token.
+    if (method !== "GET") return { ok: false, kind: "unauthorized-after-send", status: 401 };
     return (await attempt<T>(identity, method, url, body, errorBody)).result;
   }
 
