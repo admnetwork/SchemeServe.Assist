@@ -424,6 +424,24 @@ describe("buildSchemeEditProposal", () => {
     expect(issueIds(proposal)).toEqual(["apply:1:question-not-found", "scheme-edit:order"]);
   });
 
+  // Review finding 5: a later proposal names its place in the order.
+  it("adds the place in the order to the title of a later proposal, and keeps the title within 80 characters", () => {
+    const editBase = base();
+    const input = (request: string) => ({
+      id: "scheme-edit-3",
+      identity: { environment: "dev" as const, accountId: 7 },
+      request,
+      base: editBase,
+      context: curatedContext(editBase.set, editBase.lookups ?? [], request),
+      reply: reply(UPDATE_REQUIRED),
+    });
+    expect(buildSchemeEditProposal({ ...input("Change the shop questions."), order: { n: 1, of: 2 } }).proposal.title).toBe("Change the shop questions.");
+    expect(buildSchemeEditProposal({ ...input("Change the shop questions."), order: { n: 2, of: 2 } }).proposal.title).toBe("Change the shop questions. (change 2 of 2)");
+    const long = buildSchemeEditProposal({ ...input("x".repeat(100)), order: { n: 2, of: 3 } }).proposal.title;
+    expect(long.length).toBe(80);
+    expect(long.endsWith("… (change 2 of 3)")).toBe(true);
+  });
+
   it("names the proposal after the first line of the request", () => {
     expect(build(UPDATE_REQUIRED, { request: "Make the shop name optional\nThanks" }).proposal.title).toBe("Make the shop name optional");
   });

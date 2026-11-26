@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { droppedText, orderNote, saveDropReason } from "./change-order";
+import { droppedText, holdDecision, orderNote, runDecision, saveDropReason } from "./change-order";
 import { RUNNER_TEXT } from "./useConfirm";
 
 // The plain words for changes in order. Plan: docs/specs/doing/slice-2-scheme-edit-plan.md, Task 23.
@@ -30,13 +30,84 @@ describe("orderNote", () => {
   });
 });
 
+describe("orderNote after a change that needed no save", () => {
+  it("says that the change uses the same question set as the change before it", () => {
+    expect(orderNote(2, 2, false)?.reason).toBe(
+      "Assist made this change from the same question set as change 1 of 2. This is the last change of your request.",
+    );
+  });
+});
+
+describe("holdDecision", () => {
+  const ready = { environment: "dev", readOnly: false, applies: true, steps: 2, blocked: false, n: 1, of: 2 };
+
+  it("keeps the later changes for a proposal that the person can confirm", () => {
+    expect(holdDecision(ready)).toEqual({ kind: "hold" });
+  });
+
+  it("drops the later changes on live", () => {
+    expect(holdDecision({ ...ready, environment: "live", readOnly: true, steps: 0 })).toEqual({ kind: "drop", reason: "Live is read-only." });
+  });
+
+  it("drops the later changes in a read-only session", () => {
+    expect(holdDecision({ ...ready, readOnly: true })).toEqual({ kind: "drop", reason: "This session is read-only." });
+  });
+
+  it("drops the later changes when the change does not apply", () => {
+    expect(holdDecision({ ...ready, applies: false, steps: 0 })).toEqual({ kind: "drop", reason: "Change 1 of 2 does not apply to the question set." });
+  });
+
+  it("goes on at once after a change that needs no save", () => {
+    expect(holdDecision({ ...ready, steps: 0 })).toEqual({ kind: "skip" });
+  });
+
+  it("drops the later changes when an issue blocks sign-off", () => {
+    expect(holdDecision({ ...ready, blocked: true })).toEqual({ kind: "drop", reason: "Change 1 of 2 has an issue that blocks sign-off." });
+  });
+});
+
+describe("runDecision", () => {
+  const base = { next: "open" as const, baseOpen: false, olderBase: false, baseReason: () => "BASE", n: 1, of: 2 };
+
+  it("goes on when step 1 is done and the returned set is the open base", () => {
+    expect(runDecision({ ...base, save: { state: "done" } })).toEqual({ kind: "next" });
+  });
+
+  it("drops the later changes when the person left out step 1", () => {
+    expect(runDecision({ ...base, next: "none", baseOpen: true, save: { state: "not run", message: RUNNER_TEXT.leftOut } })).toEqual({
+      kind: "drop",
+      saved: false,
+      reason: "You left out the save of change 1 of 2.",
+    });
+  });
+
+  it("says that the save passed, then why, when the open base changed during the save", () => {
+    expect(runDecision({ ...base, next: "none", save: { state: "done" } })).toEqual({ kind: "drop", saved: true, reason: "BASE" });
+    expect(runDecision({ ...base, next: "replaced", save: { state: "done" } })).toEqual({ kind: "drop", saved: true, reason: "BASE" });
+  });
+
+  it("says that Assist could not read the returned set when the base did not change", () => {
+    expect(runDecision({ ...base, next: "none", baseOpen: true, save: { state: "done" } })).toEqual({
+      kind: "drop",
+      saved: true,
+      reason: "Assist could not read the set that the save of change 1 of 2 returned.",
+    });
+  });
+
+  it("gives the reason of the base change when step 1 did not run because of an older base", () => {
+    expect(runDecision({ ...base, next: "none", olderBase: true, save: { state: "not run", message: "x" } })).toEqual({ kind: "drop", saved: false, reason: "BASE" });
+  });
+});
+
 describe("droppedText", () => {
   it("names the one change that did not run", () => {
-    expect(droppedText("The save of change 1 of 2 failed.", 1, 2)).toBe("The save of change 1 of 2 failed. Assist did not make change 2 of 2.");
+    expect(droppedText("The save of change 1 of 2 failed.", 1, 2)).toBe("The save of change 1 of 2 failed. Assist did not make a proposal for change 2 of 2.");
   });
 
   it("names the range of the changes that did not run", () => {
-    expect(droppedText("You opened another scheme or version.", 1, 3)).toBe("You opened another scheme or version. Assist did not make changes 2 to 3 of 3.");
+    expect(droppedText("You opened the scheme again, or another scheme or version.", 1, 3)).toBe(
+      "You opened the scheme again, or another scheme or version. Assist did not make a proposal for changes 2 to 3 of 3.",
+    );
   });
 });
 

@@ -107,8 +107,9 @@ export type SchemeEditInput = {
   context: CuratedContext;
   reply: ChangeReply;
   // The place of the change in the list of the reply: change n of `of`. Part 2 then has a note that more changes
-  // follow, or that this is the last one. Absent for a reply with one change.
-  order?: { n: number; of: number };
+  // follow, or that this is the last one. A later proposal also names its place in its title. afterSave is false when
+  // the change before it needed no save. Absent for a reply with one change.
+  order?: { n: number; of: number; afterSave?: boolean };
 };
 
 // The plain words of the proposal for the view with Debug off. The proposal contract has no field for them.
@@ -124,10 +125,11 @@ function blocking(id: string, title: string, reason: string): Issue {
   return { id, title, reason, blocking: true };
 }
 
-// The first line of the request that has text, cut to the title length.
-function titleOf(request: string): string {
+// The first line of the request that has text, cut so that the title with the suffix fits the title length.
+function titleOf(request: string, suffix = ""): string {
   const line = request.split(/\r?\n/).find((part) => part.trim() !== "")?.trim() ?? "";
-  return line.length <= MAX_TITLE_CHARS ? line : `${line.slice(0, MAX_TITLE_CHARS - 1).trimEnd()}…`;
+  const room = MAX_TITLE_CHARS - suffix.length;
+  return `${line.length <= room ? line : `${line.slice(0, room - 1).trimEnd()}…`}${suffix}`;
 }
 
 function count(value: number): string {
@@ -259,11 +261,13 @@ function act(input: SchemeEditInput): Act {
 export function buildSchemeEditProposal(input: SchemeEditInput): SchemeEdit {
   const { base, reply, identity, context } = input;
   const result = act(input);
-  const note = input.order ? orderNote(input.order.n, input.order.of) : undefined;
+  const { order } = input;
+  const note = order ? orderNote(order.n, order.of, order.afterSave) : undefined;
+  const suffix = order && order.n > 1 ? ` (change ${order.n} of ${order.of})` : "";
   const issues = note ? [...result.issues, note] : result.issues;
   const proposal: Proposal = {
     id: input.id,
-    title: titleOf(input.request),
+    title: titleOf(input.request, suffix),
     environment: identity.environment,
     accountId: String(identity.accountId),
     context: { sources: base.sources, notRead: base.notRead },

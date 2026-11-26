@@ -310,10 +310,11 @@ export function useLoop({ session, fetch, onSessionEnded }: LoopOptions) {
     [say],
   );
 
-  // Returns false when the id is already in this session. The proposal is then not added.
+  // Returns the number of the proposal in this session, or undefined when the id is already in this session. The
+  // proposal is then not added.
   const add = useCallback(
-    (entry: OtherProposal): boolean => {
-      if (!mounted.current || seen.current.has(entry.proposal.id)) return false;
+    (entry: OtherProposal): number | undefined => {
+      if (!mounted.current || seen.current.has(entry.proposal.id)) return undefined;
       const number = nextProposal.current++;
       seen.current.add(entry.proposal.id);
       setProposals((list) => [...list, { ...entry, number }]);
@@ -321,7 +322,7 @@ export function useLoop({ session, fetch, onSessionEnded }: LoopOptions) {
       setView({ kind: "proposal", id: entry.proposal.id });
       const ready = validateProposal(entry.proposal).length === 0;
       say("assist", ready ? `Proposal ${number} is ready.` : `Proposal ${number} has an issue that blocks sign-off.`, entry.proposal.id);
-      return true;
+      return number;
     },
     [say],
   );

@@ -2,7 +2,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import validRaw from "../../test/fixtures/question-sets/valid.json?raw";
-import { fakeAccessToken, fakeFetch, json, type FetchCall, type FetchHandler } from "../../test/fake-fetch";
+import { deferred, fakeAccessToken, fakeFetch, json, type FetchCall, type FetchHandler } from "../../test/fake-fetch";
 import { SEARCH_SIZE } from "../client/schemes";
 import type { OneChange } from "../domain/change/one-change";
 import { App } from "./App";
@@ -16,10 +16,13 @@ import { App } from "./App";
 const SESSION_URL = "/apps/assist/api/session";
 const ACT_URL = "/apps/assist/api/act";
 const DEV = "https://api.dev.schemeserve.com";
+const LIVE = "https://api.schemeserve.com";
 const MODEL = "@cf/zai-org/glm-5.3";
 const SCHEME_ID = 55;
 const SCHEME_NAME = "Synthetic cargo";
-const REQUEST = "Add a Claims page with a question about claims in the last five years.";
+const REQUEST = "Add a Claims page with a question about recent claims.";
+// The title of the proposal for change 2 of 2.
+const LATER = `${REQUEST} (change 2 of 2)`;
 const SAVED_URL = `${DEV}/questionsets/scheme/${SCHEME_ID}/saved`;
 const SAVE_URL = `${DEV}/questionsets/scheme/${SCHEME_ID}/`;
 
@@ -52,15 +55,18 @@ const TEXT = {
   next: "Assist shows the next change after you confirm this one and the save passes.",
   last: "Assist made this change from the set that the save of change 1 of 2 returned. This is the last change of your request.",
   matches: "SchemeServe saved the set. The read-back matches the new set.",
-  failed: "The save of change 1 of 2 failed. Assist did not make change 2 of 2.",
-  unknown: "Assist does not know if the save of change 1 of 2 landed. Assist did not make change 2 of 2.",
-  notRun: "The save of change 1 of 2 did not run. Assist did not make change 2 of 2.",
-  otherOpen: "You opened another scheme or version. Assist did not make change 2 of 2.",
-  otherSave: "Another change saved the question set first. Assist did not make change 2 of 2.",
-  retired: "Assist does not know if an earlier save landed. Assist did not make change 2 of 2.",
-  doesNotApply: "Change 2 of 3 does not apply to the question set. Assist did not make change 3 of 3.",
-  firstDoesNotApply: "Change 1 of 2 does not apply to the question set. Assist did not make change 2 of 2.",
-  saved: "SchemeServe saved change 1 of 2, and the read-back matches.",
+  failed: "The save of change 1 of 2 failed. Assist did not make a proposal for change 2 of 2.",
+  unknown: "Assist does not know if the save of change 1 of 2 landed. Assist did not make a proposal for change 2 of 2.",
+  notRun: "The save of change 1 of 2 did not run. Assist did not make a proposal for change 2 of 2.",
+  otherOpen: "You opened the scheme again, or another scheme or version. Assist did not make a proposal for change 2 of 2.",
+  otherSave: "Another change saved the question set first. Assist did not make a proposal for change 2 of 2.",
+  retired: "Assist does not know if an earlier save landed. Assist did not make a proposal for change 2 of 2.",
+  doesNotApply: "Change 2 of 3 does not apply to the question set. Assist did not make a proposal for change 3 of 3.",
+  live: "Live is read-only. Assist did not make a proposal for change 2 of 2.",
+  noSave: "Change 1 of 2 needs no save, so Assist made a proposal for change 2 of 2 from the same question set.",
+  sameSet: "Assist made this change from the same question set as change 1 of 2. This is the last change of your request.",
+  firstDoesNotApply: "Change 1 of 2 does not apply to the question set. Assist did not make a proposal for change 2 of 2.",
+  saved: "SchemeServe saved change 1 of 2 (proposal 2), and the read-back matches.",
 } as const;
 
 type QuestionSetJson = { questionPages: { questionPageId: string; questions: Record<string, unknown>[] }[] } & Record<string, unknown>;
@@ -88,20 +94,20 @@ function acts(...replies: OneChange[][]): FetchHandler {
 }
 
 // A small SchemeServe double. The saved set is state: a save replaces it, unless a test gives its own handler.
-function server(extra: Record<string, FetchHandler> = {}) {
+function server(extra: Record<string, FetchHandler> = {}, base = DEV, environment: "dev" | "live" = "dev") {
   let saved: unknown = validSet();
   const table: Record<string, FetchHandler> = {
-    [SESSION_URL]: () => json(200, { environment: "dev", accessGroup: "Administrators", userId: 42 }),
-    [`${DEV}/users/self`]: () => json(200, { firstname: "Test", surname: "Person" }),
-    [`${DEV}/schemes/`]: () => json(200, page([scheme()])),
-    [`${DEV}/schemes/${SCHEME_ID}`]: () => json(200, scheme()),
-    [SAVED_URL]: (_url, init) => (init.method === "GET" ? json(200, saved) : json(405, {})),
-    [`${DEV}/questionsets/scheme/${SCHEME_ID}/published`]: () => json(200, validSet()),
-    [SAVE_URL]: (_url, init) => {
+    [SESSION_URL]: () => json(200, { environment, accessGroup: "Administrators", userId: 42 }),
+    [`${base}/users/self`]: () => json(200, { firstname: "Test", surname: "Person" }),
+    [`${base}/schemes/`]: () => json(200, page([scheme()])),
+    [`${base}/schemes/${SCHEME_ID}`]: () => json(200, scheme()),
+    [`${base}/questionsets/scheme/${SCHEME_ID}/saved`]: (_url, init) => (init.method === "GET" ? json(200, saved) : json(405, {})),
+    [`${base}/questionsets/scheme/${SCHEME_ID}/published`]: () => json(200, validSet()),
+    [`${base}/questionsets/scheme/${SCHEME_ID}/`]: (_url, init) => {
       saved = JSON.parse(String(init.body));
       return json(200, saved);
     },
-    [`${DEV}/datalookups/`]: () => json(200, page([], 100)),
+    [`${base}/datalookups/`]: () => json(200, page([], 100)),
     [ACT_URL]: acts([ADD_PAGE, ADD_QUESTION]),
     ...extra,
   };
@@ -113,8 +119,8 @@ function server(extra: Record<string, FetchHandler> = {}) {
   });
 }
 
-async function start(api = server()) {
-  render(<App fetch={api.fetch} page={{ cookie: `ss_access=${fakeAccessToken()}`, hostname: "acme.dev.schemeserve.com" }} />);
+async function start(api = server(), hostname = "acme.dev.schemeserve.com") {
+  render(<App fetch={api.fetch} page={{ cookie: `ss_access=${fakeAccessToken()}`, hostname }} />);
   await screen.findByText("Test Person");
   await openScheme();
   return api;
@@ -202,7 +208,7 @@ describe("changes in order", () => {
     fireEvent.click(confirmButton());
     // The first save holds the new page and no question on it.
     // Proposal 2 comes with no typing and no new model call. The panel shows it.
-    await proposal(3);
+    await proposal(3, LATER);
     expect(posts(api)).toHaveLength(1);
     expect(pageOf(sentSet(posts(api)[0]), "PageClaims")?.questions).toEqual([]);
     expect(actCalls(api)).toHaveLength(1);
@@ -220,7 +226,7 @@ describe("changes in order", () => {
     expect(stepResult(1).getByText("done")).toBeTruthy();
     expect(stepResult(1).getByText(TEXT.matches)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Proposal 3: 1 change" }));
-    await proposal(3);
+    await proposal(3, LATER);
 
     const before = api.calls.length;
     await confirmAndWait();
@@ -247,7 +253,7 @@ describe("changes in order", () => {
     request();
     await proposal(2);
     fireEvent.click(confirmButton());
-    await proposal(3);
+    await proposal(3, LATER);
     expect(posts(api)).toHaveLength(1);
 
     request("yes");
@@ -263,7 +269,7 @@ describe("changes in order", () => {
     await confirmAndWait();
     expect(stepResult(1).getByText("failed")).toBeTruthy();
     expect(await messages().findByText(TEXT.failed)).toBeTruthy();
-    expect(screen.queryByRole("heading", { name: `Proposal 3: ${REQUEST}` })).toBeNull();
+    expect(screen.queryByRole("heading", { name: `Proposal 3: ${LATER}` })).toBeNull();
     expect(posts(api)).toHaveLength(1);
     expect(actCalls(api)).toHaveLength(1);
   });
@@ -283,7 +289,7 @@ describe("changes in order", () => {
     await confirmAndWait();
     expect(stepResult(1).getByText("failed")).toBeTruthy();
     expect(await messages().findByText(TEXT.failed)).toBeTruthy();
-    expect(screen.queryByRole("heading", { name: `Proposal 3: ${REQUEST}` })).toBeNull();
+    expect(screen.queryByRole("heading", { name: `Proposal 3: ${LATER}` })).toBeNull();
     expect(posts(api)).toHaveLength(1);
   });
 
@@ -294,7 +300,7 @@ describe("changes in order", () => {
     await confirmAndWait();
     expect(stepResult(1).getByText("outcome unknown")).toBeTruthy();
     expect(await messages().findByText(TEXT.unknown)).toBeTruthy();
-    expect(screen.queryByRole("heading", { name: `Proposal 3: ${REQUEST}` })).toBeNull();
+    expect(screen.queryByRole("heading", { name: `Proposal 3: ${LATER}` })).toBeNull();
     expect(posts(api)).toHaveLength(1);
   });
 
@@ -315,7 +321,7 @@ describe("changes in order", () => {
     await confirmAndWait();
     expect(stepResult(1).getByText("not run")).toBeTruthy();
     expect(await messages().findByText(TEXT.notRun)).toBeTruthy();
-    expect(screen.queryByRole("heading", { name: `Proposal 3: ${REQUEST}` })).toBeNull();
+    expect(screen.queryByRole("heading", { name: `Proposal 3: ${LATER}` })).toBeNull();
     expect(posts(api)).toEqual([]);
   });
 
@@ -367,14 +373,14 @@ describe("changes in order", () => {
     await proposal(2);
     expect(part("Action").getByText("Change 1 of 3")).toBeTruthy();
     fireEvent.click(confirmButton());
-    await proposal(3);
+    await proposal(3, `${REQUEST} (change 2 of 3)`);
     expect(part("Action").getByText("Change 2 of 3")).toBeTruthy();
     expect(part("Action").getByText("Assist cannot apply the change")).toBeTruthy();
     expect(part("Change").getByText("No changes.")).toBeTruthy();
     expect(part("Change").queryByRole("button", { name: /^Confirm/ })?.hasAttribute("disabled") ?? true).toBe(true);
     expect(await messages().findByText(TEXT.doesNotApply)).toBeTruthy();
     await act(async () => {});
-    expect(screen.queryByRole("heading", { name: `Proposal 4: ${REQUEST}` })).toBeNull();
+    expect(screen.queryByRole("heading", { name: `Proposal 4: ${REQUEST} (change 3 of 3)` })).toBeNull();
     expect(posts(api)).toHaveLength(1);
     expect(actCalls(api)).toHaveLength(1);
   });
@@ -387,5 +393,69 @@ describe("changes in order", () => {
     expect(part("Action").getByText("Assist cannot apply the change")).toBeTruthy();
     expect(await messages().findByText(TEXT.firstDoesNotApply)).toBeTruthy();
     await waitFor(() => expect(posts(api)).toEqual([]));
+  });
+  // Review finding 1: the open base changes while the save of change 1 is still going.
+  it("says that the save passed and that the person opened another version, when the open comes during the save", async () => {
+    const held = deferred<Response>();
+    let body = "";
+    const api = await start(
+      server({
+        [SAVE_URL]: (_url, init) => {
+          body = String(init.body);
+          return held.promise;
+        },
+      }),
+    );
+    request();
+    await proposal(2);
+    fireEvent.click(confirmButton());
+    await waitFor(() => expect(posts(api)).toHaveLength(1));
+    fireEvent.click(within(screen.getByRole("group", { name: "Open scheme" })).getByRole("button", { name: "Published" }));
+    await proposalPanel().findByRole("heading", { name: `Proposal 3: Open ${SCHEME_NAME}` });
+    await act(async () => held.resolve(json(200, JSON.parse(body))));
+    expect(await messages().findByText(TEXT.otherOpen)).toBeTruthy();
+    expect(messages().getByText(TEXT.saved)).toBeTruthy();
+    expect(messages().queryByText(TEXT.otherSave)).toBeNull();
+    expect(posts(api)).toHaveLength(1);
+    expect(screen.queryByRole("heading", { name: /change 2 of 2/ })).toBeNull();
+  });
+
+  it("drops the later change on live, where the session is read-only, and says why", async () => {
+    const api = await start(server({}, LIVE, "live"), "acme.schemeserve.com");
+    request();
+    await proposal(2);
+    expect(await messages().findByText(TEXT.live)).toBeTruthy();
+    expect(api.calls.filter((call) => call.url.startsWith(`${LIVE}/`)).every((call) => call.init.method === "GET")).toBe(true);
+  });
+
+  it("gives one save and one proposal for change 2 after a double click on Confirm", async () => {
+    const api = await start();
+    request();
+    await proposal(2);
+    const button = confirmButton();
+    fireEvent.click(button);
+    fireEvent.click(button);
+    await proposal(3, LATER);
+    await act(async () => {});
+    expect(posts(api)).toHaveLength(1);
+    expect(messages().getAllByText("Proposal 3 is ready.")).toHaveLength(1);
+    expect(messages().queryByText("Proposal 4 is ready.")).toBeNull();
+  });
+
+  // Review finding 3: a change that needs no save leaves the saved set as the open base.
+  it("after a change that needs no save, shows the next change at once on the same set, and says so", async () => {
+    const duplicate: OneChange = { op: "duplicate", formName: "ShopName", reason: "The set asks for the shop name." };
+    const api = await start(server({ [ACT_URL]: acts([duplicate, UPDATE_REQUIRED]) }));
+    request();
+    await proposal(3, LATER);
+    expect(messages().getByText(TEXT.noSave)).toBeTruthy();
+    expect(part("Action").getByText("Change 2 of 2")).toBeTruthy();
+    expect(part("Action").getByText(TEXT.sameSet)).toBeTruthy();
+    expect(posts(api)).toEqual([]);
+    expect(actCalls(api)).toHaveLength(1);
+    expect(confirmButton().disabled).toBe(false);
+    await confirmAndWait();
+    expect(stepResult(1).getByText("done")).toBeTruthy();
+    expect(posts(api)).toHaveLength(1);
   });
 });

@@ -350,6 +350,10 @@ export function useOpenScheme({ session, fetch, onSessionEnded, loop }: OpenSche
   // True while the base is the base of the last open. A new open, also of the same scheme and version, gives a new base.
   const isOpenBase = useCallback((base: OpenBase) => editBaseRef.current === base && !retired.current.has(base), []);
 
+  // The open base now, read through the ref. A callback that a render made earlier reads the base of the last open,
+  // not the base of that render.
+  const currentBase = useCallback(() => editBaseRef.current, []);
+
   // True when a save with an unknown outcome retired the base.
   const isRetired = useCallback((base: OpenBase) => retired.current.has(base), []);
 
@@ -376,5 +380,5 @@ export function useOpenScheme({ session, fetch, onSessionEnded, loop }: OpenSche
     [changeBase],
   );
 
-  return { subject, status, editBase, isOpenBase, isRetired, retireBase, replaceBase, open, changeVersion };
+  return { subject, status, editBase, currentBase, isOpenBase, isRetired, retireBase, replaceBase, open, changeVersion };
 }

@@ -7,7 +7,7 @@ import { parseOneChange, type OneChange } from "../domain/change/one-change";
 import type { Issue } from "../domain/proposal";
 import type { QuestionSet } from "../domain/question-set/types";
 import { validateProposal } from "../domain/validate-proposal";
-import { droppedText, ORDER_TEXT, saveDropReason } from "./change-order";
+import { droppedText, holdDecision, ORDER_TEXT, runDecision, type RunDecision } from "./change-order";
 import { publishStep, SAVE_TEXT, saveStep, type PendingSave } from "./save-step";
 import { buildSchemeEditProposal, withLookups, type EditBase, type OpenBase, type SchemeEditReply } from "./scheme-edit-proposal";
 import type { ConfirmRun, StepFn } from "./useConfirm";
@@ -122,7 +122,8 @@ async function runAct(send: FetchLike, request: string, context: CuratedContext)
 }
 
 // The changes that wait for the save of one proposal. n is the place of the change of that proposal, and of is the
-// count of the changes of the request. changes holds the changes after it, in order. base is the open base of the
+// count of the changes of the request. proposal is the number of that proposal in this session. changes holds the
+// changes after it, in order. base is the open base of the
 // proposal. next is the base that its save gave. saving is true after its save step started, so that its own save does
 // not count as a change of the base.
 type Queue = {
@@ -133,6 +134,7 @@ type Queue = {
   changes: OneChange[];
   n: number;
   of: number;
+  proposal: number;
   base: OpenBase;
   next?: OpenBase;
   saving: boolean;
@@ -152,6 +154,8 @@ type Present = {
   of: number;
   // The changes after this one, in order.
   rest: OneChange[];
+  // False when the change before this one needed no save, so this change uses the same set.
+  afterSave: boolean;
 };
 
 type SchemeEditOptions = {
@@ -161,6 +165,8 @@ type SchemeEditOptions = {
   loop: Pick<Loop, "begin" | "stop" | "add" | "say" | "setDraft">;
   // The open Saved set. Undefined when no Saved set is open.
   base: OpenBase | undefined;
+  // The open base now. A callback from an earlier render reads it here, not from the base of that render.
+  currentBase: () => OpenBase | undefined;
   // True while the base is still the base of the last open.
   isOpenBase: (base: OpenBase) => boolean;
   // Makes the returned set of a save the open base, while the base is still the one that the save used.
@@ -170,7 +176,7 @@ type SchemeEditOptions = {
   isRetired: (base: OpenBase) => boolean;
 };
 
-export function useSchemeEdit({ session, fetch, loop, base: openBase, isOpenBase, replaceBase, retireBase, isRetired }: SchemeEditOptions) {
+export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBase, isOpenBase, replaceBase, retireBase, isRetired }: SchemeEditOptions) {
   const [busy, setBusy] = useState(false);
   // The set that each proposal saved, for the tree. In memory only.
   const [savedSets, setSavedSets] = useState<ReadonlyMap<string, QuestionSet>>(() => new Map());
@@ -202,14 +208,16 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, isOpenBase
     };
   }, []);
 
-  // Why the base of a queue is no longer the open base.
+  // Why the base of a queue is no longer the open base. It reads the open base now, because afterRun runs from the
+  // render of the Confirm click, and the person can open another version during the save.
   const baseReason = useCallback(
     (base: OpenBase): string => {
       if (isRetired(base)) return ORDER_TEXT.retired;
-      if (!openBase || openBase.scheme.openId !== base.scheme.openId) return ORDER_TEXT.otherOpen;
+      const now = currentBase();
+      if (!now || now.scheme.openId !== base.scheme.openId) return ORDER_TEXT.otherOpen;
       return ORDER_TEXT.otherSave;
     },
-    [isRetired, openBase],
+    [isRetired, currentBase],
   );
 
   // After each render: drop each queue whose base is no longer the open base, and say why. A new open, a save of
@@ -223,20 +231,24 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, isOpenBase
   });
 
   // Build the proposal of one change, validate it, and add it to the session list. Then keep the later changes as the
-  // queue of this proposal, or drop them and say why when this proposal cannot save. It never calls the network.
-  const present = useCallback(
-    (input: Present) => {
+  // queue of this proposal, or drop them and say why when this proposal cannot save. When this change needs no save,
+  // it gives the input of the next proposal. It never calls the network.
+  const presentOne = useCallback(
+    (input: Present): Present | undefined => {
       const identity = session.identity;
       const { base, openBase: used, change, n, of, rest } = input;
       const id = `scheme-edit-${identity.revision}-${nextId.current++}`;
       const reply = { change, model: input.model, durationMs: input.durationMs, issues: input.issues };
-      const order = of > 1 ? { n, of } : undefined;
+      const order = of > 1 ? { n, of, afterSave: input.afterSave } : undefined;
       const built = buildSchemeEditProposal({ id, identity, request: input.request, base, context: input.context, reply, order });
       const { proposal, contextNotes, plain, newSet } = built;
       // A proposal outside the contract never shows as a proposal.
       const shape = validateProposal(proposal).find((issue) => issue.id === "validate:shape");
-      if (shape) return stop("Act", shape, base.sources);
-      const added = add({
+      if (shape) {
+        stop("Act", shape, base.sources);
+        return undefined;
+      }
+      const number = add({
         proposal,
         sources: proposal.context.sources,
         questionSet: base.set,
@@ -245,19 +257,33 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, isOpenBase
         contextNotes,
         plain,
       });
-      if (!added) return stop("Act", loopIssue("Act", TEXT.repeatedId), base.sources);
+      if (number === undefined) {
+        stop("Act", loopIssue("Act", TEXT.repeatedId), base.sources);
+        return undefined;
+      }
       const steps = proposal.change.steps.length;
       if (newSet && steps > 0) pending.current.set(id, { base: used, newSet });
-      if (rest.length === 0) return;
-      // The later changes wait only for a proposal that the person can confirm.
-      const canSave = identity.environment !== "live" && !identity.readOnly;
-      const applies = !proposal.action.issues.some((issue) => issue.id.startsWith("apply:") || issue.id === "act:unreadable-change");
-      let reason: string | undefined;
-      if (!canSave) reason = identity.environment === "live" ? ORDER_TEXT.live : ORDER_TEXT.readOnly;
-      else if (!applies) reason = ORDER_TEXT.doesNotApply(n, of);
-      else if (steps === 0) reason = ORDER_TEXT.nothingToSave(n, of);
-      else if (validateProposal(proposal).length > 0) reason = ORDER_TEXT.blocked(n, of);
-      if (reason !== undefined) return say("assist", droppedText(reason, n, of));
+      if (rest.length === 0) return undefined;
+      const decision = holdDecision({
+        environment: identity.environment,
+        readOnly: identity.readOnly,
+        applies: !proposal.action.issues.some((issue) => issue.id.startsWith("apply:") || issue.id === "act:unreadable-change"),
+        steps,
+        blocked: validateProposal(proposal).length > 0,
+        n,
+        of,
+      });
+      if (decision.kind === "drop") {
+        say("assist", droppedText(decision.reason, n, of));
+        return undefined;
+      }
+      if (decision.kind === "skip") {
+        // The change needs no save, so the open base is still the saved set. The next change applies to it now.
+        say("assist", ORDER_TEXT.noSave(n, of));
+        const [next, ...after] = rest;
+        return { ...input, change: next ?? null, n: n + 1, rest: after, afterSave: false };
+      }
+      // The later changes wait for the Confirm of this proposal and a save that passes.
       queues.current.set(id, {
         request: input.request,
         context: input.context,
@@ -266,11 +292,22 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, isOpenBase
         changes: rest,
         n,
         of,
+        proposal: number,
         base: used,
         saving: false,
       });
+      return undefined;
     },
     [session, add, stop, say],
+  );
+
+  // Show the proposal of a change, and of each next change that follows at once because the change before it needs no
+  // save.
+  const present = useCallback(
+    (first: Present) => {
+      for (let input: Present | undefined = first; input !== undefined; ) input = presentOne(input);
+    },
+    [presentOne],
   );
 
   const send = useCallback(
@@ -344,6 +381,7 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, isOpenBase
         n: 1,
         of: changes.length,
         rest: changes.slice(1),
+        afterSave: true,
       });
     },
     [session, fetch, openBase, isOpenBase, begin, stop, say, setDraft, present],
@@ -403,20 +441,35 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, isOpenBase
       queues.current.delete(id);
       const { n, of } = queue;
       const save = run.result.steps.find((result) => result.n === 1);
-      if (save?.state !== "done") {
-        // A save that did not run because the base changed gives the reason of that change.
-        const olderBase = save?.state === "not run" && save.message === SAVE_TEXT.olderBase;
-        return say("assist", droppedText(olderBase ? baseReason(queue.base) : saveDropReason(save, n, of), n, of));
-      }
       const next = queue.next;
-      if (!next) return say("assist", droppedText(isOpenBase(queue.base) ? ORDER_TEXT.unreadable(n, of) : baseReason(queue.base), n, of));
+      // The decision reads the open base now, each time that it runs.
+      const decide = (): RunDecision =>
+        runDecision({
+          save,
+          next: next === undefined ? "none" : isOpenBase(next) ? "open" : "replaced",
+          baseOpen: isOpenBase(queue.base),
+          // A save that did not run because the base changed gives the reason of that change.
+          olderBase: save?.state === "not run" && save.message === SAVE_TEXT.olderBase,
+          baseReason: () => baseReason(next ?? queue.base),
+          n,
+          of,
+        });
+      const drop = (decision: RunDecision) => {
+        if (decision.kind !== "drop") return;
+        // A save that passed says so first, so the person knows that change n is saved.
+        if (decision.saved) say("assist", ORDER_TEXT.saved(n, of, queue.proposal));
+        say("assist", droppedText(decision.reason, n, of));
+      };
+      const first = decide();
+      if (first.kind === "drop" || next === undefined) return drop(first);
       const identity = session.identity;
       // The lookups of the base are the read of its open. The promise is already settled.
       const read = await next.lookups;
       if (!mounted.current || session.current() !== identity) return;
-      if (!isOpenBase(next)) return say("assist", droppedText(baseReason(next), n, of));
+      const again = decide();
+      if (again.kind === "drop") return drop(again);
       // The panel moves to the next proposal, so the conversation says that the save passed.
-      say("assist", ORDER_TEXT.saved(n, of));
+      say("assist", ORDER_TEXT.saved(n, of, queue.proposal));
       const [change, ...rest] = queue.changes;
       present({
         request: queue.request,
@@ -430,6 +483,7 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, isOpenBase
         n: n + 1,
         of,
         rest,
+        afterSave: true,
       });
     },
     [session, isOpenBase, baseReason, say, present],
