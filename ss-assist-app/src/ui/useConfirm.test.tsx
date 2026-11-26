@@ -1,0 +1,160 @@
+// @vitest-environment jsdom
+import { act, cleanup, renderHook } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { deferred } from "../../test/fake-fetch";
+import { makeProposal, makeStep } from "../../test/make-proposal";
+import type { Proposal, ReadBackRow } from "../domain/proposal";
+import { RUNNER_TEXT, runSteps, useConfirm, type StepOutcome, type StepRun } from "./useConfirm";
+
+// The step runner. Plan: docs/specs/doing/slice-2-scheme-edit-plan.md, "Architecture decisions" and Task 9.
+
+afterEach(cleanup);
+
+function twoSteps(overrides: Partial<Proposal> = {}): Proposal {
+  return makeProposal({
+    change: {
+      steps: [
+        makeStep({ n: 1, target: "rule 101" }),
+        makeStep({ n: 2, target: "rule 102", dependsOn: [1] }),
+      ],
+    },
+    ...overrides,
+  });
+}
+
+function done(message = "Saved"): StepRun {
+  return vi.fn(async (): Promise<StepOutcome> => ({ state: "done", message }));
+}
+
+const ALL_INCLUDED = () => true;
+
+describe("runSteps", () => {
+  it("runs the included steps in order and records one result for each step", async () => {
+    const order: number[] = [];
+    const first: StepRun = async () => {
+      order.push(1);
+      return { state: "done", message: "First" };
+    };
+    const second: StepRun = async () => {
+      order.push(2);
+      return { state: "done", message: "Second" };
+    };
+    const run = await runSteps(twoSteps().change.steps, [first, second], ALL_INCLUDED);
+    expect(order).toEqual([1, 2]);
+    expect(run.result.steps).toEqual([
+      { n: 1, state: "done", message: "First" },
+      { n: 2, state: "done", message: "Second" },
+    ]);
+    expect(run.result.readBack).toEqual([]);
+    expect(run.result.sideEffects).toEqual([]);
+    expect(run.loadAgain).toBe(false);
+  });
+
+  it("gives a step that the person left out the state not run, and does not call it", async () => {
+    const second = done();
+    const run = await runSteps(twoSteps().change.steps, [done(), second], (step) => step.n !== 2);
+    expect(second).not.toHaveBeenCalled();
+    expect(run.result.steps[1]).toEqual({ n: 2, state: "not run", message: RUNNER_TEXT.leftOut });
+  });
+
+  it("gives a step that depends on a step that is not done the state not run, and does not call it", async () => {
+    const second = done();
+    const failed: StepRun = async () => ({ state: "failed", message: "Refused" });
+    const run = await runSteps(twoSteps().change.steps, [failed, second], ALL_INCLUDED);
+    expect(second).not.toHaveBeenCalled();
+    expect(run.result.steps).toEqual([
+      { n: 1, state: "failed", message: "Refused" },
+      { n: 2, state: "not run", message: RUNNER_TEXT.dependsOn(1) },
+    ]);
+  });
+
+  it("gives a step that throws the state outcome unknown, because the step may have written", async () => {
+    const second = done();
+    const throws: StepRun = async () => {
+      throw new Error("boom");
+    };
+    const run = await runSteps(twoSteps().change.steps, [throws, second], ALL_INCLUDED);
+    expect(second).not.toHaveBeenCalled();
+    expect(run.result.steps).toEqual([
+      { n: 1, state: "outcome unknown", message: RUNNER_TEXT.unexpected },
+      { n: 2, state: "not run", message: RUNNER_TEXT.dependsOn(1) },
+    ]);
+    expect(run.loadAgain).toBe(true);
+  });
+
+  it("gives a step with no function the state not run", async () => {
+    const run = await runSteps(twoSteps().change.steps, [done()], ALL_INCLUDED);
+    expect(run.result.steps[1]).toEqual({ n: 2, state: "not run", message: RUNNER_TEXT.noRun });
+  });
+
+  it("keeps the read-back rows, the read-back result, and the offer to load again", async () => {
+    const rows: ReadBackRow[] = [{ field: "Page1 / ShopName / text", intended: "A", readBack: "B", matches: false }];
+    const first: StepRun = async () => ({ state: "failed", message: "Differs", check: "differs", readBack: rows, loadAgain: true });
+    const run = await runSteps(twoSteps().change.steps, [first, done()], ALL_INCLUDED);
+    expect(run.result.steps[0]).toEqual({ n: 1, state: "failed", message: "Differs", check: "differs" });
+    expect(run.result.readBack).toEqual(rows);
+    expect(run.loadAgain).toBe(true);
+  });
+});
+
+describe("useConfirm", () => {
+  it("runs once for one proposal, also after two calls in the same moment and after it finishes", async () => {
+    const held = deferred<StepOutcome>();
+    const first = vi.fn(() => held.promise);
+    const { result, rerender } = renderHook(() => useConfirm());
+    const proposal = twoSteps();
+
+    await act(async () => {
+      void result.current.confirm(proposal, [first, done()], ALL_INCLUDED);
+      void result.current.confirm(proposal, [first, done()], ALL_INCLUDED);
+    });
+    expect(first).toHaveBeenCalledTimes(1);
+    expect(result.current.runs.get(proposal.id)).toEqual({ kind: "running" });
+
+    rerender();
+    await act(async () => {
+      held.resolve({ state: "done", message: "Saved" });
+    });
+    expect(result.current.runs.get(proposal.id)).toMatchObject({ kind: "finished", run: { result: { steps: [{ n: 1, state: "done" }, { n: 2 }] } } });
+
+    await act(async () => {
+      await result.current.confirm(proposal, [first, done()], ALL_INCLUDED);
+    });
+    rerender();
+    expect(first).toHaveBeenCalledTimes(1);
+  });
+
+  it("runs another proposal on its own", async () => {
+    const first = done();
+    const { result } = renderHook(() => useConfirm());
+    await act(async () => {
+      await result.current.confirm(twoSteps({ id: "p1" }), [first], ALL_INCLUDED);
+      await result.current.confirm(twoSteps({ id: "p2" }), [first], ALL_INCLUDED);
+    });
+    expect(first).toHaveBeenCalledTimes(2);
+  });
+
+  it("runs no step of a proposal on live", async () => {
+    const first = done();
+    const { result } = renderHook(() => useConfirm());
+    const live = twoSteps({ environment: "live" });
+    await act(async () => {
+      expect(await result.current.confirm(live, [first], ALL_INCLUDED)).toBeUndefined();
+    });
+    expect(first).not.toHaveBeenCalled();
+    expect(result.current.runs.size).toBe(0);
+  });
+
+  it("runs no step of a proposal with an issue", async () => {
+    const first = done();
+    const { result } = renderHook(() => useConfirm());
+    const blocked = twoSteps({
+      action: { ...makeProposal().action, issues: [{ id: "x", title: "Blocked", reason: "Blocked", blocking: true }] },
+    });
+    await act(async () => {
+      expect(await result.current.confirm(blocked, [first], ALL_INCLUDED)).toBeUndefined();
+    });
+    expect(first).not.toHaveBeenCalled();
+    expect(result.current.runs.size).toBe(0);
+  });
+});
