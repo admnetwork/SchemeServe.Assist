@@ -472,7 +472,7 @@ Nic tested slice 2 on labs on 2026-11-26. He signed off every part except the in
 - `addInsurerPatch` in `src/client/schemes.ts` gives the PATCH body with one `add` operation and nothing else. A test proves it. Nothing calls it yet.
 - E1 has 64 cases: 2 adds, an add followed by a set, and a set and an add that name no insurer. The new prompt hash is `6cc499ea…dc52`. E1 has not run with it.
 
-Confirm stays blocked by `ADD_INSURER_NOT_AVAILABLE` in `src/ui/scheme-edit-proposal.ts` until Nic answers open question 1. So an add followed by a set drops the set, and the conversation says why.
+Confirm stays blocked by `ADD_INSURER_NOT_AVAILABLE` in `src/ui/scheme-edit-proposal.ts` until Nic answers open question 1. So an add followed by a set drops the set, and the conversation says why. Nic decided on 2026-11-26 that the E1 run waits until 10 new cases are ready.
 
 Left for part B:
 1. Remove `ADD_INSURER_AVAILABLE` and `ADD_INSURER_NOT_AVAILABLE`.
@@ -523,5 +523,5 @@ Nic signed off slice 2 on labs on 2026-11-26, except the insurers. Task 25 and i
 
 ## Open questions
 
-1. Does `PATCH /schemes/{id}` with `[{ "op": "add", "path": "/insurers/-", "value": <id> }]` add the insurer on labs, or does the cast in `SchemesService.cs:113-122` give 500? Nic runs it on a labs scheme that he can repair, and saves the response and the scheme read after it in `inputs/`.
+1. Does `PATCH /schemes/{id}` with `[{ "op": "add", "path": "/insurers/-", "value": <id> }]` add the insurer, or does the cast in `SchemesService.cs:113-122` give 500? Nic decided on 2026-11-26 to run it on dev, scheme 72154. The Postman collection `inputs/assist-slice-2-add-insurer.postman_collection.json` holds the reads before and after, the PATCH, and an undo. Nic saves each response in `inputs/`.
 2. `AdmSuperUsers.json` has no `/schemes` entry. Can an `AdmSuperUsers` user PATCH a scheme? The same question is open for the insurer read.
