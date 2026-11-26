@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  ALL_CONDITIONS,
   ANY_INSURER,
   ANY_RECORD_TYPE,
   EXACT_CASE_SELECTORS,
@@ -52,5 +53,12 @@ describe("READINGS", () => {
     expect(SCOPE_GROUPS.source).toMatch(/slice-3-rules-view\.md/);
     expect(ANY_RECORD_TYPE.reading).not.toMatch(/exact case/);
     expect(TIES.reading).toMatch(/only the rules that run/);
+  });
+
+  it("marks the reading that a rule fires when all its conditions are true as an assumption", () => {
+    expect(READINGS).toContain(ALL_CONDITIONS);
+    expect(ALL_CONDITIONS.basis).toBe("assumption");
+    expect(ALL_CONDITIONS.reading).toMatch(/every condition is true/);
+    expect(ALL_CONDITIONS.source).toMatch(/RuleCondition\.cs/);
   });
 });

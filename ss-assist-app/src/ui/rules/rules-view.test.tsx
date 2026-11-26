@@ -29,9 +29,29 @@ function rule(ruleId: number, fields: Record<string, unknown> = {}): Record<stri
     caseRecordStatus: "Quotation",
     masterAccountId: 7,
     conditions: [
-      { conditionId: ruleId * 10, conditionTypeId: 902, conditionTypeName: "Get Answer", operator: "Equal_To", testValue: "Yes", parameters: [] },
+      {
+        conditionId: ruleId * 10,
+        conditionTypeId: 902,
+        conditionTypeName: "Get Answer",
+        operator: "Equal_To",
+        testValue: "Yes",
+        parameters: [
+          { parameterValueId: ruleId * 100, name: "QuestionName", value: "ShopType" },
+          { parameterValueId: ruleId * 100 + 1, name: "ColumnName", value: "" },
+        ],
+      },
     ],
-    actions: [{ actionId: ruleId * 10, actionTypeId: 911, actionTypeName: "Refer", parameters: [] }],
+    actions: [
+      {
+        actionId: ruleId * 10,
+        actionTypeId: 911,
+        actionTypeName: "Refer",
+        parameters: [
+          { parameterValueId: ruleId * 100 + 2, name: "Reason", value: "Synthetic referral reason" },
+          { parameterValueId: ruleId * 100 + 3, name: "AuthLevel", value: "" },
+        ],
+      },
+    ],
     ...fields,
   };
 }
@@ -40,6 +60,8 @@ function rule(ruleId: number, fields: Record<string, unknown> = {}): Record<stri
 // - Quotation, scope group 1: seven rules on and one off. 102 and 104 tie at priority 20. 103 is off at priority 20.
 // - Quotation, scope groups 2, 3 and 4: one rule each. 401 is off.
 // - Pending: one rule. One rule with a null status. One rule that does not parse.
+// Words: 101 has a Set Answer action with no parameters, so it has no words. 105 has two conditions.
+// 106 has a Formula condition, which has no words until the formula subset is built.
 function fixture(): unknown[] {
   return [
     rule(108, { priority: 60 }),
@@ -47,8 +69,8 @@ function fixture(): unknown[] {
     rule(104, { priority: 20 }),
     rule(103, { priority: 20, enabled: false }),
     rule(102, { priority: 20 }),
-    rule(105, { priority: 30 }),
-    rule(106, { priority: 40 }),
+    rule(105, { priority: 30, conditions: [getAnswer(1051), rowCount(1052)] }),
+    rule(106, { priority: 40, conditions: [formula(1061)] }),
     rule(107, { priority: 50 }),
     rule(201, { caseRecordType: "Renewal" }),
     rule(301, { insurerId: MUTUAL, priority: 5 }),
@@ -57,6 +79,38 @@ function fixture(): unknown[] {
     rule(601, { caseRecordStatus: null }),
     rule(701, { priority: "high" }),
   ];
+}
+
+// The Get Answer condition of rule(), with another id.
+function getAnswer(conditionId: number) {
+  return { ...(rule(0).conditions as Record<string, unknown>[])[0], conditionId };
+}
+
+function rowCount(conditionId: number) {
+  return {
+    conditionId,
+    conditionTypeId: 927,
+    conditionTypeName: "Table Row Count",
+    operator: "Greater_Than",
+    testValue: "3",
+    parameters: [{ parameterValueId: conditionId * 10, name: "QuestionName", value: "StockItems" }],
+  };
+}
+
+const FORMULA = "[Record.Type]='First Premium' OR [ShopType_Value]='Bakery'";
+
+function formula(conditionId: number) {
+  return {
+    conditionId,
+    conditionTypeId: 952,
+    conditionTypeName: "Formula",
+    operator: "Equal_To",
+    testValue: "true",
+    parameters: [
+      { parameterValueId: conditionId * 10, name: "FormulaOne", value: FORMULA },
+      { parameterValueId: conditionId * 10 + 1, name: "QuestionName", value: "" },
+    ],
+  };
 }
 
 function scheme() {
@@ -75,6 +129,7 @@ function routes(extra: Record<string, FetchHandler> = {}) {
     [`${DEV}/schemes/`]: () => json(200, page([scheme()])),
     [`${DEV}/schemes/${SCHEME_ID}`]: () => json(200, scheme()),
     [`${DEV}/questionsets/scheme/${SCHEME_ID}/saved`]: () => json(200, JSON.parse(validRaw)),
+    [`${DEV}/questionsets/scheme/${SCHEME_ID}/published`]: () => json(200, JSON.parse(validRaw)),
     [`${DEV}/rules/`]: () => json(200, fixture()),
     [`${DEV}/insurers/${MUTUAL}`]: () => json(200, { insurerId: MUTUAL, name: INSURER_NAMES[MUTUAL], prefix: "SM" }),
     [`${DEV}/insurers/${RE}`]: () => json(200, { insurerId: RE, name: INSURER_NAMES[RE], prefix: "SR" }),
@@ -186,7 +241,7 @@ describe("the rules view", () => {
     expect(panel.getByRole("tab", { name: "Warnings" }).getAttribute("aria-selected")).toBe("false");
     expect(panel.getByRole("tab", { name: "Test on a case" }).getAttribute("aria-selected")).toBe("false");
     const loop = within(panel.getByRole("list", { name: "The loop" }));
-    expect(loop.getByText("2 sources read")).toBeTruthy();
+    expect(loop.getByText("3 sources read")).toBeTruthy();
     expect(loop.getByText("no change asked for")).toBeTruthy();
     expect(loop.getByText("nothing to apply")).toBeTruthy();
     expect(panel.getByText("13 rules: 3 insurer scopes, 3 record types, 3 statuses. 2 switched off. 1 rule not read.")).toBeTruthy();
@@ -241,7 +296,7 @@ describe("the rules view", () => {
     expect(shownRuleIds("Quotation")).toContain(301);
   });
 
-  it("shows each selector, on or off, the raw condition and action types, and the tie note on a row", async () => {
+  it("shows each selector, on or off, the action kinds, and the tie note on a row", async () => {
     await start();
     await openScheme();
     await openRules();
@@ -252,8 +307,8 @@ describe("the rules view", () => {
     expect(first.getByText("All").tagName).toBe("CODE");
     expect(first.getByText("Quotation").tagName).toBe("CODE");
     expect(first.getByText("On")).toBeTruthy();
-    expect(first.getByText("Get Answer")).toBeTruthy();
-    expect(first.getByText("Set Answer")).toBeTruthy();
+    expect(first.getByLabelText("Action kinds").textContent).toBe("Set Answer");
+    expect(row(102).getByLabelText("Action kinds").textContent).toBe("Refer");
     expect(first.queryByText(/The order between them is not confirmed/)).toBeNull();
 
     expect(row(102).getByText("Same priority as rule 104. The order between them is not confirmed.")).toBeTruthy();
@@ -311,6 +366,10 @@ describe("the rules view", () => {
     expect(within(items[1]).getByText("Insurers on the scheme")).toBeTruthy();
     expect(within(items[1]).getByText("2 insurers")).toBeTruthy();
     expect(within(items[1]).getByText(/^read \d\d:\d\d:\d\d$/)).toBeTruthy();
+    expect(within(items[2]).getByText("Question set, published")).toBeTruthy();
+    expect(within(items[2]).getByText(`/questionsets/scheme/${SCHEME_ID}/published`)).toBeTruthy();
+    expect(within(items[2]).getByText("3 pages, 5 questions, 2 columns")).toBeTruthy();
+    expect(within(items[2]).getByText(/^read \d\d:\d\d:\d\d$/)).toBeTruthy();
   });
 
   it("shows the insurer id and a not-read row when an insurer name cannot be read", async () => {
@@ -412,9 +471,157 @@ describe("the rules view", () => {
     fireEvent.click(proposalPanel().getByRole("button", { name: "Show them" }));
     for (const [key] of setItem.mock.calls) expect(key).toBe(PANEL_SIZES_KEY);
     const stored = storedValues().join("\n");
-    for (const value of [...Object.values(INSURER_NAMES), "Get Answer", "Refer", "Set Answer", "Quotation", "ruleId", "expected a whole number"]) {
+    fireEvent.click(row(102).getByRole("button", { name: "Open rule 102" }));
+    for (const value of [
+      ...Object.values(INSURER_NAMES),
+      "Get Answer",
+      "Refer",
+      "Set Answer",
+      "Quotation",
+      "ruleId",
+      "expected a whole number",
+      "Shop type",
+      "ShopType",
+      "Refers the case",
+    ]) {
       expect(stored).not.toContain(value);
     }
+  });
+});
+
+describe("the words and the rule open in place", () => {
+  function openRule(ruleId: number) {
+    fireEvent.click(row(ruleId).getByRole("button", { name: `Open rule ${ruleId}` }));
+    return within(proposalPanel().getByRole("region", { name: `Rule ${ruleId} in words` }));
+  }
+
+  it("reads the Published question set once for the words", async () => {
+    const api = await start();
+    await openScheme();
+    await openRules();
+    expect(reads(api, `/questionsets/scheme/${SCHEME_ID}/published`)).toHaveLength(1);
+    expect(api.calls.filter((call) => call.url.startsWith(`${DEV}/`)).every((call) => call.init.method === "GET")).toBe(true);
+  });
+
+  it("shows the summary in words on the row, with the question text", async () => {
+    await start();
+    await openScheme();
+    await openRules();
+    expect(row(102).getByText("Refers when the answer to “Shop type” is Yes")).toBeTruthy();
+    expect(row(105).getByText("Refers when the answer to “Shop type” is Yes and the number of rows in “Stock items” is over 3")).toBeTruthy();
+  });
+
+  it("shows the raw form and No wording from code on a row whose words are null", async () => {
+    await start();
+    await openScheme();
+    await openRules();
+    const first = row(101);
+    expect(first.getByText("No wording from code. Raw form:")).toBeTruthy();
+    expect(first.getByLabelText("Raw form").textContent).toBe("Set Answer");
+    const formulaRow = row(106);
+    expect(formulaRow.getByText("No wording from code. Raw form:")).toBeTruthy();
+    expect(formulaRow.getByLabelText("Raw form").textContent).toBe(`Formula   ${FORMULA}   Equal_To   true`);
+  });
+
+  it("opens a rule in place with each condition and action in words, the raw form under each, the assumption, and where it runs", async () => {
+    await start();
+    await openScheme();
+    await openRules();
+    const toggle = row(102).getByRole("button", { name: "Open rule 102" });
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    const open = openRule(102);
+    expect(row(102).getByRole("button", { name: "Close rule 102" }).getAttribute("aria-expanded")).toBe("true");
+
+    expect(open.getByRole("heading", { name: /^Fires when the condition is true/ })).toBeTruthy();
+    expect(open.getByText("Assumption").getAttribute("title")).toMatch(/every condition is true/);
+
+    const c1 = within(open.getByRole("listitem", { name: "Condition C1" }));
+    expect(c1.getByText("Get Answer")).toBeTruthy();
+    expect(c1.getByText("The answer to “Shop type” is Yes")).toBeTruthy();
+    expect(c1.getByLabelText("Raw form").textContent).toBe("Get Answer   ShopType   Equal_To   Yes");
+
+    expect(open.getByRole("heading", { name: /^Then does this/ })).toBeTruthy();
+    const a1 = within(open.getByRole("listitem", { name: "Action A1" }));
+    expect(a1.getByText("Refers the case to an underwriter")).toBeTruthy();
+    expect(a1.getByLabelText("Raw form").textContent).toBe("Refer   Synthetic referral reason");
+
+    expect(open.getByText("position 2 of 9 at Quotation, in the group any insurer, All")).toBeTruthy();
+    const near = within(open.getByRole("list", { name: "The rules just before and after it at this status" }));
+    const items = near.getAllByRole("listitem");
+    expect(items.map((item) => item.getAttribute("aria-label"))).toEqual(["Rule 101, position 1", "Rule 102, position 2", "Rule 104, position 3"]);
+    expect(within(items[0]).getByText("No wording from code")).toBeTruthy();
+    expect(within(items[1]).getByText("this rule")).toBeTruthy();
+    expect(within(items[2]).getByText("Refers when the answer to “Shop type” is Yes")).toBeTruthy();
+
+    fireEvent.click(row(102).getByRole("button", { name: "Close rule 102" }));
+    expect(proposalPanel().queryByRole("region", { name: "Rule 102 in words" })).toBeNull();
+  });
+
+  it("says Fires when all conditions are true for a rule with two conditions", async () => {
+    await start();
+    await openScheme();
+    await openRules();
+    const open = openRule(105);
+    expect(open.getByRole("heading", { name: /^Fires when all conditions are true/ })).toBeTruthy();
+    expect(within(open.getByRole("listitem", { name: "Condition C2" })).getByText("The number of rows in “Stock items” is over 3")).toBeTruthy();
+  });
+
+  it("shows the raw form only for a condition or an action with no words", async () => {
+    await start();
+    await openScheme();
+    await openRules();
+    const formulaRule = openRule(106);
+    const c1 = within(formulaRule.getByRole("listitem", { name: "Condition C1" }));
+    expect(c1.getByText("Code has no wording for this condition. Raw form only. Assist does not guess.")).toBeTruthy();
+    expect(c1.getByLabelText("Raw form").textContent).toBe(`Formula   ${FORMULA}   Equal_To   true`);
+
+    const setAnswer = openRule(101);
+    const a1 = within(setAnswer.getByRole("listitem", { name: "Action A1" }));
+    expect(a1.getByText("Code has no wording for this action. Raw form only. Assist does not guess.")).toBeTruthy();
+    expect(a1.getByLabelText("Raw form").textContent).toBe("Set Answer");
+  });
+
+  it("gives a switched-off rule no run position and no neighbours", async () => {
+    await start();
+    await openScheme();
+    await openRules();
+    fireEvent.click(proposalPanel().getByRole("button", { name: "Show them" }));
+    const open = openRule(103);
+    expect(open.getByText("Switched off: does not run, so it has no run position.")).toBeTruthy();
+    expect(open.queryByRole("list", { name: "The rules just before and after it at this status" })).toBeNull();
+  });
+
+  it("shows the question text as plain text when the Published set holds HTML", async () => {
+    const set = JSON.parse(validRaw);
+    set.questionPages[0].questions[1].text = "<b>Shop</b> <img src=x onerror=alert(1)>type";
+    await start(routes({ [`${DEV}/questionsets/scheme/${SCHEME_ID}/published`]: () => json(200, set) }));
+    await openScheme();
+    await openRules();
+    expect(row(102).getByText("Refers when the answer to “Shop type” is Yes")).toBeTruthy();
+    expect(proposalPanel().container.querySelector("b, img")).toBeNull();
+  });
+
+  it("shows the Published set as Not read when the read fails, and words the rules with form names", async () => {
+    await start(routes({ [`${DEV}/questionsets/scheme/${SCHEME_ID}/published`]: () => json(404, {}) }));
+    await openScheme();
+    await openRules();
+    expect(
+      contextPanel().getByText("Published question set not read. SchemeServe returned status 404. The rules show form names, not question text."),
+    ).toBeTruthy();
+    expect(within(proposalPanel().getByRole("list", { name: "The loop" })).getByText("2 sources read")).toBeTruthy();
+    const summary = row(102).getByText((_, element) => element?.textContent === "Refers when the answer to ShopType is Yes" && element.tagName === "P");
+    expect(within(summary).getByText("ShopType").tagName).toBe("CODE");
+  });
+
+  it("shows the Published set as Not read when it does not parse", async () => {
+    await start(routes({ [`${DEV}/questionsets/scheme/${SCHEME_ID}/published`]: () => json(200, { questionPages: "no" }) }));
+    await openScheme();
+    await openRules();
+    expect(
+      contextPanel().getByText(
+        "Published question set not read. SchemeServe sent the question set in a form that Assist does not expect. The rules show form names, not question text.",
+      ),
+    ).toBeTruthy();
   });
 });
 
