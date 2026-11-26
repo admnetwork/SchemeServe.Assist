@@ -25,9 +25,17 @@ function objects(schema: unknown): Schema[] {
 describe("ONE_CHANGE_SCHEMA", () => {
   it("is an object schema with one variant for each op, and update-question split by the type of its value", () => {
     expect(ONE_CHANGE_SCHEMA.type).toBe("object");
-    // The schema is the E1 prompt. Slice 2 Task 3 adds the new ops, the field infoText, and the quote-type flags to it,
-    // and to E1.
-    const notYetInSchema = new Set(["remove-question", "update-option", "infoText", "showOnFirstPremiumQuote", "showOnMtaQuote", "showOnRenewalQuote"]);
+    // The schema is the E1 prompt. Slice 2 Task 3 adds the new ops, the field infoText, the quote-type flags, and
+    // fileLookup to it, and to E1.
+    const notYetInSchema = new Set([
+      "remove-question",
+      "update-option",
+      "infoText",
+      "showOnFirstPremiumQuote",
+      "showOnMtaQuote",
+      "showOnRenewalQuote",
+      "fileLookup",
+    ]);
     const ops = variants().flatMap((variant) => props(variant).op?.enum as string[]);
     expect(new Set(ops)).toEqual(new Set(OPS.filter((op) => !notYetInSchema.has(op))));
     const fields = variants()

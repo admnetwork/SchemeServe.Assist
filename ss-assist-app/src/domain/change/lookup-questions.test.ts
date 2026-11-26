@@ -32,8 +32,9 @@ function typeUpdate(formName: string, value: string, fileLookup?: string): Updat
   return { op: "update-question", formName, field: "controlType", value, ...(fileLookup === undefined ? {} : { fileLookup }) };
 }
 
-function check(change: OneChange, set: QuestionSet, lookups: ReadonlySet<string> | undefined = LOADED) {
-  return checkOneChange(change, set, buildNameIndex(set), lookups);
+// A default parameter would replace an explicit undefined, so the list that was not loaded has its own value.
+function check(change: OneChange, set: QuestionSet, lookups: ReadonlySet<string> | "not-loaded" = LOADED) {
+  return checkOneChange(change, set, buildNameIndex(set), lookups === "not-loaded" ? undefined : lookups);
 }
 
 function issuePaths(json: unknown): string[] {
@@ -109,13 +110,13 @@ describe("checkOneChange: add-question with a lookup", () => {
 
   it("refuses every lookup when the list is not loaded, and an old caller gives no list", () => {
     const set = setWithPages([question("Alpha")]);
-    expect(check(addLookup("FileLookup", "12"), set, undefined)).toEqual([{ kind: "lookups-not-read", formName: "Gamma" }]);
+    expect(check(addLookup("FileLookup", "12"), set, "not-loaded")).toEqual([{ kind: "lookups-not-read", formName: "Gamma" }]);
     expect(checkOneChange(addLookup("FileLookup", "12"), set, buildNameIndex(set))).toEqual([{ kind: "lookups-not-read", formName: "Gamma" }]);
   });
 
   it("finds no problem in a change with no lookup when the list is not loaded", () => {
     const set = setWithPages([question("Alpha")]);
-    expect(check(addLookup("Text"), set, undefined)).toEqual([]);
+    expect(check(addLookup("Text"), set, "not-loaded")).toEqual([]);
   });
 });
 
@@ -145,7 +146,7 @@ describe("checkOneChange: update-question and a lookup", () => {
   it("finds a lookup id that is not loaded, and refuses it when the list is not loaded", () => {
     const set = setWithPages([question("Alpha")]);
     expect(check(typeUpdate("Alpha", "FileLookup", "99"), set)).toEqual([{ kind: "lookup-not-found", formName: "Alpha", fileLookup: "99" }]);
-    expect(check(typeUpdate("Alpha", "FileLookup", "12"), set, undefined)).toEqual([{ kind: "lookups-not-read", formName: "Alpha" }]);
+    expect(check(typeUpdate("Alpha", "FileLookup", "12"), set, "not-loaded")).toEqual([{ kind: "lookups-not-read", formName: "Alpha" }]);
   });
 
   it("finds a lookup on a control type change to a type that is not a lookup type", () => {
@@ -156,7 +157,7 @@ describe("checkOneChange: update-question and a lookup", () => {
   it("finds no problem in a change from a lookup type to another type, with no lookup", () => {
     const set = setWithPages([lookupQuestion("Alpha")]);
     expect(check(typeUpdate("Alpha", "Text"), set)).toEqual([]);
-    expect(check(typeUpdate("Alpha", "Text"), set, undefined)).toEqual([]);
+    expect(check(typeUpdate("Alpha", "Text"), set, "not-loaded")).toEqual([]);
   });
 
   it("finds no problem in an update of the lookup alone on a lookup question", () => {
@@ -175,7 +176,7 @@ describe("checkOneChange: update-question and a lookup", () => {
     const set = setWithPages([lookupQuestion("Alpha")]);
     const change: UpdateQuestion = { op: "update-question", formName: "Alpha", field: "fileLookup", value: "99" };
     expect(check(change, set)).toEqual([{ kind: "lookup-not-found", formName: "Alpha", fileLookup: "99" }]);
-    expect(check({ ...change, value: "34" }, set, undefined)).toEqual([{ kind: "lookups-not-read", formName: "Alpha" }]);
+    expect(check({ ...change, value: "34" }, set, "not-loaded")).toEqual([{ kind: "lookups-not-read", formName: "Alpha" }]);
   });
 });
 

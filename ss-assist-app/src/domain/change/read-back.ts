@@ -16,6 +16,8 @@ import type {
   Validator,
 } from "../question-set/types";
 import { diffSets, fieldNames, sameJson, type DiffEntry } from "./diff";
+// The types that keep a lookup id. SER:108-113.
+import { LOOKUP_TYPES } from "./lookups";
 
 // Compare the set that Core returns after a save with the set that Assist sent.
 // Spec: docs/specs/doing/slice-2-scheme-edit.md, "domain/change".
@@ -51,8 +53,6 @@ const UNREADABLE: ReadBackRow = {
   matches: false,
 };
 
-// The types that keep a lookup id. SER:108-113.
-const LOOKUP_TYPES: readonly ControlType[] = ["FileLookup", "DataLookupCascade", "TextValidationFromLookup"];
 
 // The types that get the default titles as options. SER:605-606, :1065-1066.
 const CONTACT_NAME_TYPES: readonly ControlType[] = ["Client.ContactName", "Standard.ContactName"];

@@ -1,7 +1,19 @@
 import { loadOrDiscountType, parseControlType } from "../question-set/control-types";
 import { buildNameIndex } from "../question-set/names";
 import type { Question, QuestionSet } from "../question-set/types";
-import { checkOneChange, type AddOption, type AddQuestion, type ChangeProblem, type NewQuestion, type OneChange, type RemoveQuestion, type UpdateOption, type UpdateQuestion } from "./one-change";
+import { isLookupType } from "./lookups";
+import {
+  checkOneChange,
+  type AddOption,
+  type AddQuestion,
+  type ChangeProblem,
+  type LoadedLookups,
+  type NewQuestion,
+  type OneChange,
+  type RemoveQuestion,
+  type UpdateOption,
+  type UpdateQuestion,
+} from "./one-change";
 
 // Apply one change to a copy of a question set. Spec: docs/specs/doing/slice-2-scheme-edit.md, "domain/change".
 // Source: ../SchemeServe.Core at 247c7db46. QSA is SchemeServe.QuestionSetsApi.
@@ -68,7 +80,12 @@ function newQuestion(fields: NewQuestion): Question {
     modifiers: [],
     columns: [],
     // An option needs only its key and value. The save writes them in list order (SER:1074-1086).
+    // checkOneChange refuses options on a lookup type, so a lookup question gets the empty list that Core's read gives
+    // it (Q:71, SER:681-692).
     options: (fields.options ?? []).map(({ key, value }) => ({ key, value })),
+    // The lookup id in Core's read form, with no prefix DATALOOKUP_ID_ (SER:694-698). checkOneChange allows it only on
+    // a lookup type and only for an id in the loaded list, which holds plain ids.
+    ...(fields.fileLookup === undefined ? {} : { fileLookup: fields.fileLookup }),
     // The read joins the upload types, so no upload types read back as "" (SER:673).
     uploadTypes: "",
     // Each other property is optional, and its C# default is absent from Core's JSON (DefaultValueHandling.Ignore).
@@ -94,6 +111,19 @@ function updateQuestion(set: QuestionSet, change: UpdateQuestion): QuestionSet {
   switch (change.field) {
     case "controlType":
       question.controlType = controlTypeName(change.value);
+      if (!isLookupType(question.controlType)) {
+        // Core clears the lookup of a type that is not a lookup type at save and at read (SER:1043-1046, :676-679).
+        // The read then has no fileLookup field, so the apply removes the field.
+        delete question.fileLookup;
+      } else if (change.fileLookup !== undefined) {
+        // Core saves a lookup question with no options (SER:1048-1057), and the read gives it an empty list
+        // (Q:71, SER:681-692).
+        question.fileLookup = change.fileLookup;
+        question.options = [];
+      }
+      break;
+    case "fileLookup":
+      question.fileLookup = change.value;
       break;
     case "required":
     case "showOnFirstPremiumQuote":
@@ -148,10 +178,11 @@ function applyTo(set: QuestionSet, change: OneChange): QuestionSet {
 }
 
 // Apply the change to a copy of the set. It calls checkOneChange first and returns its problems with no set.
+// lookups holds the ids of the loaded data lookups, as checkOneChange takes them.
 // It never changes the input and never throws.
-export function applyChange(set: QuestionSet, change: OneChange): ApplyResult {
+export function applyChange(set: QuestionSet, change: OneChange, lookups?: LoadedLookups): ApplyResult {
   try {
-    const problems = checkOneChange(change, set, buildNameIndex(set));
+    const problems = checkOneChange(change, set, buildNameIndex(set), lookups);
     if (problems.length > 0) return { ok: false, problems };
     return { ok: true, set: applyTo(structuredClone(set), change) };
   } catch {
