@@ -112,7 +112,7 @@ describe("ALL_CHECKS on one set with one fault for each check", () => {
       ),
       "test-question-exists": one(
         "questionPages[0].questionTriggers[0].rules[0].testQuestionName",
-        'Rule 1 of question trigger 1 of page 1 tests "NoSuchTest". No question or column of the set has that name, and Core does not add it. Core saves the rule without an error, and at quote time the rule tests an empty answer.',
+        'Rule 1 of question trigger 1 of page 1 tests "NoSuchTest". No question or column of the set has that name, and Core does not add it. Core saves the rule without an error, and at quote time no answer has that name.',
       ),
     });
   });

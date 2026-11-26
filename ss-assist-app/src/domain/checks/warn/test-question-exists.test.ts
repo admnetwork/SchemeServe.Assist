@@ -12,7 +12,7 @@ function input(set: QuestionSet, indexSet: QuestionSet = set): CheckInput {
 
 const PASSED = { state: "passed", findings: [] };
 
-const EFFECT = "Core saves the rule without an error, and at quote time the rule tests an empty answer.";
+const EFFECT = "Core saves the rule without an error, and at quote time no answer has that name.";
 
 // The valid set with the test question of the rule of its question trigger on page 1 changed.
 function withTriggerTest(testQuestionName: string | null): QuestionSet {
@@ -33,7 +33,7 @@ describe("test-question-exists", () => {
     expect(testQuestionExists.level).toBe("warn");
     expect(testQuestionExists.source).toBe(
       "SchemeServe.QuestionSetsApi/BLL/QuestionSetSerializerService.cs:1270-1290, :1300-1310, :1425-1435; " +
-        "SchemeServe.QuoteApi/BLL/RuleEvaluationService.cs:93, :138; SchemeServe.QuoteApi/Models/Answers.cs:60-63",
+        "SchemeServe.QuoteApi/BLL/RuleEvaluationService.cs:141; SchemeServe.QuoteApi/Models/Answers.cs:62, :70-81",
     );
   });
 
@@ -55,6 +55,21 @@ describe("test-question-exists", () => {
     const set = withTriggerTest("Home_Postcode");
     set.questionPages[0].questions.push(question("Home", "Address"));
     expect(testQuestionExists.run(input(set))).toEqual(PASSED);
+  });
+
+  it("accepts the row count name of a multi-row question, in any case", () => {
+    expect(runTrigger("StockItems_RowCount")).toEqual(PASSED);
+    expect(runTrigger("stockitems_rowcount")).toEqual(PASSED);
+  });
+
+  it("accepts the deleted row count name of a multi-row question, in any case", () => {
+    expect(runTrigger("StockItems_DeletedRowCount")).toEqual(PASSED);
+    expect(runTrigger("STOCKITEMS_DELETEDROWCOUNT")).toEqual(PASSED);
+  });
+
+  it("fails for a row count name of a question that is not multi-row", () => {
+    expect(runTrigger("ShopName_RowCount").state).toBe("failed");
+    expect(runTrigger("ShopName_DeletedRowCount").state).toBe("failed");
   });
 
   it("accepts a calculation page name that Core adds when the set has no calculation page", () => {
