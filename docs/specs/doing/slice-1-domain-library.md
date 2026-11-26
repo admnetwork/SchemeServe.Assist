@@ -302,7 +302,7 @@ Never:
 
 - Write to SchemeServe, or send a non-GET call, in this slice.
 - Send the scheme or the question set to the Worker. The E1 eval Worker is local only, and it reads only the synthetic E1 set.
-- Run E1 against the real AI binding from an agent session.
+- Run E1 against the real AI binding from an agent session without Nic's approval. Nic approved the run of 2026-11-26.
 - Store the scheme or the question set in browser storage.
 - Commit a file from `inputs/`, or build a fixture from one.
 - Call SchemeServe from an agent session.
