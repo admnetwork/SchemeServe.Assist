@@ -1,5 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { NO_DELETED_MARKER, READINGS } from "./readings";
+import {
+  ANY_INSURER,
+  ANY_RECORD_TYPE,
+  NO_DELETED_MARKER,
+  NULL_RECORD_TYPE,
+  PRIORITY_IN_GROUP,
+  READINGS,
+  SCOPE_GROUPS,
+  TIES,
+} from "./readings";
 
 describe("READINGS", () => {
   it("starts with the reading that Core's list gives no marker for a deleted condition", () => {
@@ -14,5 +23,18 @@ describe("READINGS", () => {
       expect(["source", "assumption"]).toContain(reading.basis);
       expect(reading.source.length).toBeGreaterThan(0);
     }
+  });
+
+  it("lists the run order readings with their sources", () => {
+    for (const reading of [SCOPE_GROUPS, PRIORITY_IN_GROUP, ANY_INSURER, ANY_RECORD_TYPE, NULL_RECORD_TYPE, TIES]) {
+      expect(READINGS).toContain(reading);
+    }
+    expect(SCOPE_GROUPS.basis).toBe("source");
+    expect(SCOPE_GROUPS.source).toMatch(/rules-and-referrals\.md/);
+    expect(PRIORITY_IN_GROUP.source).toMatch(/RulesDb\.cs:187/);
+    expect(ANY_INSURER.source).toMatch(/Query A/);
+    expect(ANY_RECORD_TYPE.source).toMatch(/Query A/);
+    expect(TIES.basis).toBe("assumption");
+    expect(NULL_RECORD_TYPE.basis).toBe("assumption");
   });
 });
