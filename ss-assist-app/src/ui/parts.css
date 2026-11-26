@@ -834,6 +834,61 @@
   background: var(--surface-page);
 }
 
+/* The search box above the question-set tree, in the form of the rules view search, artboard R02.
+   The focus ring of the input comes from tokens.css. No rule here removes it. */
+.qs-tree-view {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.qs-search {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.qs-search__box {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--surface-input);
+  color: var(--muted);
+}
+
+.qs-search__box:focus-within {
+  border-color: var(--selected);
+}
+
+.qs-search__input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline-offset: 5px;
+  background: transparent;
+  color: var(--text-strong);
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+
+.qs-search__input::placeholder {
+  color: var(--placeholder);
+}
+
+.qs-search__status {
+  margin: 0;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.qs-search__status:empty {
+  display: none;
+}
+
 /* The question-set tree, the open body of the scheme source row. Each row is one line. */
 .qs-tree {
   display: flex;
