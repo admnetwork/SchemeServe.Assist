@@ -111,7 +111,7 @@ describe("parseCaseRecordPage", () => {
   it("names the path of a wrong risk group and a wrong tag", () => {
     const json = fixture();
     (items(json)[0]!.caseRecordRiskGroups as Node[])[1]!.riskGroupId = "12";
-    (items(json)[1]!.tags as Node[])[0] = 31;
+    (items(json)[1]!.tags as unknown[])[0] = 31;
     const { page, problems } = parseCaseRecordPage(json);
     expect(page?.items.map((row) => row.caseRecordId)).toEqual([900001]);
     expect(problems).toEqual([
