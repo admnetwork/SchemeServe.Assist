@@ -1,0 +1,211 @@
+import { describe, expect, it } from "vitest";
+import type { FormulaValue } from "../formula/evaluate";
+import {
+  CONDITION_OPERATORS,
+  FILE_AND_LIST_OPERATORS,
+  READINGS,
+  REGULAR_EXPRESSION_ENGINE,
+} from "../rules/readings";
+import { RULE_OPERATORS, type ConditionOperator, type RuleOperator } from "../rules/types";
+import { compare, NET_ONLY_CONSTRUCTS, type Comparison } from "./operators";
+
+// Synthetic values only. No value comes from inputs/.
+const op = (name: RuleOperator): ConditionOperator => ({ known: true, name });
+const text = (value: string): FormulaValue => ({ kind: "text", value });
+const num = (value: number): FormulaValue => ({ kind: "number", value });
+const bool = (value: boolean): FormulaValue => ({ kind: "boolean", value });
+const TRUE: Comparison = { kind: "true" };
+const FALSE: Comparison = { kind: "false" };
+
+function expectNotEvaluated(result: Comparison, reason?: RegExp): void {
+  expect(result.kind).toBe("not evaluated");
+  if (result.kind !== "not evaluated") return;
+  expect(result.reason.length).toBeGreaterThan(0);
+  if (reason) expect(result.reason).toMatch(reason);
+}
+
+describe("compare: Equal_To and Not_Equal_To", () => {
+  it("compares two texts when both case readings agree", () => {
+    expect(compare(op("Equal_To"), text("Bakery"), text("Bakery"))).toEqual(TRUE);
+    expect(compare(op("Equal_To"), text("Bakery"), text("Florist"))).toEqual(FALSE);
+    expect(compare(op("Not_Equal_To"), text("Bakery"), text("Florist"))).toEqual(TRUE);
+    expect(compare(op("Not_Equal_To"), text("Bakery"), text("Bakery"))).toEqual(FALSE);
+  });
+
+  it("does not evaluate when exact case and case ignored differ, and names question 23", () => {
+    expectNotEvaluated(compare(op("Equal_To"), text("checked"), text("Checked")), /question 23/);
+    expectNotEvaluated(compare(op("Not_Equal_To"), text("checked"), text("Checked")), /question 23/);
+  });
+
+  it("compares as numbers when both sides read as numbers", () => {
+    expect(compare(op("Equal_To"), text("500"), text("500.0"))).toEqual(TRUE);
+    expect(compare(op("Equal_To"), num(500), text("500"))).toEqual(TRUE);
+    expect(compare(op("Not_Equal_To"), text("10"), text("9"))).toEqual(TRUE);
+  });
+
+  it("compares a number with a text that is not a number as text", () => {
+    expect(compare(op("Equal_To"), num(500), text("five hundred"))).toEqual(FALSE);
+  });
+
+  it("puts no case value in a reason", () => {
+    const result = compare(op("Equal_To"), text("synthvalue"), text("SynthValue"));
+    expectNotEvaluated(result);
+    if (result.kind === "not evaluated") expect(result.reason).not.toMatch(/synthvalue/i);
+  });
+});
+
+describe("compare: ordered operators", () => {
+  it("orders numbers by value, not by text", () => {
+    expect(compare(op("Greater_Than"), text("10"), text("9"))).toEqual(TRUE);
+    expect(compare(op("Greater_Than"), text("9"), text("10"))).toEqual(FALSE);
+    expect(compare(op("Greater_Than_Or_EqualTo"), text("10"), text("10"))).toEqual(TRUE);
+    expect(compare(op("Greater_Than_Or_EqualTo"), text("9"), text("10"))).toEqual(FALSE);
+    expect(compare(op("Less_Than"), num(9), text("10"))).toEqual(TRUE);
+    expect(compare(op("Less_Than"), num(10), text("9"))).toEqual(FALSE);
+    expect(compare(op("Less_Than_Or_Equal_To"), text("10"), text("10"))).toEqual(TRUE);
+    expect(compare(op("Less_Than_Or_Equal_To"), text("11"), text("10"))).toEqual(FALSE);
+  });
+
+  it("orders two texts when both case readings agree", () => {
+    expect(compare(op("Greater_Than"), text("b"), text("a"))).toEqual(TRUE);
+    expect(compare(op("Less_Than"), text("b"), text("a"))).toEqual(FALSE);
+  });
+
+  it("does not evaluate an order of two texts that the case changes, and names question 23", () => {
+    for (const name of ["Greater_Than", "Greater_Than_Or_EqualTo", "Less_Than", "Less_Than_Or_Equal_To"] as const) {
+      expectNotEvaluated(compare(op(name), text("a"), text("B")), /question 23/);
+    }
+  });
+
+  it("does not evaluate an order of a number and a text that is not a number", () => {
+    expectNotEvaluated(compare(op("Greater_Than"), num(500), text("many")), /cannot order/);
+    expectNotEvaluated(compare(op("Less_Than_Or_Equal_To"), num(500), text("1,000")), /cannot order/);
+  });
+});
+
+describe("compare: Contains and Not_Contains", () => {
+  it("is true when the value holds the test value, in both case readings", () => {
+    expect(compare(op("Contains"), text("Synth Bakery Ltd"), text("Bakery"))).toEqual(TRUE);
+    expect(compare(op("Contains"), text("Synth Bakery Ltd"), text("Florist"))).toEqual(FALSE);
+    expect(compare(op("Not_Contains"), text("Synth Bakery Ltd"), text("Florist"))).toEqual(TRUE);
+    expect(compare(op("Not_Contains"), text("Synth Bakery Ltd"), text("Bakery"))).toEqual(FALSE);
+  });
+
+  it("does not evaluate when exact case and case ignored differ, and names question 23", () => {
+    expectNotEvaluated(compare(op("Contains"), text("Synth bakery Ltd"), text("Bakery")), /question 23/);
+    expectNotEvaluated(compare(op("Not_Contains"), text("Synth bakery Ltd"), text("Bakery")), /question 23/);
+  });
+
+  it("reads a number as its decimal text", () => {
+    expect(compare(op("Contains"), num(2500), text("25"))).toEqual(TRUE);
+  });
+
+  it("does not evaluate Contains on true or false", () => {
+    expectNotEvaluated(compare(op("Contains"), bool(true), text("tr")), /Contains/);
+  });
+});
+
+describe("compare: Regular_Expression", () => {
+  it("is true when the pattern matches the value anywhere", () => {
+    expect(compare(op("Regular_Expression"), text("SY1 2AB"), text("^[A-Z]{2}[0-9]"))).toEqual(TRUE);
+    expect(compare(op("Regular_Expression"), text("Synth 42 Road"), text("[0-9]+"))).toEqual(TRUE);
+    expect(compare(op("Regular_Expression"), text("sy1 2ab"), text("^[0-9]"))).toEqual(FALSE);
+  });
+
+  it("does not evaluate when exact case and case ignored differ, and names question 23", () => {
+    expectNotEvaluated(compare(op("Regular_Expression"), text("sy1 2ab"), text("^[A-Z]{2}")), /question 23/);
+  });
+
+  it("does not evaluate a pattern that does not compile, and never throws", () => {
+    expectNotEvaluated(compare(op("Regular_Expression"), text("abc"), text("(abc")), /pattern/);
+    expectNotEvaluated(compare(op("Regular_Expression"), text("abc"), text("a**")), /pattern/);
+  });
+
+  it("refuses each .NET-only construct", () => {
+    const patterns: [string, RegExp][] = [
+      ["(?i)abc", /inline option/],
+      ["(?i:abc)", /inline option/],
+      ["(?>abc)", /atomic group/],
+      ["(?'name'abc)", /named group/],
+      ["(?<open-close>abc)", /balancing group/],
+      ["(?(abc)a|b)", /conditional/],
+      ["(?#note)abc", /comment/],
+      ["[a-z-[aeiou]]", /class subtraction/],
+      ["\\p{Lu}", /Unicode category/],
+      ["\\Aabc", /anchor/],
+      ["abc\\Z", /anchor/],
+      ["abc\\z", /anchor/],
+      ["\\Gabc", /anchor/],
+      ["(?<=a)b", /lookbehind/],
+      ["(?<!a)b", /lookbehind/],
+      ["\\ea", /escape/],
+      ["\\aa", /escape/],
+      ["\\qa", /escape/],
+      ["a++", /possessive/],
+      ["(?<n>a)\\1", /group number/],
+    ];
+    for (const [pattern, reason] of patterns) {
+      expectNotEvaluated(compare(op("Regular_Expression"), text("abc"), text(pattern)), reason);
+    }
+  });
+
+  it("does not refuse an escaped construct or a construct inside a class", () => {
+    expect(compare(op("Regular_Expression"), text("(?i)"), text("\\(\\?i\\)"))).toEqual(TRUE);
+    expect(compare(op("Regular_Expression"), text("a+"), text("a[+]"))).toEqual(TRUE);
+    expect(compare(op("Regular_Expression"), text("abc"), text("(?:abc)"))).toEqual(TRUE);
+    expect(compare(op("Regular_Expression"), text("abc"), text("(?<word>abc)"))).toEqual(TRUE);
+    expect(compare(op("Regular_Expression"), text("abc"), text("(?=abc)"))).toEqual(TRUE);
+  });
+
+  it("does not evaluate a class shorthand on a value outside ASCII, where .NET reads Unicode", () => {
+    expectNotEvaluated(compare(op("Regular_Expression"), text("Café"), text("^\\w+$")), /ASCII/);
+    expect(compare(op("Regular_Expression"), text("Cafe"), text("^\\w+$"))).toEqual(TRUE);
+  });
+
+  it("does not evaluate $ or . where the line ends differ between the engines", () => {
+    expectNotEvaluated(compare(op("Regular_Expression"), text("abc\n"), text("abc$")), /line/);
+    expectNotEvaluated(compare(op("Regular_Expression"), text("a\rb"), text("a.b")), /line/);
+  });
+
+  it("lists the refused constructs", () => {
+    expect(NET_ONLY_CONSTRUCTS.length).toBeGreaterThan(5);
+  });
+
+  it("does not evaluate a pattern on true or false", () => {
+    expectNotEvaluated(compare(op("Regular_Expression"), bool(true), text("t")), /Regular_Expression/);
+  });
+});
+
+describe("compare: operators that need data Assist cannot read", () => {
+  it("does not evaluate In_File, Not_In_File, In_Sanctions_Data, or Contained_In_List", () => {
+    expectNotEvaluated(compare(op("In_File"), text("a"), text("file")), /In_File/);
+    expectNotEvaluated(compare(op("Not_In_File"), text("a"), text("file")), /Not_In_File/);
+    expectNotEvaluated(compare(op("In_Sanctions_Data"), text("a"), text("")), /In_Sanctions_Data/);
+    expectNotEvaluated(compare(op("Contained_In_List"), text("a"), text("a,b")), /Contained_In_List/);
+  });
+
+  it("does not evaluate an operator that is not one of the 13, and names its text", () => {
+    expectNotEvaluated(compare({ known: false, text: "77" }, text("a"), text("a")), /77/);
+  });
+});
+
+describe("compare: every operator", () => {
+  it("gives a result for each of the 13 operators and never throws", () => {
+    for (const name of RULE_OPERATORS) {
+      const result = compare(op(name), text("a"), text("a"));
+      expect(["true", "false", "not evaluated"]).toContain(result.kind);
+    }
+  });
+});
+
+describe("operator readings", () => {
+  it("lists the operator readings as assumptions", () => {
+    for (const reading of [CONDITION_OPERATORS, REGULAR_EXPRESSION_ENGINE, FILE_AND_LIST_OPERATORS]) {
+      expect(READINGS).toContain(reading);
+      expect(reading.basis).toBe("assumption");
+    }
+    expect(CONDITION_OPERATORS.reading).toMatch(/test value/);
+    expect(REGULAR_EXPRESSION_ENGINE.reading).toMatch(/JavaScript/);
+    expect(FILE_AND_LIST_OPERATORS.reading).toMatch(/In_Sanctions_Data/);
+  });
+});
