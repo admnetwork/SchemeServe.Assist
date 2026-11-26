@@ -297,7 +297,7 @@ T4, T6, and T9 can run in parallel after T3. T10 depends only on Task 4 for word
 
 ### Checkpoint: The rule test
 
-- [ ] `pnpm test` and `pnpm build` pass.
+- [x] `pnpm test` and `pnpm build` pass. 2026-11-26 on main: 3417 tests, 148 files.
 - [ ] Spec success criterion 7: Nic runs the test on three dev cases with a known platform outcome, and records each difference here. Nic may drop this criterion here.
 - [ ] James or Ben runs the test on dev. Their notes go here. Spec success criterion 9.
 
