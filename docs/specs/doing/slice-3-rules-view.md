@@ -363,6 +363,7 @@ The import rule stays: `domain` imports nothing from the other parts.
 
 - The column follows the R artboards. Context lists the sources: the rules, the library, the templates, the insurers, the Published set, and in phase 2 the case. "Not read" lists what was not read, with the reason.
 - Rows render in groups. A group shows its first rows and "N more rules in this group". A search or a filter shows every match.
+- A search or a filter shows every match, with no "N more" control. This is different from artboard `R02`, which shows "3 more matching rules at this status". A person who searches must see every rule that matches, so no match is hidden behind a control.
 - The Debug view adds the raw rule JSON fields, the API paths, the readings table, and the formula count.
 
 ## The loop

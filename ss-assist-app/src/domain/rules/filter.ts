@@ -88,7 +88,8 @@ export function filterChoices(rules: readonly Rule[]): FilterChoices {
 // The view state that shows a rule that the person selected, for example from a finding on the Warnings tab.
 // It changes only the parts of the state that hide the rule: it clears the search when the rule does not match it,
 // clears each selector filter that the rule fails, and sets Both when the Show control hides the rule.
-// The grouping and the raw form do not change.
+// Grouped by status, a rule with no status is in no group (reading NULL_STATUS), so it sets the grouping by insurer.
+// Otherwise the grouping does not change. The raw form does not change.
 export function revealRule(state: RulesViewState, rule: Rule, matchesSearch: boolean): RulesViewState {
   return {
     ...state,
@@ -97,5 +98,6 @@ export function revealRule(state: RulesViewState, rule: Rule, matchesSearch: boo
     recordType: state.recordType === null || state.recordType === rule.caseRecordType ? state.recordType : null,
     status: state.status === null || state.status === rule.caseRecordStatus ? state.status : null,
     show: passesShow(rule, state.show) ? state.show : "both",
+    groupBy: state.groupBy === "status" && rule.caseRecordStatus === null ? "insurer" : state.groupBy,
   };
 }

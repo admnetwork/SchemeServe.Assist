@@ -130,9 +130,10 @@ export function RuleRow({
   useEffect(() => {
     if (!selected) return;
     setOpen(true);
+    if (marks.takeFocus && !marks.takeFocus(rule.ruleId)) return;
     rowRef.current?.scrollIntoView?.({ block: "nearest" });
     rowRef.current?.focus();
-  }, [selected]);
+  }, [selected, marks, rule.ruleId]);
   return (
     <li
       ref={rowRef}
@@ -185,7 +186,7 @@ export function RuleRow({
           )}
         </span>
       </div>
-      {matchedIn !== undefined && <p className="rule-row__match">matched in {matchedIn.join("; ")}</p>}
+      {matchedIn !== undefined && <p className="rule-row__match">matched in {matchedIn.join(" and ")}</p>}
       <div id={detailId} hidden={!open}>
         {open && <RuleDetail item={item} statusOrder={statusOrder} insurerNames={insurerNames} questionTexts={questionTexts} />}
       </div>

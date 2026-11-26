@@ -1,4 +1,4 @@
-import { useId, useMemo, useState } from "react";
+import { useCallback, useId, useMemo, useRef, useState } from "react";
 import { runRuleChecks, warningCount, warningsByRule, warningsOnRules } from "../../domain/checks/rules/run-rule-checks";
 import { DEFAULT_RULES_VIEW_STATE, revealRule, type RulesViewState } from "../../domain/rules/filter";
 import { summarizeRules } from "../../domain/rules/summary";
@@ -60,15 +60,28 @@ export function RulesColumn({ data }: { data: RulesData }) {
   );
   const warnings = warningCount(results);
   const [selectedRuleId, setSelectedRuleId] = useState<number | null>(null);
+  // The selected rule whose row has not yet taken the focus.
+  const focusPending = useRef<number | null>(null);
+  const takeFocus = useCallback((ruleId: number) => {
+    if (focusPending.current !== ruleId) return false;
+    focusPending.current = null;
+    return true;
+  }, []);
   const marks = useMemo(
-    () => ({ warnings: warningsByRule(results), findings: warningsOnRules(results), selectedRuleId }),
-    [results, selectedRuleId],
+    () => ({ warnings: warningsByRule(results), findings: warningsOnRules(results), selectedRuleId, takeFocus }),
+    [results, selectedRuleId, takeFocus],
   );
+  // A change on a control ends the selection, as a tab click does.
+  const changeView = (state: RulesViewState) => {
+    setSelectedRuleId(null);
+    setView(state);
+  };
   // A rule id in a finding opens the Rules tab, selects the row, and opens the rule in place.
   // When the search, a filter, or the Show control hides the rule, the view changes only that part, so the rule shows.
   const openRule = (ruleId: number) => {
     const rule = data.rules.find((item) => item.ruleId === ruleId);
     if (rule) setView((state) => revealRule(state, rule, ruleMatchesSearch(rule, state.text, data)));
+    focusPending.current = ruleId;
     setSelectedRuleId(ruleId);
     setTab("rules");
   };
@@ -108,7 +121,7 @@ export function RulesColumn({ data }: { data: RulesData }) {
       </div>
       <div role="tabpanel" id={`${baseId}-${tab}-panel`} aria-labelledby={`${baseId}-${tab}`}>
         <RuleMarksProvider marks={marks}>
-          {tab === "rules" && <RulesTab data={data} warnings={warnings} state={view} onStateChange={setView} />}
+          {tab === "rules" && <RulesTab data={data} warnings={warnings} state={view} onStateChange={changeView} />}
           {tab === "warnings" && <WarningsTab results={results} onOpenRule={openRule} />}
           {tab === "test" && <p className="proposal-part__text">Not built yet</p>}
         </RuleMarksProvider>

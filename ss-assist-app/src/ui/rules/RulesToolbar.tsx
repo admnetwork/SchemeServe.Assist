@@ -61,15 +61,18 @@ function Filter({
   options,
   value,
   onChoose,
+  labelFor = (text) => text,
 }: {
   label: string;
   all: string;
+  // The label of a value that is not in the options.
+  labelFor?: (value: string) => string;
   options: readonly { value: string; label: string }[];
   value: string | null;
   onChoose: (value: string | null) => void;
 }) {
   // A value that is not in use, for example one that a request set, still shows as the choice.
-  const shown = value !== null && !options.some((option) => option.value === value) ? [...options, { value, label: value }] : options;
+  const shown = value !== null && !options.some((option) => option.value === value) ? [...options, { value, label: labelFor(value) }] : options;
   return (
     <label className="rules-filter">
       <span className="rules-filter__name">{label}</span>
@@ -137,6 +140,7 @@ export function RulesToolbar({
           options={insurers}
           value={state.insurer === null ? null : String(state.insurer)}
           onChoose={(value) => set({ insurer: value === null ? null : Number(value) })}
+          labelFor={(value) => insurerLabel(Number(value), insurerNames)}
         />
         <Filter
           label="Record type"

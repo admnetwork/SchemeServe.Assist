@@ -195,7 +195,7 @@ describe("the search box", () => {
     render(<RulesColumn data={data()} />);
     search("flat roof");
     expect(paragraph("3 rules match flat roof: 2 at Quotation, 1 at Pending. 8 rules do not match.")).toBeTruthy();
-    expect(row(202).getByText("matched in summary; condition C1, words")).toBeTruthy();
+    expect(row(202).getByText("matched in summary and condition C1, words")).toBeTruthy();
   });
 
   it("counts the matches that are switched off, and Show them shows them", () => {
@@ -342,6 +342,13 @@ describe("RulesView state", () => {
   });
 });
 
+describe("an insurer filter that no rule uses", () => {
+  it("shows the insurer label, not the raw id", () => {
+    render(<RulesView data={data()} state={{ ...DEFAULT_RULES_VIEW_STATE, insurer: 99 }} onStateChange={vi.fn()} />);
+    expect((screen.getByRole("combobox", { name: "Insurer" }) as HTMLSelectElement).selectedOptions[0].textContent).toBe("Insurer 99");
+  });
+});
+
 describe("the controls", () => {
   const CONTROLS: [string, string][] = [
     ["searchbox", "Search the rules"],
@@ -357,15 +364,15 @@ describe("the controls", () => {
     ["combobox", "Status"],
   ];
 
-  // The elements that the Tab key reaches, in tab order. No control here sets a positive tabindex,
-  // so the tab order is the document order.
+  // The elements that the Tab key reaches, in tab order. jsdom does not move the focus on the Tab key, and the
+  // project has no user-event package. No control here sets a positive tabindex, so the tab order is the document order.
   function tabOrder(container: HTMLElement): HTMLElement[] {
     return Array.from(container.querySelectorAll<HTMLElement>("a[href], button, input, select, textarea, [tabindex]")).filter(
       (element) => element.tabIndex >= 0 && !(element as HTMLButtonElement).disabled && element.closest("[hidden]") === null,
     );
   }
 
-  it("each has a label, and the Tab key reaches each one in order before the rules", () => {
+  it("each has a label, is in the tab order before the rules, and takes the focus", () => {
     const { container } = render(<RulesColumn data={data()} />);
     const toolbar = screen.getByRole("search", { name: "Rule controls" });
     const order = tabOrder(container);
