@@ -129,6 +129,13 @@ describe("checkOneChange for scheme.add-insurer", () => {
     expect(check({ ...addInsurer, insurerName: "northgate insurance" })).toEqual([{ kind: "insurer-already-on-scheme", insurerName: "northgate insurance" }]);
   });
 
+  it("refuses an account insurer whose name a scheme insurer with another id has, because a later set would find two", () => {
+    const account: InsurerList = { status: "loaded", list: [...(ACCOUNT.status === "loaded" ? ACCOUNT.list : []).filter((item) => item.insurerId !== 7), { insurerId: 30, name: "NORTHGATE insurance" }] };
+    expect(check({ ...addInsurer, insurerName: "Northgate Insurance" }, SCHEME, account)).toEqual([
+      { kind: "insurer-name-on-scheme", insurerName: "Northgate Insurance" },
+    ]);
+  });
+
   it.each<[string, InsurerList | undefined]>([
     ["incomplete", { status: "incomplete" }],
     ["failed", { status: "failed" }],

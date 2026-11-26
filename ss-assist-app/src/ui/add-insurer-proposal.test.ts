@@ -154,6 +154,12 @@ describe("the proposal of an add of an insurer to the scheme", () => {
       { accountInsurers: { status: "incomplete" } },
       "Assist could not read all the insurers of this account, so it cannot add an insurer to the scheme.",
     ],
+    [
+      "an account insurer whose name a scheme insurer with another id has",
+      { op: "scheme.add-insurer", insurerName: "Harbour Mutual" },
+      { accountInsurers: { status: "loaded", readAt: READ_AT, list: [{ insurerId: 40, name: "Harbour Mutual" }] } },
+      "This scheme has another insurer with the name Harbour Mutual. After the add, Assist could not tell the two apart.",
+    ],
     ["a scheme list that failed", ADD, { insurers: { status: "failed" } }, "Assist could not read all the insurers of this scheme, so it cannot add an insurer to it."],
   ])("blocks %s with a plain reason and no steps", (_name, change, overrides, reason) => {
     const { proposal } = build(change, base(overrides));
