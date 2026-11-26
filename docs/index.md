@@ -18,6 +18,7 @@ Catalog of all pages in this wiki. Read this first when answering a query, then 
 * [Spec: Model Analysis](specs/doing/model-analysis.md) - Which model does which task in Assist, and how Clef decision calls fit beside GLM 5.3 generative calls. Also the evaluation sets for each task, and the platform limits that shape slicing. Draft for Nic's review.
 * [Spec: Slice 1, the domain library](specs/doing/slice-1-domain-library.md) - Question-set types from Core's contract, a parser for the Core response, the name index, and the first checks. In the UI, open a scheme, choose the saved or the published question set, and see its pages, questions, and check results. No writes.
 * [Spec: Slice 2, scheme edit](specs/doing/slice-2-scheme-edit.md) - The first write. GLM 5.3 proposes one change to a question set from words. Code applies, checks, and diffs it. One Confirm saves, reads back, and publishes, with Publish as a step that the person can leave out.
+* [Plan: Slice 2, scheme edit](specs/doing/slice-2-scheme-edit-plan.md) - Ordered tasks with acceptance criteria and checkpoints for slice 2. The new checks, the five operations, apply, diff, read-back, the write routes, the act task, the proposal in the UI, Confirm with save, and Publish.
 * [Plan: Slice 1, the domain library](specs/doing/slice-1-domain-library-plan.md) - Ordered tasks with acceptance criteria and checkpoints for slice 1. Question-set types and parser, find and open a scheme, the question-set tree, the check runner, the fail and warn checks, and the docs.
 
 ## Architecture & Structure

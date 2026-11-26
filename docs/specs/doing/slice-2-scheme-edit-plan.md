@@ -1,0 +1,261 @@
+---
+type: Guide
+title: "Plan: Slice 2, scheme edit"
+description: Ordered tasks with acceptance criteria and checkpoints for slice 2. The new checks, the five operations, apply, diff, read-back, the write routes, the scheme-edit act task, the proposal in the UI, Confirm with save, and Publish.
+tags: [plan, slice-2]
+timestamp: 2026-11-25T00:00:00Z
+---
+
+# Plan: Slice 2, scheme edit
+
+Status: approved by Nic, 2026-11-26.
+Spec: [Slice 2, scheme edit](slice-2-scheme-edit.md). The plan of record is this file. `/build` reads it directly.
+
+All commands run in `ss-assist-app/`. Each task ends with `pnpm test` and `pnpm build` passing.
+
+## Overview
+
+Slice 2 builds in four phases:
+
+1. The domain. The new checks, the two new operations, apply, diff, and read-back. These parts need no network and carry the most rules, so they come first.
+2. E1 for the new operations. Nic runs E1 again. His acceptance gates the model call in the UI.
+3. The proposal. The write routes, the act task, and the proposal in the UI. At the end of this phase, Nic sees a real proposal on dev. Confirm stays blocked.
+4. Apply. Confirm runs step 1, then step 2. At the end of this phase, Nic saves and publishes a change on dev.
+
+**Start condition.** Slice 1 Task 14, the E1 runner, must merge first, because Task 3 extends E1 and Nic runs it with that runner. Tasks 1, 2, 4, 5, and 6 do not wait for it.
+
+## Architecture decisions
+
+- The step operations of the spec add two values to `Operation` in `src/domain/proposal.ts`: `question-set.save` and `question-set.publish`. The spec names them, and Nic approved the spec. No other field of the proposal changes.
+- Act runs in two places. The Worker calls the model and returns one parsed change. The browser applies the change, runs the checks, diffs, and builds the proposal. Spec decision: "Where apply runs".
+- The base set is the set in the open-scheme entry of `useOpenScheme`. After a save that passes, the returned set replaces it, so the next request starts from the saved set.
+- The step runner is `useConfirm`. It takes the proposal and a list of step functions. It runs the included steps in order and records a `StepResult` for each. A step that depends on a step that is not "done" gets "not run". The case slices reuse it.
+- A save error that is not a 400 gives the state "outcome unknown", which the proposal type has from slice 0. Spec: "The loop", Apply step 2.
+- The act route body limit goes from 256 KiB to 10 MiB for every task. A larger body still gets 413, and nothing is cut. Slice 0 sized 256 KiB for the echo body, which holds no scheme data. A curated context of a large set can be larger. Nic chose one limit for all tasks on 2026-11-25. A comment at the constant gives the reason. The other echo limits stay. Task 7 measures the E1 set and the largest dev set that Nic opens.
+
+## Dependency graph
+
+```
+T1 new checks ─────────────────────────────────────────────┐
+T2 new operations ──┬── T3 E1 cases ── Nic runs E1 ────┐   │
+                    └── T4 apply and diff ──┬── T5 read-back ───────┐
+T6 write routes ────────────────────────────┤              │        │
+T7 act task ── (needs T2) ──────────────────┴── T8 proposal in UI ── T9 Confirm and save ── T10 Publish
+T1 to T10 ── T11 docs
+```
+
+T1, T2, and T6 can start at once and run in parallel. T4 and T3 can run in parallel after T2. T7 needs T2 for the parser.
+T8 needs T1, T4, and T7. Its manual check also needs Nic's acceptance of the E1 run. T9 needs T5, T6, and T8.
+
+## Task list
+
+### Phase 1: The domain
+
+#### Task 1: The two new fail checks
+
+**Description:** First read Core to confirm where the modifier insurer-value defect fails: at save, at the read after save, or at Publish. Record the result with file and line in the check's source. Then add `rule-test-type` and `modifier-insurer-values` as fail checks, and add them to the list that `runChecks` takes.
+
+**Acceptance criteria:**
+- [ ] `rule-test-type` finds `NotContains`, `Email`, and `DataType` on question triggers, page triggers, and validators. Each finding names the target.
+- [ ] `modifier-insurer-values` finds a modifier with a non-empty `insurerValues`. Its source names the confirmed failure point.
+- [ ] Each check has a passing and a failing test. `all-checks.test.ts` holds one fault for each of the 13 checks.
+
+**Verification:** `pnpm test`, `pnpm build`.
+**Dependencies:** None.
+**Files likely touched:** `src/domain/checks/fail/rule-test-type.ts`, `fail/modifier-insurer-values.ts`, the check list, `src/domain/checks/all-checks.test.ts`, tests.
+**Estimated scope:** Small.
+
+#### Task 2: The two new operations
+
+**Description:** Extend `src/domain/change/one-change.ts`. Add `remove-question` and `update-option`, and the field `infoText` for `update-question`. Add the problems from the spec table "The operations" to `checkOneChange`, for all six operations.
+
+**Acceptance criteria:**
+- [ ] `parseOneChange` reads the two new operations strictly. An extra field, a missing field, or a wrong type gives an issue.
+- [ ] `checkOneChange` refuses a remove on the calculation page, an update-option with an unknown key, and a control type change to or from a multi-row, load, or discount type. Each rule has a test.
+- [ ] The E1 cases from slice 1 still pass `checkOneChange`.
+
+**Verification:** `pnpm test`, `pnpm build`.
+**Dependencies:** None.
+**Files likely touched:** `src/domain/change/one-change.ts`, its test.
+**Estimated scope:** Medium.
+
+#### Task 4: Apply and diff
+
+**Description:** Add `src/domain/change/apply.ts` with `applyChange(set, change)`, and `src/domain/change/diff.ts` with `diffSets(before, after)`. One case for each operation. `duplicate` applies no change.
+
+**Acceptance criteria:**
+- [ ] `applyChange` calls `checkOneChange` first, never changes its input, and never throws. A test freezes the input set.
+- [ ] For each operation, a test applies a change to a synthetic set and compares `diffSets` with exactly the expected entries, in page and question order.
+- [ ] An added question goes after the named question, or at the start of the page for `null`. A removed question shows its whole before value.
+
+**Verification:** `pnpm test`, `pnpm build`.
+**Dependencies:** Task 2.
+**Files likely touched:** `src/domain/change/apply.ts`, `diff.ts`, tests, `test/question-set-builder.ts`.
+**Estimated scope:** Medium.
+
+#### Task 5: Read-back compare
+
+**Description:** Add `src/domain/change/read-back.ts` with `compareReadBack(expected, returned)`. It parses the returned set and diffs it with the expected set. It ignores each change that Core makes on save and on read, each with its source in a comment. It returns `ReadBackRow` rows for the proposal.
+
+**Acceptance criteria:**
+- [ ] It ignores: the text `" "` for empty text (`QSS:459-463`), the type changes of `YesNo` and `YesNoDropDown` (`SER:589-603`, `:744-758`), and the trigger and validator removal (`SER:289-368`).
+- [ ] Any other difference is a mismatch row with the path, the intended value, and the read-back value. A response that does not parse is a mismatch.
+- [ ] Tests cover each ignored change and one change that is not ignored.
+
+**Verification:** `pnpm test`, `pnpm build`.
+**Dependencies:** Task 4.
+**Files likely touched:** `src/domain/change/read-back.ts`, its test.
+**Estimated scope:** Small to medium.
+
+### Checkpoint: The domain
+
+- [ ] `pnpm test` and `pnpm build` pass.
+- [ ] Review with Nic before the model and UI tasks.
+
+### Phase 2: E1 for the new operations
+
+#### Task 3: E1 cases for the new operations
+
+**Description:** Add cases to `eval/e1/cases.json` for the new operations: 4 for `remove-question`, 4 for `update-option`, and 2 for `infoText`. Extend the scorer rules in `eval/e1/README.md` and `score.ts` for them. Nic then runs E1 with all cases.
+
+**Acceptance criteria:**
+- [ ] Each expected change passes `checkOneChange` on the E1 set.
+- [ ] The scorer measures target and after value for the new operations. A test scores the expected changes and gets 100% on every measure.
+- [ ] The prompt that the runner sends describes all six operations.
+
+**Verification:** `pnpm test`, `pnpm build`. Manual: Nic runs E1 with `wrangler dev --remote`.
+**Dependencies:** Task 2, and slice 1 Task 14.
+**Files likely touched:** `eval/e1/cases.json`, `eval/e1/README.md`, `eval/e1/score.ts`, its test, the E1 prompt.
+**Estimated scope:** Medium.
+
+### Checkpoint: E1
+
+- [ ] `docs/model-results.md` records the run, with the valid rate for each operation and each output method.
+- [ ] Nic accepts the result and names the output method. The UI does not call the model before this. Spec success criterion 2.
+
+### Phase 3: The proposal
+
+#### Task 6: The write routes
+
+**Description:** Add `WRITE_ROUTES` to `src/client/allowlist.ts`. `canSend` allows a non-GET call only to `POST /questionsets/scheme/{id}/` and `POST /questionsets/scheme/{id}:publish`, with a whole-number id. Add `src/client/question-sets.ts` with `saveQuestionSet` and `publishQuestionSet`.
+
+**Acceptance criteria:**
+- [ ] `canSend` refuses a non-GET call to any other path, to a path with an id that is not a whole number, and every write on live. The auth routes work as before.
+- [ ] A 400 from save gives typed issues from Core's object of form name to errors.
+- [ ] Tests with a fake `fetch` prove the method, the path, and the body of each call.
+
+**Verification:** `pnpm test`, `pnpm build`.
+**Dependencies:** None.
+**Files likely touched:** `src/client/allowlist.ts`, `src/client/question-sets.ts`, tests.
+**Estimated scope:** Small.
+
+#### Task 7: The scheme-edit act task
+
+**Description:** Add `src/domain/change/context.ts` with `curatedContext(set)`. Add the `scheme-edit` task to `src/worker/routes/act.ts`. The route calls GLM 5.3 through the adapter with the prompt in `src/worker/prompts/one-change.ts`, parses the reply with `parseOneChange`, and returns the change, the model id, and the duration. It does not apply the change.
+
+**Acceptance criteria:**
+- [ ] `curatedContext` holds only the fields in the spec decision table. A test proves that no risk group, modifier, trigger, validator, or rate is in it.
+- [ ] The route gives a blocking issue and no change for a reply that does not parse, and a 502 for a model error. It logs no field of the context. Tests use the fake AI binding.
+- [ ] `MAX_BODY_BYTES` is 10 MiB for every task, with 413 above it and a comment that gives the reason. A test records the context size of the E1 set.
+
+**Verification:** `pnpm test`, `pnpm build`.
+**Dependencies:** Task 2.
+**Files likely touched:** `src/domain/change/context.ts`, `src/worker/routes/act.ts`, `src/worker/prompts/one-change.ts`, tests.
+**Estimated scope:** Medium.
+
+#### Task 8: The proposal in the UI
+
+**Description:** Add `useSchemeEdit`. When a Saved set is open, the composer sends the request with the curated context. The browser applies the change, runs the checks, diffs, and builds a proposal with step 1 and step 2, as the spec "Contracts" says. Add `StepDiff` to part 3. Add the two operations to `Operation`, and the three new checks to `validateProposal`. Confirm stays blocked with the reason "Confirm comes in the next task".
+
+**Acceptance criteria:**
+- [ ] With the Published version open, the composer says "Open the Saved version to make a change." With the risk groups not read, step 1 has a blocking issue.
+- [ ] A `duplicate` change gives a proposal with no steps, and part 2 names the question. A failed fail check blocks Confirm with the check named.
+- [ ] A test proves that the `/api/act` body holds no risk group, modifier, trigger, validator, or rate, and that the set is not in browser storage.
+
+**Verification:**
+- [ ] `pnpm test`, `pnpm build`.
+- [ ] Manual, after the E1 checkpoint: Nic asks for each of the five operations on a dev scheme and checks the before and after values. Spec success criteria 3 and 6.
+
+**Dependencies:** Tasks 1, 4, and 7.
+**Files likely touched:** `src/ui/useSchemeEdit.ts`, `src/ui/StepDiff.tsx`, `src/ui/LoopWorkspace.tsx`, `src/domain/proposal.ts`, `src/domain/validate-proposal.ts`, tests.
+**Estimated scope:** Medium to large. If it grows past 5 files, split `validateProposal` into its own task.
+
+### Checkpoint: The proposal
+
+- [ ] Spec success criteria 1, 3, 6, and 9 pass.
+- [ ] Nic reviews proposals for all five operations on dev before any write.
+
+### Phase 4: Apply
+
+#### Task 9: Confirm and save
+
+**Description:** Add `useConfirm`, the step runner. Enable Confirm. Step 1 reads the Saved set again and compares it with the base. On a difference it stops and offers "Load again". Else it saves, compares the reply with `compareReadBack`, and fills part 4. After a pass, the returned set becomes the base. Step 2 stays "not run" with the reason "Publish comes in the next task".
+
+**Acceptance criteria:**
+- [ ] A changed saved set at Confirm stops the save. A test proves that no POST is sent.
+- [ ] A 400 shows Core's errors as "failed". Another error shows "outcome unknown" and "Load again". No path retries a write.
+- [ ] A read-back mismatch marks step 1 "failed" with each row. A live session cannot reach Confirm.
+
+**Verification:**
+- [ ] `pnpm test`, `pnpm build`.
+- [ ] Manual: Nic saves one change on dev with step 2 left out, and sees the save stop when a second session saves first. Spec success criteria 4 and 7.
+
+**Dependencies:** Tasks 5, 6, and 8.
+**Files likely touched:** `src/ui/useConfirm.ts`, `src/ui/useSchemeEdit.ts`, `src/ui/Proposal.tsx`, tests.
+**Estimated scope:** Medium.
+
+#### Task 10: Publish
+
+**Description:** Add step 2 to the runner. Part 3 shows the include control on step 2, and the risk group names before and after. When step 2 is included and step 1 is "done", the runner publishes, reads the Published set, and compares it with the returned set of step 1.
+
+**Acceptance criteria:**
+- [ ] Step 2 left out is "not run" and sends no publish call. Step 2 after a failed step 1 is "not run".
+- [ ] A publish error says that Publish may be partial, and offers to read the Published set. No retry.
+- [ ] A test runs the whole loop with a fake `fetch` and the fake model: request, proposal, Confirm, save, read-back, Publish, read-back.
+
+**Verification:**
+- [ ] `pnpm test`, `pnpm build`.
+- [ ] Manual: Nic saves and publishes one change on dev. The published set equals the saved set. Spec success criterion 5.
+
+**Dependencies:** Task 9.
+**Files likely touched:** `src/ui/useConfirm.ts`, `src/ui/Proposal.tsx`, `src/ui/StepDiff.tsx`, tests.
+**Estimated scope:** Small to medium.
+
+### Checkpoint: Apply
+
+- [ ] Spec success criteria 1 to 9 pass.
+- [ ] Nic has saved and published on dev.
+
+### Phase 5: Docs
+
+#### Task 11: Docs
+
+**Description:** Record what slice 2 established.
+
+**Acceptance criteria:**
+- [ ] `docs/core-contract-questions.md` has the save half of questions 6 and 7, with file and line, from the spec's "Facts from Core" and Task 1.
+- [ ] `docs/model-results.md` has the E1 run of Task 3 and the chosen output method.
+- [ ] Each read-back difference that the dev saves found is in the spec and in `compareReadBack`.
+
+**Verification:** `/harness-audit` reports no tier-1 drift.
+**Dependencies:** Tasks 1 to 10.
+**Files likely touched:** `docs/core-contract-questions.md`, `docs/model-results.md`, `docs/specs/doing/slice-2-scheme-edit.md`.
+**Estimated scope:** Small. Docs only.
+
+### Checkpoint: Complete
+
+- [ ] All tests pass and the build is clean.
+- [ ] Spec success criteria 1 to 10 are met.
+
+## Risks and mitigations
+
+| Risk | Impact | Mitigation |
+|---|---|---|
+| The first dev save finds a read-back difference that the spec does not list. | Medium | Task 9's manual check finds it early. The step shows "failed" with the row, never a pass. Add the case with its source in Task 11. |
+| E1 shows a low valid rate for a new operation. | High | The E1 checkpoint gates Task 8's manual check. Nic can drop an operation from the prompt before the UI calls the model. |
+| Task 8 grows past 5 files. | Medium | Split `validateProposal` and the `Operation` change into their own task. |
+| A partial publish on dev. | Medium | Nic tests Publish on a dev scheme that he can repair. Step 2 says that Publish may be partial. |
+
+## Open questions
+
+None.
