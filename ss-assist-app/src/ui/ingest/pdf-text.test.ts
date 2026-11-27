@@ -1,10 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { FIXTURE, longPdf, presentationPdf } from "../../../test/pdf-fixture";
 import { SUBMISSION_MAX_CHARACTERS } from "../../domain/ingest/submission";
-import { readPdf, type PdfJsLib } from "./pdf-text";
+import { readPdf, readPdfPages, type PdfJsLib } from "./pdf-text";
 
 // Slice 5 Task 18b: the browser reads a PDF with pdf.js. The tests run the legacy build of pdf.js in Node, on the
-// synthetic presentation of test/pdf-fixture.ts. The page layout of the text comes from the positions of the items.
+// synthetic presentation of test/pdf-fixture.ts. The text is a transcript (Nic, 2026-11-27): the lines in reading
+// order, with " | " over a wide gap and each box as "[x]" or "[ ]" where it stands.
 
 const legacy = () => import("pdfjs-dist/legacy/build/pdf.mjs") as Promise<PdfJsLib>;
 
@@ -18,62 +19,59 @@ function lines(text: string): string[] {
   return text.split("\n");
 }
 
-// The lines after the line that is exactly first, up to the next blank line.
-function after(text: string, first: string): string[] {
-  const all = lines(text);
-  const at = all.indexOf(first);
-  expect(at, `no line "${first}" in:\n${text}`).toBeGreaterThanOrEqual(0);
-  const rest = all.slice(at + 1);
-  const end = rest.findIndex((line) => line.trim() === "" || line.startsWith("Page ") || line.startsWith("## ") || !line.startsWith("["));
-  return end === -1 ? rest : rest.slice(0, end);
+function mark(ticked: boolean): string {
+  return ticked ? "[x]" : "[ ]";
 }
 
 describe("readPdf on the synthetic presentation", () => {
-  it("gives each tick option with its own state", async () => {
-    const { text } = await presentation();
-    const declarations = after(text, FIXTURE.declarationLabel);
-    expect(declarations).toEqual(FIXTURE.declarations.map(([option, ticked]) => `${ticked ? "[x]" : "[ ]"} ${option}`));
-    const risks = after(text, `${FIXTURE.riskLabel}:`);
-    expect(risks).toEqual(FIXTURE.risks.map(([option, ticked]) => `${ticked ? "[x]" : "[ ]"} ${option}`));
-  });
-
-  it("keeps each label apart from its value", async () => {
-    const { text } = await presentation();
-    expect(lines(text)).toContain(`Full Client Name: ${FIXTURE.clientName}`);
-    expect(lines(text)).toContain(`Contact Ref: ${FIXTURE.contactRef}`);
-    expect(lines(text)).toContain(`Company name: ${FIXTURE.companyName}`);
-    expect(lines(text)).toContain(`Year business established (yyyy): ${FIXTURE.established}`);
-    expect(lines(text)).toContain(`Number of employees: ${FIXTURE.employees}`);
-    expect(lines(text)).toContain(`Address: ${FIXTURE.address.join(", ")}`);
-  });
-
-  it("pairs a wrapped label with its value", async () => {
-    const { text } = await presentation();
-    expect(lines(text)).toContain(`Turnover (next twelve months) (£): ${FIXTURE.turnover}`);
-    expect(lines(text)).toContain(FIXTURE.declarationLabel);
-  });
-
-  it("keeps the table cells apart, in the right columns, with a header row", async () => {
-    const { text } = await presentation();
-    const all = lines(text);
-    const header = all.indexOf(FIXTURE.claimsHeader.join(" | "));
-    expect(header, text).toBeGreaterThanOrEqual(0);
-    expect(all.slice(header + 1, header + 3)).toEqual(FIXTURE.claims.map((row) => row.join(" | ")));
-  });
-
-  it("joins the tick list that runs across the page break to its label on the page before", async () => {
-    const { text } = await presentation();
-    const all = lines(text);
-    const label = all.indexOf(FIXTURE.declarationLabel);
-    expect(all.indexOf("Page 2")).toBeGreaterThan(label + FIXTURE.declarations.length);
-  });
-
-  it("keeps the section headings and the subtitle, with a marker line before each page", async () => {
-    const { text } = await presentation();
-    const all = lines(text);
-    for (const heading of ["Client Details and General Information", "Insured Details", "Stock", FIXTURE.claimsHeading, "Declaration"]) {
-      expect(all).toContain(`## ${heading}`);
+  it("writes each tick box in place, on the line of its option", async () => {
+    const all = lines((await presentation()).text);
+    for (const [option, ticked] of FIXTURE.declarations) {
+      if (option.startsWith("Been declared")) continue;
+      expect(all, option).toContain(`| ${option} | ${mark(ticked)}`);
     }
+    // The wrapped option has its box on a line between its two lines.
+    const first = all.findIndex((line) => line.endsWith("Been declared bankrupt or insolvent, or been the"));
+    expect(all.slice(first + 1, first + 3)).toEqual(["| [ ]", "partner: | subject of a winding up order"]);
+    for (const [option, ticked] of FIXTURE.risks) {
+      if (option === "Fire alarm") expect(all).toContain(`${FIXTURE.riskLabel} | Fire alarm | ${mark(ticked)}`);
+      else expect(all, option).toContain(`| ${option} | ${mark(ticked)}`);
+    }
+  });
+
+  it("keeps each label apart from its value with ' | ', and joins a close pair with a space", async () => {
+    const all = lines((await presentation()).text);
+    expect(all).toContain(`Full Client Name | ${FIXTURE.clientName}`);
+    expect(all).toContain(`Contact Ref | ${FIXTURE.contactRef}`);
+    expect(all).toContain(`Company name: | ${FIXTURE.companyName}`);
+    expect(all).toContain(`Year business established (yyyy): ${FIXTURE.established}`);
+    expect(all).toContain(`Number of employees: | ${FIXTURE.employees}`);
+    const [street, road, town, county, postcode] = FIXTURE.address;
+    const at = all.indexOf(`| ${street}`);
+    expect(all.slice(at, at + 5)).toEqual([`| ${street}`, `| ${road}`, `Address | ${town}`, `| ${county}`, `| ${postcode}`]);
+  });
+
+  it("writes the lines of a wrapped label and its value in reading order", async () => {
+    const all = lines((await presentation()).text);
+    const at = all.indexOf("Turnover (next twelve months)");
+    expect(all.slice(at, at + 3)).toEqual(["Turnover (next twelve months)", `| ${FIXTURE.turnover}`, "(£):"]);
+    expect(all).toContain(FIXTURE.declarationLabel[0]);
+  });
+
+  it("writes each line of the table with its cells apart", async () => {
+    const all = lines((await presentation()).text);
+    const at = all.indexOf("| Claim | Reserve | Recovery");
+    expect(all.slice(at, at + 3)).toEqual(["| Claim | Reserve | Recovery", "Date | Cause | Description | Paid (£) | Total (£)", "| settled? | (£) | (£)"]);
+    expect(all).toContain("14 Mar 2022 | cellar, stock | Yes | 3,180.00 | - | - | 3,180.00");
+    expect(all).toContain("02 Oct 2023 | Theft | No | - | 1,250.00 | - | 1,250.00");
+  });
+
+  it("keeps the headings as plain text, with a marker line before each page", async () => {
+    const all = lines((await presentation()).text);
+    for (const heading of ["Client Details and General Information", "Insured Details", "Stock", FIXTURE.claimsHeading, "Declaration"]) {
+      expect(all).toContain(heading);
+    }
+    expect(all.some((line) => line.startsWith("## "))).toBe(false);
     const markers = all.filter((line) => /^Page \d+$/.test(line));
     expect(markers).toEqual(["Page 1", "Page 2", "Page 3", "Page 4", "Page 5", "Page 6", "Page 7"]);
     expect(all[0]).toBe("Page 1");
@@ -91,18 +89,15 @@ describe("readPdf on the synthetic presentation", () => {
     expect(all[all.indexOf("Page 4") + 1]).toBe("(Not read. The page has no text layer.)");
   });
 
-  it("reads separate Yes and No columns as one answer per row", async () => {
+  it("writes a Yes and No column table as its own lines, with each box in its column", async () => {
     const all = lines((await presentation()).text);
-    for (const [question, answer] of FIXTURE.yesNo) {
-      expect(all).toContain(`${question} ${answer === "Yes" ? "[x] Yes [ ] No" : "[ ] Yes [x] No"}`);
-    }
+    expect(all).toContain("| Yes | No");
+    for (const [question, answer] of FIXTURE.yesNo) expect(all).toContain(`${question} | ${mark(answer === "Yes")} | ${mark(answer === "No")}`);
   });
 
-  it("reads inline boxes, each before its own word", async () => {
+  it("writes inline boxes before their words: [x] Yes [ ] No", async () => {
     const all = lines((await presentation()).text);
-    for (const [question, answer] of FIXTURE.inline) {
-      expect(all).toContain(`${question}: ${answer === "Yes" ? "[x] Yes [ ] No" : "[ ] Yes [x] No"}`);
-    }
+    for (const [question, answer] of FIXTURE.inline) expect(all).toContain(`${question} | ${mark(answer === "Yes")} Yes ${mark(answer === "No")} No`);
   });
 
   it("gets the operator list only of a page with text, for its font names", async () => {
@@ -134,6 +129,38 @@ describe("readPdf on the synthetic presentation", () => {
     expect(result.ok).toBe(true);
     // Seven pages, and page 4 has no text.
     expect(operatorLists).toBe(6);
+  });
+
+  it("keeps the full transform of each item, so that rotated or skewed text marks its page not read (probes 12, 12b, 12c)", async () => {
+    const fonts: Record<string, string> = { f1: "Calibri", f2: "Arial-BoldMT", f3: "DejaVuSans" };
+    const fake = (items: unknown[]): PdfJsLib => ({
+      getDocument: () => ({
+        promise: Promise.resolve({
+          numPages: 1,
+          getPage: async () => ({
+            getOperatorList: async () => ({}),
+            getTextContent: async () => ({ items }),
+            commonObjs: { has: (id: string) => id in fonts, get: (id: string) => ({ name: fonts[id] }) },
+            cleanup: () => undefined,
+          }),
+        }),
+        destroy: async () => undefined,
+      }),
+    });
+    const at = (str: string, transform: number[], fontName = "f1") => ({ str, transform, width: str.length * 5, height: 10, fontName });
+    const upright = (x: number, y: number) => [10, 0, 0, 10, x, y];
+    const turned = (x: number, y: number) => [0, 10, -10, 0, x, y];
+    const layouts = [
+      [at("Alarm", turned(100, 100), "f2"), at("\u2612", turned(100, 200), "f3"), at("Yes", turned(100, 212))],
+      [at("Alarm", upright(40, 700), "f2"), at("\u2610", turned(200, 700), "f3"), at("Yes", upright(212, 700))],
+      [at("Alarm", upright(40, 700), "f2"), at("\u2612", upright(200, 700), "f3"), at("Confidential draft", turned(210, 700))],
+    ];
+    for (const items of layouts) {
+      const pages = await readPdfPages(fake(items), new Uint8Array());
+      expect(pages[0]?.items.map((item) => item.transform)).toEqual(items.map((item) => item.transform));
+      const result = await readPdf(new Blob(["%PDF"]), async () => fake(items));
+      expect(result).toEqual({ ok: false, reason: "not-convertible", unread: [{ page: 1, reason: "rotated-text", detail: "The page has rotated or skewed text." }] });
+    }
   });
 
   it("refuses a text over the limit, and never cuts it", async () => {

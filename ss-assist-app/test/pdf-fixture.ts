@@ -167,7 +167,7 @@ export const FIXTURE = {
   established: "2011",
   turnover: "250,000",
   employees: "14",
-  declarationLabel: "Select any of the following that apply to any proposer, director or partner:",
+  declarationLabel: ["Select any of the following that", "apply to any proposer or", "partner:"],
   declarations: [
     ["None", false],
     ["Been declared bankrupt or insolvent, or been the subject of a winding up order", false],
@@ -227,7 +227,7 @@ function pageOne(): Draw[] {
     box(first[1], 452),
     label("Select any of the following that", 441.4),
     value("Been declared bankrupt or insolvent, or been the", 432.2),
-    label("apply to any proposer, director or", 429.2),
+    label("apply to any proposer or", 429.2),
     value("subject of a winding up order", 420),
     box(second[1], 426.4),
     label("partner:", 417),
@@ -334,7 +334,7 @@ function pageSix(): Draw[] {
   ];
 }
 
-// Page 7: each box inline, before its own word: "box Yes box No".
+// Page 7: each box inline, before its own word: "box Yes box No", with word spaces between them.
 function pageSeven(): Draw[] {
   return FIXTURE.inline.flatMap(([question, answer], index): Draw[] => {
     const y = 760 - index * 21;
@@ -342,8 +342,8 @@ function pageSeven(): Draw[] {
       label(question, y),
       { ...box(answer === "Yes", y), x: VALUE_X },
       value("Yes", y, VALUE_X + 14),
-      { ...box(answer === "No", y), x: VALUE_X + 50 },
-      value("No", y, VALUE_X + 64),
+      { ...box(answer === "No", y), x: VALUE_X + 36 },
+      value("No", y, VALUE_X + 50),
     ];
   });
 }
@@ -361,4 +361,52 @@ export function longPdf(limit: number): Uint8Array<ArrayBuffer> {
   const page = Array.from({ length: 150 }, (_, index) => value(line, 800 - index * 5, LABEL_X, 4));
   const count = Math.ceil(limit / (150 * line.length)) + 1;
   return pdfOf(Array.from({ length: count }, () => page));
+}
+
+// The E3 transcript case s7 (eval/e3/submissions/s7-pdf-transcript-proposal.md): one page of a synthetic proposal form,
+// with a Yes and No column table and inline "box Yes box No" rows. eval/e3/transcript.test.ts checks that the
+// submission file is the transcript of this PDF.
+export const E3_PROPOSAL = {
+  rows: [
+    ["Proposer", "Hallowmere Estates Ltd"],
+    ["Period of insurance", "1 March 2027 to 28 February 2028"],
+  ] as [string, string][],
+  inline: [
+    ["Rollover agreement", "No"],
+    ["Intruder alarm", "Yes"],
+    ["CCTV", "No"],
+  ] as [string, "Yes" | "No"][],
+  columns: [
+    ["Any losses in the last 5 years", "No"],
+    ["Listed building", "No"],
+    ["Any flat roof of felt on timber", "Yes"],
+    ["Proposal refused or declined", "No"],
+  ] as [string, "Yes" | "No"][],
+} as const;
+
+export function e3ProposalPdf(): Uint8Array<ArrayBuffer> {
+  const inline = (question: string, answer: "Yes" | "No", y: number): Draw[] => [
+    label(question, y),
+    { ...box(answer === "Yes", y), x: VALUE_X },
+    value("Yes", y, VALUE_X + 14),
+    { ...box(answer === "No", y), x: VALUE_X + 36 },
+    value("No", y, VALUE_X + 50),
+  ];
+  const draws: Draw[] = [
+    heading("Proposal Form: Property Owners", 780),
+    value("Synthetic test case. Every name, figure and date is made up.", 762, LABEL_X),
+    ...E3_PROPOSAL.rows.flatMap(([question, answer], index) => [label(question, 735 - index * 18), value(answer, 735 - index * 18)]),
+    ...inline(E3_PROPOSAL.inline[0][0], E3_PROPOSAL.inline[0][1], 699),
+    heading("Declarations", 670, 12),
+    label("Statement", 650),
+    { font: BOLD, size: 10, x: 480.4, y: 650, text: "Yes" },
+    { font: BOLD, size: 10, x: YES_X + 2.6, y: 650, text: "No" },
+    ...E3_PROPOSAL.columns.flatMap(([question, answer], index): Draw[] => {
+      const y = 632 - index * 18;
+      return [value(question, y, LABEL_X), { ...box(answer === "Yes", y), x: 482.2 }, { ...box(answer === "No", y), x: BOX_X }];
+    }),
+    heading("Security", 540, 12),
+    ...E3_PROPOSAL.inline.slice(1).flatMap(([question, answer], index) => inline(question, answer, 520 - index * 18)),
+  ];
+  return pdfOf([draws]);
 }
