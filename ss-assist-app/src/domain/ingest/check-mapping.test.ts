@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { col, page, q, rule, setOf, show, yesNo } from "../../../test/property-owners-set";
+import { col, hide, page, q, rule, setOf, show, yesNo } from "../../../test/property-owners-set";
 import { checkMapping, type CheckOptions, type MappingIssue } from "./check-mapping";
 import type { Destination, Disposition, Fact, Mapping } from "./facts";
 
@@ -568,5 +568,97 @@ describe("checkMapping: review fixes", () => {
     const f = fact("250000", "Buildings sum insured: 250000");
     const result = checkMapping({ facts: [f], dispositions: [mapped(f, question("Buildings_SI"))] }, SUBMISSION, set, "FirstPremium", { now: NOW });
     expect(result.issues).toEqual([expect.objectContaining({ kind: "not-in-play", factId: f.id })]);
+  });
+});
+
+describe("checkMapping: in play on the final body", () => {
+  const CHAIN = `Section: No
+Kind: A
+Detail: some detail`;
+
+  // Section_YN shows Page2, which holds Kind. Kind shows Detail. Kind has no trigger of its own, so a rule reads its
+  // answer even when its page is hidden. When Kind leaves the body, Core's check no longer shows Detail.
+  function pageSet() {
+    return setOf(
+      [
+        page("Page1", [q("Section_YN", "Radio", { options: yesNo() }), q("Detail", "Text", { required: true })], [show("Detail", rule("Kind", "EQUAL", "String", "A"))]),
+        page("Page2", [q("Kind", "DropDown", { options: [{ key: "A", value: "A" }, { key: "B", value: "B" }] })]),
+      ],
+      [{ action: "Show", pageName: "Page2", rules: [rule("Section_YN", "EQUAL", "String", "Yes")] }],
+    );
+  }
+
+  // Section_YN shows Kind, and Kind shows Detail.
+  function chainSet() {
+    return setOf([
+      page(
+        "Page1",
+        [
+          q("Section_YN", "Radio", { options: yesNo() }),
+          q("Kind", "DropDown", { options: [{ key: "A", value: "A" }, { key: "B", value: "B" }] }),
+          q("Detail", "Text", { required: true }),
+        ],
+        [show("Kind", rule("Section_YN", "EQUAL", "String", "Yes")), show("Detail", rule("Kind", "EQUAL", "String", "A"))],
+      ),
+    ]);
+  }
+
+  it("works out the triggers again after an answer leaves the body", () => {
+    const a = fact("No", "Section: No");
+    const b = fact("A", "Kind: A");
+    const c = fact("some detail", "Detail: some detail");
+    const mapping: Mapping = { facts: [a, b, c], dispositions: [mapped(a, question("Section_YN")), mapped(b, question("Kind")), mapped(c, question("Detail"))] };
+    const result = checkMapping(mapping, CHAIN, pageSet(), "FirstPremium", { now: NOW });
+    expect(result.answers).toEqual([{ factId: a.id, name: "Section_YN", value: "No" }]);
+    expect(result.issues).toEqual([
+      expect.objectContaining({ kind: "not-in-play", factId: b.id, name: "Kind" }),
+      expect.objectContaining({ kind: "not-in-play", factId: c.id, name: "Detail" }),
+    ]);
+  });
+
+  it("does not ask for a gate that is itself not in play", () => {
+    const a = fact("No", "Section: No");
+    const c = fact("some detail", "Detail: some detail");
+    const mapping: Mapping = { facts: [a, c], dispositions: [mapped(a, question("Section_YN")), mapped(c, question("Detail"))] };
+    const result = checkMapping(mapping, CHAIN, chainSet(), "FirstPremium", { now: NOW });
+    expect(result.issues).toEqual([expect.objectContaining({ kind: "not-in-play", factId: c.id, name: "Detail" })]);
+    expect(result.answers).toEqual([{ factId: a.id, name: "Section_YN", value: "No" }]);
+  });
+});
+
+describe("checkMapping: every fact ends in the body or with an issue", () => {
+  // From the T6 review. P is on Page2, which shows only when X is Yes. P has no trigger of its own, so the Hide rule of
+  // Q2 reads P's answer. Pass 1 hides Q2. Pass 2 takes P out, so Q2 is in play again, and its answer must go back.
+  it("puts back an answer whose question is in play again after another answer leaves", () => {
+    const set = setOf(
+      [
+        page("Page1", [q("X", "Radio", { options: yesNo() }), q("Q2", "Text")], [hide("Q2", rule("P", "EQUAL", "String", "Yes"))]),
+        page("Page2", [q("P", "Radio", { options: yesNo() })]),
+      ],
+      [{ rules: [rule("X", "EQUAL", "String", "Yes")], action: "Show", pageName: "Page2" }],
+    );
+    const a = fact("Yes", "P: Yes");
+    const b = fact("foo", "Q2: foo");
+    const mapping: Mapping = { facts: [a, b], dispositions: [mapped(a, question("P")), mapped(b, question("Q2"))] };
+    const result = checkMapping(mapping, "P: Yes\nQ2: foo", set, "FirstPremium", { now: NOW, answers: { X: "No" } });
+    expect(result.answers).toEqual([{ factId: b.id, name: "Q2", value: "foo" }]);
+    expect(result.issues).toEqual([expect.objectContaining({ kind: "not-in-play", factId: a.id, name: "P" })]);
+  });
+});
+
+describe("checkMapping: a gate in a multi-row question", () => {
+  // A rule with no row on a column of a multi-row question matches any row. The gate is the first row in play.
+  it("asks for a gate whose test question is a column of another multi-row question", () => {
+    const set = setOf([
+      page("Page1", [q("SI", "Money")], [show("SI", rule("MP_Flag", "EQUAL", "String", "Yes"))]),
+      page("Page2", [q("MP", "MultiPage", { columns: [col("Kind", "Text"), col("Flag", "Radio", { options: yesNo() })] })]),
+    ]);
+    const f = fact("250000", "Buildings sum insured: 250000");
+    const mapping: Mapping = { facts: [f], dispositions: [mapped(f, question("SI"))] };
+    const gated = checkMapping(mapping, SUBMISSION, set, "FirstPremium", { now: NOW, answers: { "MP_Kind_Row#1": "x" } });
+    expect(gated.issues).toEqual([expect.objectContaining({ kind: "gate", factId: f.id, gate: "MP_Flag_Row#1", gateValue: "Yes" })]);
+
+    const answered = checkMapping(mapping, SUBMISSION, set, "FirstPremium", { now: NOW, answers: { "MP_Kind_Row#1": "x", "MP_Flag_Row#1": "No" } });
+    expect(answered.issues).toEqual([expect.objectContaining({ kind: "not-in-play", factId: f.id })]);
   });
 });

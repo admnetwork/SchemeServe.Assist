@@ -1,0 +1,440 @@
+import { describe, expect, it } from "vitest";
+import { page, q, rule, setOf, show, yesNo } from "../../../test/property-owners-set";
+import type { DraftAnswer, QuoteDraft } from "../quote/quote-answers";
+import { checkMapping, type CheckOptions } from "./check-mapping";
+import type { Destination, Disposition, Fact, Mapping } from "./facts";
+import { acceptClef, answerDecision, CLEF_THRESHOLD, resolveDecisions, type ClefProposal, type Decision } from "./resolve";
+
+// A synthetic submission and a synthetic set. No value comes from inputs/.
+
+const SUBMISSION = `Buildings sum insured: 250000
+Contents sum insured: 40000
+Premises: shop with flat
+Use: mixed
+Construction: timber frame
+Staff: 12 employees
+Staff again: 14 employees
+Notes: none`;
+
+const NOW = new Date("2026-11-27T10:00:00Z");
+
+function testSet() {
+  return setOf([
+    page(
+      "Page1",
+      [
+        q("Buildings_YN", "Radio", { options: yesNo() }),
+        q("Buildings_SI", "Money"),
+        q("Contents_SI", "Money"),
+        q("PremisesKind", "DropDown", {
+          options: [
+            { key: "Residential", value: "Residential" },
+            { key: "Commercial", value: "Commercial" },
+          ],
+        }),
+        q("Commercial_SI", "Money"),
+        q("Construction", "DropDown", {
+          options: [
+            { key: "Standard", value: "Standard" },
+            { key: "Non-standard", value: "Non-standard" },
+          ],
+        }),
+        q("Choice_None", "DropDown"),
+        q("Employees", "Number"),
+        q("Start_Date", "InceptionDate", { required: true }),
+        q("Client_Name", "Client.ContactName", { required: true }),
+        q("Notes", "Text"),
+      ],
+      [
+        show("Buildings_SI", rule("Buildings_YN", "EQUAL", "String", "Yes")),
+        show("Contents_SI", rule("Buildings_YN", "EQUAL", "String", "Yes")),
+        show("Commercial_SI", rule("PremisesKind", "EQUAL", "String", "Commercial")),
+      ],
+    ),
+  ]);
+}
+
+const NAME = { Client_Name_Title: "Mr", Client_Name_Firstname: "A", Client_Name_Surname: "B" };
+const BASE = { ...NAME, Start_Date: "2026-12-01" };
+
+let next = 0;
+
+function fact(value: string, quote: string): Fact {
+  return { id: `f${++next}`, topic: "risk", label: "A fact", value, source: "submission", quote };
+}
+
+function mapped(f: Fact, name: string, value = f.value): Disposition {
+  const destination: Destination = { kind: "question", name };
+  return value === f.value ? { factId: f.id, state: "mapped", destination, value } : { factId: f.id, state: "mapped", destination, value, conversion: "A conversion." };
+}
+
+function check(facts: Fact[], dispositions: Disposition[], options: CheckOptions = {}) {
+  const mapping: Mapping = { facts, dispositions };
+  return checkMapping(mapping, SUBMISSION, testSet(), "FirstPremium", { now: NOW, answers: BASE, ...options });
+}
+
+function draftOf(entries: Record<string, DraftAnswer> = {}): QuoteDraft {
+  return new Map(Object.entries(entries));
+}
+
+// The person and Clef answers of a draft, as the check reads them.
+function answersOf(draft: QuoteDraft): Record<string, string> {
+  return { ...BASE, ...Object.fromEntries([...draft].map(([name, answer]) => [name, answer.value])) };
+}
+
+function one(decisions: Decision[], kind: Decision["kind"]): Decision {
+  const found = decisions.filter((decision) => decision.kind === kind);
+  expect(found).toHaveLength(1);
+  return found[0];
+}
+
+function misfitCase() {
+  const f = fact("timber frame", "Construction: timber frame");
+  const checked = check([f], [mapped(f, "Construction")]);
+  return { f, checked };
+}
+
+function clefFor(decision: Decision, proposal: ClefProposal): ReadonlyMap<string, ClefProposal> {
+  return new Map([[decision.key, proposal]]);
+}
+
+describe("resolveDecisions: Clef's option for a misfit", () => {
+  it("uses a sample threshold of 0.85 until E3", () => {
+    expect(CLEF_THRESHOLD).toBe(0.85);
+  });
+
+  it("shows Clef's option preselected above the threshold", () => {
+    const { f, checked } = misfitCase();
+    const plain = one(resolveDecisions(checked, testSet(), "FirstPremium"), "misfit");
+    expect(plain).toMatchObject({ number: 1, kind: "misfit", name: "Construction", factIds: [f.id], value: "timber frame", clef: null, clefRefused: null, closed: null });
+    expect(plain.control).toEqual({ kind: "options", options: ["Standard", "Non-standard"] });
+
+    const decision = one(resolveDecisions(checked, testSet(), "FirstPremium", { clef: clefFor(plain, { option: "Non-standard", score: 0.92 }) }), "misfit");
+    expect(decision.clef).toEqual({ option: "Non-standard", score: 0.92, preselected: true });
+  });
+
+  it("preselects Clef's option at the threshold", () => {
+    const { checked } = misfitCase();
+    const plain = one(resolveDecisions(checked, testSet(), "FirstPremium"), "misfit");
+    const decision = one(resolveDecisions(checked, testSet(), "FirstPremium", { clef: clefFor(plain, { option: "Non-standard", score: CLEF_THRESHOLD }) }), "misfit");
+    expect(decision.clef?.preselected).toBe(true);
+  });
+
+  it("shows Clef's option beside the control, not selected, below the threshold", () => {
+    const { checked } = misfitCase();
+    const plain = one(resolveDecisions(checked, testSet(), "FirstPremium"), "misfit");
+    const decision = one(resolveDecisions(checked, testSet(), "FirstPremium", { clef: clefFor(plain, { option: "Non-standard", score: 0.6 }) }), "misfit");
+    expect(decision.clef).toEqual({ option: "Non-standard", score: 0.6, preselected: false });
+  });
+
+  it("refuses Clef's option when it is not in the list", () => {
+    const { checked } = misfitCase();
+    const plain = one(resolveDecisions(checked, testSet(), "FirstPremium"), "misfit");
+    const decision = one(resolveDecisions(checked, testSet(), "FirstPremium", { clef: clefFor(plain, { option: "Timber", score: 0.99 }) }), "misfit");
+    expect(decision.clef).toBeNull();
+    expect(decision.clefRefused).toBe("not-in-list");
+  });
+
+  it("gives the list's own value for an option that differs only in case", () => {
+    const { checked } = misfitCase();
+    const plain = one(resolveDecisions(checked, testSet(), "FirstPremium"), "misfit");
+    const decision = one(resolveDecisions(checked, testSet(), "FirstPremium", { clef: clefFor(plain, { option: "non-STANDARD", score: 0.9 }) }), "misfit");
+    expect(decision.clef?.option).toBe("Non-standard");
+  });
+
+  it("refuses a score that is not from 0 to 1", () => {
+    const { checked } = misfitCase();
+    const plain = one(resolveDecisions(checked, testSet(), "FirstPremium"), "misfit");
+    for (const score of [1.2, -0.1, Number.NaN]) {
+      const decision = one(resolveDecisions(checked, testSet(), "FirstPremium", { clef: clefFor(plain, { option: "Standard", score }) }), "misfit");
+      expect(decision.clef).toBeNull();
+      expect(decision.clefRefused).toBe("bad-score");
+    }
+  });
+
+  it("says that a question with no options has no options, and offers no list", () => {
+    const f = fact("none", "Notes: none");
+    const checked = check([f], [mapped(f, "Choice_None")]);
+    const plain = one(resolveDecisions(checked, testSet(), "FirstPremium"), "misfit");
+    expect(plain.control).toEqual({ kind: "no-options" });
+    expect(plain.message).toBe("The question has no options, so no value can fit it.");
+    const decision = one(resolveDecisions(checked, testSet(), "FirstPremium", { clef: clefFor(plain, { option: "x", score: 0.99 }) }), "misfit");
+    expect(decision.clef).toBeNull();
+    expect(decision.clefRefused).toBe("no-option-list");
+    expect(answerDecision(draftOf(), decision, "x")).toEqual({ ok: false, reason: "no-options" });
+  });
+});
+
+describe("resolveDecisions: gates", () => {
+  function gateCase() {
+    const f = fact("250000", "Buildings sum insured: 250000");
+    const checked = check([f], [mapped(f, "Buildings_SI")]);
+    return { f, checked };
+  }
+
+  it("makes a gate decision from a sum insured whose gate has no answer", () => {
+    const { f, checked } = gateCase();
+    const decision = one(resolveDecisions(checked, testSet(), "FirstPremium"), "gate");
+    expect(decision).toMatchObject({ kind: "gate", name: "Buildings_YN", targets: [{ name: "Buildings_SI", gateValue: "Yes" }], factIds: [f.id] });
+    expect(decision.control).toEqual({ kind: "options", options: ["Yes", "No"] });
+  });
+
+  it("closes the gate with Clef's Yes, and the sum insured comes into play", () => {
+    const { checked } = gateCase();
+    const plain = one(resolveDecisions(checked, testSet(), "FirstPremium"), "gate");
+    const decision = one(resolveDecisions(checked, testSet(), "FirstPremium", { clef: clefFor(plain, { option: "Yes", score: 0.95 }) }), "gate");
+    expect(decision.clef).toEqual({ option: "Yes", score: 0.95, preselected: true });
+    const closed = acceptClef(draftOf(), decision);
+    if (!closed.ok) throw new Error(closed.reason);
+    expect(closed.draft.get("Buildings_YN")).toEqual({ value: "Yes", source: "clef" });
+    expect(one(resolveDecisions(checked, testSet(), "FirstPremium", { draft: closed.draft }), "gate").closed).toEqual({ source: "clef", answers: [{ name: "Buildings_YN", value: "Yes" }] });
+
+    const again = check(checked.facts, checked.dispositions, { answers: answersOf(closed.draft) });
+    expect(again.issues).toEqual([]);
+    expect(again.answers.map((answer) => answer.name)).toEqual(["Buildings_SI"]);
+  });
+
+  it("closes the gate with Clef's No, and the sum insured leaves the body", () => {
+    const { f, checked } = gateCase();
+    const plain = one(resolveDecisions(checked, testSet(), "FirstPremium"), "gate");
+    const decision = one(resolveDecisions(checked, testSet(), "FirstPremium", { clef: clefFor(plain, { option: "No", score: 0.7 }) }), "gate");
+    expect(decision.clef).toEqual({ option: "No", score: 0.7, preselected: false });
+    const closed = acceptClef(draftOf(), decision);
+    if (!closed.ok) throw new Error(closed.reason);
+    expect(closed.draft.get("Buildings_YN")).toEqual({ value: "No", source: "clef" });
+
+    const again = check(checked.facts, checked.dispositions, { answers: answersOf(closed.draft) });
+    expect(again.issues).toEqual([expect.objectContaining({ kind: "not-in-play", factId: f.id })]);
+    expect(again.answers).toEqual([]);
+  });
+
+  it("makes one decision for two sums insured behind one gate", () => {
+    const a = fact("250000", "Buildings sum insured: 250000");
+    const b = fact("40000", "Contents sum insured: 40000");
+    const checked = check([a, b], [mapped(a, "Buildings_SI"), mapped(b, "Contents_SI")]);
+    const decision = one(resolveDecisions(checked, testSet(), "FirstPremium"), "gate");
+    expect(decision.factIds).toEqual([a.id, b.id]);
+    expect(decision).toMatchObject({
+      targets: [
+        { name: "Buildings_SI", gateValue: "Yes" },
+        { name: "Contents_SI", gateValue: "Yes" },
+      ],
+    });
+  });
+
+  it("lets a gate on a DropDown carry any option of the question", () => {
+    const f = fact("250000", "Buildings sum insured: 250000");
+    const checked = check([f], [mapped(f, "Commercial_SI")]);
+    const plain = one(resolveDecisions(checked, testSet(), "FirstPremium"), "gate");
+    expect(plain).toMatchObject({ name: "PremisesKind", targets: [{ name: "Commercial_SI", gateValue: "Commercial" }] });
+    expect(plain.control).toEqual({ kind: "options", options: ["Residential", "Commercial"] });
+    const decision = one(resolveDecisions(checked, testSet(), "FirstPremium", { clef: clefFor(plain, { option: "Commercial", score: 0.9 }) }), "gate");
+    expect(decision.clef?.option).toBe("Commercial");
+  });
+});
+
+describe("resolveDecisions: the person's answer", () => {
+  it("replaces Clef's answer and closes the decision", () => {
+    const { checked } = misfitCase();
+    const plain = one(resolveDecisions(checked, testSet(), "FirstPremium"), "misfit");
+    const clef = clefFor(plain, { option: "Standard", score: 0.99 });
+    const decision = one(resolveDecisions(checked, testSet(), "FirstPremium", { clef }), "misfit");
+    const accepted = acceptClef(draftOf(), decision);
+    if (!accepted.ok) throw new Error(accepted.reason);
+    const answered = answerDecision(accepted.draft, decision, "non-standard");
+    if (!answered.ok) throw new Error(answered.reason);
+    expect(answered.draft.get("Construction")).toEqual({ value: "Non-standard", source: "person" });
+    expect(one(resolveDecisions(checked, testSet(), "FirstPremium", { clef, draft: answered.draft }), "misfit").closed).toEqual({
+      source: "person",
+      answers: [{ name: "Construction", value: "Non-standard" }],
+    });
+  });
+
+  it("replaces an entry whose name differs only in case", () => {
+    const { checked } = misfitCase();
+    const decision = one(resolveDecisions(checked, testSet(), "FirstPremium"), "misfit");
+    const answered = answerDecision(draftOf({ construction: { value: "Standard", source: "clef" } }), decision, "Non-standard");
+    if (!answered.ok) throw new Error(answered.reason);
+    expect([...answered.draft]).toEqual([["Construction", { value: "Non-standard", source: "person" }]]);
+  });
+
+  it("closes a decision from a person's answer that is already in the draft", () => {
+    const { checked } = misfitCase();
+    const plain = one(resolveDecisions(checked, testSet(), "FirstPremium"), "misfit");
+    const decision = one(
+      resolveDecisions(checked, testSet(), "FirstPremium", { clef: clefFor(plain, { option: "Standard", score: 0.99 }), draft: draftOf({ Construction: { value: "Non-standard", source: "person" } }) }),
+      "misfit",
+    );
+    expect(decision.closed).toEqual({ source: "person", answers: [{ name: "Construction", value: "Non-standard" }] });
+  });
+
+  it("does not close a decision from a default or a fact in the draft", () => {
+    const { checked } = misfitCase();
+    const decision = one(resolveDecisions(checked, testSet(), "FirstPremium", { draft: draftOf({ Construction: { value: "Standard", source: "fact" } }) }), "misfit");
+    expect(decision.closed).toBeNull();
+  });
+
+  it("refuses a value that is not an option, and an empty value", () => {
+    const { checked } = misfitCase();
+    const decision = one(resolveDecisions(checked, testSet(), "FirstPremium"), "misfit");
+    expect(answerDecision(draftOf(), decision, "Timber")).toEqual({ ok: false, reason: "not-an-option" });
+    expect(answerDecision(draftOf(), decision, "  ")).toEqual({ ok: false, reason: "empty" });
+  });
+
+  it("refuses to accept Clef when Clef has no option", () => {
+    const { checked } = misfitCase();
+    const decision = one(resolveDecisions(checked, testSet(), "FirstPremium"), "misfit");
+    expect(acceptClef(draftOf(), decision)).toEqual({ ok: false, reason: "no-clef" });
+  });
+});
+
+describe("resolveDecisions: conflict, required, and invalid", () => {
+  it("makes a conflict decision with the values of the facts", () => {
+    const a = fact("12", "Staff: 12 employees");
+    const b = fact("14", "Staff again: 14 employees");
+    const checked = check([a, b], [mapped(a, "Employees"), mapped(b, "Employees")]);
+    const decision = one(resolveDecisions(checked, testSet(), "FirstPremium"), "conflict");
+    expect(decision).toMatchObject({ name: "Employees", factIds: [a.id, b.id], values: ["12", "14"] });
+    expect(decision.control).toEqual({ kind: "number" });
+    const answered = answerDecision(draftOf(), decision, "14");
+    if (!answered.ok) throw new Error(answered.reason);
+    expect(answered.draft.get("Employees")).toEqual({ value: "14", source: "person" });
+  });
+
+  it("makes a required decision with the question's own control", () => {
+    const checked = check([], [], { answers: NAME });
+    const decision = one(resolveDecisions(checked, testSet(), "FirstPremium"), "required");
+    expect(decision).toMatchObject({ name: "Start_Date", inPlay: true, factIds: [] });
+    expect(decision.control).toEqual({ kind: "date" });
+  });
+
+  it("closes a required composite decision only when each part has an answer", () => {
+    const checked = check([], [], { answers: { Start_Date: "2026-12-01" } });
+    const decision = one(resolveDecisions(checked, testSet(), "FirstPremium"), "required");
+    expect(decision.parts.map((part) => part.name)).toEqual(["Client_Name_Title", "Client_Name_Firstname", "Client_Name_Surname"]);
+    expect(answerDecision(draftOf(), decision, "Mr")).toEqual({ ok: false, reason: "unknown-part" });
+    let draft: QuoteDraft = draftOf();
+    for (const [part, value] of [["Client_Name_Title", "Mr"], ["Client_Name_Firstname", "A"]]) {
+      const answered = answerDecision(draft, decision, value, part);
+      if (!answered.ok) throw new Error(answered.reason);
+      draft = answered.draft;
+    }
+    expect(one(resolveDecisions(checked, testSet(), "FirstPremium", { draft }), "required").closed).toBeNull();
+    const last = answerDecision(draft, decision, "B", "Client_Name_Surname");
+    if (!last.ok) throw new Error(last.reason);
+    expect(one(resolveDecisions(checked, testSet(), "FirstPremium", { draft: last.draft }), "required").closed?.source).toBe("person");
+  });
+
+  it("makes an invalid decision from the check, with Core's message in its own field", () => {
+    const checked = check([], []);
+    const decisions = resolveDecisions(checked, testSet(), "FirstPremium", {
+      dryRun: { status: "Invalid", questions: [{ name: "Employees", message: "A Core message." }], pages: [] },
+    });
+    const decision = one(decisions, "invalid");
+    expect(decision).toMatchObject({ number: 1, name: "Employees", coreMessage: "A Core message." });
+    expect(decision.message).not.toContain("A Core message.");
+    expect(decision.control).toEqual({ kind: "number" });
+  });
+
+  it("gives one decision for a name that the check and Core both name", () => {
+    const checked = check([], [], { answers: NAME });
+    const decisions = resolveDecisions(checked, testSet(), "FirstPremium", {
+      dryRun: { status: "Invalid", questions: [{ name: "start_date", message: "A Core message." }], pages: [] },
+    });
+    expect(decisions.map((decision) => decision.kind)).toEqual(["required"]);
+  });
+
+  it("numbers the decisions from 1, and makes none for an issue that does not block", () => {
+    const a = fact("timber frame", "Construction: timber frame");
+    const b = fact("250000", "Buildings sum insured: 250000");
+    const checked = check([a, b], [mapped(a, "Construction"), mapped(b, "Buildings_SI")], { answers: NAME });
+    const decisions = resolveDecisions(checked, testSet(), "FirstPremium");
+    expect(decisions.map((decision) => [decision.number, decision.kind])).toEqual([
+      [1, "misfit"],
+      [2, "gate"],
+      [3, "required"],
+    ]);
+
+    // A sum insured behind a gate that the person answered No is not in play. That issue does not block.
+    const quiet = check([b], [mapped(b, "Buildings_SI")], { answers: { ...BASE, Buildings_YN: "No" } });
+    expect(quiet.issues.map((issue) => issue.kind)).toEqual(["not-in-play"]);
+    expect(resolveDecisions(quiet, testSet(), "FirstPremium")).toEqual([]);
+  });
+
+  it("keeps each message free of values", () => {
+    const a = fact("timber frame", "Construction: timber frame");
+    const b = fact("250000", "Buildings sum insured: 250000");
+    const checked = check([a, b], [mapped(a, "Construction"), mapped(b, "Buildings_SI")], { answers: NAME });
+    for (const decision of resolveDecisions(checked, testSet(), "FirstPremium")) {
+      for (const text of ["timber", "250000", "Construction", "Buildings", "Start_Date"]) expect(decision.message).not.toContain(text);
+    }
+  });
+});
+
+describe("resolveDecisions: review fixes", () => {
+  // One gate question that shows two questions with different values.
+  function twoValueSet() {
+    return setOf([
+      page(
+        "Page1",
+        [
+          q("PremisesKind", "DropDown", { required: true, options: [{ key: "Residential", value: "Residential" }, { key: "Commercial", value: "Commercial" }] }),
+          q("Buildings_SI", "Money"),
+          q("Contents_SI", "Money"),
+        ],
+        [show("Buildings_SI", rule("PremisesKind", "EQUAL", "String", "Commercial")), show("Contents_SI", rule("PremisesKind", "EQUAL", "String", "Residential"))],
+      ),
+    ]);
+  }
+
+  function checkOn(set: ReturnType<typeof twoValueSet>, facts: Fact[], dispositions: Disposition[]) {
+    return checkMapping({ facts, dispositions }, SUBMISSION, set, "FirstPremium", { now: NOW });
+  }
+
+  it("gives one decision for a required gate", () => {
+    const f = fact("250000", "Buildings sum insured: 250000");
+    const set = twoValueSet();
+    const checked = checkOn(set, [f], [mapped(f, "Buildings_SI")]);
+    expect(checked.issues.map((issue) => issue.kind)).toEqual(["gate", "required"]);
+    expect(resolveDecisions(checked, set, "FirstPremium").map((decision) => [decision.number, decision.kind, decision.name])).toEqual([[1, "gate", "PremisesKind"]]);
+  });
+
+  it("gives one decision for a misfit on a required question", () => {
+    const f = fact("timber frame", "Construction: timber frame");
+    const set = twoValueSet();
+    const checked = checkOn(set, [f], [mapped(f, "PremisesKind")]);
+    expect(checked.issues.map((issue) => issue.kind)).toEqual(["misfit", "required"]);
+    expect(resolveDecisions(checked, set, "FirstPremium").map((decision) => [decision.kind, decision.name])).toEqual([["misfit", "PremisesKind"]]);
+  });
+
+  it("lists each target of one gate with its own gate value", () => {
+    const a = fact("250000", "Buildings sum insured: 250000");
+    const b = fact("40000", "Contents sum insured: 40000");
+    const set = twoValueSet();
+    const checked = checkOn(set, [a, b], [mapped(a, "Buildings_SI"), mapped(b, "Contents_SI")]);
+    const decision = one(resolveDecisions(checked, set, "FirstPremium"), "gate");
+    expect(decision).toMatchObject({
+      name: "PremisesKind",
+      factIds: [a.id, b.id],
+      targets: [
+        { name: "Buildings_SI", gateValue: "Commercial" },
+        { name: "Contents_SI", gateValue: "Residential" },
+      ],
+    });
+  });
+
+  it("refuses to accept Clef over the person's answer", () => {
+    const { checked } = misfitCase();
+    const plain = one(resolveDecisions(checked, testSet(), "FirstPremium"), "misfit");
+    const clef = clefFor(plain, { option: "Standard", score: 0.99 });
+    const open = one(resolveDecisions(checked, testSet(), "FirstPremium", { clef }), "misfit");
+    const answered = answerDecision(draftOf(), open, "Non-standard");
+    if (!answered.ok) throw new Error(answered.reason);
+    // The decision as the UI held it before the person answered: not closed, with the person's answer in the draft.
+    expect(acceptClef(answered.draft, open)).toEqual({ ok: false, reason: "closed-by-person" });
+    const closed = one(resolveDecisions(checked, testSet(), "FirstPremium", { clef, draft: answered.draft }), "misfit");
+    expect(acceptClef(answered.draft, closed)).toEqual({ ok: false, reason: "closed-by-person" });
+    // A person answer that differs only in case of the name still wins.
+    expect(acceptClef(draftOf({ construction: { value: "Non-standard", source: "person" } }), open)).toEqual({ ok: false, reason: "closed-by-person" });
+  });
+});
