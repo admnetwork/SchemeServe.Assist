@@ -1302,6 +1302,17 @@
             "name": "DisclosureStatment"
           },
           "value": "Yes"
+        },
+        {
+          "label": "Flat roof",
+          "quote": "Flat roof | 26% to 50% of the roof is felt on timber, over the rear stores",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "FlatRoof",
+            "row": 0
+          },
+          "value": "Yes"
         }
       ],
       "misfits": [
@@ -1353,18 +1364,6 @@
             "name": "Terrorism"
           },
           "evidence": "Terrorism sum insured, buildings | £1,140,000",
-          "clef": [
-            "Yes"
-          ]
-        },
-        {
-          "destination": {
-            "kind": "cell",
-            "table": "MP",
-            "column": "FlatRoof",
-            "row": 0
-          },
-          "evidence": "26% to 50% of the roof is felt on timber",
           "clef": [
             "Yes"
           ]
@@ -2683,6 +2682,17 @@
             "name": "DisclosureStatment"
           },
           "value": "Yes"
+        },
+        {
+          "label": "CCTV",
+          "quote": "Camera system | Monitored by central station/security guard, with a guard patrol of the estate at night",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "CCTV",
+            "row": 0
+          },
+          "value": "Yes"
         }
       ],
       "misfits": [
@@ -2738,18 +2748,6 @@
             "row": 0
           },
           "evidence": "Rent receivable | £38,450 each year",
-          "clef": [
-            "Yes"
-          ]
-        },
-        {
-          "destination": {
-            "kind": "cell",
-            "table": "MP",
-            "column": "CCTV",
-            "row": 0
-          },
-          "evidence": "Camera system | Monitored by central station/security guard",
           "clef": [
             "Yes"
           ]
@@ -3314,6 +3312,15 @@
             "name": "DisclosureStatment"
           },
           "value": "Yes"
+        },
+        {
+          "label": "Any claims",
+          "quote": "Years claim free\n: 2",
+          "destination": {
+            "kind": "question",
+            "name": "Any_Claims"
+          },
+          "value": "Yes"
         }
       ],
       "misfits": [
@@ -3361,16 +3368,6 @@
         }
       ],
       "gates": [
-        {
-          "destination": {
-            "kind": "question",
-            "name": "Any_Claims"
-          },
-          "evidence": "Details of each loss\n: 17 May 2024, Storm.",
-          "clef": [
-            "Yes"
-          ]
-        },
         {
           "destination": {
             "kind": "question",
@@ -4083,6 +4080,17 @@
             "name": "DisclosureStatment"
           },
           "value": "Yes"
+        },
+        {
+          "label": "Alarm",
+          "quote": "Alarm type | Grade 3, dual path signalling to an alarm receiving centre",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "AlarmYN",
+            "row": 0
+          },
+          "value": "Yes"
         }
       ],
       "misfits": [
@@ -4126,18 +4134,6 @@
         }
       ],
       "gates": [
-        {
-          "destination": {
-            "kind": "cell",
-            "table": "MP",
-            "column": "AlarmYN",
-            "row": 0
-          },
-          "evidence": "Alarm maintained by | An NSI Gold firm, under a yearly contract",
-          "clef": [
-            "Yes"
-          ]
-        },
         {
           "destination": {
             "kind": "cell",
