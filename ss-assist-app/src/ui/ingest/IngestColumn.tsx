@@ -192,7 +192,8 @@ export type IngestColumnProps = {
 function applyStatus(live: boolean, quote: QuoteWrite | undefined): string {
   if (live || quote === undefined || !quote.writable) return live ? "not available on live" : "nothing to apply";
   if (quote.progress?.kind === "running") return "running";
-  if (quote.progress?.kind === "finished") return "done";
+  // After the run, the state of step 1: done, held, failed, not run, or outcome unknown (artboards S08 and S09).
+  if (quote.progress?.kind === "finished") return quote.progress.run.result.steps[0]?.state ?? "not run";
   return quote.proposal === null ? "waiting for a Valid check" : "waiting for Confirm";
 }
 
@@ -225,7 +226,7 @@ export function IngestColumn({ ingest, schemeName, environment, quote }: IngestC
     {
       name: "Apply",
       status: applyStatus(live, quote),
-      done: quote?.progress?.kind === "finished",
+      done: quote?.progress?.kind === "finished" && quote.progress.run.result.steps[0]?.state === "done",
       current: quote?.proposal !== null && quote?.proposal !== undefined && quote.progress?.kind !== "finished",
     },
   ];
@@ -302,7 +303,8 @@ export function IngestColumn({ ingest, schemeName, environment, quote }: IngestC
                 <CheckStatus check={check} rows={targets} onCheck={ingest.checkNow} />
               </>
             )}
-            <button type="button" className="small-button" onClick={ingest.clear}>
+            {/* The quote run reads this submission's answers, so Remove waits until the run ends. */}
+            <button type="button" className="small-button" disabled={quote?.progress?.kind === "running"} onClick={ingest.clear}>
               {INGEST_COLUMN_TEXT.remove}
             </button>
           </Part>

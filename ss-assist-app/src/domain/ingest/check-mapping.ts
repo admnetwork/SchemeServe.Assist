@@ -2,7 +2,7 @@ import { compositeSuffixes, parseControlType, type ControlType } from "../questi
 import type { QuestionSet } from "../question-set/types";
 import { provenSplit } from "./conversions";
 import { foldWhiteSpace, quoteMatcher, type CoverField, type Destination, type Disposition, type Fact, type Mapping, type MappedValue } from "./facts";
-import { questionsInPlay, type InPlayQuestion } from "./in-play";
+import { foldedAnswers, questionsInPlay, type InPlayQuestion } from "./in-play";
 import { foldOption } from "./long-lists";
 import { upper } from "./rule-match";
 import { quoteScope, setBehaviour, type QuestionBehaviour, type QuoteType, type ScopedQuestion } from "./set-behaviour";
@@ -632,9 +632,11 @@ export function checkMapping(mapping: Mapping, submission: string, set: Question
   type Pass = { inPlay: ReturnType<typeof questionsInPlay>; shown: Set<string>; maybe: Set<string>; given: Map<string, string> };
   const evaluate = (hidden: ReadonlySet<MappedAnswer>): Pass => {
     const sent = answers.filter((answer) => !hidden.has(answer));
-    const bodyAnswers: Record<string, string> = { ...options.defaults };
-    for (const answer of sent) bodyAnswers[answer.name] = answer.value;
-    Object.assign(bodyAnswers, options.answers);
+    const bodyAnswers = foldedAnswers(
+      options.defaults,
+      sent.map((answer) => [answer.name, answer.value] as const),
+      options.answers,
+    );
     const inPlay = questionsInPlay(set, bodyAnswers, quoteType, { now: options.now });
     return {
       inPlay,

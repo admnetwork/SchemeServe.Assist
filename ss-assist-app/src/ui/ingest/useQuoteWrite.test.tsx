@@ -3,7 +3,6 @@ import { act, renderHook, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { fakeFetch, json } from "../../../test/fake-fetch";
 import { openSession, StaleSessionError, type Session } from "../../client/session";
-import { bindToken } from "../../client/token-access";
 import type { DraftAnswer } from "../../domain/quote/quote-answers";
 import type { useConfirm } from "../useConfirm";
 import type { CheckState, QuoteInput } from "./useIngest";
@@ -11,6 +10,7 @@ import { useQuoteWrite } from "./useQuoteWrite";
 
 // Review O1 of slice 5 Task 14: the proposal is fixed only when the run starts. Synthetic data only.
 
+// No token is bound: the hook sends only the read of the scheme flag, and the test does not need it.
 function devSession(): Session {
   const state = openSession({ mode: "cookie", environment: "dev", accountId: 7, userId: 42 });
   const identity = state.identity;
@@ -22,12 +22,11 @@ function devSession(): Session {
     },
     signOut: () => {},
   };
-  bindToken(session, () => "t-1");
   return session;
 }
 
 const QUOTE: QuoteInput = {
-  submission: { text: "Synthetic", name: "synthetic.md", size: 9, kind: "md" } as QuoteInput["submission"],
+  submission: { name: "synthetic.md", kind: "markdown", text: "Synthetic", characters: 9 },
   schemeId: 55,
   initialise: [{ questionName: "PolicyholderType", value: "- Select -" }],
   body: [{ questionName: "PolicyholderType", value: "Company" }],

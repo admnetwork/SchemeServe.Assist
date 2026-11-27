@@ -1,6 +1,6 @@
 import { ENVIRONMENTS, type EnvironmentName } from "../environments";
 import type { CoverField } from "../ingest/facts";
-import { questionsInPlay } from "../ingest/in-play";
+import { foldedAnswers, questionsInPlay } from "../ingest/in-play";
 import { isPlaceholder, quoteScope, type QuoteType } from "../ingest/set-behaviour";
 import type { Issue, Proposal, Step } from "../proposal";
 import { compositeSuffixes } from "../question-set/control-types";
@@ -174,8 +174,10 @@ export function inPlayDraft(set: QuestionSet, defaults: Readonly<Record<string, 
   let kept: [string, DraftAnswer][] = entries;
   const seen = new Set<string>();
   for (;;) {
-    const answers: Record<string, string> = { ...defaults };
-    for (const [name, answer] of kept) answers[rowName(name)] = answer.value;
+    const answers = foldedAnswers(
+      defaults,
+      kept.map(([name, answer]) => [rowName(name), answer.value] as const),
+    );
     const result = questionsInPlay(set, answers, quoteType);
     const shown = new Set([...result.questions, ...result.unknown].map((question) => fold(question.name)));
     const next = entries.filter(([name]) => {

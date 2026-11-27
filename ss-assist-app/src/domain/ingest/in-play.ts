@@ -378,6 +378,25 @@ function rowsOf(scoped: ScopedQuestion, indexes: Map<string, string[]>): (string
   return suffixes.filter((suffix) => !(suffix === `${ROW}0` && parentType === "MultiPage"));
 }
 
+type AnswerSource = Readonly<Record<string, string>> | readonly (readonly [string, string])[] | undefined;
+
+// The answers of several sources as one record, each later source over the earlier ones. Core matches an answer name
+// with no regard to case (QuoteApi/Models/Answers.cs:43-68), so a later name that differs only in case replaces the
+// earlier name, and the record keeps the later spelling. Then a trigger reads the later value.
+export function foldedAnswers(...sources: AnswerSource[]): Record<string, string> {
+  const byKey = new Map<string, [string, string]>();
+  for (const source of sources) {
+    if (source === undefined) continue;
+    const entries = Array.isArray(source) ? (source as readonly (readonly [string, string])[]) : Object.entries(source);
+    for (const [name, value] of entries) {
+      const key = fold(name);
+      byKey.delete(key);
+      byKey.set(key, [name, value]);
+    }
+  }
+  return Object.fromEntries(byKey.values());
+}
+
 // The questions in play for the answers and the quote type, as Core's check works them out at the Quote stage.
 export function questionsInPlay(
   set: QuestionSet,

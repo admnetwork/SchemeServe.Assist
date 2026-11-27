@@ -170,9 +170,15 @@ export function useQuoteWrite({ session, fetch, onSessionEnded, loop, confirmer,
           }),
       },
     ];
+    // The proposal is fixed while the run goes. When the step runner does not start the run, for example because
+    // another run goes, it is not fixed, so the person can press Confirm again.
     setConfirmed({ proposal: built, input });
     void confirmer.confirm(built, runs, () => true).then((run) => {
-      const step = run?.result.steps[0];
+      if (run === undefined) {
+        if (mounted.current) setConfirmed((current) => (current?.proposal.id === id && !confirmer.runs.has(id) ? null : current));
+        return;
+      }
+      const step = run.result.steps[0];
       if (step?.message) loop.say("assist", QUOTE_WRITE_TEXT.reply(STATE_WORD[step.state], step.message.split("\n")[0]));
     });
   }, [confirmed, built, input, confirmer, api, loop]);
