@@ -202,7 +202,7 @@ export function DecisionRow({ id, number, row, messageAt = null, values, lookup,
           // A composite part shows its label, not only an aria label.
           return (
             <div key={part.name} className="decision-row__part">
-              <span className="decision-row__part-label" aria-hidden="true">
+              <span className="decision-row__part-label">
                 <span>{part.label}</span>{" "}
                 <span className={part.required ? "decision-row__part-mark decision-row__part-mark--required" : "decision-row__part-mark"}>
                   {part.required ? DECISION_TEXT.requiredPart : DECISION_TEXT.optionalPart}

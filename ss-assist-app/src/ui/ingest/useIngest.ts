@@ -171,8 +171,8 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
   );
   // The time of the check that gave the rows' messages, when it is not for the current answers.
   const messageAt = checked !== null && !current ? checked.at : null;
-  // True when the last answer came from a text, number, or date box that the person types in. Then the check waits
-  // longer.
+  // True when the last answer came from a text or number box that the person types in. Then the check waits longer.
+  // A date uses the short wait.
   const typed = useRef(false);
   const rowsRef = useRef(rows);
   rowsRef.current = rows;
@@ -331,7 +331,11 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
   const answer = useCallback((name: string, value: string) => {
     const key = name.toLowerCase();
     const part = rowsRef.current.flatMap((row) => row.parts).find((item) => item.name.toLowerCase() === key);
-    typed.current = part !== undefined && (part.control.kind === "text" || part.control.kind === "number" || (part.control.kind === "lookup" && part.control.lookupId === null));
+    // A name that matches no part, such as an email confirmation copy, leaves the wait as it is.
+    if (part !== undefined) {
+      const { control } = part;
+      typed.current = control.kind === "text" || control.kind === "number" || (control.kind === "lookup" && control.lookupId === null);
+    }
     setDraft((current) => {
       const next = new Map(current);
       if (value === "") next.delete(name);
