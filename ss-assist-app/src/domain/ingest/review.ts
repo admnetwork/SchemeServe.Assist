@@ -170,16 +170,20 @@ export function buildReview({ checked, set, quoteType, submission, decisions }: 
   const answered = new Set(checked.answers.map((answer) => answer.factId));
   for (const { factId } of Object.values(checked.cover)) if (factId !== undefined) answered.add(factId);
   const blocking = new Map<string, string>();
+  // The first blocking issue of each fact that no decision shows. A split fact uses it (T9e).
+  const blockingOther = new Map<string, string>();
   const changed = new Set<string>();
   const notInPlay = new Set<string>();
   for (const issue of checked.issues) {
     if (issue.factId === null) continue;
     if (issue.blocking && !blocking.has(issue.factId)) blocking.set(issue.factId, issue.message);
+    const decided = issue.kind === "misfit" || issue.kind === "gate" || (issue.kind === "conflict" && issue.with !== null);
+    if (issue.blocking && !decided && !blockingOther.has(issue.factId)) blockingOther.set(issue.factId, issue.message);
     if (issue.kind === "conflict" && issue.with === null) changed.add(issue.factId);
     if (issue.kind === "not-in-play") notInPlay.add(issue.factId);
   }
-  const dispositions = new Map<string, Disposition>();
-  for (const disposition of checked.dispositions) if (!dispositions.has(disposition.factId)) dispositions.set(disposition.factId, disposition);
+  const dispositions = new Map<string, Disposition[]>();
+  for (const disposition of checked.dispositions) dispositions.set(disposition.factId, [...(dispositions.get(disposition.factId) ?? []), disposition]);
 
   const where = (fact: Fact) => {
     const quote = findQuote(submission, fact.quote);
@@ -190,38 +194,44 @@ export function buildReview({ checked, set, quoteType, submission, decisions }: 
   const unused: UnusedFact[] = [];
   const withIssue: IssueFact[] = [];
   for (const fact of checked.facts) {
-    if (inDecision.has(fact.id)) continue;
-    const disposition = dispositions.get(fact.id);
+    const own = dispositions.get(fact.id) ?? [];
+    // A split fact gives values for two or more questions (T9e). A part in a decision does not hide the other parts.
+    const split = own.length > 1 && checked.issues.every((issue) => issue.kind !== "many-dispositions" || issue.factId !== fact.id);
+    if (!split && inDecision.has(fact.id)) continue;
+    const disposition = own[0];
     if (disposition === undefined) continue;
     if (disposition.state === "not relevant" || disposition.state === "replaced") {
       unused.push({ id: fact.id, label: fact.label, ...where(fact), state: disposition.state, reason: disposition.reason });
       continue;
     }
-    const message = blocking.get(fact.id);
+    const message = (split ? blockingOther : blocking).get(fact.id);
     if (message !== undefined) {
       withIssue.push({ id: fact.id, label: fact.label, ...where(fact), message });
       continue;
     }
-    if (disposition.state !== "mapped") continue;
+    const mapped = own.filter((item): item is Extract<Disposition, { state: "mapped" }> => item.state === "mapped");
+    if (mapped.length === 0) continue;
     if (notInPlay.has(fact.id)) {
       unused.push({ id: fact.id, label: fact.label, ...where(fact), state: "not in play", reason: NOT_IN_PLAY });
       continue;
     }
     if (!answered.has(fact.id) && !changed.has(fact.id)) continue;
-    const question = questionOf(disposition.destination, behaviours, byName);
-    const page = question === null ? COVER_PAGE : { pageId: question.pageId, title: titles.get(question.pageId) ?? question.pageId };
-    const group = groups.get(page.pageId) ?? { ...page, facts: [] };
-    groups.set(page.pageId, group);
-    group.facts.push({
-      id: fact.id,
-      label: fact.label,
-      ...where(fact),
-      formName: question?.name ?? null,
-      questionText: question?.text ?? null,
-      value: shownValue(disposition.value, question?.name ?? null, labels),
-      conversion: disposition.conversion ?? null,
-      changedByYou: changed.has(fact.id),
-    });
+    for (const part of split ? mapped : mapped.slice(0, 1)) {
+      const question = questionOf(part.destination, behaviours, byName);
+      const page = question === null ? COVER_PAGE : { pageId: question.pageId, title: titles.get(question.pageId) ?? question.pageId };
+      const group = groups.get(page.pageId) ?? { ...page, facts: [] };
+      groups.set(page.pageId, group);
+      group.facts.push({
+        id: fact.id,
+        label: fact.label,
+        ...where(fact),
+        formName: question?.name ?? null,
+        questionText: question?.text ?? null,
+        value: shownValue(part.value, question?.name ?? null, labels),
+        conversion: part.conversion ?? null,
+        changedByYou: changed.has(fact.id),
+      });
+    }
   }
   // The pages in set order, then the cover dates.
   const order = [...pages.map((page) => page.pageId), COVER_PAGE.pageId];

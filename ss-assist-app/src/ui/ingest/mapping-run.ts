@@ -259,17 +259,18 @@ async function inPool<T>(items: readonly T[], limit: number, fn: (item: T) => Pr
 }
 
 // The Clef input of a decision, or null when one Clef call cannot take it. A placeholder is never an option. The
-// evidence of a gate is the quotes of its facts.
+// evidence of a misfit or a gate is the quotes of its facts, which checkMapping found in the submission. A misfit also
+// sends its value (T9e, Nic, 2026-11-27).
 export function clefBody(decision: Decision, facts: ReadonlyMap<string, Fact>): Record<string, unknown> | null {
   if (!wantsClef(decision) || decision.control.kind !== "options") return null;
   const options = decision.control.options.filter((option) => !isPlaceholder(option));
   if (options.length < 2) return null;
-  if (decision.kind === "misfit") return { task: "choose-option", kind: "misfit", question: decision.text, value: decision.value, options };
   const evidence = decision.factIds.flatMap((id) => {
     const fact = facts.get(id);
     return fact === undefined ? [] : [fact.quote];
   });
   if (evidence.length === 0) return null;
+  if (decision.kind === "misfit") return { task: "choose-option", kind: "misfit", question: decision.text, value: decision.value, evidence: evidence.join("\n"), options };
   return { task: "choose-option", kind: "gate", question: decision.text, evidence: evidence.join("\n"), options };
 }
 

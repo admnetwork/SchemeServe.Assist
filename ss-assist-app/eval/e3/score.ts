@@ -17,8 +17,13 @@ export type SchemeAliases = {
 // Another destination and value that is also correct for an expected fact.
 export type E3Alternative = { destination: Destination; value: MappedValue };
 
+// One part of a split fact (T9e, Nic, 2026-11-27): value is the whole fact value, and part is the text of it that this
+// expected fact takes. The expected facts of one split have the same quote and the same value.
+export type E3Split = { value: string; part: string };
+
 // One expected mapped fact. quote is a part of the submission that holds the fact. The scorer does not compare it.
-export type E3Fact = { label: string; quote: string; destination: Destination; value: MappedValue; accept?: E3Alternative[] };
+// split is present when one fact of the submission gives values for two or more questions.
+export type E3Fact = { label: string; quote: string; destination: Destination; value: MappedValue; accept?: E3Alternative[]; split?: E3Split };
 
 // One value that fits no option. value is the fact's value. clef lists each option that is a correct choice.
 export type E3Misfit = { label: string; quote: string; destination: Destination; value: string; clef: string[] };
@@ -351,15 +356,16 @@ export function scoreRun(cases: E3Cases, replies: ReadonlyMap<string, E3Reply>, 
 // --- Clef ---
 
 // One question for Clef: the option of a misfit value, or the answer of a gate. id is the case id, the kind, and the
-// destination key, such as "e3-s1/misfit/MP_CONSTRUCTIONROOF#0". value is the fact value of a misfit. evidence is the
-// part of the submission that gives the detail of a gate's section. Each is null for the other kind.
+// destination key, such as "e3-s1/misfit/MP_CONSTRUCTIONROOF#0". value is the fact value of a misfit, and null for a
+// gate. evidence is the quote of a misfit's fact (T9e, Nic, 2026-11-27), or the part of the submission that gives the
+// detail of a gate's section.
 export type ClefItem = {
   id: string;
   caseId: string;
   kind: "misfit" | "gate";
   destination: Destination;
   value: string | null;
-  evidence: string | null;
+  evidence: string;
   expected: string[];
 };
 
@@ -392,7 +398,7 @@ export function clefItems(cases: E3Cases): ClefItem[] {
   return cases.cases.flatMap((c) => {
     const aliases = aliasesOf(cases, c);
     return [
-      ...c.misfits.map((m): ClefItem => ({ id: `${c.id}/misfit/${destinationKey(m.destination, aliases)}`, caseId: c.id, kind: "misfit", destination: m.destination, value: m.value, evidence: null, expected: m.clef })),
+      ...c.misfits.map((m): ClefItem => ({ id: `${c.id}/misfit/${destinationKey(m.destination, aliases)}`, caseId: c.id, kind: "misfit", destination: m.destination, value: m.value, evidence: m.quote, expected: m.clef })),
       ...c.gates.map((g): ClefItem => ({ id: `${c.id}/gate/${destinationKey(g.destination, aliases)}`, caseId: c.id, kind: "gate", destination: g.destination, value: null, evidence: g.evidence, expected: g.clef })),
     ];
   });
@@ -448,18 +454,40 @@ export function scoreClefRun(cases: E3Cases, replies: ReadonlyMap<string, ClefRe
 
 // --- The expected replies ---
 
+// The facts of the submission that the expected facts of a case give, in order: one for each expected fact, and one
+// for each split, which its expected facts share. at holds the index in facts of each expected fact.
+function submissionFacts(c: E3Case): { facts: { quote: string; value: string; label: string }[]; at: number[] } {
+  const facts: { quote: string; value: string; label: string }[] = [];
+  const splits = new Map<string, number>();
+  const at = c.facts.map((fact) => {
+    if (fact.split !== undefined) {
+      const key = JSON.stringify([fact.quote, fact.split.value]);
+      const known = splits.get(key);
+      if (known !== undefined) return known;
+      splits.set(key, facts.length);
+      facts.push({ quote: fact.quote, value: fact.split.value, label: fact.label });
+      return facts.length - 1;
+    }
+    facts.push({ quote: fact.quote, value: typeof fact.value === "string" ? fact.value : Object.values(fact.value).join(" "), label: fact.label });
+    return facts.length - 1;
+  });
+  return { facts, at };
+}
+
+// The mapped disposition of an expected fact. A value with parts takes the list form of the strict schema, as the model
+// gives it. The conversion of a part of a split names its part, as the map-submission prompt asks.
+function expectedDisposition(fact: E3Fact, factId: string): unknown {
+  const value = typeof fact.value === "string" ? fact.value : Object.entries(fact.value).map(([part, text]) => ({ part, value: text }));
+  const conversion = fact.split === undefined ? "The expected value." : `Part ${JSON.stringify(fact.split.part)} of the fact.`;
+  return { factId, state: "mapped", destination: fact.destination, value, conversion };
+}
+
 // The mapping that the expected answers of a case give, in the strict shape of the evidence contract and of
 // MAPPING_SCHEMA. The scorer gives it 100%. A test and the fake AI binding use it.
 export function expectedMapping(c: E3Case): { facts: unknown[]; dispositions: unknown[] } {
-  const facts: unknown[] = [];
-  const dispositions: unknown[] = [];
-  c.facts.forEach((fact, index) => {
-    const id = `fact-${index + 1}`;
-    facts.push({ id, topic: "submission", label: fact.label, value: typeof fact.value === "string" ? fact.value : Object.values(fact.value).join(" "), source: "submission", quote: fact.quote });
-    // A value with parts takes the list form of the strict schema, as the model gives it.
-    const value = typeof fact.value === "string" ? fact.value : Object.entries(fact.value).map(([part, text]) => ({ part, value: text }));
-    dispositions.push({ factId: id, state: "mapped", destination: fact.destination, value, conversion: "The expected value." });
-  });
+  const { facts: own, at } = submissionFacts(c);
+  const facts: unknown[] = own.map((fact, index) => ({ id: `fact-${index + 1}`, topic: "submission", ...fact, source: "submission" }));
+  const dispositions: unknown[] = c.facts.map((fact, index) => expectedDisposition(fact, `fact-${at[index]! + 1}`));
   c.misfits.forEach((misfit, index) => {
     const id = `misfit-${index + 1}`;
     facts.push({ id, topic: "submission", label: misfit.label, value: misfit.value, source: "submission", quote: misfit.quote });
@@ -469,26 +497,18 @@ export function expectedMapping(c: E3Case): { facts: unknown[]; dispositions: un
 }
 
 // The reply of the extract call that the expected answers give: the facts, then the misfits, each with its quote and its
-// value. Code gives them the ids "fact-1" and on, in this order.
+// value. The expected facts of a split share one fact. Code gives them the ids "fact-1" and on, in this order.
 export function expectedExtraction(c: E3Case): { facts: { quote: string; value: string; label: string }[] } {
-  return {
-    facts: [
-      ...c.facts.map((fact) => ({ quote: fact.quote, value: typeof fact.value === "string" ? fact.value : Object.values(fact.value).join(" "), label: fact.label })),
-      ...c.misfits.map((misfit) => ({ quote: misfit.quote, value: misfit.value, label: misfit.label })),
-    ],
-  };
+  return { facts: [...submissionFacts(c).facts, ...c.misfits.map((misfit) => ({ quote: misfit.quote, value: misfit.value, label: misfit.label }))] };
 }
 
 // The reply of a unit that the expected answers give: a disposition for each expected fact and misfit, by the ids of
 // expectedExtraction. Each unit gives every disposition, and code drops those outside the pages of the unit.
 export function expectedUnitReply(c: E3Case): { dispositions: unknown[] } {
-  const dispositions: unknown[] = [];
-  c.facts.forEach((fact, index) => {
-    const value = typeof fact.value === "string" ? fact.value : Object.entries(fact.value).map(([part, text]) => ({ part, value: text }));
-    dispositions.push({ factId: `fact-${index + 1}`, state: "mapped", destination: fact.destination, value, conversion: "The expected value." });
-  });
+  const { facts, at } = submissionFacts(c);
+  const dispositions: unknown[] = c.facts.map((fact, index) => expectedDisposition(fact, `fact-${at[index]! + 1}`));
   c.misfits.forEach((misfit, index) => {
-    dispositions.push({ factId: `fact-${c.facts.length + index + 1}`, state: "needs clarification", question: "Which option fits?", destination: misfit.destination });
+    dispositions.push({ factId: `fact-${facts.length + index + 1}`, state: "needs clarification", question: "Which option fits?", destination: misfit.destination });
   });
   return { dispositions };
 }

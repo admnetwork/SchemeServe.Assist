@@ -270,6 +270,6 @@ describe("e3PromptHash", () => {
     // T9e (Nic, 2026-11-27): the split rule of the map-submission prompt, and the quote of a misfit in the Clef
     // instructions.
     expect(hash).not.toBe("424798eaceafe1a971b80143c5d47e73c1f13c30e0d15819a54c8bd95c95357b");
-    expect(hash).toBe("PENDING");
+    expect(hash).toBe("08349daac4000e94b982762dd4ecddb572c3224551b5844fbf2bc1a2a2464e4d");
   });
 });

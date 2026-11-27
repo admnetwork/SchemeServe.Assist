@@ -3,6 +3,7 @@ import casesRaw from "./cases.json?raw";
 import {
   clefItems,
   expectedClefReplies,
+  expectedExtraction,
   expectedMapping,
   scoreCase,
   scoreClefRun,
@@ -84,7 +85,8 @@ describe("scoreCase", () => {
       expect(result.misfits.map((m) => m.outcome), c.id).toEqual(["clarified", "clarified", "clarified"]);
       expect(result.gates.map((g) => g.outcome), c.id).toEqual(c.gates.map(() => "left"));
       expect(result.unexpected, c.id).toEqual([]);
-      expect(result.quotes, c.id).toEqual({ checked: c.facts.length + c.misfits.length, failed: 0 });
+      // The expected facts of a split share one fact of the submission.
+      expect(result.quotes, c.id).toEqual({ checked: expectedExtraction(c).facts.length, failed: 0 });
     }
   });
 
@@ -262,7 +264,8 @@ describe("scoreRun", () => {
   it("gives 100% on each measure to the expected answers", () => {
     const { totals } = scoreRun(cases, expectedReplies(), submissions);
     const facts = cases.cases.reduce((sum, c) => sum + c.facts.length, 0);
-    const quotes = facts + 18;
+    // The two expected facts of the s5 split share one fact of the submission.
+    const quotes = facts + 18 - 1;
     expect(totals).toEqual({
       cases: 6,
       parsed: { count: 6, of: 6, rate: 1 },

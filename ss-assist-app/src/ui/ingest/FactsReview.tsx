@@ -179,8 +179,9 @@ export function FactsReview({ ingest }: { ingest: Ingest }) {
               <details key={page.pageId} className="page-group">
                 <summary className="page-group__summary">{`${page.title}: ${plural(page.facts.length, "fact", "facts")} mapped`}</summary>
                 <ul className="manual-form__rows">
-                  {page.facts.map((fact) => (
-                    <li key={fact.id}>
+                  {page.facts.map((fact, index) => (
+                    // Each part of a split fact has its own row with the same fact id (T9e).
+                    <li key={`${fact.id} ${index}`}>
                       <FactRow fact={fact} selected={sameIds([fact.id], selected)} onSelect={() => ingest.select([fact.id])} />
                     </li>
                   ))}

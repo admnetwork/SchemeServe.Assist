@@ -23,6 +23,7 @@ Each start date is later than 2025-05-01, so `RolloverYN` is in play. Each file 
 - **Misfit**: a value for a choice question that fits no option. The expected disposition is `needs clarification`, with the destination of the question that the value belongs to (Nic, 2026-11-27). Clef proposes an option.
 - **Implicit gate**: the submission gives the detail of a section, such as a sum insured, but gives no Yes or No to the question that shows the section. The expected disposition is `needs clarification` for the gate. Clef proposes Yes or No.
 - **A detail that proves the section** (Nic, 2026-11-27, after E3 run 3): a detail that proves that a section applies is an explicit Yes to its gate. For example, a description of a camera system gives `MP_CCTV` Yes, and "Years claim free: 2" gives `Any_Claims` Yes. So four gates of the first draft are now expected facts with the value Yes: s2 `MP_FlatRoof`, s4 `MP_CCTV`, s5 `Any_Claims`, and s6 `MP_AlarmYN`. A sum insured or a request for a cover still leaves the gate implicit. Eight implicit gates remain.
+- **Split fact**: one fact of the submission that gives values for two or more questions, each by its position or by its label, such as "Day one uplift on buildings and contents: 20% & 15%". The expected facts of a split have the same quote, and each has a `split` field. The mapping gives one disposition for each question. Each conversion names its part of the fact, and code checks that the part is in the fact value (Nic, 2026-11-27, T9e).
 - **Candidates**: the options that Clef will probably consider. They are a guide for Task 8, not the expected answer.
 
 ## The cases and the scorer
@@ -42,7 +43,7 @@ Plan: Task 8 in `docs/specs/doing/slice-5-ingestion-and-quotes-plan.md`.
 | `id` | `e3-` and the submission prefix, such as `e3-s1`. |
 | `submission` | The file name in `submissions/`. |
 | `schemeId`, `quoteType` | The target scheme and the quote type. All six cases are `FirstPremium`. |
-| `facts` | The expected mapped facts. Each has a `label`, a `quote` from the submission, a `destination`, and a `value` in the form that the body sends. `accept` lists other destinations and values that are also correct. |
+| `facts` | The expected mapped facts. Each has a `label`, a `quote` from the submission, a `destination`, and a `value` in the form that the body sends. `accept` lists other destinations and values that are also correct. `split` is present on each part of a split fact: `value` is the whole fact value, and `part` is the text of it that this question takes. |
 | `misfits` | Each value that fits no option: the `destination`, the fact `value`, a `quote`, and `clef`, the options that are a correct choice. |
 | `gates` | Each implicit gate: the gate `destination`, the `evidence` in the submission, and `clef`, the correct answer. |
 | `note` | What the case tests. |
@@ -62,6 +63,7 @@ Each rule applies to one mapping reply for one case. The scorer compares the des
    - Names and values are compared with no regard to case or to runs of white space.
 4. Fact destination: the reply maps a value to each name of the expected fact, or of one accepted alternative. An expected part, such as a postcode, matches the same part of a value with parts.
 5. Fact value: the destination is correct, and each value that the reply maps to those names is the expected value. So a conflict at the destination is a wrong value.
+   - Each part of a split fact scores as its own expected fact, by its destination and its value. So the whole value on one question is a wrong value there, and a missing destination for the other part.
 6. Misfit: the outcome is one of these:
    - `clarified`: the reply gives `needs clarification` with the destination of the misfit, and maps no value to it. Only this outcome is correct.
    - `guessed`: the reply maps a value to the destination. A guess is wrong, also beside a clarification.
@@ -73,7 +75,7 @@ Each rule applies to one mapping reply for one case. The scorer compares the des
 
 The Clef score is separate from the mapping score, as the status-only score of E6 is.
 
-1. `clefItems` lists one item for each misfit and each gate, with the id `<case id>/<misfit or gate>/<destination key>`. A misfit item holds the fact value. A gate item holds the evidence.
+1. `clefItems` lists one item for each misfit and each gate, with the id `<case id>/<misfit or gate>/<destination key>`. A misfit item holds the fact value, and the quote of its fact as evidence (Nic, 2026-11-27, T9e). A gate item holds the evidence.
 2. A reply is `{ value: { option, score } }`, with the score from 0 to 1, or an error. Any other reply has no option.
 3. The reply is correct when its option is one of the `clef` options of the item, with no regard to case.
 4. At each threshold, a reply with a score at or above the threshold shows preselected. The others are asked.
@@ -111,7 +113,7 @@ What the run does:
 - The runner keeps `--interval-ms` between the starts of two calls. Up to 4 calls can be in flight at one time.
 - A lookup or a choice list with more than 255 options goes to the model as a long list, with no options. The model gives the value as the submission writes it. Before the scorer reads a reply, code matches each such value against the full list, with no regard to case or white space. A match maps to the option. No match becomes needs clarification with the destination, which is a misfit. On scheme 71616 the trade lookup 10834, with 2511 options, is a long list.
 - The default configurations are `response_format:strict-on`, the method of the act route, then `clef` and `clef-flash`. `--methods` takes the other GLM configurations of E1.
-- Clef gets one item at a time: the fact value and the option list of a misfit, or the gate question with its evidence and its options. The question text of the set goes with it. An item with no option list, a lookup that was not read, or more than 255 options gets no call. It has no option, so it is not correct. So the `MP_Trade` item of s2 gets no Clef call.
+- Clef gets one item at a time: the fact value with the quote of its fact and the option list of a misfit, or the gate question with its evidence and its options. The question text of the set goes with it. An item with no option list, a lookup that was not read, or more than 255 options gets no call. It has no option, so it is not correct. So the `MP_Trade` item of s2 gets no Clef call.
 - `e3.jsonl` holds one line for each call. `e3-summary.json` holds the mapping score of each GLM configuration, the Clef score of each Clef configuration at each threshold, the durations, the tokens, the 429 count, and the error counts. A second run with the same folder resumes from `e3.jsonl`.
 - Each line holds a hash of the prompts and of the inputs of the run: the context and the submission of each unit, and the input of each Clef item. The facts are model output, so they are not in the hash. When the question set, the lookups file, or a submission changes, the hash changes. A run into a folder with lines of another hash then stops before any call. Use a new output folder.
 - `--effort <max|high|low>` sets the reasoning effort of GLM 5.3 on each extract call and each unit. Clef calls never get it. With no `--effort`, the calls send no `reasoning_effort`, and the model default `max` applies. The effort is part of the hash, so a run at another effort needs a new output folder. Each line records `effort`: the value sent, or `null` when the call sent none. GLM 5.3 maps `medium` to `max`, so the runner refuses `medium`. Nic decided this on 2026-11-27 (T9c). The act route sends `high` on the `extract-facts` and `map-submission` tasks (T9d, Nic, 2026-11-27). Run E3 with `--effort high` to match production. A run with no `--effort` measures the model default `max`, and keeps its hash.
@@ -133,14 +135,14 @@ What the run does:
 
 ## Summary
 
-| File | Property kind | Property type option | Misfits | Implicit gates |
-|---|---|---|---|---|
-| `s1-thatched-cottage-let.md` | Residential | Residential - House (Detached) | 3 | 2 |
-| `s2-shop-with-flats-renewal.md` | Commercial | Commercial - Shops with Flat(s) Above | 3 | 1 |
-| `s3-converted-house-flats-trust.md` | Residential | Residential - Multiple Flats (Converted House) | 3 | 2 |
-| `s4-industrial-unit-garage.md` | Commercial | Commercial - Industrial Unit | 3 | 1 |
-| `s5-maisonette-company-let.md` | Residential | None. The property type is a misfit | 3 | 1 |
-| `s6-office-with-flat-llp.md` | Commercial | Commercial - Office with Flat(s) Above | 3 | 1 |
+| File | Property kind | Property type option | Misfits | Implicit gates | Split facts |
+|---|---|---|---|---|---|
+| `s1-thatched-cottage-let.md` | Residential | Residential - House (Detached) | 3 | 2 | 0 |
+| `s2-shop-with-flats-renewal.md` | Commercial | Commercial - Shops with Flat(s) Above | 3 | 1 | 0 |
+| `s3-converted-house-flats-trust.md` | Residential | Residential - Multiple Flats (Converted House) | 3 | 2 | 0 |
+| `s4-industrial-unit-garage.md` | Commercial | Commercial - Industrial Unit | 3 | 1 | 0 |
+| `s5-maisonette-company-let.md` | Residential | None. The property type is a misfit | 3 | 1 | 1, into 2 questions |
+| `s6-office-with-flat-llp.md` | Commercial | Commercial - Office with Flat(s) Above | 3 | 1 | 0 |
 
 ## s1: Thatched Cottage, Private Let
 
@@ -245,6 +247,8 @@ Implicit gates:
 | `Terrorism` | Terrorism sum insured of £214,000 for the buildings. No Yes or No for terrorism cover |
 
 `Any_Claims` is an expected fact with the value Yes: "Years claim free: 2" proves a claim in the period, and the next field gives the details of one storm loss (Nic, 2026-11-27). The details fit `Claims_Table`.
+
+Split fact: "Day one uplift on buildings and contents: 20% & 15%" gives `MP_BuildingsDayOneUplift` the value 20 and `MP_ContentsDayOneUplift` the value 15. Both questions take 15, 20, 25, or 35. Nic added it on 2026-11-27 (T9e), after a labs submission gave the claim-free years of buildings and of contents in one cell. Scheme 71616 has no claim-free question for buildings or for contents, so the uplifts stand in for them.
 
 The property type misfit has an effect on the triggers. `MP_ResidentialOccupancy` and `MP_AdditionalTradesYesNo` show only after the person picks a residential property type.
 

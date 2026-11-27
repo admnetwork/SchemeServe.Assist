@@ -93,7 +93,7 @@ Dropped from the experiment's stub, for the reasons it gives: plan config steps 
 4. On a 429, 502, or 504, Assist shows a blocking issue. It does not guess.
 5. Code reads each reply strictly. A missing, extra, or out-of-schema answer is an error, as in `ss-intent-assistant/src/decision.ts:9-12`.
 6. Clef by default. Use Clef-flash only where the evaluation shows equal accuracy on that task.
-7. An option choice gets one value or one gate, the option list of its question, and the question text. The state of a misfit holds the fact value. The state of a gate holds the evidence from the submission. The state never holds other case data or client data. Added 2026-11-27 for slice 5 Task 9.
+7. An option choice gets one value with its quote, or one gate with its evidence, the option list of its question, and the question text. The state of a misfit holds the fact value and the quote of its fact as evidence. The state of a gate holds the evidence from the submission. Code takes each quote from a fact whose quote the submission proves, never from model text. The quote goes to the Worker for one request, as the submission does, and is not stored. The state never holds other case data or client data. Added 2026-11-27 for slice 5 Task 9. Nic added the quote of a misfit on 2026-11-27 (T9e), after a labs test: one cell answered two questions, and Clef could not tell from the value alone which number belonged to the question.
 
 ## Rules for GLM 5.3 calls
 

@@ -61,3 +61,18 @@ export function provenSplit(controlType: string | null, fact: string, value: str
     conversion: `Code split the value into ${list(used)}.`,
   };
 }
+
+// The part of a fact that one disposition of a split takes (Nic, 2026-11-27, T9e). A split gives one fact to two or
+// more questions, such as the claim-free years of the buildings and of the contents in one cell. The conversion of each
+// disposition names its part in double quotes: Part "3" of the fact. The part is the first text in double quotes.
+const NAMED_PART = /["“]([^"”]+)["”]/u;
+
+// The part that the conversion names, with white space folded, when it is in the fact value with white space folded.
+// Null when the conversion names no part, or the part is not in the fact value. Then code cannot check the split.
+export function splitPart(conversion: string | undefined, fact: string): string | null {
+  if (conversion === undefined) return null;
+  const match = NAMED_PART.exec(conversion);
+  if (match === null) return null;
+  const part = foldWhiteSpace(match[1]!);
+  return part !== "" && foldWhiteSpace(fact).includes(part) ? part : null;
+}
