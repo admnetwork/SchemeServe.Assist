@@ -1,0 +1,426 @@
+import type { DisplayTriggerAction, Question, QuestionSet, Rule } from "../question-set/types";
+import { matchAnswer, upper as fold } from "./rule-match";
+import { pageInScope, quoteScope, type QuoteScope, type QuoteType, type ScopedQuestion } from "./set-behaviour";
+
+// questionsInPlay works out which questions Core's check asks for, from the answers so far. It follows Core line by
+// line. Source: ../SchemeServe.Core.
+// VD is SchemeServe.QuoteApi/DAL/ValidationData.cs: the triggers that Core builds for the quote type.
+// IVS is SchemeServe.QuoteApi/BLL/InternalValidationServiceDataProcessor.cs: the visibility that Core works out.
+// RES is SchemeServe.QuoteApi/BLL/RuleEvaluationService.cs: the match of one rule.
+//
+// Core has two states for a question: visible or not. Here a third state, "unknown", stands for a rule that code
+// cannot evaluate. It goes through each AND and OR as in three-valued logic, so a known result never rests on a guess.
+//
+// ResetIfHidden (IVS:271-277) writes a default into QuoteRequest. The rules read FullRequest, which :validate-all reads
+// again from the blob as a separate object (SchemeServe.QuoteApi/BLL/ValidationService.cs:158,
+// SchemeServe.QuoteApi/DAL/QuoteBlobService.cs:168). So the reset does not change a rule result, and it is left out.
+
+export type { QuoteType } from "./set-behaviour";
+
+type Tri = boolean | "unknown";
+
+function and(a: Tri, b: Tri): Tri {
+  if (a === false || b === false) return false;
+  return a === true && b === true ? true : "unknown";
+}
+
+function or(a: Tri, b: Tri): Tri {
+  if (a === true || b === true) return true;
+  return a === false && b === false ? false : "unknown";
+}
+
+// The value of "if gate then value else false".
+function gated(gate: Tri, value: Tri): Tri {
+  if (gate === true) return value;
+  if (gate === false) return false;
+  return value === false ? false : "unknown";
+}
+
+// A rule after VD:787-853.
+type CoreRule = {
+  source: Rule;
+  testQuestionName: string;
+  // VD:847-850.
+  testQuestionField: string | null;
+  parentQuestionName: string | null;
+  testIsMultiRow: boolean;
+};
+
+// A trigger after VD:867-911. A question trigger has the page name "", and a page trigger has no parent.
+type CoreTrigger = {
+  kind: "question" | "page";
+  action: DisplayTriggerAction;
+  target: string;
+  pageName: string;
+  parentQuestionName: string;
+  targetIsMultiRow: boolean;
+  rules: CoreRule[];
+};
+
+export type InPlayIssue =
+  | {
+      kind: "unevaluable-rule";
+      trigger: "question" | "page";
+      // The target question or page of the trigger.
+      target: string;
+      testQuestionName: string | null;
+      testType: Rule["testType"];
+      testValueType: Rule["testValueType"];
+      reason: string;
+    }
+  // Core throws "Infinite loop detected in QuestionTriggers" (IVS:163-169), so its check fails.
+  | { kind: "trigger-loop" }
+  // A page trigger names a page that the set does not have. Core throws at VD:164-166.
+  | { kind: "missing-trigger-page"; pageName: string | null };
+
+export type InPlayQuestion = {
+  // The answer name: the form name, or "<parent>_<column>", with the row suffix.
+  name: string;
+  // The name without the row suffix.
+  formName: string;
+  // The row suffix, such as "_Row#1", or null.
+  row: string | null;
+  pageId: string;
+  parent: string | null;
+  controlType: string | null;
+  required: boolean;
+};
+
+export type InPlayResult = {
+  // The questions that Core's check asks for.
+  questions: InPlayQuestion[];
+  // The questions whose state rests on a rule that code cannot evaluate. Each such rule is in issues.
+  unknown: InPlayQuestion[];
+  issues: InPlayIssue[];
+};
+
+export type InPlayOptions = {
+  // The time that the date tokens "[Now]" and "today" stand for (RES:20, RES:339-343).
+  now?: Date;
+};
+
+// The text of TABLE_ROW_HTML_SUFFIX and TABLE_ROW_COUNT_SUFFIX. SchemeServe.QuoteApi/Models/SchemeServeObjects/TableChild.cs:8-10.
+const ROW = "_Row";
+const ROW_COUNT = "_RowCount";
+
+// VD:787-853.
+function convertRule(rule: Rule, scope: QuoteScope, targetParent: Question | undefined): CoreRule | undefined {
+  // TryGetValue(null) throws, so Core refuses a rule with no test question.
+  if (rule.testQuestionName === null) return undefined;
+  let testQuestionName = rule.testQuestionName;
+  let testParent = scope.columnParents.get(testQuestionName);
+  if (testParent === undefined) {
+    // VD:799-806: the first column name that ends with "_<name>" takes the name of its parent as a prefix.
+    for (const [name, parent] of scope.columnParents) {
+      if (name.endsWith(`_${testQuestionName}`)) {
+        testParent = parent;
+        testQuestionName = `${parent.formName ?? ""}_${testQuestionName}`;
+        break;
+      }
+    }
+  }
+  const testIsMultiRow = testParent !== undefined;
+  return {
+    source: rule,
+    testQuestionName,
+    testQuestionField: rule.testValueType === "Field" ? rule.testValue : null,
+    parentQuestionName: (testIsMultiRow ? testParent?.formName : targetParent?.formName) ?? null,
+    testIsMultiRow,
+  };
+}
+
+type Built = {
+  questionTriggers: Map<string, CoreTrigger[]>;
+  pageTriggers: Map<string, CoreTrigger[]>;
+  issues: InPlayIssue[];
+};
+
+function unconvertedIssue(kind: "question" | "page", target: string, rule: Rule): InPlayIssue {
+  return {
+    kind: "unevaluable-rule",
+    trigger: kind,
+    target,
+    testQuestionName: rule.testQuestionName,
+    testType: rule.testType,
+    testValueType: rule.testValueType,
+    reason: "The rule has no test question, so Core refuses the set when it loads the triggers.",
+  };
+}
+
+// VD:162-216.
+function buildTriggers(set: QuestionSet, scope: QuoteScope, quoteType: QuoteType): Built {
+  const issues: InPlayIssue[] = [];
+  const pageTriggers = new Map<string, CoreTrigger[]>();
+  for (const trigger of set.pageTriggers) {
+    const pageName = trigger.pageName;
+    const target = set.questionPages.find((page) => pageName !== null && page.questionPageId !== null && fold(page.questionPageId) === fold(pageName));
+    if (pageName === null || target === undefined) {
+      issues.push({ kind: "missing-trigger-page", pageName });
+      continue;
+    }
+    if (!pageInScope(target, quoteType)) continue;
+    const rules: CoreRule[] = [];
+    for (const rule of trigger.rules) {
+      const converted = convertRule(rule, scope, undefined);
+      if (converted === undefined) issues.push(unconvertedIssue("page", pageName, rule));
+      else rules.push(converted);
+    }
+    const list = pageTriggers.get(pageName) ?? [];
+    list.push({ kind: "page", action: trigger.action, target: pageName, pageName, parentQuestionName: "", targetIsMultiRow: false, rules });
+    pageTriggers.set(pageName, list);
+  }
+  const questionTriggers = new Map<string, CoreTrigger[]>();
+  for (const page of scope.pages) {
+    for (const trigger of page.questionTriggers) {
+      const target = trigger.targetQuestion;
+      if (target === null) continue;
+      const parent = scope.columnParents.get(target);
+      const rules: CoreRule[] = [];
+      for (const rule of trigger.rules) {
+        const converted = convertRule(rule, scope, parent);
+        if (converted === undefined) issues.push(unconvertedIssue("question", target, rule));
+        else rules.push(converted);
+      }
+      const list = questionTriggers.get(target) ?? [];
+      list.push({
+        kind: "question",
+        action: trigger.action,
+        target,
+        pageName: "",
+        parentQuestionName: parent?.formName ?? "",
+        targetIsMultiRow: parent !== undefined,
+        rules,
+      });
+      questionTriggers.set(target, list);
+    }
+  }
+  return { questionTriggers, pageTriggers, issues };
+}
+
+// IVS:74-132. Each multi-page has "_Row0". Each answer name with a row suffix adds its suffix to its multi-row question.
+// The suffix is the text from the first "_Row" to the end. A name with "_Row0" in it adds nothing.
+function multiRowIndexes(scope: QuoteScope, answerNames: readonly string[]): Map<string, string[]> {
+  const indexes = new Map<string, string[]>();
+  for (const [name, type] of scope.multiRow) {
+    if (type === "MultiPage") indexes.set(name, [`${ROW}0`]);
+  }
+  for (const answerName of answerNames) {
+    const at = answerName.indexOf(ROW);
+    if (at === -1 || answerName.includes(`${ROW}0`)) continue;
+    for (const multiRowName of scope.multiRow.keys()) {
+      if (!fold(answerName).startsWith(fold(`${multiRowName}_`)) || answerName.endsWith(ROW_COUNT)) continue;
+      const suffix = answerName.slice(at);
+      const list = indexes.get(multiRowName);
+      if (list === undefined) indexes.set(multiRowName, [suffix]);
+      else if (!list.includes(suffix)) list.push(suffix);
+    }
+  }
+  return indexes;
+}
+
+class Visibility {
+  // QuestionResponses and PageResponses. Each key keeps its case, as a Dictionary with the default comparer does.
+  readonly questions = new Map<string, Tri>();
+  readonly pages = new Map<string, Tri>();
+  readonly issues: InPlayIssue[] = [];
+  private readonly reported = new Set<string>();
+  private readonly answers = new Map<string, string>();
+
+  constructor(
+    answers: Readonly<Record<string, string>>,
+    private readonly indexes: Map<string, string[]>,
+    private readonly now: Date,
+  ) {
+    // Answers.GetValue ignores case (SchemeServe.QuoteApi/Models/Answers.cs:60-63). The first name wins.
+    for (const [name, value] of Object.entries(answers)) {
+      const key = fold(name);
+      if (!this.answers.has(key)) this.answers.set(key, value);
+    }
+  }
+
+  private report(trigger: CoreTrigger, rule: CoreRule, reason: string): void {
+    const key = `${trigger.kind}\u0000${trigger.target}\u0000${trigger.rules.indexOf(rule)}\u0000${reason}`;
+    if (this.reported.has(key)) return;
+    this.reported.add(key);
+    const source = rule.source;
+    this.issues.push({
+      kind: "unevaluable-rule",
+      trigger: trigger.kind,
+      target: trigger.target,
+      testQuestionName: source.testQuestionName,
+      testType: source.testType,
+      testValueType: source.testValueType,
+      reason,
+    });
+  }
+
+  // RES:84-188, with the visibility checks of RES:111-127. A trigger rule has no wrapper question.
+  private singleRuleMatch(trigger: CoreTrigger, rule: CoreRule, isTarget: boolean, suffix: string | null): Tri {
+    const name = (rule.testQuestionField ?? rule.testQuestionName) + (suffix ?? "");
+    let gate: Tri = true;
+    if (!isTarget && this.questions.has(name)) gate = this.questions.get(name) ?? true;
+    if (gate === false) return false;
+    const answer = this.answers.get(fold(name)) ?? "";
+    const match = matchAnswer(rule.source, answer, this.now);
+    if (!match.known) this.report(trigger, rule, match.reason);
+    return gated(gate, match.known ? match.value : "unknown");
+  }
+
+  // RES:27-82.
+  private isMatch(trigger: CoreTrigger, rule: CoreRule, isTarget: boolean, suffix: string | null): Tri {
+    if (rule.testIsMultiRow) {
+      if (suffix === null) {
+        const suffixes = this.indexes.get(rule.parentQuestionName ?? "");
+        if (suffixes !== undefined) {
+          let any: Tri = false;
+          for (const rowSuffix of suffixes) {
+            any = or(any, this.singleRuleMatch(trigger, rule, isTarget, rowSuffix));
+            if (any === true) return true;
+          }
+          return any;
+        }
+      } else {
+        return this.singleRuleMatch(trigger, rule, isTarget, suffix);
+      }
+    }
+    return this.singleRuleMatch(trigger, rule, isTarget, null);
+  }
+
+  // IVS:325-377.
+  private calculate(trigger: CoreTrigger, suffix: string | null): Tri {
+    let gate: Tri = true;
+    if (this.pages.has(trigger.pageName)) gate = and(gate, this.pages.get(trigger.pageName) ?? true);
+    if (this.questions.has(trigger.parentQuestionName)) gate = and(gate, this.questions.get(trigger.parentQuestionName) ?? true);
+    if (gate === false) return false;
+    let allMatch: Tri = true;
+    for (const rule of trigger.rules) {
+      const isTarget =
+        rule.testQuestionName === trigger.target ||
+        (trigger.targetIsMultiRow && rule.testQuestionName === `${trigger.parentQuestionName}_${trigger.target}`);
+      allMatch = and(allMatch, this.isMatch(trigger, rule, isTarget, suffix));
+      if (allMatch === false) break;
+    }
+    const visible: Tri = allMatch === "unknown" ? "unknown" : allMatch ? trigger.action === "Show" : trigger.action === "Hide";
+    return gated(gate, visible);
+  }
+
+  // IVS:291-316. Each trigger of the page writes the page state in turn.
+  evaluatePage(pageName: string, triggers: readonly CoreTrigger[]): boolean {
+    if (!this.pages.has(pageName)) this.pages.set(pageName, true);
+    const current = this.pages.get(pageName);
+    for (const trigger of triggers) this.pages.set(pageName, this.calculate(trigger, null));
+    return current !== this.pages.get(pageName);
+  }
+
+  // IVS:186-281. A Show trigger adds by OR, a Hide trigger by AND. The first trigger of a name sets its start value.
+  evaluateQuestion(triggers: readonly CoreTrigger[]): boolean {
+    const current = new Map<string, Tri>();
+    const next = new Map<string, Tri>();
+    const evaluate = (trigger: CoreTrigger, name: string, suffix: string | null) => {
+      if (!this.questions.has(name)) this.questions.set(name, false);
+      if (!current.has(name)) current.set(name, this.questions.get(name) ?? false);
+      const result = this.calculate(trigger, suffix);
+      const before = next.get(name);
+      if (before === undefined) next.set(name, result);
+      else next.set(name, trigger.action === "Show" ? or(result, before) : and(result, before));
+    };
+    for (const trigger of triggers) {
+      const suffixes = trigger.targetIsMultiRow ? this.indexes.get(trigger.parentQuestionName) : undefined;
+      if (suffixes !== undefined) {
+        for (const suffix of suffixes) evaluate(trigger, trigger.target + suffix, suffix);
+      } else {
+        evaluate(trigger, trigger.target, null);
+      }
+    }
+    let changed = false;
+    for (const [name, value] of current) {
+      const nextValue = next.get(name) ?? value;
+      if (value !== nextValue) {
+        this.questions.set(name, nextValue);
+        changed = true;
+      }
+    }
+    return changed;
+  }
+
+  stateKey(): string {
+    return JSON.stringify([[...this.questions], [...this.pages]]);
+  }
+}
+
+// IVS:389-411, the visibility of one question that the check validates: its own state, else its page, then its
+// multi-row parent, which wins over the page.
+function visibilityOf(state: Visibility, scoped: ScopedQuestion, suffix: string): Tri {
+  const own = state.questions.get(scoped.name + suffix);
+  if (own !== undefined) return own;
+  let visible: Tri = true;
+  const page = state.pages.get(scoped.pageId);
+  if (page !== undefined) visible = page;
+  if (scoped.parent !== null) {
+    const parent = state.questions.get(scoped.parent);
+    if (parent !== undefined) visible = parent;
+  }
+  return visible;
+}
+
+// The row suffixes that the check validates for a column: each suffix of its multi-row question, except "_Row0" of a
+// multi-page (IVS:49-72). With no suffix, Core validates the name with no row.
+function rowsOf(scoped: ScopedQuestion, indexes: Map<string, string[]>): (string | null)[] {
+  if (scoped.parent === null) return [null];
+  const suffixes = indexes.get(scoped.parent);
+  if (suffixes === undefined) return [null];
+  const parentType = scoped.question.controlType;
+  return suffixes.filter((suffix) => !(suffix === `${ROW}0` && parentType === "MultiPage"));
+}
+
+// The questions in play for the answers and the quote type, as Core's check works them out at the Quote stage.
+export function questionsInPlay(
+  set: QuestionSet,
+  answers: Readonly<Record<string, string>>,
+  quoteType: QuoteType,
+  options: InPlayOptions = {},
+): InPlayResult {
+  const scope = quoteScope(set, quoteType);
+  const built = buildTriggers(set, scope, quoteType);
+  const indexes = multiRowIndexes(scope, Object.keys(answers));
+  const state = new Visibility(answers, indexes, options.now ?? new Date());
+
+  // IVS:134-184. A repeated state means that the triggers loop for ever.
+  const seen = new Set<string>();
+  let loop = false;
+  for (;;) {
+    let changed = false;
+    for (const [pageName, triggers] of built.pageTriggers) changed = state.evaluatePage(pageName, triggers) || changed;
+    if (!changed) {
+      for (const triggers of built.questionTriggers.values()) changed = state.evaluateQuestion(triggers) || changed;
+    }
+    if (!changed) break;
+    const key = state.stateKey();
+    if (seen.has(key)) {
+      loop = true;
+      break;
+    }
+    seen.add(key);
+  }
+
+  const questions: InPlayQuestion[] = [];
+  const unknown: InPlayQuestion[] = [];
+  for (const scoped of scope.questions) {
+    for (const row of rowsOf(scoped, indexes)) {
+      const entry: InPlayQuestion = {
+        name: scoped.name + (row ?? ""),
+        formName: scoped.name,
+        row,
+        pageId: scoped.pageId,
+        parent: scoped.parent,
+        controlType: scoped.controlType,
+        required: scoped.required,
+      };
+      const visible = loop ? "unknown" : visibilityOf(state, scoped, row ?? "");
+      if (visible === true) questions.push(entry);
+      else if (visible === "unknown") unknown.push(entry);
+    }
+  }
+  const issues = loop ? [...built.issues, { kind: "trigger-loop" } as const] : [...built.issues, ...state.issues];
+  return { questions, unknown, issues };
+}
