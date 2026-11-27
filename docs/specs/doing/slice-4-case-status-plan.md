@@ -126,12 +126,14 @@ Status: done. Merged to `main` in `7449fa4` on 2026-11-27.
 
 #### Task 5: Find panel, the client search
 
+Status: done. Merged to `main` in `f4d985d` on 2026-11-27.
+
 **Description:** Add `searchClients(api, text)` in `src/client/clients.ts`, one page of 100. The Client name tab, as in `C02`, lists the clients with name and client reference. A full page says "More clients match. Type more of the name." A picked client lists its records with `Clients=<id>`. A record on another scheme has a mark with the scheme id. The count of records shows only for the picked client.
 
 **Acceptance criteria:**
-- [ ] With a fake `fetch`: the search path, and the records path of the picked client.
-- [ ] A record on another scheme has the mark. A test proves it.
-- [ ] Client names stay in React state. A test proves that no name reaches a `Source` or browser storage.
+- [x] With a fake `fetch`: the search path, and the records path of the picked client.
+- [x] A record on another scheme has the mark. A test proves it.
+- [x] Client names stay in React state. A test proves that no name reaches a `Source` or browser storage.
 
 **Verification:** `pnpm test`, `pnpm build`. Manual: Nic finds a case by part of a client name. Spec success criterion 3.
 **Dependencies:** Task 4.
@@ -156,11 +158,13 @@ Status: done. Merged to `main` in `45e0a55` on 2026-11-26.
 
 #### Task 7: Narrow width
 
+Status: done. Merged to `main` in `a8a75ea` on 2026-11-27.
+
 **Description:** Apply the canvas note `findpanel` and `C10a`. Below 1000 pixels with the find panel open, Context collapses to its rail, and a record row wraps to two lines and keeps every field.
 
 **Acceptance criteria:**
-- [ ] A test renders the find panel at 900 pixels and finds every field of a row.
-- [ ] Context opens from its rail with one press.
+- [x] A test renders the find panel at 900 pixels and finds every field of a row.
+- [x] Context opens from its rail with one press.
 
 **Verification:** `pnpm test`, `pnpm build`. Manual: Nic checks at 900 pixels.
 **Dependencies:** Task 5.
@@ -371,6 +375,9 @@ Still open:
 - Task 4: with a case open, "Open or find" replaces the case view with the find panel. The case chip in the subject bar shows the case again. The canvas note `findpanel` says the panel takes the column when no case is open.
 - Task 4: the status and type filters take more than one value, as check boxes, so Task 16 can set them from a `list-scheme-cases` request.
 - Task 9: after a 4xx or a 5xx, Assist reads the record again and judges the result against the status before and the target. The spec's outcome tables record the rules.
+- Task 5: the records of a picked client are one page of 100, with a not-read line for the rest. The client search escapes the `LIKE` wildcards `%`, `_` and `[`.
+- Task 5: the "Marked as a bad client" badge is not in artboard C02. Task 17 records it in `design/README.md`.
+- Task 7: the record rows already had two lines that wrap, so the CSS did not change. Nic checks the wrap at 900 pixels on dev, because jsdom has no layout.
 - Task 3: the answers source gives the count only. Artboard C03 also counts the table cells.
 - Task 14: the Clef window check keeps 1,024 tokens free. Cloudflare does not publish this size. Clef is not used now.
 - Task 17: record the Core defect at `RulesApi/DAL/RulesDb.cs:150`. The status filter sets the record type filter.
