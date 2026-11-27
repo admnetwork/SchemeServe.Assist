@@ -50,6 +50,7 @@ import { useConfirm } from "./useConfirm";
 import { useLoop, type OpenSchemeRef } from "./useLoop";
 import { useOpenScheme } from "./useOpenScheme";
 import { useSchemeEdit } from "./useSchemeEdit";
+import { NOT_SCHEME_EDIT_TEXT, notSchemeEditRoute } from "./not-scheme-edit";
 import { Workspace, type PanelStorage } from "./Workspace";
 
 export type LoopWorkspaceProps = {
@@ -93,6 +94,19 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onProposalCount,
     replaceBase: scheme.replaceBase,
     retireBase: scheme.retireBase,
     isRetired: scheme.isRetired,
+    // Task T3b. A typed request that is not a scheme edit gives no proposal. A request for a submission opens the drop,
+    // as the "Add a submission" button does. Each other reason gives a fixed reply, and the view from before the request
+    // shows again. Both replies carry the model badge.
+    onNotSchemeEdit: (reason, { token, method }) => {
+      const route = notSchemeEditRoute(reason, scheme.subject !== undefined);
+      if (route.kind === "open-drop" && loop.showIngest(token)) {
+        setFinding(false);
+        loop.say("assist", route.text, undefined, method);
+        return;
+      }
+      const text = route.kind === "open-drop" ? NOT_SCHEME_EDIT_TEXT.noScheme : route.text;
+      loop.settle(token, text, method);
+    },
   });
   const rules = useRules({ session, fetch, onSessionEnded, loop });
   // The compare reads its own sets. It reads the lookups and insurers of the edit base, and never changes the base.

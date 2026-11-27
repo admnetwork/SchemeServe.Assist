@@ -4,6 +4,8 @@
 //   the parsed changes. It does not apply them. The browser applies each change, runs the checks, and builds one
 //   proposal for each change, in order (docs/specs/done/slice-2-scheme-edit-plan.md, Task 23).
 //   Spec: docs/specs/done/slice-2-scheme-edit.md, "worker" and "Contracts".
+//   A request that is not a scheme edit, such as "Add a submission", gives one item with the op "not-scheme-edit" and a
+//   reason from a closed list (slice 5 Task T3b). The browser makes no proposal from it.
 // - task "rules-request": the route calls the model once for one view action on the rules view, and returns the parsed
 //   ViewRequest. The body holds the request text and the curated context only: no rule body, case, or answer.
 //   Spec: docs/specs/done/slice-3-rules-view.md, "Requests in words" and "worker".

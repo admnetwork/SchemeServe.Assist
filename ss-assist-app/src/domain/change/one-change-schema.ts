@@ -1,5 +1,6 @@
 import { CONTROL_TYPES } from "../question-set/control-types";
 import { LOOKUP_TYPES } from "./lookups";
+import { NOT_SCHEME_EDIT_REASONS } from "./one-change";
 
 // The JSON schema of one change (one-change.ts). It is the one source of the schema for the prompt and for the
 // tools and response_format output methods of the model adapter.
@@ -119,6 +120,12 @@ export const ONE_CHANGE_SCHEMA = {
     object(
       { op: op("scheme.add-insurer"), insurerName: text },
       "Add one insurer of the account to the scheme. insurerName is the insurer name that the request gives, or empty text when the request names no insurer.",
+    ),
+    // Task T3b. The request is not a change to the question set. The reason is one of a closed list, so no model text
+    // goes to the person. parseChanges reads this item only as the one item of its list.
+    object(
+      { op: op("not-scheme-edit"), reason: field(...NOT_SCHEME_EDIT_REASONS) },
+      "The request is not a change to the question set. reason says what the request is: submission, quote, case, or other. Make no change.",
     ),
   ],
 } as const satisfies Record<string, unknown>;

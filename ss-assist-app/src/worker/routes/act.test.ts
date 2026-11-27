@@ -461,6 +461,28 @@ describe("POST /apps/assist/api/act, task scheme-edit", () => {
     ]);
   });
 
+  // Task T3b: a typed request that is not a scheme edit.
+  it.each(["submission", "quote", "case", "other"])("returns the not-scheme-edit reply with the reason %s and no issue", async (reason) => {
+    const reply = { op: "not-scheme-edit", reason };
+    const { env, ai } = makeEnv([changeReply({ changes: [reply] })]);
+    const response = await worker.fetch(post(DEV, { raw: editBody({ request: "Add a submission" }) }), env);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ changes: [reply], model: MODEL, durationMs: expect.any(Number), issues: [] });
+    expect(ai.calls).toHaveLength(1);
+  });
+
+  it.each<[string, unknown]>([
+    ["a reason outside the closed list", { changes: [{ op: "not-scheme-edit", reason: "claim" }] }],
+    ["the reply kind with a change", { changes: [{ op: "not-scheme-edit", reason: "submission" }, CHANGE] }],
+  ])("gives no change and the blocking issue for %s", async (_name, value) => {
+    const { env } = makeEnv([changeReply(value)]);
+    const response = await worker.fetch(post(DEV, { raw: editBody() }), env);
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as { changes: unknown[]; issues: { id: string; blocking: boolean }[] };
+    expect(body.changes).toEqual([]);
+    expect(body.issues).toMatchObject([{ id: "act:unreadable-change", blocking: true }]);
+  });
+
   it("reads the changes that the platform gives as a response object", async () => {
     const { env } = makeEnv([{ reply: { response: { changes: [CHANGE] } } }]);
     const response = await worker.fetch(post(DEV, { raw: editBody() }), env);

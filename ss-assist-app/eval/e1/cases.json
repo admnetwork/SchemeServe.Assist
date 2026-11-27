@@ -992,5 +992,83 @@
       "insurerName": ""
     },
     "blocked": "insurer-name-empty"
+  },
+  {
+    "id": "e1-not-edit-01",
+    "kind": "not-scheme-edit",
+    "request": "Add a submission",
+    "expected": {
+      "op": "not-scheme-edit",
+      "reason": "submission"
+    }
+  },
+  {
+    "id": "e1-not-edit-02",
+    "kind": "not-scheme-edit",
+    "request": "Attach the broker's presentation to a new quote and map it to the answers.",
+    "expected": {
+      "op": "not-scheme-edit",
+      "reason": "submission"
+    }
+  },
+  {
+    "id": "e1-not-edit-03",
+    "kind": "not-scheme-edit",
+    "request": "Put case 4411 on cover.",
+    "expected": {
+      "op": "not-scheme-edit",
+      "reason": "case"
+    }
+  },
+  {
+    "id": "e1-not-edit-04",
+    "kind": "not-scheme-edit",
+    "request": "Start a renewal quote.",
+    "expected": {
+      "op": "not-scheme-edit",
+      "reason": "quote"
+    }
+  },
+  {
+    "id": "e1-not-edit-05",
+    "kind": "not-scheme-edit",
+    "request": "Export this scheme to a file.",
+    "expected": {
+      "op": "not-scheme-edit",
+      "reason": "other"
+    }
+  },
+  {
+    "id": "e1-near-01",
+    "kind": "add-page",
+    "request": "Add a page named Submission details, with the short title Submission, after the Claims and history page.",
+    "expected": {
+      "op": "add-page",
+      "page": {
+        "questionPageId": "PageSubmissionDetails",
+        "pageTitle": "Submission details",
+        "stubTitle": "Submission"
+      },
+      "after": "PageHistory"
+    },
+    "free": [
+      "page.questionPageId"
+    ]
+  },
+  {
+    "id": "e1-near-02",
+    "kind": "add-question",
+    "request": "Add an optional DatePicker question BrokerSubmissionDate, \"Date of the broker's submission\", after AdditionalInformation.",
+    "expected": {
+      "op": "add-question",
+      "page": "PageHistory",
+      "after": "AdditionalInformation",
+      "question": {
+        "formName": "BrokerSubmissionDate",
+        "controlType": "DatePicker",
+        "text": "Date of the broker's submission",
+        "required": false
+      }
+    }
   }
 ]

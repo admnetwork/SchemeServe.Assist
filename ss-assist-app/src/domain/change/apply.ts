@@ -233,6 +233,7 @@ function applyTo(set: QuestionSet, change: OneChange): QuestionSet {
     case "update-option":
       return updateOption(set, change);
     case "duplicate":
+    case "not-scheme-edit":
       return set;
     case "add-page":
       return addPage(set, change);

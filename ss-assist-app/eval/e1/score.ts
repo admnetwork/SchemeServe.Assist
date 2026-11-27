@@ -113,6 +113,9 @@ function sameTarget(reply: OneChange, expected: OneChange): boolean {
     case "scheme.add-insurer":
       // The target is the open scheme, so the op alone is the target.
       return reply.op === "scheme.add-insurer";
+    case "not-scheme-edit":
+      // The request has no target in the set, so the op alone is the target.
+      return reply.op === "not-scheme-edit";
   }
 }
 
@@ -206,6 +209,9 @@ function sameAfterValue(reply: OneChange, expected: OneChange, rules: Rules): bo
       return reply.op === "risk-group.clear-insurer" && reply.riskGroup === expected.riskGroup;
     case "scheme.add-insurer":
       return reply.op === "scheme.add-insurer" && insurerKey(reply.insurerName) === insurerKey(expected.insurerName);
+    case "not-scheme-edit":
+      // The after value is the reason, from the closed list.
+      return reply.op === "not-scheme-edit" && reply.reason === expected.reason;
   }
 }
 
@@ -246,7 +252,8 @@ function renamed(expected: OneChange, renames: Renames): OneChange {
     case "risk-group.set-insurer":
     case "risk-group.clear-insurer":
     case "scheme.add-insurer":
-      // No change in the list adds a risk group, and an insurer name is not renamed.
+    case "not-scheme-edit":
+      // No change in the list adds a risk group, and an insurer name and a reason are not renamed.
       return expected;
     default:
       return { ...expected, formName: rename(expected.formName, renames) };

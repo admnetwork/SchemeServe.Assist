@@ -111,6 +111,22 @@ export type ClearInsurer = { op: "risk-group.clear-insurer"; riskGroup: string }
 // writes the scheme, not the question set. An empty name is read, so that code can block it with a plain reason.
 export type AddInsurer = { op: "scheme.add-insurer"; insurerName: string };
 
+// The request is not a change to the question set (Task T3b). reason is one of a closed list:
+// - submission: add, attach, map, or quote from a broker submission. Assist opens the submission drop.
+// - quote: a new business quote, an adjustment, or a renewal with no submission.
+// - case: find a case, open a case, or change the status of a case.
+// - other: any other request that is not a scheme edit.
+// The item is the only item of its list, and it changes nothing. No text of the model goes with it.
+export const NOT_SCHEME_EDIT_REASONS = ["submission", "quote", "case", "other"] as const;
+export type NotSchemeEditReason = (typeof NOT_SCHEME_EDIT_REASONS)[number];
+export type NotSchemeEdit = { op: "not-scheme-edit"; reason: NotSchemeEditReason };
+
+// True unless the list holds a not-scheme-edit item beside another item. parseChanges and the browser read of the
+// act reply both use it.
+export function notSchemeEditAlone(changes: readonly OneChange[]): boolean {
+  return changes.length <= 1 || !changes.some((change) => change.op === "not-scheme-edit");
+}
+
 export type OneChange =
   | AddQuestion
   | UpdateQuestion
@@ -121,7 +137,8 @@ export type OneChange =
   | AddPage
   | SetInsurer
   | ClearInsurer
-  | AddInsurer;
+  | AddInsurer
+  | NotSchemeEdit;
 
 export const OPS = [
   "add-question",
@@ -134,6 +151,7 @@ export const OPS = [
   "risk-group.set-insurer",
   "risk-group.clear-insurer",
   "scheme.add-insurer",
+  "not-scheme-edit",
 ] as const;
 export const UPDATE_FIELDS: readonly UpdateField[] = ["text", "helpText", "infoText", "required", "controlType", ...QUOTE_TYPE_FLAGS, "fileLookup"];
 
@@ -302,6 +320,16 @@ class Reader {
         if (fields === null) return null;
         return { op, formName: this.string(fields.formName, "$.formName", true), reason: this.string(fields.reason, "$.reason") };
       }
+      case "not-scheme-edit": {
+        const fields = this.object(json, "$", ["op", "reason"]);
+        if (fields === null) return null;
+        const reason = NOT_SCHEME_EDIT_REASONS.find((item) => item === fields.reason);
+        if (reason === undefined) {
+          this.issue("$.reason", `expected one of: ${NOT_SCHEME_EDIT_REASONS.join(", ")}`);
+          return null;
+        }
+        return { op, reason };
+      }
       case "add-page": {
         const fields = this.object(json, "$", ["op", "page", "after"]);
         if (fields === null) return null;
@@ -361,7 +389,12 @@ export function parseChanges(json: unknown): ParseChangesResult {
       if (result.ok) parsed.push(result.change);
       else issues.push(...result.issues.map((issue) => ({ ...issue, path: `$.changes[${index}]${issue.path.slice(1)}` })));
     });
-    return issues.length > 0 ? { ok: false, issues } : { ok: true, changes: parsed };
+    if (issues.length > 0) return { ok: false, issues };
+    // A request that is not a scheme edit has no change beside it.
+    if (!notSchemeEditAlone(parsed)) {
+      return { ok: false, issues: [{ path: "$.changes", message: "not-scheme-edit must be the only item of the list" }] };
+    }
+    return { ok: true, changes: parsed };
   } catch {
     // A getter or a proxy in the input can throw. Fixed text only.
     return { ok: false, issues: [{ path: "$", message: "could not be read" }] };
@@ -664,6 +697,7 @@ export function checkOneChange(
   if (change.op === "risk-group.set-insurer") return checkSetInsurer(change, set, insurers);
   if (change.op === "risk-group.clear-insurer") return [{ kind: "insurer-clear-not-allowed", riskGroup: change.riskGroup }];
   if (change.op === "scheme.add-insurer") return checkAddInsurer(change, insurers, accountInsurers);
+  if (change.op === "not-scheme-edit") return [];
   const found = findQuestion(set, change.formName);
   if (found === undefined) return [{ kind: "question-not-found", formName: change.formName }];
   const { question, page } = found;
