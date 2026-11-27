@@ -3,6 +3,19 @@ import type { EnvironmentName } from "../../domain/environments";
 
 export const TYPED_REPLY_NOTE = "A typed reply never confirms. This button is the only thing that writes.";
 
+// The environments where the emails of a write go to real people. Dev has no warning. Live is read-only.
+const REAL_EMAILS: ReadonlySet<EnvironmentName> = new Set<EnvironmentName>(["labs", "beta"]);
+
+// The email warning, from artboard C05. Core does not read sendAllEmailsTo, so the platform sends emails to the
+// scheme's own recipients (CaseRecordCreationService.cs:2449-2496, R11). A new quote sends emails only when the
+// scheme sets EmailOnCreation (CaseRecordCreationService.cs:2156-2210, slice 5 spec A8). The words fit a status change
+// and a quote, and name no recipient. design/README.md records the difference from C05.
+export function emailWarning(environment: EnvironmentName): string | null {
+  return REAL_EMAILS.has(environment)
+    ? `On ${environment} the emails that the platform sends are real: they go to the scheme's own recipients, not to a test inbox.`
+    : null;
+}
+
 // Only the enabled state carries a handler. A blocked box can never write.
 export type ConfirmState =
   | { kind: "enabled"; onConfirm: () => void }
@@ -37,14 +50,18 @@ type ConfirmBoxProps = {
   // What the write does, in plain words, beside the button. A status change says that the rules run and where
   // documents and emails go (artboards C04 and C05).
   text?: ReactNode;
+  // True when the write can make the platform send emails, such as a status change or a new quote. On labs and beta
+  // the box then adds the email warning after the text.
+  emails?: boolean;
 };
 
 // The box at the end of part 3. Its button is the only control that writes.
 // For scheme work it holds "Step 1 of 2: save" with the button, then "Step 2 of 2: publish" with its include control.
 // The build differs from A02 in one place: Publish has an include control, not a second button, because one Confirm
 // runs save and then publish (spec "Decisions for this slice").
-export function ConfirmBox({ count, environment, state, unit = "change", save, publish, text }: ConfirmBoxProps) {
-  if (state.kind === "confirmed" && save === undefined && publish === undefined && text === undefined) {
+export function ConfirmBox({ count, environment, state, unit = "change", save, publish, text, emails = false }: ConfirmBoxProps) {
+  const warning = emails ? emailWarning(environment) : null;
+  if (state.kind === "confirmed" && save === undefined && publish === undefined && text === undefined && warning === null) {
     return (
       <div className="confirm-box confirm-box--confirmed">
         <span className="confirm-box__confirmed">Confirmed</span>
@@ -67,9 +84,13 @@ export function ConfirmBox({ count, environment, state, unit = "change", save, p
             <p className="confirm-box__step-text">{save}</p>
           </div>
         )}
-        {text !== undefined && (
+        {(text !== undefined || warning !== null) && (
           <div className="confirm-box__step">
-            <p className="confirm-box__step-text">{text}</p>
+            <p className="confirm-box__step-text">
+              {text}
+              {text !== undefined && warning !== null && " "}
+              {warning}
+            </p>
           </div>
         )}
         {state.kind === "blocked" && <p className="confirm-box__reason">{state.reason}</p>}

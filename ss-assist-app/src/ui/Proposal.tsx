@@ -68,6 +68,10 @@ type ProposalViewProps = {
 
 const NONE_LEFT_OUT: ReadonlySet<number> = new Set();
 
+// The operations that can make the platform send emails. The Confirm box shows the email warning for them on labs and
+// beta (artboard C05). The quote create of slice 5 Task 14 joins this set.
+const EMAIL_OPERATIONS: ReadonlySet<Operation> = new Set<Operation>(["case.set-status"]);
+
 function plural(count: number, word: string): string {
   return `${count} ${word}${count === 1 ? "" : "s"}`;
 }
@@ -510,6 +514,7 @@ export function ProposalView({
               save={plain && publishStep ? saveText(changeCount(plain.change), proposal.environment) : undefined}
               publish={publishBox}
               text={confirmText}
+              emails={steps.some((step) => EMAIL_OPERATIONS.has(step.operation))}
             />
           </>
         )}
