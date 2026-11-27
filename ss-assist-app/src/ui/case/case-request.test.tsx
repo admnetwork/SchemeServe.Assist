@@ -416,6 +416,14 @@ describe("the other replies", () => {
     expect(within(lastReply()).getByText(MODEL)).toBeTruthy();
   });
 
+  it("removes a format character such as U+202E from a none reason, so the words show in the order of the model", async () => {
+    const api = server();
+    await schemeAndFind(api);
+    await ask(api, "Quote this case", { request: { kind: "none", reason: "Quotes come \u202Elater\u202C in slice 5." } });
+    const words = within(lastReply()).getByRole("blockquote", { name: "The model's words" });
+    expect(words.textContent).toBe("Quotes come later in slice 5.");
+  });
+
   it("keeps a none reason that holds quote marks and a new line inside its own element, with the marks and the line removed", async () => {
     const api = server();
     await schemeAndFind(api);
