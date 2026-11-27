@@ -48,7 +48,16 @@ export type FailedUnit = { unitId: string; pageIds: string[]; error: ModelErrorK
 // notCovered holds the question names, in upper case, of the pages of the failed units (review R2). An expected item
 // on those pages scores as not covered, not as wrong. quoteDrops is the number of facts that code dropped at the
 // extraction, because their quote is not in the submission.
-export type E3Reply = { value: unknown; notCovered?: string[]; failedUnits?: FailedUnit[]; quoteDrops?: number } | { error: ModelErrorKind };
+// The counts of the reports of joinUnits, by kind (review O1).
+export type JoinReportCounts = { unknownFact: number; outsidePages: number; unknownReplacement: number; clarificationSetAside: number };
+
+export function noJoinReports(): JoinReportCounts {
+  return { unknownFact: 0, outsidePages: 0, unknownReplacement: 0, clarificationSetAside: 0 };
+}
+
+export type E3Reply =
+  | { value: unknown; notCovered?: string[]; failedUnits?: FailedUnit[]; quoteDrops?: number; joinReports?: JoinReportCounts }
+  | { error: ModelErrorKind };
 
 // The score of one expected fact. destination: the reply maps a value to each name of the expected fact.
 // value: each value that the reply maps to those names is the expected value.
@@ -82,6 +91,8 @@ export type CaseScore = {
   quotes: { checked: number; failed: number };
   // The units of the case that failed (review R2).
   failedUnits: FailedUnit[];
+  // The reports of the join of the units of the case, by kind.
+  joinReports: JoinReportCounts;
 };
 
 // A count of correct items, of the items that the measure applies to. rate is in 0..1, or null when `of` is 0.
@@ -103,6 +114,8 @@ export type E3Totals = {
   notCovered: { facts: number; misfits: number; gates: number };
   // The number of failed units over all cases.
   failedUnits: number;
+  // The reports of the join over all cases, by kind.
+  joinReports: JoinReportCounts;
   errors: Partial<Record<ModelErrorKind, number>>;
 };
 
@@ -232,6 +245,7 @@ export function scoreCase(cases: E3Cases, c: E3Case, reply: E3Reply, submission:
     unexpected: [],
     quotes: { checked: 0, failed: 0 },
     failedUnits: [],
+    joinReports: noJoinReports(),
   });
   if ("error" in reply) return none({ error: reply.error });
   const result = parseMapping(reply.value);
@@ -253,6 +267,7 @@ export function scoreCase(cases: E3Cases, c: E3Case, reply: E3Reply, submission:
     unexpected: [...read.mapped].filter((key) => !known.has(key)).sort(),
     quotes: { checked: result.mapping.facts.length + drops, failed: kept.failed + drops },
     failedUnits: reply.failedUnits ?? [],
+    joinReports: reply.joinReports ?? noJoinReports(),
   };
 }
 
@@ -296,6 +311,11 @@ export function totalsOf(scores: readonly CaseScore[]): E3Totals {
     quotes: { passed: measure(checked - failed, checked), failed: measure(failed, checked) },
     notCovered: { facts: allFacts.length - facts.length, misfits: allMisfits.length - misfits.length, gates: allGates.length - gates.length },
     failedUnits: scores.reduce((sum, score) => sum + score.failedUnits.length, 0),
+    joinReports: scores.reduce((sum, score) => {
+      const next = { ...sum };
+      for (const key of Object.keys(next) as (keyof JoinReportCounts)[]) next[key] += score.joinReports[key];
+      return next;
+    }, noJoinReports()),
     errors,
   };
 }

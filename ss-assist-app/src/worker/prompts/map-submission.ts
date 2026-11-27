@@ -9,10 +9,12 @@
 // Order of the text:
 // 1. The system message: the task, the JSON schema of the reply of one unit, and the rules. It is the same for each
 //    request.
-// 2. The user message: the curated context of one unit as JSON, then the facts of the extract-facts task with the ids
-//    that code gave, then the whole submission (Nic, 2026-11-27, extract once).
+// 2. The user message: the facts of the extract-facts task with the ids that code gave, then the whole submission,
+//    then the curated context of one unit as JSON (Nic, 2026-11-27, extract once). The facts and the submission are
+//    the same for each unit of a job, so they come first and cached input applies to them (rule 4, review O5).
 
 import type { MappingContext } from "../../domain/ingest/mapping-context";
+import { factListText } from "../../domain/ingest/extraction";
 import type { Fact } from "../../domain/ingest/facts";
 import { UNIT_SCHEMA } from "../../domain/ingest/mapping-schema";
 import type { ChatMessage } from "../model";
@@ -23,7 +25,7 @@ export const MAP_SUBMISSION_OUTPUT_NAME = "submission_mapping";
 const TASK = [
   "You read a broker submission for an insurance quote in SchemeServe Assist, and you map its facts to the questions of some pages of one question set.",
   "You give one JSON object with dispositions. Code checks every question name, option, and value. A person reviews the result and must press Confirm. Your reply never writes anything.",
-  "The user message gives the context, then the list of facts, and then the submission.",
+  "The user message gives the list of facts, then the submission, and then the context.",
   "The context has some pages of the question set. Each question has its name, its text, its control type, its required flag, its options, its default, and its display triggers. A trigger shows or hides a question when the answer to another question meets its rules.",
   'The options of a question are a list, a data lookup, a long list, or none. The lookups field of the context gives the options of each lookup by its id. A lookup that is not in lookups was not read. A long list has too many options to send, so the context gives none of them.',
   "The list of facts is fixed. Code took it from the submission and gave each fact its id. Other calls map the same facts to the other pages of the set.",
@@ -55,16 +57,11 @@ export function mapSubmissionFixedPart(): string {
   return [TASK, "The JSON schema of the reply:", JSON.stringify(UNIT_SCHEMA), RULES].join("\n\n");
 }
 
-// The facts as a unit gets them: the id that code gave, the label, the value, and the quote.
-export function factList(facts: readonly Pick<Fact, "id" | "label" | "value" | "quote">[]): string {
-  return JSON.stringify(facts.map(({ id, label, value, quote }) => ({ id, label, value, quote })));
-}
-
 // The messages for one unit. context is the curated context of the unit that the act route read. facts are the facts of
 // the extract-facts task with their ids. submission is the whole submission.
 export function mapSubmissionMessages(context: MappingContext, facts: readonly Pick<Fact, "id" | "label" | "value" | "quote">[], submission: string): ChatMessage[] {
   return [
     { role: "system", content: mapSubmissionFixedPart() },
-    { role: "user", content: `The context:\n${JSON.stringify(context)}\n\nThe facts:\n${factList(facts)}\n\nThe submission:\n${submission}` },
+    { role: "user", content: `The facts:\n${factListText(facts)}\n\nThe submission:\n${submission}\n\nThe context:\n${JSON.stringify(context)}` },
   ];
 }

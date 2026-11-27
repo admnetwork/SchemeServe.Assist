@@ -179,7 +179,7 @@ const LARGE_WINDOW = 1_048_576;
 describe("sliceForModel with the fact list", () => {
   // Review O4: the unit prompt holds the fact list, so the slicer counts it as the act route does.
   it("counts the fact list of the extract-facts task in each unit", () => {
-    const c = contextOfCounts([10, 10]);
+    const c = contextOfCounts([10]);
     const facts = [{ id: "fact-1", label: "Start date", value: "1 June 2026", quote: "Start date: 1 June 2026" }];
     const slice = sliceForModel(c, SUBMISSION, LARGE_WINDOW, UNIT_MAX_QUESTIONS, facts);
     if (!slice.ok) throw new Error("The slice failed.");

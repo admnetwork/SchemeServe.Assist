@@ -71,6 +71,7 @@ import {
   type E3Cases,
   type E3Reply,
   type FailedUnit,
+  noJoinReports,
   type E3Totals,
 } from "./e3/score";
 import { e3InputHash, e3PromptHash } from "./prompt";
@@ -971,11 +972,19 @@ function caseReplies(plan: E3Plan, replies: ReadonlyMap<string, E1Reply>, quoteT
       units: units.map((unit) => ({ id: unit.unitId, pageIds: unit.pageIds, context: unit.context, tokens: 0 })),
       coverage: units.flatMap((unit) => unit.pageIds.map((pageId) => ({ pageId, unitId: unit.unitId }))),
     };
-    const joined = joinUnits(caseFacts.facts, slice, results);
+    const quoteType = quoteTypes.get(item.caseId) ?? "FirstPremium";
+    const joined = joinUnits(caseFacts.facts, slice, results, plan.neverShown.get(quoteType)?.pages ?? []);
+    const joinReports = noJoinReports();
+    for (const report of joined.reports) {
+      if (report.kind === "unknown-fact") joinReports.unknownFact += 1;
+      else if (report.kind === "outside-pages") joinReports.outsidePages += 1;
+      else if (report.kind === "unknown-replacement") joinReports.unknownReplacement += 1;
+      else joinReports.clarificationSetAside += 1;
+    }
     const failedIds = new Set(failedUnits.map((unit) => unit.unitId));
     const notCovered = units.filter((unit) => failedIds.has(unit.unitId)).flatMap((unit) => unit.context.pages.flatMap((page) => page.questions.map((question) => upper(question.name))));
-    const lists = plan.longLists.get(quoteTypes.get(item.caseId) ?? "FirstPremium") ?? new Map<string, string[]>();
-    result.set(item.caseId, { value: matchLongLists(joined.mapping, lists), notCovered, failedUnits, quoteDrops: caseFacts.quoteDrops });
+    const lists = plan.longLists.get(quoteType) ?? new Map<string, string[]>();
+    result.set(item.caseId, { value: matchLongLists(joined.mapping, lists), notCovered, failedUnits, quoteDrops: caseFacts.quoteDrops, joinReports });
   }
   return result;
 }

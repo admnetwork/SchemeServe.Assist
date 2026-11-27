@@ -27,9 +27,17 @@ const DATE_TYPES: readonly ControlType[] = ["DatePicker", "InceptionDate", "Expi
 // The date words that Core accepts in place of a date (RES:20).
 const DATE_TOKENS: ReadonlySet<string> = new Set(["[NOW]", "TODAY"]);
 
-// True when code can prove that the rule never holds: a String EQUAL rule on a date question, with a test value that a
-// valid date answer can never equal. Such an answer is "" or a date, and each written date holds a digit. So a test
-// value that is not empty, holds no digit, and is not a date word never matches. Any other rule may hold.
+// The NEVERSHOW convention (Nic, 2026-11-27). Underwriters hide a question or a page for good with a Show trigger such
+// as Start_Date EQUAL "NEVERSHOW". Code keeps this rule as a named underwriter convention, backed by Core's date check:
+// - Core's trigger compares the raw answer text (RES:141-143, RES:424). A request can send any text to a date question,
+//   so the trigger itself does not prove that the text never comes.
+// - Core's check refuses text that is not a date in a date question, with "Please enter a valid date value"
+//   (QuoteApi/DAL/ValidationData.cs:531-537). So a request that passes the check never holds that text.
+// The assumption: the context serves a quote that must pass Core's check. With that assumption the rule never holds.
+//
+// True when the rule is of that form: a String EQUAL rule on a date question, with a test value that a valid date
+// answer can never equal. Such an answer is "" or a date, and each written date holds a digit. So a test value that is
+// not empty, holds no digit, and is not a date word never matches. Any other rule may hold.
 function neverHolds(rule: RuleBehaviour, dateQuestions: ReadonlySet<string>): boolean {
   if (rule.testValueType !== "String" || rule.testType !== "EQUAL" || rule.testQuestionName === null) return false;
   if (!dateQuestions.has(upper(rule.testQuestionName))) return false;

@@ -1,5 +1,6 @@
 import { parseControlType, type ControlType } from "../question-set/control-types";
 import { foldWhiteSpace, type CoverField, type Destination, type Disposition, type Fact, type Mapping } from "./facts";
+import { factListText } from "./extraction";
 import { contextOfPages, type MappingContext } from "./mapping-context";
 import { upper } from "./rule-match";
 import type { QuestionBehaviour } from "./set-behaviour";
@@ -58,6 +59,7 @@ export type SliceRefusal = "submission-too-large" | "page-too-large";
 
 export type Slice = { ok: true; units: Unit[]; coverage: CoverageEntry[] } | { ok: false; reason: SliceRefusal; pageId: string | null };
 
+// submissionTokens counts the submission and the fact list, which each unit of a job gets.
 function unitTokens(context: MappingContext, submissionTokens: number): number {
   return submissionTokens + estimateTokens(JSON.stringify(context)) + UNIT_RESERVED_TOKENS + UNIT_OUTPUT_RESERVE_TOKENS;
 }
@@ -68,9 +70,16 @@ function questionCount(pages: MappingContext["pages"]): number {
 
 // Slice the context into units of whole pages in set order. A unit takes the next page while it holds at most
 // maxQuestions questions and fits the window with both reserves free. A page with more questions than maxQuestions is
-// a unit of its own. windowTokens is the model window in tokens.
-export function sliceForModel(context: MappingContext, submission: string, windowTokens: number, maxQuestions = UNIT_MAX_QUESTIONS): Slice {
-  const submissionTokens = estimateTokens(submission);
+// a unit of its own. windowTokens is the model window in tokens. facts are the facts of the extract-facts task: each
+// unit prompt holds their list, so the slicer counts it as the act route does (review O4).
+export function sliceForModel(
+  context: MappingContext,
+  submission: string,
+  windowTokens: number,
+  maxQuestions = UNIT_MAX_QUESTIONS,
+  facts: readonly Pick<Fact, "id" | "label" | "value" | "quote">[] = [],
+): Slice {
+  const submissionTokens = estimateTokens(submission) + (facts.length === 0 ? 0 : estimateTokens(factListText(facts)));
   if (unitTokens(contextOfPages([], {}), submissionTokens) > windowTokens) {
     return { ok: false, reason: "submission-too-large", pageId: null };
   }
@@ -187,7 +196,8 @@ function inUnit(destination: Destination, unitPages: PageQuestions, jobPages: Pa
 
 // The order of the states when units give one fact more than one disposition (Nic, 2026-11-27). "mapped" and "needs
 // clarification" name a destination and come first. Then "replaced", "not mapped", and "not relevant". One change:
-// "replaced" from any unit wins over "mapped" (review O1), because a later fact replaces the fact for every question.
+// "replaced" from any unit wins over "mapped" and "needs clarification" (review O1, and the coordinator's decision of
+// 2026-11-27). A replaced fact is out of date, so a mapping of it or a question about it has no use.
 const RANK: Record<Disposition["state"], number> = { mapped: 0, "needs clarification": 0, replaced: 1, "not mapped": 2, "not relevant": 3 };
 
 // The key of a destination, with no regard to case.
@@ -214,9 +224,23 @@ type Claim = { unitId: string; disposition: Disposition };
 // The dispositions of one fact from the claims of every unit, by the order of the states.
 function chooseClaims(claims: readonly Claim[], reports: JoinReport[]): Disposition[] {
   let rest = claims;
-  if (rest.some((claim) => claim.disposition.state === "replaced")) rest = rest.filter((claim) => claim.disposition.state !== "mapped");
+  if (rest.some((claim) => claim.disposition.state === "replaced")) {
+    rest = rest.filter((claim) => claim.disposition.state !== "mapped" && claim.disposition.state !== "needs clarification");
+  }
   const best = Math.min(...rest.map((claim) => RANK[claim.disposition.state]));
   const top = rest.filter((claim) => RANK[claim.disposition.state] === best);
+  // Two replacements that name different later facts both stay, so that the check blocks Confirm (review O2). The same
+  // replacement is kept once.
+  if (top[0]!.disposition.state === "replaced") {
+    const later = new Set<string>();
+    return top.flatMap((claim) => {
+      const disposition = claim.disposition as Extract<Disposition, { state: "replaced" }>;
+      if (later.has(disposition.replacedBy)) return [];
+      later.add(disposition.replacedBy);
+      return [disposition];
+    });
+  }
+  // "not mapped" and "not relevant" hold only a reason, so the first claim stands for each.
   if (best !== 0) return [top[0]!.disposition];
   let kept: Claim[] = [];
   for (const claim of top) if (!kept.some((other) => same(other.disposition, claim.disposition))) kept.push(claim);

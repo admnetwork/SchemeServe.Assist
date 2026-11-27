@@ -64,6 +64,12 @@ export function factsFromExtraction(extracted: readonly ExtractedFact[], submiss
   return { facts, dropped };
 }
 
+// The fact list of a unit prompt: the id that code gave, the label, the value, and the quote of each fact, as JSON. The
+// map-submission prompt sends it, and sliceForModel counts it.
+export function factListText(facts: readonly Pick<Fact, "id" | "label" | "value" | "quote">[]): string {
+  return JSON.stringify(facts.map(({ id, label, value, quote }) => ({ id, label, value, quote })));
+}
+
 export type ParseUnitReplyResult = { ok: true; dispositions: Disposition[] } | { ok: false; errors: string[] };
 
 // Read the reply of one unit: { dispositions } and no other field. A unit gives no fact and no "not mapped": code gives
