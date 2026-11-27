@@ -81,9 +81,13 @@ export function refusedReply(reason: string): string {
 // the end of the quote or a line of Assist.
 const QUOTE_AND_CONTROL = /[\u201C\u201D"\p{Cc}]/gu;
 
-// The words of the model as one line with no quote mark, or "" when nothing is left.
+// Format characters, such as U+202E, which reverses the order of the text after it. The words of the model lose them,
+// so they show in the order that the model wrote them. They take no space, so they go with no space in their place.
+const FORMAT = /\p{Cf}/gu;
+
+// The words of the model as one line with no quote mark and no format character, or "" when nothing is left.
 export function modelWords(reason: string): string {
-  return reason.replace(QUOTE_AND_CONTROL, " ").replace(/\s+/g, " ").replace(/\s+([.,!?;:])/g, "$1").trim();
+  return reason.replace(FORMAT, "").replace(QUOTE_AND_CONTROL, " ").replace(/\s+/g, " ").replace(/\s+([.,!?;:])/g, "$1").trim();
 }
 
 // The reply to a none request. text is fixed. quote is the reason of the model, which the conversation shows in its own
