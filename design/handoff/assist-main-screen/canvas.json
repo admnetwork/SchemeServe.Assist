@@ -53,7 +53,7 @@
   "A08-scheme-copy.dc.html": {
    "expand": "fill",
    "h": 1746,
-   "title": "08 Scheme copy between environments",
+   "title": "08 Scheme copy between environments (replaced by E01 to E19)",
    "w": 1440,
    "x": 4560,
    "y": 2684
@@ -123,7 +123,7 @@
   },
   "B02-components.dc.html": {
    "expand": "fill",
-   "h": 9579,
+   "h": 11972,
    "title": "Components and states",
    "w": 1440,
    "x": 1040,
@@ -139,7 +139,7 @@
   },
   "R01-rules-view.dc.html": {
    "x": 0,
-   "y": 20502,
+   "y": 22895,
    "w": 1440,
    "h": 1454,
    "title": "R1 Rules view, default",
@@ -147,7 +147,7 @@
   },
   "R02-rules-search-open.dc.html": {
    "x": 1520,
-   "y": 20502,
+   "y": 22895,
    "w": 1440,
    "h": 1698,
    "title": "R2 Rules view, searched and open",
@@ -155,7 +155,7 @@
   },
   "R03-rules-warnings.dc.html": {
    "x": 3040,
-   "y": 20502,
+   "y": 22895,
    "w": 1440,
    "h": 1337,
    "title": "R3 Rules view, warnings",
@@ -163,7 +163,7 @@
   },
   "R04-rules-by-insurer.dc.html": {
    "x": 4560,
-   "y": 20502,
+   "y": 22895,
    "w": 1440,
    "h": 1447,
    "title": "R4 Rules view, grouped by insurer",
@@ -171,7 +171,7 @@
   },
   "R05-test-question.dc.html": {
    "x": 0,
-   "y": 22320,
+   "y": 24713,
    "w": 1440,
    "h": 1094,
    "title": "R5 Rule test, question",
@@ -179,7 +179,7 @@
   },
   "R06-test-result.dc.html": {
    "x": 1520,
-   "y": 22320,
+   "y": 24713,
    "w": 1440,
    "h": 2048,
    "title": "R6 Rule test, result",
@@ -187,7 +187,7 @@
   },
   "R07-test-switched-off-rule.dc.html": {
    "x": 3040,
-   "y": 22320,
+   "y": 24713,
    "w": 1440,
    "h": 1948,
    "title": "R7 Rule test of a switched-off rule",
@@ -195,7 +195,7 @@
   },
   "R08-rules-live.dc.html": {
    "x": 4560,
-   "y": 22320,
+   "y": 24713,
    "w": 1440,
    "h": 1515,
    "title": "R8 Rules view on live, read only",
@@ -203,7 +203,7 @@
   },
   "R09a-narrow-rules-search.dc.html": {
    "x": 0,
-   "y": 24488,
+   "y": 26881,
    "w": 964,
    "h": 1863,
    "title": "R9a Narrow, in a host page: rules view, searched and open",
@@ -211,7 +211,7 @@
   },
   "R09b-narrow-test-result.dc.html": {
    "x": 1044,
-   "y": 24488,
+   "y": 26881,
    "w": 964,
    "h": 2146,
    "title": "R9b Narrow, in a host page: rule test, result",
@@ -219,7 +219,7 @@
   },
   "R10a-dark-rules-search.dc.html": {
    "x": 2088,
-   "y": 24488,
+   "y": 26881,
    "w": 1440,
    "h": 1698,
    "title": "R10a Dark: rules view, searched and open",
@@ -227,7 +227,7 @@
   },
   "R10b-dark-test-result.dc.html": {
    "x": 3608,
-   "y": 24488,
+   "y": 26881,
    "w": 1440,
    "h": 2048,
    "title": "R10b Dark: rule test, result",
@@ -235,7 +235,7 @@
   },
   "C01-find-scheme-list.dc.html": {
    "x": 0,
-   "y": 26754,
+   "y": 29147,
    "w": 1440,
    "h": 956,
    "title": "C1 Find, scheme list",
@@ -243,7 +243,7 @@
   },
   "C02-find-client-search.dc.html": {
    "x": 1520,
-   "y": 26754,
+   "y": 29147,
    "w": 1440,
    "h": 956,
    "title": "C2 Find, client search",
@@ -251,7 +251,7 @@
   },
   "C03-case-open.dc.html": {
    "x": 3040,
-   "y": 26754,
+   "y": 29147,
    "w": 1440,
    "h": 1787,
    "title": "C3 Case open",
@@ -259,7 +259,7 @@
   },
   "C04-status-proposal.dc.html": {
    "x": 4560,
-   "y": 26754,
+   "y": 29147,
    "w": 1440,
    "h": 1375,
    "title": "C4 Status proposal",
@@ -267,7 +267,7 @@
   },
   "C05-status-proposal-labs.dc.html": {
    "x": 0,
-   "y": 28661,
+   "y": 31054,
    "w": 1440,
    "h": 1285,
    "title": "C5 Status proposal on labs",
@@ -275,7 +275,7 @@
   },
   "C06-result-done.dc.html": {
    "x": 1520,
-   "y": 28661,
+   "y": 31054,
    "w": 1440,
    "h": 956,
    "title": "C6 Result, done",
@@ -283,7 +283,7 @@
   },
   "C07-result-held.dc.html": {
    "x": 3040,
-   "y": 28661,
+   "y": 31054,
    "w": 1440,
    "h": 1112,
    "title": "C7 Result, held",
@@ -291,7 +291,7 @@
   },
   "C08-typed-request.dc.html": {
    "x": 4560,
-   "y": 28661,
+   "y": 31054,
    "w": 1440,
    "h": 1368,
    "title": "C8 Typed request",
@@ -299,7 +299,7 @@
   },
   "C09-case-live.dc.html": {
    "x": 0,
-   "y": 30149,
+   "y": 32542,
    "w": 1440,
    "h": 1787,
    "title": "C9 Case open on live, read only",
@@ -307,7 +307,7 @@
   },
   "C10a-narrow-find.dc.html": {
    "x": 1520,
-   "y": 30149,
+   "y": 32542,
    "w": 964,
    "h": 987,
    "title": "C10a Narrow, in a host page: find, scheme list",
@@ -315,7 +315,7 @@
   },
   "C10b-narrow-status-proposal.dc.html": {
    "x": 2564,
-   "y": 30149,
+   "y": 32542,
    "w": 964,
    "h": 1664,
    "title": "C10b Narrow, in a host page: status proposal",
@@ -323,7 +323,7 @@
   },
   "C11a-dark-case-open.dc.html": {
    "x": 3608,
-   "y": 30149,
+   "y": 32542,
    "w": 1440,
    "h": 1787,
    "title": "C11a Dark: case open",
@@ -331,7 +331,7 @@
   },
   "C11b-dark-status-proposal.dc.html": {
    "x": 5128,
-   "y": 30149,
+   "y": 32542,
    "w": 1440,
    "h": 1375,
    "title": "C11b Dark: status proposal",
@@ -339,7 +339,7 @@
   },
   "S01-drop.dc.html": {
    "x": 0,
-   "y": 32056,
+   "y": 34449,
    "w": 1440,
    "h": 956,
    "title": "S1 Drop",
@@ -347,7 +347,7 @@
   },
   "S02-mapping.dc.html": {
    "x": 1520,
-   "y": 32056,
+   "y": 34449,
    "w": 1440,
    "h": 987,
    "title": "S2 Mapping",
@@ -355,7 +355,7 @@
   },
   "S03-facts-review.dc.html": {
    "x": 3040,
-   "y": 32056,
+   "y": 34449,
    "w": 1440,
    "h": 2253,
    "title": "S3 Facts review",
@@ -363,7 +363,7 @@
   },
   "S04-decision-rows.dc.html": {
    "x": 4560,
-   "y": 32056,
+   "y": 34449,
    "w": 1440,
    "h": 1881,
    "title": "S4 Decision rows close up",
@@ -371,7 +371,7 @@
   },
   "S05-validation-invalid.dc.html": {
    "x": 0,
-   "y": 34429,
+   "y": 36822,
    "w": 1440,
    "h": 1770,
    "title": "S5 Validation Invalid",
@@ -379,7 +379,7 @@
   },
   "S06-new-business-proposal.dc.html": {
    "x": 1520,
-   "y": 34429,
+   "y": 36822,
    "w": 1440,
    "h": 1977,
    "title": "S6 New business proposal",
@@ -387,7 +387,7 @@
   },
   "S07-new-business-labs.dc.html": {
    "x": 3040,
-   "y": 34429,
+   "y": 36822,
    "w": 1440,
    "h": 1973,
    "title": "S7 New business on labs",
@@ -395,7 +395,7 @@
   },
   "S08-result-done.dc.html": {
    "x": 4560,
-   "y": 34429,
+   "y": 36822,
    "w": 1440,
    "h": 1447,
    "title": "S8 Result, done",
@@ -403,7 +403,7 @@
   },
   "S09-result-held-failed.dc.html": {
    "x": 0,
-   "y": 36526,
+   "y": 38919,
    "w": 1440,
    "h": 1226,
    "title": "S9 Result, held and failed",
@@ -411,7 +411,7 @@
   },
   "S10-adjustment.dc.html": {
    "x": 1520,
-   "y": 36526,
+   "y": 38919,
    "w": 1440,
    "h": 1575,
    "title": "S10 Adjustment",
@@ -419,7 +419,7 @@
   },
   "S11-renewal-blocked.dc.html": {
    "x": 3040,
-   "y": 36526,
+   "y": 38919,
    "w": 1440,
    "h": 956,
    "title": "S11 Renewal blocked",
@@ -427,7 +427,7 @@
   },
   "S12-pdf.dc.html": {
    "x": 4560,
-   "y": 36526,
+   "y": 38919,
    "w": 1440,
    "h": 965,
    "title": "S12 PDF",
@@ -435,7 +435,7 @@
   },
   "S13a-live-facts-review.dc.html": {
    "x": 0,
-   "y": 38221,
+   "y": 40614,
    "w": 1440,
    "h": 2275,
    "title": "S13a Live: facts review",
@@ -443,7 +443,7 @@
   },
   "S13b-live-validation-invalid.dc.html": {
    "x": 1520,
-   "y": 38221,
+   "y": 40614,
    "w": 1440,
    "h": 1774,
    "title": "S13b Live: validation Invalid",
@@ -451,7 +451,7 @@
   },
   "S14a-narrow-facts-review.dc.html": {
    "x": 3040,
-   "y": 38221,
+   "y": 40614,
    "w": 964,
    "h": 2395,
    "title": "S14a Narrow, in a host page: facts review",
@@ -459,7 +459,7 @@
   },
   "S14b-narrow-new-business.dc.html": {
    "x": 4084,
-   "y": 38221,
+   "y": 40614,
    "w": 964,
    "h": 2205,
    "title": "S14b Narrow, in a host page: new business proposal",
@@ -467,7 +467,7 @@
   },
   "S15a-dark-facts-review.dc.html": {
    "x": 0,
-   "y": 40736,
+   "y": 43129,
    "w": 1440,
    "h": 2253,
    "title": "S15a Dark: facts review",
@@ -475,10 +475,178 @@
   },
   "S15b-dark-new-business.dc.html": {
    "x": 1520,
-   "y": 40736,
+   "y": 43129,
    "w": 1440,
    "h": 1977,
    "title": "S15b Dark: new business proposal",
+   "expand": "fill"
+  },
+  "E01-export-before-read.dc.html": {
+   "x": 0,
+   "y": 45502,
+   "w": 1440,
+   "h": 956,
+   "title": "E01 Export, before Read",
+   "expand": "fill"
+  },
+  "E02-export-long-read.dc.html": {
+   "x": 1520,
+   "y": 45502,
+   "w": 1440,
+   "h": 1203,
+   "title": "E02 Export, long read",
+   "expand": "fill"
+  },
+  "E03-export-plan.dc.html": {
+   "x": 3040,
+   "y": 45502,
+   "w": 1440,
+   "h": 2019,
+   "title": "E03 Export, plan",
+   "expand": "fill"
+  },
+  "E04-export-large-cut.dc.html": {
+   "x": 4560,
+   "y": 45502,
+   "w": 1440,
+   "h": 1529,
+   "title": "E04 Export, large cut",
+   "expand": "fill"
+  },
+  "E05-export-limits.dc.html": {
+   "x": 0,
+   "y": 47641,
+   "w": 1440,
+   "h": 1202,
+   "title": "E05 Export, limits",
+   "expand": "fill"
+  },
+  "E06-export-done.dc.html": {
+   "x": 1520,
+   "y": 47641,
+   "w": 1440,
+   "h": 1188,
+   "title": "E06 Export, done",
+   "expand": "fill"
+  },
+  "E07-import-entry.dc.html": {
+   "x": 3040,
+   "y": 47641,
+   "w": 1440,
+   "h": 952,
+   "title": "E07 Import, entry and drop",
+   "expand": "fill"
+  },
+  "E08-import-refused.dc.html": {
+   "x": 4560,
+   "y": 47641,
+   "w": 1440,
+   "h": 952,
+   "title": "E08 Import, bundle refused",
+   "expand": "fill"
+  },
+  "E09-import-bundle-summary.dc.html": {
+   "x": 0,
+   "y": 48963,
+   "w": 1440,
+   "h": 984,
+   "title": "E09 Import, bundle summary",
+   "expand": "fill"
+  },
+  "E10-mapping-review.dc.html": {
+   "x": 1520,
+   "y": 48963,
+   "w": 1440,
+   "h": 1551,
+   "title": "E10 Mapping review",
+   "expand": "fill"
+  },
+  "E11-insurer-choices.dc.html": {
+   "x": 3040,
+   "y": 48963,
+   "w": 1440,
+   "h": 1216,
+   "title": "E11 Insurer choices close up",
+   "expand": "fill"
+  },
+  "E12-import-proposal-blocked.dc.html": {
+   "x": 4560,
+   "y": 48963,
+   "w": 1440,
+   "h": 1583,
+   "title": "E12 Import proposal, blocked",
+   "expand": "fill"
+  },
+  "E13-import-proposal-ready.dc.html": {
+   "x": 0,
+   "y": 50666,
+   "w": 1440,
+   "h": 1376,
+   "title": "E13 Import proposal, ready",
+   "expand": "fill"
+  },
+  "E14-import-result-done.dc.html": {
+   "x": 1520,
+   "y": 50666,
+   "w": 1440,
+   "h": 1396,
+   "title": "E14 Import result, done",
+   "expand": "fill"
+  },
+  "E15-import-result-partial.dc.html": {
+   "x": 3040,
+   "y": 50666,
+   "w": 1440,
+   "h": 1548,
+   "title": "E15 Import result, partial",
+   "expand": "fill"
+  },
+  "E16-later-batch.dc.html": {
+   "x": 4560,
+   "y": 50666,
+   "w": 1440,
+   "h": 1175,
+   "title": "E16 Later batch",
+   "expand": "fill"
+  },
+  "E17-open-question-1.dc.html": {
+   "x": 0,
+   "y": 52334,
+   "w": 1440,
+   "h": 1438,
+   "title": "E17 Open question 1: option A and option B",
+   "expand": "fill"
+  },
+  "E18a-narrow-export-plan.dc.html": {
+   "x": 1520,
+   "y": 52334,
+   "w": 964,
+   "h": 2038,
+   "title": "E18a Narrow, in a host page: export, plan",
+   "expand": "fill"
+  },
+  "E18b-narrow-mapping-review.dc.html": {
+   "x": 2564,
+   "y": 52334,
+   "w": 964,
+   "h": 1654,
+   "title": "E18b Narrow, in a host page: mapping review",
+   "expand": "fill"
+  },
+  "E19a-dark-export-plan.dc.html": {
+   "x": 3608,
+   "y": 52334,
+   "w": 1440,
+   "h": 2019,
+   "title": "E19a Dark: export, plan",
+   "expand": "fill"
+  },
+  "E19b-dark-import-proposal-blocked.dc.html": {
+   "x": 5128,
+   "y": 52334,
+   "w": 1440,
+   "h": 1583,
+   "title": "E19b Dark: import proposal, blocked",
    "expand": "fill"
   }
  },
@@ -509,7 +677,7 @@
   },
   "rulesview": {
    "x": -1000,
-   "y": 20502,
+   "y": 22895,
    "w": 900,
    "size": 24,
    "fill": "purple",
@@ -517,7 +685,7 @@
   },
   "findpanel": {
    "x": -1000,
-   "y": 26754,
+   "y": 29147,
    "w": 900,
    "size": 24,
    "fill": "purple",
@@ -525,11 +693,19 @@
   },
   "factsreview": {
    "x": -1000,
-   "y": 32056,
+   "y": 34449,
    "w": 900,
    "size": 24,
    "fill": "purple",
    "text": "Where the facts review lives\n\nBoth panels, each with one job. The review is in the proposal column, in part 2 Action, because the facts are the evidence for the change and the decisions are controls the person works through. The submission is in part 1 Context, open, because it is what was read. Selecting a fact or a decision marks its quote in the submission, so the person never searches the document. Every row also carries its own quote, so the review can be read without Context.\n\nOrder in the column: summary line, decisions, mapped facts folded by page, not relevant, then the validation status. The write steps and the one Confirm follow in part 3.\n\nValidation check: it runs by itself after each change, once no decision is open. It writes nothing and creates no quote, so there is no cost to running it, and a check the person must remember to press is the one that goes stale before Confirm. While decisions are open it shows Not checked, with \"Check now anyway\". The \"Check again\" button appears only on Stale, when the platform did not answer the automatic check.\n\nNarrow width (artboards S14a, S14b):\n1. Below 1100: Conversation collapses to the dock.\n2. Below 1000: Context collapses to its rail. Each row keeps its quote, so nothing is lost; \"shown in the submission\" opens Context over the review at the marked quote.\n3. Below 640: the two quotes of a conflict stack, option lists wrap, before and after stack."
+  },
+  "exportimport": {
+   "x": -1000,
+   "y": 45502,
+   "w": 900,
+   "size": 24,
+   "fill": "purple",
+   "text": "Export and import\n\nWhere the import entry lives: both places. A starting point on the empty workspace, \"Import a scheme bundle\", and a control in the subject bar while no scheme is open. Import is a kind of work that starts with no subject, and the empty workspace is where such work starts. The subject-bar control keeps it reachable after the person has closed a scheme. On live neither shows. Export stays where it is built: on the subject bar of an open scheme.\n\nThe export panel during an 18-minute read:\n- Stays visible: the title and notes, the version and kinds (off, so the person sees what is being read), the progress bar, and the status line with counts and any 429 wait.\n- Not shown yet: the Cut and Bundle cards. One line says they show when the read is complete.\n- Meanwhile the person can read Context, scroll, and talk to Assist. The conversation is not blocked by the read.\n- Not drawn, because the brief does not name them: a Stop control, a time estimate, a warning before the person opens another scheme or closes the tab, and a notice when the read ends while the panel is out of view. I think all four are missing.\n\nLayout of the export panel: three cards in the order of the work. Read (version, kinds, Read, status). Cut (risk groups, insurers, lookups and endorsements, deleted parameters, limits). Bundle (plan, references, not moved, shape, Download, status). Check boxes sit in two or three columns, and the plan is a table. No feature was added.\n\nNarrow width (E18a, E18b): Conversation to the dock below 1100; Context to its rail below 1000. The plan table scrolls sideways in its box. A mapping row wraps: state pill and controls go under the names."
   }
  },
  "order": [
@@ -592,7 +768,28 @@
   "S14a-narrow-facts-review.dc.html",
   "S14b-narrow-new-business.dc.html",
   "S15a-dark-facts-review.dc.html",
-  "S15b-dark-new-business.dc.html"
+  "S15b-dark-new-business.dc.html",
+  "E01-export-before-read.dc.html",
+  "E02-export-long-read.dc.html",
+  "E03-export-plan.dc.html",
+  "E04-export-large-cut.dc.html",
+  "E05-export-limits.dc.html",
+  "E06-export-done.dc.html",
+  "E07-import-entry.dc.html",
+  "E08-import-refused.dc.html",
+  "E09-import-bundle-summary.dc.html",
+  "E10-mapping-review.dc.html",
+  "E11-insurer-choices.dc.html",
+  "E12-import-proposal-blocked.dc.html",
+  "E13-import-proposal-ready.dc.html",
+  "E14-import-result-done.dc.html",
+  "E15-import-result-partial.dc.html",
+  "E16-later-batch.dc.html",
+  "E17-open-question-1.dc.html",
+  "E18a-narrow-export-plan.dc.html",
+  "E18b-narrow-mapping-review.dc.html",
+  "E19a-dark-export-plan.dc.html",
+  "E19b-dark-import-proposal-blocked.dc.html"
  ],
  "pages": [],
  "title": "SchemeServe Assist main screen"

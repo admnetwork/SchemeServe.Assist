@@ -7,7 +7,8 @@ design/
   PROMPT-loop-workspace.md        # brief: the one workspace frame for every loop
   PROMPT-rules-view.md            # brief: the rules view and the rule test, for slice 3
   PROMPT-ingestion-quotes.md      # brief: the facts review, the validation check, and the quote steps, for slice 5
-  handoff/assist-main-screen/     # what Claude Design returned on 2026-11-25, with the R artboards of 2026-11-26
+  PROMPT-scheme-export-import.md  # brief: the export and import panels, for slice 7
+  handoff/assist-main-screen/     # what Claude Design returned on 2026-11-25, with the R, C, S, and E artboards that followed
 ```
 
 Git ignores the handoff zip and the font files. The Graphik fonts are licensed.
@@ -28,7 +29,7 @@ To view a page, serve the handoff folder with a local web server and open a `.dc
 | `A05` | Rules update |
 | `A06` | New business from a submission |
 | `A07` | Renewal on an open case |
-| `A08` | Scheme copy between environments |
+| `A08` | Scheme copy between environments. `E01` to `E19b` replace it. |
 | `A09`, `A10` | Partial failure, then result and read-back |
 | `A11` | Live, read only |
 | `A12a`, `A12b` | Narrow width inside a host page |
@@ -68,6 +69,23 @@ To view a page, serve the handoff folder with a local web server and open a `.dc
 | `S13a`, `S13b` | Facts review and validation on live |
 | `S14a`, `S14b` | Narrow width: S03 and S06 |
 | `S15a`, `S15b` | Dark theme: S03 and S06 |
+| `E01` | Export, before Read, on live |
+| `E02` | Export, long read: progress, a 429 wait, and a failed read after the last retry |
+| `E03` | Export, plan: the Cut and Bundle cards, with the zip recommended |
+| `E04` | Export, large cut: separate files recommended, a lookup in parts, the question set over the limit, unmoved items |
+| `E05` | Export, limits: the many-batches note and the bad-limits message |
+| `E06` | Export, done, with `summary.md` open |
+| `E07` | Import entry and drop on dev, and no import entry on live |
+| `E08` | Import, bundle refused: missing file, changed hash, unknown format, incomplete split lookup |
+| `E09` | Import, bundle summary: a live bundle loaded on labs |
+| `E10` | Mapping review |
+| `E11` | Insurer choices: create, pick an existing insurer, map to another insurer on purpose |
+| `E12`, `E13` | Import proposal: blocked, then ready |
+| `E14`, `E15` | Import result: done, then partial |
+| `E16` | Later batch in a new session, and its refusals |
+| `E17` | Open question 1: option A in the export panel, option B in the mapping review |
+| `E18a`, `E18b` | Narrow width: E03 and E10 |
+| `E19a`, `E19b` | Dark theme: E03 and E12 |
 
 ## The rules handoff
 
@@ -135,6 +153,18 @@ The designer's note `factsreview` in `canvas.json` gives the layout:
 - The review opens only when all units are done.
 - The validation check runs by itself after each change, once no decision is open. "Check now anyway" runs it while decisions are open. "Stale" means that an answer changed and the platform did not answer the new check. "Check again" shows only then.
 - Below 1100 pixels the conversation goes to the dock. Below 1000 Context goes to its rail, and "shown in the submission" opens it over the review at the marked quote. Below 640 the controls stack.
+
+## The export and import handoff
+
+Nic ran `PROMPT-scheme-export-import.md` on 2026-11-27. The E artboards came back in the same project.
+The designer's note `exportimport` in `canvas.json` gives the layout:
+
+- The import entry is in two places: a starting point "Import a scheme bundle" on the empty workspace, and a control in the subject bar while no scheme is open. Neither shows on live. Export stays on the subject bar of an open scheme.
+- The export panel has three cards in the order of the work: Read, Cut, Bundle. Check boxes sit in two or three columns, and the batch plan is a table.
+- During the long read, the panel keeps the title, the notes, the version and kinds (off), the progress bar, and the status line. The Cut and Bundle cards show when the read is complete. The person can still read Context and use the conversation.
+- Below 1100 pixels the conversation goes to the dock. Below 1000 Context goes to its rail. The plan table scrolls sideways in its box. A mapping row wraps, and its state and controls go under the names.
+
+The designer names four things that the brief does not ask for and that are not drawn: a Stop control for the long read, a time estimate, a warning before the person opens another scheme or closes the tab during the read, and a notice when the read ends while the panel is out of view.
 
 ## Where the build differs from the artboards
 
