@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { fakeFetch, json, type FetchHandler } from "../../test/fake-fetch";
 import { createApiClient, type ApiClient } from "./api";
-import { getDocumentTemplates, getEndorsementLibrary, LIBRARY_PAGE_SIZE } from "./library";
+import { getDocumentTemplates, getEndorsementLibrary, getEndorsementRecords, LIBRARY_PAGE_SIZE } from "./library";
 import { openSession, StaleSessionError, type Session } from "./session";
 import { bindToken } from "./token-access";
 
@@ -195,5 +195,27 @@ describe("getDocumentTemplates", () => {
     const result = await getDocumentTemplates(api, SCHEME_ID);
     if (!result.ok) throw new Error("The templates do not load.");
     expect(result.data.items).toEqual([{ documentTemplateId: 1, name: null, insurerId: 41 }]);
+  });
+});
+
+describe("getEndorsementRecords", () => {
+  it("walks every page and keeps each whole record for the export", async () => {
+    const all = range(1, 150, endorsement);
+    const { api, fake } = client(served(all));
+    const result = await getEndorsementRecords(api, SCHEME_ID);
+    if (!result.ok) throw new Error("expected the records");
+    expect(result.data.items).toHaveLength(150);
+    expect(result.data.items[0]).toEqual(endorsement(1));
+    expect(result.data.reported).toBe(150);
+    expect(fake.calls.map((call) => query(call.url, "Schemes"))).toEqual([String(SCHEME_ID), String(SCHEME_ID)]);
+    expect(fake.calls.map((call) => query(call.url, "SortBy"))).toEqual(["EndorsementLibId", "EndorsementLibId"]);
+  });
+
+  it("leaves out an item with no id, so the count shows the difference", async () => {
+    const { api } = client(served([endorsement(1), { title: "no id" }]));
+    const result = await getEndorsementRecords(api, SCHEME_ID);
+    if (!result.ok) throw new Error("expected the records");
+    expect(result.data.items).toHaveLength(1);
+    expect(result.data.reported).toBe(2);
   });
 });

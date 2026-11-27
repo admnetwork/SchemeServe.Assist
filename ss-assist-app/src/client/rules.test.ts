@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { fakeFetch, json, type FetchHandler } from "../../test/fake-fetch";
 import { createApiClient, type ApiClient } from "./api";
-import { getInsurer, getRules, insurerName } from "./rules";
+import { getInsurer, getRule, getRules, insurerName } from "./rules";
 import { openSession, StaleSessionError, type Session } from "./session";
 import { bindToken } from "./token-access";
 
@@ -89,5 +89,29 @@ describe("insurerName", () => {
     expect(insurerName({ name: "  " })).toBeNull();
     expect(insurerName({ name: null })).toBeNull();
     expect(insurerName({})).toBeNull();
+  });
+});
+
+describe("getRule", () => {
+  // GET /rules/{id} gives the rule with RuleCondition and RuleAction, which carry deletedById and deletedDate
+  // (SchemeServe.BaseApi/Controllers/CrudController.cs:48-49, RulesApi/DAL/RulesData.cs:126-139).
+  it("sends one GET to the rule route and gives the raw JSON", async () => {
+    const body = { ruleId: 12, conditions: [{ conditionId: 1, deletedById: 9 }] };
+    const { api, fake } = client(() => json(200, body));
+    const result = await getRule(api, 12);
+    expect(result).toEqual({ ok: true, status: 200, data: body });
+    expect(fake.calls.map((call) => call.url)).toEqual([`${DEV}/rules/12`]);
+  });
+
+  it("sends no request for an id that is not a whole number from 1", async () => {
+    const { api, fake } = client(() => json(200, {}));
+    expect(await getRule(api, 0)).toEqual({ ok: false, kind: "bad-path" });
+    expect(fake.calls).toEqual([]);
+  });
+
+  it("gives the failure of a 404", async () => {
+    const { api } = client(() => json(404, {}));
+    const result = await getRule(api, 12);
+    expect(result).toMatchObject({ ok: false, status: 404 });
   });
 });

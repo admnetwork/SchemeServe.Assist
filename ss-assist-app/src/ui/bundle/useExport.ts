@@ -1,24 +1,42 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createApiClient, type ApiFailureKind } from "../../client/api";
 import type { FetchLike } from "../../client/auth";
+import { listDataLookups, readDataLookup } from "../../client/data-lookups";
 import { listSchemeInsurerRecords, type InsurerRecord } from "../../client/insurers";
+import { documentTemplatesPath, endorsementLibraryPath, getDocumentTemplates, getEndorsementRecords } from "../../client/library";
+import { getRule, getRules, rulesPath } from "../../client/rules";
 import { getQuestionSet, getScheme, isId, type QuestionSetVersion } from "../../client/schemes";
 import { StaleSessionError, type Session } from "../../client/session";
 import { riskGroupChoices } from "../../domain/bundle/cut";
-import { buildQuestionSetBundle, type QuestionSetBundleInput, type QuestionSetBundleResult } from "../../domain/bundle/question-set";
+import { ruleListEntries } from "../../domain/bundle/rules";
+import {
+  buildSchemeBundle,
+  lookupIdsToRead,
+  type ExcludedItem,
+  type ExclusionChoice,
+  type LookupRead,
+  type RuleRead,
+  type SchemeBundleInput,
+  type SchemeBundleResult,
+  type TemplateName,
+} from "../../domain/bundle/scheme";
 import { bundleBytes, recommendShape, shapeDownloads, type BundleShape } from "../../domain/bundle/shape";
 import { bundleSummary } from "../../domain/bundle/summary";
-import type { BundleProblem, CutItem, BundleInsurer } from "../../domain/bundle/types";
+import type { BundleInsurer, BundleKind, BundleProblem, CutItem } from "../../domain/bundle/types";
 import type { Source } from "../../domain/proposal";
 import { failureReason } from "../text";
 import { downloadFile } from "./download";
 
-// Export a question set, whole or cut by risk group, in the shape that the person picks.
-// Plan: docs/specs/doing/slice-7-scheme-export-import-plan.md, Tasks 2 and 3.
-// Load: read the scheme, the chosen version of the question set, and the insurers of the scheme. Each call is a GET
-// with the session of the browser, so export works on every environment, also live.
+// Export a scheme, whole or cut, in the shape that the person picks.
+// Plan: docs/specs/doing/slice-7-scheme-export-import-plan.md, Tasks 2, 3, and 4.
+// Load: read the scheme, the chosen version of the question set, the insurers of the scheme, the names of the lookups
+// of the account, and the names of the templates of the scheme. For the chosen kinds, also read the rules list, each
+// rule by id (so that a deleted condition or action stays out, R9), the endorsement library, and each lookup that the
+// whole set or a rule names, with Skip and Size. Each call is a GET with the session of the browser, so export works
+// on every environment, also live.
 // Act: code builds the bundle for the cut, and gives the plan with the recommended shape. A change of the cut builds
-// the bundle again from the same reads. Apply: no write. The browser downloads the files of the chosen shape.
+// the bundle again from the same reads. A change of the kinds needs a new read. Apply: no write. The browser downloads
+// the files of the chosen shape.
 // The reads and the bundle never go to the Worker or to browser storage. They stay in memory in this hook.
 
 export const EXPORT_TEXT = {
@@ -33,15 +51,44 @@ export const EXPORT_TEXT = {
   unknownRiskGroup: "The question set has no risk group with a chosen name. Read the question set again. Assist made no file.",
   unexpected: "Assist stopped because of an unexpected error. Assist made no file.",
   sessionEnded: "The session ended before the export was complete. Assist made no file.",
+  lookupsUnreadable: "Assist could not read the list of lookups from SchemeServe.",
+  lookupsIncomplete: "Assist could not read the list of lookups from SchemeServe. SchemeServe sent the list in parts that do not agree.",
+  rulesUnreadable: "Assist could not read the rules of the scheme from SchemeServe.",
+  rulesShape: "SchemeServe sent the rules list in a form that Assist does not expect. Assist made no file.",
+  endorsementsUnreadable: "Assist could not read the endorsement library of the scheme from SchemeServe.",
+  endorsementsIncomplete:
+    "Assist could not read every endorsement of the scheme. SchemeServe reported more endorsements than Assist could read. Assist made no file.",
+  lookupUnreadable: "Assist could not read the rows of a lookup from SchemeServe.",
+  lookupIncomplete: "Assist could not read every row of a lookup. The pages do not agree with the row count. Assist made no file.",
 } as const;
+
+// The kinds that the person can choose in this task. Templates follow in Task 13.
+export const EXPORT_KINDS: readonly BundleKind[] = ["question-set", "rules", "endorsements", "lookups"];
+
+// The rule reads that Assist sends at the same time.
+export const RULE_READS_AT_ONCE = 4;
+
+// The cut that the person chose after the read: risk groups by name, insurers by id, and excluded items.
+export type ExportCut = { riskGroups: string[]; insurers: number[]; excluded: ExcludedItem[] };
+
+export const NO_CUT: ExportCut = { riskGroups: [], insurers: [], excluded: [] };
 
 // The plan of the export: the cut, the counts, the total size, and the recommended shape.
 export type ExportPlan = {
   version: QuestionSetVersion;
+  // The kinds that the read covered.
+  kinds: BundleKind[];
   // The risk groups that the person can choose. Main is not one of them, because Main always goes.
   choices: CutItem[];
   // The names of the chosen risk groups. None means the whole set.
   chosen: string[];
+  // The insurers of the scheme, and the ids of the chosen ones. None chosen means every insurer.
+  insurerChoices: CutItem[];
+  chosenInsurers: number[];
+  // The lookups and endorsements that the person can exclude, with the choice.
+  exclusions: ExclusionChoice[];
+  // The count of references of the held units, and how many of them the bundle holds.
+  references: { total: number; held: number };
   units: number;
   batches: number;
   bytes: number;
@@ -55,7 +102,8 @@ export type ExportDone = { shape: BundleShape; files: string[]; summary: boolean
 
 export type ExportState =
   | { status: "idle" }
-  | { status: "reading" }
+  // progress is fixed text with counts only, such as the count of rules read.
+  | { status: "reading"; progress?: string }
   // The reason is fixed text, with the status of a failed read. debug holds problem kinds only, never values.
   | { status: "failed"; reason: string; debug?: string }
   // building is true while a change of the cut builds the bundle again.
@@ -87,16 +135,19 @@ function problemKinds(problems: readonly BundleProblem[]): string {
 }
 
 // The reads of the last export, held in memory only. A change of the cut builds the bundle again from them.
+type BuiltBundle = Extract<SchemeBundleResult, { ok: true }>;
+
 type ExportRead = {
   id: number;
   version: QuestionSetVersion;
   environment: string;
-  input: Omit<QuestionSetBundleInput, "bundleId" | "riskGroups">;
+  input: Omit<SchemeBundleInput, "bundleId" | "riskGroups" | "insurers" | "excluded">;
   sources: Source[];
-  built: Extract<QuestionSetBundleResult, { ok: true }>;
+  built: BuiltBundle;
+  cut: ExportCut;
 };
 
-type Built = { kind: "built"; built: Extract<QuestionSetBundleResult, { ok: true }> } | { kind: "failed"; reason: string; debug?: string };
+type Built = { kind: "built"; built: BuiltBundle } | { kind: "failed"; reason: string; debug?: string };
 
 type Outcome =
   | { kind: "done"; read: ExportRead }
@@ -104,8 +155,14 @@ type Outcome =
   | { kind: "session-ended" }
   | { kind: "dropped" };
 
-async function build(input: ExportRead["input"], chosen: readonly string[]): Promise<Built> {
-  const built = await buildQuestionSetBundle({ ...input, bundleId: crypto.randomUUID(), riskGroups: chosen });
+async function build(input: ExportRead["input"], cut: ExportCut): Promise<Built> {
+  const built = await buildSchemeBundle({
+    ...input,
+    bundleId: crypto.randomUUID(),
+    riskGroups: cut.riskGroups,
+    insurers: cut.insurers,
+    excluded: cut.excluded,
+  });
   if (built.ok) return { kind: "built", built };
   if (built.reason === "set-unreadable") return { kind: "failed", reason: EXPORT_TEXT.setShape };
   if (built.reason === "no-risk-groups") return { kind: "failed", reason: EXPORT_TEXT.noRiskGroups };
@@ -113,13 +170,18 @@ async function build(input: ExportRead["input"], chosen: readonly string[]): Pro
   return { kind: "failed", reason: EXPORT_TEXT.problems, debug: problemKinds(built.problems) };
 }
 
-function planOf(read: ExportRead, chosen: readonly string[]): ExportPlan {
-  const { manifest, files } = read.built;
+function planOf(read: ExportRead): ExportPlan {
+  const { manifest, files, choices } = read.built;
   const bytes = bundleBytes(files);
   return {
     version: read.version,
-    choices: riskGroupChoices(read.input.set),
-    chosen: [...chosen],
+    kinds: [...read.input.kinds],
+    choices: read.input.kinds.includes("question-set") ? riskGroupChoices(read.input.set) : [],
+    chosen: [...read.cut.riskGroups],
+    insurerChoices: read.input.scheme.insurers.map(({ sourceId, name }) => ({ sourceId, name })),
+    chosenInsurers: [...read.cut.insurers],
+    exclusions: choices,
+    references: { total: manifest.references.length, held: manifest.references.filter((reference) => reference.held).length },
     units: manifest.units.length,
     batches: manifest.batches.length,
     bytes,
@@ -150,8 +212,9 @@ export function useExport({ session, fetch, onSessionEnded, download = downloadF
   }, []);
 
   const run = useCallback(
-    async (id: number, version: QuestionSetVersion, isCurrent: () => boolean): Promise<Outcome> => {
+    async (id: number, version: QuestionSetVersion, kinds: readonly BundleKind[], isCurrent: () => boolean, progress: (text: string) => void): Promise<Outcome> => {
       const identity = session.identity;
+      const environment = identity.environment;
       const readAt = new Date().toISOString();
       const scheme = await getScheme(api, id);
       if (!scheme.ok) {
@@ -174,55 +237,137 @@ export function useExport({ session, fetch, onSessionEnded, download = downloadF
       }
       if (!isCurrent()) return { kind: "dropped" };
 
+      // The names of the lookups of the account, for the references.
+      const lookupList = await listDataLookups(api, isCurrent);
+      if (!lookupList.ok) {
+        if (lookupList.kind === "stopped") return { kind: "dropped" };
+        if (lookupList.kind === "incomplete") return { kind: "failed", reason: EXPORT_TEXT.lookupsIncomplete };
+        if (ended(lookupList.kind)) return { kind: "session-ended" };
+        return { kind: "failed", reason: failureReason(EXPORT_TEXT.lookupsUnreadable, lookupList.kind, lookupList.status) };
+      }
+      if (!isCurrent()) return { kind: "dropped" };
+
+      // The names of the templates of the scheme, for the references. Core gives 403 for the whole list when the user
+      // may not read one template (DocumentTemplateController.cs:58-65). A failed read does not stop the export: each
+      // template reference then has no name, and a document name in a rule is listed with the reason that Assist did
+      // not check it. A list whose items differ from the reported count counts as not read.
+      const templateList = await getDocumentTemplates(api, id, isCurrent);
+      if (!templateList.ok && templateList.kind === "dropped") return { kind: "dropped" };
+      if (!templateList.ok && ended(templateList.kind)) return { kind: "session-ended" };
+      const templates: TemplateName[] | undefined =
+        templateList.ok && templateList.data.items.length === templateList.data.reported ? templateList.data.items : undefined;
+      if (!isCurrent()) return { kind: "dropped" };
+
+      const sources: Source[] = [
+        { id: "export-scheme", name: "Scheme", environment, path: `/schemes/${id}`, readAt, size: {} },
+        { id: "export-question-set", name: `Question set, ${version}`, environment, path: `/questionsets/scheme/${id}/${version}`, readAt, size: {} },
+        { id: "export-insurers", name: "Insurers of the scheme", environment, path: `/insurers?schemes=${id}`, readAt, size: { insurers: insurers.data.length } },
+        { id: "export-lookup-names", name: "Lookups of the account", environment, path: "/datalookups", readAt, size: { lookups: lookupList.data.length } },
+      ];
+      if (templates !== undefined) {
+        sources.push({ id: "export-templates", name: "Document templates", environment, path: documentTemplatesPath(id), readAt, size: { templates: templates.length } });
+      }
+
+      // Each rule by id, a few at a time.
+      const rules: RuleRead[] = [];
+      if (kinds.includes("rules")) {
+        const list = await getRules(api, id);
+        if (!list.ok) {
+          if (ended(list.kind)) return { kind: "session-ended" };
+          return { kind: "failed", reason: failureReason(EXPORT_TEXT.rulesUnreadable, list.kind, list.status) };
+        }
+        const entries = ruleListEntries(list.data);
+        if (entries === undefined) return { kind: "failed", reason: EXPORT_TEXT.rulesShape };
+        for (let start = 0; start < entries.length; start += RULE_READS_AT_ONCE) {
+          if (!isCurrent()) return { kind: "dropped" };
+          progress(`Assist read ${start} of ${entries.length} rules.`);
+          const chunk = entries.slice(start, start + RULE_READS_AT_ONCE);
+          const results = await Promise.all(chunk.map((entry) => getRule(api, entry.ruleId)));
+          for (const [index, result] of results.entries()) {
+            if (result.ok) rules.push({ ...chunk[index], raw: result.data });
+            else if (result.kind === "http" && result.status === 404) rules.push({ ...chunk[index], raw: undefined });
+            else if (ended(result.kind)) return { kind: "session-ended" };
+            else return { kind: "failed", reason: failureReason(EXPORT_TEXT.rulesUnreadable, result.kind, result.status) };
+          }
+        }
+        if (!isCurrent()) return { kind: "dropped" };
+        sources.push({ id: "export-rules", name: "Rules, each read by id", environment, path: rulesPath(id), readAt, size: { rules: entries.length } });
+      }
+
+      // The endorsement library: the endorsements of the cut, and the endorsements that a rule names.
+      let endorsements: unknown[] = [];
+      if (kinds.includes("rules") || kinds.includes("endorsements")) {
+        const library = await getEndorsementRecords(api, id, isCurrent);
+        if (!library.ok) {
+          if (library.kind === "dropped") return { kind: "dropped" };
+          if (ended(library.kind)) return { kind: "session-ended" };
+          return { kind: "failed", reason: failureReason(EXPORT_TEXT.endorsementsUnreadable, library.kind, library.status) };
+        }
+        if (library.data.items.length !== library.data.reported) return { kind: "failed", reason: EXPORT_TEXT.endorsementsIncomplete };
+        endorsements = library.data.items;
+        sources.push({ id: "export-endorsements", name: "Endorsement library", environment, path: endorsementLibraryPath(id), readAt, size: { endorsements: endorsements.length } });
+      }
+      if (!isCurrent()) return { kind: "dropped" };
+
+      // Each lookup that the whole set or a rule names, with every row. A lookup that SchemeServe did not find is null.
+      const lookups = new Map<number, LookupRead | null>();
+      if (kinds.includes("lookups")) {
+        const ids = lookupIdsToRead(kinds.includes("question-set") ? set.data : undefined, rules);
+        for (const [index, lookupId] of ids.entries()) {
+          if (!isCurrent()) return { kind: "dropped" };
+          progress(`Assist read ${index} of ${ids.length} lookups.`);
+          const result = await readDataLookup(api, lookupId, isCurrent);
+          if (result.ok) lookups.set(lookupId, result.data);
+          else if (result.kind === "stopped") return { kind: "dropped" };
+          else if (result.kind === "bad-id" || (result.kind === "http" && result.status === 404)) lookups.set(lookupId, null);
+          else if (result.kind === "incomplete") return { kind: "failed", reason: EXPORT_TEXT.lookupIncomplete };
+          else if (ended(result.kind)) return { kind: "session-ended" };
+          else return { kind: "failed", reason: failureReason(EXPORT_TEXT.lookupUnreadable, result.kind, result.status) };
+        }
+        const rows = [...lookups.values()].reduce((sum, read) => sum + (read?.rows.length ?? 0), 0);
+        sources.push({ id: "export-lookups", name: "Lookups that the set and the rules name", environment, path: "/datalookups/{id}", readAt, size: { lookups: ids.length, rows } });
+      }
+      if (!isCurrent()) return { kind: "dropped" };
+
       const record = scheme.data;
       const schemeName = typeof record.name === "string" ? record.name : "";
       // Core has no route that gives the name of a category, so the name is empty. Import asks for a category.
       const primaryCategory = { sourceId: isId(record.primaryCategoryId) ? record.primaryCategoryId : 0, name: "" };
       const input: ExportRead["input"] = {
-        source: { environment: identity.environment, schemeId: id, schemeName, questionSetVersion: version, readAt },
+        source: { environment, schemeId: id, schemeName, questionSetVersion: version, readAt },
         scheme: { primaryCategory, insurers: insurers.data.map(toBundleInsurer) },
+        kinds: [...kinds],
         set: set.data,
+        rules,
+        endorsements,
+        lookups,
+        lookupNames: new Map(lookupList.data.map(({ dataLookupId, displayName }) => [dataLookupId, displayName])),
+        templates,
       };
-      const built = await build(input, []);
+      const built = await build(input, NO_CUT);
       if (built.kind === "failed") return built;
       if (!isCurrent()) return { kind: "dropped" };
-
-      const sources: Source[] = [
-        { id: "export-scheme", name: "Scheme", environment: identity.environment, path: `/schemes/${id}`, readAt, size: {} },
-        {
-          id: "export-question-set",
-          name: `Question set, ${version}`,
-          environment: identity.environment,
-          path: `/questionsets/scheme/${id}/${version}`,
-          readAt,
-          size: { units: built.built.manifest.units.length },
-        },
-        {
-          id: "export-insurers",
-          name: "Insurers of the scheme",
-          environment: identity.environment,
-          path: `/insurers?schemes=${id}`,
-          readAt,
-          size: { insurers: insurers.data.length },
-        },
-      ];
-      return { kind: "done", read: { id, version, environment: identity.environment, input, sources, built: built.built } };
+      sources[1] = { ...sources[1], size: { units: built.built.manifest.units.length } };
+      return { kind: "done", read: { id, version, environment, input, sources, built: built.built, cut: NO_CUT } };
     },
     [api, session],
   );
 
-  // Read the chosen version and build the plan of the whole set.
+  // Read the chosen version and kinds, and build the plan with no cut.
   const read = useCallback(
-    async (id: number, version: QuestionSetVersion) => {
+    async (id: number, version: QuestionSetVersion, kinds: readonly BundleKind[] = ["question-set"]) => {
       const request = ++latest.current;
       const identity = session.identity;
       const current = () => mounted.current && request === latest.current && session.current() === identity;
       setSchemeId(id);
       lastRead.current = undefined;
       setState({ status: "reading" });
+      const progress = (text: string) => {
+        if (current()) setState({ status: "reading", progress: text });
+      };
       let outcome: Outcome;
       try {
-        outcome = await run(id, version, current);
+        outcome = await run(id, version, kinds, current, progress);
       } catch (error) {
         outcome = error instanceof StaleSessionError ? { kind: "dropped" } : { kind: "failed", reason: EXPORT_TEXT.unexpected };
       }
@@ -239,24 +384,40 @@ export function useExport({ session, fetch, onSessionEnded, download = downloadF
         return;
       }
       lastRead.current = outcome.read;
-      setState({ status: "ready", plan: planOf(outcome.read, []), building: false });
+      setState({ status: "ready", plan: planOf(outcome.read), building: false });
     },
     [session, run],
   );
 
-  // Build the bundle again for the chosen risk groups, from the same reads. No new read.
+  // Build the bundle again for the chosen cut, from the same reads. No new read.
   const choose = useCallback(
-    async (id: number, chosen: readonly string[]) => {
+    async (id: number, cut: ExportCut) => {
       const last = lastRead.current;
       if (!last || last.id !== id) return;
       const request = ++latest.current;
       const identity = session.identity;
       const current = () => mounted.current && request === latest.current && session.current() === identity && lastRead.current === last;
       // The plan keeps its counts until the new build is complete. The choice shows at once.
-      setState((previous) => (previous.status === "ready" ? { status: "ready", plan: { ...previous.plan, chosen: [...chosen] }, building: true } : previous));
+      setState((previous) =>
+        previous.status === "ready"
+          ? {
+              status: "ready",
+              plan: {
+                ...previous.plan,
+                chosen: [...cut.riskGroups],
+                chosenInsurers: [...cut.insurers],
+                exclusions: previous.plan.exclusions.map((item) => ({
+                  ...item,
+                  excluded: cut.excluded.some((other) => other.kind === item.kind && other.sourceId === item.sourceId),
+                })),
+              },
+              building: true,
+            }
+          : previous,
+      );
       let built: Built;
       try {
-        built = await build(last.input, chosen);
+        built = await build(last.input, cut);
       } catch {
         built = { kind: "failed", reason: EXPORT_TEXT.unexpected };
       }
@@ -267,7 +428,8 @@ export function useExport({ session, fetch, onSessionEnded, download = downloadF
         return;
       }
       last.built = built.built;
-      setState({ status: "ready", plan: planOf(last, chosen), building: false });
+      last.cut = { riskGroups: [...cut.riskGroups], insurers: [...cut.insurers], excluded: [...cut.excluded] };
+      setState({ status: "ready", plan: planOf(last), building: false });
     },
     [session],
   );
@@ -279,7 +441,6 @@ export function useExport({ session, fetch, onSessionEnded, download = downloadF
       const last = lastRead.current;
       if (!last || last.id !== id || state.status !== "ready" || state.building) return;
       const { manifest, files } = last.built;
-      const chosen = manifest.cut.riskGroups.map(({ name }) => name);
       let downloads;
       try {
         downloads = shapeDownloads(files, {
@@ -293,7 +454,7 @@ export function useExport({ session, fetch, onSessionEnded, download = downloadF
         lastRead.current = undefined;
         return;
       }
-      setState({ status: "ready", plan: planOf(last, chosen), building: false, done: { shape, files: downloads.map(({ name }) => name), summary } });
+      setState({ status: "ready", plan: planOf(last), building: false, done: { shape, files: downloads.map(({ name }) => name), summary } });
     },
     [state, download],
   );

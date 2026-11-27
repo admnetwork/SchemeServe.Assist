@@ -131,9 +131,11 @@ function isManifest(value: Fields): value is Manifest {
       (reference) =>
         isObject(reference) &&
         isOneOf(REFERENCE_KINDS, reference.kind) &&
-        isSourceId(reference.sourceId) &&
+        // A reference by name has no source id. Any other reference has one.
+        ((reference.sourceId === null && reference.byName === true) || (isSourceId(reference.sourceId) && reference.byName === undefined)) &&
         isString(reference.name) &&
-        typeof reference.held === "boolean",
+        typeof reference.held === "boolean" &&
+        (reference.reason === undefined || isString(reference.reason)),
     ) &&
     isArrayOf(
       value.unmoved,

@@ -38,7 +38,7 @@ async function wholeBundle(): Promise<Map<string, Uint8Array>> {
               { path: "conditions.0.actionTypeId", idKind: "action-type", sourceId: 8, name: "SetReferral" },
               { path: "conditions.0.testValue", idKind: "lookup", sourceId: 3, match: "3", at: 3 },
             ],
-            body: { conditions: [{ testValue: "13,3" }] },
+            body: { conditions: [{ actionTypeId: 8, testValue: "13,3" }] },
           },
         ],
       },

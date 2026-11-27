@@ -1,0 +1,419 @@
+import { describe, expect, it } from "vitest";
+import validRaw from "../../../test/fixtures/question-sets/valid.json?raw";
+import { checkBundle } from "./check";
+import { QUESTION_SET_BATCH } from "./question-set";
+import { bundleSummary } from "./summary";
+import {
+  buildSchemeBundle,
+  ENDORSEMENTS_BATCH,
+  lookupIdsToRead,
+  LOOKUPS_BATCH,
+  REFERENCE_REASON,
+  RULE_UNMOVED_TEXT,
+  RULES_BATCH,
+  type LookupRead,
+  type RuleRead,
+  type SchemeBundleInput,
+} from "./scheme";
+import { REFERENCE_KINDS, type BatchFile, type BundleRecord, type Manifest, type ReferenceKind } from "./types";
+
+// Rules, endorsements, and lookups in the export. Plan: docs/specs/doing/slice-7-scheme-export-import-plan.md, Task 4.
+// Synthetic data only. No value comes from inputs/. Each kind of id has its own range, so a leak shows:
+// scheme 101, insurers 5 and 6, rules 4001+, endorsements 2201+, lookups 3301+, templates 8401+, risk groups 11-12.
+
+type Json = Record<string, unknown>;
+
+function rawSet(): Json {
+  const set = JSON.parse(validRaw) as Json;
+  // A question that takes its options from lookup 3301, and a template field of template 8401.
+  const question = ((set.questionPages as Json[])[0].questions as Json[])[0];
+  question.fileLookup = "3301";
+  set.privacyDocumentTemplateId = "8401";
+  return set;
+}
+
+function rule(ruleId: number, insurerId: number, fields: Json = {}): Json {
+  return {
+    schemeId: 101,
+    insurerId,
+    enabled: true,
+    priority: ruleId,
+    caseRecordType: "All",
+    caseRecordStatus: "Quotation",
+    ruleId,
+    masterAccountId: 7,
+    conditions: [
+      {
+        conditionTypeId: 4,
+        operator: "Equal_To",
+        testValue: "Retail",
+        conditionId: ruleId + 1000,
+        conditionTypeName: "Get Answer",
+        parameters: [{ name: "QuestionName", value: "ShopType", parameterValueId: ruleId + 2000 }],
+      },
+    ],
+    actions: [],
+    ...fields,
+  };
+}
+
+function includeEndorsement(actionId: number, identifier: string): Json {
+  return {
+    actionTypeId: 3,
+    actionId,
+    actionTypeName: "Include Endorsement",
+    parameters: [{ name: "EndorsementValue", value: identifier, parameterValueId: actionId + 1 }],
+  };
+}
+
+function inFile(conditionId: number, lookupId: number, deleted = false): Json {
+  return {
+    conditionTypeId: 4,
+    operator: "In_File",
+    testValue: String(lookupId),
+    conditionId,
+    conditionTypeName: "Get Answer",
+    parameters: [{ name: "QuestionName", value: "Postcode", parameterValueId: conditionId + 1 }],
+    ...(deleted ? { deletedById: 9, deletedDate: "2026-02-01T00:00:00" } : {}),
+  };
+}
+
+// Rule 4001: insurer 5, includes END5, tests lookup 3302. Rule 4002: any insurer, includes END6 (an endorsement of
+// insurer 6), and has a deleted condition on lookup 3399. Rule 4003: insurer 6. Rule 4004: insurer 5, not found.
+// Rule 4005: insurer 0, with a document action on "Schedule".
+function rules(): RuleRead[] {
+  return [
+    {
+      ruleId: 4001,
+      insurerId: 5,
+      raw: rule(4001, 5, { conditions: [inFile(5001, 3302)], actions: [includeEndorsement(6001, "END5"), includeEndorsement(6007, "OTHER6")] }),
+    },
+    { ruleId: 4002, insurerId: 0, raw: rule(4002, 0, { conditions: [inFile(5002, 3399, true)], actions: [includeEndorsement(6002, "END6")] }) },
+    { ruleId: 4003, insurerId: 6, raw: rule(4003, 6) },
+    { ruleId: 4004, insurerId: 5, raw: undefined },
+    {
+      ruleId: 4005,
+      insurerId: 0,
+      raw: rule(4005, 0, {
+        actions: [
+          {
+            actionTypeId: 23,
+            actionId: 6005,
+            actionTypeName: "Generate Document",
+            parameters: [{ name: "DocumentName", value: "Schedule", parameterValueId: 7005 }],
+          },
+          includeEndorsement(6006, "MISSING"),
+        ],
+      }),
+    },
+    // An In_File test value that is not a lookup id: the rule cannot move.
+    { ruleId: 4006, insurerId: 0, raw: rule(4006, 0, { conditions: [{ ...inFile(5006, 3301), testValue: "3301 " }] }) },
+  ];
+}
+
+function endorsement(endorsementLibId: number, insurerId: number, identifier: string): Json {
+  return {
+    schemeId: 101,
+    insurerId,
+    title: `Title ${identifier}`,
+    body: `Body ${identifier}`,
+    type: "Conditions",
+    identifier,
+    endorsementLibId,
+    orderByField: 0,
+    masterAccountId: 7,
+    createdById: 1,
+    createdDate: "2026-01-01T00:00:00",
+  };
+}
+
+function lookup(dataLookupId: number, displayName: string): LookupRead {
+  return {
+    dataLookupId,
+    displayName,
+    organiseDirectory: null,
+    columns: [{ position: 0, name: "Code", dataType: "NVarChar" }],
+    rows: [{ rowNumber: 1, items: ["A1"] }],
+  };
+}
+
+function input(fields: Partial<SchemeBundleInput> = {}): SchemeBundleInput {
+  return {
+    bundleId: "b-scheme-1",
+    source: { environment: "live", schemeId: 101, schemeName: "Synth Shop", questionSetVersion: "published", readAt: "2026-11-27T10:00:00.000Z" },
+    scheme: {
+      primaryCategory: { sourceId: 4, name: "" },
+      insurers: [
+        { sourceId: 5, name: "Synth Insurer", prefix: "SYN", policyRefPrefix: "SYNP", fullname: "Synth Insurer Limited", regulator: null, tradeDeclaration: null },
+        { sourceId: 6, name: "Other Insurer", prefix: "OTH", policyRefPrefix: "OTHP", fullname: "Other Insurer Limited", regulator: null, tradeDeclaration: null },
+      ],
+    },
+    kinds: ["question-set", "rules", "endorsements", "lookups"],
+    set: rawSet(),
+    rules: rules(),
+    endorsements: [endorsement(2201, 5, "END5"), endorsement(2202, 6, "END6"), endorsement(2203, 6, "OTHER6"), endorsement(2204, 5, "SPARE5")],
+    lookups: new Map<number, LookupRead | null>([
+      [3301, lookup(3301, "Trades")],
+      [3302, lookup(3302, "Postcodes")],
+    ]),
+    lookupNames: new Map([
+      [3301, "Trades"],
+      [3302, "Postcodes"],
+      [3399, "Old list"],
+    ]),
+    templates: [{ documentTemplateId: 8401, name: "Privacy", insurerId: 0 }, { documentTemplateId: 8402, name: "Schedule", insurerId: 5 }],
+    ...fields,
+  };
+}
+
+async function build(fields: Partial<SchemeBundleInput> = {}) {
+  const result = await buildSchemeBundle(input(fields));
+  if (!result.ok) throw new Error(`expected a bundle, got ${JSON.stringify(result)}`);
+  return result;
+}
+
+function batch(files: ReadonlyMap<string, Uint8Array>, file: string): BundleRecord[] {
+  const bytes = files.get(file);
+  if (!bytes) return [];
+  return (JSON.parse(new TextDecoder().decode(bytes)) as BatchFile).records;
+}
+
+function unitIds(manifest: Manifest, kind: string): unknown[] {
+  return manifest.units.filter((unit) => unit.kind === kind).map((unit) => unit.sourceId);
+}
+
+function reference(manifest: Manifest, kind: ReferenceKind, sourceId: number | string | null) {
+  return manifest.references.find((item) => item.kind === kind && item.sourceId === sourceId);
+}
+
+describe("buildSchemeBundle", () => {
+  it("holds every rule, the referenced lookups, and the endorsements of the scheme, with no cut", async () => {
+    const { manifest } = await build();
+    expect(unitIds(manifest, "rule")).toEqual([4001, 4002, 4003, 4005]);
+    expect(unitIds(manifest, "endorsement")).toEqual([2201, 2202, 2203, 2204]);
+    expect(unitIds(manifest, "lookup")).toEqual([3301, 3302]);
+    expect(manifest.cut.kinds).toEqual(["question-set", "rules", "endorsements", "lookups"]);
+  });
+
+  it("puts the batches in import order, and each batch depends on the batches that hold its references", async () => {
+    const { manifest } = await build();
+    expect(manifest.batches.map((item) => [item.file, item.dependsOn])).toEqual([
+      [LOOKUPS_BATCH, []],
+      [ENDORSEMENTS_BATCH, []],
+      [QUESTION_SET_BATCH, [LOOKUPS_BATCH]],
+      [RULES_BATCH, [LOOKUPS_BATCH, ENDORSEMENTS_BATCH]],
+    ]);
+  });
+
+  it("holds the rules of the chosen insurer, plus every rule under any insurer, in a cut by insurer", async () => {
+    const { manifest } = await build({ insurers: [5] });
+    expect(unitIds(manifest, "rule")).toEqual([4001, 4002, 4005]);
+    expect(manifest.cut.insurers).toEqual([{ sourceId: 5, name: "Synth Insurer" }]);
+  });
+
+  it("holds every endorsement that a held rule refers to, with no cut by insurer", async () => {
+    const { manifest } = await build();
+    expect(reference(manifest, "endorsement", 2202)).toEqual({ kind: "endorsement", sourceId: 2202, name: "END6", held: true });
+  });
+
+  it("holds the endorsements of the chosen insurer, and lists an endorsement of an insurer outside the cut as not held", async () => {
+    const { manifest } = await build({ insurers: [5] });
+    // END6 is of insurer 6. Rule 4002, under any insurer, includes it. The cut holds insurer 5 only, so END6 does not go.
+    expect(unitIds(manifest, "endorsement")).toEqual([2201, 2204]);
+    expect(reference(manifest, "endorsement", 2202)).toEqual({
+      kind: "endorsement",
+      sourceId: 2202,
+      name: "END6",
+      held: false,
+      reason: REFERENCE_REASON.outsideCut,
+    });
+  });
+
+  it("lists an identifier that exists only under another insurer by name, with that reason", async () => {
+    const { manifest } = await build();
+    expect(manifest.references).toContainEqual({
+      kind: "endorsement",
+      sourceId: null,
+      byName: true,
+      name: "OTHER6",
+      held: false,
+      reason: REFERENCE_REASON.otherInsurer,
+    });
+  });
+
+  it("lists a rule whose In_File test value is not a lookup id as unmoved", async () => {
+    const { manifest } = await build();
+    expect(manifest.unmoved).toContainEqual({ kind: "rule", sourceId: 4006, reason: RULE_UNMOVED_TEXT.lookupTestValue });
+  });
+
+  it("lists the risk group of a commission name in a rule, and the rules batch depends on the question set", async () => {
+    const commission: RuleRead = {
+      ruleId: 4007,
+      insurerId: 0,
+      raw: rule(4007, 0, {
+        conditions: [
+          {
+            conditionTypeId: 52,
+            operator: "Greater_Than",
+            testValue: "0",
+            conditionId: 5007,
+            conditionTypeName: "Formula",
+            parameters: [{ name: "FormulaOne", value: "CommissionFromInsurer_12_Rate + Commission_99", parameterValueId: 7007 }],
+          },
+        ],
+      }),
+    };
+    const { manifest } = await build({ rules: [...rules(), commission] });
+    expect(reference(manifest, "risk-group", 12)).toEqual({ kind: "risk-group", sourceId: 12, name: "Contents", held: true });
+    // 99 is not a risk group of the source set, so Commission_99 only looks like a commission name.
+    expect(reference(manifest, "risk-group", 99)).toBeUndefined();
+    expect(manifest.batches.find((item) => item.file === RULES_BATCH)?.dependsOn).toContain(QUESTION_SET_BATCH);
+  });
+
+  it("lists a document name with no template, and says when Assist could not read the template list", async () => {
+    const none = await build({ templates: [] });
+    expect(none.manifest.references).toContainEqual({ kind: "template", sourceId: null, byName: true, name: "Schedule", held: false, reason: REFERENCE_REASON.noTemplate });
+    const unread = await build({ templates: undefined });
+    expect(unread.manifest.references).toContainEqual({
+      kind: "template",
+      sourceId: null,
+      byName: true,
+      name: "Schedule",
+      held: false,
+      reason: REFERENCE_REASON.templatesUnread,
+    });
+  });
+
+  it("gives summary.md a line for each reason, and marks a reference by name", async () => {
+    const { manifest } = await build({ insurers: [5] });
+    const summary = bundleSummary(manifest);
+    expect(summary).toContain("| Endorsement | by name | MISSING | No |");
+    expect(summary).toContain(REFERENCE_REASON.noEndorsement);
+    expect(summary).toContain(REFERENCE_REASON.outsideCut);
+  });
+
+  it("lists a rule that SchemeServe did not find as unmoved", async () => {
+    const { manifest } = await build();
+    expect(manifest.unmoved).toContainEqual({ kind: "rule", sourceId: 4004, reason: RULE_UNMOVED_TEXT.notFound });
+  });
+
+  it("puts no deleted condition in a batch, and no reference of one", async () => {
+    const { manifest, files } = await build();
+    expect(JSON.stringify(batch(files, RULES_BATCH))).not.toContain("3399");
+    expect(reference(manifest, "lookup", 3399)).toBeUndefined();
+  });
+
+  it("lists every reference of a held unit, as held or not held", async () => {
+    const { manifest, files } = await build({ insurers: [5] });
+    const kinds: ReadonlySet<string> = new Set(REFERENCE_KINDS);
+    for (const file of manifest.batches.map((item) => item.file)) {
+      for (const record of batch(files, file)) {
+        for (const slot of record.sourceIds) {
+          if (!kinds.has(slot.idKind)) continue;
+          // The id slot of the unit itself names the unit, not a reference.
+          if (slot.idKind === record.unit.kind && slot.sourceId === record.unit.sourceId) continue;
+          if (slot.idKind === "insurer" && slot.sourceId === 0) continue;
+          expect(reference(manifest, slot.idKind as ReferenceKind, slot.sourceId), `${file} ${slot.path}`).toBeDefined();
+        }
+      }
+    }
+  });
+
+  it("names the lookups and templates that the question set and the rules refer to", async () => {
+    const { manifest } = await build();
+    expect(reference(manifest, "lookup", 3301)).toEqual({ kind: "lookup", sourceId: 3301, name: "Trades", held: true });
+    expect(reference(manifest, "lookup", 3302)).toEqual({ kind: "lookup", sourceId: 3302, name: "Postcodes", held: true });
+    expect(reference(manifest, "template", 8401)).toEqual({ kind: "template", sourceId: 8401, name: "Privacy", held: false });
+    expect(reference(manifest, "template", 8402)).toEqual({ kind: "template", sourceId: 8402, name: "Schedule", held: false });
+  });
+
+  it("lists the condition and action types by id and name, as not held", async () => {
+    const { manifest } = await build();
+    expect(reference(manifest, "condition-type", 4)).toEqual({ kind: "condition-type", sourceId: 4, name: "Get Answer", held: false });
+    expect(reference(manifest, "action-type", 3)).toEqual({ kind: "action-type", sourceId: 3, name: "Include Endorsement", held: false });
+  });
+
+  it("lists an endorsement identifier that matches no endorsement as not held, by its identifier", async () => {
+    const { manifest } = await build();
+    expect(manifest.references).toContainEqual({
+      kind: "endorsement",
+      sourceId: null,
+      byName: true,
+      name: "MISSING",
+      held: false,
+      reason: REFERENCE_REASON.noEndorsement,
+    });
+  });
+
+  it("lists an excluded lookup and an excluded endorsement as not held, and leaves out their units", async () => {
+    const { manifest, choices } = await build({
+      excluded: [
+        { kind: "lookup", sourceId: 3302 },
+        { kind: "endorsement", sourceId: 2201 },
+      ],
+    });
+    expect(unitIds(manifest, "lookup")).toEqual([3301]);
+    expect(unitIds(manifest, "endorsement")).toEqual([2202, 2203, 2204]);
+    expect(reference(manifest, "lookup", 3302)).toEqual({ kind: "lookup", sourceId: 3302, name: "Postcodes", held: false });
+    expect(reference(manifest, "endorsement", 2201)).toEqual({ kind: "endorsement", sourceId: 2201, name: "END5", held: false });
+    expect(choices).toContainEqual({ kind: "lookup", sourceId: 3302, name: "Postcodes", excluded: true });
+    expect(choices).toContainEqual({ kind: "lookup", sourceId: 3301, name: "Trades", excluded: false });
+  });
+
+  it("lists a lookup that SchemeServe did not find as not held", async () => {
+    const { manifest } = await build({ lookups: new Map<number, LookupRead | null>([[3301, lookup(3301, "Trades")], [3302, null]]) });
+    expect(unitIds(manifest, "lookup")).toEqual([3301]);
+    expect(reference(manifest, "lookup", 3302)).toEqual({ kind: "lookup", sourceId: 3302, name: "Postcodes", held: false });
+  });
+
+  it("holds no lookup and no endorsement when the person leaves out those kinds, and lists the references as not held", async () => {
+    const { manifest } = await build({ kinds: ["question-set", "rules"] });
+    expect(unitIds(manifest, "lookup")).toEqual([]);
+    expect(unitIds(manifest, "endorsement")).toEqual([]);
+    expect(reference(manifest, "lookup", 3301)).toEqual({ kind: "lookup", sourceId: 3301, name: "Trades", held: false });
+    expect(reference(manifest, "endorsement", 2201)).toEqual({ kind: "endorsement", sourceId: 2201, name: "END5", held: false });
+    expect(manifest.batches.map((item) => item.file)).toEqual([QUESTION_SET_BATCH, RULES_BATCH]);
+  });
+
+  it("exports rules only, with no question-set batch", async () => {
+    const { manifest } = await build({ kinds: ["rules"] });
+    expect(manifest.batches.map((item) => item.file)).toEqual([RULES_BATCH]);
+    expect(unitIds(manifest, "page")).toEqual([]);
+  });
+
+  it("gives a bundle that passes the whole-bundle check", async () => {
+    const { files } = await build({ insurers: [5] });
+    expect((await checkBundle(files)).problems).toEqual([]);
+  });
+
+  it("keeps each endorsement as a create body, with its source ids in slots", async () => {
+    const { files } = await build();
+    const record = batch(files, ENDORSEMENTS_BATCH)[0];
+    expect(record.unit).toEqual({ kind: "endorsement", sourceId: 2201 });
+    expect(record.body).toEqual({ schemeId: 101, insurerId: 5, title: "Title END5", body: "Body END5", type: "Conditions", identifier: "END5" });
+    expect(record.sourceIds).toEqual([
+      { path: "endorsementLibId", idKind: "endorsement", sourceId: 2201 },
+      { path: "schemeId", idKind: "scheme", sourceId: 101 },
+      { path: "insurerId", idKind: "insurer", sourceId: 5 },
+    ]);
+  });
+
+  it("keeps each lookup with its columns and rows", async () => {
+    const { files } = await build();
+    const record = batch(files, LOOKUPS_BATCH)[0];
+    expect(record.unit).toEqual({ kind: "lookup", sourceId: 3301 });
+    expect(record.body).toEqual({
+      displayName: "Trades",
+      organiseDirectory: null,
+      columns: [{ position: 0, name: "Code", dataType: "NVarChar" }],
+      rows: [{ rowNumber: 1, items: ["A1"] }],
+    });
+    expect(record.sourceIds).toEqual([{ path: "dataLookupId", idKind: "lookup", sourceId: 3301 }]);
+  });
+});
+
+describe("lookupIdsToRead", () => {
+  it("gives each lookup that the whole set or a live part of a rule names, once each, in order", () => {
+    expect(lookupIdsToRead(rawSet(), rules())).toEqual([3301, 3302]);
+  });
+});
