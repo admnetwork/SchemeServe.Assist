@@ -26,7 +26,13 @@ export const CONVERT_MAX_BYTES = 10 * 1024 * 1024;
 
 const CONVERT_LABEL: Record<ConvertKind, string> = { pdf: "PDF", docx: "DOCX" };
 
-export type Submission = { name: string; kind: SubmissionKind; text: string; characters: number };
+// The original bytes of a dropped file, with its name and type. A File is one.
+export type OriginalFile = Blob & { readonly name: string };
+
+// original is the dropped file of a converted kind only (PDF or DOCX). The attach uploads its bytes (Nic, 2026-11-27).
+// It stays in React memory with the submission, and goes when the submission goes. It never goes into a Source, a log
+// line, browser storage, or a Worker call other than the conversion.
+export type Submission = { name: string; kind: SubmissionKind; text: string; characters: number; original?: OriginalFile };
 
 export type SubmissionRefusal = "kind" | "empty" | "too-long";
 

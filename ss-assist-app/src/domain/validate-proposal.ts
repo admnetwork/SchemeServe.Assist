@@ -13,6 +13,7 @@ const OPERATIONS: ReadonlySet<string> = new Set<Operation>([
   "scheme.add-insurer",
   "case.set-status",
   "quote.create",
+  "case.attach-file",
 ]);
 
 // "create, update, ..., or quote.create", for the reason of an unknown operation.
@@ -284,6 +285,20 @@ export function validateProposal(p: Proposal): Issue[] {
           `validate:publish-depends:${step.n}`,
           `Step ${step.n} publishes without a save`,
           "A publish step must depend on a save step in the same proposal.",
+        ),
+      );
+    }
+  }
+
+  // An attach step puts a file on the record that a quote step makes, so it must depend on a quote step.
+  const quoteSteps = new Set(steps.filter((step) => step.operation === "quote.create").map((step) => step.n));
+  for (const step of steps) {
+    if (step.operation === "case.attach-file" && !(step.dependsOn ?? []).some((n) => n !== step.n && quoteSteps.has(n))) {
+      add(
+        blocking(
+          `validate:attach-depends:${step.n}`,
+          `Step ${step.n} attaches a file without a quote`,
+          "An attach step must depend on a quote step in the same proposal, because it takes the record that the quote makes.",
         ),
       );
     }

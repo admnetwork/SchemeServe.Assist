@@ -5,13 +5,14 @@ import type { FetchLike } from "../../client/auth";
 import { getScheme } from "../../client/schemes";
 import { StaleSessionError, type Session } from "../../client/session";
 import type { ClientRow } from "../../domain/case/clients";
-import type { Proposal } from "../../domain/proposal";
+import type { Proposal, StepState } from "../../domain/proposal";
 import { localDate } from "../../domain/quote/quote-answers";
 import { buildQuoteProposal, draftAnswersSent, quoteRequestOf, type NewBusinessInput } from "../../domain/quote/quote-proposal";
 import { useClientSearch } from "../case/useClientSearch";
 import { failureReason } from "../text";
 import type { StepFn, useConfirm } from "../useConfirm";
 import type { Loop } from "../useLoop";
+import { attachStep, submissionFile } from "./attach-step";
 import { quoteStep, type QuoteRunDetail } from "./quote-step";
 import type { Ingest } from "./useIngest";
 
@@ -20,12 +21,19 @@ import type { Ingest } from "./useIngest";
 // answer gives a new body, so the check is no longer Valid for it, and no proposal shows until the check is Valid again.
 // Only the Confirm button runs the step. After Confirm the proposal is fixed: the result shows, and a second quote needs
 // a new submission. The client and agent picks, the names, and the answers stay in React state only.
+// Step 2 attaches the submission to the new case record (slice 5 Task 15). It is included, and visible to agents and
+// clients, by default. The person can leave it out, and that does not change step 1. It takes the record id from the
+// result of step 1, and runs when step 1 is "done" or "held", because a held quote has a record (Nic, 2026-11-27).
 
 export const QUOTE_WRITE_TEXT = {
   agentsFailed: "Assist could not read the agents.",
   unexpected: "Assist stopped because of an unexpected error.",
   more: "More agents match. Type more of the name.",
   reply: (state: string, line: string) => `${state}. ${line}`,
+  // The fixed line that the reply adds when step 2, the attach, is not done.
+  attachFailed: "The attach failed, so no file is on the case.",
+  attachUnknown: "The attach has an unknown outcome. Check the documents of the case.",
+  attachNotRun: "The attach did not run, so no file is on the case.",
 } as const;
 
 export type AgentSearch =
@@ -34,8 +42,8 @@ export type AgentSearch =
   | { kind: "failed"; text: string }
   | { kind: "listed"; agents: AgentRow[]; more: boolean };
 
-// The proposal that the person confirmed, with the input that its step sends.
-type Confirmed = { proposal: Proposal; input: NewBusinessInput };
+// The proposal that the person confirmed, with the input that its steps send and the choice of step 2.
+type Confirmed = { proposal: Proposal; input: NewBusinessInput; attachIncluded: boolean };
 
 type Options = {
   session: Session;
@@ -44,6 +52,13 @@ type Options = {
   loop: Pick<Loop, "say">;
   confirmer: ReturnType<typeof useConfirm>;
   ingest: Pick<Ingest, "quote" | "check">;
+};
+
+// The line for each state of step 2 that is not done. Held does not occur for the attach.
+const ATTACH_LINE: Readonly<Partial<Record<StepState, string>>> = {
+  failed: QUOTE_WRITE_TEXT.attachFailed,
+  "outcome unknown": QUOTE_WRITE_TEXT.attachUnknown,
+  "not run": QUOTE_WRITE_TEXT.attachNotRun,
 };
 
 const STATE_WORD = { done: "Done", held: "Held", failed: "Failed", "not run": "Not run", "outcome unknown": "Outcome unknown" } as const;
@@ -58,6 +73,8 @@ export function useQuoteWrite({ session, fetch, onSessionEnded, loop, confirmer,
   const [agentSearch, setAgentSearch] = useState<AgentSearch>({ kind: "none" });
   const [viaAgent, setViaAgent] = useState<boolean | null>(null);
   const [confirmed, setConfirmed] = useState<Confirmed | null>(null);
+  const [attachIncluded, setAttachIncluded] = useState(true);
+  const [visible, setVisible] = useState(true);
   const [details, setDetails] = useState<ReadonlyMap<string, QuoteRunDetail>>(() => new Map());
   const agentRequest = useRef(0);
   const mounted = useRef(false);
@@ -86,7 +103,13 @@ export function useQuoteWrite({ session, fetch, onSessionEnded, loop, confirmer,
     setAgent(null);
     setAgentSearch({ kind: "none" });
     setConfirmed(null);
+    setAttachIncluded(true);
+    setVisible(true);
   }, [submission]);
+
+  // The file of step 2: the original file of a converted drop, or else the submission's own name and its text. It stays
+  // in memory.
+  const file = useMemo(() => (submission === null ? null : submissionFile(submission, submission.original)), [submission]);
 
   // The scheme's ViaAgent flag (SchemesApi/Models/Schemes/Scheme.cs:93), read once for each scheme with GET. The agent
   // row says when the scheme sells through agents. A failed read says nothing.
@@ -145,8 +168,9 @@ export function useQuoteWrite({ session, fetch, onSessionEnded, loop, confirmer,
     };
     if (client !== null) value.clientId = client.clientId;
     if (agent !== null) value.agentId = agent.agentId;
+    if (file !== null) value.attach = { fileName: file.name, bytes: file.content.size, visibleToAgentsAndClients: visible };
     return value;
-  }, [quote, check, client, agent]);
+  }, [quote, check, client, agent, file, visible]);
 
   const built = useMemo(() => (input !== null && writable ? buildQuoteProposal(input, session.identity) : null), [input, writable, session.identity]);
   const proposal = confirmed?.proposal ?? built;
@@ -155,6 +179,8 @@ export function useQuoteWrite({ session, fetch, onSessionEnded, loop, confirmer,
   const confirm = useCallback(() => {
     if (confirmed !== null || built === null || input === null || confirmer.running) return;
     const id = built.id;
+    // The record id from the result of step 1. Step 2 runs only when step 1 is "done", so it has one then.
+    let caseRecordId: number | undefined;
     const runs: StepFn[] = [
       {
         operation: "quote.create",
@@ -165,23 +191,37 @@ export function useQuoteWrite({ session, fetch, onSessionEnded, loop, confirmer,
             sent: draftAnswersSent(input.body, input.draft),
             today: localDate(new Date()),
             onDetail: (detail) => {
+              if (detail.result.kind === "done" || detail.result.kind === "held") caseRecordId = detail.result.record.caseRecordId;
               if (mounted.current) setDetails((current) => new Map(current).set(id, detail));
             },
           }),
       },
     ];
+    const attach = input.attach;
+    if (attach !== undefined && file !== null) {
+      runs.push({
+        operation: "case.attach-file",
+        run: () => attachStep({ api, file, caseRecordId: () => caseRecordId, visibleToAgentsAndClients: attach.visibleToAgentsAndClients }),
+        after: ["done", "held"],
+      });
+    }
+    const included = attachIncluded;
     // The proposal is fixed while the run goes. When the step runner does not start the run, for example because
     // another run goes, it is not fixed, so the person can press Confirm again.
-    setConfirmed({ proposal: built, input });
-    void confirmer.confirm(built, runs, () => true).then((run) => {
+    setConfirmed({ proposal: built, input, attachIncluded: included });
+    void confirmer.confirm(built, runs, (step) => step.operation !== "case.attach-file" || included).then((run) => {
       if (run === undefined) {
         if (mounted.current) setConfirmed((current) => (current?.proposal.id === id && !confirmer.runs.has(id) ? null : current));
         return;
       }
       const step = run.result.steps[0];
-      if (step?.message) loop.say("assist", QUOTE_WRITE_TEXT.reply(STATE_WORD[step.state], step.message.split("\n")[0]));
+      if (!step?.message) return;
+      const reply = QUOTE_WRITE_TEXT.reply(STATE_WORD[step.state], step.message.split("\n")[0]);
+      const attached = run.result.steps.find((result) => result.n === 2);
+      const line = attached === undefined ? undefined : ATTACH_LINE[attached.state];
+      loop.say("assist", line === undefined ? reply : `${reply} ${line}`);
     });
-  }, [confirmed, built, input, confirmer, api, loop]);
+  }, [confirmed, built, input, confirmer, api, loop, file, attachIncluded]);
 
   const progress = proposal ? confirmer.runs.get(proposal.id) : undefined;
   const detail = proposal ? details.get(proposal.id) : undefined;
@@ -195,6 +235,11 @@ export function useQuoteWrite({ session, fetch, onSessionEnded, loop, confirmer,
     detail,
     running: confirmer.running,
     confirm,
+    // Step 2: whether it runs, and whether the file is visible to agents and clients. After Confirm, the choice of the run.
+    attachIncluded: confirmed?.attachIncluded ?? attachIncluded,
+    setAttachIncluded,
+    visible: confirmed?.input.attach?.visibleToAgentsAndClients ?? visible,
+    setVisible,
     viaAgent,
     client,
     clientSearch: clientSearch.state.search,

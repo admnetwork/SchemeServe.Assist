@@ -457,7 +457,7 @@ describe("validateProposal, scheme-edit steps", () => {
   it("names every operation when it refuses an unknown operation", () => {
     const p = withSteps([makeStep({ operation: "replace" as Step["operation"], before: null })]);
     expect(validateProposal(p)[0].reason).toBe(
-      "The operation replace is not create, update, delete, question-set.save, question-set.publish, scheme.add-insurer, case.set-status, or quote.create.",
+      "The operation replace is not create, update, delete, question-set.save, question-set.publish, scheme.add-insurer, case.set-status, quote.create, or case.attach-file.",
     );
   });
 });
@@ -490,5 +490,27 @@ describe("validateProposal, case.set-status steps", () => {
 
   it("accepts a before status that Assist cannot set, because it comes from the record", () => {
     expect(validateProposal(withSteps([step({ before: { status: "Imminent" } })]))).toEqual([]);
+  });
+});
+
+// Slice 5 Task 15: the attach step puts a file on the record that a quote step makes, so it depends on one.
+describe("validateProposal, case.attach-file steps", () => {
+  const quote = (overrides: Partial<Step> = {}): Step => makeStep({ n: 1, operation: "quote.create", target: "scheme 55", before: null, after: { answerCount: 1 }, ...overrides });
+  const attach = (overrides: Partial<Step> = {}): Step =>
+    makeStep({ n: 2, operation: "case.attach-file", target: "the new case record", before: null, after: { fileName: "a.txt", bytes: 1, visibleToAgentsAndClients: true }, dependsOn: [1], ...overrides });
+
+  it("accepts an attach step that depends on a quote step", () => {
+    expect(validateProposal(withSteps([quote(), attach()]))).toEqual([]);
+  });
+
+  it.each<[string, Step[]]>([
+    ["no dependsOn", [quote(), attach({ dependsOn: undefined })]],
+    ["a dependsOn on a step that is not a quote", [makeStep({ n: 1 }), attach()]],
+    ["no quote step in the proposal", [attach({ n: 1, dependsOn: [1] })]],
+  ])("refuses an attach step with %s", (_name, steps) => {
+    const issues = validateProposal(withSteps(steps));
+    const attachStep = steps.find((step) => step.operation === "case.attach-file");
+    expect(ids(issues)).toEqual([`validate:attach-depends:${attachStep?.n}`]);
+    expect(issues[0].blocking).toBe(true);
   });
 });

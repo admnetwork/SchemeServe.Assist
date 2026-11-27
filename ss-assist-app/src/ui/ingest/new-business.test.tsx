@@ -6,6 +6,10 @@ import { page, q, rule, setOf, show, yesNo } from "../../../test/property-owners
 import { SEARCH_SIZE } from "../../client/schemes";
 import { App } from "../App";
 import { EMAIL_OPERATIONS } from "../Proposal";
+import { QUOTE_WRITE_TEXT } from "./useQuoteWrite";
+
+// The attach waits ATTACH_WAIT_MS after a not-ready 503. The tests do not wait.
+vi.mock("../../client/documents", async (importOriginal) => ({ ...(await importOriginal<typeof import("../../client/documents")>()), ATTACH_WAIT_MS: 0 }));
 
 // Slice 5 Task 14: the new business proposal. With the check Valid, part 3 shows the client and agent picks, one step
 // that creates the quote, and Confirm. Confirm sends POST /quote/ once, then reads the answers and the referrals of the
@@ -32,6 +36,11 @@ const DEFAULT_BROKER = "Synthetic Default Broker";
 // A rule of the scheme writes the broker name when the quote is made, so the record holds another value.
 const RULE_BROKER = "Synthetic Broker From A Rule";
 const DETAIL_ANSWER = "Synthetic rollover detail";
+const FILE_NAME = "synthetic-submission.md";
+const DOCUMENT_ID = 830001;
+const UPLOAD_IDS = { correlationId: "5d1c9a2e-7b3f-4e8a-9c0d-1f2e3a4b5c6d", messageId: "8e2f4a6c-1d3b-4f5e-a7c9-0b1d2e3f4a5b" };
+// The signed link in the reply of POST /documents/. Assist never keeps, shows, or logs it.
+const SIGNED_URL = "https://synthetic-storage.invalid/archive/830001.md?sig=SYNTHETIC-SIGNED-URL-SECRET";
 
 function scheme(viaAgent = true) {
   return { schemeId: SCHEME_ID, name: SCHEME_NAME, description: "Test only", lcid: 2057, currencyCode: "GBP", masterAccountId: 7, insurers: [], viaAgent };
@@ -156,13 +165,43 @@ function storedAnswers(sent: Answer[]) {
   return sent.map((answer) => ({ questionName: answer.questionName, value: answer.questionName === "BrokerName" ? RULE_BROKER : answer.value }));
 }
 
-type Options = { quote?: FetchHandler; viaAgent?: boolean; environment?: "dev" | "live" };
+// The reply of POST /documents/, in the shape of dev request 13 (DocumentsApi/Models/Document.cs:84-130).
+function documentReply(visible = true) {
+  return {
+    documentId: DOCUMENT_ID,
+    body: "",
+    fileUrl: SIGNED_URL,
+    type: "File",
+    emailed: false,
+    visibleToSubAccount: visible,
+    fileName: FILE_NAME,
+    documentTemplateId: 0,
+    claimId: null,
+    attachmentSortOrder: 0,
+    history: 0,
+    fileExtension: "md",
+    fileLocationAccountId: null,
+    fileSizeInBytes: SUBMISSION_TEXT.length,
+    caseId: CASE_ID,
+    caseRecordId: RECORD_ID,
+    generatedAtStatus: null,
+    accountId: 7,
+    masterAccountId: 7,
+    clientId: CLIENT_ID,
+    schemeId: SCHEME_ID,
+    storagePath: "synthetic/archive/830001.md",
+  };
+}
 
-function routes({ quote, viaAgent = true, environment = "dev" }: Options = {}) {
+type Options = { quote?: FetchHandler; upload?: FetchHandler; attach?: FetchHandler; viaAgent?: boolean; environment?: "dev" | "live" };
+
+function routes({ quote, upload, attach, viaAgent = true, environment = "dev" }: Options = {}) {
   const base = environment === "live" ? LIVE : DEV;
   let sent: Answer[] = [];
   const table: Record<string, FetchHandler> = {
     [SESSION_URL]: () => json(200, { environment, accessGroup: "Administrators", userId: 42 }),
+    // Slice 5 Task 18: the Worker converts a PDF or a DOCX to text.
+    "/apps/assist/api/convert": () => json(200, { text: SUBMISSION_TEXT }),
     [`${base}/users/self`]: () => json(200, { firstname: "Test", surname: "Person" }),
     [`${base}/schemes/`]: () => json(200, schemePage([scheme(viaAgent)])),
     [`${base}/schemes/${SCHEME_ID}`]: () => json(200, scheme(viaAgent)),
@@ -179,6 +218,12 @@ function routes({ quote, viaAgent = true, environment = "dev" }: Options = {}) {
       return quote ? quote(url, init) : json(200, { caseRecord: caseRecord() });
     },
     [`${base}/cases/caserecords/${RECORD_ID}/answers`]: () => json(200, storedAnswers(sent)),
+    [`${base}/fileuploads/upload`]: (url, init) => (upload ? upload(url, init) : json(202, { ...UPLOAD_IDS, correlationUri: "x", messageUri: "y" })),
+    [`${base}/documents/`]: (url, init) => {
+      if (attach) return attach(url, init);
+      const body = JSON.parse(String(init.body)) as { visibleToAgentsAndClients: boolean };
+      return json(200, documentReply(body.visibleToAgentsAndClients));
+    },
     [`${base}/cases/caserecords/${RECORD_ID}/referrals`]: () =>
       json(200, [referral(1, "Synthetic sum insured over the limit", 2), referral(2, "Synthetic property near water", 3)]),
   };
@@ -244,8 +289,9 @@ async function toValid(api: Api = routes()) {
   return api;
 }
 
+// One change when the person leaves out the attach, two with it.
 function confirmButton() {
-  return proposalPanel().queryByRole("button", { name: "Confirm 1 change on dev" });
+  return proposalPanel().queryByRole("button", { name: /^Confirm [12] changes? on dev$/ });
 }
 
 function quoteCalls(api: Api, base = DEV) {
@@ -569,5 +615,352 @@ describe("the no-repeat rule", () => {
     reply.resolve(json(200, { caseRecord: caseRecord() }));
     await resultShows("Done");
     expect((proposalPanel().getByRole("button", { name: "Remove the submission" }) as HTMLButtonElement).disabled).toBe(false);
+  });
+});
+
+// Slice 5 Task 15: step 2 attaches the submission file to the new case record.
+function uploadCalls(api: Api) {
+  return api.calls.filter((call) => call.url === `${DEV}/fileuploads/upload`);
+}
+
+function attachCalls(api: Api) {
+  return api.calls.filter((call) => call.url === `${DEV}/documents/`);
+}
+
+function attachBody(api: Api, index = 0): Record<string, unknown> {
+  return JSON.parse(String(attachCalls(api)[index]!.init.body)) as Record<string, unknown>;
+}
+
+function attachStep() {
+  return within(proposalPanel().getByRole("listitem", { name: "Step 2: Attach the file" }));
+}
+
+async function attachShows(text: string | RegExp) {
+  await within(await proposalPanel().findByRole("group", { name: "Attach result" })).findByText(text);
+}
+
+function attachResult() {
+  return within(proposalPanel().getByRole("group", { name: "Attach result" }));
+}
+
+function notReady(): Response {
+  return json(503, { Message: "The document is not yet available. Please try again later.", StatusCode: 503 });
+}
+
+describe("the attach step", () => {
+  it("shows step 2 with the file, its size, its dependency, and the visible box ticked", async () => {
+    await toValid();
+    const step = attachStep();
+    expect(step.getByText("The submission, to the new case")).toBeTruthy();
+    expect(step.getByText(FILE_NAME)).toBeTruthy();
+    expect(step.getByText(`${SUBMISSION_TEXT.length} bytes`)).toBeTruthy();
+    expect(step.getByText("Depends on step 1")).toBeTruthy();
+    expect((step.getByLabelText("Visible to agents and clients") as HTMLInputElement).checked).toBe(true);
+    expect((step.getByLabelText("Include step 2") as HTMLInputElement).checked).toBe(true);
+    expect(proposalPanel().getByRole("button", { name: "Confirm 2 changes on dev" })).toBeTruthy();
+  });
+
+  it("Confirm makes the quote, uploads the file once, and attaches it to the new record once", async () => {
+    const api = await toValid();
+    fireEvent.click(confirmButton()!);
+    await resultShows("Done");
+    await attachShows(`File ${FILE_NAME} is on record ${RECORD_ID}, document ${DOCUMENT_ID}.`);
+    expect(uploadCalls(api)).toHaveLength(1);
+    expect(attachCalls(api)).toHaveLength(1);
+    // The order: the quote, then the upload, then the attach.
+    const order = api.calls.map((call) => call.url).filter((url) => [`${DEV}/quote/`, `${DEV}/fileuploads/upload`, `${DEV}/documents/`].includes(url));
+    expect(order).toEqual([`${DEV}/quote/`, `${DEV}/fileuploads/upload`, `${DEV}/documents/`]);
+    const upload = uploadCalls(api)[0]!;
+    expect(upload.init.method).toBe("POST");
+    expect(new Headers(upload.init.headers).get("file-name")).toBe(FILE_NAME);
+    expect(await (upload.init.body as Blob).text()).toBe(SUBMISSION_TEXT);
+    // The record id comes from the reply of step 1.
+    expect(attachBody(api)).toEqual({ ...UPLOAD_IDS, caseRecordId: RECORD_ID, documentTemplateId: 0, visibleToAgentsAndClients: true });
+    expect(attachResult().getByText("Visible to agents and clients.")).toBeTruthy();
+  });
+
+  it("sends visibleToAgentsAndClients false after the person unticks the box", async () => {
+    const api = await toValid();
+    fireEvent.click(attachStep().getByLabelText("Visible to agents and clients"));
+    fireEvent.click(confirmButton()!);
+    await attachShows(`File ${FILE_NAME} is on record ${RECORD_ID}, document ${DOCUMENT_ID}.`);
+    expect(attachBody(api).visibleToAgentsAndClients).toBe(false);
+    expect(attachResult().getByText("Not visible to agents and clients.")).toBeTruthy();
+  });
+
+  it("sends the attach again after a not-ready 503, then shows done", async () => {
+    let tries = 0;
+    const api = await toValid(routes({ attach: () => (++tries === 1 ? notReady() : json(200, documentReply())) }));
+    fireEvent.click(confirmButton()!);
+    await attachShows(`File ${FILE_NAME} is on record ${RECORD_ID}, document ${DOCUMENT_ID}.`);
+    expect(attachCalls(api)).toHaveLength(2);
+    expect(uploadCalls(api)).toHaveLength(1);
+    expect(attachResult().getByText("Done")).toBeTruthy();
+  });
+
+  it("shows outcome unknown with the upload ids when the 503 lasts to the limit", async () => {
+    const api = await toValid(routes({ attach: () => notReady() }));
+    fireEvent.click(confirmButton()!);
+    await attachShows("Outcome unknown");
+    const { ATTACH_TRIES } = await import("../../client/documents");
+    expect(attachCalls(api)).toHaveLength(ATTACH_TRIES);
+    expect(attachResult().getByText(`Upload correlation id ${UPLOAD_IDS.correlationId}, message id ${UPLOAD_IDS.messageId}.`)).toBeTruthy();
+    // Step 1 stays done.
+    expect(result().getByText("Done")).toBeTruthy();
+  });
+
+  it("shows failed and sends no attach when the upload fails", async () => {
+    const api = await toValid(routes({ upload: () => json(400, { title: "Synthetic upload refusal" }) }));
+    fireEvent.click(confirmButton()!);
+    await attachShows("Failed");
+    expect(attachCalls(api)).toHaveLength(0);
+    expect(result().getByText("Done")).toBeTruthy();
+  });
+
+  it("does not run when step 1 fails", async () => {
+    const api = await toValid(routes({ quote: () => json(200, { validationErrors: [{ questionName: "PropertyType", errorMessage: "Synthetic" }] }) }));
+    fireEvent.click(confirmButton()!);
+    await resultShows("Failed");
+    await attachShows("Step 1 did not finish, so this step did not run.");
+    expect(uploadCalls(api)).toHaveLength(0);
+    expect(attachCalls(api)).toHaveLength(0);
+  });
+
+  it("sends one upload and one attach for a double click on Confirm", async () => {
+    const api = await toValid();
+    const button = confirmButton()!;
+    fireEvent.click(button);
+    fireEvent.click(button);
+    await attachShows(`File ${FILE_NAME} is on record ${RECORD_ID}, document ${DOCUMENT_ID}.`);
+    await settle();
+    expect(quoteCalls(api)).toHaveLength(1);
+    expect(uploadCalls(api)).toHaveLength(1);
+    expect(attachCalls(api)).toHaveLength(1);
+  });
+});
+
+describe("leaving out the attach", () => {
+  it("does not change step 1, and sends no upload and no attach", async () => {
+    const api = await toValid();
+    const stepOne = proposalPanel().getByRole("listitem", { name: "Step 1: Create the quote" }).textContent;
+    fireEvent.click(attachStep().getByLabelText("Include step 2"));
+    expect(proposalPanel().getByRole("listitem", { name: "Step 1: Create the quote" }).textContent).toBe(stepOne);
+    const button = proposalPanel().getByRole("button", { name: "Confirm 1 change on dev" });
+    fireEvent.click(button);
+    await resultShows("Done");
+    await attachShows("You left out this step.");
+    await settle();
+    expect(uploadCalls(api)).toHaveLength(0);
+    expect(attachCalls(api)).toHaveLength(0);
+    // The quote body is the body of the Valid check, as with the attach included.
+    const bodies = checkBodies(api);
+    expect(quoteBody(api).answers).toEqual(bodies[bodies.length - 1]!.answers);
+  });
+
+  it("locks the include and visible boxes after Confirm", async () => {
+    await toValid();
+    fireEvent.click(confirmButton()!);
+    await resultShows("Done");
+    expect((attachStep().getByLabelText("Include step 2") as HTMLInputElement).disabled).toBe(true);
+    expect((attachStep().getByLabelText("Visible to agents and clients") as HTMLInputElement).disabled).toBe(true);
+  });
+});
+
+describe("the signed fileUrl", () => {
+  it("reaches no part of the page, no browser storage, no log line, and no Worker call", async () => {
+    const spies = (["log", "info", "warn", "error", "debug"] as const).map((name) => vi.spyOn(console, name));
+    const api = await toValid();
+    fireEvent.click(confirmButton()!);
+    await attachShows(`File ${FILE_NAME} is on record ${RECORD_ID}, document ${DOCUMENT_ID}.`);
+    await settle();
+    expect(document.documentElement.outerHTML).not.toContain("SYNTHETIC-SIGNED-URL-SECRET");
+    for (const storage of [localStorage, sessionStorage]) {
+      for (let index = 0; index < storage.length; index += 1) {
+        expect(storage.getItem(storage.key(index)!) ?? "").not.toContain("SYNTHETIC-SIGNED-URL-SECRET");
+      }
+    }
+    for (const spy of spies) {
+      for (const args of spy.mock.calls) expect(JSON.stringify(args.map(String))).not.toContain("SYNTHETIC-SIGNED-URL-SECRET");
+    }
+    // The Worker gets neither the signed link nor the name of the file.
+    for (const call of api.calls.filter((entry) => entry.url.startsWith("/"))) {
+      expect(String(call.init.body ?? "")).not.toContain("SYNTHETIC-SIGNED-URL-SECRET");
+      expect(String(call.init.body ?? "")).not.toContain(FILE_NAME);
+      expect(call.url).not.toContain(FILE_NAME);
+    }
+  });
+});
+
+describe("pasted text", () => {
+  it("uploads the text with the fixed name", async () => {
+    const api = routes();
+    await start(api);
+    await openScheme();
+    fireEvent.click(screen.getByRole("button", { name: "Add a submission" }));
+    await proposalPanel().findByRole("heading", { name: "Quote from a submission: no proposal open" });
+    fireEvent.click(proposalPanel().getByLabelText("Answer the required questions by hand"));
+    fireEvent.click(proposalPanel().getByRole("button", { name: "Paste text" }));
+    fireEvent.change(proposalPanel().getByLabelText("Submission text"), { target: { value: SUBMISSION_TEXT } });
+    fireEvent.click(proposalPanel().getByRole("button", { name: "Use this text" }));
+    await answerAll();
+    const { PASTED_FILE_NAME } = await import("../../client/documents");
+    expect(attachStep().getByText(PASTED_FILE_NAME)).toBeTruthy();
+    fireEvent.click(confirmButton()!);
+    await attachShows(/^File .* is on record/);
+    expect(new Headers(uploadCalls(api)[0]!.init.headers).get("file-name")).toBe(PASTED_FILE_NAME);
+  });
+});
+
+// Nic decided on 2026-11-27: a held quote also gets the attach, because the record exists.
+describe("the attach after a held or an unclear quote", () => {
+  it("attaches the file to the record of a held quote", async () => {
+    const api = await toValid(routes({ quote: () => json(200, { caseRecord: caseRecord({ referred: true, totalPremium: 0 }) }) }));
+    fireEvent.click(confirmButton()!);
+    await resultShows("Held");
+    await attachShows(`File ${FILE_NAME} is on record ${RECORD_ID}, document ${DOCUMENT_ID}.`);
+    expect(uploadCalls(api)).toHaveLength(1);
+    expect(attachCalls(api)).toHaveLength(1);
+    expect(attachBody(api).caseRecordId).toBe(RECORD_ID);
+  });
+
+  it("does not attach when the quote has an unknown outcome", async () => {
+    const api = await toValid(routes({ quote: () => json(500, {}) }));
+    fireEvent.click(confirmButton()!);
+    await resultShows("Outcome unknown");
+    await attachShows("Step 1 did not finish, so this step did not run.");
+    expect(uploadCalls(api)).toHaveLength(0);
+    expect(attachCalls(api)).toHaveLength(0);
+  });
+});
+
+// Review O3: the chat reply says so when step 2 is not done.
+function chatTexts(): string[] {
+  return [...document.querySelectorAll(".message-bubble__text")].map((element) => element.textContent ?? "");
+}
+
+async function chatSays(line: string) {
+  await waitFor(() => expect(chatTexts().some((text) => text.includes(line))).toBe(true));
+}
+
+describe("the chat reply after the run", () => {
+  it.each<[string, Options, string]>([
+    ["failed", { upload: () => json(400, { title: "Synthetic upload refusal" }) }, QUOTE_WRITE_TEXT.attachFailed],
+    ["outcome unknown", { attach: () => json(500, {}) }, QUOTE_WRITE_TEXT.attachUnknown],
+    ["not run", { quote: () => json(200, { validationErrors: [{ questionName: "PropertyType", errorMessage: "Synthetic" }] }) }, QUOTE_WRITE_TEXT.attachNotRun],
+  ])("adds a fixed line when the attach is %s", async (_name, options, line) => {
+    await toValid(routes(options));
+    fireEvent.click(confirmButton()!);
+    await proposalPanel().findByRole("group", { name: "Attach result" });
+    await chatSays(line);
+  });
+
+  it("adds no attach line when the attach is done", async () => {
+    await toValid();
+    fireEvent.click(confirmButton()!);
+    await attachShows(`File ${FILE_NAME} is on record ${RECORD_ID}, document ${DOCUMENT_ID}.`);
+    await chatSays("Done. ");
+    const lines = [QUOTE_WRITE_TEXT.attachFailed, QUOTE_WRITE_TEXT.attachUnknown, QUOTE_WRITE_TEXT.attachNotRun];
+    expect(chatTexts().some((text) => lines.some((line) => text.includes(line)))).toBe(false);
+  });
+
+  it("adds the not-run line when the person left out the attach", async () => {
+    await toValid();
+    fireEvent.click(attachStep().getByLabelText("Include step 2"));
+    fireEvent.click(proposalPanel().getByRole("button", { name: "Confirm 1 change on dev" }));
+    await attachShows("You left out this step.");
+    await chatSays(QUOTE_WRITE_TEXT.attachNotRun);
+  });
+});
+
+// Nic decided on 2026-11-27: the attach of a converted PDF or DOCX uploads the original file, not the converted text.
+const PDF_NAME = "synthetic-broker.pdf";
+const PDF_BYTES = new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d, 0x31, 0x2e, 0x34, 0x0a, 0x00, 0xff, 0x7f]);
+
+async function dropFile(file: File) {
+  fireEvent.click(screen.getByRole("button", { name: "Add a submission" }));
+  await proposalPanel().findByRole("heading", { name: "Quote from a submission: no proposal open" });
+  fireEvent.click(proposalPanel().getByLabelText("Answer the required questions by hand"));
+  fireEvent.change(proposalPanel().getByLabelText("Submission file"), { target: { files: [file] } });
+}
+
+function pdfFile(): File {
+  return new File([PDF_BYTES], PDF_NAME, { type: "application/pdf" });
+}
+
+describe("the attach of a converted file", () => {
+  it("uploads the original PDF bytes under the original name, not the converted text", async () => {
+    const api = routes();
+    await start(api);
+    await openScheme();
+    await dropFile(pdfFile());
+    await answerAll();
+    expect(attachStep().getByText(PDF_NAME)).toBeTruthy();
+    expect(attachStep().getByText(`${PDF_BYTES.length} bytes`)).toBeTruthy();
+    fireEvent.click(confirmButton()!);
+    await attachShows(/^File .* is on record/);
+    const upload = uploadCalls(api)[0]!;
+    expect(new Headers(upload.init.headers).get("file-name")).toBe(PDF_NAME);
+    const sent = new Uint8Array(await (upload.init.body as Blob).arrayBuffer());
+    expect(sent).toEqual(PDF_BYTES);
+    expect(await (upload.init.body as Blob).text()).not.toBe(SUBMISSION_TEXT);
+  });
+
+  it("keeps the file out of every Worker call but the convert, out of storage, and out of every log line", async () => {
+    const spies = (["log", "info", "warn", "error", "debug"] as const).map((name) => vi.spyOn(console, name));
+    const api = routes();
+    await start(api);
+    await openScheme();
+    await dropFile(pdfFile());
+    await answerAll();
+    fireEvent.click(confirmButton()!);
+    await attachShows(/^File .* is on record/);
+    await settle();
+    const worker = api.calls.filter((call) => call.url.startsWith("/"));
+    for (const call of worker) {
+      expect(call.url).not.toContain(PDF_NAME);
+      expect(JSON.stringify([...new Headers(call.init.headers).entries()])).not.toContain(PDF_NAME);
+      if (call.url === "/apps/assist/api/convert") continue;
+      // No other Worker call has a file body or the name.
+      expect(call.init.body === undefined || typeof call.init.body === "string").toBe(true);
+      expect(String(call.init.body ?? "")).not.toContain(PDF_NAME);
+    }
+    for (const storage of [localStorage, sessionStorage]) {
+      for (let index = 0; index < storage.length; index += 1) {
+        expect(storage.getItem(storage.key(index)!) ?? "").not.toContain(PDF_NAME);
+      }
+    }
+    for (const spy of spies) {
+      for (const args of spy.mock.calls) {
+        expect(args.some((arg) => arg instanceof Blob)).toBe(false);
+        expect(JSON.stringify(args.map(String))).not.toContain(PDF_NAME);
+      }
+    }
+  });
+
+  it("drops the file on Remove: the next text submission uploads its own text", async () => {
+    const api = routes();
+    await start(api);
+    await openScheme();
+    await dropFile(pdfFile());
+    await (await checkStatus()).findByText("Invalid: 3 questions");
+    fireEvent.click(proposalPanel().getByRole("button", { name: "Remove the submission" }));
+    await proposalPanel().findByRole("heading", { name: "Quote from a submission: no proposal open" });
+    fireEvent.click(proposalPanel().getByLabelText("Answer the required questions by hand"));
+    fireEvent.change(proposalPanel().getByLabelText("Submission file"), {
+      target: { files: [new File([SUBMISSION_TEXT], FILE_NAME, { type: "text/markdown" })] },
+    });
+    await answerAll();
+    fireEvent.click(confirmButton()!);
+    await attachShows(/^File .* is on record/);
+    const upload = uploadCalls(api)[0]!;
+    expect(new Headers(upload.init.headers).get("file-name")).toBe(FILE_NAME);
+    expect(await (upload.init.body as Blob).text()).toBe(SUBMISSION_TEXT);
+  });
+
+  it("still uploads the text of a .md drop under its name", async () => {
+    const api = await toValid();
+    fireEvent.click(confirmButton()!);
+    await attachShows(/^File .* is on record/);
+    expect(await (uploadCalls(api)[0]!.init.body as Blob).text()).toBe(SUBMISSION_TEXT);
   });
 });

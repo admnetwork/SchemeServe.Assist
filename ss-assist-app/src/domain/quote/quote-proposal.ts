@@ -23,6 +23,10 @@ export type NewQuoteRequest = {
   expiryDate?: string;
 };
 
+// Step 2: attach the submission to the new case record (plan Task 15). The name is the name that the upload sends, and
+// bytes is the size of the content. visibleToAgentsAndClients is ticked by default (spec A9).
+export type AttachChoice = { fileName: string; bytes: number; visibleToAgentsAndClients: boolean };
+
 export type NewBusinessInput = {
   schemeId: number;
   // The :initialise defaults as Core sent them, before quoteAnswers. They give the before values.
@@ -39,6 +43,8 @@ export type NewBusinessInput = {
   checkedAt: string;
   // The decisions of the review or the form that are still open.
   openDecisions: number;
+  // The attach step. Without it the proposal has step 1 only.
+  attach?: AttachChoice;
 };
 
 export type QuoteSession = Readonly<{ environment: EnvironmentName; accountId: number }>;
@@ -56,6 +62,7 @@ export const QUOTE_PROPOSAL_TEXT = {
     `${count} ${count === 1 ? "decision is" : "decisions are"} open. The answers of an open decision are not in the body.`,
   liveTitle: "Live is read-only",
   liveReason: "Assist does not make a quote on live.",
+  attachTarget: "the new case record",
 } as const;
 
 function fold(name: string): string {
@@ -131,8 +138,23 @@ export function buildQuoteProposal(input: NewBusinessInput, session: QuoteSessio
         included: true,
       },
     ];
+    // Step 2 depends on step 1 and takes the record id from its result. It does not change step 1.
+    if (input.attach !== undefined) {
+      const { fileName, bytes, visibleToAgentsAndClients } = input.attach;
+      steps.push({
+        n: 2,
+        operation: "case.attach-file",
+        target: QUOTE_PROPOSAL_TEXT.attachTarget,
+        destination: { environment, base: ENVIRONMENTS[environment].base, accountId },
+        before: null,
+        after: { fileName, bytes, visibleToAgentsAndClients },
+        checks: [],
+        included: true,
+        dependsOn: [1],
+      });
+    }
   }
-  const key = JSON.stringify([input.body, input.cover, input.clientId ?? null, input.agentId ?? null, input.checkedAt]);
+  const key = JSON.stringify([input.body, input.cover, input.clientId ?? null, input.agentId ?? null, input.checkedAt, input.attach ?? null]);
   return {
     id: `quote-new:${input.schemeId}:${hash(key)}`,
     title: QUOTE_PROPOSAL_TEXT.title,
