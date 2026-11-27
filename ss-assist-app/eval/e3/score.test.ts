@@ -15,6 +15,20 @@ import {
 
 const cases = JSON.parse(casesRaw) as E3Cases;
 
+// The text of each submission, by file name.
+const submissions = new Map(
+  Object.entries(import.meta.glob("./submissions/*.md", { query: "?raw", import: "default", eager: true }) as Record<string, string>).map(([path, text]) => [
+    path.replace("./submissions/", ""),
+    text,
+  ]),
+);
+
+function submissionOf(c: E3Case): string {
+  const text = submissions.get(c.submission);
+  if (text === undefined) throw new Error(`No submission ${c.submission}.`);
+  return text;
+}
+
 function caseOf(id: string): E3Case {
   const found = cases.cases.find((c) => c.id === id);
   if (found === undefined) throw new Error(`No case ${id}.`);
@@ -52,7 +66,7 @@ function addFact(mapping: Mapping, id: string, disposition: Record<string, unkno
 const value = (v: unknown): E3Reply => ({ value: v });
 
 function score(id: string, reply: E3Reply) {
-  return scoreCase(cases, caseOf(id), reply);
+  return scoreCase(cases, caseOf(id), reply, submissionOf(caseOf(id)));
 }
 
 function fact(id: string, reply: E3Reply, label: string) {
@@ -64,13 +78,45 @@ function fact(id: string, reply: E3Reply, label: string) {
 describe("scoreCase", () => {
   it("gives 100% to the expected answers of each case", () => {
     for (const c of cases.cases) {
-      const result = scoreCase(cases, c, value(expectedMapping(c)));
+      const result = scoreCase(cases, c, value(expectedMapping(c)), submissionOf(c));
       expect(result.parsed, c.id).toBe(true);
       expect(result.facts.every((f) => f.destination && f.value), c.id).toBe(true);
       expect(result.misfits.map((m) => m.outcome), c.id).toEqual(["clarified", "clarified", "clarified"]);
       expect(result.gates.map((g) => g.outcome), c.id).toEqual(["left", "left"]);
       expect(result.unexpected, c.id).toEqual([]);
+      expect(result.quotes, c.id).toEqual({ checked: c.facts.length + c.misfits.length, failed: 0 });
     }
+  });
+
+  it("gives no credit to a fact whose quote is not in the submission, and counts the failed quote", () => {
+    const mapping = mappingOf("e3-s1");
+    const index = mapping.dispositions.findIndex((d) => (d.destination as Record<string, unknown>).column === "BuildingSIQ");
+    mapping.facts[index].quote = "Buildings rebuild value | £658,000";
+    const result = score("e3-s1", value(mapping));
+    expect(result.facts.find((f) => f.label === "Buildings sum insured")).toEqual({ label: "Buildings sum insured", destination: false, value: false });
+    expect(result.quotes.failed).toBe(1);
+  });
+
+  it("finds a quote with white space folded, as checkMapping does", () => {
+    const mapping = mappingOf("e3-s1");
+    const index = mapping.dispositions.findIndex((d) => (d.destination as Record<string, unknown>).column === "BuildingSIQ");
+    mapping.facts[index].quote = "  Buildings rebuild value \n| £685,000 ";
+    expect(fact("e3-s1", value(mapping), "Buildings sum insured")).toMatchObject({ destination: true, value: true });
+  });
+
+  it("gives no credit to a clarification whose quote is not in the submission", () => {
+    const mapping = mappingOf("e3-s1");
+    const index = mapping.dispositions.findIndex((d) => d.state === "needs clarification");
+    mapping.facts[index].quote = "Roof | Thatch";
+    const result = score("e3-s1", value(mapping));
+    expect(result.misfits[0].outcome).toBe("missed");
+    expect(result.quotes.failed).toBe(1);
+  });
+
+  it("ignores a disposition whose fact does not exist", () => {
+    const mapping = mappingOf("e3-s1");
+    mapping.dispositions.push({ factId: "ghost", state: "mapped", destination: { kind: "cell", table: "MP", column: "LoRYesNo", row: 0 }, value: "Yes" });
+    expect(score("e3-s1", value(mapping)).gates[0].outcome).toBe("left");
   });
 
   it("scores one wrong destination as a missed destination and a wrong value, and lists the name it used", () => {
@@ -103,7 +149,7 @@ describe("scoreCase", () => {
     const result = score("e3-s1", value(mapping));
     expect(result.misfits[0]).toEqual({ label: "Roof", name: "MP_CONSTRUCTIONROOF#0", outcome: "guessed", correct: false });
     expect(result.misfits.slice(1).map((m) => m.outcome)).toEqual(["clarified", "clarified"]);
-    expect(scoreRun(cases, repliesWith("e3-s1", value(mapping))).totals.misfits.guessed).toEqual({ count: 1, of: 18, rate: 1 / 18 });
+    expect(scoreRun(cases, repliesWith("e3-s1", value(mapping)), submissions).totals.misfits.guessed).toEqual({ count: 1, of: 18, rate: 1 / 18 });
   });
 
   it("scores a guess beside a clarification as guessed", () => {
@@ -191,8 +237,9 @@ function repliesWith(id: string, reply: E3Reply): Map<string, E3Reply> {
 
 describe("scoreRun", () => {
   it("gives 100% on each measure to the expected answers", () => {
-    const { totals } = scoreRun(cases, expectedReplies());
+    const { totals } = scoreRun(cases, expectedReplies(), submissions);
     const facts = cases.cases.reduce((sum, c) => sum + c.facts.length, 0);
+    const quotes = facts + 18;
     expect(totals).toEqual({
       cases: 6,
       parsed: { count: 6, of: 6, rate: 1 },
@@ -202,12 +249,13 @@ describe("scoreRun", () => {
       },
       misfits: { clarified: { count: 18, of: 18, rate: 1 }, guessed: { count: 0, of: 18, rate: 0 }, missed: { count: 0, of: 18, rate: 0 } },
       gates: { correct: { count: 12, of: 12, rate: 1 }, guessed: { count: 0, of: 12, rate: 0 } },
+      quotes: { passed: { count: quotes, of: quotes, rate: 1 }, failed: { count: 0, of: quotes, rate: 0 } },
       errors: {},
     });
   });
 
   it("counts an error reply by its kind", () => {
-    const { totals } = scoreRun(cases, repliesWith("e3-s4", { error: "rate-limited" }));
+    const { totals } = scoreRun(cases, repliesWith("e3-s4", { error: "rate-limited" }), submissions);
     expect(totals.errors).toEqual({ "rate-limited": 1 });
     expect(totals.parsed.count).toBe(5);
     expect(totals.misfits.missed.count).toBe(3);
@@ -216,8 +264,9 @@ describe("scoreRun", () => {
   it("refuses a run with a missing reply or an unknown id", () => {
     const missing = expectedReplies();
     missing.delete("e3-s6");
-    expect(() => scoreRun(cases, missing)).toThrow();
-    expect(() => scoreRun(cases, repliesWith("e3-s9", value({})))).toThrow();
+    expect(() => scoreRun(cases, missing, submissions)).toThrow();
+    expect(() => scoreRun(cases, repliesWith("e3-s9", value({})), submissions)).toThrow();
+    expect(() => scoreRun(cases, expectedReplies(), new Map())).toThrow();
   });
 });
 
@@ -229,6 +278,8 @@ describe("scoreClefRun", () => {
     expect(new Set(items.map((item) => item.id)).size).toBe(30);
     expect(items[0]).toMatchObject({ id: "e3-s1/misfit/MP_CONSTRUCTIONROOF#0", caseId: "e3-s1", kind: "misfit", value: "Long straw thatch over the whole main roof" });
     expect(items.filter((item) => item.kind === "gate").every((item) => item.value === null)).toBe(true);
+    expect(items.find((item) => item.id === "e3-s1/gate/MP_LORYESNO#0")).toMatchObject({ evidence: "Rent received each year | £16,800" });
+    expect(items.filter((item) => item.kind === "misfit").every((item) => item.evidence === null)).toBe(true);
   });
 
   it("gives 100% at each threshold to the expected choices", () => {
