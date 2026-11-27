@@ -177,8 +177,9 @@ describe("questionSetRecords", () => {
     expect(slotsOf(set, "Page1")).toEqual([]);
   });
 
-  // The template fields hold the reference as Core wrote it into the file, such as DOCUMENTTEMPLATE_ID_31
-  // (QSA/BLL/QuestionSetSerializerService.cs:634-635, :668-671).
+  // The template fields can hold a reference such as DOCUMENTTEMPLATE_ID_31, as in the template fields of
+  // SchemeServe.QuestionSetsApi.Tests/QuestionSetTranslationTests.cs:116. The read copies them without change
+  // (QSA/BLL/QuestionSetSerializerService.cs:634-635, :668-671). The form is the spec's, from the experiment.
   it("gives a template slot for each template reference, with its offset in the text", () => {
     const set = rawSet();
     const question = questions(pages(set)[0])[0];
@@ -303,7 +304,7 @@ describe("buildQuestionSetBundle", () => {
   });
 
   // Core gives the risk groups only to a master user of the owning account (QuestionSetSerializerService.cs:144-153).
-  // A set with no risk groups cannot save (QSA/Models/QuestionSets/QuestionSetInput.cs:47-48).
+  // A set with no risk groups cannot save (QSA/Models/QuestionSets/QuestionSetInput.cs:22-23).
   it("refuses a set with no risk groups", async () => {
     const set = rawSet();
     set.riskGroups = [];

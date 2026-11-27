@@ -33,12 +33,16 @@ import type {
 //
 // The ids that stay in the body, each with a slot:
 // - riskGroups[].defaultInsurer and riskGroups[].modifiers[].insurerValues[].insurerId: an insurer, when above 0.
-//   0 is no insurer, so it gets no slot (QSA/Models/QuestionSets/RiskGroup.cs:129, RiskGroupModifier.cs:42-48).
+//   The fields are QSA/Models/QuestionSets/RiskGroup.cs:20 and RiskGroupModifier.cs:44-45, where Core allows 0
+//   (Range(0, int.MaxValue)). 0 gets no slot, because 0 means any insurer and stays 0. That is the convention of the
+//   plan ("Id switching, for every task"). No Core code found proves it.
 // - fileLookup of a question or a column that holds only digits: a lookup id. The read removes the prefix
 //   DATALOOKUP_ID_ (SER:694-704, :807-817).
 // - privacyDocumentTemplateId, termsConditionsTemplateId, and downloadDocumentTemplateId that hold only digits: a
-//   template id (SER:634-635, :668-671).
-// - In any text: DOCUMENTTEMPLATE_ID_<n> is a template (the template fields hold this form, SER:634-635),
+//   template id. The read copies these fields without change (SER:634-635, :668-671).
+// - In any text: DOCUMENTTEMPLATE_ID_<n> is a template. Core code does not build this form. The spec names it
+//   ("The bundle", and the plan's "Id switching" table), the experiment's docs/scheme-copy.md uses it, and the
+//   template fields of a Core test file hold it (SchemeServe.QuestionSetsApi.Tests/QuestionSetTranslationTests.cs:116).
 //   DATALOOKUP_ID_<n> in any case is a lookup (SER:421-442), and RISKGROUP_ID_<n> is a risk group (the commission
 //   question names of publish, QSA/DAL/QuestionSetsData.cs:498-500). Each slot has the token as `match` and its offset.
 // No other number is an id. A number that only looks like an id, such as "13,3" in a test value, gets no slot.
@@ -254,7 +258,7 @@ export type QuestionSetBundleInput = {
 };
 
 // A refusal before the manifest: a set that does not parse, or a set with no risk groups. Core gives the risk groups
-// only to a master user of the owning account (SER:144-153), and a save needs at least one (QuestionSetInput.cs:47-48).
+// only to a master user of the owning account (SER:144-153), and a save needs at least one (QuestionSetInput.cs:22-23).
 export type QuestionSetBundleResult =
   | Extract<BuildManifestResult, { ok: true }>
   | { ok: false; reason: "set-unreadable" | "no-risk-groups" | "bundle-problems"; problems: BundleProblem[] };
