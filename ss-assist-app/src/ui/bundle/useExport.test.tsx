@@ -5,7 +5,7 @@ import validRaw from "../../../test/fixtures/question-sets/valid.json?raw";
 import { fakeAccessToken, fakeFetch, json, type FetchHandler } from "../../../test/fake-fetch";
 import { openCookieSession } from "../../client/cookie-session";
 import type { BundleKind } from "../../domain/bundle/types";
-import { EXPORT_TEXT, RULE_READS_AT_ONCE, useExport } from "./useExport";
+import { EXPORT_TEXT, useExport } from "./useExport";
 
 // Slice 7 Task 2: the end states of an export. Synthetic data only.
 
@@ -112,26 +112,21 @@ describe("useExport and 429", () => {
     };
     for (const id of RULE_IDS) table[`${LIVE}/rules/${id}`] = () => json(200, rawRule(id));
     const seen = new Map<string, number>();
-    // Rule reads in flight, and the most at one time after the first 429.
-    const flight = { now: 0, afterLimit: 0, limited: false };
+    // Reads in flight, the most at one time, and the time of each rule read.
+    const flight = { now: 0, most: 0, ruleTimes: [] as number[] };
     const fake = fakeFetch(async (url, init) => {
       const parsed = new URL(url);
       const key = parsed.origin + parsed.pathname;
       const count = (seen.get(key) ?? 0) + 1;
       seen.set(key, count);
-      const rule = /\/rules\/\d+$/.test(key);
-      if (rule) {
-        flight.now += 1;
-        if (flight.limited) flight.afterLimit = Math.max(flight.afterLimit, flight.now);
-        await Promise.resolve();
-        await Promise.resolve();
-        flight.now -= 1;
-      }
+      if (/\/rules\/\d+$/.test(key)) flight.ruleTimes.push(Date.now());
+      flight.now += 1;
+      flight.most = Math.max(flight.most, flight.now);
+      await Promise.resolve();
+      await Promise.resolve();
+      flight.now -= 1;
       const limit = limited[key];
-      if (limit !== undefined && count <= limit.count) {
-        flight.limited = true;
-        return tooMany(limit.retryAfter);
-      }
+      if (limit !== undefined && count <= limit.count) return tooMany(limit.retryAfter);
       const handler = table[key];
       return handler ? handler(url, init) : json(404, { error: "not_found" });
     });
@@ -167,11 +162,13 @@ describe("useExport and 429", () => {
     let pending: Promise<void> = Promise.resolve();
     await act(async () => {
       pending = result.current.read(SCHEME_ID, "saved", KINDS);
-      await vi.advanceTimersByTimeAsync(100);
+      // Six reads come before the rules, 1 second apart. Rule 4001 goes at 6 seconds, and rule 4002 at 7 seconds.
+      await vi.advanceTimersByTimeAsync(7100);
     });
+    expect(api.callsTo(`${LIVE}/rules/4002`)).toBe(1);
     expect(result.current.stateFor(SCHEME_ID)).toEqual({
       status: "reading",
-      progress: `Assist read 0 of ${RULE_IDS.length} rules. SchemeServe asked Assist to slow down. Assist waits 8 seconds, then reads again.`,
+      progress: `Assist read 1 of ${RULE_IDS.length} rules. SchemeServe asked Assist to slow down. Assist waits 8 seconds, then reads again. This is retry 1 of 6.`,
     });
     await act(async () => {
       await vi.advanceTimersByTimeAsync(7800);
@@ -195,12 +192,11 @@ describe("useExport and 429", () => {
       await pending;
     });
     expect(result.current.stateFor(SCHEME_ID)).toEqual({ status: "failed", reason: `${EXPORT_TEXT.rulesUnreadable} SchemeServe returned status 429.` });
-    expect(api.callsTo(`${LIVE}/rules/4002`)).toBe(8);
+    expect(api.callsTo(`${LIVE}/rules/4002`)).toBe(7);
   });
 
-  it("reads one rule at a time after a 429", async () => {
+  it("sends one read at a time, with a pause of 1 second between rule reads", async () => {
     vi.useFakeTimers();
-    expect(RULE_READS_AT_ONCE).toBeGreaterThan(1);
     const api = routes({ [`${LIVE}/rules/4001`]: { count: 1 } });
     const { result } = renderExport(api.fake.fetch);
     await act(async () => {
@@ -210,7 +206,9 @@ describe("useExport and 429", () => {
     });
     expect(result.current.stateFor(SCHEME_ID).status).toBe("ready");
     for (const id of RULE_IDS) expect(api.callsTo(`${LIVE}/rules/${id}`)).toBe(id === 4001 ? 2 : 1);
-    expect(api.flight.afterLimit).toBe(1);
+    expect(api.flight.most).toBe(1);
+    const gaps = api.flight.ruleTimes.slice(1).map((time, index) => time - api.flight.ruleTimes[index]);
+    expect(Math.min(...gaps)).toBeGreaterThanOrEqual(1000);
   });
 
   it("stops the wait and sends nothing more when the run is dropped", async () => {
@@ -220,7 +218,7 @@ describe("useExport and 429", () => {
     let pending: Promise<void> = Promise.resolve();
     await act(async () => {
       pending = result.current.read(SCHEME_ID, "saved", KINDS);
-      await vi.advanceTimersByTimeAsync(1000);
+      await vi.advanceTimersByTimeAsync(8000);
     });
     expect(api.callsTo(`${LIVE}/rules/4002`)).toBe(1);
     const sent = api.fake.calls.length;
