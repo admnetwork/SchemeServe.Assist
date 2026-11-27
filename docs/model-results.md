@@ -18,6 +18,9 @@ timestamp: 2026-11-27T00:00:00Z
 - [E5, requests in words on the rules view: 2026-11-26](#e5-requests-in-words-on-the-rules-view-2026-11-26)
 - [E5 with the prompt fix: 2026-11-26](#e5-with-the-prompt-fix-2026-11-26)
 - [E6, requests in words on cases: 2026-11-26](#e6-requests-in-words-on-cases-2026-11-26)
+- [E1 with requests that are not scheme edits: 2026-11-27](#e1-with-requests-that-are-not-scheme-edits-2026-11-27)
+- [E3 run 1, one call for each case: 2026-11-27](#e3-run-1-one-call-for-each-case-2026-11-27)
+- [E3 run 2, small units: 2026-11-27](#e3-run-2-small-units-2026-11-27)
 - [Choices](#choices)
 
 ## How to read this page
@@ -302,6 +305,125 @@ The model score before the check is the same as the checked score in each GLM 5.
 
 Nic chose GLM 5.3 alone, with `response_format` and strict on. It gives the status in the same call. Clef is not called (plan [Slice 4](specs/done/slice-4-case-status-plan.md#open-points-from-the-build-2026-11-26), open points).
 
+## E1 with requests that are not scheme edits: 2026-11-27
+
+The act route now routes a typed request that is not a scheme edit, such as a submission, to the drop. E1 got 5 cases for it and 2 near-miss edits. It also got the add-insurer and no-insurer cases.
+
+| Item | Value |
+|---|---|
+| Model | `@cf/zai-org/glm-5.3` |
+| Prompt hash | `10c094bfbcb3148026381d12c4c49f7068ae920d44329725ad7070e25fac8170` |
+| Cases | 71: the 59 of the last run, add an insurer 3, no insurer 2, not a scheme edit 5, and near-miss edits 2. |
+| Raw results | `inputs/eval-runs/2026-11-27-e1-10c094bf/` |
+| Pacing | No 429 and no error occurred. |
+
+| Configuration | Complete | Valid | Target | After value | Not a scheme edit (5) | Near-miss edit (2) | Median | Mean | p95 | Max | Tokens in | Tokens out |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| `response_format`, strict on | yes | 71/71 | 71/71 | 71/71 | 5/5 | 2/2 | 1,196 ms | 1,620 ms | 4,114 ms | 9,206 ms | 511,594 | 16,484 |
+
+Each of the 16 case groups scores 100%. The slowest call took 9.2 s, far below the time limit.
+
+## E3 run 1, one call for each case: 2026-11-27
+
+E3 measures the mapping of a synthetic broker submission to the answers of a scheme, and Clef's option for each misfit and each implicit gate. The cases and the scoring rules are in `ss-assist-app/eval/e3/README.md`.
+
+| Item | Value |
+|---|---|
+| Model | `@cf/zai-org/glm-5.3`, `response_format` with strict on, at the default reasoning effort `max` |
+| Question set | The dev API reply of question set 175267, scheme 71616, saved in `inputs/` |
+| Hash | `360cd2d4435543ecf203c239e6e315883ae436af5fbf00660cee08e52d801375` |
+| Calls | One map-submission call for each case, with the whole curated context and the submission |
+| Raw results | `inputs/eval-runs/2026-11-27-e3-dev/` |
+
+The first three calls each failed after about 235 s with `unavailable`: 235,247, 235,038, and 235,041 ms. That is the Workers AI time limit. The runner stopped after three setup errors in a row. No call gave a result, so the run has no score and no summary.
+
+Nic then decided on small mapping units, and later on one extract call for each case ([Slice 5 spec](specs/doing/slice-5-ingestion-and-quotes.md#small-mapping-units)).
+
+## E3 run 2, small units: 2026-11-27
+
+| Item | Value |
+|---|---|
+| Models | `@cf/zai-org/glm-5.3`, `response_format` with strict on, at the default reasoning effort `max`. `@cf/cloudflare/clef` and `@cf/cloudflare/clef-flash`. |
+| Question set | The dev API reply of question set 175267, scheme 71616 |
+| Hash | `d2e89254e3e874654163909199267da26021d8180caabb6ab1c5a661fe5f37b3` |
+| Cases | 6 synthetic submissions |
+| GLM 5.3 calls | 30: one extract call for each case, then 4 units for each case (Task 9b) |
+| Clef items | 30: 18 misfits and 12 gates. 1 misfit got no call, because its list has more than 255 options. |
+| Lookups not read | 2. The run continued without them. |
+| Raw results | `inputs/eval-runs/2026-11-27-e3-dev-units/` |
+| Pacing | Up to 4 calls in flight. No 429 occurred. |
+
+### GLM 5.3 calls
+
+| Call | Calls | Results | `unavailable` | Tokens in | Tokens out | Duration |
+|---|---|---|---|---|---|---|
+| Extract | 6 | 6 | 0 | 1,384 to 1,726 | 15,058 to 39,929 | 82 to 208 s |
+| Unit | 24 | 17 | 7 | 6,863 to 15,149 | 880 to 47,309 | 6.7 to 234 s |
+
+The 23 results used 159,313 tokens in and 486,406 tokens out. The mean duration was 121.8 s and the p95 was 214.4 s.
+
+### Duration against tokens out
+
+The duration follows the tokens out, not the size of the prompt. The model wrote 109 to 235 tokens a second, with a median of 167. The JSON of a reply is short, so most of the tokens out are probably reasoning at the effort `max`.
+
+| Tokens out | Calls | Duration |
+|---|---|---|
+| Under 5,000 | 4 | 6.7 to 26 s |
+| 5,000 to 15,000 | 4 | 65 to 84 s |
+| 15,000 to 30,000 | 9 | 82 to 184 s |
+| Over 30,000 | 6 | 170 to 234 s |
+
+Two examples: a unit with 6,863 tokens in took 214 s for 33,934 tokens out. A unit with 15,149 tokens in, the largest prompt, took 213 s for 47,309 tokens out. One unit ended at 234.4 s, just under the limit.
+
+### The 7 time-outs
+
+7 of the 24 units failed at 235.0 to 235.3 s with `unavailable`, which is the Workers AI time limit (`src/worker/model.ts`, `errorKind`). No extract call failed. Unit 2 failed in 4 of the 6 cases, unit 3 in 2, and unit 1 in 1. One case lost 3 of its 4 units. A failed call gives no token count, so its tokens out are not known.
+
+### Mapping
+
+The mapping is not scored. The GLM 5.3 configuration is not complete, because 7 of its 30 calls have no result, so the summary has no totals. The duration follows the tokens out, not the size of the unit. So a smaller unit may not remove the time-outs.
+
+### Clef
+
+| Model | Results | Correct | Misfits | Gates | Mean | p95 | Tokens in |
+|---|---|---|---|---|---|---|---|
+| Clef | 29 | 23/30 | 11/18 | 12/12 | 182 ms | 374 ms | 10,781 |
+| Clef-flash | 29 | 20/30 | 9/18 | 11/12 | 103 ms | 256 ms | 10,781 |
+
+The item with no call counts as not correct. No Clef call failed.
+
+Clef at each threshold, over 30 items:
+
+| Threshold | Preselected | Correct when preselected | Wrong and preselected | Asked |
+|---|---|---|---|---|
+| 0.50 | 23 | 19/23 | 4 | 7 |
+| 0.60 | 21 | 19/21 | 2 | 9 |
+| 0.70 | 19 | 17/19 | 2 | 11 |
+| 0.80 | 17 | 16/17 | 1 | 13 |
+| 0.85 | 15 | 15/15 | 0 | 15 |
+| 0.90 | 12 | 12/12 | 0 | 18 |
+| 0.95 | 11 | 11/11 | 0 | 19 |
+
+Clef-flash at each threshold, over 30 items:
+
+| Threshold | Preselected | Correct when preselected | Wrong and preselected | Asked |
+|---|---|---|---|---|
+| 0.50 | 25 | 18/25 | 7 | 5 |
+| 0.60 | 17 | 13/17 | 4 | 13 |
+| 0.70 | 13 | 11/13 | 2 | 17 |
+| 0.80 | 11 | 11/11 | 0 | 19 |
+| 0.85 | 9 | 9/9 | 0 | 21 |
+| 0.90 | 6 | 6/6 | 0 | 24 |
+| 0.95 | 3 | 3/3 | 0 | 27 |
+
+Clef-flash is worse than Clef on accuracy, and it preselects fewer items at each threshold from 0.60. So Clef stays the model for the option choice (model analysis, Clef rule 6).
+
+### Decision and next step
+
+1. Nic set the Clef threshold to 0.80 on 2026-11-27 ([Slice 5 spec](specs/doing/slice-5-ingestion-and-quotes.md#clef-threshold)). At 0.80 Clef preselects 17 items, and 1 of them is wrong.
+2. Next, run E3 at a lower reasoning effort for the extract calls and the units. The runner takes `--effort` for E3 only (T9c). The act route keeps the default `max`.
+3. Nic asked for runs at the effort `high` and `medium`. GLM 5.3 accepts `max`, `high`, and `low`, and maps `medium` to `max` ([GLM 5.3 model page](https://developers.cloudflare.com/workers-ai/models/glm-5.3/)). So a `medium` run would repeat this run, and the runner refuses `medium`. Nic must choose the second effort: `low` is the only other lower level.
+
 ## Choices
 
 | Task | Choice | Evidence |
@@ -309,6 +431,8 @@ Nic chose GLM 5.3 alone, with `response_format` and strict on. It gives the stat
 | Slice 2, propose one change | GLM 5.3 with `response_format` and `strict: true`. | 30/30 in the first run, 48/48 with the slice 2 operations and the larger schema, 48/48 with the production context, 52/52 with `add-page`, 55/55 with changes in order, and 59/59 with the risk group insurer. The platform enforces the schema. `json` is the fallback, with the same score. |
 | Slice 3, one view action from a request in words | GLM 5.3 with `response_format` and `strict: true`. | E5: 44/48 fields in the first run, 50/52 with the prompt fix. Every reply valid, with the right kind. Nic accepted E5 on 2026-11-26. |
 | Slice 4, one case request from words | GLM 5.3 with `response_format` and `strict: true`. Clef is not called. | E6: 30/30 on the whole request, checked, and 12/12 on the status. Clef also gives 12/12 on the status, but GLM 5.3 gives the status in the same call. Nic chose this method. |
+| Slice 5, the option for a misfit or an implicit gate | Clef, with the threshold 0.80. | E3 run 2: 23/30 correct, 12/12 gates. At 0.80, 17 preselected, 16 correct. Clef-flash was worse at each threshold. Nic chose 0.80 on 2026-11-27. |
+| Slice 5, extract facts and map a unit | Not chosen. | E3 run 2: 7 of 24 units hit the time limit at the effort `max`, so the mapping is not scored. E3 runs next at a lower effort. |
 | Do not use | `tools` with GLM 5.3, strict on or off. | Strict off sends nested values as text, and in E6 lists and case ids as text. Strict on hangs to the time limit. |
 
 E1 gates slice 2. On each of the six runs above, GLM 5.3 passes the gate with the chosen method. Nic accepted the second run on 2026-11-26 for the slice 2 UI. He also asked for a harder set, because underwriters' requests will be harder: see [E1 with harder requests](specs/idea/e1-hard-requests.md).
