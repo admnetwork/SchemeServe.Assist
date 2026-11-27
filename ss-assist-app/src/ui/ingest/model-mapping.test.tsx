@@ -7,6 +7,7 @@ import { sampleReviewDefaults, sampleReviewSet } from "../../../test/sample-revi
 import { SEARCH_SIZE } from "../../client/schemes";
 import { SAMPLE_MAPPING, SAMPLE_SUBMISSION_TEXT } from "../../domain/ingest/sample-review";
 import type { Disposition } from "../../domain/ingest/facts";
+import { SESSION_ENDED_MESSAGE } from "../../client/cookie-session";
 import { App } from "../App";
 import { PANEL_SIZES_KEY } from "../Workspace";
 
@@ -35,7 +36,8 @@ const SUBMISSION_TEXT = `${SAMPLE_SUBMISSION_TEXT}${TRADE_LINE}\n${SHOP_LINE}\n`
 // of its own, so the job has two units: the three sample pages, then the extra page.
 // With late, the extra page also has a required gate, a kind that the gate shows with the default "Shop", and a shop
 // trade that the kind "Shop" shows. The shop trade comes into play only after the person answers the gate Yes.
-function questionSet(late = false) {
+// With choice, the extra page also has a short drop-down, "Kind of glass work", that a fact can misfit.
+function questionSet(late = false, choice = false) {
   const set = sampleReviewSet();
   const trades = Array.from({ length: 256 }, (_, index) => ({ key: `Trade ${index + 1}`, value: `Trade ${index + 1}` }));
   const extra = [
@@ -51,6 +53,7 @@ function questionSet(late = false) {
     );
     triggers.push(show("Shop_Kind", rule("Shop_Gate", "EQUAL", "String", "Yes")), show("Shop_Trade", rule("Shop_Kind", "EQUAL", "String", "Shop")));
   }
+  if (choice) extra.push(q("Glass_Kind", "DropDown", { text: "Kind of glass work", options: [{ key: "Blown", value: "Blown" }, { key: "Stained", value: "Stained" }] }));
   set.questionPages.push(page("Extra", extra, triggers, { pageTitle: "Extra details" }));
   return { ...set, schemeId: SCHEME_ID, questionSetId: QUESTION_SET_ID };
 }
@@ -98,6 +101,8 @@ const CLEF_CHOICES: Record<string, { option: string; score: number }> = {
 type ActOptions = {
   // The set with the late shop questions (questionSet).
   late?: boolean;
+  // The set with the short drop-down Glass_Kind (questionSet).
+  choice?: boolean;
   extract?: () => Response | Promise<Response>;
   // The reply of the unit whose first page is pageId.
   unit?: (pageId: string, body: ActBody) => Response | Promise<Response> | undefined;
@@ -147,9 +152,9 @@ function routes(options: ActOptions = {}) {
     [`${DEV}/users/self`]: () => json(200, { firstname: "Test", surname: "Person" }),
     [`${DEV}/schemes/`]: () => json(200, { skip: 0, size: SEARCH_SIZE, sortBy: null, sortDirection: "ASC", totalItemCount: 1, items: [scheme()] }),
     [`${DEV}/schemes/${SCHEME_ID}`]: () => json(200, scheme()),
-    [`${DEV}/questionsets/scheme/${SCHEME_ID}/saved`]: () => json(200, questionSet(options.late)),
-    [`${DEV}/questionsets/scheme/${SCHEME_ID}/published`]: () => json(200, questionSet(options.late)),
-    [`${DEV}/questionsets/${QUESTION_SET_ID}`]: () => json(200, questionSet(options.late)),
+    [`${DEV}/questionsets/scheme/${SCHEME_ID}/saved`]: () => json(200, questionSet(options.late, options.choice)),
+    [`${DEV}/questionsets/scheme/${SCHEME_ID}/published`]: () => json(200, questionSet(options.late, options.choice)),
+    [`${DEV}/questionsets/${QUESTION_SET_ID}`]: () => json(200, questionSet(options.late, options.choice)),
     [`${DEV}${INITIALISE_PATH}`]: () =>
       json(200, { requestId: REQUEST_ID, schemeId: SCHEME_ID, questionSetId: QUESTION_SET_ID, answers: [...sampleReviewDefaults(), ...(options.late ? [{ questionName: "Shop_Kind", value: "Shop" }] : [])], quoteType: "First Premium", quoteStage: "Quote" }),
     [`${DEV}${CHECK_PATH}`]: (_url, init) => json(200, checkReply(JSON.parse(String(init.body)) as Body)),
@@ -303,7 +308,8 @@ describe("the model in the UI", () => {
     expect(proposalPanel().getByText("1 page is not covered, because a model call failed. Answer its required questions in the decisions, or remove the submission and drop it again.")).toBeTruthy();
     // The rest of the review stands.
     expect(row("D1 PolicyholderType").getByText("Clef 91%")).toBeTruthy();
-    expect(within(methods().getByText("Unit 2: Extra details").closest("li")!).getByText("The model call failed. Its pages are not covered.")).toBeTruthy();
+    const unit = within(methods().getByText("Unit 2: Extra details").closest("li")!);
+    expect(unit.getByText(/^The model call failed after [\d.]+ s\. Its pages are not covered\.$/)).toBeTruthy();
   });
 
   it("a reply that does not parse: the pages of the unit are not covered, and the review opens", async () => {
@@ -314,7 +320,7 @@ describe("the model in the UI", () => {
     // The unit has a model reply, so its badge shows, with the reason.
     const unit = within(methods().getByText("Unit 1: Proposer details, Cover, Premium and claims").closest("li")!);
     expect(unit.getByText("mapped unit 1 in 9 s")).toBeTruthy();
-    expect(unit.getByText("The model did not give a mapping that Assist can read. Its pages are not covered.")).toBeTruthy();
+    expect(unit.getByText("The model call failed after 9 s: reply not readable. Its pages are not covered.")).toBeTruthy();
   });
 
   it("the extract step fails: the review does not open, and a fixed message shows", async () => {
@@ -454,5 +460,177 @@ describe("the model in the UI", () => {
     fireEvent.click(await proposalPanel().findByRole("button", { name: "Use the sample submission" }));
     await proposalPanel().findByRole("group", { name: "Summary" }, { timeout: 3000 });
     expect(actBodies(api)).toHaveLength(0);
+  });
+});
+
+describe("why a unit failed", () => {
+  // The browser measures the duration of a call that gave no model reply. The fake clock moves 2.5 s in each failed call.
+  let clock = 0;
+  beforeEach(() => {
+    clock = 0;
+    vi.spyOn(performance, "now").mockImplementation(() => clock);
+  });
+
+  const failing = (reply: () => Response) => routes({ unit: (pageId) => (pageId === "Extra" ? ((clock += 2500), reply()) : undefined) });
+  const extraUnit = () => within(methods().getByText("Unit 2: Extra details").closest("li")!);
+
+  // A too-large unit, 403, and 401 fail again with the same body, so they offer no retry. 401 ends the session.
+  const cases: [string, () => Response, string, boolean][] = [
+    ["unavailable", () => json(502, { error: "unavailable", message: "Synthetic platform text" }), ": timed out or platform unavailable", true],
+    ["rate-limited", () => json(429, { error: "rate-limited", message: "Synthetic platform text" }), ": rate limited", true],
+    ["bad-reply", () => json(502, { error: "bad-reply", message: "Synthetic platform text" }), ": reply not readable", true],
+    ["413", () => json(413, { error: "too_large_for_model", message: "Synthetic platform text" }), ": unit too large", false],
+    ["403", () => json(403, { error: "forbidden_origin", message: "Synthetic platform text" }), ": not allowed", false],
+    ["any other kind", () => json(500, { error: "bad-request", message: "Synthetic platform text" }), "", true],
+  ];
+  for (const [name, reply, reason, retry] of cases) {
+    it(`${name}: shows its fixed text and the duration, and no platform text, and ${retry ? "offers" : "does not offer"} a retry`, async () => {
+      await openReview(failing(reply));
+      expect(extraUnit().getByText(`The model call failed after 2.500 s${reason}. Its pages are not covered.`)).toBeTruthy();
+      expect(proposalPanel().queryByText(/Synthetic platform text/)).toBeNull();
+      expect(coverage().getByText("Extra details: not covered")).toBeTruthy();
+      expect(extraUnit().queryByRole("button", { name: "Try this unit again" }) !== null).toBe(retry);
+    });
+  }
+
+  it("401: ends the session, as the convert route does", async () => {
+    await drop(failing(() => json(401, { error: "unauthenticated", message: "Synthetic platform text" })));
+    expect(await screen.findByText(SESSION_ENDED_MESSAGE, undefined, { timeout: 3000 })).toBeTruthy();
+    expect(screen.queryByText(/Synthetic platform text/)).toBeNull();
+  });
+
+  it("a reply that does not parse keeps the duration of the model reply, and shows no model text", async () => {
+    await openReview(failing(() => unitReply(["Extra"], null, 7000)));
+    expect(extraUnit().getByText("The model call failed after 7 s: reply not readable. Its pages are not covered.")).toBeTruthy();
+  });
+});
+
+describe("Try this unit again", () => {
+  let clock = 0;
+  beforeEach(() => {
+    clock = 0;
+    vi.spyOn(performance, "now").mockImplementation(() => clock);
+  });
+
+  // The Extra unit gives each reply of replies in turn, and moves the fake clock 2.5 s for each call.
+  function retryRoutes(replies: (() => Response | Promise<Response>)[]) {
+    let calls = 0;
+    return routes({
+      unit: (pageId) => {
+        if (pageId !== "Extra") return undefined;
+        clock += 2500;
+        const reply = replies[Math.min(calls, replies.length - 1)]!;
+        calls += 1;
+        return reply();
+      },
+    });
+  }
+
+  const unavailable = () => json(502, { error: "unavailable", message: "Synthetic platform text" });
+  const extraUnit = () => within(methods().getByText("Unit 2: Extra details").closest("li")!);
+  const extraBodies = (api: ReturnType<typeof routes>) =>
+    actBodies(api, "map-submission").filter((body) => (body.context as { pages: { pageId: string }[] }).pages[0]?.pageId === "Extra");
+
+  it("a retry that succeeds covers the pages, keeps the answers and the numbers, and sends one map-submission call", async () => {
+    const held = deferred<Response>();
+    const api = await openReview(retryRoutes([unavailable, () => held.promise]));
+    expect(coverage().getByText("Extra details: not covered")).toBeTruthy();
+    fireEvent.click(row("D1 PolicyholderType").getByRole("button", { name: "Commercial SME customer" }));
+    const before = decisionNames();
+    const unitsBefore = actBodies(api, "map-submission").length;
+    const clefBefore = actBodies(api, "choose-option").length;
+
+    fireEvent.click(extraUnit().getByRole("button", { name: "Try this unit again" }));
+    await waitFor(() => expect(actBodies(api, "map-submission")).toHaveLength(unitsBefore + 1));
+    // The button is disabled while the call runs.
+    expect((extraUnit().getByRole("button", { name: "Try this unit again" }) as HTMLButtonElement).disabled).toBe(true);
+    // The same submission, the same fact list, and the same unit context.
+    const [first, second] = extraBodies(api);
+    expect(second).toEqual(first);
+
+    held.resolve(unitReply(["Extra"], EXTRA_DISPOSITIONS, 6000));
+    expect(await coverage().findByText("Extra details: covered")).toBeTruthy();
+    expect(coverage().getByText("Proposer details: covered")).toBeTruthy();
+    expect(proposalPanel().queryByText(/^1 page is not covered/)).toBeNull();
+    expect(extraUnit().getByText("mapped unit 2 in 6 s")).toBeTruthy();
+    expect(extraUnit().queryByRole("button", { name: "Try this unit again" })).toBeNull();
+    // The new fact gives a decision with the next number. Each earlier decision keeps its number.
+    const after = decisionNames();
+    for (const name of before) expect(after).toContain(name);
+    expect(after).toContain(`D${before.length + 1} TradeCode`);
+    // The person's answer stays.
+    expect(row("D1 PolicyholderType").getByText("Changed by you")).toBeTruthy();
+    // Exactly one more map-submission call. The long list gets no Clef call.
+    await settle(50);
+    expect(actBodies(api, "map-submission")).toHaveLength(unitsBefore + 1);
+    expect(actBodies(api, "choose-option")).toHaveLength(clefBefore);
+  });
+
+  it("a retry that fails again shows the new kind and duration", async () => {
+    await openReview(retryRoutes([unavailable, () => json(429, { error: "rate-limited", message: "Synthetic platform text" })]));
+    expect(extraUnit().getByText("The model call failed after 2.500 s: timed out or platform unavailable. Its pages are not covered.")).toBeTruthy();
+    fireEvent.click(extraUnit().getByRole("button", { name: "Try this unit again" }));
+    expect(await extraUnit().findByText("The model call failed after 2.500 s: rate limited. Its pages are not covered.")).toBeTruthy();
+    expect(coverage().getByText("Extra details: not covered")).toBeTruthy();
+    expect((extraUnit().getByRole("button", { name: "Try this unit again" }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it("Remove during a retry aborts the call", async () => {
+    const held = deferred<Response>();
+    const api = await openReview(retryRoutes([unavailable, () => held.promise]));
+    fireEvent.click(extraUnit().getByRole("button", { name: "Try this unit again" }));
+    await waitFor(() => expect(extraBodies(api)).toHaveLength(2));
+    const call = api.calls.filter((item) => item.url === ACT_URL).at(-1)!;
+    expect(call.init.signal?.aborted).toBe(false);
+    fireEvent.click(proposalPanel().getByRole("button", { name: "Remove the submission" }));
+    expect(call.init.signal?.aborted).toBe(true);
+    held.resolve(unitReply(["Extra"], EXTRA_DISPOSITIONS, 1000));
+    await settle(50);
+    expect(proposalPanel().queryByRole("group", { name: "Summary" })).toBeNull();
+  });
+
+  it("a double click on the button sends one call", async () => {
+    const held = deferred<Response>();
+    const api = await openReview(retryRoutes([unavailable, () => held.promise]));
+    const button = extraUnit().getByRole("button", { name: "Try this unit again" });
+    fireEvent.click(button);
+    fireEvent.click(button);
+    await settle(50);
+    expect(extraBodies(api)).toHaveLength(2);
+    held.resolve(unitReply(["Extra"], EXTRA_DISPOSITIONS, 6000));
+    expect(await coverage().findByText("Extra details: covered")).toBeTruthy();
+    expect(extraBodies(api)).toHaveLength(2);
+  });
+
+  it("a new misfit after a retry gets exactly one Clef call", async () => {
+    const glassFact = { id: "fact-16", topic: "submission", label: "Shop trade", value: "synthetic glass blowing", source: "submission", quote: SHOP_LINE };
+    const glass: Disposition = { factId: "fact-16", state: "mapped", destination: { kind: "question", name: "Glass_Kind" }, value: "synthetic glass blowing" };
+    let calls = 0;
+    const api = await openReview(
+      routes({
+        choice: true,
+        extract: () => json(200, { facts: [...FACTS, glassFact], dropped: [], model: GLM, durationMs: 12000, issues: [] }),
+        unit: (pageId) => {
+          if (pageId !== "Extra") return undefined;
+          calls += 1;
+          return calls === 1 ? unavailable() : unitReply(["Extra"], [...EXTRA_DISPOSITIONS, glass], 6000);
+        },
+        clef: (body) => (body.question === "Kind of glass work" ? json(200, { option: "Blown", score: 0.9, probabilities: [], model: CLEF, durationMs: 700 }) : undefined),
+      }),
+    );
+    const clefBefore = actBodies(api, "choose-option").length;
+    expect(proposalPanel().queryByRole("group", { name: /^D\d+ Glass_Kind$/ })).toBeNull();
+    fireEvent.click(extraUnit().getByRole("button", { name: "Try this unit again" }));
+    const misfit = await proposalPanel().findByRole("group", { name: /^D\d+ Glass_Kind$/ }, { timeout: 3000 });
+    expect(await within(misfit).findByText("Clef 90%", undefined, { timeout: 3000 })).toBeTruthy();
+    await settle(50);
+    expect(actBodies(api, "choose-option").filter((body) => body.question === "Kind of glass work")).toHaveLength(1);
+    expect(actBodies(api, "choose-option")).toHaveLength(clefBefore + 1);
+  });
+
+  it("a retry that gives 401 ends the session", async () => {
+    await openReview(retryRoutes([unavailable, () => json(401, { error: "unauthenticated", message: "Synthetic platform text" })]));
+    fireEvent.click(extraUnit().getByRole("button", { name: "Try this unit again" }));
+    expect(await screen.findByText(SESSION_ENDED_MESSAGE, undefined, { timeout: 3000 })).toBeTruthy();
   });
 });

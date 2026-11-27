@@ -64,6 +64,8 @@ export type DecisionRowProps = {
   onSelect?: () => void;
   onKeyDown?: (event: KeyboardEvent<HTMLDivElement>) => void;
   selected?: boolean;
+  // The facts review: accept Clef's preselected option, as Enter on the row does. A drop-down needs it.
+  onAcceptClef?: () => void;
 };
 
 export const DECISION_TEXT = {
@@ -89,6 +91,8 @@ export const DECISION_TEXT = {
   noFact: "No fact in the submission for this question.",
   underThreshold: (percent: number) => `Clef's score is under the ${percent}% threshold, so nothing is selected.`,
   clefHad: (option: string) => `Clef had chosen ${option}.`,
+  accept: "Accept",
+  acceptClef: (option: string) => `Accept Clef's choice ${option}`,
   // A long list gets no Clef call (Nic, 2026-11-27). MAX_LISTED_OPTIONS in long-lists.ts holds the 255.
   longList: "The list has more than 255 options, so Clef gives no proposal. Choose the option.",
 } as const;
@@ -160,22 +164,25 @@ type OptionProps = {
   onAnswer: (name: string, value: string) => void;
   clef?: ClefView | null;
   labels?: ReadonlyMap<string, string>;
+  onAcceptClef?: () => void;
 };
 
 // An option list. The person's choice has a solid outline and a tick. Clef's option above the threshold has a dashed
 // outline while the person has not answered. Clef's option shows the word Clef and its score beside it.
-function OptionControl({ label, name, value, options, onAnswer, clef = null, labels }: OptionProps) {
+function OptionControl({ label, name, value, options, onAnswer, clef = null, labels, onAcceptClef }: OptionProps) {
   const shown = (option: string) => labels?.get(option) ?? option;
   if (options.length > MAX_BUTTONS) {
-    // Clef's option above the threshold gives the drop-down a dashed outline while the person has not answered.
-    // The option itself and the mark beside the drop-down carry the word Clef and the score.
-    const dashed = clef !== null && clef.preselected && value === "";
+    // Clef's option above the threshold is the shown value of the drop-down while the person has not answered, with a
+    // dashed outline, as the dashed button of a short list. To show it is not to accept it: the answer stays empty.
+    // A drop-down gives no change event when the person picks the value that it already shows. So an Accept button
+    // beside it accepts Clef's option, as Enter on the row does. A pick of any other option is the person's answer.
+    const dashed = clef !== null && clef.preselected && value === "" && options.includes(clef.option);
     return (
       <span className="decision-option__item">
         <select
           className={dashed ? "decision-row__select decision-row__select--clef" : "decision-row__select"}
           aria-label={label}
-          value={value}
+          value={dashed ? clef.option : value}
           onChange={(event) => onAnswer(name, event.target.value)}
         >
           <option value="">{DECISION_TEXT.choose}</option>
@@ -185,11 +192,13 @@ function OptionControl({ label, name, value, options, onAnswer, clef = null, lab
             </option>
           ))}
         </select>
-        {clef !== null && (
-          <>
-            <span>{shown(clef.option)}</span>
-            <span className="clef-mark">{clefMark(clef.score)}</span>
-          </>
+        {clef !== null && !dashed && <span>{shown(clef.option)}</span>}
+        {/* The shown option of a dashed drop-down carries the mark. S04 shows the mark once. */}
+        {clef !== null && !dashed && <span className="clef-mark">{clefMark(clef.score)}</span>}
+        {dashed && onAcceptClef !== undefined && (
+          <button type="button" className="small-button" aria-label={DECISION_TEXT.acceptClef(shown(clef.option))} onClick={onAcceptClef}>
+            {DECISION_TEXT.accept}
+          </button>
         )}
       </span>
     );
@@ -251,14 +260,15 @@ type PartProps = {
   clef?: ClefView | null;
   labels?: ReadonlyMap<string, string>;
   choices?: string[];
+  onAcceptClef?: () => void;
 };
 
-function PartControl({ part, label, value, lookup, onAnswer, clef, labels, choices }: PartProps) {
+function PartControl({ part, label, value, lookup, onAnswer, clef, labels, choices, onAcceptClef }: PartProps) {
   const { control } = part;
   if (choices !== undefined) return <OptionControl label={label} name={part.name} value={value} options={choices} onAnswer={onAnswer} />;
   if (control.kind === "tick") return <TickControl label={label} name={part.name} value={value} onAnswer={onAnswer} />;
   if (control.kind === "options") {
-    return <OptionControl label={label} name={part.name} value={value} options={control.options} onAnswer={onAnswer} clef={clef} labels={labels} />;
+    return <OptionControl label={label} name={part.name} value={value} options={control.options} onAnswer={onAnswer} clef={clef} labels={labels} onAcceptClef={onAcceptClef} />;
   }
   if (control.kind === "lookup") {
     if (control.lookupId === null) {
@@ -269,7 +279,7 @@ function PartControl({ part, label, value, lookup, onAnswer, clef, labels, choic
         </>
       );
     }
-    if (lookup?.kind === "read") return <OptionControl label={label} name={part.name} value={value} options={lookup.options} onAnswer={onAnswer} clef={clef} />;
+    if (lookup?.kind === "read") return <OptionControl label={label} name={part.name} value={value} options={lookup.options} onAnswer={onAnswer} clef={clef} onAcceptClef={onAcceptClef} />;
     if (lookup?.kind === "failed") {
       return (
         <>
@@ -288,7 +298,7 @@ function PartControl({ part, label, value, lookup, onAnswer, clef, labels, choic
   return <TextControl label={label} name={part.name} value={value} kind={kind} onAnswer={onAnswer} />;
 }
 
-export function DecisionRow({ id, number, row: manual, view, messageAt = null, values, lookup, onAnswer, onSelect, onKeyDown, selected = false }: DecisionRowProps) {
+export function DecisionRow({ id, number, row: manual, view, messageAt = null, values, lookup, onAnswer, onSelect, onKeyDown, selected = false, onAcceptClef }: DecisionRowProps) {
   const textId = useId();
   const messageId = useId();
   const row = view ?? (manual ? manualRowView(manual) : null);
@@ -355,6 +365,7 @@ export function DecisionRow({ id, number, row: manual, view, messageAt = null, v
                 clef={onePart ? row.clef : null}
                 labels={row.labels}
                 choices={onePart ? row.choices : undefined}
+                onAcceptClef={onePart ? onAcceptClef : undefined}
                 onAnswer={(name, value) => {
                   onAnswer(name, value);
                   for (const copy of part.copies ?? []) onAnswer(copy, value);
