@@ -113,7 +113,7 @@ Needed by slices 4, 5, and 6.
     - **Answer: yes. Implemented.** Validators are filtered by `quoteType` and `quoteStage` through page and question flags such as `ShowOnFirstPremiumQuote` and `ShowOnMtaQuote` (`SchemeServe.QuoteApi/DAL/ValidationData.cs:72-96`). A required question gets the rule "This question is required" (`:110-113`). The route writes no case record. It saves the request and the response as blobs (`QuoteApi/BLL/ValidationService.cs:115-138`). See [Slice 5](specs/doing/slice-5-ingestion-and-quotes.md#facts-from-core).
 12. Is `RowCount` what makes `POST /quote` keep table rows? What is stored for default row cells that are sent without it?
     - **Answer: no. Implemented.** `POST /quote` needs no `RowCount`. The service counts the rows from the highest `_Row#` index and writes `_RowCount` and `_DeletedRowCount` itself (`QuoteApi/BLL/CaseRecordCreationService.cs:1259-1275`, `:1501-1521`). A table with no `_Row#` names in the request loses its earlier rows (`:1279-1310`). The `:initialise` defaults use `_Row0`, not `_Row#0` (`QuoteApi/BLL/ValidationService.cs:82`), so Assist renames them before it sends them.
-    - The experiment saw the `_Row<n>` form dropped on a dev write on 2026-10-13 (`ss-intent-assistant/docs/api-shape.md:1039-1046`). Core reads only the `_Row#` index, so this agrees. The experiment sent `RowCount` with the `#` form and did not test the `#` form without it. The slice 5 entry check, folder 2, confirms that no `RowCount` is needed.
+    - The experiment saw the `_Row<n>` form dropped on a dev write on 2026-10-13 (`ss-intent-assistant/docs/api-shape.md:1039-1046`). Core reads only the `_Row#` index, so this agrees. The experiment sent `RowCount` with the `#` form and did not test the `#` form without it. Confirmed on dev on 2026-11-27: two quotes with `_Row#0` cells and no `RowCount` stored `MP_RowCount` 1 and `MP_DeletedRowCount` 0, with every cell as sent.
     - The validation check lists each multi-page cell in both forms, and a `_Row<n>` cell passes the required check with no answer. Only the `#` form gives a true check. Seen on dev, 2026-11-27.
 13. What is the read shape of an automation: trigger, status, document templates, and email templates?
 14. Where can system referral reasons be read when `referred` is true and `/referrals` is empty?
@@ -121,6 +121,7 @@ Needed by slices 4, 5, and 6.
 15. Is there a readable `RenewableFromDate`?
 16. Which client fields does `GET /clients` search?
 17. What is the stored form of a CheckBox answer?
+    - **Partial answer from dev, 2026-11-27.** An unticked CheckBox is stored as an empty value. The form of a ticked one is still unknown.
 18. Can `GET /emails` filter by case record?
 19. Is the email redirect honoured? A status step in the experiment could email the scheme's own recipients.
     - **Answer: no**, for `:setstatus`. See question 10 and [R11](/docs/core-issues/r11-setstatus-ignores-email-redirect.md).
@@ -164,6 +165,7 @@ Needed by slices 10 and 13.
 
 30. After `:uploaddocument` answers 202, when are the history and the file available?
 31. Does `fileExtension` include the dot? Is there a metadata PATCH?
+    - **Partial answer from dev, 2026-11-27.** No dot: an uploaded `.txt` file attached with `POST /documents` gave `fileExtension` `txt`. The metadata PATCH is still unknown.
 32. What is the QSD token syntax?
 
 ## Schemes and insurers

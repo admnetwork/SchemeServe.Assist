@@ -152,6 +152,9 @@ Correct any of these, or I proceed with them.
 | Validate predicts the write | Request 6 and the `POST /quote/` with the same answers gave the same 19 errors, with the same names. So the check is a true dry run of the write's validation. | Dev responses of 2026-11-27, requests 6 and 8 |
 | Triggers bring required questions into play | On scheme 71616, a `Start_Date` later than `2025-05-01` shows `RolloverYN`, a required Radio. Its `Yes` shows four more questions. A synthetic start date of `2026-12-01` made the check fail on `RolloverYN`. So the answers decide which required questions the check asks for, and `questionsInPlay` must run again after each answer. | Question set of scheme 71616, question triggers of `RolloverYN`. Dev response of 2026-11-27, request 6 |
 | Triggers inside a multi-page | A trigger inside a multi-page names the cell without a row, as `MP_PropertyType` to `MP_ResidentialOccupancy`. So it acts on the cells of the same row. On scheme 71616 the property type decides the row's questions: `^Residential` asks residential occupancy and additional trades, `^Commercial` asks trade and additional trades, and some values ask more. `questionsInPlay` works out the triggers row by row. Trigger tests seen: `EQUAL`, `REGEX`, `MULTI_CONTAINS`, `GREATER_THAN` on a date. | Question set of scheme 71616, question triggers of `MP`. Dev responses of 2026-11-27, requests 6a and 6b |
+| Quote on dev, 2026-11-27 | Two quotes on scheme 71616, one residential and one commercial property, after two `Valid` checks. Both were created at `Quotation`, not referred, with figures. With no `AgentId`, the agent is the caller's account. With no `RowCount`, the record stores `MP_RowCount` 1 and `MP_DeletedRowCount` 0, and no `_Row0` name. Every answer sent is stored with the same value. A date is stored as sent. | Dev responses of 2026-11-27, requests 8a to 11b |
+| Stored names and placeholders | Core stores the question's own `FormName`, so a name can come back in another case: `PolicyholderType` sent, `PolicyHolderType` stored. A placeholder is stored as sent: `- Select -`. An unticked CheckBox is stored as an empty value. | Dev responses of 2026-11-27, requests 10a and 10b |
+| Attach on dev | The upload gave 202. `POST /documents` gave 200 at once, with no 503. `fileExtension` is `txt`, with no dot. The reply holds a signed `fileUrl`: Assist never logs, stores, or shows it. | Dev responses of 2026-11-27, requests 12 and 13 |
 | Dates | The check parses a date with the invariant culture. Send `yyyy-MM-dd`. | `QA/BLL/RuleEvaluationService.cs:192-196` |
 | FileLookup options | A `FileLookup` question has no options in the question set. It names a data lookup in `fileLookup`, for example `10840`. Assist must read the lookup to know the options. | Question set of scheme 71616, `MP` columns `PropertyType` and `ResidentialOccupancy` |
 | Scheme 71616 | `viaAgent` true and `renewable` true on dev. | Dev response of 2026-11-27, request 1 |
@@ -284,6 +287,7 @@ The import rule stays: `domain` imports nothing from the other parts.
 
 - `quoteAnswers` starts from the `:initialise` defaults, renames `_Row<n>` to `_Row#<n>`, removes rating figures, turns a date token such as `Today` into a `yyyy-MM-dd` date, and leaves out a placeholder such as `- Select -`. Then it lays the mapped answers over them. It never sends a `_Row<n>` name. Each name goes out once. The dry run and the write use the same body.
 - `buildQuoteProposal` gives one step for the quote and, in phase 3, one attach step that depends on it. Each answer in the step has before (the default, or the record for an adjustment or renewal) and after (the mapped value).
+- The read-back matches names without regard to case, because Core stores the question's own `FormName`.
 - `compareQuote`: failed on a non-2xx reply, or a 200 with `ValidationErrors` or no `CaseRecord`. Held when the record is referred or `Declined`. Done otherwise. Then the read-back compares each sent answer with the stored answer and lists each difference.
 
 ### client
@@ -402,11 +406,7 @@ Never:
 
 ## Open questions
 
-Entry checks, not blockers. Nic approved the spec on 2026-11-27 with these two still to run. The Postman collection is `inputs/assist-slice-5-ingestion-quotes.postman_collection.json`.
-
-1. Before phase 1: folder 1. One `:initialise` and the `:validate-all` checks on dev for scheme 71616. It confirms the reply shape, the default forms, the choice label or key, and the agent list.
-2. Before phase 2: folder 2. One `POST /quote/` on dev, with the record, its answers, and its referrals read back. It confirms the stored form of a CheckBox, a date, and a choice. Folder 3, the file attach, is optional before phase 3.
-
+None. Both entry checks ran on dev on 2026-11-27. Folder 1 gave two `Valid` checks. Folder 2 gave two quotes and an attach. See [Facts from Core](#facts-from-core).
 
 Answered on 2026-11-26:
 
