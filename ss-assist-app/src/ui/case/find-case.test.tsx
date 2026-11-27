@@ -128,6 +128,11 @@ function openFind() {
   return proposalPanel().getByRole("heading", { name: `Find a case on ${SCHEME_NAME}` });
 }
 
+// A status or type check box of the filters.
+function check(group: "Status" | "Type", name: string) {
+  fireEvent.click(within(proposalPanel().getByRole("group", { name: group })).getByRole("checkbox", { name }));
+}
+
 function schemeListCalls(api: ReturnType<typeof routes>) {
   return api.calls.filter((call) => call.url.startsWith(LIST_URL) && new URL(call.url).searchParams.has("Schemes"));
 }
@@ -167,9 +172,64 @@ describe("the find panel", () => {
     expect(proposalPanel().getByRole("tab", { name: "Cases of this scheme" }).getAttribute("aria-selected")).toBe("true");
   });
 
-  it("asks for a scheme on the scheme tab when no scheme is open, and sends no list call", async () => {
+  it("opens no scheme search over the find panel when a scheme is open, and Change scheme opens it", async () => {
+    await start();
+    await openScheme();
+    openFind();
+    expect(screen.queryByLabelText("Scheme name or id")).toBeNull();
+    fireEvent.click(proposalPanel().getByRole("button", { name: "Change scheme" }));
+    expect(screen.getByLabelText("Scheme name or id")).toBeTruthy();
+    // The scheme search has no case id field. The Case id tab is the one place for it.
+    expect(within(document.getElementById("find-scheme") as HTMLElement).queryByLabelText("Case id")).toBeNull();
+  });
+
+  it("keeps the open case while the find panel shows, and the case chip shows the case again", async () => {
+    await start();
+    await openScheme();
+    openFind();
+    await waitFor(() => expect(recordRows()).toHaveLength(3));
+    fireEvent.click(within(recordRows()[1]).getByRole("button", { name: `Open case ${TWO_RECORD_CASE}. Opens its latest record.` }));
+    await proposalPanel().findByRole("heading", { name: `Case ${TWO_RECORD_CASE}: no proposal open` });
+    openFind();
+    expect(within(screen.getByRole("group", { name: "Open case" })).getByText(String(TWO_RECORD_CASE))).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: `Show case ${TWO_RECORD_CASE}` }));
+    expect(await proposalPanel().findByRole("heading", { name: `Case ${TWO_RECORD_CASE}: no proposal open` })).toBeTruthy();
+  });
+
+  it("does not replace a scheme open in progress, so its failure reason still shows", async () => {
+    const held = deferred<Response>();
+    let reads = 0;
+    await start(
+      routes(undefined, {
+        [`${DEV}/questionsets/scheme/${SCHEME_ID}/saved`]: () => {
+          reads += 1;
+          return reads === 1 ? json(200, JSON.parse(validRaw)) : held.promise;
+        },
+      }),
+    );
+    await openScheme();
+    openFind();
+    // Open the same scheme again. Its question set read waits.
+    fireEvent.click(proposalPanel().getByRole("button", { name: "Change scheme" }));
+    fireEvent.change(screen.getByLabelText("Scheme name or id"), { target: { value: "Synthetic" } });
+    fireEvent.click(screen.getByRole("button", { name: "Find" }));
+    fireEvent.click(await screen.findByRole("button", { name: `Open ${SCHEME_NAME}, id ${SCHEME_ID}` }));
+    await waitFor(() => expect(reads).toBe(2));
+    fireEvent.click(screen.getByRole("button", { name: "Open or find" }));
+    expect(proposalPanel().queryByRole("heading", { name: `Find a case on ${SCHEME_NAME}` })).toBeNull();
+    await act(async () => {
+      held.resolve(json(500, {}));
+      await held.promise;
+    });
+    expect(
+      await proposalPanel().findByText("Assist could not read the question set from SchemeServe. SchemeServe returned status 500.", { exact: false }),
+    ).toBeTruthy();
+  });
+
+  it("opens the scheme search when no scheme is open, asks for a scheme on the scheme tab, and sends no list call", async () => {
     const api = await start();
     fireEvent.click(screen.getByRole("button", { name: "Open or find" }));
+    expect(screen.getByLabelText("Scheme name or id")).toBeTruthy();
     expect(await proposalPanel().findByText("Open a scheme to list its case records.")).toBeTruthy();
     expect(schemeListCalls(api)).toHaveLength(0);
   });
@@ -236,34 +296,56 @@ describe("the case records of the open scheme", () => {
     await openScheme();
     openFind();
     await waitFor(() => expect(recordRows()).toHaveLength(3));
-    fireEvent.change(proposalPanel().getByLabelText("Status"), { target: { value: "On Cover" } });
+    check("Status", "On Cover");
     await waitFor(() => expect(schemeListCalls(api)).toHaveLength(2));
-    fireEvent.change(proposalPanel().getByLabelText("Type"), { target: { value: "First Premium" } });
+    check("Status", "Pending (Invited)");
     await waitFor(() => expect(schemeListCalls(api)).toHaveLength(3));
+    check("Type", "First Premium");
+    await waitFor(() => expect(schemeListCalls(api)).toHaveLength(4));
+    check("Type", "Renewal");
+    await waitFor(() => expect(schemeListCalls(api)).toHaveLength(5));
     fireEvent.change(proposalPanel().getByLabelText("Date"), { target: { value: "InceptionDate" } });
     fireEvent.change(proposalPanel().getByLabelText("From"), { target: { value: "2026-11-20" } });
-    await waitFor(() => expect(schemeListCalls(api)).toHaveLength(4));
+    await waitFor(() => expect(schemeListCalls(api)).toHaveLength(6));
     fireEvent.change(proposalPanel().getByLabelText("To"), { target: { value: "2026-11-26" } });
-    await waitFor(() => expect(schemeListCalls(api)).toHaveLength(5));
+    await waitFor(() => expect(schemeListCalls(api)).toHaveLength(7));
+    const filters = `Schemes=${SCHEME_ID}&Statuses=On%20Cover&Statuses=Pending&Types=First%20Premium&Types=Renewal`;
     const urls = schemeListCalls(api).map((call) => call.url);
     expect(urls.slice(1)).toEqual([
       `${LIST_URL}?Schemes=${SCHEME_ID}&Statuses=On%20Cover&Skip=0&Size=100`,
-      `${LIST_URL}?Schemes=${SCHEME_ID}&Statuses=On%20Cover&Types=First%20Premium&Skip=0&Size=100`,
-      `${LIST_URL}?Schemes=${SCHEME_ID}&Statuses=On%20Cover&Types=First%20Premium&DateType=InceptionDate&StartDate=2026-11-20&Skip=0&Size=100`,
-      `${LIST_URL}?Schemes=${SCHEME_ID}&Statuses=On%20Cover&Types=First%20Premium&DateType=InceptionDate&StartDate=2026-11-20&EndDate=2026-11-26&Skip=0&Size=100`,
+      `${LIST_URL}?Schemes=${SCHEME_ID}&Statuses=On%20Cover&Statuses=Pending&Skip=0&Size=100`,
+      `${LIST_URL}?Schemes=${SCHEME_ID}&Statuses=On%20Cover&Statuses=Pending&Types=First%20Premium&Skip=0&Size=100`,
+      `${LIST_URL}?${filters}&Skip=0&Size=100`,
+      `${LIST_URL}?${filters}&DateType=InceptionDate&StartDate=2026-11-20&Skip=0&Size=100`,
+      `${LIST_URL}?${filters}&DateType=InceptionDate&StartDate=2026-11-20&EndDate=2026-11-26&Skip=0&Size=100`,
     ]);
     for (const url of urls) expect(url).not.toMatch(/SortBy|SortDirection/);
   });
 
-  it("offers the 12 statuses: the 10 targets, then Error and Imminent", async () => {
+  it("says that the From date is after the To date, and sends no call", async () => {
+    const api = await start();
+    await openScheme();
+    openFind();
+    await waitFor(() => expect(recordRows()).toHaveLength(3));
+    fireEvent.change(proposalPanel().getByLabelText("From"), { target: { value: "2026-11-27" } });
+    await waitFor(() => expect(schemeListCalls(api)).toHaveLength(2));
+    fireEvent.change(proposalPanel().getByLabelText("To"), { target: { value: "2026-11-26" } });
+    expect(await proposalPanel().findByText("The From date is after the To date.")).toBeTruthy();
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(schemeListCalls(api)).toHaveLength(2);
+    expect(proposalPanel().queryByRole("list", { name: "Case records" })).toBeNull();
+  });
+
+  it("offers the 12 statuses: the 10 targets, then Error and Imminent, and shows Pending as Pending (Invited)", async () => {
     await start();
     await openScheme();
     openFind();
-    const options = within(proposalPanel().getByLabelText("Status"))
-      .getAllByRole("option")
-      .map((option) => option.textContent);
+    const options = within(proposalPanel().getByRole("group", { name: "Status" }))
+      .getAllByRole("checkbox")
+      .map((box) => box.closest("label")?.textContent);
     expect(options).toEqual([
-      "All",
       "Quotation",
       "Cancelled",
       "Declined",
@@ -272,11 +354,15 @@ describe("the case records of the open scheme", () => {
       "More Info",
       "NTU",
       "On Cover",
-      "Pending",
+      "Pending (Invited)",
       "User Saved",
       "Error",
       "Imminent",
     ]);
+    const types = within(proposalPanel().getByRole("group", { name: "Type" }))
+      .getAllByRole("checkbox")
+      .map((box) => box.closest("label")?.textContent);
+    expect(types).toEqual(["First Premium", "Adjustment", "Renewal"]);
   });
 
   it("clears the filters and reads the list again", async () => {
@@ -284,7 +370,7 @@ describe("the case records of the open scheme", () => {
     await openScheme();
     openFind();
     await waitFor(() => expect(recordRows()).toHaveLength(3));
-    fireEvent.change(proposalPanel().getByLabelText("Status"), { target: { value: "Draft" } });
+    check("Status", "Draft");
     await waitFor(() => expect(schemeListCalls(api)).toHaveLength(2));
     fireEvent.click(proposalPanel().getByRole("button", { name: "Clear filters" }));
     await waitFor(() => expect(schemeListCalls(api)).toHaveLength(3));
@@ -315,6 +401,9 @@ describe("the case records of the open scheme", () => {
     expect(sources.getByText("Case records of the scheme")).toBeTruthy();
     expect(sources.getByText("100 case records, 150 matching case records")).toBeTruthy();
     expect(sources.getByText("50 matching case records not read yet. The list reads 100 at a time.")).toBeTruthy();
+    expect(sources.getByText(SCHEME_NAME)).toBeTruthy();
+    expect(sources.getByText("1 scheme, name and id only")).toBeTruthy();
+    expect(sources.getByText("No case is open, so no answers or referrals were read.")).toBeTruthy();
   });
 
   it("opens the case of a picked row", async () => {
@@ -322,7 +411,7 @@ describe("the case records of the open scheme", () => {
     await openScheme();
     openFind();
     await waitFor(() => expect(recordRows()).toHaveLength(3));
-    fireEvent.click(within(recordRows()[1]).getByRole("button", { name: `Open case ${TWO_RECORD_CASE}, record 900002` }));
+    fireEvent.click(within(recordRows()[1]).getByRole("button", { name: `Open case ${TWO_RECORD_CASE}. Opens its latest record.` }));
     expect(await proposalPanel().findByRole("heading", { name: `Case ${TWO_RECORD_CASE}: no proposal open` })).toBeTruthy();
     expect(within(screen.getByRole("group", { name: "Open case" })).getByText(String(TWO_RECORD_CASE))).toBeTruthy();
   });
@@ -356,7 +445,7 @@ describe("the case records of the open scheme", () => {
     );
     await openScheme();
     openFind();
-    fireEvent.change(proposalPanel().getByLabelText("Status"), { target: { value: "Quotation" } });
+    check("Status", "Quotation");
     await waitFor(() => expect(recordRows()).toHaveLength(1));
     await act(async () => {
       first.resolve(json(200, recordPage()));
@@ -371,7 +460,7 @@ describe("the case records of the open scheme", () => {
     await openScheme();
     openFind();
     await waitFor(() => expect(recordRows()).toHaveLength(3));
-    fireEvent.change(proposalPanel().getByLabelText("Status"), { target: { value: "On Cover" } });
+    check("Status", "On Cover");
     for (const [key] of setItem.mock.calls) expect(key).toBe(PANEL_SIZES_KEY);
     const stored = storedValues().join("\n");
     for (const value of ["900003", "910001", "700001", "On Cover", "Quotation", "caseRecordId"]) expect(stored).not.toContain(value);

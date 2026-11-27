@@ -484,12 +484,24 @@ describe("the case records of a scheme", () => {
   });
 
   it("sends the status filter as the text that Core reads", async () => {
-    expect(await urlOf({ schemeId: SCHEME, status: "On Cover" })).toBe(`${LIST}?Schemes=${SCHEME}&Statuses=On%20Cover&Skip=0&Size=100`);
-    expect(await urlOf({ schemeId: SCHEME, status: "Imminent" })).toBe(`${LIST}?Schemes=${SCHEME}&Statuses=Imminent&Skip=0&Size=100`);
+    expect(await urlOf({ schemeId: SCHEME, statuses: ["On Cover"] })).toBe(`${LIST}?Schemes=${SCHEME}&Statuses=On%20Cover&Skip=0&Size=100`);
+    expect(await urlOf({ schemeId: SCHEME, statuses: ["Imminent"] })).toBe(`${LIST}?Schemes=${SCHEME}&Statuses=Imminent&Skip=0&Size=100`);
+    expect(await urlOf({ schemeId: SCHEME, statuses: ["Pending"] })).toBe(`${LIST}?Schemes=${SCHEME}&Statuses=Pending&Skip=0&Size=100`);
   });
 
   it("sends the type filter as the text that Core reads", async () => {
-    expect(await urlOf({ schemeId: SCHEME, type: "First Premium" })).toBe(`${LIST}?Schemes=${SCHEME}&Types=First%20Premium&Skip=0&Size=100`);
+    expect(await urlOf({ schemeId: SCHEME, types: ["First Premium"] })).toBe(`${LIST}?Schemes=${SCHEME}&Types=First%20Premium&Skip=0&Size=100`);
+  });
+
+  // Core reads each repeated key and splits each value at commas (BaseApi/Middleware/CommaSeparatedListModelBinder.cs:54-69).
+  it("sends two statuses and two types as repeated keys", async () => {
+    expect(await urlOf({ schemeId: SCHEME, statuses: ["Quotation", "On Cover"], types: ["First Premium", "Renewal"] })).toBe(
+      `${LIST}?Schemes=${SCHEME}&Statuses=Quotation&Statuses=On%20Cover&Types=First%20Premium&Types=Renewal&Skip=0&Size=100`,
+    );
+  });
+
+  it("sends no Statuses or Types for an empty list", async () => {
+    expect(await urlOf({ schemeId: SCHEME, statuses: [], types: [] })).toBe(`${LIST}?Schemes=${SCHEME}&Skip=0&Size=100`);
   });
 
   // Core compares EndDate as the end of that day (CasesApi/DAL/CaseRecordsDb.cs:327-332), so the date alone includes the whole day.
@@ -511,7 +523,7 @@ describe("the case records of a scheme", () => {
 
   it("sends every filter together, and Skip for a later page", async () => {
     const url = await urlOf(
-      { schemeId: SCHEME, status: "Quotation", type: "Renewal", dateType: "CreatedDate", from: "2026-11-01", to: "2026-11-30" },
+      { schemeId: SCHEME, statuses: ["Quotation"], types: ["Renewal"], dateType: "CreatedDate", from: "2026-11-01", to: "2026-11-30" },
       100,
     );
     expect(url).toBe(
@@ -553,8 +565,10 @@ describe("the case records of a scheme", () => {
       [{ schemeId: 1.5 }, 0],
       [{ schemeId: SCHEME }, -100],
       [{ schemeId: SCHEME }, 1.5],
-      [{ schemeId: SCHEME, status: "Referral" as never }, 0],
-      [{ schemeId: SCHEME, type: "Endorsement" as never }, 0],
+      [{ schemeId: SCHEME, statuses: ["Referral" as never] }, 0],
+      [{ schemeId: SCHEME, statuses: ["Quotation", "Quotation"] }, 0],
+      [{ schemeId: SCHEME, types: ["Endorsement" as never] }, 0],
+      [{ schemeId: SCHEME, from: "2026-11-27", to: "2026-11-26" }, 0],
       [{ schemeId: SCHEME, dateType: "QuoteDate" as never, from: "2026-11-20" }, 0],
       [{ schemeId: SCHEME, from: "20/11/2026" }, 0],
       [{ schemeId: SCHEME, to: "2026-02-30" }, 0],
