@@ -585,6 +585,6 @@
   cursor: pointer;
 }
 
-.subject-chip__show:disabled {
+.subject-chip__show[aria-disabled="true"] {
   cursor: default;
 }

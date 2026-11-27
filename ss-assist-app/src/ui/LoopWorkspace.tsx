@@ -186,6 +186,8 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onProposalCount,
     if (caseSchemeId !== undefined && caseSchemeId !== subjectSchemeId) closeCase();
   }, [subjectSchemeId, caseSchemeId, closeCase]);
   const { view } = loop;
+  // While a loop or a Confirm runs, the case chip does nothing.
+  const showCaseOff = confirmer.running || loop.busy || view.kind === "running";
   // "Compare versions" in the subject bar: the compare view of the open scheme takes the proposal column.
   const compareSchemeId = scheme.subject?.schemeId;
   const startCompare = versions.start;
@@ -435,8 +437,9 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onProposalCount,
         openCase={cases.openCase ? { caseId: cases.openCase.caseId, caseRecordId: cases.openCase.record.caseRecordId } : undefined}
         onShowCase={() => {
           // As for the find panel, a run in progress keeps the proposal column.
-          if (!confirmer.running && !loop.busy && view.kind !== "running") loop.showCase();
+          if (!showCaseOff) loop.showCase();
         }}
+        showCaseOff={showCaseOff}
         onOpen={(choice) => void openChoice(choice)}
         onVersion={scheme.changeVersion}
         onCompare={onCompare}

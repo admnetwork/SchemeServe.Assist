@@ -17,6 +17,8 @@ export type SubjectBarProps = {
   openCase?: { caseId: number; caseRecordId: number };
   // Shows the case view of the open case again, for example after the find panel took the proposal column.
   onShowCase?: () => void;
+  // True while a loop or a Confirm runs. A click on the case chip then does nothing.
+  showCaseOff?: boolean;
   onOpen?: (choice: SchemeChoice) => void;
   onVersion?: (version: QuestionSetVersion) => void;
   // Opens the compare of two versions of the question set. Absent when no scheme is open.
@@ -31,7 +33,7 @@ export type SubjectBarProps = {
 };
 
 export function SubjectBar(props: SubjectBarProps) {
-  const { session, fetch, subject, subjectFailed, openCase, onShowCase, onOpen, onVersion, onCompare, compareOff = false, onSessionEnded } =
+  const { session, fetch, subject, subjectFailed, openCase, onShowCase, showCaseOff = false, onOpen, onVersion, onCompare, compareOff = false, onSessionEnded } =
     props;
   const [ownFinding, setOwnFinding] = useState(false);
   const controlled = props.finding !== undefined && props.onFinding !== undefined;
@@ -64,9 +66,11 @@ export function SubjectBar(props: SubjectBarProps) {
             <button
               type="button"
               className="subject-chip__show"
-              aria-label={`Show case ${openCase.caseId}`}
-              disabled={!onShowCase}
-              onClick={onShowCase}
+              aria-label={`Show case ${openCase.caseId}, record ${openCase.caseRecordId}`}
+              aria-disabled={showCaseOff || !onShowCase ? true : undefined}
+              onClick={() => {
+                if (!showCaseOff) onShowCase?.();
+              }}
             >
               <span className="subject-chip__kind">Case</span>
               <span className="mono subject-chip__id">{openCase.caseId}</span>
