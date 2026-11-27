@@ -3,7 +3,17 @@ import { page, q, rule, setOf, show, yesNo } from "../../../test/property-owners
 import { ENVIRONMENTS } from "../environments";
 import { validateProposal } from "../validate-proposal";
 import type { DraftAnswer, QuoteAnswer } from "./quote-answers";
-import { buildQuoteProposal, draftAnswersSent, inPlayDraft, quoteRequestOf, type NewBusinessInput } from "./quote-proposal";
+import type { AdjustmentChange } from "./adjustment-delta";
+import {
+  adjustmentRequestOf,
+  buildAdjustmentProposal,
+  buildQuoteProposal,
+  draftAnswersSent,
+  inPlayDraft,
+  quoteRequestOf,
+  type AdjustmentInput,
+  type NewBusinessInput,
+} from "./quote-proposal";
 
 // The new business proposal of slice 5 Task 14. Synthetic data only. No value comes from inputs/.
 
@@ -209,5 +219,113 @@ describe("the attach step", () => {
 
   it("gives no step on live", () => {
     expect(buildQuoteProposal(input({ attach: ATTACH }), { environment: "live", accountId: 7 }).change.steps).toEqual([]);
+  });
+});
+
+// Slice 5 Task 16: the adjustment proposal. Step 1 makes the adjustment on the open case. Before comes from the record of
+// the case, and only the answers that change show.
+describe("buildAdjustmentProposal", () => {
+  const CHANGES: AdjustmentChange[] = [
+    { questionName: "FlatCount", before: "12", after: "14", source: "fact" },
+    { questionName: "MP_BuildingSI_Row#0", before: "2400000", after: "2650000", source: "fact" },
+  ];
+
+  function adjustment(change: Partial<AdjustmentInput> = {}): AdjustmentInput {
+    return {
+      caseId: 910001,
+      caseRecordId: 920001,
+      changes: CHANGES,
+      effectiveDate: "2026-12-01",
+      checkedAt: "2026-11-27T10:00:00.000Z",
+      openDecisions: 0,
+      ...change,
+    };
+  }
+
+  it("gives one quote.adjust step on the case, with no issue", () => {
+    const proposal = buildAdjustmentProposal(adjustment(), SESSION);
+    expect(validateProposal(proposal)).toEqual([]);
+    expect(proposal.change.steps).toHaveLength(1);
+    const [step] = proposal.change.steps;
+    expect(step!.operation).toBe("quote.adjust");
+    expect(step!.target).toBe("case 910001");
+    expect(step!.destination).toEqual({ environment: "dev", base: ENVIRONMENTS.dev.base, accountId: "7" });
+  });
+
+  it("takes before from the record and after from the draft, for the changed answers only", () => {
+    const [step] = buildAdjustmentProposal(adjustment(), SESSION).change.steps;
+    expect(step!.before).toEqual({
+      caseRecordId: 920001,
+      answers: { FlatCount: { value: "12" }, "MP_BuildingSI_Row#0": { value: "2400000" } },
+    });
+    expect(step!.after).toEqual({
+      answers: { FlatCount: { value: "14", source: "fact" }, "MP_BuildingSI_Row#0": { value: "2650000", source: "fact" } },
+      changeCount: 2,
+      inceptionDate: "2026-12-01",
+    });
+  });
+
+  it("puts no effective date in after when there is none", () => {
+    const [step] = buildAdjustmentProposal(adjustment({ effectiveDate: "" }), SESSION).change.steps;
+    expect(step!.after).not.toHaveProperty("inceptionDate");
+  });
+
+  it("blocks Confirm when no answer changes", () => {
+    const issues = validateProposal(buildAdjustmentProposal(adjustment({ changes: [] }), SESSION));
+    expect(issues.some((issue) => issue.blocking && issue.id === "adjust:no-change")).toBe(true);
+  });
+
+  it("blocks Confirm for an effective date that is not a real date", () => {
+    const issues = validateProposal(buildAdjustmentProposal(adjustment({ effectiveDate: "2026-02-30" }), SESSION));
+    expect(issues.some((issue) => issue.blocking && issue.id === "adjust:bad-date")).toBe(true);
+  });
+
+  // Core refuses a request date that differs from the answer of the inception date question
+  // (QA/BLL/CaseRecordCreationService.cs:512-519).
+  it("blocks Confirm when a change of the inception date question differs from the effective date", () => {
+    const changes = [...CHANGES, { questionName: "Start_Date", before: "2026-10-01", after: "2026-12-05", source: "fact" as const }];
+    const blocked = validateProposal(buildAdjustmentProposal(adjustment({ changes, inceptionQuestions: ["start_date"] }), SESSION));
+    expect(blocked.some((issue) => issue.blocking && issue.id === "adjust:inception-date")).toBe(true);
+    const same = adjustment({ changes, inceptionQuestions: ["Start_Date"], effectiveDate: "2026-12-05" });
+    expect(validateProposal(buildAdjustmentProposal(same, SESSION))).toEqual([]);
+  });
+
+  it("blocks Confirm while a decision is open", () => {
+    const issues = validateProposal(buildAdjustmentProposal(adjustment({ openDecisions: 1 }), SESSION));
+    expect(issues.some((issue) => issue.blocking && issue.id === "quote:open-decisions")).toBe(true);
+  });
+
+  it("gives no step on live", () => {
+    expect(buildAdjustmentProposal(adjustment(), { environment: "live", accountId: 7 }).change.steps).toEqual([]);
+  });
+
+  it("gives a new id when the changes or the effective date change", () => {
+    const id = buildAdjustmentProposal(adjustment(), SESSION).id;
+    expect(buildAdjustmentProposal(adjustment(), SESSION).id).toBe(id);
+    expect(buildAdjustmentProposal(adjustment({ effectiveDate: "2026-12-02" }), SESSION).id).not.toBe(id);
+    expect(buildAdjustmentProposal(adjustment({ changes: CHANGES.slice(1) }), SESSION).id).not.toBe(id);
+  });
+
+  it("gives the attach as step 2, which depends on step 1", () => {
+    const attach = { fileName: "synthetic-change.md", bytes: 900, visibleToAgentsAndClients: true };
+    const proposal = buildAdjustmentProposal(adjustment({ attach }), SESSION);
+    expect(validateProposal(proposal)).toEqual([]);
+    const step = proposal.change.steps[1]!;
+    expect(step.operation).toBe("case.attach-file");
+    expect(step.dependsOn).toEqual([1]);
+    expect(step.after).toEqual(attach);
+  });
+});
+
+describe("adjustmentRequestOf", () => {
+  it("holds the case id and the changes, and the effective date only when given", () => {
+    const changes: AdjustmentChange[] = [{ questionName: "FlatCount", before: "12", after: "14", source: "fact" }];
+    const base = { caseId: 910001, caseRecordId: 920001, changes, checkedAt: "x", openDecisions: 0 };
+    expect(adjustmentRequestOf({ ...base, effectiveDate: "" })).toEqual({ caseId: 910001, answers: [{ questionName: "FlatCount", value: "14" }] });
+    expect(adjustmentRequestOf({ ...base, effectiveDate: "2026-12-01" })).toEqual({
+      caseId: 910001,
+      answers: [{ questionName: "FlatCount", value: "14" }],
+      inceptionDate: "2026-12-01",
+    });
   });
 });

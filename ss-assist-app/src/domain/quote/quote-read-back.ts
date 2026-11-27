@@ -57,6 +57,20 @@ export type QuoteResult =
 
 const SEARCH = "Search the cases of the scheme before you send the quote again.";
 
+// The fixed text of each outcome. QUOTE_TEXT is for new business, ADJUSTMENT_TEXT for an adjustment.
+export type QuoteResultText = {
+  notSent: string;
+  invalid: string;
+  noRecord: string;
+  errorsWithRecord: string;
+  // message is Core's message of the refusal, when the body had one.
+  refused: (status: number, message?: string) => string;
+  serverError: (status: number) => string;
+  unreadable: string;
+  timeout: string;
+  unclear: string;
+};
+
 export const QUOTE_TEXT = {
   notSent: "Assist did not send the quote. SchemeServe did not make a case.",
   invalid: "SchemeServe did not make the quote. It found errors in the answers.",
@@ -69,7 +83,44 @@ export const QUOTE_TEXT = {
   unreadable: `SchemeServe answered, but Assist could not read the reply. SchemeServe may have made the quote. ${SEARCH}`,
   timeout: `SchemeServe did not answer within 2 minutes. SchemeServe may have made the quote. ${SEARCH}`,
   unclear: `Assist did not get a clear answer from SchemeServe. SchemeServe may have made the quote. ${SEARCH}`,
-} as const;
+} as const satisfies QuoteResultText;
+
+const READ_CASE = "Open the case again and read its records before you send the adjustment again.";
+
+// The messages of CreateAdjustment's refusals before it calls ProcessQuoteRequest, so before the adjustment record
+// starts at :471 (QA/BLL/CaseRecordCreationService.cs:185, :192-193, :196, :202-203, :208, :213-214, :221, :224).
+// After one of these, SchemeServe changed nothing.
+const REFUSED_BEFORE_RECORD: ReadonlySet<string> = new Set([
+  "You can't create an adjustment while there is one in progress for this policy.",
+  "This case has an existing adjustment, it needs to be discarded, cancelled, declined or marked NTU to continue.",
+  "Case must be on cover.",
+  "This case cannot be adjusted by Clients.",
+  "This case cannot be adjusted by Agents.",
+  "This case has expired.",
+  "This case has an adjustment created today, it needs to be discarded, cancelled, declined or marked NTU to continue.",
+  "This case cannot currently be adjusted.",
+  "Cases by for this client cannot currently be adjusted.",
+]);
+
+// The text of an adjustment (slice 5 Task 16). Core starts the adjustment record at CaseRecordCreationService.cs:471,
+// before it checks the answers (:600-605) and before it updates the client (:629-636). The code of InitiateAdjustment is
+// not in Core's source, so Assist cannot tell whether a failure after :471 leaves a record. A second send then gets
+// Core's refusal of an adjustment in progress (:182-186), not a second adjustment. So a refusal and a reply with errors
+// stay failed. For a refusal before :471 the text says that SchemeServe changed nothing. Otherwise it says what may remain.
+export const ADJUSTMENT_TEXT = {
+  notSent: "Assist did not send the adjustment. SchemeServe did not change the case.",
+  invalid: `SchemeServe did not make the adjustment. It found errors in the answers. SchemeServe may have started an adjustment record. ${READ_CASE}`,
+  noRecord: `SchemeServe answered with no record and no errors. SchemeServe may have made the adjustment. ${READ_CASE}`,
+  errorsWithRecord: `SchemeServe sent a record and errors in the same reply. An adjustment may exist. ${READ_CASE}`,
+  refused: (status: number, message?: string) =>
+    message !== undefined && REFUSED_BEFORE_RECORD.has(message.trim())
+      ? `SchemeServe refused the adjustment. The reply status was ${status}. It did not change the case.`
+      : `SchemeServe refused the adjustment. The reply status was ${status}. SchemeServe may have updated the client, or started an adjustment record. ${READ_CASE}`,
+  serverError: (status: number) => `SchemeServe reported an error. The reply status was ${status}. SchemeServe may have made the adjustment. ${READ_CASE}`,
+  unreadable: `SchemeServe answered, but Assist could not read the reply. SchemeServe may have made the adjustment. ${READ_CASE}`,
+  timeout: `SchemeServe did not answer within 2 minutes. SchemeServe may have made the adjustment. ${READ_CASE}`,
+  unclear: `Assist did not get a clear answer from SchemeServe. SchemeServe may have made the adjustment. ${READ_CASE}`,
+} as const satisfies QuoteResultText;
 
 const NOT_SENT: ReadonlySet<string> = new Set(NOT_SENT_KINDS);
 
@@ -82,7 +133,8 @@ const PLAIN_NUMBER = /^-?\d+(?:\.\d+)?$/;
 
 // The value as the compare reads it. A date token is the date of today. A plain number loses the zeros at the end
 // of its fraction: on dev, a Money default "0" was stored as "0.00" (request 10a of 2026-11-27).
-function comparable(value: string, today: string): string {
+// adjustment-delta.ts uses it too, so that a value that reads the same is no change.
+export function comparable(value: string, today: string): string {
   if (isDateToken(value)) return today;
   if (PLAIN_NUMBER.test(value) && value.includes(".")) return value.replace(/0+$/, "").replace(/\.$/, "");
   return value;
@@ -132,27 +184,29 @@ export function compareAnswers(sent: readonly QuoteAnswer[], stored: readonly Ca
 // 6. A 5xx, a 2xx that does not parse, a time-out, or any other failure is unknown. Core may have made the case, and
 //    Assist has no record id to read, as compareStatus does for a 5xx. Failed could lead to a second case.
 // For done and held, the read-back compares each sent answer with the stored answer (compareAnswers).
+// text gives the words of each outcome: QUOTE_TEXT by default, ADJUSTMENT_TEXT for an adjustment.
 export function compareQuote(
   reply: QuoteSendReply,
   readBack: QuoteReadBack | null,
   sent: readonly QuoteAnswer[],
   today: string,
+  text: QuoteResultText = QUOTE_TEXT,
 ): QuoteResult {
   if (!reply.ok) {
-    if (NOT_SENT.has(reply.kind)) return { kind: "failed", reason: QUOTE_TEXT.notSent, errors: [] };
+    if (NOT_SENT.has(reply.kind)) return { kind: "failed", reason: text.notSent, errors: [] };
     if (reply.kind === "http" && inRange(reply.status, 400, 499)) {
-      const failed: QuoteResult = { kind: "failed", reason: QUOTE_TEXT.refused(reply.status), errors: [] };
+      const failed: QuoteResult = { kind: "failed", reason: text.refused(reply.status, reply.message), errors: [] };
       return reply.message === undefined ? failed : { ...failed, message: reply.message };
     }
-    if (reply.kind === "http" && inRange(reply.status, 500, 599)) return { kind: "unknown", reason: QUOTE_TEXT.serverError(reply.status) };
-    if (reply.kind === "bad-json" && inRange(reply.status, 200, 299)) return { kind: "unknown", reason: QUOTE_TEXT.unreadable };
-    if (reply.kind === "timeout") return { kind: "unknown", reason: QUOTE_TEXT.timeout };
-    return { kind: "unknown", reason: QUOTE_TEXT.unclear };
+    if (reply.kind === "http" && inRange(reply.status, 500, 599)) return { kind: "unknown", reason: text.serverError(reply.status) };
+    if (reply.kind === "bad-json" && inRange(reply.status, 200, 299)) return { kind: "unknown", reason: text.unreadable };
+    if (reply.kind === "timeout") return { kind: "unknown", reason: text.timeout };
+    return { kind: "unknown", reason: text.unclear };
   }
   const { caseRecord, validationErrors } = reply.data;
-  if (caseRecord !== null && validationErrors.length > 0) return { kind: "unknown", reason: QUOTE_TEXT.errorsWithRecord };
-  if (validationErrors.length > 0) return { kind: "failed", reason: QUOTE_TEXT.invalid, errors: validationErrors };
-  if (caseRecord === null) return { kind: "unknown", reason: QUOTE_TEXT.noRecord };
+  if (caseRecord !== null && validationErrors.length > 0) return { kind: "unknown", reason: text.errorsWithRecord };
+  if (validationErrors.length > 0) return { kind: "failed", reason: text.invalid, errors: validationErrors };
+  if (caseRecord === null) return { kind: "unknown", reason: text.noRecord };
   const kind = caseRecord.referred || caseRecord.recordStatus === "Declined" ? "held" : "done";
   const differences = readBack !== null && readBack.ok ? compareAnswers(sent, readBack.answers, today) : null;
   return { kind, record: caseRecord, differences };

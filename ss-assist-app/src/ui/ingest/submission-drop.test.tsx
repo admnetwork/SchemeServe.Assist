@@ -43,7 +43,7 @@ describe("SubmissionDrop with PDF and DOCX", () => {
     await waitFor(() => expect(onSubmission).toHaveBeenCalledTimes(1));
     expect(convert).toHaveBeenCalledWith(file, "pdf");
     // The original file goes with the submission, for the attach (Nic, 2026-11-27).
-    expect(onSubmission).toHaveBeenCalledWith({ name: "broker.pdf", kind: "pdf", text: SYNTHETIC_LINE, characters: SYNTHETIC_LINE.length, original: file }, "model");
+    expect(onSubmission).toHaveBeenCalledWith({ name: "broker.pdf", kind: "pdf", text: SYNTHETIC_LINE, characters: SYNTHETIC_LINE.length, original: file }, "model", "new-business");
     expect(onSubmission.mock.calls[0]![0].original).toBe(file);
   });
 

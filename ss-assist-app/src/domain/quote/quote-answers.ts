@@ -19,8 +19,8 @@ export type Initialise = {
   answers: QuoteAnswer[];
 };
 
-// Where an answer of the draft came from.
-export type AnswerSource = "default" | "fact" | "clef" | "person";
+// Where an answer of the draft came from. case: the latest record of the case, for an adjustment (slice 5 Task 16).
+export type AnswerSource = "default" | "fact" | "clef" | "person" | "case";
 export type DraftAnswer = { value: string; source: AnswerSource };
 
 // The answers that Assist adds to the defaults, by question name.
@@ -99,9 +99,16 @@ const RISK_GROUP_TOTAL = /(?:^|_)RISKGROUP_ID_\d+_(?:Sub)?Total$/i;
 
 export const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 
-function isRatingFigure(name: string, ratingFigures: ReadonlySet<string> | undefined): boolean {
+// True when the name is a rating figure: a risk group total, or a name of ratingFigures. Core computes these. The
+// adjustment check leaves out the figures of the case record too (adjustment-delta.ts).
+export function isRatingFigure(name: string, ratingFigures: ReadonlySet<string> | undefined): boolean {
   const base = name.replace(ANY_ROW, "");
   return RISK_GROUP_TOTAL.test(base) || (ratingFigures?.has(base.toLowerCase()) ?? false);
+}
+
+// True when the value is a placeholder option, such as "- Select -".
+export function isPlaceholderValue(value: string): boolean {
+  return PLACEHOLDER.test(value);
 }
 
 // The default value to send, or null to leave the default out.

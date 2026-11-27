@@ -7,6 +7,7 @@ import type { CaseAnswer } from "../rule-test/case";
 import { parseInitialise, quoteAnswers, type QuoteAnswer, type QuoteDraft } from "./quote-answers";
 import {
   compareAnswers,
+  ADJUSTMENT_TEXT,
   compareQuote,
   parseQuoteReply,
   QUOTE_TEXT,
@@ -263,5 +264,33 @@ describe("compareAnswers", () => {
 
   it("refuses a today that is not a yyyy-MM-dd date", () => {
     expect(() => compareAnswers([], stored(), "01/02/2030")).toThrow();
+  });
+});
+
+// Review O3: CreateAdjustment refuses some cases before it starts the adjustment record at CRCS:471
+// (QA/BLL/CaseRecordCreationService.cs:182-225). For those messages the text says only that SchemeServe refused it.
+describe("compareQuote, the refusal of an adjustment", () => {
+  it.each([
+    "You can't create an adjustment while there is one in progress for this policy.",
+    "This case has an existing adjustment, it needs to be discarded, cancelled, declined or marked NTU to continue.",
+    "Case must be on cover.",
+    "This case has expired.",
+    "This case has an adjustment created today, it needs to be discarded, cancelled, declined or marked NTU to continue.",
+  ])("says only that SchemeServe refused it for %s", (message) => {
+    const result = compareQuote({ ok: false, kind: "http", status: 400, message }, null, [], TODAY, ADJUSTMENT_TEXT);
+    expect(result).toEqual({ kind: "failed", reason: ADJUSTMENT_TEXT.refused(400, message), errors: [], message });
+    expect(result.kind === "failed" && result.reason).toBe("SchemeServe refused the adjustment. The reply status was 400. It did not change the case.");
+  });
+
+  it("says that a record may have started for another refusal, or with no message", () => {
+    for (const message of ["Synthetic refusal after the start", undefined]) {
+      const reply: QuoteSendReply = message === undefined ? { ok: false, kind: "http", status: 400 } : { ok: false, kind: "http", status: 400, message };
+      const result = compareQuote(reply, null, [], TODAY, ADJUSTMENT_TEXT);
+      expect(result.kind === "failed" && result.reason).toContain("SchemeServe may have updated the client, or started an adjustment record.");
+    }
+  });
+
+  it("keeps the new business text for each refusal", () => {
+    expect(QUOTE_TEXT.refused(400)).toContain("SchemeServe may have created or updated the client.");
   });
 });

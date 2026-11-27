@@ -22,6 +22,8 @@ export const MAX_ID = 2_147_483_647;
 // SchemeServe.Libs/SchemeServe.Core.Common/RoutePrefixes.cs:62). Only quote.ts sends it.
 // New business quote: POST /quote/ (QA/Controllers/QuoteController.cs:33-38, same prefix). It makes a case, so it is a
 // business write. Only quote.ts sends it.
+// Adjustment: POST /quote/adjustment (QA/Controllers/QuoteController.cs:61-68, same prefix). It makes a new case record
+// on an existing case, so it is a business write. Only quote.ts sends it.
 // Upload: POST /fileuploads/upload (FileUploadsApi/Controllers/FileUploadsController.cs:41-66, prefix from
 // SchemeServe.Libs/SchemeServe.Core.Common/RoutePrefixes.cs:44). It stores the file and a status row. Attach: POST
 // /documents/ (DocumentsApi/Controllers/DocumentsController.cs:90-97, prefix from RoutePrefixes.cs:38). It puts the file
@@ -36,6 +38,7 @@ export const WRITE_ROUTES: readonly Readonly<{ method: "POST"; pattern: RegExp; 
   Object.freeze({ method: "POST", pattern: /^\/interfaceaccess\/access\/(?:[A-Za-z0-9+]{1,256}={0,2}):release$/, id: false }),
   Object.freeze({ method: "POST", pattern: /^\/quote\/([1-9][0-9]{0,9}):setstatus$/, id: true }),
   Object.freeze({ method: "POST", pattern: /^\/quote\/$/, id: false }),
+  Object.freeze({ method: "POST", pattern: /^\/quote\/adjustment$/, id: false }),
   Object.freeze({ method: "POST", pattern: /^\/fileuploads\/upload$/, id: false }),
   Object.freeze({ method: "POST", pattern: /^\/documents\/$/, id: false }),
 ]);

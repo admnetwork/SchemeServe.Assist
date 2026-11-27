@@ -27,6 +27,7 @@ import { EnvTag } from "./EnvTag";
 import { ExportPanel } from "./bundle/ExportPanel";
 import { useExport } from "./bundle/useExport";
 import { IngestColumn } from "./ingest/IngestColumn";
+import { adjustmentOffer } from "./ingest/adjustment-offer";
 import { SubmissionSource } from "./ingest/SubmissionSource";
 import { useIngest } from "./ingest/useIngest";
 import { useQuoteWrite } from "./ingest/useQuoteWrite";
@@ -565,7 +566,13 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
         </>
       );
     proposal = (
-      <IngestColumn ingest={ingest} schemeName={scheme.subject.name || `scheme ${scheme.subject.schemeId}`} environment={environment} quote={quoteWrite} />
+      <IngestColumn
+        ingest={ingest}
+        schemeName={scheme.subject.name || `scheme ${scheme.subject.schemeId}`}
+        environment={environment}
+        quote={quoteWrite}
+        adjustment={adjustmentOffer(cases.openCase, scheme.subject.schemeId)}
+      />
     );
   } else if (view.kind === "export" && scheme.subject) {
     // The export panel has no proposal. Context lists the reads of the last export of this scheme.

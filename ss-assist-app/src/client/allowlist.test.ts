@@ -415,7 +415,6 @@ describe("canSend with the new quote route", () => {
     "/Quote/",
     "/quote/0b7c2f4e-1a2d-4c3b-9e8f-5a6b7c8d9e01",
     "/quote/0b7c2f4e-1a2d-4c3b-9e8f-5a6b7c8d9e01/adjustment",
-    "/quote/adjustment",
     "/quote/renewal",
     "/quote/cancel",
     "/api/quote/",
@@ -468,6 +467,47 @@ describe("canSend with the attach routes", () => {
     "/FileUploads/upload",
     "/api/documents/",
     "documents/",
+  ])("refuses POST %s on dev", (path) => {
+    expect(canSend(dev, "POST", path)).toBe(false);
+  });
+});
+
+// Slice 5 Task 16: the adjustment. POST /quote/adjustment (QA/Controllers/QuoteController.cs:61-68, prefix from
+// SchemeServe.Libs/SchemeServe.Core.Common/RoutePrefixes.cs:62). It makes a new case record, so it needs canWrite.
+describe("canSend with the adjustment route", () => {
+  const labs = { environment: "labs", base: "https://api.labs.schemeserve.com", readOnly: false } as const;
+  const beta = { environment: "beta", base: "https://api.beta.schemeserve.com", readOnly: false } as const;
+  const ROUTE = "/quote/adjustment";
+
+  it.each([
+    ["dev", dev],
+    ["labs", labs],
+    ["beta", beta],
+  ])("allows POST /quote/adjustment on %s", (_name, session) => {
+    expect(canSend(session, "POST", ROUTE)).toBe(true);
+  });
+
+  it("refuses it on live, on a read-only session, and on an unknown base", () => {
+    expect(canSend(live, "POST", ROUTE)).toBe(false);
+    expect(canSend({ ...live, readOnly: false }, "POST", ROUTE)).toBe(false);
+    expect(canSend({ ...dev, readOnly: true }, "POST", ROUTE)).toBe(false);
+    expect(canSend({ ...labs, readOnly: true }, "POST", ROUTE)).toBe(false);
+    expect(canSend({ ...dev, base: "https://example.test" }, "POST", ROUTE)).toBe(false);
+  });
+
+  it.each(["PUT", "PATCH", "DELETE", "post"])("refuses %s to the route on dev", (method) => {
+    expect(canSend(dev, method, ROUTE)).toBe(false);
+  });
+
+  it.each([
+    "/quote/adjustment/",
+    "/quote/adjustment?caseId=1",
+    "/quote/Adjustment",
+    "/quote/adjustments",
+    "/quote/mta",
+    "/quote/0b7c2f4e-1a2d-4c3b-9e8f-5a6b7c8d9e01/adjustment",
+    "/api/quote/adjustment",
+    "quote/adjustment",
   ])("refuses POST %s on dev", (path) => {
     expect(canSend(dev, "POST", path)).toBe(false);
   });

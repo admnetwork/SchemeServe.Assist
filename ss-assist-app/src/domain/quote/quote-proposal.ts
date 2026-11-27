@@ -5,6 +5,7 @@ import { isPlaceholder, quoteScope, type QuoteType } from "../ingest/set-behavio
 import type { Issue, Proposal, Step } from "../proposal";
 import { compositeSuffixes } from "../question-set/control-types";
 import type { QuestionSet } from "../question-set/types";
+import type { AdjustmentChange } from "./adjustment-delta";
 import { isDateToken, rowName, type AnswerSource, type DraftAnswer, type QuoteAnswer, type QuoteDraft } from "./quote-answers";
 
 // The new business proposal. Spec: docs/specs/doing/slice-5-ingestion-and-quotes.md, "domain/quote". Plan Task 14.
@@ -158,6 +159,134 @@ export function buildQuoteProposal(input: NewBusinessInput, session: QuoteSessio
   return {
     id: `quote-new:${input.schemeId}:${hash(key)}`,
     title: QUOTE_PROPOSAL_TEXT.title,
+    environment,
+    accountId,
+    context: { sources: [], notRead: [] },
+    action: { method: { kind: "code" }, coverage: [], evidence: [], questions: [], issues },
+    change: { steps },
+    result: null,
+  };
+}
+
+// The adjustment proposal of slice 5 Task 16. Spec A13. Step 1 makes the adjustment on the open case with only the
+// answers that change. Before comes from the latest record of the case, and after from the draft.
+
+// The fields of AdjustmentRequestWithAnswers that Assist sends (QA/Models/CaseRecordCreation/AdjustmentRequest.cs:8-18).
+// inceptionDate is the effective date of the adjustment (CaseRecordCreationService.cs:399-410). Assist sends no
+// expiryDate, so Core keeps the expiry of the case (:413).
+export type AdjustmentRequest = { caseId: number; answers: readonly QuoteAnswer[]; inceptionDate?: string };
+
+export type AdjustmentInput = {
+  caseId: number;
+  // The latest record of the case. The adjustment clones it (CaseRecordCreationService.cs:2694-2700).
+  caseRecordId: number;
+  // The answers that change, from adjustmentDelta.
+  changes: readonly AdjustmentChange[];
+  // The effective date as yyyy-MM-dd, or "" for none. With none, Core uses today once the cover has started, else the
+  // start of the cover (CaseRecordCreationService.cs:403-410).
+  effectiveDate: string;
+  // The names of the questions of control type InceptionDate. Core refuses a request date that differs from such an
+  // answer (CaseRecordCreationService.cs:512-519).
+  inceptionQuestions?: readonly string[];
+  checkedAt: string;
+  openDecisions: number;
+  attach?: AttachChoice;
+};
+
+export const ADJUSTMENT_PROPOSAL_TEXT = {
+  title: "Adjustment from a submission",
+  noChangeTitle: "No answer changes",
+  noChangeReason: "Every answer of the draft equals the answer of the case. An adjustment needs at least one change.",
+  badDateTitle: "The effective date is not a date",
+  badDateReason: "Set the effective date as a real date, or clear it.",
+  inceptionTitle: "The inception date answer differs from the effective date",
+  inceptionReason: (name: string) =>
+    `The changes set ${name}, the inception date question. SchemeServe refuses an effective date that differs from it. Make the two dates the same.`,
+  liveReason: "Assist does not make an adjustment on live.",
+  attachTarget: "the new case record of the adjustment",
+} as const;
+
+// A real calendar date as yyyy-MM-dd.
+function isRealDate(value: string): boolean {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  if (match === null) return false;
+  const [year, month, day] = match.slice(1).map(Number);
+  const date = new Date(Date.UTC(year, month - 1, day));
+  return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
+}
+
+// The request of the write: the case id and only the changes, and the effective date only when set.
+export function adjustmentRequestOf(input: AdjustmentInput): AdjustmentRequest {
+  const request: AdjustmentRequest = {
+    caseId: input.caseId,
+    answers: input.changes.map((change) => ({ questionName: change.questionName, value: change.after })),
+  };
+  if (input.effectiveDate !== "") request.inceptionDate = input.effectiveDate;
+  return request;
+}
+
+// Build the adjustment proposal. It sends nothing. On live it has no step.
+export function buildAdjustmentProposal(input: AdjustmentInput, session: QuoteSession): Proposal {
+  const { environment } = session;
+  const accountId = String(session.accountId);
+  const issues: Issue[] = [];
+  let steps: Step[] = [];
+  if (input.openDecisions > 0) {
+    issues.push({ id: "quote:open-decisions", title: QUOTE_PROPOSAL_TEXT.openTitle, reason: QUOTE_PROPOSAL_TEXT.openReason(input.openDecisions), blocking: true });
+  }
+  if (input.changes.length === 0) {
+    issues.push({ id: "adjust:no-change", title: ADJUSTMENT_PROPOSAL_TEXT.noChangeTitle, reason: ADJUSTMENT_PROPOSAL_TEXT.noChangeReason, blocking: true });
+  }
+  if (input.effectiveDate !== "" && !isRealDate(input.effectiveDate)) {
+    issues.push({ id: "adjust:bad-date", title: ADJUSTMENT_PROPOSAL_TEXT.badDateTitle, reason: ADJUSTMENT_PROPOSAL_TEXT.badDateReason, blocking: true });
+  }
+  const inception = new Set((input.inceptionQuestions ?? []).map((name) => name.toLowerCase()));
+  const clash = input.changes.find((change) => inception.has(change.questionName.toLowerCase()) && input.effectiveDate !== "" && change.after !== input.effectiveDate);
+  if (clash !== undefined) {
+    issues.push({ id: "adjust:inception-date", title: ADJUSTMENT_PROPOSAL_TEXT.inceptionTitle, reason: ADJUSTMENT_PROPOSAL_TEXT.inceptionReason(clash.questionName), blocking: true });
+  }
+  if (environment === "live") {
+    issues.push({ id: "quote:live", title: QUOTE_PROPOSAL_TEXT.liveTitle, reason: ADJUSTMENT_PROPOSAL_TEXT.liveReason, blocking: false });
+  } else {
+    const destination = { environment, base: ENVIRONMENTS[environment].base, accountId };
+    const before: Record<string, { value: string | null }> = {};
+    const after: Record<string, AfterAnswer> = {};
+    for (const change of input.changes) {
+      before[change.questionName] = { value: change.before };
+      after[change.questionName] = { value: change.after, source: change.source };
+    }
+    const request = adjustmentRequestOf(input);
+    const dates = request.inceptionDate === undefined ? {} : { inceptionDate: request.inceptionDate };
+    steps = [
+      {
+        n: 1,
+        operation: "quote.adjust",
+        target: `case ${input.caseId}`,
+        destination,
+        before: { caseRecordId: input.caseRecordId, answers: before },
+        after: { answers: after, changeCount: input.changes.length, ...dates },
+        checks: [{ name: "Validation check", passed: true }],
+        included: true,
+      },
+    ];
+    if (input.attach !== undefined) {
+      steps.push({
+        n: 2,
+        operation: "case.attach-file",
+        target: ADJUSTMENT_PROPOSAL_TEXT.attachTarget,
+        destination,
+        before: null,
+        after: { ...input.attach },
+        checks: [],
+        included: true,
+        dependsOn: [1],
+      });
+    }
+  }
+  const key = JSON.stringify([input.caseRecordId, input.changes, input.effectiveDate, input.checkedAt, input.attach ?? null]);
+  return {
+    id: `quote-adjust:${input.caseId}:${hash(key)}`,
+    title: ADJUSTMENT_PROPOSAL_TEXT.title,
     environment,
     accountId,
     context: { sources: [], notRead: [] },

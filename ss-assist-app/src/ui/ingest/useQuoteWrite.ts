@@ -6,14 +6,22 @@ import { getScheme } from "../../client/schemes";
 import { StaleSessionError, type Session } from "../../client/session";
 import type { ClientRow } from "../../domain/case/clients";
 import type { Proposal, StepState } from "../../domain/proposal";
-import { localDate } from "../../domain/quote/quote-answers";
-import { buildQuoteProposal, draftAnswersSent, quoteRequestOf, type NewBusinessInput } from "../../domain/quote/quote-proposal";
+import { localDate, type QuoteAnswer } from "../../domain/quote/quote-answers";
+import {
+  adjustmentRequestOf,
+  buildAdjustmentProposal,
+  buildQuoteProposal,
+  draftAnswersSent,
+  quoteRequestOf,
+  type AdjustmentInput,
+  type NewBusinessInput,
+} from "../../domain/quote/quote-proposal";
 import { useClientSearch } from "../case/useClientSearch";
 import { failureReason } from "../text";
 import type { StepFn, useConfirm } from "../useConfirm";
 import type { Loop } from "../useLoop";
 import { attachStep, submissionFile } from "./attach-step";
-import { quoteStep, type QuoteRunDetail } from "./quote-step";
+import { quoteStep, type QuoteRunDetail, type QuoteWriteRequest } from "./quote-step";
 import type { Ingest } from "./useIngest";
 
 // The new business proposal of a submission (slice 5 Task 14, artboards S06, S08, S09). Spec A2 and A3.
@@ -24,6 +32,10 @@ import type { Ingest } from "./useIngest";
 // Step 2 attaches the submission to the new case record (slice 5 Task 15). It is included, and visible to agents and
 // clients, by default. The person can leave it out, and that does not change step 1. It takes the record id from the
 // result of step 1, and runs when step 1 is "done" or "held", because a held quote has a record (Nic, 2026-11-27).
+// Slice 5 Task 16: for an adjustment, step 1 makes the adjustment of the open case with only the answers that change,
+// and the effective date. The date control starts at the date of a fact, when there is one. The person can change it
+// until Confirm. There is no client or agent pick: Core keeps those of the case (CaseRecordCreationService.cs:394-396).
+// Step 2 attaches the submission to the new record of the adjustment, as design/README.md says for artboard S10.
 
 export const QUOTE_WRITE_TEXT = {
   agentsFailed: "Assist could not read the agents.",
@@ -42,8 +54,11 @@ export type AgentSearch =
   | { kind: "failed"; text: string }
   | { kind: "listed"; agents: AgentRow[]; more: boolean };
 
+// The input of the proposal: new business, or an adjustment of the open case.
+export type WriteInput = { kind: "quote"; input: NewBusinessInput } | { kind: "adjustment"; input: AdjustmentInput };
+
 // The proposal that the person confirmed, with the input that its steps send and the choice of step 2.
-type Confirmed = { proposal: Proposal; input: NewBusinessInput; attachIncluded: boolean };
+type Confirmed = { proposal: Proposal; input: WriteInput; attachIncluded: boolean };
 
 type Options = {
   session: Session;
@@ -75,6 +90,8 @@ export function useQuoteWrite({ session, fetch, onSessionEnded, loop, confirmer,
   const [confirmed, setConfirmed] = useState<Confirmed | null>(null);
   const [attachIncluded, setAttachIncluded] = useState(true);
   const [visible, setVisible] = useState(true);
+  // The effective date of an adjustment, after the person changed it. Null: the date of the fact, or none.
+  const [dateSet, setDateSet] = useState<string | null>(null);
   const [details, setDetails] = useState<ReadonlyMap<string, QuoteRunDetail>>(() => new Map());
   const agentRequest = useRef(0);
   const mounted = useRef(false);
@@ -105,6 +122,7 @@ export function useQuoteWrite({ session, fetch, onSessionEnded, loop, confirmer,
     setConfirmed(null);
     setAttachIncluded(true);
     setVisible(true);
+    setDateSet(null);
   }, [submission]);
 
   // The file of step 2: the original file of a converted drop, or else the submission's own name and its text. It stays
@@ -154,9 +172,19 @@ export function useQuoteWrite({ session, fetch, onSessionEnded, loop, confirmer,
     [api, session],
   );
 
+  const adjustment = quote?.adjustment;
+  const effectiveDate = dateSet ?? adjustment?.effectiveFact ?? "";
+
   // The input of the proposal: only with the check Valid for the current body.
-  const input: NewBusinessInput | null = useMemo(() => {
+  const input: WriteInput | null = useMemo(() => {
     if (quote === null || check.kind !== "valid") return null;
+    const attach = file === null ? undefined : { fileName: file.name, bytes: file.content.size, visibleToAgentsAndClients: visible };
+    if (quote.adjustment !== undefined) {
+      const { caseId, caseRecordId, changes, inceptionQuestions } = quote.adjustment;
+      const value: AdjustmentInput = { caseId, caseRecordId, changes, effectiveDate, inceptionQuestions, checkedAt: check.at, openDecisions: quote.openDecisions };
+      if (attach !== undefined) value.attach = attach;
+      return { kind: "adjustment", input: value };
+    }
     const value: NewBusinessInput = {
       schemeId: quote.schemeId,
       initialise: quote.initialise,
@@ -168,11 +196,14 @@ export function useQuoteWrite({ session, fetch, onSessionEnded, loop, confirmer,
     };
     if (client !== null) value.clientId = client.clientId;
     if (agent !== null) value.agentId = agent.agentId;
-    if (file !== null) value.attach = { fileName: file.name, bytes: file.content.size, visibleToAgentsAndClients: visible };
-    return value;
-  }, [quote, check, client, agent, file, visible]);
+    if (attach !== undefined) value.attach = attach;
+    return { kind: "quote", input: value };
+  }, [quote, check, client, agent, file, visible, effectiveDate]);
 
-  const built = useMemo(() => (input !== null && writable ? buildQuoteProposal(input, session.identity) : null), [input, writable, session.identity]);
+  const built = useMemo(() => {
+    if (input === null || !writable) return null;
+    return input.kind === "adjustment" ? buildAdjustmentProposal(input.input, session.identity) : buildQuoteProposal(input.input, session.identity);
+  }, [input, writable, session.identity]);
   const proposal = confirmed?.proposal ?? built;
 
   // Only the Confirm button calls it. The step function is made here, when the person presses it.
@@ -181,14 +212,24 @@ export function useQuoteWrite({ session, fetch, onSessionEnded, loop, confirmer,
     const id = built.id;
     // The record id from the result of step 1. Step 2 runs only when step 1 is "done", so it has one then.
     let caseRecordId: number | undefined;
+    // The write of step 1. The read-back of an adjustment compares the changes, the only answers that it sends.
+    let write: QuoteWriteRequest;
+    let sent: readonly QuoteAnswer[];
+    if (input.kind === "adjustment") {
+      write = { kind: "adjustment", request: adjustmentRequestOf(input.input) };
+      sent = write.request.answers;
+    } else {
+      write = { kind: "quote", request: quoteRequestOf(input.input) };
+      sent = draftAnswersSent(input.input.body, input.input.draft);
+    }
     const runs: StepFn[] = [
       {
-        operation: "quote.create",
+        operation: input.kind === "adjustment" ? "quote.adjust" : "quote.create",
         run: () =>
           quoteStep({
             api,
-            request: quoteRequestOf(input),
-            sent: draftAnswersSent(input.body, input.draft),
+            write,
+            sent,
             today: localDate(new Date()),
             onDetail: (detail) => {
               if (detail.result.kind === "done" || detail.result.kind === "held") caseRecordId = detail.result.record.caseRecordId;
@@ -197,7 +238,7 @@ export function useQuoteWrite({ session, fetch, onSessionEnded, loop, confirmer,
           }),
       },
     ];
-    const attach = input.attach;
+    const attach = input.input.attach;
     if (attach !== undefined && file !== null) {
       runs.push({
         operation: "case.attach-file",
@@ -230,6 +271,13 @@ export function useQuoteWrite({ session, fetch, onSessionEnded, loop, confirmer,
     writable,
     proposal,
     input: confirmed?.input ?? input,
+    // An adjustment of the open case. Then the effective date control shows, and the picks do not.
+    adjustment: confirmed !== null ? confirmed.input.kind === "adjustment" : adjustment !== undefined,
+    effectiveDate: confirmed?.input.kind === "adjustment" ? confirmed.input.input.effectiveDate : effectiveDate,
+    // True when the date came from a fact and the person did not change it.
+    effectiveFromFact: dateSet === null && adjustment?.effectiveFact != null,
+    setEffectiveDate: (value: string) => setDateSet(value),
+    caseId: adjustment?.caseId,
     confirmed: confirmed !== null,
     progress,
     detail,
@@ -238,7 +286,7 @@ export function useQuoteWrite({ session, fetch, onSessionEnded, loop, confirmer,
     // Step 2: whether it runs, and whether the file is visible to agents and clients. After Confirm, the choice of the run.
     attachIncluded: confirmed?.attachIncluded ?? attachIncluded,
     setAttachIncluded,
-    visible: confirmed?.input.attach?.visibleToAgentsAndClients ?? visible,
+    visible: confirmed?.input.input.attach?.visibleToAgentsAndClients ?? visible,
     setVisible,
     viaAgent,
     client,

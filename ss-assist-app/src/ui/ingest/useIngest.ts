@@ -27,6 +27,10 @@ import {
   type QuoteDraft,
 } from "../../domain/quote/quote-answers";
 import { inPlayDraft } from "../../domain/quote/quote-proposal";
+import { adjustmentDelta, caseDraft, effectiveDateFact, overCase, type AdjustmentChange, type DateCandidate } from "../../domain/quote/adjustment-delta";
+import { parseControlType } from "../../domain/question-set/control-types";
+import type { QuoteType } from "../../domain/ingest/set-behaviour";
+import type { CaseAnswer } from "../../domain/rule-test/case";
 import { failureReason } from "../text";
 import { DECISION_TEXT, type DecisionView, type LookupState } from "./DecisionRow";
 import { SAMPLE_CLEF, SAMPLE_MAPPING, sampleSubmission } from "../../domain/ingest/sample-review";
@@ -50,10 +54,9 @@ import { CLEF_REFUSED_TEXT, clefBody, MAPPING_TEXT, runClef, runMapping, type Ma
 // The submission, the defaults, and the answers stay in React state only. A Source holds names, ids, and counts only.
 // Nothing here writes to browser storage or to a log.
 
-const QUOTE_TYPE = "FirstPremium" as const;
-
 export const INGEST_TEXT = {
   initialiseFailed: "Assist could not read the scheme defaults for new business.",
+  initialiseFailedAdjustment: "Assist could not read the scheme defaults for an adjustment.",
   setFailed: "Assist could not read the question set that the scheme defaults name.",
   setUnreadable: "SchemeServe sent the question set in a form that Assist does not expect.",
   setOtherScheme: "The question set that the scheme defaults name belongs to another scheme.",
@@ -62,7 +65,21 @@ export const INGEST_TEXT = {
   unexpected: "Assist stopped because of an unexpected error.",
 } as const;
 
-type Loaded = { initialise: Initialise; set: QuestionSet; ratingFigures: Set<string> };
+// The open case that an adjustment changes (slice 5 Task 16): the case, its latest record, and the answers of that
+// record as the open of the case read them. They stay in memory only.
+// inceptionDate is the InceptionDate of the latest record, or null.
+export type AdjustTarget = { caseId: number; caseRecordId: number; answers: readonly CaseAnswer[]; inceptionDate: string | null };
+
+// quoteType is FirstPremium for new business and Adjustment for an adjustment. adjust is the case of an adjustment.
+type Loaded = { initialise: Initialise; set: QuestionSet; ratingFigures: Set<string>; quoteType: QuoteType; adjust: AdjustTarget | null };
+
+// The names of the questions of control type InceptionDate. Core sets the inception of the record from such an answer
+// (QA/BLL/CaseRecordCreationService.cs:510-520).
+function inceptionQuestionNames(set: QuestionSet): string[] {
+  return set.questionPages.flatMap((page) =>
+    page.questions.flatMap((question) => (question.formName !== null && parseControlType(question.controlType) === "InceptionDate" ? [question.formName] : [])),
+  );
+}
 
 // A mapping to review, with Clef's proposals by decision key. lookups holds the options of each data lookup that the
 // browser read for the mapping, by lookup id. run is the model job: its calls, its coverage, and the failed Clef calls.
@@ -73,7 +90,18 @@ export type ReviewSource = {
   run?: MappingResult;
 };
 
-// The input of the new business proposal. key identifies the body, as the check result does.
+// What the adjustment proposal needs (slice 5 Task 16). changes are the answers that differ from the latest record.
+// effectiveFact is the effective date that a fact gives, as yyyy-MM-dd, or null.
+export type AdjustmentQuote = {
+  caseId: number;
+  caseRecordId: number;
+  changes: AdjustmentChange[];
+  effectiveFact: string | null;
+  inceptionQuestions: string[];
+};
+
+// The input of the new business proposal. key identifies the body, as the check result does. adjustment is set for an
+// adjustment only.
 export type QuoteInput = {
   submission: Submission;
   schemeId: number;
@@ -83,6 +111,7 @@ export type QuoteInput = {
   cover: Partial<Record<CoverField, string>>;
   key: string;
   openDecisions: number;
+  adjustment?: AdjustmentQuote;
 };
 
 // How a submission starts: the model mapping, the manual form with no model, or a fixed review such as the sample.
@@ -266,6 +295,8 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
   const askedLate = useRef(new Set<string>());
   const endedRef = useRef(onSessionEnded);
   endedRef.current = onSessionEnded;
+  // The manual form on a failed model step keeps the purpose of that submission.
+  const lastAdjust = useRef<AdjustTarget | null>(null);
 
   useEffect(() => {
     mounted.current = true;
@@ -313,13 +344,17 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
   const submissionText = state.kind === "ready" ? state.submission.text : "";
   const today = localDate(new Date());
 
+  const quoteType: QuoteType = loaded?.quoteType ?? "FirstPremium";
+  // The base of the body: the case's answers for an adjustment (spec A13), and nothing more for new business.
+  const base = useMemo(() => (loaded?.adjust ? caseDraft(loaded.adjust.answers, loaded.ratingFigures) : EMPTY_DRAFT), [loaded]);
   // The defaults of the body. The review checks the mapping with them, and the in-play filter reads their triggers.
+  // For an adjustment the case's answers are over them.
   const defaults = useMemo(
     () =>
       loaded
-        ? Object.fromEntries(quoteAnswers(loaded.initialise.answers, EMPTY_DRAFT, { today, ratingFigures: loaded.ratingFigures }).map((item) => [item.questionName, item.value]))
+        ? Object.fromEntries(quoteAnswers(loaded.initialise.answers, base, { today, ratingFigures: loaded.ratingFigures }).map((item) => [item.questionName, item.value]))
         : {},
-    [loaded, today],
+    [loaded, base, today],
   );
   const decided = useMemo(
     () => Object.fromEntries([...draft].filter(([, item]) => item.source === "person" || item.source === "clef").map(([name, item]) => [name, item.value])),
@@ -328,9 +363,9 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
   const mapped = useMemo(
     () =>
       loaded && reviewSource
-        ? checkMapping(reviewSource.mapping, submissionText, loaded.set, QUOTE_TYPE, { defaults, answers: decided, lookups: reviewSource.lookups })
+        ? checkMapping(reviewSource.mapping, submissionText, loaded.set, quoteType, { defaults, answers: decided, lookups: reviewSource.lookups })
         : null,
-    [loaded, reviewSource, submissionText, defaults, decided],
+    [loaded, reviewSource, submissionText, quoteType, defaults, decided],
   );
   // The answers of the body: the mapped facts, then the answers of the person and Clef over them. Of two facts that
   // conflict, the first gives the value until the person picks one. An answer whose question left play leaves the body,
@@ -344,11 +379,12 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
       for (const [name, item] of draft) withAnswer(joined, name, item);
       merged = joined;
     }
-    return loaded ? inPlayDraft(loaded.set, defaults, merged, QUOTE_TYPE) : merged;
-  }, [mapped, draft, loaded, defaults]);
+    return loaded ? inPlayDraft(loaded.set, defaults, merged, quoteType) : merged;
+  }, [mapped, draft, loaded, defaults, quoteType]);
+  // The body of the check. For an adjustment: the defaults, then the case's answers, then the draft (spec A13).
   const body = useMemo(
-    () => (loaded ? quoteAnswers(loaded.initialise.answers, sendDraft, { today, ratingFigures: loaded.ratingFigures }) : []),
-    [loaded, sendDraft, today],
+    () => (loaded ? quoteAnswers(loaded.initialise.answers, overCase(base, sendDraft), { today, ratingFigures: loaded.ratingFigures }) : []),
+    [loaded, base, sendDraft, today],
   );
   // The answers as one text, to tell whether a result is for the current answers. It stays in memory only.
   const key = useMemo(() => JSON.stringify(body), [body]);
@@ -358,14 +394,14 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
   );
   const current = checked !== null && checked.key === key;
   const rows: ManualRow[] = useMemo(
-    () => (loaded && !reviewSource ? manualRows(loaded.set, body, draft, QUOTE_TYPE, { invalid, named, current }) : []),
-    [loaded, reviewSource, body, draft, invalid, named, current],
+    () => (loaded && !reviewSource ? manualRows(loaded.set, body, draft, quoteType, { invalid, named, current }) : []),
+    [loaded, reviewSource, body, draft, quoteType, invalid, named, current],
   );
   // The decisions of the review. Each keeps its number, and a closed decision stays visible (review.ts).
   const latestResult = checked?.result ?? null;
   const resolved = useMemo(
-    () => (loaded && reviewSource && mapped ? resolveDecisions(mapped, loaded.set, QUOTE_TYPE, { draft, clef: reviewSource.clef, dryRun: latestResult }) : []),
-    [loaded, reviewSource, mapped, draft, latestResult],
+    () => (loaded && reviewSource && mapped ? resolveDecisions(mapped, loaded.set, quoteType, { draft, clef: reviewSource.clef, dryRun: latestResult }) : []),
+    [loaded, reviewSource, mapped, draft, quoteType, latestResult],
   );
   // keepDecisions is pure. The same inputs give the same numbers, so the numbers of this render are the ones saved.
   const kept = useMemo(() => keepDecisions(registry, resolved, draft), [registry, resolved, draft]);
@@ -388,8 +424,8 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
     [decisions, submissionText, facts, labels, invalidByName, clefFailed],
   );
   const review: ReviewModel | null = useMemo(
-    () => (loaded && mapped ? buildReview({ checked: mapped, set: loaded.set, quoteType: QUOTE_TYPE, submission: submissionText, decisions }) : null),
-    [loaded, mapped, submissionText, decisions],
+    () => (loaded && mapped ? buildReview({ checked: mapped, set: loaded.set, quoteType, submission: submissionText, decisions }) : null),
+    [loaded, mapped, quoteType, submissionText, decisions],
   );
   // The marks in the submission: the spans that code found for the selected facts.
   const marks: QuoteSpan[] = useMemo(
@@ -421,8 +457,30 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
     const dates: QuoteInput["cover"] = {};
     if (cover?.inceptionDate !== undefined) dates.inceptionDate = cover.inceptionDate.value;
     if (cover?.expiryDate !== undefined) dates.expiryDate = cover.expiryDate.value;
-    return { submission, schemeId: loaded.initialise.schemeId, initialise: loaded.initialise.answers, body, draft: sendDraft, cover: dates, key, openDecisions: openCount };
-  }, [loaded, submission, cover, body, sendDraft, key, openCount]);
+    const input: QuoteInput = { submission, schemeId: loaded.initialise.schemeId, initialise: loaded.initialise.answers, body, draft: sendDraft, cover: dates, key, openDecisions: openCount };
+    const adjust = loaded.adjust;
+    if (adjust !== null) {
+      // The effective date of a fact: a cover date, or a fact on a question of control type InceptionDate. It fills the
+      // control only when it changes the case (effectiveDateFact).
+      const inceptionQuestions = inceptionQuestionNames(loaded.set);
+      const names = new Set(inceptionQuestions.map((name) => name.toLowerCase()));
+      const changes = adjustmentDelta(adjust.answers, today, sendDraft);
+      const changed = new Set(changes.map((change) => change.questionName.toLowerCase()));
+      const candidates: DateCandidate[] = [];
+      if (cover?.inceptionDate !== undefined) candidates.push({ value: cover.inceptionDate.value, inDelta: false });
+      for (const [name, item] of sendDraft) {
+        if (item.source === "fact" && names.has(name.toLowerCase())) candidates.push({ value: item.value, inDelta: changed.has(name.toLowerCase()) });
+      }
+      input.adjustment = {
+        caseId: adjust.caseId,
+        caseRecordId: adjust.caseRecordId,
+        changes,
+        effectiveFact: effectiveDateFact(candidates, adjust.inceptionDate),
+        inceptionQuestions,
+      };
+    }
+    return input;
+  }, [loaded, submission, cover, body, sendDraft, key, openCount, today]);
 
   const runCheck = useCallback(
     async (target: Loaded, answers: readonly QuoteAnswer[], answersKey: string) => {
@@ -434,7 +492,7 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
       // Only the reply of the latest check changes the state. A newer check owns the checking flag.
       const latest = () => isCurrent(own) && number === checkNumber.current;
       try {
-        const result = await validateAll(api, { requestId, schemeId: id, questionSetId, quoteType: QUOTE_TYPE }, answers);
+        const result = await validateAll(api, { requestId, schemeId: id, questionSetId, quoteType: target.quoteType }, answers);
         if (!latest()) return;
         setChecking(false);
         if (!result.ok) {
@@ -523,7 +581,7 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
   const mapWithModel = useCallback(
     async (own: number, submission: Submission, target: Loaded, signal: AbortSignal) => {
       const set = target.set;
-      const pages = withoutNeverShown(setBehaviour(set, QUOTE_TYPE)).behaviour.pages;
+      const pages = withoutNeverShown(setBehaviour(set, target.quoteType)).behaviour.pages;
       const read = new Map<string, string[]>();
       await Promise.all(
         namedLookupIds(pages).map(async (id) => {
@@ -534,14 +592,15 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
         }),
       );
       if (!isCurrent(own)) return;
+      const known = target.adjust ? caseDraft(target.adjust.answers, target.ratingFigures) : EMPTY_DRAFT;
       const defaults = Object.fromEntries(
-        quoteAnswers(target.initialise.answers, EMPTY_DRAFT, { today: localDate(new Date()), ratingFigures: target.ratingFigures }).map((item) => [item.questionName, item.value]),
+        quoteAnswers(target.initialise.answers, known, { today: localDate(new Date()), ratingFigures: target.ratingFigures }).map((item) => [item.questionName, item.value]),
       );
       const outcome = await runMapping({
         send: fetch,
         submission: submission.text,
         set,
-        quoteType: QUOTE_TYPE,
+        quoteType: target.quoteType,
         defaults,
         lookups: read,
         current: () => isCurrent(own),
@@ -576,10 +635,13 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
 
   // Load: :initialise for new business, then the question set that it names. Then the model job, when the mode asks
   // for it. Then the first check with the defaults.
+  // With adjust, the load is for an adjustment of that case (slice 5 Task 16): :initialise with quoteType=Adjustment,
+  // and the answers of the case's latest record, which the open of the case read. The check lays them over the defaults.
   const start = useCallback(
-    async (submission: Submission, mode: StartMode = "model") => {
+    async (submission: Submission, mode: StartMode = "model", adjust: AdjustTarget | null = null) => {
       if (schemeId === undefined) return;
       clear();
+      lastAdjust.current = adjust;
       const own = token.current;
       const controller = new AbortController();
       abort.current = controller;
@@ -591,11 +653,13 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
         setNotRead([text]);
       };
       try {
-        const defaults = await initialise(api, schemeId, QUOTE_TYPE);
+        const quoteType: QuoteType = adjust === null ? "FirstPremium" : "Adjustment";
+        const purpose = adjust === null ? "new business" : "adjustment";
+        const defaults = await initialise(api, schemeId, quoteType);
         if (!isCurrent(own)) return;
         if (!defaults.ok) {
           if (ended(defaults.kind)) return endedRef.current();
-          return fail(reasonOf(INGEST_TEXT.initialiseFailed, defaults.kind, defaults.status));
+          return fail(reasonOf(adjust === null ? INGEST_TEXT.initialiseFailed : INGEST_TEXT.initialiseFailedAdjustment, defaults.kind, defaults.status));
         }
         const read = await getQuestionSetById(api, defaults.data.questionSetId);
         if (!isCurrent(own)) return;
@@ -613,7 +677,7 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
           {
             id: "ingest-question-set",
             // A question set has no name. Debug shows its id in the path.
-            name: "Question set, new business",
+            name: `Question set, ${purpose}`,
             environment,
             path: `/questionsets/${defaults.data.questionSetId}`,
             readAt: setRead,
@@ -621,14 +685,27 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
           },
           {
             id: "ingest-defaults",
-            name: "Scheme defaults, new business",
+            name: `Scheme defaults, ${purpose}`,
             environment,
             path: `/quote/schemes/${schemeId}:initialise`,
             readAt: setRead,
             size: { answers: defaults.data.answers.length },
           },
+          // The answers of the latest record, as the open of the case read them. Counts only.
+          ...(adjust === null
+            ? []
+            : [
+                {
+                  id: "ingest-case-answers",
+                  name: `Answers of case ${adjust.caseId}, latest record ${adjust.caseRecordId}`,
+                  environment,
+                  path: `/cases/caserecords/${adjust.caseRecordId}/answers`,
+                  readAt: setRead,
+                  size: { answers: adjust.answers.length },
+                },
+              ]),
         ]);
-        const target: Loaded = { initialise: defaults.data, set: parsed.set, ratingFigures: ratingFigureNames(parsed.set) };
+        const target: Loaded = { initialise: defaults.data, set: parsed.set, ratingFigures: ratingFigureNames(parsed.set), quoteType, adjust };
         if (mode === "model") return await mapWithModel(own, submission, target, controller.signal);
         // The effect of the check by itself sends the first check.
         setState({ kind: "ready", submission, loaded: target, review: mode === "manual" ? null : mode });
@@ -730,7 +807,7 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
 
   // The manual form on the submission of a failed model step, with no model call.
   const startByHand = useCallback(() => {
-    if (state.kind === "failed") void start(state.submission, "manual");
+    if (state.kind === "failed") void start(state.submission, "manual", lastAdjust.current);
   }, [state, start]);
 
   // "Check now", "Check now anyway", and "Check again".
