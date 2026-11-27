@@ -194,15 +194,28 @@ describe("checkViewRequest", () => {
     expect(result.request.reason.length).toBeGreaterThan(0);
   });
 
-  // Reading RULE_ONLY_STATUS_NOT_TESTED. A rule uses each status, so the context has it. The filter accepts it.
-  it("refuses a test at Referral or On Save Questions, and accepts a filter at either", () => {
-    const withRuleOnly: ViewRequestContext = { ...context, statuses: [...context.statuses, "Referral", "On Save Questions", "referral "] };
-    for (const status of ["Referral", "On Save Questions", "referral "]) {
+  // Readings REFERRAL_NOT_TESTED and ON_SAVE_QUESTIONS_TESTED. A rule uses each status, so the context has it.
+  // The filter accepts each one.
+  it("refuses a test at Referral, and accepts a filter at it", () => {
+    const withRuleOnly: ViewRequestContext = { ...context, statuses: [...context.statuses, "Referral", "referral "] };
+    for (const status of ["Referral", "referral "]) {
       const result = checkViewRequest(parsed({ kind: "test", caseId: 900001, status }), withRuleOnly);
       expect(result).toEqual({
         ok: false,
-        request: { kind: "not-understood", reason: "The request names a rule status that is not a case status. The rule test does not test it." },
+        request: {
+          kind: "not-understood",
+          reason: "The request names Referral. Referral is a status that the rules apply. A change to it does not run the rules.",
+        },
       });
+      expect(checkViewRequest(parsed({ kind: "filter", status }), withRuleOnly).ok).toBe(true);
+    }
+  });
+
+  it("accepts a test and a filter at On Save Questions", () => {
+    const withRuleOnly: ViewRequestContext = { ...context, statuses: [...context.statuses, "On Save Questions", "on save questions "] };
+    for (const status of ["On Save Questions", "on save questions "]) {
+      const request = parsed({ kind: "test", caseId: 900001, status });
+      expect(checkViewRequest(request, withRuleOnly)).toEqual({ ok: true, request });
       expect(checkViewRequest(parsed({ kind: "filter", status }), withRuleOnly).ok).toBe(true);
     }
   });

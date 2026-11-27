@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isRuleOnlyStatus, RULE_ONLY_STATUSES, statusGroups } from "./status-groups";
+import { isOnSaveQuestionsStatus, isReferralRuleStatus, isRuleOnlyStatus, RULE_ONLY_STATUSES, statusGroups } from "./status-groups";
 import type { Rule } from "./types";
 
 // A synthetic rule. Insurer 0 is any insurer. Insurer 41 is a named insurer with a synthetic id.
@@ -112,6 +112,22 @@ describe("RULE_ONLY_STATUSES", () => {
   it("ignores case and spaces at the ends", () => {
     for (const text of ["referral", "Referral ", " REFERRAL", "on save questions", "On Save Questions  "]) {
       expect(isRuleOnlyStatus(text)).toBe(true);
+    }
+  });
+
+  // The rule test offers On Save Questions and keeps Referral out. Nic stated this on 2026-11-27.
+  it("tells On Save Questions from Referral, with any case and spaces at the ends", () => {
+    for (const text of ["On Save Questions", "on save questions", " ON SAVE QUESTIONS "]) {
+      expect(isOnSaveQuestionsStatus(text)).toBe(true);
+      expect(isReferralRuleStatus(text)).toBe(false);
+    }
+    for (const text of ["Referral", "referral ", " REFERRAL"]) {
+      expect(isReferralRuleStatus(text)).toBe(true);
+      expect(isOnSaveQuestionsStatus(text)).toBe(false);
+    }
+    for (const text of ["Quotation", "Referred", "Referrals", "On Save"]) {
+      expect(isOnSaveQuestionsStatus(text)).toBe(false);
+      expect(isReferralRuleStatus(text)).toBe(false);
     }
   });
 
