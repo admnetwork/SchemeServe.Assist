@@ -486,7 +486,7 @@ export function checkMapping(mapping: Mapping, submission: string, set: Question
   const dispositions: Disposition[] = [];
   let answers: MappedAnswer[] = [];
   const cover: CheckedMapping["cover"] = {};
-  const targets: { factId: string; target: Target }[] = [];
+  const targets: { factId: string; target: Target; answers: MappedAnswer[] }[] = [];
   // The cover dates that go in the request fields. Each name is a CoverField.
   const covers: MappedAnswer[] = [];
 
@@ -525,7 +525,7 @@ export function checkMapping(mapping: Mapping, submission: string, set: Question
           break;
         }
         if ("cover" in resolved && typeof disposition.value === "string") covers.push({ factId: fact.id, name: resolved.cover, value: disposition.value });
-        if ("target" in resolved) targets.push({ factId: fact.id, target: resolved.target });
+        if ("target" in resolved) targets.push({ factId: fact.id, target: resolved.target, answers: outcome.answers });
         answers.push(...outcome.answers);
         break;
       }
@@ -568,7 +568,8 @@ export function checkMapping(mapping: Mapping, submission: string, set: Question
   const inPlay = questionsInPlay(set, bodyAnswers, quoteType, { now: options.now });
   const shown = new Set(inPlay.questions.map((question) => fold(question.name)));
   const maybe = new Set(inPlay.unknown.map((question) => fold(question.name)));
-  for (const { factId, target } of targets) {
+  const hidden = new Set<MappedAnswer>();
+  for (const { factId, target, answers: produced } of targets) {
     const owner = fold(target.owner);
     if (shown.has(owner)) continue;
     if (maybe.has(owner)) {
@@ -579,10 +580,13 @@ export function checkMapping(mapping: Mapping, submission: string, set: Question
     if (gate !== null) {
       issues.push({ kind: "gate", factId, blocking: true, name: target.owner, ...gate });
     } else {
+      // Core's check does not ask a question that is not in play, so its answer leaves the body.
       issues.push({ kind: "not-in-play", factId, blocking: false, name: target.owner });
+      for (const answer of produced) hidden.add(answer);
     }
   }
 
   issues.push(...requiredIssues(inPlay.questions, true, all, behaviour), ...requiredIssues(inPlay.unknown, "unknown", all, behaviour));
+  answers = answers.filter((answer) => !hidden.has(answer));
   return { facts, dispositions, answers, cover, issues: issues.map(withMessage) };
 }
