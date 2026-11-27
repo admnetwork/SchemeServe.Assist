@@ -838,7 +838,7 @@ describe("the consequences block", () => {
     const record = caseRecord({ status: "Quotation", referred: false, records: [OLDER_RECORD_ID, RECORD_ID] });
     const api = server({
       extra: {
-        ...blockRoutes(blockRules(false).map((rule) => ({ ...rule, schemeId: otherId }))),
+        ...blockRoutes(blockRules(false).filter((rule) => rule.ruleId !== 404).map((rule) => ({ ...rule, schemeId: otherId }))),
         [`${BASES.dev}${CASE_PATH}`]: () => json(200, { ...record, schemeId: otherId }),
         [`${BASES.dev}/cases/caserecords/`]: () =>
           json(200, { skip: 0, size: 100, sortBy: null, sortDirection: "DESC", totalItemCount: 2, items: [OLDER_RECORD_ID, RECORD_ID].map((id) => ({ ...listItem(id), schemeId: otherId })) }),
