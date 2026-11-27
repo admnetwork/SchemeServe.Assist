@@ -21,12 +21,13 @@ export const EXPORT_TEXT = {
   schemeUnreadable: "Assist could not read the scheme from SchemeServe.",
   setUnreadable: "Assist could not read the question set from SchemeServe.",
   insurersUnreadable: "Assist could not read the insurers of the scheme from SchemeServe.",
-  insurersIncomplete: "Assist could not read the insurers of the scheme from SchemeServe. The pages of the list did not join.",
+  insurersIncomplete: "Assist could not read the insurers of the scheme from SchemeServe. SchemeServe sent the list of insurers in parts that do not agree.",
   setShape: "SchemeServe sent the question set in a form that Assist does not expect. Assist made no file.",
   noRiskGroups:
-    "SchemeServe sent no risk groups. Core sends them only to a user of the account that owns the scheme. Assist made no file.",
+    "SchemeServe sent no risk groups. SchemeServe sends them only to a master user of the account that owns the scheme. Assist made no file.",
   problems: "Assist found a problem in the bundle and made no file.",
   unexpected: "Assist stopped because of an unexpected error. Assist made no file.",
+  sessionEnded: "The session ended before the export was complete. Assist made no file.",
 } as const;
 
 export type ExportDone = {
@@ -176,6 +177,8 @@ export function useExport({ session, fetch, onSessionEnded, download = downloadF
       }
       if (!mounted.current) return;
       if (outcome.kind === "session-ended") {
+        // A final state, so the panel does not stay on "reading" if it shows again.
+        setState({ status: "failed", reason: EXPORT_TEXT.sessionEnded });
         endedRef.current();
         return;
       }
