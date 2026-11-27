@@ -178,7 +178,7 @@ ss-assist-app/src/
     referrals.ts        # parseReferrals(json): live referrals and deleted ones apart
     status-proposal.ts  # buildStatusProposal(record, target, environment): the proposal with one step
     status-read-back.ts # compareStatus(change, reply, readBack): done, held, failed, or unknown, with the reason
-    record-reply.ts     # parseCaseRecordReply(json): the setstatus reply. Strict.
+    record-reply.ts     # parseCaseRecordReply(json): checks the 16 fields of the setstatus reply, ignores other fields
     case-request.ts     # CaseRequest, parseCaseRequest, checkCaseRequest(request, context)
     case-request-schema.ts
   domain/checks/case/
@@ -214,17 +214,22 @@ The import rule stays: `domain` imports nothing from the other parts.
 - `statuses.ts`: `TARGET_STATUSES` holds the 10 labels in Core's order. `READ_ONLY_STATUSES` holds `Error` and `Imminent`. Each label cites `CaseRecordCreationService.cs:2458-2471`.
 - `status-proposal.ts`: the step has the operation `set-status`, the target `{ caseId, caseRecordId }`, `before` from the record's `status`, `after` the target label, and the warnings. `before` never comes from model text.
 - `referrals.ts`: keeps the referrals with `deletedById` 0 and no `deletedDate`. When `referred` is true and no live referral is readable, the source says "Referred. The reasons are above your referral authority level, so Assist cannot read them." It never says "no referrals".
-- `status-read-back.ts`: `compareStatus(change, reply, readBack)` gives the outcome. `change` holds the target label, the case record id, and the record ids of the history before the change. `readBack` holds the record read after the change and the record ids of the history after the change. The status compares as exact text. A read of another case record counts as no read. An unknown outcome stops the run, as in slice 2.
+- `status-read-back.ts`: `compareStatus(change, reply, readBack)` gives the outcome. `change` holds the target label, the status before the change from the record, the case record id, and the record ids of the history before the change. `readBack` holds the record read after the change and the record ids of the history after the change. The status compares as exact text. A read of another case record counts as no read. An unknown outcome stops the run, as in slice 2.
 
   | Reply | Read shows the target | Read shows another status | No read |
   |-------|-----------------------|---------------------------|---------|
   | Not sent (refused by the client) | failed | failed | failed |
   | 2xx, parsed or not | done | held | unknown |
-  | 4xx | unknown: SchemeServe refused, but the status changed. Documents and emails may have gone out. | failed: the status did not change. | failed: SchemeServe refused the change. No claim about the status. |
-  | 5xx | unknown: the status changed, but SchemeServe reported an error. Documents and emails may be incomplete. | unknown | unknown |
   | Time-out, network failure, 401 after the send, ended session, or an unknown kind | unknown | unknown | unknown |
 
-  A 4xx can come after the status changed. The legacy write calls other services (`QA/BLL/CaseRecordCreationService.cs:2481-2485`), and `BaseApi/Middleware/ExceptionWriter.cs:137-139` keeps the status of any `ISchemeServeException`. So Assist says "did not change" only when a read shows it.
+  After a 4xx or a 5xx, Assist judges the read against the status before the change and the target:
+
+  | Reply | Read shows the status before, which is not the target | Read shows the target, which is not the status before | Any other read, or the target equals the status before | No read |
+  |-------|------|------|------|------|
+  | 4xx | failed: the status did not change. | unknown: SchemeServe refused, but the status changed. Documents and emails may have gone out. | unknown: no claim about a change. Open the case again. | failed: SchemeServe refused the change. No claim about the status. |
+  | 5xx | unknown: SchemeServe reported an error. The status did not change. | unknown: the status changed, but SchemeServe reported an error. Documents and emails may be incomplete. | unknown: no claim about a change. Open the case again. | unknown |
+
+  A 4xx can come after the status changed. The legacy write calls other services (`QA/BLL/CaseRecordCreationService.cs:2481-2485`), and `BaseApi/Middleware/ExceptionWriter.cs:137-139` keeps the status of any `ISchemeServeException`. So Assist says "did not change" only when a read shows the status before, and "changed" only when a read shows the target. The rules can leave a third status, and the `same-status` warning does not stop a target that equals the status before.
   A referred record is not held by itself. On dev on 2026-11-26, a referred record changed to User Saved, and `referred` stayed true. That is done.
   A done or held result lists each new record in the history after the change as a side effect. On dev, the change made no new record.
 - `record-reply.ts`: `parseCaseRecordReply(json)` checks the `CaseRecordResponse` of `:setstatus`. It never throws. A 2xx reply that does not parse gives `bad-json`, and the read decides the outcome.
@@ -280,9 +285,7 @@ export function compareStatus(change: StatusChange, reply: StatusReply, readBack
   if (NOT_SENT.has(reply.kind)) return { kind: "failed", reason: READ_BACK_TEXT.notSent };
   if (reply.kind === "bad-json" && inRange(reply, 200, 299)) return fromRead(change, read);
   if (reply.kind === "http" && inRange(reply, 400, 499)) return fromRefusal(change, reply.status, read);
-  if (reply.kind === "http" && inRange(reply, 500, 599) && read.kind === "record" && read.status === change.target) {
-    return { kind: "unknown", reason: READ_BACK_TEXT.errorButChanged(reply.status) };
-  }
+  if (reply.kind === "http" && inRange(reply, 500, 599)) return fromServerError(change, reply.status, read);
   if (reply.kind === "timeout") return { kind: "unknown", reason: READ_BACK_TEXT.timeout };
   return { kind: "unknown", reason: READ_BACK_TEXT.unclear };
 }
