@@ -1,4 +1,5 @@
 ---
+cardLabel: S1
 type: Guide
 title: "Plan: Slice 1, the domain library"
 description: Ordered tasks with acceptance criteria and checkpoints for slice 1. Question-set types and parser, find and open a scheme, the question-set tree, the check runner, the fail and warn checks, and the docs.

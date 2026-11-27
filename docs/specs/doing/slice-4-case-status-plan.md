@@ -1,4 +1,5 @@
 ---
+cardLabel: S4
 type: Guide
 title: "Plan: Slice 4, case status"
 description: Ordered tasks with acceptance criteria and checkpoints for slice 4. Open a case as a workspace subject, the find panel, the status proposal with its warnings and consequences block, Confirm and read-back, E6 with GLM 5.3 and Clef, requests in words, and the docs.

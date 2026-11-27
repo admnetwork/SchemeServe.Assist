@@ -1,4 +1,5 @@
 ---
+cardLabel: S0
 type: Guide
 title: "Plan: Slice 0, the skeleton"
 description: Ordered tasks with acceptance criteria and checkpoints for slice 0. The package, the access check, both sign-in modes, the frame, the echo loop, and the deploy by copy.
