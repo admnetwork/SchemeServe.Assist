@@ -1,5 +1,6 @@
 import { useId, useState, type FormEvent } from "react";
 import type { ClientRow } from "../../domain/case/clients";
+import { WarningIcon } from "../icons";
 import { plural } from "../text";
 import { RecordRow, recordsPerCase } from "./RecordRow";
 import { CLIENT_SEARCH_TEXT, clientName, unreadClientRecords, type ClientRecords, type ClientSearchState } from "./useClientSearch";
@@ -7,6 +8,8 @@ import { CLIENT_SEARCH_TEXT, clientName, unreadClientRecords, type ClientRecords
 // The Client name tab of the find panel, artboard C02. The search text and the client names come from React state only.
 // The client list has no count of records. The count shows only for the picked client, after its records are read.
 // A record on a scheme that is not open shows the scheme id. With no scheme open, each record shows it.
+// A client row is one line: the name, the client reference, and the client id, then the marks at the right end.
+// A record row is the RecordRow of artboard C01.
 
 const TEXT = {
   field: "Client name",
@@ -121,20 +124,27 @@ function ClientPick({ client, picked, onPick }: { client: ClientRow; picked: boo
       onClick={() => onPick(client)}
     >
       <span className="find-case__line">
-        <span className="case-value">{name}</span>
-        {picked && <span className="find-case__picked">picked</span>}
-        {client.badClient && <span className="find-case__referred">{TEXT.badClient}</span>}
-      </span>
-      <span className="find-case__line">
+        <span className="find-case__name">{name}</span>{" "}
         {client.clientRef ? (
-          <span>
-            <span className="find-case__label">client reference </span>
-            <span className="mono">{client.clientRef}</span>
+          <span className="find-case__field">
+            <span className="find-case__label">client reference</span> <code className="find-case__value">{client.clientRef}</code>
           </span>
         ) : (
           <span className="find-case__label">{TEXT.noReference}</span>
+        )}{" "}
+        <span className="find-case__field">
+          <span className="find-case__label">client</span> <code className="find-case__value">{client.clientId}</code>
+        </span>
+        <span className="find-case__spacer" />
+        {client.badClient && (
+          <>
+            <span className="find-case__referred">
+              <WarningIcon />
+              {TEXT.badClient}
+            </span>{" "}
+          </>
         )}
-        <span className="mono">client {client.clientId}</span>
+        {picked && <span className="find-case__picked">picked</span>}
       </span>
     </button>
   );
