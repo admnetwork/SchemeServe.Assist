@@ -3,6 +3,7 @@ import type { QuestionSet } from "../question-set/types";
 import type { DryRun } from "../quote/dry-run";
 import type { QuoteDraft } from "../quote/quote-answers";
 import type { CheckedMapping } from "./check-mapping";
+import { isLongList } from "./long-lists";
 import { controlOf, rowParts, type RowControl, type RowPart } from "./manual-rows";
 import { upper } from "./rule-match";
 import { isPlaceholder, setBehaviour, type QuestionBehaviour, type QuoteType } from "./set-behaviour";
@@ -122,6 +123,18 @@ function messageOf(detail: DecisionDetail, control: DecisionControl): string {
   }
 }
 
+// True when one Clef call can take the options of the control: 2 to MAX_LISTED_OPTIONS options. Clef never gets a
+// filtered part of a longer list (Nic, 2026-11-27).
+function clefTakes(control: DecisionControl): boolean {
+  return control.kind === "options" && control.options.length >= 2 && !isLongList(control.options);
+}
+
+// True when the decision gets a Clef call: a misfit or a gate whose options one Clef call can take. A misfit of a long
+// list gets none, and the person picks with no proposal.
+export function wantsClef(decision: Decision): boolean {
+  return (decision.kind === "misfit" || decision.kind === "gate") && clefTakes(decision.control);
+}
+
 // Check Clef's proposal against the control. Code keeps the list's own value of the option.
 function checkClef(control: DecisionControl, proposal: ClefProposal | undefined): { clef: ClefView | null; clefRefused: ClefRefusal | null } {
   if (proposal === undefined) return { clef: null, clefRefused: null };
@@ -224,7 +237,8 @@ export function resolveDecisions(
           shape: { ...shape, control },
           factIds,
           detail: { kind: "misfit", value: issue.value },
-          clefAllowed: true,
+          // A long list gets no Clef call (Nic, 2026-11-27).
+          clefAllowed: !isLongList(issue.options),
         });
         break;
       }

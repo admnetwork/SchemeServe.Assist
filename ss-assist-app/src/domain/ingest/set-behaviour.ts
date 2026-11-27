@@ -104,7 +104,9 @@ export function quoteScope(set: QuestionSet, quoteType: QuoteType): QuoteScope {
 // A token is a date word that stands for a date. A placeholder is a select prompt, not an option.
 export type DefaultBehaviour = { kind: "value" | "token" | "placeholder"; value: string };
 
-export type OptionsBehaviour = { kind: "list"; values: string[] } | { kind: "lookup"; lookupId: string } | { kind: "none" };
+// setBehaviour gives list, lookup, or none. The curated context gives long-list in place of a list or a read lookup
+// with more options than one Clef call takes (long-lists.ts). A long list has no option list.
+export type OptionsBehaviour = { kind: "list"; values: string[] } | { kind: "lookup"; lookupId: string } | { kind: "long-list" } | { kind: "none" };
 
 export type RuleBehaviour = Pick<Rule, "testQuestionName" | "testType" | "testValueType" | "testValue">;
 

@@ -82,7 +82,7 @@ function syntheticSet(): QuestionSet {
   }
   // Two pages of text questions before the questions of the cases, so that each case has several units of at most
   // UNIT_MAX_QUESTIONS questions.
-  const filler = (pageId: string) => page(pageId, Array.from({ length: 30 }, (_value, index) => q(`${pageId}_Q${index + 1}`, "Text", { text: `Synthetic text ${index + 1}` })));
+  const filler = (pageId: string) => page(pageId, Array.from({ length: UNIT_MAX_QUESTIONS }, (_value, index) => q(`${pageId}_Q${index + 1}`, "Text", { text: `Synthetic text ${index + 1}` })));
   return setOf([filler("Filler1"), filler("Filler2"), page("Page1", questions), page("Page2", [q("MP", "MultiPage", { columns })])]);
 }
 
@@ -133,9 +133,29 @@ function glmLongStep(caseId: string): FakeAiStep {
   return { reply: withUsage(choicesReply(JSON.stringify({ ...mapping, dispositions })), 5000, 800) };
 }
 
-function harness(steps: FakeAiStep[], files = new Map<string, string>([[SET_FILE, JSON.stringify(syntheticSet())], [LOOKUPS_FILE, lookupsFile()]])) {
-  const ai = new FakeAi(steps);
-  const env = { AI: ai, AI_MODEL: MODEL };
+// The step of one request to the eval Worker, by its caseId and method. The runner sends up to UNIT_PARALLEL_LIMIT
+// requests at one time, and the order in which they reach the AI binding can change. So each request gets a fake AI
+// binding of its own, with the step of its own item. calls holds every call of every binding, in call order.
+type StepOf = (caseId: string, method: string) => FakeAiStep | undefined;
+
+// The step of each item of a run with the expected answers.
+const expectedStep: StepOf = (caseId, method) => (method === "clef" || method === "clef-flash" ? clefStep(caseId) : glmStep(caseId.split("~")[0]!));
+
+function harness(stepOf: StepOf, files = new Map<string, string>([[SET_FILE, JSON.stringify(syntheticSet())], [LOOKUPS_FILE, lookupsFile()]])) {
+  const ai = { calls: [] as FakeAi["calls"] };
+  const envOf = (init: RequestInit) => {
+    const body = JSON.parse(String(init.body)) as { caseId: string; method: string };
+    const step = stepOf(body.caseId, body.method);
+    const fake = new FakeAi(step === undefined ? [] : [step]);
+    const binding = {
+      run: (model: string, inputs: Record<string, unknown>) => {
+        const result = fake.run(model, inputs);
+        ai.calls.push(...fake.calls.splice(0));
+        return result;
+      },
+    };
+    return { AI: binding, AI_MODEL: MODEL };
+  };
   let clock = 0;
   const progress: string[] = [];
   const flight = { now: 0, most: 0 };
@@ -144,7 +164,7 @@ function harness(steps: FakeAiStep[], files = new Map<string, string>([[SET_FILE
       flight.now += 1;
       flight.most = Math.max(flight.most, flight.now);
       try {
-        return await worker.fetch(new Request(url, init), env);
+        return await worker.fetch(new Request(url, init), envOf(init));
       } finally {
         flight.now -= 1;
       }
@@ -237,8 +257,10 @@ describe("e3Plan", () => {
     const c = cases.cases[0]!;
     const context = mappingContext(setBehaviour(set, c.quoteType), lookups);
     const submission = input.submissions.get(c.submission)!;
+    // The window that the largest page and the longest submission just fit.
     const largest = Math.max(...context.pages.map((p) => estimateTokens(JSON.stringify(contextOfPages([p], lookups)))));
-    const window = estimateTokens(submission) + largest + UNIT_RESERVED_TOKENS + UNIT_OUTPUT_RESERVE_TOKENS;
+    const longest = Math.max(...cases.cases.map((entry) => estimateTokens(input.submissions.get(entry.submission)!)));
+    const window = longest + largest + UNIT_RESERVED_TOKENS + UNIT_OUTPUT_RESERVE_TOKENS;
     const plan = e3Plan(input, set, lookups, window);
     const units = plan.glm.filter((item) => item.caseId === c.id);
     const expected = sliceForModel(context, submission, window);
@@ -249,7 +271,7 @@ describe("e3Plan", () => {
 
   it("sends a trade lookup of more than 255 options as a long list, and gives Clef no call on its items", () => {
     const plan = e3Plan(input, set, readLookupsFile(longLookupsFile()));
-    const trade = plan.glm[0]!.context.pages.flatMap((p) => p.questions).find((question) => question.name === "MP_Trade");
+    const trade = plan.glm.flatMap((item) => item.context.pages).flatMap((p) => p.questions).find((question) => question.name === "MP_Trade");
     expect(trade?.options).toEqual({ kind: "long-list" });
     for (const item of plan.glm) expect(JSON.stringify(item.context)).not.toContain("Synthetic trade");
     const items = clefItems(cases).filter((item) => nameOf(item.destination) === "MP_Trade").map((item) => item.id);
@@ -339,10 +361,8 @@ describe("the eval Worker, POST /e3", () => {
 
 describe("runCommand, the eval:e3 command offline", () => {
   const plan = e3Plan(input, syntheticSet(), readLookupsFile(lookupsFile()));
-  const steps = (): FakeAiStep[] => [...plan.glm.map((item) => glmStep(item.caseId)), ...plan.clef.map((run) => clefStep(run.id)), ...plan.clef.map((run) => clefStep(run.id))];
-
   it("runs the mapping task and both Clef models on every item, and writes e3.jsonl and e3-summary.json with full scores", async () => {
-    const { ai, io, files, progress, flight } = harness(steps());
+    const { ai, io, files, progress, flight } = harness(expectedStep);
     const written = await runCommand(parseRunArgs(ARGS), "/out", io);
     expect(written).toEqual({ resultsFile: "/out/e3.jsonl", summaryFile: "/out/e3-summary.json" });
     const k = plan.glm.length;
@@ -384,7 +404,7 @@ describe("runCommand, the eval:e3 command offline", () => {
 
   it("matches the values of a long list by code: a match maps to the option, and no match is a misfit", async () => {
     const longPlan = e3Plan(input, syntheticSet(), readLookupsFile(longLookupsFile()));
-    const { io, files } = harness(longPlan.glm.map((item) => glmLongStep(item.caseId)), new Map([[SET_FILE, JSON.stringify(syntheticSet())], [LOOKUPS_FILE, longLookupsFile()]]));
+    const { io, files } = harness((caseId) => glmLongStep(caseId.split("~")[0]!), new Map([[SET_FILE, JSON.stringify(syntheticSet())], [LOOKUPS_FILE, longLookupsFile()]]));
     await runCommand(parseRunArgs([...ARGS, "--methods", "response_format:strict-on"]), "/out", io);
     const summary = JSON.parse(files.get("/out/e3-summary.json") ?? "{}") as E3Summary;
     const glm = summary.configurations[0] as unknown as { complete: boolean; totals: Record<string, any> };
@@ -396,7 +416,7 @@ describe("runCommand, the eval:e3 command offline", () => {
 
   it("scores a wrong Clef option as wrong, and an item that was not run as not correct", async () => {
     const wrongPlan = e3Plan(input, syntheticSet(), new Map());
-    const { io, files, progress } = harness([...wrongPlan.clef.map((run, index) => clefStep(run.id, index === 0))], new Map([[SET_FILE, JSON.stringify(syntheticSet())]]));
+    const { io, files, progress } = harness((caseId) => clefStep(caseId, caseId === wrongPlan.clef[0]!.id), new Map([[SET_FILE, JSON.stringify(syntheticSet())]]));
     await runCommand(parseRunArgs(["--set", "e3", "--question-set", SET_FILE, "--methods", "clef"]), "/out", io);
     const summary = JSON.parse(files.get("/out/e3-summary.json") ?? "{}") as E3Summary;
     expect(summary.clefNotRun.length).toBeGreaterThan(0);
@@ -409,11 +429,11 @@ describe("runCommand, the eval:e3 command offline", () => {
   });
 
   it("resumes from the lines that e3.jsonl holds", async () => {
-    const first = harness(steps());
+    const first = harness(expectedStep);
     await runCommand(parseRunArgs(ARGS), "/out", first.io);
     const kept = new Map(first.files);
     kept.set("/out/e3.jsonl", (first.files.get("/out/e3.jsonl") ?? "").split("\n").slice(0, 3).join("\n") + "\n");
-    const second = harness([...plan.glm.slice(3).map((item) => glmStep(item.caseId)), ...plan.clef.map((run) => clefStep(run.id)), ...plan.clef.map((run) => clefStep(run.id))], kept);
+    const second = harness(expectedStep, kept);
     await runCommand(parseRunArgs(ARGS), "/out", second.io);
     expect(second.ai.calls).toHaveLength(plan.glm.length - 3 + 2 * plan.clef.length);
   });
@@ -422,18 +442,18 @@ describe("runCommand, the eval:e3 command offline", () => {
     ["the lookups file", (files: Map<string, string>) => files.set(LOOKUPS_FILE, "[]")],
     ["the question set", (files: Map<string, string>) => files.set(SET_FILE, JSON.stringify(setOf([...syntheticSet().questionPages, page("Page3", [q("Extra", "Text")])])))],
   ])("does not resume over lines of other inputs when %s changes, and makes no call", async (_name, change) => {
-    const first = harness(steps());
+    const first = harness(expectedStep);
     await runCommand(parseRunArgs(ARGS), "/out", first.io);
     const kept = new Map(first.files);
     kept.set("/out/e3.jsonl", (first.files.get("/out/e3.jsonl") ?? "").split("\n").slice(0, 3).join("\n") + "\n");
     change(kept);
-    const second = harness(steps(), kept);
+    const second = harness(expectedStep, kept);
     await expect(runCommand(parseRunArgs(ARGS), "/out", second.io)).rejects.toThrow(/another prompt hash/);
     expect(second.ai.calls).toEqual([]);
   });
 
   it("stops before any call when the question set file does not exist", async () => {
-    const { ai, io } = harness([], new Map());
+    const { ai, io } = harness(() => undefined, new Map());
     await expect(runCommand(parseRunArgs(ARGS), "/out", io)).rejects.toThrow(/question set/);
     expect(ai.calls).toEqual([]);
   });

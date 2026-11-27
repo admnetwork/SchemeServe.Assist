@@ -160,6 +160,8 @@ function readValue(value: unknown): MappedValue | null {
   if (!isObject(value)) return null;
   const entries = Object.entries(value);
   if (entries.length === 0 || !entries.every(([key, part]) => key !== "" && typeof part === "string")) return null;
+  // The same check as the list form: a part repeated in other case would give one answer name two values.
+  if (new Set(entries.map(([key]) => key.toUpperCase())).size !== entries.length) return null;
   return Object.fromEntries(entries) as Record<string, string>;
 }
 

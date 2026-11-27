@@ -1,4 +1,5 @@
 import { COMPARISON_TYPES, DISPLAY_TRIGGER_ACTIONS, RULE_DATA_TYPES } from "../question-set/types";
+import { isLongList } from "./long-lists";
 import type { DefaultBehaviour, OptionsBehaviour, PageBehaviour, QuestionBehaviour, RuleBehaviour, SetBehaviour, TriggerBehaviour } from "./set-behaviour";
 
 // The curated context of the map-submission task (slice 5 Task 9). Spec: docs/specs/doing/slice-5-ingestion-and-quotes.md,
@@ -17,15 +18,34 @@ export function namedLookupIds(pages: readonly PageBehaviour[]): string[] {
   return [...ids];
 }
 
-// The context of the pages, with the options of each read lookup that the pages name.
+// The options of a question in the context. A list or a read lookup with more options than one Clef call takes becomes
+// a long list with no options (Nic, 2026-11-27).
+function contextOptions(options: OptionsBehaviour, get: (id: string) => readonly string[] | undefined): OptionsBehaviour {
+  if (options.kind === "list" && isLongList(options.values)) return { kind: "long-list" };
+  if (options.kind === "lookup") {
+    const read = get(options.lookupId);
+    if (read !== undefined && isLongList(read)) return { kind: "long-list" };
+  }
+  return options;
+}
+
+// The context of the pages, with the options of each read lookup that the pages name. A long list goes with no
+// options, and its lookup is not in lookups.
 export function contextOfPages(pages: PageBehaviour[], lookups: ReadonlyMap<string, readonly string[]> | Readonly<Record<string, readonly string[]>>): MappingContext {
   const get = (id: string) => (lookups instanceof Map ? lookups.get(id) : Object.hasOwn(lookups, id) ? (lookups as Record<string, readonly string[]>)[id] : undefined);
+  const marked = pages.map((page) => {
+    const questions = page.questions.map((question) => {
+      const options = contextOptions(question.options, get);
+      return options === question.options ? question : { ...question, options };
+    });
+    return questions.every((question, index) => question === page.questions[index]) ? page : { ...page, questions };
+  });
   const read: Record<string, string[]> = {};
-  for (const id of namedLookupIds(pages)) {
+  for (const id of namedLookupIds(marked)) {
     const options = get(id);
     if (options !== undefined) read[id] = [...options];
   }
-  return { pages, lookups: read };
+  return { pages: marked, lookups: read };
 }
 
 // The context of a whole set behaviour.
@@ -109,6 +129,9 @@ function readOptions(value: unknown, at: string): OptionsBehaviour {
       const fields = exact(value, ["kind", "lookupId"], at);
       return { kind: "lookup", lookupId: name(fields.lookupId, `${at} lookupId`) };
     }
+    case "long-list":
+      exact(value, ["kind"], at);
+      return { kind: "long-list" };
     case "none":
       exact(value, ["kind"], at);
       return { kind: "none" };

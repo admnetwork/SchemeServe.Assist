@@ -175,12 +175,22 @@ describe("runE1 against the eval Worker with the fake AI binding", () => {
       const run = harness(correctSteps([json], list));
       const base = run.options().fetch;
       const flight = { now: 0, most: 0 };
+      // A clock of its own: a sleep ends at its own time, after the sleeps that end before it.
+      let clock = 0;
+      const starts: number[] = [];
       await runE1(
         run.options({
           cases: list,
           configurations: [json],
           ...(concurrency === undefined ? {} : { concurrency }),
+          now: () => clock,
+          sleep: async (ms: number) => {
+            const end = clock + ms;
+            await new Promise((done) => setTimeout(done, 0));
+            clock = Math.max(clock, end);
+          },
           fetch: async (url, init) => {
+            starts.push(clock);
             flight.now += 1;
             flight.most = Math.max(flight.most, flight.now);
             try {
@@ -193,12 +203,16 @@ describe("runE1 against the eval Worker with the fake AI binding", () => {
           },
         }),
       );
-      for (let index = 1; index < run.callTimes.length; index += 1) {
-        expect((run.callTimes[index] ?? 0) - (run.callTimes[index - 1] ?? 0)).toBeGreaterThanOrEqual(3000);
+      expect(starts).toHaveLength(list.length);
+      for (let index = 1; index < starts.length; index += 1) {
+        expect((starts[index] ?? 0) - (starts[index - 1] ?? 0)).toBeGreaterThanOrEqual(3000);
       }
       const lines = readLines(run.state.file);
       expect(lines).toHaveLength(list.length);
-      for (const line of lines) expect(line.value).toEqual(expectedReply(list.find((c) => c.id === line.caseId) as E1Case));
+      // The fake binding answers in call order, which can differ from the case order when calls overlap. So the test
+      // checks one line for each case, and no error.
+      expect(new Set(lines.map((line) => line.caseId))).toEqual(new Set(list.map((c) => c.id)));
+      for (const line of lines) expect(line.error).toBeUndefined();
       return flight.most;
     };
     expect(await measure(undefined)).toBe(1);
