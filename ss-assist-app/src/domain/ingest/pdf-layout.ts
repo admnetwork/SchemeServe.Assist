@@ -15,16 +15,16 @@ import { boxGlyph, codePointName, safeFontName, type TickState } from "./pdf-gly
 // - A tick box joins the nearest text line whose baseline is within 0.5 of the text height of the box's baseline. When a
 //   second line is less than 0.1 text heights further away, the box is between two lines, and the page is not read.
 // - Each item starts at its column, after spaces. An item that touches the item before it, at under 0.15 text heights,
-//   joins it with no space, as inside a word that pdf.js gives as two items. A box and a word that touch get one space,
-//   so the text reads "[x] Yes". An item whose column is the end of the line so far gets one space, a word space, and
+//   joins it with no space, as inside a word that pdf.js gives as two items. An item whose column is the end of the line so far gets one space, a word space, and
 //   lands one column late. An item whose column is before the end of the line so far is pushed: it gets one space.
 // - The column is at most 300, so that a page with a wide layout or a tiny character width cannot make a long line.
 // - Each tick box glyph is "[x]" or "[ ]" where it stands, from the glyph map (pdf-glyphs.ts).
 //
-// The guard of the columns, on a page with a tick box. A box must stand in its own column, and so must each item of a
-// line with no box, such as the header line of a Yes and No table. A pushed item, or an item past column 300, could
-// move a tick under the wrong header. So the page is not read. Text on a line with a box may be pushed, because any box
-// after it is checked. A page with no box keeps a pushed item and the cap, and never drops text.
+// The guard of the columns, on a page with a tick box. On a line with a box, each item must land in its own column: a
+// late item, by a word space too, could put a tick under the wrong header (review of 2026-11-27, round 5, probe 1c with
+// "Y" and "N" 3 columns apart). On a line with no box, such as a header line, a pushed item is late, but a word space
+// is not. An item past column 300 could merge columns. So the page is not read. A page with no box keeps a late item and
+// the cap, and never drops text.
 //
 // A page is not read when it has no text layer, a box-like glyph that the map does not know, text that is rotated,
 // skewed, upside down, or mirrored, a tick box near no text line or near two, or a column shift or a column past the cap
@@ -177,10 +177,11 @@ function charWidthOf(cells: readonly Cell[]): number {
 
 type LineText = { text: string; shifted: boolean; capped: boolean };
 
-// The text of one line in layout mode. shifted is true when a box, or an item of a line with no box, is pushed. capped is
-// true when an item is past column 300.
+// The text of one line in layout mode. shifted is true when an item lands late: on a line with a box, any item that
+// lands right of its own column, by a word space too. On a line with no box, a pushed item, but not a word space.
+// capped is true when an item is past column 300.
 function lineText(cells: readonly Cell[], left: number, charWidth: number): LineText {
-  const guarded = (cell: Cell) => cell.marks || !cells.some((other) => other.marks);
+  const boxLine = cells.some((cell) => cell.marks);
   let text = "";
   let shifted = false;
   let capped = false;
@@ -190,19 +191,24 @@ function lineText(cells: readonly Cell[], left: number, charWidth: number): Line
     if (own > MAX_COLUMN) capped = true;
     const column = Math.min(MAX_COLUMN, own);
     const word = previous === undefined ? cell.text.trimStart() : cell.text;
-    if (previous === undefined) text = " ".repeat(column) + word;
+    let before: string;
+    let pushed = false;
+    if (previous === undefined) before = " ".repeat(column);
     else {
       const gap = cell.x - previous.right;
       const touch = WORD_GAP * Math.max(previous.h, cell.h);
       const spaced = /\s$/u.test(text) || /^\s/u.test(word);
-      if (Math.abs(gap) <= touch) text += (previous.box || cell.box) && !spaced ? ` ${word}` : word;
-      else if (gap > touch && column > text.length) text += " ".repeat(column - text.length) + word;
+      if (Math.abs(gap) <= touch) before = "";
+      else if (gap > touch && column > text.length) before = " ".repeat(column - text.length);
       else {
         // A word space when the column is the end of the line so far. Else the item is pushed.
-        if (!(gap > touch && column === text.length) && guarded(cell)) shifted = true;
-        text += spaced ? word : ` ${word}`;
+        pushed = !(gap > touch && column === text.length);
+        before = spaced ? "" : " ";
       }
     }
+    const placed = text.length + before.length;
+    if (boxLine ? placed > column : pushed) shifted = true;
+    text += before + word;
     previous = cell;
   }
   return { text: text.trimEnd(), shifted, capped };
