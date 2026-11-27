@@ -216,12 +216,14 @@ Status: done. Merged to `main` in `08d80f3` on 2026-11-27.
 
 #### Task 10: Status UI and Confirm
 
+Status: done. Merged to `main` in `07aab53` on 2026-11-27.
+
 **Description:** With a case open, the column shows the case summary and the status picker, as in `C03` and `C04`. Picking a target builds the proposal in parts 2, 3, and 4. The Confirm box says that the rules run and that documents and emails go to the scheme's own recipients. On labs and beta it says that these emails are real, with the full text of `C05`. Confirm runs the step with `runSteps`, then reads the record and the history again. The result shows done, held, or failed. A held result shows the readable referral reasons, or says that they are above the person's level. On live, the case shows no picker and no Confirm.
 
 **Acceptance criteria:**
-- [ ] With a fake `fetch`: Confirm, then done. Confirm, then held with referrals. Confirm, then failed with Core's reason.
-- [ ] A typed "yes" in the composer does not write. A test proves it.
-- [ ] A live session shows no picker. A test proves that it sends no call other than GET.
+- [x] With a fake `fetch`: Confirm, then done. Confirm, then held with referrals. Confirm, then failed with Core's reason.
+- [x] A typed "yes" in the composer does not write. A test proves it.
+- [x] A live session shows no picker. A test proves that it sends no call other than GET.
 
 **Verification:** `pnpm test`, `pnpm build`. Manual: Nic changes the status of a dev test case, then of a referred dev case. Spec success criteria 5 and 6, without the consequences block.
 **Dependencies:** Task 9, Task 2.
@@ -379,6 +381,9 @@ Still open:
 - Task 5: the records of a picked client are one page of 100, with a not-read line for the rest. The client search escapes the `LIKE` wildcards `%`, `_` and `[`.
 - Task 5: the "Marked as a bad client" badge is not in artboard C02. Task 17 records it in `design/README.md`.
 - Task 7: the record rows already had two lines that wrap, so the CSS did not change. Nic checks the wrap at 900 pixels on dev, because jsdom has no layout.
+- Phase 1 review, 2026-11-27: Nic found that the find panel and the case page did not match the artboards. Both were reworked to C01, C02, C03 and C09, merged in `038b222` and `f990343`. Nic approved the case page layout on 2026-11-27.
+- Task 10: a refused or failed status change shows Core's message as "SchemeServe said: <text>", cut at 500 characters, never with a stack trace. Nic decided this on 2026-11-27. The outcome still comes from the read-back.
+- Task 10: the Confirm box says "unless the record is referred or declined" and, on dev, "Documents and emails go to the scheme's own recipients." `design/README.md` records these and the held reply as differences from C04, C05 and C07.
 - Task 3: the answers source gives the count only. Artboard C03 also counts the table cells.
 - Task 14: the Clef window check keeps 1,024 tokens free. Cloudflare does not publish this size. Clef is not used now.
 - Task 17: record the Core defect at `RulesApi/DAL/RulesDb.cs:150`. The status filter sets the record type filter.
