@@ -47,7 +47,7 @@ export const READ_BACK_TEXT = {
   refusedNoClaim: (status: number) =>
     `SchemeServe refused the change. The reply status was ${status}. Assist cannot tell from the record what the change did. Open the case again to see its status.`,
   errorNoChange: (status: number) =>
-    `SchemeServe reported an error. The reply status was ${status}. The record read after the change has the status from before. The status did not change.`,
+    `SchemeServe reported an error. The reply status was ${status}. The record read after the change has the status from before. The status did not change, but SchemeServe may have sent documents or emails. Open the case again to check them.`,
   errorNoClaim: (status: number) =>
     `SchemeServe reported an error. The reply status was ${status}. Assist cannot tell from the record what the change did. Open the case again to see its status.`,
   errorButChanged: (status: number) =>
