@@ -72,8 +72,13 @@ export function factListText(facts: readonly Pick<Fact, "id" | "label" | "value"
 
 export type ParseUnitReplyResult = { ok: true; dispositions: Disposition[] } | { ok: false; errors: string[] };
 
+// A conversion that is only the word "Part" (task 9g). In E3 run 4 the model wrote a raw double quote after "Part " in
+// a JSON string, and the reply stopped there. The reply was valid JSON, so each later fact of the unit got a silent
+// "not mapped". Such a conversion makes the unit fail, so that its pages show as not covered.
+const CUT_PART_MARKER = /^\s*part\s*$/iu;
+
 // Read the reply of one unit: { dispositions } and no other field. A unit gives no fact and no "not mapped": code gives
-// "not mapped" to a fact that no unit takes. It never throws.
+// "not mapped" to a fact that no unit takes. A conversion cut at the part marker refuses the reply. It never throws.
 export function parseUnitReply(json: unknown): ParseUnitReplyResult {
   try {
     if (!isObject(json) || !hasExactKeys(json, ["dispositions"]) || !Array.isArray(json.dispositions)) {
@@ -83,7 +88,8 @@ export function parseUnitReply(json: unknown): ParseUnitReplyResult {
     const dispositions: Disposition[] = [];
     json.dispositions.forEach((item: unknown, index: number) => {
       const disposition = readDisposition(item);
-      if (disposition === null || disposition.state === "not mapped") errors.push(`dispositions[${index}] is not a valid disposition.`);
+      const cutAtPart = disposition?.state === "mapped" && disposition.conversion !== undefined && CUT_PART_MARKER.test(disposition.conversion);
+      if (disposition === null || disposition.state === "not mapped" || cutAtPart) errors.push(`dispositions[${index}] is not a valid disposition.`);
       else dispositions.push(disposition);
     });
     return errors.length > 0 ? { ok: false, errors } : { ok: true, dispositions };

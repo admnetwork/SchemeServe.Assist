@@ -209,7 +209,7 @@ Status: done. Merged to `main` in `180e773` on 2026-11-27.
 
 #### Task 9: The model tasks and the E3 runner
 
-Status: in progress. Branch `feat/slice-5-model-tasks` in the worktree `s5-t9`, not merged on 2026-11-27.
+Status: done. Merged to `main` in `460405c` on 2026-11-27.
 
 **Description:** Add the `map-submission` task to `src/worker/routes/act.ts`, with its prompt in `src/worker/prompts/map-submission.ts`. GLM 5.3 with `response_format` and `strict: true` gives the facts and dispositions. The body has a `submission` field with its own limit, under the window. The curated context comes from `set-behaviour.ts`: each question in play with its options, default, trigger, and required flag. Add `units.ts`: when the context does not fit, code slices the set by pages, and each unit gets the whole submission. Add the `choose-option` task for Clef: one fact value and one option list, or one gate. Extend the runner so that `pnpm eval:e3` runs both and writes the scores. Add E3 to `EVAL_SETS`.
 
@@ -225,7 +225,7 @@ Status: in progress. Branch `feat/slice-5-model-tasks` in the worktree `s5-t9`, 
 
 #### Task 9b: Smaller mapping units
 
-Status: in progress. Branch `feat/slice-5-small-units` in the worktree `s5-t9b`, not merged on 2026-11-27.
+Status: done. Merged to `main` in `f3ec727` on 2026-11-27.
 
 **Description:** Nic decided this on 2026-11-27, after each call of the first real E3 run timed out. See "Small mapping units", "Extract once", and "Never-show questions and pages" in the spec. Code slices the context into units of whole pages with at most 40 questions. Up to 4 units run at one time. A list of more than 255 options goes to the model as a long list, and code matches the value. One extract-facts call gives the facts and code gives their ids. Each unit gives dispositions for those ids only, and `joinUnits` merges them. Code leaves out each question and page that can never show. E3 scores the units that are done and counts the items on the pages of a failed unit as not covered.
 
@@ -245,7 +245,7 @@ Status: in progress. Branch `feat/slice-5-small-units` in the worktree `s5-t9b`,
 
 #### Task 9d: The mapping tasks at the effort high
 
-Status: in progress. Branch `feat/slice-5-effort-high` in the worktree `s5-t9d`, not merged on 2026-11-27.
+Status: done. Merged to `main` in `e0a40cd` on 2026-11-27.
 
 **Description:** Nic decided this on 2026-11-27, after the E3 runs at the effort `high` and `low`. See "Mapping effort" in the spec. The act route sends `effort: "high"` on the `extract-facts` and `map-submission` tasks only. Every other task sends no effort. A body still cannot set the effort.
 
@@ -440,7 +440,9 @@ Decide first, from the labs presentation and E3: vision for not-read pages only,
 **Dependencies:** Task 18b.
 **Estimated scope:** Large.
 
-#### Task 9g: The part marker of a split breaks the JSON reply (next, before 18c)
+#### Task 9g: The part marker of a split breaks the JSON reply
+
+Status: done. Branch `fix/slice-5-part-marker`, merged to `main` on 2026-11-27. The E3 rerun stays open.
 
 **Description:** Found on 2026-11-27 in E3 run 4 (`inputs/eval-runs/2026-11-27-e3-dev-high-v4`). Rule 17 of the map-submission prompt (`src/worker/prompts/map-submission.ts:54`) asks for each conversion to start with `Part "<the part>" of the fact`. In a strict JSON reply, a raw `"` ends the string. Two unit replies (s1 and s3, Page6) stopped at a conversion that read only `Part `. Each later fact of the unit then got a silent "not mapped": 12 facts in s1 and 21 in s3. In s2 and s4, 15 conversions lost the named part, so their split check could not pass.
 
@@ -452,9 +454,13 @@ Decide first, from the labs presentation and E3: vision for not-read pages only,
 5. Run E3 again at the effort high.
 
 **Acceptance criteria:**
-- [ ] A test with a reply cut at `Part ` gives a failed unit.
-- [ ] The prompt has no raw double quote in the part marker.
+- [x] A test with a reply cut at `Part ` gives a failed unit.
+- [x] The prompt has no raw double quote in the part marker.
 - [ ] E3 at the effort high gives no silent "not mapped" block in s1 and s3.
+
+**Known limit (review O1).** The refusal catches only a conversion that is the bare word "Part". A raw double quote elsewhere in a reply, such as in a reason, can still cut a valid reply. Code cannot detect that in general. Each E3 run checks for a unit whose reply ends early.
+
+**Left for later (review O2, O3).** Most split tests of `checkMapping` still use the double-quote form. `NAMED_PART` takes the first marker of either form, so a quoted word before the guillemet part gives a refusal, never a false pass.
 
 **Dependencies:** none.
 **Estimated scope:** Small.
@@ -493,7 +499,7 @@ Decide first, from the labs presentation and E3: vision for not-read pages only,
 
 - 2026-11-27: Tasks 1 to 8, 10, and 12 are merged. Task 12 came before Phase 4, because it needs no UI. Each ticked criterion has a test. Manual checks and checkpoints stay open until Nic runs them.
 - Task 7: Nic still checks each file for real details. No test counts the residential and commercial submissions, so that criterion stays open.
-- Task 9 is in progress. Tasks 11, and 13 to 19, have not started. The E3 checkpoint gates Task 11.
+- Tasks 9, 9b, 9d, and 9g are merged. Tasks 11, 13 to 17, 18c, and 19 have not started. The E3 checkpoint gates Task 11.
 - Not in a task: `feat/slice-5-route-submission`, merged in `7757beb`, sends a typed request that is not a scheme edit, such as a submission, to the drop. `fix/slice-5-resolve-rowpart`, merged in `4d9f0e3`, fixes the parts of a composite decision for Task 10.
 - Not in a task: `fix/conversation-and-context-names`, merged in `bd342fa`. The conversation has no "Proposal N is ready." line and no proposal link. History in the top bar selects a proposal. Context names each data lookup by its name, and the question set as "Question set, new business".
 

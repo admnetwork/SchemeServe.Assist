@@ -390,8 +390,8 @@ describe("scoreCase: a split fact", () => {
     expect(ids.size).toBe(1);
     const parts = mapping.dispositions.filter((d) => ids.has(d.factId as string));
     expect(parts.map((d) => [d.value, d.conversion])).toEqual([
-      ["20", 'Part "20%" of the fact.'],
-      ["15", 'Part "15%" of the fact.'],
+      ["20", "Part «20%» of the fact."],
+      ["15", "Part «15%» of the fact."],
     ]);
     expect(fact("e3-s5", value(mapping), BUILDINGS)).toMatchObject({ destination: true, value: true });
     expect(fact("e3-s5", value(mapping), CONTENTS)).toMatchObject({ destination: true, value: true });
