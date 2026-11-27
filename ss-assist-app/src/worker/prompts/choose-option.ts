@@ -10,10 +10,14 @@
 // - Clef takes 2 to 255 answers. A longer list cannot go in one call, so the person picks with no proposal.
 // - Clef has no output cap and no reasoning setting.
 
+import { foldWhiteSpace } from "../../domain/ingest/facts";
 import { CLEF, type ClefModel, type DecisionRequest } from "../decision";
 
 export const CHOOSE_OPTION_MIN_OPTIONS = 2;
 export const CHOOSE_OPTION_MAX_OPTIONS = 255;
+// The character limit of the value, the evidence, and the question: the message limit of the act route.
+export const CHOOSE_OPTION_MAX_TEXT = 20_000;
+const MAX_OPTION_CHARS = 1000;
 
 // question is the question text of the set, or null when the set has none.
 export type ChooseOptionInput =
@@ -48,4 +52,36 @@ export function chooseOptionDecision(input: ChooseOptionInput, model: ClefModel 
   return input.kind === "misfit"
     ? { model, state: { question: input.question, value: input.value }, instructions: MISFIT_INSTRUCTIONS, answers }
     : { model, state: { question: input.question, evidence: input.evidence }, instructions: GATE_INSTRUCTIONS, answers };
+}
+
+// Read the input of one decision from a body: kind, question, value or evidence, and options, beside the extra keys of
+// the caller, such as task. Return the input, or a fixed text that says why the body is not valid. The text never holds
+// a value from the body.
+export function readChooseOptionInput(body: Record<string, unknown>, extraKeys: readonly string[]): ChooseOptionInput | string {
+  const kind = body.kind;
+  if (kind !== "misfit" && kind !== "gate") return "kind must be misfit or gate.";
+  const field = kind === "misfit" ? "value" : "evidence";
+  const keys = [...extraKeys, "kind", "question", field, "options"];
+  const own = Object.keys(body);
+  if (own.length !== keys.length || !keys.every((key) => Object.hasOwn(body, key)))
+    return `The body of a ${kind} holds exactly ${keys.join(", ")}.`;
+  const { question, options } = body;
+  const text = body[field];
+  if (typeof text !== "string" || !text.trim()) return `${field} must be text that is not empty.`;
+  if (text.length > CHOOSE_OPTION_MAX_TEXT) return `${field} can hold no more than ${CHOOSE_OPTION_MAX_TEXT} characters.`;
+  if (question !== null && (typeof question !== "string" || question.length > CHOOSE_OPTION_MAX_TEXT))
+    return `question must be null or text of no more than ${CHOOSE_OPTION_MAX_TEXT} characters.`;
+  if (!Array.isArray(options) || options.length < CHOOSE_OPTION_MIN_OPTIONS || options.length > CHOOSE_OPTION_MAX_OPTIONS)
+    return `options must be a list of ${CHOOSE_OPTION_MIN_OPTIONS} to ${CHOOSE_OPTION_MAX_OPTIONS} options.`;
+  const seen = new Set<string>();
+  for (const option of options) {
+    if (typeof option !== "string" || !option.trim() || option.length > MAX_OPTION_CHARS)
+      return `Each option must be text that is not empty, of no more than ${MAX_OPTION_CHARS} characters.`;
+    // Code compares an option with no regard to case or to runs of white space (resolve.ts), so two such options are one.
+    const folded = foldWhiteSpace(option).toUpperCase();
+    if (seen.has(folded)) return "options must not repeat an option.";
+    seen.add(folded);
+  }
+  const list = [...(options as string[])];
+  return kind === "misfit" ? { kind, question, value: text, options: list } : { kind, question, evidence: text, options: list };
 }

@@ -1,10 +1,13 @@
-// The core of the E1, E5, and E6 runner. eval/run-e1.mjs gives it the real fetch, clock, sleep, and file. A test gives doubles.
+// The core of the E1, E3, E5, and E6 runner. eval/run-e1.mjs gives it the real fetch, clock, sleep, and file. A test gives doubles.
 // Spec: docs/specs/done/slice-1-domain-library.md, "The run". E5: docs/specs/done/slice-3-rules-view-plan.md, Task 19.
-// E6: docs/specs/done/slice-4-case-status-plan.md, Task 15.
+// E6: docs/specs/done/slice-4-case-status-plan.md, Task 15. E3: docs/specs/doing/slice-5-ingestion-and-quotes-plan.md,
+// Task 9.
 //
 // For each configuration and each case, the runner posts { caseId, method, strict } to the eval Worker, at /e1, /e5, or
 // /e6. The sets have the same GLM configurations, the same line format, and the same summary format. Only the scorer
 // differs. E6 also has the Clef configuration, which runs on the status cases only and gives the status-only score.
+// E3 posts to /e3 with the context and the submission of each unit in the body, because its question set is in
+// inputs/. It runs the mapping task on each unit, then Clef and Clef-flash on each misfit and gate.
 // - It waits at least intervalMs between the starts of two calls, so it stays under 20 calls a minute.
 // - On a 429 it waits with backoff and tries again, up to maxRetries times. The line records each 429.
 // - It appends one JSON line for each result as the result arrives.
@@ -45,11 +48,32 @@ import {
 } from "./e6/score";
 import { e6PromptHash } from "./prompt";
 import type { E1CallResult, EvalMethod } from "./worker";
+import { parseMapping, type Mapping } from "../src/domain/ingest/facts";
+import { mappingContext, namedLookupIds, type MappingContext } from "../src/domain/ingest/mapping-context";
+import { lookupOptions, setBehaviour, type QuestionBehaviour, type QuoteType } from "../src/domain/ingest/set-behaviour";
+import { mergeUnitMappings, sliceForModel } from "../src/domain/ingest/units";
+import { upper } from "../src/domain/ingest/rule-match";
+import { CHOOSE_OPTION_MAX_OPTIONS, CHOOSE_OPTION_MIN_OPTIONS, type ChooseOptionInput } from "../src/worker/prompts/choose-option";
+import { MODEL_WINDOW_TOKENS } from "../src/worker/routes/act";
+import e3CasesJson from "./e3/cases.json";
+import {
+  clefItems,
+  scoreClefRun,
+  scoreRun as scoreE3Run,
+  type CaseScore as E3CaseScore,
+  type ClefReply,
+  type ClefRunScore,
+  type ClefScore,
+  type E3Cases,
+  type E3Reply,
+  type E3Totals,
+} from "./e3/score";
+import { e3PromptHash } from "./prompt";
 
-export { e1PromptHash, e5PromptHash, e6PromptHash };
+export { e1PromptHash, e3PromptHash, e5PromptHash, e6PromptHash };
 
 // The evaluation sets that the runner runs. Each one has its path on the eval Worker.
-export const EVAL_SETS = ["e1", "e5", "e6"] as const;
+export const EVAL_SETS = ["e1", "e5", "e6", "e3"] as const;
 export type EvalSet = (typeof EVAL_SETS)[number];
 
 export type Configuration = { key: string; method: EvalMethod; strict?: boolean };
@@ -70,8 +94,24 @@ export const DEFAULT_CONFIGURATIONS: readonly Configuration[] = CONFIGURATIONS.f
 // The Clef decision call of E6: one of the 10 target statuses for each status case. Only E6 has it.
 export const CLEF_CONFIGURATION: Configuration = { key: "clef", method: "clef" };
 
+// The Clef-flash decision call of E3, on the same items as Clef (docs/specs/doing/model-analysis.md, success
+// criterion 4). Only E3 has it.
+export const CLEF_FLASH_CONFIGURATION: Configuration = { key: "clef-flash", method: "clef-flash" };
+
+// The E3 default: the method of the act route (response_format with strict on, spec A5), Clef, and Clef-flash.
+export const E3_DEFAULT_CONFIGURATIONS: readonly Configuration[] = [
+  ...CONFIGURATIONS.filter((config) => config.key === "response_format:strict-on"),
+  CLEF_CONFIGURATION,
+  CLEF_FLASH_CONFIGURATION,
+];
+
+function isClef(config: Configuration): boolean {
+  return config.method === "clef" || config.method === "clef-flash";
+}
+
 // The configurations of a run with no --methods, for each set. E6 runs GLM 5.3 and Clef.
 function defaultConfigurations(evalSet: EvalSet): readonly Configuration[] {
+  if (evalSet === "e3") return E3_DEFAULT_CONFIGURATIONS;
   return evalSet === "e6" ? [...DEFAULT_CONFIGURATIONS, CLEF_CONFIGURATION] : DEFAULT_CONFIGURATIONS;
 }
 
@@ -111,6 +151,8 @@ export type RunOptions = {
   maxSetupErrors?: number;
   maxRetries?: number;
   backoffMs?: number;
+  // The other fields of the body of a case, such as the context and the submission of an E3 unit.
+  extraBody?: (caseId: string) => Record<string, unknown>;
 };
 
 // A record keyed by ModelErrorKind, so the compiler reports a kind that is missing here.
@@ -203,7 +245,7 @@ async function runSet(evalSet: EvalSet, options: RunOptions): Promise<E1Line[]> 
     options.progress(`${evalSet} ${config.key}: ${count}/${total}`);
     for (const c of options.cases) {
       if (done.has(pairKey(config.key, c.id))) continue;
-      const body = { caseId: c.id, method: config.method, ...(config.strict === undefined ? {} : { strict: config.strict }) };
+      const body = { caseId: c.id, method: config.method, ...(config.strict === undefined ? {} : { strict: config.strict }), ...options.extraBody?.(c.id) };
       let rateLimited = 0;
       let attempts = 0;
       const attemptDurationsMs: number[] = [];
@@ -463,6 +505,9 @@ export type RunArgs = {
   intervalMs: number;
   maxSetupErrors: number;
   outDir: string | undefined;
+  // E3 only: the question set file, and the file of saved lookups. run-e1.mjs gives the defaults in inputs/.
+  questionSet?: string;
+  lookups?: string;
 };
 
 const LOOPBACK = new Set(["localhost", "127.0.0.1", "[::1]"]);
@@ -481,7 +526,7 @@ function readBase(value: string): string {
 
 // The configurations of the names, in the order of the names. A repeated configuration is kept once.
 function readConfigurations(value: string): Configuration[] {
-  const known = [...CONFIGURATIONS, CLEF_CONFIGURATION];
+  const known = [...CONFIGURATIONS, CLEF_CONFIGURATION, CLEF_FLASH_CONFIGURATION];
   const all = value.split(",").flatMap((name) => {
     const key = name.trim();
     const matches = known.filter((config) => config.key === key || config.method === key);
@@ -536,11 +581,19 @@ export function parseRunArgs(argv: readonly string[]): RunArgs {
       case "--out":
         args.outDir = value;
         break;
+      case "--question-set":
+        args.questionSet = value;
+        break;
+      case "--lookups":
+        args.lookups = value;
+        break;
       default:
-        throw new Error("Use --set, --base, --methods, --interval-ms, --max-setup-errors, or --out.");
+        throw new Error("Use --set, --base, --methods, --interval-ms, --max-setup-errors, --out, --question-set, or --lookups.");
     }
   }
-  if (methods?.includes(CLEF_CONFIGURATION) && args.set !== "e6") throw new Error("--methods clef needs --set e6.");
+  if (methods?.includes(CLEF_CONFIGURATION) && args.set !== "e6" && args.set !== "e3") throw new Error("--methods clef needs --set e6 or --set e3.");
+  if (methods?.includes(CLEF_FLASH_CONFIGURATION) && args.set !== "e3") throw new Error("--methods clef-flash needs --set e3.");
+  if ((args.questionSet !== undefined || args.lookups !== undefined) && args.set !== "e3") throw new Error("--question-set and --lookups need --set e3.");
   args.configurations = methods ?? defaultConfigurations(args.set);
   return args;
 }
@@ -559,13 +612,19 @@ function filesOf(evalSet: EvalSet, outDir: string): { resultsFile: string; summa
   return { resultsFile: `${dir}/${evalSet}.jsonl`, summaryFile: `${dir}/${evalSet === "e1" ? "summary.json" : `${evalSet}-summary.json`}` };
 }
 
-// The command of pnpm eval:e1, pnpm eval:e5, and pnpm eval:e6. It runs the set of args against the eval Worker, appends
+// The command of pnpm eval:e1, pnpm eval:e3, pnpm eval:e5, and pnpm eval:e6. It runs the set of args against the eval Worker, appends
 // each line to the results file, and writes the summary. A second run with the same folder resumes.
 // E6 runs the GLM configurations on all cases first, then Clef on the status cases. Both append to e6.jsonl.
 export async function runCommand(args: RunArgs, outDir: string, io: CommandIo): Promise<{ resultsFile: string; summaryFile: string }> {
   const files = filesOf(args.set, outDir);
   const existing = readLines(io.read(files.resultsFile) ?? "");
-  const run = (cases: readonly { id: string }[], promptHash: string, configurations = args.configurations, lines: readonly E1Line[] = existing) => {
+  const run = (
+    cases: readonly { id: string }[],
+    promptHash: string,
+    configurations = args.configurations,
+    lines: readonly E1Line[] = existing,
+    extraBody?: RunOptions["extraBody"],
+  ) => {
     io.progress(`${args.set}: ${configurations.length} configurations, ${cases.length} cases, results in ${outDir}`);
     const options: RunOptions = {
       baseUrl: args.baseUrl,
@@ -580,11 +639,24 @@ export async function runCommand(args: RunArgs, outDir: string, io: CommandIo): 
       promptHash,
       intervalMs: args.intervalMs,
       maxSetupErrors: args.maxSetupErrors,
+      extraBody,
     };
     return runSet(args.set, options);
   };
-  let summary: E1Summary | E5Summary | E6Summary;
-  if (args.set === "e6") {
+  let summary: E1Summary | E3Summary | E5Summary | E6Summary;
+  if (args.set === "e3") {
+    const input = loadE3();
+    const plan = e3Plan(input, readQuestionSetFile(io, args.questionSet), readLookups(io, args.lookups));
+    if (plan.lookupsNotRead.length > 0) io.progress(`e3: ${plan.lookupsNotRead.length} lookups not read, ${plan.clefNotRun.length} Clef items not run`);
+    const hash = await e3PromptHash();
+    const glm = args.configurations.filter((config) => !isClef(config));
+    const clef = args.configurations.filter(isClef);
+    const glmBodies = new Map(plan.glm.map((item) => [item.id, { submission: item.submission, context: item.context }]));
+    const clefBodies = new Map(plan.clef.map((item) => [item.id, { ...item.input }]));
+    let lines = glm.length === 0 ? existing : await run(plan.glm, hash, glm, existing, (id) => glmBodies.get(id) ?? {});
+    if (clef.length > 0) lines = await run(plan.clef, hash, clef, lines, (id) => clefBodies.get(id) ?? {});
+    summary = summarizeE3(lines, args.configurations, input, plan);
+  } else if (args.set === "e6") {
     const { cases } = loadE6();
     const hash = await e6PromptHash();
     const glm = args.configurations.filter((config) => config.method !== "clef");
@@ -604,4 +676,223 @@ export async function runCommand(args: RunArgs, outDir: string, io: CommandIo): 
   io.write(files.summaryFile, `${JSON.stringify(summary, null, 2)}\n`);
   io.progress(`${args.set}: wrote ${files.summaryFile}`);
   return files;
+}
+
+// --- E3 ---
+
+export type E3Input = { cases: E3Cases; submissions: Map<string, string> };
+
+const e3Submissions = import.meta.glob("./e3/submissions/*.md", { query: "?raw", import: "default", eager: true }) as Record<string, string>;
+
+// The bundled E3 cases and the text of each submission, by file name.
+export function loadE3(): E3Input {
+  const submissions = new Map(Object.entries(e3Submissions).map(([path, text]) => [path.slice(path.lastIndexOf("/") + 1), text]));
+  return { cases: e3CasesJson as E3Cases, submissions };
+}
+
+// The question set file of E3: a question set export that Nic saves in inputs/. The default is in run-e1.mjs.
+export const E3_DEFAULT_QUESTION_SET = "residential-and-commercial-property-owners-questionset-2026-11-23-120302+0000.json";
+
+// The lookups file of E3: a JSON list of the saved replies of GET /datalookups/{id}, one for each lookup.
+export const E3_DEFAULT_LOOKUPS = "e3-lookups.json";
+
+function readQuestionSetFile(io: Pick<CommandIo, "read">, path: string | undefined): QuestionSet {
+  if (path === undefined) throw new Error("E3 needs --question-set <file>.");
+  const text = io.read(path);
+  if (text === undefined) throw new Error("The E3 question set file does not exist. Save the question set export in inputs/ or give --question-set.");
+  let json: unknown;
+  try {
+    json = JSON.parse(text);
+  } catch {
+    throw new Error("The E3 question set file is not JSON.");
+  }
+  const parsed = parseQuestionSet(json);
+  if (!parsed.ok) throw new Error("The E3 question set does not parse.");
+  return parsed.set;
+}
+
+// The options of each lookup in the file, by lookup id. The options come from the first column of the rows, as the
+// browser reads them (lookupOptions). A missing file gives no lookups, and the summary lists each lookup not read.
+function readLookups(io: Pick<CommandIo, "read">, path: string | undefined): Map<string, string[]> {
+  const text = path === undefined ? undefined : io.read(path);
+  return text === undefined ? new Map() : readLookupsFile(text);
+}
+
+// Read a lookups file: a JSON list of { dataLookupId, rows: [{ items: [...] }] }, the shape of Core's
+// GET /datalookups/{id} reply (src/client/data-lookups.ts). It throws fixed text for any other shape.
+export function readLookupsFile(text: string): Map<string, string[]> {
+  let json: unknown;
+  try {
+    json = JSON.parse(text);
+  } catch {
+    throw new Error("The E3 lookups file is not JSON.");
+  }
+  if (!Array.isArray(json)) throw new Error("The E3 lookups file must be a list of saved lookup replies.");
+  const lookups = new Map<string, string[]>();
+  json.forEach((item: unknown, index) => {
+    const at = `The E3 lookups file, item ${index + 1},`;
+    if (!isObject(item) || typeof item.dataLookupId !== "number" || !Number.isSafeInteger(item.dataLookupId) || !Array.isArray(item.rows))
+      throw new Error(`${at} needs dataLookupId and rows.`);
+    const rows = item.rows.map((row: unknown) => {
+      if (!isObject(row) || !Array.isArray(row.items) || !row.items.every((cell: unknown) => cell === null || typeof cell === "string"))
+        throw new Error(`${at} has a row that is not a list of items.`);
+      return row.items as (string | null)[];
+    });
+    lookups.set(String(item.dataLookupId), lookupOptions(rows));
+  });
+  return lookups;
+}
+
+// One GLM call of E3: one unit of one case. id is the case id, or "<case id>~<unit id>" when the case has more than one
+// unit.
+export type E3GlmItem = { id: string; caseId: string; unitId: string; pageIds: string[]; submission: string; context: MappingContext };
+
+// One Clef call of E3: the input of the choose-option act task for one Clef item.
+export type E3ClefRun = { id: string; input: ChooseOptionInput };
+
+// Why code gives Clef no call for an item: the set has no such question, the question has no option list, its lookup
+// was not read, or it has more options than one Clef call takes.
+export type E3ClefNotRunReason = "no-question" | "no-options" | "lookup-not-read" | "too-many-options";
+
+export type E3Plan = { glm: E3GlmItem[]; clef: E3ClefRun[]; clefNotRun: { id: string; reason: E3ClefNotRunReason }[]; lookupsNotRead: string[] };
+
+// The question name of a destination in the set behaviour, or null for a client or a cover destination.
+function behaviourName(destination: E3Cases["cases"][number]["misfits"][number]["destination"]): string | null {
+  switch (destination.kind) {
+    case "question":
+    case "part":
+      return destination.name;
+    case "cell":
+      return `${destination.table}_${destination.column}`;
+    default:
+      return null;
+  }
+}
+
+// The calls of an E3 run on one question set. Each case gets the curated context of its quote type. When the context
+// does not fit the window, code slices it by pages, and each unit gets the whole submission. A submission or a page
+// that does not fit stops the run before any call. windowTokens is for a test. The run uses the GLM 5.3 window.
+export function e3Plan(input: E3Input, set: QuestionSet, lookups: ReadonlyMap<string, readonly string[]>, windowTokens = MODEL_WINDOW_TOKENS): E3Plan {
+  const contexts = new Map<QuoteType, MappingContext>();
+  const contextOf = (quoteType: QuoteType): MappingContext => {
+    let context = contexts.get(quoteType);
+    if (context === undefined) {
+      context = mappingContext(setBehaviour(set, quoteType), lookups);
+      contexts.set(quoteType, context);
+    }
+    return context;
+  };
+  const glm: E3GlmItem[] = [];
+  for (const c of input.cases.cases) {
+    const submission = input.submissions.get(c.submission);
+    if (submission === undefined) throw new Error("An E3 case has no submission file.");
+    const slice = sliceForModel(contextOf(c.quoteType), submission, windowTokens);
+    if (!slice.ok) throw new Error(`The submission of an E3 case does not fit the model window: ${slice.reason}.`);
+    for (const unit of slice.units) {
+      const id = slice.units.length === 1 ? c.id : `${c.id}~${unit.id}`;
+      glm.push({ id, caseId: c.id, unitId: unit.id, pageIds: unit.pageIds, submission, context: unit.context });
+    }
+  }
+
+  const clef: E3ClefRun[] = [];
+  const clefNotRun: E3Plan["clefNotRun"] = [];
+  const quoteTypes = new Map(input.cases.cases.map((c) => [c.id, c.quoteType]));
+  for (const item of clefItems(input.cases)) {
+    const context = contextOf(quoteTypes.get(item.caseId) ?? "FirstPremium");
+    const name = behaviourName(item.destination);
+    const question: QuestionBehaviour | undefined =
+      name === null ? undefined : context.pages.flatMap((page) => page.questions).find((entry) => upper(entry.name) === upper(name));
+    let options: readonly string[] | undefined;
+    let reason: E3ClefNotRunReason | null = null;
+    if (question === undefined) reason = "no-question";
+    else if (question.options.kind === "list") options = question.options.values;
+    else if (question.options.kind === "lookup") options = lookups.get(question.options.lookupId) ?? (reason = "lookup-not-read", undefined);
+    else reason = "no-options";
+    if (reason === null && options !== undefined && options.length < CHOOSE_OPTION_MIN_OPTIONS) reason = "no-options";
+    if (reason === null && options !== undefined && options.length > CHOOSE_OPTION_MAX_OPTIONS) reason = "too-many-options";
+    if (reason !== null || options === undefined || question === undefined) {
+      clefNotRun.push({ id: item.id, reason: reason ?? "no-options" });
+      continue;
+    }
+    const list = [...options];
+    clef.push({
+      id: item.id,
+      input:
+        item.kind === "misfit"
+          ? { kind: "misfit", question: question.text, value: item.value ?? "", options: list }
+          : { kind: "gate", question: question.text, evidence: item.evidence ?? "", options: list },
+    });
+  }
+  const named = [...new Set([...contexts.values()].flatMap((context) => namedLookupIds(context.pages)))];
+  return { glm, clef, clefNotRun, lookupsNotRead: named.filter((id) => !lookups.has(id)) };
+}
+
+// The reply of each case from the replies of its units. One unit gives its own reply. More than one unit gives the
+// first error, or the first reply that does not parse, or the units' mappings joined.
+function caseReplies(plan: E3Plan, replies: ReadonlyMap<string, E1Reply>): Map<string, E3Reply> {
+  const byCase = new Map<string, E3GlmItem[]>();
+  for (const item of plan.glm) byCase.set(item.caseId, [...(byCase.get(item.caseId) ?? []), item]);
+  const result = new Map<string, E3Reply>();
+  for (const [caseId, units] of byCase) {
+    const own = units.map((unit) => ({ unit, reply: replies.get(unit.id) }));
+    if (own.some((entry) => entry.reply === undefined)) continue;
+    if (own.length === 1) {
+      result.set(caseId, own[0]!.reply as E3Reply);
+      continue;
+    }
+    const failed = own.find((entry) => "error" in entry.reply!);
+    if (failed !== undefined) {
+      result.set(caseId, failed.reply as E3Reply);
+      continue;
+    }
+    const mappings: { unitId: string; mapping: Mapping }[] = [];
+    let unread: E3Reply | undefined;
+    for (const { unit, reply } of own) {
+      const parsed = parseMapping((reply as { value: unknown }).value);
+      if (!parsed.ok) {
+        unread = reply as E3Reply;
+        break;
+      }
+      mappings.push({ unitId: unit.unitId, mapping: parsed.mapping });
+    }
+    result.set(caseId, unread ?? { value: mergeUnitMappings(mappings) });
+  }
+  return result;
+}
+
+// The totals of a Clef configuration of E3: the Clef score without the list of items.
+export type E3ClefTotals = Omit<ClefRunScore, "items">;
+
+export type E3Summary = {
+  cases: number;
+  // The GLM calls of each configuration: one for each unit.
+  units: number;
+  clefItems: number;
+  clefNotRun: E3Plan["clefNotRun"];
+  lookupsNotRead: string[];
+  configurations: (ConfigurationSummary<E3Totals, E3CaseScore> | ConfigurationSummary<E3ClefTotals, ClefScore>)[];
+};
+
+// Score each configuration of an E3 run. A GLM configuration takes the units and scores each case with its units'
+// replies joined. A Clef configuration takes the Clef items that ran. An item that did not run has no option, so it is
+// not correct.
+export function summarizeE3(lines: readonly E1Line[], configurations: readonly Configuration[], input: E3Input, plan: E3Plan): E3Summary {
+  const glm: Scorer<E3Totals, E3CaseScore> = (replies) => {
+    const run = scoreE3Run(input.cases, caseReplies(plan, replies), input.submissions);
+    return { totals: run.totals, cases: run.cases };
+  };
+  const clef: Scorer<E3ClefTotals, ClefScore> = (replies) => {
+    const all = new Map<string, ClefReply>(plan.clefNotRun.map((item) => [item.id, { value: { option: "", score: Number.NaN } }]));
+    for (const [id, reply] of replies) all.set(id, reply as ClefReply);
+    const { items, ...totals } = scoreClefRun(input.cases, all);
+    return { totals, cases: items };
+  };
+  return {
+    cases: input.cases.cases.length,
+    units: plan.glm.length,
+    clefItems: plan.clef.length + plan.clefNotRun.length,
+    clefNotRun: plan.clefNotRun,
+    lookupsNotRead: plan.lookupsNotRead,
+    configurations: configurations.map((config) => (isClef(config) ? summarizeConfiguration(lines, config, plan.clef, clef) : summarizeConfiguration(lines, config, plan.glm, glm))),
+  };
 }

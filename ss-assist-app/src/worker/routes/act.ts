@@ -50,15 +50,7 @@ import { readMappingContext } from "../../domain/ingest/mapping-context";
 import { MAPPING_SCHEMA } from "../../domain/ingest/mapping-schema";
 import { rekeyMapping } from "../../domain/ingest/units";
 import { MAP_SUBMISSION_OUTPUT_NAME, mapSubmissionMessages } from "../prompts/map-submission";
-import { foldWhiteSpace } from "../../domain/ingest/facts";
-import {
-  CHOOSE_OPTION_MAX_OPTIONS,
-  CHOOSE_OPTION_MIN_OPTIONS,
-  chooseOptionDecision,
-  optionAnswerId,
-  optionOfAnswerId,
-  type ChooseOptionInput,
-} from "../prompts/choose-option";
+import { chooseOptionDecision, optionAnswerId, optionOfAnswerId, readChooseOptionInput } from "../prompts/choose-option";
 
 export type ActResult = { status: number; body: unknown };
 
@@ -122,7 +114,6 @@ const MAX_SOURCES = 50;
 const MAX_FIELDS = 1000;
 const MAX_SIZE_KEYS = 50;
 const MAX_TITLE_CHARS = 80;
-const MAX_OPTION_CHARS = 1000;
 const MAX_NAME_CHARS = 80;
 
 // A source summary holds only these keys. Any other key gives 400, so that no record values arrive.
@@ -579,41 +570,11 @@ async function mapSubmission(body: Record<string, unknown>, model: Model): Promi
   return { status: 200, body: result };
 }
 
-// Return the input of the choose-option task, or a text that says why the body is not valid.
-function readChooseOption(body: Record<string, unknown>): ChooseOptionInput | string {
-  const kind = body.kind;
-  if (kind !== "misfit" && kind !== "gate") return "kind must be misfit or gate.";
-  const field = kind === "misfit" ? "value" : "evidence";
-  const keys = ["task", "kind", "question", field, "options"];
-  const own = Object.keys(body);
-  if (own.length !== keys.length || !keys.every((key) => Object.hasOwn(body, key)))
-    return `The choose-option body of a ${kind} holds exactly task, kind, question, ${field}, and options.`;
-  const { question, options } = body;
-  const text = body[field];
-  if (typeof text !== "string" || !text.trim()) return `${field} must be text that is not empty.`;
-  if (text.length > MAX_MESSAGE_CHARS) return `${field} can hold no more than ${MAX_MESSAGE_CHARS} characters.`;
-  if (question !== null && (typeof question !== "string" || question.length > MAX_MESSAGE_CHARS))
-    return `question must be null or text of no more than ${MAX_MESSAGE_CHARS} characters.`;
-  if (!Array.isArray(options) || options.length < CHOOSE_OPTION_MIN_OPTIONS || options.length > CHOOSE_OPTION_MAX_OPTIONS)
-    return `options must be a list of ${CHOOSE_OPTION_MIN_OPTIONS} to ${CHOOSE_OPTION_MAX_OPTIONS} options.`;
-  const seen = new Set<string>();
-  for (const option of options) {
-    if (typeof option !== "string" || !option.trim() || option.length > MAX_OPTION_CHARS)
-      return `Each option must be text that is not empty, of no more than ${MAX_OPTION_CHARS} characters.`;
-    // Code compares an option with no regard to case or to runs of white space (resolve.ts), so two such options are one.
-    const folded = foldWhiteSpace(option).toUpperCase();
-    if (seen.has(folded)) return "options must not repeat an option.";
-    seen.add(folded);
-  }
-  const list = [...(options as string[])];
-  return kind === "misfit" ? { kind, question, value: text, options: list } : { kind, question, evidence: text, options: list };
-}
-
 // The choose-option task. Clef gets one fact value and one option list, or one gate with its evidence. The decider
 // measures the input before the call. An input that may not fit gives 413, and Clef never cuts a state. An error never
 // gives a default option.
 async function chooseOption(body: Record<string, unknown>, decider: Decider): Promise<ActResult> {
-  const input = readChooseOption(body);
+  const input = readChooseOptionInput(body, ["task"]);
   if (typeof input === "string") return bad(input);
 
   const reply = await runCall(() => decider.decide(chooseOptionDecision(input)));

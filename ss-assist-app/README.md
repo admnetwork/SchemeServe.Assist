@@ -87,6 +87,14 @@ E6 uses the runner, the options, and the line format of E1. For a GLM configurat
 
 The results go to the same folder as E1: `e6.jsonl` holds one line for each call result. `e6-summary.json` holds, for each GLM configuration, the checked score (kind and fields), the model score before the check, the refused count, the wrong actions, the status-only score, and each group. For `clef`, it holds the status-only score. It also holds the durations, the token totals, the 429 count, and the error counts. A second run with the same folder resumes from `e6.jsonl`.
 
+## Run E3
+
+E3 measures the mapping of a broker submission (slice 5 Task 9). GLM 5.3 gives the facts and the dispositions of each unit with the messages of the `map-submission` act task. Clef and Clef-flash each propose one option for each misfit and each implicit gate with the decision of the `choose-option` act task. The cases, the scoring rules, and the run steps are in `eval/e3/README.md`. Nic runs it at the E3 checkpoint of the slice 5 plan.
+
+1. Select Node 22: `nvm use 22`.
+2. Start the local eval Worker in one terminal: `pnpm eval:worker`. The same Worker answers E3 at `/e3`.
+3. Start the run in a second terminal: `pnpm eval:e3`.
+
 ## Deploy by copy
 
 The Workers repo (`SchemeServe.CloudFlare.Workers`) deploys this package from `workers/ss-assist-app/`. CircleCI deploys it from `main` only, as the Workers `ss-assist-ui-dev`, `-labs`, `-beta`, and `-live`. A deployed Worker name is `api` or `ui`, never `app`. One Worker serves the UI and the API. Dev deploys automatically after a merge to `main`. Labs, beta, and live each need an approval in CircleCI. Nic requests each real copy. Do not run the script into the Workers repo without that request.
