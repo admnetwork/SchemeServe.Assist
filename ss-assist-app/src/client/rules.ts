@@ -23,6 +23,16 @@ export async function getRules(api: ApiClient, schemeId: number): Promise<ApiRes
   return api.get(`/rules?Schemes=${schemeId}`, { collection: true });
 }
 
+// GET /rules/{id}: one rule (SchemeServe.BaseApi/Controllers/CrudController.cs:48-49, RA/DAL/RulesData.cs:126-139).
+// Its conditions and actions are RuleCondition and RuleAction, which carry deletedById and deletedDate when they are
+// set (RA/Models/RuleCondition.cs:81-109, RA/Models/RuleAction.cs:57-85). The list route has no such field (R9).
+// So the export reads each rule by id, to leave out a deleted condition or action. No route marks a deleted parameter.
+// It gives the raw JSON. ruleRecord in src/domain/bundle/rules.ts checks it.
+export async function getRule(api: ApiClient, id: number): Promise<ApiResult<unknown>> {
+  if (!isId(id)) return { ok: false, kind: "bad-path" };
+  return api.get(`/rules/${id}`);
+}
+
 // GET /insurers/{id}: one insurer (InsurersApi/Controllers/InsurersController.cs:61-65).
 export async function getInsurer(api: ApiClient, id: number): Promise<ApiResult<Record<string, unknown>>> {
   if (!isId(id)) return { ok: false, kind: "bad-path" };

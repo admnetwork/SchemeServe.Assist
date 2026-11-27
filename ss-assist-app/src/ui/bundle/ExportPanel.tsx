@@ -1,25 +1,36 @@
 import { useEffect, useId, useRef, useState } from "react";
 import type { QuestionSetVersion } from "../../client/schemes";
+import type { ExclusionChoice } from "../../domain/bundle/scheme";
 import { SUMMARY_FILE, ZIP_MAX_BYTES, type BundleShape } from "../../domain/bundle/shape";
+import type { BundleKind } from "../../domain/bundle/types";
 import { useDebug } from "../debug";
 import { plural } from "../text";
-import type { ExportDone, ExportPlan, ExportState } from "./useExport";
+import { EXPORT_KINDS, type ExportCut, type ExportDone, type ExportPlan, type ExportState } from "./useExport";
 
-// The export panel of the open scheme, slice 7 Tasks 2 and 3. The person picks the saved or the published question
-// set, and Read reads it. The plan then shows the risk groups to choose, the counts, the total size, and the shapes,
-// with the recommended shape chosen first. Download gives the files of the chosen shape.
+// The export panel of the open scheme, slice 7 Tasks 2, 3, and 4. The person picks the saved or the published question
+// set and the kinds, and Read reads them. The plan then shows the risk groups and the insurers to choose, the lookups
+// and endorsements to exclude, the counts, the references, the total size, and the shapes, with the recommended shape
+// chosen first. Download gives the files of the chosen shape.
 // Export only reads, so the panel shows on every environment.
 // No design artboard yet: the panel uses the parts of the compare view.
 
 export const EXPORT_PANEL_TEXT = {
-  lead: "Assist reads the question set of this scheme and gives a bundle: a manifest and one batch. You can cut the bundle by risk group.",
+  lead: "Assist reads this scheme and gives a bundle: a manifest and one batch for each kind. You can cut the bundle by risk group and by insurer.",
   readOnly: "Export only reads. It writes nothing to SchemeServe.",
   names: "Scheme configuration can hold staff names, such as a user list. Keep the files safe.",
   version: "Version",
   read: "Read",
-  reading: "Assist is reading the scheme, the question set, and the insurers.",
+  reading: "Assist is reading the scheme, the question set, the insurers, and the chosen kinds.",
+  kinds: "Kinds",
+  kindsNote: "A choice of Rules also chooses Endorsements and Lookups, so that each rule takes the items that it uses. Read again after a change of the kinds.",
   riskGroups: "Risk groups",
   riskGroupsNote: "Main and every main page always go with the cut. Choose no risk group to export every risk group.",
+  riskGroupsRules: "The risk-group choice cuts the question set only.",
+  insurers: "Insurers",
+  insurersNote: "Choose no insurer to export the rules and endorsements of every insurer. Every rule under any insurer always goes with the cut.",
+  items: "Lookups and endorsements",
+  itemsNote: "Clear an item to leave it out of the bundle. The manifest then lists it as not held.",
+  deletedParameters: "Assist leaves out each deleted condition and action of a rule. SchemeServe gives no marker for a deleted parameter, so a rule can keep one.",
   noChoices: "The question set has no risk group apart from Main, so the cut holds the whole set.",
   building: "Assist is building the cut.",
   shape: "Shape",
@@ -33,6 +44,16 @@ const VERSIONS: readonly { value: QuestionSetVersion; label: string }[] = [
   { value: "published", label: "Published" },
 ];
 
+const KIND_LABELS: Readonly<Record<BundleKind, string>> = {
+  "question-set": "Question set",
+  rules: "Rules",
+  endorsements: "Endorsements",
+  lookups: "Lookups",
+  templates: "Templates",
+};
+
+const ITEM_LABELS: Readonly<Record<ExclusionChoice["kind"], string>> = { lookup: "Lookup", endorsement: "Endorsement" };
+
 const SHAPES: readonly { value: BundleShape; label: string }[] = [
   { value: "zip", label: "Zip" },
   { value: "files", label: "Separate JSON files" },
@@ -45,8 +66,8 @@ export type ExportPanelProps = {
   state: ExportState;
   // True while another run is in progress. Read and Download are then off.
   off: boolean;
-  onRead: (version: QuestionSetVersion) => void;
-  onChoose: (riskGroups: string[]) => void;
+  onRead: (version: QuestionSetVersion, kinds: BundleKind[]) => void;
+  onChoose: (cut: ExportCut) => void;
   onDownload: (shape: BundleShape, summary: boolean) => void;
 };
 
@@ -75,6 +96,15 @@ function doneText(done: ExportDone, plan: ExportPlan): string {
   return `Assist gave ${plural(done.files.length, "file", "files")}: ${done.files.join(", ")}.`;
 }
 
+function referencesText(plan: ExportPlan): string {
+  const { total, held } = plan.references;
+  return `The cut refers to ${plural(total, "item", "items")}. The bundle holds ${held} of them. The manifest lists each reference.`;
+}
+
+function sameKinds(a: readonly BundleKind[], b: readonly BundleKind[]): boolean {
+  return a.length === b.length && a.every((kind) => b.includes(kind));
+}
+
 function unmovedText(count: number, summary: boolean): string {
   const lists = summary ? `The manifest and ${SUMMARY_FILE} list each one with the reason.` : "The manifest lists each one with the reason.";
   return `${plural(count, "item", "items")} of the cut did not go in the bundle. ${lists}`;
@@ -84,17 +114,21 @@ export function ExportPanel({ name, version, state, off, onRead, onChoose, onDow
   const { debug } = useDebug();
   const heading = useRef<HTMLHeadingElement>(null);
   const versionId = useId();
+  const kindsId = useId();
+  const insurersId = useId();
+  const itemsId = useId();
   const riskGroupsId = useId();
   const shapeId = useId();
   const versionName = useId();
   const shapeName = useId();
   const [chosen, setChosen] = useState<QuestionSetVersion>(version);
+  const [kinds, setKinds] = useState<BundleKind[]>(["question-set"]);
   // The shape that the person picked. Until then, the recommended shape of the plan applies.
   const [shape, setShape] = useState<BundleShape | undefined>(undefined);
   const [summary, setSummary] = useState(true);
   const busy = off || state.status === "reading";
-  // The plan shows only for the version that it read.
-  const plan = state.status === "ready" && state.plan.version === chosen ? state : undefined;
+  // The plan shows only for the version and the kinds that it read.
+  const plan = state.status === "ready" && state.plan.version === chosen && sameKinds(state.plan.kinds, kinds) ? state : undefined;
   const building = plan?.building ?? false;
   const shown: BundleShape | undefined = plan ? (shape ?? plan.plan.recommended) : undefined;
 
@@ -104,16 +138,55 @@ export function ExportPanel({ name, version, state, off, onRead, onChoose, onDow
   }, []);
 
   let status = "";
-  if (state.status === "reading") status = EXPORT_PANEL_TEXT.reading;
+  if (state.status === "reading") status = state.progress ?? EXPORT_PANEL_TEXT.reading;
   else if (state.status === "failed") status = state.reason;
   else if (plan?.building) status = EXPORT_PANEL_TEXT.building;
   else if (plan?.done) status = doneText(plan.done, plan.plan);
 
+  // The cut of the plan, with one change.
+  const cutOf = (current: ExportPlan, change: Partial<ExportCut>): ExportCut => ({
+    riskGroups: current.chosen,
+    insurers: current.chosenInsurers,
+    excluded: current.exclusions.filter((item) => item.excluded).map(({ kind, sourceId }) => ({ kind, sourceId })),
+    ...change,
+  });
+
   const toggle = (riskGroup: string, on: boolean) => {
     if (!plan || busy || building) return;
     const names = plan.plan.choices.map((choice) => choice.name).filter((item) => (item === riskGroup ? on : plan.plan.chosen.includes(item)));
-    onChoose(names);
+    onChoose(cutOf(plan.plan, { riskGroups: names }));
   };
+
+  const toggleInsurer = (insurerId: number, on: boolean) => {
+    if (!plan || busy || building) return;
+    const ids = plan.plan.insurerChoices
+      .map((choice) => choice.sourceId)
+      .filter((id): id is number => typeof id === "number")
+      .filter((id) => (id === insurerId ? on : plan.plan.chosenInsurers.includes(id)));
+    onChoose(cutOf(plan.plan, { insurers: ids }));
+  };
+
+  const toggleItem = (item: ExclusionChoice, hold: boolean) => {
+    if (!plan || busy || building) return;
+    const excluded = plan.plan.exclusions
+      .filter((other) => (other.kind === item.kind && other.sourceId === item.sourceId ? !hold : other.excluded))
+      .map(({ kind, sourceId }) => ({ kind, sourceId }));
+    onChoose(cutOf(plan.plan, { excluded }));
+  };
+
+  // A choice of Rules also chooses Endorsements and Lookups. Each can then be cleared.
+  const toggleKind = (kind: BundleKind, on: boolean) => {
+    const next = new Set(kinds);
+    if (on) next.add(kind);
+    else next.delete(kind);
+    if (on && kind === "rules") {
+      next.add("endorsements");
+      next.add("lookups");
+    }
+    setKinds(EXPORT_KINDS.filter((item) => next.has(item)));
+  };
+
+  const showInsurers = plan !== undefined && (plan.plan.kinds.includes("rules") || plan.plan.kinds.includes("endorsements")) && plan.plan.insurerChoices.length > 0;
 
   return (
     <article className="proposal compare">
@@ -141,13 +214,23 @@ export function ExportPanel({ name, version, state, off, onRead, onChoose, onDow
             </label>
           ))}
         </fieldset>
+        <fieldset className="find-scheme__versions" aria-labelledby={kindsId}>
+          <legend id={kindsId}>{EXPORT_PANEL_TEXT.kinds}</legend>
+          {EXPORT_KINDS.map((kind) => (
+            <label key={kind} className="find-scheme__version">
+              <input type="checkbox" checked={kinds.includes(kind)} disabled={busy} onChange={(event) => toggleKind(kind, event.target.checked)} />
+              {KIND_LABELS[kind]}
+            </label>
+          ))}
+          <p className="compare__note">{EXPORT_PANEL_TEXT.kindsNote}</p>
+        </fieldset>
         <button
           type="button"
           className="small-button"
-          disabled={busy}
-          aria-disabled={busy}
+          disabled={busy || kinds.length === 0}
+          aria-disabled={busy || kinds.length === 0}
           onClick={() => {
-            if (!busy) onRead(chosen);
+            if (!busy && kinds.length > 0) onRead(chosen, kinds);
           }}
         >
           {EXPORT_PANEL_TEXT.read}
@@ -155,7 +238,7 @@ export function ExportPanel({ name, version, state, off, onRead, onChoose, onDow
       </div>
       {plan && (
         <>
-          {plan.plan.choices.length === 0 ? (
+          {!plan.plan.kinds.includes("question-set") ? null : plan.plan.choices.length === 0 ? (
             <p className="compare__note">{EXPORT_PANEL_TEXT.noChoices}</p>
           ) : (
             <fieldset className="find-scheme__versions" aria-labelledby={riskGroupsId}>
@@ -172,9 +255,43 @@ export function ExportPanel({ name, version, state, off, onRead, onChoose, onDow
                 </label>
               ))}
               <p className="compare__note">{EXPORT_PANEL_TEXT.riskGroupsNote}</p>
+              {plan.plan.kinds.includes("rules") && <p className="compare__note">{EXPORT_PANEL_TEXT.riskGroupsRules}</p>}
             </fieldset>
           )}
+          {showInsurers && (
+            <fieldset className="find-scheme__versions" aria-labelledby={insurersId}>
+              <legend id={insurersId}>{EXPORT_PANEL_TEXT.insurers}</legend>
+              {plan.plan.insurerChoices.map((choice) => (
+                <label key={String(choice.sourceId)} className="find-scheme__version">
+                  <input
+                    type="checkbox"
+                    checked={typeof choice.sourceId === "number" && plan.plan.chosenInsurers.includes(choice.sourceId)}
+                    disabled={busy || building || typeof choice.sourceId !== "number"}
+                    onChange={(event) => {
+                      if (typeof choice.sourceId === "number") toggleInsurer(choice.sourceId, event.target.checked);
+                    }}
+                  />
+                  {choice.name || `Insurer ${String(choice.sourceId)}`}
+                </label>
+              ))}
+              <p className="compare__note">{EXPORT_PANEL_TEXT.insurersNote}</p>
+            </fieldset>
+          )}
+          {plan.plan.exclusions.length > 0 && (
+            <fieldset className="find-scheme__versions" aria-labelledby={itemsId}>
+              <legend id={itemsId}>{EXPORT_PANEL_TEXT.items}</legend>
+              {plan.plan.exclusions.map((item) => (
+                <label key={`${item.kind}-${String(item.sourceId)}`} className="find-scheme__version">
+                  <input type="checkbox" checked={!item.excluded} disabled={busy || building} onChange={(event) => toggleItem(item, event.target.checked)} />
+                  {`${ITEM_LABELS[item.kind]} ${item.name || String(item.sourceId)}`}
+                </label>
+              ))}
+              <p className="compare__note">{EXPORT_PANEL_TEXT.itemsNote}</p>
+            </fieldset>
+          )}
+          {plan.plan.kinds.includes("rules") && <p className="compare__note">{EXPORT_PANEL_TEXT.deletedParameters}</p>}
           {!building && <p className="compare__note">{planText(plan.plan)}</p>}
+          {!building && plan.plan.references.total > 0 && <p className="compare__note">{referencesText(plan.plan)}</p>}
           {!building && <p className="compare__note">{recommendText(plan.plan)}</p>}
           <div className="compare__choices">
             <fieldset className="find-scheme__versions" aria-labelledby={shapeId}>

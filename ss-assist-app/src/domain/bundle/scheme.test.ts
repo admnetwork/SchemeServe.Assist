@@ -227,7 +227,9 @@ describe("buildSchemeBundle", () => {
     for (const file of manifest.batches.map((item) => item.file)) {
       for (const record of batch(files, file)) {
         for (const slot of record.sourceIds) {
-          if (!kinds.has(slot.idKind) || slot.path.endsWith("riskGroupId")) continue;
+          if (!kinds.has(slot.idKind)) continue;
+          // The id slot of the unit itself names the unit, not a reference.
+          if (slot.idKind === record.unit.kind && slot.sourceId === record.unit.sourceId) continue;
           if (slot.idKind === "insurer" && slot.sourceId === 0) continue;
           expect(reference(manifest, slot.idKind as ReferenceKind, slot.sourceId), `${file} ${slot.path}`).toBeDefined();
         }

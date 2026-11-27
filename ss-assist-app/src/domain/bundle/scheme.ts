@@ -1,0 +1,365 @@
+import { parseQuestionSet } from "../question-set/parse";
+import type { Rule } from "../rules/types";
+import { cutQuestionSet } from "./cut";
+import { endorsementRecord, lookupRecord, type LookupRead } from "./library";
+import { buildManifest, type BuildManifestResult } from "./manifest";
+import { QUESTION_SET_BATCH, questionSetRecords, questionSetReferences } from "./question-set";
+import { documentNames, endorsementIdentifiers, ruleRecord } from "./rules";
+import {
+  BUNDLE_KINDS,
+  REFERENCE_KINDS,
+  type BundleKind,
+  type BundleProblem,
+  type BundleRecord,
+  type BundleScheme,
+  type BundleSource,
+  type CutItem,
+  type Reference,
+  type ReferenceKind,
+  type SourceId,
+  type Unmoved,
+} from "./types";
+
+export type { LookupRead };
+
+// The export of a scheme: the question set, rules, endorsements, and lookups, with a cut by risk group and by insurer.
+// Plan: docs/specs/doing/slice-7-scheme-export-import-plan.md, Task 4. Spec: "Cuts and batches".
+// The function is pure. The caller reads every rule by id, the endorsement library, and each lookup that the whole set
+// or a rule names, and gives them here. A change of the cut builds the bundle again from the same reads.
+//
+// The cut:
+// - Question set: the chosen risk groups and every main page, as cutQuestionSet gives.
+// - Rules: with no insurer chosen, every rule. Else the rules of the chosen insurers, plus every rule under any
+//   insurer (0). A rule that SchemeServe did not find, or that does not parse, goes in `unmoved`.
+// - Endorsements: with the kind chosen, the endorsements of the chosen insurers (every endorsement with no insurer
+//   chosen), plus each endorsement that a held rule names. Without the kind, none.
+// - Lookups: with the kind chosen, each lookup that a held page, the held set, or a held rule names. Without the kind,
+//   none. A lookup that SchemeServe did not find is not held.
+// - The person can exclude a lookup or an endorsement. It is then not held.
+// The risk-group filter of the spec for rules, endorsements, and lookups is not in this task. A cut by risk group cuts
+// the question set only.
+//
+// References: every item that a held unit names, by kind and source id, with its name and whether the bundle holds it.
+// An endorsement identifier or a document name that names no item of the source has the source id 0 and the name.
+// Condition and action types are never held. Import maps them by name. Templates are not held until Task 13.
+//
+// Batches, in the order of import: lookups, endorsements, the question set, then rules. A batch depends on each earlier
+// batch that holds an item that it names. An empty batch is not made, apart from the question set, which always has
+// its settings unit.
+
+export const LOOKUPS_BATCH = "lookups-1.json";
+export const ENDORSEMENTS_BATCH = "endorsements-1.json";
+export const RULES_BATCH = "rules-1.json";
+
+export const RULE_UNMOVED_TEXT = {
+  notFound: "SchemeServe did not find the rule when Assist read it by id. Someone may have deleted it after Assist read the list.",
+  unreadable: "SchemeServe sent the rule in a form that Assist does not expect.",
+} as const;
+
+// One rule of the list: its id and insurer from GET /rules?Schemes={id}, and its single read from GET /rules/{id}.
+// `raw` is undefined when SchemeServe did not find the rule.
+export type RuleRead = { ruleId: number; insurerId: number; raw: unknown };
+
+// A lookup or an endorsement that the person excludes from the bundle.
+export type ExcludedItem = { kind: "lookup" | "endorsement"; sourceId: SourceId };
+
+// A lookup or an endorsement that the cut holds, or would hold with no exclusion, with its name.
+export type ExclusionChoice = ExcludedItem & { name: string; excluded: boolean };
+
+// A document template of the scheme, for the template names. DocumentTemplateListItem.cs:12-16.
+export type TemplateName = { documentTemplateId: number; name: string | null; insurerId: number };
+
+export type SchemeBundleInput = {
+  bundleId: string;
+  source: BundleSource;
+  scheme: BundleScheme;
+  kinds: readonly BundleKind[];
+  // The question set as Core returned it. Read for every cut, for the names of the risk groups.
+  set: unknown;
+  // The names of the chosen risk groups. None means every risk group.
+  riskGroups?: readonly string[];
+  // The ids of the chosen insurers. None means every insurer.
+  insurers?: readonly SourceId[];
+  rules?: readonly RuleRead[];
+  // The items of the endorsement library as Core returned them.
+  endorsements?: readonly unknown[];
+  // Each lookup that the export read, by id. null means that SchemeServe did not find it.
+  lookups?: ReadonlyMap<number, LookupRead | null>;
+  // The name of each lookup of the account, by id.
+  lookupNames?: ReadonlyMap<number, string>;
+  templates?: readonly TemplateName[];
+  excluded?: readonly ExcludedItem[];
+};
+
+export type SchemeBundleResult =
+  | (Extract<BuildManifestResult, { ok: true }> & { choices: ExclusionChoice[] })
+  | { ok: false; reason: "set-unreadable" | "no-risk-groups" | "unknown-risk-group" | "bundle-problems"; problems: BundleProblem[] };
+
+type Json = Record<string, unknown>;
+
+function isObject(value: unknown): value is Json {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isPositiveInteger(value: unknown): value is number {
+  return typeof value === "number" && Number.isSafeInteger(value) && value > 0;
+}
+
+function idKey(kind: string, sourceId: SourceId): string {
+  return JSON.stringify([kind, typeof sourceId, sourceId]);
+}
+
+// The name of each risk group of the whole source set, by id.
+function riskGroupNames(set: unknown): Map<SourceId, string> {
+  const names = new Map<SourceId, string>();
+  const groups = isObject(set) && Array.isArray(set.riskGroups) ? set.riskGroups : [];
+  for (const group of groups) {
+    if (isObject(group) && isPositiveInteger(group.id) && typeof group.name === "string") names.set(group.id, group.name);
+  }
+  return names;
+}
+
+// Each lookup id that the records name, once each, in order.
+function lookupIdsOf(records: readonly BundleRecord[]): SourceId[] {
+  const ids = new Map<string, SourceId>();
+  for (const { sourceIds } of records) {
+    for (const slot of sourceIds) if (slot.idKind === "lookup" && !ids.has(idKey("lookup", slot.sourceId))) ids.set(idKey("lookup", slot.sourceId), slot.sourceId);
+  }
+  return [...ids.values()];
+}
+
+// Each lookup that the whole set or a live part of a rule names, once each, in order. The export reads these. With no
+// question set in the kinds, the caller gives undefined for the set.
+export function lookupIdsToRead(set: unknown, rules: readonly RuleRead[]): number[] {
+  const records: BundleRecord[] = isObject(set) ? questionSetRecords(set).records : [];
+  for (const { raw } of rules) {
+    const built = raw === undefined ? undefined : ruleRecord(raw);
+    if (built?.ok) records.push(built.record);
+  }
+  return lookupIdsOf(records).filter(isPositiveInteger);
+}
+
+type LibraryItem = { id: number; insurerId: number; identifier: string | null; raw: unknown };
+
+function libraryItems(endorsements: readonly unknown[]): LibraryItem[] {
+  const seen = new Set<number>();
+  const items: LibraryItem[] = [];
+  for (const raw of endorsements) {
+    if (!isObject(raw) || !isPositiveInteger(raw.endorsementLibId) || seen.has(raw.endorsementLibId)) continue;
+    seen.add(raw.endorsementLibId);
+    const insurerId = typeof raw.insurerId === "number" ? raw.insurerId : 0;
+    items.push({ id: raw.endorsementLibId, insurerId, identifier: typeof raw.identifier === "string" ? raw.identifier : null, raw });
+  }
+  return items;
+}
+
+// The endorsements that one identifier of a rule names. The rules engine matches the identifier within the rule's
+// insurer, and within the case's main insurer for a rule under any insurer (the experiment's docs/api-shape.md). So a
+// rule under any insurer can name the endorsement of any insurer. An endorsement under any insurer matches every rule.
+function endorsementsNamed(rule: Rule, identifier: string, library: readonly LibraryItem[]): LibraryItem[] {
+  return library.filter(
+    (item) => item.identifier === identifier && (rule.insurerId === 0 || item.insurerId === 0 || item.insurerId === rule.insurerId),
+  );
+}
+
+// The references of one rule by name: endorsements by identifier, and templates by document name.
+type NamedReference = { kind: "endorsement" | "template"; sourceId: SourceId; name: string };
+
+function namedReferences(rule: Rule, library: readonly LibraryItem[], templates: readonly TemplateName[]): NamedReference[] {
+  const references: NamedReference[] = [];
+  for (const identifier of endorsementIdentifiers(rule)) {
+    const found = endorsementsNamed(rule, identifier, library);
+    if (found.length === 0) references.push({ kind: "endorsement", sourceId: 0, name: identifier });
+    for (const item of found) references.push({ kind: "endorsement", sourceId: item.id, name: identifier });
+  }
+  for (const name of documentNames(rule)) {
+    const found = templates.filter((template) => template.name === name);
+    if (found.length === 0) references.push({ kind: "template", sourceId: 0, name });
+    for (const template of found) references.push({ kind: "template", sourceId: template.documentTemplateId, name });
+  }
+  return references;
+}
+
+type HeldRule = { record: BundleRecord; rule: Rule; named: NamedReference[] };
+
+// Build the bundle of the cut: the manifest and one batch for each kind that holds a unit.
+export async function buildSchemeBundle(input: SchemeBundleInput): Promise<SchemeBundleResult> {
+  const kinds = BUNDLE_KINDS.filter((kind) => input.kinds.includes(kind));
+  const want = (kind: BundleKind) => kinds.includes(kind);
+  const excluded = new Set((input.excluded ?? []).map(({ kind, sourceId }) => idKey(kind, sourceId)));
+  const chosenInsurers = new Set(input.insurers ?? []);
+  const insurerIn = (id: number) => chosenInsurers.size === 0 || id === 0 || chosenInsurers.has(id);
+  const templates = input.templates ?? [];
+
+  // The question set.
+  let setRecords: BundleRecord[] = [];
+  const unmoved: Unmoved[] = [];
+  let cutRiskGroups: CutItem[] = [];
+  let leftOut: CutItem[] = [];
+  if (want("question-set")) {
+    const parsed = parseQuestionSet(input.set);
+    if (!parsed.ok || !isObject(input.set)) return { ok: false, reason: "set-unreadable", problems: [] };
+    if (parsed.set.riskGroups.length === 0) return { ok: false, reason: "no-risk-groups", problems: [] };
+    const cut = cutQuestionSet(input.set, input.riskGroups ?? []);
+    if (!cut.ok) return { ok: false, reason: cut.reason, problems: [] };
+    const built = questionSetRecords(cut.set);
+    setRecords = built.records;
+    unmoved.push(...built.unmoved, ...cut.lost);
+    cutRiskGroups = cut.cut;
+    leftOut = cut.leftOut;
+  }
+  // A risk group is held when the held set holds it: its id slot in the settings unit has its name.
+  const heldRiskGroups = new Set(
+    setRecords.flatMap(({ unit, sourceIds }) =>
+      unit.kind === "question-set" ? sourceIds.filter((slot) => slot.idKind === "risk-group" && slot.name !== undefined).map((slot) => idKey("risk-group", slot.sourceId)) : [],
+    ),
+  );
+
+  // Rules.
+  const library = libraryItems(input.endorsements ?? []);
+  const heldRules: HeldRule[] = [];
+  if (want("rules")) {
+    for (const read of input.rules ?? []) {
+      if (!insurerIn(read.insurerId)) continue;
+      if (read.raw === undefined) {
+        unmoved.push({ kind: "rule", sourceId: read.ruleId, reason: RULE_UNMOVED_TEXT.notFound });
+        continue;
+      }
+      const built = ruleRecord(read.raw);
+      if (!built.ok) {
+        unmoved.push({ kind: "rule", sourceId: read.ruleId, reason: RULE_UNMOVED_TEXT.unreadable });
+        continue;
+      }
+      // The single read gives the insurer of the record. A rule that moved to another insurer after the list read
+      // follows the cut by its single read.
+      if (!insurerIn(built.rule.insurerId)) continue;
+      heldRules.push({ record: built.record, rule: built.rule, named: namedReferences(built.rule, library, templates) });
+    }
+  }
+  const ruleRecords = heldRules.map(({ record }) => record);
+
+  // Endorsements: the candidates, then the held ones less each exclusion.
+  const namedEndorsements = new Set(heldRules.flatMap(({ named }) => named.filter((item) => item.kind === "endorsement").map((item) => item.sourceId)));
+  const endorsementCandidates = want("endorsements")
+    ? library.filter((item) => (chosenInsurers.size === 0 || chosenInsurers.has(item.insurerId)) || namedEndorsements.has(item.id))
+    : [];
+  const heldEndorsementItems = endorsementCandidates.filter((item) => !excluded.has(idKey("endorsement", item.id)));
+  const endorsementRecords = heldEndorsementItems.map((item) => endorsementRecord(item.raw)).filter((record): record is BundleRecord => record !== undefined);
+  const heldEndorsements = new Set(endorsementRecords.map(({ unit }) => idKey("endorsement", unit.sourceId)));
+
+  // Lookups: each lookup that a held unit of the set or a held rule names, and that SchemeServe gave.
+  const lookupReads = input.lookups ?? new Map<number, LookupRead | null>();
+  const lookupCandidates = want("lookups")
+    ? lookupIdsOf([...setRecords, ...ruleRecords])
+        .map((id) => (typeof id === "number" ? lookupReads.get(id) : undefined))
+        .filter((read): read is LookupRead => read !== undefined && read !== null)
+    : [];
+  const heldLookupReads = lookupCandidates.filter((read) => !excluded.has(idKey("lookup", read.dataLookupId)));
+  const lookupRecords = heldLookupReads.map(lookupRecord);
+  const heldLookups = new Set(lookupRecords.map(({ unit }) => idKey("lookup", unit.sourceId)));
+
+  // References.
+  const lookupName = (id: SourceId): string => {
+    if (typeof id !== "number") return "";
+    return input.lookupNames?.get(id) ?? lookupReads.get(id)?.displayName ?? "";
+  };
+  const templateName = (id: SourceId): string => templates.find((template) => template.documentTemplateId === id)?.name ?? "";
+  const riskNames = riskGroupNames(input.set);
+  const insurerNames = new Map<SourceId, string>(input.scheme.insurers.map((insurer) => [insurer.sourceId, insurer.name]));
+  const endorsementNames = new Map<SourceId, string>(library.map((item) => [item.id, item.identifier ?? ""]));
+
+  const references: Reference[] = [];
+  const seen = new Set<string>();
+  const add = (reference: Reference) => {
+    const key = reference.sourceId === 0 ? JSON.stringify([reference.kind, 0, reference.name]) : idKey(reference.kind, reference.sourceId);
+    if (seen.has(key)) return;
+    seen.add(key);
+    references.push(reference);
+  };
+  const ofSlot = (kind: ReferenceKind, sourceId: SourceId, name?: string): Reference => {
+    switch (kind) {
+      case "insurer":
+        return { kind, sourceId, name: insurerNames.get(sourceId) ?? "", held: insurerNames.has(sourceId) };
+      case "lookup":
+        return { kind, sourceId, name: lookupName(sourceId), held: heldLookups.has(idKey(kind, sourceId)) };
+      case "template":
+        return { kind, sourceId, name: templateName(sourceId), held: false };
+      case "endorsement":
+        return { kind, sourceId, name: endorsementNames.get(sourceId) ?? "", held: heldEndorsements.has(idKey(kind, sourceId)) };
+      case "risk-group":
+        return { kind, sourceId, name: riskNames.get(sourceId) ?? name ?? "", held: heldRiskGroups.has(idKey(kind, sourceId)) };
+      default:
+        return { kind, sourceId, name: name ?? "", held: false };
+    }
+  };
+
+  // The question set first, as questionSetReferences gives, with the names and held lookups of this export.
+  if (setRecords.length > 0) {
+    for (const reference of questionSetReferences(setRecords, input.scheme, leftOut)) {
+      if (reference.kind === "lookup" || reference.kind === "template") add(ofSlot(reference.kind, reference.sourceId));
+      else add(reference);
+    }
+  }
+  const referenceKinds: ReadonlySet<string> = new Set(REFERENCE_KINDS);
+  for (const record of [...lookupRecords, ...endorsementRecords, ...ruleRecords]) {
+    for (const slot of record.sourceIds) {
+      // The id slot of the unit itself names the unit, not a reference.
+      if (slot.path === "dataLookupId" || slot.path === "endorsementLibId") continue;
+      if (referenceKinds.has(slot.idKind)) add(ofSlot(slot.idKind as ReferenceKind, slot.sourceId, slot.name));
+    }
+  }
+  for (const { named } of heldRules) {
+    for (const item of named) {
+      if (item.sourceId === 0) add({ kind: item.kind, sourceId: 0, name: item.name, held: false });
+      else add({ ...ofSlot(item.kind, item.sourceId), name: item.name });
+    }
+  }
+
+  // Batches, in the order of import. A batch depends on each earlier batch that holds an item that it names.
+  const namesHeld = (records: readonly BundleRecord[], kind: "lookup" | "risk-group", held: ReadonlySet<string>) =>
+    records.some(({ sourceIds }) => sourceIds.some((slot) => slot.idKind === kind && held.has(idKey(kind, slot.sourceId))));
+  const batches: { file: string; dependsOn: string[]; records: BundleRecord[] }[] = [];
+  const has = (file: string) => batches.some((item) => item.file === file);
+  if (lookupRecords.length > 0) batches.push({ file: LOOKUPS_BATCH, dependsOn: [], records: lookupRecords });
+  if (endorsementRecords.length > 0) batches.push({ file: ENDORSEMENTS_BATCH, dependsOn: [], records: endorsementRecords });
+  if (want("question-set")) {
+    const dependsOn = has(LOOKUPS_BATCH) && namesHeld(setRecords, "lookup", heldLookups) ? [LOOKUPS_BATCH] : [];
+    batches.push({ file: QUESTION_SET_BATCH, dependsOn, records: setRecords });
+  }
+  if (ruleRecords.length > 0) {
+    const dependsOn: string[] = [];
+    if (has(LOOKUPS_BATCH) && namesHeld(ruleRecords, "lookup", heldLookups)) dependsOn.push(LOOKUPS_BATCH);
+    const namesEndorsement = heldRules.some(({ named }) => named.some((item) => item.kind === "endorsement" && heldEndorsements.has(idKey("endorsement", item.sourceId))));
+    if (has(ENDORSEMENTS_BATCH) && namesEndorsement) dependsOn.push(ENDORSEMENTS_BATCH);
+    if (has(QUESTION_SET_BATCH) && namesHeld(ruleRecords, "risk-group", heldRiskGroups)) dependsOn.push(QUESTION_SET_BATCH);
+    batches.push({ file: RULES_BATCH, dependsOn, records: ruleRecords });
+  }
+
+  const cutInsurers: CutItem[] = (input.insurers ?? []).map((sourceId) => ({ sourceId, name: insurerNames.get(sourceId) ?? "" }));
+  const result = await buildManifest({
+    bundleId: input.bundleId,
+    source: input.source,
+    scheme: input.scheme,
+    cut: { kinds, riskGroups: cutRiskGroups, insurers: cutInsurers },
+    batches,
+    references,
+    unmoved,
+  });
+  if (!result.ok) return { ok: false, reason: "bundle-problems", problems: result.problems };
+
+  const choices: ExclusionChoice[] = [
+    ...lookupCandidates.map((read) => ({
+      kind: "lookup" as const,
+      sourceId: read.dataLookupId,
+      name: lookupName(read.dataLookupId),
+      excluded: excluded.has(idKey("lookup", read.dataLookupId)),
+    })),
+    ...endorsementCandidates.map((item) => ({
+      kind: "endorsement" as const,
+      sourceId: item.id,
+      name: item.identifier ?? "",
+      excluded: excluded.has(idKey("endorsement", item.id)),
+    })),
+  ];
+  return { ...result, choices };
+}

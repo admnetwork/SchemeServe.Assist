@@ -68,13 +68,13 @@ function isPositiveInteger(value: unknown): value is number {
 }
 
 // The id in a run of digits. A run too long for a safe number stays as text.
-function idOf(digits: string): SourceId {
+export function idOf(digits: string): SourceId {
   const value = Number(digits);
   return Number.isSafeInteger(value) ? value : digits;
 }
 
 const TEMPLATE_FIELDS: ReadonlySet<string> = new Set(["privacyDocumentTemplateId", "termsConditionsTemplateId", "downloadDocumentTemplateId"]);
-const DIGITS = /^[0-9]+$/;
+export const DIGITS = /^[0-9]+$/;
 
 // The tokens that name an id inside text. Each pattern must have the global flag and one group for the digits.
 const TOKENS: readonly { idKind: IdKind; pattern: RegExp }[] = [
@@ -90,6 +90,12 @@ function textSlots(path: string, key: string | undefined, text: string): SourceI
     if (key !== undefined && TEMPLATE_FIELDS.has(key)) return [{ path, idKind: "template", sourceId: idOf(text), match: text, at: 0 }];
     return [];
   }
+  return tokenSlots(path, text);
+}
+
+// The slots of each id token in one string, in the order of their offsets: DOCUMENTTEMPLATE_ID_<n>,
+// DATALOOKUP_ID_<n>, and RISKGROUP_ID_<n>. The rule export uses the same tokens.
+export function tokenSlots(path: string, text: string): SourceIdSlot[] {
   const slots: SourceIdSlot[] = [];
   for (const { idKind, pattern } of TOKENS) {
     for (const found of text.matchAll(pattern)) {

@@ -12,6 +12,9 @@ export const SUMMARY_TEXT = {
   noUnmoved: "Every unit of the cut is in the bundle.",
   noReferences: "No unit refers to an item outside the bundle.",
   noName: "(no name read)",
+  deletedParameters:
+    "Assist left out each deleted condition and action of a rule. SchemeServe gives no marker for a deleted parameter (Core request R9), so a rule in this bundle can keep one.",
+  noSource: "A source id of 0 means that no item of the source has the name. The rule names it, and import must find it on the target.",
 } as const;
 
 const KIND_TEXT: Readonly<Record<BundleKind, string>> = {
@@ -89,7 +92,7 @@ export function bundleSummary(manifest: Manifest): string {
     "",
     `- Kinds: ${cut.kinds.map((kind) => KIND_TEXT[kind]).join(", ")}.`,
     cut.riskGroups.length === 0 ? "- Risk groups: all." : `- Risk groups: ${itemsText(cut.riskGroups)}. ${SUMMARY_TEXT.mainAlways}`,
-    cut.insurers.length === 0 ? "- Insurers: all." : `- Insurers: ${itemsText(cut.insurers)}.`,
+    cut.insurers.length === 0 ? "- Insurers: all." : `- Insurers: ${itemsText(cut.insurers)}. Every rule under any insurer also goes.`,
     "",
     "## Counts",
     "",
@@ -104,7 +107,10 @@ export function bundleSummary(manifest: Manifest): string {
     lines.push(`- ${escapeMarkdown(batch.file)}: ${plural(batch.unitCount, ["unit", "units"])}, ${batch.bytes} bytes. ${depends}`);
   }
 
+  if (cut.kinds.includes("rules")) lines.push("", SUMMARY_TEXT.deletedParameters);
+
   lines.push("", "## References", "");
+  if (references.some((reference) => reference.sourceId === 0)) lines.push(SUMMARY_TEXT.noSource, "");
   if (references.length === 0) lines.push(SUMMARY_TEXT.noReferences);
   else {
     lines.push("| Kind | Source id | Name | In the bundle |", "|---|---|---|---|");

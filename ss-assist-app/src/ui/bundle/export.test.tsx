@@ -349,6 +349,7 @@ describe("Export rules, endorsements, and lookups", () => {
     const summary = new TextDecoder().decode(files["summary.md"]);
     expect(summary).toContain("| Lookup | 3302 | Postcodes | Yes |");
     expect(summary).toContain("| Action type | 3 | Include Endorsement | No |");
+    expect(summary).toContain("SchemeServe gives no marker for a deleted parameter");
   });
 
   it("lists an excluded lookup as not held, and leaves it out of the files", async () => {

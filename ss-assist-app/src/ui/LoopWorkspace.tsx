@@ -565,8 +565,8 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
         version={exportSubject.version}
         state={exportState}
         off={compareOff}
-        onRead={(version) => void exporter.read(exportSubject.schemeId, version)}
-        onChoose={(riskGroups) => void exporter.choose(exportSubject.schemeId, riskGroups)}
+        onRead={(version, kinds) => void exporter.read(exportSubject.schemeId, version, kinds)}
+        onChoose={(cut) => void exporter.choose(exportSubject.schemeId, cut)}
         onDownload={(shape, summary) => exporter.download(exportSubject.schemeId, shape, summary)}
       />
     );

@@ -91,3 +91,73 @@ export async function getDataLookup(api: ApiClient, id: number): Promise<DataLoo
   if (rows.length !== rowCount) return { ok: false, kind: "incomplete", status };
   return { ok: true, status, data: { dataLookupId: id, displayName, rows } };
 }
+
+// The largest page of rows that Core gives. DataLookupsApi/Models/DataLookupPageOptions.cs:9.
+export const LOOKUP_ROWS_PAGE_SIZE = 250000;
+
+// One lookup as the export keeps it: the fields of the create body, DataLookupInput (DataLookup.cs:16-34).
+// Each column is DbColumnData (position, name, dataType) and each row is Row (rowNumber, items), as Core sent them
+// (SchemeServe.Libs/SchemeServe.Core.Data/DataStructures/DbColumnData.cs:7-13, DataLookupsApi/Models/Row.cs:5-14).
+export type DataLookupRecord = {
+  dataLookupId: number;
+  displayName: string;
+  organiseDirectory: string | null;
+  columns: unknown[];
+  rows: unknown[];
+};
+
+export type DataLookupRecordResult =
+  | ApiResult<DataLookupRecord>
+  // The pages do not join to the row count that Core gives.
+  | { ok: false; kind: "incomplete"; status: number }
+  // The caller no longer needs the rows, so the read sent no further page.
+  | { ok: false; kind: "stopped" }
+  | { ok: false; kind: "bad-id" };
+
+function isRowShape(value: unknown): boolean {
+  return isObject(value) && Number.isInteger(value.rowNumber) && Array.isArray(value.items);
+}
+
+function isColumnShape(value: unknown): boolean {
+  return isObject(value) && Number.isInteger(value.position) && (typeof value.name === "string" || value.name === null);
+}
+
+// Read every row of one data lookup, page by page, with GET only. Route: DataLookupsController.cs:105-131.
+// With paging arguments, Core reads the rows at offset Skip, up to Size rows, and gives the count of all rows
+// (DataLookupDb.cs:166-176). Skip is a row offset. Size is up to 250,000. With no query and more rows than that, Core
+// gives 400 (DataLookupService.cs:145-149), so the export always sends Skip and Size. Core's default direction is DESC
+// (SchemeServe.Libs/SchemeServe.Core.Data/DataStructures/PageOptions.cs:50), so the read asks for ASC.
+// Each page must hold the rows that the count leaves, up to the page size. A count that changes between pages, a short
+// page, or a page that is too long gives "incomplete".
+export async function readDataLookup(
+  api: ApiClient,
+  id: number,
+  isCurrent: () => boolean = () => true,
+  pageSize: number = LOOKUP_ROWS_PAGE_SIZE,
+): Promise<DataLookupRecordResult> {
+  if (!isId(id)) return { ok: false, kind: "bad-id" };
+  const rows: unknown[] = [];
+  let first: Omit<DataLookupRecord, "rows"> | undefined;
+  let total: number | undefined;
+  for (;;) {
+    if (first !== undefined && !isCurrent()) return { ok: false, kind: "stopped" };
+    const result = await api.get(`/datalookups/${id}?Skip=${rows.length}&Size=${pageSize}&SortDirection=ASC`);
+    if (!result.ok) return result;
+    const { status, data } = result;
+    const badJson = { ok: false, kind: "bad-json", status } as const;
+    if (!isObject(data) || data.dataLookupId !== id || !Array.isArray(data.rows) || !Array.isArray(data.columns)) return badJson;
+    const displayName = data.displayName ?? "";
+    const organiseDirectory = data.organiseDirectory ?? null;
+    if (typeof displayName !== "string" || (organiseDirectory !== null && typeof organiseDirectory !== "string")) return badJson;
+    if (!data.rows.every(isRowShape) || !data.columns.every(isColumnShape)) return badJson;
+    const rowCount = data.rowCount ?? 0;
+    if (typeof rowCount !== "number" || !Number.isInteger(rowCount) || rowCount < 0) return badJson;
+    const incomplete = { ok: false, kind: "incomplete", status } as const;
+    if (total !== undefined && rowCount !== total) return incomplete;
+    total = rowCount;
+    if (data.rows.length !== Math.min(pageSize, total - rows.length)) return incomplete;
+    first ??= { dataLookupId: id, displayName, organiseDirectory, columns: data.columns };
+    rows.push(...data.rows);
+    if (rows.length >= total) return { ok: true, status, data: { ...first, rows } };
+  }
+}

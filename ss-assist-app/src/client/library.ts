@@ -164,3 +164,26 @@ export function getDocumentTemplates(
     isCurrent,
   );
 }
+
+// Every endorsement of the scheme's library, page by page, as the whole record, for the export. The list item holds the
+// fields of the create body (EndorsementsApi/Models/EndorsementLibs.cs:39-58, :124-133). An item with no id is not kept,
+// so the caller finds the difference between the items and the reported count.
+export function getEndorsementRecords(
+  api: ApiClient,
+  schemeId: number,
+  isCurrent: IsCurrent = () => true,
+): Promise<PagedResult<Record<string, unknown>>> {
+  if (!isId(schemeId)) return Promise.resolve({ ok: false, kind: "bad-path" });
+  return readEveryPage(
+    api,
+    {
+      route: "/endorsements",
+      filter: `Schemes=${schemeId}&`,
+      collection: true,
+      sortBy: "EndorsementLibId",
+      toItem: (value) => (isObject(value) && isId(value.endorsementLibId) ? value : undefined),
+      idOf: (item) => item.endorsementLibId as number,
+    },
+    isCurrent,
+  );
+}
