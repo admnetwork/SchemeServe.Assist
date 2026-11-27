@@ -12,14 +12,23 @@ import type { Source } from "../../domain/proposal";
 import { parseQuestionSet } from "../../domain/question-set/parse";
 import { summarizeQuestionSet } from "../../domain/question-set/summary";
 import type { QuestionSet } from "../../domain/question-set/types";
-import type { DryRun } from "../../domain/quote/dry-run";
-import { localDate, quoteAnswers, ratingFigureNames, type DraftAnswer, type Initialise, type QuoteDraft } from "../../domain/quote/quote-answers";
+import type { DryRun, InvalidQuestion } from "../../domain/quote/dry-run";
+import {
+  localDate,
+  quoteAnswers,
+  ratingFigureNames,
+  type DraftAnswer,
+  type Initialise,
+  type QuoteAnswer,
+  type QuoteDraft,
+} from "../../domain/quote/quote-answers";
 import { failureReason } from "../text";
 import type { LookupState } from "./DecisionRow";
 
-// The manual form of slice 5 Task 3. Phase 1 takes new business only.
+// The manual form of slice 5 Tasks 3 and 4. Phase 1 takes new business only.
 // Load: the submission in the browser, :initialise for new business, and the question set that :initialise names.
-// Act: code works out the required rows from the defaults and the person's answers. The browser runs the check.
+// Act: code works out the decision rows from the defaults, the person's answers, and the questions that the check
+// names. The browser runs the check after the load, and by itself after each change once no decision is open.
 // Apply: nothing in this phase.
 // The submission, the defaults, and the answers stay in React state only. A Source holds names, ids, and counts only.
 // Nothing here writes to browser storage or to a log.
@@ -44,12 +53,23 @@ export type IngestState =
   | { kind: "failed"; submission: Submission; text: string }
   | { kind: "ready"; submission: Submission; loaded: Loaded };
 
+// The time from the last change to the check by itself. Typing in a text box sends one check, not one per key.
+export const CHECK_DELAY_MS = 300;
+
+// A reply of the platform. answerCount is the count of answers sent. at is the time of the reply. key identifies the
+// answers sent.
+type Checked = { result: DryRun; at: string; answerCount: number; key: string };
+
+// The validation status, artboard B02: valid, invalid, not checked, stale, checking.
+// "Not checked": no result for the current answers and no check sent for them, or the check failed with no earlier
+// result. anyway is true while decisions are open. before is the time of a result for earlier answers.
+// "Stale": an answer changed after the shown result, and the platform did not answer the check for the new answers.
 export type CheckState =
-  | { kind: "none" }
   | { kind: "checking" }
-  // answerCount is the count of answers sent. at is the time of the reply.
-  | { kind: "done"; result: DryRun; at: string; answerCount: number }
-  | { kind: "failed"; text: string };
+  | { kind: "valid"; at: string; answerCount: number }
+  | { kind: "invalid"; at: string; answerCount: number; questions: InvalidQuestion[] }
+  | { kind: "not-checked"; anyway: boolean; text: string | null; before: string | null }
+  | { kind: "stale"; at: string; text: string | null };
 
 type Options = {
   session: Session;
@@ -75,7 +95,13 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
   const environment = session.identity.environment;
   const [state, setState] = useState<IngestState>({ kind: "empty" });
   const [draft, setDraft] = useState<QuoteDraft>(EMPTY_DRAFT);
-  const [check, setCheck] = useState<CheckState>({ kind: "none" });
+  // The latest reply, the failure of the latest check, the key of the latest check sent, and whether it is in flight.
+  const [checked, setChecked] = useState<Checked | null>(null);
+  const [failure, setFailure] = useState<{ key: string; text: string } | null>(null);
+  const [sent, setSent] = useState<string | null>(null);
+  const [checking, setChecking] = useState(false);
+  // Every question name that a check named since the load.
+  const [named, setNamed] = useState<ReadonlySet<string>>(() => new Set());
   const [lookups, setLookups] = useState<ReadonlyMap<number, LookupState>>(() => new Map());
   const [sources, setSources] = useState<Source[]>([]);
   const [notRead, setNotRead] = useState<string[]>([]);
@@ -102,7 +128,11 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
     requested.current = new Set();
     setState({ kind: "empty" });
     setDraft(EMPTY_DRAFT);
-    setCheck({ kind: "none" });
+    setChecked(null);
+    setFailure(null);
+    setSent(null);
+    setChecking(false);
+    setNamed(new Set());
     setLookups(new Map());
     setSources([]);
     setNotRead([]);
@@ -125,30 +155,63 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
     () => (loaded ? quoteAnswers(loaded.initialise.answers, draft, { today, ratingFigures: loaded.ratingFigures }) : []),
     [loaded, draft, today],
   );
-  const rows: ManualRow[] = useMemo(() => (loaded ? manualRows(loaded.set, body, draft, QUOTE_TYPE) : []), [loaded, body, draft]);
+  // The answers as one text, to tell whether a result is for the current answers. It stays in memory only.
+  const key = useMemo(() => JSON.stringify(body), [body]);
+  const invalid = useMemo(
+    () => new Map(checked?.result.status === "Invalid" ? checked.result.questions.map((question) => [question.name, question.message]) : []),
+    [checked],
+  );
+  const rows: ManualRow[] = useMemo(
+    () => (loaded ? manualRows(loaded.set, body, draft, QUOTE_TYPE, { invalid, named }) : []),
+    [loaded, body, draft, invalid, named],
+  );
+  const openCount = rows.filter((row) => row.open).length;
 
   const runCheck = useCallback(
-    async (target: Loaded, answers: typeof body) => {
+    async (target: Loaded, answers: readonly QuoteAnswer[], answersKey: string) => {
       const own = token.current;
       const number = ++checkNumber.current;
-      setCheck({ kind: "checking" });
+      setSent(answersKey);
+      setChecking(true);
       const { requestId, schemeId: id, questionSetId } = target.initialise;
+      // Only the reply of the latest check changes the state. A newer check owns the checking flag.
+      const latest = () => isCurrent(own) && number === checkNumber.current;
       try {
         const result = await validateAll(api, { requestId, schemeId: id, questionSetId, quoteType: QUOTE_TYPE }, answers);
-        if (!isCurrent(own) || number !== checkNumber.current) return;
+        if (!latest()) return;
+        setChecking(false);
         if (!result.ok) {
           if (ended(result.kind)) return endedRef.current();
-          setCheck({ kind: "failed", text: reasonOf(INGEST_TEXT.checkFailed, result.kind, result.status) });
+          setFailure({ key: answersKey, text: reasonOf(INGEST_TEXT.checkFailed, result.kind, result.status) });
           return;
         }
-        setCheck({ kind: "done", result: result.data, at: new Date().toISOString(), answerCount: answers.length });
+        setFailure(null);
+        setChecked({ result: result.data, at: new Date().toISOString(), answerCount: answers.length, key: answersKey });
+        if (result.data.status === "Invalid" && result.data.questions.length > 0) {
+          const names = result.data.questions.map((question) => question.name);
+          setNamed((current) => new Set([...current, ...names]));
+        }
       } catch (error) {
-        if (error instanceof StaleSessionError || !isCurrent(own) || number !== checkNumber.current) return;
-        setCheck({ kind: "failed", text: `${INGEST_TEXT.checkFailed} ${INGEST_TEXT.unexpected}` });
+        if (error instanceof StaleSessionError || !latest()) return;
+        setChecking(false);
+        setFailure({ key: answersKey, text: `${INGEST_TEXT.checkFailed} ${INGEST_TEXT.unexpected}` });
       }
     },
     [api, isCurrent],
   );
+
+  // The check by itself: once after the load, then after each change once no decision is open. A change waits
+  // CHECK_DELAY_MS, and a later change starts the wait again. A check is sent once for the same answers.
+  const due = loaded !== undefined && sent !== key && (sent === null || openCount === 0);
+  useEffect(() => {
+    if (!due || !loaded) return;
+    if (sent === null) {
+      void runCheck(loaded, body, key);
+      return;
+    }
+    const timer = setTimeout(() => void runCheck(loaded, body, key), CHECK_DELAY_MS);
+    return () => clearTimeout(timer);
+  }, [due, loaded, sent, body, key, runCheck]);
 
   // Load: :initialise for new business, then the question set that it names. Then the first check with the defaults.
   const start = useCallback(
@@ -201,15 +264,14 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
           },
         ]);
         const target: Loaded = { initialise: defaults.data, set: parsed.set, ratingFigures: ratingFigureNames(parsed.set) };
+        // The effect of the check by itself sends the first check.
         setState({ kind: "ready", submission, loaded: target });
-        const first = quoteAnswers(target.initialise.answers, EMPTY_DRAFT, { today: localDate(new Date()), ratingFigures: target.ratingFigures });
-        await runCheck(target, first);
       } catch (error) {
         if (error instanceof StaleSessionError || !isCurrent(own)) return;
         fail(INGEST_TEXT.unexpected);
       }
     },
-    [api, schemeId, environment, clear, isCurrent, runCheck],
+    [api, schemeId, environment, clear, isCurrent],
   );
 
   // A FileLookup row reads its lookup once, with GET, when the row first shows.
@@ -263,10 +325,23 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
     });
   }, []);
 
+  // "Check now", "Check now anyway", and "Check again".
   const checkNow = useCallback(() => {
     if (!loaded) return;
-    void runCheck(loaded, body);
-  }, [loaded, body, runCheck]);
+    void runCheck(loaded, body, key);
+  }, [loaded, body, key, runCheck]);
+
+  const check: CheckState = useMemo(() => {
+    if (checking || due) return { kind: "checking" };
+    if (checked !== null && checked.key === key) {
+      const { result, at, answerCount } = checked;
+      return result.status === "Valid" ? { kind: "valid", at, answerCount } : { kind: "invalid", at, answerCount, questions: result.questions };
+    }
+    const text = failure !== null && failure.key === key ? failure.text : null;
+    // A check was sent for the current answers, and the platform did not answer it.
+    if (checked !== null && sent === key) return { kind: "stale", at: checked.at, text };
+    return { kind: "not-checked", anyway: openCount > 0, text, before: checked?.at ?? null };
+  }, [checking, due, checked, key, failure, sent, openCount]);
 
   // The current value of each answer name of the rows, from the body.
   const values = useMemo(() => {

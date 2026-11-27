@@ -566,7 +566,7 @@ describe("the check by itself, and stale (slice 5 Task 4)", () => {
     await answerAll();
     const status = await checkStatus();
     await status.findByText("Valid");
-    expect(status.getByText(/with 5 answers\.$/)).toBeTruthy();
+    expect(status.getByText(/with 6 answers\.$/)).toBeTruthy();
     expect(checkBodies(api)).toHaveLength(2);
     expect(checkButtons()).toEqual([]);
   });

@@ -4,9 +4,11 @@ import type { QuoteAnswer, QuoteDraft } from "../quote/quote-answers";
 import { questionsInPlay, type InPlayQuestion, type QuoteType } from "./in-play";
 import { quoteScope, setBehaviour, type QuestionBehaviour } from "./set-behaviour";
 
-// The "Required" decision rows of the manual form (slice 5 Task 3). A row is a required question in play that has no
-// answer in the body, or a required question in play that the person answered. A question in play by a rule that code
-// cannot evaluate is a row too, marked "possibly". The check decides it.
+// The decision rows of the manual form (slice 5 Tasks 3 and 4). A "Required" row is a required question in play that
+// has no answer in the body, or a required question in play that the person answered. A question in play by a rule that
+// code cannot evaluate is a row too, marked "possibly". The check decides it.
+// An "Invalid" row is a question in play that the latest check names, or that an earlier check named and the person
+// answered. It is open until the person answers it.
 // Source: ../SchemeServe.Core. VD is SchemeServe.QuoteApi/DAL/ValidationData.cs.
 
 // The control of a row. Each kind gives an answer as text, as Core reads it.
@@ -25,6 +27,8 @@ export type RowControl =
 export type RowPart = { name: string; part: string | null };
 
 export type ManualRow = {
+  // "required" when code finds the row by Core's required rule. "invalid" when only the check names it.
+  kind: "required" | "invalid";
   // The name in play, with the row suffix.
   name: string;
   formName: string;
@@ -46,11 +50,19 @@ export type ManualRow = {
   missing: string[];
   // True when the draft holds an answer of the person for a part.
   byPerson: boolean;
+  // Core's message for the row from the latest check, or null. The UI shows it as plain text only.
+  message: string | null;
+  // True while the row needs the person: a part is missing, or the latest check names it and the person did not answer.
+  open: boolean;
 };
 
 export type ManualRowsOptions = {
   // The time that a date token stands for, in a trigger.
   now?: Date;
+  // The questions that the latest check names, with Core's message. The names match with no regard to case.
+  invalid?: ReadonlyMap<string, string>;
+  // Every name that a check named since the load, the latest check included.
+  named?: Iterable<string>;
 };
 
 // The largest value of a C# int.
@@ -159,10 +171,13 @@ export function manualRows(
   const record = Object.fromEntries(answers.map((answer) => [answer.questionName, answer.value]));
   const inPlay = questionsInPlay(set, record, quoteType, { now: options.now });
   const behaviours = behaviourByName(set, quoteType);
+  const messages = new Map<string, string>();
+  for (const [name, message] of options.invalid ?? []) messages.set(name.toLowerCase(), message);
+  const named = new Set<string>([...(options.named ?? [])].map((name) => name.toLowerCase()));
+  for (const name of messages.keys()) named.add(name);
 
   const rows: ManualRow[] = [];
   const add = (question: InPlayQuestion, state: ManualRow["inPlay"]) => {
-    if (!question.required) return;
     const type = parseControlType(question.controlType);
     const suffix = question.row ?? "";
     const composite = requiredParts(type, question.parent !== null);
@@ -170,11 +185,18 @@ export function manualRows(
       composite.length > 0
         ? composite.map((part) => ({ name: `${question.formName}_${part}${suffix}`, part }))
         : [{ name: question.name, part: null }];
-    const missing = parts.filter((part) => (values.get(part.name.toLowerCase()) ?? "") === "").map((part) => part.name);
+    const keys = [question.name, ...parts.map((part) => part.name)].map((name) => name.toLowerCase());
+    const missing = question.required ? parts.filter((part) => (values.get(part.name.toLowerCase()) ?? "") === "").map((part) => part.name) : [];
     const answered = parts.some((part) => byPerson.has(part.name.toLowerCase()));
-    if (missing.length === 0 && !answered) return;
+    const required = question.required && (missing.length > 0 || answered);
+    const message = keys.map((key) => messages.get(key)).find((item) => item !== undefined) ?? null;
+    const wasNamed = keys.some((key) => named.has(key));
+    // A named question with no message now stays only when the person answered it, so that the row does not go away.
+    const invalid = message !== null || (wasNamed && answered);
+    if (!required && !invalid) return;
     const behaviour = behaviours.get(question.formName);
     rows.push({
+      kind: required ? "required" : "invalid",
       name: question.name,
       formName: question.formName,
       row: question.row,
@@ -188,6 +210,8 @@ export function manualRows(
       inPlay: state,
       missing,
       byPerson: answered,
+      message,
+      open: missing.length > 0 || (message !== null && !answered),
     });
   };
   // questionsInPlay gives the known and the unknown questions apart, each in the order of the scope. The rows merge

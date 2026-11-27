@@ -24,6 +24,9 @@ function makeRow(overrides: Partial<ManualRow> = {}): ManualRow {
     inPlay: "yes",
     missing: [name],
     byPerson: false,
+    kind: "required",
+    message: null,
+    open: true,
     ...overrides,
   };
 }
@@ -138,7 +141,7 @@ describe("DecisionRow", () => {
   });
 
   it("marks a row that the person answered", () => {
-    const { row } = renderRow(makeRow({ missing: [], byPerson: true }), { YearBuilt: "1990" });
+    const { row } = renderRow(makeRow({ missing: [], byPerson: true, open: false }), { YearBuilt: "1990" });
     expect(row.getByText("Answered by you")).toBeTruthy();
     expect(row.queryByText("Needs you")).toBeNull();
   });

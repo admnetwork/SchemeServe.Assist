@@ -7,9 +7,10 @@ import { plural } from "../text";
 import { DecisionRow } from "./DecisionRow";
 import { SubmissionDrop } from "./SubmissionDrop";
 import type { CheckState, Ingest } from "./useIngest";
+import type { ManualRow } from "../../domain/ingest/manual-rows";
 
-// The proposal column of a submission, artboard S01 before the drop, and the manual form after it (slice 5 Task 3).
-// Phase 1 has no Confirm. Part 3 says that nothing is written. Task 4 adds the check by itself and the stale state.
+// The proposal column of a submission, artboard S01 before the drop, and the manual form after it (slice 5 Tasks 3
+// and 4). Phase 1 has no Confirm. Part 3 says that nothing is written.
 
 export const INGEST_COLUMN_TEXT = {
   title: "Quote from a submission: no proposal open",
@@ -20,68 +21,117 @@ export const INGEST_COLUMN_TEXT = {
   checkNote: "The check is a POST. SchemeServe saves a copy of the request and the reply. It creates no quote.",
   checking: "Checking",
   notChecked: "Not checked",
+  stale: "Stale",
   valid: "Valid",
   invalid: "Invalid",
   noneNamed:
     "SchemeServe named no question that Assist can show. A saved default of a table or multi-page row may have failed the check.",
   messageLabel: "Message from the platform",
   checkNow: "Check now",
+  checkNowAnyway: "Check now anyway",
+  checkAgain: "Check again",
+  openDecisions: "Decisions are open. The check runs by itself when you close the last one.",
   noWrite: "Nothing is written in this phase. Confirm comes with new business, in a later phase.",
   remove: "Remove the submission",
   liveCheck: "On live, Assist sends the check only. SchemeServe saves a copy of each check.",
 } as const;
 
-function CheckStatus({ check, onCheck }: { check: CheckState; onCheck: () => void }) {
+// The id of decision row n. The validation status links to it.
+export function decisionId(n: number): string {
+  return `ingest-decision-${n}`;
+}
+
+function focusDecision(n: number) {
+  const element = document.getElementById(decisionId(n));
+  if (!element) return;
+  // jsdom has no scrollIntoView.
+  element.scrollIntoView?.({ block: "nearest" });
+  element.focus();
+}
+
+// The number of the decision row of an invalid question, by its name or a part name, with no regard to case.
+function decisionOf(rows: readonly ManualRow[], name: string): number | null {
+  const key = name.toLowerCase();
+  const index = rows.findIndex((row) => row.name.toLowerCase() === key || row.parts.some((part) => part.name.toLowerCase() === key));
+  return index === -1 ? null : index + 1;
+}
+
+function checkedText(at: string, answerCount: number): string {
+  return `Checked at ${formatTime(at)} with ${plural(answerCount, "answer", "answers")}.`;
+}
+
+function CheckStatus({ check, rows, onCheck }: { check: CheckState; rows: readonly ManualRow[]; onCheck: () => void }) {
   let className = "check-status";
   let body: ReactNode;
+  let action: string | null = null;
   if (check.kind === "checking") {
     body = <p className="check-status__title">{INGEST_COLUMN_TEXT.checking}</p>;
-  } else if (check.kind === "failed") {
-    body = (
-      <>
-        <p className="check-status__title">{INGEST_COLUMN_TEXT.notChecked}</p>
-        <p className="check-status__text">{check.text}</p>
-      </>
-    );
-  } else if (check.kind === "done" && check.result.status === "Valid") {
+  } else if (check.kind === "valid") {
     className += " check-status--valid";
     body = (
       <>
         <p className="check-status__title">{INGEST_COLUMN_TEXT.valid}</p>
-        <p className="check-status__text">
-          Checked at {formatTime(check.at)} with {plural(check.answerCount, "answer", "answers")}.
-        </p>
+        <p className="check-status__text">{checkedText(check.at, check.answerCount)}</p>
       </>
     );
-  } else if (check.kind === "done" && check.result.status === "Invalid") {
+  } else if (check.kind === "invalid") {
     className += " check-status--invalid";
-    const { questions } = check.result;
+    const { questions } = check;
     body = (
       <>
         <p className="check-status__title">
           {questions.length === 0 ? INGEST_COLUMN_TEXT.invalid : `${INGEST_COLUMN_TEXT.invalid}: ${plural(questions.length, "question", "questions")}`}
         </p>
-        <p className="check-status__text">
-          Checked at {formatTime(check.at)} with {plural(check.answerCount, "answer", "answers")}.
-        </p>
+        <p className="check-status__text">{checkedText(check.at, check.answerCount)}</p>
         {questions.length === 0 ? (
           <p className="check-status__text">{INGEST_COLUMN_TEXT.noneNamed}</p>
         ) : (
           <ul className="check-status__list" aria-label="Invalid questions">
-            {questions.map((question) => (
-              <li key={question.name}>
-                <code className="mono">{question.name}</code>
-                <span className="check-status__label"> {INGEST_COLUMN_TEXT.messageLabel}</span>
-                {/* Core's message, as plain text only. */}
-                <p className="check-status__message">{question.message}</p>
-              </li>
-            ))}
+            {questions.map((question) => {
+              const n = decisionOf(rows, question.name);
+              return (
+                <li key={question.name}>
+                  <code className="mono">{question.name}</code>
+                  {n !== null && (
+                    <>
+                      {" "}
+                      <button type="button" className="check-status__link" onClick={() => focusDecision(n)}>
+                        Go to D{n}
+                      </button>
+                    </>
+                  )}
+                  <span className="check-status__label"> {INGEST_COLUMN_TEXT.messageLabel}</span>
+                  {/* Core's message, as plain text only. */}
+                  <p className="check-status__message">{question.message}</p>
+                </li>
+              );
+            })}
           </ul>
         )}
       </>
     );
+  } else if (check.kind === "stale") {
+    className += " check-status--stale";
+    action = INGEST_COLUMN_TEXT.checkAgain;
+    body = (
+      <>
+        <p className="check-status__title">{INGEST_COLUMN_TEXT.stale}</p>
+        <p className="check-status__text">
+          An answer changed after the check at {formatTime(check.at)}. The platform did not answer the check of the new answers.
+        </p>
+        {check.text !== null && <p className="check-status__text">{check.text}</p>}
+      </>
+    );
   } else {
-    body = <p className="check-status__title">{INGEST_COLUMN_TEXT.notChecked}</p>;
+    action = check.anyway ? INGEST_COLUMN_TEXT.checkNowAnyway : INGEST_COLUMN_TEXT.checkNow;
+    body = (
+      <>
+        <p className="check-status__title">{INGEST_COLUMN_TEXT.notChecked}</p>
+        {check.text !== null && <p className="check-status__text">{check.text}</p>}
+        {check.anyway && <p className="check-status__text">{INGEST_COLUMN_TEXT.openDecisions}</p>}
+        {check.before !== null && <p className="check-status__text">The last check, at {formatTime(check.before)}, was before your changes.</p>}
+      </>
+    );
   }
   return (
     <div className="check-status-box">
@@ -90,9 +140,11 @@ function CheckStatus({ check, onCheck }: { check: CheckState; onCheck: () => voi
         {body}
       </div>
       <div className="check-status__actions">
-        <button type="button" className="small-button" disabled={check.kind === "checking"} onClick={onCheck}>
-          {INGEST_COLUMN_TEXT.checkNow}
-        </button>
+        {action !== null && (
+          <button type="button" className="small-button" onClick={onCheck}>
+            {action}
+          </button>
+        )}
         <span className="check-status__label">{INGEST_COLUMN_TEXT.checkNote}</span>
       </div>
     </div>
@@ -107,7 +159,7 @@ export type IngestColumnProps = {
 
 export function IngestColumn({ ingest, schemeName, environment }: IngestColumnProps) {
   const { state, rows, values, lookups, check } = ingest;
-  const open = rows.filter((row) => row.missing.length > 0).length;
+  const open = rows.filter((row) => row.open).length;
   const live = environment === "live";
   const sources = ingest.sources.length;
   const stages: Stage[] = [
@@ -161,6 +213,7 @@ export function IngestColumn({ ingest, schemeName, environment }: IngestColumnPr
                     {rows.map((row, index) => (
                       <li key={row.name}>
                         <DecisionRow
+                          id={decisionId(index + 1)}
                           number={index + 1}
                           row={row}
                           values={values}
@@ -171,7 +224,7 @@ export function IngestColumn({ ingest, schemeName, environment }: IngestColumnPr
                     ))}
                   </ul>
                 )}
-                <CheckStatus check={check} onCheck={ingest.checkNow} />
+                <CheckStatus check={check} rows={rows} onCheck={ingest.checkNow} />
               </>
             )}
             <button type="button" className="small-button" onClick={ingest.clear}>

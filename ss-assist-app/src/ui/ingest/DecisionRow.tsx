@@ -2,15 +2,18 @@ import { useId } from "react";
 import type { ManualRow, RowPart } from "../../domain/ingest/manual-rows";
 import { plainText } from "../plain-text";
 
-// One "Required" decision row of the manual form, artboard S04 (D7) with the S05 states. A required question with no
-// answer, with the question's own control: an option list, Yes or No, a date, a number, or text. Each answer goes to
-// onAnswer by its answer name. An empty answer removes the person's answer.
+// One decision row of the manual form, artboard S04 (D7) with the S05 states. A "Required" row is a required question
+// with no answer. An "Invalid" row is a question that the check names. Each row has the question's own control: an
+// option list, Yes or No, a date, a number, or text. Each answer goes to onAnswer by its answer name. An empty answer
+// removes the person's answer. Core's message for the row shows as plain text only.
 // Question text from the set can hold HTML. The row shows it as plain text only.
 
 // The state of the options of one data lookup.
 export type LookupState = { kind: "reading" } | { kind: "read"; options: string[] } | { kind: "failed"; text: string };
 
 export type DecisionRowProps = {
+  // The element id, so that the validation status can link to the row.
+  id?: string;
   number: number;
   row: ManualRow;
   // The current answer of each part, by answer name.
@@ -22,6 +25,8 @@ export type DecisionRowProps = {
 
 export const DECISION_TEXT = {
   kind: "Required",
+  invalidKind: "Invalid",
+  messageLabel: "Message from the platform",
   needsYou: "Needs you",
   answered: "Answered by you",
   answerHere: "The scheme requires an answer to this question. Answer here.",
@@ -135,16 +140,25 @@ function PartControl({ row, part, label, value, lookup, onAnswer }: { row: Manua
   return <TextControl label={label} name={part.name} value={value} kind={kind} onAnswer={onAnswer} />;
 }
 
-export function DecisionRow({ number, row, values, lookup, onAnswer }: DecisionRowProps) {
+export function DecisionRow({ id, number, row, values, lookup, onAnswer }: DecisionRowProps) {
   const textId = useId();
+  const messageId = useId();
   const label = rowLabel(row);
   const text = plainText(row.text) || row.formName;
-  const open = row.missing.length > 0;
+  const { open } = row;
+  const describedBy = row.message === null ? textId : `${textId} ${messageId}`;
   return (
-    <div role="group" aria-label={`D${number} ${row.name}`} aria-describedby={textId} className={open ? "decision-row decision-row--open" : "decision-row"}>
+    <div
+      id={id}
+      tabIndex={id === undefined ? undefined : -1}
+      role="group"
+      aria-label={`D${number} ${row.name}`}
+      aria-describedby={describedBy}
+      className={open ? "decision-row decision-row--open" : "decision-row"}
+    >
       <div className="decision-row__head">
         <span className="decision-row__number mono">D{number}</span>
-        <span className="decision-row__kind">{DECISION_TEXT.kind}</span>
+        <span className="decision-row__kind">{row.kind === "invalid" ? DECISION_TEXT.invalidKind : DECISION_TEXT.kind}</span>
         <span className="decision-row__label">{text}</span>
         {row.rowNumber !== null && <span className="decision-row__row">row {row.rowNumber}</span>}
         <span className={open ? "decision-row__status" : "decision-row__status decision-row__status--done"}>
@@ -154,7 +168,12 @@ export function DecisionRow({ number, row, values, lookup, onAnswer }: DecisionR
       <p id={textId} className="decision-row__question">
         <span>{text}</span> <code className="mono decision-row__form-name">{row.formName}</code>
       </p>
-      {open && <p className="decision-row__note">{DECISION_TEXT.answerHere}</p>}
+      {row.message !== null && (
+        <p id={messageId} className="decision-row__message">
+          <span className="decision-row__message-label">{DECISION_TEXT.messageLabel}</span> {row.message}
+        </p>
+      )}
+      {row.missing.length > 0 && <p className="decision-row__note">{DECISION_TEXT.answerHere}</p>}
       {row.inPlay === "possibly" && <p className="decision-row__note">{DECISION_TEXT.possibly}</p>}
       <div className="decision-row__controls">
         {row.parts.map((part) => (
