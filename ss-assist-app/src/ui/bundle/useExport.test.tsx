@@ -5,7 +5,7 @@ import validRaw from "../../../test/fixtures/question-sets/valid.json?raw";
 import { deferred, fakeAccessToken, fakeFetch, json, type FetchHandler } from "../../../test/fake-fetch";
 import { openCookieSession } from "../../client/cookie-session";
 import type { BundleKind } from "../../domain/bundle/types";
-import { EXPORT_TEXT, useExport } from "./useExport";
+import { EXPORT_TEXT, NO_CUT, unexpectedReason, useExport } from "./useExport";
 
 // Slice 7 Task 2: the end states of an export. Synthetic data only.
 
@@ -294,5 +294,105 @@ describe("useExport and 429", () => {
     expect(result.current.stateFor(SCHEME_ID).status).toBe("ready");
     expect(api.flight.most).toBe(1);
     expect(api.flight.times[1] - api.flight.times[0]).toBeGreaterThanOrEqual(5000);
+  });
+
+  // An exception after the reads. The failure text names the kind of error, never its message. The console and the
+  // Debug note keep the error for Nic.
+  describe("an unexpected error", () => {
+    const SECRET = "synthetic record text";
+
+    class SyntheticError extends Error {
+      override name = "SyntheticError";
+    }
+
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    async function readyExport(download = vi.fn()) {
+      vi.useFakeTimers();
+      const api = routes();
+      const session = liveSession();
+      const rendered = renderHook(() => useExport({ session, fetch: api.fake.fetch, onSessionEnded: vi.fn(), download }));
+      await act(async () => {
+        const pending = rendered.result.current.read(SCHEME_ID, "saved", KINDS);
+        await vi.runAllTimersAsync();
+        await pending;
+      });
+      expect(rendered.result.current.stateFor(SCHEME_ID).status).toBe("ready");
+      return rendered;
+    }
+
+    it("names the kind of error in the text when the build after the reads throws, and logs the error", async () => {
+      vi.useFakeTimers();
+      const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+      const thrown = new TypeError(SECRET);
+      vi.spyOn(crypto, "randomUUID").mockImplementation(() => {
+        throw thrown;
+      });
+      const { result } = renderExport(routes().fake.fetch);
+      await act(async () => {
+        const pending = result.current.read(SCHEME_ID, "saved", KINDS);
+        await vi.runAllTimersAsync();
+        await pending;
+      });
+      const state = result.current.stateFor(SCHEME_ID);
+      expect(state).toEqual({
+        status: "failed",
+        reason: "Assist stopped because of an unexpected error (TypeError). Assist made no file.",
+        debug: `TypeError: ${SECRET}`,
+      });
+      if (state.status === "failed") expect(state.reason).not.toContain(SECRET);
+      expect(logged).toHaveBeenCalledWith("Assist export:", thrown);
+    });
+
+    it("names the kind of error in the text when a new build for a cut throws, and logs the error", async () => {
+      const { result } = await readyExport();
+      const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+      const thrown = new RangeError(SECRET);
+      vi.spyOn(crypto, "randomUUID").mockImplementation(() => {
+        throw thrown;
+      });
+      await act(async () => {
+        await result.current.choose(SCHEME_ID, NO_CUT);
+      });
+      expect(result.current.stateFor(SCHEME_ID)).toEqual({
+        status: "failed",
+        reason: "Assist stopped because of an unexpected error (RangeError). Assist made no file.",
+        debug: `RangeError: ${SECRET}`,
+      });
+      expect(logged).toHaveBeenCalledWith("Assist export:", thrown);
+    });
+
+    it("names the kind of error in the text when the download throws, and logs the error", async () => {
+      const thrown = new SyntheticError(SECRET);
+      const download = vi.fn(() => {
+        throw thrown;
+      });
+      const { result } = await readyExport(download);
+      const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+      await act(async () => {
+        await result.current.download(SCHEME_ID, "zip", false);
+      });
+      expect(result.current.stateFor(SCHEME_ID)).toEqual({
+        status: "failed",
+        reason: "Assist stopped because of an unexpected error (SyntheticError). Assist made no file.",
+        debug: `SyntheticError: ${SECRET}`,
+      });
+      expect(logged).toHaveBeenCalledWith("Assist export:", thrown);
+    });
+  });
+});
+
+describe("unexpectedReason", () => {
+  it("adds the name of an Error, and never its message", () => {
+    expect(unexpectedReason(new TypeError("synthetic record text"))).toBe("Assist stopped because of an unexpected error (TypeError). Assist made no file.");
+  });
+
+  it("gives the plain text for a value that is not an Error, or for a name that is not a plain identifier", () => {
+    expect(unexpectedReason("synthetic record text")).toBe(EXPORT_TEXT.unexpected);
+    const odd = new Error("x");
+    odd.name = "synthetic record text";
+    expect(unexpectedReason(odd)).toBe(EXPORT_TEXT.unexpected);
   });
 });

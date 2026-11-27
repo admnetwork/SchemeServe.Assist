@@ -257,7 +257,8 @@ export function joinLookupParts(records: readonly BundleRecord[]): JoinResult {
     if (partRows === undefined) return { ok: false };
     const { rows: _partRows, ...partFields } = record.body as Json;
     if (JSON.stringify(partFields) !== fieldText) return { ok: false };
-    rows.push(...partRows);
+    // One push for each row. A spread of a full part into push() passes too many arguments and throws RangeError.
+    for (const row of partRows) rows.push(row);
   }
   // Keep the order of the fields of the body, with rows in its place.
   return { ok: true, body: { ...(sorted[0].body as Json), rows } };

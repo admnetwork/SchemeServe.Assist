@@ -350,6 +350,14 @@ describe("joinLookupParts", () => {
     body: { displayName, organiseDirectory: null, columns: [], rows },
   });
 
+  // A part can hold up to the row limit, 250,000 rows. A spread of so many rows into push() throws RangeError in V8.
+  it("joins parts that each hold 250,000 rows", () => {
+    const rows = Array.from({ length: DEFAULT_BATCH_LIMITS.maxLookupRows }, (_value, index) => ({ rowNumber: index + 1, items: [`R${index}`] }));
+    const joined = joinLookupParts([part(0, 2, rows), part(1, 2, rows)]);
+    if (!joined.ok) throw new Error("expected the joined body");
+    expect((joined.body as { rows: unknown[] }).rows).toHaveLength(2 * DEFAULT_BATCH_LIMITS.maxLookupRows);
+  });
+
   it("refuses a missing part, a part of another lookup, and parts whose other fields differ", () => {
     expect(joinLookupParts([part(0, 3, [1]), part(2, 3, [3])])).toEqual({ ok: false });
     expect(joinLookupParts([part(0, 2, [1]), { ...part(1, 2, [2]), unit: { kind: "lookup", sourceId: 3302, part: 1, parts: 2 } }])).toEqual({ ok: false });

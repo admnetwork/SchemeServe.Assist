@@ -287,6 +287,15 @@ describe("readDataLookup", () => {
     expect(LOOKUP_ROWS_PAGE_SIZE).toBe(250000);
   });
 
+  // A spread of a very long array into push() passes each item as an argument. V8 stops near 125,000 arguments with
+  // RangeError: Maximum call stack size exceeded. A full page of 250,000 rows must still read.
+  it("reads a full page of 250,000 rows", async () => {
+    const { api } = client(servedRows(41, LOOKUP_ROWS_PAGE_SIZE));
+    const result = await readDataLookup(api, 41);
+    if (!result.ok) throw new Error(`expected the rows, got ${result.kind}`);
+    expect(result.data.rows).toHaveLength(LOOKUP_ROWS_PAGE_SIZE);
+  });
+
   it("reads every row page by page with Skip and Size, and keeps the columns and rows", async () => {
     const { api, fake } = client(servedRows(31, 5));
     const result = await readDataLookup(api, 31, () => true, 2);
