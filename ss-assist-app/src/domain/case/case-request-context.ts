@@ -1,6 +1,6 @@
 // The curated context of a request in words on cases. The browser builds it from its own state. The act route reads it
 // with readCaseRequestContext and sends it to the model with the request text.
-// Spec: docs/specs/doing/slice-4-case-status.md, "Requests in words": the request text, the open scheme id, the open
+// Spec: docs/specs/done/slice-4-case-status.md, "Requests in words": the request text, the open scheme id, the open
 // case id, and today's date. The status, type, and date type labels are fixed, so they are in the fixed part of the
 // prompt. The context holds no answer, no client name from a search result, no record list, and no figure.
 // The environment and canWrite stay in the browser. checkCaseRequest uses them there.

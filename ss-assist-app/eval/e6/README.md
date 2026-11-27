@@ -1,6 +1,6 @@
 # E6 cases
 
-E6 measures one `CaseRequest` from a request in words on cases. Spec: `docs/specs/doing/slice-4-case-status.md`, section "Requests in words". Plan: Task 13 in `docs/specs/doing/slice-4-case-status-plan.md`.
+E6 measures one `CaseRequest` from a request in words on cases. Spec: `docs/specs/done/slice-4-case-status.md`, section "Requests in words". Plan: Task 13 in `docs/specs/done/slice-4-case-status-plan.md`.
 
 - `cases.json` holds 30 cases. The agent drafted them on 2026-11-26. Nic corrects the words and the expected answers.
 - `cases.test.ts` checks the cases. `score.test.ts` checks the scorer.

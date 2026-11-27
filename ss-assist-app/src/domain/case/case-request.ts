@@ -1,6 +1,6 @@
 // A typed request on cases, as one case action. The model gives the JSON. Code reads it strictly, checks it against
 // the curated context, then runs it. The model never gives a status before a change, a record, or a client.
-// Spec: docs/specs/doing/slice-4-case-status.md, "Requests in words". Plan Task 12.
+// Spec: docs/specs/done/slice-4-case-status.md, "Requests in words". Plan Task 12.
 import type { EnvironmentName } from "../environments";
 import type { ParseIssue } from "../question-set/parse";
 import {

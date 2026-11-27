@@ -47,4 +47,4 @@ When R11 ships, Assist can send `sendAllEmailsTo` with the signed-in user's emai
 
 - [Core requests](/docs/core-issues/README.md) lists R1 to R11.
 - [Core Contract Questions](/docs/core-contract-questions.md), questions 10 and 19.
-- [Spec: Slice 4, case status](/docs/specs/doing/slice-4-case-status.md).
+- [Spec: Slice 4, case status](/docs/specs/done/slice-4-case-status.md).

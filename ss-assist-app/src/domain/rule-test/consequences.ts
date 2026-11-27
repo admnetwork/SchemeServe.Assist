@@ -1,5 +1,5 @@
 // The consequences block of a status proposal: Assist's reading of what the rules of the case's scheme would give when
-// the status change is written. Spec: docs/specs/doing/slice-4-case-status.md, user story 8. Plan Task 11.
+// the status change is written. Spec: docs/specs/done/slice-4-case-status.md, user story 8. Plan Task 11.
 // It runs the slice 3 rule test (runRuleTest) for two groups: the rules at the target status, and the rules filed
 // under On Save Questions (reading ON_SAVE_QUESTIONS_ON_STATUS_CHANGE). It keeps the lines that a status change can
 // give: referrals, declines, endorsements, documents, and emails. Each line names its rule and its group. Each value

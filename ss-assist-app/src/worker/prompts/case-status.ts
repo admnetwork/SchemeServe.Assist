@@ -1,6 +1,6 @@
 // The Clef decision of a status in words: the case-status task of the act route, and the Clef run of E6
 // (eval/prompt.ts). Clef picks one of the 10 target statuses from the request text alone.
-// Spec: docs/specs/doing/slice-4-case-status.md, "Decisions for this slice": E6 measures Clef on the status alone.
+// Spec: docs/specs/done/slice-4-case-status.md, "Decisions for this slice": E6 measures Clef on the status alone.
 //
 // Rules (docs/specs/doing/model-analysis.md, "Rules for Clef calls"):
 // - Clef gets the 10 labels of TARGET_STATUSES as the answers, never the picker text "Pending (Invited)".

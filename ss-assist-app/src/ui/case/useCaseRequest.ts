@@ -14,7 +14,7 @@ import type { Method } from "../../domain/proposal";
 import { ACT_ROUTE, type Loop } from "../useLoop";
 import { CASE_REQUEST_TEXT, isTypedConfirm, listReply, modelReasonReply, refusedReply } from "./case-request-text";
 
-// A request in words on cases. Spec: docs/specs/doing/slice-4-case-status.md, "Requests in words". Plan Task 16.
+// A request in words on cases. Spec: docs/specs/done/slice-4-case-status.md, "Requests in words". Plan Task 16.
 // Act sends the request text and the curated context to the Worker. GLM 5.3 gives one CaseRequest in the same call,
 // with the status of a status request (the E6 checkpoint, 2026-11-26). The browser parses it again, checks it against
 // its own context, and runs it with code: it sets the find controls, runs a client search, opens a case, or builds the

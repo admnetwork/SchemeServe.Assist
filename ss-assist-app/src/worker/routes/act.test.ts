@@ -866,7 +866,7 @@ describe("act logging, task rules-request", () => {
   });
 });
 
-// The case-request task. Spec: docs/specs/doing/slice-4-case-status.md, "Requests in words" and "worker".
+// The case-request task. Spec: docs/specs/done/slice-4-case-status.md, "Requests in words" and "worker".
 // All names and ids are synthetic.
 
 const CASE_REQUEST = "Put case 913377 on cover";
@@ -1020,7 +1020,7 @@ describe("POST /apps/assist/api/act, task case-request", () => {
 });
 
 // The case-status task: Clef picks one of the 10 target statuses from the request text alone.
-// Spec: docs/specs/doing/slice-4-case-status.md, "Decisions for this slice", E6 status choice.
+// Spec: docs/specs/done/slice-4-case-status.md, "Decisions for this slice", E6 status choice.
 
 const STATUS_REQUEST = "set it back to user saved";
 

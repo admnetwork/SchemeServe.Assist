@@ -9,7 +9,7 @@ timestamp: 2026-11-26T00:00:00Z
 
 # Plan: Slice 4, case status
 
-Status: approved by Nic, 2026-11-26.
+Status: approved by Nic, 2026-11-26. Done, 2026-11-27.
 Spec: [Slice 4, case status](slice-4-case-status.md). The plan of record is this file. `/build` reads it directly.
 
 All commands run in `ss-assist-app/`. Each task ends with `pnpm test` and `pnpm build` passing.
@@ -349,11 +349,13 @@ Status: done. Merged to `main` in `714a458` on 2026-11-27.
 
 #### Task 17: Docs
 
+Status: done. Merged to `main` in `710cc26` on 2026-11-27.
+
 **Description:** Record what slice 4 learned. In `docs/core-contract-questions.md`: the folder 2 results, the date filter result, and any new contract fact. In `docs/model-results.md`: the E6 run. Update `design/README.md` with any new difference from the C artboards. Move the spec and the plan to `done/` after the last checkpoint.
 
 **Acceptance criteria:**
-- [ ] Each new fact has its file and line, or the saved response that shows it.
-- [ ] `docs/index.md` lists every changed doc.
+- [x] Each new fact has its file and line, or the saved response that shows it.
+- [x] `docs/index.md` lists every changed doc.
 
 **Verification:** `pnpm test`, `pnpm build`.
 **Dependencies:** All other tasks.
@@ -362,8 +364,10 @@ Status: done. Merged to `main` in `714a458` on 2026-11-27.
 
 ### Checkpoint: Complete
 
-- [ ] Spec success criteria 1 to 9 pass, or Nic recorded why one was dropped.
-- [ ] Ready to move to `done/`.
+- [x] Spec success criteria 1 to 9 pass, or Nic recorded why one was dropped.
+- [x] Ready to move to `done/`.
+
+Nic confirmed the last checkpoint on 2026-11-27. The spec and the plan moved to `done/`.
 
 ## Open points from the build, 2026-11-26
 
