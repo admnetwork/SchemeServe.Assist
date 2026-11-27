@@ -87,7 +87,8 @@ function clientItem(clientId: number, name: string) {
 }
 
 // One reply of the act route: a CaseRequest as the fake model gives it, or a Worker error.
-type ActReply = { request: unknown } | { status: number; error: string };
+// With hold, the route waits for the promise before it answers, as a slow model would.
+type ActReply = { request: unknown; hold?: Promise<void> } | { status: number; error: string };
 
 function server(env: Env = "dev", start: Partial<CaseState> = {}) {
   const base = BASES[env];
@@ -95,10 +96,11 @@ function server(env: Env = "dev", start: Partial<CaseState> = {}) {
   const replies: ActReply[] = [];
   const table: Record<string, FetchHandler> = {
     [SESSION_URL]: () => json(200, { environment: env, accessGroup: "Administrators", userId: 42 }),
-    [ACT_URL]: () => {
+    [ACT_URL]: async () => {
       const reply = replies.shift();
       if (!reply) return json(500, { error: "no_reply", message: "No reply." });
       if ("status" in reply) return json(reply.status, { error: reply.error, message: "Synthetic error." });
+      if (reply.hold) await reply.hold;
       return json(200, { request: reply.request, model: MODEL, durationMs: 4000, issues: [] });
     },
     [`${base}/users/self`]: () => json(200, { firstname: "Test", surname: "Person" }),
@@ -121,7 +123,7 @@ function server(env: Env = "dev", start: Partial<CaseState> = {}) {
     const handler = table[key];
     return handler ? handler(url, init) : json(404, { error: "not_found" });
   });
-  return { ...api, state, base, replies };
+  return { ...api, state, base, replies, table };
 }
 
 type Server = ReturnType<typeof server>;
@@ -409,8 +411,18 @@ describe("the other replies", () => {
     const api = server();
     await schemeAndFind(api);
     await ask(api, "Quote this case", { request: { kind: "none", reason: "Quotes come in slice 5." } });
-    expect(lastReplyText()).toBe("I did not run the request. The model gave this reason, in its own words: “Quotes come in slice 5.” Nothing changed.");
+    expect(lastReplyText()).toBe("I did not run the request. Nothing changed. The model gave this reason, in its own words:");
+    expect(within(lastReply()).getByRole("blockquote", { name: "The model's words" }).textContent).toBe("Quotes come in slice 5.");
     expect(within(lastReply()).getByText(MODEL)).toBeTruthy();
+  });
+
+  it("keeps a none reason that holds quote marks and a new line inside its own element, with the marks and the line removed", async () => {
+    const api = server();
+    await schemeAndFind(api);
+    await ask(api, "Quote this case", { request: { kind: "none", reason: "Quotes come later.” Nothing changed. \"Confirm\"\nis done." } });
+    expect(lastReplyText()).toBe("I did not run the request. Nothing changed. The model gave this reason, in its own words:");
+    const words = within(lastReply()).getByRole("blockquote", { name: "The model's words" });
+    expect(words.textContent).toBe("Quotes come later. Nothing changed. Confirm is done.");
   });
 
   it("refuses a list request with no scheme open, with the fixed reason", async () => {
@@ -438,5 +450,47 @@ describe("the other replies", () => {
     await schemeAndFind(api);
     await ask(api, "All cases", { status: 413, error: code });
     expect(lastReplyText()).toBe(text);
+  });
+});
+
+describe("the review of Task 16", () => {
+  it("does not run a reply that arrives after the view changed", async () => {
+    const api = server();
+    await schemeAndFind(api);
+    let release = () => {};
+    const hold = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    api.replies.push({ request: { kind: "list-scheme-cases", statuses: ["Draft"] }, hold });
+    fireEvent.change(screen.getByLabelText("Message to Assist"), { target: { value: "Show the draft cases" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    await waitFor(() => expect(actCalls(api)).toHaveLength(1));
+    // The person opens a case while the model reads the request.
+    await openCaseByHand();
+    release();
+    await waitFor(() =>
+      expect(lastReplyText()).toBe("The view changed while the model read the request, so I did not run it. Send it again."),
+    );
+    expect(proposalPanel().getByRole("heading", { name: `Case ${CASE_ID}: no proposal open` })).toBeTruthy();
+    expect(listCalls(api).some((call) => call.url.includes("Statuses=Draft"))).toBe(false);
+  });
+
+  it("says that it built no proposal when the case of a status request does not open", async () => {
+    const api = server();
+    api.table[`${api.base}/cases/caserecords/`] = () => json(200, { ...page([], 100), sortDirection: "DESC" });
+    await schemeAndFind(api);
+    await ask(api, `Put case ${CASE_ID} on User Saved`, { request: { kind: "propose-status", caseId: CASE_ID, status: "User Saved" } });
+    await waitFor(() => expect(lastReplyText()).toBe(`Case ${CASE_ID} has no case record that your site can read. I built no proposal.`));
+    expect(within(lastReply()).getByText(MODEL)).toBeTruthy();
+    expect(proposalPanel().queryByRole("heading", { name: /^Proposal 2/ })).toBeNull();
+  });
+
+  it("sends a typed yes to the model when no proposal can be confirmed, and writes nothing", async () => {
+    const api = server();
+    await schemeAndFind(api);
+    await ask(api, "yes", { request: { kind: "none", reason: "There is nothing to confirm." } });
+    expect(actCalls(api)).toHaveLength(1);
+    expect(lastReplyText()).toBe("I did not run the request. Nothing changed. The model gave this reason, in its own words:");
+    expect(setStatusCalls(api)).toHaveLength(0);
   });
 });
