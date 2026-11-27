@@ -27,9 +27,17 @@ function scheme() {
   return { schemeId: SCHEME_ID, name: SCHEME_NAME, description: "Test only", lcid: 2057, currencyCode: "GBP", masterAccountId: 7, insurers: [] };
 }
 
-// With roofType, the set adds a required drop-down of seven options that no fact answers.
-function questionSetOf(roofType = false) {
+// With roofType, the set adds a required drop-down of seven options that no fact answers. With longLists,
+// PolicyholderType and POL_Required get more than six options, so each shows as a drop-down.
+function questionSetOf(roofType = false, longLists = false) {
   const set = sampleReviewSet();
+  if (longLists) {
+    const extra = ["Extra 1", "Extra 2", "Extra 3", "Extra 4", "Extra 5"].map((value) => ({ key: value, value }));
+    for (const name of ["PolicyholderType", "POL_Required"]) {
+      const question = set.questionPages.flatMap((item) => item.questions).find((item) => item.formName === name);
+      question?.options.push(...extra);
+    }
+  }
   if (roofType) {
     const options = ["Slate", "Tile", "Felt", "Metal", "Glass", "Thatch", "Other"].map((value) => ({ key: value, value }));
     set.questionPages[0].questions.push(q("RoofType", "DropDown", { required: true, text: "Roof type", options }));
@@ -49,9 +57,9 @@ function checkReply(body: Body, invalidName: boolean) {
   return { requestId: REQUEST_ID, schemeId: SCHEME_ID, questionSetId: QUESTION_SET_ID, status: valid ? "Valid" : "Invalid", pages: {}, questions };
 }
 
-function routes({ invalidName = false, roofType = false, live = false }: { invalidName?: boolean; roofType?: boolean; live?: boolean } = {}) {
+function routes({ invalidName = false, roofType = false, live = false, longLists = false }: { invalidName?: boolean; roofType?: boolean; live?: boolean; longLists?: boolean } = {}) {
   const DEV = live ? LIVE : "https://api.dev.schemeserve.com";
-  const questionSet = () => questionSetOf(roofType);
+  const questionSet = () => questionSetOf(roofType, longLists);
   const table: Record<string, FetchHandler> = {
     [SESSION_URL]: () => json(200, { environment: live ? "live" : "dev", accessGroup: "Administrators", userId: 42 }),
     [`${DEV}/users/self`]: () => json(200, { firstname: "Test", surname: "Person" }),
@@ -368,5 +376,67 @@ describe("the facts review", () => {
     await openScheme(routes({ live: true }), { ...PAGE, hostname: "acme.schemeserve.com" });
     await proposalPanel().findByText("Drop a submission here, or paste its text");
     expect(proposalPanel().queryByRole("button", { name: "Use the sample submission" })).toBeNull();
+  });
+});
+
+describe("the facts review with Clef in a drop-down", () => {
+  function select(name: string, label: string) {
+    return row(name).getByLabelText(label) as HTMLSelectElement;
+  }
+
+  it("shows Clef's option above the threshold as the selected value, and it stays open and starts no check", async () => {
+    const api = await openSample(routes({ longLists: true }));
+    const d1 = row("D1 PolicyholderType");
+    const policyholder = select("D1 PolicyholderType", "Policyholder type");
+    expect(policyholder.value).toBe("Micro Enterprise customer");
+    expect(policyholder.selectedOptions[0].textContent).toBe("Micro Enterprise customer, Clef 91%");
+    expect(policyholder.className).toContain("decision-row__select--clef");
+    expect(d1.getByText("Clef chose. Not accepted yet.")).toBeTruthy();
+    // Below the threshold the drop-down shows Choose an option, with the Clef mark beside it.
+    const pol = select("D2 POL_Required", "Property owners liability limit");
+    expect(pol.value).toBe("");
+    expect(pol.selectedOptions[0].textContent).toBe("Choose an option");
+    expect(row("D2 POL_Required").getByText("Clef 62%")).toBeTruthy();
+    // The preselect is not an answer: the count stays, and no check starts.
+    expect(summary().getByRole("button", { name: "5 need you" })).toBeTruthy();
+    expect(proposalPanel().getByText("5 open: 2 misfits, 1 conflict, 1 gate, 1 required")).toBeTruthy();
+    await wait(400);
+    expect(checkBodies(api)).toHaveLength(1);
+  });
+
+  it("a pick of another option closes the decision as the person's answer", async () => {
+    await openSample(routes({ longLists: true }));
+    fireEvent.change(select("D1 PolicyholderType", "Policyholder type"), { target: { value: "Commercial SME customer" } });
+    const d1 = row("D1 PolicyholderType");
+    expect(d1.getByText("Changed by you")).toBeTruthy();
+    expect(select("D1 PolicyholderType", "Policyholder type").value).toBe("Commercial SME customer");
+    expect(select("D1 PolicyholderType", "Policyholder type").className).not.toContain("decision-row__select--clef");
+    expect(summary().getByRole("button", { name: "4 need you" })).toBeTruthy();
+    // Accept all skips a decision that the person closed.
+    fireEvent.click(proposalPanel().getByRole("button", { name: "Accept the 1 choice Clef made" }));
+    expect(row("D1 PolicyholderType").getByText("Changed by you")).toBeTruthy();
+  });
+
+  it("the Accept button beside the drop-down accepts Clef's choice", async () => {
+    await openSample(routes({ longLists: true }));
+    fireEvent.click(row("D1 PolicyholderType").getByRole("button", { name: "Accept Clef's choice Micro Enterprise customer" }));
+    expect(row("D1 PolicyholderType").getByText("Accepted")).toBeTruthy();
+    expect(select("D1 PolicyholderType", "Policyholder type").value).toBe("Micro Enterprise customer");
+    expect(select("D1 PolicyholderType", "Policyholder type").className).not.toContain("decision-row__select--clef");
+    expect(row("D1 PolicyholderType").queryByRole("button", { name: /^Accept Clef's choice/ })).toBeNull();
+    expect(summary().getByRole("button", { name: "4 need you" })).toBeTruthy();
+  });
+
+  it("Enter on the row, and Accept all, accept Clef's choice in a drop-down", async () => {
+    await openSample(routes({ longLists: true }));
+    const d1 = proposalPanel().getByRole("group", { name: "D1 PolicyholderType" });
+    d1.focus();
+    fireEvent.keyDown(d1, { key: "Enter" });
+    expect(row("D1 PolicyholderType").getByText("Accepted")).toBeTruthy();
+    cleanup();
+    await openSample(routes({ longLists: true }));
+    fireEvent.click(proposalPanel().getByRole("button", { name: "Accept the 2 choices Clef made" }));
+    expect(row("D1 PolicyholderType").getByText("Accepted")).toBeTruthy();
+    expect(select("D1 PolicyholderType", "Policyholder type").value).toBe("Micro Enterprise customer");
   });
 });

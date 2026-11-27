@@ -284,4 +284,49 @@ describe("DecisionRow with Clef in a drop-down", () => {
     render(<DecisionRow number={1} view={view(true)} values={{ Trade: "A2" }} onAnswer={vi.fn()} />);
     expect((screen.getByLabelText("Trade") as HTMLSelectElement).className).not.toContain("decision-row__select--clef");
   });
+
+  it("above the threshold, shows Clef's option as the selected value, and gives no answer", () => {
+    const onAnswer = vi.fn();
+    const onAcceptClef = vi.fn();
+    render(<DecisionRow number={1} view={view(true)} values={{}} onAnswer={onAnswer} onAcceptClef={onAcceptClef} />);
+    const select = screen.getByLabelText("Trade") as HTMLSelectElement;
+    expect(select.value).toBe("A5");
+    expect(select.selectedOptions[0].textContent).toBe("A5, Clef 90%");
+    // The first entry stays, so the list still reads as a choice.
+    expect(within(select).getByRole("option", { name: "Choose an option" })).toBeTruthy();
+    expect(screen.getByText("Clef chose. Not accepted yet.")).toBeTruthy();
+    expect(onAnswer).not.toHaveBeenCalled();
+    expect(onAcceptClef).not.toHaveBeenCalled();
+  });
+
+  it("above the threshold, the Accept button beside the drop-down accepts Clef's choice, not an answer of the person", () => {
+    const onAnswer = vi.fn();
+    const onAcceptClef = vi.fn();
+    render(<DecisionRow number={1} view={view(true)} values={{}} onAnswer={onAnswer} onAcceptClef={onAcceptClef} />);
+    fireEvent.click(screen.getByRole("button", { name: "Accept Clef's choice A5" }));
+    expect(onAcceptClef).toHaveBeenCalledTimes(1);
+    expect(onAnswer).not.toHaveBeenCalled();
+  });
+
+  it("below the threshold, shows Choose an option with the Clef mark beside it, and no Accept button", () => {
+    render(<DecisionRow number={1} view={{ ...view(false), status: "needs-you" }} values={{}} onAnswer={vi.fn()} onAcceptClef={vi.fn()} />);
+    const select = screen.getByLabelText("Trade") as HTMLSelectElement;
+    expect(select.value).toBe("");
+    expect(select.selectedOptions[0].textContent).toBe("Choose an option");
+    expect(screen.getByText("Clef 90%").className).toContain("clef-mark");
+    expect(screen.queryByRole("button", { name: /^Accept/ })).toBeNull();
+  });
+
+  it("above the threshold, a pick of another option is the person's answer", () => {
+    const onAnswer = vi.fn();
+    render(<DecisionRow number={1} view={view(true)} values={{}} onAnswer={onAnswer} onAcceptClef={vi.fn()} />);
+    fireEvent.change(screen.getByLabelText("Trade"), { target: { value: "A2" } });
+    expect(onAnswer).toHaveBeenCalledWith("Trade", "A2");
+  });
+
+  it("shows the person's answer, with no Accept button, after the person answers", () => {
+    render(<DecisionRow number={1} view={{ ...view(true), status: "changed", open: false }} values={{ Trade: "A2" }} onAnswer={vi.fn()} onAcceptClef={vi.fn()} />);
+    expect((screen.getByLabelText("Trade") as HTMLSelectElement).value).toBe("A2");
+    expect(screen.queryByRole("button", { name: /^Accept/ })).toBeNull();
+  });
 });
