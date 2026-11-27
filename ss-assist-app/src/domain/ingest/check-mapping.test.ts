@@ -922,25 +922,42 @@ describe("checkMapping: the value of each part of a split", () => {
     return { f, result: checkMapping({ facts: [f], dispositions: dispositions(f) }, `Intro\n${quote}`, set(), "FirstPremium", { now: NOW, answers }) };
   };
 
-  it("gives a misfit with the named part for swapped parts of choice questions", () => {
+  // Review of T9f: a part with a trailing % fits its option with the % removed. So code sends the option of each
+  // named part, never the swapped values of the model.
+  it("sends the option of each named part for swapped parts of choice questions", () => {
     const { f, result } = run("20% & 15%", (f) => [
       mapped(f, question("Bld_Uplift"), "15", 'Part "20%" of the fact.'),
       mapped(f, question("Cnt_Uplift"), "20", 'Part "15%" of the fact.'),
     ]);
+    expect(result.issues).toEqual([]);
+    expect(result.answers.filter((answer) => answer.factId === f.id)).toEqual([
+      { factId: f.id, name: "Bld_Uplift", value: "20" },
+      { factId: f.id, name: "Cnt_Uplift", value: "15" },
+    ]);
+  });
+
+  it("gives a misfit with the named part for swapped parts that fit no option", () => {
+    const { f, result } = run("40% & 45%", (f) => [
+      mapped(f, question("Bld_Uplift"), "45", 'Part "40%" of the fact.'),
+      mapped(f, question("Cnt_Uplift"), "40", 'Part "45%" of the fact.'),
+    ]);
     expect(result.issues).toEqual([
-      expect.objectContaining({ kind: "misfit", factId: f.id, blocking: true, name: "Bld_Uplift", value: "20%" }),
-      expect.objectContaining({ kind: "misfit", factId: f.id, blocking: true, name: "Cnt_Uplift", value: "15%" }),
+      expect.objectContaining({ kind: "misfit", factId: f.id, blocking: true, name: "Bld_Uplift", value: "40%" }),
+      expect.objectContaining({ kind: "misfit", factId: f.id, blocking: true, name: "Cnt_Uplift", value: "45%" }),
     ]);
     expect(result.answers.filter((answer) => answer.factId === f.id)).toEqual([]);
   });
 
-  it("gives a misfit with the named part when the value is another option", () => {
+  it("sends the option of the named part when the value is another option", () => {
     const { f, result } = run("20% & 15%", (f) => [
       mapped(f, question("Bld_Uplift"), "35", 'Part "20%" of the fact.'),
       mapped(f, question("Cnt_Uplift"), "15", 'Part "15%" of the fact.'),
     ]);
-    expect(result.issues).toEqual([expect.objectContaining({ kind: "misfit", factId: f.id, name: "Bld_Uplift", value: "20%" })]);
-    expect(result.answers).toEqual([{ factId: f.id, name: "Cnt_Uplift", value: "15" }]);
+    expect(result.issues).toEqual([]);
+    expect(result.answers).toEqual([
+      { factId: f.id, name: "Bld_Uplift", value: "20" },
+      { factId: f.id, name: "Cnt_Uplift", value: "15" },
+    ]);
   });
 
   it("maps the option that the named part fits when the value differs from the part", () => {

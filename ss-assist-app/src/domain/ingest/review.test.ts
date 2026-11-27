@@ -203,10 +203,14 @@ describe("buildReview: a split fact", () => {
     expect(model.withIssue).toEqual([]);
   });
 
-  it("shows the part that maps while the other part waits in a decision", () => {
+  // Review of T9f: a choice also compares with one trailing % removed, so the part "30%" maps to the option "30".
+  it("maps the part 30% to the option 30, with no decision", () => {
     const { model, decisions } = build("30%");
-    expect(decisions.map((decision) => [decision.kind, decision.name])).toEqual([["misfit", "Bld_Uplift"]]);
-    expect(model.pages.flatMap((group) => group.facts).map((fact) => [fact.formName, fact.value])).toEqual([["Cnt_Uplift", "15"]]);
+    expect(decisions).toEqual([]);
+    expect(model.pages.flatMap((group) => group.facts).map((fact) => [fact.formName, fact.value])).toEqual([
+      ["Bld_Uplift", "30"],
+      ["Cnt_Uplift", "15"],
+    ]);
     expect(model.withIssue).toEqual([]);
   });
 });
