@@ -1,0 +1,150 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { ManualRow } from "../../domain/ingest/manual-rows";
+import { DecisionRow, type LookupState } from "./DecisionRow";
+
+// Slice 5 Task 3: the "Required" decision row and its controls. Synthetic rows only.
+
+afterEach(cleanup);
+
+function makeRow(overrides: Partial<ManualRow> = {}): ManualRow {
+  const name = overrides.name ?? "YearBuilt";
+  return {
+    name,
+    formName: name,
+    row: null,
+    rowNumber: null,
+    parent: null,
+    pageId: "Page1",
+    text: "In what year was the building built?",
+    controlType: "Number",
+    control: { kind: "number" },
+    parts: [{ name, part: null }],
+    inPlay: "yes",
+    missing: [name],
+    byPerson: false,
+    ...overrides,
+  };
+}
+
+function renderRow(row: ManualRow, values: Record<string, string> = {}, lookup?: LookupState) {
+  const onAnswer = vi.fn();
+  render(<DecisionRow number={3} row={row} values={values} lookup={lookup} onAnswer={onAnswer} />);
+  return { onAnswer, row: within(screen.getByRole("group", { name: `D3 ${row.name}` })) };
+}
+
+describe("DecisionRow", () => {
+  it("shows the number, the kind, the question text, the form name, and that it needs the person", () => {
+    const { row } = renderRow(makeRow());
+    expect(row.getByText("D3")).toBeTruthy();
+    expect(row.getByText("Required")).toBeTruthy();
+    expect(row.getByText("Needs you")).toBeTruthy();
+    expect(row.getByText("YearBuilt")).toBeTruthy();
+    expect(row.getAllByText("In what year was the building built?").length).toBeGreaterThan(0);
+  });
+
+  it("shows question text as plain text, never as HTML", () => {
+    const { row } = renderRow(makeRow({ text: "<p>Year <b>built</b><script>x()</script></p>" }));
+    expect(row.getAllByText("Year built").length).toBeGreaterThan(0);
+    expect(document.querySelector("b")).toBeNull();
+  });
+
+  it("gives a number answer by name", () => {
+    const { row, onAnswer } = renderRow(makeRow());
+    fireEvent.change(row.getByLabelText("In what year was the building built?"), { target: { value: "1990" } });
+    expect(onAnswer).toHaveBeenCalledWith("YearBuilt", "1990");
+  });
+
+  it("gives a date answer as yyyy-MM-dd", () => {
+    const { row, onAnswer } = renderRow(makeRow({ name: "CoverEnd", text: "Cover end", controlType: "DatePicker", control: { kind: "date" } }));
+    const input = row.getByLabelText("Cover end") as HTMLInputElement;
+    expect(input.type).toBe("date");
+    fireEvent.change(input, { target: { value: "2027-01-31" } });
+    expect(onAnswer).toHaveBeenCalledWith("CoverEnd", "2027-01-31");
+  });
+
+  it("gives text in a text area for a TextArea question", () => {
+    const { row, onAnswer } = renderRow(makeRow({ name: "Detail", text: "Detail", controlType: "TextArea", control: { kind: "text", multiline: true } }));
+    const input = row.getByLabelText("Detail");
+    expect(input.tagName).toBe("TEXTAREA");
+    fireEvent.change(input, { target: { value: "Synthetic detail" } });
+    expect(onAnswer).toHaveBeenCalledWith("Detail", "Synthetic detail");
+  });
+
+  it("gives a short option list as buttons, and marks the person's choice", () => {
+    const row = makeRow({ name: "RolloverYN", text: "Rollover?", controlType: "Radio", control: { kind: "options", options: ["Yes", "No"] } });
+    const { row: shown, onAnswer } = renderRow(row, { RolloverYN: "No" });
+    expect(shown.getByRole("button", { name: "No" }).getAttribute("aria-pressed")).toBe("true");
+    expect(shown.getByRole("button", { name: "Yes" }).getAttribute("aria-pressed")).toBe("false");
+    fireEvent.click(shown.getByRole("button", { name: "Yes" }));
+    expect(onAnswer).toHaveBeenCalledWith("RolloverYN", "Yes");
+  });
+
+  it("gives a long option list as a drop-down", () => {
+    const options = ["A1", "A2", "A3", "A4", "A5", "A6", "A7"];
+    const { row, onAnswer } = renderRow(makeRow({ name: "Trade", text: "Trade", controlType: "DropDown", control: { kind: "options", options } }));
+    const select = row.getByLabelText("Trade") as HTMLSelectElement;
+    expect(select.tagName).toBe("SELECT");
+    fireEvent.change(select, { target: { value: "A6" } });
+    expect(onAnswer).toHaveBeenCalledWith("Trade", "A6");
+  });
+
+  it("says while the options of a data lookup are read, and then gives them", () => {
+    const row = makeRow({ name: "PropertyType", text: "Property type", controlType: "FileLookup", control: { kind: "lookup", lookupId: 9001 } });
+    renderRow(row, {}, { kind: "reading" });
+    expect(screen.getByText("Reading the options of data lookup 9001.")).toBeTruthy();
+    cleanup();
+    const { row: shown, onAnswer } = renderRow(row, {}, { kind: "read", options: ["Residential - Flat", "Commercial - Shop"] });
+    fireEvent.click(shown.getByRole("button", { name: "Commercial - Shop" }));
+    expect(onAnswer).toHaveBeenCalledWith("PropertyType", "Commercial - Shop");
+  });
+
+  it("says why a lookup was not read, and offers a text answer that the check decides", () => {
+    const row = makeRow({ name: "PropertyType", text: "Property type", controlType: "FileLookup", control: { kind: "lookup", lookupId: 9001 } });
+    const { row: shown, onAnswer } = renderRow(row, {}, { kind: "failed", text: "Data lookup 9001 not read. SchemeServe returned status 403." });
+    expect(shown.getByText("Data lookup 9001 not read. SchemeServe returned status 403.")).toBeTruthy();
+    fireEvent.change(shown.getByLabelText("Property type"), { target: { value: "Residential - Flat" } });
+    expect(onAnswer).toHaveBeenCalledWith("PropertyType", "Residential - Flat");
+  });
+
+  it("says when the question names no lookup id that Assist can read", () => {
+    const row = makeRow({ name: "PropertyType", text: "Property type", controlType: "FileLookup", control: { kind: "lookup", lookupId: null } });
+    const { row: shown } = renderRow(row);
+    expect(shown.getByText("The question names no data lookup that Assist can read. Type the answer.")).toBeTruthy();
+  });
+
+  it("gives one input for each required part of an address", () => {
+    const row = makeRow({
+      name: "MP_InsuredAddress_Row#0",
+      formName: "MP_InsuredAddress",
+      row: "_Row#0",
+      rowNumber: 1,
+      parent: "MP",
+      text: "Insured address",
+      controlType: "Address",
+      control: { kind: "text", multiline: false },
+      parts: [
+        { name: "MP_InsuredAddress_AddressLine1_Row#0", part: "AddressLine1" },
+        { name: "MP_InsuredAddress_Postcode_Row#0", part: "Postcode" },
+      ],
+      missing: ["MP_InsuredAddress_Postcode_Row#0"],
+    });
+    const { row: shown, onAnswer } = renderRow(row, { "MP_InsuredAddress_AddressLine1_Row#0": "1 Synthetic Street" });
+    expect(shown.getByText("row 1")).toBeTruthy();
+    expect((shown.getByLabelText("Insured address, row 1, AddressLine1") as HTMLInputElement).value).toBe("1 Synthetic Street");
+    fireEvent.change(shown.getByLabelText("Insured address, row 1, Postcode"), { target: { value: "ZZ1 1ZZ" } });
+    expect(onAnswer).toHaveBeenCalledWith("MP_InsuredAddress_Postcode_Row#0", "ZZ1 1ZZ");
+  });
+
+  it("marks a row that the person answered", () => {
+    const { row } = renderRow(makeRow({ missing: [], byPerson: true }), { YearBuilt: "1990" });
+    expect(row.getByText("Answered by you")).toBeTruthy();
+    expect(row.queryByText("Needs you")).toBeNull();
+  });
+
+  it("says that the check decides a question that is possibly in play", () => {
+    const { row } = renderRow(makeRow({ inPlay: "possibly" }));
+    expect(row.getByText("Possibly in play. Assist cannot work out a trigger of this question. The check decides.")).toBeTruthy();
+  });
+});

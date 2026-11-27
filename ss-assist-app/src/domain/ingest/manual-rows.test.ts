@@ -1,0 +1,179 @@
+import { describe, expect, it } from "vitest";
+import { col, page, q, rule, setOf, show, yesNo } from "../../../test/property-owners-set";
+import type { DraftAnswer, QuoteAnswer, QuoteDraft } from "../quote/quote-answers";
+import { lookupIdOf, manualRows, type ManualRow } from "./manual-rows";
+
+// Slice 5 Task 3: the "Required" decision rows of the manual form. A row is a required question in play that has no
+// answer, or one that the person answered. Synthetic sets only.
+
+const NOW = new Date("2026-11-27T10:00:00");
+
+function answers(record: Record<string, string>): QuoteAnswer[] {
+  return Object.entries(record).map(([questionName, value]) => ({ questionName, value }));
+}
+
+function draft(record: Record<string, string> = {}): QuoteDraft {
+  return new Map(Object.entries(record).map(([name, value]): [string, DraftAnswer] => [name, { value, source: "person" }]));
+}
+
+function names(rows: ManualRow[]): string[] {
+  return rows.map((row) => row.name);
+}
+
+function generalSet() {
+  return setOf([
+    page(
+      "Page1",
+      [
+        q("Start_Date", "InceptionDate", { defaultValue: "Today" }),
+        q("PolicyholderType", "DropDown", {
+          required: true,
+          text: "<p>Who is the <b>policyholder</b>?</p>",
+          options: [
+            { key: "Individual", value: "Individual" },
+            { key: "Company", value: "Company" },
+          ],
+        }),
+        q("RolloverYN", "Radio", { required: true, options: yesNo() }),
+        q("RolloverDetail", "TextArea", { required: true }),
+        q("Optional", "Text"),
+        q("PropertyType", "FileLookup", { required: true, fileLookup: "DATALOOKUP_ID_9001" }),
+        q("YearBuilt", "Number", { required: true }),
+        q("CoverEnd", "DatePicker", { required: true }),
+        q("Smoker", "YesNo", { required: true }),
+        q("Broker", "Text", { required: true }),
+      ],
+      [
+        show("RolloverYN", rule("Start_Date", "GREATER_THAN", "Date", "2025-05-01")),
+        show("RolloverDetail", rule("RolloverYN", "EQUAL", "String", "Yes")),
+      ],
+    ),
+  ]);
+}
+
+const DEFAULTS = {
+  Start_Date: "2026-11-27",
+  PolicyholderType: "",
+  RolloverYN: "",
+  RolloverDetail: "",
+  Optional: "",
+  PropertyType: "",
+  YearBuilt: "",
+  CoverEnd: "",
+  Smoker: "",
+  Broker: "Synthetic Broker",
+};
+
+describe("manualRows", () => {
+  it("gives each required question in play with no answer, in set order", () => {
+    const rows = manualRows(generalSet(), answers(DEFAULTS), draft(), "FirstPremium", { now: NOW });
+    expect(names(rows)).toEqual(["PolicyholderType", "RolloverYN", "PropertyType", "YearBuilt", "CoverEnd", "Smoker"]);
+    expect(rows.every((row) => row.inPlay === "yes" && !row.byPerson)).toBe(true);
+    expect(rows[0]).toMatchObject({ formName: "PolicyholderType", row: null, pageId: "Page1", text: "<p>Who is the <b>policyholder</b>?</p>" });
+    expect(rows[0].missing).toEqual(["PolicyholderType"]);
+  });
+
+  it("gives each row the control of its question type", () => {
+    const rows = manualRows(generalSet(), answers(DEFAULTS), draft(), "FirstPremium", { now: NOW });
+    const control = (name: string) => rows.find((row) => row.name === name)?.control;
+    expect(control("PolicyholderType")).toEqual({ kind: "options", options: ["Individual", "Company"] });
+    expect(control("RolloverYN")).toEqual({ kind: "options", options: ["Yes", "No"] });
+    expect(control("PropertyType")).toEqual({ kind: "lookup", lookupId: 9001 });
+    expect(control("YearBuilt")).toEqual({ kind: "number" });
+    expect(control("CoverEnd")).toEqual({ kind: "date" });
+    // A YesNo question holds no options in the set.
+    expect(control("Smoker")).toEqual({ kind: "options", options: ["Yes", "No"] });
+  });
+
+  it("brings a required question into play after the answer that triggers it", () => {
+    const before = manualRows(generalSet(), answers(DEFAULTS), draft(), "FirstPremium", { now: NOW });
+    expect(names(before)).not.toContain("RolloverDetail");
+    const after = manualRows(generalSet(), answers({ ...DEFAULTS, RolloverYN: "Yes" }), draft({ RolloverYN: "Yes" }), "FirstPremium", { now: NOW });
+    expect(names(after)).toContain("RolloverDetail");
+    expect(after.find((row) => row.name === "RolloverDetail")?.control).toEqual({ kind: "text", multiline: true });
+  });
+
+  it("keeps a row that the person answered, with no part missing", () => {
+    const rows = manualRows(generalSet(), answers({ ...DEFAULTS, YearBuilt: "1990" }), draft({ YearBuilt: "1990" }), "FirstPremium", { now: NOW });
+    const row = rows.find((item) => item.name === "YearBuilt");
+    expect(row).toMatchObject({ byPerson: true, missing: [] });
+  });
+
+  it("matches an answer name with no regard to case, as Core does", () => {
+    const rows = manualRows(generalSet(), answers({ ...DEFAULTS, yearbuilt: "1990" }), draft(), "FirstPremium", { now: NOW });
+    expect(names(rows)).not.toContain("YearBuilt");
+  });
+
+  it("gives a question that a rule makes unknown as possibly in play", () => {
+    const set = setOf([
+      page(
+        "Page1",
+        [q("Gate", "Text"), q("Detail", "Text", { required: true })],
+        // Core reads this answer with its culture. Code here cannot, so the rule is unknown.
+        [show("Detail", rule("Gate", "GREATER_THAN", "Date", "2025-05-01"))],
+      ),
+    ]);
+    const rows = manualRows(set, answers({ Gate: "27/11/2026", Detail: "" }), draft(), "FirstPremium", { now: NOW });
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ name: "Detail", inPlay: "possibly" });
+  });
+
+  it("gives a multi-page cell its row, and answers its required parts of an address by name", () => {
+    const set = setOf([
+      page("Page6", [
+        q("MP", "MultiPage", {
+          columns: [col("InsuredAddress", "Address", { required: true }), col("Units", "Number", { required: true })],
+        }),
+      ]),
+    ]);
+    const defaults = answers({
+      "MP_InsuredAddress_AddressLine1_Row0": "",
+      "MP_InsuredAddress_Postcode_Row0": "",
+      "MP_Units_Row0": "",
+    });
+    const asSent = defaults.map((answer) => ({ ...answer, questionName: answer.questionName.replace("_Row0", "_Row#0") }));
+    const rows = manualRows(set, asSent, draft(), "FirstPremium", { now: NOW });
+    expect(names(rows)).toEqual(["MP_InsuredAddress_Row#0", "MP_Units_Row#0"]);
+    expect(rows[0]).toMatchObject({ formName: "MP_InsuredAddress", row: "_Row#0", rowNumber: 1, parent: "MP" });
+    // Core asks for AddressLine1 and Postcode of a required address (ValidationData.cs:685-690).
+    expect(rows[0].parts).toEqual([
+      { name: "MP_InsuredAddress_AddressLine1_Row#0", part: "AddressLine1" },
+      { name: "MP_InsuredAddress_Postcode_Row#0", part: "Postcode" },
+    ]);
+    expect(rows[0].control).toEqual({ kind: "text", multiline: false });
+
+    const halfAnswered = asSent.map((answer) =>
+      answer.questionName === "MP_InsuredAddress_AddressLine1_Row#0" ? { ...answer, value: "1 Synthetic Street" } : answer,
+    );
+    const half = manualRows(set, halfAnswered, draft({ "MP_InsuredAddress_AddressLine1_Row#0": "1 Synthetic Street" }), "FirstPremium", { now: NOW });
+    expect(half[0].missing).toEqual(["MP_InsuredAddress_Postcode_Row#0"]);
+  });
+
+  it("asks for the email part of a Client.Email question, as Core does", () => {
+    const set = setOf([page("Page1", [q("ClientEmail", "Client.Email", { required: true })])]);
+    const rows = manualRows(set, [], draft(), "FirstPremium", { now: NOW });
+    expect(rows[0].parts).toEqual([{ name: "ClientEmail_Email", part: "Email" }]);
+  });
+
+  it("gives no row for a question out of play for the quote type", () => {
+    const set = setOf([page("Page1", [q("RenewalOnly", "Text", { required: true, showOnFirstPremiumQuote: false })])]);
+    expect(manualRows(set, [], draft(), "FirstPremium", { now: NOW })).toEqual([]);
+  });
+});
+
+describe("lookupIdOf", () => {
+  it("reads a plain id and an id with the DATALOOKUP_ID_ prefix", () => {
+    expect(lookupIdOf("1564")).toBe(1564);
+    expect(lookupIdOf("DATALOOKUP_ID_1564")).toBe(1564);
+    expect(lookupIdOf(" 1564 ")).toBe(1564);
+  });
+
+  it("gives null for text that is not a whole number from 1", () => {
+    expect(lookupIdOf("")).toBeNull();
+    expect(lookupIdOf("0")).toBeNull();
+    expect(lookupIdOf("01564")).toBeNull();
+    expect(lookupIdOf("15.5")).toBeNull();
+    expect(lookupIdOf("Lookup")).toBeNull();
+    expect(lookupIdOf("99999999999")).toBeNull();
+  });
+});
