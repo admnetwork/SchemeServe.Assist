@@ -832,3 +832,123 @@
   color: var(--info-text);
   font-size: 12px;
 }
+
+/* The consequences block of a status proposal, artboard C04. bg-subtle is --surface-page, border-soft is
+   --border-soft, neutral-600 is --muted, and the "May run" colour is --warning-text. */
+.consequences {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px 4px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--surface-page);
+}
+
+.consequences__header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  justify-content: space-between;
+  padding-bottom: 4px;
+}
+
+.consequences__title {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text-strong);
+}
+
+.consequences__note,
+.consequences__summary,
+.consequences__not-read p {
+  margin: 0;
+  padding: 6px 0;
+  font-size: 12px;
+  color: var(--text);
+}
+
+.consequences__summary {
+  border-top: 1px solid var(--border-soft);
+}
+
+.consequences__answered {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--info-surface);
+  font-size: 13px;
+  color: var(--text-strong);
+}
+
+.consequences__answered-label {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--info-text);
+}
+
+.consequences__lines {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.consequence {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 7px 0;
+  border-top: 1px solid var(--border-soft);
+}
+
+.consequence__body {
+  flex: 1;
+  min-width: 0;
+}
+
+.consequence__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--text-strong);
+  overflow-wrap: anywhere;
+}
+
+.consequence__kind {
+  font-weight: 700;
+}
+
+.consequence__muted {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--muted);
+}
+
+.consequence__reason {
+  margin: 2px 0 0;
+  font-size: 12px;
+  color: var(--text);
+}
+
+.consequence__state {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text-strong);
+  white-space: nowrap;
+}
+
+.consequence__state--may-run {
+  color: var(--warning-text);
+}
+
+.consequence__state--not-sent {
+  color: var(--muted);
+}

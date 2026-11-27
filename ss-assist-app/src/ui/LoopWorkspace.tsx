@@ -14,6 +14,9 @@ import { PICKER_TEXT, StatusPicker } from "./case/StatusPicker";
 import { StatusResult } from "./case/StatusResult";
 import { confirmTail, STATUS_TEXT } from "./case/status-step";
 import { useStatusChange } from "./case/useStatusChange";
+import { useConsequences } from "./case/useConsequences";
+import { ConsequencesBlock } from "./case/Consequences";
+import { withConsequenceChecks } from "../domain/case/status-proposal";
 import { EnvTag } from "./EnvTag";
 import { Composer } from "./Composer";
 import { CompareVersions } from "./CompareVersions";
@@ -138,6 +141,8 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onProposalCount,
     isOpen: cases.isOpen,
     readCaseAgain: (caseId) => void openCaseNow(caseId, { openSchemeId: scheme.subject?.schemeId, otherScheme: "open" }),
   });
+  // The consequences block of each status proposal: the rule test of the case at the target status. Plan Task 11.
+  const consequences = useConsequences({ session, fetch, onSessionEnded });
   // The case records of the open scheme in the find panel. They read only while the find panel shows.
   const caseList = useCaseList({
     session,
@@ -351,7 +356,11 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onProposalCount,
         statusControl={
           <StatusPicker
             current={openStatus}
-            onPick={statusChange.pick}
+            onPick={(target) => {
+              const id = statusChange.pick(target);
+              const openCase = cases.openCase;
+              if (id !== undefined && openCase) consequences.start(id, openCase, target, { rulesData: rules.data, schemeRef: caseSchemeRef });
+            }}
             offReason={confirmer.running || loop.busy ? PICKER_TEXT.busy : undefined}
           />
         }
@@ -427,8 +436,13 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onProposalCount,
     contextRail = { sources: sources.length, notRead: notRead.length };
   } else if (shown && statusChange.isStatusProposal(shown.proposal.id)) {
     // A status proposal, artboards C04 and C05. Context is the open case. After a run it shows the case read again.
-    const shownProposal = shown.proposal;
-    const proposalId = shownProposal.id;
+    // The counts of the consequences block replace the status warnings of part 2 only. ProposalView validates the
+    // proposal again before it shows. The steps, before, and after stay as the pick built them.
+    const proposalId = shown.proposal.id;
+    const consequencesView = consequences.viewFor(proposalId);
+    const checkInput = statusChange.checkInput(proposalId);
+    const counts = consequencesView?.kind === "ready" ? consequencesView.consequences.counts : null;
+    const shownProposal = checkInput ? withConsequenceChecks(shown.proposal, checkInput, counts) : shown.proposal;
     context = <CaseContext state={cases.state} questions={caseQuestions} />;
     // A later pick, or a new read of the case, blocks Confirm with its reason.
     const blockReason = statusChange.blockReason(proposalId);
@@ -452,6 +466,16 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onProposalCount,
         progress={confirmer.runs.get(proposalId)}
         waitReason={confirmer.running ? SAVE_TEXT.wait : blockReason}
         resultDetail={statusDetail ? <StatusResult detail={statusDetail} /> : undefined}
+        consequences={
+          consequencesView ? (
+            <ConsequencesBlock
+              key={proposalId}
+              view={consequencesView}
+              onAnswer={(field, value) => consequences.answer(proposalId, field, value)}
+              onChangeAnswer={(field) => consequences.changeAnswer(proposalId, field)}
+            />
+          ) : undefined
+        }
         confirmText={
           <>
             {STATUS_TEXT.confirmLead} <EnvTag environment={shownProposal.environment} />
