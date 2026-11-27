@@ -1,0 +1,139 @@
+import { describe, expect, it } from "vitest";
+import { sampleReviewDefaults, sampleReviewSet } from "../../../test/sample-review-set";
+import { SAMPLE_CLEF, SAMPLE_MAPPING, SAMPLE_SUBMISSION_TEXT } from "../../ui/ingest/sample-review";
+import { quoteAnswers, type QuoteDraft } from "../quote/quote-answers";
+import { checkMapping } from "./check-mapping";
+import { resolveDecisions } from "./resolve";
+import { buildReview, closedIn, findQuote, keepDecisions, optionLabels } from "./review";
+
+// Slice 5 Task 10: the model of the facts review. Synthetic data only.
+
+const NOW = new Date("2026-11-27T10:00:00Z");
+
+function defaults() {
+  return Object.fromEntries(quoteAnswers(sampleReviewDefaults(), new Map(), { today: "2026-11-27" }).map((answer) => [answer.questionName, answer.value]));
+}
+
+function review(answers: Record<string, string> = {}, draft: QuoteDraft = new Map()) {
+  const set = sampleReviewSet();
+  const checked = checkMapping(SAMPLE_MAPPING, SAMPLE_SUBMISSION_TEXT, set, "FirstPremium", { defaults: defaults(), answers, now: NOW });
+  const decisions = resolveDecisions(checked, set, "FirstPremium", { clef: SAMPLE_CLEF, draft });
+  return { set, checked, decisions };
+}
+
+describe("findQuote", () => {
+  it("finds a quote with white space folded, and gives its line", () => {
+    const text = "Line one\nInsured:   Larchmont\n  Lettings Ltd\nend";
+    const span = findQuote(text, "Insured: Larchmont Lettings Ltd");
+    expect(span).not.toBeNull();
+    expect(text.slice(span!.start, span!.end)).toBe("Insured:   Larchmont\n  Lettings Ltd");
+    expect(span!.line).toBe(2);
+  });
+
+  it("gives null for a quote that is not in the text, and for an empty quote", () => {
+    expect(findQuote("abc", "abd")).toBeNull();
+    expect(findQuote("abc", "   ")).toBeNull();
+  });
+});
+
+describe("keepDecisions", () => {
+  it("keeps the number of each decision when a later decision comes or goes", () => {
+    const first = keepDecisions(new Map(), review().decisions, new Map());
+    expect(first.decisions.map((item) => [item.number, item.key])).toEqual([
+      [1, "misfit:POLICYHOLDERTYPE"],
+      [2, "misfit:POL_REQUIRED"],
+      [3, "conflict:TARGET_PREMIUM"],
+      [4, "gate:LEGAL_EXPENSES_REQUIRED"],
+      [5, "required:YEARBUILT"],
+    ]);
+    // The Yes of the gate closes the gate. The gate is gone from the issues, and LegalNotes comes into play.
+    const draft: QuoteDraft = new Map([["Legal_Expenses_Required", { value: "Yes", source: "clef" }]]);
+    const next = keepDecisions(first.registry, review({ Legal_Expenses_Required: "Yes" }, draft).decisions, draft);
+    expect(next.decisions.map((item) => [item.number, item.key])).toEqual([
+      [1, "misfit:POLICYHOLDERTYPE"],
+      [2, "misfit:POL_REQUIRED"],
+      [3, "conflict:TARGET_PREMIUM"],
+      [4, "gate:LEGAL_EXPENSES_REQUIRED"],
+      [5, "required:YEARBUILT"],
+      [6, "required:LEGALNOTES"],
+    ]);
+    // The answered gate stays, closed by Clef.
+    expect(next.decisions[3].closed).toEqual({ source: "clef", answers: [{ name: "Legal_Expenses_Required", value: "Yes" }] });
+  });
+
+  it("drops a decision that went away with no answer, and keeps its number free", () => {
+    const first = keepDecisions(new Map(), review().decisions, new Map());
+    const without = review().decisions.filter((item) => item.key !== "misfit:POL_REQUIRED");
+    const next = keepDecisions(first.registry, without, new Map());
+    expect(next.decisions.map((item) => item.number)).toEqual([1, 3, 4, 5]);
+  });
+});
+
+describe("closedIn", () => {
+  it("is closed only when each part has an answer of the person or Clef", () => {
+    const parts = [{ name: "A" }, { name: "B" }];
+    expect(closedIn(new Map([["a", { value: "1", source: "person" }]]), parts)).toBeNull();
+    expect(closedIn(new Map([["A", { value: "1", source: "fact" }], ["B", { value: "2", source: "person" }]]), parts)).toBeNull();
+    expect(
+      closedIn(
+        new Map([
+          ["A", { value: "1", source: "clef" }],
+          ["b", { value: "2", source: "person" }],
+        ]),
+        parts,
+      ),
+    ).toEqual({ source: "person", answers: [{ name: "A", value: "1" }, { name: "B", value: "2" }] });
+  });
+});
+
+describe("buildReview", () => {
+  it("counts the facts, the mapped facts, the open decisions, and the facts not relevant or replaced", () => {
+    const { set, checked, decisions } = review();
+    const model = buildReview({ checked, set, quoteType: "FirstPremium", submission: SAMPLE_SUBMISSION_TEXT, decisions });
+    expect(model.counts).toEqual({ facts: 14, mapped: 7, needYou: 5, notRelevant: 2, withIssue: 0 });
+  });
+
+  it("folds the mapped facts by the page of their question, with the quote from the submission", () => {
+    const { set, checked, decisions } = review();
+    const model = buildReview({ checked, set, quoteType: "FirstPremium", submission: SAMPLE_SUBMISSION_TEXT, decisions });
+    expect(model.pages.map((page) => [page.title, page.facts.map((item) => item.id)])).toEqual([
+      ["Proposer details", ["f1", "f2", "f3", "f6"]],
+      ["Cover", ["f7", "f9"]],
+      ["Premium and claims", ["f13"]],
+    ]);
+    const name = model.pages[0].facts[1];
+    expect(name.formName).toBe("Contact_Name");
+    expect(name.questionText).toBe("Contact name");
+    expect(name.value).toBe("Title: Ms, Firstname: Rhona, Surname: Pell");
+    expect(name.conversion).toBe("Code split the value into Title, Firstname, and Surname.");
+    expect(name.excerpt).toBe("Contact: Ms Rhona Pell");
+    expect(name.quote?.line).toBe(5);
+    // A choice shows its option label.
+    expect(model.pages[1].facts[0].value).toBe("£10,000,000");
+  });
+
+  it("lists the facts not relevant and replaced, each with its reason", () => {
+    const { set, checked, decisions } = review();
+    const model = buildReview({ checked, set, quoteType: "FirstPremium", submission: SAMPLE_SUBMISSION_TEXT, decisions });
+    expect(model.unused.map((item) => [item.id, item.state, item.reason])).toEqual([
+      ["f5", "replaced", "A later line gives the start date."],
+      ["f14", "not relevant", "The office hours of the broker. No question asks them."],
+    ]);
+  });
+
+  it("marks a mapped fact that the person changed", () => {
+    const { set, checked, decisions } = review({ PersonPosition: "Owner" });
+    const model = buildReview({ checked, set, quoteType: "FirstPremium", submission: SAMPLE_SUBMISSION_TEXT, decisions });
+    const position = model.pages[0].facts.find((item) => item.id === "f3");
+    expect(position?.changedByYou).toBe(true);
+    expect(model.counts.mapped).toBe(7);
+  });
+});
+
+describe("optionLabels", () => {
+  it("gives the label of each option whose label differs from its value", () => {
+    const labels = optionLabels(sampleReviewSet());
+    expect(labels.get("POL_REQUIRED")?.get("5000000")).toBe("£5,000,000");
+    expect(labels.get("TERRORISM")).toBeUndefined();
+  });
+});
