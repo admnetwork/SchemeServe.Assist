@@ -347,7 +347,8 @@ function hasAnswer(names: ReadonlyMap<string, string>, name: string): boolean {
 function findGate(set: QuestionSet, target: Target, given: ReadonlyMap<string, string>): { gate: string; gateValue: string } | null {
   for (const page of set.questionPages) {
     for (const trigger of page.questionTriggers) {
-      if (trigger.action !== "Show" || trigger.targetQuestion === null || fold(trigger.targetQuestion) !== fold(target.scoped.name)) continue;
+      // Core keys a trigger by the exact target name (VD:196-215).
+      if (trigger.action !== "Show" || trigger.targetQuestion !== target.scoped.name) continue;
       for (const rule of trigger.rules) {
         if (rule.testType !== "EQUAL" || rule.testQuestionName === null || rule.testValue === null) continue;
         // A test question in the same multi-row question acts on the same row (spec, "Triggers inside a multi-page").
