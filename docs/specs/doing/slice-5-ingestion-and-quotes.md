@@ -164,7 +164,13 @@ The evidence is the Clef score of E3 on 30 items: 18 misfits and 12 gates. One m
 | 0.85 | 15 | 15 | 0 |
 | 0.90 | 12 | 12 | 0 |
 
-At 0.80, Clef preselects 2 more items than at 0.85, and 1 of the 17 is wrong. The person always decides, and a preselected option stays editable. Clef-flash was worse than Clef at each threshold, so Clef stays the model (model analysis, Clef rule 6). [Model Results](../../model-results.md#e3-run-2-small-units-2026-11-27) holds the full tables.
+At 0.80, Clef preselects 2 more items than at 0.85, and 1 of the 17 is wrong. The person always decides, and a preselected option stays editable. Clef-flash was worse than Clef on accuracy, and preselects fewer items at each threshold from 0.60. So Clef stays the model (model analysis, Clef rule 6). [Model Results](../../model-results.md#e3-run-2-small-units-2026-11-27) holds the full tables.
+
+### Mapping effort
+
+Nic decided on 2026-11-27, after the E3 runs at the effort `high` and `low`: the `extract-facts` and `map-submission` tasks run at the reasoning effort `high` on GLM 5.3. The act route sends `effort: "high"` on these two tasks only, through the one model adapter. Every other task sends no effort, so the model default `max` applies. A body cannot set the effort, and the route gives 400 for `effort` or `reasoning_effort` in a body.
+
+At `max`, 7 of 24 units exceeded the Workers AI time limit of about 235 s. At `high`, E3 high run 3 found 301 of 322 destinations, with every value right and no time-out, and a p95 of 114 s. At `low`, E3 found 246 of 326 destinations. This is an exception to model analysis GLM 5.3 rule 1. E3 must run with `--effort high` to match the act route. [Model Results](../../model-results.md#e3-at-the-effort-high-and-low-2026-11-27) holds the full tables.
 
 ## What the experiment's last run shows
 

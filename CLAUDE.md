@@ -114,7 +114,7 @@ Product rules:
 Model rules:
 
 - Use Workers AI through `env.AI` only. Keep all model calls behind one adapter.
-- Do not cap output tokens, reasoning, or effort below what the model supports. Only platform limits apply.
+- Do not cap output tokens, reasoning, or effort below what the model supports. Only platform limits apply. The exception is `extract-facts` and `map-submission`: they run at effort `high` on GLM 5.3 (Nic, 2026-11-27), because at `max` the calls exceeded the ~235 s Workers AI limit (`docs/model-results.md`).
 - Build a curated context with code and API calls first. Do not send data the task does not need.
 - Slice large jobs into units and check coverage of every unit. Never truncate silently.
 - Fake the AI binding in tests. Tests run offline.

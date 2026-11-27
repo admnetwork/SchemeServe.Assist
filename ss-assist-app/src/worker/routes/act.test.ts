@@ -113,6 +113,15 @@ describe("POST /apps/assist/api/act", () => {
     expect(messages.at(-1)).toEqual({ role: "user", content: "Say hello back" });
   });
 
+  // T9d (Nic, 2026-11-27): only extract-facts and map-submission set an effort. The echo task sends none.
+  it("sends no reasoning_effort and no token cap on the echo task", async () => {
+    const { env, ai } = makeEnv();
+    await worker.fetch(post(DEV), env);
+    for (const key of ["max_tokens", "max_completion_tokens", "reasoning_effort", "reasoning"]) {
+      expect(ai.calls[0]!.inputs).not.toHaveProperty(key);
+    }
+  });
+
   it("reads a chat completion reply too", async () => {
     const { env } = makeEnv([{ reply: choicesReply("Hello again.") }]);
     const proposal = (await (await worker.fetch(post(DEV), env)).json()) as Proposal;

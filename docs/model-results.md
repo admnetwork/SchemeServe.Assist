@@ -21,6 +21,7 @@ timestamp: 2026-11-27T00:00:00Z
 - [E1 with requests that are not scheme edits: 2026-11-27](#e1-with-requests-that-are-not-scheme-edits-2026-11-27)
 - [E3 run 1, one call for each case: 2026-11-27](#e3-run-1-one-call-for-each-case-2026-11-27)
 - [E3 run 2, small units: 2026-11-27](#e3-run-2-small-units-2026-11-27)
+- [E3 at the effort high and low: 2026-11-27](#e3-at-the-effort-high-and-low-2026-11-27)
 - [Choices](#choices)
 
 ## How to read this page
@@ -426,6 +427,79 @@ Since 2026-11-27 the case set has 26 Clef items with 8 gates, because 4 gates be
 2. Next, run E3 at a lower reasoning effort for the extract calls and the units. The runner takes `--effort` for E3 only (T9c). The act route keeps the default `max`.
 3. Nic asked for runs at the effort `high` and `medium`. GLM 5.3 accepts `max`, `high`, and `low`, and maps `medium` to `max` ([GLM 5.3 model page](https://developers.cloudflare.com/workers-ai/models/glm-5.3/)). So a `medium` run would repeat this run, and the runner refuses `medium`. Nic must choose the second effort: `low` is the only other lower level.
 
+## E3 at the effort high and low: 2026-11-27
+
+These runs measure GLM 5.3 at a lower reasoning effort, after the 7 time-outs of run 2 at `max`. The runner sends the effort with `--effort` (T9c). Each run used the same 6 synthetic submissions, one extract call for each case, and 4 units for each case.
+
+| Item | Value |
+|---|---|
+| Model | `@cf/zai-org/glm-5.3`, `response_format` with strict on |
+| Question set | The dev API reply of question set 175267, scheme 71616 |
+| GLM 5.3 calls | 30 in each run: 6 extract calls and 24 units |
+| Pacing | Up to 4 calls in flight. No 429 occurred. |
+
+| Run | Effort | Hash | Raw results | Changes before the run |
+|---|---|---|---|---|
+| High 1 | `high` | `72233523f848593cc535b4aef4835e94bb9622cac88e8fcfb372bb6b24536fdd` | `inputs/eval-runs/2026-11-27-e3-dev-effort-high/` | None after run 2 |
+| High 2 | `high` | `58e9013b61e367da3dae90cdd8c9a3ea8f5e4a12961bba34a379029e60c2c63f` | `inputs/eval-runs/2026-11-27-e3-dev-high-v2/` | The quote fold, the column rule, and the first gate rule |
+| High 3 | `high` | `1edca4d4f20cabc6606def178ecfa18539c8a782523903b8fb38e5ff220581fc` | `inputs/eval-runs/2026-11-27-e3-dev-high-v3/` | The `cell` field of a column, and the narrowed gate rule |
+| Low 1 | `low` | `ad2e0fc941340b802fd7780b790355dc722ec2b00af0c6e980991212ea69841e` | `inputs/eval-runs/2026-11-27-e3-dev-low-v1/` | The cases of 2026-11-27, in which 4 gates became expected facts, and the current `main` |
+
+The [Slice 5 spec](specs/doing/slice-5-ingestion-and-quotes.md#the-evidence-contract) records each change.
+
+### Mapping
+
+| Run | Destinations | Values right | Misfits clarified | Guessed | Missed | Gates | Quotes passed |
+|---|---|---|---|---|---|---|---|
+| High 1 | 85/322 | 85/85 | 3/18 | 0 | 15 | 10/12 | 388/454 |
+| High 2 | 203/322 | 203/203 | 11/18 | 2 | 5 | 12/12 | 425/450 |
+| High 3 | 301/322 | 301/301 | 16/18 | 2 | 0 | 8/12 | 455/456 |
+| Low 1 | 246/326 | 246/246 | 14/18 | 3 | 1 | 8/8 | 439/441 |
+
+Each run parsed 6 of 6 cases, with no failed unit and no item that was not covered.
+
+The join reports:
+
+| Run | Outside pages | Unknown fact | Clarification set aside |
+|---|---|---|---|
+| High 1 | 207 | 0 | 0 |
+| High 2 | 86 | 0 | 0 |
+| High 3 | 1 | 0 | 1 |
+| Low 1 | 0 | 59 | 0 |
+
+In high run 1, most of the outside-pages drops were question destinations for the columns of `MP`. The column rule and the `cell` field removed them. In low run 1, 59 dispositions named a fact id that the extract call did not give, and the join dropped them.
+
+### Derived result of high run 3
+
+High run 3 used the cases before 2026-11-27, with 12 implicit gates. In it, the model gave Yes for 4 gates that the cases of 2026-11-27 make expected facts. Against those cases, the result is 305 of 326 destinations and 8 of 8 gates. This number is derived from the run, not measured. No run at `high` used the cases of 2026-11-27.
+
+### Duration and tokens
+
+| Run | Mean | p95 | Longest | Tokens in | Tokens out | Time-outs |
+|---|---|---|---|---|---|---|
+| High 1 | 23.5 s | 75.9 s | 79.5 s | 230,855 | 111,636 | 0 |
+| High 2 | 32.4 s | 94.7 s | 113.2 s | 241,447 | 141,604 | 0 |
+| High 3 | 38.0 s | 113.8 s | 125.9 s | 256,623 | 175,114 | 0 |
+| Low 1 | 11.0 s | 33.8 s | 38.4 s | 254,123 | 54,677 | 0 |
+
+No call at `high` or `low` reached the time limit of about 235 s. At `max` in run 2, 7 of 24 units reached it.
+
+### Clef
+
+The Clef inputs come from the mapping, so the Clef scores change little between runs. In each high run, Clef gave 23 of 30 right, with 12 of 12 gates. In low run 1, Clef gave 19 of 26 right, with 8 of 8 gates. Clef-flash stayed worse on accuracy in each run.
+
+### Decision
+
+Nic decided on 2026-11-27 (T9d): the `extract-facts` and `map-submission` tasks run at the effort `high`. The act route sends `high` on these two tasks only. Every other task sends no effort, so the model default applies.
+
+The reasons:
+
+1. At `max`, 7 of 24 units exceeded the Workers AI time limit of about 235 s.
+2. At `high`, high run 3 found 301 of 322 destinations with every value right, and no call timed out. Its p95 was 114 s.
+3. At `low`, the run found 246 of 326 destinations, missed 1 misfit, and gave 59 dispositions with an unknown fact id. It was faster, with a mean of 11 s.
+
+E3 must run with `--effort high` to match the act route. A run with no `--effort` measures the model default `max`.
+
 ## Choices
 
 | Task | Choice | Evidence |
@@ -433,8 +507,8 @@ Since 2026-11-27 the case set has 26 Clef items with 8 gates, because 4 gates be
 | Slice 2, propose one change | GLM 5.3 with `response_format` and `strict: true`. | 30/30 in the first run, 48/48 with the slice 2 operations and the larger schema, 48/48 with the production context, 52/52 with `add-page`, 55/55 with changes in order, and 59/59 with the risk group insurer. The platform enforces the schema. `json` is the fallback, with the same score. |
 | Slice 3, one view action from a request in words | GLM 5.3 with `response_format` and `strict: true`. | E5: 44/48 fields in the first run, 50/52 with the prompt fix. Every reply valid, with the right kind. Nic accepted E5 on 2026-11-26. |
 | Slice 4, one case request from words | GLM 5.3 with `response_format` and `strict: true`. Clef is not called. | E6: 30/30 on the whole request, checked, and 12/12 on the status. Clef also gives 12/12 on the status, but GLM 5.3 gives the status in the same call. Nic chose this method. |
-| Slice 5, the option for a misfit or an implicit gate | Clef, with the threshold 0.80. | E3 run 2: 23/30 correct, 12/12 gates. At 0.80, 17 preselected, 16 correct. Clef-flash was worse at each threshold. Nic chose 0.80 on 2026-11-27. |
-| Slice 5, extract facts and map a unit | Not chosen. | E3 run 2: 7 of 24 units hit the time limit at the effort `max`, so the mapping is not scored. E3 runs next at a lower effort. |
+| Slice 5, the option for a misfit or an implicit gate | Clef, with the threshold 0.80. | E3 run 2: 23/30 correct, 12/12 gates. At 0.80, 17 preselected, 16 correct. Clef-flash was worse on accuracy, and preselects fewer items at each threshold from 0.60. Nic chose 0.80 on 2026-11-27. |
+| Slice 5, extract facts and map a unit | GLM 5.3 with `response_format` and `strict: true`, at the effort `high`. | E3 run 2: 7 of 24 units hit the time limit at the effort `max`. E3 high run 3: 301/322 destinations, 100% of the values right, 455/456 quotes, no time-out, p95 114 s. Derived against the cases of 2026-11-27: 305/326 and 8/8 gates. Nic chose `high` on 2026-11-27 (T9d). |
 | Do not use | `tools` with GLM 5.3, strict on or off. | Strict off sends nested values as text, and in E6 lists and case ids as text. Strict on hangs to the time limit. |
 
 E1 gates slice 2. On each of the six runs above, GLM 5.3 passes the gate with the chosen method. Nic accepted the second run on 2026-11-26 for the slice 2 UI. He also asked for a harder set, because underwriters' requests will be harder: see [E1 with harder requests](specs/idea/e1-hard-requests.md).
