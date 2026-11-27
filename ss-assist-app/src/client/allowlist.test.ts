@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 import { canCheck, canSend, canWrite, CHECK_ROUTES, WRITE_ROUTES } from "./allowlist";
 
 const dev = { environment: "dev", base: "https://api.dev.schemeserve.com", readOnly: false } as const;
-const live = { environment: "live", base: "https://api.schemeserve.com", readOnly: false } as const;
+// A live session is always read-only (session.ts, openSession).
+const live = { environment: "live", base: "https://api.schemeserve.com", readOnly: true } as const;
 
 describe("canWrite", () => {
   it("allows a known base that is not live and not read-only", () => {
@@ -321,9 +322,13 @@ describe("canSend with the check route", () => {
     expect(canSend(session, "POST", "/quote/0B7C2F4E-1A2D-4C3B-9E8F-5A6B7C8D9E01:validate-all")).toBe(true);
   });
 
+  // Nic's decision, 2026-11-27: canCheck ignores readOnly, because every live session is read-only.
+  it("allows the check on a read-only session", () => {
+    expect(canCheck({ ...dev, readOnly: true })).toBe(true);
+    expect(canSend({ ...dev, readOnly: true }, "POST", CHECK)).toBe(true);
+  });
+
   it.each([
-    ["a read-only dev session", { ...dev, readOnly: true }],
-    ["a read-only live session", { ...live, readOnly: true }],
     ["an unknown base", { ...dev, base: "https://example.test" }],
     ["a live base under another name", { ...dev, base: "https://api.schemeserve.com" }],
     ["an environment that is not known", { ...dev, environment: "prod" as "dev" }],

@@ -225,10 +225,10 @@ describe("validateAll", () => {
     expect(fake.calls).toHaveLength(1);
   });
 
-  it("sends nothing on a read-only session", async () => {
-    const { api, fake } = client(() => json(200, JSON.parse(invalidRaw)), "live", true);
-    expect(await validateAll(api, check, answers)).toEqual({ ok: false, kind: "read-only" });
-    expect(fake.calls).toHaveLength(0);
+  it("sends the check on a read-only dev session", async () => {
+    const { api, fake } = client(() => json(200, JSON.parse(invalidRaw)), "dev", true);
+    expect((await validateAll(api, check, answers)).ok).toBe(true);
+    expect(fake.calls).toHaveLength(1);
   });
 
   it("gives bad-json for a reply that does not parse", async () => {

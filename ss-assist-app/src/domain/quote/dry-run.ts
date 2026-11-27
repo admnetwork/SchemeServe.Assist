@@ -1,0 +1,59 @@
+// The result of the validation check, POST /quote/{requestId}:validate-all.
+// The reply is a QuoteResponse (QA/Models/Validation/QuoteResponse.cs:20-38). Its questions and pages are objects
+// keyed by name, not lists. A question is a QuestionResponse with isVisible, isValid, and validationError
+// (QuestionResponse.cs:6-12). A page is a PageResponse with isVisible and isValid (PageResponse.cs:3-11).
+
+// One visible invalid question. The message is Core's validation text, such as "This question is required for X".
+// The UI renders it as plain text only, and no log gets it.
+export type InvalidQuestion = { name: string; message: string };
+
+// Valid, or the visible invalid questions and pages. An Invalid result can name no question, for example when only a
+// _Row<n> cell failed. It is still not Valid.
+export type DryRun = { status: "Valid" } | { status: "Invalid"; questions: InvalidQuestion[]; pages: string[] };
+
+// The check holds the request saved at :initialise, with its _Row<n> cells, and the answers add _Row#<n> cells. So the
+// reply names each multi-page cell in both forms. Only the # form gives a true check (dev, 2026-11-27, requests 3 and 6).
+const PLAIN_ROW = /_Row\d+$/i;
+
+type Entry = { isVisible: boolean; isValid: boolean; message: string };
+
+function isObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+// One question or page entry, or null when its shape is not Core's. A missing isVisible counts as visible.
+function readEntry(value: unknown): Entry | null {
+  if (!isObject(value) || typeof value.isValid !== "boolean") return null;
+  if (value.isVisible !== undefined && typeof value.isVisible !== "boolean") return null;
+  if (value.validationError !== undefined && value.validationError !== null && typeof value.validationError !== "string") return null;
+  return {
+    isVisible: value.isVisible !== false,
+    isValid: value.isValid,
+    message: typeof value.validationError === "string" ? value.validationError : "",
+  };
+}
+
+// The visible invalid names of a keyed object, in reply order, or null when an entry has the wrong shape.
+function readInvalid(value: unknown): { name: string; message: string }[] | null {
+  if (!isObject(value)) return null;
+  const invalid: { name: string; message: string }[] = [];
+  for (const [name, item] of Object.entries(value)) {
+    const entry = readEntry(item);
+    if (entry === null) return null;
+    if (entry.isVisible && !entry.isValid) invalid.push({ name, message: entry.message });
+  }
+  return invalid;
+}
+
+// The check result, or null when the reply is not a QuoteResponse of Valid or Invalid.
+// A Valid status with a visible invalid question gives Invalid, so that the result never claims more than the reply.
+export function readDryRun(reply: unknown): DryRun | null {
+  if (!isObject(reply)) return null;
+  if (reply.status !== "Valid" && reply.status !== "Invalid") return null;
+  const questions = readInvalid(reply.questions);
+  const pages = readInvalid(reply.pages);
+  if (questions === null || pages === null) return null;
+  const invalid = questions.filter((question) => !PLAIN_ROW.test(question.name));
+  if (reply.status === "Valid" && invalid.length === 0) return { status: "Valid" };
+  return { status: "Invalid", questions: invalid, pages: pages.map((page) => page.name) };
+}
