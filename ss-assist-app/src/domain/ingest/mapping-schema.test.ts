@@ -60,7 +60,7 @@ describe("MAPPING_SCHEMA", () => {
         { factId: "fact-1", state: "mapped", destination: { kind: "question", name: "Start_Date" }, value: "2026-06-01", conversion: "Date as yyyy-MM-dd." },
         { factId: "fact-1", state: "mapped", destination: { kind: "part", name: "Insured", part: "Surname" }, value: "Grey" },
         { factId: "fact-1", state: "mapped", destination: { kind: "cell", table: "Claims", column: "Amount", row: 0 }, value: "1200" },
-        { factId: "fact-1", state: "mapped", destination: { kind: "client", type: "Address" }, value: { AddressLine1: "1 Test Row", Postcode: "ZZ1 1ZZ" } },
+        { factId: "fact-1", state: "mapped", destination: { kind: "client", type: "Address" }, value: [{ part: "AddressLine1", value: "1 Test Row" }, { part: "Postcode", value: "ZZ1 1ZZ" }] },
         { factId: "fact-1", state: "mapped", destination: { kind: "cover", field: "inceptionDate" }, value: "2026-06-01" },
         { factId: "fact-1", state: "not mapped", reason: "No question asks it." },
         { factId: "fact-1", state: "needs clarification", question: "Which option fits?", destination: { kind: "question", name: "MP_Roof" } },
@@ -77,6 +77,29 @@ describe("MAPPING_SCHEMA", () => {
     expect(matches(MAPPING_SCHEMA, { facts: [{ ...FACT, caseId: "9" }], dispositions: [] })).toBe(false);
     expect(matches(MAPPING_SCHEMA, { facts: [FACT], dispositions: [{ factId: "fact-1", state: "guessed", reason: "x" }] })).toBe(false);
     expect(matches(MAPPING_SCHEMA, { facts: [FACT], dispositions: [{ factId: "fact-1", state: "mapped", destination: { kind: "agent", name: "x" }, value: "x" }] })).toBe(false);
+  });
+
+  it("gives a composite value as a list of parts, each with every field required, and no object of optional parts", () => {
+    const fact = { id: "fact-1", topic: "client", label: "Address", value: "1 Test Row, ZZ1 1ZZ", source: "submission", quote: "1 Test Row, ZZ1 1ZZ" };
+    const withValue = (value: unknown) => ({ facts: [fact], dispositions: [{ factId: "fact-1", state: "mapped", destination: { kind: "client", type: "Address" }, value }] });
+    expect(matches(MAPPING_SCHEMA, withValue([{ part: "Postcode", value: "ZZ1 1ZZ" }]))).toBe(true);
+    // Strict mode gives null for an optional field. The list has no optional field, so no part can be null.
+    expect(matches(MAPPING_SCHEMA, withValue({ AddressLine1: "1 Test Row", AddressLine2: null }))).toBe(false);
+    expect(matches(MAPPING_SCHEMA, withValue([{ part: "Postcode" }]))).toBe(false);
+    expect(matches(MAPPING_SCHEMA, withValue([{ part: "NotASuffix", value: "x" }]))).toBe(false);
+    // Every object of the schema requires each of its fields, except the optional fields that parseMapping reads as absent.
+    const optional = new Set(["part", "conversion", "destination"]);
+    const visit = (node: unknown): void => {
+      if (Array.isArray(node)) return node.forEach(visit);
+      if (typeof node !== "object" || node === null) return;
+      const record = node as Schema;
+      if (record.type === "object" && record.properties !== undefined) {
+        const missing = Object.keys(record.properties as Schema).filter((key) => !(record.required as string[]).includes(key));
+        expect(missing.filter((key) => !optional.has(key))).toEqual([]);
+      }
+      Object.values(record).forEach(visit);
+    };
+    visit(MAPPING_SCHEMA);
   });
 
   it("names every state, client type, and cover field of the evidence contract", () => {

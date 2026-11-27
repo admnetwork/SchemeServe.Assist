@@ -156,3 +156,46 @@ describe("isDestination", () => {
     expect(isDestination("A")).toBe(false);
   });
 });
+
+// A composite value as the strict schema gives it: a list of parts, each with every field (MAPPING_SCHEMA).
+describe("parseMapping, a composite value as a list of parts", () => {
+  const address = (value: unknown) => mapping([fact()], [mapped({ destination: { kind: "client", type: "Address" }, value })]);
+
+  it("reads a full address as the value of each part", () => {
+    const parts = [
+      { part: "AddressLine1", value: "1 Synthetic Row" },
+      { part: "AddressLine2", value: "Testham" },
+      { part: "TownCity", value: "Exampleton" },
+      { part: "County", value: "Mockshire" },
+      { part: "Postcode", value: "ZZ1 1ZZ" },
+    ];
+    const result = parseMapping(address(parts));
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.mapping.dispositions[0]).toMatchObject({
+      value: { AddressLine1: "1 Synthetic Row", AddressLine2: "Testham", TownCity: "Exampleton", County: "Mockshire", Postcode: "ZZ1 1ZZ" },
+    });
+  });
+
+  it("reads a partial address with only the parts that the fact holds", () => {
+    const result = parseMapping(address([{ part: "AddressLine1", value: "1 Synthetic Row" }, { part: "Postcode", value: "ZZ1 1ZZ" }]));
+    expect(result.ok).toBe(true);
+    if (result.ok) expect(result.mapping.dispositions[0]).toMatchObject({ value: { AddressLine1: "1 Synthetic Row", Postcode: "ZZ1 1ZZ" } });
+  });
+
+  it.each([
+    ["a repeated part", [{ part: "Postcode", value: "ZZ1 1ZZ" }, { part: "Postcode", value: "ZZ9 9ZZ" }]],
+    ["a repeated part in other case", [{ part: "Postcode", value: "ZZ1 1ZZ" }, { part: "POSTCODE", value: "ZZ1 1ZZ" }]],
+    ["an empty list", []],
+    ["a part with a null value", [{ part: "AddressLine1", value: null }]],
+    ["a part with no value", [{ part: "AddressLine1" }]],
+    ["a part with an extra field", [{ part: "AddressLine1", value: "1 Synthetic Row", note: "x" }]],
+    ["a blank part name", [{ part: " ", value: "1 Synthetic Row" }]],
+  ])("refuses %s", (_name, value) => {
+    expect(parseMapping(address(value)).ok).toBe(false);
+  });
+
+  it("still refuses a part of null in the object form", () => {
+    expect(parseMapping(address({ AddressLine1: "1 Synthetic Row", AddressLine2: null })).ok).toBe(false);
+  });
+});
