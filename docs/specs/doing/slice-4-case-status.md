@@ -53,7 +53,7 @@ User stories, phase 2, one status change:
 7. The proposal shows the status warnings. A warning never blocks Confirm.
 8. The proposal shows a consequences block. Assist runs the slice 3 rule test on the case at the target status. The block lists the referrals, declines, endorsements, documents, and emails that the rules would give. It says "Assist's reading of the rules, not a platform run". What the test cannot evaluate shows "may run".
 9. The Confirm box says what Core does: the rules run, and documents and emails go out to the scheme's own recipients. On labs and beta it says that these emails are real.
-10. After Confirm, Assist sends the change, then reads the record again. The result is done when the record has the target status. It is held when Core answered 200 and the record has another status. It is failed on an error.
+10. After Confirm, Assist sends the change, then reads the record again. The result is done, held, failed, or unknown. See `status-read-back.ts` in [domain/case](#domaincase) for the rules.
 11. A held result shows the referral reasons of the record that the person's authority level can read. When none is readable, it says so.
 
 User stories, phase 3, requests in words:
@@ -177,7 +177,8 @@ ss-assist-app/src/
     history.ts          # parseHistory(json)
     referrals.ts        # parseReferrals(json): live referrals and deleted ones apart
     status-proposal.ts  # buildStatusProposal(record, target, environment): the proposal with one step
-    status-read-back.ts # compareStatus(intent, reply, record): done, held, or failed, with the reason
+    status-read-back.ts # compareStatus(change, reply, readBack): done, held, failed, or unknown, with the reason
+    record-reply.ts     # parseCaseRecordReply(json): the setstatus reply. Strict.
     case-request.ts     # CaseRequest, parseCaseRequest, checkCaseRequest(request, context)
     case-request-schema.ts
   domain/checks/case/
@@ -213,11 +214,24 @@ The import rule stays: `domain` imports nothing from the other parts.
 - `statuses.ts`: `TARGET_STATUSES` holds the 10 labels in Core's order. `READ_ONLY_STATUSES` holds `Error` and `Imminent`. Each label cites `CaseRecordCreationService.cs:2458-2471`.
 - `status-proposal.ts`: the step has the operation `set-status`, the target `{ caseId, caseRecordId }`, `before` from the record's `status`, `after` the target label, and the warnings. `before` never comes from model text.
 - `referrals.ts`: keeps the referrals with `deletedById` 0 and no `deletedDate`. When `referred` is true and no live referral is readable, the source says "Referred. The reasons are above your referral authority level, so Assist cannot read them." It never says "no referrals".
-- `status-read-back.ts`: done when the read record's `status` equals the target label. Held when Core answered 200 and the status differs. Failed on a non-2xx reply, or when the read fails. An unknown outcome stops the run, as in slice 2.
+- `status-read-back.ts`: `compareStatus(change, reply, readBack)` gives the outcome. `change` holds the target label, the case record id, and the record ids of the history before the change. `readBack` holds the record read after the change and the record ids of the history after the change. The status compares as exact text. A read of another case record counts as no read. An unknown outcome stops the run, as in slice 2.
+
+  | Reply | Read shows the target | Read shows another status | No read |
+  |-------|-----------------------|---------------------------|---------|
+  | Not sent (refused by the client) | failed | failed | failed |
+  | 2xx, parsed or not | done | held | unknown |
+  | 4xx | unknown: SchemeServe refused, but the status changed. Documents and emails may have gone out. | failed: the status did not change. | failed: SchemeServe refused the change. No claim about the status. |
+  | 5xx | unknown: the status changed, but SchemeServe reported an error. Documents and emails may be incomplete. | unknown | unknown |
+  | Time-out, network failure, 401 after the send, ended session, or an unknown kind | unknown | unknown | unknown |
+
+  A 4xx can come after the status changed. The legacy write calls other services (`QA/BLL/CaseRecordCreationService.cs:2481-2485`), and `BaseApi/Middleware/ExceptionWriter.cs:137-139` keeps the status of any `ISchemeServeException`. So Assist says "did not change" only when a read shows it.
+  A referred record is not held by itself. On dev on 2026-11-26, a referred record changed to User Saved, and `referred` stayed true. That is done.
+  A done or held result lists each new record in the history after the change as a side effect. On dev, the change made no new record.
+- `record-reply.ts`: `parseCaseRecordReply(json)` checks the `CaseRecordResponse` of `:setstatus`. It never throws. A 2xx reply that does not parse gives `bad-json`, and the read decides the outcome.
 
 ### client
 
-- `setStatus(api, caseRecordId, label)`: refuses an id that is not a whole number and a label not in `TARGET_STATUSES`. It sends `POST /quote/{id}:setstatus` with `{ "status": label }`.
+- `setStatus(api, caseRecordId, label)`: refuses an id that is not a whole number (`bad-path`) and a label not in `TARGET_STATUSES` (`bad-status`). It sends `POST /quote/{id}:setstatus` with `{ "status": label }` only. A body with `autoRenew` changes `DoNotAutoRenew` (`CaseRecordCreationService.cs:2489-2493`).
 - `allowlist.ts`: one new route, `^/quote/([1-9][0-9]{0,9}):setstatus$`, with `id: true`. `canWrite` already refuses live and a read-only session.
 - `getCaseHistory`: sorts the items by `caseRecordId` in code, because Core returns them oldest first and says `DESC`.
 - `listCaseRecords`: reads one page at a time, with no `SortBy` and no `SortDirection`. The UI shows `totalItemCount` and a "Next 100" control. It never claims the page is the whole list.
@@ -246,7 +260,7 @@ Change the status:
 
 1. **Load.** The case is already read. Read the rules of the scheme for the consequences block.
 2. **Act.** Code builds the proposal, runs the warnings, and runs the rule test at the target status. In phase 3, the model gives the `CaseRequest` first, and the Model badge shows the model id and the duration.
-3. **Apply.** After Confirm, send `:setstatus`. Read the record and the history again. Compare. A new record in the history shows as a side effect. On held, read the referrals and show them.
+3. **Apply.** After Confirm, send `:setstatus`. After any reply to a call that was sent, read the record and the history again. Compare. A new record in the history shows as a side effect. On held, read the referrals and show them.
 
 ## Code style
 
@@ -258,12 +272,19 @@ Same as slice 3. In addition:
 
 ```ts
 // Done only when the record that Core returns on a new read has the target status.
-// A 200 alone is not success: rules can refer the case and leave the status (api-shape.md:1059-1062).
-export function compareStatus(target: TargetStatus, reply: ApiReply, readBack: ReadResult): StatusResult {
-  if (!reply.ok) return { kind: "failed", reason: replyReason(reply) };
-  if (!readBack.ok) return { kind: "unknown", reason: READ_BACK_FAILED };
-  if (readBack.record.status === target) return { kind: "done" };
-  return { kind: "held", landed: readBack.record.status, referred: readBack.record.referred };
+// A 200 alone is not success: rules can refer the case and leave the status
+// (../ss-intent-assistant/docs/api-shape.md:1059-1062). A 4xx alone is not "did not change".
+export function compareStatus(change: StatusChange, reply: StatusReply, readBack: StatusReadBack): StatusResult {
+  const read = readOf(change, readBack);
+  if (reply.ok) return fromRead(change, read);
+  if (NOT_SENT.has(reply.kind)) return { kind: "failed", reason: READ_BACK_TEXT.notSent };
+  if (reply.kind === "bad-json" && inRange(reply, 200, 299)) return fromRead(change, read);
+  if (reply.kind === "http" && inRange(reply, 400, 499)) return fromRefusal(change, reply.status, read);
+  if (reply.kind === "http" && inRange(reply, 500, 599) && read.kind === "record" && read.status === change.target) {
+    return { kind: "unknown", reason: READ_BACK_TEXT.errorButChanged(reply.status) };
+  }
+  if (reply.kind === "timeout") return { kind: "unknown", reason: READ_BACK_TEXT.timeout };
+  return { kind: "unknown", reason: READ_BACK_TEXT.unclear };
 }
 ```
 
