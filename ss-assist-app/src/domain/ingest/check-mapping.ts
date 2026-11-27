@@ -50,7 +50,8 @@ export type IssueDetail =
     | { kind: "lookup-not-read"; name: string; lookupId: string }
     | { kind: "bad-form"; name: string; form: "date" | "number" | "postcode" }
     | { kind: "postcode-form-unreadable"; name: string; pattern: string }
-    | { kind: "conflict"; name: string; with: string }
+    // with is the other fact, or null for the person's answer.
+    | { kind: "conflict"; name: string; with: string | null }
     | { kind: "not-in-play"; name: string }
     | { kind: "in-play-unknown"; name: string }
     | { kind: "gate"; name: string; gate: string; gateValue: string }
@@ -429,7 +430,7 @@ function messageOf(issue: Draft): string {
     case "postcode-form-unreadable":
       return "Code cannot read the scheme's postcode form, so it cannot check the postcode.";
     case "conflict":
-      return "Two facts give the question different values.";
+      return issue.with === null ? "The fact differs from the person's answer. The person's answer wins." : "Two facts give the question different values.";
     case "not-in-play":
       return "The question is not in play for these answers, so Core's check does not ask it.";
     case "in-play-unknown":
@@ -483,7 +484,7 @@ export function checkMapping(mapping: Mapping, submission: string, set: Question
   const behaviour = new Map(setBehaviour(set, quoteType).pages.flatMap((page) => page.questions.map((question) => [fold(question.name), question] as const)));
   const context: Context = { behaviour, options };
   const dispositions: Disposition[] = [];
-  const answers: MappedAnswer[] = [];
+  let answers: MappedAnswer[] = [];
   const cover: CheckedMapping["cover"] = {};
   const targets: { factId: string; target: Target }[] = [];
   // The cover dates that go in the request fields. Each name is a CoverField.
@@ -531,6 +532,16 @@ export function checkMapping(mapping: Mapping, submission: string, set: Question
     }
   }
 
+  // The person's answer wins (plan Task 6). A mapped answer that differs from it is a conflict that does not block,
+  // because the person already decided. The mapped answer leaves the body.
+  const person = nameMap(options.answers);
+  answers = answers.filter((answer) => {
+    const own = person.get(fold(answer.name));
+    if (own === undefined || own === answer.value) return true;
+    issues.push({ kind: "conflict", factId: answer.factId, with: null, blocking: false, name: answer.name });
+    return false;
+  });
+
   // Two facts that give one name different values conflict. Core matches a name with no regard to case. A cover
   // date of the request has its own key, so it cannot meet an answer name. The first fact keeps the name.
   const first = new Map<string, MappedAnswer>();
@@ -548,11 +559,12 @@ export function checkMapping(mapping: Mapping, submission: string, set: Question
     }
   }
 
-  // In play: the defaults, then the person's answers, then the mapped answers, as the body lays them.
-  const all = nameMap(options.defaults, options.answers, answers);
-  const given = nameMap(options.answers, answers);
-  const bodyAnswers: Record<string, string> = { ...options.defaults, ...options.answers };
+  // In play: the defaults, then the mapped answers, then the person's answers, as the body lays them.
+  const all = nameMap(options.defaults, answers, options.answers);
+  const given = nameMap(answers, options.answers);
+  const bodyAnswers: Record<string, string> = { ...options.defaults };
   for (const answer of answers) bodyAnswers[answer.name] = answer.value;
+  Object.assign(bodyAnswers, options.answers);
   const inPlay = questionsInPlay(set, bodyAnswers, quoteType, { now: options.now });
   const shown = new Set(inPlay.questions.map((question) => fold(question.name)));
   const maybe = new Set(inPlay.unknown.map((question) => fold(question.name)));

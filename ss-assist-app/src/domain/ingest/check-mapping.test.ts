@@ -318,7 +318,7 @@ describe("checkMapping: conflicts", () => {
     const result = check([a, b], [
       mapped(a, question("Client_Name"), { Title: "Mr", Firstname: "Alan", Surname: "Example" }),
       mapped(b, { kind: "part", name: "Client_Name", part: "Surname" }),
-    ]);
+    ], { answers: {} });
     expect(result.issues).toEqual([expect.objectContaining({ kind: "conflict", factId: b.id, with: a.id, name: "Client_Name_Surname" })]);
   });
 });
@@ -340,7 +340,7 @@ describe("checkMapping: conversions", () => {
 
   it("passes a split that code cannot prove when the mapping gives its conversion", () => {
     const f = fact("Mr Alan Example", "Proposer: Mr Alan Example");
-    const result = check([f], [mapped(f, question("Client_Name"), { Title: "Mr", Firstname: "A.", Surname: "Example" }, "The first name as an initial.")]);
+    const result = check([f], [mapped(f, question("Client_Name"), { Title: "Mr", Firstname: "A.", Surname: "Example" }, "The first name as an initial.")], { answers: {} });
     expect(result.issues).toEqual([]);
   });
 
