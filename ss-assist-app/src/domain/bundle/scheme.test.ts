@@ -2,11 +2,13 @@ import { describe, expect, it } from "vitest";
 import validRaw from "../../../test/fixtures/question-sets/valid.json?raw";
 import { checkBundle } from "./check";
 import { QUESTION_SET_BATCH } from "./question-set";
+import { bundleSummary } from "./summary";
 import {
   buildSchemeBundle,
   ENDORSEMENTS_BATCH,
   lookupIdsToRead,
   LOOKUPS_BATCH,
+  REFERENCE_REASON,
   RULE_UNMOVED_TEXT,
   RULES_BATCH,
   type LookupRead,
@@ -81,7 +83,11 @@ function inFile(conditionId: number, lookupId: number, deleted = false): Json {
 // Rule 4005: insurer 0, with a document action on "Schedule".
 function rules(): RuleRead[] {
   return [
-    { ruleId: 4001, insurerId: 5, raw: rule(4001, 5, { conditions: [inFile(5001, 3302)], actions: [includeEndorsement(6001, "END5")] }) },
+    {
+      ruleId: 4001,
+      insurerId: 5,
+      raw: rule(4001, 5, { conditions: [inFile(5001, 3302)], actions: [includeEndorsement(6001, "END5"), includeEndorsement(6007, "OTHER6")] }),
+    },
     { ruleId: 4002, insurerId: 0, raw: rule(4002, 0, { conditions: [inFile(5002, 3399, true)], actions: [includeEndorsement(6002, "END6")] }) },
     { ruleId: 4003, insurerId: 6, raw: rule(4003, 6) },
     { ruleId: 4004, insurerId: 5, raw: undefined },
@@ -100,6 +106,8 @@ function rules(): RuleRead[] {
         ],
       }),
     },
+    // An In_File test value that is not a lookup id: the rule cannot move.
+    { ruleId: 4006, insurerId: 0, raw: rule(4006, 0, { conditions: [{ ...inFile(5006, 3301), testValue: "3301 " }] }) },
   ];
 }
 
@@ -174,7 +182,7 @@ function unitIds(manifest: Manifest, kind: string): unknown[] {
   return manifest.units.filter((unit) => unit.kind === kind).map((unit) => unit.sourceId);
 }
 
-function reference(manifest: Manifest, kind: ReferenceKind, sourceId: number | string) {
+function reference(manifest: Manifest, kind: ReferenceKind, sourceId: number | string | null) {
   return manifest.references.find((item) => item.kind === kind && item.sourceId === sourceId);
 }
 
@@ -203,11 +211,83 @@ describe("buildSchemeBundle", () => {
     expect(manifest.cut.insurers).toEqual([{ sourceId: 5, name: "Synth Insurer" }]);
   });
 
-  it("holds the endorsements of the chosen insurer, plus each endorsement that a held rule refers to", async () => {
-    const { manifest } = await build({ insurers: [5] });
-    // END6 is of insurer 6. Rule 4002, under any insurer, includes it, so it goes too. OTHER6 does not.
-    expect(unitIds(manifest, "endorsement")).toEqual([2201, 2202, 2204]);
+  it("holds every endorsement that a held rule refers to, with no cut by insurer", async () => {
+    const { manifest } = await build();
     expect(reference(manifest, "endorsement", 2202)).toEqual({ kind: "endorsement", sourceId: 2202, name: "END6", held: true });
+  });
+
+  it("holds the endorsements of the chosen insurer, and lists an endorsement of an insurer outside the cut as not held", async () => {
+    const { manifest } = await build({ insurers: [5] });
+    // END6 is of insurer 6. Rule 4002, under any insurer, includes it. The cut holds insurer 5 only, so END6 does not go.
+    expect(unitIds(manifest, "endorsement")).toEqual([2201, 2204]);
+    expect(reference(manifest, "endorsement", 2202)).toEqual({
+      kind: "endorsement",
+      sourceId: 2202,
+      name: "END6",
+      held: false,
+      reason: REFERENCE_REASON.outsideCut,
+    });
+  });
+
+  it("lists an identifier that exists only under another insurer by name, with that reason", async () => {
+    const { manifest } = await build();
+    expect(manifest.references).toContainEqual({
+      kind: "endorsement",
+      sourceId: null,
+      byName: true,
+      name: "OTHER6",
+      held: false,
+      reason: REFERENCE_REASON.otherInsurer,
+    });
+  });
+
+  it("lists a rule whose In_File test value is not a lookup id as unmoved", async () => {
+    const { manifest } = await build();
+    expect(manifest.unmoved).toContainEqual({ kind: "rule", sourceId: 4006, reason: RULE_UNMOVED_TEXT.lookupTestValue });
+  });
+
+  it("lists the risk group of a commission name in a rule, and the rules batch depends on the question set", async () => {
+    const commission: RuleRead = {
+      ruleId: 4007,
+      insurerId: 0,
+      raw: rule(4007, 0, {
+        conditions: [
+          {
+            conditionTypeId: 52,
+            operator: "Greater_Than",
+            testValue: "0",
+            conditionId: 5007,
+            conditionTypeName: "Formula",
+            parameters: [{ name: "FormulaOne", value: "CommissionFromInsurer_12_Rate", parameterValueId: 7007 }],
+          },
+        ],
+      }),
+    };
+    const { manifest } = await build({ rules: [...rules(), commission] });
+    expect(reference(manifest, "risk-group", 12)).toEqual({ kind: "risk-group", sourceId: 12, name: "Contents", held: true });
+    expect(manifest.batches.find((item) => item.file === RULES_BATCH)?.dependsOn).toContain(QUESTION_SET_BATCH);
+  });
+
+  it("lists a document name with no template, and says when Assist could not read the template list", async () => {
+    const none = await build({ templates: [] });
+    expect(none.manifest.references).toContainEqual({ kind: "template", sourceId: null, byName: true, name: "Schedule", held: false, reason: REFERENCE_REASON.noTemplate });
+    const unread = await build({ templates: undefined });
+    expect(unread.manifest.references).toContainEqual({
+      kind: "template",
+      sourceId: null,
+      byName: true,
+      name: "Schedule",
+      held: false,
+      reason: REFERENCE_REASON.templatesUnread,
+    });
+  });
+
+  it("gives summary.md a line for each reason, and marks a reference by name", async () => {
+    const { manifest } = await build({ insurers: [5] });
+    const summary = bundleSummary(manifest);
+    expect(summary).toContain("| Endorsement | by name | MISSING | No |");
+    expect(summary).toContain(REFERENCE_REASON.noEndorsement);
+    expect(summary).toContain(REFERENCE_REASON.outsideCut);
   });
 
   it("lists a rule that SchemeServe did not find as unmoved", async () => {
@@ -253,7 +333,14 @@ describe("buildSchemeBundle", () => {
 
   it("lists an endorsement identifier that matches no endorsement as not held, by its identifier", async () => {
     const { manifest } = await build();
-    expect(manifest.references).toContainEqual({ kind: "endorsement", sourceId: 0, name: "MISSING", held: false });
+    expect(manifest.references).toContainEqual({
+      kind: "endorsement",
+      sourceId: null,
+      byName: true,
+      name: "MISSING",
+      held: false,
+      reason: REFERENCE_REASON.noEndorsement,
+    });
   });
 
   it("lists an excluded lookup and an excluded endorsement as not held, and leaves out their units", async () => {

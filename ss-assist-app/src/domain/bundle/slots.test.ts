@@ -36,6 +36,47 @@ describe("a slot with no match", () => {
     expect(slotProblems("rules-1.json", [rule([{ path: "ruleId", idKind: "rule", sourceId: 42 }], { insurerId: 7 })])).toEqual([]);
   });
 
+  it("does not fit when the body has no value for an id that stays in the body, such as an insurer, a scheme, or a type", () => {
+    for (const slot of [
+      { path: "insurerId", idKind: "insurer", sourceId: 7 },
+      { path: "schemeId", idKind: "scheme", sourceId: 501 },
+      { path: "conditions.0.conditionTypeId", idKind: "condition-type", sourceId: 52, name: "Formula" },
+      { path: "actions.0.actionTypeId", idKind: "action-type", sourceId: 3, name: "Refer" },
+      { path: "testValue", idKind: "lookup", sourceId: 3301 },
+    ] as SourceIdSlot[]) {
+      expect(slotProblems("rules-1.json", [rule([slot], {})]), slot.path).toEqual([
+        { kind: "slot-mismatch", file: "rules-1.json", unit: { kind: "rule", sourceId: 42 }, path: slot.path },
+      ]);
+    }
+  });
+
+  it("fits with no value for each id that Core sets on create, and for the id of the unit itself", () => {
+    const slots: SourceIdSlot[] = [
+      { path: "ruleId", idKind: "rule", sourceId: 42 },
+      { path: "conditions.0.conditionId", idKind: "condition", sourceId: 1 },
+      { path: "actions.0.actionId", idKind: "action", sourceId: 2 },
+      { path: "actions.0.parameters.0.parameterValueId", idKind: "parameter", sourceId: 3 },
+      { path: "riskGroups.0.id", idKind: "risk-group", sourceId: 11, name: "Main" },
+      { path: "questions.0.questionId", idKind: "question", sourceId: 4 },
+      { path: "questionSetId", idKind: "question-set", sourceId: 5 },
+    ];
+    expect(slotProblems("rules-1.json", [rule(slots, {})])).toEqual([]);
+    const lookup: BundleRecord = { unit: { kind: "lookup", sourceId: 3301 }, sourceIds: [{ path: "dataLookupId", idKind: "lookup", sourceId: 3301 }], body: {} };
+    const endorsement: BundleRecord = {
+      unit: { kind: "endorsement", sourceId: 2201 },
+      sourceIds: [{ path: "endorsementLibId", idKind: "endorsement", sourceId: 2201 }],
+      body: {},
+    };
+    // The question-set unit takes the scheme id as its source id, and its body has no schemeId (QuestionSetInput.cs:8-23).
+    const settings: BundleRecord = { unit: { kind: "question-set", sourceId: 501 }, sourceIds: [{ path: "schemeId", idKind: "scheme", sourceId: 501 }], body: {} };
+    expect(slotProblems("x.json", [lookup, endorsement, settings])).toEqual([]);
+  });
+
+  it("does not fit when the body has no value for an id of another unit of the same kind", () => {
+    const lookup: BundleRecord = { unit: { kind: "lookup", sourceId: 3301 }, sourceIds: [{ path: "dataLookupId", idKind: "lookup", sourceId: 3302 }], body: {} };
+    expect(slotProblems("x.json", [lookup])).toHaveLength(1);
+  });
+
   it("does not fit when the body holds another value at the path", () => {
     expect(slotProblems("rules-1.json", [rule([{ path: "insurerId", idKind: "insurer", sourceId: 7 }], { insurerId: 8 })])).toEqual([
       { kind: "slot-mismatch", file: "rules-1.json", unit: { kind: "rule", sourceId: 42 }, path: "insurerId" },

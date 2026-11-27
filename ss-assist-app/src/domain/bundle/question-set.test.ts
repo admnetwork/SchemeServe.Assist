@@ -311,3 +311,17 @@ describe("buildQuestionSetBundle", () => {
     expect(await buildQuestionSetBundle(input(set))).toEqual({ ok: false, reason: "no-risk-groups", problems: [] });
   });
 });
+
+describe("commission names in the question set", () => {
+  // Core names the commission questions Commission_<risk group id> and CommissionFromInsurer_<risk group id>
+  // (SchemeServe.QuestionSetsApi/DAL/QuestionSetsData.cs:777, :813). The reserved name TotalCommission_1 is not one.
+  it("gives a risk-group slot to a commission name in text, and none to TotalCommission_1", () => {
+    const set = rawSet();
+    const question = questions(pages(set)[0])[0];
+    question.formName = "CommissionFromInsurer_12";
+    question.text = "TotalCommission_1";
+    const slots = slotsOf(set, "Page1");
+    expect(slots).toContainEqual({ path: "questions.0.formName", idKind: "risk-group", sourceId: 12, match: "CommissionFromInsurer_12", at: 0 });
+    expect(slots.filter((slot) => slot.path === "questions.0.text")).toEqual([]);
+  });
+});
