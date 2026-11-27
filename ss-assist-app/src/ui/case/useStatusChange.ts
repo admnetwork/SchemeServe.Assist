@@ -28,8 +28,8 @@ export const STATUS_CHANGE_TEXT = {
 } as const;
 
 // A pick from a request in words (Task 16). openCase is the case that the request opened or found open, because the
-// render state may not hold it yet. The method is the model that read the request. The reply replaces the line
-// "Proposal N is ready." It gets the facts of the pick, never model text.
+// render state may not hold it yet. The method is the model that read the request. The reply is the line
+// of the proposal in the conversation. It gets the facts of the pick, never model text.
 export type RequestPick = {
   openCase: OpenCase;
   method: Method;

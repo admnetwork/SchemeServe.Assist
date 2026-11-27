@@ -8,6 +8,7 @@ import { READINGS } from "../../domain/rules/readings";
 import { NO_INSURER_REASON } from "../../domain/rule-test/run";
 import { App } from "../App";
 import { PANEL_SIZES_KEY } from "../Workspace";
+import { pickProposal } from "../../../test/history";
 
 // The Test on a case tab. Task 12: open a case by its case id, at its latest case record. Task 15: run the test, and show the trace and
 // the combined result. Synthetic data only. No value comes from inputs/.
@@ -525,7 +526,7 @@ describe("the rule test on the open case", () => {
     await openScheme();
     openCaseFromFind(String(CASE_ID));
     await proposalPanel().findByRole("heading", { name: `Case ${CASE_ID}: no proposal open` });
-    fireEvent.click(screen.getByRole("button", { name: "Proposal 1: 0 changes" }));
+    pickProposal(1);
     fireEvent.click(contextPanel().getByRole("button", { name: "Rules" }));
     await proposalPanel().findByRole("heading", { name: `Rules of ${SCHEME_NAME}: no proposal open` });
     fireEvent.click(proposalPanel().getByRole("tab", { name: "Test on a case" }));
@@ -561,7 +562,7 @@ describe("the rule test on the open case", () => {
     fireEvent.click(proposalPanel().getByRole("button", { name: "Test the rules on this case" }));
     await waitFor(() => expect(api.calls.filter((call) => call.url.startsWith(DEV) && new URL(call.url).pathname === "/rules/")).toHaveLength(1));
     await waitFor(() => expect(proposalPanel().queryByRole("heading", { name: `Rules of ${SCHEME_NAME}: no proposal open` })).toBeNull());
-    fireEvent.click(screen.getByRole("button", { name: "Proposal 1: 0 changes" }));
+    pickProposal(1);
     fireEvent.click(contextPanel().getByRole("button", { name: "Rules" }));
     await proposalPanel().findByRole("heading", { name: `Rules of ${SCHEME_NAME}: no proposal open` });
     await new Promise((resolve) => setTimeout(resolve, 20));
@@ -584,7 +585,7 @@ describe("the rule test on the open case", () => {
   }
 
   async function backToTestTab() {
-    fireEvent.click(screen.getByRole("button", { name: "Proposal 1: 0 changes" }));
+    pickProposal(1);
     fireEvent.click(contextPanel().getByRole("button", { name: "Rules" }));
     await proposalPanel().findByRole("heading", { name: `Rules of ${SCHEME_NAME}: no proposal open` });
     fireEvent.click(proposalPanel().getByRole("tab", { name: "Test on a case" }));
@@ -659,7 +660,7 @@ describe("the rule test on the open case", () => {
     await openScheme();
     openCaseFromFind(String(CASE_ID));
     await proposalPanel().findByRole("heading", { name: `Case ${CASE_ID}: no proposal open` });
-    fireEvent.click(screen.getByRole("button", { name: "Proposal 1: 0 changes" }));
+    pickProposal(1);
     fireEvent.click(contextPanel().getByRole("button", { name: "Rules" }));
     await proposalPanel().findByRole("heading", { name: `Rules of ${SCHEME_NAME}: no proposal open` });
     fireEvent.click(proposalPanel().getByRole("tab", { name: "Test on a case" }));
@@ -673,7 +674,7 @@ describe("the rule test on the open case", () => {
     await openTestTab();
     enterCase(String(CASE_ID));
     await proposalPanel().findByRole("group", { name: "Test inputs" });
-    fireEvent.click(screen.getByRole("button", { name: "Proposal 1: 0 changes" }));
+    pickProposal(1);
     await proposalPanel().findByRole("heading", { name: `Proposal 1: Open ${SCHEME_NAME}` });
     const chip = within(screen.getByRole("group", { name: "Open case" }));
     expect(chip.getByText(String(CASE_ID))).toBeTruthy();

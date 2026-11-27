@@ -7,6 +7,7 @@ import { lockUrls, lockRoutes } from "../../test/edit-lock-double";
 import { SEARCH_SIZE } from "../client/schemes";
 import type { OneChange } from "../domain/change/one-change";
 import { App } from "./App";
+import { pickProposal } from "../../test/history";
 
 // Changes in order. Spec: docs/specs/done/slice-2-scheme-edit.md, "Add a page, and changes in order".
 // Plan: docs/specs/done/slice-2-scheme-edit-plan.md, Task 23. All names and values are synthetic.
@@ -247,17 +248,17 @@ describe("changes in order", () => {
     expect(part("Action").getByText("Change 2 of 2")).toBeTruthy();
     expect(part("Action").getByText(TEXT.last)).toBeTruthy();
     expect(messages().getByText(TEXT.saved)).toBeTruthy();
-    expect(messages().getByText("Proposal 3 is ready.")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "History, 3 proposals" })).toBeTruthy();
     // Proposal 2 needs its own Confirm. Nothing saves before it.
     expect(posts(api)).toHaveLength(1);
     expect(confirmButton().disabled).toBe(false);
 
     // Proposal 1 keeps its result.
-    fireEvent.click(screen.getByRole("button", { name: "Proposal 2: 1 change" }));
+    pickProposal(2);
     await proposal(2);
     expect(stepResult(1).getByText("done")).toBeTruthy();
     expect(stepResult(1).getByText(TEXT.matches)).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Proposal 3: 1 change" }));
+    pickProposal(3);
     await proposal(3, LATER);
 
     const before = api.calls.length;
@@ -386,7 +387,7 @@ describe("changes in order", () => {
     expect(await messages().findByText(TEXT.otherSave)).toBeTruthy();
     expect(posts(api)).toHaveLength(1);
     // Proposal 2 starts from the earlier load, so its Confirm is blocked.
-    fireEvent.click(screen.getByRole("button", { name: "Proposal 2: 1 change" }));
+    pickProposal(2);
     await proposal(2);
     expect(confirmButton().disabled).toBe(true);
   });
@@ -483,8 +484,7 @@ describe("changes in order", () => {
     await proposal(3, LATER);
     await act(async () => {});
     expect(posts(api)).toHaveLength(1);
-    expect(messages().getAllByText("Proposal 3 is ready.")).toHaveLength(1);
-    expect(messages().queryByText("Proposal 4 is ready.")).toBeNull();
+    expect(screen.getByRole("button", { name: "History, 3 proposals" })).toBeTruthy();
   });
 
   // Task 10: the next proposal waits for step 2 to end, whatever its result, so that two writes never overlap.
@@ -503,18 +503,18 @@ describe("changes in order", () => {
     await waitFor(() => expect(publishes(api)).toHaveLength(1));
     await act(async () => {});
 
-    // The save passed, but the publish has no answer yet. No later proposal shows, and nothing says that it is ready.
+    // The save passed, but the publish has no answer yet. No later proposal shows.
     expect(posts(api)).toHaveLength(1);
     expect(screen.queryByRole("heading", { name: /change 2 of 2/ })).toBeNull();
-    expect(messages().queryByText("Proposal 3 is ready.")).toBeNull();
+    expect(screen.getByRole("button", { name: "History, 2 proposals" })).toBeTruthy();
     expect(messages().queryByText(TEXT.saved)).toBeNull();
 
     published = { ...sentSet(posts(api)[0]), questionSetId: 3002 };
     await act(async () => held.resolve(json(200, published)));
     await proposal(3, LATER);
-    expect(messages().getByText("Proposal 3 is ready.")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "History, 3 proposals" })).toBeTruthy();
     expect(publishes(api)).toHaveLength(1);
-    fireEvent.click(screen.getByRole("button", { name: "Proposal 2: 1 change" }));
+    pickProposal(2);
     await proposal(2);
     expect(stepResult(2).getByText("done")).toBeTruthy();
   });
@@ -538,7 +538,7 @@ describe("changes in order", () => {
     expect(await messages().findByText(reason)).toBeTruthy();
     expect(messages().getByText(TEXT.saved)).toBeTruthy();
     expect(screen.queryByRole("heading", { name: /change 2 of 2/ })).toBeNull();
-    expect(messages().queryByText("Proposal 3 is ready.")).toBeNull();
+    expect(screen.getByRole("button", { name: "History, 2 proposals" })).toBeTruthy();
     expect(publishes(api)).toHaveLength(1);
     expect(posts(api)).toHaveLength(1);
   });
@@ -571,7 +571,7 @@ describe("changes in order", () => {
     expect(posts(api)).toHaveLength(1);
 
     // The note of change 1 says that the next change shows now, as it did.
-    fireEvent.click(screen.getByRole("button", { name: /^Proposal 2:/ }));
+    pickProposal(2);
     await proposal(2);
     expect(part("Action").getByText(TEXT.skipNote)).toBeTruthy();
     expect(part("Action").queryByText(TEXT.next)).toBeNull();

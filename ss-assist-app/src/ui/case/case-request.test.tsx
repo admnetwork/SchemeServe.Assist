@@ -329,8 +329,8 @@ describe("a status request", () => {
     await waitFor(() =>
       expect(lastReplyText()).toBe(`I opened case ${CASE_ID} and built a proposal to set its latest record to User Saved. ${NO_WRITE}`),
     );
-    // The reply links to the proposal, with the model badge, as in C08.
-    expect(within(lastReply()).getByRole("button", { name: "Proposal 2: 1 change" })).toBeTruthy();
+    // The reply has the model badge, as in C08. The proposal panel shows the proposal.
+    expect(within(lastReply()).queryByRole("button", { name: /^Proposal/ })).toBeNull();
     expect(within(lastReply()).getByText(MODEL)).toBeTruthy();
     expect(part("Action").getByText(MODEL)).toBeTruthy();
     // Confirm stays the person's choice. Nothing was written.
@@ -368,7 +368,6 @@ describe("a typed yes after a proposal", () => {
     const acts = actCalls(api).length;
     await ask(api, "yes");
     expect(lastReplyText()).toBe("A typed yes does not confirm. Press Confirm in the proposal when you have read the step and its notes.");
-    expect(within(lastReply()).getByRole("button", { name: "Proposal 2: 1 change" })).toBeTruthy();
     expect(actCalls(api)).toHaveLength(acts);
     expect(setStatusCalls(api)).toHaveLength(0);
     expect(proposalPanel().getByRole("heading", { name: `Proposal 2: Set case ${CASE_ID} to User Saved` })).toBeTruthy();

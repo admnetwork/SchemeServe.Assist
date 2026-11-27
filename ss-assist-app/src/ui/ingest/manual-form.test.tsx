@@ -350,6 +350,27 @@ describe("the manual form", () => {
     expectOnlyReadsAndTheCheck(api);
   });
 
+  it("names the question set and each lookup in Context, and keeps the ids out of the names", async () => {
+    const named = { ...lookupReply(), displayName: "Synthetic property types" };
+    await start(routes({ [`${DEV}${LOOKUP_PATH}`]: () => json(200, named) }));
+    await openScheme();
+    await openDrop();
+    chooseFile(submissionFile());
+    await (await checkStatus()).findByText("Invalid: 3 questions");
+    expect(await contextPanel().findByText("Synthetic property types")).toBeTruthy();
+    expect(contextPanel().getByText("Question set, new business")).toBeTruthy();
+    expect(contextPanel().queryByText(`Data lookup ${LOOKUP_ID}`)).toBeNull();
+    expect(contextPanel().queryByText(`Question set ${QUESTION_SET_ID}`)).toBeNull();
+  });
+
+  it("names a lookup with no name by its id", async () => {
+    await start();
+    await openScheme();
+    await openDrop();
+    chooseFile(submissionFile());
+    expect(await contextPanel().findByText(`Data lookup ${LOOKUP_ID}`)).toBeTruthy();
+  });
+
   it("shows a required question that a trigger brings into play after the answer that triggers it", async () => {
     await start();
     await openScheme();

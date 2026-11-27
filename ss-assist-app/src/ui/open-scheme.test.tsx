@@ -9,6 +9,7 @@ import type { Proposal } from "../domain/proposal";
 import { App } from "./App";
 import { LoopWorkspace } from "./LoopWorkspace";
 import { PANEL_SIZES_KEY } from "./Workspace";
+import { pickProposal } from "../../test/history";
 
 const SESSION_URL = "/apps/assist/api/session";
 const ACT_URL = "/apps/assist/api/act";
@@ -237,8 +238,8 @@ describe("open a scheme", () => {
     fireEvent.click(tree.getAllByRole("button")[0]);
     expect(screen.getByText("ShopName")).toBeTruthy();
 
-    // A reply link selects proposal 1 with no Load stage between, so the same part 1 stays mounted.
-    fireEvent.click(screen.getByRole("button", { name: "Proposal 1: 0 changes" }));
+    // History selects proposal 1 with no Load stage between, so the same part 1 stays mounted.
+    pickProposal(1);
     await proposalPanel().findByRole("heading", { name: `Proposal 1: Open ${SCHEME_NAME}` });
     expect(contextPanel().getByRole("listitem", { name: `Scheme ${SCHEME_NAME}` })).toBeTruthy();
     expect(screen.queryByText("ShopName")).toBeNull();

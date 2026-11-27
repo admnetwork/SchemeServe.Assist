@@ -6,6 +6,7 @@ import { deferred, fakeAccessToken, fakeFetch, json, type FetchHandler } from ".
 import { SEARCH_SIZE } from "../../client/schemes";
 import { App } from "../App";
 import { PANEL_SIZES_KEY } from "../Workspace";
+import { pickProposal } from "../../../test/history";
 
 const SESSION_URL = "/apps/assist/api/session";
 const DEV = "https://api.dev.schemeserve.com";
@@ -441,7 +442,7 @@ describe("the rules view", () => {
     const api = await start();
     await openScheme();
     await openRules();
-    fireEvent.click(screen.getByRole("button", { name: "Proposal 1: 0 changes" }));
+    pickProposal(1);
     await proposalPanel().findByRole("heading", { name: `Proposal 1: Open ${SCHEME_NAME}` });
     await openRules();
     expect(reads(api, RULES_PATH)).toHaveLength(1);
@@ -463,7 +464,7 @@ describe("the rules view", () => {
     await openScheme();
     fireEvent.click(contextPanel().getByRole("button", { name: "Rules" }));
     await proposalPanel().findByRole("heading", { name: `Reading the rules of ${SCHEME_NAME}` });
-    fireEvent.click(screen.getByRole("button", { name: "Proposal 1: 0 changes" }));
+    pickProposal(1);
     await proposalPanel().findByRole("heading", { name: `Proposal 1: Open ${SCHEME_NAME}` });
     await release(held, json(200, fixture()));
     expect(proposalPanel().getByRole("heading", { name: `Proposal 1: Open ${SCHEME_NAME}` })).toBeTruthy();
@@ -476,7 +477,7 @@ describe("the rules view", () => {
     await openScheme();
     fireEvent.click(contextPanel().getByRole("button", { name: "Rules" }));
     await proposalPanel().findByRole("heading", { name: `Reading the rules of ${SCHEME_NAME}` });
-    fireEvent.click(screen.getByRole("button", { name: "Proposal 1: 0 changes" }));
+    pickProposal(1);
     await proposalPanel().findByRole("heading", { name: `Proposal 1: Open ${SCHEME_NAME}` });
     const forbidden = new Response("", { status: 403 });
     held.resolve(forbidden);
@@ -815,7 +816,7 @@ describe("the Update rules starting point", () => {
     expect(reads(api, `/insurers/${MUTUAL}`)).toHaveLength(1);
 
     // The open-scheme proposal is still in the conversation, and the person can select it.
-    fireEvent.click(screen.getByRole("button", { name: "Proposal 1: 0 changes" }));
+    pickProposal(1);
     await proposalPanel().findByRole("heading", { name: `Proposal 1: Open ${SCHEME_NAME}` });
   });
 
@@ -877,9 +878,8 @@ describe("the rules view at a narrow width", () => {
     expect(contextPanel().getByText("Rules")).toBeTruthy();
     expect(contextPanel().getByText("Insurers on the scheme")).toBeTruthy();
 
-    // Below 1100 the reply links are in the dock.
-    fireEvent.click(screen.getByRole("button", { name: /^Conversation, \d+ messages$/ }));
-    fireEvent.click(screen.getByRole("button", { name: "Proposal 1: 0 changes" }));
+    // Below 1100, History still selects a proposal.
+    pickProposal(1);
     await proposalPanel().findByRole("heading", { name: `Proposal 1: Open ${SCHEME_NAME}` });
     expect(screen.queryByRole("button", { name: /^Open context panel/ })).toBeNull();
     expect(screen.getByRole("separator", { name: "Resize context panel" })).toBeTruthy();

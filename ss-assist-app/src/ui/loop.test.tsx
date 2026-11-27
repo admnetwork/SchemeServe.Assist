@@ -7,6 +7,7 @@ import type { Proposal, Source } from "../domain/proposal";
 import { App } from "./App";
 import { LoopWorkspace } from "./LoopWorkspace";
 import { PANEL_SIZES_KEY } from "./Workspace";
+import { pickProposal } from "../../test/history";
 
 const SESSION_URL = "/apps/assist/api/session";
 const ACT_URL = "/apps/assist/api/act";
@@ -174,8 +175,9 @@ describe("echo loop", () => {
 
     const conversation = within(screen.getByRole("region", { name: "Conversation" }));
     expect(conversation.getByText("Echo this")).toBeTruthy();
-    expect(conversation.getByText("Proposal 1 is ready.")).toBeTruthy();
-    expect(conversation.getByRole("button", { name: "Proposal 1: 0 changes" })).toBeTruthy();
+    // The proposal panel shows a ready proposal, so the conversation has no line and no link for it.
+    expect(conversation.queryByText(/is ready/)).toBeNull();
+    expect(conversation.queryByRole("button", { name: /^Proposal/ })).toBeNull();
     expect(composer().value).toBe("");
   });
 
@@ -190,14 +192,14 @@ describe("echo loop", () => {
     expect(historyName()).toBe("History, 2 proposals");
   });
 
-  it("selects a proposal from the link in its reply", async () => {
+  it("selects a proposal from History", async () => {
     await start();
     await sendMessage("First");
     await proposalPanel().findByRole("heading", { name: "Proposal 1: First" });
     await sendMessage("Second");
     await proposalPanel().findByRole("heading", { name: "Proposal 2: Second" });
 
-    fireEvent.click(screen.getByRole("button", { name: "Proposal 1: 0 changes" }));
+    pickProposal(1);
     expect(proposalPanel().getByRole("heading", { name: "Proposal 1: First" })).toBeTruthy();
     const strip = proposalPanel().getByRole("group", { name: "This session" });
     expect(within(strip).getAllByText(/^Proposal \d$/)).toHaveLength(2);
@@ -368,7 +370,7 @@ describe("echo loop review fixes", () => {
     await proposalPanel().findByRole("heading", { name: "Proposal 1: First" });
     await sendMessage("Second");
     expect(await proposalPanel().findByText("Act failed")).toBeTruthy();
-    expect(screen.getAllByRole("button", { name: /^Proposal \d: / })).toHaveLength(1);
+    expect(screen.getByRole("button", { name: "History, 1 proposal" })).toBeTruthy();
   });
 
   it("refuses a proposal for another environment", async () => {
@@ -444,13 +446,13 @@ describe("echo loop review fixes", () => {
     expect(actCalls(api)).toHaveLength(1);
   });
 
-  it("moves focus to the proposal heading when a reply link is selected", async () => {
+  it("moves focus to the proposal heading when History selects a proposal", async () => {
     await start();
     await sendMessage("First");
     await proposalPanel().findByRole("heading", { name: "Proposal 1: First" });
     await sendMessage("Second");
     await proposalPanel().findByRole("heading", { name: "Proposal 2: Second" });
-    fireEvent.click(screen.getByRole("button", { name: "Proposal 1: 0 changes" }));
+    pickProposal(1);
     const heading = proposalPanel().getByRole("heading", { name: "Proposal 1: First" });
     await waitFor(() => expect(document.activeElement).toBe(heading));
     expect(heading.getAttribute("tabindex")).toBe("-1");
@@ -493,6 +495,6 @@ describe("echo loop on labs", () => {
     expect(await proposalPanel().findByRole("heading", { name: "Proposal 1: Echo this" })).toBeTruthy();
     const act = api.calls.find((call) => call.url === ACT_URL)!;
     expect(JSON.parse(String(act.init.body)).environment).toBe("labs");
-    expect(screen.getByText("Proposal 1 is ready.")).toBeTruthy();
+    expect(screen.queryByText("Proposal 1 is ready.")).toBeNull();
   });
 });

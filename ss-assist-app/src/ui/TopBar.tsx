@@ -1,14 +1,20 @@
-import type { ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import type { SessionIdentity } from "../client/session";
 import { useDebug } from "./debug";
 import { EnvTag } from "./EnvTag";
+import type { SessionItem } from "./Proposal";
 import { useTheme, type Theme } from "./theme";
 
 type TopBarProps = {
   identity?: SessionIdentity;
   userName?: string;
-  // The number of proposals in this session. History is not active yet.
+  // The number of proposals in this session.
   proposalCount?: number;
+  // The proposals of this session, for the History list. With none, or with no onSelectProposal, History is disabled.
+  proposals?: readonly SessionItem[];
+  // The id of the proposal that the proposal panel shows.
+  currentProposal?: string;
+  onSelectProposal?: (id: string) => void;
   // Own mode only. Cookie mode has no sign-out in Assist.
   onSignOut?: () => void;
 };
@@ -68,7 +74,89 @@ function ThemeControl() {
   );
 }
 
-export function TopBar({ identity, userName, proposalCount = 0, onSignOut }: TopBarProps) {
+type HistoryProps = {
+  count: number;
+  items: readonly SessionItem[];
+  current?: string;
+  onSelect?: (id: string) => void;
+};
+
+// The History button and its list of the proposals of this session. A pick shows that proposal in the proposal
+// panel. Escape, a click outside, or a pick closes the list.
+function History({ count, items, current, onSelect }: HistoryProps) {
+  const [open, setOpen] = useState(false);
+  const root = useRef<HTMLDivElement>(null);
+  const button = useRef<HTMLButtonElement>(null);
+  const listId = useId();
+  const enabled = onSelect !== undefined && items.length > 0;
+
+  useEffect(() => {
+    if (!open) return;
+    const outside = (event: MouseEvent) => {
+      if (root.current && !root.current.contains(event.target as Node)) setOpen(false);
+    };
+    const escape = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      setOpen(false);
+      button.current?.focus();
+    };
+    document.addEventListener("mousedown", outside);
+    document.addEventListener("keydown", escape);
+    return () => {
+      document.removeEventListener("mousedown", outside);
+      document.removeEventListener("keydown", escape);
+    };
+  }, [open]);
+
+  return (
+    <div className="history" ref={root}>
+      <button
+        ref={button}
+        type="button"
+        className="bar-button"
+        disabled={!enabled}
+        aria-expanded={enabled ? open : undefined}
+        aria-controls={enabled && open ? listId : undefined}
+        onClick={() => setOpen((value) => !value)}
+      >
+        <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" className="icon">
+          <path d="M4 12a8 8 0 108-8 8 8 0 00-6.500 3.400M4 4v4h4M12 8v4l3 2" />
+        </svg>
+        History, {count} {count === 1 ? "proposal" : "proposals"}
+      </button>
+      {enabled && open && (
+        <ul id={listId} className="history__list" aria-label="Proposals of this session">
+          {items.map((item) => (
+            <li key={item.id}>
+              <button
+                type="button"
+                className="history__item"
+                aria-current={item.id === current ? "true" : undefined}
+                onClick={() => {
+                  setOpen(false);
+                  onSelect(item.id);
+                }}
+              >
+                <span className="history__number">Proposal {item.number}</span>
+                <span className="history__title">{item.title}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+export function TopBar({
+  identity,
+  userName,
+  proposalCount = 0,
+  proposals = [],
+  currentProposal,
+  onSelectProposal,
+  onSignOut,
+}: TopBarProps) {
   const { debug, available, setDebug } = useDebug();
   return (
     <header className="top-bar">
@@ -79,12 +167,12 @@ export function TopBar({ identity, userName, proposalCount = 0, onSignOut }: Top
       <div className="top-bar__end">
         {identity ? (
         <>
-          <button type="button" className="bar-button" disabled>
-            <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" className="icon">
-              <path d="M4 12a8 8 0 108-8 8 8 0 00-6.500 3.400M4 4v4h4M12 8v4l3 2" />
-            </svg>
-            History, {proposalCount} {proposalCount === 1 ? "proposal" : "proposals"}
-          </button>
+          <History
+            count={proposalCount}
+            items={proposals}
+            current={currentProposal}
+            onSelect={onSelectProposal}
+          />
           {available && (
             <button
               type="button"

@@ -42,6 +42,21 @@
   color: var(--text);
 }
 
+button.session-chip {
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+button.session-chip:hover {
+  border-color: var(--selected);
+}
+
+button.session-chip:focus-visible {
+  outline: 2px solid var(--selected);
+  outline-offset: 2px;
+}
+
 /* Text for assistive technology only. */
 .visually-hidden {
   position: absolute;

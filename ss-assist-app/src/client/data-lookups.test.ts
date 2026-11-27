@@ -191,6 +191,7 @@ describe("getDataLookup", () => {
       status: 200,
       data: {
         dataLookupId: 9001,
+        displayName: "Synthetic property types",
         rows: [
           ["Residential - Flats", "R1"],
           ["Commercial - Shop", null],
@@ -206,7 +207,12 @@ describe("getDataLookup", () => {
   it("reads a lookup with no rows, where Core leaves out the row count of 0", async () => {
     // RowCount has DefaultValueHandling.Ignore. DataLookup.cs:76-77.
     const { api } = client(() => json(200, lookup([], undefined)));
-    expect(await getDataLookup(api, 9001)).toEqual({ ok: true, status: 200, data: { dataLookupId: 9001, rows: [] } });
+    expect(await getDataLookup(api, 9001)).toEqual({ ok: true, status: 200, data: { dataLookupId: 9001, displayName: "Synthetic property types", rows: [] } });
+  });
+
+  it("gives an empty name for a lookup with a null name", async () => {
+    const { api } = client(() => json(200, { ...lookup([]), displayName: null }));
+    expect(await getDataLookup(api, 9001)).toEqual({ ok: true, status: 200, data: { dataLookupId: 9001, displayName: "", rows: [] } });
   });
 
   it("gives incomplete when the rows are fewer than the row count", async () => {
@@ -221,6 +227,7 @@ describe("getDataLookup", () => {
     ["an item that is a number", lookup([row(1, "A"), { rowNumber: 2, items: [5] }])],
     ["a row count that is not a whole number", lookup([row(1, "A")], 1.5)],
     ["another lookup id", { ...lookup([row(1, "A")]), dataLookupId: 9002 }],
+    ["a name that is not text", { ...lookup([row(1, "A")]), displayName: 5 }],
   ])("refuses %s as bad-json", async (_name, body) => {
     const { api } = client(() => json(200, body));
     expect(await getDataLookup(api, 9001)).toEqual({ ok: false, kind: "bad-json", status: 200 });

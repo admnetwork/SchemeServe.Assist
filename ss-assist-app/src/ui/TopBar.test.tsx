@@ -41,6 +41,43 @@ describe("TopBar", () => {
     expect(screen.getByRole("button", { name }).hasAttribute("disabled")).toBe(true);
   });
 
+  it("lists the session proposals in History, marks the shown one, and selects a pick", () => {
+    const picked: string[] = [];
+    const items = [
+      { id: "p1", number: 1, title: "Open Synthetic cargo" },
+      { id: "p2", number: 2, title: "Add a question" },
+    ];
+    render(<TopBar identity={IDENTITY} proposalCount={2} proposals={items} currentProposal="p2" onSelectProposal={(id) => picked.push(id)} />);
+    const history = screen.getByRole("button", { name: "History, 2 proposals" });
+    expect(history.hasAttribute("disabled")).toBe(false);
+    expect(history.getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(history);
+    expect(history.getAttribute("aria-expanded")).toBe("true");
+    const list = within(screen.getByRole("list", { name: "Proposals of this session" }));
+    const buttons = list.getAllByRole("button");
+    expect(buttons.map((button) => button.textContent)).toEqual(["Proposal 1Open Synthetic cargo", "Proposal 2Add a question"]);
+    expect(buttons[1].getAttribute("aria-current")).toBe("true");
+    expect(buttons[0].getAttribute("aria-current")).toBeNull();
+    fireEvent.click(buttons[0]);
+    expect(picked).toEqual(["p1"]);
+    expect(screen.queryByRole("list", { name: "Proposals of this session" })).toBeNull();
+  });
+
+  it("closes the History list on Escape and on a click outside, and selects nothing", () => {
+    const picked: string[] = [];
+    const items = [{ id: "p1", number: 1, title: "Echo" }];
+    render(<TopBar identity={IDENTITY} proposalCount={1} proposals={items} onSelectProposal={(id) => picked.push(id)} />);
+    const history = screen.getByRole("button", { name: "History, 1 proposal" });
+    fireEvent.click(history);
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(screen.queryByRole("list", { name: "Proposals of this session" })).toBeNull();
+    expect(document.activeElement).toBe(history);
+    fireEvent.click(history);
+    fireEvent.mouseDown(document.body);
+    expect(screen.queryByRole("list", { name: "Proposals of this session" })).toBeNull();
+    expect(picked).toEqual([]);
+  });
+
   it("keeps the end group when nobody is signed in", () => {
     const { container } = render(<TopBar />);
     const end = container.querySelector(".top-bar > .top-bar__end") as HTMLElement;
@@ -68,7 +105,7 @@ describe("TopBar", () => {
     expect(debug.getAttribute("aria-pressed")).toBe("false");
     expect(debug.className).toMatch(/\bbar-button\b/);
     const history = screen.getByRole("button", { name: /^History/ });
-    expect(history.nextElementSibling).toBe(debug);
+    expect(history.parentElement!.nextElementSibling).toBe(debug);
     fireEvent.click(debug);
     expect(debug.getAttribute("aria-pressed")).toBe("true");
     expect(storage.getItem(DEBUG_KEY)).toBe("true");
