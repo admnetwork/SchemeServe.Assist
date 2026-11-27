@@ -492,3 +492,88 @@ describe("why a unit failed", () => {
     expect(extraUnit().getByText("The model call failed after 7 s: reply not readable. Its pages are not covered.")).toBeTruthy();
   });
 });
+
+describe("Try this unit again", () => {
+  let clock = 0;
+  beforeEach(() => {
+    clock = 0;
+    vi.spyOn(performance, "now").mockImplementation(() => clock);
+  });
+
+  // The Extra unit gives each reply of replies in turn, and moves the fake clock 2.5 s for each call.
+  function retryRoutes(replies: (() => Response | Promise<Response>)[]) {
+    let calls = 0;
+    return routes({
+      unit: (pageId) => {
+        if (pageId !== "Extra") return undefined;
+        clock += 2500;
+        const reply = replies[Math.min(calls, replies.length - 1)]!;
+        calls += 1;
+        return reply();
+      },
+    });
+  }
+
+  const unavailable = () => json(502, { error: "unavailable", message: "Synthetic platform text" });
+  const extraUnit = () => within(methods().getByText("Unit 2: Extra details").closest("li")!);
+  const extraBodies = (api: ReturnType<typeof routes>) =>
+    actBodies(api, "map-submission").filter((body) => (body.context as { pages: { pageId: string }[] }).pages[0]?.pageId === "Extra");
+
+  it("a retry that succeeds covers the pages, keeps the answers and the numbers, and sends one map-submission call", async () => {
+    const held = deferred<Response>();
+    const api = await openReview(retryRoutes([unavailable, () => held.promise]));
+    expect(coverage().getByText("Extra details: not covered")).toBeTruthy();
+    fireEvent.click(row("D1 PolicyholderType").getByRole("button", { name: "Commercial SME customer" }));
+    const before = decisionNames();
+    const unitsBefore = actBodies(api, "map-submission").length;
+    const clefBefore = actBodies(api, "choose-option").length;
+
+    fireEvent.click(extraUnit().getByRole("button", { name: "Try this unit again" }));
+    await waitFor(() => expect(actBodies(api, "map-submission")).toHaveLength(unitsBefore + 1));
+    // The button is disabled while the call runs.
+    expect((extraUnit().getByRole("button", { name: "Try this unit again" }) as HTMLButtonElement).disabled).toBe(true);
+    // The same submission, the same fact list, and the same unit context.
+    const [first, second] = extraBodies(api);
+    expect(second).toEqual(first);
+
+    held.resolve(unitReply(["Extra"], EXTRA_DISPOSITIONS, 6000));
+    expect(await coverage().findByText("Extra details: covered")).toBeTruthy();
+    expect(coverage().getByText("Proposer details: covered")).toBeTruthy();
+    expect(proposalPanel().queryByText(/^1 page is not covered/)).toBeNull();
+    expect(extraUnit().getByText("mapped unit 2 in 6 s")).toBeTruthy();
+    expect(extraUnit().queryByRole("button", { name: "Try this unit again" })).toBeNull();
+    // The new fact gives a decision with the next number. Each earlier decision keeps its number.
+    const after = decisionNames();
+    for (const name of before) expect(after).toContain(name);
+    expect(after).toContain(`D${before.length + 1} TradeCode`);
+    // The person's answer stays.
+    expect(row("D1 PolicyholderType").getByText("Changed by you")).toBeTruthy();
+    // Exactly one more map-submission call. The long list gets no Clef call.
+    await settle(50);
+    expect(actBodies(api, "map-submission")).toHaveLength(unitsBefore + 1);
+    expect(actBodies(api, "choose-option")).toHaveLength(clefBefore);
+  });
+
+  it("a retry that fails again shows the new kind and duration", async () => {
+    await openReview(retryRoutes([unavailable, () => json(429, { error: "rate-limited", message: "Synthetic platform text" })]));
+    expect(extraUnit().getByText("The model call failed after 2.500 s: timed out or platform unavailable. Its pages are not covered.")).toBeTruthy();
+    fireEvent.click(extraUnit().getByRole("button", { name: "Try this unit again" }));
+    expect(await extraUnit().findByText("The model call failed after 2.500 s: rate limited. Its pages are not covered.")).toBeTruthy();
+    expect(coverage().getByText("Extra details: not covered")).toBeTruthy();
+    expect((extraUnit().getByRole("button", { name: "Try this unit again" }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it("Remove during a retry aborts the call", async () => {
+    const held = deferred<Response>();
+    const api = await openReview(retryRoutes([unavailable, () => held.promise]));
+    fireEvent.click(extraUnit().getByRole("button", { name: "Try this unit again" }));
+    await waitFor(() => expect(extraBodies(api)).toHaveLength(2));
+    const call = api.calls.filter((item) => item.url === ACT_URL).at(-1)!;
+    expect(call.init.signal?.aborted).toBe(false);
+    fireEvent.click(proposalPanel().getByRole("button", { name: "Remove the submission" }));
+    expect(call.init.signal?.aborted).toBe(true);
+    held.resolve(unitReply(["Extra"], EXTRA_DISPOSITIONS, 1000));
+    await settle(50);
+    expect(proposalPanel().queryByRole("group", { name: "Summary" })).toBeNull();
+  });
+});
