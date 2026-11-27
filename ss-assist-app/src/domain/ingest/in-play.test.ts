@@ -1,0 +1,256 @@
+import { describe, expect, it } from "vitest";
+import { col, page, propertyOwnersSet, q, rule, setOf, show, hide, yesNo } from "../../../test/property-owners-set";
+import { questionsInPlay, type InPlayResult } from "./in-play";
+
+// Core works out the display triggers in SchemeServe.QuoteApi/BLL/InternalValidationServiceDataProcessor.cs (IVS
+// below) and builds them in SchemeServe.QuoteApi/DAL/ValidationData.cs (VD below).
+
+const NOW = new Date("2026-11-27T10:00:00Z");
+
+function names(result: InPlayResult): string[] {
+  return result.questions.map((question) => question.name);
+}
+
+function required(result: InPlayResult): string[] {
+  return result.questions.filter((question) => question.required).map((question) => question.name);
+}
+
+describe("questionsInPlay on the property owners shape", () => {
+  it("brings RolloverYN into play for a start date after the trigger date", () => {
+    const before = questionsInPlay(propertyOwnersSet(), { Start_Date: "2025-04-01" }, "FirstPremium", { now: NOW });
+    expect(names(before)).not.toContain("RolloverYN");
+    const after = questionsInPlay(propertyOwnersSet(), { Start_Date: "2026-12-01" }, "FirstPremium", { now: NOW });
+    expect(required(after)).toContain("RolloverYN");
+    expect(names(after)).not.toContain("RolloverDetail");
+    expect(after.issues).toEqual([]);
+  });
+
+  it("works out a chain: the answer Yes to RolloverYN brings its detail into play", () => {
+    const result = questionsInPlay(propertyOwnersSet(), { Start_Date: "2026-12-01", RolloverYN: "Yes" }, "FirstPremium", { now: NOW });
+    expect(required(result)).toEqual(expect.arrayContaining(["RolloverYN", "RolloverDetail"]));
+  });
+
+  it("hides a target when the question that its rule tests is hidden, IVS:111-118", () => {
+    // RolloverYN keeps the answer Yes, but the start date hides it, so its detail is hidden too.
+    const result = questionsInPlay(propertyOwnersSet(), { Start_Date: "2025-04-01", RolloverYN: "Yes" }, "FirstPremium", { now: NOW });
+    expect(names(result)).not.toContain("RolloverDetail");
+  });
+
+  it("leaves out the types that VD:100-104 leaves out, and keeps a question with no trigger", () => {
+    const result = questionsInPlay(propertyOwnersSet(), {}, "FirstPremium", { now: NOW });
+    expect(names(result)).not.toContain("RolloverUpload");
+    expect(names(result)).not.toContain("PremiumTotal");
+    expect(names(result)).toContain("Start_Date");
+    expect(required(result)).toContain("PolicyholderType");
+  });
+
+  it("brings residential occupancy and additional trades into play for a residential row only", () => {
+    const answers = {
+      Start_Date: "2026-12-01",
+      "MP_PropertyType_Row#0": "Residential - Flats",
+      "MP_PropertyType_Row#1": "Commercial - Shop",
+    };
+    const result = questionsInPlay(propertyOwnersSet(), answers, "FirstPremium", { now: NOW });
+    const row0 = result.questions.filter((question) => question.row === "_Row#0").map((question) => question.formName);
+    expect(row0).toEqual(["MP_InsuredAddress", "MP_PropertyType", "MP_ResidentialOccupancy", "MP_AdditionalTradesYesNo"]);
+    const row1 = result.questions.filter((question) => question.row === "_Row#1").map((question) => question.formName);
+    expect(row1).toEqual(["MP_InsuredAddress", "MP_PropertyType", "MP_Trade", "MP_AdditionalTradesYesNo"]);
+    expect(names(result)).toContain("MP_ResidentialOccupancy_Row#0");
+    expect(names(result)).not.toContain("MP_ResidentialOccupancy_Row#1");
+    expect(names(result)).toContain("MP_Trade_Row#1");
+    expect(names(result)).not.toContain("MP_Trade_Row#0");
+    expect(result.issues).toEqual([]);
+  });
+
+  it("brings trade and residential occupancy into play for a commercial type with a flat above", () => {
+    const answers = { "MP_PropertyType_Row#0": "Commercial - Office with Flat Above" };
+    const result = questionsInPlay(propertyOwnersSet(), answers, "FirstPremium", { now: NOW });
+    expect(required(result)).toEqual(
+      expect.arrayContaining(["MP_Trade_Row#0", "MP_ResidentialOccupancy_Row#0", "MP_AdditionalTradesYesNo_Row#0"]),
+    );
+  });
+
+  it("brings the additional trade description into play only in the row that answers Yes", () => {
+    const answers = {
+      "MP_PropertyType_Row#0": "Residential - Flats",
+      "MP_AdditionalTradesYesNo_Row#0": "Yes",
+      "MP_PropertyType_Row#1": "Residential - House",
+      "MP_AdditionalTradesYesNo_Row#1": "No",
+    };
+    const result = questionsInPlay(propertyOwnersSet(), answers, "FirstPremium", { now: NOW });
+    expect(names(result)).toContain("MP_AdditionalTradeDescription_Row#0");
+    expect(names(result)).not.toContain("MP_AdditionalTradeDescription_Row#1");
+  });
+
+  it("gives no cell of the _Row0 form for a multi-page, IVS:55-58", () => {
+    const result = questionsInPlay(propertyOwnersSet(), { "MP_PropertyType_Row#0": "Residential - Flats" }, "FirstPremium", { now: NOW });
+    expect(result.questions.some((question) => question.row === "_Row0")).toBe(false);
+  });
+
+  it("asks residential occupancy for a row with no property type, as MULTI_CONTAINS matches an empty answer", () => {
+    // RuleEvaluationService.cs:475. The row exists because another cell of it has an answer.
+    const result = questionsInPlay(propertyOwnersSet(), { "MP_InsuredAddress_Postcode_Row#0": "AB1 2CD" }, "FirstPremium", { now: NOW });
+    expect(names(result)).toContain("MP_ResidentialOccupancy_Row#0");
+    expect(names(result)).not.toContain("MP_Trade_Row#0");
+  });
+
+  it("never shows a column that the trigger NEVERSHOW targets, and leaves out a Title column, VD:129-133", () => {
+    const result = questionsInPlay(propertyOwnersSet(), { "MP_PropertyType_Row#0": "Commercial - Shop" }, "FirstPremium", { now: NOW });
+    expect(names(result)).not.toContain("MP_TradeGroup_Row#0");
+    expect(names(result)).not.toContain("MP_SectionHeader_Row#0");
+  });
+
+  it("finds an answer with a name in another case, as Answers.GetValue does", () => {
+    // SchemeServe.QuoteApi/Models/Answers.cs:60-63.
+    const result = questionsInPlay(propertyOwnersSet(), { start_date: "2026-12-01" }, "FirstPremium", { now: NOW });
+    expect(names(result)).toContain("RolloverYN");
+  });
+
+  it("gives a known result for a Decimal rule on a date answer, as Core reads the date as 0", () => {
+    // The shape of two rules on dev: a multi-page cell shown by a Decimal test of the start date.
+    const set = setOf([
+      page("Page1", [q("Start_Date", "InceptionDate")]),
+      page(
+        "Page6",
+        [q("MP", "MultiPage", { columns: [col("PropertyType", "Text"), col("AlarmYN", "Radio", { required: true }), col("TheftExcess", "Text", { required: true })] })],
+        [
+          show("MP_AlarmYN", rule("Start_Date", "GREATER_THAN", "Decimal", "31-10-2024")),
+          show("MP_TheftExcess", rule("Start_Date", "EQUAL", "Decimal", "250")),
+        ],
+      ),
+    ]);
+    const result = questionsInPlay(set, { Start_Date: "2026-12-01", "MP_PropertyType_Row#0": "a" }, "FirstPremium", { now: NOW });
+    expect(result.unknown).toEqual([]);
+    expect(result.issues).toEqual([]);
+    expect(names(result)).not.toContain("MP_AlarmYN_Row#0");
+    expect(names(result)).not.toContain("MP_TheftExcess_Row#0");
+  });
+
+  it("marks a multi-page as not required, because VD:721 adds no rule for a multi-row type", () => {
+    const result = questionsInPlay(propertyOwnersSet(), {}, "FirstPremium", { now: NOW });
+    expect(result.questions.find((question) => question.name === "MP")?.required).toBe(false);
+  });
+});
+
+describe("questionsInPlay, the quote type and the page triggers", () => {
+  it("applies the page and question flags of the quote type, VD:70-96", () => {
+    const firstPremium = questionsInPlay(propertyOwnersSet(), {}, "FirstPremium", { now: NOW });
+    expect(names(firstPremium)).toContain("NewBusinessDeclaration");
+    expect(names(firstPremium)).not.toContain("RenewalReason");
+    const renewal = questionsInPlay(propertyOwnersSet(), {}, "Renewal", { now: NOW });
+    expect(names(renewal)).not.toContain("NewBusinessDeclaration");
+    expect(names(renewal)).toContain("RenewalReason");
+    const adjustment = questionsInPlay(propertyOwnersSet(), {}, "Adjustment", { now: NOW });
+    expect(names(adjustment)).not.toContain("NewBusinessDeclaration");
+    expect(names(adjustment)).not.toContain("RenewalReason");
+  });
+
+  it("hides the questions of a page that its page trigger hides, IVS:291-323 and IVS:389-403", () => {
+    const individual = questionsInPlay(propertyOwnersSet(), { PolicyholderType: "Individual" }, "FirstPremium", { now: NOW });
+    expect(names(individual)).not.toContain("CompanyNumber");
+    const company = questionsInPlay(propertyOwnersSet(), { PolicyholderType: "Company" }, "FirstPremium", { now: NOW });
+    expect(required(company)).toContain("CompanyNumber");
+  });
+
+  it("leaves out a post-quote page, VD:72-73", () => {
+    const set = setOf([page("Page1", [q("Later", "Text", { required: true })], [], { isPostQuote: true })]);
+    expect(names(questionsInPlay(set, {}, "FirstPremium", { now: NOW }))).toEqual([]);
+  });
+});
+
+describe("questionsInPlay, how several triggers on one target combine", () => {
+  function twoTriggers(...triggers: ReturnType<typeof show>[]) {
+    return setOf([page("Page1", [q("A", "Text"), q("B", "Text"), q("Target", "Text", { required: true })], triggers)]);
+  }
+
+  it("shows a target when any Show trigger matches, IVS:218-221", () => {
+    const set = twoTriggers(show("Target", rule("A", "EQUAL", "String", "x")), show("Target", rule("B", "EQUAL", "String", "y")));
+    expect(names(questionsInPlay(set, { B: "y" }, "FirstPremium", { now: NOW }))).toContain("Target");
+    expect(names(questionsInPlay(set, {}, "FirstPremium", { now: NOW }))).not.toContain("Target");
+  });
+
+  it("needs every rule of one trigger to match, IVS:345-363", () => {
+    const set = twoTriggers(show("Target", rule("A", "EQUAL", "String", "x"), rule("B", "EQUAL", "String", "y")));
+    expect(names(questionsInPlay(set, { A: "x" }, "FirstPremium", { now: NOW }))).not.toContain("Target");
+    expect(names(questionsInPlay(set, { A: "x", B: "y" }, "FirstPremium", { now: NOW }))).toContain("Target");
+  });
+
+  it("shows a Hide target when its rules do not match, IVS:365-374", () => {
+    const set = twoTriggers(hide("Target", rule("A", "EQUAL", "String", "x")));
+    expect(names(questionsInPlay(set, {}, "FirstPremium", { now: NOW }))).toContain("Target");
+    expect(names(questionsInPlay(set, { A: "x" }, "FirstPremium", { now: NOW }))).not.toContain("Target");
+  });
+});
+
+describe("questionsInPlay reports what it cannot work out", () => {
+  it("reports a Lookup rule, and gives its target as unknown, not as in play or out of play", () => {
+    const set = setOf([
+      page("Page1", [q("Kind", "Text"), q("Target", "Radio", { required: true, options: yesNo() })], [
+        show("Target", rule("Kind", "EQUAL", "Lookup", "a", "DATALOOKUP_ID_77")),
+      ]),
+    ]);
+    const result = questionsInPlay(set, { Kind: "a" }, "FirstPremium", { now: NOW });
+    expect(names(result)).not.toContain("Target");
+    expect(result.unknown.map((question) => question.name)).toEqual(["Target"]);
+    expect(result.issues).toEqual([
+      expect.objectContaining({ kind: "unevaluable-rule", target: "Target", testQuestionName: "Kind", testType: "EQUAL", testValueType: "Lookup" }),
+    ]);
+  });
+
+  it("gives a known result when a known rule decides the trigger without the unknown one", () => {
+    // Every rule must match. A known false rule decides the result.
+    const set = setOf([
+      page("Page1", [q("Kind", "Text"), q("Other", "Text"), q("Target", "Text")], [
+        show("Target", rule("Kind", "EQUAL", "Lookup", "a", "DATALOOKUP_ID_77"), rule("Other", "EQUAL", "String", "z")),
+      ]),
+    ]);
+    const result = questionsInPlay(set, { Kind: "a", Other: "not z" }, "FirstPremium", { now: NOW });
+    expect(result.unknown).toEqual([]);
+    expect(names(result)).not.toContain("Target");
+  });
+
+  describe("a load error, which makes Core refuse the whole set", () => {
+    function base(triggers: ReturnType<typeof show>[]) {
+      return page("Page1", [q("A", "Text"), q("Target", "Text", { required: true })], triggers);
+    }
+
+    function expectAllUnknown(result: InPlayResult) {
+      expect(result.questions).toEqual([]);
+      expect(result.unknown.map((question) => question.name)).toEqual(["A", "Target"]);
+    }
+
+    it("reports a question trigger with no target, VD:198", () => {
+      const set = setOf([base([{ rules: [rule("A", "EQUAL", "String", "x")], action: "Show", targetQuestion: null }])]);
+      const result = questionsInPlay(set, {}, "FirstPremium", { now: NOW });
+      expect(result.issues).toEqual([{ kind: "null-trigger-target", pageId: "Page1" }]);
+      expectAllUnknown(result);
+    });
+
+    it("reports a rule with no test question, VD:794-795", () => {
+      const noName = { ...rule("A", "EQUAL", "String", "x"), testQuestionName: null };
+      const set = setOf([base([show("Target", noName)])]);
+      const result = questionsInPlay(set, {}, "FirstPremium", { now: NOW });
+      expect(result.issues).toEqual([{ kind: "rule-without-test-question", trigger: "question", target: "Target" }]);
+      expectAllUnknown(result);
+    });
+
+    it("reports a page trigger whose page the set does not have, VD:164-166", () => {
+      const set = setOf([base([])], [{ action: "Show", pageName: "PageMissing", rules: [rule("A", "EQUAL", "String", "x")] }]);
+      const result = questionsInPlay(set, {}, "FirstPremium", { now: NOW });
+      expect(result.issues).toEqual([{ kind: "missing-trigger-page", pageName: "PageMissing" }]);
+      expectAllUnknown(result);
+    });
+  });
+
+  it("reports a trigger loop, which Core refuses, IVS:163-169", () => {
+    const set = setOf([
+      page("Page1", [q("A", "Text"), q("B", "Text")], [
+        show("A", rule("B", "EQUAL", "String", "")),
+        hide("B", rule("A", "EQUAL", "String", "")),
+      ]),
+    ]);
+    const result = questionsInPlay(set, {}, "FirstPremium", { now: NOW });
+    expect(result.issues).toEqual([{ kind: "trigger-loop" }]);
+    expect(result.questions).toEqual([]);
+  });
+});
