@@ -46,8 +46,8 @@ export type Closed = { source: ClosedBy; answers: { name: string; value: string 
 export type DecisionDetail =
   // value is the fact's value that fits no option.
   | { kind: "misfit"; value: string }
-  // gateValue is the answer that shows the targets. targets are the questions that wait for the gate.
-  | { kind: "gate"; gateValue: string; targets: string[] }
+  // targets are the questions that wait for the gate, each with the answer of the gate that shows it.
+  | { kind: "gate"; targets: { name: string; gateValue: string }[] }
   // values are the different values of the facts, in fact order.
   | { kind: "conflict"; values: string[] }
   | { kind: "required"; inPlay: true | "unknown" }
@@ -86,7 +86,7 @@ export type ResolveOptions = {
   dryRun?: DryRun | null;
 };
 
-export type CloseRefusal = "no-clef" | "no-options" | "not-an-option" | "empty" | "unknown-part";
+export type CloseRefusal = "no-clef" | "closed-by-person" | "no-options" | "not-an-option" | "empty" | "unknown-part";
 
 export type CloseResult = { ok: true; draft: QuoteDraft } | { ok: false; reason: CloseRefusal };
 
@@ -178,62 +178,67 @@ export function resolveDecisions(
     for (const question of page.questions) if (!behaviours.has(fold(question.name))) behaviours.set(fold(question.name), question);
   }
   const pending: Pending[] = [];
-  const byKey = new Map<string, Pending>();
-  // A name has one decision. The first kind that names it keeps it.
-  const named = new Set<string>();
+  // A name has one decision. The first issue that names it keeps it. A later issue of the same kind adds its facts and
+  // targets. A later issue of another kind adds nothing, because the decision already fills the name.
+  const named = new Map<string, Pending>();
   const add = (item: Pending) => {
     pending.push(item);
-    byKey.set(item.key, item);
-    named.add(fold(item.name));
+    named.set(fold(item.name), item);
+    for (const part of item.shape.parts) if (!named.has(fold(part.name))) named.set(fold(part.name), item);
+  };
+  // The decision that already fills the name, or undefined. It takes the fact ids of a later issue of its kind.
+  const earlierFor = (name: string, kind: DecisionKind, factIds: readonly string[]): Pending | "skip" | undefined => {
+    const earlier = named.get(fold(name));
+    if (earlier === undefined) return undefined;
+    if (earlier.detail.kind === kind) for (const id of factIds) if (!earlier.factIds.includes(id)) earlier.factIds.push(id);
+    return earlier.detail.kind === kind ? earlier : "skip";
   };
 
   const blocking = checked.issues.filter((issue) => issue.blocking);
   for (const issue of blocking) {
+    const factIds = issue.factId === null ? [] : [issue.factId];
     switch (issue.kind) {
       case "misfit": {
+        if (earlierFor(issue.name, "misfit", factIds) !== undefined) break;
         const shape = shapeOf(issue.name, behaviours, false);
         const control: DecisionControl = issue.options.length === 0 ? { kind: "no-options" } : { kind: "options", options: [...issue.options] };
         add({
-          key: `misfit:${issue.factId ?? ""}:${fold(issue.name)}`,
+          key: `misfit:${fold(issue.name)}`,
           name: issue.name,
           shape: { ...shape, control, parts: [{ name: issue.name, part: null }] },
-          factIds: issue.factId === null ? [] : [issue.factId],
+          factIds,
           detail: { kind: "misfit", value: issue.value },
           clefAllowed: true,
         });
         break;
       }
       case "gate": {
-        const key = `gate:${fold(issue.gate)}`;
-        const earlier = byKey.get(key);
-        if (earlier !== undefined && earlier.detail.kind === "gate") {
-          if (issue.factId !== null && !earlier.factIds.includes(issue.factId)) earlier.factIds.push(issue.factId);
-          if (!earlier.detail.targets.includes(issue.name)) earlier.detail.targets.push(issue.name);
+        const earlier = earlierFor(issue.gate, "gate", factIds);
+        if (earlier !== undefined) {
+          if (earlier !== "skip" && earlier.detail.kind === "gate" && !earlier.detail.targets.some((target) => fold(target.name) === fold(issue.name))) {
+            earlier.detail.targets.push({ name: issue.name, gateValue: issue.gateValue });
+          }
           break;
         }
         add({
-          key,
+          key: `gate:${fold(issue.gate)}`,
           name: issue.gate,
           shape: shapeOf(issue.gate, behaviours, false),
-          factIds: issue.factId === null ? [] : [issue.factId],
-          detail: { kind: "gate", gateValue: issue.gateValue, targets: [issue.name] },
+          factIds,
+          detail: { kind: "gate", targets: [{ name: issue.name, gateValue: issue.gateValue }] },
           clefAllowed: true,
         });
         break;
       }
       case "conflict": {
         if (issue.with === null) break;
-        const key = `conflict:${fold(issue.name)}`;
-        const ids = [issue.with, ...(issue.factId === null ? [] : [issue.factId])];
-        const earlier = byKey.get(key);
-        if (earlier !== undefined) {
-          for (const id of ids) if (!earlier.factIds.includes(id)) earlier.factIds.push(id);
-          break;
-        }
-        add({ key, name: issue.name, shape: shapeOf(issue.name, behaviours, false), factIds: ids, detail: { kind: "conflict", values: [] }, clefAllowed: false });
+        const ids = [issue.with, ...factIds];
+        if (earlierFor(issue.name, "conflict", ids) !== undefined) break;
+        add({ key: `conflict:${fold(issue.name)}`, name: issue.name, shape: shapeOf(issue.name, behaviours, false), factIds: ids, detail: { kind: "conflict", values: [] }, clefAllowed: false });
         break;
       }
       case "required":
+        if (earlierFor(issue.name, "required", factIds) !== undefined) break;
         add({
           key: `required:${fold(issue.name)}`,
           name: issue.name,
@@ -299,9 +304,11 @@ function setAnswer(draft: QuoteDraft, name: string, value: string, source: Close
   return next;
 }
 
-// Accept Clef's option. The answer goes into the draft with the source "clef".
+// Accept Clef's option. The answer goes into the draft with the source "clef". The person's answer always wins, so
+// code refuses when the person closed the decision, or when the draft holds the person's answer for the part.
 export function acceptClef(draft: QuoteDraft, decision: Decision): CloseResult {
   if (decision.clef === null || decision.parts.length !== 1) return { ok: false, reason: "no-clef" };
+  if (decision.closed?.source === "person" || draftAnswer(draft, decision.parts[0].name)?.source === "person") return { ok: false, reason: "closed-by-person" };
   return { ok: true, draft: setAnswer(draft, decision.parts[0].name, decision.clef.option, "clef") };
 }
 
