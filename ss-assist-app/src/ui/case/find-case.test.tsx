@@ -232,7 +232,7 @@ describe("the find panel", () => {
     await openScheme();
     openFind();
     await waitFor(() => expect(recordRows()).toHaveLength(3));
-    fireEvent.click(within(recordRows()[1]).getByRole("button", { name: `Open case ${TWO_RECORD_CASE}, record 900002. Opens its latest record.` }));
+    fireEvent.click(within(recordRows()[1]).getByRole("button", { name: `Open case ${TWO_RECORD_CASE}, record 900002, On Cover. Opens its latest record.` }));
     await proposalPanel().findByRole("heading", { name: `Case ${TWO_RECORD_CASE}: no proposal open` });
     openFind();
     expect(within(screen.getByRole("group", { name: "Open case" })).getByText(String(TWO_RECORD_CASE))).toBeTruthy();
@@ -254,7 +254,7 @@ describe("the find panel", () => {
     await openScheme();
     openFind();
     await waitFor(() => expect(recordRows()).toHaveLength(3));
-    fireEvent.click(within(recordRows()[1]).getByRole("button", { name: `Open case ${TWO_RECORD_CASE}, record 900002. Opens its latest record.` }));
+    fireEvent.click(within(recordRows()[1]).getByRole("button", { name: `Open case ${TWO_RECORD_CASE}, record 900002, On Cover. Opens its latest record.` }));
     await proposalPanel().findByRole("heading", { name: `Case ${TWO_RECORD_CASE}: no proposal open` });
     const chip = () => screen.getByRole("button", { name: `Show case ${TWO_RECORD_CASE}, record 900002` });
     expect(chip().getAttribute("aria-disabled")).toBeNull();
@@ -491,7 +491,7 @@ describe("the case records of the open scheme", () => {
     await openScheme();
     openFind();
     await waitFor(() => expect(recordRows()).toHaveLength(3));
-    fireEvent.click(within(recordRows()[1]).getByRole("button", { name: `Open case ${TWO_RECORD_CASE}, record 900002. Opens its latest record.` }));
+    fireEvent.click(within(recordRows()[1]).getByRole("button", { name: `Open case ${TWO_RECORD_CASE}, record 900002, On Cover. Opens its latest record.` }));
     expect(await proposalPanel().findByRole("heading", { name: `Case ${TWO_RECORD_CASE}: no proposal open` })).toBeTruthy();
     expect(within(screen.getByRole("group", { name: "Open case" })).getByText(String(TWO_RECORD_CASE))).toBeTruthy();
   });
@@ -745,7 +745,9 @@ describe("the rows of a page", () => {
     await openScheme();
     openFind();
     await waitFor(() => expect(recordRows()).toHaveLength(3));
-    expect(within(recordRows()[0]).getByRole("button", { name: "Open case 910002, record 900003. Opens its latest record." })).toBeTruthy();
+    // The name holds the status and, when set, the referred mark.
+    expect(within(recordRows()[0]).getByRole("button", { name: "Open case 910002, record 900003, Quotation, Referred. Opens its latest record." })).toBeTruthy();
+    expect(within(recordRows()[2]).getByRole("button", { name: "Open case 910001, record 900001, User Saved. Opens its latest record." })).toBeTruthy();
   });
 
   it("shows no button when the page has 6 rows or fewer", async () => {
@@ -857,7 +859,7 @@ describe("the find panel at a narrow width", () => {
     openFind();
     await waitFor(() => expect(recordRows()).toHaveLength(3));
     expect(screen.getByRole("button", { name: /^Open context panel/ })).toBeTruthy();
-    fireEvent.click(proposalPanel().getAllByRole("button", { name: `Open case ${TWO_RECORD_CASE}, record 900002. Opens its latest record.` })[0]);
+    fireEvent.click(proposalPanel().getAllByRole("button", { name: `Open case ${TWO_RECORD_CASE}, record 900002, On Cover. Opens its latest record.` })[0]);
     await waitFor(() => expect(screen.queryByRole("button", { name: /^Open context panel/ })).toBeNull());
     expect(screen.getByRole("region", { name: "Context" })).toBeTruthy();
   });
