@@ -1,0 +1,16 @@
+[
+  { "questionType": "Text", "questionId": 1, "value": "TST/AB", "questionName": "PolicyRef_Prefix" },
+  { "questionType": "InceptionDate", "questionId": 2, "value": "2030-02-01", "questionName": "CoverStartDate" },
+  { "questionType": "Radio", "questionId": 3, "value": "No", "questionName": "AnyClaims" },
+  { "questionType": "Money", "questionId": 4, "value": "0.00", "questionName": "WageBill" },
+  { "questionType": "DropDown", "questionId": 5, "value": "Flat", "questionName": "UnitType" },
+  { "questionType": "DropDown", "questionId": 6, "value": "Limited company", "questionName": "PolicyHolderType" },
+  { "questionType": "Text", "questionId": 7, "value": "Example Broker", "questionName": "BrokerName" },
+  { "questionType": "MultiPage", "questionId": 8, "value": "1", "questionName": "MP_RowCount" },
+  { "questionType": "MultiPage", "questionId": 8, "value": "0", "questionName": "MP_DeletedRowCount" },
+  { "questionType": "Radio", "questionId": 9, "value": "No", "questionName": "TP_Alarm_Row#0" },
+  { "questionType": "FileLookup", "questionId": 10, "value": "Slate", "questionName": "TP_RoofType_Row#0" },
+  { "questionType": "Money", "questionId": 11, "value": "250.00", "questionName": "TP_Excess_Row#0" },
+  { "questionType": "Total", "questionId": 12, "value": "512.00", "questionName": "GrossTotal" },
+  { "questionType": "CheckBox", "questionId": 13, "value": "", "questionName": "MarketingOptIn" }
+]

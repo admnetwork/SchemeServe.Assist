@@ -76,13 +76,19 @@ export function parseInitialise(value: unknown): Initialise | null {
 const PLAIN_ROW = /_(Row)(\d+)$/i;
 const ANY_ROW = /_Row#?\d+$/i;
 
-function rowName(name: string): string {
+// The _Row#<n> form of a name. Any other name stays as it is. The read-back uses it too.
+export function rowName(name: string): string {
   return name.replace(PLAIN_ROW, "_$1#$2");
 }
 
 // The date tokens that Core reads as the date of today (QuoteApi/BLL/RuleEvaluationService.cs:20). A default of
 // scheme 71616 on dev is "Today". :validate-all refuses it with "Please enter a valid date value" (dev, 2026-11-27).
 const DATE_TOKENS = new Set(["today", "[now]"]);
+
+// True when the value is a date token. The read-back uses it too.
+export function isDateToken(value: string): boolean {
+  return DATE_TOKENS.has(value.trim().toLowerCase());
+}
 
 // A placeholder option of a drop-down, such as "- Select -" or "-select-". Core stores it as sent (dev, 2026-11-27,
 // requests 10a and 10b), so it never goes out as an answer.
@@ -91,7 +97,7 @@ const PLACEHOLDER = /^\s*-\s*select\s*-\s*$/i;
 // A risk group total or sub-total cell. Core computes it. CaseRecordCreationService.cs stores one for each row.
 const RISK_GROUP_TOTAL = /(?:^|_)RISKGROUP_ID_\d+_(?:Sub)?Total$/i;
 
-const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
+export const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 function isRatingFigure(name: string, ratingFigures: ReadonlySet<string> | undefined): boolean {
   const base = name.replace(ANY_ROW, "");
@@ -101,7 +107,7 @@ function isRatingFigure(name: string, ratingFigures: ReadonlySet<string> | undef
 // The default value to send, or null to leave the default out.
 function defaultValue(value: string, today: string): string | null {
   if (PLACEHOLDER.test(value)) return null;
-  if (DATE_TOKENS.has(value.trim().toLowerCase())) return today;
+  if (isDateToken(value)) return today;
   return value;
 }
 
