@@ -174,8 +174,8 @@ describe("buildReview: a split fact", () => {
   const set = () =>
     setOf([
       page("Page1", [
-        q("Bld_Uplift", "DropDown", { text: "Buildings day one uplift", options: ["15", "20", "35"].map((value) => ({ key: value, value })) }),
-        q("Cnt_Uplift", "DropDown", { text: "Contents day one uplift", options: ["15", "20", "35"].map((value) => ({ key: value, value })) }),
+        q("Bld_Uplift", "DropDown", { text: "Buildings day one uplift", options: ["15", "20", "30", "35"].map((value) => ({ key: value, value })) }),
+        q("Cnt_Uplift", "DropDown", { text: "Contents day one uplift", options: ["15", "20", "30", "35"].map((value) => ({ key: value, value })) }),
       ]),
     ]);
   const build = (buildings: string) => {
@@ -192,10 +192,11 @@ describe("buildReview: a split fact", () => {
   };
 
   it("shows one row for each part of the split, on the page of its question", () => {
-    const { model, decisions } = build("35");
+    // The review of T9e: the value of each part must be its named part, so "30" under Part "30%".
+    const { model, decisions } = build("30");
     expect(decisions).toEqual([]);
     expect(model.pages.flatMap((group) => group.facts).map((fact) => [fact.id, fact.formName, fact.value, fact.conversion])).toEqual([
-      ["f1", "Bld_Uplift", "35", 'Part "30%" of the fact.'],
+      ["f1", "Bld_Uplift", "30", 'Part "30%" of the fact.'],
       ["f1", "Cnt_Uplift", "15", 'Part "15%" of the fact.'],
     ]);
     expect(model.counts.mapped).toBe(2);

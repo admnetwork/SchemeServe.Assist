@@ -61,8 +61,8 @@ export function chooseOptionDecision(input: ChooseOptionInput, model: ClefModel 
 }
 
 // Read the input of one decision from a body: kind, question, value and evidence for a misfit or evidence for a gate,
-// and options, beside the extra keys of the caller, such as task. Return the input, or a fixed text that says why the body is not valid. The text never holds
-// a value from the body.
+// and options, beside the extra keys of the caller, such as task. Return the input, or a fixed text that says why the
+// body is not valid. The text never holds a value from the body.
 export function readChooseOptionInput(body: Record<string, unknown>, extraKeys: readonly string[]): ChooseOptionInput | string {
   const kind = body.kind;
   if (kind !== "misfit" && kind !== "gate") return "kind must be misfit or gate.";

@@ -174,13 +174,18 @@ export function buildReview({ checked, set, quoteType, submission, decisions }: 
   const blockingOther = new Map<string, string>();
   const changed = new Set<string>();
   const notInPlay = new Set<string>();
+  // The names of the questions that are not in play, by fact id. A split fact decides each part by its name.
+  const notInPlayNames = new Map<string, Set<string>>();
   for (const issue of checked.issues) {
     if (issue.factId === null) continue;
     if (issue.blocking && !blocking.has(issue.factId)) blocking.set(issue.factId, issue.message);
     const decided = issue.kind === "misfit" || issue.kind === "gate" || (issue.kind === "conflict" && issue.with !== null);
     if (issue.blocking && !decided && !blockingOther.has(issue.factId)) blockingOther.set(issue.factId, issue.message);
     if (issue.kind === "conflict" && issue.with === null) changed.add(issue.factId);
-    if (issue.kind === "not-in-play") notInPlay.add(issue.factId);
+    if (issue.kind === "not-in-play") {
+      notInPlay.add(issue.factId);
+      notInPlayNames.set(issue.factId, (notInPlayNames.get(issue.factId) ?? new Set()).add(fold(issue.name)));
+    }
   }
   const dispositions = new Map<string, Disposition[]>();
   for (const disposition of checked.dispositions) dispositions.set(disposition.factId, [...(dispositions.get(disposition.factId) ?? []), disposition]);
@@ -211,13 +216,19 @@ export function buildReview({ checked, set, quoteType, submission, decisions }: 
     }
     const mapped = own.filter((item): item is Extract<Disposition, { state: "mapped" }> => item.state === "mapped");
     if (mapped.length === 0) continue;
-    if (notInPlay.has(fact.id)) {
+    if (!split && notInPlay.has(fact.id)) {
       unused.push({ id: fact.id, label: fact.label, ...where(fact), state: "not in play", reason: NOT_IN_PLAY });
       continue;
     }
-    if (!answered.has(fact.id) && !changed.has(fact.id)) continue;
     for (const part of split ? mapped : mapped.slice(0, 1)) {
       const question = questionOf(part.destination, behaviours, byName);
+      // The name that the check gives a question that is not in play: the question, with the row of a cell.
+      const owner = question === null ? null : fold(question.name + (part.destination.kind === "cell" ? `_Row#${part.destination.row}` : ""));
+      if (split && owner !== null && notInPlayNames.get(fact.id)?.has(owner)) {
+        unused.push({ id: fact.id, label: fact.label, ...where(fact), state: "not in play", reason: NOT_IN_PLAY });
+        continue;
+      }
+      if (!answered.has(fact.id) && !changed.has(fact.id)) continue;
       const page = question === null ? COVER_PAGE : { pageId: question.pageId, title: titles.get(question.pageId) ?? question.pageId };
       const group = groups.get(page.pageId) ?? { ...page, facts: [] };
       groups.set(page.pageId, group);

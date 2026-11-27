@@ -200,8 +200,9 @@ export function FactsReview({ ingest }: { ingest: Ingest }) {
           <p className="proposal-part__text">{REVIEW_TEXT.noUnused}</p>
         ) : (
           <ul className="manual-form__rows">
-            {review.unused.map((item) => (
-              <li key={item.id} className="fact-row">
+            {review.unused.map((item, index) => (
+              // Two parts of a split fact can both be not in play, with the same fact id.
+              <li key={`${item.id} ${index}`} className="fact-row">
                 <div className="fact-row__head">
                   <span className="fact-row__label">{item.label}</span>
                   <span className="fact-row__state">
