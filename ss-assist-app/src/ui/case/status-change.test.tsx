@@ -5,6 +5,7 @@ import answersRaw from "../../../test/fixtures/case/answers.json?raw";
 import validRaw from "../../../test/fixtures/question-sets/valid.json?raw";
 import { fakeAccessToken, fakeFetch, json, type FetchHandler } from "../../../test/fake-fetch";
 import { SEARCH_SIZE } from "../../client/schemes";
+import { REFERRED_NO_READABLE_REASON } from "../../domain/case/referrals";
 import { READ_BACK_TEXT } from "../../domain/case/status-read-back";
 import { App } from "../App";
 
@@ -463,5 +464,99 @@ describe("the case on live", () => {
     const calls = api.calls.filter((call) => call.url.startsWith(api.base));
     expect(calls.length).toBeGreaterThan(0);
     expect(calls.every((call) => (call.init.method ?? "GET") === "GET")).toBe(true);
+  });
+});
+
+// The result view of a status change, artboards C06 (done) and C07 (held).
+describe("the result of a status change", () => {
+  function heldServer(referrals: unknown[] | (() => Response)) {
+    const hold: OnSetStatus = (state) => {
+      state.referred = true;
+      return json(200, setStatusReply(state));
+    };
+    return typeof referrals === "function"
+      ? server({ onSetStatus: hold, extra: { [`${BASES.dev}${REFERRALS_PATH}`]: referrals } })
+      : server({ onSetStatus: hold, referrals });
+  }
+
+  async function confirmAndRead(api: Server) {
+    await caseOnScheme(api);
+    await pick("User Saved");
+    fireEvent.click(confirmButton());
+    await result();
+    return part("Result");
+  }
+
+  function readAgain(view: ReturnType<typeof part>) {
+    return within(view.getByRole("group", { name: "Read again" }));
+  }
+
+  it("shows the status before and the status read again, and the history read again, for done", async () => {
+    const view = await confirmAndRead(server());
+    const before = within(view.getByRole("group", { name: "Before the change" }));
+    expect(before.getByText("Quotation")).toBeTruthy();
+    expect(before.getByText("No")).toBeTruthy();
+    const after = readAgain(view);
+    expect(after.getByText(/^After, read again at \d\d:\d\d:\d\d$/)).toBeTruthy();
+    expect(after.getByText("User Saved")).toBeTruthy();
+    expect(view.getByText("History read again: 2 records, no new record since the change.")).toBeTruthy();
+    expect(view.getByText("Assist cannot read which documents and emails the platform produced. Check the case screen.")).toBeTruthy();
+    expect(view.queryByRole("group", { name: "Referral reasons on the record" })).toBeNull();
+  });
+
+  it("lists a new record of the history as a side effect", async () => {
+    const view = await confirmAndRead(
+      server({
+        onSetStatus: (state, label) => {
+          state.status = label;
+          state.records = [...state.records, NEW_RECORD_ID];
+          return json(200, setStatusReply(state));
+        },
+      }),
+    );
+    expect(view.getByText(`History read again: 3 records. New since the change: ${NEW_RECORD_ID}.`)).toBeTruthy();
+  });
+
+  it("shows the referral reasons that the person can read for held", async () => {
+    const api = heldServer([referral(1, REASON_ONE, 1), referral(2, REASON_TWO, 2)]);
+    const view = await confirmAndRead(api);
+    const after = readAgain(view);
+    expect(after.getByText("Quotation")).toBeTruthy();
+    expect(after.getByText("Yes")).toBeTruthy();
+    expect(view.getByText("Status asked for:")).toBeTruthy();
+    const reasons = within(view.getByRole("group", { name: "Referral reasons on the record" }));
+    expect(reasons.getByText("2 reasons")).toBeTruthy();
+    const rows = reasons.getAllByRole("listitem");
+    expect(rows.map((row) => row.textContent)).toEqual([`${REASON_ONE}authority level 1`, `${REASON_TWO}authority level 2`]);
+    // The step reads the referrals of the record again after held.
+    expect(api.calls.filter((call) => call.url === `${BASES.dev}${REFERRALS_PATH}`).length).toBeGreaterThanOrEqual(2);
+  });
+
+  it("says that the reasons are above the person's level when a held record gives no live referral", async () => {
+    const view = await confirmAndRead(heldServer([]));
+    const reasons = within(view.getByRole("group", { name: "Referral reasons on the record" }));
+    expect(reasons.getByText(REFERRED_NO_READABLE_REASON)).toBeTruthy();
+  });
+
+  it("says how many items of the referrals list Assist cannot show", async () => {
+    const view = await confirmAndRead(heldServer([referral(1, REASON_ONE, 1), { referralId: 2 }]));
+    const reasons = within(view.getByRole("group", { name: "Referral reasons on the record" }));
+    expect(reasons.getByText(REASON_ONE)).toBeTruthy();
+    expect(reasons.getByText("Assist cannot show 1 item of the referrals list.")).toBeTruthy();
+  });
+
+  it("says when Assist could not read the referrals again", async () => {
+    const view = await confirmAndRead(heldServer(() => json(500, {})));
+    const reasons = within(view.getByRole("group", { name: "Referral reasons on the record" }));
+    expect(reasons.getByText("Assist could not read the referral reasons of the record again.")).toBeTruthy();
+  });
+
+  it("says that Assist could not read the record again after a refusal", async () => {
+    // The case open reads the record once. The read after the change fails.
+    let reads = 0;
+    const record: FetchHandler = () => (++reads <= 1 ? json(200, caseRecord({ status: "Quotation", referred: false, records: [] })) : json(500, {}));
+    const view = await confirmAndRead(server({ onSetStatus: () => json(403, {}), extra: { [`${BASES.dev}${CASE_PATH}`]: record } }));
+    expect(view.getByText("Assist could not read the record again.")).toBeTruthy();
+    expect(view.queryByRole("group", { name: "Read again" })).toBeNull();
   });
 });
