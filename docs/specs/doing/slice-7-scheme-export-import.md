@@ -147,13 +147,21 @@ The manifest (`manifest.json`) holds:
 - `format`: the bundle format name and version. Import refuses a version that it does not know.
 - `bundleId`: a random id for this export.
 - `source`: the environment name, the scheme id, the scheme name, the question-set version (saved or published), and the time of the read.
+- `scheme`: the fields that import needs to create the scheme, apart from its name. These are the primary category, by source id and name, and each insurer of the scheme. An insurer holds its source id, `name`, `prefix`, `policyRefPrefix`, `fullname`, `regulator`, and `tradeDeclaration`. The logo does not move. The scheme and its insurers are not units, because the person does not pick them for a cut.
 - `cut`: the kinds, risk groups, and insurers that the person chose.
 - `units`: every unit of the cut, by kind and source id, with the batch that holds it.
-- `batches`: for each batch, the file name, the kinds, the unit count, the byte size, the SHA-256 hash, and the batches it depends on.
-- `references`: every insurer, lookup, template, and endorsement that a unit refers to, with its source id and name, and whether the bundle holds it.
+- `batches`: for each batch, the file name, the kinds, the unit count, the byte size, the SHA-256 hash, and the batches it depends on. A batch depends only on a batch earlier in the list. A batch that depends on itself or on a later batch is a `dependency-order` problem, and export and import both refuse it.
+- `references`: every insurer, lookup, template, endorsement, risk group, condition type, and action type that a unit refers to, with its source id and name, and whether the bundle holds it.
 - `unmoved`: each item of the cut that the export left out, with the reason.
 
 Each batch file holds the records of its units as Core returned them, less the fields that Core sets on create, such as ids and audit dates. Source ids stay in a separate field so that import can map them.
+
+Each record lists the source ids in its body as slots. A slot holds the path in the body, the kind of id, and the source id. The body keeps the source value at that path without change, so import must replace every slot before a write.
+
+- `name`: optional. The source name of the item, when import maps it by name, such as a condition type name.
+- `match` and `at`: present together when the id is inside a string, such as a test value or `DOCUMENTTEMPLATE_ID_31`. `match` is the exact text that holds the id. `at` is its character offset in the string. In the value "13,3", the id 3 is at offset 3, not inside 13.
+
+Import replaces only the text at the offset. If the text at the offset differs from `match`, the import check refuses the slot. Code never changes a number that only looks like an id.
 
 The three shapes:
 
