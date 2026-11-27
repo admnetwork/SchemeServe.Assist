@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { OCCUPANCY_LOOKUP, propertyOwnersSet, RESIDENTIAL_LOOKUP, TRADE_LOOKUP } from "../../../test/property-owners-set";
-import type { Disposition, Fact } from "./facts";
+import type { Destination, Disposition, Fact } from "./facts";
 import { factListText } from "./extraction";
 import { contextText, mappingContext, type MappingContext } from "./mapping-context";
 import { setBehaviour } from "./set-behaviour";
@@ -16,6 +16,7 @@ import {
   UNIT_PARALLEL_LIMIT,
   UNIT_RESERVED_TOKENS,
   type Unit,
+  type UnitResult,
 } from "./units";
 
 // The tokens of a unit that are not the context or the submission: the fixed part, and the room for the output.
@@ -474,57 +475,6 @@ describe("joinUnits", () => {
     expect(joined.reports).toEqual([{ kind: "clarification-set-aside", unitId: "unit-2", factId: "fact-1" }]);
   });
 
-  // Review R2: rule 11 lets a unit give a fact a clarification for a gate. A fact that another unit, or the same unit,
-  // maps would then have two dispositions, and the many-dispositions issue would block Confirm with no decision.
-  it("drops the gate clarification of a fact that a unit maps, and reports it", () => {
-    const gated: MappingContext = {
-      pages: [
-        pageWith("G1", [question("G1", "Sect_SI")]),
-        {
-          ...pageWith("G2", [question("G2", "Gate_YN", "YesNo"), question("G2", "Other_YN", "YesNo")]),
-          triggers: [],
-        },
-      ],
-      lookups: {},
-    };
-    gated.pages[0]!.questions[0] = {
-      ...gated.pages[0]!.questions[0]!,
-      triggers: [{ action: "Show", rules: [{ testQuestionName: "Gate_YN", testType: "EQUAL", testValueType: "String", testValue: "Yes" }] }],
-    };
-    const two = sliceForModel(gated, SUBMISSION, LARGE_WINDOW, 1);
-    if (!two.ok) throw new Error("The slice failed.");
-    expect(two.units.map((unit) => unit.pageIds)).toEqual([["G1"], ["G2"]]);
-    const sum = { factId: "fact-1", state: "mapped", destination: { kind: "question", name: "Sect_SI" }, value: "500000" } as const;
-    const gate = { factId: "fact-1", state: "needs clarification", question: "Is the section wanted?", destination: { kind: "question", name: "Gate_YN" } } as const;
-    // A clarification on a question that is no gate stays, so that the check reports two dispositions.
-    const other = { factId: "fact-2", state: "needs clarification", question: "Which?", destination: { kind: "question", name: "Other_YN" } } as const;
-    const mapTwo = { factId: "fact-2", state: "mapped", destination: { kind: "question", name: "Sect_SI" }, value: "1" } as const;
-
-    // The mapping comes from another unit.
-    const across = joinUnits(FACTS, two, [
-      { unitId: "unit-1", outcome: "done", dispositions: [sum, mapTwo] },
-      { unitId: "unit-2", outcome: "done", dispositions: [gate, other] },
-    ]);
-    expect(across.mapping.dispositions.filter((d) => d.factId === "fact-1")).toEqual([sum]);
-    expect(across.mapping.dispositions.filter((d) => d.factId === "fact-2").map((d) => d.state)).toEqual(["mapped", "needs clarification"]);
-    expect(across.reports).toEqual([{ kind: "clarification-set-aside", unitId: "unit-2", factId: "fact-1" }]);
-
-    // The mapping comes from the same unit.
-    const one = sliceForModel(gated, SUBMISSION, LARGE_WINDOW);
-    if (!one.ok) throw new Error("The slice failed.");
-    const within = joinUnits(FACTS, one, [{ unitId: "unit-1", outcome: "done", dispositions: [gate, sum] }]);
-    expect(within.mapping.dispositions.filter((d) => d.factId === "fact-1")).toEqual([sum]);
-    expect(within.reports).toEqual([{ kind: "clarification-set-aside", unitId: "unit-1", factId: "fact-1" }]);
-
-    // With no mapping, the gate clarification stays.
-    const alone = joinUnits(FACTS, two, [
-      { unitId: "unit-1", outcome: "done", dispositions: [] },
-      { unitId: "unit-2", outcome: "done", dispositions: [gate] },
-    ]);
-    expect(alone.mapping.dispositions.filter((d) => d.factId === "fact-1")).toEqual([gate]);
-    expect(alone.reports).toEqual([]);
-  });
-
   it("lists a page that can never show as never shown, not as not covered", () => {
     const joined = joinUnits(FACTS, slice, [
       { unitId: "unit-1", outcome: "done", dispositions: [] },
@@ -532,5 +482,114 @@ describe("joinUnits", () => {
       { unitId: "unit-3", outcome: "done", dispositions: [] },
     ], ["P9"]);
     expect(joined.coverage.at(-1)).toEqual({ pageId: "P9", unitId: null, covered: false, state: "never shown" });
+  });
+});
+
+// Review R2 of 2026-11-27 and the second review (F1 to F3): rule 11 lets a unit give a fact a clarification for a gate.
+// A fact with a mapping and a gate clarification, or with two gate clarifications, would have two dispositions, and the
+// many-dispositions issue would block Confirm with no decision. A gate is a Yes or No question that a Show trigger tests.
+// Its section is what that trigger shows. All names are synthetic.
+describe("joinUnits: the clarification of a gate", () => {
+  const showIf = (gate: string) => [{ action: "Show" as const, rules: [{ testQuestionName: gate, testType: "EQUAL" as const, testValueType: "String" as const, testValue: "Yes" }] }];
+  const hideIf = (gate: string) => [{ action: "Hide" as const, rules: [{ testQuestionName: gate, testType: "EQUAL" as const, testValueType: "String" as const, testValue: "Yes" }] }];
+  const listed = (pageId: string, name: string, controlType: string, values: string[], parent: string | null = null): QuestionBehaviour => ({
+    ...question(pageId, name, controlType, parent),
+    options: { kind: "list", values },
+  });
+  const c: MappingContext = {
+    pages: [
+      pageWith("G1", [
+        { ...question("G1", "Sect_SI"), triggers: showIf("Gate_YN") },
+        { ...question("G1", "Sect2_SI"), triggers: showIf("Gate2_YN") },
+        { ...question("G1", "Shown_By_Drop"), triggers: showIf("Drop_Q") },
+        { ...question("G1", "Hidden_By"), triggers: hideIf("Hide_YN") },
+        question("G1", "Free_Q"),
+      ]),
+      pageWith("G2", [
+        listed("G2", "Gate_YN", "Radio", ["Yes", "No"]),
+        question("G2", "Gate2_YN", "YesNo"),
+        question("G2", "Hide_YN", "YesNo"),
+        listed("G2", "Drop_Q", "DropDown", ["Flat", "House"]),
+      ]),
+      pageWith("G3", [
+        question("G3", "G_Tab", "MultiPage"),
+        listed("G3", "G_Tab_GateYN", "Radio", [" yes ", "NO"], "G_Tab"),
+        { ...question("G3", "G_Tab_Detail", "Text", "G_Tab"), triggers: showIf("G_Tab_GateYN") },
+      ]),
+      { ...pageWith("G4", [question("G4", "Page_Sect_Q")]), triggers: showIf("Gate_YN") },
+    ],
+    lookups: {},
+  };
+  const slice = sliceForModel(c, SUBMISSION, LARGE_WINDOW, 1);
+  if (!slice.ok) throw new Error("The slice failed.");
+
+  const mapTo = (factId: string, destination: Destination) => ({ factId, state: "mapped", destination, value: "1" }) as const;
+  const ask = (factId: string, destination: Destination) => ({ factId, state: "needs clarification", question: "Which?", destination }) as const;
+  const named = (name: string): Destination => ({ kind: "question", name });
+  const of = (joined: ReturnType<typeof joinUnits>, factId: string) => joined.mapping.dispositions.filter((d) => d.factId === factId);
+  const done = (unitId: string, dispositions: Disposition[]): UnitResult => ({ unitId, outcome: "done", dispositions });
+
+  it("has one unit for each page", () => {
+    expect(slice.units.map((unit) => unit.pageIds)).toEqual([["G1"], ["G2"], ["G3"], ["G4"]]);
+  });
+
+  it("drops the gate clarification of a fact that another unit maps in the section of the gate, and reports it", () => {
+    const joined = joinUnits(FACTS, slice, [done("unit-1", [mapTo("fact-1", named("Sect_SI"))]), done("unit-2", [ask("fact-1", named("Gate_YN"))]), done("unit-3", []), done("unit-4", [])]);
+    expect(of(joined, "fact-1")).toEqual([mapTo("fact-1", named("Sect_SI"))]);
+    expect(joined.reports).toEqual([{ kind: "clarification-set-aside", unitId: "unit-2", factId: "fact-1" }]);
+  });
+
+  it("drops the clarification of a cell gate when the same unit maps a cell of its section (F3)", () => {
+    const gate: Destination = { kind: "cell", table: "G_Tab", column: "GateYN", row: 0 };
+    const detail: Destination = { kind: "cell", table: "G_Tab", column: "Detail", row: 0 };
+    const joined = joinUnits(FACTS, slice, [done("unit-3", [ask("fact-1", gate), mapTo("fact-1", detail)])]);
+    expect(of(joined, "fact-1")).toEqual([mapTo("fact-1", detail)]);
+    expect(joined.reports).toEqual([{ kind: "clarification-set-aside", unitId: "unit-3", factId: "fact-1" }]);
+  });
+
+  it("drops the gate clarification when the mapping is on a page that a page trigger of the gate shows", () => {
+    const joined = joinUnits(FACTS, slice, [done("unit-2", [ask("fact-1", named("Gate_YN"))]), done("unit-4", [mapTo("fact-1", named("Page_Sect_Q"))])]);
+    expect(of(joined, "fact-1")).toEqual([mapTo("fact-1", named("Page_Sect_Q"))]);
+    expect(joined.reports).toEqual([{ kind: "clarification-set-aside", unitId: "unit-2", factId: "fact-1" }]);
+  });
+
+  it("keeps the clarification beside a mapping outside the section of the gate", () => {
+    const joined = joinUnits(FACTS, slice, [done("unit-1", [mapTo("fact-1", named("Free_Q"))]), done("unit-2", [ask("fact-1", named("Gate_YN"))])]);
+    expect(of(joined, "fact-1").map((d) => d.state)).toEqual(["mapped", "needs clarification"]);
+    expect(joined.reports).toEqual([]);
+  });
+
+  it("keeps a misfit clarification on a dropdown that a Show trigger tests, and a clarification on a Yes or No question that only a Hide trigger tests", () => {
+    const joined = joinUnits(FACTS, slice, [
+      done("unit-1", [mapTo("fact-1", named("Shown_By_Drop")), mapTo("fact-2", named("Hidden_By"))]),
+      done("unit-2", [ask("fact-1", named("Drop_Q")), ask("fact-2", named("Hide_YN"))]),
+    ]);
+    expect(of(joined, "fact-1").map((d) => d.state)).toEqual(["mapped", "needs clarification"]);
+    expect(of(joined, "fact-2").map((d) => d.state)).toEqual(["mapped", "needs clarification"]);
+    expect(joined.reports).toEqual([]);
+  });
+
+  it("keeps the gate clarification of a fact with no mapping", () => {
+    const joined = joinUnits(FACTS, slice, [done("unit-2", [ask("fact-1", named("Gate_YN"))])]);
+    expect(of(joined, "fact-1")).toEqual([ask("fact-1", named("Gate_YN"))]);
+    expect(joined.reports).toEqual([]);
+  });
+
+  it("keeps the first of two gate clarifications of one fact in unit order, and sets aside the other with a report (F2)", () => {
+    const cell: Destination = { kind: "cell", table: "G_Tab", column: "GateYN", row: 0 };
+    // The result of unit-3 comes first, but unit-2 is first in unit order. In unit-2, Gate2_YN comes after Gate_YN.
+    const joined = joinUnits(FACTS, slice, [done("unit-3", [ask("fact-1", cell)]), done("unit-2", [ask("fact-1", named("Gate_YN")), ask("fact-1", named("Gate2_YN"))])]);
+    expect(of(joined, "fact-1")).toEqual([ask("fact-1", named("Gate_YN"))]);
+    // The reports come in unit order too.
+    expect(joined.reports).toEqual([
+      { kind: "clarification-set-aside", unitId: "unit-2", factId: "fact-1" },
+      { kind: "clarification-set-aside", unitId: "unit-3", factId: "fact-1" },
+    ]);
+  });
+
+  it("keeps two clarifications that are not of a gate, so that the check reports two dispositions", () => {
+    const joined = joinUnits(FACTS, slice, [done("unit-1", [ask("fact-1", named("Free_Q"))]), done("unit-2", [ask("fact-1", named("Drop_Q"))])]);
+    expect(of(joined, "fact-1").map((d) => d.state)).toEqual(["needs clarification", "needs clarification"]);
+    expect(joined.reports).toEqual([]);
   });
 });
