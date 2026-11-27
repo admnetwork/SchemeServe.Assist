@@ -258,13 +258,15 @@ describe("buildSchemeBundle", () => {
             testValue: "0",
             conditionId: 5007,
             conditionTypeName: "Formula",
-            parameters: [{ name: "FormulaOne", value: "CommissionFromInsurer_12_Rate", parameterValueId: 7007 }],
+            parameters: [{ name: "FormulaOne", value: "CommissionFromInsurer_12_Rate + Commission_99", parameterValueId: 7007 }],
           },
         ],
       }),
     };
     const { manifest } = await build({ rules: [...rules(), commission] });
     expect(reference(manifest, "risk-group", 12)).toEqual({ kind: "risk-group", sourceId: 12, name: "Contents", held: true });
+    // 99 is not a risk group of the source set, so Commission_99 only looks like a commission name.
+    expect(reference(manifest, "risk-group", 99)).toBeUndefined();
     expect(manifest.batches.find((item) => item.file === RULES_BATCH)?.dependsOn).toContain(QUESTION_SET_BATCH);
   });
 

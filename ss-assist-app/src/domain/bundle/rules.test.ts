@@ -217,7 +217,9 @@ describe("ruleRecord", () => {
       conditions: [condition(5001, { parameters: [parameter(7001, "FormulaOne", "CommissionFromInsurer_9504_Rate * 2 + TotalCommission_1")] })],
       actions: [action(6001, { actionTypeId: 42, actionTypeName: "Set Answer", parameters: [parameter(7101, "QuestionName", "Commission_9505")] })],
     });
-    const { sourceIds } = built(raw).record;
+    const result = ruleRecord(raw, new Set([9504, 9505]));
+    if (!result.ok) throw new Error("expected a record");
+    const { sourceIds } = result.record;
     expect(slotsAt(sourceIds, "conditions.0.parameters.0.value")).toEqual([
       { path: "conditions.0.parameters.0.value", idKind: "risk-group", sourceId: 9504, match: "CommissionFromInsurer_9504", at: 0 },
     ]);
@@ -253,19 +255,39 @@ describe("ruleListEntries", () => {
 
 describe("tokenSlots and the commission names", () => {
   // Core names the commission questions Commission_<risk group id> and CommissionFromInsurer_<risk group id>
-  // (SchemeServe.QuestionSetsApi/DAL/QuestionSetsData.cs:777, :813). A name with a letter or a digit just before
-  // "Commission", such as the reserved name TotalCommission_1, is not one of them.
-  it("claims Commission_<n> and CommissionFromInsurer_<n> at a left boundary", () => {
-    expect(tokenSlots("v", "Commission_12")).toEqual([{ path: "v", idKind: "risk-group", sourceId: 12, match: "Commission_12", at: 0 }]);
-    expect(tokenSlots("v", "x+CommissionFromInsurer_13_Rate")).toEqual([
+  // (SchemeServe.QuestionSetsApi/DAL/QuestionSetsData.cs:777, :813). The name must stand alone: no letter, digit, or
+  // "_" just before "Commission", and no letter or digit just after the number. The number must be a risk-group id of
+  // the source set. Otherwise it only looks like an id and gets no slot.
+  const ids = new Set([5, 12, 13]);
+
+  it("claims Commission_<n> and CommissionFromInsurer_<n> of a source risk group", () => {
+    expect(tokenSlots("v", "Commission_12", ids)).toEqual([{ path: "v", idKind: "risk-group", sourceId: 12, match: "Commission_12", at: 0 }]);
+    expect(tokenSlots("v", "x+CommissionFromInsurer_13_Rate", ids)).toEqual([
       { path: "v", idKind: "risk-group", sourceId: 13, match: "CommissionFromInsurer_13", at: 2 },
     ]);
-    expect(tokenSlots("v", "Commission_12_IndexLevel0_Rate")).toEqual([{ path: "v", idKind: "risk-group", sourceId: 12, match: "Commission_12", at: 0 }]);
+    expect(tokenSlots("v", "CommissionFromInsurer_5_Rate", ids)).toEqual([
+      { path: "v", idKind: "risk-group", sourceId: 5, match: "CommissionFromInsurer_5", at: 0 },
+    ]);
+    expect(tokenSlots("v", "Commission_12_IndexLevel0_Rate", ids)).toEqual([{ path: "v", idKind: "risk-group", sourceId: 12, match: "Commission_12", at: 0 }]);
   });
 
   it("claims no name that only looks like a commission name", () => {
-    for (const text of ["TotalCommission_1", "BrokerCommission_12", "Commission12", "Commission_", "commission_12", "Commission_x1"]) {
-      expect(tokenSlots("v", text), text).toEqual([]);
+    for (const text of [
+      "TotalCommission_1",
+      "BrokerCommission_12",
+      "Broker_Commission_5",
+      "Commission_12abc",
+      "Commission12",
+      "Commission_",
+      "commission_12",
+      "Commission_x1",
+    ]) {
+      expect(tokenSlots("v", text, ids), text).toEqual([]);
     }
+  });
+
+  it("claims no commission number that is not a risk-group id of the source set", () => {
+    expect(tokenSlots("v", "Commission_99", ids)).toEqual([]);
+    expect(tokenSlots("v", "Commission_12")).toEqual([]);
   });
 });

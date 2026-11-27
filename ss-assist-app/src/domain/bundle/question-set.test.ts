@@ -324,4 +324,10 @@ describe("commission names in the question set", () => {
     expect(slots).toContainEqual({ path: "questions.0.formName", idKind: "risk-group", sourceId: 12, match: "CommissionFromInsurer_12", at: 0 });
     expect(slots.filter((slot) => slot.path === "questions.0.text")).toEqual([]);
   });
+
+  it("gives no slot to a commission name whose number is not a risk group of the set", () => {
+    const set = rawSet();
+    questions(pages(set)[0])[0].formName = "Commission_99";
+    expect(slotsOf(set, "Page1").filter((slot) => slot.path === "questions.0.formName")).toEqual([]);
+  });
 });
