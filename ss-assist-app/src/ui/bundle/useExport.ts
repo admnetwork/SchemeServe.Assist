@@ -68,6 +68,21 @@ export const EXPORT_TEXT = {
   changed: "A batch file no longer has the hash that the manifest lists. Read the scheme again. Assist gave no further file.",
 } as const;
 
+// The failure text for an exception that Assist did not expect. For an Error, the text adds its name, such as
+// "TypeError". It never adds the message, because a message can hold record text. A name that is not a plain
+// identifier does not go in the text.
+export function unexpectedReason(error: unknown): string {
+  if (!(error instanceof Error) || !/^[A-Za-z_$][\w$]{0,63}$/.test(error.name)) return EXPORT_TEXT.unexpected;
+  return `Assist stopped because of an unexpected error (${error.name}). Assist made no file.`;
+}
+
+// Log an unexpected exception to the console of the browser, with its stack. Give the failed state for the panel. The
+// Debug note holds the name and the message, for Nic. The note stays in memory and shows only when Debug is on.
+function unexpectedFailure(error: unknown): { reason: string; debug?: string } {
+  console.error("Assist export:", error);
+  return { reason: unexpectedReason(error), ...(error instanceof Error ? { debug: `${error.name}: ${error.message}` } : {}) };
+}
+
 // The kinds that the person can choose in this task. Templates follow in Task 13.
 export const EXPORT_KINDS: readonly BundleKind[] = ["question-set", "rules", "endorsements", "lookups"];
 
@@ -121,7 +136,9 @@ export type ExportState =
   | { status: "idle" }
   // progress is fixed text with counts only, such as the count of rules read.
   | { status: "reading"; progress?: string }
-  // The reason is fixed text, with the status of a failed read. debug holds problem kinds only, never values.
+  // The reason is fixed text, with the status of a failed read or the name of an unexpected error. debug holds
+  // problem kinds only, never values, except after an unexpected error: then it holds the name and the message of
+  // the error, which can hold record text. The panel shows debug only when Debug is on.
   | { status: "failed"; reason: string; debug?: string }
   // building is true while a change of the cut builds the bundle again.
   | { status: "ready"; plan: ExportPlan; building: boolean; done?: ExportDone };
@@ -415,7 +432,7 @@ export function useExport({ session, fetch, onSessionEnded, download = downloadF
         outcome = await run(id, version, kinds, current, progress);
       } catch (error) {
         // The read queue stops with ReadStoppedError when the run is no longer current.
-        outcome = error instanceof StaleSessionError || error instanceof ReadStoppedError ? { kind: "dropped" } : { kind: "failed", reason: EXPORT_TEXT.unexpected };
+        outcome = error instanceof StaleSessionError || error instanceof ReadStoppedError ? { kind: "dropped" } : { kind: "failed", ...unexpectedFailure(error) };
       }
       if (!mounted.current) return;
       if (outcome.kind === "session-ended") {
@@ -464,8 +481,8 @@ export function useExport({ session, fetch, onSessionEnded, download = downloadF
       let built: Built;
       try {
         built = await build(last.input, cut);
-      } catch {
-        built = { kind: "failed", reason: EXPORT_TEXT.unexpected };
+      } catch (error) {
+        built = { kind: "failed", ...unexpectedFailure(error) };
       }
       if (!current()) return;
       if (built.kind === "failed") {
@@ -503,7 +520,7 @@ export function useExport({ session, fetch, onSessionEnded, download = downloadF
         }
       } catch (error) {
         if (!mounted.current) return;
-        setState({ status: "failed", reason: error instanceof BundleChangedError ? EXPORT_TEXT.changed : EXPORT_TEXT.unexpected });
+        setState(error instanceof BundleChangedError ? { status: "failed", reason: EXPORT_TEXT.changed } : { status: "failed", ...unexpectedFailure(error) });
         lastRead.current = undefined;
         return;
       } finally {
