@@ -1,0 +1,521 @@
+---
+cardLabel: S7
+type: Guide
+title: "Plan: Slice 7, scheme export and import"
+description: Ordered tasks with acceptance criteria and checkpoints for slice 7. The bundle format and a question-set export first, then rules, endorsements, lookups, and batches, then the import proposal with the mapping review, then the import write and later batches, then templates, and the docs.
+tags: [plan, slice-7]
+timestamp: 2026-11-27T00:00:00Z
+---
+
+# Plan: Slice 7, scheme export and import
+
+Status: approved by Nic, 2026-11-27.
+Spec: [Slice 7, scheme export and import](slice-7-scheme-export-import.md). The plan of record is this file. `/build` reads it directly.
+Design: no artboards for Phases 1 and 2. The panels use the existing parts of the workspace. After Checkpoint 2, a Claude Design brief for the export and import panels goes in `design/`, and its handoff shapes Phase 3.
+
+All commands run in `ss-assist-app/`. Each task ends with `pnpm test` and `pnpm build` passing.
+
+## Overview
+
+Slice 7 builds in five phases:
+
+1. **Export of a question set.** The bundle format and a whole or risk-group export of the question set, in all three shapes. It only reads, so Nic can use it on live first.
+2. **Export of rules, endorsements, and lookups, with batches.** The reference walk, the insurer filter, and the batch split. Nic exports the largest real scheme, and the measure sets the limits.
+3. **Import as a proposal.** Load a bundle with no scheme open, check it, review the mappings, and edit the proposal. No write.
+4. **Import write.** The create routes, the steps, the read-back, the import map, and a later batch.
+5. **Templates, then the docs.**
+
+**Start condition.** Build on `main`. Slice 4 and slice 5 tasks are open. Two places overlap:
+
+- `src/ui/useLoop.ts` and `src/ui/LoopWorkspace.tsx`. Slice 7 adds the view kinds `export` and `import`. Slice 5 adds `ingest`. The second to merge resolves the conflict.
+- `src/client/allowlist.ts`. Slice 5 adds quote routes. Slice 7 adds create routes. Each adds its own entries.
+
+## Facts found while planning
+
+From the code of this repo:
+
+- **Every write passes `WRITE_ROUTES`** (`src/client/allowlist.ts:31-38`). Each create route of this slice needs its own entry, and `canWrite` already refuses live (`:66-74`).
+- **The step runner knows nothing about the steps** (`src/ui/useConfirm.ts:5-11`). A step gives a `StepOutcome` with read-back rows. A thrown step gives "outcome unknown". The runner never runs a step again.
+- **`Operation` is a closed list** (`src/domain/proposal.ts:77-84`). Slice 7 adds `scheme.create`, `insurer.create`, `lookup.create`, `endorsement.create`, `rule.create`, and `template.create`.
+- **The loop views need a scheme for most kinds** (`src/ui/useLoop.ts:66-82`). Import starts with no scheme open, so its view must not need one.
+
+From `../SchemeServe.Core` at `e4dafc793`:
+
+- **`POST /schemes/`** needs `Name` (up to 64) and `PrimaryCategoryId` (from 1). It sets the account, makes the settings, posts a default question set, and links the insurers of its `Insurers` list. No setting is required (`SchemesApi/Models/Schemes/Scheme.cs:62-63`, `:107-109`, `BLL/SchemesService.cs:45-48`, `BLL/SchemeSettingsValidator.cs:40-47`).
+- **`POST /rules`** takes one rule. No list route exists. The body carries `SchemeId` (from 1) and `InsurerId` (from 0 on master). Each condition needs `ConditionTypeId` and each action `ActionTypeId` (`RulesApi/Models/Rule.cs:23-24`, `Models/RuleCondition.cs:15-43`, `Models/RuleAction.cs:20-21`, `RulesController.cs:87-96`).
+- **`POST /endorsements`** needs `Title` (up to 4000), `Body`, `Type` (`Conditions` or `Memorandum`), and `Identifier` (up to 25). `SchemeId` and `InsurerId` are plain columns (`EndorsementsApi/Models/EndorsementLibs.cs:26-57`).
+- **Lookups are account-wide, not part of a scheme** (`DataLookupsApi/Models/DataLookup.cs:16-58`, `DAL/DataLookupData.cs:51`). So import reuses a target lookup of the same exact name, or creates one.
+- **`POST /datalookups`** takes `DisplayName`, `Columns`, and `Rows` inline. **`POST /datalookups/fromfile`** takes a file upload id, and the file is JSON in the same shape, not CSV (`BLL/DataLookupService.cs:84-92`).
+- **`GET /datalookups/{id}`** pages with `Skip` and `Size`, up to 250,000 rows a page. With no query and more rows than that, it gives 400 (`Models/DataLookupPageOptions.cs:9-15`, `BLL/DataLookupService.cs:145-149`).
+- **A file goes to `POST upload` of FileUploadsApi** as the raw body with a `file-name` header. It answers 202 with a correlation id and a message id (`FileUploadsApi/Controllers/FileUploadsController.cs:37-66`).
+- **`POST /documenttemplates`** needs `Name` (up to 200). It checks that the scheme and the insurer are permitted. **`:uploaddocument`** takes the upload ids. Its 202 comes after the file move is complete. A file whose extension does not match the template gives 400 (`DocumentTemplatesApi/BLL/DocumentTemplateService.cs:42-50`, `:188-235`). This answers contract question 30 in part.
+- **No route that reads a template's file bytes was found** in `DocumentTemplatesApi`. Task 13 must find one before templates can export.
+- **A model validation error gives 400** with a `ValidationProblemDetails` body, by framework default. This is not checked on an environment (`BaseApi/Controllers/CrudController.cs:150-183`).
+- **Insurer create** needs `Name` (letters, digits, and spaces, up to 50), `Prefix`, `PolicyRefPrefix` (up to 50 each), and `Fullname` (up to 256) (`InsurersApi/Models/Insurer.cs:36-50`).
+
+## Architecture decisions
+
+- **One step per kind per batch, not one step per record.** A whole scheme can hold hundreds of rules. One step "Create 120 rules" keeps the proposal readable. The step's read-back rows list each record. The step is `done` only when every record is done. Otherwise it is `failed` or `outcome unknown`, and its rows say which records exist.
+- **The bundle code is pure.** `src/domain/bundle/` takes parsed records and gives files as bytes. The UI reads and downloads. Tests run the round trip with no API.
+- **Import has its own subject.** The import view holds the bundle and the target session, with no open scheme. After the first batch, the new scheme can open as a normal subject.
+- **The import map is per bundle.** Browser storage holds it under the `bundleId` and the target environment. It holds ids and names only. A download gives the same map as a file, so that a later session on another machine can load it.
+- **Names prove nothing alone.** A match by exact name is a candidate. The person sees it before Confirm. A case or whitespace variant, or two matches, needs a choice.
+
+## Id switching, for every task
+
+Nic's rule of 2026-11-27: every task of this slice keeps in mind that ids change between environments. `/build` puts this section in the brief of every implementation and review sub-agent.
+
+Every id in a bundle is a source id. It means nothing on the target. Equal numbers on two environments prove nothing.
+
+The ids that can change:
+
+| Id | Where it appears | How import finds the target id |
+|---|---|---|
+| Scheme | Rules, endorsements, templates, the question set route | The scheme that the import creates. |
+| Insurer | Scheme insurers, rules, endorsements, templates, risk groups | The mapping review. 0 means any insurer and stays 0. |
+| Risk group | The question set, rules, QSD commission names | The question-set save creates them. Read back by name. |
+| Lookup | Question `fileLookup`, rule `In_File` and `Not_In_File` test values, rule parameters | The mapping review, by exact name. |
+| Endorsement | Rule action parameters | The created endorsement, by identifier within the insurer. |
+| Template | `DOCUMENTTEMPLATE_ID_` references in the question set, rule parameters | The created template. Rules keep `DocumentName`. |
+| Condition and action type | `conditionTypeId` and `actionTypeId` of each rule | By name. The ids point at `[dbo].[MethodWrappers]`, which can differ for each environment. See below. |
+| Primary category | `POST /schemes/` | A choice in the import proposal. Category ids can differ for each environment. |
+| Question set, rule, condition, action, parameter | Core sets them on create | Never sent. The read-back gives the new ids. |
+
+Ids also hide in text: a test value, a parameter value, or a QSD name can hold an id as a string. The reference walk must find these, and code must not change a number that only looks like an id.
+
+Rules for every task:
+
+1. Keep each source id in its own field, apart from the record body. Never send a source id in a write.
+2. Map every id through the import map or the mapping review. An id with no mapping blocks the units that need it. It never falls back to the source value.
+3. Test with a target whose every id differs from the source. The fixtures add a fixed offset to every target id, so that a leaked source id fails the test.
+4. Check every write body before it goes: no source id may appear in it, unless the import map says that the target id is equal.
+
+The type tables are a risk. Core has no route that lists condition and action types (contract question 22). Task 4 records the name of each type in the bundle. Task 7 needs the target's ids by name. Nic runs a read-only query on each environment that compares `[dbo].[MethodWrappers]` by `Name` and `Type`. If the ids are equal everywhere, import still checks the names. If they differ, import needs the target table, from a query result in `inputs/` or a Core request.
+
+## Dependency graph
+
+```
+Task 1 bundle format ──> Task 2 question-set export ──> Task 3 risk-group cut + shapes
+                                                            │
+                         Task 4 rules/endorsements/lookups export ──> Task 5 batches
+                                                            │
+Task 6 load + whole-bundle check ──> Task 7 mapping review ──> Task 8 import proposal
+                                                            │
+Task 9 create routes ──> Task 10 scheme, insurers, lookups, endorsements steps
+                              │
+                              └──> Task 11 question set + rules steps ──> Task 12 later batch
+                                                            │
+Task 13 template export ──> Task 14 template import ──> Task 15 docs
+```
+
+## Task list
+
+### Phase 1: Export of a question set
+
+#### Task 1: The bundle format
+
+**Description:** Types and pure functions for the bundle: the manifest, units, batches, references, the unmoved list, SHA-256 hashes by `crypto.subtle`, and the whole-bundle check. The check refuses an unknown format version, a missing file, a changed hash, and a unit with no batch or two batches.
+
+**Acceptance criteria:**
+- [ ] The bundle types keep each source id in its own field, apart from the record body.
+- [ ] `buildManifest` gives a manifest that lists every unit in exactly one batch.
+- [ ] `checkBundle` returns each problem by kind, and returns no problem for a whole bundle.
+- [ ] The manifest has no field for a user name, account, or token.
+
+**Verification:**
+- [ ] Tests pass: `pnpm test`
+- [ ] Build succeeds: `pnpm build`
+
+**Dependencies:** None
+
+**Files likely touched:**
+- `src/domain/bundle/types.ts`
+- `src/domain/bundle/manifest.ts`
+- `src/domain/bundle/check.ts`
+- `src/domain/bundle/*.test.ts`
+
+**Estimated scope:** Medium
+
+#### Task 2: Export a whole question set as a zip
+
+**Description:** The export panel, a new view kind `export` for the open scheme. The person picks saved or published. Assist reads the set and builds one batch with the manifest. It adds `fflate` and downloads one zip. This is the first thing Nic can use, on any environment.
+
+**Acceptance criteria:**
+- [ ] The batch keeps the question set's source ids, risk-group ids, lookup ids, and template ids in their own fields.
+- [ ] With a scheme open on live, Export gives a zip with `manifest.json` and one question-set batch.
+- [ ] The batch holds the set less the fields that Core sets, with source ids kept apart.
+- [ ] A read failure shows the issue and gives no file.
+
+**Verification:**
+- [ ] Tests pass: `pnpm test`
+- [ ] Build succeeds: `pnpm build`
+- [ ] Manual check: Nic exports a scheme on live and opens the zip.
+
+**Dependencies:** Task 1
+
+**Files likely touched:**
+- `package.json`, `pnpm-lock.yaml`
+- `src/domain/bundle/question-set.ts`
+- `src/ui/bundle/ExportPanel.tsx`
+- `src/ui/useLoop.ts`, `src/ui/LoopWorkspace.tsx`
+
+**Estimated scope:** Medium
+
+#### Task 3: Cut by risk group, and the other shapes
+
+**Description:** The person picks risk groups. The cut holds those risk groups and all main pages. The panel offers the zip, separate JSON files, and `summary.md` with either. It recommends a shape from the total size. The summary says that a bundle may hold staff names from scheme configuration.
+
+**Acceptance criteria:**
+- [ ] A cut by risk group holds only those risk groups' pages, plus every main page.
+- [ ] Each shape downloads, and each passes `checkBundle` when loaded back in a test.
+- [ ] The recommended shape follows the size rule, and the person can change it.
+
+**Verification:**
+- [ ] Tests pass: `pnpm test`
+- [ ] Build succeeds: `pnpm build`
+- [ ] Manual check: Nic exports one risk group in each shape on live.
+
+**Dependencies:** Task 2
+
+**Files likely touched:**
+- `src/domain/bundle/cut.ts`
+- `src/domain/bundle/shape.ts`
+- `src/domain/bundle/summary.ts`
+- `src/ui/bundle/ExportPanel.tsx`
+
+**Estimated scope:** Medium
+
+### Checkpoint 1: Question-set export
+- [ ] Tests pass and the build is clean.
+- [ ] Nic exports a whole set and a risk-group cut on live in each shape.
+
+### Phase 2: Export of rules, endorsements, and lookups, with batches
+
+#### Task 4: Rules, endorsements, and lookups in the export
+
+**Description:** The cut can add rules, endorsements, and lookups, with an optional insurer filter. Code walks the references: a rule pulls in the lookups, endorsements, and template names that it uses, unless the person excludes them. Deleted children of a rule are left out (R9). An excluded or missing reference goes in `references` as not held. Each lookup's rows are read with `Skip` and `Size`.
+
+**Acceptance criteria:**
+- [ ] Each rule keeps the name of each condition and action type beside its id. The walk finds ids in test values and parameters, and lists each as a reference.
+- [ ] A cut by insurer holds that insurer's rules and endorsements, plus every rule under any insurer.
+- [ ] Every reference of a held unit is either held or listed as not held.
+- [ ] No deleted condition, action, or parameter is in a batch.
+
+**Verification:**
+- [ ] Tests pass: `pnpm test`
+- [ ] Build succeeds: `pnpm build`
+- [ ] Manual check: Nic exports the rules of one insurer on live and reads the summary.
+
+**Dependencies:** Task 3
+
+**Files likely touched:**
+- `src/domain/bundle/references.ts`
+- `src/domain/bundle/rules.ts`
+- `src/client/data-lookups.ts`
+- `src/ui/bundle/ExportPanel.tsx`
+
+**Estimated scope:** Medium
+
+#### Task 5: Batches
+
+**Description:** Split each kind into batches under a size limit, with working defaults that Nic can change in the panel. A large lookup splits into row batches. Each batch lists the batches that it depends on. The panel shows each batch, its size, and the total. The separate-files shape streams each batch, so that a very large cut does not build one zip in memory.
+
+**Acceptance criteria:**
+- [ ] For many generated cut sizes, every unit is in exactly one batch, and no batch is over the limit unless one unit alone is.
+- [ ] Dependency order holds: a batch never depends on a later batch.
+- [ ] A lookup over the row limit splits, and its row batches join back to the same rows in a test.
+
+**Verification:**
+- [ ] Tests pass: `pnpm test`
+- [ ] Build succeeds: `pnpm build`
+- [ ] Manual check: Nic exports the largest real scheme on live and records the sizes.
+
+**Dependencies:** Task 4
+
+**Files likely touched:**
+- `src/domain/bundle/batch.ts`
+- `src/domain/bundle/batch.test.ts`
+- `src/ui/bundle/ExportPanel.tsx`
+
+**Estimated scope:** Medium
+
+### Checkpoint 2: Export complete
+- [ ] Tests pass and the build is clean.
+- [ ] Nic's export of the largest scheme sets the batch and zip limits. The spec and this plan record them.
+- [ ] Write the Claude Design brief for the export and import panels in `design/`.
+- [ ] Review with Nic before the import work.
+
+### Phase 3: Import as a proposal
+
+#### Task 6: Load a bundle and check it
+
+**Description:** A new view kind `import`, open with no scheme. It is offered only on dev, labs, and beta. The person drops a zip or a set of JSON files. Assist runs `checkBundle` and shows the source, the cut, the counts, the batches, and each problem. A problem blocks the next step.
+
+**Acceptance criteria:**
+- [ ] On live, the import entry does not show.
+- [ ] A whole bundle shows its summary. A missing file, a changed hash, or an unknown version shows the problem and stops.
+- [ ] No bundle data goes to the Worker or to browser storage.
+
+**Verification:**
+- [ ] Tests pass: `pnpm test`
+- [ ] Build succeeds: `pnpm build`
+- [ ] Manual check: Nic loads a live export on dev, then a copy with one file removed.
+
+**Dependencies:** Task 1
+
+**Files likely touched:**
+- `src/domain/bundle/read.ts`
+- `src/ui/bundle/ImportPanel.tsx`
+- `src/ui/useLoop.ts`, `src/ui/LoopWorkspace.tsx`
+
+**Estimated scope:** Medium
+
+#### Task 7: The mapping review
+
+**Description:** Assist reads the target's insurers, lookups, and templates, and maps each reference by name. Each mapping is one of: matched, needs a choice, create, or not resolved. For an insurer, the person can create it from the source record, pick an existing insurer, or map it to another insurer on purpose. A name that fails Core's insurer name check needs an edit before create.
+
+**Acceptance criteria:**
+- [ ] The mapping review covers every id kind in [Id switching](#id-switching-for-every-task), including the condition and action types and the primary category.
+- [ ] An exact single match is matched. A case or whitespace variant, or two matches, needs a choice.
+- [ ] An unresolved nonzero insurer never becomes 0.
+- [ ] A create of an insurer shows the fields that Core needs, filled from the source record, and refuses a name with other characters.
+
+**Verification:**
+- [ ] Tests pass: `pnpm test`
+- [ ] Build succeeds: `pnpm build`
+- [ ] Manual check: Nic maps a live export on dev, with one insurer created and one re-targeted.
+
+**Dependencies:** Task 6
+
+**Files likely touched:**
+- `src/domain/bundle/mapping.ts`
+- `src/domain/bundle/mapping.test.ts`
+- `src/ui/bundle/MappingReview.tsx`
+- `src/client/insurers.ts`
+
+**Estimated scope:** Medium
+
+#### Task 8: The import proposal
+
+**Description:** Code builds the proposal from the bundle and the mappings: the scheme name, the primary category, the insurers, and one step per kind per batch in this order: insurers, scheme, lookups, endorsements, question set save, optional Publish, rules. The person can rename the scheme, add or remove insurers, and leave out parts. Checks run. Confirm stays blocked while a check fails or a mapping is not resolved. No step runs yet.
+
+**Acceptance criteria:**
+- [ ] Each step lists the source ids that it needs, and the proposal blocks a step whose ids have no mapping.
+- [ ] `validateProposal` accepts the proposal, and each step names its count and its dependencies.
+- [ ] Leaving out a part also leaves out each step that depends on it, and the proposal says so.
+- [ ] Confirm is off while any mapping is not resolved.
+
+**Verification:**
+- [ ] Tests pass: `pnpm test`
+- [ ] Build succeeds: `pnpm build`
+- [ ] Manual check: Nic edits the proposal on dev and sees Confirm blocked, then ready.
+
+**Dependencies:** Task 7
+
+**Files likely touched:**
+- `src/domain/bundle/import-plan.ts`
+- `src/domain/checks/bundle/`
+- `src/domain/proposal.ts`
+- `src/ui/bundle/ImportPanel.tsx`
+
+**Estimated scope:** Medium
+
+### Checkpoint 3: Import proposal
+- [ ] Tests pass and the build is clean.
+- [ ] Nic loads a live export on dev, resolves every mapping, and sees a ready proposal. Nothing is written.
+
+### Phase 4: Import write
+
+#### Task 9: The create routes
+
+**Description:** Client functions and `WRITE_ROUTES` entries for `POST /schemes/`, `POST /insurers/`, `POST /datalookups`, `POST /endorsements`, and `POST /rules`. Each returns `ApiResult` and reads a 400 `ValidationProblemDetails` body into field issues.
+
+**Acceptance criteria:**
+- [ ] Each route is allowed on dev, labs, and beta, and refused on live and on an unknown base.
+- [ ] A 400 with field errors gives the field names and messages.
+- [ ] `allowlist.test.ts` covers each new entry.
+
+**Verification:**
+- [ ] Tests pass: `pnpm test`
+- [ ] Build succeeds: `pnpm build`
+
+**Dependencies:** None
+
+**Files likely touched:**
+- `src/client/allowlist.ts`, `src/client/allowlist.test.ts`
+- `src/client/schemes.ts`, `src/client/insurers.ts`
+- `src/client/data-lookups.ts`, `src/client/library.ts`, `src/client/rules.ts`
+
+**Estimated scope:** Medium
+
+#### Task 10: Steps for insurers, the scheme, lookups, and endorsements
+
+**Description:** The step functions for the first four kinds. Each create reads back its record and compares it with the bundle. Each new id joins the import map. The import map saves to browser storage and downloads as a file. After this task, Confirm creates a new scheme with its insurers and endorsements on dev.
+
+**Acceptance criteria:**
+- [ ] A test with offset target ids finds no source id in any write body.
+- [ ] After Confirm, the scheme exists with the chosen insurers, and each read-back row matches.
+- [ ] A lookup with an exact name match on the target is reused, not created again.
+- [ ] A failure in one record marks the step and lists which records exist. Dependent steps do not run.
+
+**Verification:**
+- [ ] Tests pass: `pnpm test`
+- [ ] Build succeeds: `pnpm build`
+- [ ] Manual check: Nic imports a cut with endorsements on dev and reads the result.
+
+**Dependencies:** Task 8, Task 9
+
+**Files likely touched:**
+- `src/ui/bundle/import-steps.ts`
+- `src/domain/bundle/import-map.ts`
+- `src/ui/bundle/ImportPanel.tsx`
+- `src/ui/bundle/import-steps.test.ts`
+
+**Estimated scope:** Medium
+
+#### Task 11: Steps for the question set and the rules
+
+**Description:** The question set saves on the new scheme with lookup ids mapped. Assist reads back the saved set and resolves each risk group by name. Publish is a step that the person can leave out. Then each rule is created with insurer, lookup, endorsement, and risk-group references mapped. A rule under any insurer that the target refuses does not move, and the result says why (R3).
+
+**Acceptance criteria:**
+- [ ] Risk-group, lookup, endorsement, template, insurer, and type ids in each rule body are target ids. A test with offset target ids proves it.
+- [ ] The saved set on the new scheme holds every page and question of the cut, by read-back.
+- [ ] Every created rule's references point at target ids. No source id is sent.
+- [ ] A refused any-insurer rule shows in the unmoved list with the reason.
+
+**Verification:**
+- [ ] Tests pass: `pnpm test`
+- [ ] Build succeeds: `pnpm build`
+- [ ] Manual check: Nic imports a whole scheme on dev and opens it in the rules view.
+
+**Dependencies:** Task 10
+
+**Files likely touched:**
+- `src/ui/bundle/import-steps.ts`
+- `src/domain/bundle/remap.ts`
+- `src/domain/bundle/remap.test.ts`
+
+**Estimated scope:** Medium
+
+#### Task 12: A later batch
+
+**Description:** A batch that follows earlier batches loads the import map from browser storage or from the downloaded file. Its proposal adds to the scheme that the first batch created. The question-set step reads the saved set, adds the new pages and risk groups, and saves. Assist refuses a batch whose earlier batches are not in the map, and a target scheme that the map did not create.
+
+**Acceptance criteria:**
+- [ ] The later batch maps every id through the stored import map, and a test with offset target ids proves it.
+- [ ] A second batch in a new session adds to the same scheme, with every reference mapped.
+- [ ] A batch with a missing earlier batch is refused, and the panel names the missing batch.
+- [ ] The scheme of another bundle cannot be the target.
+
+**Verification:**
+- [ ] Tests pass: `pnpm test`
+- [ ] Build succeeds: `pnpm build`
+- [ ] Manual check: Nic imports two batches on dev in two sessions.
+
+**Dependencies:** Task 11
+
+**Files likely touched:**
+- `src/domain/bundle/import-map.ts`
+- `src/domain/bundle/import-plan.ts`
+- `src/ui/bundle/ImportPanel.tsx`
+
+**Estimated scope:** Medium
+
+### Checkpoint 4: Import write
+- [ ] Tests pass and the build is clean.
+- [ ] Nic imports a whole scheme, and a large scheme in batches, on dev. The read-back matches.
+- [ ] Review with Nic before templates.
+
+### Phase 5: Templates, then the docs
+
+#### Task 13: Template export
+
+**Description:** First, find the route that gives a template's file bytes, in Core or in the experiment's `public/copy-source.js`. Record it in the facts. Then the cut can add templates: settings and file bytes as base64, in their own batches. A template that the question set or a held rule refers to joins by default.
+
+**Acceptance criteria:**
+- [ ] Each template keeps its source id, and the walk lists every `DOCUMENTTEMPLATE_ID_` reference to it.
+- [ ] The facts name the read route for a template file, with file and line.
+- [ ] A template batch holds the settings and the bytes, and its hash covers both.
+- [ ] A template whose file cannot be read goes in the unmoved list with the reason.
+
+**Verification:**
+- [ ] Tests pass: `pnpm test`
+- [ ] Build succeeds: `pnpm build`
+- [ ] Manual check: Nic exports a scheme with templates on live.
+
+**Dependencies:** Task 5
+
+**Files likely touched:**
+- `src/client/library.ts`
+- `src/domain/bundle/templates.ts`
+- `src/ui/bundle/ExportPanel.tsx`
+
+**Estimated scope:** Medium
+
+#### Task 14: Template import
+
+**Description:** Write routes for `POST upload` of FileUploadsApi, `POST /documenttemplates`, and `:uploaddocument`. The template step runs before the question set. It creates each template on the new scheme, uploads the file, and reads it back. The question-set and rules steps map each template id and keep each `DocumentName`.
+
+**Acceptance criteria:**
+- [ ] No source template id remains in the saved set or in a rule, by read-back.
+- [ ] Each template exists on the new scheme with its settings and file, by read-back.
+- [ ] Template ids in the set and in the rules point at the new templates.
+- [ ] An extension that does not match the template type is refused before the upload.
+
+**Verification:**
+- [ ] Tests pass: `pnpm test`
+- [ ] Build succeeds: `pnpm build`
+- [ ] Manual check: Nic imports a scheme with templates on dev and opens a template.
+
+**Dependencies:** Task 11, Task 13
+
+**Files likely touched:**
+- `src/client/allowlist.ts`
+- `src/client/library.ts`
+- `src/ui/bundle/import-steps.ts`
+- `src/domain/bundle/remap.ts`
+
+**Estimated scope:** Medium
+
+#### Task 15: The docs
+
+**Description:** Write the bundle format as a doc in `docs/`. Record the contract answers in `docs/core-contract-questions.md`: question 30, question 26, and question 35. Mark the slice done in the brief.
+
+**Acceptance criteria:**
+- [ ] `docs/bundle-format.md` describes the manifest, the shapes, the batches, and the import map, and `docs/index.md` lists it.
+- [ ] The contract questions cite the file and line of each answer.
+
+**Verification:**
+- [ ] `/harness-audit` tier 1 has no finding for the new doc.
+
+**Dependencies:** Task 14
+
+**Files likely touched:**
+- `docs/bundle-format.md`
+- `docs/index.md`
+- `docs/core-contract-questions.md`
+- `docs/rewrite-brief.md`
+
+**Estimated scope:** Small
+
+### Checkpoint: Complete
+- [ ] Every success criterion of the spec is met.
+- [ ] Tests pass offline. No test calls SchemeServe.
+
+## Risks and mitigations
+
+| Risk | Impact | Mitigation |
+|---|---|---|
+| No read route for a template file. | High for Phase 5 | Task 13 looks first. If none exists, templates go to the unmoved list, and a Core request follows. |
+| A very large cut does not fit in browser memory. | Medium | Batches and the separate-files shape from Task 5. Nic's measure at Checkpoint 2. |
+| A rule create fails part way through a step. | Medium | One read-back row for each record. The import map records each created id. No automatic retry. |
+| The default question set of a new scheme conflicts with the save. | Medium | Task 11 reads the saved set after the scheme create, and replaces it with the bundle's set. A test covers it. |
+| Slice 5 and slice 7 both change the loop views. | Low | The second to merge resolves the conflict. |
+
+## Decisions at approval
+
+Nic's answers of 2026-11-27:
+
+1. The batch limits start at 500 rules or 20 MB a batch, until Nic's measure at Checkpoint 2.
+2. A Claude Design brief for the export and import panels follows Checkpoint 2.
+3. Every task keeps id switching between environments in mind. See [Id switching](#id-switching-for-every-task).
