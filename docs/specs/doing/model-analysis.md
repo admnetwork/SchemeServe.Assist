@@ -93,6 +93,7 @@ Dropped from the experiment's stub, for the reasons it gives: plan config steps 
 4. On a 429, 502, or 504, Assist shows a blocking issue. It does not guess.
 5. Code reads each reply strictly. A missing, extra, or out-of-schema answer is an error, as in `ss-intent-assistant/src/decision.ts:9-12`.
 6. Clef by default. Use Clef-flash only where the evaluation shows equal accuracy on that task.
+7. An option choice gets one value or one gate, the option list of its question, and the question text. The state of a misfit holds the fact value. The state of a gate holds the evidence from the submission. The state never holds other case data or client data. Added 2026-11-27 for slice 5 Task 9.
 
 ## Rules for GLM 5.3 calls
 

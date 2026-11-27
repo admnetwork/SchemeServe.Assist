@@ -87,7 +87,7 @@ The default thresholds are 0.5, 0.6, 0.7, 0.8, 0.85, 0.9, and 0.95. Nic picks th
 
 ### Run E3
 
-Nic runs E3 at the E3 checkpoint of the slice 5 plan, with the real AI binding of `pnpm eval:worker`. An agent session never runs it against the real model. `eval/e3/run.test.ts` runs the whole command offline with the fake AI binding.
+E3 runs with the real AI binding of `pnpm eval:worker`, at the E3 checkpoint of the slice 5 plan. Nic decided on 2026-11-27 that the agent runs E3 itself, one run at a time, at low load. `eval/e3/run.test.ts` runs the whole command offline with the fake AI binding.
 
 Before the run, save these files in `inputs/`. Git ignores that folder.
 
@@ -106,7 +106,8 @@ What the run does:
 - The default configurations are `response_format:strict-on`, the method of the act route, then `clef` and `clef-flash`. `--methods` takes the other GLM configurations of E1.
 - Clef gets one item at a time: the fact value and the option list of a misfit, or the gate question with its evidence and its options. The question text of the set goes with it. An item with no option list, a lookup that was not read, or more than 255 options gets no call. It has no option, so it is not correct.
 - `e3.jsonl` holds one line for each call. `e3-summary.json` holds the mapping score of each GLM configuration, the Clef score of each Clef configuration at each threshold, the durations, the tokens, the 429 count, and the error counts. A second run with the same folder resumes from `e3.jsonl`.
-- The prompt hash covers the fixed part of the mapping prompt and the two Clef instructions. It does not cover the question set. Use a new output folder for another question set.
+- Each line holds a hash of the prompt and of the inputs of the run: the context and the submission of each unit, and the input of each Clef item. When the question set, the lookups file, or a submission changes, the hash changes. A run into a folder with lines of another hash then stops before any call. Use a new output folder.
+- A list of more than 255 options gets no Clef call in slice 5. Code does not filter the list. Task 11 shows the person why no proposal is given.
 
 ### Open points for Nic
 

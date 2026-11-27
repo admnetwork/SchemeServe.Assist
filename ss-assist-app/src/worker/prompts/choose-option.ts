@@ -2,9 +2,10 @@
 // Spec: docs/specs/doing/slice-5-ingestion-and-quotes.md, A4: Clef proposes the option for a value that fits no
 // option, and the Yes or No of an implicit gate. Code checks that the option is in the list. The person always decides.
 //
-// Rules (docs/specs/doing/model-analysis.md, "Rules for Clef calls"):
-// - Clef gets one fact value and one option list, or one gate with its evidence. The state holds the question text of
-//   the set, and the value or the evidence. It holds no other fact, no answer, and no id.
+// Rules (docs/specs/doing/model-analysis.md, "Rules for Clef calls", rule 7):
+// - Clef gets one value or one gate, the option list of its question, and the question text. The state of a misfit
+//   holds the fact value, and the state of a gate holds the evidence. It never holds other case data or client data,
+//   no other fact, no answer, and no id.
 // - An option of a question can hold any text, so each option gets a fixed answer id, "option_<n>", that passes
 //   Clef's id pattern. optionOfAnswerId maps an id back to the list's own option.
 // - Clef takes 2 to 255 answers. A longer list cannot go in one call, so the person picks with no proposal.
