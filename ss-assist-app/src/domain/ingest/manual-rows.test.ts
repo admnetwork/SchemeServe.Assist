@@ -168,6 +168,59 @@ describe("manualRows", () => {
   });
 });
 
+describe("manualRows with the questions that the check names (slice 5 Task 4)", () => {
+  const filled = { ...DEFAULTS, Optional: "Synthetic optional" };
+
+  it("gives a Required row the kind required and no message when the check names nothing", () => {
+    const rows = manualRows(generalSet(), answers(DEFAULTS), draft(), "FirstPremium", { now: NOW });
+    expect(rows.every((row) => row.kind === "required" && row.message === null && row.open === row.missing.length > 0)).toBe(true);
+  });
+
+  it("gives an Invalid row for a named question that code does not ask for, with its message, open", () => {
+    const invalid = new Map([
+      ["optional", "Synthetic message one"],
+      ["Broker", "Synthetic message two"],
+    ]);
+    const rows = manualRows(generalSet(), answers(filled), draft(), "FirstPremium", { now: NOW, invalid, named: new Set(invalid.keys()) });
+    const optional = rows.find((row) => row.name === "Optional");
+    const broker = rows.find((row) => row.name === "Broker");
+    expect(optional).toMatchObject({ kind: "invalid", message: "Synthetic message one", open: true, missing: [] });
+    expect(broker).toMatchObject({ kind: "invalid", message: "Synthetic message two", open: true, missing: [] });
+    // The rows stay in set order.
+    expect(names(rows)).toEqual(["PolicyholderType", "RolloverYN", "Optional", "PropertyType", "YearBuilt", "CoverEnd", "Smoker", "Broker"]);
+  });
+
+  it("keeps the kind required for a Required row that the check names, and adds its message", () => {
+    const invalid = new Map([["PolicyholderType", "Synthetic required message"]]);
+    const rows = manualRows(generalSet(), answers(DEFAULTS), draft(), "FirstPremium", { now: NOW, invalid, named: new Set(invalid.keys()) });
+    expect(rows[0]).toMatchObject({ name: "PolicyholderType", kind: "required", message: "Synthetic required message", open: true });
+  });
+
+  it("closes an Invalid row that the person answered, and keeps it after a check that no longer names it", () => {
+    const named = new Set(["Optional"]);
+    const answered = manualRows(generalSet(), answers(filled), draft({ Optional: "Synthetic optional" }), "FirstPremium", {
+      now: NOW,
+      invalid: new Map([["Optional", "Synthetic message one"]]),
+      named,
+    });
+    expect(answered.find((row) => row.name === "Optional")).toMatchObject({ kind: "invalid", open: false, byPerson: true });
+    const later = manualRows(generalSet(), answers(filled), draft({ Optional: "Synthetic optional" }), "FirstPremium", { now: NOW, invalid: new Map(), named });
+    expect(later.find((row) => row.name === "Optional")).toMatchObject({ kind: "invalid", open: false, message: null });
+    // With no answer of the person, a question that only an earlier check named gives no row.
+    const none = manualRows(generalSet(), answers(filled), draft(), "FirstPremium", { now: NOW, invalid: new Map(), named });
+    expect(names(none)).not.toContain("Optional");
+  });
+
+  it("matches a named part of a composite question to its row", () => {
+    const set = setOf([page("Page1", [q("RiskAddress", "Address", { required: true })])]);
+    const sent = answers({ RiskAddress_AddressLine1: "1 Synthetic Street", RiskAddress_Postcode: "ZZ1 1ZZ" });
+    const invalid = new Map([["RiskAddress_Postcode", "Synthetic postcode message"]]);
+    const rows = manualRows(set, sent, draft(), "FirstPremium", { now: NOW, invalid, named: new Set(invalid.keys()) });
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ name: "RiskAddress", kind: "invalid", message: "Synthetic postcode message", open: true });
+  });
+});
+
 describe("lookupIdOf", () => {
   it("reads a plain id and an id with the DATALOOKUP_ID_ prefix", () => {
     expect(lookupIdOf("1564")).toBe(1564);

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { fakeAccessToken, fakeFetch, json, type FetchHandler } from "../../../test/fake-fetch";
+import { deferred, fakeAccessToken, fakeFetch, json, type FetchHandler } from "../../../test/fake-fetch";
 import { page, q, rule, setOf, show, yesNo } from "../../../test/property-owners-set";
 import { SEARCH_SIZE } from "../../client/schemes";
 import { App } from "../App";
@@ -208,6 +208,26 @@ async function checkStatus() {
   return within(await proposalPanel().findByRole("status", { name: "Validation check" }));
 }
 
+// Answers the three Required rows. The last answer closes the last decision.
+async function answerAll() {
+  await row("D3 PropertyType").findByRole("button", { name: "Residential - Flat" });
+  fireEvent.click(row("D1 PolicyholderType").getByRole("button", { name: "Company" }));
+  fireEvent.click(row("D2 RolloverYN").getByRole("button", { name: "No" }));
+  fireEvent.click(row("D3 PropertyType").getByRole("button", { name: "Residential - Flat" }));
+}
+
+function checkButtons(): string[] {
+  return proposalPanel()
+    .queryAllByRole("button", { name: /^Check / })
+    .map((button) => button.textContent ?? "");
+}
+
+async function settle() {
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  });
+}
+
 let setItem: ReturnType<typeof vi.spyOn>;
 
 beforeEach(() => {
@@ -278,7 +298,7 @@ describe("the submission drop", () => {
 });
 
 describe("the manual form", () => {
-  it("drop, :initialise, check, three required rows, three answers, check again, Valid", async () => {
+  it("drop, :initialise, check, three required rows, three answers, the check by itself, Valid", async () => {
     const api = await start();
     await openScheme();
     await openDrop();
@@ -316,11 +336,9 @@ describe("the manual form", () => {
     fireEvent.click(row("D2 RolloverYN").getByRole("button", { name: "No" }));
     fireEvent.click(row("D3 PropertyType").getByRole("button", { name: "Residential - Flat" }));
     expect(row("D1 PolicyholderType").getByText("Answered by you")).toBeTruthy();
-    // An answer does not run the check in this task. "Check now" does.
-    expect(checkBodies(api)).toHaveLength(1);
-
-    fireEvent.click(proposalPanel().getByRole("button", { name: "Check now" }));
+    // The last answer closes the last decision, so the check runs by itself.
     await (await checkStatus()).findByText("Valid");
+    expect(checkBodies(api)).toHaveLength(2);
     const second = checkBodies(api)[1].answers;
     expect(second).toContainEqual({ questionName: "PolicyholderType", value: "Company" });
     expect(second).toContainEqual({ questionName: "RolloverYN", value: "No" });
@@ -388,7 +406,7 @@ describe("the manual form", () => {
     fireEvent.click(row("D2 RolloverYN").getByRole("button", { name: "Yes" }));
     const detail = await proposalPanel().findByRole("group", { name: "D3 RolloverDetail" });
     fireEvent.change(within(detail).getByLabelText("Rollover detail"), { target: { value: DETAIL_ANSWER } });
-    fireEvent.click(proposalPanel().getByRole("button", { name: "Check now" }));
+    fireEvent.click(proposalPanel().getByRole("button", { name: "Check now anyway" }));
     await waitFor(() => expect(checkBodies(api)).toHaveLength(2));
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 20));
@@ -443,6 +461,11 @@ describe("the manual form, its scheme, and live", () => {
     await (await checkStatus()).findByText("Invalid: 3 questions");
     expect(callsTo(api, CHECK_PATH, LIVE)).toHaveLength(1);
     expect(callsTo(api, CHECK_PATH, LIVE)[0].init.method).toBe("POST");
+    // On live the check runs by itself in the same way.
+    await answerAll();
+    await (await checkStatus()).findByText("Valid");
+    expect(callsTo(api, CHECK_PATH, LIVE)).toHaveLength(2);
+    expect(callsTo(api, CHECK_PATH, LIVE).every((call) => call.init.method === "POST")).toBe(true);
     expectOnlyReadsAndTheCheck(api);
   });
 
@@ -491,5 +514,170 @@ describe("the manual form, its scheme, and live", () => {
     expect(proposalPanel().getByText("Drop a submission here, or paste its text")).toBeTruthy();
     expect(proposalPanel().queryByRole("group", { name: /^D\d+ / })).toBeNull();
     expect(contextPanel().getByText("No submission yet.")).toBeTruthy();
+  });
+});
+
+describe("the check by itself, and stale (slice 5 Task 4)", () => {
+  it("shows Checking while a check is in flight, with no check button", async () => {
+    const held = deferred<Response>();
+    await start(routes({ [`${DEV}${CHECK_PATH}`]: () => held.promise }));
+    await openScheme();
+    await openDrop();
+    chooseFile(submissionFile());
+    await (await checkStatus()).findByText("Checking");
+    expect(checkButtons()).toEqual([]);
+    held.resolve(json(200, checkReply({ answers: [] })));
+    await (await checkStatus()).findByText("Invalid: 3 questions");
+    // A result for the current answers needs no button.
+    expect(checkButtons()).toEqual([]);
+  });
+
+  it("shows Not checked with Check now anyway after an answer while decisions are open, and sends nothing by itself", async () => {
+    const api = await start();
+    await openScheme();
+    await openDrop();
+    chooseFile(submissionFile());
+    await (await checkStatus()).findByText("Invalid: 3 questions");
+    fireEvent.click(row("D1 PolicyholderType").getByRole("button", { name: "Company" }));
+    const status = await checkStatus();
+    await status.findByText("Not checked");
+    // The old result does not show as the current one.
+    expect(status.queryByText("Invalid: 3 questions")).toBeNull();
+    expect(status.queryByText("This question is required for PolicyholderType")).toBeNull();
+    expect(checkButtons()).toEqual(["Check now anyway"]);
+    await settle();
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 500));
+    });
+    expect(checkBodies(api)).toHaveLength(1);
+
+    fireEvent.click(proposalPanel().getByRole("button", { name: "Check now anyway" }));
+    await (await checkStatus()).findByText("Invalid: 2 questions");
+    expect(checkBodies(api)).toHaveLength(2);
+    expect(checkButtons()).toEqual([]);
+  });
+
+  it("runs the check by itself once no decision is open, and shows Valid", async () => {
+    const api = await start();
+    await openScheme();
+    await openDrop();
+    chooseFile(submissionFile());
+    await (await checkStatus()).findByText("Invalid: 3 questions");
+    await answerAll();
+    const status = await checkStatus();
+    await status.findByText("Valid");
+    expect(status.getByText(/with 5 answers\.$/)).toBeTruthy();
+    expect(checkBodies(api)).toHaveLength(2);
+    expect(checkButtons()).toEqual([]);
+  });
+
+  it("shows Stale with Check again when an answer changed and the platform did not answer the new check", async () => {
+    let failing = false;
+    const api = await start(
+      routes({
+        [`${DEV}${CHECK_PATH}`]: (_url, init) => (failing ? json(500, { title: "Synthetic failure" }) : json(200, checkReply(JSON.parse(String(init.body)) as Body))),
+      }),
+    );
+    await openScheme();
+    await openDrop();
+    chooseFile(submissionFile());
+    await (await checkStatus()).findByText("Invalid: 3 questions");
+    await answerAll();
+    await (await checkStatus()).findByText("Valid");
+
+    failing = true;
+    fireEvent.click(row("D1 PolicyholderType").getByRole("button", { name: "Individual" }));
+    const status = await checkStatus();
+    await status.findByText("Stale");
+    expect(status.queryByText("Valid")).toBeNull();
+    expect(status.getByText("Assist did not run the check. SchemeServe returned status 500.")).toBeTruthy();
+    expect(checkButtons()).toEqual(["Check again"]);
+    expect(checkBodies(api)).toHaveLength(3);
+
+    failing = false;
+    fireEvent.click(proposalPanel().getByRole("button", { name: "Check again" }));
+    await (await checkStatus()).findByText("Valid");
+    expect(checkBodies(api)).toHaveLength(4);
+    expect(checkBodies(api)[3].answers).toContainEqual({ questionName: "PolicyholderType", value: "Individual" });
+    expect(checkButtons()).toEqual([]);
+  });
+
+  it("drops the reply of an older check when a newer check is in flight", async () => {
+    const held = deferred<Response>();
+    let count = 0;
+    const api = await start(
+      routes({
+        [`${DEV}${CHECK_PATH}`]: (_url, init) => {
+          count += 1;
+          if (count === 2) return held.promise;
+          return json(200, checkReply(JSON.parse(String(init.body)) as Body));
+        },
+      }),
+    );
+    await openScheme();
+    await openDrop();
+    chooseFile(submissionFile());
+    await (await checkStatus()).findByText("Invalid: 3 questions");
+    await answerAll();
+    await waitFor(() => expect(checkBodies(api)).toHaveLength(2));
+    await (await checkStatus()).findByText("Checking");
+
+    fireEvent.click(row("D1 PolicyholderType").getByRole("button", { name: "Individual" }));
+    await (await checkStatus()).findByText("Valid");
+    expect(checkBodies(api)).toHaveLength(3);
+
+    held.resolve(
+      json(200, {
+        requestId: REQUEST_ID,
+        schemeId: SCHEME_ID,
+        questionSetId: QUESTION_SET_ID,
+        status: "Invalid",
+        pages: {},
+        questions: { PolicyholderType: { isVisible: true, isValid: false, validationError: "Synthetic older message" } },
+      }),
+    );
+    await settle();
+    const status = await checkStatus();
+    expect(status.getByText("Valid")).toBeTruthy();
+    expect(screen.queryByText("Synthetic older message")).toBeNull();
+  });
+
+  it("makes a question that the check names an Invalid decision row, linked to its message", async () => {
+    const message = "<b>Synthetic</b> broker message";
+    const api = await start(
+      routes({
+        [`${DEV}${CHECK_PATH}`]: (_url, init) => {
+          const reply = checkReply(JSON.parse(String(init.body)) as Body);
+          return json(200, {
+            ...reply,
+            status: "Invalid",
+            questions: { ...reply.questions, BrokerName: { isVisible: true, isValid: false, validationError: message } },
+          });
+        },
+      }),
+    );
+    await openScheme();
+    await openDrop();
+    chooseFile(submissionFile());
+    const status = await checkStatus();
+    await status.findByText("Invalid: 4 questions");
+    const broker = row("D4 BrokerName");
+    expect(broker.getByText("Invalid")).toBeTruthy();
+    expect(broker.getByText("Needs you")).toBeTruthy();
+    // Core's message shows as plain text only.
+    expect(broker.getByText(message)).toBeTruthy();
+    expect(document.querySelector("b")).toBeNull();
+    // The status links each named question to its row.
+    fireEvent.click(status.getByRole("button", { name: "Go to D4" }));
+    expect(document.activeElement).toBe(proposalPanel().getByRole("group", { name: "D4 BrokerName" }));
+
+    // The Invalid row is open, so the three answers do not run the check by itself.
+    await answerAll();
+    await (await checkStatus()).findByText("Not checked");
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 500));
+    });
+    expect(checkBodies(api)).toHaveLength(1);
+    expect(checkButtons()).toEqual(["Check now anyway"]);
   });
 });
