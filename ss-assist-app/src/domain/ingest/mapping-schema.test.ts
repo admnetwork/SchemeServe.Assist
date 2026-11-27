@@ -115,6 +115,34 @@ describe("UNIT_SCHEMA", () => {
   });
 });
 
+// The description of each destination kind in the schema, by kind.
+function destinationDescriptions(schema: unknown): Map<string, string> {
+  const found = new Map<string, string>();
+  const visit = (node: unknown): void => {
+    if (Array.isArray(node)) return node.forEach(visit);
+    if (typeof node !== "object" || node === null) return;
+    const kind = ((node as Schema).properties as Record<string, Schema> | undefined)?.kind?.enum as string[] | undefined;
+    if (kind !== undefined && typeof (node as Schema).description === "string") found.set(kind[0]!, (node as Schema).description as string);
+    Object.values(node).forEach(visit);
+  };
+  visit(schema);
+  return found;
+}
+
+// Nic's decision of 2026-11-27, after the real E3 run: the model gave a question destination for 205 columns of the
+// multi-row question MP. A question with a parent in the context is a column, and takes only a cell destination.
+describe("UNIT_SCHEMA: a column of a multi-row question", () => {
+  it("says in the question destination that a question with a parent takes a cell destination, never a question destination", () => {
+    const descriptions = destinationDescriptions(UNIT_SCHEMA);
+    const question = descriptions.get("question") ?? "";
+    expect(question).toContain("parent");
+    expect(question).toContain("column of a multi-row question");
+    expect(question).toContain("cell destination");
+    const cell = descriptions.get("cell") ?? "";
+    expect(cell).toContain("parent");
+  });
+});
+
 describe("EXTRACTION_SCHEMA", () => {
   it("accepts a list of facts with a quote, a value, and an optional label, and no id", () => {
     expect(matches(EXTRACTION_SCHEMA, { facts: [{ quote: "Roof: thatch", value: "thatch", label: "Roof" }, { quote: "x", value: "" }] })).toBe(true);

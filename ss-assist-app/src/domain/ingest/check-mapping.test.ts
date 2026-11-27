@@ -109,6 +109,18 @@ describe("checkMapping: the quote", () => {
     expect(result.answers).toEqual([{ factId: f.id, name: "PolicyholderType", value: "Individual" }]);
   });
 
+  it("keeps a fact whose quote joins a term and its definition of a definition list, with the same fold as the extract step", () => {
+    const f = fact("Individual", "Client type: Individual");
+    const g = fact("Yes", "Holding broker? Yes");
+    // Review R1: the old fold accepted these two forms.
+    const h = fact("Individual", "Client type : Individual");
+    const k = fact("Yes", "Holding broker? : Yes");
+    const mapping: Mapping = { facts: [f, g, h, k], dispositions: [] };
+    const result = checkMapping(mapping, "Client type\n: Individual\n\nHolding broker?\n: Yes", testSet(), "FirstPremium", { now: NOW, lookups: LOOKUPS, answers: BASE });
+    expect(result.facts).toEqual([f, g, h, k]);
+    expect(only(result.issues, "quote-not-found")).toEqual([]);
+  });
+
   it("drops a fact whose quote is not in the text, with its disposition", () => {
     const f = fact("Company", "The client is a company.");
     const result = check([f], [mapped(f, question("PolicyholderType"))]);

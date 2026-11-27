@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { OCCUPANCY_LOOKUP, propertyOwnersSet, RESIDENTIAL_LOOKUP, TRADE_LOOKUP } from "../../../test/property-owners-set";
-import { mappingContext, readMappingContext, type MappingContext } from "./mapping-context";
+import { contextText, mappingContext, readMappingContext, type MappingContext } from "./mapping-context";
 import { setBehaviour } from "./set-behaviour";
 
 // All names and values are synthetic.
@@ -22,6 +22,29 @@ describe("mappingContext", () => {
     expect(context.lookups).toEqual({ [RESIDENTIAL_LOOKUP]: ["Residential - House"], [OCCUPANCY_LOOKUP]: ["Private Rental"] });
     // A lookup that was not read is not in the context. The question still names its lookup id.
     expect(context.lookups[TRADE_LOOKUP]).toBeUndefined();
+  });
+});
+
+// Nic, 2026-11-27: in the second E3 run the model still gave a question destination for each column of MP in two of six
+// cases. The text of the context for the model gives each column the cell destination to use, with no row.
+describe("contextText", () => {
+  it("gives each column a cell field with its kind, table, and column first, and gives a question with no parent no cell field", () => {
+    const context = mappingContext(behaviour, new Map());
+    const text = JSON.parse(contextText(context)) as { pages: { questions: Record<string, unknown>[] }[]; lookups: unknown };
+    const questions = text.pages.flatMap((p) => p.questions);
+    const columns = questions.filter((question) => question.parent !== null);
+    expect(columns.length).toBeGreaterThan(0);
+    for (const column of columns) {
+      const parent = column.parent as string;
+      expect(Object.keys(column)[0]).toBe("cell");
+      expect(column.cell).toEqual({ kind: "cell", table: parent, column: (column.name as string).slice(parent.length + 1) });
+    }
+    expect(questions.find((question) => question.name === "MP_InsuredAddress")?.cell).toEqual({ kind: "cell", table: "MP", column: "InsuredAddress" });
+    expect(questions.filter((question) => question.parent === null).every((question) => !("cell" in question))).toBe(true);
+    expect(text.lookups).toEqual(context.lookups);
+    // Without the cell field, the text is the context as JSON.
+    const plain = { ...text, pages: text.pages.map((p) => ({ ...p, questions: p.questions.map(({ cell: _cell, ...rest }) => rest) })) };
+    expect(JSON.stringify(plain)).toBe(JSON.stringify(context));
   });
 });
 

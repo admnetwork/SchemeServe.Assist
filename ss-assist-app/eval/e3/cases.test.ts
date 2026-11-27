@@ -66,10 +66,14 @@ describe("the E3 cases", () => {
     }
   });
 
-  it("lists the three misfits and the two implicit gates of README.md for each submission", () => {
+  // Nic's decision of 2026-11-27, after E3 run 3: a detail that proves a section applies is an explicit Yes to its gate.
+  // So four gates became expected facts with the value Yes.
+  const GATES: Record<string, number> = { "e3-s1": 2, "e3-s2": 1, "e3-s3": 2, "e3-s4": 1, "e3-s5": 1, "e3-s6": 1 };
+
+  it("lists the three misfits and the implicit gates of README.md for each submission", () => {
     for (const c of cases.cases) {
       expect(c.misfits, c.id).toHaveLength(3);
-      expect(c.gates, c.id).toHaveLength(2);
+      expect(c.gates, c.id).toHaveLength(GATES[c.id]!);
       const section = readmeSection(c.submission);
       for (const item of [...c.misfits, ...c.gates]) expect(section, c.id).toContain(`\`${readmeName(item.destination)}\``);
     }
@@ -92,6 +96,21 @@ describe("the E3 cases", () => {
       expect(new Set(facts).size, c.id).toBe(facts.length);
       const factKeys = new Set(c.facts.map((fact) => destinationKey(fact.destination, aliases)));
       for (const item of [...c.misfits, ...c.gates]) expect(factKeys.has(destinationKey(item.destination, aliases)), `${c.id} ${readmeName(item.destination)}`).toBe(false);
+    }
+  });
+
+  it("expects Yes for each gate that a detail of its section proves (Nic, 2026-11-27)", () => {
+    const yes: [string, string][] = [
+      ["e3-s2", "MP_FlatRoof"],
+      ["e3-s4", "MP_CCTV"],
+      ["e3-s5", "Any_Claims"],
+      ["e3-s6", "MP_AlarmYN"],
+    ];
+    for (const [id, name] of yes) {
+      const c = cases.cases.find((entry) => entry.id === id)!;
+      const found = c.facts.filter((fact) => readmeName(fact.destination) === name);
+      expect(found.map((fact) => fact.value), `${id} ${name}`).toEqual(["Yes"]);
+      expect(c.gates.some((gate) => readmeName(gate.destination) === name), `${id} ${name}`).toBe(false);
     }
   });
 

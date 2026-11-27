@@ -252,6 +252,8 @@ The design comes from the experiment (`ss-intent-assistant/src/case/mapping.ts`)
 
 A **fact** has an id, a topic, a label, a value, a source (`submission`), and a quote.
 Code keeps a fact only when its quote, with white space folded, is in the submission text.
+The fold also accepts a term and its definition of a markdown definition list as "Term: definition", or as "Term? definition" after a question mark (`foldQuote` in `facts.ts`). The real E3 run of 2026-11-27 showed this form.
+A quote matches when it is in the submission under the old fold (white space only) or under the new fold (`quoteMatcher`). So "Term : definition" and "Term? : definition" also match (review R1 of 2026-11-27).
 
 A **disposition** links a fact to its outcome:
 
@@ -279,6 +281,14 @@ Code checks:
 - Nic's decision on 2026-11-27: a misfit gets the same in-play and gate checks on the mapped path and on the clarified path. When the question is not in play and no gate can show it, the misfit does not block. Only the `not-in-play` issue shows, and it does not block. When a gate can show the question, both issues stay, so that the gate decision comes first.
 - A mapped answer to a question that is not in play, because its display trigger is not met, is an issue.
 - A sum insured for a section whose gate question has no answer becomes `needs clarification` for the gate. Clef proposes Yes or No (A4).
+- Nic's decision on 2026-11-27, after E3 run 1 at effort `high`: a question with a `parent` in the context is a column of a multi-row question. A column takes only a cell destination `{kind:"cell", table:<parent>, column, row}`, never a question destination. Rows count from 0, with one row for each property or item in the submission. The prompt and the schema say this. In run 1 the model gave a question destination for 205 columns of `MP`, and the join dropped each one. Code does not rewrite such a destination. It stays an `outside-pages` drop.
+- After E3 run 2 (`2026-11-27-e3-dev-high-v2`), the text of the context gives each column a `cell` field with the kind, the table, and the column of its cell destination (`contextText`). In run 2 the model still gave question destinations for the columns of `MP` in s1 (39) and s6 (44).
+- Nic's decision on 2026-11-27: gates stay gates. A request for a cover is not a Yes to its gate question, for example a cover in a list of covers to quote, or a row of a cover table. For such a request, the model gives `needs clarification` with the gate question as the destination. Clef then proposes Yes or No. The prompt says this. The E3 cases do not change.
+- Review of 2026-11-27 (O1): the gate rule applies only to a request for a cover. A clear statement such as "no claims in 5 years" is an explicit answer, and the Yes and No conversion applies to it.
+- Nic's decision on 2026-11-27, after E3 run 3 (`2026-11-27-e3-dev-high-v3`): a detail that proves that a section applies is an explicit Yes to its gate. For example, a description of a camera system gives CCTV Yes, and "Years claim free: 2" gives Any claims Yes. The prompt does not change. In the E3 cases, four gates became expected facts with the value Yes: s2 `MP_FlatRoof`, s4 `MP_CCTV`, s5 `Any_Claims`, and s6 `MP_AlarmYN`. Eight implicit gates remain. A sum insured or a request for a cover still leaves its gate implicit.
+- Review of 2026-11-27 (R2): one fact gives a clarification for at most one gate. Code asks the person for any other gate. When a unit maps a fact in the section of a gate, the join drops the clarification of that gate for the same fact and reports `clarification-set-aside`. This also applies when the mapping comes from the same unit. A clarification beside a mapping outside the section stays, and the check reports two dispositions.
+- Second review of 2026-11-27 (F1, F2): a gate is a Yes or No question that a rule of a Show trigger tests. A Yes or No question is a `YesNo` or `YesNoDropDown` type, or a `Radio` or `CheckBox` whose options are Yes and No. A Hide trigger makes no gate. The section of a gate holds each question that its Show trigger shows, each question of a page that its page Show trigger shows, and the columns of a multi-row question in the section. When a fact has clarifications for more than one gate, the join keeps the first in unit order, sets aside each other one, and reports each as `clarification-set-aside`.
+- Review of 2026-11-27 (O2): a gate with no answer does not hide its section. The model maps the detail of the section.
 - A required question in play with no answer and no default is an issue that blocks Confirm. The dry run confirms it.
 
 `MappingEvidence` in `src/domain/proposal.ts` already has these states. It gains a fact id and a destination.

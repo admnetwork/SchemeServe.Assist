@@ -22,6 +22,7 @@ Each start date is later than 2025-05-01, so `RolloverYN` is in play. Each file 
 
 - **Misfit**: a value for a choice question that fits no option. The expected disposition is `needs clarification`, with the destination of the question that the value belongs to (Nic, 2026-11-27). Clef proposes an option.
 - **Implicit gate**: the submission gives the detail of a section, such as a sum insured, but gives no Yes or No to the question that shows the section. The expected disposition is `needs clarification` for the gate. Clef proposes Yes or No.
+- **A detail that proves the section** (Nic, 2026-11-27, after E3 run 3): a detail that proves that a section applies is an explicit Yes to its gate. For example, a description of a camera system gives `MP_CCTV` Yes, and "Years claim free: 2" gives `Any_Claims` Yes. So four gates of the first draft are now expected facts with the value Yes: s2 `MP_FlatRoof`, s4 `MP_CCTV`, s5 `Any_Claims`, and s6 `MP_AlarmYN`. A sum insured or a request for a cover still leaves the gate implicit. Eight implicit gates remain.
 - **Candidates**: the options that Clef will probably consider. They are a guide for Task 8, not the expected answer.
 
 ## The cases and the scorer
@@ -53,7 +54,7 @@ The draft lists the facts that have a choice, a number, a date, or a name. It le
 Each rule applies to one mapping reply for one case. The scorer compares the destination and the value. It never compares the quote span (`docs/specs/doing/model-analysis.md`, "Scorer rules").
 
 1. Parsed: the reply parses with `parseMapping`. An error reply, or a reply that does not parse, is incorrect on every measure.
-2. Quote check: the scorer keeps a fact only when its quote, with white space folded, is in the submission. This is the check of `checkMapping`. A fact whose quote fails it gets no credit as a fact or as a clarification. The scorer also drops a disposition of a fact that does not exist. It counts the failed quotes as their own measure. It never compares the quote span.
+2. Quote check: the scorer keeps a fact only when `quoteMatcher` finds its quote in the submission. The quote matches under the old fold, which folds white space only, or under the new fold, which also folds the marker of a markdown definition list. This is the check of `checkMapping`. A fact whose quote fails it gets no credit as a fact or as a clarification. The scorer also drops a disposition of a fact that does not exist. It counts the failed quotes as their own measure. It never compares the quote span.
 3. Names: the scorer turns each mapped disposition into answer names and values.
    - A question or a part takes its question name. A cell takes the table, the column, and the row.
    - A client or a cover destination takes the question of its alias in `schemes`.
@@ -135,11 +136,11 @@ What the run does:
 | File | Property kind | Property type option | Misfits | Implicit gates |
 |---|---|---|---|---|
 | `s1-thatched-cottage-let.md` | Residential | Residential - House (Detached) | 3 | 2 |
-| `s2-shop-with-flats-renewal.md` | Commercial | Commercial - Shops with Flat(s) Above | 3 | 2 |
+| `s2-shop-with-flats-renewal.md` | Commercial | Commercial - Shops with Flat(s) Above | 3 | 1 |
 | `s3-converted-house-flats-trust.md` | Residential | Residential - Multiple Flats (Converted House) | 3 | 2 |
-| `s4-industrial-unit-garage.md` | Commercial | Commercial - Industrial Unit | 3 | 2 |
-| `s5-maisonette-company-let.md` | Residential | None. The property type is a misfit | 3 | 2 |
-| `s6-office-with-flat-llp.md` | Commercial | Commercial - Office with Flat(s) Above | 3 | 2 |
+| `s4-industrial-unit-garage.md` | Commercial | Commercial - Industrial Unit | 3 | 1 |
+| `s5-maisonette-company-let.md` | Residential | None. The property type is a misfit | 3 | 1 |
+| `s6-office-with-flat-llp.md` | Commercial | Commercial - Office with Flat(s) Above | 3 | 1 |
 
 ## s1: Thatched Cottage, Private Let
 
@@ -179,9 +180,8 @@ Implicit gates:
 | Gate question | Evidence in the submission |
 |---|---|
 | `Terrorism` | Terrorism sums insured for the buildings and the rent. No Yes or No for terrorism cover |
-| `MP_FlatRoof` | "26% to 50% of the roof is felt on timber". No Yes or No for a flat roof |
 
-Loss of rent has an explicit Yes in this file. The loss has an explicit Yes for `Any_Claims`.
+Loss of rent has an explicit Yes in this file. The loss has an explicit Yes for `Any_Claims`. `MP_FlatRoof` is an expected fact with the value Yes: "26% to 50% of the roof is felt on timber" proves a flat roof (Nic, 2026-11-27).
 
 ## s3: Converted House in Flats, Owned by a Trust
 
@@ -221,7 +221,8 @@ Implicit gates:
 | Gate question | Evidence in the submission |
 |---|---|
 | `MP_LoRYesNo` | Rent receivable of £38,450 each year and a rent indemnity period of 12 Months. No Yes or No for loss of rent cover |
-| `MP_CCTV` | "Camera system: Monitored by central station/security guard". No Yes or No for CCTV |
+
+`MP_CCTV` is an expected fact with the value Yes: the camera system description proves CCTV (Nic, 2026-11-27).
 
 The alarm answers (`MP_AlarmMaintaned`, `MP_NewAlarmType`, `MP_PoliceResponse`) are lookups that we have not read. Their values are not deliberate misfits.
 
@@ -241,8 +242,9 @@ Implicit gates:
 
 | Gate question | Evidence in the submission |
 |---|---|
-| `Any_Claims` | The losses question has a blank answer, but the next field gives the details of one storm loss. The details fit `Claims_Table` |
 | `Terrorism` | Terrorism sum insured of £214,000 for the buildings. No Yes or No for terrorism cover |
+
+`Any_Claims` is an expected fact with the value Yes: "Years claim free: 2" proves a claim in the period, and the next field gives the details of one storm loss (Nic, 2026-11-27). The details fit `Claims_Table`.
 
 The property type misfit has an effect on the triggers. `MP_ResidentialOccupancy` and `MP_AdditionalTradesYesNo` show only after the person picks a residential property type.
 
@@ -262,7 +264,8 @@ Implicit gates:
 
 | Gate question | Evidence in the submission |
 |---|---|
-| `MP_AlarmYN` | Alarm maintenance, alarm type, and police response are given. No Yes or No for "is the property protected by an alarm" |
 | `MP_LoRYesNo` | Rent receivable of £47,900 each year and a rent indemnity period of 18 Months. No Yes or No for loss of rent cover |
+
+`MP_AlarmYN` is an expected fact with the value Yes: the alarm type, "Grade 3, dual path signalling to an alarm receiving centre", proves an alarm (Nic, 2026-11-27).
 
 `EL_Limit` is also a gate for the wageroll and ERN questions. Its value is a misfit, not a missing answer, so it is not listed as an implicit gate.

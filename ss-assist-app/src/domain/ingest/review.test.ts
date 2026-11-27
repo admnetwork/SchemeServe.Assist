@@ -30,6 +30,31 @@ describe("findQuote", () => {
     expect(span!.line).toBe(2);
   });
 
+  it("finds a quote that joins a term and its definition of a definition list, and gives the span in the text", () => {
+    const text = "Intro\n\nBroker firm\n: Synthetic Brokers Ltd\n\nHolding broker?\n: Yes\n";
+    const firm = findQuote(text, "Broker firm: Synthetic Brokers Ltd");
+    expect(firm).not.toBeNull();
+    expect(text.slice(firm!.start, firm!.end)).toBe("Broker firm\n: Synthetic Brokers Ltd");
+    expect(firm!.line).toBe(3);
+    const holding = findQuote(text, "Holding broker? Yes");
+    expect(holding).not.toBeNull();
+    expect(text.slice(holding!.start, holding!.end)).toBe("Holding broker?\n: Yes");
+    expect(holding!.line).toBe(6);
+  });
+
+  // Review R1: the old fold accepted "Term : definition" and "Term? : definition". findQuote marks the same span.
+  it("finds a quote with a space before the colon of a definition list, and gives the span in the text", () => {
+    const text = "Intro\n\nSum insured\n: 500000\n\nFlood?\n: No\n";
+    const sum = findQuote(text, "Sum insured : 500000");
+    expect(sum).not.toBeNull();
+    expect(text.slice(sum!.start, sum!.end)).toBe("Sum insured\n: 500000");
+    expect(sum!.line).toBe(3);
+    const flood = findQuote(text, "Flood? : No");
+    expect(flood).not.toBeNull();
+    expect(text.slice(flood!.start, flood!.end)).toBe("Flood?\n: No");
+    expect(flood!.line).toBe(6);
+  });
+
   it("gives null for a quote that is not in the text, and for an empty quote", () => {
     expect(findQuote("abc", "abd")).toBeNull();
     expect(findQuote("abc", "   ")).toBeNull();

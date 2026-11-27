@@ -82,7 +82,7 @@ describe("scoreCase", () => {
       expect(result.parsed, c.id).toBe(true);
       expect(result.facts.every((f) => f.destination && f.value), c.id).toBe(true);
       expect(result.misfits.map((m) => m.outcome), c.id).toEqual(["clarified", "clarified", "clarified"]);
-      expect(result.gates.map((g) => g.outcome), c.id).toEqual(["left", "left"]);
+      expect(result.gates.map((g) => g.outcome), c.id).toEqual(c.gates.map(() => "left"));
       expect(result.unexpected, c.id).toEqual([]);
       expect(result.quotes, c.id).toEqual({ checked: c.facts.length + c.misfits.length, failed: 0 });
     }
@@ -102,6 +102,29 @@ describe("scoreCase", () => {
     const index = mapping.dispositions.findIndex((d) => (d.destination as Record<string, unknown>).column === "BuildingSIQ");
     mapping.facts[index].quote = "  Buildings rebuild value \n| £685,000 ";
     expect(fact("e3-s1", value(mapping), "Buildings sum insured")).toMatchObject({ destination: true, value: true });
+  });
+
+  // The real E3 run of 2026-11-27: the model quoted the definition list of s5 as "Term: value" and "Term? value".
+  it("finds a quote that joins a term and its definition of a definition list, as checkMapping does", () => {
+    const mapping = mappingOf("e3-s5");
+    const start = mapping.facts.findIndex((f) => f.label === "Start date");
+    const rollover = mapping.facts.findIndex((f) => f.label === "Rollover");
+    mapping.facts[start].quote = (mapping.facts[start].quote as string).replace("\n: ", ": ");
+    mapping.facts[rollover].quote = (mapping.facts[rollover].quote as string).replace("\n: ", " ");
+    const result = score("e3-s5", value(mapping));
+    expect(result.quotes.failed).toBe(0);
+    expect(fact("e3-s5", value(mapping), "Start date")).toMatchObject({ destination: true, value: true });
+    expect(fact("e3-s5", value(mapping), "Rollover")).toMatchObject({ destination: true, value: true });
+  });
+
+  // Review R1: the old fold accepted "Term : definition" and "Term? : definition".
+  it("finds a quote with a space before the colon of a definition list, as checkMapping does", () => {
+    const mapping = mappingOf("e3-s5");
+    const start = mapping.facts.findIndex((f) => f.label === "Start date");
+    const rollover = mapping.facts.findIndex((f) => f.label === "Rollover");
+    mapping.facts[start].quote = (mapping.facts[start].quote as string).replace("\n: ", " : ");
+    mapping.facts[rollover].quote = (mapping.facts[rollover].quote as string).replace("\n: ", " : ");
+    expect(score("e3-s5", value(mapping)).quotes.failed).toBe(0);
   });
 
   it("gives no credit to a clarification whose quote is not in the submission", () => {
@@ -248,7 +271,7 @@ describe("scoreRun", () => {
         value: { whereDestination: { count: facts, of: facts, rate: 1 }, overAll: { count: facts, of: facts, rate: 1 } },
       },
       misfits: { clarified: { count: 18, of: 18, rate: 1 }, guessed: { count: 0, of: 18, rate: 0 }, missed: { count: 0, of: 18, rate: 0 } },
-      gates: { correct: { count: 12, of: 12, rate: 1 }, guessed: { count: 0, of: 12, rate: 0 } },
+      gates: { correct: { count: 8, of: 8, rate: 1 }, guessed: { count: 0, of: 8, rate: 0 } },
       quotes: { passed: { count: quotes, of: quotes, rate: 1 }, failed: { count: 0, of: quotes, rate: 0 } },
       notCovered: { facts: 0, misfits: 0, gates: 0 },
       failedUnits: 0,
@@ -277,8 +300,8 @@ describe("scoreClefRun", () => {
   const items = clefItems(cases);
 
   it("lists each misfit and each gate once, with its case and kind", () => {
-    expect(items).toHaveLength(30);
-    expect(new Set(items.map((item) => item.id)).size).toBe(30);
+    expect(items).toHaveLength(26);
+    expect(new Set(items.map((item) => item.id)).size).toBe(26);
     expect(items[0]).toMatchObject({ id: "e3-s1/misfit/MP_CONSTRUCTIONROOF#0", caseId: "e3-s1", kind: "misfit", value: "Long straw thatch over the whole main roof" });
     expect(items.filter((item) => item.kind === "gate").every((item) => item.value === null)).toBe(true);
     expect(items.find((item) => item.id === "e3-s1/gate/MP_LORYESNO#0")).toMatchObject({ evidence: "Rent received each year | £16,800" });
@@ -287,8 +310,8 @@ describe("scoreClefRun", () => {
 
   it("gives 100% at each threshold to the expected choices", () => {
     const result = scoreClefRun(cases, expectedClefReplies(cases));
-    expect(result.accuracy).toEqual({ count: 30, of: 30, rate: 1 });
-    expect(result.byKind).toEqual({ misfit: { count: 18, of: 18, rate: 1 }, gate: { count: 12, of: 12, rate: 1 } });
+    expect(result.accuracy).toEqual({ count: 26, of: 26, rate: 1 });
+    expect(result.byKind).toEqual({ misfit: { count: 18, of: 18, rate: 1 }, gate: { count: 8, of: 8, rate: 1 } });
     for (const threshold of result.thresholds) {
       expect(threshold.preselected.rate).toBe(1);
       expect(threshold.correctWhenPreselected.rate).toBe(1);
@@ -302,22 +325,22 @@ describe("scoreClefRun", () => {
     replies.set("e3-s1/misfit/MP_CONSTRUCTIONROOF#0", { value: { option: "Tile", score: 0.88 } });
     const result = scoreClefRun(cases, replies, [0.85, 0.9]);
     expect(result.items[0]).toEqual({ id: "e3-s1/misfit/MP_CONSTRUCTIONROOF#0", kind: "misfit", option: "Tile", score: 0.88, correct: false });
-    expect(result.accuracy).toEqual({ count: 29, of: 30, rate: 29 / 30 });
+    expect(result.accuracy).toEqual({ count: 25, of: 26, rate: 25 / 26 });
     expect(result.byKind.misfit).toEqual({ count: 17, of: 18, rate: 17 / 18 });
     expect(result.thresholds).toEqual([
       {
         threshold: 0.85,
-        preselected: { count: 30, of: 30, rate: 1 },
-        correctWhenPreselected: { count: 29, of: 30, rate: 29 / 30 },
-        wrongPreselected: { count: 1, of: 30, rate: 1 / 30 },
-        asked: { count: 0, of: 30, rate: 0 },
+        preselected: { count: 26, of: 26, rate: 1 },
+        correctWhenPreselected: { count: 25, of: 26, rate: 25 / 26 },
+        wrongPreselected: { count: 1, of: 26, rate: 1 / 26 },
+        asked: { count: 0, of: 26, rate: 0 },
       },
       {
         threshold: 0.9,
-        preselected: { count: 29, of: 30, rate: 29 / 30 },
-        correctWhenPreselected: { count: 29, of: 29, rate: 1 },
-        wrongPreselected: { count: 0, of: 30, rate: 0 },
-        asked: { count: 1, of: 30, rate: 1 / 30 },
+        preselected: { count: 25, of: 26, rate: 25 / 26 },
+        correctWhenPreselected: { count: 25, of: 25, rate: 1 },
+        wrongPreselected: { count: 0, of: 26, rate: 0 },
+        asked: { count: 1, of: 26, rate: 1 / 26 },
       },
     ]);
   });

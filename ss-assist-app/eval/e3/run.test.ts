@@ -3,7 +3,7 @@ import { col, page, q, setOf, yesNo } from "../../test/property-owners-set";
 import { FakeAi, choicesReply, clefChoiceReply, platformError, withUsage, type FakeAiStep } from "../../test/fake-ai";
 import { EXTRACTION_SCHEMA, UNIT_SCHEMA } from "../../src/domain/ingest/mapping-schema";
 import { factsFromExtraction } from "../../src/domain/ingest/extraction";
-import { contextOfPages, mappingContext } from "../../src/domain/ingest/mapping-context";
+import { contextOfPages, contextText, mappingContext } from "../../src/domain/ingest/mapping-context";
 import { setBehaviour } from "../../src/domain/ingest/set-behaviour";
 import { parseQuestionSet } from "../../src/domain/question-set/parse";
 import type { Question, QuestionSet } from "../../src/domain/question-set/types";
@@ -298,7 +298,7 @@ describe("e3Plan", () => {
     const context = mappingContext(setBehaviour(set, c.quoteType), lookups);
     const submission = input.submissions.get(c.submission)!;
     // The window that the largest page and the longest submission just fit.
-    const largest = Math.max(...context.pages.map((p) => estimateTokens(JSON.stringify(contextOfPages([p], lookups)))));
+    const largest = Math.max(...context.pages.map((p) => estimateTokens(contextText(contextOfPages([p], lookups)))));
     const longest = Math.max(...cases.cases.map((entry) => estimateTokens(input.submissions.get(entry.submission)!)));
     const window = longest + largest + UNIT_RESERVED_TOKENS + UNIT_OUTPUT_RESERVE_TOKENS;
     const plan = e3Plan(input, set, lookups, window);
