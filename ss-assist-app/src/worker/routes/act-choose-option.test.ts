@@ -49,7 +49,7 @@ function post(site: string, raw: string, options: { origin?: string; cookie?: st
 const OPTIONS = ["Slate", "Thatch - Reed", "Thatch - Fibre"];
 
 function misfitBody(overrides: Record<string, unknown> = {}): string {
-  return JSON.stringify({ task: "choose-option", kind: "misfit", question: "Roof construction", value: "Long straw thatch", options: OPTIONS, ...overrides });
+  return JSON.stringify({ task: "choose-option", kind: "misfit", question: "Roof construction", value: "Long straw thatch", evidence: "Main roof | Long straw thatch", options: OPTIONS, ...overrides });
 }
 
 function gateBody(overrides: Record<string, unknown> = {}): string {
@@ -79,13 +79,13 @@ describe("POST /apps/assist/api/act, task choose-option", () => {
     expect(ai.calls).toHaveLength(1);
   });
 
-  it("sends Clef the value and the question as the state, and one answer for each option, with no output cap and no reasoning setting", async () => {
+  it("sends Clef the value, the quote of its fact as evidence, and the question as the state, and one answer for each option, with no output cap and no reasoning setting", async () => {
     const { env, ai } = makeEnv([{ reply: clefChoiceReply(MISFIT_PROBABILITIES) }]);
     await worker.fetch(post(DEV, misfitBody()), env);
     const call = ai.calls[0]!;
     expect(call.model).toBe(CLEF);
     expect(Object.keys(call.inputs).sort()).toEqual(["model", "questions", "state"]);
-    expect(call.inputs.state).toEqual({ question: "Roof construction", value: "Long straw thatch" });
+    expect(call.inputs.state).toEqual({ question: "Roof construction", value: "Long straw thatch", evidence: "Main roof | Long straw thatch" });
     const questions = call.inputs.questions as Record<string, { criteria: Record<string, unknown> }>;
     expect(Object.keys(questions.answer!.criteria)).toEqual(["option_1", "option_2", "option_3"]);
   });
@@ -102,7 +102,7 @@ describe("POST /apps/assist/api/act, task choose-option", () => {
     const { env, ai } = makeEnv([{ reply: clefChoiceReply(MISFIT_PROBABILITIES) }]);
     const response = await worker.fetch(post(DEV, misfitBody({ question: null })), env);
     expect(response.status).toBe(200);
-    expect(ai.calls[0]!.inputs.state).toEqual({ question: null, value: "Long straw thatch" });
+    expect(ai.calls[0]!.inputs.state).toEqual({ question: null, value: "Long straw thatch", evidence: "Main roof | Long straw thatch" });
   });
 
   it("takes 255 options, Clef's limit", async () => {
@@ -168,12 +168,14 @@ describe("POST /apps/assist/api/act, task choose-option", () => {
 
   it.each([
     ["an unknown kind", misfitBody({ kind: "conflict" })],
-    ["a misfit with evidence", misfitBody({ evidence: "x" })],
+    ["a misfit with no evidence", JSON.stringify({ task: "choose-option", kind: "misfit", question: "Q", value: "v", options: OPTIONS })],
+    ["a misfit with a blank evidence", misfitBody({ evidence: " " })],
+    ["a misfit with an evidence above 20,000 characters", misfitBody({ evidence: "a".repeat(20_001) })],
     ["a gate with a value", gateBody({ value: "x" })],
-    ["a misfit with no value", JSON.stringify({ task: "choose-option", kind: "misfit", question: "Q", options: OPTIONS })],
+    ["a misfit with no value", JSON.stringify({ task: "choose-option", kind: "misfit", question: "Q", evidence: "e", options: OPTIONS })],
     ["a blank value", misfitBody({ value: " " })],
     ["a blank evidence", gateBody({ evidence: "" })],
-    ["no question field", JSON.stringify({ task: "choose-option", kind: "misfit", value: "v", options: OPTIONS })],
+    ["no question field", JSON.stringify({ task: "choose-option", kind: "misfit", value: "v", evidence: "e", options: OPTIONS })],
     ["a question that is not text", misfitBody({ question: 7 })],
     ["one option", misfitBody({ options: ["Slate"] })],
     ["256 options", misfitBody({ options: Array.from({ length: CHOOSE_OPTION_MAX_OPTIONS + 1 }, (_v, index) => `Option ${index}`) })],
@@ -206,7 +208,7 @@ describe("act logging, task choose-option", () => {
       option: "Unique option 5104",
       model: "Unique model text 5105",
     };
-    const misfit = misfitBody({ value: markers.value, question: markers.question, options: [markers.option, "Other"] });
+    const misfit = misfitBody({ value: markers.value, evidence: markers.evidence, question: markers.question, options: [markers.option, "Other"] });
     const gate = gateBody({ evidence: markers.evidence, question: markers.question, options: [markers.option, "No"] });
     const steps: FakeAiStep[] = [
       { reply: clefChoiceReply({ option_1: 0.6, option_2: 0.4 }) },

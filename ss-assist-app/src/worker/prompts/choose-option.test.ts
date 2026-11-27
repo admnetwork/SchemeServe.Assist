@@ -4,14 +4,21 @@ import { CHOOSE_OPTION_MAX_OPTIONS, chooseOptionDecision, optionAnswerId, option
 
 // All names and values are synthetic.
 
-const MISFIT: ChooseOptionInput = { kind: "misfit", question: "Roof construction", value: "Long straw thatch", options: ["Slate", "Thatch - Reed", "Thatch - Fibre"] };
+const MISFIT: ChooseOptionInput = {
+  kind: "misfit",
+  question: "Roof construction",
+  value: "Long straw thatch",
+  evidence: "Main roof | Long straw thatch",
+  options: ["Slate", "Thatch - Reed", "Thatch - Fibre"],
+};
 const GATE: ChooseOptionInput = { kind: "gate", question: "Do you want loss of rent cover?", evidence: "Rent of £9,000 each year. Rent cover period 12 months.", options: ["Yes", "No"] };
 
 describe("chooseOptionDecision", () => {
-  it("gives Clef the fact value and the question as the state, and one answer id for each option", () => {
+  // T9e (Nic, 2026-11-27): the state of a misfit also holds the quote of its fact, so that Clef sees the label.
+  it("gives Clef the fact value, the quote of its fact as evidence, and the question as the state, and one answer id for each option", () => {
     const decision = chooseOptionDecision(MISFIT);
     expect(decision.model).toBe(CLEF);
-    expect(decision.state).toEqual({ question: "Roof construction", value: "Long straw thatch" });
+    expect(decision.state).toEqual({ question: "Roof construction", value: "Long straw thatch", evidence: "Main roof | Long straw thatch" });
     expect(Object.keys(decision.answers)).toEqual(["option_1", "option_2", "option_3"]);
     expect(Object.values(decision.answers)).toEqual(['The option "Slate".', 'The option "Thatch - Reed".', 'The option "Thatch - Fibre".']);
     expect(decision.instructions).toMatch(/fits no option/);

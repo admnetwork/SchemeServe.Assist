@@ -305,7 +305,10 @@ describe("scoreClefRun", () => {
     expect(items[0]).toMatchObject({ id: "e3-s1/misfit/MP_CONSTRUCTIONROOF#0", caseId: "e3-s1", kind: "misfit", value: "Long straw thatch over the whole main roof" });
     expect(items.filter((item) => item.kind === "gate").every((item) => item.value === null)).toBe(true);
     expect(items.find((item) => item.id === "e3-s1/gate/MP_LORYESNO#0")).toMatchObject({ evidence: "Rent received each year | £16,800" });
-    expect(items.filter((item) => item.kind === "misfit").every((item) => item.evidence === null)).toBe(true);
+    // T9e (Nic, 2026-11-27): a misfit item carries the quote of its fact as evidence, beside the value.
+    for (const c of cases.cases) {
+      for (const misfit of c.misfits) expect(items.find((item) => item.caseId === c.id && item.kind === "misfit" && item.value === misfit.value)?.evidence).toBe(misfit.quote);
+    }
   });
 
   it("gives 100% at each threshold to the expected choices", () => {
@@ -364,5 +367,44 @@ describe("scoreClefRun", () => {
     const replies = expectedClefReplies(cases);
     replies.delete(items[0].id);
     expect(() => scoreClefRun(cases, replies)).toThrow();
+  });
+});
+
+// T9e (Nic, 2026-11-27): one line of s5 gives the day one uplift of the buildings and of the contents. The scorer scores
+// each part by its destination and its value.
+describe("scoreCase: a split fact", () => {
+  const BUILDINGS = "Buildings day one uplift";
+  const CONTENTS = "Contents day one uplift";
+
+  it("gives the split one fact with one disposition for each part, each conversion naming its part", () => {
+    const mapping = mappingOf("e3-s5");
+    const split = caseOf("e3-s5").facts.filter((f) => f.split !== undefined);
+    expect(split.map((f) => f.label)).toEqual([BUILDINGS, CONTENTS]);
+    const ids = new Set(mapping.facts.filter((f) => f.quote === split[0]!.quote).map((f) => f.id));
+    expect(ids.size).toBe(1);
+    const parts = mapping.dispositions.filter((d) => ids.has(d.factId as string));
+    expect(parts.map((d) => [d.value, d.conversion])).toEqual([
+      ["20", 'Part "20%" of the fact.'],
+      ["15", 'Part "15%" of the fact.'],
+    ]);
+    expect(fact("e3-s5", value(mapping), BUILDINGS)).toMatchObject({ destination: true, value: true });
+    expect(fact("e3-s5", value(mapping), CONTENTS)).toMatchObject({ destination: true, value: true });
+  });
+
+  it("scores the whole value on one question as a wrong value there and a missing destination for the other part", () => {
+    const mapping = mappingOf("e3-s5");
+    const buildings = cellDisposition(mapping, "BuildingsDayOneUplift");
+    buildings.value = "20% & 15%";
+    mapping.dispositions = mapping.dispositions.filter((d) => (d.destination as Record<string, unknown>).column !== "ContentsDayOneUplift");
+    expect(fact("e3-s5", value(mapping), BUILDINGS)).toMatchObject({ destination: true, value: false });
+    expect(fact("e3-s5", value(mapping), CONTENTS)).toMatchObject({ destination: false, value: false });
+  });
+
+  it("scores parts that swap their questions as wrong values", () => {
+    const mapping = mappingOf("e3-s5");
+    cellDisposition(mapping, "BuildingsDayOneUplift").value = "15";
+    cellDisposition(mapping, "ContentsDayOneUplift").value = "20";
+    expect(fact("e3-s5", value(mapping), BUILDINGS)).toMatchObject({ destination: true, value: false });
+    expect(fact("e3-s5", value(mapping), CONTENTS)).toMatchObject({ destination: true, value: false });
   });
 });

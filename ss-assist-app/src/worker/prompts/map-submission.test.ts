@@ -92,6 +92,26 @@ describe("the map-submission prompt", () => {
     }
   });
 
+  // Nic, 2026-11-27, T9e: a labs submission gave the claim-free years of buildings and of contents in one cell, and the
+  // mapping put the whole value on the buildings question.
+  it("tells the model to split a fact that answers two or more questions, one disposition for each part, with a conversion that names the part", () => {
+    const fixed = mapSubmissionFixedPart();
+    for (const words of [
+      "One fact can give values for two or more questions",
+      "by its position or by its label",
+      "3 & 9+",
+      '"X / Y" for two named covers',
+      'give one "mapped" disposition for each question, all with the same fact id',
+      "Each value is the part of the fact for that question",
+      'Part "<the part>" of the fact',
+      "copied exactly from the fact value",
+      "Code checks that each part is in the fact value",
+      "give the part as the fact writes it",
+    ]) {
+      expect(fixed).toContain(words);
+    }
+  });
+
   // Nic, 2026-11-27: a list of more than 255 options goes to the model with no options. The model gives the value as
   // the submission writes it, and code matches it against the full list.
   it("tells the model to give the value of a long list as the submission writes it, and sends no option of the list", () => {

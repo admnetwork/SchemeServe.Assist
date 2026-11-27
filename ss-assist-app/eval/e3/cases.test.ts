@@ -114,6 +114,18 @@ describe("the E3 cases", () => {
     }
   });
 
+  // T9e (Nic, 2026-11-27): a fact that answers two questions splits into one expected fact for each question. Each
+  // part is in the fact value, and the fact value is in the quote.
+  it("gives each part of a split fact a part of the fact value, and the fact value in the quote", () => {
+    const split = cases.cases.flatMap((c) => c.facts.filter((fact) => fact.split !== undefined).map((fact) => ({ c, fact })));
+    expect(split.map(({ c, fact }) => `${c.id} ${readmeName(fact.destination)}`)).toEqual(["e3-s5 MP_BuildingsDayOneUplift", "e3-s5 MP_ContentsDayOneUplift"]);
+    for (const { c, fact } of split) {
+      expect(foldWhiteSpace(fact.quote), `${c.id} ${fact.label}`).toContain(foldWhiteSpace(fact.split!.value));
+      expect(foldWhiteSpace(fact.split!.value), `${c.id} ${fact.label}`).toContain(foldWhiteSpace(fact.split!.part));
+      expect(readmeSection(c.submission), c.id).toContain(`\`${readmeName(fact.destination)}\``);
+    }
+  });
+
   it("gives an expected mapping that parseMapping reads", () => {
     for (const c of cases.cases) expect(parseMapping(expectedMapping(c)).ok, c.id).toBe(true);
   });

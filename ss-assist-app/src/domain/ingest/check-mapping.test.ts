@@ -790,3 +790,82 @@ describe("checkMapping: a gate in a multi-row question", () => {
     expect(answered.issues).toEqual([expect.objectContaining({ kind: "not-in-play", factId: f.id })]);
   });
 });
+
+// Nic, 2026-11-27, T9e: one fact can answer two or more questions, each by its position or by its label. The mapping
+// gives one disposition for each part, and each conversion names its part of the fact. All values are synthetic.
+describe("checkMapping: a split of one fact into two or more questions", () => {
+  const UPLIFT = "Day one uplift on buildings and contents: 20% & 15%";
+  const uplifts = () =>
+    setOf([
+      page("Page1", [
+        q("Bld_Uplift", "DropDown", { options: ["15", "20", "25"].map((value) => ({ key: value, value })) }),
+        q("Cnt_Uplift", "DropDown", { options: ["15", "20", "25"].map((value) => ({ key: value, value })) }),
+      ]),
+    ]);
+  const run = (dispositions: Disposition[], f: Fact) => checkMapping({ facts: [f], dispositions }, UPLIFT, uplifts(), "FirstPremium", { now: NOW });
+
+  it("passes a split when each conversion names a part that is in the fact value, with white space folded", () => {
+    const f = fact("20%  &\n15%", UPLIFT);
+    const result = run(
+      [
+        mapped(f, question("Bld_Uplift"), "20", 'Part "20%" of the fact, the first value, for buildings.'),
+        mapped(f, question("Cnt_Uplift"), "15", 'Part "15%" of the fact, the second value, for contents.'),
+      ],
+      f,
+    );
+    expect(result.issues).toEqual([]);
+    expect(result.answers).toEqual([
+      { factId: f.id, name: "Bld_Uplift", value: "20" },
+      { factId: f.id, name: "Cnt_Uplift", value: "15" },
+    ]);
+    expect(result.dispositions).toHaveLength(2);
+  });
+
+  it("blocks a split when a named part is not in the fact value", () => {
+    const f = fact("20% & 15%", UPLIFT);
+    const result = run(
+      [
+        mapped(f, question("Bld_Uplift"), "25", 'Part "25%" of the fact, for buildings.'),
+        mapped(f, question("Cnt_Uplift"), "15", 'Part "15%" of the fact, for contents.'),
+      ],
+      f,
+    );
+    expect(only(result.issues, "many-dispositions")).toEqual([expect.objectContaining({ factId: f.id, blocking: true })]);
+  });
+
+  it("blocks a split when a conversion names no part, or a part is missing a conversion", () => {
+    const f = fact("20% & 15%", UPLIFT);
+    for (const second of [mapped(f, question("Cnt_Uplift"), "15", "The second value, for contents."), mapped(f, question("Cnt_Uplift"), "15")]) {
+      const result = run([mapped(f, question("Bld_Uplift"), "20", 'Part "20%" of the fact, for buildings.'), second], f);
+      expect(only(result.issues, "many-dispositions")).toEqual([expect.objectContaining({ factId: f.id, blocking: true })]);
+    }
+  });
+
+  it("blocks a split whose two parts go to one destination", () => {
+    const f = fact("20% & 15%", UPLIFT);
+    const result = run(
+      [
+        mapped(f, question("Bld_Uplift"), "20", 'Part "20%" of the fact.'),
+        mapped(f, question("bld_uplift"), "15", 'Part "15%" of the fact.'),
+      ],
+      f,
+    );
+    expect(only(result.issues, "many-dispositions")).toEqual([expect.objectContaining({ factId: f.id, blocking: true })]);
+  });
+
+  it("gives a part that fits no option a misfit with the part as its value, and keeps the answer of the other part", () => {
+    const f = fact("30% & 15%", "Day one uplift on buildings and contents: 30% & 15%");
+    const result = checkMapping(
+      {
+        facts: [f],
+        dispositions: [mapped(f, question("Bld_Uplift"), "30% uplift", 'Part "30%" of the fact, for buildings.'), mapped(f, question("Cnt_Uplift"), "15", 'Part "15%" of the fact, for contents.')],
+      },
+      "Day one uplift on buildings and contents: 30% & 15%",
+      uplifts(),
+      "FirstPremium",
+      { now: NOW },
+    );
+    expect(result.issues).toEqual([expect.objectContaining({ kind: "misfit", factId: f.id, blocking: true, name: "Bld_Uplift", value: "30%" })]);
+    expect(result.answers).toEqual([{ factId: f.id, name: "Cnt_Uplift", value: "15" }]);
+  });
+});

@@ -128,14 +128,11 @@ Details of each loss
 Buildings rebuild sum insured
 : £214,000 (the share of the block reinstatement value for this flat)
 
-Buildings day one uplift
-: 15%
-
 Landlord's contents
 : £4,850
 
-Contents day one uplift
-: 15%
+Day one uplift on buildings and contents
+: 20% & 15%
 
 Loss of rent cover
 : Yes
