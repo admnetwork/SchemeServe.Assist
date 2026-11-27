@@ -159,7 +159,7 @@ The build follows the rules in `docs/rewrite-brief.md` in these places.
 | `R02`, `R04` | "Fires when both conditions are true." | Core stores no AND or OR between conditions. All conditions true is Assist's assumption. The slice 3 spec decides how the view says so. |
 | `R02` | A `Refer` action with its message only. | A `Refer` also has an `AuthLevel` parameter on 762 of 762 uses (query D). Show it. |
 | None | A deleted condition under a live rule. | Query D found one on dev. The list route returns it. The slice 3 spec decides how Assist finds and ignores it. |
-| `C01` to `C11b`, `B02` | A client name on a case record row, the case chip, the summary card, and the model's reply. | A case record holds `clientId` only. Show a client name only after a client search read it. Elsewhere show the client id. |
+| `C01` to `C11b`, `B02` | A client name on a case record row, the case chip, the summary card, and the model's reply. | A case record holds `clientId` only. On 2026-11-27 Nic decided that the case page shows the client name in the summary card. Assist reads it once with `GET /clients/{id}` when a case opens. The name stays in React state only. The client Source holds the client id and a count only. The model context holds ids only (`case-request-context.ts`). The conversation line holds counts only. The find list rows and the case chip show the client id. A client search shows the names that it read. |
 | `C02`, `B02` | "N case records" on each client row. | The client list has no count. Show the count only for the picked client, after its records are read. |
 | `C02` | No mark on a client's records on another scheme. | Mark them. A client's records can be on other schemes. |
 | `B02` | "Showing the first 50 clients". | One page of 100. |

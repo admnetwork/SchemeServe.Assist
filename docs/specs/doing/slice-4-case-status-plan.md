@@ -367,6 +367,7 @@ Nic decided these on 2026-11-26:
 - Task 3: the answers of a deleted table row show a "deleted row" marker. Done, merged in `8d6b085`.
 - Task 12: the list filter takes all 12 statuses. The status proposal takes the 10 targets.
 - E6 checkpoint: Task 16 uses GLM 5.3 alone, with `response_format` strict on. It gives the status in the same call. Clef is not called.
+- Case page, 2026-11-27: the summary card shows the client name, as artboard C03 does. Assist reads the client once with `GET /clients/{id}` when a case opens (`BaseApi/Controllers/CrudController.cs:48-73`, `ClientsApi/Controllers/ClientsController.cs:17-18`). The name stays in React state only. The client Source holds the client id and a count only. The model context holds ids only. The conversation line and the find list rows hold no client name. A failed read shows the client id and one not-read line, and does not stop the open.
 - Task 6: the rule test offers the rule-only statuses with a reason. Nic stated that the platform runs the rule set on certain actions, and a status change is one. A change to User Saved runs the rules. A change to Referred does not, because Referred is a status that the rules apply. The trigger for "On Save Questions" is still open.
 
 Still open:
