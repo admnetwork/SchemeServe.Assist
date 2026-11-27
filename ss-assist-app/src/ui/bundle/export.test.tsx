@@ -37,6 +37,8 @@ function setWithBuildings(): Json {
   buildings.riskGroup = "Buildings";
   pages.push({ ...pages[0], questionPageId: "PageBuildings", pageTitle: "Buildings", stubTitle: "Buildings", questions: [buildings], validators: [], questionTriggers: [] });
   (set.riskGroups as Json[]).push({ ...(set.riskGroups as Json[])[1], id: 13, name: "Buildings", position: 2, defaultInsurer: 0 });
+  // A page trigger that loses its target in a cut by Contents.
+  (set.pageTriggers as Json[]).push({ ...(set.pageTriggers as Json[])[0], pageName: "PageBuildings" });
   return set;
 }
 
@@ -174,6 +176,7 @@ describe("Export a question set", () => {
     await proposalPanel().findByText("The cut holds 5 units in 1 batch.");
     fireEvent.click(proposalPanel().getByRole("checkbox", { name: "Contents" }));
     await proposalPanel().findByText("The cut holds 4 units in 1 batch.");
+    proposalPanel().getByText("1 item of the cut did not go in the bundle. The manifest and summary.md list each one with the reason.");
     fireEvent.click(proposalPanel().getByRole("button", { name: "Download" }));
     await proposalPanel().findByText(/^Assist made /);
 
@@ -189,6 +192,9 @@ describe("Export a question set", () => {
     await openExport();
     await readSet();
     fireEvent.click(proposalPanel().getByRole("radio", { name: "Separate JSON files" }));
+    proposalPanel().getByText(
+      "Save each export in its own folder. The browser renames a second manifest.json, and it can ask you to allow more than one download.",
+    );
     fireEvent.click(proposalPanel().getByRole("checkbox", { name: "Add summary.md" }));
     fireEvent.click(proposalPanel().getByRole("button", { name: "Download" }));
     await proposalPanel().findByText("Assist gave 2 files: manifest.json, question-set-1.json.");

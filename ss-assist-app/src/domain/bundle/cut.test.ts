@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import validRaw from "../../../test/fixtures/question-sets/valid.json?raw";
 import { checkBundle } from "./check";
 import { isMainPage, riskGroupChoices } from "./cut";
-import { buildQuestionSetBundle, QUESTION_SET_BATCH, type QuestionSetBundleInput } from "./question-set";
+import { buildQuestionSetBundle, QUESTION_SET_BATCH, UNMOVED_TEXT, type QuestionSetBundleInput } from "./question-set";
 import type { BatchFile, BundleRecord } from "./types";
 
 // The cut of a question set by risk group. Plan: docs/specs/doing/slice-7-scheme-export-import-plan.md, Task 3.
@@ -162,6 +162,12 @@ describe("isMainPage", () => {
     expect(isMainPage(page("PageUnderwriting", [question("A", "Contents")]), choices)).toBe(true);
   });
 
+  it("is true for a page with a charge or a modifier of Main", () => {
+    const charge = { riskGroup: "Main", name: "Main charge", formName: "MainCharge" };
+    expect(isMainPage(page("P", [question("A", "Contents", { charges: [charge] })]), choices)).toBe(true);
+    expect(isMainPage(page("P", [question("A", "Contents", { modifiers: [charge] })]), choices)).toBe(true);
+  });
+
   it("is true for a page with no questions, and for a question of a risk group that the set does not have", () => {
     expect(isMainPage(page("P", []), choices)).toBe(true);
     expect(isMainPage(page("P", [question("A", "Unknown")]), choices)).toBe(true);
@@ -227,5 +233,68 @@ describe("a cut by risk group", () => {
 
   it("refuses Main as a choice, because Main always goes", async () => {
     expect(await buildQuestionSetBundle(input(cutSet(), ["Main"]))).toEqual({ ok: false, reason: "unknown-risk-group", problems: [] });
+  });
+
+  it("lists a left-out risk group that a held page names only by name, with no id slot, as not held", async () => {
+    const set = cutSet();
+    const page1 = (set.questionPages as Json[])[0];
+    page1.questions = (page1.questions as Json[]).filter((item) => item.formName !== "RISKGROUP_ID_13_MinCommission");
+    const { manifest, files } = await cut(["Contents"], set);
+    expect(records(files).flatMap((record) => record.sourceIds).filter((slot) => slot.sourceId === 13)).toEqual([]);
+    expect(manifest.references).toContainEqual({ kind: "risk-group", sourceId: 13, name: "Buildings", held: false });
+  });
+});
+
+// Core's read removes a question trigger or a page trigger whose target is not in the set, and a validator whose rule
+// tests a question that its page does not have (QSA/BLL/QuestionSetSerializerService.cs:140, :279, :289-368).
+// The export removes each one that the cut makes lose its target, and lists it in `unmoved`. It never drops one silently.
+describe("a trigger or a validator that the cut makes lose its target", () => {
+  function setWithLinks(): Json {
+    const set = cutSet();
+    (set.pageTriggers as Json[]).push({
+      rules: [{ testQuestionName: "ShopType", warningText: null, testValue: "Retail", testParameter: null, testParameterColumnIndex: 1, testType: "EQUAL", testValueType: "String", actionType: "DisplayTrigger" }],
+      action: "Show",
+      pageName: "PageBuildings",
+    });
+    const page1 = (set.questionPages as Json[])[0];
+    (page1.questionTriggers as Json[]).push({
+      rules: [{ testQuestionName: "ShopType", warningText: null, testValue: "Retail", testParameter: null, testParameterColumnIndex: 1, testType: "EQUAL", testValueType: "String", actionType: "DisplayTrigger" }],
+      action: "Show",
+      targetQuestion: "BuildingsSum",
+    });
+    (page1.validators as Json[]).push({
+      rules: [{ testQuestionName: "BuildingsSum", warningText: "Enter the sum.", testValue: "", testParameter: null, testParameterColumnIndex: 1, testType: "NOT_EQUAL", testValueType: "String", actionType: "Validation" }],
+    });
+    return set;
+  }
+
+  it("removes a lost page trigger from the set, and lists it as unmoved", async () => {
+    const { manifest, files } = await cut(["Contents"], setWithLinks());
+    const settings = records(files)[0].body as Json;
+    expect((settings.pageTriggers as Json[]).map((trigger) => trigger.pageName)).toEqual(["PageUnderwriting"]);
+    expect(manifest.unmoved).toContainEqual({ kind: "question-set", sourceId: 101, item: "page-trigger", name: "PageBuildings", reason: UNMOVED_TEXT.lostPageTrigger });
+  });
+
+  it("removes a lost question trigger from its page, and lists it as unmoved", async () => {
+    const { manifest, files } = await cut(["Contents"], setWithLinks());
+    const page1 = records(files).find((record) => record.unit.sourceId === "Page1")?.body as Json;
+    expect((page1.questionTriggers as Json[]).map((trigger) => trigger.targetQuestion)).toEqual(["StockItems"]);
+    expect(manifest.unmoved).toContainEqual({ kind: "page", sourceId: "Page1", item: "question-trigger", name: "BuildingsSum", reason: UNMOVED_TEXT.lostQuestionTrigger });
+  });
+
+  it("removes a lost validator from its page, and lists it as unmoved", async () => {
+    const { manifest, files } = await cut(["Contents"], setWithLinks());
+    const page1 = records(files).find((record) => record.unit.sourceId === "Page1")?.body as Json;
+    expect(page1.validators as Json[]).toHaveLength(1);
+    expect(manifest.unmoved).toContainEqual({ kind: "page", sourceId: "Page1", item: "validator", name: "BuildingsSum", reason: UNMOVED_TEXT.lostValidator });
+  });
+
+  it("keeps each trigger and validator whose target the cut holds", async () => {
+    const { manifest } = await cut(["Contents", "Buildings"], setWithLinks());
+    expect(manifest.unmoved).toEqual([]);
+  });
+
+  it("gives a bundle with a lost item that passes the whole-bundle check", async () => {
+    expect((await checkBundle((await cut(["Contents"], setWithLinks())).files)).problems).toEqual([]);
   });
 });

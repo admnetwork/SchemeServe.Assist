@@ -34,7 +34,7 @@ describe("bundleSummary", () => {
     expect(text).toContain("# Bundle of Synth Shop");
     expect(text).toContain("Source: live, scheme 101, published question set, read at 2026-11-27T10:00:00.000Z.");
     expect(text).toContain("- Risk groups: Contents. Main and every main page always go with the cut.");
-    expect(text).toContain("- 3 units in 1 batch, 2048 bytes.");
+    expect(text).toContain("- 3 units in 1 batch. The batch files have a total size of 2048 bytes. The size does not include manifest.json.");
     expect(text).toContain("- 1 question-set settings unit, 2 pages.");
     expect(text).toContain("- question-set-1.json: 3 units, 2048 bytes. It depends on no other batch.");
   });
@@ -58,6 +58,13 @@ describe("bundleSummary", () => {
   it("lists each unmoved item with its reason", () => {
     expect(bundleSummary(manifest())).toContain("- Page 4: The page has no page id, so the bundle cannot name it.");
     expect(bundleSummary(manifest({ unmoved: [] }))).toContain("Every unit of the cut is in the bundle.");
+  });
+
+  it("lists a trigger or a validator that lost its target with its item, its unit, and its target", () => {
+    const text = bundleSummary(
+      manifest({ unmoved: [{ kind: "page", sourceId: "Page1", item: "question-trigger", name: "BuildingsSum", reason: "The target is not in the cut." }] }),
+    );
+    expect(text).toContain("- Question trigger of page Page1 (BuildingsSum): The target is not in the cut.");
   });
 
   it("escapes Markdown characters in names from the record", () => {
