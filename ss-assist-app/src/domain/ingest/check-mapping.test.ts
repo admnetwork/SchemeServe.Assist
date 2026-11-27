@@ -277,16 +277,18 @@ describe("checkMapping: a clarification with a destination", () => {
 
   it("takes the options of a FileLookup cell from its data lookup", () => {
     const f = fact("sole trader", "Business type: sole trader");
+    // No answer puts row 0 in play here, so the in-play check also reports the cell.
     const result = check([f], [clarify(f, { kind: "cell", table: "MP", column: "PropertyType", row: 0 })]);
     expect(result.issues).toEqual([
       expect.objectContaining({ kind: "misfit", name: "MP_PropertyType_Row#0", value: "sole trader", options: ["Residential - Flats", "Residential - House"] }),
+      expect.objectContaining({ kind: "not-in-play", factId: f.id, blocking: false, name: "MP_PropertyType_Row#0" }),
     ]);
   });
 
   it("blocks a FileLookup destination when its lookup was not read", () => {
     const f = fact("sole trader", "Business type: sole trader");
     const result = check([f], [clarify(f, { kind: "cell", table: "MP", column: "PropertyType", row: 0 })], { lookups: new Map() });
-    expect(result.issues).toEqual([expect.objectContaining({ kind: "lookup-not-read", factId: f.id, blocking: true, lookupId: LOOKUP })]);
+    expect(only(result.issues, "lookup-not-read")).toEqual([expect.objectContaining({ factId: f.id, blocking: true, lookupId: LOOKUP })]);
   });
 
   it("stays unresolved with no destination", () => {
@@ -313,7 +315,7 @@ describe("checkMapping: a clarification with a destination", () => {
     const f = fact("none known", "Flood detail: none known");
     const bad = check([f], [clarify(f, question("Employees"))]);
     expect(bad.issues).toEqual([expect.objectContaining({ kind: "bad-form", form: "number", factId: f.id, blocking: true, name: "Employees" })]);
-    const text = check([f], [clarify(f, question("Extra_Detail"))]);
+    const text = check([f], [clarify(f, question("Extra_Detail"))], { answers: { ...BASE, Start_Date: "2026-12-01" } });
     expect(text.issues).toEqual([expect.objectContaining({ kind: "unresolved", factId: f.id, state: "needs clarification" })]);
   });
 

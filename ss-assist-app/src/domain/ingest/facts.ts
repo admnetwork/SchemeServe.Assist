@@ -55,7 +55,8 @@ export type DispositionState = (typeof STATES)[number];
 export type Disposition =
   | { factId: string; state: "mapped"; destination: Destination; value: MappedValue; conversion?: string }
   | { factId: string; state: "not mapped"; reason: string }
-  | { factId: string; state: "needs clarification"; question: string }
+  // destination is the question that the value belongs to, when the model knows it (Nic, 2026-11-27).
+  | { factId: string; state: "needs clarification"; question: string; destination?: Destination }
   | { factId: string; state: "not relevant"; reason: string }
   | { factId: string; state: "replaced"; reason: string; replacedBy: string };
 
@@ -167,8 +168,12 @@ function readDisposition(value: unknown): Disposition | null {
     case "not mapped":
     case "not relevant":
       return hasExactKeys(value, ["factId", "state", "reason"]) && isText(value.reason) ? { factId, state: value.state, reason: value.reason } : null;
-    case "needs clarification":
-      return hasExactKeys(value, ["factId", "state", "question"]) && isText(value.question) ? { factId, state: "needs clarification", question: value.question } : null;
+    case "needs clarification": {
+      if (!hasExactKeys(value, ["factId", "state", "question"], ["destination"]) || !isText(value.question)) return null;
+      if (value.destination === null || value.destination === undefined) return { factId, state: "needs clarification", question: value.question };
+      const destination = readDestination(value.destination);
+      return destination === null ? null : { factId, state: "needs clarification", question: value.question, destination };
+    }
     case "replaced":
       return hasExactKeys(value, ["factId", "state", "reason", "replacedBy"]) && isText(value.reason) && isIdentifier(value.replacedBy)
         ? { factId, state: "replaced", reason: value.reason, replacedBy: value.replacedBy }

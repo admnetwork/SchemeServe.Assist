@@ -62,7 +62,7 @@ export type CheckedMapping = {
   // The facts whose quote is in the submission.
   facts: Fact[];
   // The dispositions of those facts. Code fills the conversion of a split that it proves, and a value that fits no
-  // option becomes "needs clarification".
+  // option becomes "needs clarification" with its destination.
   dispositions: Disposition[];
   // The answers that the mapped facts give, in disposition order. A disposition with a blocking issue gives none.
   answers: MappedAnswer[];
@@ -318,14 +318,31 @@ function checkMapped(fact: Fact, disposition: Extract<Disposition, { state: "map
     const name = partName(target, part);
     const choice = matchChoice(fact, target, name, partValue, context);
     if ("issue" in choice) {
-      const disposition: Disposition = choice.issue.kind === "misfit" ? { factId: fact.id, state: "needs clarification", question: CLARIFY_OPTION } : filled;
-      return { answers: [], disposition, issue: choice.issue };
+      const clarified: Disposition =
+        choice.issue.kind === "misfit" ? { factId: fact.id, state: "needs clarification", question: CLARIFY_OPTION, destination: disposition.destination } : filled;
+      return { answers: [], disposition: clarified, issue: choice.issue };
     }
     const issue = formIssue(fact.id, target, part, name, choice.value, context.options);
     if (issue !== null) return { answers: [], disposition: filled, issue };
     answers.push({ factId: fact.id, name, value: choice.value });
   }
   return { answers, disposition: filled, issue: null };
+}
+
+// The issue of a clarification whose destination resolves (Nic, 2026-11-27). The fact's own value is checked as a
+// mapped value is: a choice value that fits no option is a misfit, which gives a decision with Clef. A value that fits
+// an option, or that has the right form, stays unresolved, because the model's question still stands.
+function clarifyIssue(fact: Fact, target: Target | CoverField, context: Context): Draft {
+  const unresolved: Draft = { kind: "unresolved", state: "needs clarification", factId: fact.id, blocking: true };
+  if (typeof target === "string") {
+    return isIsoDate(fact.value) ? unresolved : { kind: "bad-form", form: "date", factId: fact.id, blocking: true, name: target };
+  }
+  const name = partName(target, target.part);
+  const choice = matchChoice(fact, target, name, fact.value, context);
+  if ("issue" in choice) return choice.issue;
+  const type = parseControlType(target.scoped.controlType);
+  if (target.part === null && type !== null && CHOICE_TYPES.includes(type)) return unresolved;
+  return formIssue(fact.id, target, target.part, name, fact.value, context.options) ?? unresolved;
 }
 
 function coverOutcome(fact: Fact, disposition: Extract<Disposition, { state: "mapped" }>, field: CoverField): Outcome {
@@ -531,10 +548,25 @@ export function checkMapping(mapping: Mapping, submission: string, set: Question
     const { fact, index } = entry;
     switch (disposition.state) {
       case "not mapped":
-      case "needs clarification":
         issues.push({ kind: "unresolved", state: disposition.state, factId: fact.id, blocking: true });
         dispositions.push(disposition);
         break;
+      case "needs clarification": {
+        dispositions.push(disposition);
+        if (disposition.destination === undefined) {
+          issues.push({ kind: "unresolved", state: disposition.state, factId: fact.id, blocking: true });
+          break;
+        }
+        const resolved = resolver.resolve(disposition.destination);
+        if (!resolved.ok) {
+          issues.push({ kind: resolved.kind, factId: fact.id, blocking: true, name: resolved.name });
+          break;
+        }
+        issues.push(clarifyIssue(fact, "cover" in resolved ? resolved.cover : resolved.target, context));
+        // The in-play check of a mapped target also applies. The clarification gives no answer.
+        if ("target" in resolved) targets.push({ factId: fact.id, target: resolved.target, answers: [] });
+        break;
+      }
       case "not relevant":
         dispositions.push(disposition);
         break;

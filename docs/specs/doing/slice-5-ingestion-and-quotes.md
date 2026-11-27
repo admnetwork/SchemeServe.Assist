@@ -196,7 +196,7 @@ A **disposition** links a fact to its outcome:
 |---|---|---|
 | `mapped` | A destination and a value. A `conversion` when the value differs from the fact. | No |
 | `not mapped` | A reason. | Yes, until the person resolves it |
-| `needs clarification` | A question for the person. | Yes, until the person answers |
+| `needs clarification` | A question for the person. An optional destination: the question that the value belongs to. | Yes, until the person answers |
 | `not relevant` | A reason. | No |
 | `replaced` | A reason and the id of the later fact that replaces it. | No |
 
@@ -211,6 +211,7 @@ Code checks:
 - Each fact has one disposition.
 - A conversion is present when the value differs from the fact. The experiment's main failure was a split name or address with no conversion. Code fills the conversion for a split that it can prove, such as an address split into its five parts, so the model does not need to.
 - A value for a choice question that fits no option becomes `needs clarification`. Clef proposes an option from the list (A4).
+- Nic's decision on 2026-11-27: the model gives a value that fits no option as `needs clarification`, with the destination of the question that the value belongs to. Code checks that destination as it checks a mapped destination: it exists, it is in play, and the value has the right form. A valid choice destination gives a misfit with the value and the options, and Clef proposes an option. A `needs clarification` fact with no destination stays unresolved, and the person resolves it.
 - A mapped answer to a question that is not in play, because its display trigger is not met, is an issue.
 - A sum insured for a section whose gate question has no answer becomes `needs clarification` for the gate. Clef proposes Yes or No (A4).
 - A required question in play with no answer and no default is an issue that blocks Confirm. The dry run confirms it.
@@ -351,7 +352,7 @@ export function compareQuote(reply: ApiReply<CaseResponse>): QuoteResult {
 - `client`: each route with a fake `fetch`: the path, the method, and the body. The attach retry on 503. The allowlist refuses each new route on live.
 - `worker`: the `map-submission` task with a valid reply, a reply that does not parse, a model error, and a sliced job.
 - `ui`: the facts review blocks Confirm on an unresolved fact. Confirm stays blocked until the dry run is Valid. Confirm, then done, held, and failed.
-- E3: the synthetic submissions with the expected mapping. The scorer compares the destination and the value, not the exact quote span (`model-analysis.md:121`). It also scores each expected clarification: a misfit value must be `needs clarification`, not a mapped option. A separate score measures Clef's option for each misfit value and each implicit gate, at each threshold, as E6 did for the status. Nic picks the threshold from it. Nic runs E3 with `wrangler dev --remote`.
+- E3: the synthetic submissions with the expected mapping. The scorer compares the destination and the value, not the exact quote span (`model-analysis.md:121`). It also scores each expected clarification: a misfit value must be `needs clarification` with the destination of its question, not a mapped option (Nic, 2026-11-27). A separate score measures Clef's option for each misfit value and each implicit gate, at each threshold, as E6 did for the status. Nic picks the threshold from it. Nic runs E3 with `wrangler dev --remote`.
 - `domain/ingest`: `questionsInPlay` with a trigger met and not met. `resolve` with a Clef option above the threshold, below it, and not in the list. A gate with Clef's Yes and No.
 
 ## Boundaries
