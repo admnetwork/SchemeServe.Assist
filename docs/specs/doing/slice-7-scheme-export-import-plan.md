@@ -253,6 +253,8 @@ Status: done. Branch `feat/slice-7-rules-export` at `621ab50`, merged to `main` 
 
 #### Task 5: Batches
 
+Status: done. Branch `feat/slice-7-batches` at `97019df`, merged to `main` on 2026-11-27. Nic's manual check on live (the largest real scheme, with its sizes) is still open. Open item: `checkBundle` accepts a `maxBytes` limit below `MIN_BATCH_BYTES` (1024), but the spec says that the limit is at least 1024. Import uses `limits` only for information.
+
 **Description:** Split each kind into batches under a size limit, with working defaults that Nic can change in the panel. A large lookup splits into row batches. Each batch lists the batches that it depends on. The panel shows each batch, its size, and the total. The separate-files shape streams each batch, so that a very large cut does not build one zip in memory.
 
 **Note from Task 4.** Core pages lookup rows with `OFFSET` on an order by the `OrderBy` column, or else by `RowNumber` (`DataLookupsApi/DAL/DataLookupDb.cs:147-149`, `:166-174`). When the lookup has no `OrderBy` column, the order of a lookup over 250,000 rows may not be stable between pages. The row-count check cannot find a row that comes twice or a row that is missing. Task 5 must check this before it relies on row batches.
