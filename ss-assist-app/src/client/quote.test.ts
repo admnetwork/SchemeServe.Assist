@@ -311,6 +311,22 @@ describe("createQuote", () => {
     expect(bodies[2]).toEqual({ schemeId: 900001, answers, clientId: 700001, agentId: 600001 });
   });
 
+  it("adds the cover dates in NewQuoteRequest's own fields only when each is given", async () => {
+    const { api, fake } = client(() => json(200, quoteReply()));
+    await createQuote(api, { ...quote, inceptionDate: "2030-02-01" });
+    await createQuote(api, { ...quote, inceptionDate: "2030-02-01", expiryDate: "2031-01-31" });
+    const bodies = fake.calls.map((call) => JSON.parse(String(call.init.body)) as Record<string, unknown>);
+    expect(bodies[0]).toEqual({ schemeId: 900001, answers, inceptionDate: "2030-02-01" });
+    expect(bodies[1]).toEqual({ schemeId: 900001, answers, inceptionDate: "2030-02-01", expiryDate: "2031-01-31" });
+  });
+
+  it("refuses a cover date that is not yyyy-MM-dd and sends nothing", async () => {
+    const { api, fake } = client(() => json(200, quoteReply()));
+    expect(await createQuote(api, { ...quote, inceptionDate: "1 Feb 2030" })).toEqual({ ok: false, kind: "bad-path" });
+    expect(await createQuote(api, { ...quote, expiryDate: "2031-02-30" })).toEqual({ ok: false, kind: "bad-path" });
+    expect(fake.calls).toHaveLength(0);
+  });
+
   it("gives the record on 200", async () => {
     const { api } = client(() => json(200, quoteReply()));
     const result = await createQuote(api, quote);
