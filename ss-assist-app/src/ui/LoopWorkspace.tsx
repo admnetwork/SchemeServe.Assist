@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { FetchLike } from "../client/auth";
 import type { Session } from "../client/session";
 import type { Source } from "../domain/proposal";
+import { recordText } from "../domain/rule-test/case";
 import type { SchemeChoice } from "./FindScheme";
 import { CaseColumn, CaseContext } from "./case/CaseContext";
 import { caseSchemeSet, useCaseQuestions } from "./case/useCaseQuestions";
@@ -9,6 +10,10 @@ import { FindCase, FindContext, findContextCounts, type FindTab } from "./case/F
 import { clientSearchContext, useClientSearch } from "./case/useClientSearch";
 import { caseListContext, useCaseList } from "./case/useCaseList";
 import { openCaseReply, useOpenCase } from "./case/useOpenCase";
+import { StatusPicker } from "./case/StatusPicker";
+import { confirmTail, STATUS_TEXT } from "./case/status-step";
+import { useStatusChange } from "./case/useStatusChange";
+import { EnvTag } from "./EnvTag";
 import { Composer } from "./Composer";
 import { CompareVersions } from "./CompareVersions";
 import { ContextPart } from "./ContextPart";
@@ -122,6 +127,16 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onProposalCount,
     },
   });
   const { environment, readOnly } = session.identity;
+  // The status change of the open case. A pick adds a proposal to the session. Only its Confirm writes.
+  const openCaseNow = cases.open;
+  const statusChange = useStatusChange({
+    session,
+    fetch,
+    loop,
+    openCase: cases.openCase,
+    isOpen: cases.isOpen,
+    readCaseAgain: (caseId) => void openCaseNow(caseId, { openSchemeId: scheme.subject?.schemeId, otherScheme: "open" }),
+  });
   // The case records of the open scheme in the find panel. They read only while the find panel shows.
   const caseList = useCaseList({
     session,
@@ -326,11 +341,19 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onProposalCount,
     // The case view has no proposal, artboard C03. Context lists the record, the client, the history, the answers, and the
     // referrals of the open case.
     context = <CaseContext state={cases.state} questions={caseQuestions} />;
+    const openStatus = cases.openCase ? recordText(cases.openCase.record, "Status") : null;
     proposal = (
       <CaseColumn
         state={cases.state}
         questions={caseQuestions}
         live={readOnly || environment === "live"}
+        statusControl={
+          <StatusPicker
+            current={openStatus}
+            onPick={statusChange.pick}
+            offReason={confirmer.running || loop.busy ? SAVE_TEXT.wait : undefined}
+          />
+        }
         onTestRules={caseSchemeRef ? () => void testRulesOnCase(caseSchemeRef) : undefined}
         onFindAnother={() => {
           // As for "Open or find", a run in progress keeps the proposal column.
@@ -401,6 +424,39 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onProposalCount,
     );
     proposal = <RulesColumn data={rules.data} test={test} action={requests.action} onActionDone={requests.actionDone} />;
     contextRail = { sources: sources.length, notRead: notRead.length };
+  } else if (shown && statusChange.isStatusProposal(shown.proposal.id)) {
+    // A status proposal, artboards C04 and C05. Context is the open case. After a run it shows the case read again.
+    const shownProposal = shown.proposal;
+    const proposalId = shownProposal.id;
+    context = <CaseContext state={cases.state} questions={caseQuestions} />;
+    // A later pick, or a new read of the case, blocks Confirm with its reason.
+    const blockReason = statusChange.blockReason(proposalId);
+    // Only the Confirm button runs the step. The step function is made when the person presses it.
+    const onConfirm = () => {
+      if (statusChange.blockReason(proposalId)) return;
+      const runs = statusChange.stepRuns(proposalId);
+      if (!runs) return;
+      void confirmer.confirm(shownProposal, runs, () => true).then((run) => {
+        if (run) statusChange.afterRun(proposalId, run);
+      });
+    };
+    proposal = (
+      <ProposalView
+        proposal={shownProposal}
+        number={shown.number}
+        session={items}
+        readOnly={readOnly}
+        onConfirm={onConfirm}
+        progress={confirmer.runs.get(proposalId)}
+        waitReason={confirmer.running ? SAVE_TEXT.wait : blockReason}
+        confirmText={
+          <>
+            {STATUS_TEXT.confirmLead} <EnvTag environment={shownProposal.environment} />
+            {confirmTail(shownProposal.environment)}
+          </>
+        }
+      />
+    );
   } else if (shown) {
     // The key gives each proposal its own open state, so a page open on one proposal is not open on the next.
     context = (
