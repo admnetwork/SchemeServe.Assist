@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { deferred, fakeAccessToken, fakeFetch, json, type FetchHandler } from "../../../test/fake-fetch";
 import { page, q, rule, setOf, show, yesNo } from "../../../test/property-owners-set";
+import { SESSION_ENDED_MESSAGE } from "../../client/cookie-session";
 import { SEARCH_SIZE } from "../../client/schemes";
 import { App } from "../App";
 import { PANEL_SIZES_KEY } from "../Workspace";
@@ -282,6 +283,14 @@ describe("the submission drop", () => {
     expect(converts[0].init.body).not.toBeInstanceOf(File);
     expect(JSON.stringify(new Headers(converts[0].init.headers).get("content-type"))).toBe('"application/pdf"');
     await (await checkStatus()).findByText("Invalid: 3 questions");
+  });
+
+  it("ends the session when the convert route answers 401", async () => {
+    await start(routes({ "/apps/assist/api/convert": () => json(401, { error: "unauthenticated" }) }));
+    await openScheme();
+    await openDrop();
+    chooseFile(new File(["%PDF-1.4 synthetic"], "broker.pdf", { type: "application/pdf" }));
+    expect(await screen.findByText(SESSION_ENDED_MESSAGE)).toBeTruthy();
   });
 
   it("refuses two files at once", async () => {

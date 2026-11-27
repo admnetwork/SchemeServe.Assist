@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { FakeMarkdown, markdownReply, syntheticDocx, syntheticPdf, SYNTHETIC_LINE } from "../../../test/convert-fixtures";
+import { FakeMarkdown, markdownReply, pdfData, syntheticDocx, syntheticPdf, SYNTHETIC_LINE } from "../../../test/convert-fixtures";
 import { CONVERT_MAX_BYTES, CONVERT_MIME } from "../../domain/ingest/submission";
 import worker, { type Env } from "../../worker/index";
 import { CONVERT_ROUTE, convertFile } from "./convert-file";
@@ -28,7 +28,10 @@ function throughWorker(ai: FakeMarkdown, sent: Sent[]) {
   const env = { ASSETS: { fetch: async () => new Response("", { status: 404 }) }, DEPLOYMENT_ENV: "dev", AI: ai } as unknown as Env;
   return async (url: string, init: RequestInit): Promise<Response> => {
     sent.push({ url, init });
-    return worker.fetch(new Request(new URL(url, "http://localhost:5173"), init), env);
+    // The browser adds Origin to a fetch POST. The page is on the Vite port in local dev mode.
+    const headers = new Headers(init.headers);
+    headers.set("origin", "http://localhost:5174");
+    return worker.fetch(new Request(new URL(url, "http://localhost:5173"), { ...init, headers }), env);
   };
 }
 
@@ -38,13 +41,13 @@ describe("convertFile", () => {
     ["docx", syntheticDocx(), ".docx"],
   ] as const) {
     it(`sends the bytes of a ${kind} file and never its name`, async () => {
-      const ai = new FakeMarkdown([{ reply: markdownReply(SYNTHETIC_LINE) }]);
+      const ai = new FakeMarkdown([{ reply: markdownReply(pdfData([SYNTHETIC_LINE])) }]);
       const sent: Sent[] = [];
       const file = new File([bytes], `${SECRET_NAME}${extension}`, { type: "" });
 
       const result = await convertFile(throughWorker(ai, sent), file, kind);
 
-      expect(result).toEqual({ ok: true, text: SYNTHETIC_LINE });
+      expect(result).toEqual({ ok: true, text: pdfData([SYNTHETIC_LINE]) });
       expect(sent).toHaveLength(1);
       const [{ url, init }] = sent;
       expect(url).toBe(CONVERT_ROUTE);
@@ -81,7 +84,9 @@ describe("convertFile", () => {
       [502, { error: "conversion_failed" }, "failed"],
       [503, { error: "convert_unavailable" }, "failed"],
       [401, { error: "unauthenticated" }, "session-ended"],
-      [403, { error: "forbidden" }, "session-ended"],
+      [403, { error: "forbidden" }, "forbidden"],
+      [403, { error: "forbidden_origin" }, "forbidden"],
+      [400, { error: "unreadable_body" }, "failed"],
       [200, { other: 1 }, "failed"],
       [200, { text: "   " }, "not-convertible"],
     ];

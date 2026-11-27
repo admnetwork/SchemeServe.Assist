@@ -80,3 +80,30 @@ export function markdownReply(data: string, name = "submission.pdf", mimeType = 
 export function markdownError(name = "submission.pdf", error = "Conversion failed.") {
   return { id: "conversion-1", name, mimeType: "application/pdf", format: "error", error };
 }
+
+// The data of each kind in the shape that env.AI.toMarkdown() gave on 2026-11-27, for four synthetic files made in
+// code (a text PDF, a PDF of one image with no text layer, a text DOCX, and a DOCX of one image). The structure is
+// copied. The text is synthetic. See the shape note in src/worker/routes/convert.ts.
+
+// A PDF with pdf.metadata false: the file-name heading, "## Contents", and "### Page N" before the text of each page.
+export function pdfData(pages: readonly string[]): string {
+  return `# submission.pdf\n## Contents\n${pages.map((page, index) => `### Page ${index + 1}\n${page}\n\n`).join("")}`;
+}
+
+// A PDF with the default options: the same, with a "## Metadata" list after the file-name heading.
+export function pdfDataWithMetadata(pages: readonly string[]): string {
+  const metadata = "## Metadata\n- PDFFormatVersion=1.4\n- IsLinearized=false\n- IsAcroFormPresent=false\n- IsXFAPresent=false\n- IsCollectionPresent=false\n- IsSignaturesPresent=false\n\n\n\n";
+  return pdfData(pages).replace("## Contents\n", `${metadata}## Contents\n`);
+}
+
+// A DOCX: the file-name heading, a blank line, and the text. An image gives "![]()".
+export function docxData(text: string): string {
+  return `# submission.docx\n\n${text}`;
+}
+
+// The data of a file with no text layer, as captured.
+export const NO_TEXT_DATA = {
+  pdf: "# submission.pdf\n## Contents\n### Page 1\n\n\n",
+  pdfWithMetadata: pdfDataWithMetadata([""]),
+  docx: "# submission.docx\n\n![]()",
+} as const;

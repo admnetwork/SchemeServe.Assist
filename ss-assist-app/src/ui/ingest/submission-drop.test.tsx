@@ -13,10 +13,16 @@ afterEach(cleanup);
 
 function setup(convert: (file: File, kind: "pdf" | "docx") => Promise<ConvertResult>) {
   const onSubmission = vi.fn();
-  render(<SubmissionDrop schemeName="Synthetic scheme" onSubmission={onSubmission} convert={convert} />);
+  const view = render(<SubmissionDrop schemeName="Synthetic scheme" onSubmission={onSubmission} convert={convert} />);
   const input = screen.getByLabelText("Submission file") as HTMLInputElement;
   const choose = (file: File) => fireEvent.change(input, { target: { files: [file] } });
-  return { onSubmission, input, choose };
+  return { onSubmission, input, choose, view };
+}
+
+function held() {
+  let finish: (result: ConvertResult) => void = () => undefined;
+  const convert = vi.fn(() => new Promise<ConvertResult>((resolve) => (finish = resolve)));
+  return { convert, finish: (result: ConvertResult) => finish(result) };
 }
 
 describe("SubmissionDrop with PDF and DOCX", () => {
@@ -58,7 +64,54 @@ describe("SubmissionDrop with PDF and DOCX", () => {
     await waitFor(() => expect(screen.queryByText(DROP_TEXT.converting)).toBeNull());
   });
 
-  for (const reason of ["not-convertible", "too-long", "too-large", "kind", "failed", "session-ended"] as const) {
+  it("disables the file choice, Paste text, and Use this text while a conversion runs", async () => {
+    const { convert, finish } = held();
+    const { choose } = setup(convert);
+    fireEvent.click(screen.getByRole("button", { name: "Paste text" }));
+    choose(new File([syntheticPdf()], "broker.pdf"));
+    await screen.findByText(DROP_TEXT.converting);
+    for (const name of ["Choose a file", "Paste text", "Use this text"]) {
+      expect((screen.getByRole("button", { name }) as HTMLButtonElement).disabled).toBe(true);
+    }
+    finish({ ok: false, reason: "failed" });
+    await waitFor(() => expect((screen.getByRole("button", { name: "Use this text" }) as HTMLButtonElement).disabled).toBe(false));
+    expect((screen.getByRole("button", { name: "Choose a file" }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it("drops a result that comes after a scheme change", async () => {
+    const { convert, finish } = held();
+    const onSubmission = vi.fn();
+    const view = render(<SubmissionDrop schemeName="Synthetic scheme" onSubmission={onSubmission} convert={convert} />);
+    fireEvent.change(screen.getByLabelText("Submission file"), { target: { files: [new File([syntheticPdf()], "broker.pdf")] } });
+    await screen.findByText(DROP_TEXT.converting);
+    view.rerender(<SubmissionDrop schemeName="Another synthetic scheme" onSubmission={onSubmission} convert={convert} />);
+    finish({ ok: true, text: SYNTHETIC_LINE });
+    await waitFor(() => expect(screen.queryByText(DROP_TEXT.converting)).toBeNull());
+    expect(onSubmission).not.toHaveBeenCalled();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("drops a result that comes after the drop closes", async () => {
+    const { convert, finish } = held();
+    const { onSubmission, choose, view } = setup(convert);
+    choose(new File([syntheticPdf()], "broker.pdf"));
+    await screen.findByText(DROP_TEXT.converting);
+    view.unmount();
+    finish({ ok: true, text: SYNTHETIC_LINE });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(onSubmission).not.toHaveBeenCalled();
+  });
+
+  it("names the body limit in MiB, as the limit is 10 MiB", () => {
+    expect(CONVERT_REFUSAL["too-large"]).toBe("The file is larger than 10 MiB.");
+  });
+
+  it("shows a fixed not-allowed text for 403, apart from the session-ended text", () => {
+    expect(CONVERT_REFUSAL.forbidden).toBe("You are not allowed to convert files in Assist.");
+    expect(CONVERT_REFUSAL.forbidden).not.toBe(CONVERT_REFUSAL["session-ended"]);
+  });
+
+  for (const reason of ["not-convertible", "too-long", "too-large", "kind", "failed", "session-ended", "forbidden"] as const) {
     it(`shows fixed text for the refusal ${reason}`, async () => {
       const { onSubmission, choose } = setup(async () => ({ ok: false, reason }));
       choose(new File([syntheticPdf()], "broker.pdf"));
