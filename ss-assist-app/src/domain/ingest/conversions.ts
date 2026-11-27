@@ -61,3 +61,58 @@ export function provenSplit(controlType: string | null, fact: string, value: str
     conversion: `Code split the value into ${list(used)}.`,
   };
 }
+
+// The part of a fact that one disposition of a split takes (Nic, 2026-11-27, T9e). A split gives one fact to two or
+// more questions, such as the claim-free years of the buildings and of the contents in one cell. The conversion of each
+// disposition names its part in double quotes: Part "3" of the fact. The part is the first text in double quotes.
+const NAMED_PART = /["“]([^"”]+)["”]/u;
+
+const WORD_CHAR = /[\p{L}\p{N}]/u;
+
+// True when the part is in the text as whole tokens: a letter or a digit at an end of the part has no letter or digit
+// next to it in the text. So "3" is not a part of "13 & 9+".
+function hasTokens(text: string, part: string): boolean {
+  for (let at = text.indexOf(part); at !== -1; at = text.indexOf(part, at + 1)) {
+    const before = at === 0 ? "" : text[at - 1]!;
+    const after = text[at + part.length] ?? "";
+    const startClear = !WORD_CHAR.test(part[0]!) || !WORD_CHAR.test(before);
+    const endClear = !WORD_CHAR.test(part[part.length - 1]!) || !WORD_CHAR.test(after);
+    if (startClear && endClear) return true;
+  }
+  return false;
+}
+
+// The part that the conversion names, with white space folded, when it is in the fact value as whole tokens, with
+// white space folded. Null when the conversion names no part, or the part is not in the fact value. Then code cannot
+// check the split.
+export function splitPart(conversion: string | undefined, fact: string): string | null {
+  if (conversion === undefined) return null;
+  const match = NAMED_PART.exec(conversion);
+  if (match === null) return null;
+  const part = foldWhiteSpace(match[1]!);
+  return part !== "" && hasTokens(foldWhiteSpace(fact), part) ? part : null;
+}
+
+// The currency signs that a sum can have. Code removes them with the thousands commas before it compares two numbers.
+const CURRENCY = /[£$€]/gu;
+const NUMBER = /^-?\d+(?:\.\d+)?$/;
+
+// The text with white space folded, case ignored, and one trailing % removed.
+function plainPart(text: string): string {
+  return foldWhiteSpace(text).toUpperCase().replace(/\s*%$/u, "");
+}
+
+// The number that the text gives with no currency sign and no thousands commas, or null when it gives none.
+function numberOf(text: string): number | null {
+  const plain = plainPart(text).replace(CURRENCY, "").replace(/,(?=\d{3}(?:\D|$))/gu, "").replace(/\s/gu, "");
+  return NUMBER.test(plain) ? Number(plain) : null;
+}
+
+// True when the value of a part of a split is its named part, after the folds that code can prove: white space folded,
+// case ignored, one trailing % removed, and for a number, the currency signs and the thousands commas removed.
+export function isSplitValue(value: string, part: string): boolean {
+  if (plainPart(value) === plainPart(part)) return true;
+  const a = numberOf(value);
+  const b = numberOf(part);
+  return a !== null && b !== null && a === b;
+}

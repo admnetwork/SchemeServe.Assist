@@ -3103,14 +3103,18 @@
         },
         {
           "label": "Buildings day one uplift",
-          "quote": "Buildings day one uplift\n: 15%",
+          "quote": "Day one uplift on buildings and contents\n: 20% & 15%",
           "destination": {
             "kind": "cell",
             "table": "MP",
             "column": "BuildingsDayOneUplift",
             "row": 0
           },
-          "value": "15"
+          "value": "20",
+          "split": {
+            "value": "20% & 15%",
+            "part": "20%"
+          }
         },
         {
           "label": "Contents sum insured",
@@ -3125,14 +3129,18 @@
         },
         {
           "label": "Contents day one uplift",
-          "quote": "Contents day one uplift\n: 15%",
+          "quote": "Day one uplift on buildings and contents\n: 20% & 15%",
           "destination": {
             "kind": "cell",
             "table": "MP",
             "column": "ContentsDayOneUplift",
             "row": 0
           },
-          "value": "15"
+          "value": "15",
+          "split": {
+            "value": "20% & 15%",
+            "part": "15%"
+          }
         },
         {
           "label": "Loss of rent cover",
@@ -3379,7 +3387,7 @@
           ]
         }
       ],
-      "note": "A residential maisonette on a company let, owned by an individual who trades under a name. A question and answer list, not tables."
+      "note": "A residential maisonette on a company let, owned by an individual who trades under a name. A question and answer list, not tables. One line gives the day one uplift of the buildings and of the contents, so one fact splits into two questions."
     },
     {
       "id": "e3-s6",

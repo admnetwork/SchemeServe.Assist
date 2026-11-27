@@ -366,7 +366,7 @@ describe("the model in the UI", () => {
     for (const body of actBodies(api, "extract-facts")) expect(Object.keys(body).sort()).toEqual(["submission", "task"]);
     for (const body of actBodies(api, "map-submission")) expect(Object.keys(body).sort()).toEqual(["context", "facts", "submission", "task"]);
     for (const body of actBodies(api, "choose-option")) {
-      expect(Object.keys(body).sort()).toEqual(body.kind === "misfit" ? ["kind", "options", "question", "task", "value"] : ["evidence", "kind", "options", "question", "task"]);
+      expect(Object.keys(body).sort()).toEqual(body.kind === "misfit" ? ["evidence", "kind", "options", "question", "task", "value"] : ["evidence", "kind", "options", "question", "task"]);
     }
     // The submission goes in the extract and unit bodies only. No SchemeServe call holds it. A mapped answer goes in
     // the check, so the test looks for a line that no question takes.

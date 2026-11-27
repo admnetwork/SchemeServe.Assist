@@ -790,3 +790,191 @@ describe("checkMapping: a gate in a multi-row question", () => {
     expect(answered.issues).toEqual([expect.objectContaining({ kind: "not-in-play", factId: f.id })]);
   });
 });
+
+// Nic, 2026-11-27, T9e: one fact can answer two or more questions, each by its position or by its label. The mapping
+// gives one disposition for each part, and each conversion names its part of the fact. All values are synthetic.
+describe("checkMapping: a split of one fact into two or more questions", () => {
+  const UPLIFT = "Day one uplift on buildings and contents: 20% & 15%";
+  const uplifts = () =>
+    setOf([
+      page("Page1", [
+        q("Bld_Uplift", "DropDown", { options: ["15", "20", "25"].map((value) => ({ key: value, value })) }),
+        q("Cnt_Uplift", "DropDown", { options: ["15", "20", "25"].map((value) => ({ key: value, value })) }),
+      ]),
+    ]);
+  const run = (dispositions: Disposition[], f: Fact) => checkMapping({ facts: [f], dispositions }, UPLIFT, uplifts(), "FirstPremium", { now: NOW });
+
+  it("passes a split when each conversion names a part that is in the fact value, with white space folded", () => {
+    const f = fact("20%  &\n15%", UPLIFT);
+    const result = run(
+      [
+        mapped(f, question("Bld_Uplift"), "20", 'Part "20%" of the fact, the first value, for buildings.'),
+        mapped(f, question("Cnt_Uplift"), "15", 'Part "15%" of the fact, the second value, for contents.'),
+      ],
+      f,
+    );
+    expect(result.issues).toEqual([]);
+    expect(result.answers).toEqual([
+      { factId: f.id, name: "Bld_Uplift", value: "20" },
+      { factId: f.id, name: "Cnt_Uplift", value: "15" },
+    ]);
+    expect(result.dispositions).toHaveLength(2);
+  });
+
+  it("blocks a split when a named part is not in the fact value", () => {
+    const f = fact("20% & 15%", UPLIFT);
+    const result = run(
+      [
+        mapped(f, question("Bld_Uplift"), "25", 'Part "25%" of the fact, for buildings.'),
+        mapped(f, question("Cnt_Uplift"), "15", 'Part "15%" of the fact, for contents.'),
+      ],
+      f,
+    );
+    expect(only(result.issues, "many-dispositions")).toEqual([expect.objectContaining({ factId: f.id, blocking: true })]);
+  });
+
+  it("blocks a split when a conversion names no part, or a part is missing a conversion", () => {
+    const f = fact("20% & 15%", UPLIFT);
+    for (const second of [mapped(f, question("Cnt_Uplift"), "15", "The second value, for contents."), mapped(f, question("Cnt_Uplift"), "15")]) {
+      const result = run([mapped(f, question("Bld_Uplift"), "20", 'Part "20%" of the fact, for buildings.'), second], f);
+      expect(only(result.issues, "many-dispositions")).toEqual([expect.objectContaining({ factId: f.id, blocking: true })]);
+    }
+  });
+
+  it("blocks a split whose two parts go to one destination", () => {
+    const f = fact("20% & 15%", UPLIFT);
+    const result = run(
+      [
+        mapped(f, question("Bld_Uplift"), "20", 'Part "20%" of the fact.'),
+        mapped(f, question("bld_uplift"), "15", 'Part "15%" of the fact.'),
+      ],
+      f,
+    );
+    expect(only(result.issues, "many-dispositions")).toEqual([expect.objectContaining({ factId: f.id, blocking: true })]);
+  });
+
+  it("gives a part that fits no option a misfit with the part as its value, and keeps the answer of the other part", () => {
+    const f = fact("30% & 15%", "Day one uplift on buildings and contents: 30% & 15%");
+    const result = checkMapping(
+      {
+        facts: [f],
+        dispositions: [mapped(f, question("Bld_Uplift"), "30% uplift", 'Part "30%" of the fact, for buildings.'), mapped(f, question("Cnt_Uplift"), "15", 'Part "15%" of the fact, for contents.')],
+      },
+      "Day one uplift on buildings and contents: 30% & 15%",
+      uplifts(),
+      "FirstPremium",
+      { now: NOW },
+    );
+    expect(result.issues).toEqual([expect.objectContaining({ kind: "misfit", factId: f.id, blocking: true, name: "Bld_Uplift", value: "30%" })]);
+    expect(result.answers).toEqual([{ factId: f.id, name: "Cnt_Uplift", value: "15" }]);
+  });
+});
+
+// Review of T9e (2026-11-27): code compares the value of each part of a split with its named part, after folds that
+// code can prove. A named part matches whole tokens of the fact value, and the parts of one split differ. A misfit
+// shows the fact value or the named part, never the model's value. All values are synthetic.
+describe("checkMapping: the value of each part of a split", () => {
+  const options = ["15", "20", "35"].map((value) => ({ key: value, value }));
+  const set = () =>
+    setOf([
+      page("Page1", [
+        q("Cnt_YN", "Radio", { options: yesNo() }),
+        q("Bld_Uplift", "DropDown", { options }),
+        q("Cnt_Uplift", "DropDown", { options }),
+        q("Bld_Years", "Number"),
+        q("Cnt_Years", "Number"),
+        q("Bld_SI", "Money"),
+        q("Cnt_SI", "Money"),
+      ], [show("Cnt_Uplift", rule("Cnt_YN", "EQUAL", "String", "Yes"))]),
+    ]);
+  const run = (value: string, dispositions: (f: Fact) => Disposition[], answers: Record<string, string> = { Cnt_YN: "Yes" }) => {
+    const quote = `Synthetic line | ${value}`;
+    const f = fact(value, quote);
+    return { f, result: checkMapping({ facts: [f], dispositions: dispositions(f) }, `Intro\n${quote}`, set(), "FirstPremium", { now: NOW, answers }) };
+  };
+
+  it("gives a misfit with the named part for swapped parts of choice questions", () => {
+    const { f, result } = run("20% & 15%", (f) => [
+      mapped(f, question("Bld_Uplift"), "15", 'Part "20%" of the fact.'),
+      mapped(f, question("Cnt_Uplift"), "20", 'Part "15%" of the fact.'),
+    ]);
+    expect(result.issues).toEqual([
+      expect.objectContaining({ kind: "misfit", factId: f.id, blocking: true, name: "Bld_Uplift", value: "20%" }),
+      expect.objectContaining({ kind: "misfit", factId: f.id, blocking: true, name: "Cnt_Uplift", value: "15%" }),
+    ]);
+    expect(result.answers.filter((answer) => answer.factId === f.id)).toEqual([]);
+  });
+
+  it("gives a misfit with the named part when the value is another option", () => {
+    const { f, result } = run("20% & 15%", (f) => [
+      mapped(f, question("Bld_Uplift"), "35", 'Part "20%" of the fact.'),
+      mapped(f, question("Cnt_Uplift"), "15", 'Part "15%" of the fact.'),
+    ]);
+    expect(result.issues).toEqual([expect.objectContaining({ kind: "misfit", factId: f.id, name: "Bld_Uplift", value: "20%" })]);
+    expect(result.answers).toEqual([{ factId: f.id, name: "Cnt_Uplift", value: "15" }]);
+  });
+
+  it("maps the option that the named part fits when the value differs from the part", () => {
+    const { f, result } = run("20 & 15", (f) => [
+      mapped(f, question("Bld_Uplift"), "35", 'Part "20" of the fact.'),
+      mapped(f, question("Cnt_Uplift"), "15", 'Part "15" of the fact.'),
+    ]);
+    expect(result.issues).toEqual([]);
+    expect(result.answers).toEqual([
+      { factId: f.id, name: "Bld_Uplift", value: "20" },
+      { factId: f.id, name: "Cnt_Uplift", value: "15" },
+    ]);
+  });
+
+  it("blocks a number that is not its named part", () => {
+    const { f, result } = run("2 & 9", (f) => [
+      mapped(f, question("Bld_Years"), "999", 'Part "2" of the fact.'),
+      mapped(f, question("Cnt_Years"), "9", 'Part "9" of the fact.'),
+    ]);
+    expect(result.issues).toEqual([expect.objectContaining({ kind: "split-value", factId: f.id, blocking: true, name: "Bld_Years" })]);
+    expect(result.answers).toEqual([{ factId: f.id, name: "Cnt_Years", value: "9" }]);
+  });
+
+  it("passes a sum with no currency sign and no thousands commas, and a number with no trailing %", () => {
+    const { result } = run("£250,000 / £7,500", (f) => [
+      mapped(f, question("Bld_SI"), "250000", 'Part "£250,000" of the fact.'),
+      mapped(f, question("Cnt_SI"), "7500.00", 'Part "£7,500" of the fact.'),
+    ]);
+    expect(result.issues).toEqual([]);
+    const percent = run("3% & 9%", (f) => [mapped(f, question("Bld_Years"), "3", 'Part "3%" of the fact.'), mapped(f, question("Cnt_Years"), "9", 'Part "9%" of the fact.')]);
+    expect(percent.result.issues).toEqual([]);
+  });
+
+  it("blocks a split whose named part is only a piece of a token of the fact value", () => {
+    const { f, result } = run("13 & 9+", (f) => [
+      mapped(f, question("Bld_Years"), "3", 'Part "3" of the fact.'),
+      mapped(f, question("Cnt_Years"), "9", 'Part "9+" of the fact.'),
+    ]);
+    expect(only(result.issues, "many-dispositions")).toEqual([expect.objectContaining({ factId: f.id, blocking: true })]);
+  });
+
+  it("blocks a split whose two dispositions name the same part", () => {
+    const { f, result } = run("15% & 15%", (f) => [
+      mapped(f, question("Bld_Uplift"), "15", 'Part "15%" of the fact.'),
+      mapped(f, question("Cnt_Uplift"), "15", 'Part "15%" of the fact.'),
+    ]);
+    expect(only(result.issues, "many-dispositions")).toEqual([expect.objectContaining({ factId: f.id, blocking: true })]);
+  });
+
+  it("removes only the misfit of the part that is not in play with no gate", () => {
+    const { f, result } = run(
+      "30% & 40%",
+      (f) => [mapped(f, question("Bld_Uplift"), "30", 'Part "30%" of the fact.'), mapped(f, question("Cnt_Uplift"), "40", 'Part "40%" of the fact.')],
+      { Cnt_YN: "No" },
+    );
+    expect(result.issues).toEqual([
+      expect.objectContaining({ kind: "misfit", factId: f.id, name: "Bld_Uplift", value: "30%" }),
+      expect.objectContaining({ kind: "not-in-play", factId: f.id, blocking: false, name: "Cnt_Uplift" }),
+    ]);
+  });
+
+  it("gives a mapped misfit that is not a split the fact value, not the model's value", () => {
+    const { f, result } = run("about a fifth", (f) => [mapped(f, question("Bld_Uplift"), "Twenty per cent", "The model's words.")]);
+    expect(result.issues).toEqual([expect.objectContaining({ kind: "misfit", factId: f.id, name: "Bld_Uplift", value: "about a fifth" })]);
+  });
+});

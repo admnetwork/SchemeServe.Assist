@@ -915,8 +915,8 @@ export function e3Plan(input: E3Input, set: QuestionSet, lookups: ReadonlyMap<st
       id: item.id,
       input:
         item.kind === "misfit"
-          ? { kind: "misfit", question: question.text, value: item.value ?? "", options: list }
-          : { kind: "gate", question: question.text, evidence: item.evidence ?? "", options: list },
+          ? { kind: "misfit", question: question.text, value: item.value ?? "", evidence: item.evidence, options: list }
+          : { kind: "gate", question: question.text, evidence: item.evidence, options: list },
     });
   }
   const named = [...new Set([...contexts.values()].flatMap((context) => namedLookupIds(context.pages)))];

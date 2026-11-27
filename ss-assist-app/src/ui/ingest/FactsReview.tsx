@@ -179,8 +179,9 @@ export function FactsReview({ ingest }: { ingest: Ingest }) {
               <details key={page.pageId} className="page-group">
                 <summary className="page-group__summary">{`${page.title}: ${plural(page.facts.length, "fact", "facts")} mapped`}</summary>
                 <ul className="manual-form__rows">
-                  {page.facts.map((fact) => (
-                    <li key={fact.id}>
+                  {page.facts.map((fact, index) => (
+                    // Each part of a split fact has its own row with the same fact id (T9e).
+                    <li key={`${fact.id} ${index}`}>
                       <FactRow fact={fact} selected={sameIds([fact.id], selected)} onSelect={() => ingest.select([fact.id])} />
                     </li>
                   ))}
@@ -199,8 +200,9 @@ export function FactsReview({ ingest }: { ingest: Ingest }) {
           <p className="proposal-part__text">{REVIEW_TEXT.noUnused}</p>
         ) : (
           <ul className="manual-form__rows">
-            {review.unused.map((item) => (
-              <li key={item.id} className="fact-row">
+            {review.unused.map((item, index) => (
+              // Two parts of a split fact can both be not in play, with the same fact id.
+              <li key={`${item.id} ${index}`} className="fact-row">
                 <div className="fact-row__head">
                   <span className="fact-row__label">{item.label}</span>
                   <span className="fact-row__state">

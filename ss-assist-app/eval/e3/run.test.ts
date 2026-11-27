@@ -320,13 +320,13 @@ describe("e3Plan", () => {
     expect(plan.lookupsNotRead).toEqual([]);
   });
 
-  it("gives Clef one value and one option list, or one gate with its evidence, for each item", () => {
+  it("gives Clef one value with the quote of its fact and one option list, or one gate with its evidence, for each item", () => {
     const plan = e3Plan(input, set, lookups);
     expect(plan.clef.map((item) => item.id)).toEqual(items.map((item) => item.id));
     expect(plan.clefNotRun).toEqual([]);
     for (const run of plan.clef) {
       const item = items.find((entry) => entry.id === run.id)!;
-      if (item.kind === "misfit") expect(run.input).toEqual({ kind: "misfit", question: expect.anything(), value: item.value, options: expect.any(Array) });
+      if (item.kind === "misfit") expect(run.input).toEqual({ kind: "misfit", question: expect.anything(), value: item.value, evidence: item.evidence, options: expect.any(Array) });
       else expect(run.input).toEqual({ kind: "gate", question: expect.anything(), evidence: item.evidence, options: ["Yes", "No"] });
       for (const option of item.expected) expect(run.input.options).toContain(option);
     }

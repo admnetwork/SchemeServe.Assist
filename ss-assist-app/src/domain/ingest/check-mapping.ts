@@ -1,6 +1,6 @@
 import { compositeSuffixes, parseControlType, type ControlType } from "../question-set/control-types";
 import type { QuestionSet } from "../question-set/types";
-import { provenSplit } from "./conversions";
+import { isSplitValue, provenSplit, splitPart } from "./conversions";
 import { foldWhiteSpace, quoteMatcher, type CoverField, type Destination, type Disposition, type Fact, type Mapping, type MappedValue } from "./facts";
 import { foldedAnswers, questionsInPlay, type InPlayQuestion } from "./in-play";
 import { foldOption } from "./long-lists";
@@ -47,6 +47,8 @@ export type IssueDetail =
     | { kind: "not-for-quote-type"; name: string }
     | { kind: "bad-value"; name: string }
     | { kind: "missing-conversion"; name: string }
+    // The value of a part of a split is not the part that its conversion names (review of T9e).
+    | { kind: "split-value"; name: string }
     | { kind: "misfit"; name: string; value: string; options: string[] }
     | { kind: "lookup-not-read"; name: string; lookupId: string }
     | { kind: "bad-form"; name: string; form: "date" | "number" | "postcode" }
@@ -267,7 +269,9 @@ function formIssue(factId: string, target: Target, part: string | null, name: st
 // joins no option (VD:358). A FileLookup with no lookup has no options check.
 type Choice = { value: string } | { issue: Draft };
 
-function matchChoice(fact: Fact, target: Target, name: string, value: string, context: Context): Choice {
+// part is the part of the fact that a disposition of a split takes. A misfit shows that part, or else the fact value.
+// Code found each of them in the submission. A misfit never shows the model's value (rule 7 of the Clef calls).
+function matchChoice(fact: Fact, target: Target, name: string, value: string, context: Context, part: string | null = null): Choice {
   const type = parseControlType(target.scoped.controlType);
   if (target.part !== null || type === null || !CHOICE_TYPES.includes(type)) return { value };
   const options = context.behaviour.get(fold(target.scoped.name))?.options ?? { kind: "none" };
@@ -283,10 +287,10 @@ function matchChoice(fact: Fact, target: Target, name: string, value: string, co
   // not count either (Nic, 2026-11-27). The match sends the option's own value.
   const match = values.find((option) => foldOption(option) === foldOption(value));
   if (match !== undefined) return { value: match };
-  return { issue: { kind: "misfit", factId: fact.id, blocking: true, name, value, options: [...values] } };
+  return { issue: { kind: "misfit", factId: fact.id, blocking: true, name, value: part ?? fact.value, options: [...values] } };
 }
 
-function checkMapped(fact: Fact, disposition: Extract<Disposition, { state: "mapped" }>, target: Target, context: Context): Outcome {
+function checkMapped(fact: Fact, disposition: Extract<Disposition, { state: "mapped" }>, target: Target, context: Context, split: string | null): Outcome {
   const none = (issue: Draft): Outcome => ({ answers: [], disposition, issue });
   const { label } = target;
   const value: MappedValue = disposition.value;
@@ -295,15 +299,28 @@ function checkMapped(fact: Fact, disposition: Extract<Disposition, { state: "map
   let filled = disposition;
   if (target.part !== null || suffixes.length === 0) {
     if (typeof value !== "string") return none({ kind: "bad-value", factId: fact.id, blocking: true, name: label });
-    if (foldWhiteSpace(value) !== foldWhiteSpace(fact.value) && disposition.conversion === undefined) {
-      return none({ kind: "missing-conversion", factId: fact.id, blocking: true, name: label });
-    }
-    parts = [[target.part, value]];
-  } else {
-    const split = provenSplit(target.scoped.controlType, fact.value, value);
     if (split !== null) {
-      filled = { ...disposition, conversion: split.conversion };
-      parts = Object.entries(split.parts);
+      // A part of a split passes when its value is the named part after the folds that code can prove. Else a choice
+      // question takes the option that the part itself fits, or gives a misfit with the part. Any other question blocks.
+      const type = parseControlType(target.scoped.controlType);
+      const choice = target.part === null && type !== null && CHOICE_TYPES.includes(type);
+      if (isSplitValue(value, split)) parts = [[target.part, value]];
+      else if (choice) parts = [[target.part, split]];
+      else return none({ kind: "split-value", factId: fact.id, blocking: true, name: label });
+    } else {
+      if (foldWhiteSpace(value) !== foldWhiteSpace(fact.value) && disposition.conversion === undefined) {
+        return none({ kind: "missing-conversion", factId: fact.id, blocking: true, name: label });
+      }
+      parts = [[target.part, value]];
+    }
+  } else {
+    // A composite part of a split splits the named part, not the whole fact value.
+    const proven = provenSplit(target.scoped.controlType, split ?? fact.value, value);
+    if (proven !== null) {
+      filled = split === null ? { ...disposition, conversion: proven.conversion } : disposition;
+      parts = Object.entries(proven.parts);
+    } else if (split !== null) {
+      return none({ kind: "split-value", factId: fact.id, blocking: true, name: label });
     } else if (typeof value === "string" || Object.keys(value).some((key) => !suffixes.some((suffix) => fold(suffix) === fold(key)))) {
       return none({ kind: "bad-value", factId: fact.id, blocking: true, name: label });
     } else if (disposition.conversion === undefined) {
@@ -319,7 +336,7 @@ function checkMapped(fact: Fact, disposition: Extract<Disposition, { state: "map
   const answers: MappedAnswer[] = [];
   for (const [part, partValue] of parts) {
     const name = partName(target, part);
-    const choice = matchChoice(fact, target, name, partValue, context);
+    const choice = matchChoice(fact, target, name, partValue, context, split);
     if ("issue" in choice) {
       const clarified: Disposition =
         choice.issue.kind === "misfit" ? { factId: fact.id, state: "needs clarification", question: CLARIFY_OPTION, destination: disposition.destination } : filled;
@@ -456,7 +473,7 @@ function messageOf(issue: Draft): string {
     case "no-disposition":
       return "This fact has no disposition.";
     case "many-dispositions":
-      return "This fact has more than one disposition. It must have one.";
+      return "This fact has more than one disposition. It must have one, or each must take a part of the fact that its conversion names.";
     case "unresolved":
       return "Resolve this fact before Confirm.";
     case "bad-replacement":
@@ -469,6 +486,8 @@ function messageOf(issue: Draft): string {
       return "The value does not have the shape that the question takes.";
     case "missing-conversion":
       return "The value differs from the fact, and no conversion says why.";
+    case "split-value":
+      return "The value differs from the part of the fact that its conversion names.";
     case "misfit":
       return "The value fits no option of the question.";
     case "lookup-not-read":
@@ -489,6 +508,27 @@ function messageOf(issue: Draft): string {
     case "required":
       return issue.inPlay === true ? "The question is required, is in play, and has no answer." : "The question is required, may be in play, and has no answer.";
   }
+}
+
+// The parts of a split: one fact that gives values for two or more questions (Nic, 2026-11-27, T9e). Code can check the
+// split when each disposition is mapped, goes to its own destination, and has a conversion that names its own part,
+// which is in the fact value as whole tokens. checkMapped then compares each value with its part. Null when code cannot check it, so the fact keeps the blocking issue of many dispositions.
+function splitParts(fact: Fact, dispositions: readonly Disposition[]): Map<Disposition, string> | null {
+  const parts = new Map<Disposition, string>();
+  const destinations = new Set<string>();
+  const named = new Set<string>();
+  for (const disposition of dispositions) {
+    if (disposition.state !== "mapped") return null;
+    const destination = fold(destinationLabel(disposition.destination));
+    if (destinations.has(destination)) return null;
+    destinations.add(destination);
+    const part = splitPart(disposition.conversion, fact.value);
+    // The parts of one split differ (review of T9e).
+    if (part === null || named.has(part)) return null;
+    named.add(part);
+    parts.set(disposition, part);
+  }
+  return parts;
 }
 
 function withMessage(issue: Draft): MappingIssue {
@@ -513,7 +553,7 @@ export function checkMapping(mapping: Mapping, submission: string, set: Question
   const byId = new Map(facts.map((fact, index) => [fact.id, { fact, index }]));
 
   const kept: Disposition[] = [];
-  const count = new Map<string, number>();
+  const own = new Map<string, Disposition[]>();
   for (const disposition of mapping.dispositions) {
     if (dropped.has(disposition.factId)) continue;
     if (!byId.has(disposition.factId)) {
@@ -521,12 +561,17 @@ export function checkMapping(mapping: Mapping, submission: string, set: Question
       continue;
     }
     kept.push(disposition);
-    count.set(disposition.factId, (count.get(disposition.factId) ?? 0) + 1);
+    own.set(disposition.factId, [...(own.get(disposition.factId) ?? []), disposition]);
   }
+  // The part of the fact that each disposition of a split takes.
+  const parts = new Map<Disposition, string>();
   for (const fact of facts) {
-    const n = count.get(fact.id) ?? 0;
-    if (n === 0) issues.push({ kind: "no-disposition", factId: fact.id, blocking: true });
-    if (n > 1) issues.push({ kind: "many-dispositions", factId: fact.id, blocking: true });
+    const list = own.get(fact.id) ?? [];
+    if (list.length === 0) issues.push({ kind: "no-disposition", factId: fact.id, blocking: true });
+    if (list.length < 2) continue;
+    const split = splitParts(fact, list);
+    if (split === null) issues.push({ kind: "many-dispositions", factId: fact.id, blocking: true });
+    else for (const [disposition, part] of split) parts.set(disposition, part);
   }
 
   const resolver = new Resolver(set, quoteType);
@@ -582,7 +627,7 @@ export function checkMapping(mapping: Mapping, submission: string, set: Question
           dispositions.push(disposition);
           break;
         }
-        const outcome = "cover" in resolved ? coverOutcome(fact, disposition, resolved.cover) : checkMapped(fact, disposition, resolved.target, context);
+        const outcome = "cover" in resolved ? coverOutcome(fact, disposition, resolved.cover) : checkMapped(fact, disposition, resolved.target, context, parts.get(disposition) ?? null);
         dispositions.push(outcome.disposition);
         if (outcome.issue !== null) {
           issues.push(outcome.issue);
@@ -683,7 +728,9 @@ export function checkMapping(mapping: Mapping, submission: string, set: Question
       for (const answer of produced) hidden.add(answer);
       // No gate can show the question, so its misfit does not block, and only the not-in-play issue shows (Nic,
       // 2026-11-27). With a gate, both issues stay, so that the gate decision comes first.
-      const misfit = issues.findIndex((issue) => issue.kind === "misfit" && issue.factId === factId);
+      // A split fact can have a misfit on each of its questions, so the name finds the misfit of this target.
+      const name = fold(partName(target, target.part));
+      const misfit = issues.findIndex((issue) => issue.kind === "misfit" && issue.factId === factId && fold(issue.name) === name);
       if (misfit >= 0) issues.splice(misfit, 1);
     }
   }
