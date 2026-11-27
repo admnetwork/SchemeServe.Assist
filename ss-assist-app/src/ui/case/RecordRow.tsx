@@ -1,10 +1,13 @@
 import type { CaseRecordRow } from "../../domain/case/record-list";
-import { dateText } from "./CaseContext";
+import { CopyIcon, WarningIcon } from "../icons";
+import { amountText, findDateText } from "./find-format";
 
-// One case record row of the find panel. A pick opens the case.
+// One case record row of the find panel, artboards C01 and C02. A pick opens the case.
 // A row shows the client id, never a client name.
-
-const premium = new Intl.NumberFormat("en-GB", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+// Line 1: case, record, and client, then a spacer, then the referred mark and the status at the right end.
+// Line 2: type, inception, and total premium, then a spacer, then the count of the records of this case at the right end.
+// Each line wraps at a narrow width and keeps every field (artboard C10a).
+// A space separates the fields in the text, so the text of a row reads as words.
 
 export type RecordRowProps = {
   row: CaseRecordRow;
@@ -15,33 +18,52 @@ export type RecordRowProps = {
   otherScheme?: boolean;
 };
 
+function Field({ label, value }: { label: string; value: string }) {
+  return (
+    <span className="find-case__field">
+      <span className="find-case__label">{label}</span> <code className="find-case__value">{value}</code>
+    </span>
+  );
+}
+
 export function RecordRow({ row, records, onOpenCase, otherScheme = false }: RecordRowProps) {
   return (
     <button
       type="button"
       className="find-case__pick"
-      aria-label={`Open case ${row.caseId}. Opens its latest record.`}
+      aria-label={`Open case ${row.caseId}, record ${row.caseRecordId}, ${row.status}${row.referred ? ", Referred" : ""}. Opens its latest record.`}
       onClick={() => onOpenCase(row.caseId)}
     >
       <span className="find-case__line">
-        <span className="mono">case {row.caseId}</span>
-        <span className="mono">record {row.caseRecordId}</span>
-        <span className="mono">client {row.clientId}</span>
-        {otherScheme && <span className="find-case__other mono">on scheme {row.schemeId}</span>}
-        {row.referred && <span className="find-case__referred">Referred</span>}
-        <span className="case-value">{row.status}</span>
+        <Field label="case" value={String(row.caseId)} /> <Field label="record" value={String(row.caseRecordId)} />{" "}
+        <Field label="client" value={String(row.clientId)} />{" "}
+        {otherScheme && (
+          <>
+            <span className="find-case__other mono">on scheme {row.schemeId}</span>{" "}
+          </>
+        )}
+        <span className="find-case__spacer" />
+        {row.referred && (
+          <>
+            <span className="find-case__referred">
+              <WarningIcon />
+              Referred
+            </span>{" "}
+          </>
+        )}
+        <span className="find-case__tag">{row.status}</span>
       </span>
       <span className="find-case__line">
-        <span className="case-value">{row.type}</span>
-        <span>
-          <span className="find-case__label">inception </span>
-          <span className="case-value">{dateText(row.inceptionDate)}</span>
-        </span>
-        <span>
-          <span className="find-case__label">total premium </span>
-          <span className="case-value">{premium.format(row.totalPremium)}</span>
-        </span>
-        {records > 1 && <span className="find-case__label">{records} records of this case in the list</span>}
+        <span className="find-case__tag">{row.type}</span> <Field label="inception" value={findDateText(row.inceptionDate)} />{" "}
+        <Field label="total premium" value={amountText(row.totalPremium)} />
+        <span className="find-case__spacer" />
+        {records > 1 && (
+          <span className="find-case__count-mark">
+            {" "}
+            <CopyIcon done={false} size={11} />
+            {records} records of this case in the list
+          </span>
+        )}
       </span>
     </button>
   );

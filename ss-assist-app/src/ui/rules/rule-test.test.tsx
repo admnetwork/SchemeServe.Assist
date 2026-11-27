@@ -506,8 +506,8 @@ describe("the rule test on the open case", () => {
   function openCaseFromFind(text: string) {
     fireEvent.click(screen.getByRole("button", { name: "Open or find" }));
     // The find panel takes the proposal column. Look only in its Case id tab.
-    fireEvent.click(proposalPanel().getByRole("tab", { name: "Case id" }));
-    const find = within(proposalPanel().getByRole("tabpanel", { name: "Find by case id" }));
+    fireEvent.click(proposalPanel().getByRole("button", { name: "Case id" }));
+    const find = within(proposalPanel().getByRole("region", { name: "Find by case id" }));
     fireEvent.change(find.getByLabelText("Case id"), { target: { value: text } });
     fireEvent.click(find.getByRole("button", { name: "Open case" }));
   }

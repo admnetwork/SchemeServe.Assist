@@ -71,10 +71,43 @@ export function FactIcon({ name }: { name: FactIconName }) {
 }
 
 // Two sheets: copy. After a copy, a tick.
-export function CopyIcon({ done }: { done: boolean }) {
+export function CopyIcon({ done, size = 13 }: { done: boolean; size?: number }) {
   return (
-    <svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" className="icon">
+    <svg aria-hidden="true" width={size} height={size} viewBox="0 0 24 24" className="icon">
       <path d={done ? "M5 12.5l4.5 4.5L19 7.5" : "M9 9h10v11H9zM15 9V4H5v11h4"} />
+    </svg>
+  );
+}
+
+// A tick: a done state, such as the picked client of artboard C02.
+export function TickIcon() {
+  return (
+    <svg aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" className="icon">
+      <path d="M5 12.5l4.5 4.5L19 7.5" />
+    </svg>
+  );
+}
+
+// A triangle with a mark: a warning, such as a referred record. Artboard C01.
+export function WarningIcon() {
+  return (
+    <svg aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" className="icon">
+      <path d="M12 4l9 16H3zM12 10v4.5M12 17.5v.1" />
+    </svg>
+  );
+}
+
+// The icons of the find panel tabs, artboard C01: a list, a person, and a magnifier.
+const FIND_TAB_PATHS = {
+  list: "M8 6h12M8 12h12M8 18h12M4 6h.1M4 12h.1M4 18h.1",
+  person: "M12 4.5a3.5 3.5 0 110 7 3.5 3.5 0 010-7zM5 20a7 7 0 0114 0",
+  search: "M11 5a6 6 0 110 12 6 6 0 010-12zM20 20l-4.5-4.5",
+} as const;
+
+export function FindTabIcon({ name }: { name: keyof typeof FIND_TAB_PATHS }) {
+  return (
+    <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" className="icon">
+      <path d={FIND_TAB_PATHS[name]} />
     </svg>
   );
 }

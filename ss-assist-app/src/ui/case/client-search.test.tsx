@@ -24,6 +24,9 @@ const LIST_URL = `${DEV}/cases/caserecords/`;
 const CLIENT_ID = 700101;
 const CLIENT_NAME = "Pemberton Row Estates Ltd";
 const OTHER_CLIENT_NAME = "Pembury Lettings";
+// The names of the client rows: the client, the client reference, and a press that shows the case records.
+const CLIENT_BUTTON = `Show the case records of ${CLIENT_NAME}, client reference CL-0101.`;
+const OTHER_CLIENT_BUTTON = `Show the case records of ${OTHER_CLIENT_NAME}, client reference CL-0102.`;
 // The record of the client on the other scheme, and its case.
 const OTHER_RECORD_ID = 900003;
 const OTHER_CASE_ID = 910002;
@@ -136,7 +139,7 @@ async function openScheme() {
 async function openClientTab() {
   await openScheme();
   fireEvent.click(screen.getByRole("button", { name: "Open or find" }));
-  fireEvent.click(proposalPanel().getByRole("tab", { name: "Client name" }));
+  fireEvent.click(proposalPanel().getByRole("button", { name: "Client name" }));
 }
 
 function search(text: string) {
@@ -160,8 +163,8 @@ function clientRecordCalls(api: ReturnType<typeof routes>) {
   return api.calls.filter((call) => call.url.startsWith(LIST_URL) && new URL(call.url).searchParams.has("Clients"));
 }
 
-async function pickClient(name = CLIENT_NAME) {
-  fireEvent.click(await proposalPanel().findByRole("button", { name: `Show the case records of ${name}` }));
+async function pickClient(name = CLIENT_BUTTON) {
+  fireEvent.click(await proposalPanel().findByRole("button", { name }));
   await waitFor(() => expect(recordRows()).toHaveLength(3));
 }
 
@@ -197,7 +200,45 @@ describe("the Client name tab", () => {
     expect(first.getByText(CLIENT_NAME)).toBeTruthy();
     expect(first.getByText("CL-0101")).toBeTruthy();
     expect(within(clientRows()[1]).getByText(OTHER_CLIENT_NAME)).toBeTruthy();
-    expect(proposalPanel().getByText("2 clients match.")).toBeTruthy();
+    expect(proposalPanel().getByText("2 clients match “Pemb”.")).toBeTruthy();
+  });
+
+  it("shows a client row as in C02: the person icon, the name, the client reference, no client id, and a chevron", async () => {
+    await start();
+    await openClientTab();
+    search("Pemb");
+    await waitFor(() => expect(clientRows()).toHaveLength(2));
+    const row = clientRows()[0];
+    expect(row.textContent).not.toContain(String(CLIENT_ID));
+    expect(row.querySelector(".find-case__client-icon svg")).not.toBeNull();
+    expect(row.querySelector(".find-case__client-open")).not.toBeNull();
+    await pickClient();
+    // The picked row has a tick before "picked", and no chevron.
+    const picked = clientRows()[0];
+    expect(picked.querySelector(".find-case__client-open")).toBeNull();
+    expect(within(picked).getByText("picked").querySelector("svg")).not.toBeNull();
+    expect(clientRows()[1].querySelector(".find-case__client-open")).not.toBeNull();
+  });
+
+  it("names each client row by the client, and says that a press lists the case records", async () => {
+    await start();
+    await openClientTab();
+    search("Pemb");
+    expect(await proposalPanel().findByRole("button", { name: CLIENT_BUTTON })).toBeTruthy();
+  });
+
+  it("puts the bad client mark in the name of a client row, and says when the client has no reference", async () => {
+    const bad = { ...clientItem(CLIENT_ID, CLIENT_NAME, "CL-0101"), badClient: true };
+    const noRef = clientItem(700102, OTHER_CLIENT_NAME, "");
+    await start(routes({ clients: () => json(200, clientPage([bad, noRef])) }));
+    await openClientTab();
+    search("Pemb");
+    expect(
+      await proposalPanel().findByRole("button", {
+        name: `Show the case records of ${CLIENT_NAME}, client reference CL-0101. Marked as a bad client.`,
+      }),
+    ).toBeTruthy();
+    expect(proposalPanel().getByRole("button", { name: `Show the case records of ${OTHER_CLIENT_NAME}, no client reference.` })).toBeTruthy();
   });
 
   it("shows no count of records on a client that is not picked", async () => {
@@ -247,7 +288,7 @@ describe("the Client name tab", () => {
   it("works with no scheme open", async () => {
     const api = await start();
     fireEvent.click(screen.getByRole("button", { name: "Open or find" }));
-    fireEvent.click(proposalPanel().getByRole("tab", { name: "Client name" }));
+    fireEvent.click(proposalPanel().getByRole("button", { name: "Client name" }));
     search("Pemb");
     await waitFor(() => expect(clientRows()).toHaveLength(2));
     expect(clientCalls(api)).toHaveLength(1);
@@ -294,7 +335,7 @@ describe("the Client name tab", () => {
       await first.promise;
     });
     expect(clientRows()).toHaveLength(1);
-    expect(proposalPanel().getByText("1 client matches.")).toBeTruthy();
+    expect(proposalPanel().getByText("1 client matches “Pemb”.")).toBeTruthy();
   });
 
   it("shows a 403 once, asks for more of the name, and does not send the same search again", async () => {
@@ -329,6 +370,28 @@ describe("the case records of a picked client", () => {
     expect(within(clientRows()[1]).queryByText("picked")).toBeNull();
   });
 
+  it("shows the Client name tab as pressed in the tab row of the find panel", async () => {
+    await start();
+    await openClientTab();
+    const tabs = within(proposalPanel().getByRole("group", { name: "Find a case" }));
+    expect(tabs.getByRole("button", { name: "Client name" }).getAttribute("aria-pressed")).toBe("true");
+    expect(tabs.getByRole("button", { name: "Cases of this scheme" }).getAttribute("aria-pressed")).toBe("false");
+  });
+
+  it("gives a record row the row style of artboard C01: two lines, dd/mm/yyyy, and an amount with a separator", async () => {
+    await start();
+    await openClientTab();
+    search("Pemb");
+    await pickClient();
+    const lines = Array.from(recordRows()[0].querySelectorAll<HTMLElement>(".find-case__line"));
+    expect(lines).toHaveLength(2);
+    const text = (lines[1].textContent ?? "").replace(/\s+/g, " ");
+    expect(text).toContain("inception 01/02/2030");
+    expect(text).toContain("total premium 1,033.00");
+    expect(lines[0].querySelector(".find-case__spacer")).not.toBeNull();
+    expect(lines[1].querySelector(".find-case__spacer")).not.toBeNull();
+  });
+
   it("marks a record on another scheme with the scheme id", async () => {
     await start();
     await openClientTab();
@@ -344,7 +407,7 @@ describe("the case records of a picked client", () => {
     await openClientTab();
     search("Pemb");
     await pickClient();
-    fireEvent.click(within(recordRows()[0]).getByRole("button", { name: `Open case ${OTHER_CASE_ID}. Opens its latest record.` }));
+    fireEvent.click(within(recordRows()[0]).getByRole("button", { name: `Open case ${OTHER_CASE_ID}, record ${OTHER_RECORD_ID}, Quotation, Referred. Opens its latest record.` }));
     expect(await proposalPanel().findByRole("heading", { name: `Case ${OTHER_CASE_ID}: no proposal open` })).toBeTruthy();
     await waitFor(() => expect(within(screen.getByRole("group", { name: "Open scheme" })).getByText(OTHER_SCHEME_NAME)).toBeTruthy());
     expect(api.calls.some((call) => call.url === `${DEV}/questionsets/scheme/${OTHER_SCHEME_ID}/published`)).toBe(true);
@@ -354,13 +417,13 @@ describe("the case records of a picked client", () => {
     const api = await start(routes({ records: () => json(403, {}) }));
     await openClientTab();
     search("Pemb");
-    fireEvent.click(await proposalPanel().findByRole("button", { name: `Show the case records of ${CLIENT_NAME}` }));
+    fireEvent.click(await proposalPanel().findByRole("button", { name: CLIENT_BUTTON }));
     expect(
       await proposalPanel().findByText(
         "Assist could not read the case records of this client. SchemeServe returned status 403: a record of the list may belong to another site.",
       ),
     ).toBeTruthy();
-    fireEvent.click(proposalPanel().getByRole("button", { name: `Show the case records of ${CLIENT_NAME}` }));
+    fireEvent.click(proposalPanel().getByRole("button", { name: CLIENT_BUTTON }));
     await act(async () => {
       await Promise.resolve();
     });
@@ -381,7 +444,7 @@ describe("the case records of a picked client", () => {
     );
     await openClientTab();
     search("Pemb");
-    fireEvent.click(await proposalPanel().findByRole("button", { name: `Show the case records of ${CLIENT_NAME}` }));
+    fireEvent.click(await proposalPanel().findByRole("button", { name: CLIENT_BUTTON }));
     search("Pembury");
     await waitFor(() => expect(clientRows()).toHaveLength(1));
     await act(async () => {
@@ -408,8 +471,8 @@ describe("the case records of a picked client", () => {
     );
     await openClientTab();
     search("Pemb");
-    fireEvent.click(await proposalPanel().findByRole("button", { name: `Show the case records of ${CLIENT_NAME}` }));
-    fireEvent.click(proposalPanel().getByRole("button", { name: `Show the case records of ${OTHER_CLIENT_NAME}` }));
+    fireEvent.click(await proposalPanel().findByRole("button", { name: CLIENT_BUTTON }));
+    fireEvent.click(proposalPanel().getByRole("button", { name: OTHER_CLIENT_BUTTON }));
     await waitFor(() => expect(recordRows()).toHaveLength(1));
     await act(async () => {
       first.resolve(json(200, clientRecords()));

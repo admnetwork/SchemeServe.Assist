@@ -182,24 +182,165 @@
   align-self: flex-start;
 }
 
-/* The find panel, artboard C01. It takes the proposal column. */
+/* The find panel, artboard C01. It takes the proposal column. The sizes and colours come from the inline styles of
+   C01 and C02, mapped to the tokens of tokens.css. C01 primary-500 is --selected, primary-25 is --surface-page, as
+   for the pressed buttons of the rules view, and neutral-50 is --surface-page. */
+.find-case__title-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+}
+
+/* A quiet button with no border: "Change scheme" and "<n> more case records on this page". */
+.find-case__link {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--selected);
+  font-family: var(--font-sans);
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.find-case__link:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.find-case__link .chevron {
+  color: currentColor;
+}
+
+.find-case__body,
 .find-case__panel,
 .find-case__records {
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  padding-top: 10px;
+  gap: 8px;
 }
 
+/* The tab row: the label "Find a case", then three toggle buttons. */
+.find-case__tabs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  border-bottom: 1px solid var(--border);
+}
+
+.find-case__tabs-label {
+  padding-right: 8px;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--text-strong);
+}
+
+.find-case__tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 12px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: var(--text);
+  font-family: var(--font-sans);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.find-case__tab[aria-pressed="true"] {
+  border-bottom-color: var(--selected);
+  color: var(--text-strong);
+  font-weight: 700;
+}
+
+/* The filter row: the label "Filters", then one button for each filter. */
 .find-case__filters {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px 14px;
-  margin: 0;
+  gap: 6px;
+}
+
+.find-case__filters-label {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--muted);
+}
+
+.find-filter {
+  position: relative;
+  display: inline-flex;
+}
+
+.find-filter__button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 8px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--surface);
+  color: var(--text-strong);
+  font-family: var(--font-sans);
+  font-size: 12px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.find-filter__button--set {
+  border-color: var(--selected);
+  background: var(--surface-page);
+}
+
+.find-filter__name {
+  color: var(--muted);
+}
+
+/* The chooser of a filter: a small panel below its button. */
+.find-filter__chooser {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 180px;
+  /* The column is at least 358 pixels wide at a page width of 390, so the chooser fits on either side of its button. */
+  max-width: min(280px, calc(100vw - 32px));
   padding: 8px 10px;
   border: 1px solid var(--border);
   border-radius: 5px;
+  background: var(--surface);
+  color: var(--text-strong);
+  font-size: 12px;
+}
+
+/* A chooser that would pass the right edge of the filter row aligns to the right edge of its button. */
+.find-filter__chooser--end {
+  right: 0;
+  left: auto;
+}
+
+.find-filter__check {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.find-filter__label {
+  color: var(--muted);
 }
 
 .find-case__legend {
@@ -212,13 +353,13 @@
 .find-case__count {
   margin: 0;
   font-size: 12px;
-  color: var(--muted);
+  color: var(--text-strong);
 }
 
 .find-case__rows {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 8px;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -227,9 +368,9 @@
 .find-case__pick {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 3px;
   width: 100%;
-  padding: 8px 10px;
+  padding: 7px 10px;
   border: 1px solid var(--border);
   border-radius: 5px;
   background: var(--surface);
@@ -244,64 +385,120 @@
   border-color: var(--accent);
 }
 
-/* A row has two lines. Each line wraps at a narrow width and keeps every field, artboard C10a. */
+.find-case__pick[aria-pressed="true"] {
+  border-color: var(--selected);
+  background: var(--surface-page);
+}
+
+/* A row has two lines. Each line wraps at a narrow width and keeps every field, artboard C10a.
+   The spacer puts the marks after it at the right end of the line. */
 .find-case__line {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px 12px;
+  align-items: center;
+  gap: 4px 6px;
+}
+
+.find-case__spacer {
+  flex: 1;
+}
+
+.find-case__field {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
 }
 
 .find-case__label {
+  font-size: 11px;
+  font-weight: 500;
   color: var(--muted);
 }
 
-.find-case__referred {
+.find-case__value {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  letter-spacing: 0;
+  color: var(--text-strong);
+  overflow-wrap: anywhere;
+}
+
+.find-case__name {
+  font-size: 13px;
   font-weight: 700;
   color: var(--text-strong);
+  overflow-wrap: anywhere;
+}
+
+/* The type and the status of a record. */
+.find-case__tag {
+  padding: 1px 7px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--surface-page);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text-strong);
+  white-space: nowrap;
+}
+
+.find-case__referred {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--warning-text);
+  white-space: nowrap;
 }
 
 /* The mark of the picked client, artboard C02. It is a state, not a warning. */
 .find-case__picked {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--selected);
+}
+
+/* The person icon at the left of a client row and the chevron at the right of a client row that is not picked, C02. */
+.find-case__client-icon,
+.find-case__client-open {
+  display: inline-flex;
   color: var(--muted);
 }
 
 /* A record of the picked client on a scheme that is not open, artboard C02. */
 .find-case__other {
+  font-size: 12px;
   font-weight: 700;
   color: var(--text-strong);
+}
+
+.find-case__count-mark {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.find-case__show-all {
+  align-self: flex-start;
 }
 
 .find-case__more {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px 12px;
+  gap: 8px;
   font-size: 12px;
 }
 
-.find-case__group {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px 10px;
-  margin: 0;
-  padding: 0;
-  border: 0;
-  font-size: 12px;
-}
-
-.find-case__group legend {
-  float: left;
-  margin-right: 6px;
-}
-
-.find-case__chosen {
-  flex-basis: 100%;
-  color: var(--text-strong);
-}
-
-.find-case__check {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
+.find-case__unread {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--muted);
 }
