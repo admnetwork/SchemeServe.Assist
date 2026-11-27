@@ -182,7 +182,8 @@ export async function readDataLookup(
     total = rowCount;
     if (data.rows.length !== Math.min(pageSize, total - rows.length)) return incomplete;
     first ??= { dataLookupId: id, displayName, organiseDirectory, columns: data.columns };
-    rows.push(...data.rows);
+    // One push for each row. A spread of a full page into push() passes too many arguments and throws RangeError.
+    for (const row of data.rows) rows.push(row);
     if (rows.length >= total) {
       if (rows.length > pageSize && !eachFirstValueOnce(rows)) return { ok: false, kind: "unstable-order", status };
       return { ok: true, status, data: { ...first, rows } };
