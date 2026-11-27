@@ -405,8 +405,6 @@ Entry checks, not blockers. Nic approved the spec on 2026-11-27 with these two s
 1. Before phase 1: folder 1. One `:initialise` and the `:validate-all` checks on dev for scheme 71616. It confirms the reply shape, the default forms, the choice label or key, and the agent list.
 2. Before phase 2: folder 2. One `POST /quote/` on dev, with the record, its answers, and its referrals read back. It confirms the stored form of a CheckBox, a date, and a choice. Folder 3, the file attach, is optional before phase 3.
 
-3. The design shows the validation check running by itself after each change. On live, each check saves a request and a response copy on the platform. Does the check run by itself on live too, or only on a button there?
-4. `S11` shows a renewal blocked on a scheme that is not renewable. Scheme 71616 is renewable. Which dev scheme is not renewable, for that test?
 
 Answered on 2026-11-26:
 
@@ -419,6 +417,8 @@ Answered on 2026-11-26:
 7. Live: the validation check is allowed. No write.
 8. Emails warning on labs and beta, and option labels for choices: confirmed.
 9. The slice 1 parser already reads question and page triggers, default values, the required flag, and the `showOnFirstPremiumQuote`, `showOnMtaQuote`, and `showOnRenewalQuote` flags (`ss-assist-app/src/domain/question-set/types.ts:141-155`, `:183-186`, `:221-223`). `in-play.ts` builds on them.
+10. Live: the validation check runs by itself after each change, as on the other environments. Nic decided on 2026-11-27.
+11. The test of a blocked renewal (`S11`) waits. Scheme 71616 is renewable. Nic decided on 2026-11-27 to leave it for now.
 
 ## Follow-ups
 
