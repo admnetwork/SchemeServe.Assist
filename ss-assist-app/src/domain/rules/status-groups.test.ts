@@ -116,7 +116,7 @@ describe("RULE_ONLY_STATUSES", () => {
   });
 
   // The rule test offers On Save Questions and keeps Referral out. Nic stated this on 2026-11-27.
-  it("tells On Save Questions from Referral, with any case and spaces at the ends", () => {
+  it("separates On Save Questions and Referral", () => {
     for (const text of ["On Save Questions", "on save questions", " ON SAVE QUESTIONS "]) {
       expect(isOnSaveQuestionsStatus(text)).toBe(true);
       expect(isReferralRuleStatus(text)).toBe(false);

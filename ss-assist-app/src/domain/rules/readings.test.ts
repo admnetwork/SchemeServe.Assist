@@ -10,6 +10,7 @@ import {
   FORMULA_EMPTY_ANSWER,
   FORMULA_LOGIC,
   FORMULA_POLICY_DATE,
+  FORMULA_RECORD_FIELDS,
   FORMULA_RESULT,
   FORMULA_ROW_COLUMN,
   FORMULA_TEXT_AS_NUMBER,
@@ -197,7 +198,18 @@ describe("the readings of the rule-only statuses", () => {
     expect(ON_SAVE_QUESTIONS_TESTED.reading).toMatch(/\[Record\.Status\] reads the status of the case record/);
     expect(ON_SAVE_QUESTIONS_TESTED.source).toMatch(/Nic stated on 2026-11-27/);
     expect(ON_SAVE_QUESTIONS_TESTED.source).toMatch(/Core's source has no On Save Questions status/);
+    expect(ON_SAVE_QUESTIONS_TESTED.reading).toMatch(
+      /The platform probably reads the status that the change writes, but the rule test has no target status, so it reads the current status\./,
+    );
+    expect(ON_SAVE_QUESTIONS_TESTED.source).toMatch(/CasesApi\/Models\/CaseRecordsSearch\.cs:20-43/);
+    expect(ON_SAVE_QUESTIONS_TESTED.source).toMatch(/QuoteApi\/BLL\/CaseRecordCreationService\.cs:2458-2471/);
     expect(ON_SAVE_QUESTIONS_TESTED.source).toMatch(/admSchemeServeDBLib/);
+  });
+
+  it("records in the reading of record fields that [Record.Status] at On Save Questions is the status of the case record", () => {
+    expect(FORMULA_RECORD_FIELDS.reading).toMatch(
+      /\[Record\.Status\] is the status of the test, from the test inputs, except at On Save Questions, where it is the status of the case record \(reading on-save-questions-tested\)\./,
+    );
   });
 
   it("records that the rule test does not offer Referral, from Nic's statement and the case statuses of Core", () => {

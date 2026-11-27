@@ -399,7 +399,11 @@ describe("open a case on the Test tab", () => {
     const status = inputs.getByLabelText("Status to test") as HTMLSelectElement;
     expect(status.value).toBe("On Cover");
     expect(Array.from(status.options).map((option) => option.value)).toEqual(["Quotation", "Pending", "On Cover", "On Save Questions"]);
-    expect(inputs.getByText('Offered: "On Save Questions". The platform runs these rules when a status change is written.')).toBeTruthy();
+    expect(
+      inputs.getByText(
+        'Offered: "On Save Questions". The platform runs these rules when a status change is written. At this status, [Record.Status] reads the status of the case record.',
+      ),
+    ).toBeTruthy();
     expect(
       inputs.getByText('Not offered: "Referral". Referral is a status that the rules apply. A change to it does not run the rules.'),
     ).toBeTruthy();
@@ -877,6 +881,27 @@ describe("run the test on the Test tab", () => {
         "This is my reading of the rules, not a platform run. 3 rules apply: 2 would fire, 0 would not fire, 0 are not evaluated, and 1 needs an answer.",
       ),
     ).toBeTruthy();
+  });
+
+  // Reading ON_SAVE_QUESTIONS_TESTED. The case is at Quotation. Only the rules filed under On Save Questions run.
+  it("runs the rules filed under On Save Questions, and [Record.Status] reads the status of the case record", async () => {
+    const onSaveRules = () =>
+      json(200, [
+        ...runRules(),
+        rule(301, { caseRecordStatus: "On Save Questions", priority: 1, conditions: [rawCondition("Formula", { FormulaOne: '[Record.Status] = "Quotation"' }, "true")] }),
+        rule(302, {
+          caseRecordStatus: "On Save Questions",
+          priority: 2,
+          conditions: [rawCondition("Formula", { FormulaOne: '[Record.Status] = "On Save Questions"' }, "true")],
+        }),
+      ]);
+    await readCaseForRun(runRoutes({ [`${DEV}/rules/`]: onSaveRules }));
+    const inputs = within(proposalPanel().getByRole("group", { name: "Test inputs" }));
+    fireEvent.change(inputs.getByLabelText("Status to test"), { target: { value: "On Save Questions" } });
+    runTest();
+    expect(trace().getAllByRole("listitem").map((row) => row.getAttribute("aria-label"))).toEqual(["Rule 301", "Rule 302"]);
+    expect(traceRow(301).getByText("Fired")).toBeTruthy();
+    expect(traceRow(302).getByText("Did not fire")).toBeTruthy();
   });
 
   it("shows the case value that each condition read in the trace, and keeps it out of storage and the conversation", async () => {

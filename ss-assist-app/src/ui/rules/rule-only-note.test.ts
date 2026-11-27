@@ -5,7 +5,7 @@ import { onSaveQuestionsNote, referralNote } from "./RuleTest";
 // (readings REFERRAL_NOT_TESTED and ON_SAVE_QUESTIONS_TESTED). Each stored value shows in quotes, so that a stored
 // space is visible.
 const REFERRAL = "Referral is a status that the rules apply. A change to it does not run the rules.";
-const ON_SAVE = "The platform runs these rules when a status change is written.";
+const ON_SAVE = "The platform runs these rules when a status change is written. At this status, [Record.Status] reads the status of the case record.";
 
 describe("referralNote", () => {
   it("quotes one value", () => {
