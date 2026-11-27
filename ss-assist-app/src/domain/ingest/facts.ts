@@ -191,7 +191,7 @@ export function parseMapping(json: unknown): ParseMappingResult {
     json.facts.forEach((item: unknown, index: number) => {
       const fact = readFact(item);
       if (fact === null) errors.push(`facts[${index}] is not a valid fact.`);
-      else if (ids.has(fact.id)) errors.push(`facts[${index}] repeats the id ${fact.id}.`);
+      else if (ids.has(fact.id)) errors.push(`facts[${index}] repeats the id of an earlier fact.`);
       else {
         ids.add(fact.id);
         facts.push(fact);

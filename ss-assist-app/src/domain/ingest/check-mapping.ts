@@ -27,9 +27,14 @@ export type CheckOptions = {
 // One answer that a mapped fact gives, with the name that the body sends.
 export type MappedAnswer = { factId: string; name: string; value: string };
 
-type IssueBase = { factId: string | null; blocking: boolean; message: string };
+// An issue before code adds its message.
+type Draft = { factId: string | null; blocking: boolean } & IssueDetail;
 
-export type MappingIssue = IssueBase &
+// The message is fixed text for its kind. It holds no id, value, name, or model text (docs/coding-standards.md,
+// "Error Handling"). The fields of the issue hold those.
+export type MappingIssue = Draft & { message: string };
+
+export type IssueDetail =
   (
     | { kind: "quote-not-found" }
     | { kind: "unknown-fact" }
@@ -127,7 +132,7 @@ type Target = {
   label: string;
 };
 
-type Resolved = { ok: true; target: Target } | { ok: true; cover: CoverField } | { ok: false; kind: "unknown-destination" | "not-for-quote-type"; name: string; message: string };
+type Resolved = { ok: true; target: Target } | { ok: true; cover: CoverField } | { ok: false; kind: "unknown-destination" | "not-for-quote-type"; name: string };
 
 function destinationLabel(destination: Destination): string {
   switch (destination.kind) {
@@ -188,9 +193,9 @@ class Resolver {
     );
     if (found === undefined) {
       if (this.setNames.has(fold(name))) {
-        return { ok: false, kind: "not-for-quote-type", name: label, message: `Core's check does not ask ${name} for this quote type.` };
+        return { ok: false, kind: "not-for-quote-type", name: label };
       }
-      return { ok: false, kind: "unknown-destination", name: label, message: `The published set has no question ${name}.` };
+      return { ok: false, kind: "unknown-destination", name: label };
     }
     return this.target(found, cell === null ? null : `${ROW}${cell.row}`, part, label);
   }
@@ -199,7 +204,7 @@ class Resolver {
     const found = this.scoped.find((scoped) => scoped.parent === null && scoped.controlType !== null && fold(scoped.controlType) === fold(type));
     if (found === undefined) {
       const kind = this.setTypes.has(type) ? "not-for-quote-type" : "unknown-destination";
-      return { ok: false, kind, name: label, message: `The published set asks no ${type} question for this quote type.` };
+      return { ok: false, kind, name: label };
     }
     return this.target(found, null, part, label);
   }
@@ -208,7 +213,7 @@ class Resolver {
     let suffix: string | null = null;
     if (part !== null) {
       suffix = compositeSuffixes(scoped.controlType).find((name) => fold(name) === fold(part)) ?? null;
-      if (suffix === null) return { ok: false, kind: "unknown-destination", name: label, message: `${scoped.name} has no part ${part}.` };
+      if (suffix === null) return { ok: false, kind: "unknown-destination", name: label };
     }
     return { ok: true, target: { scoped, owner: scoped.name + (row ?? ""), row, part: suffix, label } };
   }
@@ -219,7 +224,7 @@ function partName(target: Target, part: string | null): string {
   return `${target.scoped.name}${part === null ? "" : `_${part}`}${target.row ?? ""}`;
 }
 
-type Outcome = { answers: MappedAnswer[]; disposition: Disposition; issue: MappingIssue | null };
+type Outcome = { answers: MappedAnswer[]; disposition: Disposition; issue: Draft | null };
 
 type Context = {
   behaviour: Map<string, QuestionBehaviour>;
@@ -235,18 +240,18 @@ function postcodeForm(options: CheckOptions): RegExp | null {
 }
 
 // The form check of one answer: a date, a number, or a postcode.
-function formIssue(factId: string, target: Target, part: string | null, name: string, value: string, options: CheckOptions): MappingIssue | null {
+function formIssue(factId: string, target: Target, part: string | null, name: string, value: string, options: CheckOptions): Draft | null {
   const type = parseControlType(target.scoped.controlType);
   if (part === null && type !== null && DATE_TYPES.includes(type) && !isIsoDate(value)) {
-    return { kind: "bad-form", form: "date", factId, blocking: true, name, message: `${name} needs a date as yyyy-MM-dd, not "${value}".` };
+    return { kind: "bad-form", form: "date", factId, blocking: true, name };
   }
   if (part === null && type !== null && NUMBER_TYPES.includes(type) && !PLAIN_NUMBER.test(value)) {
-    return { kind: "bad-form", form: "number", factId, blocking: true, name, message: `${name} needs a plain number, not "${value}".` };
+    return { kind: "bad-form", form: "number", factId, blocking: true, name };
   }
   if (part === "Postcode" && type !== null && POSTCODE_TYPES.includes(type)) {
     const form = postcodeForm(options);
     if (form === null || !form.test(value)) {
-      return { kind: "bad-form", form: "postcode", factId, blocking: true, name, message: `${name} needs a valid postcode, not "${value}".` };
+      return { kind: "bad-form", form: "postcode", factId, blocking: true, name };
     }
   }
   return null;
@@ -254,7 +259,7 @@ function formIssue(factId: string, target: Target, part: string | null, name: st
 
 // The options check of a choice. VD:345-373 joins the option values, and RES:472-477 compares them with no regard to
 // case.
-function choiceIssue(fact: Fact, target: Target, name: string, value: string, context: Context): MappingIssue | null {
+function choiceIssue(fact: Fact, target: Target, name: string, value: string, context: Context): Draft | null {
   const type = parseControlType(target.scoped.controlType);
   if (target.part !== null || type === null || !CHOICE_TYPES.includes(type)) return null;
   const options = context.behaviour.get(fold(target.scoped.name))?.options;
@@ -263,25 +268,25 @@ function choiceIssue(fact: Fact, target: Target, name: string, value: string, co
   if (options.kind === "lookup") {
     const read = context.options.lookups?.get(options.lookupId);
     if (read === undefined) {
-      return { kind: "lookup-not-read", factId: fact.id, blocking: true, name, lookupId: options.lookupId, message: `The options of ${name} come from data lookup ${options.lookupId}, which was not read.` };
+      return { kind: "lookup-not-read", factId: fact.id, blocking: true, name, lookupId: options.lookupId };
     }
     values = read;
   } else values = options.values;
   if (values.some((option) => fold(option) === fold(value))) return null;
-  return { kind: "misfit", factId: fact.id, blocking: true, name, value, options: [...values], message: `"${value}" fits no option of ${name}.` };
+  return { kind: "misfit", factId: fact.id, blocking: true, name, value, options: [...values] };
 }
 
 function checkMapped(fact: Fact, disposition: Extract<Disposition, { state: "mapped" }>, target: Target, context: Context): Outcome {
-  const none = (issue: MappingIssue): Outcome => ({ answers: [], disposition, issue });
+  const none = (issue: Draft): Outcome => ({ answers: [], disposition, issue });
   const { label } = target;
   const value: MappedValue = disposition.value;
   const suffixes = compositeSuffixes(target.scoped.controlType);
   let parts: [string | null, string][];
   let filled = disposition;
   if (target.part !== null || suffixes.length === 0) {
-    if (typeof value !== "string") return none({ kind: "bad-value", factId: fact.id, blocking: true, name: label, message: `${label} takes one value, not parts.` });
+    if (typeof value !== "string") return none({ kind: "bad-value", factId: fact.id, blocking: true, name: label });
     if (foldWhiteSpace(value) !== foldWhiteSpace(fact.value) && disposition.conversion === undefined) {
-      return none({ kind: "missing-conversion", factId: fact.id, blocking: true, name: label, message: `The value for ${label} differs from the fact and has no conversion.` });
+      return none({ kind: "missing-conversion", factId: fact.id, blocking: true, name: label });
     }
     parts = [[target.part, value]];
   } else {
@@ -290,9 +295,9 @@ function checkMapped(fact: Fact, disposition: Extract<Disposition, { state: "map
       filled = { ...disposition, conversion: split.conversion };
       parts = Object.entries(split.parts);
     } else if (typeof value === "string" || Object.keys(value).some((key) => !suffixes.some((suffix) => fold(suffix) === fold(key)))) {
-      return none({ kind: "bad-value", factId: fact.id, blocking: true, name: label, message: `${label} takes its parts: ${suffixes.join(", ")}.` });
+      return none({ kind: "bad-value", factId: fact.id, blocking: true, name: label });
     } else if (disposition.conversion === undefined) {
-      return none({ kind: "missing-conversion", factId: fact.id, blocking: true, name: label, message: `The parts for ${label} do not give the fact, and no conversion says why.` });
+      return none({ kind: "missing-conversion", factId: fact.id, blocking: true, name: label });
     } else {
       parts = suffixes.flatMap((suffix): [string, string][] => {
         const key = Object.keys(value).find((name) => fold(name) === fold(suffix));
@@ -306,7 +311,7 @@ function checkMapped(fact: Fact, disposition: Extract<Disposition, { state: "map
     const name = partName(target, part);
     const choice = choiceIssue(fact, target, name, partValue, context);
     if (choice !== null && choice.kind === "misfit") {
-      return { answers: [], disposition: { factId: fact.id, state: "needs clarification", question: `Which option of ${name} fits "${partValue}"?` }, issue: choice };
+      return { answers: [], disposition: { factId: fact.id, state: "needs clarification", question: CLARIFY_OPTION }, issue: choice };
     }
     const issue = choice ?? formIssue(fact.id, target, part, name, partValue, context.options);
     if (issue !== null) return { answers: [], disposition: filled, issue };
@@ -317,11 +322,11 @@ function checkMapped(fact: Fact, disposition: Extract<Disposition, { state: "map
 
 function coverOutcome(fact: Fact, disposition: Extract<Disposition, { state: "mapped" }>, field: CoverField): Outcome {
   const value = disposition.value;
-  if (typeof value !== "string") return { answers: [], disposition, issue: { kind: "bad-value", factId: fact.id, blocking: true, name: field, message: `${field} takes one value, not parts.` } };
+  if (typeof value !== "string") return { answers: [], disposition, issue: { kind: "bad-value", factId: fact.id, blocking: true, name: field } };
   if (foldWhiteSpace(value) !== foldWhiteSpace(fact.value) && disposition.conversion === undefined) {
-    return { answers: [], disposition, issue: { kind: "missing-conversion", factId: fact.id, blocking: true, name: field, message: `The value for ${field} differs from the fact and has no conversion.` } };
+    return { answers: [], disposition, issue: { kind: "missing-conversion", factId: fact.id, blocking: true, name: field } };
   }
-  if (!isIsoDate(value)) return { answers: [], disposition, issue: { kind: "bad-form", form: "date", factId: fact.id, blocking: true, name: field, message: `${field} needs a date as yyyy-MM-dd, not "${value}".` } };
+  if (!isIsoDate(value)) return { answers: [], disposition, issue: { kind: "bad-form", form: "date", factId: fact.id, blocking: true, name: field } };
   return { answers: [], disposition, issue: null };
 }
 
@@ -369,22 +374,70 @@ function requiredNames(question: InPlayQuestion): string[] {
 
 // A required question in play with no answer and no default blocks Confirm (spec). The dry run confirms it.
 // A question that is possibly in play counts as in play, and the issue names it so.
-function requiredIssues(questions: readonly InPlayQuestion[], inPlay: true | "unknown", answered: ReadonlyMap<string, string>, behaviour: Map<string, QuestionBehaviour>): MappingIssue[] {
-  const issues: MappingIssue[] = [];
+function requiredIssues(questions: readonly InPlayQuestion[], inPlay: true | "unknown", answered: ReadonlyMap<string, string>, behaviour: Map<string, QuestionBehaviour>): Draft[] {
+  const issues: Draft[] = [];
   for (const question of questions) {
     if (!question.required) continue;
     const setDefault = behaviour.get(fold(question.formName))?.default;
     if (setDefault !== null && setDefault !== undefined && setDefault.kind !== "placeholder") continue;
     if (requiredNames(question).every((name) => hasAnswer(answered, name))) continue;
-    const state = inPlay === true ? "is in play" : "may be in play";
-    issues.push({ kind: "required", factId: null, blocking: true, name: question.name, inPlay, message: `${question.name} is required, ${state}, and has no answer.` });
+    issues.push({ kind: "required", factId: null, blocking: true, name: question.name, inPlay });
   }
   return issues;
 }
 
+// The question of a value that fits no option. It holds no value, because the fact beside it shows the value.
+export const CLARIFY_OPTION = "Which option of the question fits this fact?";
+
+function messageOf(issue: Draft): string {
+  switch (issue.kind) {
+    case "quote-not-found":
+      return "The quote of this fact is not in the submission, so code dropped the fact.";
+    case "unknown-fact":
+      return "A disposition names a fact that does not exist, so code dropped it.";
+    case "no-disposition":
+      return "This fact has no disposition.";
+    case "many-dispositions":
+      return "This fact has more than one disposition. It must have one.";
+    case "unresolved":
+      return "Resolve this fact before Confirm.";
+    case "bad-replacement":
+      return "Only a later fact can replace this fact.";
+    case "unknown-destination":
+      return "The published set has no such question or part.";
+    case "not-for-quote-type":
+      return "Core's check does not ask this question for this quote type.";
+    case "bad-value":
+      return "The value does not have the shape that the question takes.";
+    case "missing-conversion":
+      return "The value differs from the fact, and no conversion says why.";
+    case "misfit":
+      return "The value fits no option of the question.";
+    case "lookup-not-read":
+      return "The options of the question come from a data lookup that was not read.";
+    case "bad-form":
+      if (issue.form === "date") return "The question needs a date as yyyy-MM-dd.";
+      return issue.form === "number" ? "The question needs a plain number." : "The question needs a valid postcode.";
+    case "conflict":
+      return "Two facts give the question different values.";
+    case "not-in-play":
+      return "The question is not in play for these answers, so Core's check does not ask it.";
+    case "in-play-unknown":
+      return "Code cannot tell whether the question is in play. Code treats it as in play.";
+    case "gate":
+      return "The question is in play only after an answer that the submission does not give.";
+    case "required":
+      return issue.inPlay === true ? "The question is required, is in play, and has no answer." : "The question is required, may be in play, and has no answer.";
+  }
+}
+
+function withMessage(issue: Draft): MappingIssue {
+  return { ...issue, message: messageOf(issue) };
+}
+
 // Run every check of the evidence contract on a mapping. The submission is the text that each quote must be in.
 export function checkMapping(mapping: Mapping, submission: string, set: QuestionSet, quoteType: QuoteType, options: CheckOptions = {}): CheckedMapping {
-  const issues: MappingIssue[] = [];
+  const issues: Draft[] = [];
   const text = foldWhiteSpace(submission);
 
   // A fact is kept only when its quote, with white space folded, is in the submission.
@@ -394,7 +447,7 @@ export function checkMapping(mapping: Mapping, submission: string, set: Question
     if (text.includes(foldWhiteSpace(fact.quote))) facts.push(fact);
     else {
       dropped.add(fact.id);
-      issues.push({ kind: "quote-not-found", factId: fact.id, blocking: false, message: `The quote of fact ${fact.id} is not in the submission, so code dropped the fact.` });
+      issues.push({ kind: "quote-not-found", factId: fact.id, blocking: false });
     }
   }
   const byId = new Map(facts.map((fact, index) => [fact.id, { fact, index }]));
@@ -404,7 +457,7 @@ export function checkMapping(mapping: Mapping, submission: string, set: Question
   for (const disposition of mapping.dispositions) {
     if (dropped.has(disposition.factId)) continue;
     if (!byId.has(disposition.factId)) {
-      issues.push({ kind: "unknown-fact", factId: disposition.factId, blocking: false, message: `A disposition names fact ${disposition.factId}, which does not exist, so code dropped it.` });
+      issues.push({ kind: "unknown-fact", factId: disposition.factId, blocking: false });
       continue;
     }
     kept.push(disposition);
@@ -412,8 +465,8 @@ export function checkMapping(mapping: Mapping, submission: string, set: Question
   }
   for (const fact of facts) {
     const n = count.get(fact.id) ?? 0;
-    if (n === 0) issues.push({ kind: "no-disposition", factId: fact.id, blocking: true, message: `Fact ${fact.id} has no disposition.` });
-    if (n > 1) issues.push({ kind: "many-dispositions", factId: fact.id, blocking: true, message: `Fact ${fact.id} has ${n} dispositions. It must have one.` });
+    if (n === 0) issues.push({ kind: "no-disposition", factId: fact.id, blocking: true });
+    if (n > 1) issues.push({ kind: "many-dispositions", factId: fact.id, blocking: true });
   }
 
   const resolver = new Resolver(set, quoteType);
@@ -431,7 +484,7 @@ export function checkMapping(mapping: Mapping, submission: string, set: Question
     switch (disposition.state) {
       case "not mapped":
       case "needs clarification":
-        issues.push({ kind: "unresolved", state: disposition.state, factId: fact.id, blocking: true, message: `Resolve fact ${fact.id} before Confirm.` });
+        issues.push({ kind: "unresolved", state: disposition.state, factId: fact.id, blocking: true });
         dispositions.push(disposition);
         break;
       case "not relevant":
@@ -440,7 +493,7 @@ export function checkMapping(mapping: Mapping, submission: string, set: Question
       case "replaced": {
         const later = byId.get(disposition.replacedBy);
         if (later === undefined || later.index <= index) {
-          issues.push({ kind: "bad-replacement", factId: fact.id, blocking: true, message: `Fact ${fact.id} must be replaced by a later fact, not ${disposition.replacedBy}.` });
+          issues.push({ kind: "bad-replacement", factId: fact.id, blocking: true });
         }
         dispositions.push(disposition);
         break;
@@ -448,7 +501,7 @@ export function checkMapping(mapping: Mapping, submission: string, set: Question
       case "mapped": {
         const resolved = resolver.resolve(disposition.destination);
         if (!resolved.ok) {
-          issues.push({ kind: resolved.kind, factId: fact.id, blocking: true, name: resolved.name, message: resolved.message });
+          issues.push({ kind: resolved.kind, factId: fact.id, blocking: true, name: resolved.name });
           dispositions.push(disposition);
           break;
         }
@@ -474,7 +527,7 @@ export function checkMapping(mapping: Mapping, submission: string, set: Question
     if (earlier === undefined) first.set(fold(answer.name), answer);
     else if (earlier.value !== answer.value && earlier.factId !== answer.factId && !conflicted.has(`${answer.factId} ${earlier.factId}`)) {
       conflicted.add(`${answer.factId} ${earlier.factId}`);
-      issues.push({ kind: "conflict", factId: answer.factId, with: earlier.factId, blocking: true, name: answer.name, message: `Facts ${earlier.factId} and ${answer.factId} give ${answer.name} different values.` });
+      issues.push({ kind: "conflict", factId: answer.factId, with: earlier.factId, blocking: true, name: answer.name });
     }
   }
 
@@ -490,17 +543,17 @@ export function checkMapping(mapping: Mapping, submission: string, set: Question
     const owner = fold(target.owner);
     if (shown.has(owner)) continue;
     if (maybe.has(owner)) {
-      issues.push({ kind: "in-play-unknown", factId, blocking: false, name: target.owner, message: `Code cannot tell whether ${target.owner} is in play. Code treats it as in play.` });
+      issues.push({ kind: "in-play-unknown", factId, blocking: false, name: target.owner });
       continue;
     }
     const gate = findGate(set, target, given);
     if (gate !== null) {
-      issues.push({ kind: "gate", factId, blocking: true, name: target.owner, ...gate, message: `${target.owner} is in play only when ${gate.gate} is ${gate.gateValue}, and the submission does not answer ${gate.gate}.` });
+      issues.push({ kind: "gate", factId, blocking: true, name: target.owner, ...gate });
     } else {
-      issues.push({ kind: "not-in-play", factId, blocking: false, name: target.owner, message: `${target.owner} is not in play for these answers, so Core's check does not ask it.` });
+      issues.push({ kind: "not-in-play", factId, blocking: false, name: target.owner });
     }
   }
 
   issues.push(...requiredIssues(inPlay.questions, true, all, behaviour), ...requiredIssues(inPlay.unknown, "unknown", all, behaviour));
-  return { facts, dispositions, answers, cover, issues };
+  return { facts, dispositions, answers, cover, issues: issues.map(withMessage) };
 }
