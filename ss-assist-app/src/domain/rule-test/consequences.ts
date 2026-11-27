@@ -9,7 +9,7 @@ import { isOnSaveQuestionsStatus, isRuleOnlyStatus } from "../rules/status-group
 import type { Rule } from "../rules/types";
 import { actionKind, actionParameters, sendsEvenIfReferred, type ActionKind, type ActionParameter } from "./actions";
 import { isReferred, type CaseRead } from "./case";
-import { runRuleTest, type RuleTestInputs, type RuleTestResult } from "./run";
+import { NO_INSURER_REASON, runRuleTest, type RuleTestInputs, type RuleTestResult } from "./run";
 
 export type ConsequenceKind = "referral" | "decline" | "endorsement-add" | "endorsement-remove" | "document" | "email";
 
@@ -64,6 +64,10 @@ function ruleList(ids: readonly number[]): string {
 export const CONSEQUENCES_TEXT = {
   atTarget: (target: string) => `at ${target}`,
   onSaveQuestions: "on save questions",
+  // The refusal of the On Save Questions group. NO_INSURER_REASON says "at this status", which names the target.
+  onSaveNoInsurer:
+    "A rule under On Save Questions is under a named insurer, so Assist cannot run the test without an insurer. Choose the insurer of the test.",
+  onSaveRefused: (reason: string) => `In the On Save Questions group: ${reason}`,
   mayRun: (ruleId: number, reason: string) => `Assist cannot say if rule ${ruleId} fires. ${reason}`,
   referred: "The record is referred.",
   declined: "The target status is Declined, so the record is declined.",
@@ -144,7 +148,14 @@ export function consequencesOf(rules: readonly Rule[], read: CaseRead, inputs: R
     })),
   ];
 
-  const refused = runs.find((run) => run.result.refused !== null)?.result.refused ?? null;
+  const refusedRun = runs.find((run) => run.result.refused !== null);
+  const refusal = refusedRun?.result.refused ?? null;
+  const refused =
+    refusal === null || refusedRun?.group === "target"
+      ? refusal
+      : refusal === NO_INSURER_REASON
+        ? CONSEQUENCES_TEXT.onSaveNoInsurer
+        : CONSEQUENCES_TEXT.onSaveRefused(refusal);
   if (refused !== null) return { runs, lines: [], questions: [], refused, counts: null };
 
   const questions: ConsequenceQuestion[] = [];

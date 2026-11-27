@@ -47,7 +47,7 @@ function summaryLine(lines: readonly ConsequenceLine[]): string | null {
 function Line({ line }: { line: ConsequenceLine }) {
   const label = KIND_LABEL[line.kind];
   return (
-    <li className="consequence" aria-label={`${label}, from rule ${line.ruleId}`}>
+    <li className="consequence" aria-label={`${label}, from rule ${line.ruleId}, ${line.mark}`}>
       <div className="consequence__body">
         <div className="consequence__head">
           <span className="consequence__kind">{label}</span>
@@ -144,7 +144,7 @@ export function ConsequencesBlock({ view, onAnswer, onChangeAnswer }: Consequenc
     <section className="consequences" aria-label="Consequences">
       <div className="consequences__header">
         <h3 className="consequences__title">
-          Consequences: what the rules would give at <code>{view.target}</code>
+          Consequences: what the rules would give when the status change to <code>{view.target}</code> is written
         </h3>
         <ReadingLabel />
       </div>

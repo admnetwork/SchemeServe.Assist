@@ -20,7 +20,7 @@ export type StatusCheckInput = {
   referred: boolean;
   target: TargetStatus;
   environment: EnvironmentName;
-  // Null or absent when Assist did not run the rule test at the target status.
+  // Null or absent when Assist did not run the rule test for the status change.
   consequences?: ConsequencesCount | null;
 };
 
