@@ -289,7 +289,7 @@ export function IngestColumn({ ingest, schemeName, environment, quote, adjustmen
               <>
                 {state.review?.run !== undefined && <MappingRunNotes run={state.review.run} />}
                 <FactsReview ingest={ingest} />
-                {state.review?.run !== undefined && <MappingRunDetails run={state.review.run} />}
+                {state.review?.run !== undefined && <MappingRunDetails run={state.review.run} onRetry={(unitId) => void ingest.retryUnit(unitId)} retrying={ingest.retrying} />}
                 <CheckStatus check={check} rows={targets} onCheck={ingest.checkNow} />
               </>
             )}

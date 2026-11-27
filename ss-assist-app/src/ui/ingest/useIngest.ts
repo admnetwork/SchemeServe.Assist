@@ -40,7 +40,7 @@ import { withoutNeverShown } from "../../domain/ingest/never-show";
 import { setBehaviour } from "../../domain/ingest/set-behaviour";
 import { convertFile, type ConvertResult } from "./convert-file";
 import type { ConvertKind } from "../../domain/ingest/submission";
-import { CLEF_REFUSED_TEXT, clefBody, MAPPING_TEXT, runClef, runMapping, type MappingProgress, type MappingResult } from "./mapping-run";
+import { CLEF_REFUSED_TEXT, clefBody, MAPPING_TEXT, retryUnit, runClef, runMapping, withUnit, type MappingProgress, type MappingResult } from "./mapping-run";
 
 // The manual form of slice 5 Tasks 3 and 4. Phase 1 takes new business only.
 // Load: the submission in the browser, :initialise for new business, and the question set that :initialise names.
@@ -289,6 +289,10 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
   // The decisions seen since the review opened, with their numbers. An effect saves it after a commit, so a render
   // that React discards uses up no number.
   const [registry, setRegistry] = useState<DecisionRegistry>(() => new Map());
+  // The ids of the units whose retry call is in flight.
+  const [retrying, setRetrying] = useState<ReadonlySet<string>>(() => new Set());
+  // The same ids, read at once, so that a second click before the next render sends no second call.
+  const retryingRef = useRef(new Set<string>());
   // Each start or clear gives a new token. A reply for an older token is dropped.
   const token = useRef(0);
   // Each check gives a new number. Only the reply of the latest check shows.
@@ -332,6 +336,8 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
     setNotRead([]);
     setSelected([]);
     setRegistry(new Map());
+    setRetrying(new Set());
+    retryingRef.current = new Set();
   }, []);
 
   // A change of the open scheme clears the form.
@@ -813,6 +819,37 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
     });
   }, []);
 
+  // "Try this unit again": one map-submission call for one failed unit, with the body of its first call. A success
+  // joins the units again, so the mapping, the coverage, and the decisions follow. The draft and the decision numbers
+  // stay. The late Clef effect asks Clef for each new misfit or gate. The controller of the submission covers the
+  // call, so Remove aborts it.
+  const retry = useCallback(
+    async (unitId: string) => {
+      const run = reviewSource?.run;
+      const controller = abort.current;
+      if (run === undefined || controller === null || retryingRef.current.has(unitId)) return;
+      const own = token.current;
+      const inFlight = retryingRef.current;
+      inFlight.add(unitId);
+      setRetrying((current) => new Set(current).add(unitId));
+      const outcome = await retryUnit({ send: fetch, signal: controller.signal, run, unitId });
+      inFlight.delete(unitId);
+      if (!isCurrent(own)) return;
+      setRetrying((current) => {
+        const next = new Set(current);
+        next.delete(unitId);
+        return next;
+      });
+      if (outcome === null) return;
+      setState((current) => {
+        if (current.kind !== "ready" || current.review === null || current.review.run === undefined) return current;
+        const next = withUnit(current.review.run, outcome.result, outcome.call);
+        return { ...current, review: { ...current.review, mapping: next.mapping, run: next } };
+      });
+    },
+    [reviewSource, fetch, isCurrent],
+  );
+
   const startSample = useCallback(() => void start(sampleSubmission(), { mapping: SAMPLE_MAPPING, clef: SAMPLE_CLEF }), [start]);
 
   // The manual form on the submission of a failed model step, with no model call.
@@ -873,6 +910,8 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
     marks,
     acceptClef: acceptClefOf,
     acceptAllClef,
+    retrying,
+    retryUnit: retry,
     startSample,
     startByHand,
     convert,

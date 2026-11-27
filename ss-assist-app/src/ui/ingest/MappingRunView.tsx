@@ -10,6 +10,7 @@ export const RUN_TEXT = {
   coverage: "Coverage",
   calls: "Model calls",
   extract: "Facts",
+  retry: "Try this unit again",
 } as const;
 
 // The fixed reason of each failure kind. "failed" has no reason beyond the failure.
@@ -63,7 +64,13 @@ function titlesOf(pageIds: readonly string[], titles: ReadonlyMap<string, string
   return pageIds.map((pageId) => titles.get(pageId) ?? pageId).join(", ");
 }
 
-function CallItem({ call, titles }: { call: MappingCall; titles: ReadonlyMap<string, string> }) {
+type RetryProps = {
+  // Absent when the run cannot retry a unit, such as a fixed review.
+  onRetry?: (unitId: string) => void;
+  retrying?: ReadonlySet<string>;
+};
+
+function CallItem({ call, titles, onRetry, retrying }: { call: MappingCall; titles: ReadonlyMap<string, string> } & RetryProps) {
   if (call.kind === "extract") {
     return (
       <li className="mapping-run__call">
@@ -80,6 +87,11 @@ function CallItem({ call, titles }: { call: MappingCall; titles: ReadonlyMap<str
           <MethodBadge method={{ kind: "model", model: call.model, task: call.task, durationMs: call.durationMs }} phrase={`mapped unit ${call.number}`} />
         )}
         {call.failure !== null && <p className="decision-row__note">{unitFailureText(call.failure)}</p>}
+        {call.failure !== null && onRetry !== undefined && (
+          <button type="button" className="small-button" disabled={retrying?.has(call.unitId) === true} onClick={() => onRetry(call.unitId)}>
+            {RUN_TEXT.retry}
+          </button>
+        )}
       </li>
     );
   }
@@ -92,7 +104,7 @@ function CallItem({ call, titles }: { call: MappingCall; titles: ReadonlyMap<str
 }
 
 // The coverage of every page, and one badge for each model call: extract, each unit, and Clef.
-export function MappingRunDetails({ run }: { run: MappingResult }) {
+export function MappingRunDetails({ run, onRetry, retrying }: { run: MappingResult } & RetryProps) {
   return (
     <section className="review-section mapping-run" aria-label={RUN_TEXT.heading}>
       <h3 className="manual-form__heading">{RUN_TEXT.heading}</h3>
@@ -107,7 +119,13 @@ export function MappingRunDetails({ run }: { run: MappingResult }) {
       <h4 className="mapping-run__heading">{RUN_TEXT.calls}</h4>
       <ul className="mapping-run__list" aria-label={RUN_TEXT.calls}>
         {run.calls.map((call) => (
-          <CallItem key={call.kind === "unit" ? call.unitId : call.kind === "clef" ? call.key : "extract"} call={call} titles={run.titles} />
+          <CallItem
+            key={call.kind === "unit" ? call.unitId : call.kind === "clef" ? call.key : "extract"}
+            call={call}
+            titles={run.titles}
+            onRetry={run.units === undefined ? undefined : onRetry}
+            retrying={retrying}
+          />
         ))}
       </ul>
     </section>

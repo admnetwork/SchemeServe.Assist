@@ -5,7 +5,7 @@ import { quoteMatcher, type Disposition, type Fact, type Mapping } from "../../d
 import { curatedContext } from "../../domain/ingest/mapping-context";
 import { resolveDecisions, wantsClef, type ClefProposal, type ClefRefusal, type Decision } from "../../domain/ingest/resolve";
 import { isPlaceholder, setBehaviour, type QuoteType } from "../../domain/ingest/set-behaviour";
-import { joinUnits, sliceForModel, UNIT_MAX_QUESTIONS, UNIT_PARALLEL_LIMIT, type PageCoverage, type Unit, type UnitResult } from "../../domain/ingest/units";
+import { joinUnits, sliceForModel, UNIT_MAX_QUESTIONS, UNIT_PARALLEL_LIMIT, type CoverageEntry, type PageCoverage, type Unit, type UnitResult } from "../../domain/ingest/units";
 import type { QuestionSet } from "../../domain/question-set/types";
 import { ACT_ROUTE } from "../useLoop";
 
@@ -69,6 +69,17 @@ export type MappingResult = {
   calls: MappingCall[];
   // The titles of the pages, by page id, for the coverage.
   titles: Map<string, string>;
+  // What a retry of one unit needs. It stays in memory only.
+  units?: UnitRun;
+};
+
+// The units of a job and the result of each, so that a retry of one unit can join the units again.
+export type UnitRun = {
+  job: UnitJob;
+  facts: Fact[];
+  slice: { units: Unit[]; coverage: CoverageEntry[] };
+  results: UnitResult[];
+  neverShownPages: string[];
 };
 
 export type MappingOutcome = { ok: true; result: MappingResult } | { ok: false; text: string };
@@ -211,6 +222,27 @@ export async function mapUnit(send: FetchLike, signal: AbortSignal, job: UnitJob
   return { result: { unitId: unit.id, outcome: "done", dispositions }, call: { ...base, model, durationMs, failure: null } };
 }
 
+// The run with a new result of one unit: joinUnits joins every unit again, so the mapping and the coverage follow. The
+// call of the unit replaces its earlier call. The other units and the Clef calls stay as they are.
+export function withUnit(run: MappingResult, result: UnitResult, call: MappingCall): MappingResult {
+  const units = run.units;
+  if (units === undefined) return run;
+  const results = units.results.map((item) => (item.unitId === result.unitId ? result : item));
+  const joined = joinUnits(units.facts, units.slice, results, units.neverShownPages);
+  const calls = run.calls.map((item) => (item.kind === "unit" && item.unitId === result.unitId ? call : item));
+  return { ...run, mapping: joined.mapping, coverage: joined.coverage, calls, units: { ...units, results } };
+}
+
+// One more map-submission call for one unit of the run, with the body of the first call. Null when the run has no such
+// unit.
+export async function retryUnit(input: { send: FetchLike; signal: AbortSignal; run: MappingResult; unitId: string }): Promise<{ result: UnitResult; call: MappingCall } | null> {
+  const units = input.run.units;
+  if (units === undefined) return null;
+  const index = units.slice.units.findIndex((unit) => unit.id === input.unitId);
+  if (index < 0) return null;
+  return mapUnit(input.send, input.signal, units.job, units.slice.units[index]!, index + 1);
+}
+
 // Run fn on each item, at most limit at one time.
 async function inPool<T>(items: readonly T[], limit: number, fn: (item: T) => Promise<void>): Promise<void> {
   let next = 0;
@@ -312,12 +344,9 @@ export async function runMapping(input: MappingInput): Promise<MappingOutcome | 
   });
   if (!current()) return null;
   for (const unit of slice.units) calls.push(unitCalls.get(unit.id)!);
-  const joined = joinUnits(
-    facts,
-    slice,
-    slice.units.map((unit) => results.get(unit.id)!),
-    curated.neverShown.pages,
-  );
+  const unitResults = slice.units.map((unit) => results.get(unit.id)!);
+  const joined = joinUnits(facts, slice, unitResults, curated.neverShown.pages);
+  const units: UnitRun = { job, facts, slice: { units: slice.units, coverage: slice.coverage }, results: unitResults, neverShownPages: [...curated.neverShown.pages] };
 
   // The decisions as the review first shows them: the defaults, and no answer of the person.
   const checked = checkMapping(joined.mapping, submission, set, quoteType, { defaults: input.defaults, answers: {}, lookups });
@@ -338,5 +367,5 @@ export async function runMapping(input: MappingInput): Promise<MappingOutcome | 
   if (!current()) return null;
   calls.push(...clefRun.calls);
   const { clef, failed: clefFailed } = clefRun;
-  return { ok: true, result: { mapping: joined.mapping, coverage: joined.coverage, clef, clefFailed, calls, titles } };
+  return { ok: true, result: { mapping: joined.mapping, coverage: joined.coverage, clef, clefFailed, calls, titles, units } };
 }
