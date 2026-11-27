@@ -288,10 +288,16 @@ function matchChoice(fact: Fact, target: Target, name: string, value: string, co
   else if (type === "FileLookup") return { value };
   else values = [];
   // A long list sends no options to the model, which gives the value as the submission writes it. So white space does
-  // not count either (Nic, 2026-11-27). The match sends the option's own value.
-  const match = values.find((option) => foldOption(option) === foldOption(value));
+  // not count either (Nic, 2026-11-27). The match sends the option's own value. An exact match comes first. Then code
+  // compares with one trailing % removed from each side, the fold that rule 17 of the prompt allows (review of T9f).
+  const match = values.find((option) => foldOption(option) === foldOption(value)) ?? values.find((option) => withoutPercent(option) === withoutPercent(value));
   if (match !== undefined) return { value: match };
   return { issue: { kind: "misfit", factId: fact.id, blocking: true, name, value: part ?? fact.value, options: [...values] } };
+}
+
+// The option fold with one trailing % removed.
+function withoutPercent(value: string): string {
+  return foldOption(value).replace(/\s*%$/u, "");
 }
 
 function checkMapped(fact: Fact, disposition: Extract<Disposition, { state: "mapped" }>, target: Target, context: Context, split: string | null): Outcome {

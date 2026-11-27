@@ -141,6 +141,14 @@ function shownValue(value: MappedValue, name: string | null, labels: ReadonlyMap
   return (name === null ? undefined : labels.get(fold(name))?.get(value)) ?? value;
 }
 
+// The value that the body sends for a part of a fact: the answer of the check, else the mapped value. The check can
+// send the option that the named part of a split fits, such as "30" for the part "30%", in place of the model's value
+// (review of T9f). So the row shows the answer that goes out.
+function sentValue(answers: CheckedMapping["answers"], factId: string, owner: string | null, value: MappedValue): MappedValue {
+  if (typeof value !== "string" || owner === null) return value;
+  return answers.find((answer) => answer.factId === factId && fold(answer.name) === owner)?.value ?? value;
+}
+
 export function buildReview({ checked, set, quoteType, submission, decisions }: ReviewInput): ReviewModel {
   const pages = setBehaviour(set, quoteType).pages;
   const behaviours = pages.flatMap((page) => page.questions);
@@ -221,7 +229,7 @@ export function buildReview({ checked, set, quoteType, submission, decisions }: 
         ...where(fact),
         formName: question?.name ?? null,
         questionText: question?.text ?? null,
-        value: shownValue(part.value, question?.name ?? null, labels),
+        value: shownValue(sentValue(checked.answers, fact.id, owner, part.value), question?.name ?? null, labels),
         conversion: part.conversion ?? null,
         changedByYou: changed.has(fact.id),
       });
