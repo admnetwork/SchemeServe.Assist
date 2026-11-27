@@ -1,14 +1,15 @@
 import { useId, useState, type FormEvent } from "react";
 import type { ClientRow } from "../../domain/case/clients";
-import { WarningIcon } from "../icons";
-import { plural } from "../text";
+import { Chevron, FindTabIcon, TickIcon, WarningIcon } from "../icons";
+import { countText, numberText } from "./find-format";
 import { RecordRow, recordsPerCase } from "./RecordRow";
 import { CLIENT_SEARCH_TEXT, clientName, unreadClientRecords, type ClientRecords, type ClientSearchState } from "./useClientSearch";
 
 // The Client name tab of the find panel, artboard C02. The search text and the client names come from React state only.
 // The client list has no count of records. The count shows only for the picked client, after its records are read.
 // A record on a scheme that is not open shows the scheme id. With no scheme open, each record shows it.
-// A client row is one line: the name, the client reference, and the client id, then the marks at the right end.
+// A client row is one line, as in C02: the person icon, the name, and the client reference, then the marks at the right
+// end: a chevron, or a tick and "picked". It shows no client id.
 // A record row is the RecordRow of artboard C01.
 
 const TEXT = {
@@ -16,7 +17,6 @@ const TEXT = {
   // Core also matches the search text of a client, FullTextSearch (CL/DAL/ClientsDb.cs:62).
   hint: "Type part of the name. SchemeServe finds each client whose name or search text holds this text.",
   reading: "Searching the clients",
-  none: "No clients match.",
   readingRecords: "Reading the case records of the client",
   noRecords: "This client has no case records that you can see.",
   noReference: "no client reference",
@@ -84,7 +84,9 @@ export function ClientSearch({ state, openSchemeId, onSearch, onPick, onOpenCase
       {search.kind === "listed" && (
         <>
           <p className="find-case__count" aria-live="polite">
-            {search.more ? `Showing ${search.clients.length} of ${plural(search.total, "client", "clients")}.` : matchText(search.total)}
+            {search.more
+              ? `Showing ${numberText(search.clients.length)} of ${countText(search.total, "client", "clients")}.`
+              : matchText(search.total, search.query)}
           </p>
           {search.more && <p className="find-case__more">{CLIENT_SEARCH_TEXT.more}</p>}
           {search.clients.length > 0 && (
@@ -108,9 +110,12 @@ export function ClientSearch({ state, openSchemeId, onSearch, onPick, onOpenCase
   );
 }
 
-function matchText(total: number): string {
-  if (total === 0) return TEXT.none;
-  return total === 1 ? "1 client matches." : `${total} clients match.`;
+// The count of the matching clients and the search text, as in C02: 6 clients match “pemb”.
+// The search text comes from React state only. No source and no storage holds it.
+function matchText(total: number, query: string): string {
+  const quoted = `“${query}”`;
+  if (total === 0) return `No clients match ${quoted}.`;
+  return total === 1 ? `1 client matches ${quoted}.` : `${countText(total, "client", "clients")} match ${quoted}.`;
 }
 
 function ClientPick({ client, picked, onPick }: { client: ClientRow; picked: boolean; onPick: (client: ClientRow) => void }) {
@@ -124,6 +129,9 @@ function ClientPick({ client, picked, onPick }: { client: ClientRow; picked: boo
       onClick={() => onPick(client)}
     >
       <span className="find-case__line">
+        <span className="find-case__client-icon">
+          <FindTabIcon name="person" />
+        </span>
         <span className="find-case__name">{name}</span>{" "}
         {client.clientRef ? (
           <span className="find-case__field">
@@ -132,9 +140,6 @@ function ClientPick({ client, picked, onPick }: { client: ClientRow; picked: boo
         ) : (
           <span className="find-case__label">{TEXT.noReference}</span>
         )}{" "}
-        <span className="find-case__field">
-          <span className="find-case__label">client</span> <code className="find-case__value">{client.clientId}</code>
-        </span>
         <span className="find-case__spacer" />
         {client.badClient && (
           <>
@@ -144,7 +149,16 @@ function ClientPick({ client, picked, onPick }: { client: ClientRow; picked: boo
             </span>{" "}
           </>
         )}
-        {picked && <span className="find-case__picked">picked</span>}
+        {picked ? (
+          <span className="find-case__picked">
+            <TickIcon />
+            picked
+          </span>
+        ) : (
+          <span className="find-case__client-open">
+            <Chevron open={false} />
+          </span>
+        )}
       </span>
     </button>
   );
@@ -179,11 +193,11 @@ function ClientRecordList({
   return (
     <>
       <p className="find-case__count" aria-live="polite">
-        {plural(rows.length, "case record", "case records")} in {plural(perCase.size, "case", "cases")}, newest first.
+        {countText(rows.length, "case record", "case records")} in {countText(perCase.size, "case", "cases")}, newest first.
       </p>
       {left > 0 && (
         <p className="find-case__more">
-          {plural(left, "case record", "case records")} of the client not read. Assist reads the first 100 only.
+          {countText(left, "case record", "case records")} of the client not read. Assist reads the first 100 only.
         </p>
       )}
       {rows.length === 0 ? (
