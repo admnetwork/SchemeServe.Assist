@@ -5,8 +5,12 @@ import { getDataLookup } from "../../client/data-lookups";
 import { initialise, validateAll } from "../../client/quote";
 import { getQuestionSetById } from "../../client/schemes";
 import { StaleSessionError, type Session } from "../../client/session";
-import { lookupOptions } from "../../domain/ingest/set-behaviour";
-import { manualRows, type ManualRow } from "../../domain/ingest/manual-rows";
+import { checkMapping } from "../../domain/ingest/check-mapping";
+import type { Mapping } from "../../domain/ingest/facts";
+import { isPlaceholder, lookupOptions } from "../../domain/ingest/set-behaviour";
+import { manualRows, type ManualRow, type RowPart } from "../../domain/ingest/manual-rows";
+import { acceptClef, CLEF_THRESHOLD, resolveDecisions, type ClefProposal, type Decision } from "../../domain/ingest/resolve";
+import { buildReview, findQuote, keepDecisions, optionLabels, type DecisionRegistry, type QuoteSpan, type ReviewModel } from "../../domain/ingest/review";
 import { submissionSource, type Submission } from "../../domain/ingest/submission";
 import type { Source } from "../../domain/proposal";
 import { parseQuestionSet } from "../../domain/question-set/parse";
@@ -23,13 +27,16 @@ import {
   type QuoteDraft,
 } from "../../domain/quote/quote-answers";
 import { failureReason } from "../text";
-import type { LookupState } from "./DecisionRow";
+import { DECISION_TEXT, type DecisionView, type LookupState } from "./DecisionRow";
+import { SAMPLE_CLEF, SAMPLE_MAPPING, sampleSubmission } from "../../domain/ingest/sample-review";
 
 // The manual form of slice 5 Tasks 3 and 4. Phase 1 takes new business only.
 // Load: the submission in the browser, :initialise for new business, and the question set that :initialise names.
 // Act: code works out the decision rows from the defaults, the person's answers, and the questions that the check
 // names. The browser runs the check after the load, and by itself after each change once no decision is open.
 // Apply: nothing in this phase.
+// The facts review of slice 5 Task 10 runs on a mapping: code checks it, the mapped facts go into the body, and each
+// blocking issue that the person can settle is a decision. The sample mapping stands in for the model until Task 11.
 // The submission, the defaults, and the answers stay in React state only. A Source holds names, ids, and counts only.
 // Nothing here writes to browser storage or to a log.
 
@@ -47,11 +54,17 @@ export const INGEST_TEXT = {
 
 type Loaded = { initialise: Initialise; set: QuestionSet; ratingFigures: Set<string> };
 
+// A mapping to review, with Clef's proposals by decision key.
+export type ReviewSource = { mapping: Mapping; clef: ReadonlyMap<string, ClefProposal> };
+
+// One decision of the review with its row view.
+export type ReviewRow = { decision: Decision; view: DecisionView };
+
 export type IngestState =
   | { kind: "empty" }
   | { kind: "loading"; submission: Submission }
   | { kind: "failed"; submission: Submission; text: string }
-  | { kind: "ready"; submission: Submission; loaded: Loaded };
+  | { kind: "ready"; submission: Submission; loaded: Loaded; review: ReviewSource | null };
 
 // The time from the last change to the check by itself: after a choice, a tick, or a date, and after typed text or a
 // number. Typing sends one check after a pause, not one per key. On live each check saves a copy.
@@ -93,6 +106,88 @@ function reasonOf(base: string, kind: ApiFailureKind, status: number | undefined
 
 const EMPTY_DRAFT: QuoteDraft = new Map();
 
+function fold(name: string): string {
+  return name.toUpperCase();
+}
+
+function draftValue(draft: QuoteDraft, name: string): DraftAnswer | undefined {
+  for (const [key, answer] of draft) if (fold(key) === fold(name)) return answer;
+  return undefined;
+}
+
+// The draft with a name set, and any entry whose name differs only in case removed, so the name goes out once.
+function withAnswer(draft: Map<string, DraftAnswer>, name: string, answer: DraftAnswer) {
+  for (const key of [...draft.keys()]) if (fold(key) === fold(name)) draft.delete(key);
+  draft.set(name, answer);
+}
+
+// "_Row#0" gives 1, as a person counts rows. A name with no row suffix gives null.
+function rowNumberOf(name: string): number | null {
+  const match = /_Row#?(\d+)$/i.exec(name);
+  return match === null ? null : Number(match[1]) + 1;
+}
+
+// The row view of a decision. The quotes are the spans that code found in the submission. Every note is fixed text.
+function decisionView(
+  decision: Decision,
+  context: { text: string; facts: ReadonlyMap<string, { quote: string }>; labels: ReadonlyMap<string, ReadonlyMap<string, string>>; invalid: ReadonlyMap<string, string> },
+): DecisionView {
+  const quotes = decision.factIds.flatMap((factId) => {
+    const fact = context.facts.get(factId);
+    if (fact === undefined) return [];
+    const span = findQuote(context.text, fact.quote);
+    return [{ factId, text: span === null ? fact.quote : context.text.slice(span.start, span.end), locator: span === null ? null : `line ${span.line}` }];
+  });
+  const notes: string[] = [];
+  let message: string | null = context.invalid.get(fold(decision.name)) ?? null;
+  switch (decision.kind) {
+    case "misfit":
+      notes.push(decision.control.kind === "no-options" ? decision.message : `The value ${decision.value} fits no option.`);
+      break;
+    case "gate":
+      notes.push(decision.message);
+      notes.push(`Waiting for this answer: ${decision.targets.map((target) => `${target.name} shows when the answer is ${target.gateValue}`).join(", ")}.`);
+      break;
+    case "conflict":
+      notes.push(decision.message);
+      break;
+    case "required":
+      notes.push(DECISION_TEXT.noFact);
+      if (decision.inPlay === "unknown") notes.push(DECISION_TEXT.possibly);
+      break;
+    case "invalid":
+      message = decision.coreMessage;
+      break;
+  }
+  const { clef, closed } = decision;
+  if (clef !== null && !clef.preselected) notes.push(DECISION_TEXT.underThreshold(Math.round(CLEF_THRESHOLD * 100)));
+  let status: DecisionView["status"];
+  if (closed === null) status = clef?.preselected ? "clef-chose" : "needs-you";
+  else if (closed.source === "clef") status = "accepted";
+  else status = clef !== null && closed.answers.some((answer) => fold(answer.value) !== fold(clef.option)) ? "changed" : "answered";
+  // A placeholder, such as "-select-", is never offered as an option.
+  const parts: RowPart[] = decision.parts.map((part) =>
+    part.control.kind === "options" ? { ...part, control: { kind: "options", options: part.control.options.filter((option) => !isPlaceholder(option)) } } : part,
+  );
+  return {
+    name: decision.name,
+    kind: decision.kind,
+    text: decision.text,
+    formName: decision.formName,
+    rowNumber: rowNumberOf(decision.name),
+    parts,
+    noOptions: decision.control.kind === "no-options",
+    message,
+    notes,
+    status,
+    open: closed === null,
+    quotes,
+    clef,
+    labels: decision.formName === null ? undefined : context.labels.get(fold(decision.formName)),
+    choices: decision.kind === "conflict" ? decision.values : undefined,
+  };
+}
+
 export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options) {
   const api = useMemo(() => createApiClient(session, { fetch }), [session, fetch]);
   const environment = session.identity.environment;
@@ -108,6 +203,11 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
   const [lookups, setLookups] = useState<ReadonlyMap<number, LookupState>>(() => new Map());
   const [sources, setSources] = useState<Source[]>([]);
   const [notRead, setNotRead] = useState<string[]>([]);
+  // The facts selected in the review. Their quotes are marked in the submission in Context.
+  const [selected, setSelected] = useState<string[]>([]);
+  // The decisions seen since the review opened, with their numbers. An effect saves it after a commit, so a render
+  // that React discards uses up no number.
+  const [registry, setRegistry] = useState<DecisionRegistry>(() => new Map());
   // Each start or clear gives a new token. A reply for an older token is dropped.
   const token = useRef(0);
   // Each check gives a new number. Only the reply of the latest check shows.
@@ -139,6 +239,8 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
     setLookups(new Map());
     setSources([]);
     setNotRead([]);
+    setSelected([]);
+    setRegistry(new Map());
   }, []);
 
   // A change of the open scheme clears the form.
@@ -153,10 +255,38 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
 
   // The body of the check: the defaults with the person's answers over them.
   const loaded = state.kind === "ready" ? state.loaded : undefined;
+  const reviewSource = state.kind === "ready" ? state.review : null;
+  const submissionText = state.kind === "ready" ? state.submission.text : "";
   const today = localDate(new Date());
+
+  // The review: code checks the mapping with the defaults and the answers of the person and Clef.
+  const defaults = useMemo(
+    () =>
+      loaded && reviewSource
+        ? Object.fromEntries(quoteAnswers(loaded.initialise.answers, EMPTY_DRAFT, { today, ratingFigures: loaded.ratingFigures }).map((item) => [item.questionName, item.value]))
+        : {},
+    [loaded, reviewSource, today],
+  );
+  const decided = useMemo(
+    () => Object.fromEntries([...draft].filter(([, item]) => item.source === "person" || item.source === "clef").map(([name, item]) => [name, item.value])),
+    [draft],
+  );
+  const mapped = useMemo(
+    () => (loaded && reviewSource ? checkMapping(reviewSource.mapping, submissionText, loaded.set, QUOTE_TYPE, { defaults, answers: decided }) : null),
+    [loaded, reviewSource, submissionText, defaults, decided],
+  );
+  // The answers of the body: the mapped facts, then the answers of the person and Clef over them. Of two facts that
+  // conflict, the first gives the value until the person picks one.
+  const sendDraft = useMemo(() => {
+    if (mapped === null) return draft;
+    const merged = new Map<string, DraftAnswer>();
+    for (const item of mapped.answers) if (draftValue(merged, item.name) === undefined) merged.set(item.name, { value: item.value, source: "fact" });
+    for (const [name, item] of draft) withAnswer(merged, name, item);
+    return merged;
+  }, [mapped, draft]);
   const body = useMemo(
-    () => (loaded ? quoteAnswers(loaded.initialise.answers, draft, { today, ratingFigures: loaded.ratingFigures }) : []),
-    [loaded, draft, today],
+    () => (loaded ? quoteAnswers(loaded.initialise.answers, sendDraft, { today, ratingFigures: loaded.ratingFigures }) : []),
+    [loaded, sendDraft, today],
   );
   // The answers as one text, to tell whether a result is for the current answers. It stays in memory only.
   const key = useMemo(() => JSON.stringify(body), [body]);
@@ -166,17 +296,54 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
   );
   const current = checked !== null && checked.key === key;
   const rows: ManualRow[] = useMemo(
-    () => (loaded ? manualRows(loaded.set, body, draft, QUOTE_TYPE, { invalid, named, current }) : []),
-    [loaded, body, draft, invalid, named, current],
+    () => (loaded && !reviewSource ? manualRows(loaded.set, body, draft, QUOTE_TYPE, { invalid, named, current }) : []),
+    [loaded, reviewSource, body, draft, invalid, named, current],
+  );
+  // The decisions of the review. Each keeps its number, and a closed decision stays visible (review.ts).
+  const latestResult = checked?.result ?? null;
+  const resolved = useMemo(
+    () => (loaded && reviewSource && mapped ? resolveDecisions(mapped, loaded.set, QUOTE_TYPE, { draft, clef: reviewSource.clef, dryRun: latestResult }) : []),
+    [loaded, reviewSource, mapped, draft, latestResult],
+  );
+  // keepDecisions is pure. The same inputs give the same numbers, so the numbers of this render are the ones saved.
+  const kept = useMemo(() => keepDecisions(registry, resolved, draft), [registry, resolved, draft]);
+  const decisions = kept.decisions;
+  useEffect(() => {
+    // Save only when a decision is new. A closed decision that leaves the resolved list shows in its saved form, and
+    // keepDecisions works out its closed state from the draft again.
+    if ([...kept.registry.keys()].some((key) => !registry.has(key))) setRegistry(kept.registry);
+  }, [kept, registry]);
+  const labels = useMemo(() => (loaded ? optionLabels(loaded.set) : new Map<string, Map<string, string>>()), [loaded]);
+  const facts = useMemo(() => new Map((mapped?.facts ?? []).map((fact) => [fact.id, fact])), [mapped]);
+  const invalidByName = useMemo(() => new Map([...invalid].map(([name, message]) => [fold(name), message])), [invalid]);
+  const reviewRows: ReviewRow[] = useMemo(
+    () => decisions.map((decision) => ({ decision, view: decisionView(decision, { text: submissionText, facts, labels, invalid: invalidByName }) })),
+    [decisions, submissionText, facts, labels, invalidByName],
+  );
+  const review: ReviewModel | null = useMemo(
+    () => (loaded && mapped ? buildReview({ checked: mapped, set: loaded.set, quoteType: QUOTE_TYPE, submission: submissionText, decisions }) : null),
+    [loaded, mapped, submissionText, decisions],
+  );
+  // The marks in the submission: the spans that code found for the selected facts.
+  const marks: QuoteSpan[] = useMemo(
+    () =>
+      selected.flatMap((id) => {
+        const fact = facts.get(id);
+        const span = fact === undefined ? null : findQuote(submissionText, fact.quote);
+        return span === null ? [] : [span];
+      }),
+    [selected, facts, submissionText],
   );
   // The time of the check that gave the rows' messages, when it is not for the current answers.
   const messageAt = checked !== null && !current ? checked.at : null;
   // True when the last answer came from a text or number box that the person types in. Then the check waits longer.
   // A date uses the short wait.
   const typed = useRef(false);
-  const rowsRef = useRef(rows);
-  rowsRef.current = rows;
-  const openCount = rows.filter((row) => row.open).length;
+  const partsRef = useRef<RowPart[]>([]);
+  partsRef.current = [...rows.flatMap((row) => row.parts), ...reviewRows.flatMap((item) => item.view.parts)];
+  const decisionsRef = useRef(decisions);
+  decisionsRef.current = decisions;
+  const openCount = reviewSource ? decisions.filter((decision) => decision.closed === null).length : rows.filter((row) => row.open).length;
 
   const runCheck = useCallback(
     async (target: Loaded, answers: readonly QuoteAnswer[], answersKey: string) => {
@@ -227,7 +394,7 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
 
   // Load: :initialise for new business, then the question set that it names. Then the first check with the defaults.
   const start = useCallback(
-    async (submission: Submission) => {
+    async (submission: Submission, review: ReviewSource | null = null) => {
       if (schemeId === undefined) return;
       clear();
       const own = token.current;
@@ -277,7 +444,7 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
         ]);
         const target: Loaded = { initialise: defaults.data, set: parsed.set, ratingFigures: ratingFigureNames(parsed.set) };
         // The effect of the check by itself sends the first check.
-        setState({ kind: "ready", submission, loaded: target });
+        setState({ kind: "ready", submission, loaded: target, review });
       } catch (error) {
         if (error instanceof StaleSessionError || !isCurrent(own)) return;
         fail(INGEST_TEXT.unexpected);
@@ -289,9 +456,10 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
   // A FileLookup row reads its lookup once, with GET, when the row first shows.
   useEffect(() => {
     const own = token.current;
-    for (const row of rows) {
-      if (row.control.kind !== "lookup" || row.control.lookupId === null) continue;
-      const id = row.control.lookupId;
+    const controls = [...rows.map((row) => row.control), ...decisions.map((decision) => decision.control)];
+    for (const control of controls) {
+      if (control.kind !== "lookup" || control.lookupId === null) continue;
+      const id = control.lookupId;
       if (requested.current.has(id)) continue;
       requested.current.add(id);
       setLookups((current) => new Map(current).set(id, { kind: "reading" }));
@@ -325,12 +493,12 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
           done({ kind: "failed", text: `Data lookup ${id} not read. ${INGEST_TEXT.unexpected}` });
         });
     }
-  }, [rows, api, environment, isCurrent]);
+  }, [rows, decisions, api, environment, isCurrent]);
 
   // An answer of the person. An empty answer removes it, so the default counts again.
   const answer = useCallback((name: string, value: string) => {
     const key = name.toLowerCase();
-    const part = rowsRef.current.flatMap((row) => row.parts).find((item) => item.name.toLowerCase() === key);
+    const part = partsRef.current.find((item) => item.name.toLowerCase() === key);
     // A name that matches no part, such as an email confirmation copy, leaves the wait as it is.
     if (part !== undefined) {
       const { control } = part;
@@ -343,6 +511,34 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
       return next;
     });
   }, []);
+
+  // Accept Clef's preselected option of one open decision. Below the threshold nothing is selected, so there is
+  // nothing to accept. acceptClef also refuses a decision that the person closed.
+  const acceptClefOf = useCallback((key: string) => {
+    const decision = decisionsRef.current.find((item) => item.key === key);
+    if (decision === undefined || decision.closed !== null || decision.clef?.preselected !== true) return;
+    typed.current = false;
+    setDraft((current) => {
+      const result = acceptClef(current, decision);
+      return result.ok ? result.draft : current;
+    });
+  }, []);
+
+  // "Accept the N choices Clef made": each open decision whose Clef option is preselected.
+  const acceptAllClef = useCallback(() => {
+    const open = decisionsRef.current.filter((item) => item.closed === null && item.clef?.preselected === true);
+    typed.current = false;
+    setDraft((current) => {
+      let next = current;
+      for (const decision of open) {
+        const result = acceptClef(next, decision);
+        if (result.ok) next = result.draft;
+      }
+      return next;
+    });
+  }, []);
+
+  const startSample = useCallback(() => void start(sampleSubmission(), { mapping: SAMPLE_MAPPING, clef: SAMPLE_CLEF }), [start]);
 
   // "Check now", "Check now anyway", and "Check again".
   const checkNow = useCallback(() => {
@@ -367,10 +563,38 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
     const byName = new Map(body.map((item) => [item.questionName.toLowerCase(), item.value]));
     const record: Record<string, string> = {};
     for (const row of rows) for (const part of row.parts) record[part.name] = byName.get(part.name.toLowerCase()) ?? "";
+    // A decision shows the answer of the person or Clef only, never a default or a fact.
+    for (const decision of decisions) {
+      for (const part of decision.parts) {
+        const item = draftValue(draft, part.name);
+        record[part.name] = item !== undefined && (item.source === "person" || item.source === "clef") ? item.value : "";
+      }
+    }
     return record;
-  }, [body, rows]);
+  }, [body, rows, decisions, draft]);
 
-  return { state, rows, values, lookups, check, messageAt, sources, notRead, start, clear, answer, checkNow };
+  return {
+    state,
+    rows,
+    values,
+    lookups,
+    check,
+    messageAt,
+    sources,
+    notRead,
+    start,
+    clear,
+    answer,
+    checkNow,
+    review,
+    reviewRows,
+    selected,
+    select: setSelected,
+    marks,
+    acceptClef: acceptClefOf,
+    acceptAllClef,
+    startSample,
+  };
 }
 
 export type Ingest = ReturnType<typeof useIngest>;

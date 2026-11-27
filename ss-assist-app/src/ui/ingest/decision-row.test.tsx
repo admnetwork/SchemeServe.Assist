@@ -2,7 +2,7 @@
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ManualRow } from "../../domain/ingest/manual-rows";
-import { DecisionRow, type LookupState } from "./DecisionRow";
+import { DecisionRow, manualRowView, type LookupState } from "./DecisionRow";
 
 // Slice 5 Task 3: the "Required" decision row and its controls. Synthetic rows only.
 
@@ -258,5 +258,30 @@ describe("DecisionRow", () => {
     expect(tickedBox.checked).toBe(true);
     fireEvent.click(tickedBox);
     expect(onTicked).toHaveBeenLastCalledWith("Declaration", "");
+  });
+});
+
+describe("DecisionRow with Clef in a drop-down", () => {
+  const options = ["A1", "A2", "A3", "A4", "A5", "A6", "A7"];
+  function view(preselected: boolean) {
+    const row = makeRow({ name: "Trade", text: "Trade", controlType: "DropDown", control: { kind: "options", options } });
+    return { ...manualRowView(row), kind: "misfit" as const, status: "clef-chose" as const, clef: { option: "A5", score: 0.9, preselected } };
+  }
+
+  it("marks Clef's option with a dashed outline, the word Clef, and its score, as S04 does", () => {
+    render(<DecisionRow number={1} view={view(true)} values={{}} onAnswer={vi.fn()} />);
+    const select = screen.getByLabelText("Trade") as HTMLSelectElement;
+    expect(select.className).toContain("decision-row__select--clef");
+    const option = within(select).getByRole("option", { name: "A5, Clef 90%" });
+    expect(option).toBeTruthy();
+    expect(screen.getByText("Clef 90%").className).toContain("clef-mark");
+  });
+
+  it("gives no dashed outline below the threshold, and none after the person answers", () => {
+    render(<DecisionRow number={1} view={view(false)} values={{}} onAnswer={vi.fn()} />);
+    expect((screen.getByLabelText("Trade") as HTMLSelectElement).className).not.toContain("decision-row__select--clef");
+    cleanup();
+    render(<DecisionRow number={1} view={view(true)} values={{ Trade: "A2" }} onAnswer={vi.fn()} />);
+    expect((screen.getByLabelText("Trade") as HTMLSelectElement).className).not.toContain("decision-row__select--clef");
   });
 });

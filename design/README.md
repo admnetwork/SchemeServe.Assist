@@ -199,7 +199,7 @@ The build follows the rules in `docs/rewrite-brief.md` in these places.
 | `S02`, `S03`, `S12` | Page numbers in a DOCX, and in a converted PDF. | A DOCX has no pages, and the converted text may keep no page breaks. Use a locator that the text can prove. |
 | `S12` | Two files dropped at once. | One submission at a time. |
 | `S03` to `S14a` | Options for a `FileLookup` question. | The question set holds none. Read them from the question's data lookup. |
-| `S03`, `S04`, `B02` | The option `10000000`. | Show and send the option label, such as `£10,000,000`. |
+| `S03`, `S04`, `B02` | The option `10000000`. | Show the option label, such as `£10,000,000`. Send the option value, such as `10000000`. Core's check compares the answer with the values only (spec A11, Nic, 2026-11-27). |
 | `S03` to `S10`, `B02` | Multi-page answer names with no row. | Use `<MP>_<Child>_Row#<n>`. Link a validation message in either name form to its one row. |
 | `S05`, `S13b` | "Value must be at least 1000 when MP_NearWater is Yes". | Show Core's `validationError` text. That message is invented. |
 | `S06`, `S07`, `S14b`, `B02` | "212 questions at the scheme's defaults", each with its default as "before". | A default can be a token, such as `Today`, or a placeholder, such as `- Select -`. Mark it so. Never show it as a "before" value without a note. |

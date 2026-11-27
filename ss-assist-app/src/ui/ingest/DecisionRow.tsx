@@ -1,9 +1,11 @@
-import { useId } from "react";
+import { useId, type KeyboardEvent } from "react";
 import type { ManualRow, RowPart } from "../../domain/ingest/manual-rows";
+import type { ClefView, DecisionKind } from "../../domain/ingest/resolve";
 import { formatTime } from "../parts/SourceRow";
 import { plainText } from "../plain-text";
 
-// One decision row of the manual form, artboard S04 (D7) with the S05 states. A "Required" row is a required question
+// One decision row, artboard S04, for the manual form and for the facts review. Both give a DecisionView, so the two
+// use one row and one set of part controls. In the manual form (S04 D7, with the S05 states): A "Required" row is a required question
 // with no answer. An "Invalid" row is a question that the check names. Each row has the question's own control: an
 // option list, Yes or No, a date, a number, or text. Each answer goes to onAnswer by its answer name. An empty answer
 // removes the person's answer. Core's message for the row shows as plain text only.
@@ -12,11 +14,45 @@ import { plainText } from "../plain-text";
 // The state of the options of one data lookup.
 export type LookupState = { kind: "reading" } | { kind: "read"; options: string[] } | { kind: "failed"; text: string };
 
+// The status of a row: open and waiting for the person, Clef's option preselected and not accepted, closed by the
+// person, Clef's option accepted, or the person's option in place of Clef's.
+export type DecisionStatus = "needs-you" | "clef-chose" | "answered" | "accepted" | "changed";
+
+// One quote of the submission that the row settles. text is the span that code found in the submission.
+export type RowQuote = { factId: string; text: string; locator: string | null };
+
+// The one model of a decision row.
+export type DecisionView = {
+  // The answer name. The row's accessible name is "D<n> <name>".
+  name: string;
+  kind: DecisionKind;
+  text: string | null;
+  formName: string | null;
+  rowNumber: number | null;
+  parts: RowPart[];
+  // A DropDown or Radio with no options: no value can fit it, so the row offers no control.
+  noOptions: boolean;
+  // Core's message from the check, or null. Plain text only.
+  message: string | null;
+  // Fixed notes of the row, made by code.
+  notes: string[];
+  status: DecisionStatus;
+  open: boolean;
+  quotes: RowQuote[];
+  clef: ClefView | null;
+  // The label of each option whose label differs from its value.
+  labels?: ReadonlyMap<string, string>;
+  // The options of a conflict: the values of the facts. They replace the control of the question.
+  choices?: string[];
+};
+
 export type DecisionRowProps = {
   // The element id, so that the validation status can link to the row.
   id?: string;
   number: number;
-  row: ManualRow;
+  // A manual row, or a view. A manual row becomes a view with manualRowView.
+  row?: ManualRow;
+  view?: DecisionView;
   // The time of the check that gave the message, when that check is not for the current answers.
   messageAt?: string | null;
   // The current answer of each part, by answer name.
@@ -24,6 +60,10 @@ export type DecisionRowProps = {
   // The options of the row's data lookup, for a FileLookup question.
   lookup?: LookupState;
   onAnswer: (name: string, value: string) => void;
+  // The facts review: focus or a click selects the row, and a key press moves or accepts.
+  onSelect?: () => void;
+  onKeyDown?: (event: KeyboardEvent<HTMLDivElement>) => void;
+  selected?: boolean;
 };
 
 export const DECISION_TEXT = {
@@ -39,7 +79,60 @@ export const DECISION_TEXT = {
   requiredPart: "Required part",
   optionalPart: "Optional",
   tick: "Tick for yes",
+  misfit: "Misfit",
+  gate: "Gate",
+  conflict: "Conflict",
+  clefChose: "Clef chose. Not accepted yet.",
+  accepted: "Accepted",
+  changed: "Changed by you",
+  clef: "Clef",
+  noFact: "No fact in the submission for this question.",
+  underThreshold: (percent: number) => `Clef's score is under the ${percent}% threshold, so nothing is selected.`,
+  clefHad: (option: string) => `Clef had chosen ${option}.`,
 } as const;
+
+const KIND_LABEL: Record<DecisionKind, string> = {
+  required: DECISION_TEXT.kind,
+  invalid: DECISION_TEXT.invalidKind,
+  misfit: DECISION_TEXT.misfit,
+  gate: DECISION_TEXT.gate,
+  conflict: DECISION_TEXT.conflict,
+};
+
+const STATUS_TEXT: Record<DecisionStatus, string> = {
+  "needs-you": DECISION_TEXT.needsYou,
+  "clef-chose": DECISION_TEXT.clefChose,
+  answered: DECISION_TEXT.answered,
+  accepted: DECISION_TEXT.accepted,
+  changed: DECISION_TEXT.changed,
+};
+
+// The view of a manual row.
+export function manualRowView(row: ManualRow): DecisionView {
+  const notes: string[] = [];
+  if (row.missing.length > 0) notes.push(DECISION_TEXT.answerHere);
+  if (row.inPlay === "possibly") notes.push(DECISION_TEXT.possibly);
+  return {
+    name: row.name,
+    kind: row.kind,
+    text: row.text,
+    formName: row.formName,
+    rowNumber: row.rowNumber,
+    parts: row.parts,
+    noOptions: false,
+    message: row.message,
+    notes,
+    status: row.open ? "needs-you" : "answered",
+    open: row.open,
+    quotes: [],
+    clef: null,
+  };
+}
+
+// "Clef 91%".
+export function clefMark(score: number): string {
+  return `${DECISION_TEXT.clef} ${Math.round(score * 100)}%`;
+}
 
 // The value that Core stores for a ticked CheckBox (set-behaviour.ts, defaultOf).
 const TICKED = "checked";
@@ -52,37 +145,69 @@ export function readingLookupText(lookupId: number): string {
 }
 
 // The label of a row: its question text, else its form name, and its row.
-function rowLabel(row: ManualRow): string {
-  const text = plainText(row.text) || row.formName;
+function rowLabel(row: DecisionView): string {
+  const text = plainText(row.text) || row.formName || row.name;
   return row.rowNumber === null ? text : `${text}, row ${row.rowNumber}`;
 }
 
-function OptionControl({ label, name, value, options, onAnswer }: { label: string; name: string; value: string; options: readonly string[]; onAnswer: (name: string, value: string) => void }) {
+type OptionProps = {
+  label: string;
+  name: string;
+  value: string;
+  options: readonly string[];
+  onAnswer: (name: string, value: string) => void;
+  clef?: ClefView | null;
+  labels?: ReadonlyMap<string, string>;
+};
+
+// An option list. The person's choice has a solid outline and a tick. Clef's option above the threshold has a dashed
+// outline while the person has not answered. Clef's option shows the word Clef and its score beside it.
+function OptionControl({ label, name, value, options, onAnswer, clef = null, labels }: OptionProps) {
+  const shown = (option: string) => labels?.get(option) ?? option;
   if (options.length > MAX_BUTTONS) {
+    // Clef's option above the threshold gives the drop-down a dashed outline while the person has not answered.
+    // The option itself and the mark beside the drop-down carry the word Clef and the score.
+    const dashed = clef !== null && clef.preselected && value === "";
     return (
-      <select className="decision-row__select" aria-label={label} value={value} onChange={(event) => onAnswer(name, event.target.value)}>
-        <option value="">{DECISION_TEXT.choose}</option>
-        {options.map((option) => (
-          <option key={option} value={option}>
-            {option}
-          </option>
-        ))}
-      </select>
+      <span className="decision-option__item">
+        <select
+          className={dashed ? "decision-row__select decision-row__select--clef" : "decision-row__select"}
+          aria-label={label}
+          value={value}
+          onChange={(event) => onAnswer(name, event.target.value)}
+        >
+          <option value="">{DECISION_TEXT.choose}</option>
+          {options.map((option) => (
+            <option key={option} value={option}>
+              {clef !== null && option === clef.option ? `${shown(option)}, ${clefMark(clef.score)}` : shown(option)}
+            </option>
+          ))}
+        </select>
+        {clef !== null && (
+          <>
+            <span>{shown(clef.option)}</span>
+            <span className="clef-mark">{clefMark(clef.score)}</span>
+          </>
+        )}
+      </span>
     );
   }
   return (
     <div role="group" aria-label={label} className="decision-row__options">
-      {options.map((option) => (
-        <button
-          key={option}
-          type="button"
-          className={option === value ? "decision-option decision-option--chosen" : "decision-option"}
-          aria-pressed={option === value}
-          onClick={() => onAnswer(name, option)}
-        >
-          {option}
-        </button>
-      ))}
+      {options.map((option) => {
+        const isClef = clef !== null && option === clef.option;
+        let className = "decision-option";
+        if (option === value) className += " decision-option--chosen";
+        else if (isClef && clef.preselected && value === "") className += " decision-option--clef";
+        return (
+          <span key={option} className="decision-option__item">
+            <button type="button" className={className} aria-pressed={option === value} onClick={() => onAnswer(name, option)}>
+              {shown(option)}
+            </button>
+            {isClef && <span className="clef-mark">{clefMark(clef.score)}</span>}
+          </span>
+        );
+      })}
     </div>
   );
 }
@@ -115,10 +240,24 @@ function TickControl({ label, name, value, onAnswer }: { label: string; name: st
 }
 
 // The control of one part. Each part has its own control: a name composite has options for its title only.
-function PartControl({ part, label, value, lookup, onAnswer }: { part: RowPart; label: string; value: string; lookup?: LookupState; onAnswer: (name: string, value: string) => void }) {
+type PartProps = {
+  part: RowPart;
+  label: string;
+  value: string;
+  lookup?: LookupState;
+  onAnswer: (name: string, value: string) => void;
+  clef?: ClefView | null;
+  labels?: ReadonlyMap<string, string>;
+  choices?: string[];
+};
+
+function PartControl({ part, label, value, lookup, onAnswer, clef, labels, choices }: PartProps) {
   const { control } = part;
+  if (choices !== undefined) return <OptionControl label={label} name={part.name} value={value} options={choices} onAnswer={onAnswer} />;
   if (control.kind === "tick") return <TickControl label={label} name={part.name} value={value} onAnswer={onAnswer} />;
-  if (control.kind === "options") return <OptionControl label={label} name={part.name} value={value} options={control.options} onAnswer={onAnswer} />;
+  if (control.kind === "options") {
+    return <OptionControl label={label} name={part.name} value={value} options={control.options} onAnswer={onAnswer} clef={clef} labels={labels} />;
+  }
   if (control.kind === "lookup") {
     if (control.lookupId === null) {
       return (
@@ -128,7 +267,7 @@ function PartControl({ part, label, value, lookup, onAnswer }: { part: RowPart; 
         </>
       );
     }
-    if (lookup?.kind === "read") return <OptionControl label={label} name={part.name} value={value} options={lookup.options} onAnswer={onAnswer} />;
+    if (lookup?.kind === "read") return <OptionControl label={label} name={part.name} value={value} options={lookup.options} onAnswer={onAnswer} clef={clef} />;
     if (lookup?.kind === "failed") {
       return (
         <>
@@ -147,72 +286,100 @@ function PartControl({ part, label, value, lookup, onAnswer }: { part: RowPart; 
   return <TextControl label={label} name={part.name} value={value} kind={kind} onAnswer={onAnswer} />;
 }
 
-export function DecisionRow({ id, number, row, messageAt = null, values, lookup, onAnswer }: DecisionRowProps) {
+export function DecisionRow({ id, number, row: manual, view, messageAt = null, values, lookup, onAnswer, onSelect, onKeyDown, selected = false }: DecisionRowProps) {
   const textId = useId();
   const messageId = useId();
+  const row = view ?? (manual ? manualRowView(manual) : null);
+  if (row === null) return null;
   const label = rowLabel(row);
-  const text = plainText(row.text) || row.formName;
+  const text = plainText(row.text) || row.formName || row.name;
   const { open } = row;
   const describedBy = row.message === null ? textId : `${textId} ${messageId}`;
+  const review = view !== undefined;
+  let className = open ? "decision-row decision-row--open" : "decision-row";
+  if (selected) className += " decision-row--selected";
+  const onePart = row.parts.length === 1;
+  const chosen = row.parts.length === 1 ? (values[row.parts[0].name] ?? "") : "";
   return (
     <div
       id={id}
-      tabIndex={id === undefined ? undefined : -1}
+      tabIndex={review ? 0 : id === undefined ? undefined : -1}
       role="group"
       aria-label={`D${number} ${row.name}`}
       aria-describedby={describedBy}
-      className={open ? "decision-row decision-row--open" : "decision-row"}
+      className={className}
+      onFocus={onSelect && ((event) => event.target === event.currentTarget && onSelect())}
+      onClick={onSelect}
+      onKeyDown={onKeyDown}
     >
       <div className="decision-row__head">
         <span className="decision-row__number mono">D{number}</span>
-        <span className="decision-row__kind">{row.kind === "invalid" ? DECISION_TEXT.invalidKind : DECISION_TEXT.kind}</span>
+        <span className="decision-row__kind">{KIND_LABEL[row.kind]}</span>
         <span id={textId} className="decision-row__label">
           {text}
         </span>
-        <code className="mono decision-row__form-name">{row.formName}</code>
+        {row.formName !== null && <code className="mono decision-row__form-name">{row.formName}</code>}
         {row.rowNumber !== null && <span className="decision-row__row">row {row.rowNumber}</span>}
-        <span className={open ? "decision-row__status" : "decision-row__status decision-row__status--done"}>
-          {open ? DECISION_TEXT.needsYou : DECISION_TEXT.answered}
-        </span>
+        <span className={open ? "decision-row__status" : "decision-row__status decision-row__status--done"}>{STATUS_TEXT[row.status]}</span>
       </div>
+      {row.quotes.map((quote) => (
+        <p key={quote.factId} className="decision-row__quote">
+          {/* The quote is the text that code found in the submission. Plain text only. */}
+          <q>{quote.text}</q>
+          {quote.locator !== null && <span className="decision-row__locator">{quote.locator}</span>}
+        </p>
+      ))}
       {row.message !== null && (
         <p id={messageId} className="decision-row__message">
           <span className="decision-row__message-label">{DECISION_TEXT.messageLabel}</span> {row.message}
           {messageAt !== null && <span className="decision-row__message-label"> {`From the check at ${formatTime(messageAt)}.`}</span>}
         </p>
       )}
-      {row.missing.length > 0 && <p className="decision-row__note">{DECISION_TEXT.answerHere}</p>}
-      {row.inPlay === "possibly" && <p className="decision-row__note">{DECISION_TEXT.possibly}</p>}
-      <div className="decision-row__controls">
-        {row.parts.map((part) => {
-          const control = (
-            <PartControl
-              key={part.name}
-              part={part}
-              label={part.label === null ? label : `${label}, ${part.label}`}
-              value={values[part.name] ?? ""}
-              lookup={lookup}
-              onAnswer={(name, value) => {
-                onAnswer(name, value);
-                for (const copy of part.copies ?? []) onAnswer(copy, value);
-              }}
-            />
-          );
-          if (part.label === null) return control;
-          // A composite part shows its label, not only an aria label.
-          return (
-            <div key={part.name} className="decision-row__part">
-              <span className="decision-row__part-label">
-                <span>{part.label}</span>{" "}
-                <span className={part.required ? "decision-row__part-mark decision-row__part-mark--required" : "decision-row__part-mark"}>
-                  {part.required ? DECISION_TEXT.requiredPart : DECISION_TEXT.optionalPart}
+      {row.notes.map((note) => (
+        <p key={note} className="decision-row__note">
+          {note}
+        </p>
+      ))}
+      {!row.noOptions && (
+        <div className="decision-row__controls">
+          {row.parts.map((part) => {
+            const control = (
+              <PartControl
+                key={part.name}
+                part={part}
+                label={part.label === null ? label : `${label}, ${part.label}`}
+                value={values[part.name] ?? ""}
+                lookup={lookup}
+                clef={onePart ? row.clef : null}
+                labels={row.labels}
+                choices={onePart ? row.choices : undefined}
+                onAnswer={(name, value) => {
+                  onAnswer(name, value);
+                  for (const copy of part.copies ?? []) onAnswer(copy, value);
+                }}
+              />
+            );
+            if (part.label === null) return control;
+            // A composite part shows its label, not only an aria label.
+            return (
+              <div key={part.name} className="decision-row__part">
+                <span className="decision-row__part-label">
+                  <span>{part.label}</span>{" "}
+                  <span className={part.required ? "decision-row__part-mark decision-row__part-mark--required" : "decision-row__part-mark"}>
+                    {part.required ? DECISION_TEXT.requiredPart : DECISION_TEXT.optionalPart}
+                  </span>
                 </span>
-              </span>
-              {control}
-            </div>
-          );
-        })}
-      </div>
+                {control}
+              </div>
+            );
+          })}
+        </div>
+      )}
+      {row.status === "changed" && row.clef !== null && row.clef.option !== chosen && (
+        <p className="decision-row__note">
+          <span>{DECISION_TEXT.clefHad(row.labels?.get(row.clef.option) ?? row.clef.option)}</span> <span className="clef-mark">{clefMark(row.clef.score)}</span>
+        </p>
+      )}
     </div>
   );
 }

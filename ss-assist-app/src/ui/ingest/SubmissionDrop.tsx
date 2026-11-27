@@ -27,6 +27,8 @@ export const DROP_TEXT = {
   purposeNote: "This phase takes new business only. A submission makes a new business quote, with no case open.",
   oneAtATime: "Drop one submission at a time.",
   unreadable: "Assist could not read the file.",
+  sample: "Use the sample submission",
+  sampleNote: "The sample opens the facts review on a fixed sample mapping, with no model call. Its questions are those of scheme 71616.",
 } as const;
 
 const REFUSAL: Record<SubmissionRefusal, string> = {
@@ -49,9 +51,12 @@ function fileText(file: File): Promise<string> {
 export type SubmissionDropProps = {
   schemeName: string;
   onSubmission: (submission: Submission) => void;
+  // Opens the facts review on the sample mapping (slice 5 Task 10). Task 11 replaces the sample with the model.
+  // Not on live: each check on live saves a copy, and the sample is made-up data.
+  onSample?: () => void;
 };
 
-export function SubmissionDrop({ schemeName, onSubmission }: SubmissionDropProps) {
+export function SubmissionDrop({ schemeName, onSubmission, onSample }: SubmissionDropProps) {
   const [over, setOver] = useState(false);
   const [refusal, setRefusal] = useState<string | null>(null);
   const [pasting, setPasting] = useState(false);
@@ -120,7 +125,13 @@ export function SubmissionDrop({ schemeName, onSubmission }: SubmissionDropProps
           <button type="button" className="small-button" aria-expanded={pasting} onClick={() => setPasting((value) => !value)}>
             Paste text
           </button>
+          {onSample && (
+            <button type="button" className="small-button" onClick={onSample}>
+              {DROP_TEXT.sample}
+            </button>
+          )}
         </div>
+        {onSample && <p className="submission-drop__small">{DROP_TEXT.sampleNote}</p>}
         <label htmlFor={inputId} className="visually-hidden">
           Submission file
         </label>

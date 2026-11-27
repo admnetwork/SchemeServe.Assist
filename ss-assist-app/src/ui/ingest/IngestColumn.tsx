@@ -5,6 +5,7 @@ import { formatTime } from "../parts/SourceRow";
 import { LoopStrip, Part, type Stage } from "../Proposal";
 import { plural } from "../text";
 import { DecisionRow } from "./DecisionRow";
+import { FactsReview, reviewDecisionId } from "./FactsReview";
 import { SubmissionDrop } from "./SubmissionDrop";
 import type { CheckState, Ingest } from "./useIngest";
 import type { ManualRow } from "../../domain/ingest/manual-rows";
@@ -38,9 +39,7 @@ export const INGEST_COLUMN_TEXT = {
 } as const;
 
 // The id of decision row n. The validation status links to it.
-export function decisionId(n: number): string {
-  return `ingest-decision-${n}`;
-}
+export const decisionId = reviewDecisionId;
 
 function focusDecision(n: number) {
   const element = document.getElementById(decisionId(n));
@@ -51,17 +50,20 @@ function focusDecision(n: number) {
 }
 
 // The number of the decision row of an invalid question, by its name or a part name, with no regard to case.
-function decisionOf(rows: readonly ManualRow[], name: string): number | null {
+function decisionOf(rows: readonly DecisionTarget[], name: string): number | null {
   const key = name.toLowerCase();
-  const index = rows.findIndex((row) => row.name.toLowerCase() === key || row.parts.some((part) => part.name.toLowerCase() === key));
-  return index === -1 ? null : index + 1;
+  const row = rows.find((item) => item.name.toLowerCase() === key || item.parts.some((part) => part.name.toLowerCase() === key));
+  return row === undefined ? null : row.number;
 }
+
+// A decision row as the validation status links to it.
+type DecisionTarget = { number: number; name: string; parts: readonly { name: string }[] };
 
 function checkedText(at: string, answerCount: number): string {
   return `Checked at ${formatTime(at)} with ${plural(answerCount, "answer", "answers")}.`;
 }
 
-function CheckStatus({ check, rows, onCheck }: { check: CheckState; rows: readonly ManualRow[]; onCheck: () => void }) {
+function CheckStatus({ check, rows, onCheck }: { check: CheckState; rows: readonly DecisionTarget[]; onCheck: () => void }) {
   let className = "check-status";
   let body: ReactNode;
   let action: string | null = null;
@@ -170,8 +172,12 @@ export type IngestColumnProps = {
 };
 
 export function IngestColumn({ ingest, schemeName, environment }: IngestColumnProps) {
-  const { state, rows, values, lookups, check } = ingest;
-  const open = rows.filter((row) => row.open).length;
+  const { state, rows, values, lookups, check, review } = ingest;
+  const open = review !== null ? review.counts.needYou : rows.filter((row) => row.open).length;
+  const targets: DecisionTarget[] =
+    review !== null
+      ? ingest.reviewRows.map(({ decision }) => ({ number: decision.number, name: decision.name, parts: decision.parts }))
+      : rows.map((row: ManualRow, index) => ({ number: index + 1, name: row.name, parts: row.parts }));
   const live = environment === "live";
   const sources = ingest.sources.length;
   const stages: Stage[] = [
@@ -201,10 +207,10 @@ export function IngestColumn({ ingest, schemeName, environment }: IngestColumnPr
       </header>
       {live && <Banner kind="read-only" message={INGEST_COLUMN_TEXT.liveCheck} />}
       {state.kind === "empty" ? (
-        <SubmissionDrop schemeName={schemeName} onSubmission={(submission) => void ingest.start(submission)} />
+        <SubmissionDrop schemeName={schemeName} onSubmission={(submission) => void ingest.start(submission)} onSample={live ? undefined : ingest.startSample} />
       ) : (
         <>
-          <Part n={2} title="Action" subtitle="required questions and the validation check">
+          <Part n={2} title="Action" subtitle={review !== null ? "facts, decisions and the validation check" : "required questions and the validation check"}>
             {state.kind === "loading" && (
               <p className="proposal-part__text" aria-live="polite">
                 {INGEST_COLUMN_TEXT.reading}
@@ -215,7 +221,13 @@ export function IngestColumn({ ingest, schemeName, environment }: IngestColumnPr
                 {state.text}
               </p>
             )}
-            {state.kind === "ready" && (
+            {state.kind === "ready" && review !== null && (
+              <>
+                <FactsReview ingest={ingest} />
+                <CheckStatus check={check} rows={targets} onCheck={ingest.checkNow} />
+              </>
+            )}
+            {state.kind === "ready" && review === null && (
               <>
                 <h3 className="manual-form__heading">{INGEST_COLUMN_TEXT.decisions}</h3>
                 {rows.length === 0 ? (
@@ -237,7 +249,7 @@ export function IngestColumn({ ingest, schemeName, environment }: IngestColumnPr
                     ))}
                   </ul>
                 )}
-                <CheckStatus check={check} rows={rows} onCheck={ingest.checkNow} />
+                <CheckStatus check={check} rows={targets} onCheck={ingest.checkNow} />
               </>
             )}
             <button type="button" className="small-button" onClick={ingest.clear}>

@@ -1,0 +1,50 @@
+import type { FactView } from "../../domain/ingest/review";
+import { plainText } from "../plain-text";
+
+// One mapped fact of the facts review, artboard S03 and the Fact row of B02: the label, the quote with its locator,
+// the question, the form name, the value, and the conversion. The row carries its own quote, so the review reads
+// without Context. "Show in the submission" marks the quote in the submission in Context.
+// The quote is the span that code found in the submission. Every text shows as plain text only.
+
+export const FACT_TEXT = {
+  show: "Show in the submission",
+  changed: "Changed by you",
+  converted: "Converted",
+  mapped: "Mapped",
+} as const;
+
+export type FactRowProps = {
+  fact: FactView;
+  selected: boolean;
+  onSelect: () => void;
+};
+
+export function FactRow({ fact, selected, onSelect }: FactRowProps) {
+  const question = plainText(fact.questionText) || fact.formName;
+  let className = "fact-row";
+  if (selected) className += " fact-row--selected";
+  return (
+    <div role="group" aria-label={`Fact ${fact.label}`} className={className}>
+      <div className="fact-row__head">
+        <span className="fact-row__label">{fact.label}</span>
+        <span className={fact.changedByYou ? "fact-row__state fact-row__state--changed" : "fact-row__state"}>
+          {fact.changedByYou ? FACT_TEXT.changed : fact.conversion !== null ? FACT_TEXT.converted : FACT_TEXT.mapped}
+        </span>
+      </div>
+      <p className="fact-row__quote">
+        <q>{fact.excerpt}</q>
+        {fact.quote !== null && <span className="decision-row__locator">{`line ${fact.quote.line}`}</span>}
+      </p>
+      <p className="fact-row__target">
+        {question !== null && question !== "" && <span>{question}</span>} {fact.formName !== null && <code className="mono">{fact.formName}</code>}
+      </p>
+      <p className="fact-row__value">
+        <span className="fact-row__value-text">{fact.value}</span>
+      </p>
+      {fact.conversion !== null && <p className="fact-row__conversion">{fact.conversion}</p>}
+      <button type="button" className="check-status__link" onClick={onSelect}>
+        {FACT_TEXT.show}
+      </button>
+    </div>
+  );
+}

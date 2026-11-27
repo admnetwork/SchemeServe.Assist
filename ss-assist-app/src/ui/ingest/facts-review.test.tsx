@@ -1,0 +1,372 @@
+// @vitest-environment jsdom
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { fakeAccessToken, fakeFetch, json, type FetchHandler } from "../../../test/fake-fetch";
+import { q } from "../../../test/property-owners-set";
+import { sampleReviewDefaults, sampleReviewSet } from "../../../test/sample-review-set";
+import { SEARCH_SIZE } from "../../client/schemes";
+import { App } from "../App";
+import { PANEL_SIZES_KEY } from "../Workspace";
+import { SAMPLE_SUBMISSION_NAME, SAMPLE_SUBMISSION_TEXT } from "../../domain/ingest/sample-review";
+
+// Slice 5 Task 10: the facts review on the sample mapping, artboards S03 and S04. No model call. Synthetic data only.
+
+const SESSION_URL = "/apps/assist/api/session";
+const DEV = "https://api.dev.schemeserve.com";
+const LIVE = "https://api.schemeserve.com";
+const PAGE = { cookie: `ss_access=${fakeAccessToken()}`, hostname: "acme.dev.schemeserve.com" };
+const SCHEME_ID = 71616;
+const SCHEME_NAME = "Synthetic property owners";
+const QUESTION_SET_ID = 9;
+const REQUEST_ID = "0b7c2f4e-1a2d-4c3b-9e8f-5a6b7c8d9e01";
+const INITIALISE_PATH = `/quote/schemes/${SCHEME_ID}:initialise`;
+const CHECK_PATH = `/quote/${REQUEST_ID}:validate-all`;
+const CORE_MESSAGE = "<b>Synthetic message</b> for Insured_Name";
+
+function scheme() {
+  return { schemeId: SCHEME_ID, name: SCHEME_NAME, description: "Test only", lcid: 2057, currencyCode: "GBP", masterAccountId: 7, insurers: [] };
+}
+
+// With roofType, the set adds a required drop-down of seven options that no fact answers.
+function questionSetOf(roofType = false) {
+  const set = sampleReviewSet();
+  if (roofType) {
+    const options = ["Slate", "Tile", "Felt", "Metal", "Glass", "Thatch", "Other"].map((value) => ({ key: value, value }));
+    set.questionPages[0].questions.push(q("RoofType", "DropDown", { required: true, text: "Roof type", options }));
+  }
+  return { ...set, schemeId: SCHEME_ID, questionSetId: QUESTION_SET_ID };
+}
+
+type Body = { answers: { questionName: string; value: string }[] };
+
+// The check: YearBuilt is required. With invalidName, Core also calls Insured_Name invalid.
+function checkReply(body: Body, invalidName: boolean) {
+  const values = new Map(body.answers.map((answer) => [answer.questionName, answer.value]));
+  const questions: Record<string, unknown> = {};
+  questions.YearBuilt = (values.get("YearBuilt") ?? "") === "" ? { isVisible: true, isValid: false, validationError: "This question is required" } : { isVisible: true, isValid: true };
+  if (invalidName) questions.Insured_Name = { isVisible: true, isValid: false, validationError: CORE_MESSAGE };
+  const valid = Object.values(questions).every((entry) => (entry as { isValid: boolean }).isValid);
+  return { requestId: REQUEST_ID, schemeId: SCHEME_ID, questionSetId: QUESTION_SET_ID, status: valid ? "Valid" : "Invalid", pages: {}, questions };
+}
+
+function routes({ invalidName = false, roofType = false, live = false }: { invalidName?: boolean; roofType?: boolean; live?: boolean } = {}) {
+  const DEV = live ? LIVE : "https://api.dev.schemeserve.com";
+  const questionSet = () => questionSetOf(roofType);
+  const table: Record<string, FetchHandler> = {
+    [SESSION_URL]: () => json(200, { environment: live ? "live" : "dev", accessGroup: "Administrators", userId: 42 }),
+    [`${DEV}/users/self`]: () => json(200, { firstname: "Test", surname: "Person" }),
+    [`${DEV}/schemes/`]: () => json(200, { skip: 0, size: SEARCH_SIZE, sortBy: null, sortDirection: "ASC", totalItemCount: 1, items: [scheme()] }),
+    [`${DEV}/schemes/${SCHEME_ID}`]: () => json(200, scheme()),
+    [`${DEV}/questionsets/scheme/${SCHEME_ID}/saved`]: () => json(200, JSON.parse(JSON.stringify(questionSet()))),
+    [`${DEV}/questionsets/scheme/${SCHEME_ID}/published`]: () => json(200, JSON.parse(JSON.stringify(questionSet()))),
+    [`${DEV}/questionsets/${QUESTION_SET_ID}`]: () => json(200, JSON.parse(JSON.stringify(questionSet()))),
+    [`${DEV}${INITIALISE_PATH}`]: () =>
+      json(200, { requestId: REQUEST_ID, schemeId: SCHEME_ID, questionSetId: QUESTION_SET_ID, answers: sampleReviewDefaults(), quoteType: "First Premium", quoteStage: "Quote" }),
+    [`${DEV}${CHECK_PATH}`]: (_url, init) => json(200, checkReply(JSON.parse(String(init.body)) as Body, invalidName)),
+  };
+  return fakeFetch((url, init) => {
+    const parsed = new URL(url, "https://assist.invalid");
+    const key = url.startsWith("/") ? parsed.pathname : parsed.origin + parsed.pathname;
+    const handler = table[key];
+    return handler ? handler(url, init) : json(404, { error: "not_found" });
+  });
+}
+
+function proposalPanel() {
+  return within(screen.getByRole("region", { name: "Proposal" }));
+}
+
+function contextPanel() {
+  return within(screen.getByRole("region", { name: "Context" }));
+}
+
+function row(name: string) {
+  return within(proposalPanel().getByRole("group", { name }));
+}
+
+function decisionNames(): string[] {
+  return proposalPanel()
+    .getAllByRole("group", { name: /^D\d+ / })
+    .map((item) => item.getAttribute("aria-label") ?? "");
+}
+
+function checkBodies(api: ReturnType<typeof routes>): Body[] {
+  return api.calls.filter((call) => new URL(call.url, "https://assist.invalid").pathname === CHECK_PATH).map((call) => JSON.parse(String(call.init.body)) as Body);
+}
+
+async function checkStatus() {
+  return within(await proposalPanel().findByRole("status", { name: "Validation check" }));
+}
+
+function summary() {
+  return within(proposalPanel().getByRole("group", { name: "Summary" }));
+}
+
+async function wait(ms: number) {
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, ms));
+  });
+}
+
+// Opens the scheme, opens the drop, and starts the sample review. Resolves after the first check.
+async function openScheme(api: ReturnType<typeof routes>, page = PAGE) {
+  render(<App fetch={api.fetch} page={page} />);
+  await screen.findByText("Test Person");
+  fireEvent.click(screen.getByRole("button", { name: "Open or find" }));
+  fireEvent.change(screen.getByLabelText("Scheme name or id"), { target: { value: "Synthetic" } });
+  fireEvent.click(screen.getByRole("button", { name: "Find" }));
+  fireEvent.click(await screen.findByRole("button", { name: `Open ${SCHEME_NAME}, id ${SCHEME_ID}` }));
+  await proposalPanel().findByRole("heading", { name: `Proposal 1: Open ${SCHEME_NAME}` });
+  fireEvent.click(screen.getByRole("button", { name: "Add a submission" }));
+}
+
+async function openSample(api = routes()) {
+  await openScheme(api);
+  fireEvent.click(await proposalPanel().findByRole("button", { name: "Use the sample submission" }));
+  await (await checkStatus()).findByText(/^Invalid/);
+  return api;
+}
+
+let setItem: ReturnType<typeof vi.spyOn>;
+
+beforeEach(() => {
+  localStorage.clear();
+  sessionStorage.clear();
+  setItem = vi.spyOn(Storage.prototype, "setItem");
+});
+
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+  localStorage.clear();
+  sessionStorage.clear();
+});
+
+describe("the facts review", () => {
+  it("shows the summary line, the decisions D1 to D5, the mapped facts by page, then not relevant and replaced, then the check", async () => {
+    await openSample();
+    expect(await contextPanel().findByText(SAMPLE_SUBMISSION_NAME)).toBeTruthy();
+    for (const name of ["14 facts", "7 mapped", "5 need you", "2 not relevant"]) expect(summary().getByRole("button", { name })).toBeTruthy();
+    expect(decisionNames()).toEqual(["D1 PolicyholderType", "D2 POL_Required", "D3 Target_Premium", "D4 Legal_Expenses_Required", "D5 YearBuilt"]);
+    expect(proposalPanel().getByText("5 open: 2 misfits, 1 conflict, 1 gate, 1 required")).toBeTruthy();
+    expect(proposalPanel().getByText("Keyboard: Up and Down move between decisions. Enter accepts the selected option.")).toBeTruthy();
+    const pages = proposalPanel().getAllByText(/facts? mapped$/).map((item) => item.textContent);
+    expect(pages).toEqual(["Proposer details: 4 facts mapped", "Cover: 2 facts mapped", "Premium and claims: 1 fact mapped"]);
+    const unused = within(proposalPanel().getByRole("region", { name: "Not relevant and replaced" }));
+    expect(unused.getByText("A later line gives the start date.")).toBeTruthy();
+    expect(unused.getByText("The office hours of the broker. No question asks them.")).toBeTruthy();
+    // The order of the column: summary, decisions, mapped facts, not relevant and replaced, then the check.
+    const order = [
+      proposalPanel().getByRole("group", { name: "Summary" }),
+      ...["Decisions", "Mapped facts", "Not relevant and replaced", "Validation check by the platform"].map((name) => proposalPanel().getByRole("heading", { name })),
+    ];
+    for (let index = 1; index < order.length; index += 1) {
+      expect(order[index - 1].compareDocumentPosition(order[index]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    }
+  });
+
+  it("misfit above the threshold: Clef's option has a dashed outline, the word Clef and its score, and is not the person's", async () => {
+    await openSample();
+    const d1 = row("D1 PolicyholderType");
+    expect(d1.getByText("Misfit")).toBeTruthy();
+    expect(d1.getByText("Clef chose. Not accepted yet.")).toBeTruthy();
+    const option = d1.getByRole("button", { name: "Micro Enterprise customer" });
+    expect(option.className).toContain("decision-option--clef");
+    expect(option.getAttribute("aria-pressed")).toBe("false");
+    expect(d1.getByText("Clef 91%")).toBeTruthy();
+    // A placeholder is never an option.
+    expect(d1.queryByRole("button", { name: "-select-" })).toBeNull();
+    // The row carries its own quote and a locator that the text proves.
+    expect(d1.getByText("Policyholder type: Small business").tagName).toBe("Q");
+    expect(d1.getByText("line 6")).toBeTruthy();
+    expect(d1.getByText("The value Small business fits no option.")).toBeTruthy();
+  });
+
+  it("misfit below the threshold: nothing selected, Clef's option and score beside it, and the option labels", async () => {
+    await openSample();
+    const d2 = row("D2 POL_Required");
+    expect(d2.getByText("Needs you")).toBeTruthy();
+    for (const button of d2.getAllByRole("button")) expect(button.className).not.toContain("decision-option--clef");
+    expect(d2.getByRole("button", { name: "£5,000,000" })).toBeTruthy();
+    expect(d2.getByRole("button", { name: "NIL" })).toBeTruthy();
+    expect(d2.getByText("Clef 62%")).toBeTruthy();
+    expect(d2.getByText("Clef's score is under the 85% threshold, so nothing is selected.")).toBeTruthy();
+  });
+
+  it("gate, conflict, and required with no fact", async () => {
+    await openSample();
+    const gate = row("D4 Legal_Expenses_Required");
+    expect(gate.getByText("Gate")).toBeTruthy();
+    expect(gate.getByRole("button", { name: "Yes" }).className).toContain("decision-option--clef");
+    expect(gate.getByText("Clef 93%")).toBeTruthy();
+    expect(gate.getByText("Legal expenses: 7 tenancy agreements")).toBeTruthy();
+    expect(gate.getByText(/TenancyAgreementsNumberOfProperties/)).toBeTruthy();
+
+    const conflict = row("D3 Target_Premium");
+    expect(conflict.getByText("Conflict")).toBeTruthy();
+    expect(conflict.getByText("Target premium: 4200")).toBeTruthy();
+    expect(conflict.getByText("Budget for the premium: 4500")).toBeTruthy();
+    expect(conflict.getByRole("button", { name: "4200" })).toBeTruthy();
+    expect(conflict.getByRole("button", { name: "4500" })).toBeTruthy();
+    expect(conflict.getByText("Two facts give the question different values. Pick the value to send.")).toBeTruthy();
+
+    const required = row("D5 YearBuilt");
+    expect(required.getByText("Required")).toBeTruthy();
+    expect(required.getByText("No fact in the submission for this question.")).toBeTruthy();
+    expect(required.getByLabelText("In what year was the building built?")).toBeTruthy();
+  });
+
+  it("invalid: a question that the check names, with Core's message as plain text", async () => {
+    await openSample(routes({ invalidName: true }));
+    const invalid = await proposalPanel().findByRole("group", { name: "D6 Insured_Name" });
+    expect(within(invalid).getByText("Invalid")).toBeTruthy();
+    expect(within(invalid).getByText(CORE_MESSAGE)).toBeTruthy();
+    expect(invalid.querySelector("b")).toBeNull();
+  });
+
+  it("accepts the choices Clef made: each row stays, the numbers stay, and the counts follow", async () => {
+    await openSample();
+    fireEvent.click(proposalPanel().getByRole("button", { name: "Accept the 2 choices Clef made" }));
+    expect(row("D1 PolicyholderType").getByText("Accepted")).toBeTruthy();
+    expect(row("D1 PolicyholderType").getByRole("button", { name: "Micro Enterprise customer" }).getAttribute("aria-pressed")).toBe("true");
+    expect(row("D4 Legal_Expenses_Required").getByText("Accepted")).toBeTruthy();
+    // The Yes of the gate brings LegalNotes into play. It takes the next number, and no number moves.
+    await waitFor(() =>
+      expect(decisionNames()).toEqual([
+        "D1 PolicyholderType",
+        "D2 POL_Required",
+        "D3 Target_Premium",
+        "D4 Legal_Expenses_Required",
+        "D5 YearBuilt",
+        "D6 LegalNotes",
+      ]),
+    );
+    expect(summary().getByRole("button", { name: "4 need you" })).toBeTruthy();
+    expect(proposalPanel().queryByRole("button", { name: /^Accept the/ })).toBeNull();
+  });
+
+  it("changed by you: the person's option has a solid outline, and the row says what Clef had chosen", async () => {
+    await openSample();
+    fireEvent.click(row("D1 PolicyholderType").getByRole("button", { name: "Commercial SME customer" }));
+    const d1 = row("D1 PolicyholderType");
+    expect(d1.getByText("Changed by you")).toBeTruthy();
+    expect(d1.getByRole("button", { name: "Commercial SME customer" }).className).toContain("decision-option--chosen");
+    expect(d1.getByText("Clef had chosen Micro Enterprise customer.")).toBeTruthy();
+    // Accept all skips a decision that the person closed.
+    fireEvent.click(proposalPanel().getByRole("button", { name: "Accept the 1 choice Clef made" }));
+    expect(row("D1 PolicyholderType").getByText("Changed by you")).toBeTruthy();
+    expect(row("D4 Legal_Expenses_Required").getByText("Accepted")).toBeTruthy();
+  });
+
+  it("an open decision stops the check by itself, and the check runs once the last decision closes", async () => {
+    const api = await openSample();
+    expect(checkBodies(api)).toHaveLength(1);
+    fireEvent.click(row("D1 PolicyholderType").getByRole("button", { name: "Commercial SME customer" }));
+    await wait(400);
+    expect(checkBodies(api)).toHaveLength(1);
+    expect((await checkStatus()).getByText("Not checked")).toBeTruthy();
+    expect(proposalPanel().getByRole("button", { name: "Check now anyway" })).toBeTruthy();
+    expect(summary().getByRole("button", { name: "4 need you" })).toBeTruthy();
+
+    fireEvent.click(row("D2 POL_Required").getByRole("button", { name: "£5,000,000" }));
+    fireEvent.click(row("D3 Target_Premium").getByRole("button", { name: "4500" }));
+    fireEvent.click(row("D4 Legal_Expenses_Required").getByRole("button", { name: "No" }));
+    expect(summary().getByRole("button", { name: "1 need you" })).toBeTruthy();
+    fireEvent.change(row("D5 YearBuilt").getByLabelText("In what year was the building built?"), { target: { value: "1984" } });
+    expect(summary().getByRole("button", { name: "0 need you" })).toBeTruthy();
+    await (await checkStatus()).findByText("Valid", undefined, { timeout: 3000 });
+    const body = checkBodies(api)[1].answers;
+    expect(body).toContainEqual({ questionName: "PolicyholderType", value: "Commercial SME customer" });
+    expect(body).toContainEqual({ questionName: "POL_Required", value: "5000000" });
+    expect(body).toContainEqual({ questionName: "Target_Premium", value: "4500" });
+    expect(body).toContainEqual({ questionName: "Legal_Expenses_Required", value: "No" });
+    expect(body).toContainEqual({ questionName: "YearBuilt", value: "1984" });
+    // The mapped facts go into the body.
+    expect(body).toContainEqual({ questionName: "Insured_Name", value: "Larchmont Lettings Ltd" });
+    expect(body).toContainEqual({ questionName: "Contact_Name_Surname", value: "Pell" });
+    expect(body).toContainEqual({ questionName: "Start_Date", value: "2027-02-01" });
+    expect(body.filter((answer) => answer.questionName === "Target_Premium")).toHaveLength(1);
+  });
+
+  it("selecting a fact marks its quote in the submission in Context", async () => {
+    await openSample();
+    fireEvent.click(proposalPanel().getByText("Proposer details: 4 facts mapped"));
+    const fact = within(proposalPanel().getByRole("group", { name: "Fact Insured name" }));
+    expect(fact.getByText("Insured: Larchmont Lettings Ltd").tagName).toBe("Q");
+    expect(fact.getByText("Proposer name")).toBeTruthy();
+    expect(fact.getByText("Larchmont Lettings Ltd")).toBeTruthy();
+    fireEvent.click(fact.getByRole("button", { name: "Show in the submission" }));
+    const text = within(contextPanel().getByRole("region", { name: "Submission text" }));
+    const marks = text.getAllByText((_, element) => element?.tagName === "MARK");
+    expect(marks.map((mark) => mark.textContent)).toEqual(["Insured: Larchmont Lettings Ltd"]);
+    // A conflict marks both of its quotes.
+    fireEvent.focus(proposalPanel().getByRole("group", { name: "D3 Target_Premium" }));
+    const both = text.getAllByText((_, element) => element?.tagName === "MARK").map((mark) => mark.textContent);
+    expect(both).toEqual(["Target premium: 4200", "Budget for the premium: 4500"]);
+  });
+
+  it("Up and Down move between decisions, and Enter accepts Clef's selected option", async () => {
+    await openSample();
+    const d1 = proposalPanel().getByRole("group", { name: "D1 PolicyholderType" });
+    d1.focus();
+    fireEvent.keyDown(d1, { key: "ArrowDown" });
+    expect(document.activeElement?.getAttribute("aria-label")).toBe("D2 POL_Required");
+    fireEvent.keyDown(document.activeElement!, { key: "ArrowUp" });
+    expect(document.activeElement).toBe(d1);
+    fireEvent.keyDown(d1, { key: "Enter" });
+    expect(row("D1 PolicyholderType").getByText("Accepted")).toBeTruthy();
+    // Enter on a row with no preselected option does nothing.
+    const d2 = proposalPanel().getByRole("group", { name: "D2 POL_Required" });
+    d2.focus();
+    fireEvent.keyDown(d2, { key: "Enter" });
+    expect(row("D2 POL_Required").getByText("Needs you")).toBeTruthy();
+  });
+
+  it("keeps the submission, the facts, and the answers out of a Source, a log line, and browser storage", async () => {
+    const logged: unknown[] = [];
+    for (const method of ["log", "info", "warn", "error", "debug"] as const) {
+      vi.spyOn(console, method).mockImplementation((...args: unknown[]) => {
+        logged.push(...args);
+      });
+    }
+    await openSample();
+    fireEvent.click(proposalPanel().getByRole("button", { name: "Accept the 2 choices Clef made" }));
+    await wait(20);
+    for (const [key] of setItem.mock.calls) expect(key).toBe(PANEL_SIZES_KEY);
+    const lines = logged.map((item) => (item instanceof Error ? item.message : String(item))).join("\n");
+    expect(lines).not.toContain("Larchmont");
+    const sources = within(contextPanel().getByRole("list", { name: "Sources" }));
+    expect(sources.queryByText(/Larchmont/)).toBeNull();
+    expect(sources.getByText(`${[...SAMPLE_SUBMISSION_TEXT].length} characters`)).toBeTruthy();
+  });
+
+  it("leaves Up and Down to a control inside a row: a drop-down keeps the focus and its own key", async () => {
+    await openSample(routes({ roofType: true }));
+    const roof = proposalPanel().getByRole("group", { name: /^D\d+ RoofType$/ });
+    const select = within(roof).getByLabelText("Roof type") as HTMLSelectElement;
+    select.focus();
+    // fireEvent gives false when a handler called preventDefault.
+    expect(fireEvent.keyDown(select, { key: "ArrowDown" })).toBe(true);
+    fireEvent.change(select, { target: { value: "Tile" } });
+    expect(document.activeElement).toBe(select);
+    expect(select.value).toBe("Tile");
+    // A text box inside a row keeps the arrow keys too.
+    const year = row("D5 YearBuilt").getByLabelText("In what year was the building built?");
+    year.focus();
+    expect(fireEvent.keyDown(year, { key: "ArrowUp" })).toBe(true);
+    expect(document.activeElement).toBe(year);
+  });
+
+  it("calls no model: the fake fetch gets no /api/act call", async () => {
+    const api = await openSample();
+    fireEvent.click(proposalPanel().getByRole("button", { name: "Accept the 2 choices Clef made" }));
+    await wait(20);
+    expect(api.calls.some((call) => new URL(call.url, "https://assist.invalid").pathname.endsWith("/api/act"))).toBe(false);
+  });
+
+  it("does not offer the sample on live, because each check on live saves a copy", async () => {
+    await openScheme(routes({ live: true }), { ...PAGE, hostname: "acme.schemeserve.com" });
+    await proposalPanel().findByText("Drop a submission here, or paste its text");
+    expect(proposalPanel().queryByRole("button", { name: "Use the sample submission" })).toBeNull();
+  });
+});
