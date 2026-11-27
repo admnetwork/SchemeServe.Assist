@@ -718,13 +718,14 @@ describe("the parts of a composite question", () => {
     expect(name.getAllByRole("textbox")).toHaveLength(2);
     for (const label of ["Title", "First name", "Surname"]) expect(name.getByText(label)).toBeTruthy();
     const address = row("D2 Correspondence_Address");
-    expect(address.getAllByRole("textbox")).toHaveLength(2);
-    for (const label of ["Address line 1", "Postcode"]) expect(address.getByText(label)).toBeTruthy();
+    expect(address.getAllByRole("textbox")).toHaveLength(5);
+    for (const label of ["Address line 1", "Address line 2", "Town or city", "County", "Postcode"]) expect(address.getByText(label)).toBeTruthy();
 
     fireEvent.click(name.getByRole("button", { name: "Ms" }));
     fireEvent.change(name.getByLabelText("Contact name, First name"), { target: { value: "Synthetic" } });
     fireEvent.change(name.getByLabelText("Contact name, Surname"), { target: { value: "Person" } });
     fireEvent.change(address.getByLabelText("Correspondence address, Address line 1"), { target: { value: "1 Synthetic Street" } });
+    fireEvent.change(address.getByLabelText("Correspondence address, Town or city"), { target: { value: "Synthetic Town" } });
     fireEvent.change(address.getByLabelText("Correspondence address, Postcode"), { target: { value: "ZZ1 1ZZ" } });
     // The last answer closes the last decision, so the check runs by itself.
     await waitFor(() => expect(checkBodies(api)).toHaveLength(2));
@@ -734,5 +735,8 @@ describe("the parts of a composite question", () => {
     expect(sent).toContainEqual({ questionName: "Contact_Name_Surname", value: "Person" });
     expect(sent).toContainEqual({ questionName: "Correspondence_Address_AddressLine1", value: "1 Synthetic Street" });
     expect(sent).toContainEqual({ questionName: "Correspondence_Address_Postcode", value: "ZZ1 1ZZ" });
+    expect(sent).toContainEqual({ questionName: "Correspondence_Address_TownCity", value: "Synthetic Town" });
+    // The empty optional parts do not keep the row open, so the check ran by itself.
+    expect(row("D2 Correspondence_Address").getByText("Answered by you")).toBeTruthy();
   });
 });

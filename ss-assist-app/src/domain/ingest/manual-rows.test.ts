@@ -119,15 +119,15 @@ describe("manualRows", () => {
     ]);
     const rows = manualRows(set, [], draft(), "FirstPremium", { now: NOW });
     expect(rows[0].parts).toEqual([
-      { name: "Contact_Name_Title", part: "Title", label: "Title", control: { kind: "options", options: ["Mr", "Ms"] } },
-      { name: "Contact_Name_Firstname", part: "Firstname", label: "First name", control: { kind: "text", multiline: false } },
-      { name: "Contact_Name_Surname", part: "Surname", label: "Surname", control: { kind: "text", multiline: false } },
+      { name: "Contact_Name_Title", part: "Title", label: "Title", required: true, control: { kind: "options", options: ["Mr", "Ms"] } },
+      { name: "Contact_Name_Firstname", part: "Firstname", label: "First name", required: true, control: { kind: "text", multiline: false } },
+      { name: "Contact_Name_Surname", part: "Surname", label: "Surname", required: true, control: { kind: "text", multiline: false } },
     ]);
   });
 
   it("gives a plain question one part with the row's control and no label", () => {
     const rows = manualRows(generalSet(), answers(DEFAULTS), draft(), "FirstPremium", { now: NOW });
-    expect(rows[0].parts).toEqual([{ name: "PolicyholderType", part: null, label: null, control: rows[0].control }]);
+    expect(rows[0].parts).toEqual([{ name: "PolicyholderType", part: null, label: null, required: true, control: rows[0].control }]);
   });
 
   it("gives a required CheckBox a tick control", () => {
@@ -188,9 +188,13 @@ describe("manualRows", () => {
     expect(names(rows)).toEqual(["MP_InsuredAddress_Row#0", "MP_Units_Row#0"]);
     expect(rows[0]).toMatchObject({ formName: "MP_InsuredAddress", row: "_Row#0", rowNumber: 1, parent: "MP" });
     // Core asks for AddressLine1 and Postcode of a required address (ValidationData.cs:685-690).
+    // Every part of Core's address template, in address order (QuestionControlTypes.cs:193-204).
     expect(rows[0].parts).toEqual([
-      { name: "MP_InsuredAddress_AddressLine1_Row#0", part: "AddressLine1", label: "Address line 1", control: { kind: "text", multiline: false } },
-      { name: "MP_InsuredAddress_Postcode_Row#0", part: "Postcode", label: "Postcode", control: { kind: "text", multiline: false } },
+      { name: "MP_InsuredAddress_AddressLine1_Row#0", part: "AddressLine1", label: "Address line 1", required: true, control: { kind: "text", multiline: false } },
+      { name: "MP_InsuredAddress_AddressLine2_Row#0", part: "AddressLine2", label: "Address line 2", required: false, control: { kind: "text", multiline: false } },
+      { name: "MP_InsuredAddress_TownCity_Row#0", part: "TownCity", label: "Town or city", required: false, control: { kind: "text", multiline: false } },
+      { name: "MP_InsuredAddress_County_Row#0", part: "County", label: "County", required: false, control: { kind: "text", multiline: false } },
+      { name: "MP_InsuredAddress_Postcode_Row#0", part: "Postcode", label: "Postcode", required: true, control: { kind: "text", multiline: false } },
     ]);
     expect(rows[0].control).toEqual({ kind: "text", multiline: false });
 
@@ -199,12 +203,16 @@ describe("manualRows", () => {
     );
     const half = manualRows(set, halfAnswered, draft({ "MP_InsuredAddress_AddressLine1_Row#0": "1 Synthetic Street" }), "FirstPremium", { now: NOW });
     expect(half[0].missing).toEqual(["MP_InsuredAddress_Postcode_Row#0"]);
+    // An empty optional part does not keep the row open.
+    const required = asSent.map((answer) => ({ ...answer, value: answer.questionName.startsWith("MP_Units") ? "" : "Synthetic" }));
+    const closed = manualRows(set, required, draft(), "FirstPremium", { now: NOW });
+    expect(names(closed)).toEqual(["MP_Units_Row#0"]);
   });
 
   it("asks for the email part of a Client.Email question, as Core does", () => {
     const set = setOf([page("Page1", [q("ClientEmail", "Client.Email", { required: true })])]);
     const rows = manualRows(set, [], draft(), "FirstPremium", { now: NOW });
-    expect(rows[0].parts).toEqual([{ name: "ClientEmail_Email", part: "Email", label: "Email", control: { kind: "text", multiline: false } }]);
+    expect(rows[0].parts).toEqual([{ name: "ClientEmail_Email", part: "Email", label: "Email", required: true, control: { kind: "text", multiline: false } }]);
   });
 
   it("gives no row for a question out of play for the quote type", () => {

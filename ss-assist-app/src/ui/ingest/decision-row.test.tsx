@@ -20,7 +20,7 @@ function makeRow(overrides: Partial<ManualRow> = {}): ManualRow {
     text: "In what year was the building built?",
     controlType: "Number",
     control: { kind: "number" },
-    parts: overrides.parts ?? [{ name, part: null, label: null, control: overrides.control ?? { kind: "number" } }],
+    parts: overrides.parts ?? [{ name, part: null, label: null, required: true, control: overrides.control ?? { kind: "number" } }],
     inPlay: "yes",
     missing: [name],
     byPerson: false,
@@ -45,6 +45,17 @@ describe("DecisionRow", () => {
     expect(row.getByText("Needs you")).toBeTruthy();
     expect(row.getByText("YearBuilt")).toBeTruthy();
     expect(row.getAllByText("In what year was the building built?").length).toBeGreaterThan(0);
+  });
+
+  it("shows the question text once, as the title, with the form name beside it", () => {
+    const { row } = renderRow(makeRow());
+    expect(row.getAllByText("In what year was the building built?")).toHaveLength(1);
+    expect(row.getByText("YearBuilt").tagName).toBe("CODE");
+    cleanup();
+    // A tick shows the question text once too.
+    const { row: tick } = renderRow(makeRow({ name: "Declaration", text: "I agree", controlType: "CheckBox", control: { kind: "tick" } }));
+    expect(tick.getAllByText("I agree")).toHaveLength(1);
+    expect(tick.getByRole("checkbox", { name: "I agree" })).toBeTruthy();
   });
 
   it("shows question text as plain text, never as HTML", () => {
@@ -128,8 +139,11 @@ describe("DecisionRow", () => {
       controlType: "Address",
       control: { kind: "text", multiline: false },
       parts: [
-        { name: "MP_InsuredAddress_AddressLine1_Row#0", part: "AddressLine1", label: "Address line 1", control: { kind: "text", multiline: false } },
-        { name: "MP_InsuredAddress_Postcode_Row#0", part: "Postcode", label: "Postcode", control: { kind: "text", multiline: false } },
+        { name: "MP_InsuredAddress_AddressLine1_Row#0", part: "AddressLine1", label: "Address line 1", required: true, control: { kind: "text", multiline: false } },
+        { name: "MP_InsuredAddress_AddressLine2_Row#0", part: "AddressLine2", label: "Address line 2", required: false, control: { kind: "text", multiline: false } },
+        { name: "MP_InsuredAddress_TownCity_Row#0", part: "TownCity", label: "Town or city", required: false, control: { kind: "text", multiline: false } },
+        { name: "MP_InsuredAddress_County_Row#0", part: "County", label: "County", required: false, control: { kind: "text", multiline: false } },
+        { name: "MP_InsuredAddress_Postcode_Row#0", part: "Postcode", label: "Postcode", required: true, control: { kind: "text", multiline: false } },
       ],
       missing: ["MP_InsuredAddress_Postcode_Row#0"],
     });
@@ -138,10 +152,13 @@ describe("DecisionRow", () => {
     expect((shown.getByLabelText("Insured address, row 1, Address line 1") as HTMLInputElement).value).toBe("1 Synthetic Street");
     fireEvent.change(shown.getByLabelText("Insured address, row 1, Postcode"), { target: { value: "ZZ1 1ZZ" } });
     expect(onAnswer).toHaveBeenCalledWith("MP_InsuredAddress_Postcode_Row#0", "ZZ1 1ZZ");
-    // Each part has a visible label, not only an aria label.
-    expect(shown.getAllByRole("textbox")).toHaveLength(2);
-    expect(shown.getByText("Address line 1")).toBeTruthy();
-    expect(shown.getByText("Postcode")).toBeTruthy();
+    // Each part has a visible label, not only an aria label. The parts that Core requires carry a mark.
+    expect(shown.getAllByRole("textbox")).toHaveLength(5);
+    for (const label of ["Address line 1", "Address line 2", "Town or city", "County", "Postcode"]) expect(shown.getByText(label)).toBeTruthy();
+    expect(shown.getAllByText("Required part")).toHaveLength(2);
+    expect(shown.getAllByText("Optional")).toHaveLength(3);
+    fireEvent.change(shown.getByLabelText("Insured address, row 1, Town or city"), { target: { value: "Synthetic Town" } });
+    expect(onAnswer).toHaveBeenCalledWith("MP_InsuredAddress_TownCity_Row#0", "Synthetic Town");
   });
 
   it("gives a name composite one option control for the title and a labelled text control for each name part", () => {
@@ -151,9 +168,9 @@ describe("DecisionRow", () => {
       controlType: "Client.ContactName",
       control: { kind: "options", options: ["Mr", "Ms"] },
       parts: [
-        { name: "Contact_Name_Title", part: "Title", label: "Title", control: { kind: "options", options: ["Mr", "Ms"] } },
-        { name: "Contact_Name_Firstname", part: "Firstname", label: "First name", control: { kind: "text", multiline: false } },
-        { name: "Contact_Name_Surname", part: "Surname", label: "Surname", control: { kind: "text", multiline: false } },
+        { name: "Contact_Name_Title", part: "Title", label: "Title", required: true, control: { kind: "options", options: ["Mr", "Ms"] } },
+        { name: "Contact_Name_Firstname", part: "Firstname", label: "First name", required: true, control: { kind: "text", multiline: false } },
+        { name: "Contact_Name_Surname", part: "Surname", label: "Surname", required: true, control: { kind: "text", multiline: false } },
       ],
       missing: ["Contact_Name_Title", "Contact_Name_Firstname", "Contact_Name_Surname"],
     });
