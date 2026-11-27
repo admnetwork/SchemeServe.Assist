@@ -276,6 +276,9 @@ describe("e3PromptHash", () => {
     // T9f (Nic, 2026-11-27): the rule for a derived value, and the calculation name of a clarification in the schema.
     // The rebase onto the T9e review fixes joins rule 17 with the T9f rule, so the T9f-only hash below no longer holds.
     expect(hash).not.toBe("c99807fcfee9c952d857571c5f3d3237cee1be37a17f00a496d7fa20123a1908");
-    expect(hash).toBe("1e8f8b95f7597a119ee27cc41410b857500a53eeff3545b70a51bc455f0ff3eb");
+    // Task 9g changes rule 17: the part marker is Part «<the part>», because a raw double quote ended the JSON string
+    // of the conversion in E3 run 4. The hash below is the hash before task 9g.
+    expect(hash).not.toBe("1e8f8b95f7597a119ee27cc41410b857500a53eeff3545b70a51bc455f0ff3eb");
+    expect(hash).toBe("eaee5ababfd2ddca0bfdc8f4215f0cc65725d8fa2960c503b143f10ab08a5015");
   });
 });

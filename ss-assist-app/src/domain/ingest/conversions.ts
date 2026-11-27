@@ -64,8 +64,10 @@ export function provenSplit(controlType: string | null, fact: string, value: str
 
 // The part of a fact that one disposition of a split takes (Nic, 2026-11-27, T9e). A split gives one fact to two or
 // more questions, such as the claim-free years of the buildings and of the contents in one cell. The conversion of each
-// disposition names its part in double quotes: Part "3" of the fact. The part is the first text in double quotes.
-const NAMED_PART = /["“]([^"”]+)["”]/u;
+// disposition names its part in guillemets: Part «3» of the fact. A raw double quote ends a JSON string, so the prompt
+// asks for guillemets (task 9g). Code also reads a part in double quotes from an earlier reply. The part is the first
+// text in guillemets or in double quotes.
+const NAMED_PART = /«([^»]+)»|["“]([^"”]+)["”]/u;
 
 const WORD_CHAR = /[\p{L}\p{N}]/u;
 
@@ -89,7 +91,7 @@ export function splitPart(conversion: string | undefined, fact: string): string 
   if (conversion === undefined) return null;
   const match = NAMED_PART.exec(conversion);
   if (match === null) return null;
-  const part = foldWhiteSpace(match[1]!);
+  const part = foldWhiteSpace(match[1] ?? match[2]!);
   return part !== "" && hasTokens(foldWhiteSpace(fact), part) ? part : null;
 }
 

@@ -521,7 +521,7 @@ function submissionFacts(c: E3Case): { facts: { quote: string; value: string; la
 // gives it. The conversion of a part of a split names its part, as the map-submission prompt asks.
 function expectedDisposition(fact: E3Fact, factId: string): unknown {
   const value = typeof fact.value === "string" ? fact.value : Object.entries(fact.value).map(([part, text]) => ({ part, value: text }));
-  const conversion = fact.split === undefined ? "The expected value." : `Part ${JSON.stringify(fact.split.part)} of the fact.`;
+  const conversion = fact.split === undefined ? "The expected value." : `Part «${fact.split.part}» of the fact.`;
   return { factId, state: "mapped", destination: fact.destination, value, conversion };
 }
 
