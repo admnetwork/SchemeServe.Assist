@@ -195,9 +195,6 @@ describe("the transcript of each probe layout of the review", () => {
       ],
       ["Yes No Yes No", "Alarm Fitted [x] Sprinkler None [ ]"],
     ],
-    ["3a box then bold label", [item("Alarm", 40, 700, B), item(TICKED, 200, 700, D), item("Cover", 212, 700, B), item("Buildings", 300, 700)], ["Alarm [x] Cover Buildings"]],
-    ["3b box then bold label, no value", [item("Alarm", 40, 700, B), item("Fitted", 150, 700), item(TICKED, 200, 700, D), item("Index", 212, 700, B)], ["Alarm Fitted [x] Index"]],
-    ["4a box after its option", [item("Sum insured", 40, 700, B), item("500,000", 200, 700), item("Index linked", 260, 700), item(TICKED, 322, 700, D)], ["Sum insured 500,000 Index linked [x]"]],
     [
       "5a table with a box cell",
       [
@@ -206,15 +203,6 @@ describe("the transcript of each probe layout of the review", () => {
         item("Axa", 40, 730), item("2,000", 200, 730), item(EMPTY, 360, 730, D),
       ],
       ["Insurer Premium Selected", "Aviva 1,000 [x]", "Axa 2,000 [ ]"],
-    ],
-    [
-      "5b table, box at the left of the text of a cell",
-      [
-        item("Insurer", 40, 760, B), item("Premium", 200, 760, B), item("Notes", 350, 760, B),
-        item("Aviva", 40, 745), item("1,000", 200, 745), item(TICKED, 350, 745, D), item("Lead", 362, 745),
-        item("Axa", 40, 730), item("2,000", 200, 730), item(EMPTY, 350, 730, D), item("Lead", 362, 730),
-      ],
-      ["Insurer Premium Notes", "Aviva 1,000 [x] Lead", "Axa 2,000 [ ] Lead"],
     ],
     [
       "6a narrow Yes/No, box between",
@@ -237,11 +225,6 @@ describe("the transcript of each probe layout of the review", () => {
       [item("Yes", 500, 730, B, 8, 13), item("No", 516, 730, B, 8, 10), item("Any claims", 40, 700, B, 8), item("None", 200, 700, "Calibri", 8), item(TICKED, 518, 700, D, 8, 6)],
       ["Yes No", "Any claims None [x]"],
     ],
-    [
-      "7 wrapped label and value with a box",
-      [item("Business", 40, 700, B), item("description", 40, 688, B), item("Manufacture of", 200, 700), item(TICKED, 200, 688, D), item("metal parts", 212, 688)],
-      ["Business Manufacture of", "description [x] metal parts"],
-    ],
     ["8a two values that overlap one label", [item("Address", 40, 700, B), item("1 High St", 200, 706), item("Town", 200, 694)], ["1 High St", "Address", "Town"]],
     ["8b two values on the line of a label", [item("Name", 40, 700, B), item("Acme", 200, 700), item("Ltd", 400, 700)], ["Name Acme Ltd"]],
     ["8c one value between two labels", [item("Name", 40, 706, B), item("Trade", 40, 694, B), item("Acme", 200, 700)], ["Name", "Acme", "Trade"]],
@@ -252,24 +235,47 @@ describe("the transcript of each probe layout of the review", () => {
     ],
     ["8e two columns, right row 10 lower", [item("Name", 40, 700, B), item("Acme", 120, 700), item("Cover", 300, 690, B), item("Buildings", 400, 698)], ["Name Acme Buildings", "Cover"]],
     ["8f two columns, right row 4 lower", [item("Name", 40, 700, B), item("Acme", 120, 700), item("Cover", 300, 696, B), item("Buildings", 400, 699)], ["Name Acme Buildings", "Cover"]],
-    ["9 Wingdings 2 tick and Wingdings empty box", [item("Alarm", 40, 700, B), item(WD2_TICKED, 200, 700, WD2), item("Yes", 212, 700), item(WD_EMPTY, 260, 700, WD), item("No", 272, 700)], ["Alarm [x] Yes [ ] No"]],
-    ["9b Wingdings boxes after their words", [item("Alarm", 40, 700, B), item("Yes", 200, 700), item(WD2_TICKED, 220, 700, WD2), item("No", 232, 700), item(WD_EMPTY, 250, 700, WD)], ["Alarm Yes [x] No [ ]"]],
-    ["10a bold label over a list", [item("Cover", 40, 730, B), item(TICKED, 40, 715, D), item("Buildings", 52, 715), item(EMPTY, 40, 700, D), item("Contents", 52, 700)], ["Cover", "[x] Buildings", "[ ] Contents"]],
-    ["10b label and value over a box", [item("Sum insured", 40, 730, B), item("500,000", 200, 730), item(TICKED, 40, 715, D), item("Index linked", 52, 715)], ["Sum insured 500,000", "[x] Index linked"]],
-    ["11 items right to left", [item("Alarm", 40, 700, B), item("No", 272, 700), item(EMPTY, 260, 700, D), item("Yes", 212, 700), item(TICKED, 200, 700, D)], ["Alarm [x] Yes [ ] No"]],
-    ["original: box before an option after a value", [item("Sum insured", 40, 700, B), item("500,000", 200, 700), item(TICKED, 290, 700, D), item("Index linked", 300, 700)], ["Sum insured 500,000 [x] Index linked"]],
-    ["13a box inside an item, after its option", [item("Sum insured", 40, 700, B), item(`500,000 Index linked ${TICKED} Excess 250`, 200, 700)], ["Sum insured 500,000 Index linked [x] Excess 250"]],
-    ["14 box then a plain value of a second column", [item("Alarm", 40, 700, B), item(TICKED, 200, 700, D), item("Acme", 212, 700), item("Name", 300, 700, B), item("Bob", 400, 700)], ["Alarm [x] Acme Name Bob"]],
-    [
-      "15 label over a list, two lines up",
-      [item("Risks", 40, 740, B), item("Fire", 200, 740), item(TICKED, 40, 715, D), item("Theft", 52, 715), item(EMPTY, 40, 700, D), item("Flood", 52, 700)],
-      ["Risks Fire", "[x] Theft", "[ ] Flood"],
-    ],
-  ];
+    ["13a box inside an item, after its option", [item("Sum insured", 40, 700, B), item(`500,000 Index linked ${TICKED} Excess 250`, 200, 700)], ["Sum insured 500,000 Index linked [x] Excess 250"]],  ];
   // The probes compare the folded lines: the order of the text and of each box. The layout tests above check columns.
   for (const [name, items, expected] of cases) {
     it(name, () => {
       expect(folded(items)).toEqual(expected);
+    });
+  }
+
+  // Round 5 of the review: on a line with a box, each item must land in its own column. In these probes the items are
+  // 5 points a character and a box glyph is narrower than "[x]", so the item after a box lands late. The page is not read.
+  const late: [string, PdfTextItem[]][] = [
+    ["3a box then bold label", [item("Alarm", 40, 700, B), item(TICKED, 200, 700, D), item("Cover", 212, 700, B), item("Buildings", 300, 700)]],
+    ["3b box then bold label, no value", [item("Alarm", 40, 700, B), item("Fitted", 150, 700), item(TICKED, 200, 700, D), item("Index", 212, 700, B)]],
+    ["4a box after its option", [item("Sum insured", 40, 700, B), item("500,000", 200, 700), item("Index linked", 260, 700), item(TICKED, 322, 700, D)]],
+    [
+      "5b table, box at the left of the text of a cell",
+      [
+        item("Insurer", 40, 760, B), item("Premium", 200, 760, B), item("Notes", 350, 760, B),
+        item("Aviva", 40, 745), item("1,000", 200, 745), item(TICKED, 350, 745, D), item("Lead", 362, 745),
+        item("Axa", 40, 730), item("2,000", 200, 730), item(EMPTY, 350, 730, D), item("Lead", 362, 730),
+      ],
+    ],
+    [
+      "7 wrapped label and value with a box",
+      [item("Business", 40, 700, B), item("description", 40, 688, B), item("Manufacture of", 200, 700), item(TICKED, 200, 688, D), item("metal parts", 212, 688)],
+    ],
+    ["9 Wingdings 2 tick and Wingdings empty box", [item("Alarm", 40, 700, B), item(WD2_TICKED, 200, 700, WD2), item("Yes", 212, 700), item(WD_EMPTY, 260, 700, WD), item("No", 272, 700)]],
+    ["9b Wingdings boxes after their words", [item("Alarm", 40, 700, B), item("Yes", 200, 700), item(WD2_TICKED, 220, 700, WD2), item("No", 232, 700), item(WD_EMPTY, 250, 700, WD)]],
+    ["10a bold label over a list", [item("Cover", 40, 730, B), item(TICKED, 40, 715, D), item("Buildings", 52, 715), item(EMPTY, 40, 700, D), item("Contents", 52, 700)]],
+    ["10b label and value over a box", [item("Sum insured", 40, 730, B), item("500,000", 200, 730), item(TICKED, 40, 715, D), item("Index linked", 52, 715)]],
+    ["11 items right to left", [item("Alarm", 40, 700, B), item("No", 272, 700), item(EMPTY, 260, 700, D), item("Yes", 212, 700), item(TICKED, 200, 700, D)]],
+    ["original: box before an option after a value", [item("Sum insured", 40, 700, B), item("500,000", 200, 700), item(TICKED, 290, 700, D), item("Index linked", 300, 700)]],
+    ["14 box then a plain value of a second column", [item("Alarm", 40, 700, B), item(TICKED, 200, 700, D), item("Acme", 212, 700), item("Name", 300, 700, B), item("Bob", 400, 700)]],
+    [
+      "15 label over a list, two lines up",
+      [item("Risks", 40, 740, B), item("Fire", 200, 740), item(TICKED, 40, 715, D), item("Theft", 52, 715), item(EMPTY, 40, 700, D), item("Flood", 52, 700)],
+    ],
+  ];
+  for (const [name, items] of late) {
+    it(`${name}: an item lands late on a line with a box, so the page is not read`, () => {
+      expect(layoutPdf([{ page: 1, items }]).unread.map((entry) => entry.reason)).toEqual(["column-shift"]);
     });
   }
 
@@ -449,8 +455,32 @@ describe("the guard of the columns", () => {
     expect(unread).toEqual([{ page: 1, reason: "column-cap", detail: "The page has a tick box and text past column 300." }]);
   });
 
-  it("puts one space between a box and a word that touches it", () => {
-    expect(page([pw(TICKED, 40, 700, { font: D, w: 6 }), pw("Yes", 46.5, 700)])).toEqual(["[x] Yes"]);
-    expect(page([pw("Yes", 40, 700), pw(TICKED, 55.5, 700, { font: D, w: 6 })])).toEqual(["Yes [x]"]);
+  it("probes 1a and 1c: a box one column late would stand under N, so the page is not read", () => {
+    const shift = [{ page: 1, reason: "column-shift", detail: "The page has a tick box or a column header that the layout would move to another column." }];
+    expect(
+      layoutPdf([
+        {
+          page: 1,
+          items: [
+            pw("Question", 40, 730), pw("Y", 140, 730), pw("N", 150, 730),
+            pw("ABCDEFGHIJKLMNOPQRST", 40, 700), pw(TICKED, 142, 700, { font: D, w: 6 }),
+            pw("Another row label", 40, 680), pw(EMPTY, 151, 680, { font: D, w: 6 }),
+          ],
+        },
+      ]).unread,
+    ).toEqual(shift);
+    expect(
+      layoutPdf([
+        { page: 1, items: [pw("Question", 40, 730), pw("Y", 140, 730), pw("N", 155, 730), pw("ABCDEFGHIJKLMNOPQRST", 40, 700), pw(TICKED, 142, 700, { font: D, w: 6 })] },
+      ]).unread,
+    ).toEqual(shift);
+  });
+
+  it("keeps the word space on a line with no box of a page with a box", () => {
+    expect(folded([pw("one", 40, 720), pw("two", 57, 720), pw("Smoker", 40, 700), pw(TICKED, 100, 700, { font: D, w: 6 })])).toEqual(["one two", "Smoker [x]"]);
+  });
+
+  it("refuses a page where a word touches its box, because the word lands late", () => {
+    expect(layoutPdf([{ page: 1, items: [pw(TICKED, 40, 700, { font: D, w: 6 }), pw("Yes", 46.5, 700)] }]).unread.map((entry) => entry.reason)).toEqual(["column-shift"]);
   });
 });

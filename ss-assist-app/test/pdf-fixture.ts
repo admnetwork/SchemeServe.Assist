@@ -146,6 +146,10 @@ const WIDE_VALUE_X = 303;
 const BOX_X = 522.2;
 const YES_X = 520.4;
 const LINE = 12.2;
+// An inline row "box Yes box No": the offset of a word after its box, and of the second box. A box glyph is narrower than
+// "[x]", so the word stands 20 points after its box, as in a real form, and the transcript keeps each column.
+const INLINE_WORD = 20;
+const INLINE_BOX = 42;
 
 const label = (text: string, y: number, size = 10): Draw => ({ font: BOLD, size, x: LABEL_X, y, text });
 const value = (text: string, y: number, x = VALUE_X, size = 10): Draw => ({ font: REGULAR, size, x, y, text });
@@ -346,9 +350,9 @@ function pageSeven(): Draw[] {
     return [
       label(question, y),
       { ...box(answer === "Yes", y), x: VALUE_X },
-      value("Yes", y, VALUE_X + 14),
-      { ...box(answer === "No", y), x: VALUE_X + 36 },
-      value("No", y, VALUE_X + 50),
+      value("Yes", y, VALUE_X + INLINE_WORD),
+      { ...box(answer === "No", y), x: VALUE_X + INLINE_BOX },
+      value("No", y, VALUE_X + INLINE_BOX + INLINE_WORD),
     ];
   });
 }
@@ -393,9 +397,9 @@ export function e3ProposalPdf(): Uint8Array<ArrayBuffer> {
   const inline = (question: string, answer: "Yes" | "No", y: number): Draw[] => [
     label(question, y),
     { ...box(answer === "Yes", y), x: VALUE_X },
-    value("Yes", y, VALUE_X + 14),
-    { ...box(answer === "No", y), x: VALUE_X + 36 },
-    value("No", y, VALUE_X + 50),
+    value("Yes", y, VALUE_X + INLINE_WORD),
+    { ...box(answer === "No", y), x: VALUE_X + INLINE_BOX },
+    value("No", y, VALUE_X + INLINE_BOX + INLINE_WORD),
   ];
   const draws: Draw[] = [
     heading("Proposal Form: Property Owners", 780),
@@ -421,6 +425,6 @@ export function e3ProposalPdf(): Uint8Array<ArrayBuffer> {
 export function smallFormPdf(options: { rotate?: number; turned?: boolean } = {}): Uint8Array<ArrayBuffer> {
   const matrix: [number, number, number, number] | undefined = options.turned ? [0, 1, -1, 0] : undefined;
   const at = (draw: Draw): Draw => (matrix === undefined ? draw : { ...draw, matrix });
-  const draws = [label("Smoke alarms fitted", 700), { ...box(true, 700), x: VALUE_X }, value("Yes", 700, VALUE_X + 14)].map(at);
+  const draws = [label("Smoke alarms fitted", 700), { ...box(true, 700), x: VALUE_X }, value("Yes", 700, VALUE_X + INLINE_WORD)].map(at);
   return pdfOf([draws], options.rotate === undefined ? [] : [options.rotate]);
 }
