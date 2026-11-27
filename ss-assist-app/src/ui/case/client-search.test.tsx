@@ -208,6 +208,42 @@ describe("the Client name tab", () => {
     for (const row of clientRows()) expect(row.textContent).not.toMatch(/case record/);
   });
 
+  it("says that SchemeServe matches the name or the search text of a client", async () => {
+    await start();
+    await openClientTab();
+    expect(
+      proposalPanel().getByText("Type part of the name. SchemeServe finds each client whose name or search text holds this text."),
+    ).toBeTruthy();
+  });
+
+  it("gives the picked mark a neutral class, not the referred class", async () => {
+    await start();
+    await openClientTab();
+    search("Pemb");
+    await pickClient();
+    const mark = within(clientRows()[0]).getByText("picked");
+    expect(mark.className).not.toContain("find-case__referred");
+    expect(mark.className).toContain("find-case__picked");
+  });
+
+  it("sends no second call when Search is pressed again during a read of the same text", async () => {
+    const held = deferred<Response>();
+    const api = await start(routes({ clients: () => held.promise }));
+    await openClientTab();
+    search("Pemb");
+    search("Pemb");
+    search(" Pemb ");
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(clientCalls(api)).toHaveLength(1);
+    await act(async () => {
+      held.resolve(json(200, clientPage()));
+      await held.promise;
+    });
+    await waitFor(() => expect(clientRows()).toHaveLength(2));
+  });
+
   it("works with no scheme open", async () => {
     const api = await start();
     fireEvent.click(screen.getByRole("button", { name: "Open or find" }));
@@ -329,6 +365,32 @@ describe("the case records of a picked client", () => {
       await Promise.resolve();
     });
     expect(clientRecordCalls(api)).toHaveLength(1);
+  });
+
+  it("drops the records of a pick that arrive after a new search starts", async () => {
+    const records = deferred<Response>();
+    let searches = 0;
+    await start(
+      routes({
+        clients: () => {
+          searches += 1;
+          return json(200, searches === 1 ? clientPage() : clientPage([clientItem(700102, OTHER_CLIENT_NAME, "CL-0102")]));
+        },
+        records: () => records.promise,
+      }),
+    );
+    await openClientTab();
+    search("Pemb");
+    fireEvent.click(await proposalPanel().findByRole("button", { name: `Show the case records of ${CLIENT_NAME}` }));
+    search("Pembury");
+    await waitFor(() => expect(clientRows()).toHaveLength(1));
+    await act(async () => {
+      records.resolve(json(200, clientRecords()));
+      await records.promise;
+    });
+    expect(proposalPanel().queryByRole("heading", { name: `Case records of ${CLIENT_NAME}` })).toBeNull();
+    expect(proposalPanel().queryByRole("list", { name: "Case records of the client" })).toBeNull();
+    expect(within(clientRows()[0]).queryByText("picked")).toBeNull();
   });
 
   it("drops the records of an earlier pick that arrive after a later pick", async () => {

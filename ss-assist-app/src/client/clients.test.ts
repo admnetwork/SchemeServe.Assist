@@ -67,6 +67,16 @@ describe("searchClients", () => {
     expect(clientSearchPath("a?b=c#d")).toBe("/clients?search=a%3Fb%3Dc%23d&Size=100&Skip=0");
   });
 
+  // Core puts the text in a LIKE pattern (CL/DAL/ClientsDb.cs:60-64). In SQL Server, %, _ and [ are wildcards there.
+  it("escapes the LIKE wildcards, so that each one matches as a literal character", async () => {
+    expect(clientSearchPath("50%")).toBe("/clients?search=50%5B%25%5D&Size=100&Skip=0");
+    expect(clientSearchPath("a_b")).toBe("/clients?search=a%5B_%5Db&Size=100&Skip=0");
+    expect(clientSearchPath("[x]")).toBe("/clients?search=%5B%5B%5Dx%5D&Size=100&Skip=0");
+    const { api, fake } = client(() => json(200, clientPage()));
+    await searchClients(api, "%");
+    expect(new URL(fake.calls[0].url).searchParams.get("search")).toBe("[%]");
+  });
+
   // Core gives the whole client list for an empty search (CL/Controllers/ClientsController.cs:39-42).
   it("sends no call for blank text", async () => {
     const { api, fake } = client(() => json(200, clientPage()));
