@@ -72,15 +72,14 @@ The slice order is from the brief. Rows marked "inferred" are this spec's propos
 |---|---|---|---|
 | 2 Scheme edit | Apply, diff, checks | Duplicate question: is the new question the same as one that exists? (inferred) | Propose the one change. |
 | 3 Rules view and test | All of it, and every comparison | None | Map a typed request to one view action, phase 3. Added 2026-11-26 by Nic's direction. |
-| 5 Case quotes | Build answers from typed values | Pick the option of a select question from the typed value (inferred) | Only for free text that code and Clef cannot place. |
-| 6 Ingestion | Extract text, find candidate questions | Attachment kind (stub #6). Fact to option, as in slice 5. Is this fact relevant to this question? (inferred) | Extract facts with their quoted source. |
+| 5 Ingestion and quotes | Extract text, find candidate questions, work out the questions in play, build the answers | Fact to option for a value that fits no option. Yes or No of an implicit gate. Attachment kind (stub #6). Is this fact relevant to this question? (inferred) | Extract facts with their quoted source, and their dispositions. |
 | 7, 8, 10 Copies | All of it | None | None |
 | 9 Read and compare | All of it | None | None |
 | 11 Build from specification | Acturis import, coverage per unit | Duplicate question (stub #1). Not-built sections (stub #7). | Plan from titles, then one call per page. |
 | 12 Gaps and rating | Checker, Core's convert route | None | Rating draft, with the checker's failures fed back. |
 | 13 The rest | Buttons until then | Action routing, answer or new request (stub #4, #5) | Synthetic submissions |
 
-The largest new use of Clef is option choice in slices 5 and 6.
+The largest new use of Clef is option choice in slice 5.
 A select question has a fixed list of options. Code finds the question. Clef picks the option with a probability.
 The experiment sent this choice to the generative call, and no mapping was accepted. This spec proposes to measure Clef on it first.
 
@@ -110,8 +109,8 @@ Build each set before the slice that uses the task. Each set has fixed inputs, a
 | Set | Before slice | Inputs | Score |
 |---|---|---|---|
 | E1 One change | 2 | 30 requests, each for one change on a fixture question set | Valid proposal rate, correct target, correct after value, duplicate check accuracy |
-| E2 Option choice | 5 | Typed and submission values, each with its select question and the correct option | Clef accuracy, accuracy at each threshold, share that is asked, wrong answers above the threshold |
-| E3 Submission mapping | 6 | The synthetic submissions in `inputs/`, rewritten as fixtures | Accepted proposals, facts mapped, facts with a correct quote, quote check passed |
+| E2 Option choice | Not built | Typed and submission values, each with its select question and the correct option | Clef accuracy, accuracy at each threshold, share that is asked, wrong answers above the threshold |
+| E3 Submission mapping | 5 | Synthetic submissions written from the real ones and from the `inputs/` fakes, for the schemes on dev | Accepted proposals, facts mapped, facts with a correct quote, quote check passed, expected clarifications. A separate score for Clef's option choice at each threshold. |
 | E5 Rules request | 3 | Typed requests from the underwriters, each with the expected view action on a fixture scheme context | Valid request rate, correct kind, correct ids and fields, wrong action rate |
 | E4 Build | 11 | The 76-question specification of the experiment's Task 17 | Questions found, same type, exact, of 76. Risk groups of 8. Triggers of 20. |
 
@@ -121,7 +120,7 @@ Scorer rules:
 - The E3 scorer compares the mapped field and value. It does not need the exact quote span or the exact wording of a question. Those two needs gave false omissions in the experiment (`ss-intent-assistant/docs/submission-mapping-results.md:136-150`).
 - Each run records the model id, the output method, the prompt hash, the duration of each call, tokens in and out, cost, and each 429.
 
-E1 is in the slice 1 plan and gates slice 2. E2 has its own plan and gates slice 5. E2 can show whether Clef closes the mapping gap before any generative tuning.
+E1 is in the slice 1 plan and gates slice 2. Nic decided on 2026-11-27 that E3 alone gates slice 5, and E2 is not built. The Clef score of E3 shows whether Clef closes the mapping gap. See [Slice 5](slice-5-ingestion-and-quotes.md).
 
 ## How a run works
 
@@ -133,10 +132,10 @@ E1 is in the slice 1 plan and gates slice 2. E2 has its own plan and gates slice
 
 ## Success criteria
 
-1. E1 and E2 exist, with scorers that have offline tests.
+1. E1 and E3 exist, with scorers that have offline tests. Changed from E2 on 2026-11-27.
 2. A GLM 5.3 run of E1 records valid rate, accuracy, duration per call, and cost.
-3. A Clef run of E2 records accuracy at each threshold, and the threshold for slices 5 and 6.
-4. A Clef-flash run of E2 shows whether Clef-flash is good enough for option choice.
+3. A Clef run of E3 records option-choice accuracy at each threshold, and the threshold for slice 5. Changed from E2 on 2026-11-27.
+4. A Clef-flash run of E3 shows whether Clef-flash is good enough for option choice.
 5. `docs/model-results.md` records each run, and the choice per task with its evidence.
 6. The adapter rules above are in the model adapter of slice 0 or in the first slice that calls each model.
 
@@ -146,7 +145,7 @@ Nic's answers on 2026-11-25:
 
 1. **Fixtures.** An agent writes a synthetic question set from the shape of the exports in `inputs/`: page, question, and option kinds and counts. No name, label, or value comes from an export.
 2. **Rate limit.** 20 requests per minute is enough for now. The adapter paces calls, and each run records every 429. Check the limit again before slice 11.
-3. **Gates and order.** E1 goes into the slice 1 plan and gates slice 2. E2 gets its own small plan and gates slice 5.
+3. **Gates and order.** E1 goes into the slice 1 plan and gates slice 2. E2 gets its own small plan and gates slice 5. Changed on 2026-11-27: E3 gates slice 5, and E2 is not built.
 4. **Fallback.** Below the threshold, Assist asks the person. On an error, Assist shows a blocking issue. Assist never picks a default action.
 
 ## Open questions

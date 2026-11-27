@@ -102,7 +102,7 @@ Product rules:
 - The tool's own login keeps its token in browser memory only. The Worker never receives that token.
 - Only the person's Confirm causes a business write. A typed "yes" never confirms.
 - Every write uses the signed-in user's own token. Do not use a shared service credential.
-- Live is read-only. Writes go to dev, labs, or beta only.
+- Live is read-only for the time being. Writes go to dev, labs, or beta while we remain pre-prod.
 - Send no request to an unknown API base. A failed operation never falls back to another environment.
 - Do not persist case or client data.
 - Before and after values come from the record, never from model text.

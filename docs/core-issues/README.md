@@ -1,7 +1,7 @@
 ---
 type: Reference
 title: Core Requests
-description: The index of backend changes that Assist asks of SchemeServe.Core, R1 to R12, with a link to the detail of each.
+description: The index of backend changes that Assist asks of SchemeServe.Core, R1 to R14, with a link to the detail of each.
 tags: [api, reference]
 timestamp: 2026-11-26T00:00:00Z
 ---
@@ -27,3 +27,5 @@ Give the next request the next free number.
 | R10 | `GET /cases/caserecords/` accepts a `SortBy` that names a column of its table variable. | [R10](/docs/core-issues/r10-case-records-sort-duplicate-column.md) | Stub. Not raised yet. |
 | R11 | `:setstatus` honours `sendAllEmailsTo`, `action`, and `reRunRating`. | [R11](/docs/core-issues/r11-setstatus-ignores-email-redirect.md) | Stub. Not raised yet. |
 | R12 | `PATCH /schemes/{id}` works, so that Assist can add an insurer to an existing scheme. | [R12](/docs/core-issues/r12-scheme-patch-not-implemented.md) | Stub. Not raised yet. |
+| R13 | The quote routes with a `{requestId}` create their answer list before they add to it. | [R13](/docs/core-issues/r13-quote-request-id-routes-null-answers.md) | Stub. Not raised yet. |
+| R14 | `POST /clients` keeps the `AgentId` of the body for a master user. | [R14](/docs/core-issues/r14-client-post-overwrites-agent.md) | Stub. Not raised yet. |
