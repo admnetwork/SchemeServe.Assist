@@ -338,6 +338,34 @@ describe("the model in the UI", () => {
     expect(unit.getByText("The model call failed after 9 s: reply not readable. Its pages are not covered.")).toBeTruthy();
   });
 
+  // Task 9h (E3 run 5): GLM 5.3 wrote fact ids as "1" and "11". The route dropped each such disposition, and each such
+  // fact got a silent "not mapped". A unit reply that names an id that code did not give is a failed unit.
+  const pagesOf = (body: ActBody) => (body.context as { pages: { pageId: string }[] }).pages.map((item) => item.pageId);
+  it.each([
+    [
+      "the route reports a drop of an unknown fact id",
+      (body: ActBody) =>
+        json(200, { dispositions: sampleDispositions(), dropped: [{ index: 3, reason: "unknown-fact" }], pageIds: pagesOf(body), model: GLM, durationMs: 9000, issues: [] }),
+    ],
+    [
+      "the route reports a drop of an unknown replacement",
+      (body: ActBody) =>
+        json(200, { dispositions: sampleDispositions(), dropped: [{ index: 3, reason: "unknown-replacement" }], pageIds: pagesOf(body), model: GLM, durationMs: 9000, issues: [] }),
+    ],
+    ["a disposition names a fact id that code did not give", (body: ActBody) => unitReply(pagesOf(body), [...sampleDispositions(), { factId: "1", state: "not relevant", reason: "x" }], 9000)],
+    [
+      "a replacement names a fact id that code did not give",
+      (body: ActBody) => unitReply(pagesOf(body), [...sampleDispositions(), { factId: "fact-1", state: "replaced", reason: "x", replacedBy: "2" }], 9000),
+    ],
+  ])("a unit reply where %s: the pages of the unit are not covered, and no fact gets a silent not mapped", async (_name, reply) => {
+    await openReview(routes({ unit: (pageId, body) => (pageId === "Proposer" ? reply(body) : undefined) }));
+    for (const title of ["Proposer details", "Cover", "Premium and claims"]) expect(coverage().getByText(`${title}: not covered`)).toBeTruthy();
+    expect(coverage().getByText("Extra details: covered")).toBeTruthy();
+    expect(within(proposalPanel().getByRole("group", { name: "Summary" })).getByRole("button", { name: "0 mapped" })).toBeTruthy();
+    const unit = within(methods().getByText("Unit 1: Proposer details, Cover, Premium and claims").closest("li")!);
+    expect(unit.getByText("The model call failed after 9 s: reply not readable. Its pages are not covered.")).toBeTruthy();
+  });
+
   it("the extract step fails: the review does not open, and a fixed message shows", async () => {
     const api = await drop(routes({ extract: () => json(502, { error: "timeout", message: "Synthetic platform text" }) }));
     expect(await proposalPanel().findByText("The model did not read the facts of the submission, so the review did not open. Remove the submission and drop it again, or answer the required questions by hand.")).toBeTruthy();
