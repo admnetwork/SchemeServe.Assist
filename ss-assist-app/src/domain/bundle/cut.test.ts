@@ -307,9 +307,7 @@ describe("a trigger whose target is on a page that the bundle leaves out", () =>
   function setWithLeftOutPages(): Json {
     const set = cutSet();
     const pages = set.questionPages as Json[];
-    const noId = page("PageNoId", [question("NoIdSum")]);
-    delete noId.questionPageId;
-    pages.push(noId, page("PageContents", [question("RepeatSum")]));
+    pages.push(page("", [question("NoIdSum")]), page("PageContents", [question("RepeatSum")]));
     const page1 = pages[0];
     for (const target of ["NoIdSum", "RepeatSum"]) {
       (page1.questionTriggers as Json[]).push({

@@ -100,11 +100,14 @@ export const LOST_TEXT = {
 export function dropLostLinks(set: Json): { set: Json; lost: Unmoved[] } {
   const schemeId: SourceId = isPositiveInteger(set.schemeId) ? set.schemeId : 0;
   const pages = Array.isArray(set.questionPages) ? set.questionPages : [];
+  // Only a page that goes in the bundle can be a target: a page with its own page id, and not a later page with the
+  // id of an earlier page. questionSetRecords leaves the others out and lists them as unmoved.
   const pageNames = new Set<string>();
   const questionNames = new Set<string>();
   for (const page of pages) {
-    if (!isObject(page)) continue;
-    if (typeof page.questionPageId === "string") pageNames.add(page.questionPageId);
+    if (!isObject(page) || typeof page.questionPageId !== "string" || page.questionPageId === "") continue;
+    if (pageNames.has(page.questionPageId)) continue;
+    pageNames.add(page.questionPageId);
     for (const name of ownNames(page, true)) questionNames.add(name);
   }
 
