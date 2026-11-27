@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { column, question, setWithPages } from "../../../test/question-set-builder";
 import { buildNameIndex } from "../question-set/names";
 import type { QuestionSet } from "../question-set/types";
-import { NOT_SCHEME_EDIT_REASONS, checkOneChange, parseChanges, parseOneChange, type OneChange } from "./one-change";
+import { NOT_SCHEME_EDIT_REASONS, checkOneChange, notSchemeEditAlone, parseChanges, parseOneChange, type OneChange } from "./one-change";
 
 const addQuestion = {
   op: "add-question",
@@ -225,6 +225,16 @@ describe("parseChanges, a request that is not a scheme edit", () => {
   it("refuses the reply kind together with a change", () => {
     const result = parseChanges({ changes: [addQuestion, { op: "not-scheme-edit", reason: "submission" }] });
     expect(result).toEqual({ ok: false, issues: [{ path: "$.changes", message: "not-scheme-edit must be the only item of the list" }] });
+  });
+
+  it("has one predicate for the rule that the item is the only item of its list", () => {
+    const item: OneChange = { op: "not-scheme-edit", reason: "quote" };
+    const change: OneChange = { op: "remove-question", formName: "Alpha" };
+    expect(notSchemeEditAlone([item])).toBe(true);
+    expect(notSchemeEditAlone([change])).toBe(true);
+    expect(notSchemeEditAlone([change, change])).toBe(true);
+    expect(notSchemeEditAlone([change, item])).toBe(false);
+    expect(notSchemeEditAlone([item, item])).toBe(false);
   });
 
   it("gives no problem in checkOneChange, because it changes nothing", () => {

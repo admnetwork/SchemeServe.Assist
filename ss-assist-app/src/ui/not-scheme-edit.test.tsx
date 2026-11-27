@@ -27,7 +27,7 @@ const TEXT = {
   submission:
     "This is a request about a broker submission, not a change to the question set. Assist made no proposal and opened the submission drop. Drop the submission there, or paste its text.",
   quote:
-    "This is a request for a quote, not a change to the question set. Assist made no proposal. Use Add a submission to quote from a submission or from the manual form.",
+    "This is a request for a quote, not a change to the question set. Assist made no proposal. Use Add a submission to start a quote from a submission or from the manual form.",
   case: "This is a request about a case, not a change to the question set. Assist made no proposal. Use Open or find to open the case, then ask for the change in the case view.",
   other:
     "This request is not a change to the question set. Assist made no proposal. Ask for one change to a page, a question, an option, or an insurer of the scheme.",
@@ -108,6 +108,13 @@ function conversation() {
   return within(screen.getByRole("region", { name: "Conversation" }));
 }
 
+// The Assist message with the text. A reply from a model shows the model badge with the model id.
+async function reply(text: string) {
+  const message = (await conversation().findByText(text)).closest("li");
+  if (!message) throw new Error("The message is not in a list item.");
+  return within(message);
+}
+
 // The calls to SchemeServe that are not a GET. A write never runs without the person's Confirm.
 function writes(api: ReturnType<typeof routes>) {
   return api.calls.filter((call) => call.url.startsWith(DEV) && (call.init.method ?? "GET") !== "GET");
@@ -133,7 +140,7 @@ describe("a typed request that is not a scheme edit", () => {
 
     send("Add a submission");
     expect(await proposalPanel().findByRole("heading", { name: INGEST_COLUMN_TEXT.title })).toBeTruthy();
-    expect(await conversation().findByText(TEXT.submission)).toBeTruthy();
+    expect((await reply(TEXT.submission)).getByText(MODEL)).toBeTruthy();
     expect(act.ai.calls).toHaveLength(1);
     expect(screen.queryByText(/Proposal 2/)).toBeNull();
     expect(writes(api)).toEqual([]);
@@ -188,8 +195,12 @@ describe("a typed request that is not a scheme edit", () => {
     await openScheme();
 
     send("Put case 4411 on cover");
-    expect(await conversation().findByText(TEXT[reason])).toBeTruthy();
-    expect(proposalPanel().getByText("Not a scheme edit")).toBeTruthy();
+    // A normal reply with the model badge. The routing is not a failure, so no stopped loop shows.
+    expect((await reply(TEXT[reason])).getByText(MODEL)).toBeTruthy();
+    expect(proposalPanel().queryByRole("heading", { name: "The loop stopped" })).toBeNull();
+    expect(screen.queryByText("Not a scheme edit")).toBeNull();
+    // The panel shows the view from before the request.
+    expect(proposalPanel().getByRole("heading", { name: `Proposal 1: Open ${SCHEME_NAME}` })).toBeTruthy();
     expect(proposalPanel().queryByRole("heading", { name: INGEST_COLUMN_TEXT.title })).toBeNull();
     expect(screen.queryByText(/Proposal 2/)).toBeNull();
     expect(writes(api)).toEqual([]);
@@ -205,6 +216,9 @@ describe("a typed request that is not a scheme edit", () => {
     send("yes");
     expect(await conversation().findByText(TEXT.other)).toBeTruthy();
     expect(screen.queryByText(/Proposal 3/)).toBeNull();
+    // Proposal 2 still shows, not confirmed.
+    expect(proposalPanel().getByRole("heading", { name: "Proposal 2: Make the shop name optional." })).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: "The loop stopped" })).toBeNull();
     expect(writes(api)).toEqual([]);
   });
 });

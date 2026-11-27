@@ -21,6 +21,6 @@ describe("notSchemeEditRoute", () => {
   it("says what Assist understood and what to use instead", () => {
     expect(NOT_SCHEME_EDIT_TEXT.case).toMatch(/request about a case/);
     expect(NOT_SCHEME_EDIT_TEXT.case).toMatch(/Open or find/);
-    expect(NOT_SCHEME_EDIT_TEXT.quote).toMatch(/Add a submission/);
+    expect(NOT_SCHEME_EDIT_TEXT.quote).toMatch(/Add a submission to start a quote/);
   });
 });
