@@ -3,7 +3,7 @@ import validRaw from "../../../test/fixtures/question-sets/valid.json?raw";
 import { checkBundle } from "./check";
 import { isMainPage, riskGroupChoices } from "./cut";
 import { buildQuestionSetBundle, QUESTION_SET_BATCH, UNMOVED_TEXT, type QuestionSetBundleInput } from "./question-set";
-import type { BatchFile, BundleRecord } from "./types";
+import type { BatchFile, BundleFiles, BundleRecord } from "./types";
 
 // The cut of a question set by risk group. Plan: docs/specs/doing/slice-7-scheme-export-import-plan.md, Task 3.
 // The sets are synthetic. They start from test/fixtures/question-sets/valid.json. No value comes from inputs/.
@@ -123,13 +123,13 @@ async function cut(riskGroups?: string[], set: Json = cutSet()) {
   return result;
 }
 
-function records(files: ReadonlyMap<string, Uint8Array>): BundleRecord[] {
+function records(files: BundleFiles): BundleRecord[] {
   const bytes = files.get(QUESTION_SET_BATCH);
   if (!bytes) throw new Error("expected the batch");
   return (JSON.parse(new TextDecoder().decode(bytes)) as BatchFile).records;
 }
 
-function pageIds(files: ReadonlyMap<string, Uint8Array>): unknown[] {
+function pageIds(files: BundleFiles): unknown[] {
   return records(files)
     .filter((record) => record.unit.kind === "page")
     .map((record) => record.unit.sourceId);

@@ -7,7 +7,9 @@ import {
   unitKeyOf,
   unitKeyText,
   type BatchFile,
+  type BatchLimits,
   type BundleCut,
+  type BundleFiles,
   type BundleKind,
   type BundleProblem,
   type BundleInsurer,
@@ -39,17 +41,62 @@ export type BuildManifestInput = {
   batches: BatchInput[];
   references: Reference[];
   unmoved: Unmoved[];
+  // The limits that split the batches. The manifest records them.
+  limits?: BatchLimits;
 };
 
-// `files` holds the manifest first, then each batch file in order.
+// `files` holds the manifest first, then each batch file in order. It keeps the bytes of the manifest only. It makes
+// the bytes of a batch file again from the records each time a caller asks for them, so the bytes of every batch are
+// not in memory at once. JSON.stringify gives the same text for the same records, so the bytes match the hash in the
+// manifest while no one changes the records. A caller that gives the bytes to a person checks the hash again
+// (bundleDownloads in shape.ts).
 export type BuildManifestResult =
-  | { ok: true; manifest: Manifest; files: Map<string, Uint8Array> }
+  | { ok: true; manifest: Manifest; files: BundleFiles }
   | { ok: false; problems: BundleProblem[] };
 
 const encoder = new TextEncoder();
 
 function encode(value: unknown): Uint8Array {
   return encoder.encode(JSON.stringify(value));
+}
+
+function unitGroupKey({ kind, sourceId }: UnitKey): string {
+  return JSON.stringify([kind, typeof sourceId, sourceId]);
+}
+
+function isPartCount(value: unknown): value is number {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 1;
+}
+
+// A unit-parts problem for each unit whose parts are not a set of parts 0 to n-1 with one part count n: a missing part,
+// a part past the count, parts that do not agree on the count, a part with no count, a count with no part, or the
+// same unit with and without a part. A part that comes twice is a unit-in-two-batches problem, not this one.
+// buildManifest runs it on the records, and checkBundle runs it on the manifest units and the batch-file units together.
+export function partProblems(units: readonly UnitKey[]): BundleProblem[] {
+  const groups = new Map<string, { unit: UnitKey; list: UnitKey[] }>();
+  for (const unit of units) {
+    const key = unitGroupKey(unit);
+    const group = groups.get(key);
+    if (group) group.list.push(unit);
+    else groups.set(key, { unit: { kind: unit.kind, sourceId: unit.sourceId }, list: [unit] });
+  }
+  const problems: BundleProblem[] = [];
+  for (const { unit, list } of groups.values()) {
+    const split = list.filter((item) => item.part !== undefined || item.parts !== undefined);
+    if (split.length === 0) continue;
+    const counts = new Set(split.map((item) => item.parts));
+    const [count] = counts;
+    const whole = split.length !== list.length;
+    const parts = new Set(split.map((item) => item.part));
+    const fits =
+      !whole &&
+      counts.size === 1 &&
+      isPartCount(count) &&
+      parts.size === count &&
+      [...parts].every((part) => part !== undefined && Number.isSafeInteger(part) && part >= 0 && part < count);
+    if (!fits) problems.push({ kind: "unit-parts", unit });
+  }
+  return problems;
 }
 
 // Each unit that more than one batch holds, or that one batch holds twice.
@@ -88,7 +135,7 @@ export function batchListProblems(batches: readonly { file: string; dependsOn: r
 function structureProblems(batches: readonly BatchInput[]): BundleProblem[] {
   const entries = batches.flatMap(({ file, records }) => records.map(({ unit }) => ({ unit, batch: file })));
   const slots = batches.flatMap(({ file, records }) => slotProblems(file, records));
-  return [...batchListProblems(batches), ...unitsInTwoBatches(entries), ...slots];
+  return [...batchListProblems(batches), ...unitsInTwoBatches(entries), ...partProblems(entries.map(({ unit }) => unit)), ...slots];
 }
 
 // Copy each field by name, so that an extra field of the input, such as a user name, never reaches a file.
@@ -139,8 +186,49 @@ function copySlot({ path, idKind, sourceId, name, match, at }: SourceIdSlot): So
   };
 }
 
-function kindsOf(records: readonly BundleRecord[]): BundleKind[] {
+// The kinds of the records, once each, in order.
+export function kindsOf(records: readonly { unit: UnitKey }[]): BundleKind[] {
   return [...new Set(records.map(({ unit }) => KIND_OF_UNIT[unit.kind]))];
+}
+
+// One record as a batch file holds it: the unit fields and the slot fields by name, and the body without change.
+export function batchRecord({ unit, sourceIds, body }: BundleRecord): BundleRecord {
+  return { unit: unitKeyOf(unit), sourceIds: sourceIds.map(copySlot), body };
+}
+
+// The bytes of one batch file. The records must already be in their batch form (batchRecord).
+export function encodeBatchFile(bundleId: string, file: string, records: readonly BundleRecord[]): Uint8Array {
+  const batch: BatchFile = { format: BUNDLE_FORMAT, bundleId, file, records: [...records] };
+  return encode(batch);
+}
+
+function copyLimits({ maxRules, maxBytes, maxLookupRows }: BatchLimits): BatchLimits {
+  return { maxRules, maxBytes, maxLookupRows };
+}
+
+// The files of a bundle that make each batch file when a caller asks for it. See BuildManifestResult.
+class BundleFileSet implements BundleFiles {
+  constructor(
+    private readonly manifest: Uint8Array,
+    private readonly batches: ReadonlyMap<string, () => Uint8Array>,
+  ) {}
+
+  get(name: string): Uint8Array | undefined {
+    if (name === MANIFEST_FILE) return this.manifest;
+    return this.batches.get(name)?.();
+  }
+
+  *keys(): Generator<string> {
+    yield MANIFEST_FILE;
+    yield* this.batches.keys();
+  }
+
+  *[Symbol.iterator](): Generator<[string, Uint8Array]> {
+    for (const name of this.keys()) {
+      const bytes = this.get(name);
+      if (bytes) yield [name, bytes];
+    }
+  }
 }
 
 // Build the manifest and the bytes of every file of the bundle.
@@ -150,18 +238,15 @@ export async function buildManifest(input: BuildManifestInput): Promise<BuildMan
   const problems = structureProblems(input.batches);
   if (problems.length > 0) return { ok: false, problems };
 
-  const batchFiles = new Map<string, Uint8Array>();
+  // Each batch file is made once here for its size and hash, and the bytes are then dropped.
+  const batchFiles = new Map<string, () => Uint8Array>();
   const batches: ManifestBatch[] = [];
   const units: ManifestUnit[] = [];
   for (const { file, dependsOn, records } of input.batches) {
-    const batch: BatchFile = {
-      format: BUNDLE_FORMAT,
-      bundleId: input.bundleId,
-      file,
-      records: records.map(({ unit, sourceIds, body }) => ({ unit: unitKeyOf(unit), sourceIds: sourceIds.map(copySlot), body })),
-    };
-    const bytes = encode(batch);
-    batchFiles.set(file, bytes);
+    const batchRecords = records.map(batchRecord);
+    const bundleId = input.bundleId;
+    const bytes = encodeBatchFile(bundleId, file, batchRecords);
+    batchFiles.set(file, () => encodeBatchFile(bundleId, file, batchRecords));
     batches.push({
       file,
       kinds: kindsOf(records),
@@ -183,6 +268,7 @@ export async function buildManifest(input: BuildManifestInput): Promise<BuildMan
     batches,
     references: input.references.map(copyReference),
     unmoved: input.unmoved.map(copyUnmoved),
+    ...(input.limits === undefined ? {} : { limits: copyLimits(input.limits) }),
   };
-  return { ok: true, manifest, files: new Map([[MANIFEST_FILE, encode(manifest)], ...batchFiles]) };
+  return { ok: true, manifest, files: new BundleFileSet(encode(manifest), batchFiles) };
 }

@@ -310,7 +310,7 @@ export function useExport({ session, fetch, onSessionEnded, download = downloadF
       if (!isCurrent()) return { kind: "dropped" };
 
       // Each lookup that the whole set or a rule names, with every row. A lookup that SchemeServe did not find is null.
-      const lookups = new Map<number, LookupRead | null>();
+      const lookups = new Map<number, LookupRead | null | "unstable-order">();
       if (kinds.includes("lookups")) {
         const ids = lookupIdsToRead(kinds.includes("question-set") ? set.data : undefined, rules);
         for (const [index, lookupId] of ids.entries()) {
@@ -320,11 +320,13 @@ export function useExport({ session, fetch, onSessionEnded, download = downloadF
           if (result.ok) lookups.set(lookupId, result.data);
           else if (result.kind === "stopped") return { kind: "dropped" };
           else if (result.kind === "bad-id" || (result.kind === "http" && result.status === 404)) lookups.set(lookupId, null);
+          // The bundle lists the lookup in `unmoved` with the reason. The export goes on.
+          else if (result.kind === "unstable-order") lookups.set(lookupId, "unstable-order");
           else if (result.kind === "incomplete") return { kind: "failed", reason: EXPORT_TEXT.lookupIncomplete };
           else if (ended(result.kind)) return { kind: "session-ended" };
           else return { kind: "failed", reason: failureReason(EXPORT_TEXT.lookupUnreadable, result.kind, result.status) };
         }
-        const rows = [...lookups.values()].reduce((sum, read) => sum + (read?.rows.length ?? 0), 0);
+        const rows = [...lookups.values()].reduce((sum, read) => sum + (typeof read === "object" && read !== null ? read.rows.length : 0), 0);
         sources.push({ id: "export-lookups", name: "Lookups that the set and the rules name", environment, path: "/datalookups/{id}", readAt, size: { lookups: ids.length, rows } });
       }
       if (!isCurrent()) return { kind: "dropped" };

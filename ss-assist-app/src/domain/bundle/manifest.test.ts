@@ -155,13 +155,13 @@ describe("buildManifest", () => {
     const { manifest } = await built({
       cut: { kinds: ["lookups"], riskGroups: [], insurers: [] },
       batches: [
-        { file: "lookups-1.json", dependsOn: [], records: [record({ unit: { kind: "lookup", sourceId: 3, part: 1 } })] },
-        { file: "lookups-2.json", dependsOn: [], records: [record({ unit: { kind: "lookup", sourceId: 3, part: 2 } })] },
+        { file: "lookups-1.json", dependsOn: [], records: [record({ unit: { kind: "lookup", sourceId: 3, part: 0, parts: 2 } })] },
+        { file: "lookups-2.json", dependsOn: [], records: [record({ unit: { kind: "lookup", sourceId: 3, part: 1, parts: 2 } })] },
       ],
     });
     expect(manifest.units).toEqual([
-      { kind: "lookup", sourceId: 3, part: 1, batch: "lookups-1.json" },
-      { kind: "lookup", sourceId: 3, part: 2, batch: "lookups-2.json" },
+      { kind: "lookup", sourceId: 3, part: 0, parts: 2, batch: "lookups-1.json" },
+      { kind: "lookup", sourceId: 3, part: 1, parts: 2, batch: "lookups-2.json" },
     ]);
   });
 

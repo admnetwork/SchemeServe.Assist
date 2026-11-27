@@ -1,6 +1,6 @@
 import { isEnvironmentName } from "../environments";
 import { sha256Hex } from "./hash";
-import { batchListProblems, unitsInTwoBatches } from "./manifest";
+import { batchListProblems, kindsOf, partProblems, unitsInTwoBatches } from "./manifest";
 import { slotProblems } from "./slots";
 import {
   BUNDLE_FORMAT,
@@ -54,8 +54,17 @@ function isUnitKey(value: unknown): value is UnitKey {
     isObject(value) &&
     isOneOf(UNIT_KINDS, value.kind) &&
     isSourceId(value.sourceId) &&
-    (value.part === undefined || isCount(value.part))
+    (value.part === undefined || isCount(value.part)) &&
+    (value.parts === undefined || isCount(value.parts))
   );
+}
+
+function isPositive(value: unknown): boolean {
+  return isCount(value) && value >= 1;
+}
+
+function isLimits(value: unknown): boolean {
+  return isObject(value) && isPositive(value.maxRules) && isPositive(value.maxBytes) && isPositive(value.maxLookupRows);
 }
 
 function isFormat(value: unknown): boolean {
@@ -114,6 +123,7 @@ function isManifest(value: Fields): value is Manifest {
     isArrayOf(cut.kinds, (kind) => isOneOf(BUNDLE_KINDS, kind)) &&
     isArrayOf(cut.riskGroups, isCutItem) &&
     isArrayOf(cut.insurers, isCutItem) &&
+    (value.limits === undefined || isLimits(value.limits)) &&
     isArrayOf(value.units, (unit) => isObject(unit) && isString(unit.batch) && isUnitKey(unit)) &&
     isArrayOf(
       value.batches,
@@ -201,6 +211,9 @@ async function readBatch(
   const parsed = parseJson(bytes);
   if (!parsed.ok || !isBatchFile(parsed.value, file)) return { problem: { kind: "malformed-batch", file } };
   if (parsed.value.bundleId !== manifest.bundleId) return { problem: { kind: "other-bundle", file } };
+  const kinds = kindsOf(parsed.value.records);
+  const sameKinds = kinds.length === entry.kinds.length && entry.kinds.every((kind) => kinds.includes(kind));
+  if (entry.unitCount !== parsed.value.records.length || !sameKinds) return { problem: { kind: "batch-mismatch", file } };
   const mismatch = slotProblems(file, parsed.value.records);
   return { units: parsed.value.records.map(({ unit }) => unitKeyOf(unit)), mismatch };
 }
@@ -240,7 +253,10 @@ function unitProblems(manifest: Manifest, held: ReadonlyMap<string, UnitKey[]>):
     })
     .map(({ unit, batch }) => ({ kind: "unlisted-unit", file: batch, unit }));
 
-  return [...twice, ...withoutBatch, ...unlisted];
+  // The parts of a unit, over the manifest and the batch files together, so that a part count that differs between them
+  // is a problem too.
+  const parts = partProblems([...listed, ...inFiles].map(({ unit }) => unit));
+  return [...twice, ...withoutBatch, ...unlisted, ...parts];
 }
 
 // Check that a loaded bundle is whole: a known format, every listed file present with its hash,

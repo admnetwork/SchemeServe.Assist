@@ -112,6 +112,9 @@ export type DataLookupRecordResult =
   | { ok: false; kind: "incomplete"; status: number }
   // The caller no longer needs the rows, so the read sent no further page.
   | { ok: false; kind: "stopped" }
+  // The read took more than one page, and two rows have the same first value, or a row has no first value. See
+  // readDataLookup.
+  | { ok: false; kind: "unstable-order"; status: number }
   | { ok: false; kind: "bad-id" };
 
 function isRowShape(value: unknown): boolean {
@@ -122,6 +125,17 @@ function isColumnShape(value: unknown): boolean {
   return isObject(value) && Number.isInteger(value.position) && (typeof value.name === "string" || value.name === null);
 }
 
+// True when each row has a first item that is text, and no two rows have the same first item.
+function eachFirstValueOnce(rows: readonly unknown[]): boolean {
+  const seen = new Set<string>();
+  for (const row of rows) {
+    const key = isObject(row) && Array.isArray(row.items) ? row.items[0] : undefined;
+    if (typeof key !== "string" || seen.has(key)) return false;
+    seen.add(key);
+  }
+  return true;
+}
+
 // Read every row of one data lookup, page by page, with GET only. Route: DataLookupsController.cs:105-131.
 // With paging arguments, Core reads the rows at offset Skip, up to Size rows, and gives the count of all rows
 // (DataLookupDb.cs:166-176). Skip is a row offset. Size is up to 250,000. With no query and more rows than that, Core
@@ -129,6 +143,17 @@ function isColumnShape(value: unknown): boolean {
 // (SchemeServe.Libs/SchemeServe.Core.Data/DataStructures/PageOptions.cs:50), so the read asks for ASC.
 // Each page must hold the rows that the count leaves, up to the page size. A count that changes between pages, a short
 // page, or a page that is too long gives "incomplete".
+//
+// The order of the rows between pages. Core orders the page by the OrderBy column when the lookup has one, else by
+// RowNumber (DataLookupDb.cs:143-150). RowNumber is ROW_NUMBER() OVER(ORDER BY (SELECT 0)) (DataLookupDb.cs:170), which
+// has no defined order. OrderBy is a column that can be null and need not be unique (DataLookupDb.cs:480-482). The SortBy
+// option cannot choose a column: Core takes it only when it is empty and also names a column, which never happens
+// (DataLookupDb.cs:138-141). So no query option gives a stable order, and two pages can give one row twice and miss
+// another. The first column is the primary key of the lookup table: Core creates the table with it NOT NULL and makes
+// it the clustered primary key (DataLookupData.cs:56-57, :69-70, DataLookupDb.cs:476-478, :510-515). Core writes the
+// items of a row in column order (DataLookupDb.cs:253-268, GetTableColumns orders by ORDINAL_POSITION). So when the
+// read takes more than one page, each row must have its own first value, as text. With the row count, that proves that
+// the read holds each row once. Else the read gives "unstable-order". One page is one query, so it is not checked.
 export async function readDataLookup(
   api: ApiClient,
   id: number,
@@ -158,6 +183,9 @@ export async function readDataLookup(
     if (data.rows.length !== Math.min(pageSize, total - rows.length)) return incomplete;
     first ??= { dataLookupId: id, displayName, organiseDirectory, columns: data.columns };
     rows.push(...data.rows);
-    if (rows.length >= total) return { ok: true, status, data: { ...first, rows } };
+    if (rows.length >= total) {
+      if (rows.length > pageSize && !eachFirstValueOnce(rows)) return { ok: false, kind: "unstable-order", status };
+      return { ok: true, status, data: { ...first, rows } };
+    }
   }
 }

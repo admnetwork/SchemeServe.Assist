@@ -42,7 +42,7 @@ describe("recommendShape", () => {
 describe("bundleBytes", () => {
   it("gives the total size of every file of the bundle", async () => {
     const bundle = await files();
-    const total = [...bundle.values()].reduce((sum, bytes) => sum + bytes.byteLength, 0);
+    const total = [...bundle].reduce((sum, [, bytes]) => sum + bytes.byteLength, 0);
     expect(bundleBytes(bundle)).toBe(total);
   });
 });

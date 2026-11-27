@@ -20,7 +20,7 @@ export const ZIP_MAX_BYTES = 50 * 1024 * 1024;
 // The total size of every file of the bundle, in bytes.
 export function bundleBytes(files: BundleFiles): number {
   let total = 0;
-  for (const bytes of files.values()) total += bytes.byteLength;
+  for (const [, bytes] of files) total += bytes.byteLength;
   return total;
 }
 

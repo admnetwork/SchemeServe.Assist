@@ -29,8 +29,10 @@ export const KIND_OF_UNIT: Readonly<Record<UnitKind, BundleKind>> = {
 // A source id as Core gave it. A number and the same digits as text are different ids.
 export type SourceId = number | string;
 
-// One unit. A unit that splits over batches, such as the rows of a large lookup, has one part for each batch.
-export type UnitKey = { kind: UnitKind; sourceId: SourceId; part?: number };
+// One unit. A unit that splits over batches, such as the rows of a large lookup, has parts 0 to n-1. Each part holds
+// `part` and the part count `parts`, so that the check can find a missing part. A unit with no `part` is whole.
+// `parts` is not part of the unit key: unitKeyText leaves it out, and the parts check compares it.
+export type UnitKey = { kind: UnitKind; sourceId: SourceId; part?: number; parts?: number };
 
 // The kinds of id that change between environments. See the plan, "Id switching, for every task".
 export const ID_KINDS = [
@@ -152,6 +154,13 @@ export type UnmovedItem = (typeof UNMOVED_ITEMS)[number];
 // With no `item`, the whole unit is left out. With `item`, the unit goes, less that part, and `name` names its target.
 export type Unmoved = { kind: UnitKind; sourceId: SourceId; item?: UnmovedItem; name?: string; reason: string };
 
+// The limits that the export used to split the batches. Plan: Task 5.
+// - maxRules: the most rules in one batch.
+// - maxBytes: the most bytes of one batch file. A unit larger than this alone gets its own batch. The question set
+//   never splits, because SchemeServe saves the whole set at once.
+// - maxLookupRows: the most rows in one part of a lookup.
+export type BatchLimits = { maxRules: number; maxBytes: number; maxLookupRows: number };
+
 export type Manifest = {
   format: BundleFormat;
   bundleId: string;
@@ -162,6 +171,8 @@ export type Manifest = {
   batches: ManifestBatch[];
   references: Reference[];
   unmoved: Unmoved[];
+  // Absent in a bundle from before Task 5.
+  limits?: BatchLimits;
 };
 
 // A problem of a bundle. Each holds file names and unit keys only, never record values.
@@ -179,12 +190,20 @@ export type BundleProblem =
   | UnitInTwoBatches
   | { kind: "unlisted-unit"; file: string; unit: UnitKey }
   | { kind: "slot-mismatch"; file: string; unit: UnitKey; path: string }
-  | { kind: "slot-overlap"; file: string; unit: UnitKey; path: string };
+  | { kind: "slot-overlap"; file: string; unit: UnitKey; path: string }
+  // The parts of one unit are not parts 0 to n-1 with one part count, or the same unit is also whole.
+  | { kind: "unit-parts"; unit: UnitKey }
+  // The manifest entry of a batch gives a unit count or kinds that differ from the records of the batch file.
+  | { kind: "batch-mismatch"; file: string };
 
 export type UnitInTwoBatches = { kind: "unit-in-two-batches"; unit: UnitKey; batches: string[] };
 
-// The files of a bundle by name. The manifest is one of them.
-export type BundleFiles = ReadonlyMap<string, Uint8Array>;
+// The files of a bundle by name. The manifest is one of them. A Map is one. buildManifest gives one that makes the
+// bytes of each batch file when a caller asks for them, so that the bytes of every batch are not in memory at once.
+export interface BundleFiles extends Iterable<[string, Uint8Array]> {
+  get(name: string): Uint8Array | undefined;
+  keys(): Iterable<string>;
+}
 
 export const MANIFEST_FILE = "manifest.json";
 
@@ -193,9 +212,12 @@ export function unitKeyText(unit: UnitKey): string {
   return JSON.stringify([unit.kind, typeof unit.sourceId, unit.sourceId, unit.part ?? null]);
 }
 
-// The unit fields only, in a fixed order, with no part when the unit has none.
+// The unit fields only, in a fixed order, with no part and no part count when the unit has none.
 export function unitKeyOf(unit: UnitKey): UnitKey {
-  return unit.part === undefined
-    ? { kind: unit.kind, sourceId: unit.sourceId }
-    : { kind: unit.kind, sourceId: unit.sourceId, part: unit.part };
+  return {
+    kind: unit.kind,
+    sourceId: unit.sourceId,
+    ...(unit.part === undefined ? {} : { part: unit.part }),
+    ...(unit.parts === undefined ? {} : { parts: unit.parts }),
+  };
 }
