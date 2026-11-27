@@ -1,4 +1,4 @@
-import { quoteMatcher } from "./facts";
+import { foldWhiteSpace, quoteMatcher } from "./facts";
 import { isPlaceholder } from "./set-behaviour";
 
 // Derived values (T9f, Nic, 2026-11-27). Spec: docs/specs/doing/slice-5-ingestion-and-quotes.md, "Derived values".
@@ -23,7 +23,6 @@ export type FoundDate = CalendarDate & { text: string; iso: string };
 
 const DAY_FIRST = /(?<![\d/])(\d{1,2})\/(\d{1,2})\/(\d{4})(?![\d/])/g;
 const ISO = /(?<![\d-])(\d{4})-(\d{2})-(\d{2})(?![\d-])/g;
-const YEAR = /(?<![\d/.-])(\d{4})(?![\d/.-])/g;
 
 function pad(value: number, length = 2): string {
   return String(value).padStart(length, "0");
@@ -58,11 +57,28 @@ export function parseDate(text: string): FoundDate | null {
   return { ...date, iso: isoOf(date) };
 }
 
-// The one four-digit year in a text with no date, or null.
-function parseYear(text: string): { year: number; text: string } | null {
-  const found = [...text.matchAll(YEAR)].filter((match) => Number(match[1]) >= 1000);
-  if (found.length !== 1) return null;
-  return { year: Number(found[0]![1]), text: found[0]![0] };
+// The date or the year that the whole text gives, after a trim, or null (review of T9f). The text must be exactly a
+// date in a format that parseDate reads, or exactly a four-digit year. Approximate text, such as "1990s", "c. 1900",
+// or "approx 1985", and other text, such as "£1500", give null.
+function exactDateOrYear(text: string): { date: FoundDate } | { year: number; text: string } | null {
+  const trimmed = text.trim();
+  const date = parseDate(trimmed);
+  if (date !== null) return date.text === trimmed ? { date } : null;
+  if (/^\d{4}$/.test(trimmed) && Number(trimmed) >= 1000) return { year: Number(trimmed), text: trimmed };
+  return null;
+}
+
+function escapeRegExp(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+// True when the quote holds the text as a whole date or year (review of T9f). A digit, a currency sign, or a date
+// separator next to it, a trailing "s", or a range, means that the quote does not prove it. "£1500", "1990s", "19905",
+// and "1990-1995" do not hold 1990 or 1500 as a year.
+function quoteHolds(quote: string, text: string): boolean {
+  if (!quoteMatcher(quote)(text)) return false;
+  const whole = new RegExp(`(?<![\\d/.£$€-])${escapeRegExp(text)}(?![\\d/%-]|[.,]\\d|s\\b)`, "u");
+  return whole.test(foldWhiteSpace(quote));
 }
 
 function before(a: CalendarDate, b: CalendarDate): boolean {
@@ -118,19 +134,32 @@ function holds(range: OptionRange, value: number): boolean {
 
 export type OptionRefusal = "options-unparsed" | "no-option-fits" | "many-options-fit";
 
+// True when the number is a four-digit calendar year.
+function isFourDigitYear(value: number): boolean {
+  return Number.isInteger(value) && value >= 1000 && value <= 9999;
+}
+
+// True when each bound of the range has the kind that the mode needs (review of T9f). In calendar mode, each bound
+// must be a four-digit year, so "0-10 years" refuses. A count of years never reaches 1000, so in count mode a
+// four-digit bound names a calendar year and refuses.
+function boundsFit(range: OptionRange, calendar: boolean): boolean {
+  return [range.min, range.max].every((bound) => bound === null || isFourDigitYear(bound) === calendar);
+}
+
 // One option of a choice: its value, which the body sends, and its label, which the person reads.
 export type LabelledOption = { value: string; label: string };
 
-// The one option that holds the value. Code reads the label, then the value when the label does not parse. A select
-// prompt is left out. Any other option that does not parse refuses the whole set, because code cannot prove that it
-// does not hold the value.
+// The one option that holds the value. Code reads only the label. The value of an option is often a code, so code
+// never reads it in place of the label (review of T9f). A select prompt is left out. Any other option whose label does
+// not parse, or whose bounds do not fit the mode, refuses the whole set, because code cannot prove that it does not
+// hold the value.
 export function matchOption(value: number, options: readonly LabelledOption[], calendar: boolean): { ok: true; option: string } | { ok: false; reason: OptionRefusal } {
   const real = options.filter((option) => !isPlaceholder(option.value) && !isPlaceholder(option.label));
   if (real.length === 0) return { ok: false, reason: "options-unparsed" };
   const fits: string[] = [];
   for (const option of real) {
-    const range = parseOptionLabel(option.label, calendar) ?? parseOptionLabel(option.value, calendar);
-    if (range === null) return { ok: false, reason: "options-unparsed" };
+    const range = parseOptionLabel(option.label, calendar);
+    if (range === null || !boundsFit(range, calendar)) return { ok: false, reason: "options-unparsed" };
     if (holds(range, value)) fits.push(option.value);
   }
   if (fits.length === 0) return { ok: false, reason: "no-option-fits" };
@@ -162,7 +191,9 @@ export type DeriveInput = {
   yearQuestion: boolean;
 };
 
-export type DeriveRefusal = "value-unparsed" | "not-in-quote" | "after-reference" | OptionRefusal;
+// year-only-on-edge: a count from a year alone can be one too high. When the count minus one falls in another option,
+// or in no option, code cannot prove the option (review of T9f).
+export type DeriveRefusal = "value-unparsed" | "not-in-quote" | "after-reference" | "year-only-on-edge" | OptionRefusal;
 
 // value is the option value, or the number for a number question. computed is the age, the years, or the year.
 export type DeriveResult = { ok: true; value: string; computed: number; note: string } | { ok: false; reason: DeriveRefusal };
@@ -186,37 +217,49 @@ function onText(reference: ReferenceDate): string {
 // Make the calculation, and pick the option that holds the result.
 export function derive(input: DeriveInput): DeriveResult {
   const reference = readIso(input.reference.date);
-  const inQuote = quoteMatcher(input.quote);
   let computed: number;
   let note: string;
+  // True for a count from a year alone, which can be one too high.
+  let yearOnly = false;
   if (input.derivation === "age at inception") {
     const born = parseDate(input.value);
     if (born === null) return { ok: false, reason: "value-unparsed" };
-    if (!inQuote(born.text)) return { ok: false, reason: "not-in-quote" };
+    if (!quoteHolds(input.quote, born.text)) return { ok: false, reason: "not-in-quote" };
     if (before(reference, born)) return { ok: false, reason: "after-reference" };
     computed = wholeYears(born, reference);
     note = `Age ${computed} ${onText(input.reference)}, from the date of birth.`;
   } else {
-    const date = parseDate(input.value);
-    const year = date === null ? parseYear(input.value) : null;
-    if (date === null && year === null) return { ok: false, reason: "value-unparsed" };
-    if (!inQuote(date?.text ?? year!.text)) return { ok: false, reason: "not-in-quote" };
-    const from = date === null ? `the year ${year!.year}` : `the date ${date.iso}`;
-    if (date !== null ? before(reference, date) : year!.year > reference.year) return { ok: false, reason: "after-reference" };
+    const exact = exactDateOrYear(input.value);
+    if (exact === null) return { ok: false, reason: "value-unparsed" };
+    const date = "date" in exact ? exact.date : null;
+    const { year, text } = "date" in exact ? exact.date : exact;
+    if (!quoteHolds(input.quote, text)) return { ok: false, reason: "not-in-quote" };
+    const from = date === null ? `the year ${year}` : `the date ${date.iso}`;
+    if (date !== null ? before(reference, date) : year > reference.year) return { ok: false, reason: "after-reference" };
     if (input.yearQuestion) {
       // A question about a year takes the calendar year itself.
-      computed = date?.year ?? year!.year;
+      computed = year;
       note = `The year ${computed}, from ${from}.`;
-    } else {
-      // With a year alone, code counts the years from that year to the year of the reference date.
-      computed = date !== null ? wholeYears(date, reference) : reference.year - year!.year;
+    } else if (date !== null) {
+      computed = wholeYears(date, reference);
       note = `${computed} ${computed === 1 ? "year" : "years"} ${onText(input.reference)}, from ${from}.`;
+    } else {
+      // With a year alone, code counts the years from that year to the year of the reference date. The true count can
+      // be one less, so the note says that the count is approximate.
+      computed = reference.year - year;
+      yearOnly = computed > 0;
+      note = `About ${computed} ${computed === 1 ? "year" : "years"} ${onText(input.reference)}, from ${from}. With a year alone, the count can be one too high.`;
     }
   }
   if (input.options === null) return { ok: true, value: String(computed), computed, note };
   const calendar = input.derivation === "years since" && input.yearQuestion;
   const match = matchOption(computed, input.options, calendar);
-  return match.ok ? { ok: true, value: match.option, computed, note } : { ok: false, reason: match.reason };
+  if (!match.ok) return { ok: false, reason: match.reason };
+  if (yearOnly) {
+    const lower = matchOption(computed - 1, input.options, calendar);
+    if (!lower.ok || lower.option !== match.option) return { ok: false, reason: "year-only-on-edge" };
+  }
+  return { ok: true, value: match.option, computed, note };
 }
 
 // The local date of today as yyyy-MM-dd.

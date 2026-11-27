@@ -92,6 +92,10 @@ export type Decision = {
   // The value that code derived, or null. derivedRefused says why code derived no value for a calculation.
   derived: DerivedView | null;
   derivedRefused: DeriveRefusal | null;
+  // True when the person accepted a derived value, and code now works out another value or none, for example after a
+  // change of the inception date (review of T9f). The decision opens again. The draft keeps the accepted value until
+  // the person accepts the new value or gives an answer.
+  derivedStale: boolean;
   closed: Closed | null;
   // Fixed text for the kind. The fields hold the names and values.
   message: string;
@@ -356,6 +360,8 @@ export function resolveDecisions(
     const own = derivedOf(item, facts, reference, labels);
     const clef = item.clefAllowed && own.derived === null ? checkClef(control, options.clef?.get(item.key)) : { clef: null, clefRefused: null };
     let closed = closedOf(draft, item.shape.parts);
+    const derivedStale = isStale(closed, own);
+    if (derivedStale) closed = null;
     // With no accept needed, the derived value closes the decision (DERIVED_NEEDS_ACCEPT).
     if (closed === null && own.derived !== null && !needsAccept && item.shape.parts.length === 1) {
       closed = { source: "derived", answers: [{ name: item.shape.parts[0]!.name, value: own.derived.value }] };
@@ -369,11 +375,19 @@ export function resolveDecisions(
       factIds: item.factIds,
       ...clef,
       ...own,
+      derivedStale,
       closed,
       message: messageOf(item.detail, control),
       ...item.detail,
     };
   });
+}
+
+// True when the draft closes the decision with an accepted derived value, and code now works out another value or
+// none. Only an answer with the source "derived" can go stale. The person's answer always wins.
+function isStale(closed: Closed | null, own: Pick<Decision, "derived" | "derivedRefused">): boolean {
+  if (closed?.source !== "derived" || (own.derived === null && own.derivedRefused === null)) return false;
+  return own.derived === null || closed.answers.some((answer) => fold(answer.value) !== fold(own.derived!.value));
 }
 
 // The date that a derived value counts to: the draft's answer to the InceptionDate question, else a mapped answer to

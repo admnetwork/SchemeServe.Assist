@@ -199,16 +199,17 @@ function rowNumberOf(name: string): number | null {
 
 // Why code derived no value from a date of the submission (T9f). The decision stays a misfit for Clef and the person.
 const DERIVE_REFUSED_TEXT: Readonly<Record<DeriveRefusal, string>> = {
-  "value-unparsed": "Code could not read a date or a year in the value, so it worked out no answer.",
+  "value-unparsed": "The value is not an exact date or an exact year, so code worked out no answer.",
   "not-in-quote": "The date or the year is not in the quote of the fact, so code worked out no answer.",
   "after-reference": "The date is after the inception date, so code worked out no answer.",
   "options-unparsed": "Code could not read every option as a number or a range, so it worked out no answer.",
   "no-option-fits": "The value that code worked out fits no option.",
   "many-options-fit": "The value that code worked out fits more than one option.",
+  "year-only-on-edge": "With a year alone, the count can be one too high, and then another option fits. So code worked out no answer.",
 };
 
 // The row view of a decision. The quotes are the spans that code found in the submission. Every note is fixed text.
-function decisionView(
+export function decisionView(
   decision: Decision,
   context: {
     text: string;
@@ -249,6 +250,12 @@ function decisionView(
     case "invalid":
       message = decision.coreMessage;
       break;
+  }
+  // An accepted derived value that code now works out to another value opens again (review of T9f). The draft keeps
+  // the accepted value until the person decides. The note shows the label of an option, as the row does.
+  if (decision.derivedStale && derived !== null) {
+    const label = decision.formName === null ? undefined : context.labels.get(fold(decision.formName))?.get(derived.value);
+    notes.push(`Worked out again: now ${label ?? derived.value}`);
   }
   if (derived !== null) notes.push(derived.note);
   else if (decision.derivedRefused !== null) notes.push(DERIVE_REFUSED_TEXT[decision.derivedRefused]);
