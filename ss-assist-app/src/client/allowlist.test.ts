@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { canSend, canWrite, WRITE_ROUTES } from "./allowlist";
+import { canCheck, canSend, canWrite, CHECK_ROUTES, WRITE_ROUTES } from "./allowlist";
 
 const dev = { environment: "dev", base: "https://api.dev.schemeserve.com", readOnly: false } as const;
 const live = { environment: "live", base: "https://api.schemeserve.com", readOnly: false } as const;
@@ -294,5 +294,86 @@ describe("canSend with the status route", () => {
     "quote/900003:setstatus",
   ])("refuses POST %s on dev", (path) => {
     expect(canSend(dev, "POST", path)).toBe(false);
+  });
+});
+
+// Slice 5 Task 1: the validation check. POST /quote/{requestId}:validate-all (QA/Controllers/ValidationController.cs:117-127,
+// prefix from SchemeServe.Libs/SchemeServe.Core.Common/RoutePrefixes.cs:62). It is a check, not a business write, so it
+// is allowed on live. No other POST is allowed on live.
+describe("canSend with the check route", () => {
+  const labs = { environment: "labs", base: "https://api.labs.schemeserve.com", readOnly: false } as const;
+  const beta = { environment: "beta", base: "https://api.beta.schemeserve.com", readOnly: false } as const;
+  const REQUEST_ID = "0b7c2f4e-1a2d-4c3b-9e8f-5a6b7c8d9e01";
+  const CHECK = `/quote/${REQUEST_ID}:validate-all`;
+
+  it("holds one route only", () => {
+    expect(CHECK_ROUTES).toHaveLength(1);
+  });
+
+  it.each([
+    ["dev", dev],
+    ["labs", labs],
+    ["beta", beta],
+    ["live", live],
+  ])("allows POST /quote/{requestId}:validate-all on %s", (_name, session) => {
+    expect(canCheck(session)).toBe(true);
+    expect(canSend(session, "POST", CHECK)).toBe(true);
+    expect(canSend(session, "POST", "/quote/0B7C2F4E-1A2D-4C3B-9E8F-5A6B7C8D9E01:validate-all")).toBe(true);
+  });
+
+  it.each([
+    ["a read-only dev session", { ...dev, readOnly: true }],
+    ["a read-only live session", { ...live, readOnly: true }],
+    ["an unknown base", { ...dev, base: "https://example.test" }],
+    ["a live base under another name", { ...dev, base: "https://api.schemeserve.com" }],
+    ["an environment that is not known", { ...dev, environment: "prod" as "dev" }],
+  ])("refuses the check on %s", (_name, session) => {
+    expect(canCheck(session)).toBe(false);
+    expect(canSend(session, "POST", CHECK)).toBe(false);
+  });
+
+  it.each(["PUT", "PATCH", "DELETE", "post"])("refuses %s to the check route on live", (method) => {
+    expect(canSend(live, method, CHECK)).toBe(false);
+  });
+
+  it.each([
+    `/quote/${REQUEST_ID}:validate-submitted`,
+    `/quote/${REQUEST_ID}:validate-all/`,
+    `/quote/${REQUEST_ID}:validate-all?x=1`,
+    `/quote/${REQUEST_ID}:Validate-All`,
+    `/quote/${REQUEST_ID}`,
+    `/quote/${REQUEST_ID}/:validate-all`,
+    "/quote/:validate-all",
+    "/quote/900003:validate-all",
+    "/quote/0b7c2f4e1a2d4c3b9e8f5a6b7c8d9e01:validate-all",
+    "/quote/{0b7c2f4e-1a2d-4c3b-9e8f-5a6b7c8d9e01}:validate-all",
+    "/quote/0b7c2f4e-1a2d-4c3b-9e8f-5a6b7c8d9e0:validate-all",
+    "/quote/0b7c2f4e-1a2d-4c3b-9e8f-5a6b7c8d9e011:validate-all",
+    "/quote/zb7c2f4e-1a2d-4c3b-9e8f-5a6b7c8d9e01:validate-all",
+    `/Quote/${REQUEST_ID}:validate-all`,
+    `/api/quote/${REQUEST_ID}:validate-all`,
+    `quote/${REQUEST_ID}:validate-all`,
+    "/quote/schemes/1:initialise",
+  ])("refuses POST %s on dev and on live", (path) => {
+    expect(canSend(dev, "POST", path)).toBe(false);
+    expect(canSend(live, "POST", path)).toBe(false);
+  });
+
+  it.each([
+    "/quote/",
+    "/quote/adjustment",
+    "/quote/renewal",
+    "/quote/900003:setstatus",
+    "/questionsets/scheme/12/",
+    "/questionsets/scheme/12:publish",
+    "/interfaceaccess/access",
+    "/fileuploads/upload",
+    "/documents",
+  ])("still refuses POST %s on live", (path) => {
+    expect(canSend(live, "POST", path)).toBe(false);
+  });
+
+  it("allows the GET of :initialise on live", () => {
+    expect(canSend(live, "GET", "/quote/schemes/71616:initialise?quoteStage=Quote&quoteType=FirstPremium")).toBe(true);
   });
 });
