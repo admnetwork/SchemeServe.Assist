@@ -19,7 +19,7 @@ import { caseRequestFixedPart, caseRequestMessages } from "../src/worker/prompts
 import { caseStatusDecision } from "../src/worker/prompts/case-status";
 import e6CasesJson from "./e6/cases.json";
 import type { E6Case } from "./e6/score";
-import { e6FixedPart, e6Messages, e6PromptHash, e6StatusDecision } from "./prompt";
+import { e3PromptHash, e6FixedPart, e6Messages, e6PromptHash, e6StatusDecision } from "./prompt";
 
 function e1Set(): QuestionSet {
   const parsed = parseQuestionSet(setJson);
@@ -253,5 +253,16 @@ describe("e6PromptHash", () => {
     // A change to the fixed part, the CaseRequest schema, or the Clef instructions and answers changes this hash.
     // E6 must then run again.
     expect(await e6PromptHash()).toBe("9ae2720eb549f673d595e62ef7ee252feaa3d873e3cec7373ad7fdcdb324fdc0");
+  });
+});
+
+describe("e3PromptHash", () => {
+  it("is the fixed hash of the prompts of E3, so that a change is never silent", async () => {
+    // The E3 runs of 2026-11-27 sent hash 48dcc5d2…0d30. Nic's decisions of 2026-11-27 change the map-submission
+    // prompt: a question with a parent takes only a cell destination, and a request for a cover is not a Yes to its
+    // gate. E3 must then run again.
+    const hash = await e3PromptHash();
+    expect(hash).toMatch(/^[0-9a-f]{64}$/);
+    expect(hash).not.toBe("48dcc5d2419a8c974ef4334b5884943d8aa00d70ace0517fc928647089ec0d30");
   });
 });

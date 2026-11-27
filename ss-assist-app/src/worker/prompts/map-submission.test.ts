@@ -53,6 +53,28 @@ describe("the map-submission prompt", () => {
     }
   });
 
+  // Nic's decision of 2026-11-27, after the real E3 run: the model gave a question destination for 205 columns of the
+  // multi-row question MP, and code dropped each one.
+  it("says that a question with a parent is a column of a multi-row question, and takes only a cell destination with a row for each item", () => {
+    const fixed = mapSubmissionFixedPart();
+    for (const words of ["A question with a parent is a column of a multi-row question", "only a cell destination", "never a question destination", "the table is the parent", "row counts from 0", "one row for each property or item"]) {
+      expect(fixed).toContain(words);
+    }
+  });
+
+  // Nic's decision of 2026-11-27: gates stay gates. The real E3 run answered Yes to two gates from a request for the cover.
+  it("says that a request for a cover is not a Yes to its gate question, and that a gate with no explicit Yes or No needs clarification", () => {
+    const fixed = mapSubmissionFixedPart();
+    for (const words of [
+      "An explicit request for a cover is not a Yes to its gate question",
+      "a list of covers to quote",
+      "a row of a cover table",
+      'no explicit Yes or No to a gate question, give "needs clarification" with the gate question as the destination',
+    ]) {
+      expect(fixed).toContain(words);
+    }
+  });
+
   // Nic, 2026-11-27: a list of more than 255 options goes to the model with no options. The model gives the value as
   // the submission writes it, and code matches it against the full list.
   it("tells the model to give the value of a long list as the submission writes it, and sends no option of the list", () => {
