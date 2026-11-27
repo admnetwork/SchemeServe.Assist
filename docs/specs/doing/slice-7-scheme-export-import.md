@@ -161,7 +161,9 @@ Each record lists the source ids in its body as slots. A slot holds the path in 
 - `name`: optional. The source name of the item, when import maps it by name, such as a condition type name.
 - `match` and `at`: present together when the id is inside a string, such as a test value or `DOCUMENTTEMPLATE_ID_31`. `match` is the exact text that holds the id. `at` is its character offset in the string. In the value "13,3", the id 3 is at offset 3, not inside 13.
 
-Import replaces only the text at the offset. If the text at the offset differs from `match`, the import check refuses the slot. Code never changes a number that only looks like an id.
+Import replaces only the text at the offset. If the text at the offset differs from `match`, the import check refuses the slot. Export runs the same check and refuses the slot before it makes a file. Code never changes a number that only looks like an id.
+
+An id that Core sets on create, such as the id of a risk group in the question set, also keeps a slot. Its path names the field that the body no longer holds. Import never sends it. It finds the target id after the write, by name.
 
 The three shapes:
 

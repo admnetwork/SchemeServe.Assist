@@ -156,7 +156,7 @@ describe("Export a question set", () => {
     await start(routes({ [`${LIVE}/insurers/`]: () => json(503, { error: "synthetic" }) }));
     await openExport();
     fireEvent.click(proposalPanel().getByRole("button", { name: "Download zip" }));
-    await proposalPanel().findByText("Assist could not read the insurers of the scheme from SchemeServe.");
+    await proposalPanel().findByText("Assist could not read the insurers of the scheme from SchemeServe. SchemeServe returned status 503.");
     expect(downloads).toEqual([]);
   });
 

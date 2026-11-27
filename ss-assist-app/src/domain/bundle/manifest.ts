@@ -1,4 +1,5 @@
 import { sha256Hex } from "./hash";
+import { slotProblems } from "./slots";
 import {
   BUNDLE_FORMAT,
   KIND_OF_UNIT,
@@ -86,7 +87,8 @@ export function batchListProblems(batches: readonly { file: string; dependsOn: r
 
 function structureProblems(batches: readonly BatchInput[]): BundleProblem[] {
   const entries = batches.flatMap(({ file, records }) => records.map(({ unit }) => ({ unit, batch: file })));
-  return [...batchListProblems(batches), ...unitsInTwoBatches(entries)];
+  const slots = batches.flatMap(({ file, records }) => slotProblems(file, records));
+  return [...batchListProblems(batches), ...unitsInTwoBatches(entries), ...slots];
 }
 
 // Copy each field by name, so that an extra field of the input, such as a user name, never reaches a file.
@@ -136,7 +138,8 @@ function kindsOf(records: readonly BundleRecord[]): BundleKind[] {
 }
 
 // Build the manifest and the bytes of every file of the bundle.
-// It refuses a unit in two batches and each problem that batchListProblems finds.
+// It refuses a unit in two batches, each problem that batchListProblems finds, and each text id slot whose text at
+// the offset differs from its match. checkBundle runs the same slot check on import.
 export async function buildManifest(input: BuildManifestInput): Promise<BuildManifestResult> {
   const problems = structureProblems(input.batches);
   if (problems.length > 0) return { ok: false, problems };

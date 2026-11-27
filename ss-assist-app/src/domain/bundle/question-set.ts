@@ -1,0 +1,279 @@
+import { parseQuestionSet } from "../question-set/parse";
+import { buildManifest, type BuildManifestResult } from "./manifest";
+import type {
+  BundleProblem,
+  BundleRecord,
+  BundleScheme,
+  BundleSource,
+  IdKind,
+  Reference,
+  ReferenceKind,
+  SourceId,
+  SourceIdSlot,
+  Unmoved,
+} from "./types";
+
+// The export of a whole question set as one batch. Plan: docs/specs/doing/slice-7-scheme-export-import-plan.md, Task 2.
+// The batch holds the set as Core returned it, less the fields that Core sets. Each source id stays in an id slot.
+// Source: ../SchemeServe.Core at e4dafc793. QSA is SchemeServe.QuestionSetsApi. SER is
+// QSA/BLL/QuestionSetSerializerService.cs.
+//
+// Units: one "question-set" unit, with the scheme id as its source id, holds every top-level field except the pages.
+// Then one "page" unit for each page, by its page id, in the order of the set.
+//
+// The fields that Core sets, which the bodies leave out:
+// - schemeId, questionSetId, and masterAccountId. The read sets them (SER:128-130). They are on QuestionSet only, not
+//   on the save body QuestionSetInput (QSA/Models/QuestionSets/QuestionSet.cs:12-18, QuestionSetInput.cs:8-23).
+//   masterAccountId is an account, so the bundle keeps no slot for it.
+// - riskGroups[].id. The read sets it from the scheme's risk group record with the same name (SER:146-178), and the
+//   save writes it into the file (SER:1331-1334). A save on the target gives the target id. Import reads it back by name.
+// - questions[].riskGroupId and questions[].questionId. The read never sets them (SER:663, QSA/Models/QuestionSets/
+//   Question.cs:180-181, :213-214). A set from another client can hold them.
+// Each of these ids, except masterAccountId, keeps a slot whose path names the field that the body no longer holds.
+//
+// The ids that stay in the body, each with a slot:
+// - riskGroups[].defaultInsurer and riskGroups[].modifiers[].insurerValues[].insurerId: an insurer, when above 0.
+//   0 is no insurer, so it gets no slot (QSA/Models/QuestionSets/RiskGroup.cs:129, RiskGroupModifier.cs:42-48).
+// - fileLookup of a question or a column that holds only digits: a lookup id. The read removes the prefix
+//   DATALOOKUP_ID_ (SER:694-704, :807-817).
+// - privacyDocumentTemplateId, termsConditionsTemplateId, and downloadDocumentTemplateId that hold only digits: a
+//   template id (SER:634-635, :668-671).
+// - In any text: DOCUMENTTEMPLATE_ID_<n> is a template (the template fields hold this form, SER:634-635),
+//   DATALOOKUP_ID_<n> in any case is a lookup (SER:421-442), and RISKGROUP_ID_<n> is a risk group (the commission
+//   question names of publish, QSA/DAL/QuestionSetsData.cs:498-500). Each slot has the token as `match` and its offset.
+// No other number is an id. A number that only looks like an id, such as "13,3" in a test value, gets no slot.
+
+export const QUESTION_SET_BATCH = "question-set-1.json";
+
+export const UNMOVED_TEXT = {
+  noPageId: "The page has no page id, so the bundle cannot name it.",
+  samePageId: "An earlier page has the same page id, so the bundle cannot name it.",
+} as const;
+
+type Json = Record<string, unknown>;
+
+function isObject(value: unknown): value is Json {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isPositiveInteger(value: unknown): value is number {
+  return typeof value === "number" && Number.isSafeInteger(value) && value > 0;
+}
+
+// The id in a run of digits. A run too long for a safe number stays as text.
+function idOf(digits: string): SourceId {
+  const value = Number(digits);
+  return Number.isSafeInteger(value) ? value : digits;
+}
+
+const TEMPLATE_FIELDS: ReadonlySet<string> = new Set(["privacyDocumentTemplateId", "termsConditionsTemplateId", "downloadDocumentTemplateId"]);
+const DIGITS = /^[0-9]+$/;
+
+// The tokens that name an id inside text. Each pattern must have the global flag and one group for the digits.
+const TOKENS: readonly { idKind: IdKind; pattern: RegExp }[] = [
+  { idKind: "template", pattern: /DOCUMENTTEMPLATE_ID_([0-9]+)/g },
+  { idKind: "lookup", pattern: /DATALOOKUP_ID_([0-9]+)/gi },
+  { idKind: "risk-group", pattern: /RISKGROUP_ID_([0-9]+)/g },
+];
+
+// The slots of one string at path. key is the field name of the string, or undefined for an array item.
+function textSlots(path: string, key: string | undefined, text: string): SourceIdSlot[] {
+  if (DIGITS.test(text)) {
+    if (key === "fileLookup") return [{ path, idKind: "lookup", sourceId: idOf(text), match: text, at: 0 }];
+    if (key !== undefined && TEMPLATE_FIELDS.has(key)) return [{ path, idKind: "template", sourceId: idOf(text), match: text, at: 0 }];
+    return [];
+  }
+  const slots: SourceIdSlot[] = [];
+  for (const { idKind, pattern } of TOKENS) {
+    for (const found of text.matchAll(pattern)) {
+      slots.push({ path, idKind, sourceId: idOf(found[1]), match: found[0], at: found.index });
+    }
+  }
+  return slots.sort((a, b) => (a.at ?? 0) - (b.at ?? 0));
+}
+
+// The rule for one field of an object: drop it with no slot, or strip it into a slot of the given kind.
+type FieldRule = { drop: true } | { strip: IdKind };
+
+// The rule for each field that Core sets, by the place of its object: the set, a risk group, or a question.
+const SET_FIELDS: Readonly<Record<string, FieldRule>> = {
+  schemeId: { strip: "scheme" },
+  questionSetId: { strip: "question-set" },
+  masterAccountId: { drop: true },
+};
+const RISK_GROUP_FIELDS: Readonly<Record<string, FieldRule>> = { id: { strip: "risk-group" } };
+const QUESTION_FIELDS: Readonly<Record<string, FieldRule>> = { riskGroupId: { strip: "risk-group" }, questionId: { strip: "question" } };
+
+// The place of an object in the set, so that a field rule applies only where Core has that field.
+type Place = "set" | "risk-group" | "question" | "modifier" | "insurer-value" | "other";
+
+function placeOf(parent: Place, key: string | undefined, inArray: boolean): Place {
+  if (!inArray) return "other";
+  if (parent === "set" && key === "riskGroups") return "risk-group";
+  if ((parent === "other" || parent === "set") && key === "questions") return "question";
+  if (parent === "risk-group" && key === "modifiers") return "modifier";
+  if (parent === "modifier" && key === "insurerValues") return "insurer-value";
+  return "other";
+}
+
+function rulesOf(place: Place): Readonly<Record<string, FieldRule>> {
+  if (place === "set") return SET_FIELDS;
+  if (place === "risk-group") return RISK_GROUP_FIELDS;
+  if (place === "question") return QUESTION_FIELDS;
+  return {};
+}
+
+// A number in the body that is an insurer id: the default insurer of a risk group, or the insurer of an insurer value.
+function isInsurerField(place: Place, key: string): boolean {
+  return (place === "risk-group" && key === "defaultInsurer") || (place === "insurer-value" && key === "insurerId");
+}
+
+function join(path: string, part: string | number): string {
+  return path === "" ? String(part) : `${path}.${part}`;
+}
+
+type Walk = { slots: SourceIdSlot[] };
+
+// Copy the value without the fields that Core sets, and add a slot for each id. The walk keeps the key order.
+function walk(value: unknown, path: string, key: string | undefined, place: Place, state: Walk): unknown {
+  if (typeof value === "string") {
+    state.slots.push(...textSlots(path, key, value));
+    return value;
+  }
+  if (Array.isArray(value)) {
+    const inner = placeOf(place, key, true);
+    return value.map((item, index) => walk(item, join(path, index), undefined, inner, state));
+  }
+  if (!isObject(value)) return value;
+  const rules = rulesOf(place);
+  const copy: Json = {};
+  for (const [field, inner] of Object.entries(value)) {
+    const fieldPath = join(path, field);
+    const rule = rules[field];
+    if (rule) {
+      if ("strip" in rule) {
+        const name = place === "risk-group" && typeof value.name === "string" ? value.name : undefined;
+        if (isPositiveInteger(inner) || (typeof inner === "string" && inner !== "")) {
+          state.slots.push({ path: fieldPath, idKind: rule.strip, sourceId: inner, ...(name === undefined ? {} : { name }) });
+        }
+      }
+      continue;
+    }
+    if (isInsurerField(place, field)) {
+      if (isPositiveInteger(inner)) state.slots.push({ path: fieldPath, idKind: "insurer", sourceId: inner });
+      copy[field] = inner;
+      continue;
+    }
+    // An object inside an object keeps the place "other", except a list, which placeOf names.
+    copy[field] = Array.isArray(inner) ? walk(inner, fieldPath, field, place, state) : walk(inner, fieldPath, field, "other", state);
+  }
+  return copy;
+}
+
+function recordOf(unit: BundleRecord["unit"], value: Json, place: Place): BundleRecord {
+  const state: Walk = { slots: [] };
+  const body = walk(value, "", undefined, place, state);
+  return { unit, sourceIds: state.slots, body };
+}
+
+export type QuestionSetRecords = { records: BundleRecord[]; unmoved: Unmoved[] };
+
+// The records of a whole set: the question-set unit first, then one page unit for each page that has its own page id.
+// A page with no page id, or with the id of an earlier page, goes in `unmoved` by its position, from 0.
+export function questionSetRecords(set: Json): QuestionSetRecords {
+  const schemeId = isPositiveInteger(set.schemeId) ? set.schemeId : 0;
+  const settings: Json = {};
+  for (const [field, value] of Object.entries(set)) if (field !== "questionPages") settings[field] = value;
+  const records: BundleRecord[] = [recordOf({ kind: "question-set", sourceId: schemeId }, settings, "set")];
+  const unmoved: Unmoved[] = [];
+  const seen = new Set<string>();
+  const pages = Array.isArray(set.questionPages) ? set.questionPages : [];
+  pages.forEach((page, index) => {
+    const id = isObject(page) ? page.questionPageId : undefined;
+    if (typeof id !== "string" || id === "" || !isObject(page)) {
+      unmoved.push({ kind: "page", sourceId: index, reason: UNMOVED_TEXT.noPageId });
+      return;
+    }
+    if (seen.has(id)) {
+      unmoved.push({ kind: "page", sourceId: index, name: id, reason: UNMOVED_TEXT.samePageId });
+      return;
+    }
+    seen.add(id);
+    // The questions of a page are at "questions", so the page itself has the place "other".
+    records.push(recordOf({ kind: "page", sourceId: id }, page, "other"));
+  });
+  return { records, unmoved };
+}
+
+// The kinds of id that import maps on the target as a reference.
+const REFERENCE_OF: Partial<Record<IdKind, ReferenceKind>> = {
+  insurer: "insurer",
+  lookup: "lookup",
+  template: "template",
+  "risk-group": "risk-group",
+};
+
+// One reference for each item that a slot names, in the order of the slots. Risk groups are held when the set has
+// a risk group with that id. Insurers are held when the manifest lists them. Lookups and templates are not held:
+// this export holds the question set only. A name that the export did not read is "".
+export function questionSetReferences(records: readonly BundleRecord[], scheme: BundleScheme): Reference[] {
+  const riskGroupNames = new Map<SourceId, string>();
+  for (const { sourceIds } of records) {
+    for (const slot of sourceIds) if (slot.idKind === "risk-group" && slot.name !== undefined) riskGroupNames.set(slot.sourceId, slot.name);
+  }
+  const insurerNames = new Map<SourceId, string>(scheme.insurers.map((insurer) => [insurer.sourceId, insurer.name]));
+  const seen = new Set<string>();
+  const references: Reference[] = [];
+  for (const { sourceIds } of records) {
+    for (const slot of sourceIds) {
+      const kind = REFERENCE_OF[slot.idKind];
+      if (kind === undefined) continue;
+      const key = JSON.stringify([kind, typeof slot.sourceId, slot.sourceId]);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      if (kind === "risk-group") {
+        const name = riskGroupNames.get(slot.sourceId);
+        references.push({ kind, sourceId: slot.sourceId, name: name ?? "", held: name !== undefined });
+      } else if (kind === "insurer") {
+        const name = insurerNames.get(slot.sourceId);
+        references.push({ kind, sourceId: slot.sourceId, name: name ?? "", held: name !== undefined });
+      } else {
+        references.push({ kind, sourceId: slot.sourceId, name: "", held: false });
+      }
+    }
+  }
+  return references;
+}
+
+export type QuestionSetBundleInput = {
+  bundleId: string;
+  source: BundleSource;
+  scheme: BundleScheme;
+  // The set as Core returned it.
+  set: unknown;
+};
+
+// A refusal before the manifest: a set that does not parse, or a set with no risk groups. Core gives the risk groups
+// only to a master user of the owning account (SER:144-153), and a save needs at least one (QuestionSetInput.cs:47-48).
+export type QuestionSetBundleResult =
+  | Extract<BuildManifestResult, { ok: true }>
+  | { ok: false; reason: "set-unreadable" | "no-risk-groups" | "bundle-problems"; problems: BundleProblem[] };
+
+// Build the bundle of a whole question set: the manifest and one batch. It runs the same checks as buildManifest,
+// so a text id slot that does not fit its body refuses the export before any file is made.
+export async function buildQuestionSetBundle(input: QuestionSetBundleInput): Promise<QuestionSetBundleResult> {
+  const parsed = parseQuestionSet(input.set);
+  if (!parsed.ok || !isObject(input.set)) return { ok: false, reason: "set-unreadable", problems: [] };
+  if (parsed.set.riskGroups.length === 0) return { ok: false, reason: "no-risk-groups", problems: [] };
+  const { records, unmoved } = questionSetRecords(input.set);
+  const result = await buildManifest({
+    bundleId: input.bundleId,
+    source: input.source,
+    scheme: input.scheme,
+    cut: { kinds: ["question-set"], riskGroups: [], insurers: [] },
+    batches: [{ file: QUESTION_SET_BATCH, dependsOn: [], records }],
+    references: questionSetReferences(records, input.scheme),
+    unmoved,
+  });
+  return result.ok ? result : { ok: false, reason: "bundle-problems", problems: result.problems };
+}

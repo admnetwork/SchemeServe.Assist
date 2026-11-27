@@ -84,7 +84,9 @@ export type LoopView =
   // The find panel: the case records of the open scheme, and a case id. It has no proposal. useCaseList holds the list.
   | { kind: "find" }
   // The submission drop and the manual form of the open scheme. It has no proposal in phase 1. useIngest holds it.
-  | { kind: "ingest" };
+  | { kind: "ingest" }
+  // The export panel of the open scheme. It only reads, so it has no proposal. useExport holds it.
+  | { kind: "export" };
 
 type Outcome =
   | { kind: "proposal"; proposal: Proposal; sources: Source[]; ready: boolean }
@@ -430,6 +432,15 @@ export function useLoop({ session, fetch, onSessionEnded }: LoopOptions) {
     return true;
   }, []);
 
+  // The export panel takes the proposal column. While any loop runs, the panel stays, as for showFind. It returns
+  // false when it does nothing.
+  const showExport = useCallback((): boolean => {
+    if (!mounted.current || running.current || viewRef.current.kind === "running") return false;
+    viewToken.current += 1;
+    setView({ kind: "export" });
+    return true;
+  }, []);
+
   return {
     messages,
     draft,
@@ -451,6 +462,7 @@ export function useLoop({ session, fetch, onSessionEnded }: LoopOptions) {
     showCase,
     showFind,
     showIngest,
+    showExport,
   };
 }
 

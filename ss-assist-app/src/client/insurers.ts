@@ -55,3 +55,57 @@ export async function listAccountInsurers(api: ApiClient, isCurrent?: () => bool
     isCurrent,
   });
 }
+
+// One insurer of a scheme with the fields that import needs to create it on another environment. Source:
+// ../SchemeServe.Core at e4dafc793. A list item has the fields of InsurerBase (InsurersApi/Models/InsurerListItem.cs:6,
+// Models/Insurer.cs:36-50). Slice 7 Task 2. The logo does not move, so the record has no logo path.
+export type InsurerRecord = {
+  insurerId: number;
+  name: string;
+  prefix: string;
+  policyRefPrefix: string;
+  fullname: string;
+  regulator: string | null;
+  tradeDeclaration: string | null;
+};
+
+function text(value: unknown): string | undefined {
+  if (value === null || value === undefined) return "";
+  return typeof value === "string" ? value : undefined;
+}
+
+function nullableText(value: unknown): string | null | undefined {
+  if (value === null || value === undefined) return null;
+  return typeof value === "string" ? value : undefined;
+}
+
+// One list item with its InsurerBase fields, or undefined when the shape is not an insurer.
+// A null or absent required text becomes "". A null or absent optional text stays null.
+function toInsurerRecord(value: unknown): InsurerRecord | undefined {
+  if (!isObject(value) || !isId(value.insurerId)) return undefined;
+  const name = text(value.name);
+  const prefix = text(value.prefix);
+  const policyRefPrefix = text(value.policyRefPrefix);
+  const fullname = text(value.fullname);
+  const regulator = nullableText(value.regulator);
+  const tradeDeclaration = nullableText(value.tradeDeclaration);
+  if (name === undefined || prefix === undefined || policyRefPrefix === undefined || fullname === undefined) return undefined;
+  if (regulator === undefined || tradeDeclaration === undefined) return undefined;
+  return { insurerId: value.insurerId, name, prefix, policyRefPrefix, fullname, regulator, tradeDeclaration };
+}
+
+// Every insurer of the scheme with its InsurerBase fields, page by page, for the manifest of an export. The read has
+// the same route and page rules as listSchemeInsurers.
+export async function listSchemeInsurerRecords(
+  api: ApiClient,
+  schemeId: number,
+  isCurrent?: () => boolean,
+): Promise<PagedListResult<InsurerRecord>> {
+  if (!isId(schemeId)) return { ok: false, kind: "bad-path" };
+  return readAllPages(api, {
+    path: (skip) => `/insurers?schemes=${schemeId}&Skip=${skip}&Size=${INSURER_PAGE_SIZE}&SortBy=InsurerId&SortDirection=ASC`,
+    toItem: toInsurerRecord,
+    idOf: (insurer) => insurer.insurerId,
+    isCurrent,
+  });
+}

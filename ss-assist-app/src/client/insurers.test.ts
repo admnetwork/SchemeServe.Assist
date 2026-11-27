@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { fakeFetch, json, type FetchHandler } from "../../test/fake-fetch";
 import { createApiClient, type ApiClient } from "./api";
-import { INSURER_PAGE_SIZE, listAccountInsurers, listSchemeInsurers } from "./insurers";
+import { INSURER_PAGE_SIZE, listAccountInsurers, listSchemeInsurerRecords, listSchemeInsurers } from "./insurers";
 import { openSession, StaleSessionError, type Session } from "./session";
 import { bindToken } from "./token-access";
 
@@ -229,5 +229,44 @@ describe("listAccountInsurers", () => {
     });
     expect(await listAccountInsurers(api, () => current)).toEqual({ ok: false, kind: "stopped" });
     expect(fake.calls).toHaveLength(1);
+  });
+});
+
+// Slice 7 Task 2: the insurers of a scheme with the fields that import needs to create them. No logo path.
+describe("listSchemeInsurerRecords", () => {
+  it("keeps the InsurerBase fields of each insurer of the scheme, with GET only", async () => {
+    const { api, fake } = client(() => json(200, page(0, [item(5), { ...item(6), regulator: null, tradeDeclaration: undefined }], 2)));
+    expect(await listSchemeInsurerRecords(api, SCHEME_ID)).toEqual({
+      ok: true,
+      status: 200,
+      data: [
+        {
+          insurerId: 5,
+          name: "Synthetic insurer 5",
+          prefix: "SYN",
+          policyRefPrefix: "SYN",
+          fullname: "Synthetic insurer 5 Limited",
+          regulator: "Test regulator",
+          tradeDeclaration: "Test only",
+        },
+        {
+          insurerId: 6,
+          name: "Synthetic insurer 6",
+          prefix: "SYN",
+          policyRefPrefix: "SYN",
+          fullname: "Synthetic insurer 6 Limited",
+          regulator: null,
+          tradeDeclaration: null,
+        },
+      ],
+    });
+    const url = new URL(fake.calls[0].url);
+    expect(url.searchParams.getAll("schemes")).toEqual([String(SCHEME_ID)]);
+    expect(fake.calls.every((call) => call.init.method === "GET")).toBe(true);
+  });
+
+  it("refuses a list with an insurer whose prefix is not text", async () => {
+    const { api } = client(() => json(200, page(0, [{ ...item(5), prefix: 3 }], 1)));
+    expect((await listSchemeInsurerRecords(api, SCHEME_ID)).ok).toBe(false);
   });
 });
