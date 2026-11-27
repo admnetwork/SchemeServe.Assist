@@ -62,6 +62,24 @@ Found while building Task 4, 2026-11-27:
 - **A rule that import cannot map does not move.** An `In_File` or `Not_In_File` test value that is not digits only and holds no `DATALOOKUP_ID_` token, or a condition or action type with no name, puts the rule in `unmoved` with the reason.
 - **The endorsement match.** A rule names an endorsement by `EndorsementValue` on Include Endorsement and Remove Endorsement, split on `,` and `/`. The identifier matches an endorsement under the rule's insurer or under insurer 0. A rule under any insurer matches the endorsement of any insurer. In a cut by insurer, it takes in only the endorsements of the chosen insurers and of insurer 0. It lists the others as not held, with the reason. This follows the experiment's notes on the rules engine (`ss-intent-assistant/docs/api-shape.md`), not Core.
 
+Found while building Task 5, 2026-11-27:
+
+- **No query option gives a stable row order for a lookup.** `GET /datalookups/{id}` with `Skip` and `Size` orders by the `OrderBy` column when the lookup has one, else by `RowNumber` (`DataLookupsApi/DAL/DataLookupDb.cs:143-150`). `RowNumber` is `ROW_NUMBER() OVER(ORDER BY (SELECT 0))`, which has no defined order (`:170`). `OrderBy` can be null and need not be unique (`:480-482`). The `SortBy` option never takes effect: Core takes it only when it is empty and also names a column (`:138-141`).
+- **The first column is the primary key of a lookup table.** Core creates it `NOT NULL` and makes it the clustered primary key (`DAL/DataLookupData.cs:56-57`, `:69-70`, `DAL/DataLookupDb.cs:476-478`, `:510-515`). Core writes the items of a row in column order (`DataLookupDb.cs:253-268`, and `GetTableColumns` orders by `ORDINAL_POSITION`, `SchemeServe.Libs/SchemeServe.Core.Data/DataMapper/Db.cs:760-778`).
+- **So the export checks the first values.** When `readDataLookup` reads more than one page, every row must have a first value as text, and no two rows the same one. With the row count, that proves that the read holds each row once. Else the read gives `unstable-order`, and the export puts the lookup in `unmoved` with the reason, and lists its reference as not held. A read of one page is one query, so it is not checked. A lookup table that Core made without the primary key, if one exists, can fail this check.
+- **The question set does not split.** Deviation from "every kind splits": `POST /questionsets/scheme/{id}/` saves the whole set (`QuestionSetsController.cs:164`). A set in parts would make a later batch remove the pages of an earlier one. So the question set stays in `question-set-1.json`, and that batch can be over the size limit. The panel and `summary.md` say so.
+- **The row limit is a working value.** 250,000 rows is the largest page of `GET /datalookups/{id}` in Core. It does not bound the size of a batch file or of the import write, and parts of one lookup can share a batch. Nic's measure at Checkpoint 2 may change it.
+- **The limits.** The rule limit applies to rule batches only. The size limit applies to every batch file. The row limit of a lookup part is 250,000, the largest page of Core (`DataLookupPageOptions.cs:9`). The panel lets Nic change the rule and size limits, not the row limit. The manifest records all three in `limits`.
+- **A later part of a lookup depends on the batches of its earlier parts.** Import needs every part of a lookup before it creates the lookup with `POST /datalookups` (Task 10). `joinLookupParts` in `batch.ts` joins them and refuses a missing part.
+- **The parts of one lookup load together.** `POST /datalookups` creates the lookup from one body (`DataLookupsApi/DAL/DataLookupData.cs:48-58`). So every batch that holds a part of one lookup must load in the same import, and spec rule 5 of "Batching" says so. The units' `part` and `parts` with their `batch` name the group. `dependsOn` does not, because an earlier part never depends on a later part.
+  - Task 6: the load check finds each split lookup and lists the batches of its group.
+  - Task 10: the lookup step joins the parts with `joinLookupParts` before the create.
+  - Task 12: a later batch import refuses a set of files that holds some, but not all, batches of a group.
+- **A need on a later batch is a fault.** `planBatches` throws `BatchOrderError` when a record needs an item that only a later batch holds, apart from the later parts of its own lookup. `buildSchemeBundle` gives it as a `dependency-order` problem and makes no file.
+- **The smallest size limit is 1024 bytes** (`MIN_BATCH_BYTES`). An empty batch file is about 130 bytes, so it never exceeds the limit. The panel takes 0.001 MB at least, which rounds to 1049 bytes. The panel warns when the plan gives more than 200 batch files.
+- **The batch files are made on demand.** `buildManifest` makes each batch file once for its size and hash, then drops the bytes. Its `files` make a batch file again when asked. `bundleDownloads` checks each batch against its hash before it gives it, and stops with `BundleChangedError` on a difference.
+- **Counts in `summary.md`.** The counts by kind count each lookup once by source id. A split lookup has a line "Lookup <id> is in <n> parts."
+
 ## Architecture decisions
 
 - **One step per kind per batch, not one step per record.** A whole scheme can hold hundreds of rules. One step "Create 120 rules" keeps the proposal readable. The step's read-back rows list each record. The step is `done` only when every record is done. Otherwise it is `failed` or `outcome unknown`, and its rows say which records exist.
@@ -234,6 +252,8 @@ Status: done. Branch `feat/slice-7-rules-export` at `621ab50`, merged to `main` 
 **Estimated scope:** Medium
 
 #### Task 5: Batches
+
+Status: done. Branch `feat/slice-7-batches` at `97019df`, merged to `main` on 2026-11-27. Nic's manual check on live (the largest real scheme, with its sizes) is still open. Open item: `checkBundle` accepts a `maxBytes` limit below `MIN_BATCH_BYTES` (1024), but the spec says that the limit is at least 1024. Import uses `limits` only for information.
 
 **Description:** Split each kind into batches under a size limit, with working defaults that Nic can change in the panel. A large lookup splits into row batches. Each batch lists the batches that it depends on. The panel shows each batch, its size, and the total. The separate-files shape streams each batch, so that a very large cut does not build one zip in memory.
 

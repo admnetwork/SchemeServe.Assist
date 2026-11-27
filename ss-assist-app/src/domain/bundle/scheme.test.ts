@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import validRaw from "../../../test/fixtures/question-sets/valid.json?raw";
+import { DEFAULT_BATCH_LIMITS } from "./batch";
 import { checkBundle } from "./check";
 import { QUESTION_SET_BATCH } from "./question-set";
 import { bundleSummary } from "./summary";
@@ -7,6 +8,7 @@ import {
   buildSchemeBundle,
   ENDORSEMENTS_BATCH,
   lookupIdsToRead,
+  LOOKUP_UNMOVED_TEXT,
   LOOKUPS_BATCH,
   REFERENCE_REASON,
   RULE_UNMOVED_TEXT,
@@ -172,7 +174,7 @@ async function build(fields: Partial<SchemeBundleInput> = {}) {
   return result;
 }
 
-function batch(files: ReadonlyMap<string, Uint8Array>, file: string): BundleRecord[] {
+function batch(files: { get(name: string): Uint8Array | undefined }, file: string): BundleRecord[] {
   const bytes = files.get(file);
   if (!bytes) return [];
   return (JSON.parse(new TextDecoder().decode(bytes)) as BatchFile).records;
@@ -409,6 +411,57 @@ describe("buildSchemeBundle", () => {
       rows: [{ rowNumber: 1, items: ["A1"] }],
     });
     expect(record.sourceIds).toEqual([{ path: "dataLookupId", idKind: "lookup", sourceId: 3301 }]);
+  });
+});
+
+describe("buildSchemeBundle batches", () => {
+  it("records the default limits in the manifest", async () => {
+    const { manifest } = await build();
+    expect(manifest.limits).toEqual(DEFAULT_BATCH_LIMITS);
+  });
+
+  it("splits the rules by the rule limit, and each rule batch depends only on the batches that hold its references", async () => {
+    const limits = { ...DEFAULT_BATCH_LIMITS, maxRules: 1 };
+    const { manifest, files } = await build({ limits });
+    expect(manifest.limits).toEqual(limits);
+    // Rule 4001 tests lookup 3302 and includes END5 (2201). Rule 4002 includes END6 (2202). Rules 4003 and 4005 name
+    // no held item.
+    expect(manifest.batches.map((item) => [item.file, item.dependsOn])).toEqual([
+      [LOOKUPS_BATCH, []],
+      [ENDORSEMENTS_BATCH, []],
+      [QUESTION_SET_BATCH, [LOOKUPS_BATCH]],
+      ["rules-1.json", [LOOKUPS_BATCH, ENDORSEMENTS_BATCH]],
+      ["rules-2.json", [ENDORSEMENTS_BATCH]],
+      ["rules-3.json", []],
+      ["rules-4.json", []],
+    ]);
+    expect(manifest.units.filter((unit) => unit.kind === "rule").map((unit) => [unit.sourceId, unit.batch])).toEqual([
+      [4001, "rules-1.json"],
+      [4002, "rules-2.json"],
+      [4003, "rules-3.json"],
+      [4005, "rules-4.json"],
+    ]);
+    expect((await checkBundle(files)).problems).toEqual([]);
+  });
+
+  it("refuses limits that are not whole positive numbers", async () => {
+    expect(await buildSchemeBundle(input({ limits: { ...DEFAULT_BATCH_LIMITS, maxRules: 0 } }))).toEqual({ ok: false, reason: "bad-limits", problems: [] });
+  });
+
+  it("lists a lookup whose row order SchemeServe does not keep between pages as unmoved and not held", async () => {
+    const { manifest, choices } = await build({
+      lookups: new Map<number, LookupRead | null | "unstable-order">([
+        [3301, lookup(3301, "Trades")],
+        [3302, "unstable-order"],
+      ]),
+    });
+    expect(unitIds(manifest, "lookup")).toEqual([3301]);
+    expect(manifest.unmoved).toContainEqual({ kind: "lookup", sourceId: 3302, reason: LOOKUP_UNMOVED_TEXT.unstableOrder });
+    expect(reference(manifest, "lookup", 3302)).toEqual({ kind: "lookup", sourceId: 3302, name: "Postcodes", held: false, reason: LOOKUP_UNMOVED_TEXT.unstableOrder });
+    expect(choices.some((item) => item.kind === "lookup" && item.sourceId === 3302)).toBe(false);
+    expect(LOOKUP_UNMOVED_TEXT.unstableOrder).toBe(
+      "The lookup has more rows than one SchemeServe page holds. Two rows have the same first value, or a row has no first value. SchemeServe does not keep the order of the rows between pages, so Assist could not prove that it read each row once.",
+    );
   });
 });
 

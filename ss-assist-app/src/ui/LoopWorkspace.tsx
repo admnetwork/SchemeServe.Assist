@@ -567,7 +567,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
         off={compareOff}
         onRead={(version, kinds) => void exporter.read(exportSubject.schemeId, version, kinds)}
         onChoose={(cut) => void exporter.choose(exportSubject.schemeId, cut)}
-        onDownload={(shape, summary) => exporter.download(exportSubject.schemeId, shape, summary)}
+        onDownload={(shape, summary) => void exporter.download(exportSubject.schemeId, shape, summary)}
       />
     );
   } else if (view.kind === "rules" && rules.data) {

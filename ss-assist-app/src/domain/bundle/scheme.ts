@@ -1,13 +1,15 @@
 import { parseQuestionSet } from "../question-set/parse";
 import type { Rule } from "../rules/types";
+import { BatchOrderError, DEFAULT_BATCH_LIMITS, isBatchLimits, planBatches } from "./batch";
 import { cutQuestionSet } from "./cut";
 import { endorsementRecord, lookupRecord, type LookupRead } from "./library";
 import { buildManifest, type BuildManifestResult } from "./manifest";
-import { QUESTION_SET_BATCH, questionSetRecords, questionSetReferences, riskGroupIdsOf } from "./question-set";
+import { questionSetRecords, questionSetReferences, riskGroupIdsOf } from "./question-set";
 import { documentNames, endorsementIdentifiers, ruleRecord } from "./rules";
 import {
   BUNDLE_KINDS,
   REFERENCE_KINDS,
+  type BatchLimits,
   type BundleKind,
   type BundleProblem,
   type BundleRecord,
@@ -46,10 +48,11 @@ export type { LookupRead };
 // as not held, with the reason.
 // Condition and action types are never held. Import maps them by name. Templates are not held until Task 13.
 //
-// Batches, in the order of import: lookups, endorsements, the question set, then rules. A batch depends on each earlier
-// batch that holds an item that it names. An empty batch is not made, apart from the question set, which always has
-// its settings unit.
+// Batches: planBatches (batch.ts) splits each kind under the limits, in the order of import: lookups, endorsements, the
+// question set, then rules. A batch depends on each earlier batch that holds an item that it names. An empty batch is
+// not made, apart from the question set, which always has its settings unit.
 
+// The first batch of each kind.
 export const LOOKUPS_BATCH = "lookups-1.json";
 export const ENDORSEMENTS_BATCH = "endorsements-1.json";
 export const RULES_BATCH = "rules-1.json";
@@ -60,6 +63,12 @@ export const RULE_UNMOVED_TEXT = {
   lookupTestValue:
     "The rule has an In_File or Not_In_File condition whose test value is not a lookup id and holds no DATALOOKUP_ID_ token. Assist cannot map the lookup on the target.",
   typeWithoutName: "The rule has a condition or an action type with no name. Import maps each type by name, so Assist cannot map it.",
+} as const;
+
+// Why a lookup of the cut is not in the bundle. Fixed text, never record text.
+export const LOOKUP_UNMOVED_TEXT = {
+  unstableOrder:
+    "The lookup has more rows than one SchemeServe page holds. Two rows have the same first value, or a row has no first value. SchemeServe does not keep the order of the rows between pages, so Assist could not prove that it read each row once.",
 } as const;
 
 // Why the bundle does not hold an item that a rule names. Fixed text, never record text.
@@ -105,17 +114,20 @@ export type SchemeBundleInput = {
   rules?: readonly RuleRead[];
   // The items of the endorsement library as Core returned them.
   endorsements?: readonly unknown[];
-  // Each lookup that the export read, by id. null means that SchemeServe did not find it.
-  lookups?: ReadonlyMap<number, LookupRead | null>;
+  // Each lookup that the export read, by id. null means that SchemeServe did not find it. "unstable-order" means that
+  // the read over more than one page could not prove that it gave each row once (readDataLookup).
+  lookups?: ReadonlyMap<number, LookupRead | null | "unstable-order">;
   // The name of each lookup of the account, by id.
   lookupNames?: ReadonlyMap<number, string>;
   templates?: readonly TemplateName[];
   excluded?: readonly ExcludedItem[];
+  // The batch limits. None means DEFAULT_BATCH_LIMITS.
+  limits?: BatchLimits;
 };
 
 export type SchemeBundleResult =
   | (Extract<BuildManifestResult, { ok: true }> & { choices: ExclusionChoice[] })
-  | { ok: false; reason: "set-unreadable" | "no-risk-groups" | "unknown-risk-group" | "bundle-problems"; problems: BundleProblem[] };
+  | { ok: false; reason: "set-unreadable" | "no-risk-groups" | "unknown-risk-group" | "bundle-problems" | "bad-limits"; problems: BundleProblem[] };
 
 type Json = Record<string, unknown>;
 
@@ -223,8 +235,10 @@ function namedReferences(
 
 type HeldRule = { record: BundleRecord; rule: Rule; named: NamedReference[] };
 
-// Build the bundle of the cut: the manifest and one batch for each kind that holds a unit.
+// Build the bundle of the cut: the manifest and the batches of each kind that holds a unit, under the limits.
 export async function buildSchemeBundle(input: SchemeBundleInput): Promise<SchemeBundleResult> {
+  const limits = input.limits ?? DEFAULT_BATCH_LIMITS;
+  if (!isBatchLimits(limits)) return { ok: false, reason: "bad-limits", problems: [] };
   const kinds = BUNDLE_KINDS.filter((kind) => input.kinds.includes(kind));
   const want = (kind: BundleKind) => kinds.includes(kind);
   const excluded = new Set((input.excluded ?? []).map(({ kind, sourceId }) => idKey(kind, sourceId)));
@@ -292,13 +306,19 @@ export async function buildSchemeBundle(input: SchemeBundleInput): Promise<Schem
   const endorsementRecords = heldEndorsementItems.map((item) => endorsementRecord(item.raw)).filter((record): record is BundleRecord => record !== undefined);
   const heldEndorsements = new Set(endorsementRecords.map(({ unit }) => idKey("endorsement", unit.sourceId)));
 
-  // Lookups: each lookup that a held unit of the set or a held rule names, and that SchemeServe gave.
-  const lookupReads = input.lookups ?? new Map<number, LookupRead | null>();
-  const lookupCandidates = want("lookups")
-    ? lookupIdsOf([...setRecords, ...ruleRecords])
-        .map((id) => (typeof id === "number" ? lookupReads.get(id) : undefined))
-        .filter((read): read is LookupRead => read !== undefined && read !== null)
-    : [];
+  // Lookups: each lookup that a held unit of the set or a held rule names, and that SchemeServe gave. A lookup whose
+  // rows Assist could not prove goes in `unmoved`.
+  const lookupReads = input.lookups ?? new Map<number, LookupRead | null | "unstable-order">();
+  const namedLookups = want("lookups") ? lookupIdsOf([...setRecords, ...ruleRecords]) : [];
+  const lookupCandidates = namedLookups
+    .map((id) => (typeof id === "number" ? lookupReads.get(id) : undefined))
+    .filter((read): read is LookupRead => read !== undefined && read !== null && read !== "unstable-order");
+  const unstableLookups = new Set<string>();
+  for (const id of namedLookups) {
+    if (typeof id !== "number" || lookupReads.get(id) !== "unstable-order") continue;
+    unstableLookups.add(idKey("lookup", id));
+    unmoved.push({ kind: "lookup", sourceId: id, reason: LOOKUP_UNMOVED_TEXT.unstableOrder });
+  }
   const heldLookupReads = lookupCandidates.filter((read) => !excluded.has(idKey("lookup", read.dataLookupId)));
   const lookupRecords = heldLookupReads.map(lookupRecord);
   const heldLookups = new Set(lookupRecords.map(({ unit }) => idKey("lookup", unit.sourceId)));
@@ -306,7 +326,8 @@ export async function buildSchemeBundle(input: SchemeBundleInput): Promise<Schem
   // References.
   const lookupName = (id: SourceId): string => {
     if (typeof id !== "number") return "";
-    return input.lookupNames?.get(id) ?? lookupReads.get(id)?.displayName ?? "";
+    const read = lookupReads.get(id);
+    return input.lookupNames?.get(id) ?? (typeof read === "object" && read !== null ? read.displayName : "");
   };
   const templateName = (id: SourceId): string => templates.find((template) => template.documentTemplateId === id)?.name ?? "";
   const riskNames = riskGroupNames(input.set);
@@ -326,6 +347,7 @@ export async function buildSchemeBundle(input: SchemeBundleInput): Promise<Schem
       case "insurer":
         return { kind, sourceId, name: insurerNames.get(sourceId) ?? "", held: insurerNames.has(sourceId) };
       case "lookup":
+        if (unstableLookups.has(idKey(kind, sourceId))) return { kind, sourceId, name: lookupName(sourceId), held: false, reason: LOOKUP_UNMOVED_TEXT.unstableOrder };
         return { kind, sourceId, name: lookupName(sourceId), held: heldLookups.has(idKey(kind, sourceId)) };
       case "template":
         return { kind, sourceId, name: templateName(sourceId), held: false };
@@ -363,24 +385,27 @@ export async function buildSchemeBundle(input: SchemeBundleInput): Promise<Schem
     }
   }
 
-  // Batches, in the order of import. A batch depends on each earlier batch that holds an item that it names.
-  const namesHeld = (records: readonly BundleRecord[], kind: "lookup" | "risk-group", held: ReadonlySet<string>) =>
-    records.some(({ sourceIds }) => sourceIds.some((slot) => slot.idKind === kind && held.has(idKey(kind, slot.sourceId))));
-  const batches: { file: string; dependsOn: string[]; records: BundleRecord[] }[] = [];
-  const has = (file: string) => batches.some((item) => item.file === file);
-  if (lookupRecords.length > 0) batches.push({ file: LOOKUPS_BATCH, dependsOn: [], records: lookupRecords });
-  if (endorsementRecords.length > 0) batches.push({ file: ENDORSEMENTS_BATCH, dependsOn: [], records: endorsementRecords });
-  if (want("question-set")) {
-    const dependsOn = has(LOOKUPS_BATCH) && namesHeld(setRecords, "lookup", heldLookups) ? [LOOKUPS_BATCH] : [];
-    batches.push({ file: QUESTION_SET_BATCH, dependsOn, records: setRecords });
-  }
-  if (ruleRecords.length > 0) {
-    const dependsOn: string[] = [];
-    if (has(LOOKUPS_BATCH) && namesHeld(ruleRecords, "lookup", heldLookups)) dependsOn.push(LOOKUPS_BATCH);
-    const namesEndorsement = heldRules.some(({ named }) => named.some((item) => item.kind === "endorsement" && item.sourceId !== null && heldEndorsements.has(idKey("endorsement", item.sourceId))));
-    if (has(ENDORSEMENTS_BATCH) && namesEndorsement) dependsOn.push(ENDORSEMENTS_BATCH);
-    if (has(QUESTION_SET_BATCH) && namesHeld(ruleRecords, "risk-group", heldRiskGroups)) dependsOn.push(QUESTION_SET_BATCH);
-    batches.push({ file: RULES_BATCH, dependsOn, records: ruleRecords });
+  // Batches, in the order of import, under the limits. A batch depends on each earlier batch that holds an item that
+  // it names: a lookup or a risk group by its slot, or an endorsement by its identifier.
+  const heldRiskGroupIds = setRecords.flatMap(({ unit, sourceIds }) =>
+    unit.kind === "question-set" ? sourceIds.filter((slot) => slot.idKind === "risk-group" && slot.name !== undefined).map((slot) => slot.sourceId) : [],
+  );
+  let batches;
+  try {
+    batches = planBatches({
+      bundleId: input.bundleId,
+      limits,
+      lookups: lookupRecords,
+      endorsements: endorsementRecords,
+      ...(want("question-set") ? { questionSet: { records: setRecords, riskGroups: heldRiskGroupIds } } : {}),
+      rules: heldRules.map(({ record, named }) => ({
+        record,
+        endorsements: named.flatMap((item) => (item.kind === "endorsement" && item.sourceId !== null ? [item.sourceId] : [])),
+      })),
+    });
+  } catch (error) {
+    if (!(error instanceof BatchOrderError)) throw error;
+    return { ok: false, reason: "bundle-problems", problems: [{ kind: "dependency-order", file: error.file, dependsOn: error.dependsOn }] };
   }
 
   const cutInsurers: CutItem[] = (input.insurers ?? []).map((sourceId) => ({ sourceId, name: insurerNames.get(sourceId) ?? "" }));
@@ -392,6 +417,7 @@ export async function buildSchemeBundle(input: SchemeBundleInput): Promise<Schem
     batches,
     references,
     unmoved,
+    limits,
   });
   if (!result.ok) return { ok: false, reason: "bundle-problems", problems: result.problems };
 

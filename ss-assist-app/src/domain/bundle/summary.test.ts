@@ -78,3 +78,26 @@ describe("bundleSummary", () => {
     expect(text).toContain("| Risk group | 13 | Out\\|door\\_s | No |");
   });
 });
+
+describe("bundleSummary counts of split lookups", () => {
+  it("counts each lookup once by source id, and says how many parts a split lookup has", () => {
+    const text = bundleSummary(
+      manifest({
+        cut: { kinds: ["lookups"], riskGroups: [], insurers: [] },
+        units: [
+          { kind: "lookup", sourceId: 3301, part: 0, parts: 3, batch: "lookups-1.json" },
+          { kind: "lookup", sourceId: 3301, part: 1, parts: 3, batch: "lookups-2.json" },
+          { kind: "lookup", sourceId: 3301, part: 2, parts: 3, batch: "lookups-3.json" },
+          { kind: "lookup", sourceId: 3302, batch: "lookups-3.json" },
+        ],
+        batches: [
+          { file: "lookups-1.json", kinds: ["lookups"], unitCount: 1, bytes: 900, sha256: "a1", dependsOn: [] },
+          { file: "lookups-2.json", kinds: ["lookups"], unitCount: 1, bytes: 900, sha256: "a2", dependsOn: ["lookups-1.json"] },
+          { file: "lookups-3.json", kinds: ["lookups"], unitCount: 2, bytes: 900, sha256: "a3", dependsOn: ["lookups-1.json", "lookups-2.json"] },
+        ],
+      }),
+    );
+    expect(text).toContain("- 2 lookups.");
+    expect(text).toContain("- Lookup 3301 is in 3 parts.");
+  });
+});
