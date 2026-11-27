@@ -20,7 +20,7 @@ function makeRow(overrides: Partial<ManualRow> = {}): ManualRow {
     text: "In what year was the building built?",
     controlType: "Number",
     control: { kind: "number" },
-    parts: [{ name, part: null }],
+    parts: overrides.parts ?? [{ name, part: null, label: null, control: overrides.control ?? { kind: "number" } }],
     inPlay: "yes",
     missing: [name],
     byPerson: false,
@@ -128,16 +128,48 @@ describe("DecisionRow", () => {
       controlType: "Address",
       control: { kind: "text", multiline: false },
       parts: [
-        { name: "MP_InsuredAddress_AddressLine1_Row#0", part: "AddressLine1" },
-        { name: "MP_InsuredAddress_Postcode_Row#0", part: "Postcode" },
+        { name: "MP_InsuredAddress_AddressLine1_Row#0", part: "AddressLine1", label: "Address line 1", control: { kind: "text", multiline: false } },
+        { name: "MP_InsuredAddress_Postcode_Row#0", part: "Postcode", label: "Postcode", control: { kind: "text", multiline: false } },
       ],
       missing: ["MP_InsuredAddress_Postcode_Row#0"],
     });
     const { row: shown, onAnswer } = renderRow(row, { "MP_InsuredAddress_AddressLine1_Row#0": "1 Synthetic Street" });
     expect(shown.getByText("row 1")).toBeTruthy();
-    expect((shown.getByLabelText("Insured address, row 1, AddressLine1") as HTMLInputElement).value).toBe("1 Synthetic Street");
+    expect((shown.getByLabelText("Insured address, row 1, Address line 1") as HTMLInputElement).value).toBe("1 Synthetic Street");
     fireEvent.change(shown.getByLabelText("Insured address, row 1, Postcode"), { target: { value: "ZZ1 1ZZ" } });
     expect(onAnswer).toHaveBeenCalledWith("MP_InsuredAddress_Postcode_Row#0", "ZZ1 1ZZ");
+    // Each part has a visible label, not only an aria label.
+    expect(shown.getAllByRole("textbox")).toHaveLength(2);
+    expect(shown.getByText("Address line 1")).toBeTruthy();
+    expect(shown.getByText("Postcode")).toBeTruthy();
+  });
+
+  it("gives a name composite one option control for the title and a labelled text control for each name part", () => {
+    const row = makeRow({
+      name: "Contact_Name",
+      text: "Contact name",
+      controlType: "Client.ContactName",
+      control: { kind: "options", options: ["Mr", "Ms"] },
+      parts: [
+        { name: "Contact_Name_Title", part: "Title", label: "Title", control: { kind: "options", options: ["Mr", "Ms"] } },
+        { name: "Contact_Name_Firstname", part: "Firstname", label: "First name", control: { kind: "text", multiline: false } },
+        { name: "Contact_Name_Surname", part: "Surname", label: "Surname", control: { kind: "text", multiline: false } },
+      ],
+      missing: ["Contact_Name_Title", "Contact_Name_Firstname", "Contact_Name_Surname"],
+    });
+    const { row: shown, onAnswer } = renderRow(row);
+    // One option control, for the title only.
+    expect(shown.getAllByRole("button", { name: "Mr" })).toHaveLength(1);
+    expect(shown.getAllByRole("textbox")).toHaveLength(2);
+    for (const label of ["Title", "First name", "Surname"]) expect(shown.getByText(label)).toBeTruthy();
+    fireEvent.click(shown.getByRole("button", { name: "Ms" }));
+    fireEvent.change(shown.getByLabelText("Contact name, First name"), { target: { value: "Synthetic" } });
+    fireEvent.change(shown.getByLabelText("Contact name, Surname"), { target: { value: "Person" } });
+    expect(onAnswer.mock.calls).toEqual([
+      ["Contact_Name_Title", "Ms"],
+      ["Contact_Name_Firstname", "Synthetic"],
+      ["Contact_Name_Surname", "Person"],
+    ]);
   });
 
   it("marks a row that the person answered", () => {

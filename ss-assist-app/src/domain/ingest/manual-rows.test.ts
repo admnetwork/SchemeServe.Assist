@@ -103,6 +103,33 @@ describe("manualRows", () => {
     expect(rows[0].control).toEqual({ kind: "options", options: ["Individual", "Company"] });
   });
 
+  it("gives a name composite an option control for its title and a text control for each name part", () => {
+    // Core gives a contact name question the titles as its options (QuestionSetSerializerService.cs:605-620).
+    const set = setOf([
+      page("Page1", [
+        q("Contact_Name", "Client.ContactName", {
+          required: true,
+          options: [
+            { key: "-select-", value: "-select-" },
+            { key: "Mr", value: "Mr" },
+            { key: "Ms", value: "Ms" },
+          ],
+        }),
+      ]),
+    ]);
+    const rows = manualRows(set, [], draft(), "FirstPremium", { now: NOW });
+    expect(rows[0].parts).toEqual([
+      { name: "Contact_Name_Title", part: "Title", label: "Title", control: { kind: "options", options: ["Mr", "Ms"] } },
+      { name: "Contact_Name_Firstname", part: "Firstname", label: "First name", control: { kind: "text", multiline: false } },
+      { name: "Contact_Name_Surname", part: "Surname", label: "Surname", control: { kind: "text", multiline: false } },
+    ]);
+  });
+
+  it("gives a plain question one part with the row's control and no label", () => {
+    const rows = manualRows(generalSet(), answers(DEFAULTS), draft(), "FirstPremium", { now: NOW });
+    expect(rows[0].parts).toEqual([{ name: "PolicyholderType", part: null, label: null, control: rows[0].control }]);
+  });
+
   it("gives a required CheckBox a tick control", () => {
     const set = setOf([page("Page1", [q("Declaration", "CheckBox", { required: true })])]);
     const rows = manualRows(set, answers({ Declaration: "" }), draft(), "FirstPremium", { now: NOW });
@@ -162,8 +189,8 @@ describe("manualRows", () => {
     expect(rows[0]).toMatchObject({ formName: "MP_InsuredAddress", row: "_Row#0", rowNumber: 1, parent: "MP" });
     // Core asks for AddressLine1 and Postcode of a required address (ValidationData.cs:685-690).
     expect(rows[0].parts).toEqual([
-      { name: "MP_InsuredAddress_AddressLine1_Row#0", part: "AddressLine1" },
-      { name: "MP_InsuredAddress_Postcode_Row#0", part: "Postcode" },
+      { name: "MP_InsuredAddress_AddressLine1_Row#0", part: "AddressLine1", label: "Address line 1", control: { kind: "text", multiline: false } },
+      { name: "MP_InsuredAddress_Postcode_Row#0", part: "Postcode", label: "Postcode", control: { kind: "text", multiline: false } },
     ]);
     expect(rows[0].control).toEqual({ kind: "text", multiline: false });
 
@@ -177,7 +204,7 @@ describe("manualRows", () => {
   it("asks for the email part of a Client.Email question, as Core does", () => {
     const set = setOf([page("Page1", [q("ClientEmail", "Client.Email", { required: true })])]);
     const rows = manualRows(set, [], draft(), "FirstPremium", { now: NOW });
-    expect(rows[0].parts).toEqual([{ name: "ClientEmail_Email", part: "Email" }]);
+    expect(rows[0].parts).toEqual([{ name: "ClientEmail_Email", part: "Email", label: "Email", control: { kind: "text", multiline: false } }]);
   });
 
   it("gives no row for a question out of play for the quote type", () => {

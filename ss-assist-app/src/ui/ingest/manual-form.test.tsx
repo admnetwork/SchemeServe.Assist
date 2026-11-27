@@ -681,3 +681,58 @@ describe("the check by itself, and stale (slice 5 Task 4)", () => {
     expect(checkButtons()).toEqual(["Check now anyway"]);
   });
 });
+
+describe("the parts of a composite question", () => {
+  it("gives each part of a name and an address its own labelled control, and sends each value under its part name", async () => {
+    const set = {
+      ...setOf([
+        page("Page1", [
+          q("Contact_Name", "Client.ContactName", {
+            required: true,
+            text: "Contact name",
+            options: [
+              { key: "-select-", value: "-select-" },
+              { key: "Mr", value: "Mr" },
+              { key: "Ms", value: "Ms" },
+            ],
+          }),
+          q("Correspondence_Address", "Address", { required: true, text: "Correspondence address" }),
+        ]),
+      ]),
+      schemeId: SCHEME_ID,
+      questionSetId: QUESTION_SET_ID,
+    };
+    const api = await start(
+      routes({
+        [`${DEV}/questionsets/${QUESTION_SET_ID}`]: () => json(200, JSON.parse(JSON.stringify(set))),
+        [`${DEV}${INITIALISE_PATH}`]: () => json(200, { ...initialiseReply(), answers: [] }),
+      }),
+    );
+    await openScheme();
+    await openDrop();
+    chooseFile(submissionFile());
+    await (await checkStatus()).findByText(/^Invalid/);
+    const name = row("D1 Contact_Name");
+    expect(name.getAllByRole("button", { name: "Mr" })).toHaveLength(1);
+    expect(name.queryByRole("button", { name: "-select-" })).toBeNull();
+    expect(name.getAllByRole("textbox")).toHaveLength(2);
+    for (const label of ["Title", "First name", "Surname"]) expect(name.getByText(label)).toBeTruthy();
+    const address = row("D2 Correspondence_Address");
+    expect(address.getAllByRole("textbox")).toHaveLength(2);
+    for (const label of ["Address line 1", "Postcode"]) expect(address.getByText(label)).toBeTruthy();
+
+    fireEvent.click(name.getByRole("button", { name: "Ms" }));
+    fireEvent.change(name.getByLabelText("Contact name, First name"), { target: { value: "Synthetic" } });
+    fireEvent.change(name.getByLabelText("Contact name, Surname"), { target: { value: "Person" } });
+    fireEvent.change(address.getByLabelText("Correspondence address, Address line 1"), { target: { value: "1 Synthetic Street" } });
+    fireEvent.change(address.getByLabelText("Correspondence address, Postcode"), { target: { value: "ZZ1 1ZZ" } });
+    // The last answer closes the last decision, so the check runs by itself.
+    await waitFor(() => expect(checkBodies(api)).toHaveLength(2));
+    const sent = checkBodies(api)[1].answers;
+    expect(sent).toContainEqual({ questionName: "Contact_Name_Title", value: "Ms" });
+    expect(sent).toContainEqual({ questionName: "Contact_Name_Firstname", value: "Synthetic" });
+    expect(sent).toContainEqual({ questionName: "Contact_Name_Surname", value: "Person" });
+    expect(sent).toContainEqual({ questionName: "Correspondence_Address_AddressLine1", value: "1 Synthetic Street" });
+    expect(sent).toContainEqual({ questionName: "Correspondence_Address_Postcode", value: "ZZ1 1ZZ" });
+  });
+});
