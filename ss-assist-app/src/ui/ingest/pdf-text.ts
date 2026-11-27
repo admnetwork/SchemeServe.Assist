@@ -13,9 +13,10 @@ import { loadPdfJs } from "./pdf-js";
 //   pdf.js gives to the loaded font, such as "g_d0_f1", not the PDF name.
 // - The PDF name of the font is the "name" property of the font object in page.commonObjs. The worker sends it only with
 //   fontExtraProperties true (api.d.ts: "Include additional properties, which are unused during rendering"), and only
-//   for a font of the operator list. So the read gets the operator list of each page first. Checked in the source of
-//   the package: EXPORT_DATA_EXTRA_PROPERTIES holds "name", and TranslatedFont.send runs from handleSetFont of the
-//   operator list only.
+//   for a font of the operator list. So the read gets the operator list of a page after its text, and only for a page
+//   with text. Checked in the source of the package: EXPORT_DATA_EXTRA_PROPERTIES holds "name", and
+//   TranslatedFont.send runs from handleSetFont of the operator list only. The ids of fontName are those of the fonts
+//   that the operator list sends.
 // - disableFontFace true: pdf.js does not add the fonts of the file to the document. The read needs no glyph shapes.
 // - verbosity VerbosityLevel.ERRORS (0): pdf.js logs no warnings and no information. No log line holds a value.
 
@@ -36,29 +37,52 @@ type PdfPage = {
   cleanup: () => unknown;
 };
 
-// The reason of a refusal, as convertFile gives it.
-export type PdfRefusal = "too-large" | "not-convertible" | "too-long";
+// The reason of a refusal, as convertFile gives it. reader-unavailable: the pdf.js chunk or its worker did not load.
+export type PdfRefusal = "too-large" | "not-convertible" | "too-long" | "reader-unavailable";
 
-export type PdfTextResult = { ok: true; text: string; unread: UnreadPage[] } | { ok: false; reason: PdfRefusal };
+// A refusal of a file with no page read keeps the list of pages not read, for the vision fallback (Task 18c).
+export type PdfTextResult = { ok: true; text: string; unread: UnreadPage[] } | { ok: false; reason: PdfRefusal; unread?: UnreadPage[] };
 
 // VerbosityLevel.ERRORS of pdf.js (shared/util.js). A literal, so that this module does not load pdf.js.
 const ERRORS_ONLY = 0;
 
+// The PDF name of a font, or "" when pdf.js gives no name.
 function fontName(page: PdfPage, id: string): string {
-  if (!page.commonObjs.has(id)) return id;
-  const font = page.commonObjs.get(id) as { name?: unknown } | null;
-  return typeof font?.name === "string" ? font.name : id;
+  if (!page.commonObjs.has(id)) return "";
+  const font: unknown = page.commonObjs.get(id);
+  if (typeof font !== "object" || font === null || !("name" in font)) return "";
+  return typeof font.name === "string" ? font.name : "";
 }
 
-function textItemsOf(page: PdfPage, items: readonly unknown[]): PdfTextItem[] {
-  const out: PdfTextItem[] = [];
-  for (const item of items) {
-    // A marked content item has no str. includeMarkedContent is off, so none comes, but the check costs nothing.
-    if (typeof item !== "object" || item === null || !("str" in item)) continue;
-    const { str, transform, width, height, fontName: id } = item as { str: string; transform: number[]; width: number; height: number; fontName: string };
-    out.push({ text: str, x: transform[4] ?? 0, y: transform[5] ?? 0, width, height, font: fontName(page, id) });
-  }
-  return out;
+type RawTextItem = { str: string; transform: unknown[]; width: number; height: number; fontName: string };
+
+// A TextItem of pdf.js. A marked content item has no str. includeMarkedContent is off, so none comes.
+function isTextItem(item: unknown): item is RawTextItem {
+  if (typeof item !== "object" || item === null) return false;
+  const fields = item as Record<string, unknown>;
+  return (
+    typeof fields.str === "string" &&
+    Array.isArray(fields.transform) &&
+    typeof fields.width === "number" &&
+    typeof fields.height === "number" &&
+    typeof fields.fontName === "string"
+  );
+}
+
+function numberAt(list: readonly unknown[], index: number): number {
+  const value = list[index];
+  return typeof value === "number" ? value : 0;
+}
+
+function textItemsOf(page: PdfPage, items: readonly RawTextItem[]): PdfTextItem[] {
+  return items.map((item) => ({
+    text: item.str,
+    x: numberAt(item.transform, 4),
+    y: numberAt(item.transform, 5),
+    width: item.width,
+    height: item.height,
+    font: fontName(page, item.fontName),
+  }));
 }
 
 // The text items of each page of the file.
@@ -69,9 +93,11 @@ export async function readPdfPages(lib: PdfJsLib, bytes: Uint8Array): Promise<Pd
     const pages: PdfPageText[] = [];
     for (let number = 1; number <= document.numPages; number += 1) {
       const page = await document.getPage(number);
-      await page.getOperatorList();
       const content = await page.getTextContent();
-      pages.push({ page: number, items: textItemsOf(page, content.items) });
+      const items = content.items.filter(isTextItem);
+      // The operator list sends the font names. A page with no text needs none.
+      if (items.some((item) => item.str.trim() !== "")) await page.getOperatorList();
+      pages.push({ page: number, items: textItemsOf(page, items) });
       page.cleanup();
     }
     return pages;
@@ -80,20 +106,27 @@ export async function readPdfPages(lib: PdfJsLib, bytes: Uint8Array): Promise<Pd
   }
 }
 
-// The text of a PDF file. A file over the body limit is refused before it is read. A file that pdf.js cannot open, or
-// with no page read, is not convertible. A text over the character limit is refused, never cut.
+// The text of a PDF file. A file over the body limit is refused before it is read. A reader that does not load gives
+// its own reason. A file that pdf.js cannot open, or with no page read, is not convertible. The refusal of a file with
+// no page read keeps the list of pages not read. A text over the character limit is refused, never cut.
 export async function readPdf(file: Blob, load: () => Promise<PdfJsLib> = loadPdfJs): Promise<PdfTextResult> {
   if (file.size > CONVERT_MAX_BYTES) return { ok: false, reason: "too-large" };
+  let lib: PdfJsLib;
+  try {
+    lib = await load();
+  } catch {
+    return { ok: false, reason: "reader-unavailable" };
+  }
   let pages: PdfPageText[];
   try {
-    const lib = await load();
     pages = await readPdfPages(lib, new Uint8Array(await file.arrayBuffer()));
   } catch {
     // The message of pdf.js is not shown and not logged.
     return { ok: false, reason: "not-convertible" };
   }
   const { text, unread } = layoutPdf(pages);
-  if (pages.length === 0 || unread.length === pages.length) return { ok: false, reason: "not-convertible" };
+  if (pages.length === 0) return { ok: false, reason: "not-convertible" };
+  if (unread.length === pages.length) return { ok: false, reason: "not-convertible", unread };
   if (characterCount(text) > SUBMISSION_MAX_CHARACTERS) return { ok: false, reason: "too-long" };
   return { ok: true, text, unread };
 }

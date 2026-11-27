@@ -2,7 +2,8 @@ import type { UnreadPage } from "../../domain/ingest/pdf-layout";
 
 // The note of the pages of a PDF that Assist could not read (slice 5 Task 18b), before the decisions. The text has no
 // facts from those pages, so they are not covered, as a page of a failed model call is not covered. Each line has the
-// page number and a fixed reason only, never text of the file.
+// page number and a fixed reason. A reason can name a code point and a font name from the file, cut to 40 letters,
+// digits, spaces, commas, plus signs, and hyphens (safeFontName in pdf-glyphs.ts). It never holds text of a page.
 
 export const UNREAD_PAGES_TEXT = {
   list: "Pages not read",

@@ -67,6 +67,7 @@ export const CONVERT_REFUSAL: Record<ConvertRefusal, string> = {
   failed: "The file conversion failed. Try again, or paste the text.",
   "session-ended": "Your session ended. Sign in again, then try again.",
   forbidden: "You are not allowed to convert files in Assist.",
+  "reader-unavailable": "Assist could not load the PDF reader. Reload the page, then try again, or paste the text.",
 };
 
 // Blob.text() where the browser has it, else FileReader.

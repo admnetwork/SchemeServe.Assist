@@ -13,9 +13,10 @@ import { readPdf, type PdfJsLib } from "./pdf-text";
 
 export const CONVERT_ROUTE = "/apps/assist/api/convert";
 
-export type ConvertRefusal = "kind" | "too-large" | "not-convertible" | "too-long" | "failed" | "session-ended" | "forbidden";
+export type ConvertRefusal = "kind" | "too-large" | "not-convertible" | "too-long" | "failed" | "session-ended" | "forbidden" | "reader-unavailable";
 
-export type ConvertResult = { ok: true; text: string; unread?: UnreadPage[] } | { ok: false; reason: ConvertRefusal };
+// unread on a refusal: the pages of a PDF with no page read, for the vision fallback (Task 18c).
+export type ConvertResult = { ok: true; text: string; unread?: UnreadPage[] } | { ok: false; reason: ConvertRefusal; unread?: UnreadPage[] };
 
 function refusalOf(status: number, error: unknown): ConvertRefusal {
   // 401: the ss_access session ended. 403: the person or the request origin is not allowed.
