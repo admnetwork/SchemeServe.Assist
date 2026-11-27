@@ -107,9 +107,9 @@ function TickControl({ label, name, value, onAnswer }: { label: string; name: st
   );
 }
 
-// The control of one part.
-function PartControl({ row, part, label, value, lookup, onAnswer }: { row: ManualRow; part: RowPart; label: string; value: string; lookup?: LookupState; onAnswer: (name: string, value: string) => void }) {
-  const { control } = row;
+// The control of one part. Each part has its own control: a name composite has options for its title only.
+function PartControl({ part, label, value, lookup, onAnswer }: { part: RowPart; label: string; value: string; lookup?: LookupState; onAnswer: (name: string, value: string) => void }) {
+  const { control } = part;
   if (control.kind === "tick") return <TickControl label={label} name={part.name} value={value} onAnswer={onAnswer} />;
   if (control.kind === "options") return <OptionControl label={label} name={part.name} value={value} options={control.options} onAnswer={onAnswer} />;
   if (control.kind === "lookup") {
@@ -176,17 +176,28 @@ export function DecisionRow({ id, number, row, values, lookup, onAnswer }: Decis
       {row.missing.length > 0 && <p className="decision-row__note">{DECISION_TEXT.answerHere}</p>}
       {row.inPlay === "possibly" && <p className="decision-row__note">{DECISION_TEXT.possibly}</p>}
       <div className="decision-row__controls">
-        {row.parts.map((part) => (
-          <PartControl
-            key={part.name}
-            row={row}
-            part={part}
-            label={part.part === null ? label : `${label}, ${part.part}`}
-            value={values[part.name] ?? ""}
-            lookup={lookup}
-            onAnswer={onAnswer}
-          />
-        ))}
+        {row.parts.map((part) => {
+          const control = (
+            <PartControl
+              key={part.name}
+              part={part}
+              label={part.label === null ? label : `${label}, ${part.label}`}
+              value={values[part.name] ?? ""}
+              lookup={lookup}
+              onAnswer={onAnswer}
+            />
+          );
+          if (part.label === null) return control;
+          // A composite part shows its label, not only an aria label.
+          return (
+            <div key={part.name} className="decision-row__part">
+              <span className="decision-row__part-label" aria-hidden="true">
+                {part.label}
+              </span>
+              {control}
+            </div>
+          );
+        })}
       </div>
     </div>
   );

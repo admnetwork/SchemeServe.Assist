@@ -23,8 +23,33 @@ export type RowControl =
   | { kind: "number" }
   | { kind: "text"; multiline: boolean };
 
-// One answer name of a row. part is the composite part, such as "Postcode", or null for a plain question.
-export type RowPart = { name: string; part: string | null };
+// One answer name of a row. part is the composite part, such as "Postcode", or null for a plain question. label is the
+// visible label of a composite part, or null. control is the control of this part. A plain question has the row's.
+export type RowPart = { name: string; part: string | null; label: string | null; control: RowControl };
+
+// The visible label of each composite part that requiredParts gives.
+const PART_LABELS: Readonly<Record<string, string>> = {
+  AddressLine1: "Address line 1",
+  Postcode: "Postcode",
+  Registration: "Registration",
+  taxOfficeNumber: "Tax office number",
+  employersReferenceNumber: "Employer's reference number",
+  Title: "Title",
+  Firstname: "First name",
+  Surname: "Surname",
+  Email: "Email",
+  Password: "Password",
+};
+
+const TEXT: RowControl = { kind: "text", multiline: false };
+
+// The control of a composite part. Only the Title part of a contact name has options: Core gives the question the
+// titles as its options (QuestionSetsApi/BLL/QuestionSetSerializerService.cs:605-620). Core stores each other part as
+// text (QuoteApi/BLL/CaseRecordCreationService.cs:1161-1166 copies Title, Firstname, and Surname to the client).
+function partControl(part: string, rowControl: RowControl): RowControl {
+  if (part === "Title" && rowControl.kind === "options") return rowControl;
+  return TEXT;
+}
 
 export type ManualRow = {
   // "required" when code finds the row by Core's required rule. "invalid" when only the check names it.
@@ -182,10 +207,17 @@ export function manualRows(
     const type = parseControlType(question.controlType);
     const suffix = question.row ?? "";
     const composite = requiredParts(type, question.parent !== null);
+    const behaviour = behaviours.get(question.formName);
+    const control = controlOf(type, behaviour);
     const parts: RowPart[] =
       composite.length > 0
-        ? composite.map((part) => ({ name: `${question.formName}_${part}${suffix}`, part }))
-        : [{ name: question.name, part: null }];
+        ? composite.map((part) => ({
+            name: `${question.formName}_${part}${suffix}`,
+            part,
+            label: PART_LABELS[part] ?? part,
+            control: partControl(part, control),
+          }))
+        : [{ name: question.name, part: null, label: null, control }];
     const keys = [question.name, ...parts.map((part) => part.name)].map((name) => name.toLowerCase());
     const missing = question.required ? parts.filter((part) => (values.get(part.name.toLowerCase()) ?? "") === "").map((part) => part.name) : [];
     const answered = parts.some((part) => byPerson.has(part.name.toLowerCase()));
@@ -195,7 +227,6 @@ export function manualRows(
     // A named question with no message now stays only when the person answered it, so that the row does not go away.
     const invalid = message !== null || (wasNamed && answered);
     if (!required && !invalid) return;
-    const behaviour = behaviours.get(question.formName);
     rows.push({
       kind: required ? "required" : "invalid",
       name: question.name,
@@ -206,7 +237,7 @@ export function manualRows(
       pageId: question.pageId,
       text: behaviour?.text ?? null,
       controlType: question.controlType,
-      control: controlOf(type, behaviour),
+      control,
       parts,
       inPlay: state,
       missing,
