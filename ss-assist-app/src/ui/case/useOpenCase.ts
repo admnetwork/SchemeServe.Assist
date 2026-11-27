@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createApiClient, type ApiClient, type ApiFailureKind } from "../../client/api";
 import type { FetchLike } from "../../client/auth";
+import { clientPath, getClient } from "../../client/clients";
 import {
   caseHistoryPath,
   caseRecordPath,
@@ -12,21 +13,23 @@ import {
   referralsPath,
 } from "../../client/cases";
 import type { IsCurrent } from "../../client/library";
-import { getScheme } from "../../client/schemes";
+import { getScheme, isId } from "../../client/schemes";
 import { StaleSessionError, type Session, type SessionIdentity } from "../../client/session";
 import type { ParsedHistory } from "../../domain/case/history";
 import { referralReasons, type ParsedReferrals, type ReferralReasons } from "../../domain/case/referrals";
 import type { Source } from "../../domain/proposal";
 import { isReferred, type CaseAnswer, type CaseRecord } from "../../domain/rule-test/case";
 import { failureReason, plural } from "../text";
+import { clientName } from "./useClientSearch";
 
 // The one open case of the workspace. The Load reads, with GET only:
 // 1. the case records of the case id, to find the latest record (getLatestCaseRecord),
 // 2. that record,
-// 3. the history of the case, the referrals of the record, and the answers of the record, side by side.
+// 3. the history of the case, the referrals of the record, the answers of the record, and the client of the record,
+//    side by side. The client read gives the name for the case summary only (artboard C03, Nic on 2026-11-27).
 // The rule test uses these answers. It does not read them again.
 // The case and its parts stay in React state only. Nothing here writes to browser storage.
-// A Source record holds counts and field names only, never a case value.
+// A Source record holds counts and field names only, never a case value or a client name.
 
 // invalidId is the one text for a case id that is not a whole number, in each case id box.
 export const OPEN_CASE_TEXT = {
@@ -38,11 +41,16 @@ export const CASE_RECORD_SOURCE_ID = "case-record";
 export const CASE_HISTORY_SOURCE_ID = "case-history";
 export const CASE_REFERRALS_SOURCE_ID = "case-referrals";
 export const CASE_ANSWERS_SOURCE_ID = "case-answers";
+export const CASE_CLIENT_SOURCE_ID = "case-client";
 
 export type CaseReferrals = { parsed: ParsedReferrals; reasons: ReferralReasons };
 
 // The answers of the latest record. When Assist could not read them, text says why. The text is also a not-read line.
 export type CaseAnswersRead = { ok: true; answers: CaseAnswer[] } | { ok: false; text: string };
+
+// The client of the latest record. name is the name for the person, in React state only.
+// not-read: Assist did not read the name. clientId is null when the record holds no client id. notRead says why.
+export type CaseClientRead = { kind: "read"; clientId: number; name: string } | { kind: "not-read"; clientId: number | null };
 
 export type OpenCase = {
   // A new id for each open. A view that belongs to one open compares it.
@@ -58,6 +66,7 @@ export type OpenCase = {
   history: ParsedHistory | null;
   referrals: CaseReferrals | null;
   answers: CaseAnswersRead;
+  client: CaseClientRead;
   sources: Source[];
   notRead: string[];
 };
@@ -106,6 +115,13 @@ export function recordFailure(base: string, kind: ApiFailureKind, status: number
 // not read one item (BaseApi/Controllers/CrudController.cs:116-127, CA/Controllers/CasesController.cs:116-122).
 export function listFailure(base: string, kind: ApiFailureKind, status: number | undefined): string {
   if (kind === "http" && status === 403) return `${base} SchemeServe returned status 403: a record of the case may belong to another site.`;
+  return failureReason(base, kind, status);
+}
+
+// The reason of a failed read of the client. Core gives 403 when the access check of the client fails
+// (BaseApi/Controllers/CrudController.cs:58, CL/Controllers/ClientsController.cs:17), so the text says "may".
+export function clientFailure(base: string, kind: ApiFailureKind, status: number | undefined): string {
+  if (kind === "http" && status === 403) return `${base} SchemeServe returned status 403: the client may belong to another site.`;
   return failureReason(base, kind, status);
 }
 
@@ -201,12 +217,15 @@ export async function loadOpenCase(
     }
   }
 
-  const [historyRead, referralsRead, answersRead] = await Promise.all([
+  const clientId = isId(record.values.ClientId) ? record.values.ClientId : null;
+  const [historyRead, referralsRead, answersRead, clientRead] = await Promise.all([
     getCaseHistory(api, caseId),
     getReferrals(api, caseRecordId),
     getAnswers(api, caseRecordId),
+    clientId === null ? null : getClient(api, clientId),
   ]);
-  if ([historyRead, referralsRead, answersRead].some((result) => !result.ok && ended(result.kind))) return { kind: "session-ended" };
+  const reads = [historyRead, referralsRead, answersRead, ...(clientRead ? [clientRead] : [])];
+  if (reads.some((result) => !result.ok && ended(result.kind))) return { kind: "session-ended" };
   if (!isCurrent()) return { kind: "dropped" };
 
   const readAt = new Date().toISOString();
@@ -227,6 +246,24 @@ export async function loadOpenCase(
       fields,
     },
   ];
+
+  // The Source holds the client id in its path and a count. The name stays in openCase.client.
+  let client: CaseClientRead = { kind: "not-read", clientId };
+  if (clientId === null || clientRead === null) {
+    notRead.push(`Record ${caseRecordId} of case ${caseId} holds no client id, so Assist did not read the client.`);
+  } else if (clientRead.ok) {
+    client = { kind: "read", clientId, name: clientName(clientRead.data) };
+    sources.push({
+      id: CASE_CLIENT_SOURCE_ID,
+      name: `Client, case ${caseId}`,
+      environment: identity.environment,
+      path: clientPath(clientId),
+      readAt,
+      size: { clients: 1 },
+    });
+  } else {
+    notRead.push(clientFailure(`Assist could not read client ${clientId} of case ${caseId}.`, clientRead.kind, clientRead.status));
+  }
 
   let history: ParsedHistory | null = null;
   if (historyRead.ok) {
@@ -280,7 +317,7 @@ export async function loadOpenCase(
     notRead.push(recordFailure(`Assist could not read the referrals of record ${caseRecordId}.`, referralsRead.kind, referralsRead.status));
   }
 
-  const openCase: OpenCase = { openId, caseId, records: count, record, fields, history, referrals, answers, sources, notRead };
+  const openCase: OpenCase = { openId, caseId, records: count, record, fields, history, referrals, answers, client, sources, notRead };
   return { kind: "open", openCase, otherScheme };
 }
 

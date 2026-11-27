@@ -1,5 +1,5 @@
 import type { CaseProblem, Page } from "../domain/case/read";
-import { parseClientPage, type ClientRow } from "../domain/case/clients";
+import { parseClient, parseClientPage, type CaseClient, type ClientRow } from "../domain/case/clients";
 import { parseCaseRecordPage } from "../domain/case/record-list";
 import type { ApiClient, ApiResult } from "./api";
 import type { CaseRecordListPage } from "./cases";
@@ -14,6 +14,9 @@ import { isId } from "./schemes";
 //   (ClientsController.cs:51-58).
 // - GET /cases/caserecords/?Clients={id} (CA/Models/CaseRecordsSearch.cs:56, CA/DAL/CaseRecordsDb.cs:282-285).
 //   The records of a client can be on other schemes.
+// - GET /clients/{id}: the GetSingle of CrudController (BaseApi/Controllers/CrudController.cs:48-73) under the empty
+//   route of ClientsController (CL/Controllers/ClientsController.cs:17-18). It gives one Client (CL/Models/Client.cs:68-72).
+//   Core gives 404 when the client is not found, and 403 when the access check fails (CrudController.cs:51-58).
 // The search text and the client names stay in memory with the caller. No result holds the search text.
 
 // One page. PageOptions.MAX_SIZE is 100 (Core.Data/DataStructures/PageOptions.cs:25).
@@ -64,4 +67,17 @@ export async function listClientCaseRecords(api: ApiClient, clientId: number): P
   if (!result.ok) return result;
   const { page, problems } = parseCaseRecordPage(result.data);
   return page ? { ok: true, status: result.status, data: { page, problems, path } } : badJson(result.status);
+}
+
+export function clientPath(clientId: number): string {
+  return `/clients/${clientId}`;
+}
+
+// The name fields of one client, for the case summary. A reply that does not parse, or that names another client, is bad-json.
+export async function getClient(api: ApiClient, clientId: number): Promise<ApiResult<CaseClient>> {
+  if (!isId(clientId)) return { ok: false, kind: "bad-path" };
+  const result = await api.get(clientPath(clientId));
+  if (!result.ok) return result;
+  const client = parseClient(result.data, clientId);
+  return client ? { ok: true, status: result.status, data: client } : badJson(result.status);
 }

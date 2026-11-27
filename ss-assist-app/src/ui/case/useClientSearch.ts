@@ -70,7 +70,8 @@ export type ClientSearchState = {
 };
 
 // The name of a client for the person. A client with no name shows its title, first name, and surname.
-export function clientName(client: ClientRow): string {
+// The case summary uses it for the client of the open case too.
+export function clientName(client: Pick<ClientRow, "clientId" | "name" | "title" | "firstname" | "surname">): string {
   const name = client.name?.trim() ?? "";
   if (name !== "") return name;
   const parts = [client.title, client.firstname, client.surname].map((part) => part?.trim() ?? "").filter((part) => part !== "");
