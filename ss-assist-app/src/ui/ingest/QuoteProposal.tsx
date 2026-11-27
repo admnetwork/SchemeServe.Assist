@@ -70,8 +70,8 @@ export const ADJUSTMENT_VIEW_TEXT = {
   answersTable: "Answers that change",
   before: "Before, from the case",
   noAnswer: "No answer on the case",
-  confirmText: (caseId: number, environment: EnvironmentName, attach: boolean) =>
-    `Creates 1 adjustment of case ${caseId} on ${environment}${attach ? ", then attaches 1 file to its new record" : ""}. Then the platform runs the rules of the scheme, and may refer or decline the adjustment.`,
+  confirmText: (caseId: number | undefined, environment: EnvironmentName, attach: boolean) =>
+    `Creates 1 adjustment of ${caseId === undefined ? "the open case" : `case ${caseId}`} on ${environment}${attach ? ", then attaches 1 file to its new record" : ""}. Then the platform runs the rules of the scheme, and may refer or decline the adjustment.`,
   attachSummary: "The submission, to the new record of the adjustment",
   runsAfter: "It runs when the adjustment is done or held, because the new record exists in both cases.",
   result: "Adjustment result",
@@ -185,7 +185,7 @@ function AdjustmentStepRow({ step, state, write }: { step: Step; state: StateLab
   const dateId = useId();
   const before = (step.before?.answers ?? {}) as Record<string, { value: string | null }>;
   const after = (step.after?.answers ?? {}) as Record<string, AfterAnswer>;
-  const caseRecordId = typeof step.before?.caseRecordId === "number" ? step.before.caseRecordId : 0;
+  const caseRecordId = typeof step.before?.caseRecordId === "number" ? step.before.caseRecordId : null;
   const names = Object.keys(after);
   let note: string = ADJUSTMENT_VIEW_TEXT.noDate;
   if (write.effectiveFromFact) note = ADJUSTMENT_VIEW_TEXT.fromFact;
@@ -200,11 +200,14 @@ function AdjustmentStepRow({ step, state, write }: { step: Step; state: StateLab
         </span>
       </div>
       <p className="proposal-part__text">{ADJUSTMENT_VIEW_TEXT.summary(names.length)}</p>
-      <div className="step-row__lands">
-        <span className="step-row__lands-label">{QUOTE_PROPOSAL_VIEW_TEXT.landsOn}</span>
-        <EnvTag environment={step.destination.environment} />
-        <span>{ADJUSTMENT_VIEW_TEXT.landsOn(write.caseId ?? 0, caseRecordId)}</span>
-      </div>
+      {/* With no case id or record id, the line does not show. */}
+      {write.caseId !== undefined && caseRecordId !== null && (
+        <div className="step-row__lands">
+          <span className="step-row__lands-label">{QUOTE_PROPOSAL_VIEW_TEXT.landsOn}</span>
+          <EnvTag environment={step.destination.environment} />
+          <span>{ADJUSTMENT_VIEW_TEXT.landsOn(write.caseId, caseRecordId)}</span>
+        </div>
+      )}
       <div className="adjustment-date">
         <label htmlFor={dateId} className="manual-form__heading">
           {ADJUSTMENT_VIEW_TEXT.date}
@@ -439,7 +442,7 @@ export function QuoteChange({ write }: { write: QuoteWrite }) {
             state={confirmState(proposal, write)}
             text={
               step.operation === "quote.adjust"
-                ? ADJUSTMENT_VIEW_TEXT.confirmText(write.caseId ?? 0, proposal.environment, attachRuns)
+                ? ADJUSTMENT_VIEW_TEXT.confirmText(write.caseId, proposal.environment, attachRuns)
                 : QUOTE_PROPOSAL_VIEW_TEXT.confirmText(proposal.environment, attachRuns)
             }
             emails={EMAIL_OPERATIONS.has(step.operation)}

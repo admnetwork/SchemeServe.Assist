@@ -63,7 +63,8 @@ export type QuoteResultText = {
   invalid: string;
   noRecord: string;
   errorsWithRecord: string;
-  refused: (status: number) => string;
+  // message is Core's message of the refusal, when the body had one.
+  refused: (status: number, message?: string) => string;
   serverError: (status: number) => string;
   unreadable: string;
   timeout: string;
@@ -86,18 +87,35 @@ export const QUOTE_TEXT = {
 
 const READ_CASE = "Open the case again and read its records before you send the adjustment again.";
 
+// The messages of CreateAdjustment's refusals before it calls ProcessQuoteRequest, so before the adjustment record
+// starts at :471 (QA/BLL/CaseRecordCreationService.cs:185, :192-193, :196, :202-203, :208, :213-214, :221, :224).
+// After one of these, SchemeServe changed nothing.
+const REFUSED_BEFORE_RECORD: ReadonlySet<string> = new Set([
+  "You can't create an adjustment while there is one in progress for this policy.",
+  "This case has an existing adjustment, it needs to be discarded, cancelled, declined or marked NTU to continue.",
+  "Case must be on cover.",
+  "This case cannot be adjusted by Clients.",
+  "This case cannot be adjusted by Agents.",
+  "This case has expired.",
+  "This case has an adjustment created today, it needs to be discarded, cancelled, declined or marked NTU to continue.",
+  "This case cannot currently be adjusted.",
+  "Cases by for this client cannot currently be adjusted.",
+]);
+
 // The text of an adjustment (slice 5 Task 16). Core starts the adjustment record at CaseRecordCreationService.cs:471,
 // before it checks the answers (:600-605) and before it updates the client (:629-636). The code of InitiateAdjustment is
 // not in Core's source, so Assist cannot tell whether a failure after :471 leaves a record. A second send then gets
 // Core's refusal of an adjustment in progress (:182-186), not a second adjustment. So a refusal and a reply with errors
-// stay failed, and the text says what may remain.
+// stay failed. For a refusal before :471 the text says that SchemeServe changed nothing. Otherwise it says what may remain.
 export const ADJUSTMENT_TEXT = {
   notSent: "Assist did not send the adjustment. SchemeServe did not change the case.",
   invalid: `SchemeServe did not make the adjustment. It found errors in the answers. SchemeServe may have started an adjustment record. ${READ_CASE}`,
   noRecord: `SchemeServe answered with no record and no errors. SchemeServe may have made the adjustment. ${READ_CASE}`,
   errorsWithRecord: `SchemeServe sent a record and errors in the same reply. An adjustment may exist. ${READ_CASE}`,
-  refused: (status: number) =>
-    `SchemeServe refused the adjustment. The reply status was ${status}. SchemeServe may have updated the client, or started an adjustment record. ${READ_CASE}`,
+  refused: (status: number, message?: string) =>
+    message !== undefined && REFUSED_BEFORE_RECORD.has(message.trim())
+      ? `SchemeServe refused the adjustment. The reply status was ${status}. It did not change the case.`
+      : `SchemeServe refused the adjustment. The reply status was ${status}. SchemeServe may have updated the client, or started an adjustment record. ${READ_CASE}`,
   serverError: (status: number) => `SchemeServe reported an error. The reply status was ${status}. SchemeServe may have made the adjustment. ${READ_CASE}`,
   unreadable: `SchemeServe answered, but Assist could not read the reply. SchemeServe may have made the adjustment. ${READ_CASE}`,
   timeout: `SchemeServe did not answer within 2 minutes. SchemeServe may have made the adjustment. ${READ_CASE}`,
@@ -115,7 +133,8 @@ const PLAIN_NUMBER = /^-?\d+(?:\.\d+)?$/;
 
 // The value as the compare reads it. A date token is the date of today. A plain number loses the zeros at the end
 // of its fraction: on dev, a Money default "0" was stored as "0.00" (request 10a of 2026-11-27).
-function comparable(value: string, today: string): string {
+// adjustment-delta.ts uses it too, so that a value that reads the same is no change.
+export function comparable(value: string, today: string): string {
   if (isDateToken(value)) return today;
   if (PLAIN_NUMBER.test(value) && value.includes(".")) return value.replace(/0+$/, "").replace(/\.$/, "");
   return value;
@@ -176,7 +195,7 @@ export function compareQuote(
   if (!reply.ok) {
     if (NOT_SENT.has(reply.kind)) return { kind: "failed", reason: text.notSent, errors: [] };
     if (reply.kind === "http" && inRange(reply.status, 400, 499)) {
-      const failed: QuoteResult = { kind: "failed", reason: text.refused(reply.status), errors: [] };
+      const failed: QuoteResult = { kind: "failed", reason: text.refused(reply.status, reply.message), errors: [] };
       return reply.message === undefined ? failed : { ...failed, message: reply.message };
     }
     if (reply.kind === "http" && inRange(reply.status, 500, 599)) return { kind: "unknown", reason: text.serverError(reply.status) };

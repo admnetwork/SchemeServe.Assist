@@ -27,7 +27,7 @@ import {
   type QuoteDraft,
 } from "../../domain/quote/quote-answers";
 import { inPlayDraft } from "../../domain/quote/quote-proposal";
-import { adjustmentDelta, caseDraft, overCase, type AdjustmentChange } from "../../domain/quote/adjustment-delta";
+import { adjustmentDelta, caseDraft, effectiveDateFact, overCase, type AdjustmentChange, type DateCandidate } from "../../domain/quote/adjustment-delta";
 import { parseControlType } from "../../domain/question-set/control-types";
 import type { QuoteType } from "../../domain/ingest/set-behaviour";
 import type { CaseAnswer } from "../../domain/rule-test/case";
@@ -67,7 +67,8 @@ export const INGEST_TEXT = {
 
 // The open case that an adjustment changes (slice 5 Task 16): the case, its latest record, and the answers of that
 // record as the open of the case read them. They stay in memory only.
-export type AdjustTarget = { caseId: number; caseRecordId: number; answers: readonly CaseAnswer[] };
+// inceptionDate is the InceptionDate of the latest record, or null.
+export type AdjustTarget = { caseId: number; caseRecordId: number; answers: readonly CaseAnswer[]; inceptionDate: string | null };
 
 // quoteType is FirstPremium for new business and Adjustment for an adjustment. adjust is the case of an adjustment.
 type Loaded = { initialise: Initialise; set: QuestionSet; ratingFigures: Set<string>; quoteType: QuoteType; adjust: AdjustTarget | null };
@@ -459,20 +460,27 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
     const input: QuoteInput = { submission, schemeId: loaded.initialise.schemeId, initialise: loaded.initialise.answers, body, draft: sendDraft, cover: dates, key, openDecisions: openCount };
     const adjust = loaded.adjust;
     if (adjust !== null) {
-      // The effective date of a fact: a cover date, or a fact on a question of control type InceptionDate.
+      // The effective date of a fact: a cover date, or a fact on a question of control type InceptionDate. It fills the
+      // control only when it changes the case (effectiveDateFact).
       const inceptionQuestions = inceptionQuestionNames(loaded.set);
       const names = new Set(inceptionQuestions.map((name) => name.toLowerCase()));
-      const onQuestion = [...sendDraft].find(([name, item]) => item.source === "fact" && names.has(name.toLowerCase()))?.[1].value ?? null;
+      const changes = adjustmentDelta(adjust.answers, today, sendDraft);
+      const changed = new Set(changes.map((change) => change.questionName.toLowerCase()));
+      const candidates: DateCandidate[] = [];
+      if (cover?.inceptionDate !== undefined) candidates.push({ value: cover.inceptionDate.value, inDelta: false });
+      for (const [name, item] of sendDraft) {
+        if (item.source === "fact" && names.has(name.toLowerCase())) candidates.push({ value: item.value, inDelta: changed.has(name.toLowerCase()) });
+      }
       input.adjustment = {
         caseId: adjust.caseId,
         caseRecordId: adjust.caseRecordId,
-        changes: adjustmentDelta(adjust.answers, sendDraft),
-        effectiveFact: cover?.inceptionDate?.value ?? onQuestion,
+        changes,
+        effectiveFact: effectiveDateFact(candidates, adjust.inceptionDate),
         inceptionQuestions,
       };
     }
     return input;
-  }, [loaded, submission, cover, body, sendDraft, key, openCount]);
+  }, [loaded, submission, cover, body, sendDraft, key, openCount, today]);
 
   const runCheck = useCallback(
     async (target: Loaded, answers: readonly QuoteAnswer[], answersKey: string) => {

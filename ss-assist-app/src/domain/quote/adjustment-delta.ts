@@ -10,6 +10,7 @@ import {
   type QuoteAnswersOptions,
   type QuoteDraft,
 } from "./quote-answers";
+import { comparable } from "./quote-read-back";
 
 // The adjustment of slice 5 Task 16. Spec: docs/specs/doing/slice-5-ingestion-and-quotes.md, A13.
 // The check sends :initialise with quoteType=Adjustment, the case's answers over the defaults, then the changes. The
@@ -44,14 +45,15 @@ function recordValues(record: readonly CaseAnswer[]): Map<string, string | null>
 }
 
 // The answers of the draft that differ from the record. A null record value reads as empty. An unchanged answer is
-// left out. The order is the order of the draft.
-export function adjustmentDelta(record: readonly CaseAnswer[], draft: QuoteDraft): AdjustmentChange[] {
+// left out. The values compare as the read-back compares them (comparable): "250" equals "250.00", and a date token
+// equals the date of today. today is yyyy-MM-dd. The order is the order of the draft.
+export function adjustmentDelta(record: readonly CaseAnswer[], today: string, draft: QuoteDraft): AdjustmentChange[] {
   const values = recordValues(record);
   const changes: AdjustmentChange[] = [];
   for (const [name, answer] of draft) {
     const key = nameKey(name);
     const before = values.has(key) ? (values.get(key) ?? null) : null;
-    if ((before ?? "") === answer.value) continue;
+    if (comparable(before ?? "", today) === comparable(answer.value, today)) continue;
     changes.push({ questionName: rowName(name), before, after: answer.value, source: answer.source });
   }
   return changes;
@@ -97,6 +99,25 @@ export function adjustmentCheckAnswers(
 }
 
 // The answers of the write: only the changes (spec A13).
-export function adjustmentWriteAnswers(record: readonly CaseAnswer[], draft: QuoteDraft): QuoteAnswer[] {
-  return adjustmentDelta(record, draft).map((change) => ({ questionName: change.questionName, value: change.after }));
+export function adjustmentWriteAnswers(record: readonly CaseAnswer[], draft: QuoteDraft, today: string): QuoteAnswer[] {
+  return adjustmentDelta(record, today, draft).map((change) => ({ questionName: change.questionName, value: change.after }));
+}
+
+// A date that a fact gives for the effective date. inDelta is true when the fact's answer is a change of the case.
+export type DateCandidate = { value: string; inDelta: boolean };
+
+const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
+
+// The effective date to fill from the facts, or null. A candidate counts when it is a change of the case, or when it is
+// after the inception date of the latest record. A fact that only repeats the start of the cover changes nothing. With
+// no date, Core uses today once the cover has started (QA/BLL/CaseRecordCreationService.cs:403-405), so such a fact must
+// not back-date the adjustment (review R1). recordInception is the record's InceptionDate, such as
+// "2026-10-01T00:00:00", or null.
+export function effectiveDateFact(candidates: readonly DateCandidate[], recordInception: string | null): string | null {
+  const start = recordInception !== null && ISO_DAY.test(recordInception.slice(0, 10)) ? recordInception.slice(0, 10) : null;
+  for (const candidate of candidates) {
+    if (candidate.inDelta) return candidate.value;
+    if (start !== null && ISO_DAY.test(candidate.value) && candidate.value > start) return candidate.value;
+  }
+  return null;
 }
