@@ -733,7 +733,7 @@ describe("the consequences block", () => {
     await pick("User Saved");
     const block = await consequences();
     expect(block.getByText("Assist's reading of the rules, not a platform run.")).toBeTruthy();
-    expect(block.getByRole("heading").textContent).toBe("Consequences: what the rules would give at User Saved");
+    expect(block.getByRole("heading").textContent).toBe("Consequences: what the rules would give when the status change to User Saved is written");
     // The run stops at rule 401. The question has no answer, so the warning shows.
     const card = within(block.getByRole("group", { name: "Assist asks, question 1" }));
     expect(ruleTestOpenShows()).toBe(true);
@@ -743,13 +743,13 @@ describe("the consequences block", () => {
     const answered = within(await block.findByRole("group", { name: "Assist asked, question 1. Answered." }));
     expect(answered.getByText("A")).toBeTruthy();
     expect(answered.getByRole("button", { name: "Change answer to question 1" })).toBeTruthy();
-    expect(blockLine(block, "Endorsement added, from rule 401").getByText("Would run")).toBeTruthy();
-    expect(blockLine(block, "Document, from rule 402").getByText("Synthetic schedule")).toBeTruthy();
+    expect(blockLine(block, "Endorsement added, from rule 401, at User Saved").getByText("Would run")).toBeTruthy();
+    expect(blockLine(block, "Document, from rule 402, at User Saved").getByText("Synthetic schedule")).toBeTruthy();
     // Rule 404 may refer the case, so the document and the email may not send.
-    expect(blockLine(block, "Document, from rule 402").getByText("May not send")).toBeTruthy();
-    expect(blockLine(block, "Document, from rule 402").getByText(/Rule 404 may refer the case, and Assist did not decide it\./)).toBeTruthy();
-    expect(blockLine(block, "Email, from rule 403").getByText("Synthetic quote email")).toBeTruthy();
-    const mayRun = blockLine(block, "Referral, from rule 404");
+    expect(blockLine(block, "Document, from rule 402, at User Saved").getByText("May not send")).toBeTruthy();
+    expect(blockLine(block, "Document, from rule 402, at User Saved").getByText(/Rule 404 may refer the case, and Assist did not decide it\./)).toBeTruthy();
+    expect(blockLine(block, "Email, from rule 403, at User Saved").getByText("Synthetic quote email")).toBeTruthy();
+    const mayRun = blockLine(block, "Referral, from rule 404, at User Saved");
     expect(mayRun.getByText("May run")).toBeTruthy();
     expect(mayRun.getByText(/^Assist cannot say if rule 404 fires\./)).toBeTruthy();
     // Rules at Referral and at another status do not run.
@@ -766,7 +766,7 @@ describe("the consequences block", () => {
     await caseOnScheme(api);
     await pick("User Saved");
     const block = await consequences();
-    expect(blockLine(block, "Document, from rule 402").getByText("Would run")).toBeTruthy();
+    expect(blockLine(block, "Document, from rule 402, at User Saved").getByText("Would run")).toBeTruthy();
     expect(ruleTestOpenShows()).toBe(false);
   });
 
@@ -779,14 +779,14 @@ describe("the consequences block", () => {
     await caseOnScheme(api);
     await pick("User Saved");
     const block = await consequences();
-    for (const name of ["Document, from rule 402", "Email, from rule 403"]) {
+    for (const name of ["Document, from rule 402, at User Saved", "Email, from rule 403, at User Saved"]) {
       const row = blockLine(block, name);
       expect(row.getByText("May not send")).toBeTruthy();
       expect(row.getByText(/^The record is referred\. .*may not send/)).toBeTruthy();
       expect(row.queryByText("Would run")).toBeNull();
       expect(row.queryByText(/SchemeServe sends no/)).toBeNull();
     }
-    expect(blockLine(block, "Email, from rule 407").getByText("Would run")).toBeTruthy();
+    expect(blockLine(block, "Email, from rule 407, at User Saved").getByText("Would run")).toBeTruthy();
   });
 
   it("shows the documents and emails as may not send at the target Declined", async () => {
@@ -797,8 +797,8 @@ describe("the consequences block", () => {
     await caseOnScheme(api);
     await pick("Declined");
     const block = await consequences();
-    expect(blockLine(block, "Document, from rule 402").getByText("May not send")).toBeTruthy();
-    expect(blockLine(block, "Document, from rule 402").getByText(/^The target status is Declined, so the record is declined\./)).toBeTruthy();
+    expect(blockLine(block, "Document, from rule 402, at Declined").getByText("May not send")).toBeTruthy();
+    expect(blockLine(block, "Document, from rule 402, at Declined").getByText(/^The target status is Declined, so the record is declined\./)).toBeTruthy();
   });
 
   it("moves focus to the answered question after an answer, and to the reopened input after Change answer", async () => {
@@ -853,7 +853,7 @@ describe("the consequences block", () => {
     fireEvent.click(picker().getByRole("button", { name: /^User Saved/ }));
     await proposalPanel().findByRole("heading", { name: /^Proposal \d+: Set case 620001 to User Saved$/ });
     const block = await consequences();
-    expect(blockLine(block, "Document, from rule 402").getByText("Would run")).toBeTruthy();
+    expect(blockLine(block, "Document, from rule 402, at User Saved").getByText("Would run")).toBeTruthy();
     const ruleReads = api.calls.filter((call) => call.url.includes("/rules"));
     expect(ruleReads.map((call) => new URL(call.url).searchParams.get("Schemes"))).toEqual([String(otherId)]);
   });
@@ -895,6 +895,60 @@ describe("the consequences block", () => {
     await pick("On Cover", 3);
     await consequences();
     expect(api.calls.filter((call) => new URL(call.url, "https://assist.invalid").pathname === "/rules/")).toHaveLength(1);
+  });
+
+  // Nic stated on 2026-11-27 that the rules filed under On Save Questions run when a status change is written.
+  // Rule 410 refers the case, so the target status document of rule 402 may not send. Rule 405 is at Referral.
+  it("shows the target status lines, then the On Save Questions lines, each with its group mark, and never changes the step", async () => {
+    const rules = [
+      ...blockRules(false).filter((rule) => rule.ruleId !== 404),
+      rawRule(410, { caseRecordStatus: "On Save Questions", priority: 1, actions: [rawAction("Refer", { Reason: "Synthetic referral", AuthLevel: "1" })] }),
+      rawRule(411, {
+        caseRecordStatus: "On Save Questions",
+        priority: 2,
+        conditions: [rawCondition("Formula", { FormulaOne: '[Record.Status] = "User Saved"' }, "true")],
+        actions: [rawAction("Send Email", { EmailTemplate: "Synthetic saved email" })],
+      }),
+    ];
+    const api = server({ extra: blockRoutes(rules) });
+    await caseOnScheme(api);
+    await pick("User Saved");
+    const stepRow = () => part("Change").getByRole("listitem", { name: "Step 1: Set the case status" });
+    const stepText = stepRow().textContent;
+    const block = await consequences();
+    expect(block.getAllByRole("listitem").map((row) => row.getAttribute("aria-label"))).toEqual([
+      "Document, from rule 402, at User Saved",
+      "Email, from rule 403, at User Saved",
+      "Referral, from rule 410, on save questions",
+      "Email, from rule 411, on save questions",
+    ]);
+    expect(blockLine(block, "Document, from rule 402, at User Saved").getByText("at User Saved")).toBeTruthy();
+    expect(blockLine(block, "Referral, from rule 410, on save questions").getByText("on save questions")).toBeTruthy();
+    expect(blockLine(block, "Email, from rule 411, on save questions").getByText("on save questions")).toBeTruthy();
+    expect(blockLine(block, "Document, from rule 402, at User Saved").getByText("May not send")).toBeTruthy();
+    expect(blockLine(block, "Document, from rule 402, at User Saved").getByText(/Rule 410 of this test refers the case\./)).toBeTruthy();
+    expect(block.queryByRole("listitem", { name: /from rule 405/ })).toBeNull();
+    expect(block.getByText("Assist's reading of the rules, not a platform run.")).toBeTruthy();
+    expect(stepRow().textContent).toBe(stepText);
+    expect(within(stepRow()).getByRole("group", { name: "Before" }).textContent).toBe("Quotation");
+    expect(within(stepRow()).getByRole("group", { name: "After" }).textContent).toBe("User Saved");
+    fireEvent.click(confirmButton());
+    await result();
+    expect(setStatusCalls(api)).toHaveLength(1);
+    expect(JSON.parse(String(setStatusCalls(api)[0].init.body))).toEqual({ status: "User Saved" });
+  });
+
+  it("counts a may run line of the On Save Questions group in the rule-test-open warning", async () => {
+    const rules = [
+      ...blockRules(false).filter((rule) => rule.ruleId !== 404),
+      rawRule(412, { caseRecordStatus: "On Save Questions", conditions: [rawCondition("Sales Type", {})], actions: [rawAction("Send Email", { EmailTemplate: "Synthetic saved email" })] }),
+    ];
+    const api = server({ extra: blockRoutes(rules) });
+    await caseOnScheme(api);
+    await pick("User Saved");
+    const block = await consequences();
+    expect(blockLine(block, "Email, from rule 412, on save questions").getByText("May run")).toBeTruthy();
+    expect(ruleTestOpenShows()).toBe(true);
   });
 
   it("keeps the answer of the question out of browser storage", async () => {

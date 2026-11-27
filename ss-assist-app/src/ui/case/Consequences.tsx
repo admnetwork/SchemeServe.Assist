@@ -5,15 +5,16 @@ import { ReadingLabel } from "../rules/ReadingLabel";
 import type { ConsequencesView } from "./useConsequences";
 
 // The consequences block of a status proposal, artboard C04. Plan Task 11.
-// It shows Assist's reading of the rules at the target status: the referrals, declines, endorsements, documents, and
-// emails, each with its rule. The block is a view only. It never changes the steps, before, or after.
+// It shows Assist's reading of the rules at the target status and the rules filed under On Save Questions: the
+// referrals, declines, endorsements, documents, and emails, each with its rule and its group mark. The block is a view
+// only. It never changes the steps, before, or after.
 // The sizes and colours follow the inline styles of C04, mapped to the tokens of tokens.css.
 
 export const CONSEQUENCES_UI_TEXT = {
   reading: "Assist is reading the rules of the case's scheme.",
   notRun: "Assist did not run the rule test, so it cannot list the consequences.",
   stopped: "The lines show after you answer. The run stopped at a question.",
-  noLines: "No rule gives a referral, a decline, an endorsement, a document, or an email at this status.",
+  noLines: "No rule at this status or under On Save Questions gives a referral, a decline, an endorsement, a document, or an email.",
   useAnswer: "Use this answer",
   changeAnswer: "Change answer",
 } as const;
@@ -46,7 +47,7 @@ function summaryLine(lines: readonly ConsequenceLine[]): string | null {
 function Line({ line }: { line: ConsequenceLine }) {
   const label = KIND_LABEL[line.kind];
   return (
-    <li className="consequence" aria-label={`${label}, from rule ${line.ruleId}`}>
+    <li className="consequence" aria-label={`${label}, from rule ${line.ruleId}, ${line.mark}`}>
       <div className="consequence__body">
         <div className="consequence__head">
           <span className="consequence__kind">{label}</span>
@@ -58,6 +59,7 @@ function Line({ line }: { line: ConsequenceLine }) {
           ))}
           <span className="consequence__muted">from rule</span>
           <code>{line.ruleId}</code>
+          <span className="consequence__group">{line.mark}</span>
         </div>
         {line.reason !== undefined && <p className="consequence__reason">{line.reason}</p>}
         {line.notes.map((note, index) => (
@@ -142,7 +144,7 @@ export function ConsequencesBlock({ view, onAnswer, onChangeAnswer }: Consequenc
     <section className="consequences" aria-label="Consequences">
       <div className="consequences__header">
         <h3 className="consequences__title">
-          Consequences: what the rules would give at <code>{view.target}</code>
+          Consequences: what the rules would give when the status change to <code>{view.target}</code> is written
         </h3>
         <ReadingLabel />
       </div>
@@ -178,8 +180,8 @@ function ReadyBlock({
   onChangeAnswer: ConsequencesProps["onChangeAnswer"];
 }) {
   const { consequences, answers, questionOrder } = view;
-  const { result, lines } = consequences;
-  const fresh = result.questions.filter((field) => !questionOrder.includes(field));
+  const { lines, questions, refused } = consequences;
+  const fresh = questions.map((item) => item.field).filter((field) => !questionOrder.includes(field));
   const number = (field: string) => (questionOrder.includes(field) ? questionOrder.indexOf(field) + 1 : questionOrder.length + fresh.indexOf(field) + 1);
   const answered = [...answers].sort(([a], [b]) => number(a) - number(b));
   const summary = summaryLine(lines);
@@ -228,14 +230,14 @@ function ReadyBlock({
           </button>
         </div>
       ))}
-      {result.refused !== null && <p className="consequences__note">{result.refused}</p>}
-      {result.stoppedAt !== null &&
-        result.questions.map((field) => (
+      {refused !== null && <p className="consequences__note">{refused}</p>}
+      {refused === null &&
+        questions.map(({ field, stoppedAt }) => (
           <OpenQuestion
             key={field}
             field={field}
             number={number(field)}
-            stoppedAt={result.stoppedAt as number}
+            stoppedAt={stoppedAt}
             initial={reopened.get(field) ?? ""}
             focus={focus?.kind === "question" && focus.field === field}
             onFocused={focused}
@@ -245,11 +247,11 @@ function ReadyBlock({
             }}
           />
         ))}
-      {result.stoppedAt !== null && <p className="consequences__note">{CONSEQUENCES_UI_TEXT.stopped}</p>}
-      {result.refused === null && result.stoppedAt === null && (
+      {refused === null && questions.length > 0 && <p className="consequences__note">{CONSEQUENCES_UI_TEXT.stopped}</p>}
+      {refused === null && questions.length === 0 && (
         <>
           {lines.length > 0 ? (
-            <ul className="consequences__lines" aria-label="Consequences at the target status">
+            <ul className="consequences__lines" aria-label="Consequences of the status change">
               {lines.map((line) => (
                 <Line key={`${line.ruleId}-${line.actionId}`} line={line} />
               ))}

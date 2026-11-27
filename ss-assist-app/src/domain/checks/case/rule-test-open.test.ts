@@ -24,6 +24,7 @@ describe("rule-test-open", () => {
     const outcome = ruleTestOpen.run(statusInput({ consequences }));
     expect(outcome.state).toBe("not evaluated");
     expect(outcome.findings).toEqual([]);
+    expect(outcome.state === "not evaluated" && outcome.reason).toBe("Assist did not run the rule test for the status change.");
   });
 
   it("names the slice 3 rule test as its source", () => {

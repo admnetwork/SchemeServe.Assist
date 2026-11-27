@@ -1,13 +1,15 @@
-// The consequences block of a status proposal: Assist's reading of what the rules of the case's scheme would give at
-// the target status. Spec: docs/specs/doing/slice-4-case-status.md, user story 8. Plan Task 11.
-// It runs the slice 3 rule test (runRuleTest) and keeps the lines that a status change can give: referrals, declines,
-// endorsements, documents, and emails. Each line names its rule. Each value comes from the rule record.
+// The consequences block of a status proposal: Assist's reading of what the rules of the case's scheme would give when
+// the status change is written. Spec: docs/specs/doing/slice-4-case-status.md, user story 8. Plan Task 11.
+// It runs the slice 3 rule test (runRuleTest) for two groups: the rules at the target status, and the rules filed
+// under On Save Questions (reading ON_SAVE_QUESTIONS_ON_STATUS_CHANGE). It keeps the lines that a status change can
+// give: referrals, declines, endorsements, documents, and emails. Each line names its rule and its group. Each value
+// comes from the rule record.
 import type { ConsequencesCount } from "../checks/case/types";
-import { isRuleOnlyStatus } from "../rules/status-groups";
+import { isOnSaveQuestionsStatus, isRuleOnlyStatus } from "../rules/status-groups";
 import type { Rule } from "../rules/types";
 import { actionKind, actionParameters, sendsEvenIfReferred, type ActionKind, type ActionParameter } from "./actions";
 import { isReferred, type CaseRead } from "./case";
-import { runRuleTest, type RuleTestInputs, type RuleTestResult } from "./run";
+import { NO_INSURER_REASON, runRuleTest, type RuleTestInputs, type RuleTestResult } from "./run";
 
 export type ConsequenceKind = "referral" | "decline" | "endorsement-add" | "endorsement-remove" | "document" | "email";
 
@@ -16,8 +18,14 @@ export type ConsequenceKind = "referral" | "decline" | "endorsement-add" | "endo
 // or declined. Reading REFERRED_OR_DECLINED_SENDS.
 export type ConsequenceState = "would run" | "may run" | "may not send";
 
+// The group of a line: the rules at the target status, or the rules filed under On Save Questions.
+export type ConsequenceGroup = "target" | "on save questions";
+
 export type ConsequenceLine = {
   kind: ConsequenceKind;
+  group: ConsequenceGroup;
+  // The group mark that the block shows: "at <target>" or "on save questions".
+  mark: string;
   ruleId: number;
   actionId: number;
   actionType: string;
@@ -31,9 +39,20 @@ export type ConsequenceLine = {
   notes: string[];
 };
 
+// One rule test of the block: the target status, or one stored form of On Save Questions.
+export type ConsequenceRun = { group: ConsequenceGroup; status: string; result: RuleTestResult };
+
+// A question of a run that stopped, with the rule that stopped it.
+export type ConsequenceQuestion = { field: string; stoppedAt: number };
+
 export type Consequences = {
-  result: RuleTestResult;
+  // The target status run first, then one run for each stored form of On Save Questions.
+  runs: ConsequenceRun[];
   lines: ConsequenceLine[];
+  // The questions of the runs that stopped. A question that two runs ask shows once, with the first rule that asks it.
+  questions: ConsequenceQuestion[];
+  // The reason that Assist did not run the test, or null. When one run is refused, the block gives no line.
+  refused: string | null;
   // The counts for the rule-test-open warning. Null when Assist did not run the test.
   counts: ConsequencesCount | null;
 };
@@ -43,6 +62,12 @@ function ruleList(ids: readonly number[]): string {
 }
 
 export const CONSEQUENCES_TEXT = {
+  atTarget: (target: string) => `at ${target}`,
+  onSaveQuestions: "on save questions",
+  // The refusal of the On Save Questions group. NO_INSURER_REASON says "at this status", which names the target.
+  onSaveNoInsurer:
+    "A rule under On Save Questions is under a named insurer, so Assist cannot run the test without an insurer. Choose the insurer of the test.",
+  onSaveRefused: (reason: string) => `In the On Save Questions group: ${reason}`,
   mayRun: (ruleId: number, reason: string) => `Assist cannot say if rule ${ruleId} fires. ${reason}`,
   referred: "The record is referred.",
   declined: "The target status is Declined, so the record is declined.",
@@ -64,16 +89,10 @@ const KINDS: ReadonlyMap<ActionKind, ConsequenceKind> = new Map([
 
 const SENDS: ReadonlySet<ConsequenceKind> = new Set(["document", "email"]);
 
-// Run the rule test on the case at the target status, and give the lines of the block. It does not change its inputs.
-// The block runs at the target case status, so the rules filed under Referral or On Save Questions do not run in it.
-// Whether the block should also run the On Save Questions rules is open for Nic.
-export function consequencesOf(rules: readonly Rule[], read: CaseRead, inputs: RuleTestInputs): Consequences {
-  const caseRules = rules.filter((rule) => rule.caseRecordStatus === null || !isRuleOnlyStatus(rule.caseRecordStatus));
-  const result = runRuleTest(caseRules, read, inputs);
-  if (result.refused !== null) return { result, lines: [], counts: null };
-
+// The lines of one run, in run order. A run that stopped at a question gives no line: the lines after the answer can
+// differ.
+function linesOf(result: RuleTestResult, group: ConsequenceGroup, mark: string): ConsequenceLine[] {
   const lines: ConsequenceLine[] = [];
-  // A run that stopped at a question gives no line: the lines after the answer can differ.
   if (result.stoppedAt === null) {
     for (const entry of result.trace) {
       if (entry.outcome.kind === "fired") {
@@ -84,7 +103,7 @@ export function consequencesOf(rules: readonly Rule[], read: CaseRead, inputs: R
           const notes = [line.note, line.replacedBy === undefined ? undefined : `Replaced by rule ${line.replacedBy}.`].filter(
             (note): note is string => note !== undefined,
           );
-          lines.push({ kind, ruleId: line.ruleId, actionId: line.actionId, actionType: line.actionType, parameters: line.parameters, state: "would run", notEvaluated: false, notes });
+          lines.push({ kind, group, mark, ruleId: line.ruleId, actionId: line.actionId, actionType: line.actionType, parameters: line.parameters, state: "would run", notEvaluated: false, notes });
         }
       } else if (entry.outcome.kind === "not evaluated") {
         for (const action of entry.rule.actions) {
@@ -92,6 +111,8 @@ export function consequencesOf(rules: readonly Rule[], read: CaseRead, inputs: R
           if (kind === undefined) continue;
           lines.push({
             kind,
+            group,
+            mark,
             ruleId: entry.rule.ruleId,
             actionId: action.actionId,
             actionType: action.actionTypeName ?? "(no type name)",
@@ -105,6 +126,52 @@ export function consequencesOf(rules: readonly Rule[], read: CaseRead, inputs: R
       }
     }
   }
+  return lines;
+}
+
+// Run the rule test on the case for each group, and give the lines of the block. It does not change its inputs.
+// Nic decided on 2026-11-27 that the block runs the rules at the target status and the rules filed under On Save
+// Questions, because the platform runs both when the status change is written. In the On Save Questions group,
+// [Record.Status] reads the target status. Each group starts from the case read, and the lines of the two groups are
+// not combined. The rules filed under Referral never run in the block (reading REFERRAL_NOT_TESTED).
+export function consequencesOf(rules: readonly Rule[], read: CaseRead, inputs: RuleTestInputs): Consequences {
+  const caseRules = rules.filter((rule) => rule.caseRecordStatus === null || !isRuleOnlyStatus(rule.caseRecordStatus));
+  const onSaveForms = [
+    ...new Set(rules.flatMap((rule) => (rule.caseRecordStatus !== null && isOnSaveQuestionsStatus(rule.caseRecordStatus) ? [rule.caseRecordStatus] : []))),
+  ].sort();
+  const runs: ConsequenceRun[] = [
+    { group: "target", status: inputs.status, result: runRuleTest(caseRules, read, inputs) },
+    ...onSaveForms.map((status): ConsequenceRun => ({
+      group: "on save questions",
+      status,
+      result: runRuleTest(rules, read, { ...inputs, status, recordStatus: inputs.status }),
+    })),
+  ];
+
+  const refusedRun = runs.find((run) => run.result.refused !== null);
+  const refusal = refusedRun?.result.refused ?? null;
+  const refused =
+    refusal === null || refusedRun?.group === "target"
+      ? refusal
+      : refusal === NO_INSURER_REASON
+        ? CONSEQUENCES_TEXT.onSaveNoInsurer
+        : CONSEQUENCES_TEXT.onSaveRefused(refusal);
+  if (refused !== null) return { runs, lines: [], questions: [], refused, counts: null };
+
+  const questions: ConsequenceQuestion[] = [];
+  for (const { result } of runs) {
+    if (result.stoppedAt === null) continue;
+    for (const field of result.questions) {
+      if (!questions.some((item) => item.field === field)) questions.push({ field, stoppedAt: result.stoppedAt });
+    }
+  }
+  // While a question is open, the block gives no line: the reasons of one group depend on the lines of the other.
+  const lines =
+    questions.length > 0
+      ? []
+      : runs.flatMap((run) =>
+          linesOf(run.result, run.group, run.group === "target" ? CONSEQUENCES_TEXT.atTarget(inputs.status) : CONSEQUENCES_TEXT.onSaveQuestions),
+        );
 
   // Reading REFERRED_OR_DECLINED_SENDS: why a document, or an email without "(Even if Referred)", may not send.
   const reasons: string[] = [];
@@ -122,7 +189,7 @@ export function consequencesOf(rules: readonly Rule[], read: CaseRead, inputs: R
   });
   const counts: ConsequencesCount = {
     mayRun: shown.filter((line) => line.notEvaluated).length,
-    unanswered: result.questions.length,
+    unanswered: questions.length,
   };
-  return { result, lines: shown, counts };
+  return { runs, lines: shown, questions, refused: null, counts };
 }
