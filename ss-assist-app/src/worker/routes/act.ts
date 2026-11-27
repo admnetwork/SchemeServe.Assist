@@ -48,7 +48,7 @@ import { CASE_STATUS_ANSWER_IDS, caseStatusDecision, statusOfAnswerId } from "..
 import { parseMapping, type Mapping } from "../../domain/ingest/facts";
 import { readMappingContext } from "../../domain/ingest/mapping-context";
 import { MAPPING_SCHEMA } from "../../domain/ingest/mapping-schema";
-import { rekeyMapping } from "../../domain/ingest/units";
+import { rekeyMapping, UNIT_OUTPUT_RESERVE_TOKENS } from "../../domain/ingest/units";
 import { MAP_SUBMISSION_OUTPUT_NAME, mapSubmissionMessages } from "../prompts/map-submission";
 import { chooseOptionDecision, optionAnswerId, optionOfAnswerId, readChooseOptionInput } from "../prompts/choose-option";
 
@@ -550,8 +550,9 @@ async function mapSubmission(body: Record<string, unknown>, model: Model): Promi
   const { context } = read;
 
   const messages = mapSubmissionMessages(context, submission);
-  // The browser slices a context that does not fit into units. A unit above the window gets 413, and nothing is cut.
-  if (estimatedTokens(messages) > MODEL_WINDOW_TOKENS) {
+  // The browser slices a context that does not fit into units (sliceForModel). A unit that leaves no room for the output
+  // reserve gets 413, and nothing is cut. The reserve is room in the window, not a cap on the output.
+  if (estimatedTokens(messages) + UNIT_OUTPUT_RESERVE_TOKENS > MODEL_WINDOW_TOKENS) {
     return error(413, "too_large_for_model", "The submission and the pages of this unit are too large for one model call.");
   }
   const reply = await runModel(model, {

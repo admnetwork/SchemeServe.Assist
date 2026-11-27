@@ -146,3 +146,19 @@ export async function e3PromptHash(): Promise<string> {
   const digest = await crypto.subtle.digest("SHA-256", bytes);
   return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
 }
+
+// The SHA-256, as hex, of the prompt hash and of the inputs of one E3 run: the id, the context, and the submission of
+// each unit, and the id and the input of each Clef item. Each line of the run holds it. A changed question set,
+// lookups file, or submission gives another hash, so a resume never mixes the lines of two runs.
+export async function e3InputHash(plan: {
+  glm: readonly { id: string; context: MappingContext; submission: string }[];
+  clef: readonly { id: string; input: ChooseOptionInput }[];
+}): Promise<string> {
+  const inputs = {
+    glm: plan.glm.map((item) => ({ id: item.id, context: item.context, submission: item.submission })),
+    clef: plan.clef.map((item) => ({ id: item.id, input: item.input })),
+  };
+  const bytes = new TextEncoder().encode(`${await e3PromptHash()}\n${JSON.stringify(inputs)}`);
+  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+}

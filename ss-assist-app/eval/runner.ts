@@ -68,7 +68,7 @@ import {
   type E3Reply,
   type E3Totals,
 } from "./e3/score";
-import { e3PromptHash } from "./prompt";
+import { e3InputHash, e3PromptHash } from "./prompt";
 
 export { e1PromptHash, e3PromptHash, e5PromptHash, e6PromptHash };
 
@@ -146,6 +146,9 @@ export type RunOptions = {
   progress: (text: string) => void;
   // The prompt hash of eval/prompt.ts (e1PromptHash). Each line in the file and each answer must have it.
   promptHash: string;
+  // E3 only: the hash that the eval Worker gives, which covers the fixed prompt only. Each answer must have it. Each
+  // line then holds promptHash, which also covers the inputs of the run (e3InputHash).
+  workerHash?: string;
   intervalMs?: number;
   // The number of setup errors in a row after which the run stops.
   maxSetupErrors?: number;
@@ -259,9 +262,10 @@ async function runSet(evalSet: EvalSet, options: RunOptions): Promise<E1Line[]> 
           throw new Error(`The eval Worker answered ${response.status}. The run stops.`);
         }
         result = readResult(parsed, c.id, config.method, response.status);
-        if (result.promptHash !== options.promptHash) {
+        if (result.promptHash !== (options.workerHash ?? options.promptHash)) {
           throw new Error("The eval Worker gives another prompt hash than eval/prompt.ts. Restart pnpm eval:worker.");
         }
+        result = { ...result, promptHash: options.promptHash };
         attemptDurationsMs.push(result.durationMs);
         if (result.error !== "rate-limited") break;
         rateLimited += 1;
@@ -624,6 +628,7 @@ export async function runCommand(args: RunArgs, outDir: string, io: CommandIo): 
     configurations = args.configurations,
     lines: readonly E1Line[] = existing,
     extraBody?: RunOptions["extraBody"],
+    workerHash?: string,
   ) => {
     io.progress(`${args.set}: ${configurations.length} configurations, ${cases.length} cases, results in ${outDir}`);
     const options: RunOptions = {
@@ -640,6 +645,7 @@ export async function runCommand(args: RunArgs, outDir: string, io: CommandIo): 
       intervalMs: args.intervalMs,
       maxSetupErrors: args.maxSetupErrors,
       extraBody,
+      workerHash,
     };
     return runSet(args.set, options);
   };
@@ -648,13 +654,15 @@ export async function runCommand(args: RunArgs, outDir: string, io: CommandIo): 
     const input = loadE3();
     const plan = e3Plan(input, readQuestionSetFile(io, args.questionSet), readLookups(io, args.lookups));
     if (plan.lookupsNotRead.length > 0) io.progress(`e3: ${plan.lookupsNotRead.length} lookups not read, ${plan.clefNotRun.length} Clef items not run`);
-    const hash = await e3PromptHash();
+    // Each line holds the hash of the inputs. The eval Worker gives the hash of the fixed prompt only.
+    const hash = await e3InputHash(plan);
+    const workerHash = await e3PromptHash();
     const glm = args.configurations.filter((config) => !isClef(config));
     const clef = args.configurations.filter(isClef);
     const glmBodies = new Map(plan.glm.map((item) => [item.id, { submission: item.submission, context: item.context }]));
     const clefBodies = new Map(plan.clef.map((item) => [item.id, { ...item.input }]));
-    let lines = glm.length === 0 ? existing : await run(plan.glm, hash, glm, existing, (id) => glmBodies.get(id) ?? {});
-    if (clef.length > 0) lines = await run(plan.clef, hash, clef, lines, (id) => clefBodies.get(id) ?? {});
+    let lines = glm.length === 0 ? existing : await run(plan.glm, hash, glm, existing, (id) => glmBodies.get(id) ?? {}, workerHash);
+    if (clef.length > 0) lines = await run(plan.clef, hash, clef, lines, (id) => clefBodies.get(id) ?? {}, workerHash);
     summary = summarizeE3(lines, args.configurations, input, plan);
   } else if (args.set === "e6") {
     const { cases } = loadE6();

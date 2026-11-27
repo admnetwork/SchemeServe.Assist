@@ -18,11 +18,18 @@ export function estimateTokens(text: string): number {
 // part with the schema, and the labels of the user message. A test of the prompt checks that they fit.
 export const UNIT_RESERVED_TOKENS = 16_384;
 
+// The tokens that a unit keeps free for the output of the model. GLM 5.3 has a window of 1,048,576 tokens for the input
+// and the output together, states no output maximum, and reasons at "max" by default (docs/specs/doing/model-analysis.md,
+// "Platform facts"). The reasoning counts as output. A quarter of the window is an assumption, not a measured value. E3
+// records the tokens out of each call. The reserve is room in the window only. It is not a cap: no token limit goes to
+// the model.
+export const UNIT_OUTPUT_RESERVE_TOKENS = 262_144;
+
 export type Unit = {
   id: string;
   pageIds: string[];
   context: MappingContext;
-  // The estimate of the whole prompt of the unit, with the reserve.
+  // The estimate of the whole prompt of the unit, with the reserve for the fixed part and the reserve for the output.
   tokens: number;
 };
 
@@ -34,14 +41,14 @@ export type SliceRefusal = "submission-too-large" | "page-too-large";
 export type Slice = { ok: true; units: Unit[]; coverage: CoverageEntry[] } | { ok: false; reason: SliceRefusal; pageId: string | null };
 
 function unitTokens(context: MappingContext, submissionTokens: number): number {
-  return submissionTokens + estimateTokens(JSON.stringify(context)) + UNIT_RESERVED_TOKENS;
+  return submissionTokens + estimateTokens(JSON.stringify(context)) + UNIT_RESERVED_TOKENS + UNIT_OUTPUT_RESERVE_TOKENS;
 }
 
-// Slice the context into units that each fit the window. A unit takes a run of pages in set order. It takes as many
-// pages as fit, so the number of units is small. windowTokens is the model window in tokens.
+// Slice the context into units that each fit the window with both reserves free. A unit takes a run of pages in set
+// order. It takes as many pages as fit, so the number of units is small. windowTokens is the model window in tokens.
 export function sliceForModel(context: MappingContext, submission: string, windowTokens: number): Slice {
   const submissionTokens = estimateTokens(submission);
-  if (submissionTokens + estimateTokens(JSON.stringify(contextOfPages([], {}))) + UNIT_RESERVED_TOKENS > windowTokens) {
+  if (unitTokens(contextOfPages([], {}), submissionTokens) > windowTokens) {
     return { ok: false, reason: "submission-too-large", pageId: null };
   }
   const units: Unit[] = [];
