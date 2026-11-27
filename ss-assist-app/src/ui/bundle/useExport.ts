@@ -4,6 +4,7 @@ import type { FetchLike } from "../../client/auth";
 import { listDataLookups, readDataLookup } from "../../client/data-lookups";
 import { listSchemeInsurerRecords, type InsurerRecord } from "../../client/insurers";
 import { documentTemplatesPath, endorsementLibraryPath, getDocumentTemplates, getEndorsementRecords } from "../../client/library";
+import { retryReads } from "../../client/retry";
 import { getRule, getRules, rulesPath } from "../../client/rules";
 import { getQuestionSet, getScheme, isId, type QuestionSetVersion } from "../../client/schemes";
 import { StaleSessionError, type Session } from "../../client/session";
@@ -39,6 +40,8 @@ import { downloadFile } from "./download";
 // the bundle again from the same reads. A change of the kinds needs a new read. Apply: no write. The browser downloads
 // the files of the chosen shape. The separate-files shape makes and gives one batch file at a time (bundleDownloads).
 // The reads and the bundle never go to the Worker or to browser storage. They stay in memory in this hook.
+// SchemeServe returns 429 on a burst of reads. Each read of the export waits and reads again (retry.ts). After a 429,
+// the export reads one rule at a time.
 
 export const EXPORT_TEXT = {
   schemeUnreadable: "Assist could not read the scheme from SchemeServe.",
@@ -68,8 +71,14 @@ export const EXPORT_TEXT = {
 // The kinds that the person can choose in this task. Templates follow in Task 13.
 export const EXPORT_KINDS: readonly BundleKind[] = ["question-set", "rules", "endorsements", "lookups"];
 
-// The rule reads that Assist sends at the same time.
+// The rule reads that Assist sends at the same time. After a 429, Assist sends one at a time.
 export const RULE_READS_AT_ONCE = 4;
+
+// The progress text of a wait after a 429.
+export function slowDownText(ms: number): string {
+  const seconds = Math.ceil(ms / 1000);
+  return `SchemeServe asked Assist to slow down. Assist waits ${seconds} ${seconds === 1 ? "second" : "seconds"}, then reads again.`;
+}
 
 // The cut that the person chose after the read: risk groups by name, insurers by id, excluded items, and the batch
 // limits.
@@ -215,7 +224,7 @@ function planOf(read: ExportRead): ExportPlan {
 }
 
 export function useExport({ session, fetch, onSessionEnded, download = downloadFile }: ExportOptions) {
-  const api = useMemo(() => createApiClient(session, { fetch }), [session, fetch]);
+  const sessionApi = useMemo(() => createApiClient(session, { fetch }), [session, fetch]);
   const [state, setState] = useState<ExportState>({ status: "idle" });
   // The scheme of the last export. A new scheme shows the panel idle again.
   const [schemeId, setSchemeId] = useState<number | undefined>(undefined);
@@ -238,7 +247,19 @@ export function useExport({ session, fetch, onSessionEnded, download = downloadF
   }, []);
 
   const run = useCallback(
-    async (id: number, version: QuestionSetVersion, kinds: readonly BundleKind[], isCurrent: () => boolean, progress: (text: string) => void): Promise<Outcome> => {
+    async (id: number, version: QuestionSetVersion, kinds: readonly BundleKind[], isCurrent: () => boolean, showProgress: (text: string) => void): Promise<Outcome> => {
+      // The last count text. A wait adds its text to it.
+      let counted = "";
+      const progress = (text: string) => {
+        counted = text;
+        showProgress(text);
+      };
+      const reads = retryReads(sessionApi, {
+        isCurrent,
+        onWait: (ms) => showProgress(counted === "" ? slowDownText(ms) : `${counted} ${slowDownText(ms)}`),
+      });
+      // Every read of the export goes through reads.api. The export sends no write.
+      const api = reads.api;
       const identity = session.identity;
       const environment = identity.environment;
       const readAt = new Date().toISOString();
@@ -304,11 +325,13 @@ export function useExport({ session, fetch, onSessionEnded, download = downloadF
         }
         const entries = ruleListEntries(list.data);
         if (entries === undefined) return { kind: "failed", reason: EXPORT_TEXT.rulesShape };
-        for (let start = 0; start < entries.length; start += RULE_READS_AT_ONCE) {
+        for (let start = 0; start < entries.length; ) {
           if (!isCurrent()) return { kind: "dropped" };
           progress(`Assist read ${start} of ${entries.length} rules.`);
-          const chunk = entries.slice(start, start + RULE_READS_AT_ONCE);
+          const chunk = entries.slice(start, start + (reads.limited() ? 1 : RULE_READS_AT_ONCE));
+          start += chunk.length;
           const results = await Promise.all(chunk.map((entry) => getRule(api, entry.ruleId)));
+          if (!isCurrent()) return { kind: "dropped" };
           for (const [index, result] of results.entries()) {
             if (result.ok) rules.push({ ...chunk[index], raw: result.data });
             else if (result.kind === "http" && result.status === 404) rules.push({ ...chunk[index], raw: undefined });
@@ -379,7 +402,7 @@ export function useExport({ session, fetch, onSessionEnded, download = downloadF
       sources[1] = { ...sources[1], size: { units: built.built.manifest.units.length } };
       return { kind: "done", read: { id, version, environment, input, sources, built: built.built, cut } };
     },
-    [api, session],
+    [sessionApi, session],
   );
 
   // Read the chosen version and kinds, and build the plan with no cut.

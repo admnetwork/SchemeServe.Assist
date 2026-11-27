@@ -34,9 +34,11 @@ export const NOT_SENT_FAILURES: ReadonlySet<ApiFailureKind> = new Set<ApiFailure
   "no-token",
 ]);
 
+// retryAfter is the raw Retry-After header of a 429, when the response has one and the browser exposes it.
+// A cross-origin response exposes it only when Access-Control-Expose-Headers names it. retry.ts reads it.
 export type ApiResult<T = unknown> =
   | { ok: true; status: number; data: T }
-  | { ok: false; kind: ApiFailureKind; status?: number };
+  | { ok: false; kind: ApiFailureKind; status?: number; retryAfter?: string };
 
 // A 400 to a call that set errorBody. The body is the response text, or undefined when it could not be read.
 // Only such a call gets this result, so no other call gets platform text.
@@ -234,7 +236,10 @@ export function createApiClient(session: Session, options: { fetch?: FetchLike }
       session.assertCurrent(identity);
       return { kind: "done", result: { ok: false, kind: "bad-request", status: 400, body: errorText } };
     }
-    if (!response.ok) return { kind: "done", result: { ok: false, kind: "http", status } };
+    if (!response.ok) {
+      const retryAfter = status === 429 ? response.headers.get("retry-after") : null;
+      return { kind: "done", result: retryAfter === null ? { ok: false, kind: "http", status } : { ok: false, kind: "http", status, retryAfter } };
+    }
 
     let text: string;
     try {
