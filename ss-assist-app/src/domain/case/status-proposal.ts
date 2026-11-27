@@ -1,5 +1,5 @@
 import { runStatusChecks } from "../checks/case/run-status-checks";
-import type { StatusCheckResult } from "../checks/case/types";
+import type { ConsequencesCount, StatusCheckInput, StatusCheckResult } from "../checks/case/types";
 import { ENVIRONMENTS, type EnvironmentName } from "../environments";
 import type { Issue, Proposal, Step } from "../proposal";
 import type { CaseRecordRow } from "./record-list";
@@ -66,4 +66,12 @@ export function buildStatusProposal(record: StatusRecord, target: string, sessio
     change: { steps },
     result: null,
   };
+}
+
+// Plan Task 11: the counts of the consequences block go to the status warnings, so rule-test-open shows when a line may
+// run or a question has no answer. Only action.checks changes. The steps, before, and after stay as built. With no
+// counts, the proposal comes back unchanged. The caller validates the new proposal before it shows.
+export function withConsequenceChecks(proposal: Proposal, input: StatusCheckInput, counts: ConsequencesCount | null): Proposal {
+  if (counts === null) return proposal;
+  return { ...proposal, action: { ...proposal.action, checks: runStatusChecks({ ...input, consequences: counts }) } };
 }

@@ -1,8 +1,8 @@
 import { notEvaluated, passed } from "../types";
 import { shows, type StatusCheck } from "./types";
 
-// Plan Task 11 supplies the counts of the consequences block. Until then the input has none, and the warning is not
-// evaluated.
+// The consequences block (Plan Task 11) supplies the counts through withConsequenceChecks. Before the block has run
+// the rule test, or when Assist could not run it, the input has no counts, and the warning is not evaluated.
 export const ruleTestOpen: StatusCheck = {
   id: "rule-test-open",
   title: "Consequences that Assist cannot say",

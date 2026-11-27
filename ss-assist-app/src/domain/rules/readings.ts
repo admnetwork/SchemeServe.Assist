@@ -597,7 +597,18 @@ export const REFERRED_EMAIL: Reading = {
     'An action type whose name holds Email is an email action. An email action without "(Even if Referred)" may not send when the case is referred, when a rule of the test refers it, or when a rule that is not evaluated may refer it. The result says "may not send". A document action that sends to the agent or the client is not an email action in this reading.',
   basis: "assumption",
   source:
-    'The action names in query B: Send Email, Send Email (Even if Referred), Send Email Template, Send Email Template (Even if Referred), and Send Welcome Email (username and password). docs/specs/done/slice-3-rules-view.md, "Assist\'s reading of the rules", "Referred cases". The referral of the case: CA/Models/CaseRecord.cs:64-66, :79.',
+    'The action names in query B: Send Email, Send Email (Even if Referred), Send Email Template, Send Email Template (Even if Referred), and Send Welcome Email (username and password). docs/specs/done/slice-3-rules-view.md, "Assist\'s reading of the rules", "Referred cases". The referral of the case: CA/Models/CaseRecord.cs:64-66, :79. Nic stated on 2026-11-27 that an email action with "(Even if Referred)" still sends on a referred case.',
+};
+
+// Assumption. See rule-test/consequences.ts consequencesOf.
+export const REFERRED_OR_DECLINED_SENDS: Reading = {
+  id: "referred-or-declined-sends",
+  topic: "Documents and emails of a status change on a referred or declined record",
+  reading:
+    'In the consequences block of a status change, a document action, and an email action without "(Even if Referred)", may not send when the record is referred or declined. That is the case when the record is referred, when the target status is Declined, when a Refer of the test would run, or when a rule that is not evaluated may refer the case. The block says "may not send" and gives the reason. An email action with "(Even if Referred)" sends on a referred case.',
+  basis: "assumption",
+  source:
+    'POST /quote/{id}:setstatus calls SetStatusNoDocumentsIfReferredOrDeclined (QuoteApi/BLL/CaseRecordCreationService.cs:2481). The source of that method is in the legacy library and not in Core, so Assist cannot read when it checks the referral or which actions it holds. Nic stated on 2026-11-27 that an email action with "(Even if Referred)" still sends on a referred case.',
 };
 
 export const READINGS: readonly Reading[] = [
@@ -652,6 +663,7 @@ export const READINGS: readonly Reading[] = [
   SET_ANSWER_VALUE,
   COMBINED_RESULT,
   REFERRED_EMAIL,
+  REFERRED_OR_DECLINED_SENDS,
   TEST_WITHOUT_RECORD_TYPE,
   TEST_NEEDS_INSURER,
   MATRIX_AFTER_ACTIONS,

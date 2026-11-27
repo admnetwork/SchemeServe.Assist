@@ -2,6 +2,7 @@ import { useCallback, useMemo, useRef, useState } from "react";
 import { createApiClient } from "../../client/api";
 import type { FetchLike } from "../../client/auth";
 import type { Session } from "../../client/session";
+import type { StatusCheckInput } from "../../domain/checks/case/types";
 import { buildStatusProposal } from "../../domain/case/status-proposal";
 import type { TargetStatus } from "../../domain/case/statuses";
 import { isReferred, recordText } from "../../domain/rule-test/case";
@@ -61,10 +62,11 @@ export function useStatusChange({ session, fetch, loop, openCase, isOpen, readCa
   const detailsNow = useRef(new Map<string, StatusRunDetail>());
   const { environment, readOnly } = session.identity;
 
-  // Build the proposal for one target and add it to the session. It sends no call.
+  // Build the proposal for one target and add it to the session. It sends no call. It gives the proposal id, or
+  // undefined when it builds no proposal.
   const pick = useCallback(
-    (target: TargetStatus) => {
-      if (!openCase || readOnly || environment === "live") return;
+    (target: TargetStatus): string | undefined => {
+      if (!openCase || readOnly || environment === "live") return undefined;
       const { record } = openCase;
       const read = recordText(record, "Status");
       const status = read ?? "";
@@ -95,11 +97,23 @@ export function useStatusChange({ session, fetch, loop, openCase, isOpen, readCa
       });
       lastPick.current = proposal.id;
       loop.add({ proposal, sources: openCase.sources });
+      return proposal.id;
     },
     [openCase, readOnly, environment, session.identity, loop],
   );
 
   const isStatusProposal = useCallback((id: string) => picks.current.has(id), []);
+
+  // The input of the status warnings of a proposal, from the record that the pick read. Task 11 adds the counts of the
+  // consequences block to it.
+  const checkInput = useCallback(
+    (id: string): StatusCheckInput | undefined => {
+      const item = picks.current.get(id);
+      if (!item) return undefined;
+      return { caseRecordId: item.caseRecordId, status: item.before, referred: item.referred, target: item.target, environment };
+    },
+    [environment],
+  );
 
   // Why the proposal cannot be confirmed now, or undefined when it can.
   const blockReason = useCallback(
@@ -151,5 +165,5 @@ export function useStatusChange({ session, fetch, loop, openCase, isOpen, readCa
     [loop, readCaseAgain],
   );
 
-  return { pick, isStatusProposal, blockReason, stepRuns, afterRun, details };
+  return { pick, isStatusProposal, checkInput, blockReason, stepRuns, afterRun, details };
 }

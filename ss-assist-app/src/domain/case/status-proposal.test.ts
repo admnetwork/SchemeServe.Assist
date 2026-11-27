@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { validateProposal } from "../validate-proposal";
-import { buildStatusProposal, type StatusRecord } from "./status-proposal";
+import { buildStatusProposal, withConsequenceChecks, type StatusRecord } from "./status-proposal";
 import { TARGET_STATUSES } from "./statuses";
 
 // A synthetic latest record. No value comes from inputs/.
@@ -91,5 +91,40 @@ describe("buildStatusProposal", () => {
     const record = Object.freeze({ ...RECORD });
     buildStatusProposal(record, "Draft", DEV);
     expect(record).toEqual(RECORD);
+  });
+});
+
+// Plan Task 11: the counts of the consequences block replace the status warnings of part 2, and nothing else.
+describe("withConsequenceChecks", () => {
+  const INPUT = { caseRecordId: 900101, status: "Quotation", referred: false, target: "User Saved", environment: "dev" } as const;
+  const ruleTestOpen = (checks: ReturnType<typeof buildStatusProposal>["action"]["checks"]) => checks?.find((check) => check.id === "rule-test-open");
+
+  it("shows rule-test-open when a line may run or a question has no answer", () => {
+    const p = buildStatusProposal(RECORD, "User Saved", DEV);
+    expect(ruleTestOpen(p.action.checks)?.state).toBe("not evaluated");
+    expect(ruleTestOpen(withConsequenceChecks(p, INPUT, { mayRun: 1, unanswered: 0 }).action.checks)?.state).toBe("failed");
+    expect(ruleTestOpen(withConsequenceChecks(p, INPUT, { mayRun: 0, unanswered: 1 }).action.checks)?.state).toBe("failed");
+    expect(ruleTestOpen(withConsequenceChecks(p, INPUT, { mayRun: 0, unanswered: 0 }).action.checks)?.state).toBe("passed");
+  });
+
+  it("never changes the steps, before, after, or any other part of the proposal", () => {
+    const p = buildStatusProposal(RECORD, "User Saved", DEV);
+    const snapshot = JSON.parse(JSON.stringify(p));
+    const next = withConsequenceChecks(p, INPUT, { mayRun: 2, unanswered: 1 });
+    expect(next.change).toEqual(snapshot.change);
+    expect(next.change.steps[0].before).toEqual({ status: "Quotation" });
+    expect(next.change.steps[0].after).toEqual({ status: "User Saved" });
+    const { checks: _new, ...actionRest } = next.action;
+    const { checks: _old, ...snapshotRest } = snapshot.action;
+    expect(actionRest).toEqual(snapshotRest);
+    expect({ ...next, action: undefined }).toEqual({ ...snapshot, action: undefined });
+    // The input proposal stays as it was.
+    expect(JSON.parse(JSON.stringify(p))).toEqual(snapshot);
+    expect(validateProposal(next)).toEqual([]);
+  });
+
+  it("gives the proposal back unchanged when Assist has no counts", () => {
+    const p = buildStatusProposal(RECORD, "User Saved", DEV);
+    expect(withConsequenceChecks(p, INPUT, null)).toBe(p);
   });
 });
