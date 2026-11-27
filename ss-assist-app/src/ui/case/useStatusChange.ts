@@ -5,6 +5,7 @@ import type { Session } from "../../client/session";
 import type { StatusCheckInput } from "../../domain/checks/case/types";
 import { buildStatusProposal } from "../../domain/case/status-proposal";
 import type { TargetStatus } from "../../domain/case/statuses";
+import type { Method } from "../../domain/proposal";
 import { isReferred, recordText } from "../../domain/rule-test/case";
 import type { ConfirmRun, StepFn } from "../useConfirm";
 import type { Loop } from "../useLoop";
@@ -25,6 +26,15 @@ export const STATUS_CHANGE_TEXT = {
   replaced: "A later pick replaced this proposal. Pick the status again in the case view.",
   readAgain: "Assist read the case again after this proposal. Pick the status again in the case view.",
 } as const;
+
+// A pick from a request in words (Task 16). openCase is the case that the request opened or found open, because the
+// render state may not hold it yet. The method is the model that read the request. The reply replaces the line
+// "Proposal N is ready." It gets the facts of the pick, never model text.
+export type RequestPick = {
+  openCase: OpenCase;
+  method: Method;
+  reply: (facts: { caseId: number; referred: boolean; ready: boolean }) => string;
+};
 
 // What a pick knows about the case. Ids and the record's status only, in memory.
 type StatusPick = {
@@ -51,7 +61,7 @@ type StatusChangeOptions = {
   readCaseAgain: (caseId: number) => void;
 };
 
-export function useStatusChange({ session, fetch, loop, openCase, isOpen, readCaseAgain }: StatusChangeOptions) {
+export function useStatusChange({ session, fetch, loop, openCase: openCaseNow, isOpen, readCaseAgain }: StatusChangeOptions) {
   const api = useMemo(() => createApiClient(session, { fetch }), [session, fetch]);
   const picks = useRef(new Map<string, StatusPick>());
   const lastPick = useRef<string | null>(null);
@@ -65,7 +75,8 @@ export function useStatusChange({ session, fetch, loop, openCase, isOpen, readCa
   // Build the proposal for one target and add it to the session. It sends no call. It gives the proposal id, or
   // undefined when it builds no proposal.
   const pick = useCallback(
-    (target: TargetStatus): string | undefined => {
+    (target: TargetStatus, via?: RequestPick): string | undefined => {
+      const openCase = via?.openCase ?? openCaseNow;
       if (!openCase || readOnly || environment === "live") return undefined;
       const { record } = openCase;
       const read = recordText(record, "Status");
@@ -82,7 +93,7 @@ export function useStatusChange({ session, fetch, loop, openCase, isOpen, readCa
       const proposal = {
         ...built,
         id: `${built.id}:pick-${session.identity.revision}-${nextPick.current++}`,
-        action: { ...built.action, issues },
+        action: via ? { ...built.action, method: via.method, issues } : { ...built.action, issues },
       };
       const items = openCase.history?.page?.items;
       picks.current.set(proposal.id, {
@@ -96,10 +107,12 @@ export function useStatusChange({ session, fetch, loop, openCase, isOpen, readCa
         recordIdsBefore: items ? items.map((row) => row.caseRecordId) : null,
       });
       lastPick.current = proposal.id;
-      loop.add({ proposal, sources: openCase.sources });
+      const caseId = openCase.caseId;
+      const reply = via ? { text: (ready: boolean) => via.reply({ caseId, referred, ready }), method: via.method } : undefined;
+      loop.add({ proposal, sources: openCase.sources }, reply);
       return proposal.id;
     },
-    [openCase, readOnly, environment, session.identity, loop],
+    [openCaseNow, readOnly, environment, session.identity, loop],
   );
 
   const isStatusProposal = useCallback((id: string) => picks.current.has(id), []);
@@ -126,6 +139,13 @@ export function useStatusChange({ session, fetch, loop, openCase, isOpen, readCa
     },
     [isOpen],
   );
+
+  // The last status proposal while it can still be confirmed, or undefined. A typed yes then gets the reply that only
+  // Confirm writes.
+  const openProposal = useCallback((): string | undefined => {
+    const id = lastPick.current;
+    return id !== null && blockReason(id) === undefined ? id : undefined;
+  }, [blockReason]);
 
   // The one step function of the proposal. The runner calls it after Confirm only.
   const stepRuns = useCallback(
@@ -165,5 +185,5 @@ export function useStatusChange({ session, fetch, loop, openCase, isOpen, readCa
     [loop, readCaseAgain],
   );
 
-  return { pick, isStatusProposal, checkInput, blockReason, stepRuns, afterRun, details };
+  return { pick, isStatusProposal, checkInput, blockReason, openProposal, stepRuns, afterRun, details };
 }

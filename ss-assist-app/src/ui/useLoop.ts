@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { createApiClient } from "../client/api";
 import type { FetchLike } from "../client/auth";
 import { StaleSessionError, type Session } from "../client/session";
-import type { Issue, Proposal, Source } from "../domain/proposal";
+import type { Issue, Method, Proposal, Source } from "../domain/proposal";
 import type { QuestionSet } from "../domain/question-set/types";
 import { validateProposal } from "../domain/validate-proposal";
 import type { PlainEdit } from "./scheme-edit-proposal";
@@ -37,6 +37,11 @@ export type Message = {
   text: string;
   // An Assist reply that links to a proposal of this session.
   proposalId?: string;
+  // An Assist reply to a request that a model read. The conversation shows the model badge with it.
+  method?: Method;
+  // Words of the model in a reply, such as the reason of a request that Assist did not run. The conversation shows them
+  // in their own element, marked as the model's words, never inside the text of Assist.
+  quote?: string;
 };
 
 // The sources are the summaries that the browser read. Part 1 shows them, not the copy in the Worker reply.
@@ -233,9 +238,12 @@ export function useLoop({ session, fetch, onSessionEnded }: LoopOptions) {
     };
   }, []);
 
-  const say = useCallback((speaker: Message["speaker"], text: string, proposalId?: string) => {
+  const say = useCallback((speaker: Message["speaker"], text: string, proposalId?: string, method?: Method, quote?: string) => {
     const id = nextMessage.current++;
-    setMessages((current) => [...current, { id, speaker, text, proposalId }]);
+    const message: Message = { id, speaker, text, proposalId };
+    if (method) message.method = method;
+    if (quote !== undefined) message.quote = quote;
+    setMessages((current) => [...current, message]);
   }, []);
 
   const send = useCallback(
@@ -319,9 +327,9 @@ export function useLoop({ session, fetch, onSessionEnded }: LoopOptions) {
   );
 
   // Returns the number of the proposal in this session, or undefined when the id is already in this session. The
-  // proposal is then not added.
+  // proposal is then not added. A reply replaces the line "Proposal N is ready." It gets the readiness of the proposal.
   const add = useCallback(
-    (entry: OtherProposal): number | undefined => {
+    (entry: OtherProposal, reply?: { text: (ready: boolean) => string; method?: Method }): number | undefined => {
       if (!mounted.current || seen.current.has(entry.proposal.id)) return undefined;
       const number = nextProposal.current++;
       seen.current.add(entry.proposal.id);
@@ -329,7 +337,8 @@ export function useLoop({ session, fetch, onSessionEnded }: LoopOptions) {
       viewToken.current += 1;
       setView({ kind: "proposal", id: entry.proposal.id });
       const ready = validateProposal(entry.proposal).length === 0;
-      say("assist", ready ? `Proposal ${number} is ready.` : `Proposal ${number} has an issue that blocks sign-off.`, entry.proposal.id);
+      if (reply) say("assist", reply.text(ready), entry.proposal.id, reply.method);
+      else say("assist", ready ? `Proposal ${number} is ready.` : `Proposal ${number} has an issue that blocks sign-off.`, entry.proposal.id);
       return number;
     },
     [say],
@@ -371,13 +380,14 @@ export function useLoop({ session, fetch, onSessionEnded }: LoopOptions) {
     setView({ kind: "compare" });
   }, []);
 
-  // The case view takes the proposal column. With a reply, the conversation says what was read.
+  // The case view takes the proposal column. With a reply, the conversation says what was read. A reply to a request
+  // in words has the method of the model.
   const showCase = useCallback(
-    (reply?: string) => {
+    (reply?: string, method?: Method) => {
       if (!mounted.current) return;
       viewToken.current += 1;
       setView({ kind: "case" });
-      if (reply !== undefined) say("assist", reply);
+      if (reply !== undefined) say("assist", reply, undefined, method);
     },
     [say],
   );

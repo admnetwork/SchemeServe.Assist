@@ -4,6 +4,7 @@ import { useDebug } from "../debug";
 // What each model task did, in plain words. Debug shows the task key.
 const TASK_PHRASE: Readonly<Record<string, string>> = {
   "scheme-edit": "drafted the change",
+  "case-request": "read the request",
   echo: "replied",
 };
 

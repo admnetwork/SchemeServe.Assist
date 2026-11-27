@@ -14,6 +14,12 @@ import { PICKER_TEXT, StatusPicker } from "./case/StatusPicker";
 import { StatusResult } from "./case/StatusResult";
 import { confirmTail, STATUS_TEXT } from "./case/status-step";
 import { useStatusChange } from "./case/useStatusChange";
+import { useCaseRequest } from "./case/useCaseRequest";
+import { CASE_REQUEST_TEXT, proposeReply } from "./case/case-request-text";
+import { NO_FILTERS } from "./case/useCaseList";
+import type { OpenCase } from "./case/useOpenCase";
+import type { TargetStatus } from "../domain/case/statuses";
+import type { Method } from "../domain/proposal";
 import { useConsequences } from "./case/useConsequences";
 import { ConsequencesBlock } from "./case/Consequences";
 import { withConsequenceChecks } from "../domain/case/status-proposal";
@@ -201,19 +207,28 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onProposalCount,
   }
   // The find panel: a picked row or the Case id tab. A case on another scheme, or with no scheme open, opens its scheme too,
   // with the Published question set. Then the case view takes the proposal column again.
-  async function openCaseById(caseId: number) {
+  // A request in words passes the method of its model, for the badge of the reply. With quiet, the open says nothing
+  // when it ends, and the caller says what it did. It gives the open case, the reason of a failed open (quiet only), or
+  // undefined.
+  async function openCaseById(
+    caseId: number,
+    options: { method?: Method; quiet?: boolean } = {},
+  ): Promise<OpenCase | { failed: string } | undefined> {
     loop.showCase();
     const result = await cases.open(caseId, { openSchemeId: scheme.subject?.schemeId, otherScheme: "open" });
     if (result.kind === "failed") {
-      loop.say("assist", result.text);
-      return;
+      if (options.quiet) return { failed: result.text };
+      loop.say("assist", result.text, undefined, options.method);
+      return undefined;
     }
-    if (result.kind !== "open") return;
+    if (result.kind !== "open") return undefined;
     const { otherScheme } = result;
     if (otherScheme) await scheme.open({ schemeId: otherScheme.schemeId, name: otherScheme.name ?? "", version: "published" });
     // A later open of another case replaced this one while its scheme opened. That open says what it read.
-    if (!cases.isOpen(result.openCase.openId)) return;
-    loop.showCase(openCaseReply(result.openCase, readOnly || environment === "live"));
+    if (!cases.isOpen(result.openCase.openId)) return undefined;
+    if (options.quiet) return result.openCase;
+    loop.showCase(openCaseReply(result.openCase, readOnly || environment === "live"), options.method);
+    return result.openCase;
   }
   // A case belongs to its scheme. When the person opens another scheme, the case closes.
   const subjectSchemeId = scheme.subject?.schemeId;
@@ -231,6 +246,73 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onProposalCount,
     scheme.status === "opened" && subjectSchemeId !== undefined && caseSchemeId === subjectSchemeId
       ? [...loop.proposals].reverse().find((item) => item.scheme?.schemeId === subjectSchemeId)?.scheme
       : undefined;
+  // A pick of a status: from the picker, or from a request in words with the case that it opened. Both build the
+  // proposal through the same pick, so before comes from the record, and start the consequences block.
+  function pickStatus(target: TargetStatus, via?: Parameters<typeof statusChange.pick>[1]) {
+    const openCase = via?.openCase ?? cases.openCase;
+    const id = statusChange.pick(target, via);
+    if (id !== undefined && openCase) consequences.start(id, openCase, target, { rulesData: rules.data, schemeRef: caseSchemeRef });
+    return id;
+  }
+  // A request in words on cases, while the find panel, the case view, or a status proposal shows (Task 16).
+  // Each kind sets the same controls as the person would, so each control stays editable after it.
+  const caseRequest = useCaseRequest({
+    session,
+    fetch,
+    loop,
+    context: () => ({
+      environment,
+      canWrite: !readOnly,
+      schemeId: scheme.subject?.schemeId ?? null,
+      caseId: cases.openCase?.caseId ?? null,
+    }),
+    openProposal: statusChange.openProposal,
+    viewKey: () => `${loop.view.kind}|${scheme.subject?.schemeId ?? ""}|${cases.openCase?.caseId ?? ""}`,
+    handlers: {
+      list: (request, reply, method) => {
+        caseList.setFilter({
+          ...NO_FILTERS,
+          ...(request.statuses ? { statuses: request.statuses } : {}),
+          ...(request.types ? { types: request.types } : {}),
+          ...(request.dateType ? { dateType: request.dateType } : {}),
+          ...(request.from !== undefined ? { from: request.from } : {}),
+          ...(request.to !== undefined ? { to: request.to } : {}),
+        });
+        setFindTab("scheme");
+        loop.showFind();
+        loop.say("assist", reply, undefined, method);
+      },
+      search: (text, reply, method) => {
+        setFindTab("client");
+        loop.showFind();
+        clientSearch.search(text);
+        loop.say("assist", reply, undefined, method);
+      },
+      open: async (caseId, method) => {
+        setFinding(false);
+        await openCaseById(caseId, { method });
+      },
+      propose: async (request, method) => {
+        const caseId = request.caseId;
+        // useCaseRequest gives the open case id to a request with none. The check refused a request with no case.
+        if (caseId === undefined) return loop.say("assist", CASE_REQUEST_TEXT.noProposal, undefined, method);
+        const open = cases.openCase;
+        const opened = open?.caseId === caseId ? undefined : await openCaseById(caseId, { method, quiet: true });
+        if (opened && "failed" in opened) return loop.say("assist", `${opened.failed} ${CASE_REQUEST_TEXT.noProposal}`, undefined, method);
+        const openCase = opened ?? open;
+        // Another open replaced this one, or the open stopped.
+        if (!openCase || openCase.caseId !== caseId) {
+          return loop.say("assist", `Case ${caseId} did not open. ${CASE_REQUEST_TEXT.noProposal} Send the request again.`, undefined, method);
+        }
+        const id = pickStatus(request.status, {
+          openCase,
+          method,
+          reply: ({ referred, ready }) => proposeReply({ caseId, status: request.status, opened: opened !== undefined, referred, ready }),
+        });
+        if (id === undefined) loop.say("assist", `${CASE_REQUEST_TEXT.noProposal} Nothing changed.`, undefined, method);
+      },
+    },
+  });
   // "Test the rules on this case": the rules view of the case's scheme on its Test tab. The rule test reads the open
   // case by itself while the rules view shows (useRuleTest). The tab changes only when the rules view shows.
   const showTestTab = requests.showTest;
@@ -303,7 +385,13 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onProposalCount,
     onSend = requests.send;
     composerNote = undefined;
   }
-  const composerBusy = loop.busy || edit.busy || requests.busy || (subject !== undefined && scheme.status === "opening");
+  // With the find panel, the case view, or a status proposal, the composer sends a request in words on cases.
+  if (view.kind === "find" || view.kind === "case" || (shown !== undefined && statusChange.isStatusProposal(shown.proposal.id))) {
+    onSend = caseRequest.send;
+    composerNote = undefined;
+  }
+  const composerBusy =
+    loop.busy || edit.busy || requests.busy || caseRequest.busy || (subject !== undefined && scheme.status === "opening");
 
   const loadedCase = ruleTest.view.kind === "loaded" ? ruleTest.view : undefined;
   // The run of a test request starts once its case is loaded. A read that fails or is refused ends the wait, and the
@@ -362,11 +450,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onProposalCount,
         statusControl={
           <StatusPicker
             current={openStatus}
-            onPick={(target) => {
-              const id = statusChange.pick(target);
-              const openCase = cases.openCase;
-              if (id !== undefined && openCase) consequences.start(id, openCase, target, { rulesData: rules.data, schemeRef: caseSchemeRef });
-            }}
+            onPick={(target) => pickStatus(target)}
             offReason={confirmer.running || loop.busy ? PICKER_TEXT.busy : undefined}
           />
         }
