@@ -233,12 +233,14 @@ Status: done. Merged to `main` in `07aab53` on 2026-11-27.
 
 #### Task 11: The consequences block
 
+Status: done. Merged to `main` in `9c6791f` on 2026-11-27.
+
 **Description:** When a proposal opens, read the rules of the case's scheme and run `runRuleTest` on the open case at the target status. Show the block as in `C04`, with the rules' referrals, declines, endorsements, documents, and emails, each with its rule. A line that the test cannot evaluate says "may run". The block says "Assist's reading of the rules, not a platform run". When the case is referred, documents and emails show as not sent while the case is referred. A question card asks for a missing fact. The `rule-test-open` warning shows when a line may run or a question has no answer.
 
 **Acceptance criteria:**
-- [ ] A test with a fixture shows the block, a "may run" line, and an answered question.
-- [ ] A referred case shows its documents and emails as not sent. A test proves it.
-- [ ] The block never changes the steps or before and after. A test proves it.
+- [x] A test with a fixture shows the block, a "may run" line, and an answered question.
+- [x] A referred case shows its documents and emails as not sent. A test proves it.
+- [x] The block never changes the steps or before and after. A test proves it.
 
 **Verification:** `pnpm test`, `pnpm build`. Manual: Nic opens a status proposal on a dev case of scheme 71616.
 **Dependencies:** Task 10.
@@ -385,6 +387,8 @@ Still open:
 - Phase 1 review, 2026-11-27: Nic found that the find panel and the case page did not match the artboards. Both were reworked to C01, C02, C03 and C09, merged in `038b222` and `f990343`. Nic approved the case page layout on 2026-11-27.
 - Task 10: a refused or failed status change shows Core's message as "SchemeServe said: <text>", cut at 500 characters, never with a stack trace. Nic decided this on 2026-11-27. The outcome still comes from the read-back.
 - Task 10: the Confirm box says "unless the record is referred or declined" and, on dev, "Documents and emails go to the scheme's own recipients." `design/README.md` records these and the held reply as differences from C04, C05 and C07.
+- Task 11: Nic stated on 2026-11-27 that on a referred case an email action named "(Even if Referred)" still sends. Other emails and every document show "May not send" when the record is referred or declined, or when a rule of the test may refer it. The reading `REFERRED_OR_DECLINED_SENDS` records this. The Confirm box says the same, as a possibility.
+- Task 6 follow-up: Nic stated on 2026-11-27 that the platform runs the rule set when a status change is written, for example to User Saved, and that Referred is a status that rules apply, so a change to it does not run the rules. The rule test offers "On Save Questions" with that reason and keeps "Referral" out with its reason.
 - Task 3: the answers source gives the count only. Artboard C03 also counts the table cells.
 - Task 14: the Clef window check keeps 1,024 tokens free. Cloudflare does not publish this size. Clef is not used now.
 - Task 17: record the Core defect at `RulesApi/DAL/RulesDb.cs:150`. The status filter sets the record type filter.
