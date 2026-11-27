@@ -53,7 +53,7 @@ function input(fields: Partial<BuildManifestInput> = {}): BuildManifestInput {
               { path: "conditions.0.conditionTypeId", idKind: "condition-type", sourceId: 12, name: "Equals" },
               { path: "actions.0.parameters.0.value", idKind: "template", sourceId: 31, match: "DOCUMENTTEMPLATE_ID_31", at: 0 },
             ],
-            body: { description: "Synth rule" },
+            body: { description: "Synth rule", actions: [{ parameters: [{ value: "DOCUMENTTEMPLATE_ID_31" }] }] },
           }),
         ],
       },
@@ -145,7 +145,7 @@ describe("buildManifest", () => {
             { path: "conditions.0.conditionTypeId", idKind: "condition-type", sourceId: 12, name: "Equals" },
             { path: "actions.0.parameters.0.value", idKind: "template", sourceId: 31, match: "DOCUMENTTEMPLATE_ID_31", at: 0 },
           ],
-          body: { description: "Synth rule" },
+          body: { description: "Synth rule", actions: [{ parameters: [{ value: "DOCUMENTTEMPLATE_ID_31" }] }] },
         },
       ],
     });
@@ -186,6 +186,18 @@ describe("buildManifest", () => {
       input({ batches: [{ file: "a.json", dependsOn: [], records: [record({ unit }), record({ unit })] }] }),
     );
     expect(result).toEqual({ ok: false, problems: [{ kind: "unit-in-two-batches", unit, batches: ["a.json", "a.json"] }] });
+  });
+
+  // The same check as checkBundle runs on import, so that export refuses a bad slot before any file is made.
+  it("refuses a text id slot whose text at the offset differs from its match", async () => {
+    const unit = { kind: "rule", sourceId: 42 } as const;
+    const slot = { path: "conditions.0.testValue", idKind: "lookup" as const, sourceId: 3, match: "3", at: 0 };
+    const result = await buildManifest(
+      input({
+        batches: [{ file: "a.json", dependsOn: [], records: [record({ unit, sourceIds: [slot], body: { conditions: [{ testValue: "13,3" }] } })] }],
+      }),
+    );
+    expect(result).toEqual({ ok: false, problems: [{ kind: "slot-mismatch", file: "a.json", unit, path: "conditions.0.testValue" }] });
   });
 
   it("tells a numeric source id from the same digits as text", async () => {
