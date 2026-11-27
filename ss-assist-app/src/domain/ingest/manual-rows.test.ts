@@ -85,6 +85,24 @@ describe("manualRows", () => {
     expect(control("Smoker")).toEqual({ kind: "options", options: ["Yes", "No"] });
   });
 
+  it("never offers a placeholder as an option of a DropDown", () => {
+    const set = setOf([
+      page("Page1", [
+        q("PolicyholderType", "DropDown", {
+          required: true,
+          options: [
+            { key: "-select-", value: "-select-" },
+            { key: "Individual", value: "Individual" },
+            { key: " - Select - ", value: " - Select - " },
+            { key: "Company", value: "Company" },
+          ],
+        }),
+      ]),
+    ]);
+    const rows = manualRows(set, answers({ PolicyholderType: "" }), draft(), "FirstPremium", { now: NOW });
+    expect(rows[0].control).toEqual({ kind: "options", options: ["Individual", "Company"] });
+  });
+
   it("gives a required CheckBox a tick control", () => {
     const set = setOf([page("Page1", [q("Declaration", "CheckBox", { required: true })])]);
     const rows = manualRows(set, answers({ Declaration: "" }), draft(), "FirstPremium", { now: NOW });
