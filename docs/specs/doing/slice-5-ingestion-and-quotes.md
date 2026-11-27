@@ -1,0 +1,423 @@
+---
+type: Guide
+title: "Spec: Slice 5, ingestion and quotes"
+description: Map a broker submission to the answers of the open scheme, with a facts review and a dry run by Core's validation. Then write it after one Confirm as a new business quote, an adjustment, or a renewal, and attach the submission file to the case record. Text first, then PDF and DOCX.
+tags: [spec, slice-5, ingestion, quotes, cases, write, model]
+timestamp: 2026-11-26T00:00:00Z
+---
+
+# Spec: Slice 5, ingestion and quotes
+
+Status: approved by Nic, 2026-11-27.
+Source: slices 5 and 6 in [Rewrite Brief](../../rewrite-brief.md#slice-order). Nic moved ingestion before the quote slice on 2026-11-26 and joined them. Core facts cite `../SchemeServe.Core` at commit `247c7db`. R13 and R14 were checked again at `e4dafc793`.
+Depends on: [Slice 4](slice-4-case-status.md) for the open case, the client search, and the status write. [Slice 2](../done/slice-2-scheme-edit.md) for the Confirm surface and the step runner. [Model Analysis](model-analysis.md) for E3.
+
+- [Objective](#objective)
+- [Decisions for this slice](#decisions-for-this-slice)
+- [Assumptions to confirm](#assumptions-to-confirm)
+- [Facts from Core](#facts-from-core)
+- [The evidence contract](#the-evidence-contract)
+- [Tech stack](#tech-stack)
+- [Commands](#commands)
+- [Project structure](#project-structure)
+- [Module structure](#module-structure)
+- [The loop](#the-loop)
+- [Code style](#code-style)
+- [Testing strategy](#testing-strategy)
+- [Boundaries](#boundaries)
+- [Success criteria](#success-criteria)
+- [Risks](#risks)
+- [Open questions](#open-questions)
+- [Follow-ups](#follow-ups)
+
+## Objective
+
+A broker sends a submission. Today a person reads it and types each answer into the quote screens.
+Assist reads the submission, maps each fact to a question of the scheme, and shows the evidence for each answer.
+Core's own validation checks the answers before the person sees Confirm. Only Confirm writes.
+
+The user is a SchemeServe staff member in `Administrators` or `AdmSuperUsers`. Agent sign-in comes later in the build.
+
+The experiment never closed this gap. Its mapping got 0 of 16 attempts accepted in two batches, and its signed-in dry run never ran (`ss-intent-assistant/docs/submission-mapping-results.md:203-213`). It never wrote a quote from a submission and never uploaded a submission to a case.
+
+User stories, phase 1, map a text submission:
+
+1. With a scheme open, I paste or drop a text submission (`.txt` or `.md`). Assist shows it as a source with its size.
+2. Assist extracts the facts. Each fact has a label, a value, and a quote from the submission. Code drops a fact whose quote is not in the submission.
+3. Each fact has a disposition: mapped to a question, not mapped, needs clarification, not relevant, or replaced by a later fact.
+4. The facts review shows each fact with its quote and its disposition. A mapped fact shows the question text, the value, and any conversion, such as a full name split into title, first name, and surname.
+5. I can change a mapped value, remove a mapping, or answer a clarification. Code checks my change as it checks the model's.
+6. Assist runs the dry run: `:initialise` and `:validate-all` with the answers. The result shows Valid, or each invalid question with Core's message.
+7. Confirm stays blocked while a fact is not resolved or the dry run is not Valid. Phase 1 writes nothing.
+
+User stories, phase 2, new business:
+
+8. With the dry run Valid, the proposal has one step: create a new business quote with these answers.
+9. I pick an existing client with the slice 4 client search. With no pick, Core creates the client from the `Client.*` answers. A business or a charity becomes the client by its company name.
+10. When the scheme sells through agents, I pick the agent. Otherwise Assist sends no agent, and Core uses my account.
+11. After Confirm, Assist sends the quote and reads the new record and its answers. The result shows the case id, the record id, the status, the premium, and the referred mark. Each answer that Assist sent is compared with the stored answer.
+
+User stories, phase 3, attach the file:
+
+12. The proposal has a second step that depends on the quote: attach the submission file to the new case record.
+13. I can turn the attach step off. The quote step does not depend on it.
+
+User stories, phase 4, adjustment:
+
+14. With an On Cover case open, I add a submission that changes the risk. Assist maps it against the case's current answers and proposes only the answers that change, with before from the record and after from the submission.
+15. I set the effective date. The dry run uses `quoteType=Adjustment`. Confirm sends the adjustment and reads the new record back.
+
+User stories, phase 5, renewal:
+
+16. With a case open on a renewable scheme, I add a renewal submission. Assist proposes the changed answers. The dry run uses `quoteType=Renewal`. Confirm sends the renewal and reads the new record back.
+
+User stories, phase 6, PDF and DOCX:
+
+17. I drop a PDF or a DOCX. The Worker converts it to text for one request and stores nothing. The text becomes the source, and phases 1 to 5 run on it as before.
+
+Out of scope: the "Get quote" link after Publish (moves to a later slice), a client create by `POST /clients`, a change to the client record, agent sign-in, a cancellation, a payment, a status change after the quote (slice 4 already offers it), OCR of image-only pages, voice input, and synthetic submission generation.
+
+## Decisions for this slice
+
+Nic's answers on 2026-11-26:
+
+| Topic | Decision |
+|---|---|
+| Order | Ingestion comes before the quote slice. The two join as slice 5, "Ingestion and quotes". The brief's slice order changes. |
+| Gate | Core's validation is the gate: `:initialise`, then `:validate-all`. No quote is needed to prove the mapping. |
+| Writes | All of them, after Confirm: new business, the file attach, adjustment, and renewal. |
+| Phases | 1. Text submission, mapping, facts review, dry run, no write. 2. New business. 3. Attach the file. 4. Adjustment. 5. Renewal. 6. PDF and DOCX. Each phase ends with a UI checkpoint. |
+| Client | Pick an existing client with the slice 4 search, or let Core create it from the answers. The insured can be a person, a business, or a charity. The question set decides which. Core always stores it as the client. |
+| Agent | An agent sells on behalf of our user. Assist asks for one only when the scheme needs it. Agent sign-in comes later. |
+| Model gate | E3 gates the model in the UI. Nic accepts the E3 result before the UI calls the model, as for E6. |
+| Numbering | Renumber. This is slice 5. The "Get quote" link moves to a later slice. |
+| E2 | E3 alone gates the model. E2 is not built. E3 scores Clef's option choice on its own. |
+| Clef | Clef proposes the option for a value that fits no option, and the Yes or No of an implicit gate. Above a threshold from E3, the control shows Clef's choice preselected. The person always decides. |
+| Sign-off effort | The goal of the facts review: the person signs off with the least clicking, scrolling, and searching. The design pass works to this goal. |
+| Live | Assist may send the validation check (`:validate-all`) on live. It is not a business write. It saves a copy of the request and the response on the platform. Nothing else is sent on live. Nic may open more of live later, when Assist has earned trust. |
+| Design | A Claude Design pass first, for the submission drop, the facts review, the dry run result, and the quote proposal. Domain and E3 tasks start before the artboards arrive. |
+| Real submissions | The files in `inputs/DataIngestionExamples/` may be used on labs, writes included. On dev, Assist uses synthetic submissions only. |
+| Synthetic submissions | The agent writes them from the real files, with every identifying feature removed, and stretches them to fit the schemes on dev. |
+| Core stubs | Raise R13 and R14 for the two defects in [Facts from Core](#facts-from-core). |
+| Agent picker | Offered on every scheme. It is optional. |
+| Attach visibility | The attached file is visible to agents and clients by default. The person can untick it. |
+
+## What the experiment's last run shows
+
+Nic shared a screenshot of an experiment run on 2026-11-26. It used a synthetic property owners submission of 50,055 characters, written from a dev scheme that quotes. The run gave 46 facts. Confirm was blocked by about a dozen facts. Each became a chat question with a free text answer. The causes:
+
+- **A value that fits no option.** For example, a liability limit or an excess amount that is not in the scheme's list, or an indemnity period shorter than the shortest option.
+- **An implicit cover gate.** The submission gave a sum insured for a section, and did not answer the section's yes/no question.
+- **A conflict of two facts.** For example, an exemption and a reference number that the exemption makes unnecessary.
+- **One malformed disposition.**
+
+An underwriter reviewed the run. Their point: the model needs the question set's default values and display triggers, and how they apply. Many givens of a scheme are visible only through the quote screens.
+
+So this slice changes three things against the experiment:
+
+1. **Each decision is a control, not a chat turn.** See A4.
+2. **The curated context carries the question set's behaviour.** For each question: its options, its default value, its display trigger, and whether it is required for the quote type. Code works out which questions are in play from the answers so far.
+3. **Synthetic submissions test the misfits on purpose.** Each one has some values that fit no option and some implicit gates, with the expected clarification in E3.
+
+## Assumptions to confirm
+
+Correct any of these, or I proceed with them.
+
+| # | Topic | Assumption |
+|---|---|---|
+| A1 | Question set | Assist maps to the scheme's published set, because a quote always uses it (`CaseRecordCreationService.cs:447`). The dry run calls `schemes/{id}:initialise`, which reads the published set. |
+| A2 | Agent | Nic decided on 2026-11-26: the agent picker shows on every scheme, and it is optional. The picker reads `GET /agents`. When the scheme has `ViaAgent` true (`SchemesApi/Models/Schemes/Scheme.cs:93`), the picker says that the scheme sells through agents. With no pick, Assist sends no `AgentId`, and the proposal says that Core uses the caller's account (`CaseRecordCreationService.cs:381`). |
+| A3 | Client | Assist never calls `POST /clients`. With a picked client, Assist sends `ClientId`, and Core patches that client from the answers (`:636`). The proposal says so. With no pick, Core creates the client (`:643`, `:1121-1227`). |
+| A4 | Decisions | Each fact that needs a decision gets the question's own control in the facts review: the option list for a choice, Yes or No for a gate, a date field for a date, a text box for text. It is not a chat turn. For a value that fits no option, Clef proposes one option with a score, and code checks that the option is in the list. Above the threshold, the control shows Clef's option preselected and marked "Clef". Below it, the control shows no selection, and Clef's option shows beside it with its score. For an implicit gate, Clef proposes Yes or No in the same way. The person always decides. The person cannot move a fact to another question. To do that, the person comments, and the model makes a new proposal. Each decision goes through the same checks and makes the dry run stale. Nic confirmed on 2026-11-26. |
+| A5 | Model | GLM 5.3 extracts the facts with their quotes and proposes the dispositions, with `response_format` and `strict: true` (`docs/model-results.md`). Code checks every quote, name, option, and value. E3 measures it. Clef proposes the option for a misfit value (A4). Nic confirmed on 2026-11-26. |
+| A6 | Slicing | When the submission and the curated question set fit the model window, one call does the mapping. When they do not, code slices the question set by pages. Each unit gets the whole submission and its own pages. The proposal shows the coverage of each unit. Nothing is cut silently. |
+| A7 | Live | On live, Assist maps, shows the facts review, and sends the validation check. The check is a POST that saves request and response blobs, and no case record. Assist shows no write proposal on live. Nic decided on 2026-11-26. |
+| A8 | Emails | A new business quote sends notifications when the scheme has `EmailOnCreation`, with no redirect (`CaseRecordCreationService.cs:2156-2210`). On labs and beta, the Confirm box says that these emails are real, as for a status change. Nic confirmed on 2026-11-26. |
+| A9 | Attach | The attach step uploads the original file, with its name, to the new case record. Nic decided on 2026-11-26: it is visible to agents and clients by default, and the person can untick it. |
+| A10 | Data | The submission text, the facts, and the answers stay in browser memory. The Worker receives them for one request and stores nothing. Browser storage holds no case, client, or submission data. Nic confirmed on 2026-11-26. |
+| A11 | Choices | Assist sends the option label for a DropDown, Radio, or FileLookup answer, as the experiment found on dev. Nic confirmed on 2026-11-26. The entry check confirms it on dev. |
+| A12 | Ids | The scheme id, the case id, the client id, and the agent id come from the person's picks and from Core's replies. They never come from model text. Nic confirmed on 2026-11-26. |
+
+## Facts from Core
+
+`QA` is `SchemeServe.QuoteApi`. `CRCS` is `QA/BLL/CaseRecordCreationService.cs`.
+
+| Fact | Detail | Source |
+|---|---|---|
+| Initialise | `GET /quote/schemes/{id}:initialise?quoteStage=&quoteType=` returns the default request with a `requestId`. Table cells in it use `_Row0`, not `_Row#0`. | `QA/Controllers/ValidationController.cs:30`, `QA/BLL/ValidationService.cs:82` |
+| Validate | `POST /quote/{requestId}:validate-all` takes `schemeId`, `questionSetId`, and the answers. It returns `Status` Valid or Invalid, and `Questions[]` with `IsValid` and `ValidationError`. A `requestId` that does not exist gives 404. | `ValidationController.cs:117`, `:168`, `QA/Models/Validation/QuoteRequest.cs:19-27`, `ValidationService.cs:250-260` |
+| Validate filters | Validators are filtered by `quoteType` and `quoteStage` through page and question flags such as `ShowOnFirstPremiumQuote` and `ShowOnMtaQuote`. A required question gets "This question is required". This answers contract question 11. | `QA/DAL/ValidationData.cs:72-96`, `:110-113` |
+| Validate writes | No case record. It saves the request and the response as blobs. | `ValidationService.cs:115-138`, `QA/DAL/QuoteBlobService.cs:34-58` |
+| New quote | `POST /quote/` with `SchemeId`, `Answers`, `InceptionDate?`, `ExpiryDate?`, `ClientId?`, `AgentId?`. No quote type and no insurer field. | `QuoteController.cs:33-38`, `QA/Models/CaseRecordCreation/NewQuoteRequest.cs:10-20` |
+| Answers | `{questionName, value}`. Names match the question `FormName` without regard to case. A missing answer falls back to the earlier answer, then to the default. | `QA/Models/Answer.cs:15-16`, `CRCS:490`, `:498-507` |
+| Composite parts | `<FormName>_<Part>`, for example `_AddressLine1`, `_TownCity`, `_Postcode`, `_Title`, `_Firstname`, `_Surname`, `_Email`. | `CRCS:539`, `:1144-1179`, `:2128` |
+| Table cells | `<Parent>_<Child>_Row#<n>`, rows from 0. No `RowCount` needed. Core counts the rows from the highest index. A table with no `_Row#` names loses its earlier rows. This answers contract question 12. | `CRCS:1259-1275`, `:1279-1310`, `:1501-1521` |
+| Inception date | Defaults to now in GMT Standard Time. A request date that differs from an `InceptionDate` answer gives 400. | `CRCS:384`, `:517-519` |
+| Agent | With no `AgentId`, Core uses the caller's account. A master user may name any permitted agent. Others may name only their own account. | `CRCS:143-153`, `:381` |
+| Client | With `ClientId`, Core patches that client from the answers. With none, Core creates a client from the `Client.*` answers. `Client.ContactName` gives the name. Otherwise `Client.CompanyName` gives it. Otherwise the name is `TEMP`. | `CRCS:636`, `:643`, `:1121-1227` |
+| Scheme agent flag | `ViaAgent` on the scheme. | `SchemesApi/Models/Schemes/Scheme.cs:93` |
+| Reply | `CaseResponse` has `CaseRecord` and `ValidationErrors`. `CaseRecord` has the ids, `RecordType`, `RecordStatus`, dates, `TotalPremium`, `PolicyFee`, `CommissionToAgent`, `Tax`, `Currency`, `Referred`. | `QA/Models/CaseRecordCreation/CaseResponse.cs:9-37` |
+| A 200 is not success | Validation errors return 200 with no `CaseRecord`. A referred quote shows the figures as 0. A decline shows only as `RecordStatus` `Declined`. | `CRCS:602-605`, `:2432`, `:2440-2446` |
+| Side effects | Rating, the payment flow, and the rules run. The record is saved as Draft, then Quotation. Notifications go out when `EmailOnCreation` is set, with no redirect. A rating error adds a referral and throws after the save. | `CRCS:686-813`, `:792-794`, `:2156-2210` |
+| Adjustment | `POST /quote/adjustment` with `CaseId`, `InceptionDate?` (the effective date), `ExpiryDate?`, and the answers that change. Refused when an adjustment is in progress, the case is not On Cover, the record expired, an adjustment was made today and the site forbids a second, or the client is a bad client. | `QuoteController.cs:61-68`, `AdjustmentRequest.cs:14-17`, `CRCS:182-225`, `:399-413`, `:488-502` |
+| Renewal | `POST /quote/renewal` with `CaseId` and the answers. Inception is the renewal date. The scheme must be `Renewable`. Refused when the record is not on cover or the renewable date is in the future. | `QuoteController.cs:91-98`, `RenewalRequest.cs:13`, `CRCS:249-273`, `:421` |
+| New records | New business, adjustment, and renewal each save a record at Quotation. | `CRCS:661`, `:712`, `:808-813` |
+| Upload | `POST /fileuploads/upload` with the raw file and a `file-name` header. Returns 202 with `correlationId` and `messageId`. No extension or size check. | `FileUploadsApi/Controllers/FileUploadsController.cs:41-64`, `BLL/FileUploadsService.cs:66-67`, `:198-210` |
+| Attach | `POST /documents` with `CorrelationId`, `MessageId`, `CaseRecordId`, `DocumentTemplateId` 0, `VisibleToAgentsAndClients`. Returns 200 with the document. Returns 503 "not yet available" while the upload is not ready. | `DocumentsApi/Controllers/DocumentsController.cs:90-96`, `Models/Document.cs:30-37`, `BLL/DocumentsService.cs:65-98`, `:202-212` |
+| Not in source | The stored form of a CheckBox answer, the date formats that the legacy `SetValue` accepts, `OkForAdjustment`, `OkForRenewal`, `RenewableFromDate`, and how `InitiateAdjustment` merges answers. | `admSchemeServeDBLib` has no source in Core |
+
+Core defects found while writing this spec. Each has a stub: [R13](../../core-issues/r13-quote-request-id-routes-null-answers.md) and [R14](../../core-issues/r14-client-post-overwrites-agent.md).
+
+1. The three `POST /quote/{requestId}...` create routes call `.Answers.AddRange` on a list that is never created. They probably throw (`NewQuoteRequest.cs:11`, `AdjustmentRequest.cs:10`, `RenewalRequest.cs:8`, `CRCS:78`, `:107`, `:134`). Assist uses the routes without `{requestId}`.
+2. `POST /clients` replaces `AgentId` with the caller's account (`ClientsApi/BLL/ClientTranslationService.cs:21`, `ClientsApi/DAL/ClientsData.cs:41`). Assist does not call it.
+
+## The evidence contract
+
+The design comes from the experiment (`ss-intent-assistant/src/case/mapping.ts`). The code is new.
+
+A **fact** has an id, a topic, a label, a value, a source (`submission`), and a quote.
+Code keeps a fact only when its quote, with white space folded, is in the submission text.
+
+A **disposition** links a fact to its outcome:
+
+| State | Needs | Blocks Confirm |
+|---|---|---|
+| `mapped` | A destination and a value. A `conversion` when the value differs from the fact. | No |
+| `not mapped` | A reason. | Yes, until the person resolves it |
+| `needs clarification` | A question for the person. | Yes, until the person answers |
+| `not relevant` | A reason. | No |
+| `replaced` | A reason and the id of the later fact that replaces it. | No |
+
+A **destination** is a question by `FormName`, a composite part, a table cell with a row, the client, or the cover dates.
+
+Code checks:
+
+- The destination exists in the published set, and the question is shown for the quote type.
+- A choice value is one of the question's options.
+- A date, a number, and a postcode have a valid form.
+- Two facts that map to one destination with different values conflict. A conflict blocks Confirm.
+- Each fact has one disposition.
+- A conversion is present when the value differs from the fact. The experiment's main failure was a split name or address with no conversion. Code fills the conversion for a split that it can prove, such as an address split into its five parts, so the model does not need to.
+- A value for a choice question that fits no option becomes `needs clarification`. Clef proposes an option from the list (A4).
+- A mapped answer to a question that is not in play, because its display trigger is not met, is an issue.
+- A sum insured for a section whose gate question has no answer becomes `needs clarification` for the gate. Clef proposes Yes or No (A4).
+- A required question in play with no answer and no default is an issue that blocks Confirm. The dry run confirms it.
+
+`MappingEvidence` in `src/domain/proposal.ts` already has these states. It gains a fact id and a destination.
+
+## Tech stack
+
+No change. TypeScript, React with Vite, Cloudflare Workers, vitest. Workers AI through `env.AI` and the one adapter. GLM 5.3 for the mapping. `env.AI.toMarkdown()` for PDF and DOCX in phase 6. No new dependency.
+
+## Commands
+
+No change. See CLAUDE.md. Run each command from `ss-assist-app/` with Node 22.
+
+```bash
+pnpm test
+pnpm build
+pnpm dev
+pnpm eval:e3    # new, phase 1
+npx wrangler deploy --env dev --dry-run
+```
+
+## Project structure
+
+New files only. The layouts of slices 1 to 4 stay.
+
+```
+ss-assist-app/src/
+  domain/ingest/
+    submission.ts        # Submission: text, name, size, kind. readSubmission for .txt and .md
+    facts.ts             # Fact, Disposition, Destination. parseMapping(json): strict
+    check-mapping.ts     # checkMapping(mapping, submission, questionSet, quoteType): issues
+    conversions.ts       # the splits that code can prove: name, address, email
+    units.ts             # sliceForModel(questionSet, submission, window): units and coverage
+    set-behaviour.ts     # options, defaults, display triggers, required by quote type: the curated context
+    in-play.ts           # questionsInPlay(questionSet, answers, quoteType): code works out the triggers
+    resolve.ts           # the decision for each blocked fact: the options, Clef's proposal and score, the threshold
+  domain/quote/
+    quote-answers.ts     # quoteAnswers(defaults, mapped, quoteType): one body for the dry run and the write
+    dry-run.ts           # readDryRun(reply, initialise): Valid, or the invalid questions
+    quote-proposal.ts    # buildQuoteProposal(kind, ...): new business, adjustment, or renewal steps
+    quote-read-back.ts   # compareQuote(reply, record, answers, sent): done, held, failed, unknown
+    adjustment-delta.ts  # the answers that change, with before from the record
+  client/
+    quote.ts             # gains initialise, validateAll, createQuote, createAdjustment, createRenewal
+    documents.ts         # uploadFile, attachToCaseRecord with 503 retry
+    agents.ts            # listAgents
+    allowlist.ts         # gains the new POST routes
+  worker/routes/act.ts   # gains the map-submission task
+  worker/routes/convert.ts  # phase 6: PDF and DOCX to text
+  worker/prompts/map-submission.ts
+  ../eval/e3/            # submissions, expected mappings, score.ts
+  ui/ingest/
+    SubmissionDrop.tsx
+    FactsReview.tsx
+    DryRunResult.tsx
+    QuoteProposal.tsx
+    ClientAgentPick.tsx
+    useIngest.ts
+    useDryRun.ts
+    useQuoteWrite.ts
+```
+
+## Module structure
+
+The import rule stays: `domain` imports nothing from the other parts.
+
+### domain/ingest
+
+- `check-mapping.ts` runs every check in [The evidence contract](#the-evidence-contract). Each issue names the fact id and says whether it blocks Confirm.
+- `units.ts` gives units and a coverage list. Each page of the set is in exactly one unit. A unit that fails shows as not covered, and its pages show as not mapped.
+
+### domain/quote
+
+- `quoteAnswers` starts from the `:initialise` defaults, renames `_Row<n>` to `_Row#<n>`, removes rating figures, then lays the mapped answers over them. Each name goes out once. The dry run and the write use the same body.
+- `buildQuoteProposal` gives one step for the quote and, in phase 3, one attach step that depends on it. Each answer in the step has before (the default, or the record for an adjustment or renewal) and after (the mapped value).
+- `compareQuote`: failed on a non-2xx reply, or a 200 with `ValidationErrors` or no `CaseRecord`. Held when the record is referred or `Declined`. Done otherwise. Then the read-back compares each sent answer with the stored answer and lists each difference.
+
+### client
+
+- Each write route goes into `WRITE_ROUTES`: `POST /quote/`, `/quote/{requestId}:validate-all`, `/quote/adjustment`, `/quote/renewal`, `/fileuploads/upload`, `/documents`. `canWrite` already refuses live and a read-only session.
+- `:validate-all` is a check route, not a write. A new list, `CHECK_ROUTES`, holds only it. `canCheck` allows it on every environment, live included, and refuses a read-only session. No other POST is allowed on live.
+- `attachToCaseRecord` retries a 503 with a fixed back-off and a limit. When the limit is reached, the step shows "outcome unknown" with the upload ids.
+
+### worker
+
+- `routes/act.ts`: a new task, `map-submission`. The body has a `submission` field with its own limit, under the platform's window. `MAX_MESSAGE_CHARS` does not apply to it.
+- The Worker stores nothing from the body and logs no field.
+
+### ui/ingest
+
+- The facts review shows each fact, its quote, and its disposition, before the steps. An unresolved fact says "Resolve this fact before Confirm".
+- The proposal uses `Proposal`, `ConfirmBox`, `useConfirm`, and `runSteps`. One Confirm surface.
+
+## The loop
+
+Map and check:
+
+1. **Load.** Read the published set and the scheme. For an adjustment or renewal, the open case's latest record and answers. Read the submission in the browser.
+2. **Act.** Code builds the curated context and the units. The model gives the facts and dispositions. Code checks them. The person resolves what remains. Code builds the body, then the browser runs the dry run.
+3. **Apply.** Nothing in phase 1.
+
+Write:
+
+1. **Load.** As above, plus the client and the agent picks.
+2. **Act.** Code builds the proposal from the dry-run body.
+3. **Apply.** After Confirm: send the quote, then attach the file if the step is on. Read the new record, its answers, and its referrals. Compare.
+
+## Code style
+
+Same as slice 4. In addition:
+
+- Each check is one function with one test. Each cites its Core line or names its convention.
+- A submission, a fact, a client name, or an answer never goes into a log line, a test fixture from `inputs/`, or browser storage.
+
+```ts
+// A 200 is not success: Core returns validation errors with a 200 and no record (CRCS:602-605).
+export function compareQuote(reply: ApiReply<CaseResponse>): QuoteResult {
+  if (!reply.ok) return { kind: "failed", reason: replyReason(reply) };
+  if (reply.body.validationErrors?.length) return { kind: "failed", errors: reply.body.validationErrors };
+  const record = reply.body.caseRecord;
+  if (!record) return { kind: "unknown", reason: NO_RECORD };
+  if (record.referred || record.recordStatus === "Declined") return { kind: "held", record };
+  return { kind: "done", record };
+}
+```
+
+## Testing strategy
+
+- vitest. Tests sit beside the code. Tests run offline with the fake AI binding.
+- Fixtures are synthetic. The `*-submission-fake.md` files in `inputs/` are synthetic and may become fixtures after a check for real names. The files in `inputs/DataIngestionExamples/` never become fixtures.
+- The agent writes new synthetic submissions from the real files: the same structure and kinds of fact, with every identifying feature removed and made up again. Each one targets a scheme on dev. Each one holds values that fit no option and implicit gates on purpose.
+- `domain/ingest`: each check with a mapping that passes and one that fails. A quote not in the text. A conflict. A split with and without a conversion. Units cover every page once.
+- `domain/quote`: `quoteAnswers` with defaults, tables, composites, and choices. One body for the dry run and the write. `compareQuote` for each outcome. The adjustment delta.
+- `client`: each route with a fake `fetch`: the path, the method, and the body. The attach retry on 503. The allowlist refuses each new route on live.
+- `worker`: the `map-submission` task with a valid reply, a reply that does not parse, a model error, and a sliced job.
+- `ui`: the facts review blocks Confirm on an unresolved fact. Confirm stays blocked until the dry run is Valid. Confirm, then done, held, and failed.
+- E3: the synthetic submissions with the expected mapping. The scorer compares the destination and the value, not the exact quote span (`model-analysis.md:121`). It also scores each expected clarification: a misfit value must be `needs clarification`, not a mapped option. A separate score measures Clef's option for each misfit value and each implicit gate, at each threshold, as E6 did for the status. Nic picks the threshold from it. Nic runs E3 with `wrangler dev --remote`.
+- `domain/ingest`: `questionsInPlay` with a trigger met and not met. `resolve` with a Clef option above the threshold, below it, and not in the list. A gate with Clef's Yes and No.
+
+## Boundaries
+
+Always:
+
+- Keep the product rules in CLAUDE.md.
+- Run the dry run before a write proposal shows as ready.
+- Read the record and its answers again after each write, and compare.
+- Keep A10 and A12, which repeat product rules in CLAUDE.md.
+- Show the email warning in the Confirm box on labs and beta.
+- Run `pnpm test` and `pnpm build` before each commit.
+
+Ask first:
+
+- Add a write route not listed in this spec.
+- Call `POST /clients`, or a `{requestId}` create route.
+- Send `VisibleToAgentsAndClients` true by default.
+- Add a field to the curated context.
+- Use a file from `inputs/DataIngestionExamples/` anywhere other than labs.
+
+Never:
+
+- Write on live. The validation check is the only POST on live.
+- Confirm from typed text.
+- Show a quote as done from the HTTP status alone.
+- Take an id or a before value from model text.
+- Store a submission, a fact, an answer, or a client name in the Worker or in browser storage.
+- Commit a file from `inputs/`.
+- Call SchemeServe from an agent session. Nic saves each response in `inputs/`.
+
+## Success criteria
+
+1. `pnpm test` and `pnpm build` pass.
+2. Phase 1: on dev, Nic drops a synthetic text submission on an open scheme. The facts review shows every fact with its quote and disposition. The dry run shows Valid, or the invalid questions with Core's message. Nothing is written.
+3. E3 has a GLM 5.3 run recorded in `docs/model-results.md`. Nic accepts the result before the UI calls the model.
+4. Phase 2: Nic confirms a new business quote on dev, once with a picked client and once with no client. The result shows the case id, the status, and the premium or the referred mark. The read-back lists no difference in the answers.
+5. Phase 3: the submission file shows in the case's documents on dev.
+6. Phase 4: Nic confirms an adjustment on an On Cover dev case. The step shows only the changed answers, with before from the record.
+7. Phase 5: Nic confirms a renewal on a dev case of a renewable scheme.
+8. Phase 6: a synthetic PDF and a synthetic DOCX give the same facts review as their text form.
+9. On live, the facts review and the validation check work, and the client sends no other POST.
+
+## Risks
+
+| Risk | Impact | Mitigation |
+|---|---|---|
+| The mapping quality is too low, as in the experiment. | High | E3 gates the UI. Code fills the conversions it can prove. The person edits a value before Confirm. |
+| A quote on labs or beta emails a real broker or client. | High | The Confirm box says so. Phase 2 is tested on dev first. |
+| A rating error throws after the record is saved. | Medium | An error after the send shows "outcome unknown". Assist reads the case records of the client to find a new record. |
+| `toMarkdown` gives poor text for real PDFs. | Medium | Phase 6 comes last. Nic tests it on a synthetic file first. |
+| The upload returns 202, then never becomes ready. | Low | The retry has a limit. The step shows "outcome unknown" with the upload ids. |
+| A picked client is changed by the answers. | Medium | The proposal says that Core updates the client from the answers. |
+
+## Open questions
+
+Entry checks, not blockers. Nic approved the spec on 2026-11-27 with these two still to run. The Postman collection is `inputs/assist-slice-5-ingestion-quotes.postman_collection.json`.
+
+1. Before phase 1: folder 1. One `:initialise` and the `:validate-all` checks on dev for scheme 71616. It confirms the reply shape, the default forms, the choice label or key, and the agent list.
+2. Before phase 2: folder 2. One `POST /quote/` on dev, with the record, its answers, and its referrals read back. It confirms the stored form of a CheckBox, a date, and a choice. Folder 3, the file attach, is optional before phase 3.
+
+Answered on 2026-11-26:
+
+1. E2: E3 alone gates the model.
+2. Design: a Claude Design pass first.
+3. Real submissions: on labs, writes included. Synthetic on dev, written from the real files.
+4. Core stubs: raise R13 and R14.
+5. Agent picker: on every scheme. Attach: visible by default.
+6. Clef proposes the option for a misfit value and the Yes or No of a gate. The person always decides.
+7. Live: the validation check is allowed. No write.
+8. Emails warning on labs and beta, and option labels for choices: confirmed.
+9. The slice 1 parser already reads question and page triggers, default values, the required flag, and the `showOnFirstPremiumQuote`, `showOnMtaQuote`, and `showOnRenewalQuote` flags (`ss-assist-app/src/domain/question-set/types.ts:141-155`, `:183-186`, `:221-223`). `in-play.ts` builds on them.
+
+## Follow-ups
+
+Done on 2026-11-27:
+
+1. The slice order in [Rewrite Brief](../../rewrite-brief.md#slice-order): this slice is slice 5, slice 6 is empty, and the "Get quote" link moved to slice 13.
+2. [Model Analysis](model-analysis.md): E3 gates slice 5, and E2 is not built.
+3. Contract questions 11 and 12 are answered in [Core Contract Questions](../../core-contract-questions.md).
+
+Still to do:
+
+1. Write the Claude Design prompt in `design/` for the submission drop, the facts review, the dry run result, and the quote proposal.

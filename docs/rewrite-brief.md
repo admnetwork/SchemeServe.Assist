@@ -363,6 +363,7 @@ R1 gives the most value. It serves the underwriters' first request, the CEO's re
 
 Nic approved this order on 2026-11-25, including the two changes after his note on underwriter needs:
 the rules view is slice 3, and the insurer work is a slice of its own.
+On 2026-11-27 Nic joined slices 5 and 6 as slice 5, with ingestion first.
 Each slice ends with a feature that Nic can use in the UI on dev.
 Scheme work and case work alternate, so the product joins up early.
 
@@ -373,15 +374,15 @@ Scheme work and case work alternate, so the product joins up early.
 | 2. Scheme edit | The apply and diff pipeline with its first operations, on the one-change shape from E1. Load a question set, propose one change, Confirm, read back, Publish. | The loop that ran on dev first. Nic moved apply and diff here from slice 1 on 2026-11-25, because slice 1 has no operation. |
 | 3. Rules view and rule test | Every rule of a scheme in one view, with the checks. Then open a case, read-only, and test the rules on it. | The underwriters' first two requests. Needs only reads, so it also works on live. |
 | 4. Case status | Find a case. Show its records and answers as context. Then one status change with read-back. | The smallest full case loop. Slice 3 already opens a case. |
-| 5. Case quotes | New business from typed input. Then adjustment. Then renewal. Documents issue by a status step. A "Get quote" link after Publish, from the Mono editor review. | The most proven case path. |
-| 6. Ingestion | A text attachment with the facts review. Then PDF and DOCX. Then an evaluation with a signed-in dry run. | Closes the gap the experiment never closed. |
+| 5. Ingestion and quotes | A text submission mapped to answers, with the facts review and a dry run by Core's validation. Then a new business quote, the file attach, an adjustment, and a renewal, each after one Confirm. Then PDF and DOCX. E3 gates the model. See [the spec](specs/doing/slice-5-ingestion-and-quotes.md). | Closes the gap the experiment never closed. Nic joined the old slices 5 and 6 on 2026-11-27, with ingestion first. |
+| 6. None | The old slice 6 is part of slice 5. The numbers of the later slices stay. | - |
 | 7. Rules and endorsement moves | Copy rules, endorsements, and lookups to a new scheme, with any-insurer rules. Then manual twins, one change across schemes, and the starter rule set. | The bulk move for a new product. Reuses the step runner. |
 | 8. Insurer across schemes | Add an insurer to many schemes by copy from another insurer. The panel view and the comparison come later. | A client does this by hand now. A small copy with an id mapping, before the large one. |
 | 9. Read and compare | Source read from another environment, compare, and specification export. | Deterministic. It is the measure for later slices. |
 | 10. Scheme copy | Copy between environments with a new ledger design, templates, and rating lookups. | The highest real use. Needs contract answers first. |
 | 11. Build from specification | Sliced build with coverage checks. A deterministic import for Acturis data-capture workbooks. | The hardest model work. Needs slice 9 to measure it. |
 | 12. Gaps and rating | Close gaps on top of slices 7 to 11. The rating generator: rating drafts from Core's rating model, with real ratings as examples, a check by Core's convert route, and a draft rating written after Confirm. See [the stub](specs/idea/slice-12-rating-generator.md). | Composition of earlier slices. Core and database access make the rating draft much better than the experiment's CSV draft. |
-| 13. The rest | Synthetic submissions, voice, action routing. | Isolated. Buttons are enough until then. |
+| 13. The rest | Synthetic submissions, voice, action routing. The "Get quote" link after Publish, from the Mono editor review, moved here from the old slice 5. | Isolated. Buttons are enough until then. |
 | Maybe. Page and risk group edit modes | Edit pages and risk groups in place, as the Mono question set editor does. See [Question Set Editor Review](question-set-editor-review.md). | Only if time allows. Nic's choice on 2026-11-26. |
 
 ## Open decisions
