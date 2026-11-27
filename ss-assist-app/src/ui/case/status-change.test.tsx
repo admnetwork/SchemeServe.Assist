@@ -7,8 +7,8 @@ import { fakeAccessToken, fakeFetch, json, type FetchHandler } from "../../../te
 import { SEARCH_SIZE } from "../../client/schemes";
 import { REFERRED_NO_READABLE_REASON } from "../../domain/case/referrals";
 import { READ_BACK_TEXT } from "../../domain/case/status-read-back";
-import { openSession, StaleSessionError, type Session } from "../../client/session";
-import { bindToken } from "../../client/token-access";
+import { openCookieSession } from "../../client/cookie-session";
+import { StaleSessionError, type SessionIdentity } from "../../client/session";
 import { compareStatus } from "../../domain/case/status-read-back";
 import { App } from "../App";
 import { LoopWorkspace } from "../LoopWorkspace";
@@ -584,18 +584,17 @@ describe("review changes", () => {
 
   it("shows no picker on a read-only session that is not on live, and sends only GET", async () => {
     const api = server();
-    const state = openSession({ mode: "cookie", environment: "dev", accountId: 7, userId: 42 });
-    const identity = Object.freeze({ ...state.identity, readOnly: true });
-    const session: Session = {
-      identity,
-      current: () => identity,
-      assertCurrent: (seen) => {
-        if (seen !== identity) throw new StaleSessionError();
-      },
-      signOut: () => {},
+    // A cookie session on dev, made read-only. The same object keeps its token binding. UI code never reads the token.
+    const opened = openCookieSession({ cookie: `ss_access=${fakeAccessToken()}`, hostname: HOSTS.dev });
+    if (!opened.ok) throw new Error("no session");
+    const session = opened.session as unknown as { identity: SessionIdentity; current: () => SessionIdentity; assertCurrent: (seen: SessionIdentity) => void };
+    const identity: SessionIdentity = Object.freeze({ ...session.identity, readOnly: true });
+    session.identity = identity;
+    session.current = () => identity;
+    session.assertCurrent = (seen) => {
+      if (seen !== identity) throw new StaleSessionError();
     };
-    bindToken(session, () => fakeAccessToken());
-    render(<LoopWorkspace session={session} fetch={api.fetch} onSessionEnded={() => {}} width={1440} />);
+    render(<LoopWorkspace session={opened.session} fetch={api.fetch} onSessionEnded={() => {}} width={1440} />);
     await openCase();
     expect(proposalPanel().queryByRole("group", { name: "Set the status of the latest record" })).toBeNull();
     expect(proposalPanel().queryByRole("button", { name: /^Confirm/ })).toBeNull();
