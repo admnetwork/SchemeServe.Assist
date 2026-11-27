@@ -1,0 +1,227 @@
+import { isEnvironmentName } from "../environments";
+import { sha256Hex } from "./hash";
+import { batchListProblems, unitsInTwoBatches } from "./manifest";
+import {
+  BUNDLE_FORMAT,
+  BUNDLE_KINDS,
+  ID_KINDS,
+  MANIFEST_FILE,
+  REFERENCE_KINDS,
+  UNIT_KINDS,
+  unitKeyOf,
+  unitKeyText,
+  type BatchFile,
+  type BundleFiles,
+  type BundleProblem,
+  type Manifest,
+  type UnitKey,
+} from "./types";
+
+// The result of the whole-bundle check. `manifest` is present when the manifest is readable.
+// The bundle is whole only when `problems` is empty.
+export type BundleCheck = { problems: BundleProblem[]; manifest: Manifest | undefined };
+
+type Fields = Record<string, unknown>;
+
+function isObject(value: unknown): value is Fields {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isOneOf<T extends string>(list: readonly T[], value: unknown): value is T {
+  return typeof value === "string" && (list as readonly string[]).includes(value);
+}
+
+function isString(value: unknown): value is string {
+  return typeof value === "string";
+}
+
+function isCount(value: unknown): value is number {
+  return typeof value === "number" && Number.isInteger(value) && value >= 0;
+}
+
+function isSourceId(value: unknown): boolean {
+  return typeof value === "string" || (typeof value === "number" && Number.isFinite(value));
+}
+
+function isArrayOf(value: unknown, item: (entry: unknown) => boolean): value is unknown[] {
+  return Array.isArray(value) && value.every(item);
+}
+
+function isUnitKey(value: unknown): value is UnitKey {
+  return (
+    isObject(value) &&
+    isOneOf(UNIT_KINDS, value.kind) &&
+    isSourceId(value.sourceId) &&
+    (value.part === undefined || isCount(value.part))
+  );
+}
+
+function isFormat(value: unknown): boolean {
+  return isObject(value) && value.name === BUNDLE_FORMAT.name && value.version === BUNDLE_FORMAT.version;
+}
+
+function isCutItem(value: unknown): boolean {
+  return isObject(value) && isSourceId(value.sourceId) && isString(value.name);
+}
+
+function isManifest(value: Fields): value is Manifest {
+  const { source, cut } = value;
+  return (
+    isString(value.bundleId) &&
+    isObject(source) &&
+    isEnvironmentName(source.environment) &&
+    isSourceId(source.schemeId) &&
+    isString(source.schemeName) &&
+    (source.questionSetVersion === "saved" || source.questionSetVersion === "published") &&
+    isString(source.readAt) &&
+    isObject(cut) &&
+    isArrayOf(cut.kinds, (kind) => isOneOf(BUNDLE_KINDS, kind)) &&
+    isArrayOf(cut.riskGroups, isCutItem) &&
+    isArrayOf(cut.insurers, isCutItem) &&
+    isArrayOf(value.units, (unit) => isObject(unit) && isString(unit.batch) && isUnitKey(unit)) &&
+    isArrayOf(
+      value.batches,
+      (batch) =>
+        isObject(batch) &&
+        isString(batch.file) &&
+        isArrayOf(batch.kinds, (kind) => isOneOf(BUNDLE_KINDS, kind)) &&
+        isCount(batch.unitCount) &&
+        isCount(batch.bytes) &&
+        isString(batch.sha256) &&
+        isArrayOf(batch.dependsOn, isString),
+    ) &&
+    isArrayOf(
+      value.references,
+      (reference) =>
+        isObject(reference) &&
+        isOneOf(REFERENCE_KINDS, reference.kind) &&
+        isSourceId(reference.sourceId) &&
+        isString(reference.name) &&
+        typeof reference.held === "boolean",
+    ) &&
+    isArrayOf(
+      value.unmoved,
+      (item) =>
+        isObject(item) &&
+        isOneOf(UNIT_KINDS, item.kind) &&
+        isSourceId(item.sourceId) &&
+        (item.name === undefined || isString(item.name)) &&
+        isString(item.reason),
+    )
+  );
+}
+
+function isBatchFile(value: unknown, file: string): value is BatchFile {
+  return (
+    isObject(value) &&
+    isFormat(value.format) &&
+    isString(value.bundleId) &&
+    value.file === file &&
+    isArrayOf(
+      value.records,
+      (record) =>
+        isObject(record) &&
+        isUnitKey(record.unit) &&
+        "body" in record &&
+        isArrayOf(
+          record.sourceIds,
+          (slot) => isObject(slot) && isString(slot.path) && isOneOf(ID_KINDS, slot.idKind) && isSourceId(slot.sourceId),
+        ),
+    )
+  );
+}
+
+const decoder = new TextDecoder("utf-8", { fatal: true });
+
+function parseJson(bytes: Uint8Array): { ok: true; value: unknown } | { ok: false } {
+  try {
+    return { ok: true, value: JSON.parse(decoder.decode(bytes)) };
+  } catch {
+    return { ok: false };
+  }
+}
+
+// Read the manifest. Refuse a format name or version that this code does not know.
+function readManifest(files: BundleFiles): { manifest: Manifest } | { problem: BundleProblem } {
+  const bytes = files.get(MANIFEST_FILE);
+  if (!bytes) return { problem: { kind: "missing-file", file: MANIFEST_FILE } };
+  const parsed = parseJson(bytes);
+  if (!parsed.ok || !isObject(parsed.value)) return { problem: { kind: "malformed-manifest" } };
+  if (!isFormat(parsed.value.format)) return { problem: { kind: "unknown-format" } };
+  if (!isManifest(parsed.value)) return { problem: { kind: "malformed-manifest" } };
+  return { manifest: parsed.value };
+}
+
+// Check one batch file against its manifest entry. Give the units that it holds when it is whole.
+async function readBatch(
+  manifest: Manifest,
+  entry: Manifest["batches"][number],
+  files: BundleFiles,
+): Promise<{ units: UnitKey[] } | { problem: BundleProblem }> {
+  const { file } = entry;
+  const bytes = files.get(file);
+  if (!bytes) return { problem: { kind: "missing-file", file } };
+  if ((await sha256Hex(bytes)) !== entry.sha256) return { problem: { kind: "changed-hash", file } };
+  const parsed = parseJson(bytes);
+  if (!parsed.ok || !isBatchFile(parsed.value, file)) return { problem: { kind: "malformed-batch", file } };
+  if (parsed.value.bundleId !== manifest.bundleId) return { problem: { kind: "other-bundle", file } };
+  return { units: parsed.value.records.map(({ unit }) => unitKeyOf(unit)) };
+}
+
+// Check that every unit is in exactly one batch, in the manifest and in the batch files.
+// `held` holds the units of each batch file that passed its checks. A file that failed is already a problem.
+function unitProblems(manifest: Manifest, held: ReadonlyMap<string, UnitKey[]>): BundleProblem[] {
+  const listed = manifest.units.map((unit) => ({ unit: unitKeyOf(unit), batch: unit.batch }));
+  const inFiles = [...held].flatMap(([batch, units]) => units.map((unit) => ({ unit, batch })));
+
+  const twice = unitsInTwoBatches(listed);
+  const reported = new Set(twice.map((problem) => unitKeyText(problem.unit)));
+  for (const problem of unitsInTwoBatches(inFiles)) {
+    if (!reported.has(unitKeyText(problem.unit))) {
+      twice.push(problem);
+      reported.add(unitKeyText(problem.unit));
+    }
+  }
+
+  const batchNames = new Set(manifest.batches.map(({ file }) => file));
+  const heldIn = new Map(inFiles.map(({ unit, batch }) => [unitKeyText(unit), batch]));
+  const listedIn = new Map(listed.map(({ unit, batch }) => [unitKeyText(unit), batch]));
+
+  const withoutBatch: BundleProblem[] = listed
+    .filter(({ unit, batch }) => {
+      const key = unitKeyText(unit);
+      if (reported.has(key)) return false;
+      if (!batchNames.has(batch)) return true;
+      return held.has(batch) && heldIn.get(key) !== batch;
+    })
+    .map(({ unit }) => ({ kind: "unit-without-batch", unit }));
+
+  const unlisted: BundleProblem[] = inFiles
+    .filter(({ unit, batch }) => {
+      const key = unitKeyText(unit);
+      return !reported.has(key) && listedIn.get(key) !== batch;
+    })
+    .map(({ unit, batch }) => ({ kind: "unlisted-unit", file: batch, unit }));
+
+  return [...twice, ...withoutBatch, ...unlisted];
+}
+
+// Check that a loaded bundle is whole: a known format, every listed file present with its hash,
+// and every unit in exactly one batch. Files that the manifest does not list, such as summary.md, are ignored.
+// It never throws. It returns each problem by kind.
+export async function checkBundle(files: BundleFiles): Promise<BundleCheck> {
+  const read = readManifest(files);
+  if ("problem" in read) return { problems: [read.problem], manifest: undefined };
+  const { manifest } = read;
+
+  const problems: BundleProblem[] = [];
+  const held = new Map<string, UnitKey[]>();
+  for (const entry of manifest.batches) {
+    if (held.has(entry.file)) continue;
+    const batch = await readBatch(manifest, entry, files);
+    if ("problem" in batch) problems.push(batch.problem);
+    else held.set(entry.file, batch.units);
+  }
+  problems.push(...batchListProblems(manifest.batches), ...unitProblems(manifest, held));
+  return { problems, manifest };
+}
