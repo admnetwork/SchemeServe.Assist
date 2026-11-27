@@ -178,11 +178,15 @@ Nic decided on 2026-11-27 (T18b) that the browser reads a PDF with pdf.js, not t
 
 Nic decided on 2026-11-27, after two reviews of code layout rules, that the text of a PDF is a faithful transcript. The reviews found layouts where rules that guessed labels, column headers, pairs, and tables gave a wrong tick or a wrong pair with no warning. So code makes no such claim. The model reads the transcript.
 
-- Each page starts with a "Page N" marker line. The lines follow in reading order: the items within 0.3 text heights of one baseline, in x order.
-- Inside a line, a gap wider than one text height gives " | ". A smaller gap gives one space. A line that starts more than two text heights right of the leftmost item of the page starts with "| ".
-- Each tick box glyph is `[x]` or `[ ]` where it stands, from a maintained glyph map (`src/domain/ingest/pdf-glyphs.ts`). A box is attached to nothing. A Yes and No column table comes out as its own lines, such as `Statement | Yes | No` and `Any losses in the last 5 years | [ ] | [x]`. An inline row comes out as `Intruder alarm | [x] Yes [ ] No`.
-- Bold text is plain text.
-- A page is not read only when it has no text layer, a box-like glyph that the map does not know, or rotated or skewed text. The source row and a note before the decisions name each page not read. The list of pages not read is the input of the vision fallback (T18c).
+Nic decided on 2026-11-27, after the third review, that the transcript is in layout mode, as `pdftotext -layout` writes it. With " | " between runs, close Yes and No headers ran together, and the model could not tell which column a box was under.
+
+- Each page starts with a "Page N" marker line. The lines follow in reading order: the items within 0.3 text heights of one baseline, in x order. A blank line separates pages.
+- Each page has a character grid. The character width is the median width of one character of the text items of the page. The column of an item is round((x - left) / width), where left is the x of the leftmost item of the page.
+- Each item starts at its column, after spaces. So a line in a right column stays indented, and a box stands under the column of its header. An item that touches the item before it joins it with no space. An item that overlaps the item before it gets one space.
+- The column is at most 300, so that a page with a wide layout or a tiny character width cannot make a long line and blow the 200,000 character limit.
+- Each tick box glyph is `[x]` or `[ ]` where it stands, from a maintained glyph map (`src/domain/ingest/pdf-glyphs.ts`). A box is attached to nothing. A Yes and No column table comes out as its own lines, with each box under its header, such as `Statement` with `Yes` and `No` over the line `Any losses in the last 5 years` with `[ ]` and `[x]`. An inline row comes out as `Intruder alarm` followed by `[x] Yes [ ] No`.
+- Bold text is plain text. Quotes fold each run of spaces to one space, so `quoteMatcher` and `findQuote` read the layout mode.
+- A page is not read when it has no text layer, a box-like glyph that the map does not know, text that is rotated, skewed, upside down, or mirrored, or a line of tick boxes with no text. A box on its own line can belong to the line above or the line below, and code never moves it. The source row and a note before the decisions name each page not read. The list of pages not read is the input of the vision fallback (T18c).
 - The limits stay: 10 MiB for each file and 200,000 characters of text. Text over the limit is refused, never cut.
 
 E3 case s7 is the transcript of a synthetic PDF page with a Yes and No column table and inline rows. It measures whether the model reads the ticks.
