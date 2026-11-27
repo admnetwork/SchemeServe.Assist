@@ -20,8 +20,9 @@ import type { ConvertRefusal, ConvertResult } from "./convert-file";
 // The text goes to onSubmission and stays in React state. Nothing here logs or stores it.
 // Slice 5 Task 11: by default the submission goes to the model, which maps it for the facts review. The person can pick
 // the manual form instead, with no model call.
-// Slice 5 Task 18: a .pdf or .docx file goes to convert, which posts its bytes to the Worker with no file name. The
-// converted text becomes the submission under the original name, which stays in the browser.
+// Slice 5 Task 18: a .pdf or .docx file goes to convert. The browser reads a PDF with pdf.js (Task 18b). The Worker
+// converts a DOCX, with no file name. The converted text becomes the submission under the original name, which stays
+// in the browser. The pages of a PDF that Assist could not read go with the submission.
 // Slice 5 Task 16: with an On Cover case of the open scheme open, the purpose "Adjustment" is offered. Otherwise it is
 // off, and the reason shows.
 // Slice 5 Task 17: with such a case open on a renewable scheme, the purpose "Renewal" is offered. Otherwise it is off,
@@ -39,7 +40,7 @@ export const DROP_TEXT = {
   byModel: "Map it with the model",
   byHand: "Answer the required questions by hand",
   byHandNote: "By hand, no model reads the submission. Assist shows each required question that has no answer.",
-  kinds: `Text or Markdown, .txt or .md, or a PDF or DOCX file, which the Worker converts to text. One file, up to ${LIMIT} characters.`,
+  kinds: `Text or Markdown, .txt or .md, or a PDF or DOCX file, which Assist converts to text. A PDF does not leave the browser. One file, up to ${LIMIT} characters.`,
   converting: "Converting the file to text.",
   purpose: "What the submission is for",
   newBusiness: "New business",
@@ -66,6 +67,7 @@ export const CONVERT_REFUSAL: Record<ConvertRefusal, string> = {
   failed: "The file conversion failed. Try again, or paste the text.",
   "session-ended": "Your session ended. Sign in again, then try again.",
   forbidden: "You are not allowed to convert files in Assist.",
+  "reader-unavailable": "Assist could not load the PDF reader. Reload the page, then try again, or paste the text.",
 };
 
 // Blob.text() where the browser has it, else FileReader.
@@ -174,7 +176,8 @@ export function SubmissionDrop({ schemeName, onSubmission, onSample, convert, ad
     const read = convertedSubmission(file.name, kind, result.text);
     if (!read.ok) return setRefusal(REFUSAL[read.reason]);
     // The attach uploads the original file of a converted drop, not the converted text (Nic, 2026-11-27).
-    onSubmission({ ...read.submission, original: file }, mode, purpose);
+    const unreadPages = result.unread !== undefined && result.unread.length > 0 ? { unreadPages: result.unread } : {};
+    onSubmission({ ...read.submission, original: file, ...unreadPages }, mode, purpose);
   }
 
   function usePasted() {

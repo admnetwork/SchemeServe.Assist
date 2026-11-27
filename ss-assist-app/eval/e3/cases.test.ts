@@ -37,8 +37,8 @@ function readmeSection(file: string): string {
 }
 
 describe("the E3 cases", () => {
-  it("has one case for each of the six submissions, each with a note", () => {
-    expect(cases.cases.map((c) => c.id)).toEqual(["e3-s1", "e3-s2", "e3-s3", "e3-s4", "e3-s5", "e3-s6"]);
+  it("has one case for each of the seven submissions, each with a note", () => {
+    expect(cases.cases.map((c) => c.id)).toEqual(["e3-s1", "e3-s2", "e3-s3", "e3-s4", "e3-s5", "e3-s6", "e3-s7"]);
     expect(cases.cases.map((c) => `./submissions/${c.submission}`).sort()).toEqual(Object.keys(submissions).sort());
     for (const c of cases.cases) {
       expect(c.note.trim(), c.id).not.toBe("");
@@ -68,11 +68,13 @@ describe("the E3 cases", () => {
 
   // Nic's decision of 2026-11-27, after E3 run 3: a detail that proves a section applies is an explicit Yes to its gate.
   // So four gates became expected facts with the value Yes.
-  const GATES: Record<string, number> = { "e3-s1": 2, "e3-s2": 1, "e3-s3": 2, "e3-s4": 1, "e3-s5": 1, "e3-s6": 1 };
+  const GATES: Record<string, number> = { "e3-s1": 2, "e3-s2": 1, "e3-s3": 2, "e3-s4": 1, "e3-s5": 1, "e3-s6": 1, "e3-s7": 0 };
+  // s7, the PDF transcript (T18b), measures the ticks only. It has no misfit.
+  const MISFITS: Record<string, number> = { "e3-s7": 0 };
 
-  it("lists the three misfits and the implicit gates of README.md for each submission", () => {
+  it("lists the misfits and the implicit gates of README.md for each submission", () => {
     for (const c of cases.cases) {
-      expect(c.misfits, c.id).toHaveLength(3);
+      expect(c.misfits, c.id).toHaveLength(MISFITS[c.id] ?? 3);
       expect(c.gates, c.id).toHaveLength(GATES[c.id]!);
       const section = readmeSection(c.submission);
       for (const item of [...c.misfits, ...c.gates]) expect(section, c.id).toContain(`\`${readmeName(item.destination)}\``);

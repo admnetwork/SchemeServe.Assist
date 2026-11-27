@@ -145,4 +145,18 @@ describe("submissionSource of a converted file", () => {
     expect(submissionSource(pdf.submission, "dev", "2026-11-27T10:00:00.000Z").note).toBe("Converted from PDF");
     expect(submissionSource(docx.submission, "dev", "2026-11-27T10:00:00.000Z").note).toBe("Converted from DOCX");
   });
+
+  it("names the pages that Assist could not read, by number only", () => {
+    const pdf = convertedSubmission("broker.pdf", "pdf", TEXT);
+    if (!pdf.ok) throw new Error("The text must read.");
+    const submission = {
+      ...pdf.submission,
+      unreadPages: [
+        { page: 4, reason: "no-text" as const, detail: "The page has no text layer." },
+        { page: 5, reason: "unknown-glyph" as const, detail: "x" },
+      ],
+    };
+    expect(submissionSource(submission, "dev", "2026-11-27T10:00:00.000Z").note).toBe("Converted from PDF. Pages not read: 4, 5.");
+    expect(submissionSource({ ...submission, unreadPages: [submission.unreadPages[0]!] }, "dev", "2026-11-27T10:00:00.000Z").note).toBe("Converted from PDF. Page not read: 4.");
+  });
 });

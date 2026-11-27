@@ -74,7 +74,7 @@ User stories, phase 5, renewal:
 
 User stories, phase 6, PDF and DOCX:
 
-17. I drop a PDF or a DOCX. The Worker converts it to text for one request and stores nothing. The text becomes the source, and phases 1 to 5 run on it as before.
+17. I drop a PDF or a DOCX. The browser reads a PDF with pdf.js, and the Worker converts a DOCX to text for one request and stores nothing. The text becomes the source, and phases 1 to 5 run on it as before. See "PDF transcript" under the decisions.
 
 Out of scope: the "Get quote" link after Publish (moves to a later slice), a client create by `POST /clients`, a change to the client record, agent sign-in, a cancellation, a payment, a status change after the quote (slice 4 already offers it), OCR of image-only pages, voice input, and synthetic submission generation.
 
@@ -171,6 +171,29 @@ At 0.80, Clef preselects 2 more items than at 0.85, and 1 of the 17 is wrong. Th
 Nic decided on 2026-11-27, after the E3 runs at the effort `high` and `low`: the `extract-facts` and `map-submission` tasks run at the reasoning effort `high` on GLM 5.3. The act route sends `effort: "high"` on these two tasks only, through the one model adapter. Every other task sends no effort, so the model default `max` applies. A body cannot set the effort, and the route gives 400 for `effort` or `reasoning_effort` in a body.
 
 At `max`, 7 of 24 units exceeded the Workers AI time limit of about 235 s. At `high`, E3 high run 3 found 301 of 322 destinations, with every value right and no time-out, and a p95 of 114 s. At `low`, E3 found 246 of 326 destinations. This is an exception to model analysis GLM 5.3 rule 1. E3 must run with `--effort high` to match the act route. [Model Results](../../model-results.md#e3-at-the-effort-high-and-low-2026-11-27) holds the full tables.
+
+### PDF transcript
+
+Nic decided on 2026-11-27 (T18b) that the browser reads a PDF with pdf.js, not the Worker with `env.AI.toMarkdown()`. `toMarkdown` gave one glyph for a ticked and an empty box, ran labels and values together, and merged table cells. The PDF never goes to the Worker. The Worker convert route stays for DOCX only. `pdfjs-dist` 6.5.438 is pinned, and Vite emits its worker script as an asset of the app, from the app's own origin.
+
+Nic decided on 2026-11-27, after two reviews of code layout rules, that the text of a PDF is a faithful transcript. The reviews found layouts where rules that guessed labels, column headers, pairs, and tables gave a wrong tick or a wrong pair with no warning. So code makes no such claim. The model reads the transcript.
+
+Nic decided on 2026-11-27, after the third review, that the transcript is in layout mode, as `pdftotext -layout` writes it. With " | " between runs, close Yes and No headers ran together, and the model could not tell which column a box was under.
+
+- Each page starts with a "Page N" marker line. The lines follow in reading order: the items within 0.3 text heights of one baseline, in x order. A blank line separates pages.
+- Each page has a character grid. The character width is the 10th percentile of the points per character of the text items of the page (Nic, 2026-11-27, round 4 of the review). A low percentile gives each item at least as many columns as it has characters, so that an item of narrow letters seldom pushes the item after it. The column of an item is round((x - left) / width), where left is the x of the leftmost item of the page.
+- A tick box joins the nearest text line whose baseline is within 0.5 of the text height of the box. When a second line is less than 0.1 text heights further away, the page is not read.
+- Each item starts at its column, after spaces. So a line in a right column stays indented, and a box stands under the column of its header. An item that touches the item before it joins it with no space. An item whose column is the end of the line so far gets one word space. An item whose column is before the end of the line so far is pushed, with one space.
+- The guard of the columns (Nic, 2026-11-27, rounds 4 and 5 of the review): on a page with a tick box, the page is not read with the reason `column-shift` when an item of a line with a box lands right of its own column, by a word space too, or when an item of a line with no box, such as a header line, is pushed. With single-letter headers "Y" and "N" 3 columns apart, a box one column late stands under N. On a page with no box, a late item stays, because no tick can move. An inline row "box Yes box No" reads only when each word stands far enough after its box for "[x]" and a space; a tighter row is not read.
+- The column is at most 300, so that a page with a wide layout or a tiny character width cannot make a long line and blow the 200,000 character limit. On a page with a tick box, an item past column 300 makes the page not read with the reason `column-cap`. On a page with no box, the item stays at column 300, and no text is dropped.
+- Each tick box glyph is `[x]` or `[ ]` where it stands, from a maintained glyph map (`src/domain/ingest/pdf-glyphs.ts`). A box is attached to nothing. A Yes and No column table comes out as its own lines, with each box under its header, such as `Statement` with `Yes` and `No` over the line `Any losses in the last 5 years` with `[ ]` and `[x]`. An inline row comes out as `Intruder alarm` followed by `[x] Yes [ ] No`.
+- Bold text is plain text. Quotes fold each run of spaces to one space, so `quoteMatcher` and `findQuote` read the layout mode.
+- A page is not read for these reasons only: `no-text`, the page has no text layer; `unknown-glyph`, a box-like glyph that the map does not know; `rotated-text`, text that is rotated, sheared, upside down, or mirrored; `box-own-line`, a tick box more than half a text height from every text line; `box-between-lines`, a tick box as near two text lines; `column-shift` and `column-cap`, as above. An entry of b or c under 1e-6 of a counts as 0, and an italic shear (b 0, c at most 0.35 of d) reads, because the text stays on its baseline from left to right. Code never moves a box to another line. The source row and a note before the decisions name each page not read. The list of pages not read is the input of the vision fallback (T18c).
+- The limits stay: 10 MiB for each file and 200,000 characters of text. Text over the limit is refused, never cut.
+
+Known risk (Nic, 2026-11-27, round 5 of the review): a box outside the band of its own row, nearer the label of the next row (probe 2a''), joins the next row. It is judged artificial, and no fix is planned.
+
+E3 case s7 is the transcript of a synthetic PDF page with a Yes and No column table and inline rows. It measures whether the model reads the ticks.
 
 ## What the experiment's last run shows
 
@@ -320,7 +343,7 @@ E3: scheme 71616 asks the years owned as a Number column, `MP_YearPurchased`, an
 
 ## Tech stack
 
-No change. TypeScript, React with Vite, Cloudflare Workers, vitest. Workers AI through `env.AI` and the one adapter. GLM 5.3 for the mapping. `env.AI.toMarkdown()` for PDF and DOCX in phase 6. No new dependency.
+No change. TypeScript, React with Vite, Cloudflare Workers, vitest. Workers AI through `env.AI` and the one adapter. GLM 5.3 for the mapping. `env.AI.toMarkdown()` for DOCX in phase 6. `pdfjs-dist` 6.5.438 in the browser for a PDF (Nic, 2026-11-27, T18b). No other new dependency.
 
 ## Commands
 
@@ -362,7 +385,7 @@ ss-assist-app/src/
     agents.ts            # listAgents
     allowlist.ts         # gains the new POST routes
   worker/routes/act.ts   # gains the map-submission task
-  worker/routes/convert.ts  # phase 6: PDF and DOCX to text
+  worker/routes/convert.ts  # phase 6: DOCX to text. A PDF is read in the browser (ui/ingest/pdf-text.ts).
   worker/prompts/map-submission.ts
   ../eval/e3/            # submissions, expected mappings, score.ts
   ui/ingest/
@@ -507,7 +530,7 @@ Never:
 | The mapping quality is too low, as in the experiment. | High | E3 gates the UI. Code fills the conversions it can prove. The person edits a value before Confirm. |
 | A quote on labs or beta emails a real broker or client. | High | The Confirm box says so. Phase 2 is tested on dev first. |
 | A rating error throws after the record is saved. | Medium | An error after the send shows "outcome unknown". Assist reads the case records of the client to find a new record. |
-| `toMarkdown` gives poor text for real PDFs. | Medium | Phase 6 comes last. Nic tests it on a synthetic file first. |
+| `toMarkdown` gives poor text for real PDFs. | Medium | Done: pdf.js in the browser gives a transcript with each tick in place (T18b, 2026-11-27). Pages it cannot read go to the vision fallback (T18c). |
 | The upload returns 202, then never becomes ready. | Low | The retry has a limit. The step shows "outcome unknown" with the upload ids. |
 | A picked client is changed by the answers. | Medium | The proposal says that Core updates the client from the answers. |
 

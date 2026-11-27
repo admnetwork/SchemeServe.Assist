@@ -4,11 +4,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { deferred, fakeAccessToken, fakeFetch, json, type FetchHandler } from "../../../test/fake-fetch";
 import { page, q, rule, setOf, show, yesNo } from "../../../test/property-owners-set";
 import { SEARCH_SIZE } from "../../client/schemes";
+import { presentationPdf } from "../../../test/pdf-fixture";
 import { App } from "../App";
 import { EMAIL_OPERATIONS } from "../Proposal";
 import { QUOTE_WRITE_TEXT } from "./useQuoteWrite";
 
 // The attach waits ATTACH_WAIT_MS after a not-ready 503. The tests do not wait.
+// The tests run the legacy build of pdf.js in Node (slice 5 Task 18b). The page loads the browser build.
+vi.mock("./pdf-js", () => ({ loadPdfJs: () => import("pdfjs-dist/legacy/build/pdf.mjs") }));
 vi.mock("../../client/documents", async (importOriginal) => ({ ...(await importOriginal<typeof import("../../client/documents")>()), ATTACH_WAIT_MS: 0 }));
 
 // Slice 5 Task 14: the new business proposal. With the check Valid, part 3 shows the client and agent picks, one step
@@ -874,7 +877,8 @@ describe("the chat reply after the run", () => {
 
 // Nic decided on 2026-11-27: the attach of a converted PDF or DOCX uploads the original file, not the converted text.
 const PDF_NAME = "synthetic-broker.pdf";
-const PDF_BYTES = new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d, 0x31, 0x2e, 0x34, 0x0a, 0x00, 0xff, 0x7f]);
+// A synthetic PDF that pdf.js reads in the browser (slice 5 Task 18b).
+const PDF_BYTES = presentationPdf();
 
 async function dropFile(file: File) {
   fireEvent.click(screen.getByRole("button", { name: "Add a submission" }));
@@ -895,7 +899,7 @@ describe("the attach of a converted file", () => {
     await dropFile(pdfFile());
     await answerAll();
     expect(attachStep().getByText(PDF_NAME)).toBeTruthy();
-    expect(attachStep().getByText(`${PDF_BYTES.length} bytes`)).toBeTruthy();
+    expect(attachStep().getByText(`${Math.ceil(PDF_BYTES.length / 1024)} KB`)).toBeTruthy();
     fireEvent.click(confirmButton()!);
     await attachShows(/^File .* is on record/);
     const upload = uploadCalls(api)[0]!;
@@ -905,7 +909,7 @@ describe("the attach of a converted file", () => {
     expect(await (upload.init.body as Blob).text()).not.toBe(SUBMISSION_TEXT);
   });
 
-  it("keeps the file out of every Worker call but the convert, out of storage, and out of every log line", async () => {
+  it("keeps the file out of every Worker call, out of storage, and out of every log line", async () => {
     const spies = (["log", "info", "warn", "error", "debug"] as const).map((name) => vi.spyOn(console, name));
     const api = routes();
     await start(api);
@@ -916,10 +920,11 @@ describe("the attach of a converted file", () => {
     await attachShows(/^File .* is on record/);
     await settle();
     const worker = api.calls.filter((call) => call.url.startsWith("/"));
+    // pdf.js reads the PDF in the browser. The PDF never goes to the convert route (slice 5 Task 18b).
+    expect(worker.filter((call) => call.url === "/apps/assist/api/convert")).toHaveLength(0);
     for (const call of worker) {
       expect(call.url).not.toContain(PDF_NAME);
       expect(JSON.stringify([...new Headers(call.init.headers).entries()])).not.toContain(PDF_NAME);
-      if (call.url === "/apps/assist/api/convert") continue;
       // No other Worker call has a file body or the name.
       expect(call.init.body === undefined || typeof call.init.body === "string").toBe(true);
       expect(String(call.init.body ?? "")).not.toContain(PDF_NAME);

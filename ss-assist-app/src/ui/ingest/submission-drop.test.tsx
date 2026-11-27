@@ -47,6 +47,16 @@ describe("SubmissionDrop with PDF and DOCX", () => {
     expect(onSubmission.mock.calls[0]![0].original).toBe(file);
   });
 
+  it("keeps the pages that Assist could not read with the submission (slice 5 Task 18b)", async () => {
+    const unread = [{ page: 2, reason: "no-text" as const, detail: "The page has no text layer." }];
+    const convert = vi.fn(async (): Promise<ConvertResult> => ({ ok: true, text: SYNTHETIC_LINE, unread }));
+    const { onSubmission, choose } = setup(convert);
+    const file = new File([syntheticPdf()], "broker.pdf", { type: "application/pdf" });
+    choose(file);
+    await waitFor(() => expect(onSubmission).toHaveBeenCalledTimes(1));
+    expect(onSubmission.mock.calls[0]![0].unreadPages).toEqual(unread);
+  });
+
   it("converts a DOCX", async () => {
     const convert = vi.fn(async (_file: File, _kind: "pdf" | "docx"): Promise<ConvertResult> => ({ ok: true, text: SYNTHETIC_LINE }));
     const { onSubmission, choose } = setup(convert);
@@ -113,7 +123,7 @@ describe("SubmissionDrop with PDF and DOCX", () => {
     expect(CONVERT_REFUSAL.forbidden).not.toBe(CONVERT_REFUSAL["session-ended"]);
   });
 
-  for (const reason of ["not-convertible", "too-long", "too-large", "kind", "failed", "session-ended", "forbidden"] as const) {
+  for (const reason of ["not-convertible", "too-long", "too-large", "kind", "failed", "session-ended", "forbidden", "reader-unavailable"] as const) {
     it(`shows fixed text for the refusal ${reason}`, async () => {
       const { onSubmission, choose } = setup(async () => ({ ok: false, reason }));
       choose(new File([syntheticPdf()], "broker.pdf"));

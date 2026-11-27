@@ -5,8 +5,13 @@ import { deferred, fakeAccessToken, fakeFetch, json, type FetchHandler } from ".
 import { page, q, rule, setOf, show, yesNo } from "../../../test/property-owners-set";
 import { SESSION_ENDED_MESSAGE } from "../../client/cookie-session";
 import { SEARCH_SIZE } from "../../client/schemes";
+import { presentationPdf } from "../../../test/pdf-fixture";
+import { syntheticDocx } from "../../../test/convert-fixtures";
 import { App } from "../App";
 import { PANEL_SIZES_KEY } from "../Workspace";
+
+// The tests run the legacy build of pdf.js in Node. The page loads the browser build and its worker from its own origin.
+vi.mock("./pdf-js", () => ({ loadPdfJs: () => import("pdfjs-dist/legacy/build/pdf.mjs") }));
 
 // Slice 5 Task 3: the manual form. With a scheme open, "Add a submission" opens the drop. A .txt or .md file, or pasted
 // text, becomes a source. Assist reads :initialise, runs the check with the defaults, and shows a "Required" row for
@@ -270,27 +275,43 @@ describe("the submission drop", () => {
     expect(proposalPanel().queryByText(/Nothing is written in this phase/)).toBeNull();
   });
 
-  // Slice 5 Task 18: a PDF goes to the Worker for conversion, with no file name. The converted text is the source.
-  it("converts a PDF through the Worker, and the source row says that the file was converted", async () => {
+  // Slice 5 Task 18: a DOCX goes to the Worker for conversion, with no file name. The converted text is the source.
+  it("converts a DOCX through the Worker, and the source row says that the file was converted", async () => {
     const api = await start(routes({ "/apps/assist/api/convert": () => json(200, { text: SUBMISSION_TEXT }) }));
     await openScheme();
     await openDrop();
-    chooseFile(new File(["%PDF-1.4 synthetic"], "broker.pdf", { type: "application/pdf" }));
-    await contextPanel().findByText("broker.pdf");
-    expect(contextPanel().getByText("Converted from PDF")).toBeTruthy();
+    chooseFile(new File([syntheticDocx()], "broker.docx"));
+    await contextPanel().findByText("broker.docx");
+    expect(contextPanel().getByText("Converted from DOCX")).toBeTruthy();
     expect(contextPanel().getByText(`${SUBMISSION_TEXT.length} characters`)).toBeTruthy();
     const converts = api.calls.filter((call) => call.url === "/apps/assist/api/convert");
     expect(converts).toHaveLength(1);
     expect(converts[0].init.body).not.toBeInstanceOf(File);
-    expect(JSON.stringify(new Headers(converts[0].init.headers).get("content-type"))).toBe('"application/pdf"');
     await (await checkStatus()).findByText("Invalid: 3 questions");
   });
+
+  // Slice 5 Task 18b: the browser reads a PDF with pdf.js. The PDF never goes to the Worker. The pages that Assist
+  // could not read show in the source row and in a note before the decisions.
+  it("reads a PDF in the browser, sends nothing to the convert route, and names the pages not read", async () => {
+    const api = await start(routes({ "/apps/assist/api/convert": () => json(500, { error: "never" }) }));
+    await openScheme();
+    await openDrop();
+    chooseFile(new File([presentationPdf()], "broker.pdf", { type: "application/pdf" }));
+    await contextPanel().findByText("broker.pdf", undefined, { timeout: 5000 });
+    expect(contextPanel().getByText("Converted from PDF. Pages not read: 4, 5.")).toBeTruthy();
+    expect(api.calls.filter((call) => call.url === "/apps/assist/api/convert")).toHaveLength(0);
+    await (await checkStatus()).findByText("Invalid: 3 questions");
+    const note = proposalPanel().getByRole("list", { name: "Pages not read" });
+    expect(within(note).getByText("Page 4: The page has no text layer.")).toBeTruthy();
+    expect(within(note).getByText("Page 5: The page has a box glyph that Assist does not know: U+F071 in Wingdings-Regular.")).toBeTruthy();
+    // pdf.js reads the five pages in Node. That can take more than the default time of a test.
+  }, 20_000);
 
   it("ends the session when the convert route answers 401", async () => {
     await start(routes({ "/apps/assist/api/convert": () => json(401, { error: "unauthenticated" }) }));
     await openScheme();
     await openDrop();
-    chooseFile(new File(["%PDF-1.4 synthetic"], "broker.pdf", { type: "application/pdf" }));
+    chooseFile(new File([syntheticDocx()], "broker.docx"));
     expect(await screen.findByText(SESSION_ENDED_MESSAGE)).toBeTruthy();
   });
 

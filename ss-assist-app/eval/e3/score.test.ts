@@ -82,7 +82,7 @@ describe("scoreCase", () => {
       const result = scoreCase(cases, c, value(expectedMapping(c)), submissionOf(c));
       expect(result.parsed, c.id).toBe(true);
       expect(result.facts.every((f) => f.destination && f.value), c.id).toBe(true);
-      expect(result.misfits.map((m) => m.outcome), c.id).toEqual(["clarified", "clarified", "clarified"]);
+      expect(result.misfits.map((m) => m.outcome), c.id).toEqual(c.misfits.map(() => "clarified"));
       expect(result.gates.map((g) => g.outcome), c.id).toEqual(c.gates.map(() => "left"));
       expect(result.derived.map((d) => d.outcome), c.id).toEqual((c.derived ?? []).map(() => "named"));
       expect(result.unexpected, c.id).toEqual([]);
@@ -269,8 +269,8 @@ describe("scoreRun", () => {
     // fact (T9f).
     const quotes = facts + 18 + 1 - 1;
     expect(totals).toEqual({
-      cases: 6,
-      parsed: { count: 6, of: 6, rate: 1 },
+      cases: 7,
+      parsed: { count: 7, of: 7, rate: 1 },
       facts: {
         destination: { count: facts, of: facts, rate: 1 },
         value: { whereDestination: { count: facts, of: facts, rate: 1 }, overAll: { count: facts, of: facts, rate: 1 } },
@@ -289,7 +289,7 @@ describe("scoreRun", () => {
   it("counts an error reply by its kind", () => {
     const { totals } = scoreRun(cases, repliesWith("e3-s4", { error: "rate-limited" }), submissions);
     expect(totals.errors).toEqual({ "rate-limited": 1 });
-    expect(totals.parsed.count).toBe(5);
+    expect(totals.parsed.count).toBe(cases.cases.length - 1);
     expect(totals.misfits.missed.count).toBe(3);
   });
 

@@ -1,6 +1,6 @@
 # E3 Synthetic Submissions
 
-Six synthetic broker submissions for the E3 mapping evaluation.
+Seven synthetic broker submissions for the E3 mapping evaluation. The seventh is the transcript of a synthetic PDF page.
 Each file uses the structure and the kinds of fact of a real broker presentation.
 All names, addresses, references, figures, dates, and wording are new.
 Phone numbers come from the Ofcom ranges for drama use. Email domains use `.example`.
@@ -8,7 +8,7 @@ Postcode areas do not exist in the UK, so no postcode identifies a real address.
 
 ## Target Scheme
 
-All six files target scheme 71616, Residential and Commercial Property Owners, on dev.
+All seven files target scheme 71616, Residential and Commercial Property Owners, on dev.
 The options come from these sources:
 
 - The question set `residential-and-commercial-property-owners-questionset-2026-11-23-120302+0000.json`.
@@ -276,3 +276,11 @@ Implicit gates:
 `MP_AlarmYN` is an expected fact with the value Yes: the alarm type, "Grade 3, dual path signalling to an alarm receiving centre", proves an alarm (Nic, 2026-11-27).
 
 `EL_Limit` is also a gate for the wageroll and ERN questions. Its value is a misfit, not a missing answer, so it is not listed as an implicit gate.
+
+## s7: PDF Transcript of a Proposal Form
+
+Scheme 71616. Nic decided on 2026-11-27 (T18b) that Assist reads a PDF as a transcript in layout mode: the lines in reading order, each run at its column of a character grid, and each tick box as `[x]` or `[ ]` where it stands. Code makes no claim of a label, a pair, or a column.
+
+The file is the transcript of a synthetic PDF page that `e3ProposalPdf` in `test/pdf-fixture.ts` makes in code. `transcript.test.ts` checks that the file is that transcript. The page has a Yes and No column table, where each box stands under the column of its header `Yes` or `No`, and inline rows, such as `Intruder alarm` followed by `[x] Yes [ ] No`. The quotes of the expected facts fold each run of spaces to one space.
+
+The case measures whether the model reads the ticks. It has no misfit and no implicit gate. Its expected facts include `Any_Claims`, `MP_ListedPremises`, `MP_FlatRoof`, `DisclosureStatment`, `RolloverYN`, `MP_AlarmYN`, and `MP_CCTV`.
