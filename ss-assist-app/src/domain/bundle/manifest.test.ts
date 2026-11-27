@@ -51,7 +51,7 @@ function input(fields: Partial<BuildManifestInput> = {}): BuildManifestInput {
             sourceIds: [
               { path: "insurerId", idKind: "insurer", sourceId: 7 },
               { path: "conditions.0.conditionTypeId", idKind: "condition-type", sourceId: 12, name: "Equals" },
-              { path: "actions.0.parameters.0.value", idKind: "template", sourceId: 31, match: "DOCUMENTTEMPLATE_ID_31" },
+              { path: "actions.0.parameters.0.value", idKind: "template", sourceId: 31, match: "DOCUMENTTEMPLATE_ID_31", at: 0 },
             ],
             body: { description: "Synth rule" },
           }),
@@ -143,7 +143,7 @@ describe("buildManifest", () => {
           sourceIds: [
             { path: "insurerId", idKind: "insurer", sourceId: 7 },
             { path: "conditions.0.conditionTypeId", idKind: "condition-type", sourceId: 12, name: "Equals" },
-            { path: "actions.0.parameters.0.value", idKind: "template", sourceId: 31, match: "DOCUMENTTEMPLATE_ID_31" },
+            { path: "actions.0.parameters.0.value", idKind: "template", sourceId: 31, match: "DOCUMENTTEMPLATE_ID_31", at: 0 },
           ],
           body: { description: "Synth rule" },
         },

@@ -36,9 +36,9 @@ async function wholeBundle(): Promise<Map<string, Uint8Array>> {
             unit: { kind: "rule", sourceId: 42 },
             sourceIds: [
               { path: "conditions.0.actionTypeId", idKind: "action-type", sourceId: 8, name: "SetReferral" },
-              { path: "conditions.0.testValue", idKind: "lookup", sourceId: 3, match: "3" },
+              { path: "conditions.0.testValue", idKind: "lookup", sourceId: 3, match: "3", at: 3 },
             ],
-            body: {},
+            body: { conditions: [{ testValue: "13,3" }] },
           },
         ],
       },
@@ -243,12 +243,42 @@ describe("checkBundle", () => {
 
   it.each([
     ["a name that is not text", { path: "x", idKind: "lookup", sourceId: 3, name: 3 }],
-    ["an empty match", { path: "x", idKind: "lookup", sourceId: 3, match: "" }],
+    ["an empty match", { path: "x", idKind: "lookup", sourceId: 3, match: "", at: 0 }],
+    ["a match with no offset", { path: "conditions.0.testValue", idKind: "lookup", sourceId: 3, match: "3" }],
+    ["an offset with no match", { path: "conditions.0.testValue", idKind: "lookup", sourceId: 3, at: 3 }],
+    ["a negative offset", { path: "conditions.0.testValue", idKind: "lookup", sourceId: 3, match: "3", at: -1 }],
+    ["an offset that is not a whole number", { path: "conditions.0.testValue", idKind: "lookup", sourceId: 3, match: "3", at: 1.5 }],
   ])("refuses an id slot with %s", async (_label, slot) => {
     const files = await wholeBundle();
     const batch = batchOf(files, "rules-1.json");
     const next = await withBatch(files, { ...batch, records: [{ ...batch.records[0], sourceIds: [slot] }] } as unknown as BatchFile);
     expect((await checkBundle(next)).problems).toEqual([{ kind: "malformed-batch", file: "rules-1.json" }]);
+  });
+
+  it.each([
+    ["other text at the offset", { at: 0 }],
+    ["an offset past the end of the text", { at: 4 }],
+    ["a path to no value", { path: "conditions.1.testValue" }],
+    ["a path to a value that is not text", { path: "conditions.0" }],
+  ])("refuses a text id slot with %s", async (_label, change) => {
+    const files = await wholeBundle();
+    const batch = batchOf(files, "rules-1.json");
+    const [record] = batch.records;
+    const slot = { path: "conditions.0.testValue", idKind: "lookup" as const, sourceId: 3, match: "3", at: 3, ...change };
+    const next = await withBatch(files, { ...batch, records: [{ ...record, sourceIds: [slot] }] });
+    expect((await checkBundle(next)).problems).toEqual([
+      { kind: "slot-mismatch", file: "rules-1.json", unit: { kind: "rule", sourceId: 42 }, path: slot.path },
+    ]);
+  });
+
+  it("accepts the id at its offset, apart from the same digits in a larger number", async () => {
+    const files = await wholeBundle();
+    const batch = batchOf(files, "rules-1.json");
+    const [record] = batch.records;
+    const body = { conditions: [{ testValue: "13,3" }] };
+    const slot = { path: "conditions.0.testValue", idKind: "lookup" as const, sourceId: 3, match: "3", at: 3 };
+    const next = await withBatch(files, { ...batch, records: [{ ...record, sourceIds: [slot], body }] });
+    expect((await checkBundle(next)).problems).toEqual([]);
   });
 
   it("returns every problem of a bundle, by kind", async () => {
