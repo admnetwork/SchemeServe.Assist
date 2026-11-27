@@ -150,7 +150,8 @@ export function SubmissionDrop({ schemeName, onSubmission, onSample, convert }: 
     if (!result.ok) return setRefusal(CONVERT_REFUSAL[result.reason]);
     const read = convertedSubmission(file.name, kind, result.text);
     if (!read.ok) return setRefusal(REFUSAL[read.reason]);
-    onSubmission(read.submission, mode);
+    // The attach uploads the original file of a converted drop, not the converted text (Nic, 2026-11-27).
+    onSubmission({ ...read.submission, original: file }, mode);
   }
 
   function usePasted() {

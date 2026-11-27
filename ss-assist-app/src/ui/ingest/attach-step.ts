@@ -1,6 +1,6 @@
 import { NOT_SENT_FAILURES, type ApiClient, type ApiFailureKind } from "../../client/api";
 import { ATTACH_WAIT_MS, attachToCaseRecord, PASTED_FILE_NAME, uploadFile, uploadFileName, type AttachResult, type UploadFile, type UploadIds } from "../../client/documents";
-import type { Submission } from "../../domain/ingest/submission";
+import type { OriginalFile, Submission } from "../../domain/ingest/submission";
 import type { StepOutcome } from "../useConfirm";
 
 // Step 2 of a new business proposal: attach the submission to the new case record (plan Task 15, artboards S06 and
@@ -31,9 +31,6 @@ export const ATTACH_STEP_TEXT = {
   uploadIds: (ids: UploadIds) => `Upload correlation id ${ids.correlationId}, message id ${ids.messageId}.`,
   said: (message: string) => `SchemeServe said: ${message}`,
 } as const;
-
-// The original bytes of a dropped file, with its name and type. A File is one.
-export type OriginalFile = Blob & { readonly name: string };
 
 // The file that the upload sends, under the submission's own name. With the original bytes of a dropped file, such as a
 // PDF or a DOCX, it sends those bytes under the dropped name. Without them it sends the text as Assist read it, in

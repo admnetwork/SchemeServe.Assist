@@ -107,8 +107,9 @@ export function useQuoteWrite({ session, fetch, onSessionEnded, loop, confirmer,
     setVisible(true);
   }, [submission]);
 
-  // The file of step 2: the submission's own name and its text. It stays in memory.
-  const file = useMemo(() => (submission === null ? null : submissionFile(submission)), [submission]);
+  // The file of step 2: the original file of a converted drop, or else the submission's own name and its text. It stays
+  // in memory.
+  const file = useMemo(() => (submission === null ? null : submissionFile(submission, submission.original)), [submission]);
 
   // The scheme's ViaAgent flag (SchemesApi/Models/Schemes/Scheme.cs:93), read once for each scheme with GET. The agent
   // row says when the scheme sells through agents. A failed read says nothing.
