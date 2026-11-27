@@ -121,6 +121,12 @@ export const NOT_SCHEME_EDIT_REASONS = ["submission", "quote", "case", "other"] 
 export type NotSchemeEditReason = (typeof NOT_SCHEME_EDIT_REASONS)[number];
 export type NotSchemeEdit = { op: "not-scheme-edit"; reason: NotSchemeEditReason };
 
+// True unless the list holds a not-scheme-edit item beside another item. parseChanges and the browser read of the
+// act reply both use it.
+export function notSchemeEditAlone(changes: readonly OneChange[]): boolean {
+  return changes.length <= 1 || !changes.some((change) => change.op === "not-scheme-edit");
+}
+
 export type OneChange =
   | AddQuestion
   | UpdateQuestion
@@ -385,7 +391,7 @@ export function parseChanges(json: unknown): ParseChangesResult {
     });
     if (issues.length > 0) return { ok: false, issues };
     // A request that is not a scheme edit has no change beside it.
-    if (parsed.length > 1 && parsed.some((change) => change.op === "not-scheme-edit")) {
+    if (!notSchemeEditAlone(parsed)) {
       return { ok: false, issues: [{ path: "$.changes", message: "not-scheme-edit must be the only item of the list" }] };
     }
     return { ok: true, changes: parsed };

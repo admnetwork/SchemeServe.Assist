@@ -1,12 +1,12 @@
 # E1 cases
 
-E1 measures one change to a question set from a request in words. Spec: `docs/specs/done/slice-1-domain-library.md`, section "E1 evaluation". Slice 2 Task 3 added the cases for the slice 2 operations (`docs/specs/done/slice-2-scheme-edit-plan.md`). Task 22 added the add-page cases. Task 23 added the cases with a list of changes in order. Task 15 added the risk group insurer cases. Task 25 added the cases that add an insurer to the scheme and the cases of a request that names no insurer. Slice 5 Task T3b added the cases of a request that is not a scheme edit.
+E1 measures one change to a question set from a request in words. Spec: `docs/specs/done/slice-1-domain-library.md`, section "E1 evaluation". Slice 2 Task 3 added the cases for the slice 2 operations (`docs/specs/done/slice-2-scheme-edit-plan.md`). Task 22 added the add-page cases. Task 23 added the cases with a list of changes in order. Task 15 added the risk group insurer cases. Task 25 added the cases that add an insurer to the scheme and the cases of a request that names no insurer. Slice 5 Task T3b added the cases of a request that is not a scheme edit, and two near-miss scheme edits in submission words.
 
 - `question-set.json` is one synthetic question set. No name, label, or value comes from `inputs/`. It has one lookup question, `TradeCode`. It has two risk groups: `Main` with no insurer, and `Legal Expenses` with the insurer 2.
 - `lookups.json` holds 15 synthetic data lookups, each with `dataLookupId` and `displayName` only, as `listDataLookups` gives them. No name comes from `inputs/`.
 - `insurers.json` holds 5 synthetic insurers of the scheme, each with `insurerId` and `name` only, as `listSchemeInsurers` gives them. No name comes from `inputs/`.
 - `account-insurers.json` holds 8 synthetic insurers of the account, as `listAccountInsurers` gives them: the 5 insurers of the scheme and 3 more. No name comes from `inputs/`.
-- `cases.json` holds 67 cases. `cases.test.ts` checks the set, the lookups, the insurers, and the cases.
+- `cases.json` holds 71 cases. `cases.test.ts` checks the set, the lookups, the insurers, and the cases.
 - This file is the one source of the scoring rules. `score.ts` implements them.
 
 ## The cases
@@ -27,7 +27,8 @@ E1 measures one change to a question set from a request in words. Spec: `docs/sp
 | Risk group insurer | `e1-insurer-NN` | 4: Main, a name in another case, the risk group `Legal Expenses`, and a request to clear the insurer, which Assist blocks | risk-group.set-insurer, risk-group.clear-insurer |
 | Add an insurer to the scheme | `e1-add-insurer-NN` | 3: an add, an add with the name in another case, and an add followed by a set of the same insurer on `Main` | scheme.add-insurer, a list |
 | A request that names no insurer | `e1-no-insurer-NN` | 2: a set and an add with an empty `insurerName`, which Assist blocks | risk-group.set-insurer, scheme.add-insurer |
-| A request that is not a scheme edit | `e1-not-edit-NN` | 3: "Add a submission", a request to attach and map a broker presentation, both with the reason `submission`, and a case status request with the reason `case` | not-scheme-edit |
+| A request that is not a scheme edit | `e1-not-edit-NN` | 5: "Add a submission" and a request to attach and map a broker presentation, both with the reason `submission`, a case status request with the reason `case`, a renewal quote with the reason `quote`, and a scheme export with the reason `other` | not-scheme-edit |
+| A near miss | `e1-near-NN` | 2: a new page and a new question in submission words. Each is a real scheme edit, so a not-scheme-edit reply is a wrong op | add-page, add-question |
 
 The first 30 cases are the slice 1 cases. The slice 2 cases use looser words. The shortlist of each lookup case holds more than one lookup, and one request names its lookup by a near name.
 
@@ -152,10 +153,10 @@ Each measure is a count and a rate over the cases that it applies to.
 
 | Measure | Denominator |
 |---|---|
-| Valid | All 67 cases. |
-| Correct target | The cases where the reply is valid, its count is correct, and each op equals the expected op. Also over all 67 cases, where a wrong or invalid reply counts as incorrect. |
+| Valid | All 71 cases. |
+| Correct target | The cases where the reply is valid, its count is correct, and each op equals the expected op. Also over all 71 cases, where a wrong or invalid reply counts as incorrect. |
 | Correct after value | The same two denominators as correct target. |
-| Duplicate check | The cases where the reply parses. Also over all 67 cases, where a reply with no parsed op counts as incorrect. Each is split into the 4 duplicate cases and the 63 other cases. |
+| Duplicate check | The cases where the reply parses. Also over all 71 cases, where a reply with no parsed op counts as incorrect. Each is split into the 4 duplicate cases and the 67 other cases. |
 
 A report states both denominators for target, after value, and the duplicate check.
 The totals group the cases by the op of the first expected change.

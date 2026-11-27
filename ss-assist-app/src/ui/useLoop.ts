@@ -230,6 +230,8 @@ export function useLoop({ session, fetch, onSessionEnded }: LoopOptions) {
   // The token of the view. Each action that sets the view takes a new token. A loop that began with an older
   // token gives no view and no reply, so a late read cannot replace what the person chose after it.
   const viewToken = useRef(0);
+  // The view before the last begin. settle shows it again.
+  const beforeRun = useRef<LoopView>({ kind: "empty" });
 
   useEffect(() => {
     mounted.current = true;
@@ -312,9 +314,22 @@ export function useLoop({ session, fetch, onSessionEnded }: LoopOptions) {
   // begin returns the token of its view. stop and showRules with that token act only while it is current.
   const begin = useCallback((title: string, stage: LoopStage = "Load"): number => {
     const token = ++viewToken.current;
+    // settle shows this view again. A run never starts from a run view, but the empty view replaces one.
+    beforeRun.current = viewRef.current.kind === "running" ? { kind: "empty" } : viewRef.current;
     if (mounted.current) setView({ kind: "running", stage, title });
     return token;
   }, []);
+
+  // A run that began with begin ends with a reply and no proposal and no failure (Task T3b, a typed request that is
+  // not a scheme edit). The view from before the run shows again. It acts only while the token is current.
+  const settle = useCallback(
+    (token: number, reply: string, method?: Method) => {
+      if (!mounted.current || token !== viewToken.current) return;
+      setView(beforeRun.current);
+      say("assist", reply, undefined, method);
+    },
+    [say],
+  );
 
   const stop = useCallback(
     (stage: LoopStage, issue: Issue, sources: Source[], token?: number) => {
@@ -427,6 +442,7 @@ export function useLoop({ session, fetch, onSessionEnded }: LoopOptions) {
     send,
     select,
     begin,
+    settle,
     stop,
     add,
     say,

@@ -3,7 +3,7 @@ import { createApiClient } from "../client/api";
 import type { FetchLike } from "../client/auth";
 import type { Session } from "../client/session";
 import { curatedContext, type CuratedContext } from "../domain/change/context";
-import { parseOneChange, type NotSchemeEditReason, type OneChange } from "../domain/change/one-change";
+import { notSchemeEditAlone, parseOneChange, type NotSchemeEditReason, type OneChange } from "../domain/change/one-change";
 import type { Issue, Method, Source } from "../domain/proposal";
 import type { QuestionSet } from "../domain/question-set/types";
 import { validateProposal } from "../domain/validate-proposal";
@@ -111,7 +111,7 @@ function readReply(body: unknown): SchemeEditReply | undefined {
     parsed.push(result.change);
   }
   // A request that is not a scheme edit has no change beside it, as parseChanges reads it in the Worker.
-  if (parsed.length > 1 && parsed.some((change) => change.op === "not-scheme-edit")) return undefined;
+  if (!notSchemeEditAlone(parsed)) return undefined;
   return { changes: parsed, model, durationMs, issues };
 }
 
@@ -215,7 +215,8 @@ type SchemeEditOptions = {
   retireBase: (used: OpenBase) => void;
   isRetired: (base: OpenBase) => boolean;
   // Task T3b. The reply says that the request is not a scheme edit. Assist makes no proposal. token is the view token
-  // of the run, from begin. The handler ends the run view: it opens the drop, or it stops with a fixed text.
+  // of the run, from begin. The handler ends the run view: it opens the drop, or it shows the view from before the run
+  // with a fixed reply.
   onNotSchemeEdit: (reason: NotSchemeEditReason, run: { token: number; sources: Source[]; method: Method }) => void;
 };
 
