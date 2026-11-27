@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import replyRaw from "../../test/fixtures/case/setstatus-reply.json?raw";
 import { fakeFetch, header, json, type FetchHandler } from "../../test/fake-fetch";
 import { TARGET_STATUSES } from "../domain/case/statuses";
+import { NOT_SENT_KINDS } from "../domain/case/status-read-back";
+import saveStepRaw from "../ui/save-step.ts?raw";
 import { createApiClient } from "./api";
 import { setStatus } from "./quote";
 import { openSession, StaleSessionError, type Session } from "./session";
@@ -94,7 +96,7 @@ describe("setStatus", () => {
     expect(fake.calls).toHaveLength(0);
   });
 
-  it.each(["Error", "Imminent", "user saved", "UserSaved", "On  Cover", "", "Referral", "On Save Questions"])(
+  it.each(["Error", "Imminent", "user saved", "UserSaved", "On  Cover", "", "Referral", "On Save Questions", "__proto__", "constructor", "toString"])(
     "refuses %j as the label and sends nothing",
     async (label) => {
       const { api, fake } = client(() => json(200, reply()));
@@ -113,5 +115,17 @@ describe("setStatus", () => {
     const { api, fake } = client(() => json(200, reply()), "dev", true);
     expect(await setStatus(api, 900003, "User Saved")).toEqual({ ok: false, kind: "read-only" });
     expect(fake.calls).toHaveLength(0);
+  });
+});
+
+// The domain cannot import the client or the UI, so status-read-back.ts holds the "not sent" kinds as text.
+// This test keeps that list equal to NOT_SENT of src/ui/save-step.ts, plus "bad-status" of setStatus.
+describe("NOT_SENT_KINDS", () => {
+  it("holds each kind of NOT_SENT in save-step.ts, and bad-status", () => {
+    const match = /const NOT_SENT: ReadonlySet<ApiFailureKind> = new Set\(\[([^\]]*)\]\)/.exec(saveStepRaw);
+    expect(match).not.toBeNull();
+    const kinds = [...match![1]!.matchAll(/"([^"]+)"/g)].map((m) => m[1]!);
+    expect(kinds.length).toBeGreaterThan(0);
+    expect([...NOT_SENT_KINDS].sort()).toEqual([...kinds, "bad-status"].sort());
   });
 });
