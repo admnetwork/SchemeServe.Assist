@@ -150,7 +150,10 @@ The manifest (`manifest.json`) holds:
 - `scheme`: the fields that import needs to create the scheme, apart from its name. These are the primary category, by source id and name, and each insurer of the scheme. An insurer holds its source id, `name`, `prefix`, `policyRefPrefix`, `fullname`, `regulator`, and `tradeDeclaration`. The logo does not move. The scheme and its insurers are not units, because the person does not pick them for a cut.
 - `cut`: the kinds, risk groups, and insurers that the person chose.
 - `units`: every unit of the cut, by kind and source id, with the batch that holds it.
+  - A part of a split lookup also holds `part`, from 0, and `parts`, the part count. The parts of one lookup must be 0 to `parts` - 1, each once, with one part count. The same lookup cannot also be whole. Export and import both refuse other parts as a `unit-parts` problem.
 - `batches`: for each batch, the file name, the kinds, the unit count, the byte size, the SHA-256 hash, and the batches it depends on. A batch depends only on a batch earlier in the list. A batch that depends on itself or on a later batch is a `dependency-order` problem, and export and import both refuse it.
+  - The unit count and the kinds must match the records of the batch file. Import refuses a difference as a `batch-mismatch` problem.
+- `limits`: the batch limits of the export: `maxRules`, `maxBytes`, and `maxLookupRows`. A bundle from before slice 7 Task 5 has no `limits`.
 - `references`: every insurer, lookup, template, endorsement, risk group, condition type, and action type that a unit refers to, with its source id and name, and whether the bundle holds it.
   - A rule can name an endorsement by identifier and a template by document name. When the match finds no source item, the reference has `sourceId` null and `byName` true. A source id of 0 is never this mark, because insurer 0 means any insurer.
   - `reason` is optional fixed text. It says why the bundle does not hold the item, for example that Assist could not read the template list.
@@ -165,6 +168,13 @@ Each record lists the source ids in its body as slots. A slot holds the path in 
 
 Import replaces only the text at the offset. If the text at the offset differs from `match`, the import check refuses the slot. Export runs the same check and refuses the slot before it makes a file. Code never changes a number that only looks like an id.
 
+Batch files and their names:
+
+- The batches go in the order of import: lookups, endorsements, the question set, then rules.
+- Each file name is the kind and a number from 1: `lookups-1.json`, `endorsements-1.json`, `question-set-1.json`, `rules-1.json`, `rules-2.json`. The same cut and limits give the same names.
+- The parts of a split lookup go in `lookups-<n>.json` files like other lookups. The manifest units say which part each file holds.
+- Each part holds the same fields and slots as the lookup, and a run of its rows. The parts in order of `part` join back to the lookup.
+
 An id that Core sets on create, such as the id of a risk group in the question set, also keeps a slot. Its path names the field that the body no longer holds. Import never sends it. It finds the target id after the write, by name.
 
 The three shapes:
@@ -172,10 +182,16 @@ The three shapes:
 | Shape | Contents | Fits |
 |---|---|---|
 | Zip | One `.zip` with the manifest and every batch file. | Most cuts. One download, nothing lost. |
-| Separate files | The manifest and each batch file as its own `.json` download. | Very large cuts, where one zip is too large to build in browser memory, and cuts that a person wants to read or edit. |
+| Separate files | The manifest and each batch file as its own `.json` download. Assist makes, checks, and gives one batch file at a time. | Very large cuts, where one zip is too large to build in browser memory, and cuts that a person wants to read or edit. |
 | With summary | Either shape above, plus `summary.md`: the cut, the counts, the references, and the unmoved list in words. | A cut that an underwriter reviews before import. |
 
 Assist recommends a shape from the total size. The person can choose another.
+
+Memory of each shape:
+
+- Both shapes keep the records of the reads in memory, and the bytes of the manifest. No shape keeps the bytes of every batch after the plan is built.
+- Separate files: Assist makes one batch file, checks its hash, and gives it, before it makes the next. The browser keeps each given file until it revokes the download URL, 60 seconds after the click.
+- Zip: fflate builds the zip in memory. It needs the bytes of every batch file and the whole zip at the same time.
 
 ## Cuts and batches
 
@@ -193,7 +209,7 @@ Dependencies follow the references. A rule in the cut pulls in the lookups, endo
 
 Batching:
 
-1. Code splits each kind into batches under a size limit per batch.
+1. Code splits each kind into batches under a size limit per batch, and the rules also under a rule limit. A unit larger than the size limit alone gets its own batch. A lookup over the size limit or the row limit splits into parts. The question set never splits, because Core saves the whole set at once.
 2. Every unit appears in exactly one batch. The manifest proves it, and import checks it again.
 3. A batch depends on the batches that hold its references. Import runs batches in dependency order.
 4. A batch can import in a later session. The import map of the earlier batches supplies its target ids.
