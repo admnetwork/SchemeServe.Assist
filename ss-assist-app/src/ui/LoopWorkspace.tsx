@@ -186,7 +186,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onProposalCount,
     if (otherScheme) await scheme.open({ schemeId: otherScheme.schemeId, name: otherScheme.name ?? "", version: "published" });
     // A later open of another case replaced this one while its scheme opened. That open says what it read.
     if (!cases.isOpen(result.openCase.openId)) return;
-    loop.showCase(openCaseReply(result.openCase));
+    loop.showCase(openCaseReply(result.openCase, readOnly || environment === "live"));
   }
   // A case belongs to its scheme. When the person opens another scheme, the case closes.
   const subjectSchemeId = scheme.subject?.schemeId;
@@ -208,7 +208,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onProposalCount,
   // case by itself while the rules view shows (useRuleTest). The tab changes only when the rules view shows.
   const showTestTab = requests.showTest;
   async function testRulesOnCase(ref: OpenSchemeRef) {
-    if (confirmer.running) return;
+    if (confirmer.running || loop.busy) return;
     if (await rules.open(ref)) showTestTab();
   }
   // While a loop or a Confirm runs, the case chip does nothing.

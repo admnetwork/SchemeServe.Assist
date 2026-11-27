@@ -34,6 +34,11 @@
   background: var(--surface);
 }
 
+/* Line 1 of the summary has an 8 pixel gap, as C03. */
+.case-summary__first {
+  gap: 4px 8px;
+}
+
 .case-summary__client {
   font-size: 15px;
   font-weight: 700;
@@ -79,6 +84,19 @@
   cursor: not-allowed;
 }
 
+/* Why "Test the rules on this case" is off. */
+.case-view__off {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+/* The lock before "Read only" on a live source, as C09. */
+.case-source__read-only {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
 /* A dashed note: no proposal is open, and on live, no status control. */
 .case-view__note {
   margin: 0;
@@ -99,7 +117,7 @@
   padding: 7px 10px;
   border: 1px solid var(--border);
   border-radius: 5px;
-  background: var(--surface);
+  background: var(--surface-page);
   font-family: var(--font-mono);
   font-size: 12px;
   letter-spacing: 0;

@@ -15,6 +15,7 @@ import {
 import type { IsCurrent } from "../../client/library";
 import { getScheme, isId } from "../../client/schemes";
 import { StaleSessionError, type Session, type SessionIdentity } from "../../client/session";
+import type { CaseClient } from "../../domain/case/clients";
 import type { ParsedHistory } from "../../domain/case/history";
 import { referralReasons, type ParsedReferrals, type ReferralReasons } from "../../domain/case/referrals";
 import type { Source } from "../../domain/proposal";
@@ -48,9 +49,10 @@ export type CaseReferrals = { parsed: ParsedReferrals; reasons: ReferralReasons 
 // The answers of the latest record. When Assist could not read them, text says why. The text is also a not-read line.
 export type CaseAnswersRead = { ok: true; answers: CaseAnswer[] } | { ok: false; text: string };
 
-// The client of the latest record. name is the name for the person, in React state only.
+// The client of the latest record. name is the name for the person, in React state only. It is null when the client
+// record has no name in its name fields.
 // not-read: Assist did not read the name. clientId is null when the record holds no client id. notRead says why.
-export type CaseClientRead = { kind: "read"; clientId: number; name: string } | { kind: "not-read"; clientId: number | null };
+export type CaseClientRead = { kind: "read"; clientId: number; name: string | null } | { kind: "not-read"; clientId: number | null };
 
 export type OpenCase = {
   // A new id for each open. A view that belongs to one open compares it.
@@ -138,13 +140,20 @@ function joinWords(words: string[]): string {
   return `${words.slice(0, -1).join(", ")}, and ${words[words.length - 1]}`;
 }
 
-// The conversation line after an open. Counts only, never a case value.
-export function openCaseReply(openCase: OpenCase): string {
-  const words = ["its latest record"];
+// The conversation line after an open, in the words of C03 and C09. Counts only, never a case value or a client name.
+// On live the last sentence says that there is no status control.
+export function openCaseReply(openCase: OpenCase, live: boolean): string {
+  const words = ["the latest record"];
   if (openCase.history?.page) words.push(`${plural(openCase.history.page.items.length, "record", "records")} of history`);
   if (openCase.answers.ok) words.push(plural(openCase.answers.answers.length, "answer", "answers"));
-  if (openCase.referrals) words.push(plural(openCase.referrals.parsed.live.length, "live referral", "live referrals"));
-  return `Case ${openCase.caseId} is open. Assist read ${joinWords(words)}.`;
+  if (openCase.referrals) words.push(plural(openCase.referrals.parsed.live.length, "referral reason", "referral reasons"));
+  const next = live ? "Live is read only, so there is no status control here." : "Pick a status to build a proposal.";
+  return `Case ${openCase.caseId} is open. I read ${joinWords(words)}. ${next}`;
+}
+
+// True when a name field of the client holds more than spaces.
+function hasName(client: CaseClient): boolean {
+  return [client.name, client.title, client.firstname, client.surname].some((part) => (part?.trim() ?? "") !== "");
 }
 
 // The not-read lines of the history page.
@@ -252,7 +261,7 @@ export async function loadOpenCase(
   if (clientId === null || clientRead === null) {
     notRead.push(`Record ${caseRecordId} of case ${caseId} holds no client id, so Assist did not read the client.`);
   } else if (clientRead.ok) {
-    client = { kind: "read", clientId, name: clientName(clientRead.data) };
+    client = { kind: "read", clientId, name: hasName(clientRead.data) ? clientName(clientRead.data) : null };
     sources.push({
       id: CASE_CLIENT_SOURCE_ID,
       name: `Client, case ${caseId}`,

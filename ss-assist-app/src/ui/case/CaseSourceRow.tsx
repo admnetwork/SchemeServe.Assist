@@ -32,7 +32,15 @@ export function CaseSourceRow({ title, icon, source, code, summary, children }: 
       <span className="scheme-source__summary">
         <span className="source-row__head">
           <span className="source-row__name">{title}</span>
-          {source.environment === "live" && <span className="source-row__read-only">Read only</span>}
+          {source.environment === "live" && (
+            <span className="source-row__read-only case-source__read-only">
+              <svg aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" className="icon">
+                <rect x="5" y="11" width="14" height="9" rx="2" />
+                <path d="M8 11V8a4 4 0 018 0v3" />
+              </svg>
+              Read only
+            </span>
+          )}
         </span>
         <span className="source-row__meta">
           <EnvTag environment={source.environment} />

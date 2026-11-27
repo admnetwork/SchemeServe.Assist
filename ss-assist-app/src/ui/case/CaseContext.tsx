@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useId, type ReactNode } from "react";
 import { tableCellCount } from "../../domain/case/answers";
 import { REFERRED_NO_READABLE_REASON } from "../../domain/case/referrals";
 import type { CaseRecordRow } from "../../domain/case/record-list";
@@ -36,6 +36,8 @@ export const CASE_TEXT = {
   findAnother: "Find another case",
   latest: "latest: a status change acts on this record",
   nameNotRead: "name not read",
+  noName: "no name on the client record",
+  testRulesOff: "Opens when the scheme of the case is open.",
   liveBanner: "Live is read only. The case can be read here. Its status cannot be changed from Assist.",
   liveNote: "No status control on live. Open this case on an environment that can be written to.",
 } as const;
@@ -268,11 +270,11 @@ export function CaseContext({ state, questions }: { state: OpenCaseState; questi
 // The client name for line 1 of the summary. A client that Assist did not read shows its id and "name not read".
 function ClientName({ openCase }: { openCase: OpenCase }) {
   const { client } = openCase;
-  if (client.kind === "read") return <span className="case-summary__client">{client.name}</span>;
+  if (client.kind === "read" && client.name !== null) return <span className="case-summary__client">{client.name}</span>;
   return (
     <>
       <span className="case-summary__client">{client.clientId === null ? "Client not known" : `Client ${client.clientId}`}</span>{" "}
-      <span className="case-summary__unread">{CASE_TEXT.nameNotRead}</span>
+      <span className="case-summary__unread">{client.kind === "read" ? CASE_TEXT.noName : CASE_TEXT.nameNotRead}</span>
     </>
   );
 }
@@ -320,7 +322,18 @@ export function CaseColumn({ state, questions, live, onTestRules, onFindAnother,
       </article>
     );
   }
-  const { openCase } = state;
+  return <OpenCaseColumn openCase={state.openCase} questions={questions} live={live} onTestRules={onTestRules} onFindAnother={onFindAnother} statusControl={statusControl} />;
+}
+
+function OpenCaseColumn({
+  openCase,
+  questions,
+  live,
+  onTestRules,
+  onFindAnother,
+  statusControl,
+}: Omit<CaseColumnProps, "state"> & { openCase: OpenCase }) {
+  const offId = useId();
   const { record } = openCase;
   const sources = caseSourceCount(openCase, questions);
   const stages: Stage[] = [
@@ -339,7 +352,7 @@ export function CaseColumn({ state, questions, live, onTestRules, onFindAnother,
       <div className="case-view__body">
         <div className="case-view__case">
           <div role="group" aria-label="Latest record" className="case-summary">
-            <span className="find-case__line">
+            <span className="find-case__line case-summary__first">
               <ClientName openCase={openCase} /> <RecordField label="case" value={String(openCase.caseId)} />{" "}
               <RecordField label="latest record" value={String(record.caseRecordId)} />
               <span className="find-case__spacer" />
@@ -362,7 +375,13 @@ export function CaseColumn({ state, questions, live, onTestRules, onFindAnother,
               statusControl
             )}
             <div className="case-view__actions">
-              <button type="button" className="case-view__action" onClick={onTestRules} disabled={!onTestRules}>
+              <button
+                type="button"
+                className="case-view__action"
+                onClick={onTestRules}
+                disabled={!onTestRules}
+                aria-describedby={onTestRules ? undefined : offId}
+              >
                 <CaseMarkIcon name="play" />
                 {CASE_TEXT.testRules}
               </button>
@@ -370,10 +389,15 @@ export function CaseColumn({ state, questions, live, onTestRules, onFindAnother,
                 <FindTabIcon name="search" />
                 {CASE_TEXT.findAnother}
               </button>
+              {!onTestRules && (
+                <span id={offId} className="case-view__off">
+                  {CASE_TEXT.testRulesOff}
+                </span>
+              )}
             </div>
           </div>
+          <p className="case-view__note">{CASE_TEXT.noProposal}</p>
         </div>
-        <p className="case-view__note">{CASE_TEXT.noProposal}</p>
       </div>
     </article>
   );
