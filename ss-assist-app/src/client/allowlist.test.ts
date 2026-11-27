@@ -241,3 +241,58 @@ describe("canSend with the edit lock routes", () => {
     expect(canSend(dev, method, path)).toBe(false);
   });
 });
+
+// Slice 4 Task 9: the status change of a case record. POST /quote/{caseRecordId}:setstatus
+// (QA/Controllers/QuoteController.cs:198-205, prefix from SchemeServe.Libs/SchemeServe.Core.Common/RoutePrefixes.cs:62).
+describe("canSend with the status route", () => {
+  const labs = { environment: "labs", base: "https://api.labs.schemeserve.com", readOnly: false } as const;
+  const beta = { environment: "beta", base: "https://api.beta.schemeserve.com", readOnly: false } as const;
+
+  it.each([
+    ["dev", dev],
+    ["labs", labs],
+    ["beta", beta],
+  ])("allows POST /quote/{id}:setstatus on %s", (_name, session) => {
+    expect(canSend(session, "POST", "/quote/900003:setstatus")).toBe(true);
+    expect(canSend(session, "POST", "/quote/1:setstatus")).toBe(true);
+    expect(canSend(session, "POST", "/quote/2147483647:setstatus")).toBe(true);
+  });
+
+  it("refuses the route on live, on a read-only session, and on an unknown base", () => {
+    expect(canSend(live, "POST", "/quote/900003:setstatus")).toBe(false);
+    expect(canSend({ ...dev, readOnly: true }, "POST", "/quote/900003:setstatus")).toBe(false);
+    expect(canSend({ ...beta, readOnly: true }, "POST", "/quote/900003:setstatus")).toBe(false);
+    expect(canSend({ ...dev, base: "https://example.test" }, "POST", "/quote/900003:setstatus")).toBe(false);
+  });
+
+  it.each(["PUT", "PATCH", "DELETE", "post"])("refuses %s to the route on dev", (method) => {
+    expect(canSend(dev, method, "/quote/900003:setstatus")).toBe(false);
+  });
+
+  it.each([
+    "/quote/012:setstatus",
+    "/quote/0:setstatus",
+    "/quote/900003:setstatus?status=Quotation",
+    "/quote/900003:setstatus?x=1",
+    "/quote/2147483648:setstatus",
+    "/quote/99999999999:setstatus",
+    "/quote/:setstatus",
+    "/quote/-1:setstatus",
+    "/quote/1.5:setstatus",
+    "/quote/1e3:setstatus",
+    "/quote/900003:setstatus/",
+    "/quote/900003:SetStatus",
+    "/quote/900003/:setstatus",
+    "/Quote/900003:setstatus",
+    "/quote/900003:setautorenew",
+    "/quote/900003:proceed",
+    "/quote/900003:saveforlater",
+    "/quote/900003",
+    "/quote/",
+    "/quote/900003/900004:setstatus",
+    "/api/quote/900003:setstatus",
+    "quote/900003:setstatus",
+  ])("refuses POST %s on dev", (path) => {
+    expect(canSend(dev, "POST", path)).toBe(false);
+  });
+});

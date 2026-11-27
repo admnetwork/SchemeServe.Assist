@@ -22,6 +22,18 @@ export type ApiFailureKind =
   | "http"
   | "bad-json";
 
+// The client refuses these before it sends the call, so SchemeServe did not get it. The client never sends a write
+// twice, so "no-token" can only come before the first send. "unauthorized-after-send" is not here: Core can answer
+// 401 after the write landed.
+export const NOT_SENT_FAILURES: ReadonlySet<ApiFailureKind> = new Set<ApiFailureKind>([
+  "signed-out",
+  "unknown-base",
+  "bad-path",
+  "auth-route",
+  "read-only",
+  "no-token",
+]);
+
 export type ApiResult<T = unknown> =
   | { ok: true; status: number; data: T }
   | { ok: false; kind: ApiFailureKind; status?: number };
