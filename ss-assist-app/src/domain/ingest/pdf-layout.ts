@@ -7,19 +7,30 @@ import { boxGlyph, codePointName, safeFontName, type TickState } from "./pdf-gly
 // The transcript of a page, as pdftotext -layout writes it:
 // - A "Page N" marker line, then the lines of the page in reading order, top to bottom. A blank line between pages.
 // - A line is the items whose baselines are within 0.3 text heights of the first item of the line, in x order.
-// - Each page has a character grid. The character width is the median width of one character of the text items of the
-//   page. The column of an item is round((x - left) / width), where left is the x of the leftmost item of the page. So a
-//   line in a right column stays indented, and a box stands under the column of its header.
+// - Each page has a character grid. The character width is the 10th percentile of the points per character of the text
+//   items of the page (review of 2026-11-27). A low percentile gives each item at least as many columns as it has
+//   characters, so that an item of narrow letters seldom pushes the item after it. The column of an item is
+//   round((x - left) / width), where left is the x of the leftmost item of the page. So a line in a right column stays
+//   indented, and a box stands under the column of its header.
+// - A tick box joins the nearest text line whose baseline is within 0.5 of the text height of the box's baseline. When a
+//   second line is less than 0.1 text heights further away, the box is between two lines, and the page is not read.
 // - Each item starts at its column, after spaces. An item that touches the item before it, at under 0.15 text heights,
-//   joins it with no space, as inside a word that pdf.js gives as two items. An item that overlaps the item before it,
-//   or whose column the item before it already fills, gets one space.
+//   joins it with no space, as inside a word that pdf.js gives as two items. A box and a word that touch get one space,
+//   so the text reads "[x] Yes". An item whose column is the end of the line so far gets one space, a word space, and
+//   lands one column late. An item whose column is before the end of the line so far is pushed: it gets one space.
 // - The column is at most 300, so that a page with a wide layout or a tiny character width cannot make a long line.
 // - Each tick box glyph is "[x]" or "[ ]" where it stands, from the glyph map (pdf-glyphs.ts).
 //
+// The guard of the columns, on a page with a tick box. A box must stand in its own column, and so must each item of a
+// line with no box, such as the header line of a Yes and No table. A pushed item, or an item past column 300, could
+// move a tick under the wrong header. So the page is not read. Text on a line with a box may be pushed, because any box
+// after it is checked. A page with no box keeps a pushed item and the cap, and never drops text.
+//
 // A page is not read when it has no text layer, a box-like glyph that the map does not know, text that is rotated,
-// skewed, upside down, or mirrored, or a line of tick boxes with no text. Reading order needs upright text. A box on its
-// own line can belong to the line above or the line below, and code never moves it. A page not read has its marker, a
-// "(Not read. ...)" line, and an UnreadPage entry. The vision fallback (Task 18c) takes that list.
+// skewed, upside down, or mirrored, a tick box near no text line or near two, or a column shift or a column past the cap
+// on a page with a box. Reading order needs upright text. An italic shear keeps the baseline, so it reads. Code never
+// moves a box to another line. A page not read has its marker, a "(Not read. ...)" line, and an UnreadPage entry. The
+// vision fallback (Task 18c) takes that list.
 
 export type PdfTextItem = {
   text: string;
@@ -36,7 +47,7 @@ export type PdfTextItem = {
 
 export type PdfPageText = { page: number; items: readonly PdfTextItem[] };
 
-export type UnreadReason = "no-text" | "unknown-glyph" | "rotated-text" | "box-own-line";
+export type UnreadReason = "no-text" | "unknown-glyph" | "rotated-text" | "box-own-line" | "box-between-lines" | "column-shift" | "column-cap";
 
 // A page that code could not read, with a fixed reason. The detail names a code point and a safe font name at most.
 export type UnreadPage = { page: number; reason: UnreadReason; detail: string };
@@ -49,16 +60,29 @@ export const UNREAD_TEXT = {
     `The page has a box glyph that Assist does not know: ${codePoint} in ${font ?? "a font with no name"}.`,
   rotatedText: "The page has rotated or skewed text.",
   boxOwnLine: "The page has a tick box on a line with no text.",
+  boxBetweenLines: "The page has a tick box between two lines of text.",
+  columnShift: "The page has a tick box or a column header that the layout would move to another column.",
+  columnCap: "The page has a tick box and text past column 300.",
 } as const;
 
 // One item of a line, with its text as the transcript writes it. chars is the count of characters of the item in the
-// PDF, for the character width. box is true for an item that is one tick box.
-type Cell = { text: string; x: number; right: number; y: number; h: number; chars: number; box: boolean };
+// PDF, for the character width. box is true for an item that is one tick box. marks is true for an item with a box.
+type Cell = { text: string; x: number; right: number; y: number; h: number; chars: number; box: boolean; marks: boolean };
 
 type PageRead = { ok: true; lines: string[] } | { ok: false; unread: UnreadPage };
 
 // Items on one line are within this many text heights of the first item of the line.
 const SAME_LINE = 0.3;
+// A box joins a text line within this many text heights of the line.
+const BOX_LINE = 0.5;
+// A box is as near two lines when the second is less than this many text heights further away.
+const BOX_TIE = 0.1;
+// The percentile of the points per character that gives the character width.
+const CHAR_PERCENTILE = 0.1;
+// b and c of a text matrix under this share of a count as 0.
+const MATRIX_ZERO = 1e-6;
+// The largest italic shear: c over d.
+const ITALIC_SHEAR = 0.35;
 // An item at under this many text heights from the item before it touches it.
 const WORD_GAP = 0.15;
 // The largest column of the grid.
@@ -74,12 +98,16 @@ function heightOf(item: PdfTextItem): number {
   return item.height > 0 ? item.height : 10;
 }
 
-// True for text that is not upright: rotated, skewed, upside down, or mirrored.
+// True for text that is not upright: rotated, skewed, upside down, or mirrored. b and c under 1e-6 of a are 0, as a
+// rounding error. An italic shear (b 0, c at most 0.35 of d) keeps the text on its baseline from left to right.
 function notUpright(item: PdfTextItem): boolean {
   const transform = item.transform;
   if (transform === undefined) return false;
   const [a = 1, b = 0, c = 0, d = 1] = transform;
-  return b !== 0 || c !== 0 || a <= 0 || d <= 0;
+  if (a <= 0 || d <= 0) return true;
+  const zero = (value: number) => Math.abs(value) < MATRIX_ZERO * Math.abs(a);
+  if (!zero(b)) return true;
+  return !zero(c) && Math.abs(c) > ITALIC_SHEAR * d;
 }
 
 function unread(page: number, reason: UnreadReason, detail: string): PageRead {
@@ -107,54 +135,77 @@ function cellsOf(page: PdfPageText): { ok: true; cells: Cell[] } | { ok: false; 
     }
     const chars = [...item.text].length;
     const box = boxes > 0 && boxes === [...trimmed].length;
-    cells.push({ text: text.replace(/\s+/gu, " "), x: item.x, right: item.x + item.width, y: item.y, h: heightOf(item), chars, box });
+    cells.push({ text: text.replace(/\s+/gu, " "), x: item.x, right: item.x + item.width, y: item.y, h: heightOf(item), chars, box, marks: boxes > 0 });
   }
   return { ok: true, cells };
 }
 
-// The lines of the page, top first, each with its cells from left to right.
-function linesOf(cells: readonly Cell[]): Cell[][] {
-  const sorted = [...cells].sort((a, b) => b.y - a.y || a.x - b.x);
+// The lines of the page, top first, each with its cells from left to right. Text cells make the lines. Each box joins
+// the nearest text line within 0.5 text heights of it. A box near no text line, or as near two, gives a reason not to
+// read.
+function linesOf(cells: readonly Cell[]): { ok: true; lines: Cell[][] } | { ok: false; reason: "box-own-line" | "box-between-lines" } {
+  const sorted = [...cells].filter((cell) => !cell.box).sort((a, b) => b.y - a.y || a.x - b.x);
   const lines: { anchor: Cell; cells: Cell[] }[] = [];
   for (const cell of sorted) {
     const line = lines[lines.length - 1];
     if (line !== undefined && Math.abs(line.anchor.y - cell.y) <= SAME_LINE * Math.max(line.anchor.h, cell.h)) line.cells.push(cell);
     else lines.push({ anchor: cell, cells: [cell] });
   }
-  return lines.map((line) => [...line.cells].sort((a, b) => a.x - b.x));
+  for (const box of cells.filter((cell) => cell.box)) {
+    const near = lines
+      .map((line) => ({ line, distance: Math.abs(line.anchor.y - box.y) }))
+      .filter(({ line, distance }) => distance <= BOX_LINE * line.anchor.h)
+      .sort((a, b) => a.distance - b.distance);
+    const [nearest, second] = near;
+    if (nearest === undefined) return { ok: false, reason: "box-own-line" };
+    if (second !== undefined && second.distance - nearest.distance < BOX_TIE * nearest.line.anchor.h) return { ok: false, reason: "box-between-lines" };
+    nearest.line.cells.push(box);
+  }
+  return { ok: true, lines: lines.map((line) => [...line.cells].sort((a, b) => a.x - b.x)) };
 }
 
-// The median width of one character of the text items of the page. Boxes do not count, because "[x]" is not their
-// width in the PDF.
+// The 10th percentile of the points per character of the text items of the page. Boxes do not count, because "[x]"
+// is not their width in the PDF.
 function charWidthOf(cells: readonly Cell[]): number {
   const widths = cells
     .filter((cell) => !cell.box && cell.chars > 0 && cell.right > cell.x)
     .map((cell) => (cell.right - cell.x) / cell.chars)
     .sort((a, b) => a - b);
-  if (widths.length === 0) return DEFAULT_CHAR_WIDTH;
-  const middle = Math.floor(widths.length / 2);
-  const median = widths.length % 2 === 1 ? widths[middle] : ((widths[middle - 1] ?? 0) + (widths[middle] ?? 0)) / 2;
-  return median !== undefined && median > 0 ? median : DEFAULT_CHAR_WIDTH;
+  const low = widths[Math.floor(CHAR_PERCENTILE * (widths.length - 1))];
+  return low !== undefined && low > 0 ? low : DEFAULT_CHAR_WIDTH;
 }
 
-// The text of one line in layout mode.
-function lineText(cells: readonly Cell[], left: number, charWidth: number): string {
+type LineText = { text: string; shifted: boolean; capped: boolean };
+
+// The text of one line in layout mode. shifted is true when a box, or an item of a line with no box, is pushed. capped is
+// true when an item is past column 300.
+function lineText(cells: readonly Cell[], left: number, charWidth: number): LineText {
+  const guarded = (cell: Cell) => cell.marks || !cells.some((other) => other.marks);
   let text = "";
+  let shifted = false;
+  let capped = false;
   let previous: Cell | undefined;
   for (const cell of cells) {
-    const column = Math.min(MAX_COLUMN, Math.max(0, Math.round((cell.x - left) / charWidth)));
-    const own = previous === undefined ? cell.text.trimStart() : cell.text;
-    if (previous === undefined) text = " ".repeat(column) + own;
+    const own = Math.max(0, Math.round((cell.x - left) / charWidth));
+    if (own > MAX_COLUMN) capped = true;
+    const column = Math.min(MAX_COLUMN, own);
+    const word = previous === undefined ? cell.text.trimStart() : cell.text;
+    if (previous === undefined) text = " ".repeat(column) + word;
     else {
       const gap = cell.x - previous.right;
       const touch = WORD_GAP * Math.max(previous.h, cell.h);
-      if (Math.abs(gap) <= touch) text += own;
-      else if (gap > touch && column > text.length) text += " ".repeat(column - text.length) + own;
-      else text += /\s$/u.test(text) || /^\s/u.test(own) ? own : ` ${own}`;
+      const spaced = /\s$/u.test(text) || /^\s/u.test(word);
+      if (Math.abs(gap) <= touch) text += (previous.box || cell.box) && !spaced ? ` ${word}` : word;
+      else if (gap > touch && column > text.length) text += " ".repeat(column - text.length) + word;
+      else {
+        // A word space when the column is the end of the line so far. Else the item is pushed.
+        if (!(gap > touch && column === text.length) && guarded(cell)) shifted = true;
+        text += spaced ? word : ` ${word}`;
+      }
     }
     previous = cell;
   }
-  return text.trimEnd();
+  return { text: text.trimEnd(), shifted, capped };
 }
 
 function readPage(page: PdfPageText): PageRead {
@@ -162,11 +213,20 @@ function readPage(page: PdfPageText): PageRead {
   if (!read.ok) return read.read;
   const { cells } = read;
   if (cells.length === 0) return unread(page.page, "no-text", UNREAD_TEXT.noText);
-  const lines = linesOf(cells);
-  if (lines.some((line) => line.every((cell) => cell.box))) return unread(page.page, "box-own-line", UNREAD_TEXT.boxOwnLine);
+  const grouped = linesOf(cells);
+  if (!grouped.ok) {
+    return grouped.reason === "box-own-line"
+      ? unread(page.page, "box-own-line", UNREAD_TEXT.boxOwnLine)
+      : unread(page.page, "box-between-lines", UNREAD_TEXT.boxBetweenLines);
+  }
   const left = Math.min(...cells.map((cell) => cell.x));
   const charWidth = charWidthOf(cells);
-  return { ok: true, lines: lines.map((line) => lineText(line, left, charWidth)) };
+  const lines = grouped.lines.map((line) => lineText(line, left, charWidth));
+  if (cells.some((cell) => cell.marks)) {
+    if (lines.some((line) => line.capped)) return unread(page.page, "column-cap", UNREAD_TEXT.columnCap);
+    if (lines.some((line) => line.shifted)) return unread(page.page, "column-shift", UNREAD_TEXT.columnShift);
+  }
+  return { ok: true, lines: lines.map((line) => line.text) };
 }
 
 // The transcript of the pages, in page order, and the pages that code could not read.
