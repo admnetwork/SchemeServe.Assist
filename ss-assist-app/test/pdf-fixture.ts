@@ -22,7 +22,8 @@ const TICKED_BOX = 0x54;
 // Wingdings code 0x71 is a box shape that the glyph map does not know.
 const UNKNOWN_BOX = 0x71;
 
-type Draw = { font: Font; size: number; x: number; y: number; text: string };
+// matrix is the a, b, c, d of the text matrix, for rotated text. The default is upright.
+type Draw = { font: Font; size: number; x: number; y: number; text: string; matrix?: [number, number, number, number] };
 
 // The advance widths of Helvetica, in 1/1000 of the font size, for the characters of the right-aligned numbers.
 // pdf.js measures Calibri with the metrics of a standard font, so the right edges agree to within a point.
@@ -55,7 +56,8 @@ function contentStream(draws: readonly Draw[]): string {
   return draws
     .map((draw) => {
       const shown = draw.font === WINGDINGS || draw.font === WINGDINGS2 ? hex(draw.text.charCodeAt(0)) : literal(draw.text);
-      return `BT /${draw.font} ${draw.size} Tf 1 0 0 1 ${draw.x.toFixed(2)} ${draw.y.toFixed(2)} Tm ${shown} Tj ET`;
+      const [a, b, c, d] = draw.matrix ?? [1, 0, 0, 1];
+      return `BT /${draw.font} ${draw.size} Tf ${a} ${b} ${c} ${d} ${draw.x.toFixed(2)} ${draw.y.toFixed(2)} Tm ${shown} Tj ET`;
     })
     .join("\n");
 }
@@ -85,8 +87,9 @@ function latin1Bytes(text: string): Uint8Array<ArrayBuffer> {
   return bytes;
 }
 
-// A PDF 1.4 file of the given pages, with exact xref offsets. Each page is 595 by 842 points.
-export function pdfOf(pages: readonly (readonly Draw[])[]): Uint8Array<ArrayBuffer> {
+// A PDF 1.4 file of the given pages, with exact xref offsets. Each page is 595 by 842 points. rotate gives the /Rotate
+// of each page, by index.
+export function pdfOf(pages: readonly (readonly Draw[])[], rotate: readonly number[] = []): Uint8Array<ArrayBuffer> {
   const objects: string[] = [];
   const add = (body: string) => {
     objects.push(body);
@@ -115,10 +118,11 @@ export function pdfOf(pages: readonly (readonly Draw[])[]): Uint8Array<ArrayBuff
   const resources = `<< /Font << /F1 ${regular} 0 R /F2 ${bold} 0 R /F3 ${wingdings} 0 R /F4 ${wingdings2} 0 R >> >>`;
 
   const kids: number[] = [];
-  for (const draws of pages) {
+  pages.forEach((draws, index) => {
     const content = add(stream("", contentStream(draws)));
-    kids.push(add(`<< /Type /Page /Parent ${pagesId} 0 R /MediaBox [0 0 595 842] /Resources ${resources} /Contents ${content} 0 R >>`));
-  }
+    const turn = rotate[index] === undefined ? "" : ` /Rotate ${rotate[index]}`;
+    kids.push(add(`<< /Type /Page /Parent ${pagesId} 0 R /MediaBox [0 0 595 842]${turn} /Resources ${resources} /Contents ${content} 0 R >>`));
+  });
   objects[catalog - 1] = `<< /Type /Catalog /Pages ${pagesId} 0 R >>`;
   objects[pagesId - 1] = `<< /Type /Pages /Kids [${kids.map((id) => `${id} 0 R`).join(" ")}] /Count ${kids.length} >>`;
 
@@ -229,7 +233,8 @@ function pageOne(): Draw[] {
     value("Been declared bankrupt or insolvent, or been the", 432.2),
     label("apply to any proposer or", 429.2),
     value("subject of a winding up order", 420),
-    box(second[1], 426.4),
+    // The box of the wrapped option is on its first line. A box on a line with no text makes the page not read.
+    box(second[1], 432.2),
     label("partner:", 417),
     value(third[0], 399.4),
     box(third[1], 399.4),
@@ -409,4 +414,13 @@ export function e3ProposalPdf(): Uint8Array<ArrayBuffer> {
     ...E3_PROPOSAL.inline.slice(1).flatMap(([question, answer], index) => inline(question, answer, 520 - index * 18)),
   ];
   return pdfOf([draws]);
+}
+
+// A short form for the rotation tests: a label, an inline ticked box, and its word. turned draws each item rotated
+// 90 degrees in the content stream, as a landscape page that a tool turned.
+export function smallFormPdf(options: { rotate?: number; turned?: boolean } = {}): Uint8Array<ArrayBuffer> {
+  const matrix: [number, number, number, number] | undefined = options.turned ? [0, 1, -1, 0] : undefined;
+  const at = (draw: Draw): Draw => (matrix === undefined ? draw : { ...draw, matrix });
+  const draws = [label("Smoke alarms fitted", 700), { ...box(true, 700), x: VALUE_X }, value("Yes", 700, VALUE_X + 14)].map(at);
+  return pdfOf([draws], options.rotate === undefined ? [] : [options.rotate]);
 }

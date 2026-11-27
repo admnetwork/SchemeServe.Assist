@@ -17,9 +17,23 @@ describe("the E3 PDF transcript case", () => {
   });
 
   it("has a Yes and No column table and inline Yes and No rows", () => {
-    const lines = submission.split("\n");
-    expect(lines).toContain("Statement | Yes | No");
-    for (const [question, answer] of E3_PROPOSAL.columns) expect(lines).toContain(`${question} | ${answer === "Yes" ? "[x] | [ ]" : "[ ] | [x]"}`);
-    for (const [question, answer] of E3_PROPOSAL.inline) expect(lines).toContain(`${question} | ${answer === "Yes" ? "[x] Yes [ ] No" : "[ ] Yes [x] No"}`);
+    const raw = submission.split("\n");
+    const lines = raw.map((line) => line.replace(/\s+/g, " ").trim());
+    expect(lines).toContain("Statement Yes No");
+    for (const [question, answer] of E3_PROPOSAL.columns) expect(lines).toContain(`${question} ${answer === "Yes" ? "[x] [ ]" : "[ ] [x]"}`);
+    for (const [question, answer] of E3_PROPOSAL.inline) expect(lines).toContain(`${question} ${answer === "Yes" ? "[x] Yes [ ] No" : "[ ] Yes [x] No"}`);
+  });
+
+  it("keeps each box of the table in the column of its header", () => {
+    const raw = submission.split("\n");
+    const header = raw.find((line) => line.trimStart().startsWith("Statement")) ?? "";
+    const centre = (line: string, token: string, from = 0) => line.indexOf(token, from) + token.length / 2;
+    for (const [question, answer] of E3_PROPOSAL.columns) {
+      const row = raw.find((line) => line.trimStart().startsWith(question)) ?? "";
+      const ticked = centre(row, "[x]", question.length);
+      const yes = centre(header, "Yes");
+      const no = centre(header, "No");
+      expect(Math.abs(ticked - (answer === "Yes" ? yes : no)), question).toBeLessThan(Math.abs(ticked - (answer === "Yes" ? no : yes)));
+    }
   });
 });

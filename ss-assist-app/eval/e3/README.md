@@ -279,8 +279,8 @@ Implicit gates:
 
 ## s7: PDF Transcript of a Proposal Form
 
-Scheme 71616. Nic decided on 2026-11-27 (T18b) that Assist reads a PDF as a transcript: the lines in reading order, with " | " over a wide gap, and each tick box as `[x]` or `[ ]` where it stands. Code makes no claim of a label, a pair, or a column.
+Scheme 71616. Nic decided on 2026-11-27 (T18b) that Assist reads a PDF as a transcript in layout mode: the lines in reading order, each run at its column of a character grid, and each tick box as `[x]` or `[ ]` where it stands. Code makes no claim of a label, a pair, or a column.
 
-The file is the transcript of a synthetic PDF page that `e3ProposalPdf` in `test/pdf-fixture.ts` makes in code. `transcript.test.ts` checks that the file is that transcript. The page has a Yes and No column table, such as `Any losses in the last 5 years | [ ] | [x]` under `Statement | Yes | No`, and inline rows, such as `Intruder alarm | [x] Yes [ ] No`.
+The file is the transcript of a synthetic PDF page that `e3ProposalPdf` in `test/pdf-fixture.ts` makes in code. `transcript.test.ts` checks that the file is that transcript. The page has a Yes and No column table, where each box stands under the column of its header `Yes` or `No`, and inline rows, such as `Intruder alarm` followed by `[x] Yes [ ] No`. The quotes of the expected facts fold each run of spaces to one space.
 
 The case measures whether the model reads the ticks. It has no misfit and no implicit gate. Its expected facts include `Any_Claims`, `MP_ListedPremises`, `MP_FlatRoof`, `DisclosureStatment`, `RolloverYN`, `MP_AlarmYN`, and `MP_CCTV`.

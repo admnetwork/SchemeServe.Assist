@@ -36,6 +36,26 @@ function page(items: PdfTextItem[]): string[] {
   return lines.slice(1);
 }
 
+function fold(line: string): string {
+  return line.replace(/\s+/g, " ").trim();
+}
+
+// The lines of one page with each run of white space folded to one space, as quoteMatcher reads them.
+function folded(items: PdfTextItem[]): string[] {
+  return page(items).map(fold);
+}
+
+function foldedText(text: string): string {
+  return text.split("\n").map(fold).join("\n");
+}
+
+// The centre column of a token in a line.
+function centre(line: string, token: string, from = 0): number {
+  const at = line.indexOf(token, from);
+  expect(at, `${token} in "${line}"`).toBeGreaterThanOrEqual(0);
+  return at + token.length / 2;
+}
+
 describe("the glyph map", () => {
   it("knows the two Wingdings boxes of the real presentation, with or without a subset prefix", () => {
     expect(boxGlyph("FAAADJ+Wingdings-Regular", WD_EMPTY)).toBe("empty");
@@ -77,32 +97,38 @@ describe("the glyph map", () => {
   });
 });
 
-describe("the transcript rule", () => {
-  it("joins items of a line with one space, and with ' | ' over a gap wider than one text height", () => {
-    // Gaps of 2, 9.9, and 10.1 points at a height of 10.
-    expect(page([item("one", 40, 700), item("two", 57, 700), item("three", 81.9, 700), item("four", 117, 700)])).toEqual(["one two three | four"]);
+describe("the transcript rule: the layout mode", () => {
+  // The character width of these pages is 5 points: each item is 5 points wide per character.
+  it("starts each run at its column of the character grid, from the leftmost item of the page", () => {
+    expect(page([item("Left", 40, 700), item("Right", 140, 700)])).toEqual([`Left${" ".repeat(16)}Right`]);
   });
 
-  it("writes no space inside a word that pdf.js gives as two items", () => {
+  it("keeps the indent of a line that starts right of the left edge", () => {
+    expect(page([item("Left", 40, 720), item("Column", 200, 700)])).toEqual(["Left", `${" ".repeat(32)}Column`]);
+  });
+
+  it("puts one space between a run and the run before it when they overlap or touch, and none inside a word", () => {
+    expect(page([item("abc", 40, 700), item("def", 50, 700)])).toEqual(["abc def"]);
+    expect(page([item("one", 40, 700), item("two", 57, 700)])).toEqual(["one two"]);
     expect(page([item("Insur", 40, 700), item("ance", 65.5, 700)])).toEqual(["Insurance"]);
   });
 
-  it("starts a line with '| ' when it starts more than two text heights right of the left edge of the page", () => {
-    expect(page([item("Left", 40, 720), item("Indented", 61, 700), item("Column", 200, 680)])).toEqual(["Left", "| Indented", "| Column"]);
+  it("puts items within 0.3 text heights of one baseline on one line, in x order, whatever the order of the items", () => {
+    expect(page([item("b", 100, 697.5), item("a", 40, 700), item("c", 40, 696.5)])).toEqual([`a${" ".repeat(11)}b`, "c"]);
   });
 
-  it("puts items within 0.3 text heights of one baseline on one line, in x order, whatever the order of the items", () => {
-    expect(page([item("b", 100, 697.5), item("a", 40, 700), item("c", 40, 696.5)])).toEqual(["a | b", "c"]);
+  it("caps the column at 300, so that a wide layout cannot make a long line", () => {
+    const lines = page([item("Left", 0, 700, "Calibri", 10, 0.4), item("Right", 590, 700, "Calibri", 10, 0.5)]);
+    expect(lines).toEqual([`Left${" ".repeat(296)}Right`]);
   });
 
   it("writes each box in place as [x] or [ ], and attaches it to nothing", () => {
     expect(page([item(`Smoke alarm ${TICKED} Yes ${EMPTY} No`, 40, 700)])).toEqual(["Smoke alarm [x] Yes [ ] No"]);
     expect(page([item(`Smoker ${EMPTY}`, 40, 700)])).toEqual(["Smoker [ ]"]);
-    expect(page([item(EMPTY, 40, 700, D)])).toEqual(["[ ]"]);
   });
 
   it("keeps bold text as plain text, with no heading mark", () => {
-    expect(page([item("Insured Details", 40, 720, B, 16), item("Name", 40, 700, B), item("Acme", 200, 700)])).toEqual(["Insured Details", "Name | Acme"]);
+    expect(folded([item("Insured Details", 40, 720, B, 16), item("Name", 40, 700, B), item("Acme", 200, 700)])).toEqual(["Insured Details", "Name Acme"]);
   });
 
   it("puts a 'Page N' marker before each page, with a blank line between pages", () => {
@@ -110,7 +136,33 @@ describe("the transcript rule", () => {
   });
 
   it("keeps a square bullet as text", () => {
-    expect(page([item("Notes", 40, 700, B), item("▪", 200, 700), item("Some note", 207, 700)])).toEqual(["Notes | ▪ Some note"]);
+    expect(folded([item("Notes", 40, 700, B), item("\u25aa", 200, 700), item("Some note", 207, 700)])).toEqual(["Notes \u25aa Some note"]);
+  });
+
+  it("probe 6e: each box stands in the column of its header, also with close Yes and No headers", () => {
+    const [header = "", row = ""] = page([
+      item("Yes", 500, 730, B, 8, 13),
+      item("No", 516, 730, B, 8, 10),
+      item("Any claims", 40, 700, B, 8),
+      item("None", 200, 700, "Calibri", 8),
+      item(TICKED, 518, 700, D, 8, 6),
+    ]);
+    const box = centre(row, "[x]");
+    expect(Math.abs(box - centre(header, "No"))).toBeLessThan(Math.abs(box - centre(header, "Yes")));
+  });
+
+  it("probe 1c: each box stands in the column of its own header of two Yes and No sets", () => {
+    const [header = "", row = ""] = page([
+      item("Yes", 240, 730, B), item("No", 270, 730, B), item("Yes", 520, 730, B), item("No", 550, 730, B),
+      item("Alarm", 40, 700, B), item("Fitted", 150, 700), item(TICKED, 245, 700, D),
+      item("Sprinkler", 320, 700, B), item("None", 430, 700), item(EMPTY, 552, 700, D),
+    ]);
+    const ticked = centre(row, "[x]");
+    const empty = centre(row, "[ ]");
+    const [firstYes, firstNo] = [centre(header, "Yes"), centre(header, "No")];
+    const [secondYes, secondNo] = [centre(header, "Yes", header.indexOf("No") + 2), centre(header, "No", header.indexOf("No") + 2)];
+    expect(Math.abs(ticked - firstYes)).toBeLessThan(Math.abs(ticked - firstNo));
+    expect(Math.abs(empty - secondNo)).toBeLessThan(Math.abs(empty - secondYes));
   });
 });
 
@@ -123,7 +175,7 @@ describe("the transcript of each probe layout of the review", () => {
         item("Alarm", 40, 700, B), item("Fitted", 150, 700), item(TICKED, 245, 700, D), item(EMPTY, 272, 700, D),
         item("Sprinkler", 320, 700, B), item("None", 430, 700), item(EMPTY, 525, 700, D), item(TICKED, 552, 700, D),
       ],
-      ["| Yes | No | Yes | No", "Alarm | Fitted | [x] | [ ] | Sprinkler | None | [ ] | [x]"],
+      ["Yes No Yes No", "Alarm Fitted [x] [ ] Sprinkler None [ ] [x]"],
     ],
     [
       "1b two Yes/No sets, right rows offset",
@@ -132,7 +184,7 @@ describe("the transcript of each probe layout of the review", () => {
         item("Alarm", 40, 700, B), item("Fitted", 150, 700), item(TICKED, 245, 700, D), item(EMPTY, 272, 700, D),
         item("Sprinkler", 320, 690, B), item("None", 430, 690), item(EMPTY, 525, 690, D), item(TICKED, 552, 690, D),
       ],
-      ["| Yes | No | Yes | No", "Alarm | Fitted | [x] | [ ]", "| Sprinkler | None | [ ] | [x]"],
+      ["Yes No Yes No", "Alarm Fitted [x] [ ]", "Sprinkler None [ ] [x]"],
     ],
     [
       "1c one box in each row on one line",
@@ -141,12 +193,12 @@ describe("the transcript of each probe layout of the review", () => {
         item("Alarm", 40, 700, B), item("Fitted", 150, 700), item(TICKED, 245, 700, D),
         item("Sprinkler", 320, 700, B), item("None", 430, 700), item(EMPTY, 552, 700, D),
       ],
-      ["| Yes | No | Yes | No", "Alarm | Fitted | [x] | Sprinkler | None | [ ]"],
+      ["Yes No Yes No", "Alarm Fitted [x] Sprinkler None [ ]"],
     ],
-    ["3a box then bold label", [item("Alarm", 40, 700, B), item(TICKED, 200, 700, D), item("Cover", 212, 700, B), item("Buildings", 300, 700)], ["Alarm | [x] Cover | Buildings"]],
-    ["3b box then bold label, no value", [item("Alarm", 40, 700, B), item("Fitted", 150, 700), item(TICKED, 200, 700, D), item("Index", 212, 700, B)], ["Alarm | Fitted | [x] Index"]],
-    ["4a box after its option", [item("Sum insured", 40, 700, B), item("500,000", 200, 700), item("Index linked", 260, 700), item(TICKED, 322, 700, D)], ["Sum insured | 500,000 | Index linked [x]"]],
-    ["4b options with a box after each", [item("Alarm", 40, 700, B), item("Yes", 200, 700), item(TICKED, 217, 700, D), item("No", 230, 700), item(EMPTY, 242, 700, D)], ["Alarm | Yes [x] No [ ]"]],
+    ["3a box then bold label", [item("Alarm", 40, 700, B), item(TICKED, 200, 700, D), item("Cover", 212, 700, B), item("Buildings", 300, 700)], ["Alarm [x] Cover Buildings"]],
+    ["3b box then bold label, no value", [item("Alarm", 40, 700, B), item("Fitted", 150, 700), item(TICKED, 200, 700, D), item("Index", 212, 700, B)], ["Alarm Fitted [x] Index"]],
+    ["4a box after its option", [item("Sum insured", 40, 700, B), item("500,000", 200, 700), item("Index linked", 260, 700), item(TICKED, 322, 700, D)], ["Sum insured 500,000 Index linked [x]"]],
+    ["4b options with a box after each", [item("Alarm", 40, 700, B), item("Yes", 200, 700), item(TICKED, 217, 700, D), item("No", 230, 700), item(EMPTY, 242, 700, D)], ["Alarm Yes [x] No [ ]"]],
     [
       "5a table with a box cell",
       [
@@ -154,7 +206,7 @@ describe("the transcript of each probe layout of the review", () => {
         item("Aviva", 40, 745), item("1,000", 200, 745), item(TICKED, 360, 745, D),
         item("Axa", 40, 730), item("2,000", 200, 730), item(EMPTY, 360, 730, D),
       ],
-      ["Insurer | Premium | Selected", "Aviva | 1,000 | [x]", "Axa | 2,000 | [ ]"],
+      ["Insurer Premium Selected", "Aviva 1,000 [x]", "Axa 2,000 [ ]"],
     ],
     [
       "5b table, box at the left of the text of a cell",
@@ -163,78 +215,79 @@ describe("the transcript of each probe layout of the review", () => {
         item("Aviva", 40, 745), item("1,000", 200, 745), item(TICKED, 350, 745, D), item("Lead", 362, 745),
         item("Axa", 40, 730), item("2,000", 200, 730), item(EMPTY, 350, 730, D), item("Lead", 362, 730),
       ],
-      ["Insurer | Premium | Notes", "Aviva | 1,000 | [x] Lead", "Axa | 2,000 | [ ] Lead"],
+      ["Insurer Premium Notes", "Aviva 1,000 [x] Lead", "Axa 2,000 [ ] Lead"],
     ],
     [
       "6a narrow Yes/No, box between",
       [item("Yes", 500, 730, B, 8, 13), item("No", 516, 730, B, 8, 10), item("Any claims", 40, 700, B, 8), item("Text", 200, 700, "Calibri", 8), item(TICKED, 511, 700, D, 8, 6)],
-      ["| Yes No", "Any claims | Text | [x]"],
+      ["Yes No", "Any claims Text [x]"],
     ],
     [
       "6b narrow Y/N, box between",
       [item("Y", 500, 730, B, 10, 5), item("N", 510, 730, B, 10, 5), item("Any claims", 40, 700, B), item("Text", 200, 700), item(TICKED, 504, 700, D, 10, 4)],
-      ["| Y N", "Any claims | Text | [x]"],
+      ["Y N", "Any claims Text [x]"],
     ],
-    ["6c single Yes, box off centre", [item("Yes", 500, 730, B), item("Any claims", 40, 700, B), item("Text", 200, 700), item(TICKED, 513, 700, D, 10, 5)], ["| Yes", "Any claims | Text | [x]"]],
+    ["6c single Yes, box off centre", [item("Yes", 500, 730, B), item("Any claims", 40, 700, B), item("Text", 200, 700), item(TICKED, 513, 700, D, 10, 5)], ["Yes", "Any claims Text [x]"]],
     [
       "6d 8 point Y/N, box between",
       [item("Y", 500, 730, B, 8, 3), item("N", 510.5, 730, B, 8, 3), item("Any claims", 40, 700, B, 8), item("Text", 200, 700, "Calibri", 8), item(TICKED, 505, 700, D, 8, 3.5)],
-      ["| Y N", "Any claims | Text | [x]"],
+      ["Y N", "Any claims Text [x]"],
     ],
     [
       "6e Yes No header, box under No only",
       [item("Yes", 500, 730, B, 8, 13), item("No", 516, 730, B, 8, 10), item("Any claims", 40, 700, B, 8), item("None", 200, 700, "Calibri", 8), item(TICKED, 518, 700, D, 8, 6)],
-      ["| Yes No", "Any claims | None | [x]"],
+      ["Yes No", "Any claims None [x]"],
     ],
     [
       "7 wrapped label and value with a box",
       [item("Business", 40, 700, B), item("description", 40, 688, B), item("Manufacture of", 200, 700), item(TICKED, 200, 688, D), item("metal parts", 212, 688)],
-      ["Business | Manufacture of", "description | [x] metal parts"],
+      ["Business Manufacture of", "description [x] metal parts"],
     ],
-    ["8a two values that overlap one label", [item("Address", 40, 700, B), item("1 High St", 200, 706), item("Town", 200, 694)], ["| 1 High St", "Address", "| Town"]],
-    ["8b two values on the line of a label", [item("Name", 40, 700, B), item("Acme", 200, 700), item("Ltd", 400, 700)], ["Name | Acme | Ltd"]],
-    ["8c one value between two labels", [item("Name", 40, 706, B), item("Trade", 40, 694, B), item("Acme", 200, 700)], ["Name", "| Acme", "Trade"]],
+    ["8a two values that overlap one label", [item("Address", 40, 700, B), item("1 High St", 200, 706), item("Town", 200, 694)], ["1 High St", "Address", "Town"]],
+    ["8b two values on the line of a label", [item("Name", 40, 700, B), item("Acme", 200, 700), item("Ltd", 400, 700)], ["Name Acme Ltd"]],
+    ["8c one value between two labels", [item("Name", 40, 706, B), item("Trade", 40, 694, B), item("Acme", 200, 700)], ["Name", "Acme", "Trade"]],
     [
       "8d a value between two labels",
       [item("Ref", 40, 740, B), item("X1", 200, 740), item("Name", 40, 708, B), item("Trade", 40, 692, B), item("Acme", 200, 700)],
-      ["Ref | X1", "Name", "| Acme", "Trade"],
+      ["Ref X1", "Name", "Acme", "Trade"],
     ],
-    ["8e two columns, right row 10 lower", [item("Name", 40, 700, B), item("Acme", 120, 700), item("Cover", 300, 690, B), item("Buildings", 400, 698)], ["Name | Acme | Buildings", "| Cover"]],
-    ["8f two columns, right row 4 lower", [item("Name", 40, 700, B), item("Acme", 120, 700), item("Cover", 300, 696, B), item("Buildings", 400, 699)], ["Name | Acme | Buildings", "| Cover"]],
-    ["9 Wingdings 2 tick and Wingdings empty box", [item("Alarm", 40, 700, B), item(WD2_TICKED, 200, 700, WD2), item("Yes", 212, 700), item(WD_EMPTY, 260, 700, WD), item("No", 272, 700)], ["Alarm | [x] Yes | [ ] No"]],
-    ["9b Wingdings boxes after their words", [item("Alarm", 40, 700, B), item("Yes", 200, 700), item(WD2_TICKED, 220, 700, WD2), item("No", 232, 700), item(WD_EMPTY, 250, 700, WD)], ["Alarm | Yes [x] No [ ]"]],
+    ["8e two columns, right row 10 lower", [item("Name", 40, 700, B), item("Acme", 120, 700), item("Cover", 300, 690, B), item("Buildings", 400, 698)], ["Name Acme Buildings", "Cover"]],
+    ["8f two columns, right row 4 lower", [item("Name", 40, 700, B), item("Acme", 120, 700), item("Cover", 300, 696, B), item("Buildings", 400, 699)], ["Name Acme Buildings", "Cover"]],
+    ["9 Wingdings 2 tick and Wingdings empty box", [item("Alarm", 40, 700, B), item(WD2_TICKED, 200, 700, WD2), item("Yes", 212, 700), item(WD_EMPTY, 260, 700, WD), item("No", 272, 700)], ["Alarm [x] Yes [ ] No"]],
+    ["9b Wingdings boxes after their words", [item("Alarm", 40, 700, B), item("Yes", 200, 700), item(WD2_TICKED, 220, 700, WD2), item("No", 232, 700), item(WD_EMPTY, 250, 700, WD)], ["Alarm Yes [x] No [ ]"]],
     ["10a bold label over a list", [item("Cover", 40, 730, B), item(TICKED, 40, 715, D), item("Buildings", 52, 715), item(EMPTY, 40, 700, D), item("Contents", 52, 700)], ["Cover", "[x] Buildings", "[ ] Contents"]],
-    ["10b label and value over a box", [item("Sum insured", 40, 730, B), item("500,000", 200, 730), item(TICKED, 40, 715, D), item("Index linked", 52, 715)], ["Sum insured | 500,000", "[x] Index linked"]],
-    ["11 items right to left", [item("Alarm", 40, 700, B), item("No", 272, 700), item(EMPTY, 260, 700, D), item("Yes", 212, 700), item(TICKED, 200, 700, D)], ["Alarm | [x] Yes | [ ] No"]],
-    ["original: box before an option after a value", [item("Sum insured", 40, 700, B), item("500,000", 200, 700), item(TICKED, 290, 700, D), item("Index linked", 300, 700)], ["Sum insured | 500,000 | [x] Index linked"]],
-    ["13a box inside an item, after its option", [item("Sum insured", 40, 700, B), item(`500,000 Index linked ${TICKED} Excess 250`, 200, 700)], ["Sum insured | 500,000 Index linked [x] Excess 250"]],
-    ["14 box then a plain value of a second column", [item("Alarm", 40, 700, B), item(TICKED, 200, 700, D), item("Acme", 212, 700), item("Name", 300, 700, B), item("Bob", 400, 700)], ["Alarm | [x] Acme | Name | Bob"]],
+    ["10b label and value over a box", [item("Sum insured", 40, 730, B), item("500,000", 200, 730), item(TICKED, 40, 715, D), item("Index linked", 52, 715)], ["Sum insured 500,000", "[x] Index linked"]],
+    ["11 items right to left", [item("Alarm", 40, 700, B), item("No", 272, 700), item(EMPTY, 260, 700, D), item("Yes", 212, 700), item(TICKED, 200, 700, D)], ["Alarm [x] Yes [ ] No"]],
+    ["original: box before an option after a value", [item("Sum insured", 40, 700, B), item("500,000", 200, 700), item(TICKED, 290, 700, D), item("Index linked", 300, 700)], ["Sum insured 500,000 [x] Index linked"]],
+    ["13a box inside an item, after its option", [item("Sum insured", 40, 700, B), item(`500,000 Index linked ${TICKED} Excess 250`, 200, 700)], ["Sum insured 500,000 Index linked [x] Excess 250"]],
+    ["14 box then a plain value of a second column", [item("Alarm", 40, 700, B), item(TICKED, 200, 700, D), item("Acme", 212, 700), item("Name", 300, 700, B), item("Bob", 400, 700)], ["Alarm [x] Acme Name Bob"]],
     [
       "15 label over a list, two lines up",
       [item("Risks", 40, 740, B), item("Fire", 200, 740), item(TICKED, 40, 715, D), item("Theft", 52, 715), item(EMPTY, 40, 700, D), item("Flood", 52, 700)],
-      ["Risks | Fire", "[x] Theft", "[ ] Flood"],
+      ["Risks Fire", "[x] Theft", "[ ] Flood"],
     ],
   ];
+  // The probes compare the folded lines: the order of the text and of each box. The layout tests above check columns.
   for (const [name, items, expected] of cases) {
     it(name, () => {
-      expect(page(items)).toEqual(expected);
+      expect(folded(items)).toEqual(expected);
     });
   }
 
   it("2a and 2b: a box on the next page is written where it stands, with no header of the page before", () => {
     const yesPage: PdfPageText = { page: 1, items: [item("Yes", 520, 730, B), item("Any claims", 40, 700, B), item("See schedule", 200, 700), item(TICKED, 522, 700, D)] };
     expect(
-      transcript([yesPage, { page: 2, items: [item("Section 2 Vehicles", 40, 760, B, 16), item("Vehicle", 40, 730, B), item("Ford Transit", 200, 730), item(TICKED, 522, 730, D)] }]),
-    ).toBe(["Page 1", "| Yes", "Any claims | See schedule | [x]", "", "Page 2", "Section 2 Vehicles", "Vehicle | Ford Transit | [x]"].join("\n"));
+      foldedText(transcript([yesPage, { page: 2, items: [item("Section 2 Vehicles", 40, 760, B, 16), item("Vehicle", 40, 730, B), item("Ford Transit", 200, 730), item(TICKED, 522, 730, D)] }])),
+    ).toBe(["Page 1", "Yes", "Any claims See schedule [x]", "", "Page 2", "Section 2 Vehicles", "Vehicle Ford Transit [x]"].join("\n"));
     expect(
-      transcript([
+      foldedText(transcript([
         yesPage,
         {
           page: 2,
           items: [item("Item", 40, 760, B), item("Amount", 200, 760, B), item("Notes", 350, 760, B), item("Van", 40, 745), item("1,000", 200, 745), item("ok", 350, 745), item(TICKED, 522, 745, D)],
         },
-      ]),
-    ).toBe(["Page 1", "| Yes", "Any claims | See schedule | [x]", "", "Page 2", "Item | Amount | Notes", "Van | 1,000 | ok | [x]"].join("\n"));
+      ])),
+    ).toBe(["Page 1", "Yes", "Any claims See schedule [x]", "", "Page 2", "Item Amount Notes", "Van 1,000 ok [x]"].join("\n"));
   });
 });
 
@@ -261,17 +314,39 @@ describe("pages not read", () => {
     );
   });
 
-  it("marks a page with rotated or skewed text as not read", () => {
-    const rotated: PdfTextItem = { ...item("Confidential draft", 210, 700), transform: [0, 10, -10, 0, 210, 700] };
-    const skewed: PdfTextItem = { ...item("Yes", 212, 700), transform: [10, 0, 2, 10, 212, 700] };
-    for (const odd of [rotated, skewed]) {
-      const { text, unread } = layoutPdf([{ page: 1, items: [item("Alarm", 40, 700, B), item(TICKED, 200, 700, D), odd] }]);
+  it("marks a page with rotated, skewed, upside down, or mirrored text as not read (probes R1, R2, R3)", () => {
+    const odd = (transform: number[]): PdfTextItem => ({ ...item("Confidential draft", 210, 700), transform });
+    const transforms = [
+      [0, 10, -10, 0, 210, 700],
+      [10, 0, 2, 10, 212, 700],
+      [10, 1e-9, 0, 10, 212, 700],
+      [-10, 0, 0, -10, 212, 700],
+      [-10, 0, 0, 10, 212, 700],
+      [10, 0, 0, -10, 212, 700],
+    ];
+    for (const transform of transforms.map(odd)) {
+      const { text, unread } = layoutPdf([{ page: 1, items: [item("Alarm", 40, 700, B), item(TICKED, 200, 700, D), transform] }]);
       expect(unread).toEqual([{ page: 1, reason: "rotated-text", detail: "The page has rotated or skewed text." }]);
       expect(text).toBe("Page 1\n(Not read. The page has rotated or skewed text.)");
     }
   });
 
   it("reads a page whose items have an upright transform", () => {
-    expect(page([{ ...item("Alarm", 40, 700, B), transform: [10, 0, 0, 10, 40, 700] }, { ...item(TICKED, 200, 700, D), transform: [12, 0, 0, 12, 200, 700] }])).toEqual(["Alarm | [x]"]);
+    expect(folded([{ ...item("Alarm", 40, 700, B), transform: [10, 0, 0, 10, 40, 700] }, { ...item(TICKED, 200, 700, D), transform: [12, 0, 0, 12, 200, 700] }])).toEqual(["Alarm [x]"]);
+  });
+
+  it("reads a page with entries of -0, and a page whose only rotated item is white space (probes R4, R5)", () => {
+    expect(folded([{ ...item("Alarm", 40, 700, B), transform: [10, -0, -0, 10, 40, 700] }])).toEqual(["Alarm"]);
+    expect(folded([item("Alarm", 40, 700, B), { ...item("   ", 100, 700), transform: [0, 10, -10, 0, 100, 700] }])).toEqual(["Alarm"]);
+  });
+
+  it("marks a page not read when a box stands on a line with no text (probes L4, L5)", () => {
+    const above = [item("Smoker", 40, 700, B, 8), item(TICKED, 200, 703.5, D), item("Diabetic", 40, 680, B, 8), item(EMPTY, 200, 683.5, D)];
+    const below = [item("Smoker", 40, 700, B, 8), item(TICKED, 200, 696.5, D), item("Diabetic", 40, 680, B, 8), item(EMPTY, 200, 676.5, D)];
+    for (const items of [above, below]) {
+      const { text, unread } = layoutPdf([{ page: 1, items }]);
+      expect(unread).toEqual([{ page: 1, reason: "box-own-line", detail: "The page has a tick box on a line with no text." }]);
+      expect(text).toBe("Page 1\n(Not read. The page has a tick box on a line with no text.)");
+    }
   });
 });

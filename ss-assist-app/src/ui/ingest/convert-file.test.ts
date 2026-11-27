@@ -108,15 +108,16 @@ describe("convertFile", () => {
     if (!read.ok) throw new Error(read.reason);
     const text = read.submission.text;
     // Quotes as a model gives them: a line, a pair as a reader sees it, a tick option, a row, and a quote over lines.
+    // The quotes fold each run of spaces of the layout mode to one space.
     const quotes = [
-      `Full Client Name | ${FIXTURE.clientName}`,
+      `Full Client Name ${FIXTURE.clientName}`,
       `Year business established (yyyy): ${FIXTURE.established}`,
-      "| Had special terms imposed | [x]",
-      `Address | ${FIXTURE.address[2]}`,
-      "14 Mar 2022 | cellar, stock | Yes | 3,180.00 | - | - | 3,180.00",
-      "Any claims in the last five years? | [ ] | [x]",
-      "Smoke alarms fitted | [x] Yes [ ] No",
-      `| ${FIXTURE.risks[0]![0]} | [ ] | ${FIXTURE.risks[1]![0]} | [x]`,
+      "Had special terms imposed [x]",
+      `Address ${FIXTURE.address[2]}`,
+      "14 Mar 2022 cellar, stock Yes 3,180.00 - - 3,180.00",
+      "Any claims in the last five years? [ ] [x]",
+      "Smoke alarms fitted [x] Yes [ ] No",
+      `${FIXTURE.risks[0]![0]} [ ] ${FIXTURE.risks[1]![0]} [x]`,
       FIXTURE.contactRef,
     ];
     const { facts, dropped } = factsFromExtraction(quotes.map((quote) => ({ quote, value: quote })), text);
@@ -130,7 +131,7 @@ describe("convertFile", () => {
       expect(text.slice(span!.start, span!.end).replace(/\s+/g, " "), quote).toBe(quote.replace(/\s+/g, " "));
     }
     // The locator of a fact names its line, under the marker of its page.
-    const span = findQuote(text, "14 Mar 2022 | cellar, stock | Yes")!;
+    const span = findQuote(text, "14 Mar 2022 cellar, stock Yes")!;
     const before = text.split("\n").slice(0, span.line).reverse().find((line) => /^Page \d+$/.test(line));
     expect(before).toBe("Page 3");
   });

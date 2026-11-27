@@ -4168,7 +4168,7 @@
       "facts": [
         {
           "label": "Start date",
-          "quote": "Period of insurance | 1 March 2027 to 28 February 2028",
+          "quote": "Period of insurance 1 March 2027 to 28 February 2028",
           "destination": {
             "kind": "question",
             "name": "Start_Date"
@@ -4177,7 +4177,7 @@
         },
         {
           "label": "Proposer name",
-          "quote": "Proposer | Hallowmere Estates Ltd",
+          "quote": "Proposer Hallowmere Estates Ltd",
           "destination": {
             "kind": "question",
             "name": "Insured_Name"
@@ -4186,7 +4186,7 @@
         },
         {
           "label": "Rollover",
-          "quote": "Rollover agreement | [ ] Yes [x] No",
+          "quote": "Rollover agreement [ ] Yes [x] No",
           "destination": {
             "kind": "question",
             "name": "RolloverYN"
@@ -4195,7 +4195,7 @@
         },
         {
           "label": "Any claims",
-          "quote": "Any losses in the last 5 years | [ ] | [x]",
+          "quote": "Any losses in the last 5 years [ ] [x]",
           "destination": {
             "kind": "question",
             "name": "Any_Claims"
@@ -4204,7 +4204,7 @@
         },
         {
           "label": "Listed",
-          "quote": "Listed building | [ ] | [x]",
+          "quote": "Listed building [ ] [x]",
           "destination": {
             "kind": "cell",
             "table": "MP",
@@ -4215,7 +4215,7 @@
         },
         {
           "label": "Flat roof",
-          "quote": "Any flat roof of felt on timber | [x] | [ ]",
+          "quote": "Any flat roof of felt on timber [x] [ ]",
           "destination": {
             "kind": "cell",
             "table": "MP",
@@ -4226,7 +4226,7 @@
         },
         {
           "label": "Disclosure",
-          "quote": "Proposal refused or declined | [ ] | [x]",
+          "quote": "Proposal refused or declined [ ] [x]",
           "destination": {
             "kind": "question",
             "name": "DisclosureStatment"
@@ -4235,7 +4235,7 @@
         },
         {
           "label": "Intruder alarm",
-          "quote": "Intruder alarm | [x] Yes [ ] No",
+          "quote": "Intruder alarm [x] Yes [ ] No",
           "destination": {
             "kind": "cell",
             "table": "MP",
@@ -4246,7 +4246,7 @@
         },
         {
           "label": "CCTV",
-          "quote": "CCTV | [ ] Yes [x] No",
+          "quote": "CCTV [ ] Yes [x] No",
           "destination": {
             "kind": "cell",
             "table": "MP",
@@ -4258,7 +4258,7 @@
       ],
       "misfits": [],
       "gates": [],
-      "note": "A PDF transcript (T18b, Nic 2026-11-27): a Yes and No column table and inline [x] Yes [ ] No rows. It measures whether the model reads the ticks of the transcript. No misfit and no gate."
+      "note": "A PDF transcript (T18b, Nic 2026-11-27): a Yes and No column table and inline [x] Yes [ ] No rows, in layout mode. It measures whether the model reads the ticks of the transcript. No misfit and no gate."
     }
   ]
 }
