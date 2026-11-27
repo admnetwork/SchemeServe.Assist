@@ -20,6 +20,9 @@
 //   curated context of the unit. The browser slices the context into units (src/domain/ingest/units.ts) and posts one
 //   unit at a time. The route does not run checkMapping, because the set is not in its context. The browser checks it.
 //   Spec: docs/specs/doing/slice-5-ingestion-and-quotes.md, A5, A6, and "worker".
+// - task "choose-option": the route calls Clef once to propose one option for a value that fits no option, or the
+//   answer of one gate, and returns the list's own option with its probability. The body holds one fact value and one
+//   option list, or one gate with its evidence. The browser applies the threshold (resolve.ts). Spec: A4.
 // It logs no request body, no field of the context, no model text, and no token. It stores nothing.
 
 import { isEnvironmentName } from "../../domain/environments";
@@ -47,6 +50,15 @@ import { readMappingContext } from "../../domain/ingest/mapping-context";
 import { MAPPING_SCHEMA } from "../../domain/ingest/mapping-schema";
 import { rekeyMapping } from "../../domain/ingest/units";
 import { MAP_SUBMISSION_OUTPUT_NAME, mapSubmissionMessages } from "../prompts/map-submission";
+import { foldWhiteSpace } from "../../domain/ingest/facts";
+import {
+  CHOOSE_OPTION_MAX_OPTIONS,
+  CHOOSE_OPTION_MIN_OPTIONS,
+  chooseOptionDecision,
+  optionAnswerId,
+  optionOfAnswerId,
+  type ChooseOptionInput,
+} from "../prompts/choose-option";
 
 export type ActResult = { status: number; body: unknown };
 
@@ -80,6 +92,16 @@ export type CaseStatusReply = {
 // holds no id from the model. pageIds are the pages of the unit, from the request context, never from the model.
 export type MapSubmissionReply = { mapping: Mapping | null; pageIds: string[]; model: string; durationMs: number; issues: Issue[] };
 
+// The reply of the choose-option task. option is the list's own option of Clef's choice, never Clef's text. score is
+// Clef's probability of that option. probabilities holds each option of the list, in list order.
+export type ChooseOptionReply = {
+  option: string;
+  score: number;
+  probabilities: { option: string; probability: number }[];
+  model: string;
+  durationMs: number;
+};
+
 // One body limit for every task. Slice 0 sized 256 KiB for the echo body, which holds no scheme data.
 // The curated context of a large question set can be larger. Nic chose one limit of 10 MiB for all tasks on
 // 2026-11-25. A larger body gets 413, and nothing is cut.
@@ -100,6 +122,7 @@ const MAX_SOURCES = 50;
 const MAX_FIELDS = 1000;
 const MAX_SIZE_KEYS = 50;
 const MAX_TITLE_CHARS = 80;
+const MAX_OPTION_CHARS = 1000;
 const MAX_NAME_CHARS = 80;
 
 // A source summary holds only these keys. Any other key gives 400, so that no record values arrive.
@@ -284,7 +307,8 @@ export async function act(
     if (body.task === "case-request") return caseRequest(body, model);
     if (body.task === "case-status") return caseStatus(body, decider);
     if (body.task === "map-submission") return mapSubmission(body, model);
-    return bad("task must be scheme-edit, rules-request, case-request, case-status, or map-submission, or absent for the echo task.");
+    if (body.task === "choose-option") return chooseOption(body, decider);
+    return bad("task must be scheme-edit, rules-request, case-request, case-status, map-submission, or choose-option, or absent for the echo task.");
   }
   if (Object.keys(body).some((key) => key !== "message" && key !== "sources" && key !== "environment"))
     return bad("The request body can hold only message, sources, and environment.");
@@ -552,5 +576,53 @@ async function mapSubmission(body: Record<string, unknown>, model: Model): Promi
   const result: MapSubmissionReply = parsed.ok
     ? { mapping: rekeyMapping(parsed.mapping), pageIds, model: reply.model, durationMs: reply.durationMs, issues: [] }
     : { mapping: null, pageIds, model: reply.model, durationMs: reply.durationMs, issues: [UNREADABLE_MAPPING] };
+  return { status: 200, body: result };
+}
+
+// Return the input of the choose-option task, or a text that says why the body is not valid.
+function readChooseOption(body: Record<string, unknown>): ChooseOptionInput | string {
+  const kind = body.kind;
+  if (kind !== "misfit" && kind !== "gate") return "kind must be misfit or gate.";
+  const field = kind === "misfit" ? "value" : "evidence";
+  const keys = ["task", "kind", "question", field, "options"];
+  const own = Object.keys(body);
+  if (own.length !== keys.length || !keys.every((key) => Object.hasOwn(body, key)))
+    return `The choose-option body of a ${kind} holds exactly task, kind, question, ${field}, and options.`;
+  const { question, options } = body;
+  const text = body[field];
+  if (typeof text !== "string" || !text.trim()) return `${field} must be text that is not empty.`;
+  if (text.length > MAX_MESSAGE_CHARS) return `${field} can hold no more than ${MAX_MESSAGE_CHARS} characters.`;
+  if (question !== null && (typeof question !== "string" || question.length > MAX_MESSAGE_CHARS))
+    return `question must be null or text of no more than ${MAX_MESSAGE_CHARS} characters.`;
+  if (!Array.isArray(options) || options.length < CHOOSE_OPTION_MIN_OPTIONS || options.length > CHOOSE_OPTION_MAX_OPTIONS)
+    return `options must be a list of ${CHOOSE_OPTION_MIN_OPTIONS} to ${CHOOSE_OPTION_MAX_OPTIONS} options.`;
+  const seen = new Set<string>();
+  for (const option of options) {
+    if (typeof option !== "string" || !option.trim() || option.length > MAX_OPTION_CHARS)
+      return `Each option must be text that is not empty, of no more than ${MAX_OPTION_CHARS} characters.`;
+    // Code compares an option with no regard to case or to runs of white space (resolve.ts), so two such options are one.
+    const folded = foldWhiteSpace(option).toUpperCase();
+    if (seen.has(folded)) return "options must not repeat an option.";
+    seen.add(folded);
+  }
+  const list = [...(options as string[])];
+  return kind === "misfit" ? { kind, question, value: text, options: list } : { kind, question, evidence: text, options: list };
+}
+
+// The choose-option task. Clef gets one fact value and one option list, or one gate with its evidence. The decider
+// measures the input before the call. An input that may not fit gives 413, and Clef never cuts a state. An error never
+// gives a default option.
+async function chooseOption(body: Record<string, unknown>, decider: Decider): Promise<ActResult> {
+  const input = readChooseOption(body);
+  if (typeof input === "string") return bad(input);
+
+  const reply = await runCall(() => decider.decide(chooseOptionDecision(input)));
+  if ("status" in reply) return reply;
+
+  // The decider reads the reply strictly against the answer ids, so the choice always has an option.
+  const option = optionOfAnswerId(input.options, reply.choice);
+  if (option === undefined) return error(502, "bad-reply", new ModelError("bad-reply").message);
+  const probabilities = input.options.map((item, index) => ({ option: item, probability: reply.probabilities[optionAnswerId(index)] ?? 0 }));
+  const result: ChooseOptionReply = { option, score: reply.probabilities[reply.choice] ?? 0, probabilities, model: reply.model, durationMs: reply.durationMs };
   return { status: 200, body: result };
 }
