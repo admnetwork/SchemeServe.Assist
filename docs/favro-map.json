@@ -1102,12 +1102,12 @@
  },
  "task:slice-4-case-status-plan.md#10": {
   "cardId": "a742bbdc990fe38e539afcd2",
-  "column": null,
+  "column": "Done",
   "deps": [
    "task:slice-4-case-status-plan.md#9",
    "task:slice-4-case-status-plan.md#2"
   ],
-  "hash": "80ac689a8c7edada",
+  "hash": "92e7101b08503af2",
   "path": "docs/specs/doing/slice-4-case-status-plan.md",
   "sequentialId": 9386,
   "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9386"
