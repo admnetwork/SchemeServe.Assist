@@ -11,6 +11,7 @@ Catalog of all pages in this wiki. Read this first when answering a query, then 
 * [Rewrite Brief](rewrite-brief.md) - Decisions, the load-act-apply contract, what carries over from ss-intent-assistant, what is dropped, the proposed slice order, and the open decisions for the SchemeServe Assist rewrite.
 * [Model Results](model-results.md) - The measured results of each evaluation set run, with the model, the output method, the measures, the duration, and the choice for each task. No case or client data.
 * [Core Contract Questions](core-contract-questions.md) - SchemeServe API contract questions that the experiment could only probe or guess, now answerable from the SchemeServe.Core source, grouped by the slice that needs them.
+* [Design Handoffs](../design/README.md) - Outside `docs/`. The Claude Design briefs and handoffs, the list of artboards, the frame and its components, and each place where the build differs from the artboards.
 * [Question Set Editor Review](question-set-editor-review.md) - A read-only review of the Mono question set editor, with a borrow, adapt, or leave-out recommendation for each feature, and the full contract of its main risk group insurer edit in Mono and Core.
 
 ## Specs and plans

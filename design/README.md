@@ -183,6 +183,16 @@ The build follows the rules in `docs/rewrite-brief.md` in these places.
 | `C04` | An "Open template" button on a document line. | No button. Assist does not open a document template in this slice. |
 | `C04` | Consequences lines from the rules at the target status only, with no group mark. | The block also runs the rules filed under On Save Questions, because the platform runs them when the status change is written (Nic, 2026-11-27). Each line shows its group mark: "at <target>" or "on save questions". The target status lines come first, then the On Save Questions lines, each in run order. In the On Save Questions group, `[Record.Status]` reads the target status. The rules filed under Referral never show. The heading says "what the rules would give when the status change to <target> is written". The label of each line for a screen reader also names its group mark. Reading `ON_SAVE_QUESTIONS_ON_STATUS_CHANGE`. |
 | None | An insurer choice for the consequences. | The block uses the one insurer of the case's matrix. When the test needs an insurer and the matrix names none or more than one, the block shows the refusal of the rule test, with no insurer picker. |
+| `C01` | Find with a scheme open only. | With no scheme open, "Open or find" shows the scheme search and the find panel together, so that the Case id tab stays reachable. C01 does not draw this state. |
+| `C01`, `canvas.json` | The note `findpanel`: the find panel takes the column when no case is open. | With a case open, "Open or find" also shows the find panel in place of the case view. The case chip in the subject bar shows the case again. |
+| `C01` | One value for each filter, such as "Status: Quotation". | The status and type filters take more than one value, as check boxes, so that a typed request can set them. The status filter offers all 12 statuses that a record can have. The status proposal offers the 10 target statuses only. |
+| `C02` | A client row with no mark. | A client with `badClient` set shows the badge "Marked as a bad client". |
+| `C03` | A table cell in "row 1". | Show "row 0". Core starts rows at 0 (`QuoteApi/BLL/MultiRowIterator.cs:112`). |
+| `C03` | The answers source counts the answers and the table cells. | The answers source gives the count of answers only. |
+| `C08` | A "How the typed request was read" block that repeats the typed text. | No such block. The typed text can hold a client name. |
+| `C08` | A code badge and a model badge. | The model badge only. |
+| `C08` | "The case is referred; see the notes." | Two sentences: "The case is referred. See the notes." |
+| `C08` | No reply of the kind `none`. | The model's reason in a `none` reply shows in its own quoted block. Code removes quote marks, control characters, and format characters from it. A reply that arrives after the view, the scheme, or the case changed does not run. |
 | `S01` to `S15b`, `B02` | `SCH-19644`, `CL-131877`, `AG-0192`, `ATT-55102`, and the model `ss-assist-large-2`. | Show the numbers. Show `clientRef` as a field. Show the real model id. |
 | `S01`, `B02` | "One file, up to 10 MB", with PDF and DOCX from the start. | Show the character limit of the submission. Phase 1 takes `.txt` and `.md`. PDF and DOCX come in phase 6. |
 | `S01` | "Renewal: open a case first". | Say both conditions: an On Cover record, on a renewable scheme. |

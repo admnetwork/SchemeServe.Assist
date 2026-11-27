@@ -3,7 +3,7 @@ type: Guide
 title: "Spec: Slice 4, case status"
 description: Find a case by the open scheme's list, a client name search, or a case id. Show its records, answers, and referrals as context. Then one status change with a consequences block from the rule test, one Confirm, and a read-back. Then a model that turns a typed request into a find or a status proposal.
 tags: [spec, slice-4, cases, status, write, model]
-timestamp: 2026-11-26T00:00:00Z
+timestamp: 2026-11-27T00:00:00Z
 ---
 
 # Spec: Slice 4, case status
@@ -99,18 +99,18 @@ Assumptions that Nic confirmed on 2026-11-26:
 
 | Fact | Detail | Source |
 |---|---|---|
-| Status route | `POST /quote/{caseRecordId}:setstatus`, Administrator access. Returns a `CaseRecordResponse`: `caseId`, `caseRecordId`, `recordType`, `recordStatus`, dates, figures, `referred`. | `QA/Controllers/QuoteController.cs:198-205`, `QA/Models/CaseRecordCreation/CaseResponse.cs:17-38`, prefix `RoutePrefixes.cs:62` |
+| Status route | `POST /quote/{caseRecordId}:setstatus`, Administrator access. Returns a `CaseRecordResponse`: `caseId`, `caseRecordId`, `recordType`, `recordStatus`, dates, figures, `referred`. | `QA/Controllers/QuoteController.cs:198-205`, `QA/Models/CaseRecordCreation/CaseResponse.cs:17-40`, prefix `RoutePrefixes.cs:62` |
 | Fields that Core reads | `status` and `autoRenew` only. `action`, `reRunRating`, and `sendAllEmailsTo` are accepted and not read. This answers contract questions 10 and 19. | `QA/BLL/CaseRecordCreationService.cs:2449-2496`, `QA/Models/SetStatusRequest.cs:7-30` |
-| What a change does | Core calls the legacy `SetStatusNoDocumentsIfReferredOrDeclined`. The rules run. Documents and emails go out unless the record is referred or declined. The legacy library has no source here. | `CaseRecordCreationService.cs:2481-2485` |
-| Target statuses | Quotation, Cancelled, Declined, Draft, Lapsed, More Info, NTU, On Cover, Pending, User Saved. Any other value throws. | `CaseRecordCreationService.cs:2458-2471`, `CaseResponse.cs:53-65` |
+| What a change does | Core calls the legacy `SetStatusNoDocumentsIfReferredOrDeclined`. The legacy library has no source here. Nic stated on 2026-11-27 that the rules run. Documents and emails may not go out while the record is referred or declined, except emails marked "(Even if Referred)" (Nic, 2026-11-27). | `CaseRecordCreationService.cs:2481-2485` |
+| Target statuses | Quotation, Cancelled, Declined, Draft, Lapsed, More Info, NTU, On Cover, Pending, User Saved. Any other value throws. | `CaseRecordCreationService.cs:2458-2471`, `CaseResponse.cs:53-66` |
 | Status text written | `More Info`, `On Cover`, and `User Saved` with spaces. The others as the enum name. | `CaseRecordCreationService.cs:2458-2471` |
 | On Cover guard | Not referred, a status of Pending, Quotation, or User Saved, no later quote, and the scheme's on-cover user mode. An Administrator skips every part of the guard. | `CaseRecordCreationService.cs:2498-2560` |
 | A 200 is not success | The experiment saw a referred case stay at Quotation after a 200. The reply's `recordStatus` and a read of the record say where the case is. | `ss-intent-assistant/docs/api-shape.md:1059-1062` |
 | Case record read | `GET /cases/caserecords/{id}`: `status` as text, `type`, dates, `referred`, `schemeId`, `clientId`, figures. | `CA/Models/CaseRecord.cs:14-32`, `:69-117` |
-| Records of a scheme | `GET /cases/caserecords/?Schemes={id}`, with `Statuses`, `Types`, `DateType`, `StartDate`, `EndDate`. Paged, 100 a page. With no `SortBy`, the order is the case record id, newest first, because `SortDirection` defaults to `DESC`. Do not send `SortBy` (R10). | `CA/Models/CaseRecordsSearch.cs:44-58`, `Core.Data/DataStructures/PageOptions.cs:25-50`, `Core.Data/DataMapper/Db.cs:418-428` |
+| Records of a scheme | `GET /cases/caserecords/?Schemes={id}`, with `Statuses`, `Types`, `DateType`, `StartDate`, `EndDate`. Paged, 100 a page. With no `SortBy`, the order is the case record id, newest first, because `SortDirection` defaults to `DESC`. Do not send `SortBy` (R10). | `CA/Models/CaseRecordsSearch.cs:45-59`, `Core.Data/DataStructures/PageOptions.cs:25-50`, `Core.Data/DataMapper/Db.cs:418-428` |
 | Read statuses | The read enum also has `Error` and `Imminent`. Assist shows them, and cannot set them. | `CA/Models/CaseRecordsSearch.cs:21-42` |
 | Client search | `GET /clients?search={text}`. It matches `Name` or `FullTextSearch` with `LIKE %text%`. Items: `clientId`, `clientRef`, `name`, `title`, `firstname`, `surname`, `badClient`. This answers part of contract question 16. | `CL/Controllers/ClientsController.cs:34-61`, `CL/DAL/ClientsDb.cs:45-64`, `CL/Models/ClientListItem.cs:6-18` |
-| Records of a client | `GET /cases/caserecords/?Clients={id}`. | `CA/Models/CaseRecordsSearch.cs:55` |
+| Records of a client | `GET /cases/caserecords/?Clients={id}`. | `CA/Models/CaseRecordsSearch.cs:56` |
 | History | `GET /cases/{id}/history`, paged: every record of the case. | `CA/Controllers/CasesController.cs:102-127` |
 | Referrals | `GET /cases/caserecords/{id}/referrals`: `referralId`, `reason`, `referralAuthLevel`, `deletedDate`. A bare list. It returns only the referrals at or below the signed-in user's `ReferralAuthLevel`. It also returns deleted referrals. A live referral has `deletedById` 0 and `deletedDate` null. Items also have `masterAccountId`, `caseRecordId`, and the created and modified fields. A rule referral can have `createdById` 1. The reason text can hold case data, such as a postcode, so it stays in memory and never goes to the Worker. | `CA/Controllers/CaseRecordsController.cs:134-143`, `CA/Models/Referral.cs:7-26`, `CA/DAL/CaseRecordsData.cs:148-153`, `CA/DAL/CaseRecordsDb.cs:487-519` |
 | Referred flag | `referred` is true when the record has a referral that is not deleted, at any authority level. So a referred record can return an empty referrals list. Seen on dev, 2026-11-26: one record gave an empty list with one token, and one referral at level 9 with a token of a higher level. | `CA/DAL/CaseRecordsDb.cs:70`, `:354` |
@@ -123,8 +123,8 @@ Each warning names its source. None blocks Confirm.
 
 | Id | When | Words | Source |
 |---|---|---|---|
-| `referred-to-on-cover` | Target On Cover and the record is referred. | "This case is referred. Core lets an Administrator set it On Cover anyway." | `CaseRecordCreationService.cs:2501-2506`, `:2513-2516` |
-| `on-cover-from-status` | Target On Cover and the status is not Pending, Quotation, or User Saved. | "Core refuses this for a user below Administrator. Check that this is intended." | `CaseRecordCreationService.cs:2508-2511` |
+| `referred-to-on-cover` | Target On Cover and the record is referred. | "This case is referred. Core lets an Administrator set it On Cover anyway." | `CaseRecordCreationService.cs:2502-2505`, `:2514-2516` |
+| `on-cover-from-status` | Target On Cover and the status is not Pending, Quotation, or User Saved. | "Core refuses this for a user below Administrator. Check that this is intended." | `CaseRecordCreationService.cs:2507-2511` |
 | `ends-the-case` | Target Cancelled, Lapsed, NTU, or Declined. | "This status ends the case. Assist cannot undo it." | Assumption. Nic decided on 2026-11-26 to warn on these. |
 | `back-to-draft` | Target Draft. | "Draft moves the case back. Check that this is intended." | Assumption. |
 | `same-status` | Target equal to the current status. | "The status does not change. The rules run again, and documents and emails go out again." | `CaseRecordCreationService.cs:2481-2485` |
@@ -360,6 +360,7 @@ Never:
 1. Entry checks, not blockers. Nic approved the spec on 2026-11-26 with these two still to run:
    - Before the phase 1 task for the scheme list: request 3 with `StartDate` 2026-11-20. If `totalItemCount` stays at 139, Core ignores the date filter, and the find panel drops the date controls.
    - Before phase 2: folder 2, one status change on a dev test case. It confirms the reply shape, the status text after the change, and whether a change makes a new record.
+   - Results, 2026-11-27. The date filter applies: 73 of 139 records. Folder 2: the reply is a `CaseRecordResponse`, `recordStatus` is display text, and the change makes no new record. See questions 48 and 49 in [Core Contract Questions](../../core-contract-questions.md#cases-and-quotes).
 
 Answered on 2026-11-26:
 

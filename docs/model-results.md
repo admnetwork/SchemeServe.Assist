@@ -3,7 +3,7 @@ type: Reference
 title: Model Results
 description: The measured results of each evaluation set run, with the model, the output method, the measures, the duration, and the choice for each task. No case or client data.
 tags: [model, evaluation, glm, results]
-timestamp: 2026-11-26T00:00:00Z
+timestamp: 2026-11-27T00:00:00Z
 ---
 
 # Model Results
@@ -17,6 +17,7 @@ timestamp: 2026-11-26T00:00:00Z
 - [E1 with the risk group insurer: 2026-11-26](#e1-with-the-risk-group-insurer-2026-11-26)
 - [E5, requests in words on the rules view: 2026-11-26](#e5-requests-in-words-on-the-rules-view-2026-11-26)
 - [E5 with the prompt fix: 2026-11-26](#e5-with-the-prompt-fix-2026-11-26)
+- [E6, requests in words on cases: 2026-11-26](#e6-requests-in-words-on-cases-2026-11-26)
 - [Choices](#choices)
 
 ## How to read this page
@@ -266,12 +267,48 @@ Fields by group, for `response_format` with strict on: search 5/5, filter 9/11, 
 3. **`json` had very slow calls.** Its p95 is 30.5 s and its slowest call took 102 s. `response_format` with strict off also had one call of 69 s. The act route's method had no call over 18 s.
 4. The method of the act route stays `response_format` with strict on: the same fields score as the other JSON methods, and the lowest p95 of the three.
 
+## E6, requests in words on cases: 2026-11-26
+
+E6 measures one `CaseRequest` from a request in words on cases (slice 4, Tasks 13 and 15). GLM 5.3 gives the whole request. Clef picks one of the 10 target status labels, on the status cases only. The cases and the scoring rules are in `ss-assist-app/eval/e6/README.md`. The cases are synthetic.
+
+"Checked" scores the reply after `checkCaseRequest`, which is the action that Assist runs. "Status only" scores the target status of the 12 status cases, before the check.
+
+| Item | Value |
+|---|---|
+| Model | `@cf/zai-org/glm-5.3` for the whole request. `@cf/cloudflare/clef` for the status only. |
+| Run with | `pnpm eval:e6` |
+| Prompt hash | `9ae2720eb549f673d595e62ef7ee252feaa3d873e3cec7373ad7fdcdb324fdc0` |
+| Cases | 30 in 5 groups: list 7, search 3, open 3, status 12, none 5. The 12 status cases cover each of the 10 target statuses. |
+| Calls | 132: 30 for each of the four GLM 5.3 configurations, and 12 for Clef. No error and no 429 occurred. |
+| Raw results | `inputs/eval-runs/2026-11-26/e6.jsonl` and `e6-summary.json` |
+
+| Configuration | Complete | Parsed | Kind, checked | Whole request, checked | Wrong action | Status only | Mean | p95 | Max | Tokens in | Tokens out |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| GLM 5.3, `response_format`, strict on | yes | 30/30 | 30/30 | 30/30 | 0 | 12/12 | 1,898 ms | 3,094 ms | 28,354 ms | 43,623 | 7,471 |
+| GLM 5.3, `response_format`, strict off | yes | 30/30 | 29/30 | 29/30 | 0 | 12/12 | 1,152 ms | 4,360 ms | 6,023 ms | 43,623 | 4,486 |
+| GLM 5.3, `json` | yes | 30/30 | 29/30 | 29/30 | 0 | 12/12 | 1,172 ms | 3,851 ms | 3,940 ms | 43,623 | 3,739 |
+| GLM 5.3, `tools`, strict off | yes | 14/30 | 14/30 | 14/30 | 0 | 5/12 | 1,330 ms | 3,918 ms | 4,139 ms | 67,593 | 4,192 |
+| Clef | yes | - | - | not run | - | 12/12 | 149 ms | 368 ms | 368 ms | 4,255 | 0 |
+
+The model score before the check is the same as the checked score in each GLM 5.3 configuration.
+
+### Findings
+
+1. **`response_format` with strict on is correct on every case.** It scores 30 of 30 on the whole request, and 12 of 12 on the status.
+2. **Strict off and `json` each miss `e6-search-01`.** The request asks for the cases of a client by name. Both replies give `none`, with the reason that Assist cannot list cases by client name. The expected reply is a client search. A `none` reply is not a wrong action, so it writes nothing and runs no find.
+3. **`tools` with strict off sends lists and case ids as text.** For example, a `statuses` value of `"[\"Quotation\"]"`. So 16 of the 30 replies do not parse. It scores 0 of 3 in the open group, and 5 of 12 on the status. This is the same kind of failure as in E1 and E5.
+4. **Clef gives the right status on all 12 status cases**, in about 0.15 s for each call. GLM 5.3 with the chosen method also gives 12 of 12, and gives the rest of the request in the same call.
+5. One strict-on call took 28.4 s, on `e6-search-01`. Its p95 is the lowest of the four GLM 5.3 configurations.
+
+Nic chose GLM 5.3 alone, with `response_format` and strict on. It gives the status in the same call. Clef is not called (plan [Slice 4](specs/doing/slice-4-case-status-plan.md#open-points-from-the-build-2026-11-26), open points).
+
 ## Choices
 
 | Task | Choice | Evidence |
 |---|---|---|
 | Slice 2, propose one change | GLM 5.3 with `response_format` and `strict: true`. | 30/30 in the first run, 48/48 with the slice 2 operations and the larger schema, 48/48 with the production context, 52/52 with `add-page`, 55/55 with changes in order, and 59/59 with the risk group insurer. The platform enforces the schema. `json` is the fallback, with the same score. |
 | Slice 3, one view action from a request in words | GLM 5.3 with `response_format` and `strict: true`. | E5: 44/48 fields in the first run, 50/52 with the prompt fix. Every reply valid, with the right kind. Nic accepted E5 on 2026-11-26. |
-| Do not use | `tools` with GLM 5.3, strict on or off. | Strict off sends nested values as text. Strict on hangs to the time limit. |
+| Slice 4, one case request from words | GLM 5.3 with `response_format` and `strict: true`. Clef is not called. | E6: 30/30 on the whole request, checked, and 12/12 on the status. Clef also gives 12/12 on the status, but GLM 5.3 gives the status in the same call. Nic chose this method. |
+| Do not use | `tools` with GLM 5.3, strict on or off. | Strict off sends nested values as text, and in E6 lists and case ids as text. Strict on hangs to the time limit. |
 
 E1 gates slice 2. On each of the six runs above, GLM 5.3 passes the gate with the chosen method. Nic accepted the second run on 2026-11-26 for the slice 2 UI. He also asked for a harder set, because underwriters' requests will be harder: see [E1 with harder requests](specs/idea/e1-hard-requests.md).
