@@ -7,8 +7,8 @@ import { CLIENT_TYPES, COVER_FIELDS } from "./facts";
 // - Each object allows no extra field, as parseMapping requires.
 // - An optional field is not in required: the part of a cell or a client destination, the conversion of a mapped
 //   value, and the destination of a clarification. parseMapping reads an optional field of null as absent.
-// - A value with parts is an object whose fields are the suffixes of the composite types (COMPOSITE_SUFFIXES). No
-//   field is required, because each type has its own parts. checkMapping checks the parts of each type.
+// - A value with parts is a list of { part, value }. part is a suffix of the composite types (COMPOSITE_SUFFIXES).
+//   Both fields are required. parseMapping refuses a repeated part. checkMapping checks the parts of each type.
 // - The limits that the keywords cannot state stay in parseMapping and checkMapping: a fact id as an identifier, a
 //   row from 0, an option of the question, and the form of a date or a number.
 // - The schema has no field for an id of a scheme, a case, a client, or an agent (spec A12).
@@ -40,10 +40,17 @@ const DESTINATION = {
   ],
 } as const;
 
+// A composite value is a list of parts. Each part has its suffix and its value, and both are required. An object with
+// one optional field for each suffix is not used: strict mode can fill each unused optional field with null, and
+// parseMapping refuses a part that is not text.
 const VALUE = {
   anyOf: [
     { type: "string" },
-    object(Object.fromEntries(SUFFIXES.map((suffix) => [suffix, { type: "string" }])), "The value of each part of a composite question, by its suffix.", []),
+    {
+      type: "array",
+      description: "The parts of a composite question that the fact holds, each part once.",
+      items: object({ part: { type: "string", enum: SUFFIXES }, value: { type: "string" } }, "One part of a composite question, by its suffix."),
+    },
   ],
 } as const;
 

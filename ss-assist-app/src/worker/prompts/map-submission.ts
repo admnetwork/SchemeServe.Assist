@@ -37,7 +37,7 @@ const RULES = [
   "6. A date value is yyyy-MM-dd. A number value is plain digits, with an optional minus sign and decimal point, and no currency sign, comma, or unit.",
   "7. A choice value is one of the options of the question, written exactly as the option is written. A Yes or No question takes Yes or No.",
   "8. Give a conversion in plain words when the value differs from the fact, for example a date in another form, a sum with no currency sign, or a name in its parts.",
-  "9. A composite question, such as an address or a contact name, takes a value with its parts. Give each part that the fact holds.",
+  "9. A composite question, such as an address or a contact name, takes a value as a list of its parts, each with the part suffix and its value. Give each part that the fact holds, once. Leave out a part that the fact does not hold.",
   "10. A cell destination names the table question, the column name without the table name, and the row from 0. Give each item of a list in the submission its own row.",
   '11. A client destination takes the Client type of the question, such as CompanyName or Address. A cover destination takes inceptionDate or expiryDate when no question of the context asks the date.',
   '12. When the value of a choice question fits no option, do not pick the nearest option. Give "needs clarification" with the destination of the question and a short question for the person. Code and the person choose the option.',
