@@ -244,6 +244,7 @@
   border-color: var(--accent);
 }
 
+/* A row has two lines. Each line wraps at a narrow width and keeps every field, artboard C10a. */
 .find-case__line {
   display: flex;
   flex-wrap: wrap;

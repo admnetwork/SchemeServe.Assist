@@ -10,7 +10,8 @@ export const MIN_SIZES = { conversation: 300, context: 320, proposal: 480 } as c
 
 // Collapse points, from the design README "The frame". They apply to the width of the workspace, not the window.
 const DOCK_BELOW = 1100;
-// With the rules view open, Context collapses to its rail first. Design note "rulesview" in canvas.json, artboard R09a.
+// With the rules view or the find panel open, Context collapses to its rail first. Design notes "rulesview" and
+// "findpanel" in canvas.json, artboards R09a and C10a.
 const RAIL_BELOW = 1000;
 // The width of the Context rail in layout.css.
 const RAIL_WIDTH = 44;
@@ -36,7 +37,7 @@ export type WorkspaceProps = {
   lastReply?: string;
   messageCount: number;
   context: ReactNode;
-  // The rules view gives its source count and its not-read count.
+  // The rules view and the find panel give their source count and their not-read count.
   // Below 1000 Context then shows as a rail, and one press opens it over the view.
   contextRail?: { sources: number; notRead: number };
   proposal: ReactNode;
@@ -181,7 +182,7 @@ export function Workspace(props: WorkspaceProps) {
   const docked = width < DOCK_BELOW;
   const stacked = width < STACK_BELOW;
   const narrow = width < NARROW_BELOW;
-  // The rail replaces the Context panel at every width below 1000, also where Context stacks without the rules view.
+  // The rail replaces the Context panel at every width below 1000, also below 800, where Context stacks in the other views.
   const railed = props.contextRail !== undefined && width < RAIL_BELOW;
 
   // Each new rail starts closed.

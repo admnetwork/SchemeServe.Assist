@@ -5,7 +5,7 @@ import type { Source } from "../domain/proposal";
 import type { SchemeChoice } from "./FindScheme";
 import { CaseColumn, CaseContext } from "./case/CaseContext";
 import { caseSchemeSet, useCaseQuestions } from "./case/useCaseQuestions";
-import { FindCase, FindContext, type FindTab } from "./case/FindCase";
+import { FindCase, FindContext, findContextCounts, type FindTab } from "./case/FindCase";
 import { clientSearchContext, useClientSearch } from "./case/useClientSearch";
 import { caseListContext, useCaseList } from "./case/useCaseList";
 import { openCaseReply, useOpenCase } from "./case/useOpenCase";
@@ -290,7 +290,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onProposalCount,
   }, [ruleTestView, runRuleTest, sayLine, rulesData, rulesShown]);
   let context = <NothingRead />;
   let proposal = <EmptyProposal onRules={findForRules} />;
-  // Only the rules view gives a rail. Below 1000 its Context then collapses to the rail first.
+  // Only the rules view and the find panel give a rail. Below 1000 their Context then collapses to the rail first.
   let contextRail: { sources: number; notRead: number } | undefined;
   if (view.kind === "running") {
     proposal = <LoopProgress stage={view.stage} title={view.title} />;
@@ -321,14 +321,14 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onProposalCount,
       .reverse()
       .find((item) => item.scheme?.schemeId === subjectId)
       ?.sources.find((source) => source.id === "scheme")?.readAt;
-    context = (
-      <FindContext
-        scheme={scheme.subject ? { schemeId: scheme.subject.schemeId, name: scheme.subject.name, readAt: schemeRead } : undefined}
-        environment={environment}
-        list={joinContext(caseListContext(caseList.state, environment), clientSearchContext(clientSearch.state, environment))}
-        caseOpen={cases.openCase !== undefined}
-      />
-    );
+    const findContext = {
+      scheme: scheme.subject ? { schemeId: scheme.subject.schemeId, name: scheme.subject.name, readAt: schemeRead } : undefined,
+      list: joinContext(caseListContext(caseList.state, environment), clientSearchContext(clientSearch.state, environment)),
+      caseOpen: cases.openCase !== undefined,
+    };
+    context = <FindContext {...findContext} environment={environment} />;
+    // A case record row needs the width. Below 1000 Context collapses to its rail, as for the rules view. Note "findpanel".
+    contextRail = findContextCounts(findContext);
     proposal = (
       <FindCase
         scheme={scheme.subject ? { schemeId: scheme.subject.schemeId, name: scheme.subject.name } : undefined}
