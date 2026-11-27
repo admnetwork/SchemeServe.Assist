@@ -42,10 +42,17 @@ function testSet() {
       q("Extra_Detail", "Text", { required: true }),
       q("RenewalReason", "Text", { showOnFirstPremiumQuote: false, showOnMtaQuote: false }),
       q("Choice_None", "DropDown"),
+      q("Buildings_Wall", "DropDown", {
+        options: [
+          { key: "Brick", value: "Brick" },
+          { key: "Stone", value: "Stone" },
+        ],
+      }),
     ], [
       show("Buildings_SI", rule("Buildings_YN", "EQUAL", "String", "Yes")),
       show("Flood_Detail", rule("PolicyholderType", "REGEX", "String", "^Comp")),
       show("Extra_Detail", rule("Start_Date", "GREATER_THAN", "Date", "2025-05-01")),
+      show("Buildings_Wall", rule("Buildings_YN", "EQUAL", "String", "Yes")),
     ]),
     page("Page2", [
       q("MP", "MultiPage", {
@@ -76,6 +83,9 @@ const NAME = { Client_Name_Title: "Mr", Client_Name_Firstname: "Alan", Client_Na
 
 // NAME and an answer for Extra_Detail, which the start date can bring into play.
 const BASE = { ...NAME, Extra_Detail: "x" };
+
+// BASE and an answer in row 0 of MP, so that the row is in play.
+const ROW0 = { ...BASE, "MP_InsuredAddress_AddressLine1_Row#0": "1 Sample Road" };
 
 function check(facts: Fact[], dispositions: Disposition[], options: CheckOptions = {}, quoteType: "FirstPremium" | "Renewal" = "FirstPremium") {
   const mapping: Mapping = { facts, dispositions };
@@ -237,7 +247,7 @@ describe("checkMapping: the options", () => {
     expect(result.issues).toEqual([
       expect.objectContaining({ kind: "misfit", factId: f.id, blocking: true, name: "PolicyholderType", value: "sole trader", options: ["Individual", "Company"] }),
     ]);
-    expect(result.dispositions).toEqual([{ factId: f.id, state: "needs clarification", question: expect.any(String) }]);
+    expect(result.dispositions).toEqual([{ factId: f.id, state: "needs clarification", question: expect.any(String), destination: question("PolicyholderType") }]);
     expect(result.answers).toEqual([]);
   });
 
@@ -245,7 +255,7 @@ describe("checkMapping: the options", () => {
     const a = fact("Residential - Flats", "Property 1 type: Residential - Flats");
     expect(check([a], [mapped(a, { kind: "cell", table: "MP", column: "PropertyType", row: 0 })]).issues).toEqual([]);
     const b = fact("sole trader", "Business type: sole trader");
-    const misfit = check([b], [mapped(b, { kind: "cell", table: "MP", column: "PropertyType", row: 0 })]);
+    const misfit = check([b], [mapped(b, { kind: "cell", table: "MP", column: "PropertyType", row: 0 })], { answers: ROW0 });
     expect(misfit.issues).toEqual([expect.objectContaining({ kind: "misfit", options: ["Residential - Flats", "Residential - House"] })]);
   });
 
@@ -253,6 +263,80 @@ describe("checkMapping: the options", () => {
     const a = fact("Residential - Flats", "Property 1 type: Residential - Flats");
     const result = check([a], [mapped(a, { kind: "cell", table: "MP", column: "PropertyType", row: 0 })], { lookups: new Map() });
     expect(result.issues).toEqual([expect.objectContaining({ kind: "lookup-not-read", blocking: true, lookupId: LOOKUP })]);
+  });
+});
+
+// Nic's decision on 2026-11-27: the model can give a clarification with the question that the value belongs to.
+describe("checkMapping: a clarification with a destination", () => {
+  function clarify(f: Fact, destination?: Destination): Disposition {
+    return destination === undefined
+      ? { factId: f.id, state: "needs clarification", question: "Which option fits?" }
+      : { factId: f.id, state: "needs clarification", question: "Which option fits?", destination };
+  }
+
+  it("makes a misfit with the value and the options when the value fits no option", () => {
+    const f = fact("sole trader", "Business type: sole trader");
+    const disposition = clarify(f, question("policyholdertype"));
+    const result = check([f], [disposition]);
+    expect(result.issues).toEqual([
+      expect.objectContaining({ kind: "misfit", factId: f.id, blocking: true, name: "PolicyholderType", value: "sole trader", options: ["Individual", "Company"] }),
+    ]);
+    expect(result.dispositions).toEqual([disposition]);
+    expect(result.answers).toEqual([]);
+  });
+
+  it("takes the options of a FileLookup cell from its data lookup", () => {
+    const f = fact("sole trader", "Business type: sole trader");
+    const result = check([f], [clarify(f, { kind: "cell", table: "MP", column: "PropertyType", row: 0 })], { answers: ROW0 });
+    expect(result.issues).toEqual([
+      expect.objectContaining({ kind: "misfit", name: "MP_PropertyType_Row#0", value: "sole trader", options: ["Residential - Flats", "Residential - House"] }),
+    ]);
+  });
+
+  it("blocks a FileLookup destination when its lookup was not read", () => {
+    const f = fact("sole trader", "Business type: sole trader");
+    const result = check([f], [clarify(f, { kind: "cell", table: "MP", column: "PropertyType", row: 0 })], { lookups: new Map() });
+    expect(only(result.issues, "lookup-not-read")).toEqual([expect.objectContaining({ factId: f.id, blocking: true, lookupId: LOOKUP })]);
+  });
+
+  it("stays unresolved with no destination", () => {
+    const f = fact("sole trader", "Business type: sole trader");
+    const result = check([f], [clarify(f)]);
+    expect(result.issues).toEqual([expect.objectContaining({ kind: "unresolved", factId: f.id, blocking: true, state: "needs clarification" })]);
+  });
+
+  it("blocks a destination that is not in the set, or not for the quote type", () => {
+    const f = fact("sole trader", "Business type: sole trader");
+    const unknown = check([f], [clarify(f, question("Staff_Count"))]);
+    expect(unknown.issues).toEqual([expect.objectContaining({ kind: "unknown-destination", factId: f.id, blocking: true, name: "Staff_Count" })]);
+    const notShown = check([f], [clarify(f, question("RenewalReason"))]);
+    expect(notShown.issues).toEqual([expect.objectContaining({ kind: "not-for-quote-type", factId: f.id, blocking: true })]);
+  });
+
+  it("stays unresolved when the value fits an option, because the model's question still stands", () => {
+    const f = fact("individual", "The client is an individual.");
+    const result = check([f], [clarify(f, question("PolicyholderType"))]);
+    expect(result.issues).toEqual([expect.objectContaining({ kind: "unresolved", factId: f.id, blocking: true, state: "needs clarification" })]);
+  });
+
+  // Nic's decision on 2026-11-27: no form check on the raw value of a clarification.
+  it("runs no form check for a question that is not a choice, and stays unresolved", () => {
+    const f = fact("none known", "Flood detail: none known");
+    const unresolved = [expect.objectContaining({ kind: "unresolved", factId: f.id, blocking: true, state: "needs clarification" })];
+    expect(check([f], [clarify(f, question("Employees"))]).issues).toEqual(unresolved);
+    expect(check([f], [clarify(f, question("Start_Date"))]).issues).toEqual(unresolved);
+    expect(check([f], [clarify(f, { kind: "part", name: "Client_Address", part: "Postcode" })]).issues).toEqual(unresolved);
+    const text = check([f], [clarify(f, question("Extra_Detail"))], { answers: { ...BASE, Start_Date: "2026-12-01" } });
+    expect(text.issues).toEqual(unresolved);
+  });
+
+  it("asks for the gate of a destination that is not in play", () => {
+    const f = fact("250000", "Buildings sum insured: 250000");
+    const result = check([f], [clarify(f, question("Buildings_SI"))]);
+    expect(result.issues).toEqual([
+      expect.objectContaining({ kind: "unresolved", factId: f.id, state: "needs clarification" }),
+      expect.objectContaining({ kind: "gate", factId: f.id, blocking: true, name: "Buildings_SI", gate: "Buildings_YN", gateValue: "Yes" }),
+    ]);
   });
 });
 
@@ -421,6 +505,32 @@ describe("checkMapping: gates", () => {
     const f = fact("250000", "Buildings sum insured: 250000");
     const result = check([f], [mapped(f, question("Buildings_SI"))], { defaults: { Buildings_YN: "No" } });
     expect(result.issues).toEqual([expect.objectContaining({ kind: "gate", gate: "Buildings_YN" })]);
+  });
+});
+
+describe("checkMapping: the in-play check of a misfit", () => {
+  // A mapped value that fits no option and a clarification with a destination get the same in-play and gate checks.
+  it("asks for the gate of a mapped misfit, as for a clarification with the same destination", () => {
+    const f = fact("sole trader", "Business type: sole trader");
+    const mappedResult = check([f], [mapped(f, question("Buildings_Wall"))]);
+    const clarified = check([f], [{ factId: f.id, state: "needs clarification", question: "Which wall?", destination: question("Buildings_Wall") }]);
+    for (const result of [mappedResult, clarified]) {
+      expect(result.issues).toEqual([
+        expect.objectContaining({ kind: "misfit", factId: f.id, blocking: true, name: "Buildings_Wall", options: ["Brick", "Stone"] }),
+        expect.objectContaining({ kind: "gate", factId: f.id, blocking: true, name: "Buildings_Wall", gate: "Buildings_YN", gateValue: "Yes" }),
+      ]);
+    }
+  });
+
+  // Nic's decision on 2026-11-27: with no gate that can show the question, the misfit does not block.
+  it("reports a mapped misfit that is not in play with no gate as not in play only, as for a clarification", () => {
+    const f = fact("sole trader", "Business type: sole trader");
+    const options = { answers: { ...BASE, Buildings_YN: "No" } };
+    const mappedResult = check([f], [mapped(f, question("Buildings_Wall"))], options);
+    const clarified = check([f], [{ factId: f.id, state: "needs clarification", question: "Which wall?", destination: question("Buildings_Wall") }], options);
+    for (const result of [mappedResult, clarified]) {
+      expect(result.issues).toEqual([expect.objectContaining({ kind: "not-in-play", factId: f.id, blocking: false, name: "Buildings_Wall" })]);
+    }
   });
 });
 

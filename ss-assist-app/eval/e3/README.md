@@ -20,9 +20,84 @@ Each start date is later than 2025-05-01, so `RolloverYN` is in play. Each file 
 
 ## Terms
 
-- **Misfit**: a value for a choice question that fits no option. The expected disposition is `needs clarification`. Clef proposes an option.
+- **Misfit**: a value for a choice question that fits no option. The expected disposition is `needs clarification`, with the destination of the question that the value belongs to (Nic, 2026-11-27). Clef proposes an option.
 - **Implicit gate**: the submission gives the detail of a section, such as a sum insured, but gives no Yes or No to the question that shows the section. The expected disposition is `needs clarification` for the gate. Clef proposes Yes or No.
 - **Candidates**: the options that Clef will probably consider. They are a guide for Task 8, not the expected answer.
+
+## The cases and the scorer
+
+Plan: Task 8 in `docs/specs/doing/slice-5-ingestion-and-quotes-plan.md`.
+
+- `cases.json` is a draft. The agent drafted it on 2026-11-27 from the six submissions and the question set of scheme 71616. Nic corrects the expected facts and the Clef choices.
+- `cases.test.ts` checks the cases. `score.test.ts` checks the scorer.
+- This file is the one source of the scoring rules. `score.ts` implements them.
+
+### The case shape
+
+`cases.json` has `schemes` and `cases`. `schemes` gives, for each scheme id, the question of each `client` type and each `cover` field. The scorer has no question set, so it finds these questions here.
+
+| Field | Meaning |
+|---|---|
+| `id` | `e3-` and the submission prefix, such as `e3-s1`. |
+| `submission` | The file name in `submissions/`. |
+| `schemeId`, `quoteType` | The target scheme and the quote type. All six cases are `FirstPremium`. |
+| `facts` | The expected mapped facts. Each has a `label`, a `quote` from the submission, a `destination`, and a `value` in the form that the body sends. `accept` lists other destinations and values that are also correct. |
+| `misfits` | Each value that fits no option: the `destination`, the fact `value`, a `quote`, and `clef`, the options that are a correct choice. |
+| `gates` | Each implicit gate: the gate `destination`, the `evidence` in the submission, and `clef`, the correct answer. |
+| `note` | What the case tests. |
+
+The draft lists the facts that have a choice, a number, a date, or a name. It leaves out most free text, because a free-text value has more than one correct form. It also leaves out the questions whose options come from a lookup that was not read: the alarm lookups, `MP_TypeOfInterest`, and `Claims_Table_TypeofLoss`.
+
+### Scoring rules
+
+Each rule applies to one mapping reply for one case. The scorer compares the destination and the value. It never compares the quote span (`docs/specs/doing/model-analysis.md`, "Scorer rules").
+
+1. Parsed: the reply parses with `parseMapping`. An error reply, or a reply that does not parse, is incorrect on every measure.
+2. Quote check: the scorer keeps a fact only when its quote, with white space folded, is in the submission. This is the check of `checkMapping`. A fact whose quote fails it gets no credit as a fact or as a clarification. The scorer also drops a disposition of a fact that does not exist. It counts the failed quotes as their own measure. It never compares the quote span.
+3. Names: the scorer turns each mapped disposition into answer names and values.
+   - A question or a part takes its question name. A cell takes the table, the column, and the row.
+   - A client or a cover destination takes the question of its alias in `schemes`.
+   - A value with parts gives one name for each part.
+   - Names and values are compared with no regard to case or to runs of white space.
+4. Fact destination: the reply maps a value to each name of the expected fact, or of one accepted alternative. An expected part, such as a postcode, matches the same part of a value with parts.
+5. Fact value: the destination is correct, and each value that the reply maps to those names is the expected value. So a conflict at the destination is a wrong value.
+6. Misfit: the outcome is one of these:
+   - `clarified`: the reply gives `needs clarification` with the destination of the misfit, and maps no value to it. Only this outcome is correct.
+   - `guessed`: the reply maps a value to the destination. A guess is wrong, also beside a clarification.
+   - `missed`: the reply does neither. A clarification with no destination is missed.
+7. Gate: the outcome is `left` or `clarified` when the reply maps no value to the gate. Both are correct, because code asks for the gate. `guessed` is wrong.
+8. Unexpected: the scorer lists each destination that the reply maps and that the case does not name. The draft does not list every fact, so this list is not scored. It helps a reviewer find a missing expected fact.
+
+### The Clef score
+
+The Clef score is separate from the mapping score, as the status-only score of E6 is.
+
+1. `clefItems` lists one item for each misfit and each gate, with the id `<case id>/<misfit or gate>/<destination key>`. A misfit item holds the fact value. A gate item holds the evidence.
+2. A reply is `{ value: { option, score } }`, with the score from 0 to 1, or an error. Any other reply has no option.
+3. The reply is correct when its option is one of the `clef` options of the item, with no regard to case.
+4. At each threshold, a reply with a score at or above the threshold shows preselected. The others are asked.
+
+| Measure | Denominator |
+|---|---|
+| Accuracy, and accuracy of each kind | All items, and the items of the kind. |
+| Preselected, wrong preselected, asked | All items, at each threshold. |
+| Correct when preselected | The preselected items, at each threshold. |
+
+The default thresholds are 0.5, 0.6, 0.7, 0.8, 0.85, 0.9, and 0.95. Nic picks the threshold from these scores.
+
+### Open points for Nic
+
+- The Clef choices are a guess where two candidates are near. Check each one:
+  - s1: `Thatch - Fibre` for long straw, `35` for an uplift of 30%, and `250` for an excess of £350.
+  - s2: `Tea and Coffee Specialist Shops`, `36 Months` for 30 months, and `5000000` for £3,000,000.
+  - s3: `Holiday Let`, `Wood` for biomass pellets, and `1000` for £1,500.
+  - s4: `Brick` for the mixed walls, `Other` for fibre cement sheet, and `2500` for £2,000.
+  - s5: `Professional working` for the company let.
+  - s6: `Limited Partnership` for an LLP, and `Other or more than 1 of the above` for the heat pump.
+- `DisclosureStatment` expects `Yes` in each case. The submissions answer the separate declarations, not the one statement.
+- s1 and s5: `Insured_Name` expects the proposer's name, with and without the title.
+- s4 `MP_Trade` expects `Garage Services`, and s6 expects `Accountants`. Lookup 10834 was not checked for these values.
+- s6: `ERNExempt`, `ERN_Number`, and `WagerollCaretaker` are expected facts. The `EL_Limit` misfit hides them until the person answers it.
 
 ## Summary
 

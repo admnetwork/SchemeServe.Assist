@@ -1,0 +1,101 @@
+import { describe, expect, it } from "vitest";
+import { foldWhiteSpace, isDestination, parseMapping, type Destination } from "../../src/domain/ingest/facts";
+import casesRaw from "./cases.json?raw";
+import readme from "./README.md?raw";
+import { destinationKey, expectedMapping, type E3Cases } from "./score";
+
+const cases = JSON.parse(casesRaw) as E3Cases;
+
+const submissions = import.meta.glob("./submissions/*.md", { query: "?raw", import: "default", eager: true }) as Record<string, string>;
+
+function submissionOf(file: string): string {
+  const text = submissions[`./submissions/${file}`];
+  if (text === undefined) throw new Error(`No submission ${file}.`);
+  return foldWhiteSpace(text);
+}
+
+// The question name as README.md writes it: the question, or the table and column of a cell.
+function readmeName(destination: Destination): string {
+  switch (destination.kind) {
+    case "question":
+    case "part":
+      return destination.name;
+    case "cell":
+      return `${destination.table}_${destination.column}`;
+    default:
+      throw new Error("A misfit or a gate must name a question or a cell.");
+  }
+}
+
+// The part of README.md for one submission: from its heading to the next heading of the same level.
+function readmeSection(file: string): string {
+  const prefix = file.split("-")[0];
+  const start = readme.indexOf(`## ${prefix}: `);
+  if (start < 0) throw new Error(`README.md has no section for ${prefix}.`);
+  const end = readme.indexOf("\n## ", start + 1);
+  return readme.slice(start, end < 0 ? undefined : end);
+}
+
+describe("the E3 cases", () => {
+  it("has one case for each of the six submissions, each with a note", () => {
+    expect(cases.cases.map((c) => c.id)).toEqual(["e3-s1", "e3-s2", "e3-s3", "e3-s4", "e3-s5", "e3-s6"]);
+    expect(cases.cases.map((c) => `./submissions/${c.submission}`).sort()).toEqual(Object.keys(submissions).sort());
+    for (const c of cases.cases) {
+      expect(c.note.trim(), c.id).not.toBe("");
+      expect(cases.schemes[String(c.schemeId)], c.id).toBeDefined();
+      expect(c.quoteType, c.id).toBe("FirstPremium");
+    }
+  });
+
+  it("finds each quote and each gate's evidence in the submission, with white space folded", () => {
+    for (const c of cases.cases) {
+      const text = submissionOf(c.submission);
+      for (const item of [...c.facts, ...c.misfits]) expect(text.includes(foldWhiteSpace(item.quote)), `${c.id} ${item.label}`).toBe(true);
+      for (const gate of c.gates) expect(text.includes(foldWhiteSpace(gate.evidence)), `${c.id} ${readmeName(gate.destination)}`).toBe(true);
+    }
+  });
+
+  it("gives each destination in the strict shape of the evidence contract", () => {
+    for (const c of cases.cases) {
+      const destinations = [
+        ...c.facts.flatMap((fact) => [fact.destination, ...(fact.accept ?? []).map((item) => item.destination)]),
+        ...c.misfits.map((misfit) => misfit.destination),
+        ...c.gates.map((gate) => gate.destination),
+      ];
+      for (const destination of destinations) expect(isDestination(destination), `${c.id} ${JSON.stringify(destination)}`).toBe(true);
+    }
+  });
+
+  it("lists the three misfits and the two implicit gates of README.md for each submission", () => {
+    for (const c of cases.cases) {
+      expect(c.misfits, c.id).toHaveLength(3);
+      expect(c.gates, c.id).toHaveLength(2);
+      const section = readmeSection(c.submission);
+      for (const item of [...c.misfits, ...c.gates]) expect(section, c.id).toContain(`\`${readmeName(item.destination)}\``);
+    }
+  });
+
+  it("gives each misfit at least one Clef option, and each gate Yes or No", () => {
+    for (const c of cases.cases) {
+      for (const misfit of c.misfits) expect(misfit.clef.length, `${c.id} ${misfit.label}`).toBeGreaterThan(0);
+      for (const gate of c.gates) {
+        expect(gate.clef.length, c.id).toBeGreaterThan(0);
+        for (const answer of gate.clef) expect(["Yes", "No"], c.id).toContain(answer);
+      }
+    }
+  });
+
+  it("names each destination once in a case, and never a misfit or a gate as an expected fact", () => {
+    for (const c of cases.cases) {
+      const aliases = cases.schemes[String(c.schemeId)];
+      const facts = c.facts.map((fact) => JSON.stringify(fact.destination));
+      expect(new Set(facts).size, c.id).toBe(facts.length);
+      const factKeys = new Set(c.facts.map((fact) => destinationKey(fact.destination, aliases)));
+      for (const item of [...c.misfits, ...c.gates]) expect(factKeys.has(destinationKey(item.destination, aliases)), `${c.id} ${readmeName(item.destination)}`).toBe(false);
+    }
+  });
+
+  it("gives an expected mapping that parseMapping reads", () => {
+    for (const c of cases.cases) expect(parseMapping(expectedMapping(c)).ok, c.id).toBe(true);
+  });
+});

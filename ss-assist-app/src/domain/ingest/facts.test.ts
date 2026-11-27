@@ -47,6 +47,29 @@ describe("parseMapping", () => {
     expect(result.mapping.dispositions[8]).toEqual({ factId: "f9", state: "replaced", reason: "A later figure.", replacedBy: "f2" });
   });
 
+  it("reads a clarification with a destination, and one with a null destination", () => {
+    const result = parseMapping(
+      mapping(
+        [fact(), fact({ id: "f2" })],
+        [
+          { factId: "f1", state: "needs clarification", question: "Which option fits?", destination: { kind: "cell", table: "MP", column: "ConstructionRoof", row: 0 } },
+          { factId: "f2", state: "needs clarification", question: "Which question?", destination: null },
+        ],
+      ),
+    );
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.mapping.dispositions).toEqual([
+      { factId: "f1", state: "needs clarification", question: "Which option fits?", destination: { kind: "cell", table: "MP", column: "ConstructionRoof", row: 0 } },
+      { factId: "f2", state: "needs clarification", question: "Which question?" },
+    ]);
+  });
+
+  it("refuses a clarification with a destination that is not valid", () => {
+    const value = mapping([fact()], [{ factId: "f1", state: "needs clarification", question: "q", destination: { kind: "page", name: "Page1" } }]);
+    expect(parseMapping(value).ok).toBe(false);
+  });
+
   it.each([
     ["an extra field on the mapping", { ...mapping([fact()], [mapped()]), notes: "x" }],
     ["an extra field on a fact", mapping([fact({ confidence: 0.9 })], [mapped()])],
