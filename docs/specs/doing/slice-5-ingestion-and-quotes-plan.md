@@ -75,12 +75,14 @@ T1 and T2 can run in parallel. T5 and T7 can run in parallel with phase 1. T12 c
 
 #### Task 1: The check route and `quoteAnswers`
 
+Status: done. Merged to `main` in `75de54e` on 2026-11-27.
+
 **Description:** Add `src/domain/quote/quote-answers.ts`: `quoteAnswers(defaults, draft)` starts from the `:initialise` defaults, renames `_Row<n>` to `_Row#<n>`, removes rating figures, turns a date token such as `Today` into `yyyy-MM-dd`, and leaves out a placeholder such as `- Select -` or `-select-`. Then it lays the draft over them. It never sends a `_Row<n>` name, and each name goes out once. Add `src/domain/quote/dry-run.ts`: `readDryRun` reads the keyed `questions` and `pages` objects. It keeps only the `#` form of a multi-page cell, and gives `Valid`, or each visible invalid question with Core's message. Add `initialise` and `validateAll` to `src/client/quote.ts`. Add `CHECK_ROUTES` and `canCheck` to `src/client/allowlist.ts`, and let `canSend` use them.
 
 **Acceptance criteria:**
-- [ ] `quoteAnswers` has a test for each rule, on fixtures that copy the shape of the saved dev `:initialise` response, never its values.
-- [ ] `readDryRun` gives the 19 errors of the saved request 6 shape, and ignores a `_Row0` cell that passes while its `_Row#0` cell fails.
-- [ ] The allowlist allows `:validate-all` on dev, labs, beta, and live, and refuses it on a read-only session. Every other POST stays refused on live.
+- [x] `quoteAnswers` has a test for each rule, on fixtures that copy the shape of the saved dev `:initialise` response, never its values.
+- [x] `readDryRun` gives the 19 errors of the saved request 6 shape, and ignores a `_Row0` cell that passes while its `_Row#0` cell fails.
+- [x] The allowlist allows `:validate-all` on dev, labs, beta, and live, and refuses it on a read-only session. Every other POST stays refused on live.
 
 **Verification:** `pnpm test`, `pnpm build`.
 **Dependencies:** None.
@@ -89,12 +91,14 @@ T1 and T2 can run in parallel. T5 and T7 can run in parallel with phase 1. T12 c
 
 #### Task 2: `questionsInPlay` and lookup options
 
+Status: done. Merged to `main` in `c63e3a1` on 2026-11-27.
+
 **Description:** Add `src/domain/ingest/in-play.ts`: `questionsInPlay(questionSet, answers, quoteType)`. It applies the page and question flags for the quote type, then the display triggers, as Core's `RuleEvaluationService` does. A trigger inside a multi-page acts on the cells of the same row. It gives each question in play, with its required flag. Add `src/domain/ingest/set-behaviour.ts`: for each question, its options, its default (marked as a token or a placeholder where it is one), its trigger, and its required flag. Add `getDataLookup(id)` to `src/client/data-lookups.ts`, which reads the rows of one lookup. A `FileLookup` question takes its options from the first column.
 
 **Acceptance criteria:**
-- [ ] Each trigger test type seen on dev has a test: `EQUAL`, `REGEX`, `MULTI_CONTAINS`, and `GREATER_THAN` on a date. Each cites its line in `RuleEvaluationService.cs`. A type that the code cannot evaluate is reported, never guessed.
-- [ ] On a synthetic copy of the scheme 71616 shape: a start date after the trigger date brings `RolloverYN` into play. A residential property type brings residential occupancy and additional trades into play for its row. A commercial one brings trade and additional trades.
-- [ ] `getDataLookup` has a test with a fake `fetch` for the path and the `rows[].items[]` shape.
+- [x] Each trigger test type seen on dev has a test: `EQUAL`, `REGEX`, `MULTI_CONTAINS`, and `GREATER_THAN` on a date. Each cites its line in `RuleEvaluationService.cs`. A type that the code cannot evaluate is reported, never guessed.
+- [x] On a synthetic copy of the scheme 71616 shape: a start date after the trigger date brings `RolloverYN` into play. A residential property type brings residential occupancy and additional trades into play for its row. A commercial one brings trade and additional trades.
+- [x] `getDataLookup` has a test with a fake `fetch` for the path and the `rows[].items[]` shape.
 
 **Verification:** `pnpm test`, `pnpm build`.
 **Dependencies:** None.
@@ -103,12 +107,14 @@ T1 and T2 can run in parallel. T5 and T7 can run in parallel with phase 1. T12 c
 
 #### Task 3: The manual form on dev
 
+Status: done. Merged to `main` in `991a571` on 2026-11-27.
+
 **Description:** The first vertical slice. With a scheme open, "Add a submission" opens the drop from artboard `S01`, with its purpose. Phase 1 takes new business only. A `.txt` or `.md` file, or pasted text, becomes a source in Context, with its name and size. The text stays in React state. Assist reads `:initialise` and runs the check with the defaults. Each required question that has no answer shows as a "Required" decision row, with the question's own control: an option list, Yes or No, a date, a number, or text. A `FileLookup` reads its lookup once. Each answer goes into the `QuoteDraft`. "Check now" runs the check again. Confirm does not show in this phase.
 
 **Acceptance criteria:**
-- [ ] With a fake `fetch`: drop, `:initialise`, check, three required rows, three answers, check again, `Valid`.
-- [ ] A required question that a trigger brings into play shows after the answer that triggers it.
-- [ ] The submission, the answers, and the defaults never reach a `Source`, a log line, or browser storage. A test proves it.
+- [x] With a fake `fetch`: drop, `:initialise`, check, three required rows, three answers, check again, `Valid`.
+- [x] A required question that a trigger brings into play shows after the answer that triggers it.
+- [x] The submission, the answers, and the defaults never reach a `Source`, a log line, or browser storage. A test proves it.
 
 **Verification:** `pnpm test`, `pnpm build`. Manual: on dev, Nic drops a synthetic submission on scheme 71616, answers the required questions, and gets `Valid`.
 **Dependencies:** Tasks 1 and 2.
@@ -117,12 +123,14 @@ T1 and T2 can run in parallel. T5 and T7 can run in parallel with phase 1. T12 c
 
 #### Task 4: The check by itself, and stale
 
+Status: done. Merged to `main` in `0d50d30` on 2026-11-27.
+
 **Description:** The check runs by itself after each change once no decision is open, as the canvas note `factsreview` says. While decisions are open, the status shows "Not checked" with "Check now anyway". "Stale" means that an answer changed and the platform did not answer the new check. "Check again" shows only then. A later reply never overwrites the result of a newer check. An invalid question that the check names becomes an "Invalid" decision row, linked to its message. On live the check runs the same way.
 
 **Acceptance criteria:**
-- [ ] The five states of the validation status each have a test: valid, invalid, not checked, stale, checking.
-- [ ] Two checks in flight: the reply of the older one is dropped.
-- [ ] On a live session, the check is sent, and no other POST is.
+- [x] The five states of the validation status each have a test: valid, invalid, not checked, stale, checking.
+- [x] Two checks in flight: the reply of the older one is dropped.
+- [x] On a live session, the check is sent, and no other POST is.
 
 **Verification:** `pnpm test`, `pnpm build`. Manual: Nic changes an answer and sees the check run again.
 **Dependencies:** Task 3.
@@ -138,12 +146,14 @@ T1 and T2 can run in parallel. T5 and T7 can run in parallel with phase 1. T12 c
 
 #### Task 5: The evidence contract
 
+Status: done. Merged to `main` in `aa0bb57` on 2026-11-27.
+
 **Description:** Add `src/domain/ingest/facts.ts`: `Fact`, `Disposition`, `Destination`, and a strict `parseMapping` that never throws. Add `check-mapping.ts`, which runs every check of the spec's evidence contract. Each issue names the fact id and says whether it blocks Confirm. Add `conversions.ts`, which fills the conversion of a split that code can prove: a name into title, first name, and surname, an address into its parts, and an email into the email and its confirmation. `MappingEvidence` in `src/domain/proposal.ts` gains a fact id and a destination.
 
 **Acceptance criteria:**
-- [ ] Each check has a test that passes and one that fails: a quote not in the text, a conflict, a destination that is not in play, a value not in the options, a split with and without a conversion, a fact with no disposition.
-- [ ] `parseMapping` refuses an extra field, a missing field, and an unknown state.
-- [ ] A quote matches with white space folded.
+- [x] Each check has a test that passes and one that fails: a quote not in the text, a conflict, a destination that is not in play, a value not in the options, a split with and without a conversion, a fact with no disposition.
+- [x] `parseMapping` refuses an extra field, a missing field, and an unknown state.
+- [x] A quote matches with white space folded.
 
 **Verification:** `pnpm test`, `pnpm build`.
 **Dependencies:** Task 2.
@@ -152,12 +162,14 @@ T1 and T2 can run in parallel. T5 and T7 can run in parallel with phase 1. T12 c
 
 #### Task 6: Decisions and the Clef data
 
+Status: done. Merged to `main` in `8ed94f1` on 2026-11-27.
+
 **Description:** Add `src/domain/ingest/resolve.ts`. It turns each blocking issue into a decision: misfit, gate, conflict, required with no fact, or invalid. Each decision has a number, the question, the control kind, the options, and Clef's proposal with its score when there is one. Code checks that Clef's option is in the list. A threshold, sample 85% until E3, decides whether the option shows preselected. A gate decision comes from a sum insured for a section whose gate has no answer. The person's answer replaces Clef's, and the decision closes.
 
 **Acceptance criteria:**
-- [ ] A test for Clef's option above the threshold, below it, and not in the list.
-- [ ] A test for a gate with Clef's Yes and with Clef's No.
-- [ ] A closed decision puts its answer into the `QuoteDraft` with its source: Clef accepted, or the person.
+- [x] A test for Clef's option above the threshold, below it, and not in the list.
+- [x] A test for a gate with Clef's Yes and with Clef's No.
+- [x] A closed decision puts its answer into the `QuoteDraft` with its source: Clef accepted, or the person.
 
 **Verification:** `pnpm test`, `pnpm build`.
 **Dependencies:** Task 5.
@@ -166,11 +178,13 @@ T1 and T2 can run in parallel. T5 and T7 can run in parallel with phase 1. T12 c
 
 #### Task 7: Synthetic submissions
 
+Status: done. Merged to `main` in `adb4503` on 2026-11-27.
+
 **Description:** The agent writes six synthetic submissions in `eval/e3/submissions/`. Each takes the structure and the kinds of fact of a real submission in `inputs/DataIngestionExamples/`, with every identifying feature removed and made up again: names, addresses, references, figures, and wording. Each targets a scheme on dev, with scheme 71616 first. Each holds values that fit no option and implicit gates on purpose. Nic reads each one before it is committed.
 
 **Acceptance criteria:**
 - [ ] No name, address, reference, figure, or phrase from a real file. Nic checks each file.
-- [ ] Each submission has at least two misfits and one implicit gate.
+- [x] Each submission has at least two misfits and one implicit gate.
 - [ ] At least two submissions have a residential property and two have a commercial one.
 
 **Verification:** Nic reads the six files.
@@ -180,11 +194,13 @@ T1 and T2 can run in parallel. T5 and T7 can run in parallel with phase 1. T12 c
 
 #### Task 8: E3 cases and scorer
 
+Status: done. Merged to `main` in `180e773` on 2026-11-27.
+
 **Description:** Add `eval/e3/cases.json`: for each submission, the expected facts with their destination and value, the expected clarifications, and the expected Clef choice of each misfit and gate. The agent drafts. Nic corrects. Add `eval/e3/score.ts`. It scores the destination and the value, not the quote span (`model-analysis.md:121`). It scores each expected clarification: a misfit must be `needs clarification`, not a mapped option. A separate score measures Clef at each threshold, as E6 did for the status.
 
 **Acceptance criteria:**
-- [ ] The scorer gives 100% on the expected answers.
-- [ ] A test scores one wrong destination, one guessed misfit, and one wrong Clef choice.
+- [x] The scorer gives 100% on the expected answers.
+- [x] A test scores one wrong destination, one guessed misfit, and one wrong Clef choice.
 
 **Verification:** `pnpm test`, `pnpm build`.
 **Dependencies:** Tasks 5 and 7.
@@ -192,6 +208,8 @@ T1 and T2 can run in parallel. T5 and T7 can run in parallel with phase 1. T12 c
 **Estimated scope:** Medium.
 
 #### Task 9: The model tasks and the E3 runner
+
+Status: in progress. Branch `feat/slice-5-model-tasks` in the worktree `s5-t9`, not merged on 2026-11-27.
 
 **Description:** Add the `map-submission` task to `src/worker/routes/act.ts`, with its prompt in `src/worker/prompts/map-submission.ts`. GLM 5.3 with `response_format` and `strict: true` gives the facts and dispositions. The body has a `submission` field with its own limit, under the window. The curated context comes from `set-behaviour.ts`: each question in play with its options, default, trigger, and required flag. Add `units.ts`: when the context does not fit, code slices the set by pages, and each unit gets the whole submission. Add the `choose-option` task for Clef: one fact value and one option list, or one gate. Extend the runner so that `pnpm eval:e3` runs both and writes the scores. Add E3 to `EVAL_SETS`.
 
@@ -215,12 +233,14 @@ T1 and T2 can run in parallel. T5 and T7 can run in parallel with phase 1. T12 c
 
 #### Task 10: The facts review on a fixture
 
+Status: done. Merged to `main` in `cf3f89c` on 2026-11-27.
+
 **Description:** Build the review from artboards `S03` and `S04`, on a fixture mapping, with no model call. In part 2 Action: the summary line with counts as links, the decisions numbered D1 to Dn, the mapped facts folded by page, then not relevant and replaced. Clef's choice has a dashed outline, "Clef", and its score. The person's choice has a solid outline and a tick. "Accept the N choices Clef made" accepts each one, and each row stays visible. Selecting a fact marks its quote in the submission in Context. Up and Down move between decisions, and Enter accepts. Follow the differences in `design/README.md`: option labels, row names, tokens and placeholders marked, and no invented message.
 
 **Acceptance criteria:**
-- [ ] Each decision row state of `S04` has a test.
-- [ ] An open decision blocks the check from running by itself, and the summary counts stay correct after each answer.
-- [ ] Selecting a fact marks its quote. Each row carries its own quote, so the review reads without Context.
+- [x] Each decision row state of `S04` has a test.
+- [x] An open decision blocks the check from running by itself, and the summary counts stay correct after each answer.
+- [x] Selecting a fact marks its quote. Each row carries its own quote, so the review reads without Context.
 
 **Verification:** `pnpm test`, `pnpm build`. Manual: Nic works through the fixture review on dev.
 **Dependencies:** Tasks 4 and 6.
@@ -250,12 +270,14 @@ T1 and T2 can run in parallel. T5 and T7 can run in parallel with phase 1. T12 c
 
 #### Task 12: The quote write and the read-back
 
+Status: done. Merged to `main` in `1523119` on 2026-11-27.
+
 **Description:** Add `createQuote` to `src/client/quote.ts`, and `POST /quote/` to `WRITE_ROUTES`. The body holds `schemeId`, the answers from `quoteAnswers`, and `clientId` and `agentId` only when picked. Add `src/domain/quote/quote-read-back.ts`. `compareQuote` gives failed on a non-2xx reply, or a 200 with `validationErrors` or no record. It gives held when the record is referred or `Declined`, and done otherwise. Then it compares each sent answer with the stored answer, matching names without regard to case. A date token and a row name are made the same before the compare.
 
 **Acceptance criteria:**
-- [ ] `compareQuote` has a test for each outcome, including a referred quote with figures of 0.
-- [ ] The read-back finds no difference on fixtures with the shape of the saved dev requests 8a and 10a, including `PolicyHolderType` stored for `PolicyholderType`.
-- [ ] The allowlist refuses `POST /quote/` on live and on a read-only session.
+- [x] `compareQuote` has a test for each outcome, including a referred quote with figures of 0.
+- [x] The read-back finds no difference on fixtures with the shape of the saved dev requests 8a and 10a, including `PolicyHolderType` stored for `PolicyholderType`.
+- [x] The allowlist refuses `POST /quote/` on live and on a read-only session.
 
 **Verification:** `pnpm test`, `pnpm build`.
 **Dependencies:** Task 1.
@@ -383,6 +405,14 @@ T1 and T2 can run in parallel. T5 and T7 can run in parallel with phase 1. T12 c
 | A synthetic submission keeps a real detail. | High | Nic reads each file before it is committed. |
 | The check runs too often on live. | Low | It runs only after a change with no open decision, as on the other environments. Nic decided this. |
 | `LoopWorkspace.tsx` conflicts with slice 4. | Low | The second to merge resolves it. |
+
+## Progress notes
+
+- 2026-11-27: Tasks 1 to 8, 10, and 12 are merged. Task 12 came before Phase 4, because it needs no UI. Each ticked criterion has a test. Manual checks and checkpoints stay open until Nic runs them.
+- Task 7: Nic still checks each file for real details. No test counts the residential and commercial submissions, so that criterion stays open.
+- Task 9 is in progress. Tasks 11, and 13 to 19, have not started. The E3 checkpoint gates Task 11.
+- Not in a task: `feat/slice-5-route-submission`, merged in `7757beb`, sends a typed request that is not a scheme edit, such as a submission, to the drop. `fix/slice-5-resolve-rowpart`, merged in `4d9f0e3`, fixes the parts of a composite decision for Task 10.
+- Not in a task: `fix/conversation-and-context-names`, merged in `bd342fa`. The conversation has no "Proposal N is ready." line and no proposal link. History in the top bar selects a proposal. Context names each data lookup by its name, and the question set as "Question set, new business".
 
 ## Open questions
 
