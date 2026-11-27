@@ -104,6 +104,14 @@
   content: "\2713\00a0";
 }
 
+.decision-row__tick {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--text-strong);
+}
+
 .decision-row__input,
 .decision-row__select {
   box-sizing: border-box;

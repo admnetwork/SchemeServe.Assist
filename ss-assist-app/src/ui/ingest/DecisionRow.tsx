@@ -30,6 +30,9 @@ export const DECISION_TEXT = {
   choose: "Choose an option",
 } as const;
 
+// The value that Core stores for a ticked CheckBox (set-behaviour.ts, defaultOf).
+const TICKED = "checked";
+
 // More options than this show as a drop-down, not as buttons.
 const MAX_BUTTONS = 6;
 
@@ -89,9 +92,20 @@ function TextControl({ label, name, value, kind, onAnswer }: { label: string; na
   );
 }
 
+// A CheckBox: ticked sends "checked", as Core stores a ticked box. Not ticked sends an empty answer.
+function TickControl({ label, name, value, onAnswer }: { label: string; name: string; value: string; onAnswer: (name: string, value: string) => void }) {
+  return (
+    <label className="decision-row__tick">
+      <input type="checkbox" checked={value === TICKED} onChange={(event) => onAnswer(name, event.target.checked ? TICKED : "")} />
+      <span>{label}</span>
+    </label>
+  );
+}
+
 // The control of one part.
 function PartControl({ row, part, label, value, lookup, onAnswer }: { row: ManualRow; part: RowPart; label: string; value: string; lookup?: LookupState; onAnswer: (name: string, value: string) => void }) {
   const { control } = row;
+  if (control.kind === "tick") return <TickControl label={label} name={part.name} value={value} onAnswer={onAnswer} />;
   if (control.kind === "options") return <OptionControl label={label} name={part.name} value={value} options={control.options} onAnswer={onAnswer} />;
   if (control.kind === "lookup") {
     if (control.lookupId === null) {

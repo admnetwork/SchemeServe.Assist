@@ -18,7 +18,7 @@ const LIMIT = SUBMISSION_MAX_CHARACTERS.toLocaleString("en-GB");
 export const DROP_TEXT = {
   title: "Drop a submission here, or paste its text",
   lead: (scheme: string) =>
-    `Assist reads it and shows each required question of ${scheme} that has no answer. Nothing is written until you press Confirm.`,
+    `Assist reads it and shows each required question of ${scheme} that has no answer. Nothing is written in this phase.`,
   kinds: `Text or Markdown, .txt or .md. One file, up to ${LIMIT} characters. PDF and DOCX come in a later phase.`,
   purpose: "What the submission is for",
   newBusiness: "New business",
@@ -160,10 +160,10 @@ export function SubmissionDrop({ schemeName, onSubmission }: SubmissionDropProps
         <button type="button" className="small-button submission-drop__purpose" aria-pressed="true">
           {DROP_TEXT.newBusiness}
         </button>
-        <button type="button" className="small-button submission-drop__purpose" disabled>
+        <button type="button" className="small-button submission-drop__purpose" disabled aria-disabled="true">
           {DROP_TEXT.adjustment}
         </button>
-        <button type="button" className="small-button submission-drop__purpose" disabled>
+        <button type="button" className="small-button submission-drop__purpose" disabled aria-disabled="true">
           {DROP_TEXT.renewal}
         </button>
       </div>

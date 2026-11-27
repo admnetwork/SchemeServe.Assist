@@ -15,6 +15,8 @@ export type RowControl =
   // A FileLookup question. Its options are the first column of its data lookup. lookupId is null when the question
   // names no id that Assist can read.
   | { kind: "lookup"; lookupId: number | null }
+  // A CheckBox. A tick sends "checked", the form that Core stores for a ticked box (VD:244-267). No tick sends nothing.
+  | { kind: "tick" }
   | { kind: "date" }
   | { kind: "number" }
   | { kind: "text"; multiline: boolean };
@@ -112,6 +114,7 @@ function requiredParts(type: ControlType | null, isColumn: boolean): readonly st
 
 function controlOf(type: ControlType | null, behaviour: QuestionBehaviour | undefined): RowControl {
   const options = behaviour?.options;
+  if (type === "CheckBox") return { kind: "tick" };
   if (type === "FileLookup" && options?.kind === "lookup") return { kind: "lookup", lookupId: lookupIdOf(options.lookupId) };
   if (options?.kind === "list") return { kind: "options", options: options.values };
   if (type !== null && YES_NO_TYPES.includes(type)) return { kind: "options", options: [...YES_NO] };
