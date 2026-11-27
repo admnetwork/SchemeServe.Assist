@@ -259,6 +259,12 @@
   color: var(--text-strong);
 }
 
+/* A record of the picked client on a scheme that is not open, artboard C02. */
+.find-case__other {
+  font-weight: 700;
+  color: var(--text-strong);
+}
+
 .find-case__more {
   display: flex;
   flex-wrap: wrap;
