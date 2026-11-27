@@ -1,13 +1,15 @@
 import type { EnvironmentName } from "../environments";
 import type { Source } from "../proposal";
+import type { UnreadPage } from "./pdf-layout";
 
 // A broker submission as Assist reads it in the browser. Phase 1 of slice 5 takes a .txt or .md file, or pasted text.
-// Phase 6 (Task 18) also takes a .pdf or .docx file, which the Worker converts to text. The text stays in React state only. It never goes into a Source, a log line, or
+// Phase 6 (Task 18) also takes a .pdf or .docx file. The browser reads a PDF with pdf.js (Task 18b). The Worker
+// converts a DOCX. The text stays in React state only. It never goes into a Source, a log line, or
 // browser storage. A Source of a submission holds its name and its count of characters only.
 
 export type SubmissionKind = "text" | "markdown" | "pasted" | ConvertKind;
 
-// A kind of file that the Worker converts to text with env.AI.toMarkdown().
+// A kind of file that Assist converts to text: a PDF in the browser, a DOCX in the Worker with env.AI.toMarkdown().
 export type ConvertKind = "pdf" | "docx";
 
 // The media type of each kind that the Worker converts. Source, read on 2026-11-27:
@@ -32,7 +34,9 @@ export type OriginalFile = Blob & { readonly name: string };
 // original is the dropped file of a converted kind only (PDF or DOCX). The attach uploads its bytes (Nic, 2026-11-27).
 // It stays in React memory with the submission, and goes when the submission goes. It never goes into a Source, a log
 // line, browser storage, or a Worker call other than the conversion.
-export type Submission = { name: string; kind: SubmissionKind; text: string; characters: number; original?: OriginalFile };
+// unreadPages lists the pages of a PDF that Assist could not read, with a reason each (Task 18b). The text has no
+// facts from them. The source row and the review notes name them.
+export type Submission = { name: string; kind: SubmissionKind; text: string; characters: number; original?: OriginalFile; unreadPages?: UnreadPage[] };
 
 export type SubmissionRefusal = "kind" | "empty" | "too-long";
 
@@ -109,6 +113,18 @@ function sourcePath(kind: SubmissionKind): string {
   return "(local file)";
 }
 
+// The note of a converted file: its kind, and the numbers of the pages not read.
+function convertedNote(submission: Submission & { kind: ConvertKind }): string {
+  const base = `Converted from ${CONVERT_LABEL[submission.kind]}`;
+  const pages = submission.unreadPages ?? [];
+  if (pages.length === 0) return base;
+  return `${base}. ${pages.length === 1 ? "Page" : "Pages"} not read: ${pages.map((page) => page.page).join(", ")}.`;
+}
+
+function isConverted(submission: Submission): submission is Submission & { kind: ConvertKind } {
+  return submission.kind === "pdf" || submission.kind === "docx";
+}
+
 // The Source of a submission for part 1 Context: its name and its count of characters. Never its text.
 export function submissionSource(submission: Submission, environment: EnvironmentName, readAt: string): Source {
   return {
@@ -118,6 +134,6 @@ export function submissionSource(submission: Submission, environment: Environmen
     path: sourcePath(submission.kind),
     readAt,
     size: { characters: submission.characters },
-    ...(submission.kind === "pdf" || submission.kind === "docx" ? { note: `Converted from ${CONVERT_LABEL[submission.kind]}` } : {}),
+    ...(isConverted(submission) ? { note: convertedNote(submission) } : {}),
   };
 }

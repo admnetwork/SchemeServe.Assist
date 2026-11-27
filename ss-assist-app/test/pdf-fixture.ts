@@ -266,9 +266,10 @@ function pageThree(): Draw[] {
     number("(£)", right[2], 717.4, BOLD),
     number("Total (£)", right[3], 723.6, BOLD),
   ];
-  const rowOne = 667.4;
-  // The second row starts 19 points under the first, as in the real file.
-  const rowTwo = 630;
+  // As in the real file, the first row starts 19.5 points under the header, and the second row 19 points under the
+  // first.
+  const rowOne = 686;
+  const rowTwo = rowOne - 2 * LINE - 19 + LINE / 2;
   const rows: Draw[] = [
     value("14 Mar 2022", rowOne, left[0]),
     value("Escape of", rowOne + LINE / 2, left[1]),
@@ -309,11 +310,11 @@ export function presentationPdf(): Uint8Array<ArrayBuffer> {
   return pdfOf([pageOne(), pageTwo(), pageThree(), [], pageFive()]);
 }
 
-// A PDF whose text has more than limit characters: one page of long lines of made-up words.
-// The text of each page is 60 lines of the same made-up words.
+// A PDF whose text has more than limit characters. Each page has 150 lines of the same made-up words in 4 point text.
+// Each line fits in the page, because pdf.js gives no text outside the page.
 export function longPdf(limit: number): Uint8Array<ArrayBuffer> {
-  const line = "synthetic filler words ".repeat(80).trim();
-  const page = Array.from({ length: 60 }, (_, index) => value(line, 800 - index * 12, LABEL_X));
-  const count = Math.ceil(limit / (60 * line.length)) + 1;
+  const line = "synthetic filler words ".repeat(10).trim();
+  const page = Array.from({ length: 150 }, (_, index) => value(line, 800 - index * 5, LABEL_X, 4));
+  const count = Math.ceil(limit / (150 * line.length)) + 1;
   return pdfOf(Array.from({ length: count }, () => page));
 }

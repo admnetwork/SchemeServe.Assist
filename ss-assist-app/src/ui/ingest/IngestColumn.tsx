@@ -10,6 +10,7 @@ import { SubmissionDrop, type Purpose } from "./SubmissionDrop";
 import type { AdjustTarget, CheckState, Ingest } from "./useIngest";
 import type { MappingProgress } from "./mapping-run";
 import { MappingRunDetails, MappingRunNotes } from "./MappingRunView";
+import { UnreadPagesNote } from "./UnreadPagesNote";
 import { QuoteChange, QuoteResultPart } from "./QuoteProposal";
 import type { QuoteWrite } from "./useQuoteWrite";
 import type { ManualRow } from "../../domain/ingest/manual-rows";
@@ -263,6 +264,7 @@ export function IngestColumn({ ingest, schemeName, environment, quote, adjustmen
       ) : (
         <>
           <Part n={2} title="Action" subtitle={review !== null ? "facts, decisions and the validation check" : "required questions and the validation check"}>
+            {"submission" in state && <UnreadPagesNote pages={state.submission.unreadPages} />}
             {state.kind === "loading" && (
               <p className="proposal-part__text" aria-live="polite">
                 {INGEST_COLUMN_TEXT.reading}

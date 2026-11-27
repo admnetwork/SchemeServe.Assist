@@ -75,6 +75,21 @@ describe("layoutPdf", () => {
     expect(unread).toEqual([{ page: 1, reason: "boxes-on-one-option", detail: "The page has more than one tick box beside one option." }]);
   });
 
+  it("joins a tick list across a page break when a footer ends the page before and a page number is big", () => {
+    const footer = (page: number) => [item("Synthetic footer text", 57, 32.5, "Calibri", 9), item(String(page), 528, 24, "Calibri", 18)];
+    const { text } = layoutPdf([
+      {
+        page: 1,
+        items: [item("Cover wanted", 40, 120, "Arial-BoldMT"), item("Buildings", 200, 120), item("\u2610", 500, 120, "DejaVuSans"), ...footer(1)],
+      },
+      { page: 2, items: [item("Contents", 200, 760), item("\u2612", 500, 760, "DejaVuSans"), item("Next label", 40, 700, "Arial-BoldMT"), item("A value", 200, 700), ...footer(2)] },
+    ]);
+    const lines = text.split("\n");
+    expect(lines.slice(1, 4)).toEqual(["Cover wanted:", "[ ] Buildings", "[x] Contents"]);
+    expect(lines).toContain("Next label: A value");
+    expect(lines.filter((line) => line.startsWith("## "))).toEqual([]);
+  });
+
   it("writes a box inside a line of text in place", () => {
     const { text } = layoutPdf([{ page: 1, items: [item("Smoke alarm ☒ Yes ☐ No", 40, 700)] }]);
     expect(text).toBe(["Page 1", "Smoke alarm [x] Yes [ ] No"].join("\n"));
