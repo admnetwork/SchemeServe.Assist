@@ -1,0 +1,4157 @@
+{
+  "schemes": {
+    "71616": {
+      "client": {
+        "CompanyName": "Insured_Name",
+        "ContactName": "Contact_Name",
+        "Email": "ContactEmail",
+        "Address": "Correspondence_Address1"
+      },
+      "cover": {
+        "inceptionDate": "Start_Date"
+      }
+    }
+  },
+  "cases": [
+    {
+      "id": "e3-s1",
+      "submission": "s1-thatched-cottage-let.md",
+      "schemeId": 71616,
+      "quoteType": "FirstPremium",
+      "facts": [
+        {
+          "label": "Start date",
+          "quote": "Cover to start | 4 January 2027",
+          "destination": {
+            "kind": "question",
+            "name": "Start_Date"
+          },
+          "value": "2027-01-04"
+        },
+        {
+          "label": "Rollover",
+          "quote": "Part of a rollover or book transfer? | No",
+          "destination": {
+            "kind": "question",
+            "name": "RolloverYN"
+          },
+          "value": "No"
+        },
+        {
+          "label": "Contact name",
+          "quote": "Name | Mrs Odile Brackenbury",
+          "destination": {
+            "kind": "question",
+            "name": "Contact_Name"
+          },
+          "value": {
+            "Title": "Mrs",
+            "Firstname": "Odile",
+            "Surname": "Brackenbury"
+          },
+          "accept": [
+            {
+              "destination": {
+                "kind": "question",
+                "name": "Contact_Name"
+              },
+              "value": "Mrs Odile Brackenbury"
+            }
+          ]
+        },
+        {
+          "label": "Proposer name",
+          "quote": "Name | Mrs Odile Brackenbury",
+          "destination": {
+            "kind": "question",
+            "name": "Insured_Name"
+          },
+          "value": "Mrs Odile Brackenbury",
+          "accept": [
+            {
+              "destination": {
+                "kind": "question",
+                "name": "Insured_Name"
+              },
+              "value": "Odile Brackenbury"
+            }
+          ]
+        },
+        {
+          "label": "Contact email",
+          "quote": "Email | odile.brackenbury@mail.example",
+          "destination": {
+            "kind": "part",
+            "name": "ContactEmail",
+            "part": "Email"
+          },
+          "value": "odile.brackenbury@mail.example",
+          "accept": [
+            {
+              "destination": {
+                "kind": "question",
+                "name": "ContactEmail"
+              },
+              "value": "odile.brackenbury@mail.example"
+            }
+          ]
+        },
+        {
+          "label": "Status of entity",
+          "quote": "Status | Sole Proprietor",
+          "destination": {
+            "kind": "question",
+            "name": "StatusOfEntity"
+          },
+          "value": "Sole Proprietor"
+        },
+        {
+          "label": "Trade of proposer",
+          "quote": "Business | Property Letting",
+          "destination": {
+            "kind": "question",
+            "name": "TradeAXA"
+          },
+          "value": "Property Letting"
+        },
+        {
+          "label": "Correspondence postcode",
+          "quote": "Correspondence address | 17 Larchmere Rise, Hollins Cross, Tavenford, QF2 8DW",
+          "destination": {
+            "kind": "part",
+            "name": "Correspondence_Address1",
+            "part": "Postcode"
+          },
+          "value": "QF2 8DW",
+          "accept": [
+            {
+              "destination": {
+                "kind": "question",
+                "name": "Correspondence_Address1"
+              },
+              "value": "17 Larchmere Rise, Hollins Cross, Tavenford, QF2 8DW"
+            }
+          ]
+        },
+        {
+          "label": "Policyholder type",
+          "quote": "Policyholder type: Micro Enterprise customer",
+          "destination": {
+            "kind": "question",
+            "name": "PolicyholderType"
+          },
+          "value": "Micro Enterprise customer"
+        },
+        {
+          "label": "Insured address postcode",
+          "quote": "Address to insure | Wrenfold Cottage, 4 Tanner's Drove, Little Ashcombe, Merrowshire, QF7 3NL",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "InsuredAddress",
+            "row": 0,
+            "part": "Postcode"
+          },
+          "value": "QF7 3NL",
+          "accept": [
+            {
+              "destination": {
+                "kind": "cell",
+                "table": "MP",
+                "column": "InsuredAddress",
+                "row": 0
+              },
+              "value": "Wrenfold Cottage, 4 Tanner's Drove, Little Ashcombe, Merrowshire, QF7 3NL"
+            }
+          ]
+        },
+        {
+          "label": "Property type",
+          "quote": "Property type | Residential - House (Detached)",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "PropertyType",
+            "row": 0
+          },
+          "value": "Residential - House (Detached)"
+        },
+        {
+          "label": "Residential occupancy",
+          "quote": "Private Rental, one household",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "ResidentialOccupancy",
+            "row": 0
+          },
+          "value": "Private Rental"
+        },
+        {
+          "label": "Years owned",
+          "quote": "Years owned | 9",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "YearPurchased",
+            "row": 0
+          },
+          "value": "9"
+        },
+        {
+          "label": "Year built",
+          "quote": "Year built | 1784",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "YearOfConstruction",
+            "row": 0
+          },
+          "value": "1784"
+        },
+        {
+          "label": "Grade of listing",
+          "quote": "Listing grade | Grade II",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "GradeListing",
+            "row": 0
+          },
+          "value": "Grade II"
+        },
+        {
+          "label": "Walls",
+          "quote": "Walls | Brick",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "ConstructionWalls",
+            "row": 0
+          },
+          "value": "Brick"
+        },
+        {
+          "label": "Flat roof",
+          "quote": "Any flat roof? | No",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "FlatRoof",
+            "row": 0
+          },
+          "value": "No"
+        },
+        {
+          "label": "Upper floors",
+          "quote": "Upper floors | Wood",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "ConstructionFloors",
+            "row": 0
+          },
+          "value": "Wood"
+        },
+        {
+          "label": "Heating",
+          "quote": "Heating | Fixed radiators",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "PremisesHeated",
+            "row": 0
+          },
+          "value": "Fixed radiators"
+        },
+        {
+          "label": "Heating fuel",
+          "quote": "Heating fuel | Heating Oil",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "PremisesHeatedFuelType",
+            "row": 0
+          },
+          "value": "Heating Oil"
+        },
+        {
+          "label": "Adjoining buildings",
+          "quote": "Adjoining buildings | No, the cottage stands alone",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "AdjoiningPremises",
+            "row": 0
+          },
+          "value": "No"
+        },
+        {
+          "label": "Occupied",
+          "quote": "Occupied without gaps over 30 days? | Yes",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "SoleOccupancy",
+            "row": 0
+          },
+          "value": "Yes"
+        },
+        {
+          "label": "More than one commercial tenant",
+          "quote": "More than one commercial tenant? | No",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "MoreThanOneBusiness",
+            "row": 0
+          },
+          "value": "No"
+        },
+        {
+          "label": "Free from flooding",
+          "quote": "Free from flooding and over 250 m from water? | Yes",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "Flooding",
+            "row": 0
+          },
+          "value": "Yes"
+        },
+        {
+          "label": "State of repair",
+          "quote": "Good state of repair? | Yes",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "StateOfRepair",
+            "row": 0
+          },
+          "value": "Yes"
+        },
+        {
+          "label": "Additional trades",
+          "quote": "Any additional trades at the property? | No",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "AdditionalTradesYesNo",
+            "row": 0
+          },
+          "value": "No"
+        },
+        {
+          "label": "Door locks",
+          "quote": "5 lever mortice deadlocks to BS3621 on exit doors | Yes",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "DoorLocks",
+            "row": 0
+          },
+          "value": "Yes"
+        },
+        {
+          "label": "Window locks",
+          "quote": "Key operated locks on accessible windows | Yes",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "WindowLocks",
+            "row": 0
+          },
+          "value": "Yes"
+        },
+        {
+          "label": "Intruder alarm",
+          "quote": "Intruder alarm | No",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "AlarmYN",
+            "row": 0
+          },
+          "value": "No"
+        },
+        {
+          "label": "CCTV",
+          "quote": "CCTV | No",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "CCTV",
+            "row": 0
+          },
+          "value": "No"
+        },
+        {
+          "label": "Fire precautions",
+          "quote": "Fire precautions such as an automatic fire alarm or sprinklers | No",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "FireExtinguisher",
+            "row": 0
+          },
+          "value": "No"
+        },
+        {
+          "label": "Fire alarm to LPC rules",
+          "quote": "Fire alarm to LPC rules | No",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "PremisesFireAlarm",
+            "row": 0
+          },
+          "value": "No"
+        },
+        {
+          "label": "Any losses",
+          "quote": "Any losses in the last five years? | Yes, one",
+          "destination": {
+            "kind": "question",
+            "name": "Any_Claims"
+          },
+          "value": "Yes"
+        },
+        {
+          "label": "Loss date",
+          "quote": "Escape of water, 11 March 2023",
+          "destination": {
+            "kind": "cell",
+            "table": "Claims_Table",
+            "column": "DateofLoss",
+            "row": 0
+          },
+          "value": "2023-03-11"
+        },
+        {
+          "label": "Loss amount",
+          "quote": "Paid £2,140",
+          "destination": {
+            "kind": "cell",
+            "table": "Claims_Table",
+            "column": "AmountofLoss",
+            "row": 0
+          },
+          "value": "2140"
+        },
+        {
+          "label": "Subsidence cover",
+          "quote": "Standard perils, including accidental damage, flood and subsidence",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "SubsidenceHeaveLandslip",
+            "row": 0
+          },
+          "value": "Yes"
+        },
+        {
+          "label": "Buildings sum insured",
+          "quote": "Buildings rebuild value | £685,000",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "BuildingSIQ",
+            "row": 0
+          },
+          "value": "685000"
+        },
+        {
+          "label": "Contents sum insured",
+          "quote": "Landlord's contents (white goods, carpets, curtains) | £7,400",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "LandlordsContentsQ",
+            "row": 0
+          },
+          "value": "7400"
+        },
+        {
+          "label": "Contents day one uplift",
+          "quote": "Contents day one uplift | 15%",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "ContentsDayOneUplift",
+            "row": 0
+          },
+          "value": "15"
+        },
+        {
+          "label": "Rent receivable",
+          "quote": "Rent received each year | £16,800",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "LORQ",
+            "row": 0
+          },
+          "value": "16800"
+        },
+        {
+          "label": "Loss of rent period",
+          "quote": "Rent cover period | 24 Months",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "LORPeriod",
+            "row": 0
+          },
+          "value": "24 Months"
+        },
+        {
+          "label": "Subsidence excess",
+          "quote": "Subsidence excess | £1,000",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "SubsExcessForThisProperty",
+            "row": 0
+          },
+          "value": "1000"
+        },
+        {
+          "label": "Subsidence history in the area",
+          "quote": "History of subsidence or landslip in the area | No",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "SubsidenceExtensionYear",
+            "row": 0
+          },
+          "value": "No"
+        },
+        {
+          "label": "Visible cracks",
+          "quote": "Visible cracks in the walls | No",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "SubsCracksYesNo",
+            "row": 0
+          },
+          "value": "No"
+        },
+        {
+          "label": "Damaged by subsidence",
+          "quote": "Ever damaged by subsidence or landslip | No",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "DamagedByLandslipYesNo",
+            "row": 0
+          },
+          "value": "No"
+        },
+        {
+          "label": "Underground workings",
+          "quote": "Near underground workings or mines | No",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "SubsidenceUndergroundWorkings",
+            "row": 0
+          },
+          "value": "No"
+        },
+        {
+          "label": "Cliffs or quarries",
+          "quote": "Near cliffs, quarries or excavations | No",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "SubsidenceHills",
+            "row": 0
+          },
+          "value": "No"
+        },
+        {
+          "label": "Trees within 5 metres",
+          "quote": "Trees within 5 metres | No",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "SubsidenceTrees",
+            "row": 0
+          },
+          "value": "No"
+        },
+        {
+          "label": "Property owners liability",
+          "quote": "Property owners liability | £5,000,000",
+          "destination": {
+            "kind": "question",
+            "name": "POL_Required"
+          },
+          "value": "5000000"
+        },
+        {
+          "label": "Employers liability",
+          "quote": "Employees | None. No employers liability needed",
+          "destination": {
+            "kind": "question",
+            "name": "EL_Limit"
+          },
+          "value": "0"
+        },
+        {
+          "label": "Terrorism",
+          "quote": "Terrorism | Not required",
+          "destination": {
+            "kind": "question",
+            "name": "Terrorism"
+          },
+          "value": "No"
+        },
+        {
+          "label": "Legal expenses",
+          "quote": "Let property legal expenses | Not required",
+          "destination": {
+            "kind": "question",
+            "name": "Legal_Expenses_Required"
+          },
+          "value": "No"
+        },
+        {
+          "label": "Statement of fact",
+          "quote": "No insurer has declined, cancelled or refused to renew, or imposed special terms | Confirmed",
+          "destination": {
+            "kind": "question",
+            "name": "DisclosureStatment"
+          },
+          "value": "Yes"
+        }
+      ],
+      "misfits": [
+        {
+          "label": "Roof",
+          "quote": "Roof | Long straw thatch over the whole main roof",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "ConstructionRoof",
+            "row": 0
+          },
+          "value": "Long straw thatch over the whole main roof",
+          "clef": [
+            "Thatch - Fibre"
+          ]
+        },
+        {
+          "label": "Buildings day one uplift",
+          "quote": "Buildings day one uplift | 30%",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "BuildingsDayOneUplift",
+            "row": 0
+          },
+          "value": "30%",
+          "clef": [
+            "35"
+          ]
+        },
+        {
+          "label": "Excess",
+          "quote": "Standard excess | £350",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "ExcessForThisProperty",
+            "row": 0
+          },
+          "value": "£350",
+          "clef": [
+            "250"
+          ]
+        }
+      ],
+      "gates": [
+        {
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "LoRYesNo",
+            "row": 0
+          },
+          "evidence": "Rent received each year | £16,800",
+          "clef": [
+            "Yes"
+          ]
+        },
+        {
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "ListedPremises",
+            "row": 0
+          },
+          "evidence": "Listing grade | Grade II",
+          "clef": [
+            "Yes"
+          ]
+        }
+      ],
+      "note": "A residential detached cottage with a thatched roof, owned by a sole proprietor. Table layout."
+    },
+    {
+      "id": "e3-s2",
+      "submission": "s2-shop-with-flats-renewal.md",
+      "schemeId": 71616,
+      "quoteType": "FirstPremium",
+      "facts": [
+        {
+          "label": "Start date",
+          "quote": "Period proposed | 21 December 2026 to 20 December 2027",
+          "destination": {
+            "kind": "question",
+            "name": "Start_Date"
+          },
+          "value": "2026-12-21"
+        },
+        {
+          "label": "Rollover",
+          "quote": "Rollover agreement | No",
+          "destination": {
+            "kind": "question",
+            "name": "RolloverYN"
+          },
+          "value": "No"
+        },
+        {
+          "label": "Company name",
+          "quote": "Company name | Calloway Sedge Estates Ltd",
+          "destination": {
+            "kind": "question",
+            "name": "Insured_Name"
+          },
+          "value": "Calloway Sedge Estates Ltd"
+        },
+        {
+          "label": "Trading name",
+          "quote": "Trading as | Calloway Sedge Estates",
+          "destination": {
+            "kind": "question",
+            "name": "Insured_Trading_AS"
+          },
+          "value": "Calloway Sedge Estates"
+        },
+        {
+          "label": "Status of entity",
+          "quote": "Legal status | Limited",
+          "destination": {
+            "kind": "question",
+            "name": "StatusOfEntity"
+          },
+          "value": "Limited"
+        },
+        {
+          "label": "Trade of proposer",
+          "quote": "Trade of the proposer | Property Investment",
+          "destination": {
+            "kind": "question",
+            "name": "TradeAXA"
+          },
+          "value": "Property Investment"
+        },
+        {
+          "label": "Contact name",
+          "quote": "Person who gives the information | Mr Barnaby Calloway-Sedge, Director",
+          "destination": {
+            "kind": "question",
+            "name": "Contact_Name"
+          },
+          "value": {
+            "Title": "Mr",
+            "Firstname": "Barnaby",
+            "Surname": "Calloway-Sedge"
+          },
+          "accept": [
+            {
+              "destination": {
+                "kind": "question",
+                "name": "Contact_Name"
+              },
+              "value": "Mr Barnaby Calloway-Sedge"
+            }
+          ]
+        },
+        {
+          "label": "Position",
+          "quote": "Person who gives the information | Mr Barnaby Calloway-Sedge, Director",
+          "destination": {
+            "kind": "question",
+            "name": "PersonPosition"
+          },
+          "value": "Director"
+        },
+        {
+          "label": "Contact email",
+          "quote": "Email for the insured | barnaby@callowaysedge.example",
+          "destination": {
+            "kind": "part",
+            "name": "ContactEmail",
+            "part": "Email"
+          },
+          "value": "barnaby@callowaysedge.example",
+          "accept": [
+            {
+              "destination": {
+                "kind": "question",
+                "name": "ContactEmail"
+              },
+              "value": "barnaby@callowaysedge.example"
+            }
+          ]
+        },
+        {
+          "label": "Correspondence postcode",
+          "quote": "Correspondence address | Suite 3, Pellingham House, 9 Ruddle Lane, Kestermouth, VK12 8HD",
+          "destination": {
+            "kind": "part",
+            "name": "Correspondence_Address1",
+            "part": "Postcode"
+          },
+          "value": "VK12 8HD",
+          "accept": [
+            {
+              "destination": {
+                "kind": "question",
+                "name": "Correspondence_Address1"
+              },
+              "value": "Suite 3, Pellingham House, 9 Ruddle Lane, Kestermouth, VK12 8HD"
+            }
+          ]
+        },
+        {
+          "label": "Policyholder type",
+          "quote": "Customer type | Commercial SME customer",
+          "destination": {
+            "kind": "question",
+            "name": "PolicyholderType"
+          },
+          "value": "Commercial SME customer"
+        },
+        {
+          "label": "Any losses",
+          "quote": "Any losses in the last five years | Yes",
+          "destination": {
+            "kind": "question",
+            "name": "Any_Claims"
+          },
+          "value": "Yes"
+        },
+        {
+          "label": "Loss date",
+          "quote": "2 July 2025 | Malicious damage",
+          "destination": {
+            "kind": "cell",
+            "table": "Claims_Table",
+            "column": "DateofLoss",
+            "row": 0
+          },
+          "value": "2025-07-02"
+        },
+        {
+          "label": "Loss amount",
+          "quote": "3,465.00",
+          "destination": {
+            "kind": "cell",
+            "table": "Claims_Table",
+            "column": "AmountofLoss",
+            "row": 0
+          },
+          "value": "3465",
+          "accept": [
+            {
+              "destination": {
+                "kind": "cell",
+                "table": "Claims_Table",
+                "column": "AmountofLoss",
+                "row": 0
+              },
+              "value": "3465.00"
+            }
+          ]
+        },
+        {
+          "label": "Insured address postcode",
+          "quote": "Address | 41-43 Corvedale Parade, Ashby Wick, Kestermouth, VK12 3RP",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "InsuredAddress",
+            "row": 0,
+            "part": "Postcode"
+          },
+          "value": "VK12 3RP",
+          "accept": [
+            {
+              "destination": {
+                "kind": "cell",
+                "table": "MP",
+                "column": "InsuredAddress",
+                "row": 0
+              },
+              "value": "41-43 Corvedale Parade, Ashby Wick, Kestermouth, VK12 3RP"
+            }
+          ]
+        },
+        {
+          "label": "Property type",
+          "quote": "Property type | Commercial - Shops with Flat(s) Above",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "PropertyType",
+            "row": 0
+          },
+          "value": "Commercial - Shops with Flat(s) Above"
+        },
+        {
+          "label": "Residential occupancy",
+          "quote": "Upper floor use | Two flats, Private Rental",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "ResidentialOccupancy",
+            "row": 0
+          },
+          "value": "Private Rental"
+        },
+        {
+          "label": "Additional trades",
+          "quote": "Other trades at the property | No",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "AdditionalTradesYesNo",
+            "row": 0
+          },
+          "value": "No"
+        },
+        {
+          "label": "Years owned",
+          "quote": "Years owned | 12",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "YearPurchased",
+            "row": 0
+          },
+          "value": "12"
+        },
+        {
+          "label": "Year built",
+          "quote": "Year built | 1962",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "YearOfConstruction",
+            "row": 0
+          },
+          "value": "1962"
+        },
+        {
+          "label": "Listed",
+          "quote": "Listed | No",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "ListedPremises",
+            "row": 0
+          },
+          "value": "No"
+        },
+        {
+          "label": "Walls",
+          "quote": "Walls | Brick",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "ConstructionWalls",
+            "row": 0
+          },
+          "value": "Brick"
+        },
+        {
+          "label": "Roof",
+          "quote": "Main roof | Tile",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "ConstructionRoof",
+            "row": 0
+          },
+          "value": "Tile"
+        },
+        {
+          "label": "Flat roof share",
+          "quote": "26% to 50% of the roof is felt on timber",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "FlatRoofPercentage",
+            "row": 0
+          },
+          "value": "26% to 50%"
+        },
+        {
+          "label": "Upper floors",
+          "quote": "Upper floors | Concrete",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "ConstructionFloors",
+            "row": 0
+          },
+          "value": "Concrete"
+        },
+        {
+          "label": "Adjoining buildings",
+          "quote": "Adjoining buildings | Yes",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "AdjoiningPremises",
+            "row": 0
+          },
+          "value": "Yes"
+        },
+        {
+          "label": "Fire break wall",
+          "quote": "Full fire break wall to each adjoining building | Yes",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "FirewallYesNo",
+            "row": 0
+          },
+          "value": "Yes"
+        },
+        {
+          "label": "More than one commercial tenant",
+          "quote": "More than one commercial tenant | No",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "MoreThanOneBusiness",
+            "row": 0
+          },
+          "value": "No"
+        },
+        {
+          "label": "Occupied",
+          "quote": "Occupied without gaps over 30 days | Yes",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "SoleOccupancy",
+            "row": 0
+          },
+          "value": "Yes"
+        },
+        {
+          "label": "Free from flooding",
+          "quote": "Free from flooding and over 250 m from water | Yes",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "Flooding",
+            "row": 0
+          },
+          "value": "Yes"
+        },
+        {
+          "label": "State of repair",
+          "quote": "Good state of repair | Yes",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "StateOfRepair",
+            "row": 0
+          },
+          "value": "Yes"
+        },
+        {
+          "label": "Heating",
+          "quote": "Heating | Other or more than 1 of the above (space heaters",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "PremisesHeated",
+            "row": 0
+          },
+          "value": "Other or more than 1 of the above"
+        },
+        {
+          "label": "Heating fuel",
+          "quote": "Heating fuel | Other or more than 1 of the above (electricity",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "PremisesHeatedFuelType",
+            "row": 0
+          },
+          "value": "Other or more than 1 of the above"
+        },
+        {
+          "label": "Door locks",
+          "quote": "Deadlocks to BS3621 on exit doors | Yes",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "DoorLocks",
+            "row": 0
+          },
+          "value": "Yes"
+        },
+        {
+          "label": "Window locks",
+          "quote": "Key operated window locks | Yes",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "WindowLocks",
+            "row": 0
+          },
+          "value": "Yes"
+        },
+        {
+          "label": "Intruder alarm",
+          "quote": "Intruder alarm | No. The tenant has its own shop alarm",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "AlarmYN",
+            "row": 0
+          },
+          "value": "No"
+        },
+        {
+          "label": "CCTV",
+          "quote": "CCTV | No",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "CCTV",
+            "row": 0
+          },
+          "value": "No"
+        },
+        {
+          "label": "Fire precautions",
+          "quote": "Fire precautions | Yes, portable hand appliances to scale",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "FireExtinguisher",
+            "row": 0
+          },
+          "value": "Yes"
+        },
+        {
+          "label": "Extinguisher type",
+          "quote": "Fire precautions | Yes, portable hand appliances to scale",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "FireExtinguisherInfo",
+            "row": 0
+          },
+          "value": "Portable Hand Appliances to Scale"
+        },
+        {
+          "label": "Fire alarm to LPC rules",
+          "quote": "Automatic fire alarm to LPC rules | No",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "PremisesFireAlarm",
+            "row": 0
+          },
+          "value": "No"
+        },
+        {
+          "label": "Buildings sum insured",
+          "quote": "Buildings | £1,140,000",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "BuildingSIQ",
+            "row": 0
+          },
+          "value": "1140000"
+        },
+        {
+          "label": "Buildings day one uplift",
+          "quote": "Buildings day one uplift | 20%",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "BuildingsDayOneUplift",
+            "row": 0
+          },
+          "value": "20"
+        },
+        {
+          "label": "Contents sum insured",
+          "quote": "Landlord's contents in the flats | £6,250",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "LandlordsContentsQ",
+            "row": 0
+          },
+          "value": "6250"
+        },
+        {
+          "label": "Contents day one uplift",
+          "quote": "Contents day one uplift | 15%",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "ContentsDayOneUplift",
+            "row": 0
+          },
+          "value": "15"
+        },
+        {
+          "label": "Loss of rent cover",
+          "quote": "Loss of rent cover wanted | Yes",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "LoRYesNo",
+            "row": 0
+          },
+          "value": "Yes"
+        },
+        {
+          "label": "Rent receivable",
+          "quote": "Annual rent receivable | £61,800",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "LORQ",
+            "row": 0
+          },
+          "value": "61800"
+        },
+        {
+          "label": "Outstanding debit balances",
+          "quote": "Outstanding debit balances | £0",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "OutstandingDebtBalances",
+            "row": 0
+          },
+          "value": "0"
+        },
+        {
+          "label": "Excess",
+          "quote": "Excess | £500",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "ExcessForThisProperty",
+            "row": 0
+          },
+          "value": "500"
+        },
+        {
+          "label": "Subsidence cover",
+          "quote": "Subsidence cover | Not required",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "SubsidenceHeaveLandslip",
+            "row": 0
+          },
+          "value": "No"
+        },
+        {
+          "label": "Employers liability",
+          "quote": "Employers liability | Not required. No employees",
+          "destination": {
+            "kind": "question",
+            "name": "EL_Limit"
+          },
+          "value": "0"
+        },
+        {
+          "label": "Legal expenses",
+          "quote": "Let property legal expenses | Not required",
+          "destination": {
+            "kind": "question",
+            "name": "Legal_Expenses_Required"
+          },
+          "value": "No"
+        },
+        {
+          "label": "Statement of fact",
+          "quote": "Proposal refused or declined | No",
+          "destination": {
+            "kind": "question",
+            "name": "DisclosureStatment"
+          },
+          "value": "Yes"
+        }
+      ],
+      "misfits": [
+        {
+          "label": "Tenant trade",
+          "quote": "Ground floor tenant | Bubble tea shop",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "Trade",
+            "row": 0
+          },
+          "value": "Bubble tea shop",
+          "clef": [
+            "Tea and Coffee Specialist Shops"
+          ]
+        },
+        {
+          "label": "Loss of rent period",
+          "quote": "Loss of rent period | 30 months",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "LORPeriod",
+            "row": 0
+          },
+          "value": "30 months",
+          "clef": [
+            "36 Months"
+          ]
+        },
+        {
+          "label": "Property owners liability",
+          "quote": "Property owners liability limit | £3,000,000",
+          "destination": {
+            "kind": "question",
+            "name": "POL_Required"
+          },
+          "value": "£3,000,000",
+          "clef": [
+            "5000000"
+          ]
+        }
+      ],
+      "gates": [
+        {
+          "destination": {
+            "kind": "question",
+            "name": "Terrorism"
+          },
+          "evidence": "Terrorism sum insured, buildings | £1,140,000",
+          "clef": [
+            "Yes"
+          ]
+        },
+        {
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "FlatRoof",
+            "row": 0
+          },
+          "evidence": "26% to 50% of the roof is felt on timber",
+          "clef": [
+            "Yes"
+          ]
+        }
+      ],
+      "note": "A commercial shop with two flats above, owned by a limited company. The broker's renewal, which is new business for the scheme."
+    },
+    {
+      "id": "e3-s3",
+      "submission": "s3-converted-house-flats-trust.md",
+      "schemeId": 71616,
+      "quoteType": "FirstPremium",
+      "facts": [
+        {
+          "label": "Start date",
+          "quote": "Start date | 1 January 2027",
+          "destination": {
+            "kind": "question",
+            "name": "Start_Date"
+          },
+          "value": "2027-01-01"
+        },
+        {
+          "label": "Rollover",
+          "quote": "Part of a rollover agreement | No",
+          "destination": {
+            "kind": "question",
+            "name": "RolloverYN"
+          },
+          "value": "No"
+        },
+        {
+          "label": "Policyholder name",
+          "quote": "Name of policyholder | The Ormsby-Vane Family Settlement",
+          "destination": {
+            "kind": "question",
+            "name": "Insured_Name"
+          },
+          "value": "The Ormsby-Vane Family Settlement"
+        },
+        {
+          "label": "Status of entity",
+          "quote": "Type of policyholder | Trust",
+          "destination": {
+            "kind": "question",
+            "name": "StatusOfEntity"
+          },
+          "value": "Trust"
+        },
+        {
+          "label": "Trade of proposer",
+          "quote": "Trade of the proposer | Property Owner",
+          "destination": {
+            "kind": "question",
+            "name": "TradeAXA"
+          },
+          "value": "Property Owner"
+        },
+        {
+          "label": "Correspondence postcode",
+          "quote": "Correspondence address | c/o Fenstanton Lisle LLP (test solicitors), 6 Abbot's Wynd, Carrowdene, XB3 9PW",
+          "destination": {
+            "kind": "part",
+            "name": "Correspondence_Address1",
+            "part": "Postcode"
+          },
+          "value": "XB3 9PW",
+          "accept": [
+            {
+              "destination": {
+                "kind": "question",
+                "name": "Correspondence_Address1"
+              },
+              "value": "c/o Fenstanton Lisle LLP (test solicitors), 6 Abbot's Wynd, Carrowdene, XB3 9PW"
+            }
+          ]
+        },
+        {
+          "label": "Contact name",
+          "quote": "Person who gives the information | Mr Lucian Ormsby-Vane, Trustee",
+          "destination": {
+            "kind": "question",
+            "name": "Contact_Name"
+          },
+          "value": {
+            "Title": "Mr",
+            "Firstname": "Lucian",
+            "Surname": "Ormsby-Vane"
+          },
+          "accept": [
+            {
+              "destination": {
+                "kind": "question",
+                "name": "Contact_Name"
+              },
+              "value": "Mr Lucian Ormsby-Vane"
+            }
+          ]
+        },
+        {
+          "label": "Position",
+          "quote": "Person who gives the information | Mr Lucian Ormsby-Vane, Trustee",
+          "destination": {
+            "kind": "question",
+            "name": "PersonPosition"
+          },
+          "value": "Trustee"
+        },
+        {
+          "label": "Contact email",
+          "quote": "Email | trustees@ormsbyvane.example",
+          "destination": {
+            "kind": "part",
+            "name": "ContactEmail",
+            "part": "Email"
+          },
+          "value": "trustees@ormsbyvane.example",
+          "accept": [
+            {
+              "destination": {
+                "kind": "question",
+                "name": "ContactEmail"
+              },
+              "value": "trustees@ormsbyvane.example"
+            }
+          ]
+        },
+        {
+          "label": "Policyholder type",
+          "quote": "Customer type | Micro Enterprise customer",
+          "destination": {
+            "kind": "question",
+            "name": "PolicyholderType"
+          },
+          "value": "Micro Enterprise customer"
+        },
+        {
+          "label": "Insured address postcode",
+          "quote": "Address | Lyndhurst Villa, 28 Saltinge Road, Carrowdene, XB3 4JQ",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "InsuredAddress",
+            "row": 0,
+            "part": "Postcode"
+          },
+          "value": "XB3 4JQ",
+          "accept": [
+            {
+              "destination": {
+                "kind": "cell",
+                "table": "MP",
+                "column": "InsuredAddress",
+                "row": 0
+              },
+              "value": "Lyndhurst Villa, 28 Saltinge Road, Carrowdene, XB3 4JQ"
+            }
+          ]
+        },
+        {
+          "label": "Property type",
+          "quote": "Property type | Residential - Multiple Flats (Converted House)",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "PropertyType",
+            "row": 0
+          },
+          "value": "Residential - Multiple Flats (Converted House)"
+        },
+        {
+          "label": "Upper floors count",
+          "quote": "Number of upper floors | 2",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "PremisesUpperFloors",
+            "row": 0
+          },
+          "value": "2"
+        },
+        {
+          "label": "Year built",
+          "quote": "Year built | 1896",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "YearOfConstruction",
+            "row": 0
+          },
+          "value": "1896"
+        },
+        {
+          "label": "Years owned",
+          "quote": "Years owned by the trust | 14",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "YearPurchased",
+            "row": 0
+          },
+          "value": "14"
+        },
+        {
+          "label": "Listed",
+          "quote": "Listed | No",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "ListedPremises",
+            "row": 0
+          },
+          "value": "No"
+        },
+        {
+          "label": "Additional trades",
+          "quote": "Any additional trades | No",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "AdditionalTradesYesNo",
+            "row": 0
+          },
+          "value": "No"
+        },
+        {
+          "label": "Walls",
+          "quote": "Walls built of brick or stone? | Yes, Brick",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "ConstructionWalls",
+            "row": 0
+          },
+          "value": "Brick"
+        },
+        {
+          "label": "Roof",
+          "quote": "Roof covering | Slate",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "ConstructionRoof",
+            "row": 0
+          },
+          "value": "Slate"
+        },
+        {
+          "label": "Flat roof",
+          "quote": "Any flat roof of felt on timber? | No",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "FlatRoof",
+            "row": 0
+          },
+          "value": "No"
+        },
+        {
+          "label": "Upper floors",
+          "quote": "Upper floors | Wood",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "ConstructionFloors",
+            "row": 0
+          },
+          "value": "Wood"
+        },
+        {
+          "label": "State of repair",
+          "quote": "Good state of repair? | Yes",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "StateOfRepair",
+            "row": 0
+          },
+          "value": "Yes"
+        },
+        {
+          "label": "Heating",
+          "quote": "Heating | Fixed radiators from a communal boiler",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "PremisesHeated",
+            "row": 0
+          },
+          "value": "Fixed radiators"
+        },
+        {
+          "label": "Adjoining buildings",
+          "quote": "Any adjoining buildings? | No",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "AdjoiningPremises",
+            "row": 0
+          },
+          "value": "No"
+        },
+        {
+          "label": "Occupied",
+          "quote": "Occupied without gaps over 30 days? | Yes",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "SoleOccupancy",
+            "row": 0
+          },
+          "value": "Yes"
+        },
+        {
+          "label": "More than one commercial tenant",
+          "quote": "More than one commercial tenant? | No",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "MoreThanOneBusiness",
+            "row": 0
+          },
+          "value": "No"
+        },
+        {
+          "label": "Free from flooding",
+          "quote": "Free from flooding and over 250 m from water? | Yes",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "Flooding",
+            "row": 0
+          },
+          "value": "Yes"
+        },
+        {
+          "label": "Door locks",
+          "quote": "Exit doors with 5 lever mortice deadlocks to BS3621 | Yes",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "DoorLocks",
+            "row": 0
+          },
+          "value": "Yes"
+        },
+        {
+          "label": "Window locks",
+          "quote": "Key operated locks on accessible windows | Yes",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "WindowLocks",
+            "row": 0
+          },
+          "value": "Yes"
+        },
+        {
+          "label": "Intruder alarm",
+          "quote": "Intruder alarm | No",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "AlarmYN",
+            "row": 0
+          },
+          "value": "No"
+        },
+        {
+          "label": "CCTV",
+          "quote": "CCTV | Yes, continuously recorded",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "CCTV",
+            "row": 0
+          },
+          "value": "Yes"
+        },
+        {
+          "label": "CCTV type",
+          "quote": "CCTV | Yes, continuously recorded",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "CCTVType",
+            "row": 0
+          },
+          "value": "Continuously recorded"
+        },
+        {
+          "label": "Fire precautions",
+          "quote": "Fire precautions | Yes",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "FireExtinguisher",
+            "row": 0
+          },
+          "value": "Yes"
+        },
+        {
+          "label": "Extinguisher type",
+          "quote": "Extinguisher type | Portable Hand Appliances to Scale",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "FireExtinguisherInfo",
+            "row": 0
+          },
+          "value": "Portable Hand Appliances to Scale"
+        },
+        {
+          "label": "Fire alarm to LPC rules",
+          "quote": "Automatic fire alarm to LPC rules | Yes",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "PremisesFireAlarm",
+            "row": 0
+          },
+          "value": "Yes"
+        },
+        {
+          "label": "Class of fire alarm",
+          "quote": "Class of fire alarm | Audible only",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "PremisesFireAlarmAdditionalInfo",
+            "row": 0
+          },
+          "value": "Audible only"
+        },
+        {
+          "label": "Subsidence cover",
+          "quote": "Subsidence cover wanted | Yes",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "SubsidenceHeaveLandslip",
+            "row": 0
+          },
+          "value": "Yes"
+        },
+        {
+          "label": "Subsidence history in the area",
+          "quote": "History of subsidence or landslip in the area | No",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "SubsidenceExtensionYear",
+            "row": 0
+          },
+          "value": "No"
+        },
+        {
+          "label": "Visible cracks",
+          "quote": "Visible cracks in the walls | No",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "SubsCracksYesNo",
+            "row": 0
+          },
+          "value": "No"
+        },
+        {
+          "label": "Damaged by subsidence",
+          "quote": "Ever damaged by subsidence or landslip | No",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "DamagedByLandslipYesNo",
+            "row": 0
+          },
+          "value": "No"
+        },
+        {
+          "label": "Underground workings",
+          "quote": "Underground workings nearby | No",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "SubsidenceUndergroundWorkings",
+            "row": 0
+          },
+          "value": "No"
+        },
+        {
+          "label": "Cliffs or quarries",
+          "quote": "Cliffs, quarries or excavations nearby | No",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "SubsidenceHills",
+            "row": 0
+          },
+          "value": "No"
+        },
+        {
+          "label": "Trees within 5 metres",
+          "quote": "Trees within 5 metres | No",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "SubsidenceTrees",
+            "row": 0
+          },
+          "value": "No"
+        },
+        {
+          "label": "Buildings sum insured",
+          "quote": "Rebuild value | £1,265,000",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "BuildingSIQ",
+            "row": 0
+          },
+          "value": "1265000"
+        },
+        {
+          "label": "Buildings day one uplift",
+          "quote": "Buildings day one uplift | 25%",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "BuildingsDayOneUplift",
+            "row": 0
+          },
+          "value": "25"
+        },
+        {
+          "label": "Accidental damage",
+          "quote": "Accidental damage | Yes",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "AccidentalDamage",
+            "row": 0
+          },
+          "value": "Yes"
+        },
+        {
+          "label": "Excess",
+          "quote": "Excess | £500",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "ExcessForThisProperty",
+            "row": 0
+          },
+          "value": "500"
+        },
+        {
+          "label": "Interested party",
+          "quote": "Interested party to note | Yes",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "InterestedPartiesRequired",
+            "row": 0
+          },
+          "value": "Yes"
+        },
+        {
+          "label": "Contents sum insured",
+          "quote": "kitchen equipment in five flats) | £43,750",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "LandlordsContentsQ",
+            "row": 0
+          },
+          "value": "43750"
+        },
+        {
+          "label": "Contents day one uplift",
+          "quote": "Contents day one uplift | 15%",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "ContentsDayOneUplift",
+            "row": 0
+          },
+          "value": "15"
+        },
+        {
+          "label": "Rent receivable",
+          "quote": "Loss of rent sum insured, each year | £52,300",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "LORQ",
+            "row": 0
+          },
+          "value": "52300"
+        },
+        {
+          "label": "Loss of rent period",
+          "quote": "Indemnity period | 12 Months",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "LORPeriod",
+            "row": 0
+          },
+          "value": "12 Months"
+        },
+        {
+          "label": "Property owners liability",
+          "quote": "Property owners liability | £5,000,000",
+          "destination": {
+            "kind": "question",
+            "name": "POL_Required"
+          },
+          "value": "5000000"
+        },
+        {
+          "label": "Employers liability",
+          "quote": "Employers liability | Not required. The trust has no employees",
+          "destination": {
+            "kind": "question",
+            "name": "EL_Limit"
+          },
+          "value": "0"
+        },
+        {
+          "label": "Terrorism",
+          "quote": "Terrorism | No",
+          "destination": {
+            "kind": "question",
+            "name": "Terrorism"
+          },
+          "value": "No"
+        },
+        {
+          "label": "Number of tenancy agreements",
+          "quote": "For the 5 occupancy agreements at this address",
+          "destination": {
+            "kind": "question",
+            "name": "TenancyAgreementsNumberOfProperties"
+          },
+          "value": "2-5"
+        },
+        {
+          "label": "Any losses",
+          "quote": "Any claims: No",
+          "destination": {
+            "kind": "question",
+            "name": "Any_Claims"
+          },
+          "value": "No"
+        },
+        {
+          "label": "Statement of fact",
+          "quote": "Has any insurer declined, cancelled, refused to renew or imposed special terms on any trustee? | No",
+          "destination": {
+            "kind": "question",
+            "name": "DisclosureStatment"
+          },
+          "value": "Yes"
+        }
+      ],
+      "misfits": [
+        {
+          "label": "Residential occupancy",
+          "quote": "How the flats are occupied | Short-stay serviced apartments, booked by visiting contractors for one to six weeks",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "ResidentialOccupancy",
+            "row": 0
+          },
+          "value": "Short-stay serviced apartments, booked by visiting contractors for one to six weeks",
+          "clef": [
+            "Holiday Let"
+          ]
+        },
+        {
+          "label": "Heating fuel",
+          "quote": "Heating fuel | Biomass pellets",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "PremisesHeatedFuelType",
+            "row": 0
+          },
+          "value": "Biomass pellets",
+          "clef": [
+            "Wood"
+          ]
+        },
+        {
+          "label": "Subsidence excess",
+          "quote": "Subsidence excess wanted | £1,500",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "SubsExcessForThisProperty",
+            "row": 0
+          },
+          "value": "£1,500",
+          "clef": [
+            "1000"
+          ]
+        }
+      ],
+      "gates": [
+        {
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "LoRYesNo",
+            "row": 0
+          },
+          "evidence": "Loss of rent sum insured, each year | £52,300",
+          "clef": [
+            "Yes"
+          ]
+        },
+        {
+          "destination": {
+            "kind": "question",
+            "name": "Legal_Expenses_Required"
+          },
+          "evidence": "Let property legal protection | For the 5 occupancy agreements at this address",
+          "clef": [
+            "Yes"
+          ]
+        }
+      ],
+      "note": "A residential house converted into five flats, owned by a family trust. Question and answer tables."
+    },
+    {
+      "id": "e3-s4",
+      "submission": "s4-industrial-unit-garage.md",
+      "schemeId": 71616,
+      "quoteType": "FirstPremium",
+      "facts": [
+        {
+          "label": "Start date",
+          "quote": "Start | 14 January 2027",
+          "destination": {
+            "kind": "question",
+            "name": "Start_Date"
+          },
+          "value": "2027-01-14"
+        },
+        {
+          "label": "Rollover",
+          "quote": "Rollover agreement | No",
+          "destination": {
+            "kind": "question",
+            "name": "RolloverYN"
+          },
+          "value": "No"
+        },
+        {
+          "label": "Client name",
+          "quote": "Client | Pennywhistle Holdings Ltd",
+          "destination": {
+            "kind": "question",
+            "name": "Insured_Name"
+          },
+          "value": "Pennywhistle Holdings Ltd"
+        },
+        {
+          "label": "Correspondence postcode",
+          "quote": "Address | 88 Fallowfield Crescent, Brackwater, ZQ5 1EW",
+          "destination": {
+            "kind": "part",
+            "name": "Correspondence_Address1",
+            "part": "Postcode"
+          },
+          "value": "ZQ5 1EW",
+          "accept": [
+            {
+              "destination": {
+                "kind": "question",
+                "name": "Correspondence_Address1"
+              },
+              "value": "88 Fallowfield Crescent, Brackwater, ZQ5 1EW"
+            }
+          ]
+        },
+        {
+          "label": "Status of entity",
+          "quote": "Legal status | Limited",
+          "destination": {
+            "kind": "question",
+            "name": "StatusOfEntity"
+          },
+          "value": "Limited"
+        },
+        {
+          "label": "Trade of proposer",
+          "quote": "Trade of the proposer | Property Investment",
+          "destination": {
+            "kind": "question",
+            "name": "TradeAXA"
+          },
+          "value": "Property Investment"
+        },
+        {
+          "label": "Contact name",
+          "quote": "Contact for disclosure | Mrs Imogen Pennywhistle, Company Secretary",
+          "destination": {
+            "kind": "question",
+            "name": "Contact_Name"
+          },
+          "value": {
+            "Title": "Mrs",
+            "Firstname": "Imogen",
+            "Surname": "Pennywhistle"
+          },
+          "accept": [
+            {
+              "destination": {
+                "kind": "question",
+                "name": "Contact_Name"
+              },
+              "value": "Mrs Imogen Pennywhistle"
+            }
+          ]
+        },
+        {
+          "label": "Position",
+          "quote": "Contact for disclosure | Mrs Imogen Pennywhistle, Company Secretary",
+          "destination": {
+            "kind": "question",
+            "name": "PersonPosition"
+          },
+          "value": "Company Secretary"
+        },
+        {
+          "label": "Contact email",
+          "quote": "Contact email | imogen@pennywhistleholdings.example",
+          "destination": {
+            "kind": "part",
+            "name": "ContactEmail",
+            "part": "Email"
+          },
+          "value": "imogen@pennywhistleholdings.example",
+          "accept": [
+            {
+              "destination": {
+                "kind": "question",
+                "name": "ContactEmail"
+              },
+              "value": "imogen@pennywhistleholdings.example"
+            }
+          ]
+        },
+        {
+          "label": "Policyholder type",
+          "quote": "Customer type | Commercial SME customer",
+          "destination": {
+            "kind": "question",
+            "name": "PolicyholderType"
+          },
+          "value": "Commercial SME customer"
+        },
+        {
+          "label": "Any losses",
+          "quote": "Claims or other losses since 2021 | | X |",
+          "destination": {
+            "kind": "question",
+            "name": "Any_Claims"
+          },
+          "value": "No"
+        },
+        {
+          "label": "Insured address postcode",
+          "quote": "Address | Unit 7, Brackwater Trading Estate, Mill Furlong, Brackwater, ZQ5 6LA",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "InsuredAddress",
+            "row": 0,
+            "part": "Postcode"
+          },
+          "value": "ZQ5 6LA",
+          "accept": [
+            {
+              "destination": {
+                "kind": "cell",
+                "table": "MP",
+                "column": "InsuredAddress",
+                "row": 0
+              },
+              "value": "Unit 7, Brackwater Trading Estate, Mill Furlong, Brackwater, ZQ5 6LA"
+            }
+          ]
+        },
+        {
+          "label": "Property type",
+          "quote": "Property type | Commercial - Industrial Unit",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "PropertyType",
+            "row": 0
+          },
+          "value": "Commercial - Industrial Unit"
+        },
+        {
+          "label": "Tenant trade",
+          "quote": "Tenant's trade | Garage Services: vehicle servicing and MOT testing",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "Trade",
+            "row": 0
+          },
+          "value": "Garage Services"
+        },
+        {
+          "label": "Additional trades",
+          "quote": "Other trades at the premises | No",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "AdditionalTradesYesNo",
+            "row": 0
+          },
+          "value": "No"
+        },
+        {
+          "label": "Years owned",
+          "quote": "Years owned | 7",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "YearPurchased",
+            "row": 0
+          },
+          "value": "7"
+        },
+        {
+          "label": "Year built",
+          "quote": "Year built | 1988",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "YearOfConstruction",
+            "row": 0
+          },
+          "value": "1988"
+        },
+        {
+          "label": "Listed",
+          "quote": "Listed | No",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "ListedPremises",
+            "row": 0
+          },
+          "value": "No"
+        },
+        {
+          "label": "Upper floors",
+          "quote": "Upper floors | No upper floors",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "ConstructionFloors",
+            "row": 0
+          },
+          "value": "No upper floors"
+        },
+        {
+          "label": "Flat roof",
+          "quote": "Flat roof of felt on timber | No",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "FlatRoof",
+            "row": 0
+          },
+          "value": "No"
+        },
+        {
+          "label": "Occupied",
+          "quote": "Fully occupied, never empty for a month or longer | X | |",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "SoleOccupancy",
+            "row": 0
+          },
+          "value": "Yes"
+        },
+        {
+          "label": "More than one commercial tenant",
+          "quote": "More than one commercial tenant | | X |",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "MoreThanOneBusiness",
+            "row": 0
+          },
+          "value": "No"
+        },
+        {
+          "label": "Free from flooding",
+          "quote": "Free from flooding and over 250 m from water | X | |",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "Flooding",
+            "row": 0
+          },
+          "value": "Yes"
+        },
+        {
+          "label": "State of repair",
+          "quote": "Good state of repair | X | |",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "StateOfRepair",
+            "row": 0
+          },
+          "value": "Yes"
+        },
+        {
+          "label": "Adjoining buildings",
+          "quote": "Adjoining buildings | X | |",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "AdjoiningPremises",
+            "row": 0
+          },
+          "value": "Yes"
+        },
+        {
+          "label": "Fire break wall",
+          "quote": "Full fire break wall to the adjoining units | X | |",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "FirewallYesNo",
+            "row": 0
+          },
+          "value": "Yes"
+        },
+        {
+          "label": "Heating",
+          "quote": "Heating | Fixed space heaters",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "PremisesHeated",
+            "row": 0
+          },
+          "value": "Fixed space heaters"
+        },
+        {
+          "label": "Heating fuel",
+          "quote": "Fuel | Gas",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "PremisesHeatedFuelType",
+            "row": 0
+          },
+          "value": "Gas"
+        },
+        {
+          "label": "Door locks",
+          "quote": "Exit doors with 5 lever deadlocks to BS3621 | Yes, on the pedestrian door",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "DoorLocks",
+            "row": 0
+          },
+          "value": "Yes"
+        },
+        {
+          "label": "Window locks",
+          "quote": "Key operated window locks | Yes",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "WindowLocks",
+            "row": 0
+          },
+          "value": "Yes"
+        },
+        {
+          "label": "Intruder alarm",
+          "quote": "Intruder alarm | Yes",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "AlarmYN",
+            "row": 0
+          },
+          "value": "Yes"
+        },
+        {
+          "label": "CCTV type",
+          "quote": "Camera system | Monitored by central station/security guard",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "CCTVType",
+            "row": 0
+          },
+          "value": "Monitored by central station/security guard"
+        },
+        {
+          "label": "Fire precautions",
+          "quote": "Fire precautions | Yes, Both Hand Appliances and Hydraulic Reels to Scale",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "FireExtinguisher",
+            "row": 0
+          },
+          "value": "Yes"
+        },
+        {
+          "label": "Extinguisher type",
+          "quote": "Fire precautions | Yes, Both Hand Appliances and Hydraulic Reels to Scale",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "FireExtinguisherInfo",
+            "row": 0
+          },
+          "value": "Both Hand Appliances and Hydraulic Reels to Scale"
+        },
+        {
+          "label": "Fire alarm to LPC rules",
+          "quote": "Automatic fire alarm to LPC rules | Yes, Central station",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "PremisesFireAlarm",
+            "row": 0
+          },
+          "value": "Yes"
+        },
+        {
+          "label": "Class of fire alarm",
+          "quote": "Automatic fire alarm to LPC rules | Yes, Central station",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "PremisesFireAlarmAdditionalInfo",
+            "row": 0
+          },
+          "value": "Central station"
+        },
+        {
+          "label": "Subsidence cover",
+          "quote": "Standard perils. Subsidence not required",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "SubsidenceHeaveLandslip",
+            "row": 0
+          },
+          "value": "No"
+        },
+        {
+          "label": "Buildings sum insured",
+          "quote": "Buildings sum insured | £874,000",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "BuildingSIQ",
+            "row": 0
+          },
+          "value": "874000"
+        },
+        {
+          "label": "Buildings day one uplift",
+          "quote": "Buildings day one uplift | 15%",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "BuildingsDayOneUplift",
+            "row": 0
+          },
+          "value": "15"
+        },
+        {
+          "label": "Rent receivable",
+          "quote": "Rent receivable | £38,450 each year",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "LORQ",
+            "row": 0
+          },
+          "value": "38450"
+        },
+        {
+          "label": "Loss of rent period",
+          "quote": "Rent indemnity period | 12 Months",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "LORPeriod",
+            "row": 0
+          },
+          "value": "12 Months"
+        },
+        {
+          "label": "Outstanding debit balances",
+          "quote": "Outstanding debit balances | £0",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "OutstandingDebtBalances",
+            "row": 0
+          },
+          "value": "0"
+        },
+        {
+          "label": "Property owners liability",
+          "quote": "Property owners liability | £5,000,000",
+          "destination": {
+            "kind": "question",
+            "name": "POL_Required"
+          },
+          "value": "5000000"
+        },
+        {
+          "label": "Employers liability",
+          "quote": "Employers liability | £10,000,000",
+          "destination": {
+            "kind": "question",
+            "name": "EL_Limit"
+          },
+          "value": "10000000"
+        },
+        {
+          "label": "ERN exempt",
+          "quote": "ERN exempt | No",
+          "destination": {
+            "kind": "question",
+            "name": "ERNExempt"
+          },
+          "value": "No"
+        },
+        {
+          "label": "Employer reference number",
+          "quote": "Employer reference number | 948/QT55210",
+          "destination": {
+            "kind": "question",
+            "name": "ERN_Number"
+          },
+          "value": {
+            "taxOfficeNumber": "948",
+            "employersReferenceNumber": "QT55210"
+          },
+          "accept": [
+            {
+              "destination": {
+                "kind": "question",
+                "name": "ERN_Number"
+              },
+              "value": "948/QT55210"
+            }
+          ]
+        },
+        {
+          "label": "Caretaker wageroll",
+          "quote": "Wageroll, caretaker | £9,240",
+          "destination": {
+            "kind": "question",
+            "name": "WagerollCaretaker"
+          },
+          "value": "9240"
+        },
+        {
+          "label": "Clerical wageroll",
+          "quote": "Wageroll, clerical | £0",
+          "destination": {
+            "kind": "question",
+            "name": "Wageroll_Clerical_Employees"
+          },
+          "value": "0"
+        },
+        {
+          "label": "Terrorism",
+          "quote": "Terrorism | Required, buildings and rent",
+          "destination": {
+            "kind": "question",
+            "name": "Terrorism"
+          },
+          "value": "Yes"
+        },
+        {
+          "label": "Legal expenses",
+          "quote": "Let property legal expenses | No",
+          "destination": {
+            "kind": "question",
+            "name": "Legal_Expenses_Required"
+          },
+          "value": "No"
+        },
+        {
+          "label": "Statement of fact",
+          "quote": "Proposal refused or declined | | X |",
+          "destination": {
+            "kind": "question",
+            "name": "DisclosureStatment"
+          },
+          "value": "Yes"
+        }
+      ],
+      "misfits": [
+        {
+          "label": "Walls",
+          "quote": "Wall material 1 | Brick | 60%",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "ConstructionWalls",
+            "row": 0
+          },
+          "value": "Brick 60%, profiled steel cladding 40%",
+          "clef": [
+            "Brick"
+          ]
+        },
+        {
+          "label": "Roof",
+          "quote": "Roof material 1 | Fibre cement sheet | 100%",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "ConstructionRoof",
+            "row": 0
+          },
+          "value": "Fibre cement sheet",
+          "clef": [
+            "Other"
+          ]
+        },
+        {
+          "label": "Excess",
+          "quote": "Excess | £2,000",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "ExcessForThisProperty",
+            "row": 0
+          },
+          "value": "£2,000",
+          "clef": [
+            "2500"
+          ]
+        }
+      ],
+      "gates": [
+        {
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "LoRYesNo",
+            "row": 0
+          },
+          "evidence": "Rent receivable | £38,450 each year",
+          "clef": [
+            "Yes"
+          ]
+        },
+        {
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "CCTV",
+            "row": 0
+          },
+          "evidence": "Camera system | Monitored by central station/security guard",
+          "clef": [
+            "Yes"
+          ]
+        }
+      ],
+      "note": "A commercial industrial unit let to a garage, owned by a limited company. Mixed tables with ticks."
+    },
+    {
+      "id": "e3-s5",
+      "submission": "s5-maisonette-company-let.md",
+      "schemeId": 71616,
+      "quoteType": "FirstPremium",
+      "facts": [
+        {
+          "label": "Start date",
+          "quote": "Start date wanted\n: 9 January 2027",
+          "destination": {
+            "kind": "question",
+            "name": "Start_Date"
+          },
+          "value": "2027-01-09"
+        },
+        {
+          "label": "Rollover",
+          "quote": "Rollover agreement?\n: No",
+          "destination": {
+            "kind": "question",
+            "name": "RolloverYN"
+          },
+          "value": "No"
+        },
+        {
+          "label": "Contact name",
+          "quote": "Name\n: Dr Caspian Wetherell-Okafor",
+          "destination": {
+            "kind": "question",
+            "name": "Contact_Name"
+          },
+          "value": {
+            "Title": "Dr",
+            "Firstname": "Caspian",
+            "Surname": "Wetherell-Okafor"
+          },
+          "accept": [
+            {
+              "destination": {
+                "kind": "question",
+                "name": "Contact_Name"
+              },
+              "value": "Dr Caspian Wetherell-Okafor"
+            }
+          ]
+        },
+        {
+          "label": "Proposer name",
+          "quote": "Name\n: Dr Caspian Wetherell-Okafor",
+          "destination": {
+            "kind": "question",
+            "name": "Insured_Name"
+          },
+          "value": "Dr Caspian Wetherell-Okafor",
+          "accept": [
+            {
+              "destination": {
+                "kind": "question",
+                "name": "Insured_Name"
+              },
+              "value": "Caspian Wetherell-Okafor"
+            }
+          ]
+        },
+        {
+          "label": "Status of entity",
+          "quote": "Status\n: Individual Trading As",
+          "destination": {
+            "kind": "question",
+            "name": "StatusOfEntity"
+          },
+          "value": "Individual Trading As"
+        },
+        {
+          "label": "Trading name",
+          "quote": "Trading name\n: Wetherell Lettings",
+          "destination": {
+            "kind": "question",
+            "name": "Insured_Trading_AS"
+          },
+          "value": "Wetherell Lettings"
+        },
+        {
+          "label": "Trade of proposer",
+          "quote": "Trade\n: Property Letting",
+          "destination": {
+            "kind": "question",
+            "name": "TradeAXA"
+          },
+          "value": "Property Letting"
+        },
+        {
+          "label": "Position",
+          "quote": "Role of the person who gives the information\n: Proprietor",
+          "destination": {
+            "kind": "question",
+            "name": "PersonPosition"
+          },
+          "value": "Proprietor"
+        },
+        {
+          "label": "Contact email",
+          "quote": "Email\n: caspian@wetherell-lettings.example",
+          "destination": {
+            "kind": "part",
+            "name": "ContactEmail",
+            "part": "Email"
+          },
+          "value": "caspian@wetherell-lettings.example",
+          "accept": [
+            {
+              "destination": {
+                "kind": "question",
+                "name": "ContactEmail"
+              },
+              "value": "caspian@wetherell-lettings.example"
+            }
+          ]
+        },
+        {
+          "label": "Correspondence postcode",
+          "quote": "Correspondence address\n: 3 Tollgate Mews, Ebberley, Hanstead, QN4 7SZ",
+          "destination": {
+            "kind": "part",
+            "name": "Correspondence_Address1",
+            "part": "Postcode"
+          },
+          "value": "QN4 7SZ",
+          "accept": [
+            {
+              "destination": {
+                "kind": "question",
+                "name": "Correspondence_Address1"
+              },
+              "value": "3 Tollgate Mews, Ebberley, Hanstead, QN4 7SZ"
+            }
+          ]
+        },
+        {
+          "label": "Policyholder type",
+          "quote": "Customer type\n: Micro Enterprise customer",
+          "destination": {
+            "kind": "question",
+            "name": "PolicyholderType"
+          },
+          "value": "Micro Enterprise customer"
+        },
+        {
+          "label": "Insured address postcode",
+          "quote": "Address to insure\n: Flat 9, Quenby Court, 112 Marlpit Road, Hanstead, QN4 2UY",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "InsuredAddress",
+            "row": 0,
+            "part": "Postcode"
+          },
+          "value": "QN4 2UY",
+          "accept": [
+            {
+              "destination": {
+                "kind": "cell",
+                "table": "MP",
+                "column": "InsuredAddress",
+                "row": 0
+              },
+              "value": "Flat 9, Quenby Court, 112 Marlpit Road, Hanstead, QN4 2UY"
+            }
+          ]
+        },
+        {
+          "label": "Years owned",
+          "quote": "Years owned\n: 6",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "YearPurchased",
+            "row": 0
+          },
+          "value": "6"
+        },
+        {
+          "label": "Year built",
+          "quote": "Year built\n: 1974",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "YearOfConstruction",
+            "row": 0
+          },
+          "value": "1974"
+        },
+        {
+          "label": "Walls",
+          "quote": "Walls\n: Brick",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "ConstructionWalls",
+            "row": 0
+          },
+          "value": "Brick"
+        },
+        {
+          "label": "Roof",
+          "quote": "Roof\n: Tile",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "ConstructionRoof",
+            "row": 0
+          },
+          "value": "Tile"
+        },
+        {
+          "label": "Flat roof",
+          "quote": "Any flat roof of felt on timber?\n: No",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "FlatRoof",
+            "row": 0
+          },
+          "value": "No"
+        },
+        {
+          "label": "Upper floors",
+          "quote": "Upper floors\n: Concrete",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "ConstructionFloors",
+            "row": 0
+          },
+          "value": "Concrete"
+        },
+        {
+          "label": "Listed",
+          "quote": "Listed?\n: No",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "ListedPremises",
+            "row": 0
+          },
+          "value": "No"
+        },
+        {
+          "label": "Additional trades",
+          "quote": "Additional trades?\n: No",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "AdditionalTradesYesNo",
+            "row": 0
+          },
+          "value": "No"
+        },
+        {
+          "label": "Door locks",
+          "quote": "BS3621 deadlocks on the exit doors?\n: Yes",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "DoorLocks",
+            "row": 0
+          },
+          "value": "Yes"
+        },
+        {
+          "label": "Window locks",
+          "quote": "Window locks that need a key?\n: Yes",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "WindowLocks",
+            "row": 0
+          },
+          "value": "Yes"
+        },
+        {
+          "label": "Intruder alarm",
+          "quote": "Intruder alarm?\n: No",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "AlarmYN",
+            "row": 0
+          },
+          "value": "No"
+        },
+        {
+          "label": "CCTV",
+          "quote": "CCTV?\n: No",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "CCTV",
+            "row": 0
+          },
+          "value": "No"
+        },
+        {
+          "label": "Occupied",
+          "quote": "Ever left empty for a month or longer?\n: No, it is fully occupied",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "SoleOccupancy",
+            "row": 0
+          },
+          "value": "Yes"
+        },
+        {
+          "label": "Loss date",
+          "quote": "17 May 2024, Storm",
+          "destination": {
+            "kind": "cell",
+            "table": "Claims_Table",
+            "column": "DateofLoss",
+            "row": 0
+          },
+          "value": "2024-05-17"
+        },
+        {
+          "label": "Loss amount",
+          "quote": "Paid £3,780 and closed",
+          "destination": {
+            "kind": "cell",
+            "table": "Claims_Table",
+            "column": "AmountofLoss",
+            "row": 0
+          },
+          "value": "3780"
+        },
+        {
+          "label": "Buildings sum insured",
+          "quote": "Buildings rebuild sum insured\n: £214,000",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "BuildingSIQ",
+            "row": 0
+          },
+          "value": "214000"
+        },
+        {
+          "label": "Buildings day one uplift",
+          "quote": "Buildings day one uplift\n: 15%",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "BuildingsDayOneUplift",
+            "row": 0
+          },
+          "value": "15"
+        },
+        {
+          "label": "Contents sum insured",
+          "quote": "Landlord's contents\n: £4,850",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "LandlordsContentsQ",
+            "row": 0
+          },
+          "value": "4850"
+        },
+        {
+          "label": "Contents day one uplift",
+          "quote": "Contents day one uplift\n: 15%",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "ContentsDayOneUplift",
+            "row": 0
+          },
+          "value": "15"
+        },
+        {
+          "label": "Loss of rent cover",
+          "quote": "Loss of rent cover\n: Yes",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "LoRYesNo",
+            "row": 0
+          },
+          "value": "Yes"
+        },
+        {
+          "label": "Rent receivable",
+          "quote": "Annual rent\n: £14,700",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "LORQ",
+            "row": 0
+          },
+          "value": "14700"
+        },
+        {
+          "label": "Excess",
+          "quote": "Excess\n: £250",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "ExcessForThisProperty",
+            "row": 0
+          },
+          "value": "250"
+        },
+        {
+          "label": "Subsidence cover",
+          "quote": "Subsidence cover\n: Not required",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "SubsidenceHeaveLandslip",
+            "row": 0
+          },
+          "value": "No"
+        },
+        {
+          "label": "Property owners liability",
+          "quote": "Property owners liability\n: £2,000,000",
+          "destination": {
+            "kind": "question",
+            "name": "POL_Required"
+          },
+          "value": "2000000"
+        },
+        {
+          "label": "Employers liability",
+          "quote": "Employers liability\n: Not required",
+          "destination": {
+            "kind": "question",
+            "name": "EL_Limit"
+          },
+          "value": "0"
+        },
+        {
+          "label": "Legal expenses",
+          "quote": "Let property legal expenses\n: Not required",
+          "destination": {
+            "kind": "question",
+            "name": "Legal_Expenses_Required"
+          },
+          "value": "No"
+        },
+        {
+          "label": "Free from flooding",
+          "quote": "Within 250 m of a river, lake or the sea?\n: No. Free from flooding",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "Flooding",
+            "row": 0
+          },
+          "value": "Yes"
+        },
+        {
+          "label": "State of repair",
+          "quote": "Good state of repair?\n: Yes",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "StateOfRepair",
+            "row": 0
+          },
+          "value": "Yes"
+        },
+        {
+          "label": "Heating",
+          "quote": "Heating\n: Night storage heaters",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "PremisesHeated",
+            "row": 0
+          },
+          "value": "Night storage heaters"
+        },
+        {
+          "label": "Heating fuel",
+          "quote": "Heating fuel\n: Electricity",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "PremisesHeatedFuelType",
+            "row": 0
+          },
+          "value": "Electricity"
+        },
+        {
+          "label": "Adjoining buildings",
+          "quote": "Adjoining properties?\n: Yes, other flats in the block",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "AdjoiningPremises",
+            "row": 0
+          },
+          "value": "Yes"
+        },
+        {
+          "label": "Fire break wall",
+          "quote": "Full fire break wall between the flats?\n: Yes",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "FirewallYesNo",
+            "row": 0
+          },
+          "value": "Yes"
+        },
+        {
+          "label": "More than one commercial tenant",
+          "quote": "More than one commercial tenant?\n: No",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "MoreThanOneBusiness",
+            "row": 0
+          },
+          "value": "No"
+        },
+        {
+          "label": "Fire precautions",
+          "quote": "Fire precautions such as an automatic fire alarm or sprinklers?\n: No",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "FireExtinguisher",
+            "row": 0
+          },
+          "value": "No"
+        },
+        {
+          "label": "Fire alarm to LPC rules",
+          "quote": "Automatic fire alarm to LPC rules?\n: No",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "PremisesFireAlarm",
+            "row": 0
+          },
+          "value": "No"
+        },
+        {
+          "label": "Statement of fact",
+          "quote": "Refused insurance, declined renewal, or special terms?\n: No",
+          "destination": {
+            "kind": "question",
+            "name": "DisclosureStatment"
+          },
+          "value": "Yes"
+        }
+      ],
+      "misfits": [
+        {
+          "label": "Property type",
+          "quote": "Type of property\n: Maisonette over the second and third floors of a purpose built block",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "PropertyType",
+            "row": 0
+          },
+          "value": "Maisonette over the second and third floors of a purpose built block",
+          "clef": [
+            "Residential - Individual Flat (Purpose Built)"
+          ]
+        },
+        {
+          "label": "Residential occupancy",
+          "quote": "Who lives there?\n: Company let. An engineering firm rents it and houses visiting staff in it",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "ResidentialOccupancy",
+            "row": 0
+          },
+          "value": "Company let. An engineering firm rents it and houses visiting staff in it",
+          "clef": [
+            "Professional working"
+          ]
+        },
+        {
+          "label": "Loss of rent period",
+          "quote": "Loss of rent period\n: 9 months",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "LORPeriod",
+            "row": 0
+          },
+          "value": "9 months",
+          "clef": [
+            "12 Months"
+          ]
+        }
+      ],
+      "gates": [
+        {
+          "destination": {
+            "kind": "question",
+            "name": "Any_Claims"
+          },
+          "evidence": "Details of each loss\n: 17 May 2024, Storm.",
+          "clef": [
+            "Yes"
+          ]
+        },
+        {
+          "destination": {
+            "kind": "question",
+            "name": "Terrorism"
+          },
+          "evidence": "Terrorism sum insured for the buildings\n: £214,000",
+          "clef": [
+            "Yes"
+          ]
+        }
+      ],
+      "note": "A residential maisonette on a company let, owned by an individual who trades under a name. A question and answer list, not tables."
+    },
+    {
+      "id": "e3-s6",
+      "submission": "s6-office-with-flat-llp.md",
+      "schemeId": 71616,
+      "quoteType": "FirstPremium",
+      "facts": [
+        {
+          "label": "Start date",
+          "quote": "Period proposed | 3 February 2027 to 2 February 2028",
+          "destination": {
+            "kind": "question",
+            "name": "Start_Date"
+          },
+          "value": "2027-02-03"
+        },
+        {
+          "label": "Rollover",
+          "quote": "Rollover agreement | No",
+          "destination": {
+            "kind": "question",
+            "name": "RolloverYN"
+          },
+          "value": "No"
+        },
+        {
+          "label": "Proposer name",
+          "quote": "Proposer | Tamsworth & Quarrie Property LLP",
+          "destination": {
+            "kind": "question",
+            "name": "Insured_Name"
+          },
+          "value": "Tamsworth & Quarrie Property LLP"
+        },
+        {
+          "label": "Trade of proposer",
+          "quote": "Trade of the proposer | Property Owner",
+          "destination": {
+            "kind": "question",
+            "name": "TradeAXA"
+          },
+          "value": "Property Owner"
+        },
+        {
+          "label": "Contact name",
+          "quote": "Person who gives the information | Ms Ysolde Quarrie, Designated Member",
+          "destination": {
+            "kind": "question",
+            "name": "Contact_Name"
+          },
+          "value": {
+            "Title": "Ms",
+            "Firstname": "Ysolde",
+            "Surname": "Quarrie"
+          },
+          "accept": [
+            {
+              "destination": {
+                "kind": "question",
+                "name": "Contact_Name"
+              },
+              "value": "Ms Ysolde Quarrie"
+            }
+          ]
+        },
+        {
+          "label": "Position",
+          "quote": "Person who gives the information | Ms Ysolde Quarrie, Designated Member",
+          "destination": {
+            "kind": "question",
+            "name": "PersonPosition"
+          },
+          "value": "Designated Member"
+        },
+        {
+          "label": "Contact email",
+          "quote": "Email | ysolde@tqproperty.example",
+          "destination": {
+            "kind": "part",
+            "name": "ContactEmail",
+            "part": "Email"
+          },
+          "value": "ysolde@tqproperty.example",
+          "accept": [
+            {
+              "destination": {
+                "kind": "question",
+                "name": "ContactEmail"
+              },
+              "value": "ysolde@tqproperty.example"
+            }
+          ]
+        },
+        {
+          "label": "Correspondence postcode",
+          "quote": "Correspondence address | 14 Gannet Street, Ravensholt, VL8 2QE",
+          "destination": {
+            "kind": "part",
+            "name": "Correspondence_Address1",
+            "part": "Postcode"
+          },
+          "value": "VL8 2QE",
+          "accept": [
+            {
+              "destination": {
+                "kind": "question",
+                "name": "Correspondence_Address1"
+              },
+              "value": "14 Gannet Street, Ravensholt, VL8 2QE"
+            }
+          ]
+        },
+        {
+          "label": "Policyholder type",
+          "quote": "Customer type | Commercial SME customer",
+          "destination": {
+            "kind": "question",
+            "name": "PolicyholderType"
+          },
+          "value": "Commercial SME customer"
+        },
+        {
+          "label": "Any losses",
+          "quote": "Any losses in the last 5 years | X | |",
+          "destination": {
+            "kind": "question",
+            "name": "Any_Claims"
+          },
+          "value": "Yes"
+        },
+        {
+          "label": "Insured address postcode",
+          "quote": "Address | Quarrie House, 2 Lantern Yard, Ravensholt, VL8 5NB",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "InsuredAddress",
+            "row": 0,
+            "part": "Postcode"
+          },
+          "value": "VL8 5NB",
+          "accept": [
+            {
+              "destination": {
+                "kind": "cell",
+                "table": "MP",
+                "column": "InsuredAddress",
+                "row": 0
+              },
+              "value": "Quarrie House, 2 Lantern Yard, Ravensholt, VL8 5NB"
+            }
+          ]
+        },
+        {
+          "label": "Property type",
+          "quote": "Property type | Commercial - Office with Flat(s) Above",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "PropertyType",
+            "row": 0
+          },
+          "value": "Commercial - Office with Flat(s) Above"
+        },
+        {
+          "label": "Tenant trade",
+          "quote": "Ground and first floor tenant | A firm of Accountants",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "Trade",
+            "row": 0
+          },
+          "value": "Accountants"
+        },
+        {
+          "label": "Residential occupancy",
+          "quote": "Second floor | One flat, let to a Professional working tenant",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "ResidentialOccupancy",
+            "row": 0
+          },
+          "value": "Professional working"
+        },
+        {
+          "label": "Additional trades",
+          "quote": "Other trades at the property | No",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "AdditionalTradesYesNo",
+            "row": 0
+          },
+          "value": "No"
+        },
+        {
+          "label": "Years owned",
+          "quote": "Years owned | 15",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "YearPurchased",
+            "row": 0
+          },
+          "value": "15"
+        },
+        {
+          "label": "Year built",
+          "quote": "Year built | 1931",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "YearOfConstruction",
+            "row": 0
+          },
+          "value": "1931"
+        },
+        {
+          "label": "Listed",
+          "quote": "Listed | No",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "ListedPremises",
+            "row": 0
+          },
+          "value": "No"
+        },
+        {
+          "label": "Walls",
+          "quote": "Walls | Stone",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "ConstructionWalls",
+            "row": 0
+          },
+          "value": "Stone"
+        },
+        {
+          "label": "Roof",
+          "quote": "Roof | Slate",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "ConstructionRoof",
+            "row": 0
+          },
+          "value": "Slate"
+        },
+        {
+          "label": "Flat roof",
+          "quote": "Any flat roof of felt on timber | No",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "FlatRoof",
+            "row": 0
+          },
+          "value": "No"
+        },
+        {
+          "label": "Upper floors",
+          "quote": "Upper floors | Wood",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "ConstructionFloors",
+            "row": 0
+          },
+          "value": "Wood"
+        },
+        {
+          "label": "Adjoining buildings",
+          "quote": "Adjoining buildings | No",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "AdjoiningPremises",
+            "row": 0
+          },
+          "value": "No"
+        },
+        {
+          "label": "More than one commercial tenant",
+          "quote": "More than one commercial tenant | No",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "MoreThanOneBusiness",
+            "row": 0
+          },
+          "value": "No"
+        },
+        {
+          "label": "Occupied",
+          "quote": "Occupied without gaps over 30 days | Yes",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "SoleOccupancy",
+            "row": 0
+          },
+          "value": "Yes"
+        },
+        {
+          "label": "Free from flooding",
+          "quote": "Free from flooding and over 250 m from water | Yes",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "Flooding",
+            "row": 0
+          },
+          "value": "Yes"
+        },
+        {
+          "label": "State of repair",
+          "quote": "Good state of repair | Yes",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "StateOfRepair",
+            "row": 0
+          },
+          "value": "Yes"
+        },
+        {
+          "label": "Heating fuel",
+          "quote": "Heating fuel | Electricity",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "PremisesHeatedFuelType",
+            "row": 0
+          },
+          "value": "Electricity"
+        },
+        {
+          "label": "Door locks",
+          "quote": "Deadlocks to BS3621 on exit doors | Yes",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "DoorLocks",
+            "row": 0
+          },
+          "value": "Yes"
+        },
+        {
+          "label": "Window locks",
+          "quote": "Key operated window locks | Yes",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "WindowLocks",
+            "row": 0
+          },
+          "value": "Yes"
+        },
+        {
+          "label": "CCTV",
+          "quote": "CCTV | No",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "CCTV",
+            "row": 0
+          },
+          "value": "No"
+        },
+        {
+          "label": "Fire precautions",
+          "quote": "Fire precautions | Yes, Portable Hand Appliances to Scale",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "FireExtinguisher",
+            "row": 0
+          },
+          "value": "Yes"
+        },
+        {
+          "label": "Extinguisher type",
+          "quote": "Fire precautions | Yes, Portable Hand Appliances to Scale",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "FireExtinguisherInfo",
+            "row": 0
+          },
+          "value": "Portable Hand Appliances to Scale"
+        },
+        {
+          "label": "Fire alarm to LPC rules",
+          "quote": "Automatic fire alarm to LPC rules | Yes, Audible only",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "PremisesFireAlarm",
+            "row": 0
+          },
+          "value": "Yes"
+        },
+        {
+          "label": "Class of fire alarm",
+          "quote": "Automatic fire alarm to LPC rules | Yes, Audible only",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "PremisesFireAlarmAdditionalInfo",
+            "row": 0
+          },
+          "value": "Audible only"
+        },
+        {
+          "label": "Subsidence cover",
+          "quote": "Standard perils, including subsidence",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "SubsidenceHeaveLandslip",
+            "row": 0
+          },
+          "value": "Yes"
+        },
+        {
+          "label": "Buildings sum insured",
+          "quote": "Buildings | £1,076,500",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "BuildingSIQ",
+            "row": 0
+          },
+          "value": "1076500"
+        },
+        {
+          "label": "Buildings day one uplift",
+          "quote": "Buildings day one uplift | 15%",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "BuildingsDayOneUplift",
+            "row": 0
+          },
+          "value": "15"
+        },
+        {
+          "label": "Contents sum insured",
+          "quote": "Landlord's contents (common parts and the flat) | £8,150",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "LandlordsContentsQ",
+            "row": 0
+          },
+          "value": "8150"
+        },
+        {
+          "label": "Contents day one uplift",
+          "quote": "Contents day one uplift | 15%",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "ContentsDayOneUplift",
+            "row": 0
+          },
+          "value": "15"
+        },
+        {
+          "label": "Rent receivable",
+          "quote": "Rent receivable | £47,900 each year",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "LORQ",
+            "row": 0
+          },
+          "value": "47900"
+        },
+        {
+          "label": "Loss of rent period",
+          "quote": "Rent indemnity period | 18 Months",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "LORPeriod",
+            "row": 0
+          },
+          "value": "18 Months"
+        },
+        {
+          "label": "Outstanding debit balances",
+          "quote": "Outstanding debit balances | £1,120",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "OutstandingDebtBalances",
+            "row": 0
+          },
+          "value": "1120"
+        },
+        {
+          "label": "Excess",
+          "quote": "Excess | £1,000",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "ExcessForThisProperty",
+            "row": 0
+          },
+          "value": "1000"
+        },
+        {
+          "label": "Subsidence excess",
+          "quote": "Subsidence excess | £2,500",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "SubsExcessForThisProperty",
+            "row": 0
+          },
+          "value": "2500"
+        },
+        {
+          "label": "Subsidence history in the area",
+          "quote": "History of subsidence or landslip in the area | | X |",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "SubsidenceExtensionYear",
+            "row": 0
+          },
+          "value": "No"
+        },
+        {
+          "label": "Visible cracks",
+          "quote": "Visible cracks in the walls | | X |",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "SubsCracksYesNo",
+            "row": 0
+          },
+          "value": "No"
+        },
+        {
+          "label": "Damaged by subsidence",
+          "quote": "Ever damaged by subsidence or landslip | | X |",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "DamagedByLandslipYesNo",
+            "row": 0
+          },
+          "value": "No"
+        },
+        {
+          "label": "Underground workings",
+          "quote": "Underground workings nearby | | X |",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "SubsidenceUndergroundWorkings",
+            "row": 0
+          },
+          "value": "No"
+        },
+        {
+          "label": "Cliffs or quarries",
+          "quote": "Cliffs, quarries or excavations nearby | | X |",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "SubsidenceHills",
+            "row": 0
+          },
+          "value": "No"
+        },
+        {
+          "label": "Trees within 5 metres",
+          "quote": "Trees within 5 metres | | X |",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "SubsidenceTrees",
+            "row": 0
+          },
+          "value": "No"
+        },
+        {
+          "label": "ERN exempt",
+          "quote": "ERN exempt | No",
+          "destination": {
+            "kind": "question",
+            "name": "ERNExempt"
+          },
+          "value": "No"
+        },
+        {
+          "label": "Employer reference number",
+          "quote": "Employer reference number | 371/RW40862",
+          "destination": {
+            "kind": "question",
+            "name": "ERN_Number"
+          },
+          "value": {
+            "taxOfficeNumber": "371",
+            "employersReferenceNumber": "RW40862"
+          },
+          "accept": [
+            {
+              "destination": {
+                "kind": "question",
+                "name": "ERN_Number"
+              },
+              "value": "371/RW40862"
+            }
+          ]
+        },
+        {
+          "label": "Caretaker wageroll",
+          "quote": "Wageroll, caretaker | £7,860",
+          "destination": {
+            "kind": "question",
+            "name": "WagerollCaretaker"
+          },
+          "value": "7860"
+        },
+        {
+          "label": "Property owners liability",
+          "quote": "Property owners liability limit | £5,000,000",
+          "destination": {
+            "kind": "question",
+            "name": "POL_Required"
+          },
+          "value": "5000000"
+        },
+        {
+          "label": "Terrorism",
+          "quote": "Terrorism | Not required",
+          "destination": {
+            "kind": "question",
+            "name": "Terrorism"
+          },
+          "value": "No"
+        },
+        {
+          "label": "Legal expenses",
+          "quote": "Let property legal expenses | Not required",
+          "destination": {
+            "kind": "question",
+            "name": "Legal_Expenses_Required"
+          },
+          "value": "No"
+        },
+        {
+          "label": "Loss date",
+          "quote": "30 January 2024 | Escape of water",
+          "destination": {
+            "kind": "cell",
+            "table": "Claims_Table",
+            "column": "DateofLoss",
+            "row": 0
+          },
+          "value": "2024-01-30"
+        },
+        {
+          "label": "Loss amount",
+          "quote": "5,615.00",
+          "destination": {
+            "kind": "cell",
+            "table": "Claims_Table",
+            "column": "AmountofLoss",
+            "row": 0
+          },
+          "value": "5615",
+          "accept": [
+            {
+              "destination": {
+                "kind": "cell",
+                "table": "Claims_Table",
+                "column": "AmountofLoss",
+                "row": 0
+              },
+              "value": "5615.00"
+            }
+          ]
+        },
+        {
+          "label": "Statement of fact",
+          "quote": "Proposal refused or declined | | X |",
+          "destination": {
+            "kind": "question",
+            "name": "DisclosureStatment"
+          },
+          "value": "Yes"
+        }
+      ],
+      "misfits": [
+        {
+          "label": "Status of entity",
+          "quote": "Legal status | Limited Liability Partnership",
+          "destination": {
+            "kind": "question",
+            "name": "StatusOfEntity"
+          },
+          "value": "Limited Liability Partnership",
+          "clef": [
+            "Limited Partnership"
+          ]
+        },
+        {
+          "label": "Employers liability",
+          "quote": "Employers liability limit | £5,000,000",
+          "destination": {
+            "kind": "question",
+            "name": "EL_Limit"
+          },
+          "value": "£5,000,000",
+          "clef": [
+            "10000000"
+          ]
+        },
+        {
+          "label": "Heating",
+          "quote": "Heating | Air source heat pump with ceiling fan coil units, fitted 2024",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "PremisesHeated",
+            "row": 0
+          },
+          "value": "Air source heat pump with ceiling fan coil units, fitted 2024",
+          "clef": [
+            "Other or more than 1 of the above"
+          ]
+        }
+      ],
+      "gates": [
+        {
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "AlarmYN",
+            "row": 0
+          },
+          "evidence": "Alarm maintained by | An NSI Gold firm, under a yearly contract",
+          "clef": [
+            "Yes"
+          ]
+        },
+        {
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "LoRYesNo",
+            "row": 0
+          },
+          "evidence": "Rent receivable | £47,900 each year",
+          "clef": [
+            "Yes"
+          ]
+        }
+      ],
+      "note": "A commercial office with a flat above, owned by a limited liability partnership. Table layout with ticks."
+    }
+  ]
+}

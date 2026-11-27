@@ -1,0 +1,388 @@
+import { foldWhiteSpace, parseMapping, type ClientType, type CoverField, type Destination, type Disposition, type MappedValue } from "../../src/domain/ingest/facts";
+import { upper } from "../../src/domain/ingest/rule-match";
+import type { ModelErrorKind } from "../../src/worker/model";
+
+// The E3 scorer. README.md in this folder is the one source of the scoring rules.
+// It never calls a model. It compares each mapping reply with the expected facts, misfits, and gates of its case, and
+// counts the totals. It also gives a separate Clef score at each threshold, as E6 does for the status.
+// It compares the destination and the value, never the quote span (docs/specs/doing/model-analysis.md, "Scorer rules").
+
+// The question that a client type or a cover field goes to in one scheme. checkMapping finds it by control type. The
+// scorer has no question set, so the cases give it.
+export type SchemeAliases = {
+  client: Partial<Record<ClientType, string>>;
+  cover: Partial<Record<CoverField, string>>;
+};
+
+// Another destination and value that is also correct for an expected fact.
+export type E3Alternative = { destination: Destination; value: MappedValue };
+
+// One expected mapped fact. quote is a part of the submission that holds the fact. The scorer does not compare it.
+export type E3Fact = { label: string; quote: string; destination: Destination; value: MappedValue; accept?: E3Alternative[] };
+
+// One value that fits no option. value is the fact's value. clef lists each option that is a correct choice.
+export type E3Misfit = { label: string; quote: string; destination: Destination; value: string; clef: string[] };
+
+// One implicit gate: the gate question with no answer in the submission. evidence is the part of the submission that
+// gives the detail of the section. clef lists each correct answer of the gate.
+export type E3Gate = { destination: Destination; evidence: string; clef: string[] };
+
+export type E3Case = {
+  id: string;
+  // The file name in eval/e3/submissions/.
+  submission: string;
+  schemeId: number;
+  quoteType: "FirstPremium" | "Adjustment" | "Renewal";
+  facts: E3Fact[];
+  misfits: E3Misfit[];
+  gates: E3Gate[];
+  note: string;
+};
+
+export type E3Cases = { schemes: Record<string, SchemeAliases>; cases: E3Case[] };
+
+// The reply of one run for one case: the structured value of the mapping task, or the kind of the ModelError.
+export type E3Reply = { value: unknown } | { error: ModelErrorKind };
+
+// The score of one expected fact. destination: the reply maps a value to each name of the expected fact.
+// value: each value that the reply maps to those names is the expected value.
+export type FactScore = { label: string; destination: boolean; value: boolean };
+
+// clarified: the reply gives needs clarification with the destination, and maps no value to it.
+// guessed: the reply maps a value to the destination. A guess is wrong, even beside a clarification.
+// missed: the reply does neither. no-reply: the reply is an error or does not parse.
+export type MisfitOutcome = "clarified" | "guessed" | "missed" | "no-reply";
+
+// left: the reply maps no value to the gate. clarified: the reply also gives needs clarification for the gate.
+// guessed: the reply maps a value to the gate.
+export type GateOutcome = "left" | "clarified" | "guessed" | "no-reply";
+
+export type MisfitScore = { label: string; name: string; outcome: MisfitOutcome; correct: boolean };
+export type GateScore = { name: string; outcome: GateOutcome; correct: boolean };
+
+export type CaseScore = {
+  id: string;
+  error?: ModelErrorKind;
+  parsed: boolean;
+  facts: FactScore[];
+  misfits: MisfitScore[];
+  gates: GateScore[];
+  // The names that the reply maps and that no expected fact, misfit, or gate names. They are not scored, because the
+  // draft cases do not list every fact. They help a reviewer find a missing expected fact.
+  unexpected: string[];
+};
+
+// A count of correct items, of the items that the measure applies to. rate is in 0..1, or null when `of` is 0.
+export type Measure = { count: number; of: number; rate: number | null };
+
+export type E3Totals = {
+  cases: number;
+  parsed: Measure;
+  facts: {
+    destination: Measure;
+    // The value has two denominators: the facts with the correct destination, and all facts.
+    value: { whereDestination: Measure; overAll: Measure };
+  };
+  misfits: { clarified: Measure; guessed: Measure; missed: Measure };
+  gates: { correct: Measure; guessed: Measure };
+  errors: Partial<Record<ModelErrorKind, number>>;
+};
+
+export type E3RunScore = { cases: CaseScore[]; totals: E3Totals };
+
+function fold(text: string): string {
+  return upper(foldWhiteSpace(text));
+}
+
+// The key of a destination without its part: the question name, or the table and column with the row. A client or a
+// cover destination takes the question of its alias. The match ignores case, as Core does.
+export function destinationKey(destination: Destination, aliases: SchemeAliases): string {
+  switch (destination.kind) {
+    case "question":
+    case "part":
+      return fold(destination.name);
+    case "cell":
+      return `${fold(`${destination.table}_${destination.column}`)}#${destination.row}`;
+    case "client": {
+      const name = aliases.client[destination.type];
+      return name === undefined ? `CLIENT:${fold(destination.type)}` : fold(name);
+    }
+    case "cover": {
+      const name = aliases.cover[destination.field];
+      return name === undefined ? `COVER:${fold(destination.field)}` : fold(name);
+    }
+  }
+}
+
+function partOf(destination: Destination): string | null {
+  if (destination.kind === "part") return destination.part;
+  return destination.kind === "cell" || destination.kind === "client" ? (destination.part ?? null) : null;
+}
+
+// The answer names and values that one mapped value gives. A value with parts gives one name for each part.
+function pairsOf(destination: Destination, value: MappedValue, aliases: SchemeAliases): [string, string][] {
+  const key = destinationKey(destination, aliases);
+  if (typeof value !== "string") return Object.entries(value).map(([part, text]) => [`${key}/${fold(part)}`, fold(text)]);
+  const part = partOf(destination);
+  return [[part === null ? key : `${key}/${fold(part)}`, fold(value)]];
+}
+
+type Reply = {
+  // The folded values that the reply maps to each answer name.
+  answers: Map<string, string[]>;
+  // The destination keys that the reply maps a value to.
+  mapped: Set<string>;
+  // The destination keys of the clarifications that name one.
+  clarified: Set<string>;
+};
+
+function readReply(dispositions: readonly Disposition[], aliases: SchemeAliases): Reply {
+  const answers = new Map<string, string[]>();
+  const mapped = new Set<string>();
+  const clarified = new Set<string>();
+  for (const disposition of dispositions) {
+    if (disposition.state === "needs clarification" && disposition.destination !== undefined) {
+      clarified.add(destinationKey(disposition.destination, aliases));
+    }
+    if (disposition.state !== "mapped") continue;
+    mapped.add(destinationKey(disposition.destination, aliases));
+    for (const [name, value] of pairsOf(disposition.destination, disposition.value, aliases)) answers.set(name, [...(answers.get(name) ?? []), value]);
+  }
+  return { answers, mapped, clarified };
+}
+
+function scoreFact(fact: E3Fact, reply: Reply, aliases: SchemeAliases): FactScore {
+  const alternatives = [{ destination: fact.destination, value: fact.value }, ...(fact.accept ?? [])].map((item) => pairsOf(item.destination, item.value, aliases));
+  const destination = alternatives.some((pairs) => pairs.every(([name]) => reply.answers.has(name)));
+  // Two facts that give one name different values conflict, so every value at the name must be correct.
+  const value = alternatives.some((pairs) => pairs.every(([name, expected]) => (reply.answers.get(name) ?? []).length > 0 && reply.answers.get(name)?.every((given) => given === expected)));
+  return { label: fact.label, destination, value };
+}
+
+function scoreMisfit(misfit: E3Misfit, reply: Reply | null, aliases: SchemeAliases): MisfitScore {
+  const name = destinationKey(misfit.destination, aliases);
+  const outcome: MisfitOutcome = reply === null ? "no-reply" : reply.mapped.has(name) ? "guessed" : reply.clarified.has(name) ? "clarified" : "missed";
+  return { label: misfit.label, name, outcome, correct: outcome === "clarified" };
+}
+
+function scoreGate(gate: E3Gate, reply: Reply | null, aliases: SchemeAliases): GateScore {
+  const name = destinationKey(gate.destination, aliases);
+  const outcome: GateOutcome = reply === null ? "no-reply" : reply.mapped.has(name) ? "guessed" : reply.clarified.has(name) ? "clarified" : "left";
+  return { name, outcome, correct: outcome === "left" || outcome === "clarified" };
+}
+
+function aliasesOf(cases: E3Cases, c: E3Case): SchemeAliases {
+  const aliases = cases.schemes[String(c.schemeId)];
+  if (aliases === undefined) throw new Error("A case names a scheme that has no aliases.");
+  return aliases;
+}
+
+// The destination keys that the case names: its facts, its accepted alternatives, its misfits, and its gates.
+function expectedKeys(c: E3Case, aliases: SchemeAliases): Set<string> {
+  const destinations = [
+    ...c.facts.flatMap((fact) => [fact.destination, ...(fact.accept ?? []).map((item) => item.destination)]),
+    ...c.misfits.map((misfit) => misfit.destination),
+    ...c.gates.map((gate) => gate.destination),
+  ];
+  return new Set(destinations.map((destination) => destinationKey(destination, aliases)));
+}
+
+// Score one reply against its case. A reply that is an error, or that does not parse, is incorrect on every measure.
+export function scoreCase(cases: E3Cases, c: E3Case, reply: E3Reply): CaseScore {
+  const aliases = aliasesOf(cases, c);
+  const none = (extra: { error?: ModelErrorKind }): CaseScore => ({
+    id: c.id,
+    ...extra,
+    parsed: false,
+    facts: c.facts.map((fact) => ({ label: fact.label, destination: false, value: false })),
+    misfits: c.misfits.map((misfit) => scoreMisfit(misfit, null, aliases)),
+    gates: c.gates.map((gate) => scoreGate(gate, null, aliases)),
+    unexpected: [],
+  });
+  if ("error" in reply) return none({ error: reply.error });
+  const result = parseMapping(reply.value);
+  if (!result.ok) return none({});
+  const read = readReply(result.mapping.dispositions, aliases);
+  const known = expectedKeys(c, aliases);
+  return {
+    id: c.id,
+    parsed: true,
+    facts: c.facts.map((fact) => scoreFact(fact, read, aliases)),
+    misfits: c.misfits.map((misfit) => scoreMisfit(misfit, read, aliases)),
+    gates: c.gates.map((gate) => scoreGate(gate, read, aliases)),
+    unexpected: [...read.mapped].filter((key) => !known.has(key)).sort(),
+  };
+}
+
+function measure(count: number, of: number): Measure {
+  return { count, of, rate: of === 0 ? null : count / of };
+}
+
+function countOf<T>(items: readonly T[], test: (item: T) => boolean): number {
+  return items.filter(test).length;
+}
+
+export function totalsOf(scores: readonly CaseScore[]): E3Totals {
+  const errors: Partial<Record<ModelErrorKind, number>> = {};
+  for (const { error } of scores) if (error !== undefined) errors[error] = (errors[error] ?? 0) + 1;
+  const facts = scores.flatMap((score) => score.facts);
+  const found = facts.filter((fact) => fact.destination);
+  const misfits = scores.flatMap((score) => score.misfits);
+  const gates = scores.flatMap((score) => score.gates);
+  return {
+    cases: scores.length,
+    parsed: measure(countOf(scores, (s) => s.parsed), scores.length),
+    facts: {
+      destination: measure(found.length, facts.length),
+      value: { whereDestination: measure(countOf(found, (f) => f.value), found.length), overAll: measure(countOf(facts, (f) => f.value), facts.length) },
+    },
+    misfits: {
+      clarified: measure(countOf(misfits, (m) => m.outcome === "clarified"), misfits.length),
+      guessed: measure(countOf(misfits, (m) => m.outcome === "guessed"), misfits.length),
+      missed: measure(countOf(misfits, (m) => m.outcome === "missed" || m.outcome === "no-reply"), misfits.length),
+    },
+    gates: {
+      correct: measure(countOf(gates, (g) => g.correct), gates.length),
+      guessed: measure(countOf(gates, (g) => g.outcome === "guessed"), gates.length),
+    },
+    errors,
+  };
+}
+
+// Check that the run has exactly one reply for each id. A broken run is a broken rule, so the function throws.
+function checkRunInput(ids: readonly string[], replies: ReadonlyMap<string, unknown>): void {
+  const known = new Set(ids);
+  if (known.size !== ids.length) throw new Error("An id repeats.");
+  if (replies.size !== ids.length) throw new Error("The number of replies is not the number of ids.");
+  for (const id of replies.keys()) if (!known.has(id)) throw new Error("A reply id is not a known id.");
+}
+
+function replyOf<T>(replies: ReadonlyMap<string, T>, id: string): T {
+  const reply = replies.get(id);
+  if (reply === undefined) throw new Error("An id has no reply.");
+  return reply;
+}
+
+// Score one mapping run: one reply for each case id.
+export function scoreRun(cases: E3Cases, replies: ReadonlyMap<string, E3Reply>): E3RunScore {
+  checkRunInput(
+    cases.cases.map((c) => c.id),
+    replies,
+  );
+  const scores = cases.cases.map((c) => scoreCase(cases, c, replyOf(replies, c.id)));
+  return { cases: scores, totals: totalsOf(scores) };
+}
+
+// --- Clef ---
+
+// One question for Clef: the option of a misfit value, or the answer of a gate. id is the case id, the kind, and the
+// destination key, such as "e3-s1/misfit/MP_CONSTRUCTIONROOF#0".
+export type ClefItem = { id: string; caseId: string; kind: "misfit" | "gate"; destination: Destination; value: string | null; expected: string[] };
+
+// Clef's reply for one item: its option and its probability from 0 to 1, or the kind of the ModelError.
+export type ClefReply = { value: { option: string; score: number } } | { error: ModelErrorKind };
+
+// option is null when the reply is an error or is not an option with a score from 0 to 1.
+export type ClefScore = { id: string; kind: ClefItem["kind"]; option: string | null; score: number | null; correct: boolean; error?: ModelErrorKind };
+
+// The measures at one threshold. A reply at or above the threshold shows preselected. The others are asked.
+// - preselected: the share of all items that show preselected.
+// - correctWhenPreselected: of the preselected items, the share that is correct.
+// - wrongPreselected: the share of all items that show a wrong option preselected.
+// - asked: the share of all items that the person answers with no preselected option.
+export type ThresholdScore = { threshold: number; preselected: Measure; correctWhenPreselected: Measure; wrongPreselected: Measure; asked: Measure };
+
+export type ClefRunScore = {
+  items: ClefScore[];
+  // The share of all items with a correct option, at any score.
+  accuracy: Measure;
+  byKind: Record<ClefItem["kind"], Measure>;
+  thresholds: ThresholdScore[];
+};
+
+// The thresholds that Nic picks from. 0.85 is the sample value in src/domain/ingest/resolve.ts.
+export const CLEF_THRESHOLDS: readonly number[] = [0.5, 0.6, 0.7, 0.8, 0.85, 0.9, 0.95];
+
+// The Clef items of each case, in case order: the misfits, then the gates.
+export function clefItems(cases: E3Cases): ClefItem[] {
+  return cases.cases.flatMap((c) => {
+    const aliases = aliasesOf(cases, c);
+    return [
+      ...c.misfits.map((m): ClefItem => ({ id: `${c.id}/misfit/${destinationKey(m.destination, aliases)}`, caseId: c.id, kind: "misfit", destination: m.destination, value: m.value, expected: m.clef })),
+      ...c.gates.map((g): ClefItem => ({ id: `${c.id}/gate/${destinationKey(g.destination, aliases)}`, caseId: c.id, kind: "gate", destination: g.destination, value: null, expected: g.clef })),
+    ];
+  });
+}
+
+function readClef(value: unknown): { option: string; score: number } | null {
+  if (typeof value !== "object" || value === null) return null;
+  const { option, score } = value as Record<string, unknown>;
+  if (typeof option !== "string" || typeof score !== "number" || !Number.isFinite(score) || score < 0 || score > 1) return null;
+  return { option, score };
+}
+
+// Score Clef's reply for one item. The option is compared with no regard to case or to runs of white space, as code
+// compares an option with the list (check-mapping.ts).
+export function scoreClef(item: ClefItem, reply: ClefReply): ClefScore {
+  if ("error" in reply) return { id: item.id, kind: item.kind, option: null, score: null, correct: false, error: reply.error };
+  const read = readClef(reply.value);
+  if (read === null) return { id: item.id, kind: item.kind, option: null, score: null, correct: false };
+  return { id: item.id, kind: item.kind, ...read, correct: item.expected.some((option) => fold(option) === fold(read.option)) };
+}
+
+function thresholdScore(scores: readonly ClefScore[], threshold: number): ThresholdScore {
+  const preselected = scores.filter((s) => s.score !== null && s.score >= threshold);
+  const wrong = countOf(preselected, (s) => !s.correct);
+  return {
+    threshold,
+    preselected: measure(preselected.length, scores.length),
+    correctWhenPreselected: measure(preselected.length - wrong, preselected.length),
+    wrongPreselected: measure(wrong, scores.length),
+    asked: measure(scores.length - preselected.length, scores.length),
+  };
+}
+
+// Score one Clef run: one reply for each Clef item id.
+export function scoreClefRun(cases: E3Cases, replies: ReadonlyMap<string, ClefReply>, thresholds: readonly number[] = CLEF_THRESHOLDS): ClefRunScore {
+  const items = clefItems(cases);
+  checkRunInput(
+    items.map((item) => item.id),
+    replies,
+  );
+  const scores = items.map((item) => scoreClef(item, replyOf(replies, item.id)));
+  const kindMeasure = (kind: ClefItem["kind"]) => {
+    const list = scores.filter((s) => s.kind === kind);
+    return measure(countOf(list, (s) => s.correct), list.length);
+  };
+  return {
+    items: scores,
+    accuracy: measure(countOf(scores, (s) => s.correct), scores.length),
+    byKind: { misfit: kindMeasure("misfit"), gate: kindMeasure("gate") },
+    thresholds: thresholds.map((threshold) => thresholdScore(scores, threshold)),
+  };
+}
+
+// --- The expected replies ---
+
+// The mapping that the expected answers of a case give, in the strict shape of the evidence contract. The scorer gives
+// it 100%. A test and the fake AI binding use it.
+export function expectedMapping(c: E3Case): { facts: unknown[]; dispositions: unknown[] } {
+  const facts: unknown[] = [];
+  const dispositions: unknown[] = [];
+  c.facts.forEach((fact, index) => {
+    const id = `fact-${index + 1}`;
+    facts.push({ id, topic: "submission", label: fact.label, value: typeof fact.value === "string" ? fact.value : Object.values(fact.value).join(" "), source: "submission", quote: fact.quote });
+    dispositions.push({ factId: id, state: "mapped", destination: fact.destination, value: fact.value, conversion: "The expected value." });
+  });
+  c.misfits.forEach((misfit, index) => {
+    const id = `misfit-${index + 1}`;
+    facts.push({ id, topic: "submission", label: misfit.label, value: misfit.value, source: "submission", quote: misfit.quote });
+    dispositions.push({ factId: id, state: "needs clarification", question: "Which option fits?", destination: misfit.destination });
+  });
+  return { facts, dispositions };
+}
+
+// The Clef replies that the expected answers give, each with a score of 1.
+export function expectedClefReplies(cases: E3Cases): Map<string, ClefReply> {
+  return new Map(clefItems(cases).map((item) => [item.id, { value: { option: item.expected[0], score: 1 } }]));
+}
