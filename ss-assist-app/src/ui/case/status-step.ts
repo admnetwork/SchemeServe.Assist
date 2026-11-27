@@ -33,11 +33,14 @@ export const STATUS_TEXT = {
     `SchemeServe accepted the change, but the record read again is at ${landed}, not ${target}. The result shows what Assist read again.`,
   // Core's message after the status sentence (core-message.ts). The outcome still comes from the read.
   said: (message: string) => `SchemeServe said: ${message}`,
-  // The Confirm box, from artboards C04 and C05, with two text differences that design/README.md records. Core sends
-  // documents and emails unless the record is referred or declined (CaseRecordCreationService.cs:2481-2485), and to the
-  // scheme's own recipients, because it does not read sendAllEmailsTo (CaseRecordCreationService.cs:2449-2496, R11).
+  // The Confirm box, from artboards C04 and C05, with two text differences that design/README.md records. Core calls
+  // SetStatusNoDocumentsIfReferredOrDeclined (CaseRecordCreationService.cs:2481), whose source is not in Core, so the
+  // text says "may not" (reading REFERRED_OR_DECLINED_SENDS). Emails marked (Even if Referred) still send (Nic,
+  // 2026-11-27). Core sends to the scheme's own recipients, because it does not read sendAllEmailsTo
+  // (CaseRecordCreationService.cs:2449-2496, R11).
   confirmLead: "Writes 1 change to",
-  confirmRules: "Then the platform runs the rules at the new status. Documents and emails go out unless the record is referred or declined.",
+  confirmRules:
+    "Then the platform runs the rules at the new status. Documents and emails may not go out while the record is referred or declined, except emails marked (Even if Referred).",
   confirmDev: "Documents and emails go to the scheme's own recipients.",
   confirmReal: (environment: EnvironmentName) => `On ${environment} these emails are real: they go to the scheme's own recipients, not to a test inbox.`,
 } as const;
