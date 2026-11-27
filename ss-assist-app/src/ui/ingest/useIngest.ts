@@ -6,7 +6,7 @@ import { initialise, validateAll } from "../../client/quote";
 import { getQuestionSetById } from "../../client/schemes";
 import { StaleSessionError, type Session } from "../../client/session";
 import { checkMapping } from "../../domain/ingest/check-mapping";
-import type { Mapping } from "../../domain/ingest/facts";
+import type { CoverField, Mapping } from "../../domain/ingest/facts";
 import { isPlaceholder, lookupOptions } from "../../domain/ingest/set-behaviour";
 import { manualRows, type ManualRow, type RowPart } from "../../domain/ingest/manual-rows";
 import { acceptClef, CLEF_THRESHOLD, resolveDecisions, type ClefProposal, type Decision } from "../../domain/ingest/resolve";
@@ -26,6 +26,7 @@ import {
   type QuoteAnswer,
   type QuoteDraft,
 } from "../../domain/quote/quote-answers";
+import { inPlayDraft } from "../../domain/quote/quote-proposal";
 import { failureReason } from "../text";
 import { DECISION_TEXT, type DecisionView, type LookupState } from "./DecisionRow";
 import { SAMPLE_CLEF, SAMPLE_MAPPING, sampleSubmission } from "../../domain/ingest/sample-review";
@@ -68,6 +69,18 @@ export type ReviewSource = {
   clef: ReadonlyMap<string, ClefProposal>;
   lookups?: ReadonlyMap<string, readonly string[]>;
   run?: MappingResult;
+};
+
+// The input of the new business proposal. key identifies the body, as the check result does.
+export type QuoteInput = {
+  submission: Submission;
+  schemeId: number;
+  initialise: readonly QuoteAnswer[];
+  body: readonly QuoteAnswer[];
+  draft: QuoteDraft;
+  cover: Partial<Record<CoverField, string>>;
+  key: string;
+  openDecisions: number;
 };
 
 // How a submission starts: the model mapping, the manual form with no model, or a fixed review such as the sample.
@@ -298,13 +311,13 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
   const submissionText = state.kind === "ready" ? state.submission.text : "";
   const today = localDate(new Date());
 
-  // The review: code checks the mapping with the defaults and the answers of the person and Clef.
+  // The defaults of the body. The review checks the mapping with them, and the in-play filter reads their triggers.
   const defaults = useMemo(
     () =>
-      loaded && reviewSource
+      loaded
         ? Object.fromEntries(quoteAnswers(loaded.initialise.answers, EMPTY_DRAFT, { today, ratingFigures: loaded.ratingFigures }).map((item) => [item.questionName, item.value]))
         : {},
-    [loaded, reviewSource, today],
+    [loaded, today],
   );
   const decided = useMemo(
     () => Object.fromEntries([...draft].filter(([, item]) => item.source === "person" || item.source === "clef").map(([name, item]) => [name, item.value])),
@@ -318,14 +331,19 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
     [loaded, reviewSource, submissionText, defaults, decided],
   );
   // The answers of the body: the mapped facts, then the answers of the person and Clef over them. Of two facts that
-  // conflict, the first gives the value until the person picks one.
+  // conflict, the first gives the value until the person picks one. An answer whose question left play leaves the body,
+  // as checkMapping does for a mapped fact (slice 5 Task 14). The draft keeps it, so it comes back with its question.
+  // The check and the write send this one body.
   const sendDraft = useMemo(() => {
-    if (mapped === null) return draft;
-    const merged = new Map<string, DraftAnswer>();
-    for (const item of mapped.answers) if (draftValue(merged, item.name) === undefined) merged.set(item.name, { value: item.value, source: "fact" });
-    for (const [name, item] of draft) withAnswer(merged, name, item);
-    return merged;
-  }, [mapped, draft]);
+    let merged: QuoteDraft = draft;
+    if (mapped !== null) {
+      const joined = new Map<string, DraftAnswer>();
+      for (const item of mapped.answers) if (draftValue(joined, item.name) === undefined) joined.set(item.name, { value: item.value, source: "fact" });
+      for (const [name, item] of draft) withAnswer(joined, name, item);
+      merged = joined;
+    }
+    return loaded ? inPlayDraft(loaded.set, defaults, merged, QUOTE_TYPE) : merged;
+  }, [mapped, draft, loaded, defaults]);
   const body = useMemo(
     () => (loaded ? quoteAnswers(loaded.initialise.answers, sendDraft, { today, ratingFigures: loaded.ratingFigures }) : []),
     [loaded, sendDraft, today],
@@ -391,6 +409,18 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
   const decisionsRef = useRef(decisions);
   decisionsRef.current = decisions;
   const openCount = reviewSource ? decisions.filter((decision) => decision.closed === null).length : rows.filter((row) => row.open).length;
+
+  // What the new business proposal needs (slice 5 Task 14): the body of the check, the draft, the defaults as Core sent
+  // them, and the cover dates that no question asks. Null until the load is done. It stays in memory only.
+  const submission = state.kind === "ready" ? state.submission : null;
+  const cover = mapped?.cover;
+  const quote: QuoteInput | null = useMemo(() => {
+    if (!loaded || submission === null) return null;
+    const dates: QuoteInput["cover"] = {};
+    if (cover?.inceptionDate !== undefined) dates.inceptionDate = cover.inceptionDate.value;
+    if (cover?.expiryDate !== undefined) dates.expiryDate = cover.expiryDate.value;
+    return { submission, schemeId: loaded.initialise.schemeId, initialise: loaded.initialise.answers, body, draft: sendDraft, cover: dates, key, openDecisions: openCount };
+  }, [loaded, submission, cover, body, sendDraft, key, openCount]);
 
   const runCheck = useCallback(
     async (target: Loaded, answers: readonly QuoteAnswer[], answersKey: string) => {
@@ -745,6 +775,7 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
     acceptAllClef,
     startSample,
     startByHand,
+    quote,
   };
 }
 

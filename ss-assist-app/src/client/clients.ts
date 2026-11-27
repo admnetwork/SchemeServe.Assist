@@ -23,8 +23,8 @@ import { isId } from "./schemes";
 export const CLIENT_SEARCH_PAGE_SIZE = 100;
 
 // Core puts the text in a LIKE pattern (CL/DAL/ClientsDb.cs:60-64). In SQL Server, %, _ and [ are wildcards there.
-// Each one goes in brackets, so that it matches as a literal character.
-function escapeLike(text: string): string {
+// Each one goes in brackets, so that it matches as a literal character. agents.ts uses it too.
+export function escapeLike(text: string): string {
   return text.replace(/[%_[]/g, (character) => `[${character}]`);
 }
 

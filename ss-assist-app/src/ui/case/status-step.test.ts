@@ -1,7 +1,11 @@
 import { describe, expect, it } from "vitest";
 import type { ApiClient, ApiResult } from "../../client/api";
 import { READ_BACK_TEXT, type StatusChange } from "../../domain/case/status-read-back";
-import { statusStep, STATUS_TEXT, type StatusRunDetail } from "./status-step";
+import { emailsAreReal } from "../../domain/checks/case/emails-are-real";
+import { REAL_EMAIL_ENVIRONMENTS } from "../../domain/environments";
+import { emailWarning } from "../parts/ConfirmBox";
+import { EMAIL_OPERATIONS } from "../Proposal";
+import { confirmTail, statusStep, STATUS_TEXT, type StatusRunDetail } from "./status-step";
 
 // The step of a status change with a fake ApiClient. Synthetic data only. Plan Task 10, review R1 and R2.
 
@@ -162,5 +166,28 @@ describe("statusStep", () => {
     const { outcome } = await run(api);
     expect(outcome.state).toBe("outcome unknown");
     expect(outcome.message).toBe(`${READ_BACK_TEXT.errorNoChange(500)}\nSchemeServe said: Synthetic failure`);
+  });
+});
+
+// Review of slice 5 Task 13: the Confirm text of a status change and the email warning come from two places. On each
+// environment the box must hold exactly one sentence about the recipients of the emails.
+describe("confirmTail and the email warning", () => {
+  it("names the recipients once on dev, labs, and beta, with the warning that EMAIL_OPERATIONS adds", () => {
+    expect(EMAIL_OPERATIONS.has("case.set-status")).toBe(true);
+    for (const environment of ["dev", "labs", "beta"] as const) {
+      const warning = EMAIL_OPERATIONS.has("case.set-status") ? emailWarning(environment) : null;
+      const text = `${STATUS_TEXT.confirmLead} ${environment}${confirmTail(environment)}${warning === null ? "" : ` ${warning}`}`;
+      const sentences = text.split(/(?<=\.)\s+/).filter((sentence) => /recipients/.test(sentence));
+      expect(sentences).toHaveLength(1);
+    }
+  });
+
+  it("uses one list of the environments where the emails are real", () => {
+    expect([...REAL_EMAIL_ENVIRONMENTS].sort()).toEqual(["beta", "labs"]);
+    for (const environment of ["dev", "labs", "beta", "live"] as const) {
+      expect(emailWarning(environment) !== null).toBe(REAL_EMAIL_ENVIRONMENTS.has(environment));
+      const check = emailsAreReal.run({ caseRecordId: 1, status: "Quotation", referred: false, target: "On Cover", environment });
+      expect(check.state !== "passed").toBe(REAL_EMAIL_ENVIRONMENTS.has(environment));
+    }
   });
 });

@@ -20,7 +20,7 @@ const LIMIT = SUBMISSION_MAX_CHARACTERS.toLocaleString("en-GB");
 export const DROP_TEXT = {
   title: "Drop a submission here, or paste its text",
   lead: (scheme: string) =>
-    `The model maps it to the questions of ${scheme}. Assist then shows the facts and each decision for you. Nothing is written in this phase.`,
+    `The model maps it to the questions of ${scheme}. Assist then shows the facts and each decision for you. Nothing is written until you press Confirm in part 3.`,
   how: "How Assist reads the submission",
   byModel: "Map it with the model",
   byHand: "Answer the required questions by hand",

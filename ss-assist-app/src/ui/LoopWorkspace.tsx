@@ -29,6 +29,7 @@ import { useExport } from "./bundle/useExport";
 import { IngestColumn } from "./ingest/IngestColumn";
 import { SubmissionSource } from "./ingest/SubmissionSource";
 import { useIngest } from "./ingest/useIngest";
+import { useQuoteWrite } from "./ingest/useQuoteWrite";
 import { Composer } from "./Composer";
 import { CompareVersions } from "./CompareVersions";
 import { ContextPart } from "./ContextPart";
@@ -189,6 +190,9 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
   // The submission and the manual form of the open scheme (slice 5 Task 3). The submission, the defaults, and the
   // answers stay in its React state. A change of scheme clears it.
   const ingest = useIngest({ session, fetch, onSessionEnded, schemeId: scheme.subject?.schemeId });
+  // The new business proposal of the submission (slice 5 Task 14). It uses the one step runner of the workspace, so
+  // one run goes at a time. Only its Confirm button writes.
+  const quoteWrite = useQuoteWrite({ session, fetch, onSessionEnded, loop, confirmer, ingest });
   // The export of the open scheme. It only reads. The bundle stays in memory until the download starts.
   const exporter = useExport({ session, fetch, onSessionEnded });
   // The Client name tab of the find panel. The client names and the search text stay in its React state.
@@ -560,7 +564,9 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
           {ingest.review !== null && ingest.state.kind === "ready" && <SubmissionSource text={ingest.state.submission.text} marks={ingest.marks} />}
         </>
       );
-    proposal = <IngestColumn ingest={ingest} schemeName={scheme.subject.name || `scheme ${scheme.subject.schemeId}`} environment={environment} />;
+    proposal = (
+      <IngestColumn ingest={ingest} schemeName={scheme.subject.name || `scheme ${scheme.subject.schemeId}`} environment={environment} quote={quoteWrite} />
+    );
   } else if (view.kind === "export" && scheme.subject) {
     // The export panel has no proposal. Context lists the reads of the last export of this scheme.
     const exportSubject = scheme.subject;

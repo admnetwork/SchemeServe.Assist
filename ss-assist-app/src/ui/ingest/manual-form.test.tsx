@@ -263,9 +263,9 @@ describe("the submission drop", () => {
     for (const name of ["Adjustment: open an On Cover case first", "Renewal: open an On Cover case on a renewable scheme first"]) {
       expect(proposalPanel().getByRole("button", { name }).getAttribute("aria-disabled")).toBe("true");
     }
-    // Phase 1 has no Confirm, so the lead says that nothing is written.
-    expect(proposalPanel().getByText(/Nothing is written in this phase\./)).toBeTruthy();
-    expect(proposalPanel().queryByText(/until you press Confirm/)).toBeNull();
+    // New business has a Confirm in part 3 (slice 5 Task 14). The lead says that only it writes.
+    expect(proposalPanel().getByText(/Nothing is written until you press Confirm in part 3\./)).toBeTruthy();
+    expect(proposalPanel().queryByText(/Nothing is written in this phase/)).toBeNull();
   });
 
   it("refuses a PDF in this phase and sends nothing", async () => {
@@ -347,8 +347,8 @@ describe("the manual form", () => {
     expect(second).toContainEqual({ questionName: "PropertyType", value: "Residential - Flat" });
     expect(second).toContainEqual({ questionName: "BrokerName", value: DEFAULT_BROKER });
     expect(callsTo(api, LOOKUP_PATH)).toHaveLength(1);
-    // No Confirm in this phase, and no write.
-    expect(proposalPanel().queryByRole("button", { name: /^Confirm/ })).toBeNull();
+    // With the check Valid, the new business proposal shows its Confirm (slice 5 Task 14). Nothing is written without it.
+    expect(await proposalPanel().findByRole("button", { name: "Confirm 1 change on dev" })).toBeTruthy();
     expectOnlyReadsAndTheCheck(api);
   });
 

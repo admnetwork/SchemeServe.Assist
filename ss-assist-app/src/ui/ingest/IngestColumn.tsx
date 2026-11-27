@@ -10,11 +10,13 @@ import { SubmissionDrop } from "./SubmissionDrop";
 import type { CheckState, Ingest } from "./useIngest";
 import type { MappingProgress } from "./mapping-run";
 import { MappingRunDetails, MappingRunNotes } from "./MappingRunView";
+import { QuoteChange, QuoteResultPart } from "./QuoteProposal";
+import type { QuoteWrite } from "./useQuoteWrite";
 import type { ManualRow } from "../../domain/ingest/manual-rows";
 
 // The proposal column of a submission, artboard S01 before the drop. After it: the progress of the model job, then the
-// facts review (slice 5 Tasks 10 and 11), or the manual form (Tasks 3 and 4). Phase 1 has no Confirm. Part 3 says that
-// nothing is written.
+// facts review (slice 5 Tasks 10 and 11), or the manual form (Tasks 3 and 4). With the check Valid, part 3 shows the new
+// business proposal, and Confirm (Task 14). On live, or with a read-only session, part 3 says that nothing is written.
 
 export const INGEST_COLUMN_TEXT = {
   title: "Quote from a submission: no proposal open",
@@ -38,8 +40,9 @@ export const INGEST_COLUMN_TEXT = {
   checkAgain: "Check again",
   openDecisions: "The check runs by itself when you close the last one.",
   runsAgain: "The check runs again after each change.",
-  noWrite: "Nothing is written in this phase. Confirm comes with new business, in a later phase.",
+  noWrite: "Nothing is written here. Live and a read-only session have no Confirm.",
   remove: "Remove the submission",
+  waiting: "The proposal shows here when the check is Valid.",
   liveCheck: "On live, Assist sends the check only. SchemeServe saves a copy of each check.",
 } as const;
 
@@ -181,9 +184,20 @@ export type IngestColumnProps = {
   ingest: Ingest;
   schemeName: string;
   environment: EnvironmentName;
+  // The new business write. Without it, part 3 says that nothing is written.
+  quote?: QuoteWrite;
 };
 
-export function IngestColumn({ ingest, schemeName, environment }: IngestColumnProps) {
+// The Apply stage of the loop strip.
+function applyStatus(live: boolean, quote: QuoteWrite | undefined): string {
+  if (live || quote === undefined || !quote.writable) return live ? "not available on live" : "nothing to apply";
+  if (quote.progress?.kind === "running") return "running";
+  // After the run, the state of step 1: done, held, failed, not run, or outcome unknown (artboards S08 and S09).
+  if (quote.progress?.kind === "finished") return quote.progress.run.result.steps[0]?.state ?? "not run";
+  return quote.proposal === null ? "waiting for a Valid check" : "waiting for Confirm";
+}
+
+export function IngestColumn({ ingest, schemeName, environment, quote }: IngestColumnProps) {
   const { state, rows, values, lookups, check, review } = ingest;
   const open = review !== null ? review.counts.needYou : rows.filter((row) => row.open).length;
   const targets: DecisionTarget[] =
@@ -209,7 +223,12 @@ export function IngestColumn({ ingest, schemeName, environment }: IngestColumnPr
       done: state.kind === "ready" && open === 0,
       current: state.kind === "ready" || state.kind === "mapping",
     },
-    { name: "Apply", status: live ? "not available on live" : "nothing to apply", done: false, current: false },
+    {
+      name: "Apply",
+      status: applyStatus(live, quote),
+      done: quote?.progress?.kind === "finished" && quote.progress.run.result.steps[0]?.state === "done",
+      current: quote?.proposal !== null && quote?.proposal !== undefined && quote.progress?.kind !== "finished",
+    },
   ];
   return (
     <article className="proposal manual-form">
@@ -284,13 +303,21 @@ export function IngestColumn({ ingest, schemeName, environment }: IngestColumnPr
                 <CheckStatus check={check} rows={targets} onCheck={ingest.checkNow} />
               </>
             )}
-            <button type="button" className="small-button" onClick={ingest.clear}>
+            {/* The quote run reads this submission's answers, so Remove waits until the run ends. */}
+            <button type="button" className="small-button" disabled={quote?.progress?.kind === "running"} onClick={ingest.clear}>
               {INGEST_COLUMN_TEXT.remove}
             </button>
           </Part>
-          <Part n={3} title="Change" subtitle="the exact thing to sign off">
-            <p className="proposal-part__text">{INGEST_COLUMN_TEXT.noWrite}</p>
+          <Part n={3} title="Change" subtitle={quote?.confirmed ? "what was signed off" : "the exact thing to sign off"}>
+            {live || quote === undefined || !quote.writable ? (
+              <p className="proposal-part__text">{INGEST_COLUMN_TEXT.noWrite}</p>
+            ) : state.kind === "ready" ? (
+              <QuoteChange write={quote} />
+            ) : (
+              <p className="proposal-part__text">{INGEST_COLUMN_TEXT.waiting}</p>
+            )}
           </Part>
+          {quote?.confirmed === true && <QuoteResultPart write={quote} />}
         </>
       )}
     </article>

@@ -12,9 +12,10 @@ const OPERATIONS: ReadonlySet<string> = new Set<Operation>([
   "question-set.publish",
   "scheme.add-insurer",
   "case.set-status",
+  "quote.create",
 ]);
 
-// "create, update, ..., or case.set-status", for the reason of an unknown operation.
+// "create, update, ..., or quote.create", for the reason of an unknown operation.
 const OPERATION_NAMES = [...OPERATIONS];
 const OPERATION_WORDS = `${OPERATION_NAMES.slice(0, -1).join(", ")}, or ${OPERATION_NAMES[OPERATION_NAMES.length - 1]}`;
 

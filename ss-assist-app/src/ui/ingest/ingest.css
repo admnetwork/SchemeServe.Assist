@@ -560,3 +560,76 @@
 .mapping-run__page--missing {
   font-weight: 600;
 }
+
+/* The new business proposal, artboard S06: who the quote is for, the step, and the result (slice 5 Task 14). */
+.quote-pick {
+  display: grid;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.quote-pick__row {
+  display: grid;
+  gap: 4px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+}
+
+.quote-pick__name {
+  margin: 0;
+  font-weight: 600;
+  color: var(--text-strong);
+}
+
+.quote-pick__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.quote-pick__search {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.quote-pick__label {
+  color: var(--muted);
+}
+
+.quote-pick__list {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  width: 100%;
+}
+
+.quote-pick__flag {
+  margin-left: 8px;
+  color: var(--muted);
+}
+
+.quote-step__counts {
+  margin: 4px 0;
+  padding-left: 18px;
+}
+
+.quote-step__answers summary {
+  cursor: pointer;
+}
+
+.quote-result {
+  display: grid;
+  gap: 6px;
+}
+
+.quote-result__errors {
+  margin: 0;
+  padding-left: 18px;
+}

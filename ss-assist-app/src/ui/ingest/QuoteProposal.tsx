@@ -1,0 +1,265 @@
+import type { EnvironmentName } from "../../domain/environments";
+import type { Proposal, Step } from "../../domain/proposal";
+import type { AfterAnswer, BeforeAnswer } from "../../domain/quote/quote-proposal";
+import { validateProposal } from "../../domain/validate-proposal";
+import { HeldReasons } from "../case/StatusResult";
+import { EnvTag } from "../EnvTag";
+import { ConfirmBox, type ConfirmState } from "../parts/ConfirmBox";
+import { IssueRow } from "../parts/IssueRow";
+import { EMAIL_OPERATIONS, NO_APPLY, Part } from "../Proposal";
+import { SAVE_TEXT } from "../save-step";
+import { RESULT_LABEL } from "../SchemeEditParts";
+import { plainCell } from "../plain-read-back";
+import { plural } from "../text";
+import { ClientAgentPick } from "./ClientAgentPick";
+import type { QuoteWrite } from "./useQuoteWrite";
+
+// Parts 3 and 4 of a submission for new business, artboards S06 (the proposal), S08 (done), and S09 (held and failed).
+// The proposal shows only with the check Valid for the current body. Before and after come from the record values of
+// the step: the default from :initialise and the value of the draft. Text from Core shows as plain text only.
+
+export const QUOTE_PROPOSAL_VIEW_TEXT = {
+  waiting: "The proposal shows here when the check is Valid.",
+  steps: "Write steps",
+  quoteSummary: (count: number) => `New business quote with ${plural(count, "answer", "answers")}`,
+  landsOn: "Lands on",
+  newCase: "A new case of the scheme",
+  noCase: "No case yet.",
+  fromDraft: (count: number) => `From the submission and your decisions: ${plural(count, "answer", "answers")}`,
+  atDefault: (count: number) => `Left at the scheme default: ${plural(count, "answer", "answers")}`,
+  showAnswers: (count: number) => `Show the ${plural(count, "answer", "answers")} of the draft, each with its default and its value`,
+  answersTable: "Answers of the draft",
+  coverDates: "Cover dates sent in the request:",
+  inception: "inception",
+  expiry: "expiry",
+  confirmText: (environment: EnvironmentName) =>
+    `Creates 1 new business quote on ${environment}. Then the platform runs the rules of the scheme, and may refer or decline the quote.`,
+  result: "Quote result",
+  notRun: "Not run",
+  running: "Assist is making the quote.",
+  premium: (amount: number, currency: string) => `Total premium ${amount.toFixed(2)} ${currency}`,
+  premiumHidden: "Total premium not shown while the record is referred.",
+  errors: "Errors from the platform",
+  differences: "Read-back differences",
+  documents: "Assist cannot read which documents and emails the platform produced. Check the case screen.",
+} as const;
+
+const SOURCE_LABEL: Readonly<Record<AfterAnswer["source"], string>> = {
+  default: "Default",
+  fact: "Submission",
+  clef: "Clef",
+  person: "You",
+};
+
+function beforeText(before: BeforeAnswer | undefined): string {
+  if (before === undefined || before.kind === "none" || before.value === null) return "No default";
+  if (before.kind === "token") return `${before.value} (date token, sent as the date of today)`;
+  if (before.kind === "placeholder") return `${before.value} (placeholder, not sent)`;
+  return before.value;
+}
+
+type StepValues = { before: Record<string, BeforeAnswer>; after: Record<string, AfterAnswer>; answerCount: number; inceptionDate?: string; expiryDate?: string };
+
+function valuesOf(step: Step): StepValues {
+  const before = (step.before?.answers ?? {}) as Record<string, BeforeAnswer>;
+  const after = (step.after?.answers ?? {}) as Record<string, AfterAnswer>;
+  const answerCount = typeof step.after?.answerCount === "number" ? step.after.answerCount : 0;
+  const values: StepValues = { before, after, answerCount };
+  if (typeof step.after?.inceptionDate === "string") values.inceptionDate = step.after.inceptionDate;
+  if (typeof step.after?.expiryDate === "string") values.expiryDate = step.after.expiryDate;
+  return values;
+}
+
+function QuoteStepRow({ step, state }: { step: Step; state: { label: string; kind: string } }) {
+  const { before, after, answerCount, inceptionDate, expiryDate } = valuesOf(step);
+  const names = Object.keys(after);
+  return (
+    <li className="step-row" aria-label={`Step ${step.n}: Create the quote`}>
+      <div className="step-row__head">
+        <span className="step-row__n">{step.n}</span>
+        <span className="step-row__label">Create the quote</span>
+        <span className="step-row__state">
+          <span className={`state-label state-label--${state.kind}`}>{state.label}</span>
+        </span>
+      </div>
+      <p className="proposal-part__text">{QUOTE_PROPOSAL_VIEW_TEXT.quoteSummary(answerCount)}</p>
+      <div className="step-row__lands">
+        <span className="step-row__lands-label">{QUOTE_PROPOSAL_VIEW_TEXT.landsOn}</span>
+        <EnvTag environment={step.destination.environment} />
+        <span>{QUOTE_PROPOSAL_VIEW_TEXT.newCase}</span>
+      </div>
+      <p className="proposal-part__text">{QUOTE_PROPOSAL_VIEW_TEXT.noCase}</p>
+      <ul className="quote-step__counts">
+        <li>{QUOTE_PROPOSAL_VIEW_TEXT.fromDraft(names.length)}</li>
+        <li>{QUOTE_PROPOSAL_VIEW_TEXT.atDefault(Math.max(0, answerCount - names.length))}</li>
+      </ul>
+      {(inceptionDate !== undefined || expiryDate !== undefined) && (
+        <p className="proposal-part__text">
+          {QUOTE_PROPOSAL_VIEW_TEXT.coverDates}
+          {inceptionDate !== undefined && ` ${QUOTE_PROPOSAL_VIEW_TEXT.inception} ${inceptionDate}`}
+          {expiryDate !== undefined && ` ${QUOTE_PROPOSAL_VIEW_TEXT.expiry} ${expiryDate}`}
+        </p>
+      )}
+      {names.length > 0 && (
+        <details className="quote-step__answers">
+          <summary>{QUOTE_PROPOSAL_VIEW_TEXT.showAnswers(names.length)}</summary>
+          <div className="step-diff__scroll" role="region" aria-label={QUOTE_PROPOSAL_VIEW_TEXT.answersTable} tabIndex={0}>
+            <table className="step-diff" aria-label={QUOTE_PROPOSAL_VIEW_TEXT.answersTable}>
+              <thead>
+                <tr>
+                  <th scope="col">Question</th>
+                  <th scope="col">Before, the default</th>
+                  <th scope="col">After</th>
+                  <th scope="col">From</th>
+                </tr>
+              </thead>
+              <tbody>
+                {names.map((name) => (
+                  <tr key={name}>
+                    <td>
+                      <code className="step-diff__path">{name}</code>
+                    </td>
+                    <td>{beforeText(before[name])}</td>
+                    <td>{after[name]?.value}</td>
+                    <td>{after[name] ? SOURCE_LABEL[after[name].source] : ""}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </details>
+      )}
+    </li>
+  );
+}
+
+function QuoteResultView({ write }: { write: QuoteWrite }) {
+  const { progress, detail } = write;
+  if (progress === undefined) return <p className="proposal-part__text">{QUOTE_PROPOSAL_VIEW_TEXT.notRun}</p>;
+  if (progress.kind === "running") return <p className="proposal-part__text">{QUOTE_PROPOSAL_VIEW_TEXT.running}</p>;
+  const step = progress.run.result.steps[0];
+  if (step === undefined) return <p className="proposal-part__text">{QUOTE_PROPOSAL_VIEW_TEXT.notRun}</p>;
+  const lines = step.message ? step.message.split("\n") : [];
+  const result = detail?.result;
+  const record = result && (result.kind === "done" || result.kind === "held") ? result.record : null;
+  const hidePremium = record !== null && (record.referred || record.recordStatus === "Declined");
+  const rows = progress.run.result.readBack;
+  return (
+    <div role="group" aria-label={QUOTE_PROPOSAL_VIEW_TEXT.result} className="quote-result">
+      <p className={`step-result__state step-result__state--${step.state.replace(" ", "-")}`}>{RESULT_LABEL[step.state]}</p>
+      {lines.map((line, index) => (
+        <p key={index} className="proposal-part__text">
+          {line}
+        </p>
+      ))}
+      {record !== null && (
+        <p className="proposal-part__text">
+          {hidePremium ? QUOTE_PROPOSAL_VIEW_TEXT.premiumHidden : QUOTE_PROPOSAL_VIEW_TEXT.premium(record.totalPremium, record.currency)}
+        </p>
+      )}
+      {detail?.referrals !== undefined && <HeldReasons referrals={detail.referrals} />}
+      {result?.kind === "failed" && result.errors.length > 0 && (
+        <ul className="quote-result__errors" aria-label={QUOTE_PROPOSAL_VIEW_TEXT.errors}>
+          {result.errors.map((error, index) => (
+            <li key={index}>{`${error.questionName}: ${error.errorMessage}`}</li>
+          ))}
+        </ul>
+      )}
+      {rows.length > 0 && (
+        <div className="step-diff__scroll" role="region" aria-label="Read-back" tabIndex={0}>
+          <table className="step-diff" aria-label={QUOTE_PROPOSAL_VIEW_TEXT.differences}>
+            <thead>
+              <tr>
+                <th scope="col">Question</th>
+                <th scope="col">Answer sent</th>
+                <th scope="col">Answer stored</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((row) => (
+                <tr key={row.field}>
+                  <td>
+                    <code className="step-diff__path">{row.field}</code>
+                  </td>
+                  <td>{plainCell(row.intended)}</td>
+                  <td>{plainCell(row.readBack)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {record !== null && <p className="proposal-part__text">{QUOTE_PROPOSAL_VIEW_TEXT.documents}</p>}
+    </div>
+  );
+}
+
+// The Confirm box state, as ProposalView works it out: validate first, then the run, then the wait.
+function confirmState(proposal: Proposal, write: QuoteWrite): ConfirmState {
+  if (write.progress !== undefined) return { kind: "confirmed" };
+  const issues = validateProposal(proposal);
+  const blocking = issues.find((issue) => issue.blocking);
+  if (blocking) return { kind: "blocked", reason: blocking.title };
+  if (issues.length > 0 || proposal.change.steps.length === 0) return { kind: "blocked", reason: NO_APPLY };
+  if (write.running) return { kind: "blocked", reason: SAVE_TEXT.wait };
+  return { kind: "enabled", onConfirm: write.confirm };
+}
+
+// Part 3, Change. On live, or with a read-only session, the caller does not show it.
+export function QuoteChange({ write }: { write: QuoteWrite }) {
+  const { proposal } = write;
+  const step = proposal?.change.steps[0];
+  const result = write.progress?.kind === "finished" ? write.progress.run.result.steps[0] : undefined;
+  const state = result ? { label: RESULT_LABEL[result.state], kind: result.state.replace(" ", "-") } : { label: "Included", kind: "included" };
+  const issues = proposal ? validateProposal(proposal) : [];
+  return (
+    <>
+      <ClientAgentPick
+        locked={write.confirmed}
+        viaAgent={write.viaAgent}
+        client={write.client}
+        clientSearch={write.clientSearch}
+        onClientSearch={write.searchClients}
+        onClientPick={write.pickClient}
+        onClientClear={write.clearClient}
+        agent={write.agent}
+        agentSearch={write.agentSearch}
+        onAgentSearch={write.searchAgents}
+        onAgentPick={write.pickAgent}
+        onAgentClear={write.clearAgent}
+      />
+      {proposal === null || step === undefined ? (
+        <p className="proposal-part__text">{QUOTE_PROPOSAL_VIEW_TEXT.waiting}</p>
+      ) : (
+        <>
+          <h3 className="manual-form__heading">{QUOTE_PROPOSAL_VIEW_TEXT.steps}</h3>
+          {issues.length > 0 && (
+            <ul className="issue-list" aria-label="Issues">
+              {issues.map((issue) => (
+                <IssueRow key={issue.id} issue={issue} />
+              ))}
+            </ul>
+          )}
+          <ol className="step-list" aria-label="Changes">
+            <QuoteStepRow step={step} state={state} />
+          </ol>
+          <ConfirmBox
+            count={1}
+            environment={proposal.environment}
+            state={confirmState(proposal, write)}
+            text={QUOTE_PROPOSAL_VIEW_TEXT.confirmText(proposal.environment)}
+            emails={EMAIL_OPERATIONS.has("quote.create")}
+          />
+        </>
+      )}
+    </>
+  );
+}
+
+export function QuoteResultPart({ write }: { write: QuoteWrite }) {
+  return (
+    <Part n={4} title="Result" subtitle="what happened">
+      <QuoteResultView write={write} />
+    </Part>
+  );
+}

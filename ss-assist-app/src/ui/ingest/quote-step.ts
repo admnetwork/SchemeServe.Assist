@@ -1,0 +1,118 @@
+import type { ApiClient } from "../../client/api";
+import { getAnswers, getReferrals } from "../../client/cases";
+import { createQuote, type CreateQuoteResult, type NewQuote } from "../../client/quote";
+import { referralReasons } from "../../domain/case/referrals";
+import type { ReadBackRow } from "../../domain/proposal";
+import { compareQuote, type QuoteReadBack, type QuoteResult, type QuoteSendReply } from "../../domain/quote/quote-read-back";
+import type { QuoteAnswer } from "../../domain/quote/quote-answers";
+import type { StatusRunDetail } from "../case/status-step";
+import type { StepOutcome } from "../useConfirm";
+
+// The step of a new business quote. Spec: docs/specs/doing/slice-5-ingestion-and-quotes.md, "The loop", Write.
+// Plan Task 14. The step runner in useConfirm calls it after the person's Confirm, and only then.
+// 1. Send POST /quote/ once (createQuote). It is never sent again.
+// 2. With a record in the reply, read the answers of the new record. On held, read its referrals too.
+// 3. compareQuote gives done, held, failed, or unknown. A 200 alone is never done. The read-back compares the draft
+//    answers only: a default that a rule writes comes back changed, so it is not a difference.
+// The values stay in memory. Nothing here writes to browser storage or a log.
+
+export const QUOTE_STEP_TEXT = {
+  made: (caseId: number, caseRecordId: number, status: string) => `Case ${caseId}, record ${caseRecordId}, at ${status}.`,
+  referred: "The rules referred the quote.",
+  declined: "The record is Declined.",
+  matches: (count: number) => `Read-back: the record holds the ${count} ${count === 1 ? "answer" : "answers"} of the draft with the same values.`,
+  differs: (count: number, of: number) => `Read-back: ${count} of the ${of} ${of === 1 ? "answer" : "answers"} of the draft ${count === 1 ? "differs" : "differ"} in the record.`,
+  notRead: "Assist could not read the answers of the new record again.",
+  said: (message: string) => `SchemeServe said: ${message}`,
+} as const;
+
+// What a quote run read, for the result view. In memory only.
+export type QuoteRunDetail = {
+  result: QuoteResult;
+  // The count of the draft answers that the read-back compared.
+  compared: number;
+  referrals?: NonNullable<StatusRunDetail["referrals"]>;
+};
+
+export type QuoteStepInput = {
+  api: ApiClient;
+  request: NewQuote;
+  // The body answers that the draft gives. The read-back compares only these.
+  sent: readonly QuoteAnswer[];
+  // The local date as yyyy-MM-dd, for a date token.
+  today: string;
+  onDetail: (detail: QuoteRunDetail) => void;
+};
+
+function replyOf(result: CreateQuoteResult): QuoteSendReply {
+  if (result.ok) return { ok: true, data: result.data };
+  const reply: { ok: false; kind: string; status?: number; message?: string } = { ok: false, kind: result.kind };
+  if ("status" in result && result.status !== undefined) reply.status = result.status;
+  if ("message" in result) reply.message = result.message;
+  return reply;
+}
+
+async function readAnswers(api: ApiClient, caseRecordId: number): Promise<QuoteReadBack> {
+  try {
+    const read = await getAnswers(api, caseRecordId);
+    return read.ok ? { ok: true, answers: read.data.answers } : { ok: false };
+  } catch {
+    return { ok: false };
+  }
+}
+
+async function readReferrals(api: ApiClient, caseRecordId: number, referred: boolean): Promise<NonNullable<QuoteRunDetail["referrals"]>> {
+  try {
+    const read = await getReferrals(api, caseRecordId);
+    return read.ok ? { ok: true, parsed: read.data, reasons: referralReasons(read.data, referred) } : { ok: false };
+  } catch {
+    return { ok: false };
+  }
+}
+
+function readBackRows(result: QuoteResult): ReadBackRow[] {
+  if ((result.kind !== "done" && result.kind !== "held") || result.differences === null) return [];
+  return result.differences.map((difference) => ({ field: difference.questionName, intended: difference.sent, readBack: difference.stored, matches: false }));
+}
+
+function outcomeOf(result: QuoteResult, compared: number): StepOutcome {
+  switch (result.kind) {
+    case "done":
+    case "held": {
+      const { record, differences } = result;
+      const lines = [QUOTE_STEP_TEXT.made(record.caseId, record.caseRecordId, record.recordStatus)];
+      if (record.referred) lines.push(QUOTE_STEP_TEXT.referred);
+      if (record.recordStatus === "Declined") lines.push(QUOTE_STEP_TEXT.declined);
+      if (differences === null) lines.push(QUOTE_STEP_TEXT.notRead);
+      else if (differences.length === 0) lines.push(QUOTE_STEP_TEXT.matches(compared));
+      else lines.push(QUOTE_STEP_TEXT.differs(differences.length, compared));
+      const outcome: StepOutcome = { state: result.kind, message: lines.join("\n"), readBack: readBackRows(result) };
+      if (differences !== null) outcome.check = differences.length === 0 ? "matches" : "differs";
+      return outcome;
+    }
+    case "failed": {
+      const lines = [result.reason];
+      if (result.message !== undefined) lines.push(QUOTE_STEP_TEXT.said(result.message));
+      return { state: "failed", message: lines.join("\n") };
+    }
+    case "unknown":
+      return { state: "outcome unknown", message: result.reason };
+  }
+}
+
+// It never throws. A throw of the write is a reply with no clear answer, so the result is unknown.
+export async function quoteStep({ api, request, sent, today, onDetail }: QuoteStepInput): Promise<StepOutcome> {
+  let reply: QuoteSendReply;
+  try {
+    reply = replyOf(await createQuote(api, request));
+  } catch {
+    reply = { ok: false, kind: "thrown" };
+  }
+  const record = reply.ok && reply.data.validationErrors.length === 0 ? reply.data.caseRecord : null;
+  const readBack = record === null ? null : await readAnswers(api, record.caseRecordId);
+  const result = compareQuote(reply, readBack, sent, today);
+  const detail: QuoteRunDetail = { result, compared: sent.length };
+  if (result.kind === "held") detail.referrals = await readReferrals(api, result.record.caseRecordId, result.record.referred);
+  onDetail(detail);
+  return outcomeOf(result, sent.length);
+}

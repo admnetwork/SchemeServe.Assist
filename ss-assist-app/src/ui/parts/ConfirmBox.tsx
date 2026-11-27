@@ -1,17 +1,14 @@
 import type { ReactNode } from "react";
-import type { EnvironmentName } from "../../domain/environments";
+import { REAL_EMAIL_ENVIRONMENTS, type EnvironmentName } from "../../domain/environments";
 
 export const TYPED_REPLY_NOTE = "A typed reply never confirms. This button is the only thing that writes.";
-
-// The environments where the emails of a write go to real people. Dev has no warning. Live is read-only.
-const REAL_EMAILS: ReadonlySet<EnvironmentName> = new Set<EnvironmentName>(["labs", "beta"]);
 
 // The email warning, from artboard C05. Core does not read sendAllEmailsTo, so the platform sends emails to the
 // scheme's own recipients (CaseRecordCreationService.cs:2449-2496, R11). A new quote sends emails only when the
 // scheme sets EmailOnCreation (CaseRecordCreationService.cs:2156-2210, slice 5 spec A8). The words fit a status change
 // and a quote, and name no recipient. design/README.md records the difference from C05.
 export function emailWarning(environment: EnvironmentName): string | null {
-  return REAL_EMAILS.has(environment)
+  return REAL_EMAIL_ENVIRONMENTS.has(environment)
     ? `On ${environment} the emails that the platform sends are real: they go to the scheme's own recipients, not to a test inbox.`
     : null;
 }
