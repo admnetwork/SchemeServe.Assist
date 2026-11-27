@@ -570,3 +570,58 @@ describe("checkMapping: review fixes", () => {
     expect(result.issues).toEqual([expect.objectContaining({ kind: "not-in-play", factId: f.id })]);
   });
 });
+
+describe("checkMapping: in play on the final body", () => {
+  const CHAIN = `Section: No
+Kind: A
+Detail: some detail`;
+
+  // Section_YN shows Page2, which holds Kind. Kind shows Detail. Kind has no trigger of its own, so a rule reads its
+  // answer even when its page is hidden. When Kind leaves the body, Core's check no longer shows Detail.
+  function pageSet() {
+    return setOf(
+      [
+        page("Page1", [q("Section_YN", "Radio", { options: yesNo() }), q("Detail", "Text", { required: true })], [show("Detail", rule("Kind", "EQUAL", "String", "A"))]),
+        page("Page2", [q("Kind", "DropDown", { options: [{ key: "A", value: "A" }, { key: "B", value: "B" }] })]),
+      ],
+      [{ action: "Show", pageName: "Page2", rules: [rule("Section_YN", "EQUAL", "String", "Yes")] }],
+    );
+  }
+
+  // Section_YN shows Kind, and Kind shows Detail.
+  function chainSet() {
+    return setOf([
+      page(
+        "Page1",
+        [
+          q("Section_YN", "Radio", { options: yesNo() }),
+          q("Kind", "DropDown", { options: [{ key: "A", value: "A" }, { key: "B", value: "B" }] }),
+          q("Detail", "Text", { required: true }),
+        ],
+        [show("Kind", rule("Section_YN", "EQUAL", "String", "Yes")), show("Detail", rule("Kind", "EQUAL", "String", "A"))],
+      ),
+    ]);
+  }
+
+  it("works out the triggers again after an answer leaves the body", () => {
+    const a = fact("No", "Section: No");
+    const b = fact("A", "Kind: A");
+    const c = fact("some detail", "Detail: some detail");
+    const mapping: Mapping = { facts: [a, b, c], dispositions: [mapped(a, question("Section_YN")), mapped(b, question("Kind")), mapped(c, question("Detail"))] };
+    const result = checkMapping(mapping, CHAIN, pageSet(), "FirstPremium", { now: NOW });
+    expect(result.answers).toEqual([{ factId: a.id, name: "Section_YN", value: "No" }]);
+    expect(result.issues).toEqual([
+      expect.objectContaining({ kind: "not-in-play", factId: b.id, name: "Kind" }),
+      expect.objectContaining({ kind: "not-in-play", factId: c.id, name: "Detail" }),
+    ]);
+  });
+
+  it("does not ask for a gate that is itself not in play", () => {
+    const a = fact("No", "Section: No");
+    const c = fact("some detail", "Detail: some detail");
+    const mapping: Mapping = { facts: [a, c], dispositions: [mapped(a, question("Section_YN")), mapped(c, question("Detail"))] };
+    const result = checkMapping(mapping, CHAIN, chainSet(), "FirstPremium", { now: NOW });
+    expect(result.issues).toEqual([expect.objectContaining({ kind: "not-in-play", factId: c.id, name: "Detail" })]);
+    expect(result.answers).toEqual([{ factId: a.id, name: "Section_YN", value: "No" }]);
+  });
+});
