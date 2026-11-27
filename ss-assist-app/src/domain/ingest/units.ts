@@ -241,14 +241,19 @@ function isYesNo(question: QuestionBehaviour): boolean {
 // of a multi-row question in the section. A Hide trigger makes no gate.
 function gateSections(pages: readonly PageBehaviour[]): Map<string, Set<string>> {
   const questions = pages.flatMap((page) => page.questions);
+  const yesNo = new Set(questions.filter(isYesNo).map((question) => upper(question.name)));
+  // An entry is made only when a rule of a Show trigger tests a Yes or No question (third review R1). A Yes or No
+  // question that no trigger tests, or that only a Hide trigger tests, is no gate.
   const sections = new Map<string, Set<string>>();
-  for (const question of questions) if (isYesNo(question)) sections.set(upper(question.name), new Set());
   const add = (triggers: readonly TriggerBehaviour[], shown: readonly QuestionBehaviour[]) => {
     for (const trigger of triggers) {
       if (trigger.action !== "Show") continue;
       for (const rule of trigger.rules) {
-        const section = rule.testQuestionName === null ? undefined : sections.get(upper(rule.testQuestionName));
-        if (section === undefined) continue;
+        if (rule.testQuestionName === null) continue;
+        const gate = upper(rule.testQuestionName);
+        if (!yesNo.has(gate)) continue;
+        const section = sections.get(gate) ?? new Set<string>();
+        sections.set(gate, section);
         for (const question of shown) section.add(upper(question.name));
       }
     }
@@ -384,7 +389,9 @@ export function joinUnits(
     });
   }
   const dispositions = facts.flatMap((fact): Disposition[] => {
-    // In unit order. The sort is stable, so the reply order stays within a unit.
+    // In unit order. The sort is stable, so the reply order stays within a unit. The order also makes the winner of
+    // each branch of chooseClaims deterministic: the first claim that stands for "not relevant" or "not mapped", and
+    // the order of the kept dispositions, do not depend on the order in which the results come.
     const own = [...(claims.get(fact.id) ?? [])].sort((a, b) => a.unit - b.unit);
     return own.length === 0 ? [{ factId: fact.id, state: "not mapped", reason: NO_UNIT_TOOK }] : chooseClaims(own, reports, sections, jobPages);
   });

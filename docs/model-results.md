@@ -418,6 +418,8 @@ Clef-flash at each threshold, over 30 items:
 
 Clef-flash is worse than Clef on accuracy, and it preselects fewer items at each threshold from 0.60. So Clef stays the model for the option choice (model analysis, Clef rule 6).
 
+Since 2026-11-27 the case set has 26 Clef items with 8 gates, because 4 gates became expected facts (`eval/e3/README.md`).
+
 ### Decision and next step
 
 1. Nic set the Clef threshold to 0.80 on 2026-11-27 ([Slice 5 spec](specs/doing/slice-5-ingestion-and-quotes.md#clef-threshold)). At 0.80 Clef preselects 17 items, and 1 of them is wrong.
