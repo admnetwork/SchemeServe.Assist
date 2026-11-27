@@ -4,8 +4,9 @@
 //
 // Rules (docs/specs/doing/model-analysis.md, "Rules for GLM 5.3 calls"):
 // - Send no max_tokens and no max_completion_tokens. The model defaults apply.
-// - Send no reasoning_effort unless the request sets an effort. Then the model default max applies.
-//   Only the eval Worker's /e3 route sets an effort (T9c, Nic, 2026-11-27). The act route never sets one.
+// - Send no reasoning_effort unless the request sets an effort. With no effort, the model default max applies.
+//   The eval Worker's /e3 route sets an effort (T9c, Nic, 2026-11-27). The act route sets high on the extract-facts and
+//   map-submission tasks only (T9d, Nic, 2026-11-27).
 //   GLM 5.3 accepts max, high, and low, with the default max. It maps the aliases none, minimal, medium, and xhigh
 //   to max, so the adapter does not accept them. Source, read on 2026-11-27:
 //   https://developers.cloudflare.com/workers-ai/models/glm-5.3/ (reasoning_effort), and the
@@ -62,7 +63,8 @@ export function isReasoningEffort(value: unknown): value is ReasoningEffort {
   return REASONING_EFFORTS.some((effort) => effort === value);
 }
 
-// effort is absent for every act task. The adapter then sends no reasoning_effort, and the model default max applies.
+// effort is high for the extract-facts and map-submission act tasks, and absent for every other act task. With no
+// effort, the adapter sends no reasoning_effort, and the model default max applies.
 export type ModelRequest = { task: string; messages: ChatMessage[]; output?: ModelOutput; effort?: ReasoningEffort };
 
 // text is the reply text. For the tools method, it is the tool call arguments as JSON text.
