@@ -194,6 +194,29 @@ export function controlOf(type: ControlType | null, behaviour: QuestionBehaviour
   return { kind: "text", multiline: type === "TextArea" };
 }
 
+// The question of a row or a decision. name is the answer name with the row suffix. row is the suffix, or null.
+export type PartSource = { formName: string; name: string; row: string | null; type: ControlType | null; required: boolean; isColumn: boolean };
+
+// The answer names of a row or a decision, with the label, the required flag, and the control of each part. A plain
+// question has one part with the given control. A decision of resolve.ts uses the same parts as a row.
+export function rowParts(source: PartSource, control: RowControl): RowPart[] {
+  const { formName, name, row, type, required, isColumn } = source;
+  const suffix = row ?? "";
+  const tested = requiredParts(type, isColumn);
+  const template = templateParts(type);
+  const composite = template.length > 0 ? template : tested;
+  if (composite.length === 0) return [{ name, part: null, label: null, required, control }];
+  return composite.map((part) => ({
+    name: `${formName}_${part}${suffix}`,
+    part,
+    label: PART_LABELS[part] ?? part,
+    required: required && tested.includes(part),
+    control: partControl(part, control),
+    // Core compares <name>_Email with <name>_ConfirmEmail, in a multi-page too (ValidationData.cs:466-488).
+    ...(part === "Email" ? { copies: [`${formName}_ConfirmEmail${suffix}`] } : {}),
+  }));
+}
+
 // "_Row#0" gives 1. A row suffix in another form gives null.
 function rowNumberOf(row: string | null): number | null {
   const match = row === null ? null : /^_Row#?(\d+)$/i.exec(row);
@@ -237,24 +260,9 @@ export function manualRows(
   const rows: ManualRow[] = [];
   const add = (question: InPlayQuestion, state: ManualRow["inPlay"]) => {
     const type = parseControlType(question.controlType);
-    const suffix = question.row ?? "";
-    const tested = requiredParts(type, question.parent !== null);
-    const template = templateParts(type);
-    const composite = template.length > 0 ? template : tested;
     const behaviour = behaviours.get(question.formName);
     const control = controlOf(type, behaviour);
-    const parts: RowPart[] =
-      composite.length > 0
-        ? composite.map((part) => ({
-            name: `${question.formName}_${part}${suffix}`,
-            part,
-            label: PART_LABELS[part] ?? part,
-            required: question.required && tested.includes(part),
-            control: partControl(part, control),
-            // Core compares <name>_Email with <name>_ConfirmEmail, in a multi-page too (ValidationData.cs:466-488).
-            ...(part === "Email" ? { copies: [`${question.formName}_ConfirmEmail${suffix}`] } : {}),
-          }))
-        : [{ name: question.name, part: null, label: null, required: question.required, control }];
+    const parts = rowParts({ formName: question.formName, name: question.name, row: question.row, type, required: question.required, isColumn: question.parent !== null }, control);
     const keys = [question.name, ...parts.map((part) => part.name)].map((name) => name.toLowerCase());
     // Only a part that Core requires can be missing. An empty optional part leaves the row closed.
     const missing = parts.filter((part) => part.required && (values.get(part.name.toLowerCase()) ?? "") === "").map((part) => part.name);

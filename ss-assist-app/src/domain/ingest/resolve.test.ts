@@ -42,7 +42,13 @@ function testSet() {
         q("Choice_None", "DropDown"),
         q("Employees", "Number"),
         q("Start_Date", "InceptionDate", { required: true }),
-        q("Client_Name", "Client.ContactName", { required: true }),
+        q("Client_Name", "Client.ContactName", {
+          required: true,
+          options: [
+            { key: "Mr", value: "Mr" },
+            { key: "Ms", value: "Ms" },
+          ],
+        }),
         q("Notes", "Text"),
       ],
       [
@@ -306,6 +312,21 @@ describe("resolveDecisions: conflict, required, and invalid", () => {
     const decision = one(resolveDecisions(checked, testSet(), "FirstPremium"), "required");
     expect(decision).toMatchObject({ name: "Start_Date", inPlay: true, factIds: [] });
     expect(decision.control).toEqual({ kind: "date" });
+  });
+
+  it("gives a composite decision the parts of a manual row, each with its label and control", () => {
+    const checked = check([], [], { answers: { Start_Date: "2026-12-01" } });
+    const decision = one(resolveDecisions(checked, testSet(), "FirstPremium"), "required");
+    const text = { kind: "text", multiline: false };
+    expect(decision.parts).toEqual([
+      { name: "Client_Name_Title", part: "Title", label: "Title", required: true, control: { kind: "options", options: ["Mr", "Ms"] } },
+      { name: "Client_Name_Firstname", part: "Firstname", label: "First name", required: true, control: text },
+      { name: "Client_Name_Surname", part: "Surname", label: "Surname", required: true, control: text },
+    ]);
+    expect(answerDecision(draftOf(), decision, "Dr", "Client_Name_Title")).toEqual({ ok: false, reason: "not-an-option" });
+    const title = answerDecision(draftOf(), decision, "mr", "Client_Name_Title");
+    if (!title.ok) throw new Error(title.reason);
+    expect(title.draft.get("Client_Name_Title")).toEqual({ value: "Mr", source: "person" });
   });
 
   it("closes a required composite decision only when each part has an answer", () => {
