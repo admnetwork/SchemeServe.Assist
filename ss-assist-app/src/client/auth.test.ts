@@ -126,6 +126,11 @@ describe("signIn", () => {
     ["a token for another account", () => tokenResponse(fakeAccessToken({ MasterAccountId: "8" })), "unexpected"],
     ["a token that is not a JWT", () => tokenResponse("not-a-jwt"), "unexpected"],
     ["no refresh token", () => json(200, { accessToken: fakeAccessToken() }), "unexpected"],
+    ["a GRACE token", () => tokenResponse(fakeAccessToken({ TokenType: "GRACE" })), "limited-token"],
+    ["a PASSWORD token", () => tokenResponse(fakeAccessToken({ TokenType: "PASSWORD" })), "limited-token"],
+    ["a 2FA token", () => tokenResponse(fakeAccessToken({ TokenType: "2FA" })), "limited-token"],
+    ["a PIN token", () => tokenResponse(fakeAccessToken({ TokenType: "PIN" })), "limited-token"],
+    ["a token with no TokenType", () => tokenResponse(fakeAccessToken({ TokenType: undefined })), "limited-token"],
   ])("gives a typed failure on %s", async (_name, handler, kind) => {
     const fake = fakeFetch(handler);
     const result = await signIn(input(), { fetch: fake.fetch });
@@ -135,6 +140,14 @@ describe("signIn", () => {
 });
 
 describe("refresh", () => {
+  it("ends the session when the refresh gives a GRACE token", async () => {
+    const first = fakeAccessToken({ n: 1 });
+    const responses = [tokenResponse(first, "refresh-1"), tokenResponse(fakeAccessToken({ TokenType: "GRACE" }), "refresh-2")];
+    const { session } = await signedIn(() => responses.shift() ?? json(500, {}));
+    expect(await session.refresh(first)).toBe(false);
+    expect(session.current()).toBeUndefined();
+  });
+
   it("posts the refresh token with the access token in Authorization", async () => {
     const first = fakeAccessToken({ n: 1 });
     const second = fakeAccessToken({ n: 2 });

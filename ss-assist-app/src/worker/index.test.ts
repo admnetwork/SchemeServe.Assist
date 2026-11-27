@@ -142,6 +142,20 @@ describe("worker access", () => {
     expect(seen).toEqual([]);
   });
 
+  it("answers 403 with a two-factor text for a GRACE token", async () => {
+    const { env, seen } = fakeEnv();
+    const grace = await signToken(pair, validClaims({ TokenType: "GRACE" }));
+    const page = await worker.fetch(get(`${DEV}/apps/assist/`, grace), env);
+    expect(page.status).toBe(403);
+    expect(await page.text()).toBe(
+      "Your SchemeServe sign-in is limited. Set up two-factor sign-in in SchemeServe, sign in again, then reload this page.",
+    );
+    const api = await worker.fetch(get(`${DEV}/apps/assist/api/session`, grace), env);
+    expect(api.status).toBe(403);
+    expect(await api.json()).toEqual({ error: "limited-token" });
+    expect(seen).toEqual([]);
+  });
+
   it("answers JSON for a denied API request", async () => {
     const { env } = fakeEnv();
     const none = await worker.fetch(get(`${DEV}/apps/assist/api/session`, null), env);
