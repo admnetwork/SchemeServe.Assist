@@ -275,6 +275,25 @@ describe("createApiClient", () => {
     expect(text).not.toHaveBeenCalled();
   });
 
+  it.each([400, 403, 409, 500, 503])("keeps the body text of a %s when the call asks for the error text", async (status) => {
+    const fake = fakeFetch(() => json(status, { title: "Core text" }));
+    const api = createApiClient(handSession(), { fetch: fake.fetch });
+    expect(await api.post("/quote/900003:setstatus", { status: "Draft" }, { errorText: true })).toEqual({
+      ok: false,
+      kind: "http",
+      status,
+      body: JSON.stringify({ title: "Core text" }),
+    });
+    expect(fake.calls).toHaveLength(1);
+  });
+
+  it("gives the failure with no body text when the error text cannot be read", async () => {
+    const response = json(409, {});
+    vi.spyOn(response, "text").mockRejectedValue(new Error("stream failed"));
+    const api = createApiClient(handSession(), { fetch: fakeFetch(() => response).fetch });
+    expect(await api.post("/quote/900003:setstatus", {}, { errorText: true })).toEqual({ ok: false, kind: "http", status: 409, body: undefined });
+  });
+
   it("does not read the body of a 400 when the call does not ask for it", async () => {
     const response = json(400, { title: "Core text" });
     const text = vi.spyOn(response, "text");

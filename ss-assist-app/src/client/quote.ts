@@ -1,6 +1,7 @@
 import { parseCaseRecordReply, type CaseRecordReply } from "../domain/case/record-reply";
 import { isTargetStatus } from "../domain/case/statuses";
 import type { ApiClient, ApiResult } from "./api";
+import { coreMessage } from "./core-message";
 import { isId } from "./schemes";
 
 // The write call for a case status. It is an entry in WRITE_ROUTES in allowlist.ts.
@@ -12,7 +13,10 @@ import { isId } from "./schemes";
 // setStatus refused the label before any call, because it is not one of the 10 target statuses.
 export type BadStatus = { ok: false; kind: "bad-status" };
 
-export type SetStatusResult = ApiResult<CaseRecordReply> | BadStatus;
+// An error status with Core's message, when the body had one (core-message.ts). The message stays in memory.
+export type RefusedWithMessage = { ok: false; kind: "http"; status: number; message: string };
+
+export type SetStatusResult = ApiResult<CaseRecordReply> | BadStatus | RefusedWithMessage;
 
 // Sends one POST with { "status": label }. The label is the text with spaces, such as "On Cover".
 // The client sends a write once. It never sends it again after a failure.
@@ -20,8 +24,13 @@ export type SetStatusResult = ApiResult<CaseRecordReply> | BadStatus;
 export async function setStatus(api: ApiClient, caseRecordId: number, label: string): Promise<SetStatusResult> {
   if (!isId(caseRecordId)) return { ok: false, kind: "bad-path" };
   if (!isTargetStatus(label)) return { ok: false, kind: "bad-status" };
-  const result = await api.post(`/quote/${caseRecordId}:setstatus`, { status: label });
-  if (!result.ok) return result;
+  const result = await api.post(`/quote/${caseRecordId}:setstatus`, { status: label }, { errorText: true });
+  if (!result.ok) {
+    if (result.kind !== "http" || !("body" in result)) return result;
+    // Only the message leaves this function. The rest of the body, such as a stack trace, is dropped here.
+    const message = coreMessage(result.body);
+    return message === null ? { ok: false, kind: "http", status: result.status } : { ok: false, kind: "http", status: result.status, message };
+  }
   const { record } = parseCaseRecordReply(result.data);
   return record === null ? { ok: false, kind: "bad-json", status: result.status } : { ok: true, status: result.status, data: record };
 }

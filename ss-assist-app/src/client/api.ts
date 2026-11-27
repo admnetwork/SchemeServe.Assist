@@ -44,6 +44,12 @@ export type BadRequestFailure = { ok: false; kind: "bad-request"; status: 400; b
 
 export type ErrorBodyResult<T = unknown> = ApiResult<T> | BadRequestFailure;
 
+// A 4xx other than 401, or a 5xx, to a call that set errorText. The body is the response text, or undefined when it
+// could not be read. Only such a call gets it. The caller reads only the message from it (core-message.ts).
+export type HttpTextFailure = { ok: false; kind: "http"; status: number; body: string | undefined };
+
+export type ErrorTextResult<T = unknown> = ApiResult<T> | HttpTextFailure;
+
 export type CallOptions = {
   // Set for the root route of a service, such as "/schemes".
   // Core answers 307 only when the path equals "/" + ApiRoutePrefix, the prefix of that service.
@@ -58,9 +64,14 @@ export type CallOptions = {
 // Save sets it, so that it can read Core's validation errors.
 export type ErrorBodyOptions = CallOptions & { errorBody: true };
 
+// Set errorText to read the body text of any error status other than 401. The status write sets it, so that it can
+// show Core's message (BaseApi/Middleware/BadRequestExceptionWriter.cs:58-60, ExceptionWriter.cs:34-56).
+export type ErrorTextOptions = CallOptions & { errorText: true };
+
 export type ApiClient = {
   get<T = unknown>(path: string, options?: CallOptions): Promise<ApiResult<T>>;
   post<T = unknown>(path: string, body: unknown, options: ErrorBodyOptions): Promise<ErrorBodyResult<T>>;
+  post<T = unknown>(path: string, body: unknown, options: ErrorTextOptions): Promise<ErrorTextResult<T>>;
   post<T = unknown>(path: string, body?: unknown, options?: CallOptions): Promise<ApiResult<T>>;
   put<T = unknown>(path: string, body?: unknown, options?: CallOptions): Promise<ApiResult<T>>;
   patch<T = unknown>(path: string, body?: unknown, options?: CallOptions): Promise<ApiResult<T>>;
@@ -129,6 +140,9 @@ export function withTrailingSlash(path: string): string {
   return route.endsWith("/") ? path : `${route}/${rest}`;
 }
 
+// Which error body a call reads: none, the body of a 400 (errorBody), or the body of any error status but 401 (errorText).
+type ErrorRead = "none" | "bad-request" | "any";
+
 export function createApiClient(session: Session, options: { fetch?: FetchLike } = {}): ApiClient {
   const send = options.fetch ?? defaultFetch;
 
@@ -136,8 +150,8 @@ export function createApiClient(session: Session, options: { fetch?: FetchLike }
     method: Method,
     path: string,
     body: unknown,
-    callOptions: CallOptions & { errorBody?: boolean } = {},
-  ): Promise<ErrorBodyResult<T>> {
+    callOptions: CallOptions & { errorBody?: boolean; errorText?: boolean } = {},
+  ): Promise<ErrorBodyResult<T> | HttpTextFailure> {
     const identity = session.current();
     if (identity === undefined) return { ok: false, kind: "signed-out" };
     if (!isKnownBase(identity.base)) return { ok: false, kind: "unknown-base" };
@@ -148,7 +162,7 @@ export function createApiClient(session: Session, options: { fetch?: FetchLike }
     if (url === undefined) return { ok: false, kind: "bad-path" };
     if (!canSend(identity, method, route)) return { ok: false, kind: "read-only" };
 
-    const errorBody = callOptions.errorBody === true;
+    const errorBody: ErrorRead = callOptions.errorText === true ? "any" : callOptions.errorBody === true ? "bad-request" : "none";
     const first = await attempt<T>(identity, method, url, body, errorBody);
     if (first.kind !== "unauthorized") return first.result;
     // A session without refresh, such as cookie mode, cannot get a new token. A 401 ends it.
@@ -167,14 +181,14 @@ export function createApiClient(session: Session, options: { fetch?: FetchLike }
     return (await attempt<T>(identity, method, url, body, errorBody)).result;
   }
 
-  type Attempt<T> = { kind: "done"; result: ErrorBodyResult<T> } | { kind: "unauthorized"; token: string; result: ApiResult<T> };
+  type Attempt<T> = { kind: "done"; result: ErrorBodyResult<T> | HttpTextFailure } | { kind: "unauthorized"; token: string; result: ApiResult<T> };
 
   async function attempt<T>(
     identity: SessionIdentity,
     method: Method,
     url: string,
     body: unknown,
-    errorBody: boolean,
+    errorBody: ErrorRead,
   ): Promise<Attempt<T>> {
     // Core treats a call without Authorization as a guest. So send no call without a token.
     const token = tokenOf(session);
@@ -200,7 +214,17 @@ export function createApiClient(session: Session, options: { fetch?: FetchLike }
     const { status } = response;
     if (status === 401) return { kind: "unauthorized", token, result: { ok: false, kind: "unauthorized", status } };
     // Read the body of an error status only for a 400 to a call that set errorBody.
-    if (status === 400 && errorBody) {
+    if (!response.ok && errorBody === "any") {
+      let errorText: string | undefined;
+      try {
+        errorText = await response.text();
+      } catch {
+        // The failure stays the same without the body.
+      }
+      session.assertCurrent(identity);
+      return { kind: "done", result: { ok: false, kind: "http", status, body: errorText } };
+    }
+    if (status === 400 && errorBody === "bad-request") {
       let errorText: string | undefined;
       try {
         errorText = await response.text();
@@ -236,9 +260,17 @@ export function createApiClient(session: Session, options: { fetch?: FetchLike }
   }
 
   function post<T = unknown>(path: string, body: unknown, callOptions: ErrorBodyOptions): Promise<ErrorBodyResult<T>>;
-  function post<T = unknown>(path: string, body?: unknown, callOptions?: CallOptions & { errorBody?: never }): Promise<ApiResult<T>>;
-  function post<T = unknown>(path: string, body?: unknown, callOptions?: CallOptions | ErrorBodyOptions): Promise<ErrorBodyResult<T>> {
+  function post<T = unknown>(path: string, body: unknown, callOptions: ErrorTextOptions): Promise<ErrorTextResult<T>>;
+  function post<T = unknown>(path: string, body?: unknown, callOptions?: CallOptions & { errorBody?: never; errorText?: never }): Promise<ApiResult<T>>;
+  function post<T = unknown>(
+    path: string,
+    body?: unknown,
+    callOptions?: CallOptions | ErrorBodyOptions | ErrorTextOptions,
+  ): Promise<ErrorBodyResult<T> | HttpTextFailure> {
     if (callOptions !== undefined && "errorBody" in callOptions && callOptions.errorBody === true) {
+      return call<T>("POST", path, body, callOptions);
+    }
+    if (callOptions !== undefined && "errorText" in callOptions && callOptions.errorText === true) {
       return call<T>("POST", path, body, callOptions);
     }
     return plain<T>("POST", path, body, callOptions);

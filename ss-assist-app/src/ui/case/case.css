@@ -676,3 +676,159 @@
   font-weight: 500;
   color: var(--muted);
 }
+
+/* The status picker, artboard C03. The inline styles map to tokens as above: ss-bg is --surface, ss-border is
+   --border, ss-fg-strong is --text-strong, and neutral-600 is --muted. */
+.status-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+}
+
+.status-picker__head,
+.status-picker__options {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.status-picker__options {
+  gap: 6px;
+}
+
+.status-picker__title {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text-strong);
+}
+
+.status-picker__label {
+  font-family: var(--font-sans);
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--muted);
+}
+
+.status-picker__option {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 10px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--surface);
+  color: var(--text-strong);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.status-picker__option:hover:not(:disabled) {
+  border-color: var(--accent);
+}
+
+.status-picker__option:disabled {
+  color: var(--muted);
+  cursor: not-allowed;
+}
+
+.status-picker__hint {
+  margin: 0;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.status-picker__hint code {
+  font-family: var(--font-mono);
+  color: var(--text-strong);
+}
+
+/* The status before and after in the step of a status proposal, artboard C04. */
+.status-step {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  margin-top: 6px;
+}
+
+.status-step__label {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--muted);
+}
+
+.status-step__after {
+  border-color: var(--selected);
+}
+
+/* The result of a status change, artboards C06 and C07. */
+.status-result {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.status-result__pair {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.status-result__side,
+.status-result__reasons {
+  display: flex;
+  flex: 1 1 200px;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--surface);
+}
+
+.status-result__title {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text-strong);
+}
+
+.status-result__count {
+  font-weight: 500;
+  color: var(--muted);
+}
+
+.status-result__fields {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 2px 6px;
+  margin: 0;
+  font-size: 12px;
+}
+
+.status-result__fields dt {
+  color: var(--muted);
+}
+
+.status-result__fields dd {
+  margin: 0;
+  color: var(--text-strong);
+  overflow-wrap: anywhere;
+}
+
+.status-result__note {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 5px;
+  background: var(--info-surface);
+  color: var(--info-text);
+  font-size: 12px;
+}

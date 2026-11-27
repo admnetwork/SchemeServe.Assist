@@ -56,6 +56,12 @@ type ProposalViewProps = {
   plain?: PlainEdit;
   // The plain label of a read-back field. Only a scheme edit gives one.
   fieldLabel?: (field: string) => string;
+  // What the write does, in the Confirm box. A status change gives it (artboards C04 and C05).
+  confirmText?: ReactNode;
+  // The consequences block of a status change, after the step in part 3. Plan Task 11 supplies it.
+  consequences?: ReactNode;
+  // A view of the result after the step results, such as the status before and after of a status change.
+  resultDetail?: ReactNode;
 };
 
 const NONE_LEFT_OUT: ReadonlySet<number> = new Set();
@@ -158,6 +164,8 @@ function StepRow({ step, included, locked, onInclude }: { step: Step; included: 
         </dl>
       ) : step.operation === "question-set.save" ? (
         <StepDiff n={step.n} before={step.before} after={step.after} />
+      ) : step.operation === "case.set-status" ? (
+        <StatusStepValues step={step} />
       ) : null}
       {comments.length > 0 && (
         <ul className="step-row__comments" aria-label={`Notes on step ${step.n}`}>
@@ -254,6 +262,30 @@ function PublishDebug({ step }: { step: Step }) {
   );
 }
 
+// Where a status step lands, and the status before and after. Before is the record's status from the read before the
+// change. It never comes from model text (status-proposal.ts).
+function StatusStepValues({ step }: { step: Step }) {
+  return (
+    <>
+      <div className="step-row__lands">
+        <span className="step-row__lands-label">Lands on</span>
+        <EnvTag environment={step.destination.environment} />
+        <span>Latest record of the case</span>
+      </div>
+      <div className="status-step">
+        <span className="status-step__label">Before</span>
+        <span role="group" aria-label="Before" className="find-case__tag">
+          {String(step.before?.status ?? "")}
+        </span>
+        <span className="status-step__label">After</span>
+        <span role="group" aria-label="After" className="find-case__tag status-step__after">
+          {String(step.after?.status ?? "")}
+        </span>
+      </div>
+    </>
+  );
+}
+
 export type Stage = { name: string; status: string; done: boolean; current: boolean };
 
 export function LoopStrip({ stages }: { stages: Stage[] }) {
@@ -290,6 +322,9 @@ export function ProposalView({
   waitReason,
   plain,
   fieldLabel,
+  confirmText,
+  consequences,
+  resultDetail,
 }: ProposalViewProps) {
   const { debug } = useDebug();
   // Validate before anything shows as ready. A proposal with any issue never enables Confirm.
@@ -449,6 +484,7 @@ export function ProposalView({
                 ))}
               </ol>
             )}
+            {consequences}
             <ConfirmBox
               count={included}
               environment={proposal.environment}
@@ -456,6 +492,7 @@ export function ProposalView({
               unit={plain ? "step" : "change"}
               save={plain && publishStep ? saveText(changeCount(plain.change), proposal.environment) : undefined}
               publish={publishBox}
+              text={confirmText}
             />
           </>
         )}
@@ -474,6 +511,7 @@ export function ProposalView({
                 <ResultRow key={index} result={stepResult} step={steps.find((step) => step.n === stepResult.n)} />
               ))}
             </ol>
+            {resultDetail}
             {result.readBack.length > 0 && (
               <ReadBackTable rows={result.readBack} label={plain && !debug ? fieldLabel : undefined} value={(field, value) => readBackValue(field, value, plain)} />
             )}

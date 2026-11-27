@@ -1,0 +1,627 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import answersRaw from "../../../test/fixtures/case/answers.json?raw";
+import validRaw from "../../../test/fixtures/question-sets/valid.json?raw";
+import { fakeAccessToken, fakeFetch, json, type FetchHandler } from "../../../test/fake-fetch";
+import { SEARCH_SIZE } from "../../client/schemes";
+import { REFERRED_NO_READABLE_REASON } from "../../domain/case/referrals";
+import { READ_BACK_TEXT } from "../../domain/case/status-read-back";
+import { openCookieSession } from "../../client/cookie-session";
+import { StaleSessionError, type SessionIdentity } from "../../client/session";
+import { compareStatus } from "../../domain/case/status-read-back";
+import { App } from "../App";
+import { LoopWorkspace } from "../LoopWorkspace";
+import { PICKER_TEXT, StatusPicker } from "./StatusPicker";
+import { StatusResult } from "./StatusResult";
+
+// Slice 4 Task 10: the status picker, the status proposal, Confirm, and the read-back. Synthetic data only. No value
+// comes from inputs/. The picker follows artboard C03. The proposal follows C04, and C05 on labs.
+
+const SESSION_URL = "/apps/assist/api/session";
+const BASES = {
+  dev: "https://api.dev.schemeserve.com",
+  labs: "https://api.labs.schemeserve.com",
+  beta: "https://api.beta.schemeserve.com",
+  live: "https://api.schemeserve.com",
+} as const;
+type Env = keyof typeof BASES;
+const HOSTS: Record<Env, string> = {
+  dev: "acme.dev.schemeserve.com",
+  labs: "acme.labs.schemeserve.com",
+  beta: "acme.beta.schemeserve.com",
+  live: "acme.schemeserve.com",
+};
+const SCHEME_ID = 55;
+const SCHEME_NAME = "Synthetic cargo";
+const CASE_ID = 620001;
+const RECORD_ID = 790001;
+const OLDER_RECORD_ID = 789500;
+const NEW_RECORD_ID = 790002;
+const CASE_PATH = `/cases/caserecords/${RECORD_ID}`;
+const HISTORY_PATH = `/cases/${CASE_ID}/history`;
+const REFERRALS_PATH = `${CASE_PATH}/referrals`;
+const ANSWERS_PATH = `${CASE_PATH}/answers`;
+const SET_STATUS_PATH = `/quote/${RECORD_ID}:setstatus`;
+const CLIENT_ID = 5;
+const REASON_ONE = "Synthetic reason flat roof";
+const REASON_TWO = "Synthetic reason flood area";
+
+// The order of the picker in artboard C03.
+const PICKER_ORDER = ["Quotation", "User Saved", "Pending (Invited)", "More Info", "On Cover", "Draft", "Declined", "NTU", "Lapsed", "Cancelled"];
+
+function scheme() {
+  return { schemeId: SCHEME_ID, name: SCHEME_NAME, description: "Test only", lcid: 2057, currencyCode: "GBP", masterAccountId: 7, insurers: [] };
+}
+
+function page(items: unknown[]) {
+  return { skip: 0, size: SEARCH_SIZE, sortBy: null, sortDirection: "ASC", totalItemCount: items.length, items };
+}
+
+// The state of the synthetic case on the fake server. A write changes it, as Core would.
+type CaseState = { status: string; referred: boolean; records: number[] };
+
+// GET /cases/caserecords/{id} (CasesApi/Models/CaseRecord.cs:69-117).
+function caseRecord(state: CaseState) {
+  return {
+    lcid: 2057,
+    status: state.status,
+    type: "First Premium",
+    inceptionDate: "2026-01-01T00:00:00",
+    expiryDate: "2026-12-31T00:00:00",
+    questionSetId: 9,
+    caseId: CASE_ID,
+    caseRecordRiskGroups: [],
+    tags: [],
+    caseRecordId: RECORD_ID,
+    clientId: CLIENT_ID,
+    schemeId: SCHEME_ID,
+    agentId: 6,
+    masterAccountId: 7,
+    schemeSiteId: 1,
+    referred: state.referred,
+    totalPremium: 120,
+  };
+}
+
+function listItem(caseRecordId: number) {
+  return { caseRecordId, caseId: CASE_ID, schemeId: SCHEME_ID, status: "Quotation", type: "First Premium", masterAccountId: 7 };
+}
+
+function historyRow(caseRecordId: number, status: string) {
+  return {
+    caseRecordId,
+    caseId: CASE_ID,
+    clientId: CLIENT_ID,
+    schemeId: SCHEME_ID,
+    referred: false,
+    status,
+    type: "First Premium",
+    inceptionDate: "2026-01-01T00:00:00",
+    expiryDate: "2026-12-31T00:00:00",
+    createdDate: "2026-01-01T00:00:00",
+    totalPremium: 120,
+    caseRecordRiskGroups: null,
+    tags: null,
+  };
+}
+
+function history(state: CaseState) {
+  const rows = state.records.map((id) => historyRow(id, id === RECORD_ID ? state.status : "On Cover"));
+  return { skip: 0, size: 100, sortBy: "CaseRecordId", sortDirection: "DESC", totalItemCount: rows.length, items: rows };
+}
+
+function referral(referralId: number, reason: string, level: number) {
+  return { referralId, caseRecordId: RECORD_ID, reason, referralAuthLevel: level, masterAccountId: 7, createdById: 1, deletedById: 0, deletedDate: null };
+}
+
+// The reply to POST /quote/{id}:setstatus (QA/Models/CaseRecordCreation/CaseResponse.cs:17-38).
+function setStatusReply(state: CaseState) {
+  return {
+    siteId: 1,
+    agentId: 6,
+    clientId: CLIENT_ID,
+    schemeId: SCHEME_ID,
+    caseId: CASE_ID,
+    caseRecordId: RECORD_ID,
+    recordType: "First Premium",
+    recordStatus: state.status,
+    inceptionDate: "2026-01-01T00:00:00",
+    expiryDate: "2026-12-31T00:00:00",
+    totalPremium: 120,
+    policyFee: 0,
+    commissionToAgent: 0,
+    tax: 0,
+    currency: "GBP",
+    referred: state.referred,
+  };
+}
+
+// What the fake server does with a POST to :setstatus. It gets the state and the label, and gives the response.
+type OnSetStatus = (state: CaseState, label: string) => Response;
+
+// A 200 that applies the label, as on dev on 2026-11-26.
+const APPLY: OnSetStatus = (state, label) => {
+  state.status = label;
+  return json(200, setStatusReply(state));
+};
+
+type ServerOptions = {
+  env?: Env;
+  state?: Partial<CaseState>;
+  onSetStatus?: OnSetStatus;
+  referrals?: unknown[];
+  extra?: Record<string, FetchHandler>;
+};
+
+function server({ env = "dev", state: start = {}, onSetStatus = APPLY, referrals = [], extra = {} }: ServerOptions = {}) {
+  const base = BASES[env];
+  const state: CaseState = { status: "Quotation", referred: false, records: [OLDER_RECORD_ID, RECORD_ID], ...start };
+  const table: Record<string, FetchHandler> = {
+    [SESSION_URL]: () => json(200, { environment: env, accessGroup: "Administrators", userId: 42 }),
+    [`${base}/users/self`]: () => json(200, { firstname: "Test", surname: "Person" }),
+    [`${base}/schemes/`]: () => json(200, page([scheme()])),
+    [`${base}/schemes/${SCHEME_ID}`]: () => json(200, scheme()),
+    [`${base}/questionsets/scheme/${SCHEME_ID}/saved`]: () => json(200, JSON.parse(validRaw)),
+    [`${base}/questionsets/scheme/${SCHEME_ID}/published`]: () => json(200, JSON.parse(validRaw)),
+    [`${base}/cases/caserecords/`]: () => json(200, { skip: 0, size: 100, sortBy: null, sortDirection: "DESC", totalItemCount: 2, items: [listItem(OLDER_RECORD_ID), listItem(RECORD_ID)] }),
+    [`${base}${CASE_PATH}`]: () => json(200, caseRecord(state)),
+    [`${base}${HISTORY_PATH}`]: () => json(200, history(state)),
+    [`${base}${REFERRALS_PATH}`]: () => json(200, referrals),
+    [`${base}${ANSWERS_PATH}`]: () => json(200, JSON.parse(answersRaw)),
+    [`${base}/clients/${CLIENT_ID}`]: () => json(200, { clientId: CLIENT_ID, clientRef: "SYN-0005", name: "Synthetic Lettings Ltd", badClient: false }),
+    [`${base}${SET_STATUS_PATH}`]: (_url, init) => {
+      const body = JSON.parse(String(init.body)) as { status: string };
+      return onSetStatus(state, body.status);
+    },
+    ...extra,
+  };
+  const api = fakeFetch((url, init) => {
+    const parsed = new URL(url, "https://assist.invalid");
+    const key = url.startsWith("/") ? parsed.pathname : parsed.origin + parsed.pathname;
+    const handler = table[key];
+    return handler ? handler(url, init) : json(404, { error: "not_found" });
+  });
+  return { ...api, state, base };
+}
+
+type Server = ReturnType<typeof server>;
+
+async function start(api: Server, env: Env = "dev") {
+  render(<App fetch={api.fetch} page={{ cookie: `ss_access=${fakeAccessToken()}`, hostname: HOSTS[env] }} />);
+  await screen.findByText("Test Person");
+}
+
+function proposalPanel() {
+  return within(screen.getByRole("region", { name: "Proposal" }));
+}
+
+function part(name: string) {
+  return within(proposalPanel().getByRole("region", { name }));
+}
+
+async function openScheme() {
+  fireEvent.click(screen.getByRole("button", { name: "Open or find" }));
+  fireEvent.change(screen.getByLabelText("Scheme name or id"), { target: { value: "Synthetic" } });
+  fireEvent.click(screen.getByRole("button", { name: "Find" }));
+  fireEvent.click(await screen.findByRole("button", { name: `Open ${SCHEME_NAME}, id ${SCHEME_ID}` }));
+  await proposalPanel().findByRole("heading", { name: `Proposal 1: Open ${SCHEME_NAME}` });
+}
+
+async function openCase() {
+  fireEvent.click(screen.getByRole("button", { name: "Open or find" }));
+  fireEvent.click(screen.getByRole("button", { name: "Case id" }));
+  fireEvent.change(screen.getByLabelText("Case id"), { target: { value: String(CASE_ID) } });
+  fireEvent.click(screen.getByRole("button", { name: "Open case" }));
+  await proposalPanel().findByRole("heading", { name: `Case ${CASE_ID}: no proposal open` });
+}
+
+// The scheme, then the case, on a writable environment. The scheme open is Proposal 1.
+async function caseOnScheme(api: Server, env: Env = "dev") {
+  await start(api, env);
+  await openScheme();
+  await openCase();
+}
+
+function picker() {
+  return within(proposalPanel().getByRole("group", { name: "Set the status of the latest record" }));
+}
+
+async function pick(label: string, number = 2, target = label.replace(" (Invited)", "")) {
+  fireEvent.click(picker().getByRole("button", { name: new RegExp(`^${label.replace(/[()]/g, "\\$&")}`) }));
+  return proposalPanel().findByRole("heading", { name: `Proposal ${number}: Set case ${CASE_ID} to ${target}` });
+}
+
+function confirmButton() {
+  return part("Change").getByRole("button", { name: /^Confirm/ }) as HTMLButtonElement;
+}
+
+function setStatusCalls(api: Server) {
+  return api.calls.filter((call) => call.url.includes(":setstatus"));
+}
+
+// The SchemeServe calls after a given count, as method and path.
+function callsAfter(api: Server, count: number): string[] {
+  return api.calls
+    .slice(count)
+    .filter((call) => call.url.startsWith(api.base))
+    .map((call) => `${call.init.method ?? "GET"} ${new URL(call.url).pathname}`);
+}
+
+async function result() {
+  await proposalPanel().findByRole("list", { name: "Results" }, { timeout: 3000 });
+  return within(part("Result").getByRole("listitem", { name: "Step 1: Set the case status" }));
+}
+
+beforeEach(() => {
+  localStorage.clear();
+  sessionStorage.clear();
+});
+
+afterEach(() => {
+  cleanup();
+  localStorage.clear();
+  sessionStorage.clear();
+});
+
+describe("the status picker", () => {
+  it("offers the 10 target statuses in the order of C03, marks the current status, and offers no Error or Imminent", async () => {
+    const api = server({ state: { status: "Pending" } });
+    await caseOnScheme(api);
+    const buttons = picker().getAllByRole("button");
+    expect(buttons.map((button) => button.textContent?.replace(/current$/, "").trim())).toEqual(PICKER_ORDER);
+    const current = picker().getByRole("button", { name: /^Pending \(Invited\)/ });
+    expect(within(current).getByText("current")).toBeTruthy();
+    expect(picker().queryByRole("button", { name: /^Error/ })).toBeNull();
+    expect(picker().queryByRole("button", { name: /^Imminent/ })).toBeNull();
+    expect(
+      picker().getByText((_, element) => element?.textContent === "Picking a status builds a proposal with one step. Nothing is written until you press Confirm in it. Error and Imminent can be read but not set."),
+    ).toBeTruthy();
+  });
+
+  it("builds a proposal with one step from the record when the person picks a status, and sends no write", async () => {
+    const api = server();
+    await caseOnScheme(api);
+    const count = api.calls.length;
+    await pick("User Saved");
+    const step = within(part("Change").getByRole("listitem", { name: "Step 1: Set the case status" }));
+    expect(step.getByRole("group", { name: "Before" }).textContent).toBe("Quotation");
+    expect(step.getByRole("group", { name: "After" }).textContent).toBe("User Saved");
+    expect(callsAfter(api, count)).toEqual([]);
+    expect(setStatusCalls(api)).toHaveLength(0);
+    expect(confirmButton().disabled).toBe(false);
+  });
+
+  it("says on dev that the rules run and that documents and emails go to the scheme's own recipients", async () => {
+    const api = server();
+    await caseOnScheme(api);
+    await pick("User Saved");
+    expect(part("Change").getByText(/^Writes 1 change to/).textContent).toBe(
+      "Writes 1 change to DEV. Then the platform runs the rules at the new status. Documents and emails go out unless the record is referred or declined. Documents and emails go to the scheme's own recipients.",
+    );
+  });
+
+  it.each(["labs", "beta"] as const)("says on %s that these emails are real, with the full text of C05", async (env) => {
+    const api = server({ env });
+    await caseOnScheme(api, env);
+    await pick("On Cover");
+    expect(part("Change").getByText(/^Writes 1 change to/).textContent).toBe(
+      `Writes 1 change to ${env.toUpperCase()}. Then the platform runs the rules at the new status. Documents and emails go out unless the record is referred or declined. On ${env} these emails are real: they go to the scheme's own recipients, not to a test inbox.`,
+    );
+    expect(confirmButton().textContent).toBe(`Confirm 1 change on ${env}`);
+  });
+
+  it("shows the status warnings in part 2, and none blocks Confirm", async () => {
+    const api = server({ state: { referred: true } });
+    await caseOnScheme(api);
+    await pick("On Cover");
+    expect(part("Action").getByText("This case is referred. Core lets an Administrator set it On Cover anyway.")).toBeTruthy();
+    expect(confirmButton().disabled).toBe(false);
+  });
+
+  it("sends the Pending label for Pending (Invited)", async () => {
+    const api = server();
+    await caseOnScheme(api);
+    await pick("Pending (Invited)");
+    fireEvent.click(confirmButton());
+    await result();
+    expect(JSON.parse(String(setStatusCalls(api)[0].init.body))).toEqual({ status: "Pending" });
+  });
+
+  it("replaces the proposal when the person picks another status: the earlier proposal cannot be confirmed", async () => {
+    const api = server();
+    await caseOnScheme(api);
+    await pick("User Saved");
+    fireEvent.click(within(screen.getByRole("group", { name: "Open case" })).getByRole("button"));
+    await proposalPanel().findByRole("heading", { name: `Case ${CASE_ID}: no proposal open` });
+    await pick("On Cover", 3);
+    expect(confirmButton().disabled).toBe(false);
+    // The reply link of Proposal 2 selects it again.
+    fireEvent.click(within(screen.getByRole("log")).getByRole("button", { name: "Proposal 2: 1 change" }));
+    await proposalPanel().findByRole("heading", { name: `Proposal 2: Set case ${CASE_ID} to User Saved` });
+    expect(confirmButton().disabled).toBe(true);
+    expect(part("Change").getByText("A later pick replaced this proposal. Pick the status again in the case view.")).toBeTruthy();
+  });
+});
+
+describe("Confirm and the read-back", () => {
+  it("sends one POST with the status only, reads the record and the history again, and shows done", async () => {
+    const api = server();
+    await caseOnScheme(api);
+    await pick("User Saved");
+    const count = api.calls.length;
+    fireEvent.click(confirmButton());
+    const row = await result();
+    expect(row.getByText("done")).toBeTruthy();
+    expect(row.getByText("The record read again has the status User Saved.")).toBeTruthy();
+    const after = callsAfter(api, count);
+    expect(after[0]).toBe(`POST ${SET_STATUS_PATH}`);
+    expect(after.slice(1, 3).sort()).toEqual([`GET ${CASE_PATH}`, `GET ${HISTORY_PATH}`].sort());
+    expect(setStatusCalls(api)).toHaveLength(1);
+    expect(JSON.parse(String(setStatusCalls(api)[0].init.body))).toEqual({ status: "User Saved" });
+    expect(within(screen.getByRole("log")).getByText("Done. I read the record again and it is at User Saved. I cannot see which documents went out, so check the case screen.")).toBeTruthy();
+  });
+
+  it("shows done for a referred record that changed and stayed referred, as on dev", async () => {
+    const api = server({ state: { referred: true } });
+    await caseOnScheme(api);
+    await pick("User Saved");
+    fireEvent.click(confirmButton());
+    expect((await result()).getByText("done")).toBeTruthy();
+  });
+
+  it("shows held when SchemeServe answers 200 and the record stays at another status", async () => {
+    const api = server({
+      onSetStatus: (state) => {
+        state.referred = true;
+        return json(200, setStatusReply(state));
+      },
+      referrals: [referral(1, REASON_ONE, 1)],
+    });
+    await caseOnScheme(api);
+    await pick("User Saved");
+    fireEvent.click(confirmButton());
+    const row = await result();
+    expect(row.getByText("held")).toBeTruthy();
+    expect(row.getByText("SchemeServe accepted the change, but the record read again has the status Quotation, not User Saved.")).toBeTruthy();
+  });
+
+  it("shows failed with the reply status when SchemeServe refuses and the record keeps the status before", async () => {
+    const api = server({ onSetStatus: () => json(400, { message: "Synthetic refusal" }) });
+    await caseOnScheme(api);
+    await pick("User Saved");
+    fireEvent.click(confirmButton());
+    const row = await result();
+    expect(row.getByText("failed")).toBeTruthy();
+    expect(row.getByText(READ_BACK_TEXT.refusedNoChange(400))).toBeTruthy();
+    // Core's message shows after the status sentence. The outcome still comes from the read.
+    expect(row.getByText("SchemeServe said: Synthetic refusal")).toBeTruthy();
+  });
+
+  it("shows an unknown outcome after a 500, and says what the read shows", async () => {
+    const api = server({ onSetStatus: () => json(500, {}) });
+    await caseOnScheme(api);
+    await pick("User Saved");
+    fireEvent.click(confirmButton());
+    const row = await result();
+    expect(row.getByText("outcome unknown")).toBeTruthy();
+    expect(row.getByText(READ_BACK_TEXT.errorNoChange(500))).toBeTruthy();
+  });
+
+  it("lists a new record in the history as a side effect", async () => {
+    const api = server({
+      onSetStatus: (state, label) => {
+        state.status = label;
+        state.records = [...state.records, NEW_RECORD_ID];
+        return json(200, setStatusReply(state));
+      },
+    });
+    await caseOnScheme(api);
+    await pick("User Saved");
+    fireEvent.click(confirmButton());
+    const row = await result();
+    expect(row.getByText(`The history read again has a new record: ${NEW_RECORD_ID}.`)).toBeTruthy();
+  });
+
+  it("sends the change once: a second click does nothing", async () => {
+    const api = server();
+    await caseOnScheme(api);
+    await pick("User Saved");
+    const button = confirmButton();
+    fireEvent.click(button);
+    fireEvent.click(button);
+    await result();
+    expect(setStatusCalls(api)).toHaveLength(1);
+  });
+
+  it("reads the case again after the run, so the case view shows the new status", async () => {
+    const api = server();
+    await caseOnScheme(api);
+    await pick("User Saved");
+    fireEvent.click(confirmButton());
+    await result();
+    fireEvent.click(within(screen.getByRole("group", { name: "Open case" })).getByRole("button"));
+    await proposalPanel().findByRole("heading", { name: `Case ${CASE_ID}: no proposal open` });
+    await waitFor(() => expect(within(picker().getByRole("button", { name: /^User Saved/ })).getByText("current")).toBeTruthy());
+  });
+});
+
+describe("only the Confirm button writes", () => {
+  it("sends no write when the person types yes in the composer", async () => {
+    const api = server();
+    await caseOnScheme(api);
+    await pick("User Saved");
+    fireEvent.change(screen.getByLabelText("Message to Assist"), { target: { value: "yes" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    await within(screen.getByRole("log")).findByText("yes");
+    // The loop ends: the composer is free again.
+    await waitFor(() => expect((screen.getByLabelText("Message to Assist") as HTMLTextAreaElement).value).toBe(""));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(setStatusCalls(api)).toHaveLength(0);
+    expect(api.calls.filter((call) => call.url.startsWith(api.base)).every((call) => (call.init.method ?? "GET") === "GET")).toBe(true);
+  });
+});
+
+describe("the case on live", () => {
+  it("shows no picker and no Confirm, and sends no call other than GET", async () => {
+    const api = server({ env: "live" });
+    await start(api, "live");
+    await openCase();
+    expect(proposalPanel().queryByRole("group", { name: "Set the status of the latest record" })).toBeNull();
+    expect(proposalPanel().queryByRole("button", { name: /^Confirm/ })).toBeNull();
+    const calls = api.calls.filter((call) => call.url.startsWith(api.base));
+    expect(calls.length).toBeGreaterThan(0);
+    expect(calls.every((call) => (call.init.method ?? "GET") === "GET")).toBe(true);
+  });
+});
+
+// The result view of a status change, artboards C06 (done) and C07 (held).
+describe("the result of a status change", () => {
+  function heldServer(referrals: unknown[] | (() => Response)) {
+    const hold: OnSetStatus = (state) => {
+      state.referred = true;
+      return json(200, setStatusReply(state));
+    };
+    return typeof referrals === "function"
+      ? server({ onSetStatus: hold, extra: { [`${BASES.dev}${REFERRALS_PATH}`]: referrals } })
+      : server({ onSetStatus: hold, referrals });
+  }
+
+  async function confirmAndRead(api: Server) {
+    await caseOnScheme(api);
+    await pick("User Saved");
+    fireEvent.click(confirmButton());
+    await result();
+    return part("Result");
+  }
+
+  function readAgain(view: ReturnType<typeof part>) {
+    return within(view.getByRole("group", { name: "Read again" }));
+  }
+
+  it("shows the status before and the status read again, and the history read again, for done", async () => {
+    const view = await confirmAndRead(server());
+    const before = within(view.getByRole("group", { name: "Before the change" }));
+    expect(before.getByText(/^Before, read at \d\d:\d\d:\d\d$/)).toBeTruthy();
+    expect(before.getByText("Quotation")).toBeTruthy();
+    expect(before.getByText("No")).toBeTruthy();
+    const after = readAgain(view);
+    expect(after.getByText(/^After, read again at \d\d:\d\d:\d\d$/)).toBeTruthy();
+    expect(after.getByText("User Saved")).toBeTruthy();
+    expect(view.getByText("History read again: 2 records, no new record since the change.")).toBeTruthy();
+    expect(view.getByText("Assist cannot read which documents and emails the platform produced. Check the case screen.")).toBeTruthy();
+    expect(view.queryByRole("group", { name: "Referral reasons on the record" })).toBeNull();
+  });
+
+  it("lists a new record of the history as a side effect", async () => {
+    const view = await confirmAndRead(
+      server({
+        onSetStatus: (state, label) => {
+          state.status = label;
+          state.records = [...state.records, NEW_RECORD_ID];
+          return json(200, setStatusReply(state));
+        },
+      }),
+    );
+    expect(view.getByText(`History read again: 3 records. New since the change: ${NEW_RECORD_ID}.`)).toBeTruthy();
+  });
+
+  it("shows the referral reasons that the person can read for held", async () => {
+    const api = heldServer([referral(1, REASON_ONE, 1), referral(2, REASON_TWO, 2)]);
+    const view = await confirmAndRead(api);
+    const after = readAgain(view);
+    expect(after.getByText("Quotation")).toBeTruthy();
+    expect(after.getByText("Yes")).toBeTruthy();
+    expect(view.getByText("Status asked for:")).toBeTruthy();
+    const reasons = within(view.getByRole("group", { name: "Referral reasons on the record" }));
+    expect(reasons.getByText("2 reasons")).toBeTruthy();
+    // The documents note of C07. The note of C06 is for done only.
+    expect(view.getByText("A referred case normally sends nothing. Assist cannot read what was produced.")).toBeTruthy();
+    expect(view.queryByText(/Check the case screen/)).toBeNull();
+    const rows = reasons.getAllByRole("listitem");
+    expect(rows.map((row) => row.textContent)).toEqual([`${REASON_ONE}authority level 1`, `${REASON_TWO}authority level 2`]);
+    // The step reads the referrals of the record again after held.
+    expect(api.calls.filter((call) => call.url === `${BASES.dev}${REFERRALS_PATH}`).length).toBeGreaterThanOrEqual(2);
+  });
+
+  it("says that the reasons are above the person's level when a held record gives no live referral", async () => {
+    const view = await confirmAndRead(heldServer([]));
+    const reasons = within(view.getByRole("group", { name: "Referral reasons on the record" }));
+    expect(reasons.getByText(REFERRED_NO_READABLE_REASON)).toBeTruthy();
+  });
+
+  it("says how many items of the referrals list Assist cannot show", async () => {
+    const view = await confirmAndRead(heldServer([referral(1, REASON_ONE, 1), { referralId: 2 }]));
+    const reasons = within(view.getByRole("group", { name: "Referral reasons on the record" }));
+    expect(reasons.getByText(REASON_ONE)).toBeTruthy();
+    expect(reasons.getByText("Assist cannot show 1 item of the referrals list.")).toBeTruthy();
+  });
+
+  it("says when Assist could not read the referrals again", async () => {
+    const view = await confirmAndRead(heldServer(() => json(500, {})));
+    const reasons = within(view.getByRole("group", { name: "Referral reasons on the record" }));
+    expect(reasons.getByText("Assist could not read the referral reasons of the record again.")).toBeTruthy();
+  });
+
+  it("says that Assist could not read the record again after a refusal", async () => {
+    // The case open reads the record once. The read after the change fails.
+    let reads = 0;
+    const record: FetchHandler = () => (++reads <= 1 ? json(200, caseRecord({ status: "Quotation", referred: false, records: [] })) : json(500, {}));
+    const view = await confirmAndRead(server({ onSetStatus: () => json(403, {}), extra: { [`${BASES.dev}${CASE_PATH}`]: record } }));
+    expect(view.getByText("Assist could not read the record again.")).toBeTruthy();
+    expect(view.queryByRole("group", { name: "Read again" })).toBeNull();
+  });
+});
+
+describe("review changes", () => {
+  it("blocks Confirm when the record holds no status text", async () => {
+    const api = server({ extra: { [`${BASES.dev}${CASE_PATH}`]: () => json(200, { ...caseRecord({ status: "", referred: false, records: [] }), status: null }) } });
+    await caseOnScheme(api);
+    await pick("User Saved");
+    expect(part("Action").getAllByText("Assist cannot read the status of the record, so it cannot judge the change.").length).toBeGreaterThan(0);
+    expect(confirmButton().disabled).toBe(true);
+  });
+
+  it("shows no picker on a read-only session that is not on live, and sends only GET", async () => {
+    const api = server();
+    // A cookie session on dev, made read-only. The same object keeps its token binding. UI code never reads the token.
+    const opened = openCookieSession({ cookie: `ss_access=${fakeAccessToken()}`, hostname: HOSTS.dev });
+    if (!opened.ok) throw new Error("no session");
+    const session = opened.session as unknown as { identity: SessionIdentity; current: () => SessionIdentity; assertCurrent: (seen: SessionIdentity) => void };
+    const identity: SessionIdentity = Object.freeze({ ...session.identity, readOnly: true });
+    session.identity = identity;
+    session.current = () => identity;
+    session.assertCurrent = (seen) => {
+      if (seen !== identity) throw new StaleSessionError();
+    };
+    render(<LoopWorkspace session={opened.session} fetch={api.fetch} onSessionEnded={() => {}} width={1440} />);
+    await openCase();
+    expect(proposalPanel().queryByRole("group", { name: "Set the status of the latest record" })).toBeNull();
+    expect(proposalPanel().queryByRole("button", { name: /^Confirm/ })).toBeNull();
+    const calls = api.calls.filter((call) => call.url.startsWith(api.base));
+    expect(calls.length).toBeGreaterThan(0);
+    expect(calls.every((call) => (call.init.method ?? "GET") === "GET")).toBe(true);
+  });
+
+  it("turns the picker off with the busy reason, linked to each option", () => {
+    render(<StatusPicker current="Quotation" onPick={() => {}} offReason={PICKER_TEXT.busy} />);
+    const group = within(screen.getByRole("group", { name: "Set the status of the latest record" }));
+    const options = group.getAllByRole("button") as HTMLButtonElement[];
+    expect(options.every((option) => option.disabled)).toBe(true);
+    const id = options[0].getAttribute("aria-describedby");
+    expect(id).toBeTruthy();
+    expect(document.getElementById(id ?? "")?.textContent).toBe(PICKER_TEXT.busy);
+  });
+
+  it("says that Assist did not read the record again after a call that was not sent", () => {
+    const change = { target: "User Saved" as const, before: "Quotation", caseRecordId: RECORD_ID, recordIdsBefore: [] };
+    const result = compareStatus(change, { ok: false, kind: "read-only" }, { ok: false });
+    render(
+      <StatusResult
+        detail={{ result, target: "User Saved", sent: false, before: { status: "Quotation", referred: false, readAt: null }, after: null, newRecords: null }}
+      />,
+    );
+    expect(screen.getByText("Assist did not send the change, so it did not read the record again.")).toBeTruthy();
+    expect(screen.queryByText("Assist could not read the record again.")).toBeNull();
+  });
+});
