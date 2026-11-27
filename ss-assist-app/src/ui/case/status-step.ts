@@ -31,11 +31,14 @@ export const STATUS_TEXT = {
   replyDone: (landed: string) => `Done. I read the record again and it is at ${landed}. I cannot see which documents went out, so check the case screen.`,
   replyHeld: (landed: string, target: string) =>
     `SchemeServe accepted the change, but the record read again is at ${landed}, not ${target}. The result shows what Assist read again.`,
-  // The Confirm box, from artboards C04 and C05. Core runs the rules and sends documents and emails to the scheme's own
-  // recipients, because it does not read sendAllEmailsTo (QA/BLL/CaseRecordCreationService.cs:2449-2496, R11).
+  // Core's message after the status sentence (core-message.ts). The outcome still comes from the read.
+  said: (message: string) => `SchemeServe said: ${message}`,
+  // The Confirm box, from artboards C04 and C05, with two text differences that design/README.md records. Core sends
+  // documents and emails unless the record is referred or declined (CaseRecordCreationService.cs:2481-2485), and to the
+  // scheme's own recipients, because it does not read sendAllEmailsTo (CaseRecordCreationService.cs:2449-2496, R11).
   confirmLead: "Writes 1 change to",
-  confirmRules: "Then the platform runs the rules at the new status. Documents and emails go out unless the rules refer or decline the case.",
-  confirmDev: "They go to the scheme's own recipients.",
+  confirmRules: "Then the platform runs the rules at the new status. Documents and emails go out unless the record is referred or declined.",
+  confirmDev: "Documents and emails go to the scheme's own recipients.",
   confirmReal: (environment: EnvironmentName) => `On ${environment} these emails are real: they go to the scheme's own recipients, not to a test inbox.`,
 } as const;
 
@@ -47,10 +50,13 @@ export function confirmTail(environment: EnvironmentName): string {
 
 // What a status run read, for the result view. In memory only.
 // after is null when Assist could not read the record again. referrals is present only for a held result.
+// sent is false when the client refused the call before the send. Assist then read nothing again.
+// before.readAt is the time of the case open that the proposal came from, or null when it is not known.
 export type StatusRunDetail = {
   result: StatusResult;
   target: string;
-  before: { status: string; referred: boolean };
+  sent: boolean;
+  before: { status: string; referred: boolean; readAt: string | null };
   after: { status: string; referred: boolean; readAt: string; records: number } | null;
   // The records of the history after the change that were not in it before. Null when Assist did not read the
   // history before the change, because every record would then look new.
@@ -63,8 +69,9 @@ export type StatusStepInput = {
   caseId: number;
   // The change that the person confirmed. before and recordIdsBefore come from the reads before the change.
   change: StatusChange;
-  // The referred flag of the record before the change, for the result view.
+  // The referred flag of the record before the change, and the time of that read, for the result view.
   referredBefore: boolean;
+  readAtBefore?: string | null;
   // False when Assist did not read the history before the change. A new record then cannot be told apart.
   historyBefore: boolean;
   onDetail: (detail: StatusRunDetail) => void;
@@ -76,6 +83,11 @@ function replyOf(result: SetStatusResult): StatusReply {
   if (result.ok) return { ok: true };
   const status = "status" in result ? result.status : undefined;
   return status === undefined ? { ok: false, kind: result.kind } : { ok: false, kind: result.kind, status };
+}
+
+// Core's message of an error status, when setStatus read one.
+function messageOf(result: SetStatusResult): string | null {
+  return !result.ok && "message" in result ? result.message : null;
 }
 
 type ReadAgain = { readBack: StatusReadBack; after: StatusRunDetail["after"] };
@@ -108,27 +120,31 @@ async function readReferrals(api: ApiClient, caseRecordId: number, referred: boo
   }
 }
 
-function outcomeOf(result: StatusResult, target: string, newRecords: readonly number[]): StepOutcome {
+function outcomeOf(result: StatusResult, target: string, newRecords: readonly number[], said: string | null): StepOutcome {
   const sideEffect = newRecords.length > 0 ? `\n${STATUS_TEXT.newRecords(newRecords)}` : "";
+  const message = said === null ? "" : `\n${STATUS_TEXT.said(said)}`;
   switch (result.kind) {
     case "done":
       return { state: "done", message: `${STATUS_TEXT.done(result.landed)}${sideEffect}`, check: "matches" };
     case "held":
       return { state: "held", message: `${STATUS_TEXT.held(result.landed, target)}${sideEffect}`, check: "differs" };
     case "failed":
-      return { state: "failed", message: result.reason };
+      return { state: "failed", message: `${result.reason}${message}` };
     case "unknown":
       // Unknown stops the run, as in slice 2. The case must be read again before a new change.
-      return { state: "outcome unknown", message: result.reason, loadAgain: true };
+      return { state: "outcome unknown", message: `${result.reason}${message}`, loadAgain: true };
   }
 }
 
 // It never throws. A throw of the write is a reply with no clear answer, so the read decides nothing and the
 // result is unknown.
-export async function statusStep({ api, caseId, change, referredBefore, historyBefore, onDetail }: StatusStepInput): Promise<StepOutcome> {
+export async function statusStep({ api, caseId, change, referredBefore, readAtBefore = null, historyBefore, onDetail }: StatusStepInput): Promise<StepOutcome> {
   let reply: StatusReply;
+  let said: string | null = null;
   try {
-    reply = replyOf(await setStatus(api, change.caseRecordId, change.target));
+    const written = await setStatus(api, change.caseRecordId, change.target);
+    reply = replyOf(written);
+    said = messageOf(written);
   } catch {
     reply = { ok: false, kind: "thrown" };
   }
@@ -141,11 +157,12 @@ export async function statusStep({ api, caseId, change, referredBefore, historyB
   const detail: StatusRunDetail = {
     result,
     target: change.target,
-    before: { status: change.before, referred: referredBefore },
+    sent,
+    before: { status: change.before, referred: referredBefore, readAt: readAtBefore },
     after: read.after,
     newRecords: historyBefore ? newRecords : null,
   };
   if (result.kind === "held") detail.referrals = await readReferrals(api, change.caseRecordId, result.referred);
   onDetail(detail);
-  return outcomeOf(result, change.target, newRecords);
+  return outcomeOf(result, change.target, newRecords, said);
 }

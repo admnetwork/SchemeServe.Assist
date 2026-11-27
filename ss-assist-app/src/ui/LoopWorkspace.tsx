@@ -10,7 +10,7 @@ import { FindCase, FindContext, findContextCounts, type FindTab } from "./case/F
 import { clientSearchContext, useClientSearch } from "./case/useClientSearch";
 import { caseListContext, useCaseList } from "./case/useCaseList";
 import { openCaseReply, useOpenCase } from "./case/useOpenCase";
-import { StatusPicker } from "./case/StatusPicker";
+import { PICKER_TEXT, StatusPicker } from "./case/StatusPicker";
 import { StatusResult } from "./case/StatusResult";
 import { confirmTail, STATUS_TEXT } from "./case/status-step";
 import { useStatusChange } from "./case/useStatusChange";
@@ -352,7 +352,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onProposalCount,
           <StatusPicker
             current={openStatus}
             onPick={statusChange.pick}
-            offReason={confirmer.running || loop.busy ? SAVE_TEXT.wait : undefined}
+            offReason={confirmer.running || loop.busy ? PICKER_TEXT.busy : undefined}
           />
         }
         onTestRules={caseSchemeRef ? () => void testRulesOnCase(caseSchemeRef) : undefined}

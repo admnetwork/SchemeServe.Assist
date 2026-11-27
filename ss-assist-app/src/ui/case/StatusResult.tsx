@@ -11,6 +11,8 @@ import { referralsNotShown } from "./useOpenCase";
 
 export const STATUS_RESULT_TEXT = {
   before: "Before the change",
+  beforeAt: (time: string) => `Before, read at ${time}`,
+  notSent: "Assist did not send the change, so it did not read the record again.",
   readAgain: (time: string) => `After, read again at ${time}`,
   notReadAgain: "Assist could not read the record again.",
   asked: "Status asked for:",
@@ -22,6 +24,8 @@ export const STATUS_RESULT_TEXT = {
   newRecords: (records: number, ids: readonly number[]) =>
     `History read again: ${plural(records, "record", "records")}. New since the change: ${ids.join(", ")}.`,
   documents: "Assist cannot read which documents and emails the platform produced. Check the case screen.",
+  // The note of C07 for a held result.
+  documentsHeld: "A referred case normally sends nothing. Assist cannot read what was produced.",
 } as const;
 
 function StatusFields({ status, referred }: { status: string; referred: boolean }) {
@@ -73,7 +77,7 @@ export function StatusResult({ detail }: { detail: StatusRunDetail }) {
     <div className="status-result">
       <div className="status-result__pair">
         <div role="group" aria-label={STATUS_RESULT_TEXT.before} className="status-result__side">
-          <p className="status-result__title">{STATUS_RESULT_TEXT.before}</p>
+          <p className="status-result__title">{before.readAt ? STATUS_RESULT_TEXT.beforeAt(formatTime(before.readAt)) : STATUS_RESULT_TEXT.before}</p>
           <StatusFields status={before.status} referred={before.referred} />
           {result.kind === "held" && (
             <dl className="status-result__fields">
@@ -88,7 +92,7 @@ export function StatusResult({ detail }: { detail: StatusRunDetail }) {
             <StatusFields status={after.status} referred={after.referred} />
           </div>
         ) : (
-          <p className="proposal-part__text">{STATUS_RESULT_TEXT.notReadAgain}</p>
+          <p className="proposal-part__text">{detail.sent ? STATUS_RESULT_TEXT.notReadAgain : STATUS_RESULT_TEXT.notSent}</p>
         )}
       </div>
       {detail.referrals && <HeldReasons referrals={detail.referrals} />}
@@ -101,7 +105,8 @@ export function StatusResult({ detail }: { detail: StatusRunDetail }) {
               : STATUS_RESULT_TEXT.history(after.records)}
         </p>
       )}
-      {landed && <p className="status-result__note">{STATUS_RESULT_TEXT.documents}</p>}
+      {result.kind === "done" && <p className="status-result__note">{STATUS_RESULT_TEXT.documents}</p>}
+      {result.kind === "held" && <p className="status-result__note">{STATUS_RESULT_TEXT.documentsHeld}</p>}
     </div>
   );
 }

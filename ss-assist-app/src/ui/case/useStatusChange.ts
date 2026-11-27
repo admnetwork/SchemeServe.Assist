@@ -8,7 +8,7 @@ import { isReferred, recordText } from "../../domain/rule-test/case";
 import type { ConfirmRun, StepFn } from "../useConfirm";
 import type { Loop } from "../useLoop";
 import { statusStep, STATUS_TEXT, type StatusRunDetail } from "./status-step";
-import type { OpenCase } from "./useOpenCase";
+import { CASE_RECORD_SOURCE_ID, type OpenCase } from "./useOpenCase";
 
 // The status change of the open case. Spec: docs/specs/doing/slice-4-case-status.md, phase 2. Plan Task 10.
 // A pick builds a proposal with one step from the record that the case open read. before never comes from model text.
@@ -19,6 +19,8 @@ import type { OpenCase } from "./useOpenCase";
 // from before the run can be confirmed.
 
 export const STATUS_CHANGE_TEXT = {
+  noStatus: "Assist cannot read the status of the record, so it cannot judge the change.",
+  noStatusReason: "The record that the case open read holds no status text.",
   replaced: "A later pick replaced this proposal. Pick the status again in the case view.",
   readAgain: "Assist read the case again after this proposal. Pick the status again in the case view.",
 } as const;
@@ -31,6 +33,8 @@ type StatusPick = {
   before: string;
   target: TargetStatus;
   referred: boolean;
+  // The time of the read of the record, from its Source. Null when it is not known.
+  readAt: string | null;
   // Null when Assist did not read the history before the change.
   recordIdsBefore: number[] | null;
 };
@@ -62,14 +66,22 @@ export function useStatusChange({ session, fetch, loop, openCase, isOpen, readCa
     (target: TargetStatus) => {
       if (!openCase || readOnly || environment === "live") return;
       const { record } = openCase;
-      const status = recordText(record, "Status") ?? "";
+      const read = recordText(record, "Status");
+      const status = read ?? "";
       const referred = isReferred(record);
       const built = buildStatusProposal(
         { caseId: openCase.caseId, caseRecordId: record.caseRecordId, status, referred },
         target,
         session.identity,
       );
-      const proposal = { ...built, id: `${built.id}:pick-${session.identity.revision}-${nextPick.current++}` };
+      // Without the status text, the read-back has nothing to compare with. So the proposal blocks Confirm.
+      const noStatus = { id: "case-status:no-status", title: STATUS_CHANGE_TEXT.noStatus, reason: STATUS_CHANGE_TEXT.noStatusReason, blocking: true };
+      const issues = read === null ? [...built.action.issues, noStatus] : built.action.issues;
+      const proposal = {
+        ...built,
+        id: `${built.id}:pick-${session.identity.revision}-${nextPick.current++}`,
+        action: { ...built.action, issues },
+      };
       const items = openCase.history?.page?.items;
       picks.current.set(proposal.id, {
         openId: openCase.openId,
@@ -78,6 +90,7 @@ export function useStatusChange({ session, fetch, loop, openCase, isOpen, readCa
         before: status,
         target,
         referred,
+        readAt: openCase.sources.find((source) => source.id === CASE_RECORD_SOURCE_ID)?.readAt ?? null,
         recordIdsBefore: items ? items.map((row) => row.caseRecordId) : null,
       });
       lastPick.current = proposal.id;
@@ -111,6 +124,7 @@ export function useStatusChange({ session, fetch, loop, openCase, isOpen, readCa
           caseId: item.caseId,
           change: { target: item.target, before: item.before, caseRecordId: item.caseRecordId, recordIdsBefore: item.recordIdsBefore ?? [] },
           referredBefore: item.referred,
+          readAtBefore: item.readAt,
           historyBefore: item.recordIdsBefore !== null,
           onDetail: (detail) => {
             detailsNow.current.set(id, detail);

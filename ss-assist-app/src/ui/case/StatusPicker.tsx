@@ -1,3 +1,4 @@
+import { useId } from "react";
 import { statusPickerLabel, type TargetStatus } from "../../domain/case/statuses";
 
 // The status picker of the open case, artboard C03. It offers the 10 statuses that POST /quote/{id}:setstatus accepts,
@@ -35,6 +36,7 @@ type StatusPickerProps = {
 };
 
 export function StatusPicker({ current, onPick, offReason }: StatusPickerProps) {
+  const reasonId = useId();
   return (
     <div role="group" aria-label={PICKER_TEXT.title} className="status-picker">
       <div className="status-picker__head">
@@ -44,14 +46,26 @@ export function StatusPicker({ current, onPick, offReason }: StatusPickerProps) 
       </div>
       <div className="status-picker__options">
         {PICKER_ORDER.map((status) => (
-          <button key={status} type="button" className="status-picker__option" disabled={offReason !== undefined} onClick={() => onPick(status)}>
+          <button
+            key={status}
+            type="button"
+            className="status-picker__option"
+            disabled={offReason !== undefined}
+            aria-describedby={offReason === undefined ? undefined : reasonId}
+            onClick={() => onPick(status)}
+          >
             {statusPickerLabel(status)}
             {status === current && <span className="status-picker__label"> {PICKER_TEXT.current}</span>}
           </button>
         ))}
       </div>
+      {offReason !== undefined && (
+        <p id={reasonId} className="status-picker__hint">
+          {offReason}
+        </p>
+      )}
       <p className="status-picker__hint">
-        {offReason ?? PICKER_TEXT.hint} <code>Error</code> and <code>Imminent</code> can be read but not set.
+        {PICKER_TEXT.hint} <code>Error</code> and <code>Imminent</code> can be read but not set.
       </p>
     </div>
   );
