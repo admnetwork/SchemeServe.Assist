@@ -1,4 +1,4 @@
-import { useId, useState, type FormEvent } from "react";
+import { useEffect, useId, useState, type FormEvent } from "react";
 import type { ClientRow } from "../../domain/case/clients";
 import { Chevron, FindTabIcon, TickIcon, WarningIcon } from "../icons";
 import { countText, numberText } from "./find-format";
@@ -37,6 +37,12 @@ export function ClientSearch({ state, openSchemeId, onSearch, onPick, onOpenCase
   // The box starts with the text of the last search, so it stays when the tab shows again.
   const [text, setText] = useState(search.kind === "none" || search.kind === "blank" ? "" : search.query);
   const id = useId();
+  // A request in words runs the search with its own text (Task 16). The box then shows that text, as if typed, and
+  // stays editable. A search from the box sets the same text, trimmed.
+  const readingQuery = search.kind === "reading" ? search.query : null;
+  useEffect(() => {
+    if (readingQuery !== null) setText(readingQuery);
+  }, [readingQuery]);
 
   function submit(event: FormEvent) {
     event.preventDefault();

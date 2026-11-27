@@ -1,5 +1,6 @@
 import type { EnvironmentName } from "../client/environments";
 import { Greeting } from "./EmptyPanels";
+import { MethodBadge } from "./parts/MethodBadge";
 import { changeCount } from "./plain-change";
 import type { Message, SessionProposal } from "./useLoop";
 
@@ -29,6 +30,8 @@ export function Conversation({ environment, messages, proposals, selected, onSel
           <li key={message.id} className={message.speaker === "you" ? "message-bubble message-bubble--you" : "message-bubble"}>
             <div className="message-bubble__speaker">{message.speaker === "you" ? "You" : "Assist"}</div>
             <p className="message-bubble__text">{message.text}</p>
+            {/* A reply to a request that a model read shows the model badge, as in artboard C08. */}
+            {message.method && <MethodBadge method={message.method} />}
             {linked && (
               <button
                 type="button"
