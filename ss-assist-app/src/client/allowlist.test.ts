@@ -424,3 +424,51 @@ describe("canSend with the new quote route", () => {
     expect(canSend(dev, "POST", path)).toBe(false);
   });
 });
+
+// Slice 5 Task 15: the attach. POST /fileuploads/upload (FileUploadsApi/Controllers/FileUploadsController.cs:41-66, prefix
+// from SchemeServe.Libs/SchemeServe.Core.Common/RoutePrefixes.cs:44) and POST /documents/ (DocumentsApi/Controllers/
+// DocumentsController.cs:90-97, prefix from RoutePrefixes.cs:38). Both are business writes, so both need canWrite.
+describe("canSend with the attach routes", () => {
+  const labs = { environment: "labs", base: "https://api.labs.schemeserve.com", readOnly: false } as const;
+  const beta = { environment: "beta", base: "https://api.beta.schemeserve.com", readOnly: false } as const;
+  const ROUTES = ["/fileuploads/upload", "/documents/"];
+
+  it.each([
+    ["dev", dev],
+    ["labs", labs],
+    ["beta", beta],
+  ])("allows both routes on %s", (_name, session) => {
+    for (const path of ROUTES) expect(canSend(session, "POST", path)).toBe(true);
+  });
+
+  it.each(ROUTES)("refuses POST %s on live, on a read-only session, and on an unknown base", (path) => {
+    expect(canSend(live, "POST", path)).toBe(false);
+    expect(canSend({ ...live, readOnly: false }, "POST", path)).toBe(false);
+    expect(canSend({ ...dev, readOnly: true }, "POST", path)).toBe(false);
+    expect(canSend({ ...labs, readOnly: true }, "POST", path)).toBe(false);
+    expect(canSend({ ...dev, base: "https://example.test" }, "POST", path)).toBe(false);
+  });
+
+  it.each(["PUT", "PATCH", "DELETE", "post"])("refuses %s to both routes on dev", (method) => {
+    for (const path of ROUTES) expect(canSend(dev, method, path)).toBe(false);
+  });
+
+  it.each([
+    // Core answers 307 to the root of a service (BaseApi/Middleware/CourtesyRedirect.cs:29-32), so the slash is needed.
+    "/documents",
+    "/documents//",
+    "/documents/?x=1",
+    "/Documents/",
+    "/documents/830001",
+    "/documents/830001/file",
+    "/fileuploads/upload/",
+    "/fileuploads/uploadurl",
+    "/fileuploads/upload?x=1",
+    "/fileuploads/",
+    "/FileUploads/upload",
+    "/api/documents/",
+    "documents/",
+  ])("refuses POST %s on dev", (path) => {
+    expect(canSend(dev, "POST", path)).toBe(false);
+  });
+});

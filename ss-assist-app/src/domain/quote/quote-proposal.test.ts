@@ -175,3 +175,39 @@ describe("inPlayDraft", () => {
     expect([...inPlayDraft(set, { RolloverYN: "No" }, draft, "FirstPremium").keys()]).toEqual([]);
   });
 });
+
+// Slice 5 Task 15: step 2 attaches the submission to the new case record.
+describe("the attach step", () => {
+  const ATTACH = { fileName: "synthetic-submission.md", bytes: 2048, visibleToAgentsAndClients: true };
+
+  it("gives step 2, which depends on step 1, with the file name, the size, and the visibility as after", () => {
+    const proposal = buildQuoteProposal(input({ attach: ATTACH }), SESSION);
+    expect(validateProposal(proposal)).toEqual([]);
+    expect(proposal.change.steps).toHaveLength(2);
+    const step = proposal.change.steps[1]!;
+    expect(step.n).toBe(2);
+    expect(step.operation).toBe("case.attach-file");
+    expect(step.dependsOn).toEqual([1]);
+    expect(step.included).toBe(true);
+    expect(step.destination).toEqual({ environment: "dev", base: ENVIRONMENTS.dev.base, accountId: "7" });
+    // A new document: no file is on the new case before.
+    expect(step.before).toBeNull();
+    expect(step.after).toEqual({ fileName: "synthetic-submission.md", bytes: 2048, visibleToAgentsAndClients: true });
+  });
+
+  it("does not change step 1", () => {
+    const without = buildQuoteProposal(input(), SESSION).change.steps[0];
+    const withAttach = buildQuoteProposal(input({ attach: ATTACH }), SESSION).change.steps[0];
+    expect(withAttach).toEqual(without);
+    expect(quoteRequestOf(input({ attach: ATTACH }))).toEqual(quoteRequestOf(input()));
+  });
+
+  it("gives a new id when the visibility changes", () => {
+    const id = buildQuoteProposal(input({ attach: ATTACH }), SESSION).id;
+    expect(buildQuoteProposal(input({ attach: { ...ATTACH, visibleToAgentsAndClients: false } }), SESSION).id).not.toBe(id);
+  });
+
+  it("gives no step on live", () => {
+    expect(buildQuoteProposal(input({ attach: ATTACH }), { environment: "live", accountId: 7 }).change.steps).toEqual([]);
+  });
+});
