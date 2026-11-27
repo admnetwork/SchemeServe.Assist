@@ -258,12 +258,11 @@ describe("the submission drop", () => {
     // Slice 5 Task 16: with no case open, the adjustment is off, and the reason shows.
     expect((proposalPanel().getByRole("button", { name: "Adjustment" }) as HTMLButtonElement).disabled).toBe(true);
     expect(proposalPanel().getByText("Open an On Cover case of this scheme first.")).toBeTruthy();
-    expect(
-      (proposalPanel().getByRole("button", { name: "Renewal: open an On Cover case on a renewable scheme first" }) as HTMLButtonElement).disabled,
-    ).toBe(true);
+    // Slice 5 Task 17: with no case open, the renewal is off, and the reason names the two conditions.
+    expect((proposalPanel().getByRole("button", { name: "Renewal" }) as HTMLButtonElement).disabled).toBe(true);
     expect(contextPanel().getByText("No submission yet.")).toBeTruthy();
     // The purposes that this phase does not take are off for assistive technology too.
-    for (const name of ["Adjustment", "Renewal: open an On Cover case on a renewable scheme first"]) {
+    for (const name of ["Adjustment", "Renewal"]) {
       expect(proposalPanel().getByRole("button", { name }).getAttribute("aria-disabled")).toBe("true");
     }
     // New business has a Confirm in part 3 (slice 5 Task 14). The lead says that only it writes.

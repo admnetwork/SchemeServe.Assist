@@ -11,6 +11,7 @@ import {
   compareQuote,
   parseQuoteReply,
   QUOTE_TEXT,
+  RENEWAL_TEXT,
   type QuoteReadBack,
   type QuoteReply,
   type QuoteSendReply,
@@ -292,5 +293,38 @@ describe("compareQuote, the refusal of an adjustment", () => {
 
   it("keeps the new business text for each refusal", () => {
     expect(QUOTE_TEXT.refused(400)).toContain("SchemeServe may have created or updated the client.");
+  });
+});
+
+// Slice 5 Task 17: CreateRenewal refuses some cases before it starts the renewal record at CRCS:475
+// (QA/BLL/CaseRecordCreationService.cs:249-281). For those messages the text says only that SchemeServe refused it.
+describe("compareQuote, the refusal of a renewal", () => {
+  it.each([
+    "Cases on this scheme are not renewable.",
+    "Case record must be on cover.",
+    "Case record cannot be renewed until 01/10/2027 00:00:00.",
+    "This case cannot be renewed by Agents.",
+    "This case cannot be renewed by Clients.",
+    "This case cannot currently be renewed.",
+    "Cases by for this client cannot currently be renewed.",
+  ])("says only that SchemeServe refused it for %s", (message) => {
+    const result = compareQuote({ ok: false, kind: "http", status: 400, message }, null, [], TODAY, RENEWAL_TEXT);
+    expect(result).toEqual({ kind: "failed", reason: RENEWAL_TEXT.refused(400, message), errors: [], message });
+    expect(result.kind === "failed" && result.reason).toBe("SchemeServe refused the renewal. The reply status was 400. It did not change the case.");
+  });
+
+  it("says that a record may have started for another refusal, or with no message", () => {
+    for (const message of ["Synthetic refusal after the start", "Case record cannot be renewed until", undefined]) {
+      const reply: QuoteSendReply = message === undefined ? { ok: false, kind: "http", status: 400 } : { ok: false, kind: "http", status: 400, message };
+      const result = compareQuote(reply, null, [], TODAY, RENEWAL_TEXT);
+      expect(result.kind === "failed" && result.reason).toContain("SchemeServe may have updated the client, or started a renewal record.");
+    }
+  });
+
+  it("gives failed for a 200 with errors, and unknown for a 5xx", () => {
+    const invalid = compareQuote({ ok: true, status: 200, data: { caseRecord: null, validationErrors: [{ questionName: "FlatCount", errorMessage: "This question is required" }] } }, null, [], TODAY, RENEWAL_TEXT);
+    expect(invalid.kind).toBe("failed");
+    expect(invalid.kind === "failed" && invalid.reason).toBe(RENEWAL_TEXT.invalid);
+    expect(compareQuote({ ok: false, kind: "http", status: 500 }, null, [], TODAY, RENEWAL_TEXT)).toEqual({ kind: "unknown", reason: RENEWAL_TEXT.serverError(500) });
   });
 });
