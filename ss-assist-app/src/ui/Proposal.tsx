@@ -70,7 +70,8 @@ function plural(count: number, word: string): string {
   return `${count} ${word}${count === 1 ? "" : "s"}`;
 }
 
-function Part({ n, title, subtitle, children }: { n: number; title: string; subtitle: string; children: ReactNode }) {
+// One numbered part of the proposal column. The ingest column uses it too.
+export function Part({ n, title, subtitle, children }: { n: number; title: string; subtitle: string; children: ReactNode }) {
   const headingId = useId();
   return (
     <section className="proposal-part" aria-labelledby={headingId}>
