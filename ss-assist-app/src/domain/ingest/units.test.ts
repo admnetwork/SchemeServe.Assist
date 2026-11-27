@@ -446,6 +446,17 @@ describe("joinUnits", () => {
     expect(joined.mapping.dispositions.filter((d) => d.factId === "fact-1").map((d) => (d.state === "replaced" ? d.replacedBy : d.state))).toEqual(["fact-2", "fact-3"]);
   });
 
+  // Third review O2: the claims of a fact are in unit order, so the first claim that stands for "not relevant" or "not
+  // mapped" does not depend on the order in which the results come.
+  it("keeps the not relevant reason of the first unit in unit order, whatever the order of the results", () => {
+    const joined = joinUnits(FACTS, slice, [
+      { unitId: "unit-3", outcome: "done", dispositions: [{ factId: "fact-1", state: "not relevant", reason: "third" }] },
+      { unitId: "unit-1", outcome: "done", dispositions: [{ factId: "fact-1", state: "not relevant", reason: "first" }] },
+      { unitId: "unit-2", outcome: "done", dispositions: [{ factId: "fact-1", state: "not relevant", reason: "second" }] },
+    ]);
+    expect(joined.mapping.dispositions.filter((d) => d.factId === "fact-1")).toEqual([{ factId: "fact-1", state: "not relevant", reason: "first" }]);
+  });
+
   it("gives replaced over not relevant", () => {
     const joined = joinUnits(FACTS, slice, [
       { unitId: "unit-1", outcome: "done", dispositions: [{ factId: "fact-1", state: "not relevant", reason: "x" }] },
@@ -509,6 +520,7 @@ describe("joinUnits: the clarification of a gate", () => {
         listed("G2", "Gate_YN", "Radio", ["Yes", "No"]),
         question("G2", "Gate2_YN", "YesNo"),
         question("G2", "Hide_YN", "YesNo"),
+        listed("G2", "Lone_YN", "Radio", ["Yes", "No"]),
         listed("G2", "Drop_Q", "DropDown", ["Flat", "House"]),
       ]),
       pageWith("G3", [
@@ -585,6 +597,13 @@ describe("joinUnits: the clarification of a gate", () => {
       { kind: "clarification-set-aside", unitId: "unit-2", factId: "fact-1" },
       { kind: "clarification-set-aside", unitId: "unit-3", factId: "fact-1" },
     ]);
+  });
+
+  // Third review R1: a Yes or No question is a gate only when a rule of a Show trigger tests it.
+  it("keeps clarifications on a Yes or No question that only a Hide trigger tests and on one that no trigger tests", () => {
+    const joined = joinUnits(FACTS, slice, [done("unit-2", [ask("fact-1", named("Hide_YN")), ask("fact-1", named("Lone_YN"))])]);
+    expect(of(joined, "fact-1")).toEqual([ask("fact-1", named("Hide_YN")), ask("fact-1", named("Lone_YN"))]);
+    expect(joined.reports).toEqual([]);
   });
 
   it("keeps two clarifications that are not of a gate, so that the check reports two dispositions", () => {
