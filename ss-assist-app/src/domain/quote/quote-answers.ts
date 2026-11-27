@@ -1,4 +1,4 @@
-import { loadOrDiscountType, parseControlType } from "../question-set/control-types";
+import { parseControlType, type ControlType } from "../question-set/control-types";
 import type { QuestionSet } from "../question-set/types";
 
 // The answer body of a quote. One body serves the validation check and the write.
@@ -126,8 +126,13 @@ export function quoteAnswers(defaults: readonly QuoteAnswer[], draft: QuoteDraft
   return [...byName.values()];
 }
 
+// The rating figure types. TableLoad and TableDiscount are not here: Core keeps a TableLoad default in :initialise
+// (QuoteApi/BLL/ValidationData.cs:99-102), so the body keeps it too.
+const RATING_FIGURE_TYPES: readonly ControlType[] = ["Total", "TotalLoad", "TotalDiscount"];
+
 function isCalculationType(controlType: string | null): boolean {
-  return loadOrDiscountType(controlType) !== null || parseControlType(controlType) === "Total";
+  const type = parseControlType(controlType);
+  return type !== null && RATING_FIGURE_TYPES.includes(type);
 }
 
 // The rating figures of a set, in lower case: each question and table column of type Total, TotalLoad, or

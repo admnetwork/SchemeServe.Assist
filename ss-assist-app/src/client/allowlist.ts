@@ -10,7 +10,7 @@ const AUTH_ROUTES = new Set(["/auth/token", "/auth/refresh"]);
 // schemes.ts imports it, so that a scheme id has one upper limit.
 export const MAX_ID = 2_147_483_647;
 
-// The only routes that get a call other than GET, apart from the auth routes.
+// The write routes. Apart from the auth routes, only these and CHECK_ROUTES get a call other than GET.
 // A captured id is a whole number from 1, with no leading zero. A route has no query.
 // Save: QSA/Controllers/QuestionSetsController.cs:164-184. Publish: QuestionSetsController.cs:192-221.
 // Edit lock take: POST /interfaceaccess/access (SchemeServe.InterfaceAccessApi/Controllers/InterfaceAccessController.cs:12,

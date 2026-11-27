@@ -185,6 +185,33 @@ describe("ratingFigureNames", () => {
   });
 });
 
+describe("ratingFigureNames with table loads", () => {
+  // Core keeps a TableLoad default in :initialise (QuoteApi/BLL/ValidationData.cs:99-102), so it is not a rating figure.
+  it("leaves out TableLoad and TableDiscount, and quoteAnswers keeps their defaults", () => {
+    const set = setWithPages([
+      question("SiteLoad", "TableLoad"),
+      question("SiteDiscount", "TableDiscount"),
+      question("TP", "MultiPage", [column("RowLoad", "TableLoad"), column("RowDiscount", "TableDiscount")]),
+      question("GrossTotal", "Total"),
+    ]);
+    const ratingFigures = ratingFigureNames(set);
+    expect([...ratingFigures]).toEqual(["grosstotal"]);
+    const given = [
+      { questionName: "SiteLoad", value: "5" },
+      { questionName: "SiteDiscount", value: "2" },
+      { questionName: "TP_RowLoad_Row0", value: "1" },
+      { questionName: "TP_RowDiscount_Row0", value: "1" },
+      { questionName: "GrossTotal", value: "0" },
+    ];
+    expect(quoteAnswers(given, draft([]), { today: TODAY, ratingFigures }).map((answer) => answer.questionName)).toEqual([
+      "SiteLoad",
+      "SiteDiscount",
+      "TP_RowLoad_Row#0",
+      "TP_RowDiscount_Row#0",
+    ]);
+  });
+});
+
 describe("localDate", () => {
   it("gives the local date as yyyy-MM-dd", () => {
     expect(localDate(new Date(2026, 0, 5, 23, 59))).toBe("2026-01-05");
