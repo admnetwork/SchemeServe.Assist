@@ -1,0 +1,295 @@
+import { describe, expect, it } from "vitest";
+import { checkBundle } from "./check";
+import { sha256Hex } from "./hash";
+import { buildManifest, MANIFEST_FILE } from "./manifest";
+import { BUNDLE_FORMAT, type BatchFile, type Manifest } from "./types";
+
+// Synthetic bundle. No value comes from inputs/.
+const encode = (value: unknown) => new TextEncoder().encode(JSON.stringify(value));
+const decode = (bytes: Uint8Array | undefined): unknown => JSON.parse(new TextDecoder().decode(bytes));
+
+async function wholeBundle(): Promise<Map<string, Uint8Array>> {
+  const result = await buildManifest({
+    bundleId: "b-1",
+    source: { environment: "live", schemeId: 501, schemeName: "Synth Home", questionSetVersion: "saved", readAt: "2026-11-27T10:00:00Z" },
+    scheme: {
+      primaryCategory: { sourceId: 4, name: "Synth Category" },
+      insurers: [
+        { sourceId: 7, name: "Synth Insurer", prefix: "SYN", policyRefPrefix: "SYNP", fullname: "Synth Insurer Limited", regulator: null, tradeDeclaration: null },
+      ],
+    },
+    cut: { kinds: ["question-set", "rules"], riskGroups: [{ sourceId: 11, name: "Buildings" }], insurers: [] },
+    batches: [
+      {
+        file: "question-set-1.json",
+        dependsOn: [],
+        records: [
+          { unit: { kind: "question-set", sourceId: 900 }, sourceIds: [], body: {} },
+          { unit: { kind: "page", sourceId: "p-1" }, sourceIds: [{ path: "riskGroupId", idKind: "risk-group", sourceId: 11 }], body: {} },
+        ],
+      },
+      {
+        file: "rules-1.json",
+        dependsOn: ["question-set-1.json"],
+        records: [
+          {
+            unit: { kind: "rule", sourceId: 42 },
+            sourceIds: [
+              { path: "conditions.0.actionTypeId", idKind: "action-type", sourceId: 8, name: "SetReferral" },
+              { path: "conditions.0.testValue", idKind: "lookup", sourceId: 3, match: "3", at: 3 },
+            ],
+            body: { conditions: [{ testValue: "13,3" }] },
+          },
+        ],
+      },
+    ],
+    references: [
+      { kind: "lookup", sourceId: 3, name: "Synth Postcodes", held: false },
+      { kind: "risk-group", sourceId: 11, name: "Buildings", held: true },
+      { kind: "action-type", sourceId: 8, name: "SetReferral", held: false },
+    ],
+    unmoved: [],
+  });
+  if (!result.ok) throw new Error("expected a manifest");
+  return new Map(result.files);
+}
+
+function manifestOf(files: Map<string, Uint8Array>): Manifest {
+  return decode(files.get(MANIFEST_FILE)) as Manifest;
+}
+
+function withManifest(files: Map<string, Uint8Array>, change: (manifest: Manifest) => unknown): Map<string, Uint8Array> {
+  return new Map(files).set(MANIFEST_FILE, encode(change(manifestOf(files))));
+}
+
+// Replace a batch file and give the manifest its new size and hash, so that only the content differs.
+async function withBatch(files: Map<string, Uint8Array>, batch: BatchFile): Promise<Map<string, Uint8Array>> {
+  const bytes = encode(batch);
+  const sha256 = await sha256Hex(bytes);
+  const next = new Map(files).set(batch.file, bytes);
+  return withManifest(next, (manifest) => ({
+    ...manifest,
+    batches: manifest.batches.map((entry) =>
+      entry.file === batch.file ? { ...entry, bytes: bytes.byteLength, sha256, unitCount: batch.records.length } : entry,
+    ),
+  }));
+}
+
+function batchOf(files: Map<string, Uint8Array>, file: string): BatchFile {
+  return decode(files.get(file)) as BatchFile;
+}
+
+describe("checkBundle", () => {
+  it("returns no problem and the manifest for a whole bundle", async () => {
+    const files = await wholeBundle();
+    const result = await checkBundle(files);
+    expect(result.problems).toEqual([]);
+    expect(result.manifest).toEqual(manifestOf(files));
+  });
+
+  it("ignores a file that the manifest does not list, such as the summary", async () => {
+    const files = (await wholeBundle()).set("summary.md", new TextEncoder().encode("# Synth"));
+    expect((await checkBundle(files)).problems).toEqual([]);
+  });
+
+  it("refuses a bundle with no manifest", async () => {
+    const files = await wholeBundle();
+    files.delete(MANIFEST_FILE);
+    expect(await checkBundle(files)).toEqual({ problems: [{ kind: "missing-file", file: MANIFEST_FILE }], manifest: undefined });
+  });
+
+  it("refuses a manifest that is not JSON", async () => {
+    const files = (await wholeBundle()).set(MANIFEST_FILE, new TextEncoder().encode("{"));
+    expect(await checkBundle(files)).toEqual({ problems: [{ kind: "malformed-manifest" }], manifest: undefined });
+  });
+
+  it.each([
+    ["an unknown version", { ...BUNDLE_FORMAT, version: BUNDLE_FORMAT.version + 1 }],
+    ["an unknown format name", { ...BUNDLE_FORMAT, name: "other-bundle" }],
+    ["no format", undefined],
+  ])("refuses %s", async (_label, format) => {
+    const files = withManifest(await wholeBundle(), (manifest) => ({ ...manifest, format }));
+    expect(await checkBundle(files)).toEqual({ problems: [{ kind: "unknown-format" }], manifest: undefined });
+  });
+
+  it.each([
+    ["no units list", (manifest: Manifest) => ({ ...manifest, units: undefined })],
+    ["a unit of an unknown kind", (manifest: Manifest) => ({ ...manifest, units: [{ kind: "claim", sourceId: 1, batch: "rules-1.json" }] })],
+    ["a batch with no hash", (manifest: Manifest) => ({ ...manifest, batches: manifest.batches.map(({ sha256: _, ...rest }) => rest) })],
+    ["a source with an unknown environment", (manifest: Manifest) => ({ ...manifest, source: { ...manifest.source, environment: "prod" } })],
+    ["a reference with no held mark", (manifest: Manifest) => ({ ...manifest, references: [{ kind: "lookup", sourceId: 3, name: "X" }] })],
+    ["no scheme", (manifest: Manifest) => ({ ...manifest, scheme: undefined })],
+    [
+      "a scheme with no primary category name",
+      (manifest: Manifest) => ({ ...manifest, scheme: { ...manifest.scheme, primaryCategory: { sourceId: 4 } } }),
+    ],
+    [
+      "an insurer with no prefix",
+      (manifest: Manifest) => ({
+        ...manifest,
+        scheme: { ...manifest.scheme, insurers: manifest.scheme.insurers.map(({ prefix: _, ...rest }) => rest) },
+      }),
+    ],
+  ])("refuses a manifest with %s", async (_label, change) => {
+    const files = withManifest(await wholeBundle(), change);
+    expect(await checkBundle(files)).toEqual({ problems: [{ kind: "malformed-manifest" }], manifest: undefined });
+  });
+
+  it("refuses a missing batch file", async () => {
+    const files = await wholeBundle();
+    files.delete("rules-1.json");
+    expect((await checkBundle(files)).problems).toEqual([{ kind: "missing-file", file: "rules-1.json" }]);
+  });
+
+  it("refuses a changed batch file", async () => {
+    const files = await wholeBundle();
+    const bytes = files.get("rules-1.json");
+    if (!bytes) throw new Error("expected the file");
+    const changed = bytes.slice();
+    changed[changed.length - 2] = changed[changed.length - 2] === 0x20 ? 0x09 : 0x20;
+    files.set("rules-1.json", changed);
+    expect((await checkBundle(files)).problems).toEqual([{ kind: "changed-hash", file: "rules-1.json" }]);
+  });
+
+  it("refuses a batch file that is not a batch", async () => {
+    const files = await wholeBundle();
+    const batch = batchOf(files, "rules-1.json");
+    const next = await withBatch(files, { ...batch, records: [{ unit: { kind: "rule" } }] } as unknown as BatchFile);
+    expect((await checkBundle(next)).problems).toEqual([{ kind: "malformed-batch", file: "rules-1.json" }]);
+  });
+
+  it("refuses a batch file from another bundle", async () => {
+    const files = await wholeBundle();
+    const next = await withBatch(files, { ...batchOf(files, "rules-1.json"), bundleId: "b-2" });
+    expect((await checkBundle(next)).problems).toEqual([{ kind: "other-bundle", file: "rules-1.json" }]);
+  });
+
+  it("refuses a unit whose batch the manifest does not list", async () => {
+    const files = withManifest(await wholeBundle(), (manifest) => ({
+      ...manifest,
+      units: manifest.units.map((unit) => (unit.kind === "rule" ? { ...unit, batch: "rules-9.json" } : unit)),
+    }));
+    expect((await checkBundle(files)).problems).toEqual([
+      { kind: "unit-without-batch", unit: { kind: "rule", sourceId: 42 } },
+      { kind: "unlisted-unit", file: "rules-1.json", unit: { kind: "rule", sourceId: 42 } },
+    ]);
+  });
+
+  it("refuses a unit that its batch file does not hold", async () => {
+    const files = await wholeBundle();
+    const next = await withBatch(files, { ...batchOf(files, "rules-1.json"), records: [] });
+    expect((await checkBundle(next)).problems).toEqual([{ kind: "unit-without-batch", unit: { kind: "rule", sourceId: 42 } }]);
+  });
+
+  it("refuses a unit that the manifest lists in two batches", async () => {
+    const files = withManifest(await wholeBundle(), (manifest) => ({
+      ...manifest,
+      units: [...manifest.units, { kind: "rule", sourceId: 42, batch: "question-set-1.json" }],
+    }));
+    expect((await checkBundle(files)).problems).toEqual([
+      { kind: "unit-in-two-batches", unit: { kind: "rule", sourceId: 42 }, batches: ["rules-1.json", "question-set-1.json"] },
+    ]);
+  });
+
+  it("refuses a unit that two batch files hold", async () => {
+    const files = await wholeBundle();
+    const set = batchOf(files, "question-set-1.json");
+    const rule = batchOf(files, "rules-1.json").records[0];
+    const next = await withBatch(files, { ...set, records: [...set.records, rule] });
+    expect((await checkBundle(next)).problems).toEqual([
+      { kind: "unit-in-two-batches", unit: { kind: "rule", sourceId: 42 }, batches: ["question-set-1.json", "rules-1.json"] },
+    ]);
+  });
+
+  it("refuses a unit that a batch file holds and the manifest does not list", async () => {
+    const files = withManifest(await wholeBundle(), (manifest) => ({
+      ...manifest,
+      units: manifest.units.filter((unit) => unit.kind !== "rule"),
+    }));
+    expect((await checkBundle(files)).problems).toEqual([
+      { kind: "unlisted-unit", file: "rules-1.json", unit: { kind: "rule", sourceId: 42 } },
+    ]);
+  });
+
+  it("refuses a dependency on a batch that the manifest does not list", async () => {
+    const files = withManifest(await wholeBundle(), (manifest) => ({
+      ...manifest,
+      batches: manifest.batches.map((batch) => (batch.file === "rules-1.json" ? { ...batch, dependsOn: ["lookups-1.json"] } : batch)),
+    }));
+    expect((await checkBundle(files)).problems).toEqual([
+      { kind: "unknown-dependency", file: "rules-1.json", dependsOn: "lookups-1.json" },
+    ]);
+  });
+
+  it.each([
+    ["itself", ["rules-1.json"]],
+    ["a later batch", ["rules-1.json"]],
+  ])("refuses a batch that depends on %s", async (label, dependsOn) => {
+    const files = withManifest(await wholeBundle(), (manifest) => ({
+      ...manifest,
+      batches: manifest.batches.map((batch) =>
+        label === "itself"
+          ? batch.file === "rules-1.json"
+            ? { ...batch, dependsOn }
+            : batch
+          : batch.file === "question-set-1.json"
+            ? { ...batch, dependsOn }
+            : batch,
+      ),
+    }));
+    const file = label === "itself" ? "rules-1.json" : "question-set-1.json";
+    expect((await checkBundle(files)).problems).toEqual([{ kind: "dependency-order", file, dependsOn: "rules-1.json" }]);
+  });
+
+  it.each([
+    ["a name that is not text", { path: "x", idKind: "lookup", sourceId: 3, name: 3 }],
+    ["an empty match", { path: "x", idKind: "lookup", sourceId: 3, match: "", at: 0 }],
+    ["a match with no offset", { path: "conditions.0.testValue", idKind: "lookup", sourceId: 3, match: "3" }],
+    ["an offset with no match", { path: "conditions.0.testValue", idKind: "lookup", sourceId: 3, at: 3 }],
+    ["a negative offset", { path: "conditions.0.testValue", idKind: "lookup", sourceId: 3, match: "3", at: -1 }],
+    ["an offset that is not a whole number", { path: "conditions.0.testValue", idKind: "lookup", sourceId: 3, match: "3", at: 1.5 }],
+  ])("refuses an id slot with %s", async (_label, slot) => {
+    const files = await wholeBundle();
+    const batch = batchOf(files, "rules-1.json");
+    const next = await withBatch(files, { ...batch, records: [{ ...batch.records[0], sourceIds: [slot] }] } as unknown as BatchFile);
+    expect((await checkBundle(next)).problems).toEqual([{ kind: "malformed-batch", file: "rules-1.json" }]);
+  });
+
+  it.each([
+    ["other text at the offset", { at: 0 }],
+    ["an offset past the end of the text", { at: 4 }],
+    ["a path to no value", { path: "conditions.1.testValue" }],
+    ["a path to a value that is not text", { path: "conditions.0" }],
+  ])("refuses a text id slot with %s", async (_label, change) => {
+    const files = await wholeBundle();
+    const batch = batchOf(files, "rules-1.json");
+    const [record] = batch.records;
+    const slot = { path: "conditions.0.testValue", idKind: "lookup" as const, sourceId: 3, match: "3", at: 3, ...change };
+    const next = await withBatch(files, { ...batch, records: [{ ...record, sourceIds: [slot] }] });
+    expect((await checkBundle(next)).problems).toEqual([
+      { kind: "slot-mismatch", file: "rules-1.json", unit: { kind: "rule", sourceId: 42 }, path: slot.path },
+    ]);
+  });
+
+  it("accepts the id at its offset, apart from the same digits in a larger number", async () => {
+    const files = await wholeBundle();
+    const batch = batchOf(files, "rules-1.json");
+    const [record] = batch.records;
+    const body = { conditions: [{ testValue: "13,3" }] };
+    const slot = { path: "conditions.0.testValue", idKind: "lookup" as const, sourceId: 3, match: "3", at: 3 };
+    const next = await withBatch(files, { ...batch, records: [{ ...record, sourceIds: [slot], body }] });
+    expect((await checkBundle(next)).problems).toEqual([]);
+  });
+
+  it("returns every problem of a bundle, by kind", async () => {
+    const files = await wholeBundle();
+    files.delete("question-set-1.json");
+    const bytes = files.get("rules-1.json");
+    if (!bytes) throw new Error("expected the file");
+    files.set("rules-1.json", new Uint8Array([...bytes, 0x20]));
+    expect((await checkBundle(files)).problems).toEqual([
+      { kind: "missing-file", file: "question-set-1.json" },
+      { kind: "changed-hash", file: "rules-1.json" },
+    ]);
+  });
+});
