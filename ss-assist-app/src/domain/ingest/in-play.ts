@@ -11,9 +11,14 @@ import { pageInScope, quoteScope, type QuoteScope, type QuoteType, type ScopedQu
 // Core has two states for a question: visible or not. Here a third state, "unknown", stands for a rule that code
 // cannot evaluate. It goes through each AND and OR as in three-valued logic, so a known result never rests on a guess.
 //
-// ResetIfHidden (IVS:271-277) writes a default into QuoteRequest. The rules read FullRequest, which :validate-all reads
-// again from the blob as a separate object (SchemeServe.QuoteApi/BLL/ValidationService.cs:158,
-// SchemeServe.QuoteApi/DAL/QuoteBlobService.cs:168). So the reset does not change a rule result, and it is left out.
+// ResetIfHidden (IVS:271-277) writes a default into QuoteRequest. The rules read FullRequest, which Core reads again
+// from the blob as a separate object (SchemeServe.QuoteApi/BLL/ValidationService.cs:158,
+// SchemeServe.QuoteApi/DAL/QuoteBlobService.cs:168). Only when the blob has no request does FullRequest become the
+// same object as QuoteRequest (ValidationService.cs:160-163). :validate-all saves the request to the blob before it
+// validates (ValidationService.cs:121-130), so that fallback does not occur there. So the reset does not change a rule
+// result on that route, and it is left out.
+//
+// A load error makes Core refuse the whole set before it works out any trigger. Then each question is unknown.
 
 export type { QuoteType } from "./set-behaviour";
 
@@ -70,8 +75,13 @@ export type InPlayIssue =
     }
   // Core throws "Infinite loop detected in QuestionTriggers" (IVS:163-169), so its check fails.
   | { kind: "trigger-loop" }
-  // A page trigger names a page that the set does not have. Core throws at VD:164-166.
-  | { kind: "missing-trigger-page"; pageName: string | null };
+  // The load errors below make Core refuse the whole set.
+  // A page trigger names a page that the set does not have, or no page. Core throws at VD:164-166.
+  | { kind: "missing-trigger-page"; pageName: string | null }
+  // A question trigger of the page has no target. ContainsKey(null) throws at VD:198.
+  | { kind: "null-trigger-target"; pageId: string }
+  // A trigger rule has no test question. TryGetValue(null) throws at VD:794-795.
+  | { kind: "rule-without-test-question"; trigger: "question" | "page"; target: string };
 
 export type InPlayQuestion = {
   // The answer name: the form name, or "<parent>_<column>", with the row suffix.
@@ -135,16 +145,8 @@ type Built = {
   issues: InPlayIssue[];
 };
 
-function unconvertedIssue(kind: "question" | "page", target: string, rule: Rule): InPlayIssue {
-  return {
-    kind: "unevaluable-rule",
-    trigger: kind,
-    target,
-    testQuestionName: rule.testQuestionName,
-    testType: rule.testType,
-    testValueType: rule.testValueType,
-    reason: "The rule has no test question, so Core refuses the set when it loads the triggers.",
-  };
+function unconvertedIssue(trigger: "question" | "page", target: string): InPlayIssue {
+  return { kind: "rule-without-test-question", trigger, target };
 }
 
 // VD:162-216.
@@ -162,7 +164,7 @@ function buildTriggers(set: QuestionSet, scope: QuoteScope, quoteType: QuoteType
     const rules: CoreRule[] = [];
     for (const rule of trigger.rules) {
       const converted = convertRule(rule, scope, undefined);
-      if (converted === undefined) issues.push(unconvertedIssue("page", pageName, rule));
+      if (converted === undefined) issues.push(unconvertedIssue("page", pageName));
       else rules.push(converted);
     }
     const list = pageTriggers.get(pageName) ?? [];
@@ -173,12 +175,15 @@ function buildTriggers(set: QuestionSet, scope: QuoteScope, quoteType: QuoteType
   for (const page of scope.pages) {
     for (const trigger of page.questionTriggers) {
       const target = trigger.targetQuestion;
-      if (target === null) continue;
+      if (target === null) {
+        issues.push({ kind: "null-trigger-target", pageId: page.questionPageId ?? "" });
+        continue;
+      }
       const parent = scope.columnParents.get(target);
       const rules: CoreRule[] = [];
       for (const rule of trigger.rules) {
         const converted = convertRule(rule, scope, parent);
-        if (converted === undefined) issues.push(unconvertedIssue("question", target, rule));
+        if (converted === undefined) issues.push(unconvertedIssue("question", target));
         else rules.push(converted);
       }
       const list = questionTriggers.get(target) ?? [];
@@ -387,8 +392,10 @@ export function questionsInPlay(
 
   // IVS:134-184. A repeated state means that the triggers loop for ever.
   const seen = new Set<string>();
+  // Each issue of the build is a load error, so Core works out no trigger.
+  const loadError = built.issues.length > 0;
   let loop = false;
-  for (;;) {
+  while (!loadError) {
     let changed = false;
     for (const [pageName, triggers] of built.pageTriggers) changed = state.evaluatePage(pageName, triggers) || changed;
     if (!changed) {
@@ -416,11 +423,12 @@ export function questionsInPlay(
         controlType: scoped.controlType,
         required: scoped.required,
       };
-      const visible = loop ? "unknown" : visibilityOf(state, scoped, row ?? "");
+      const visible = loop || loadError ? "unknown" : visibilityOf(state, scoped, row ?? "");
       if (visible === true) questions.push(entry);
       else if (visible === "unknown") unknown.push(entry);
     }
   }
-  const issues = loop ? [...built.issues, { kind: "trigger-loop" } as const] : [...built.issues, ...state.issues];
+  if (loadError) return { questions, unknown, issues: built.issues };
+  const issues = loop ? [{ kind: "trigger-loop" } as const] : state.issues;
   return { questions, unknown, issues };
 }

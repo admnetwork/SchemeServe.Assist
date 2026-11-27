@@ -4,7 +4,9 @@ import { column, question, validSet } from "./question-set-builder";
 // A synthetic set with the shape of a property owners scheme on dev: a start date that brings a rollover question
 // into play, and a multi-page of properties whose property type decides the questions of its row.
 // The names follow the spec (slice-5-ingestion-and-quotes.md, "Triggers bring required questions into play" and
-// "Triggers inside a multi-page"). Every option, lookup id, and test value is made up.
+// "Triggers inside a multi-page"). Three test values are the real scheme configuration that the spec names: the
+// trigger date "2025-05-01", and the regexes "^Residential" and "^Commercial". Every other option, lookup id, and
+// test value is made up. The set holds no case or client data.
 
 export const RESIDENTIAL_LOOKUP = "9001";
 export const OCCUPANCY_LOOKUP = "9002";

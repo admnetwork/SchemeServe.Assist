@@ -209,6 +209,39 @@ describe("questionsInPlay reports what it cannot work out", () => {
     expect(names(result)).not.toContain("Target");
   });
 
+  describe("a load error, which makes Core refuse the whole set", () => {
+    function base(triggers: ReturnType<typeof show>[]) {
+      return page("Page1", [q("A", "Text"), q("Target", "Text", { required: true })], triggers);
+    }
+
+    function expectAllUnknown(result: InPlayResult) {
+      expect(result.questions).toEqual([]);
+      expect(result.unknown.map((question) => question.name)).toEqual(["A", "Target"]);
+    }
+
+    it("reports a question trigger with no target, VD:198", () => {
+      const set = setOf([base([{ rules: [rule("A", "EQUAL", "String", "x")], action: "Show", targetQuestion: null }])]);
+      const result = questionsInPlay(set, {}, "FirstPremium", { now: NOW });
+      expect(result.issues).toEqual([{ kind: "null-trigger-target", pageId: "Page1" }]);
+      expectAllUnknown(result);
+    });
+
+    it("reports a rule with no test question, VD:794-795", () => {
+      const noName = { ...rule("A", "EQUAL", "String", "x"), testQuestionName: null };
+      const set = setOf([base([show("Target", noName)])]);
+      const result = questionsInPlay(set, {}, "FirstPremium", { now: NOW });
+      expect(result.issues).toEqual([{ kind: "rule-without-test-question", trigger: "question", target: "Target" }]);
+      expectAllUnknown(result);
+    });
+
+    it("reports a page trigger whose page the set does not have, VD:164-166", () => {
+      const set = setOf([base([])], [{ action: "Show", pageName: "PageMissing", rules: [rule("A", "EQUAL", "String", "x")] }]);
+      const result = questionsInPlay(set, {}, "FirstPremium", { now: NOW });
+      expect(result.issues).toEqual([{ kind: "missing-trigger-page", pageName: "PageMissing" }]);
+      expectAllUnknown(result);
+    });
+  });
+
   it("reports a trigger loop, which Core refuses, IVS:163-169", () => {
     const set = setOf([
       page("Page1", [q("A", "Text"), q("B", "Text")], [
