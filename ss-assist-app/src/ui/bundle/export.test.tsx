@@ -241,3 +241,137 @@ describe("Export a question set", () => {
     await waitFor(() => expect(screen.queryByRole("button", { name: "Export" })).toBeNull());
   });
 });
+
+// Slice 7 Task 4: rules, endorsements, and lookups in the export, with the insurer filter and per-reference exclusion.
+// Synthetic data only. Each kind of id has its own range: rules 4001+, endorsements 2201+, lookups 3301+.
+describe("Export rules, endorsements, and lookups", () => {
+  const OTHER = { ...INSURER, insurerId: 6, name: "Other Insurer", prefix: "OTH", policyRefPrefix: "OTHP", fullname: "Other Insurer Limited" };
+
+  function rawRule(ruleId: number, insurerId: number, extra: Json = {}): Json {
+    return {
+      schemeId: SCHEME_ID,
+      insurerId,
+      enabled: true,
+      priority: ruleId,
+      caseRecordType: "All",
+      caseRecordStatus: "Quotation",
+      ruleId,
+      masterAccountId: 7,
+      conditions: [
+        {
+          conditionTypeId: 4,
+          operator: "In_File",
+          testValue: "3302",
+          conditionId: ruleId + 1000,
+          conditionTypeName: "Get Answer",
+          parameters: [{ name: "QuestionName", value: "ShopType", parameterValueId: ruleId + 2000 }],
+        },
+        // A deleted condition (R9). It must not reach a batch.
+        {
+          conditionTypeId: 4,
+          operator: "Equal_To",
+          testValue: "DELETED-VALUE",
+          conditionId: ruleId + 3000,
+          conditionTypeName: "Get Answer",
+          parameters: [],
+          deletedById: 9,
+          deletedDate: "2026-02-01T00:00:00",
+        },
+      ],
+      actions: [
+        {
+          actionTypeId: 3,
+          actionId: ruleId + 4000,
+          actionTypeName: "Include Endorsement",
+          parameters: [{ name: "EndorsementValue", value: insurerId === 6 ? "END6" : "END5", parameterValueId: ruleId + 5000 }],
+        },
+      ],
+      ...extra,
+    };
+  }
+
+  const RULES = [rawRule(4001, 5), rawRule(4002, 0), rawRule(4003, 6)];
+
+  function endorsement(endorsementLibId: number, insurerId: number, identifier: string): Json {
+    return { schemeId: SCHEME_ID, insurerId, title: `Title ${identifier}`, body: "Synthetic body", type: "Conditions", identifier, endorsementLibId, orderByField: 0, masterAccountId: 7 };
+  }
+
+  function rulesRoutes(): Record<string, FetchHandler> {
+    const table: Record<string, FetchHandler> = {
+      [`${LIVE}/schemes/${SCHEME_ID}`]: () => json(200, { ...scheme(), insurers: [5, 6] }),
+      [`${LIVE}/insurers/`]: () => json(200, page([INSURER, OTHER], 100)),
+      [`${LIVE}/rules/`]: () => json(200, RULES),
+      [`${LIVE}/endorsements/`]: () => json(200, page([endorsement(2201, 5, "END5"), endorsement(2202, 6, "END6")], 100)),
+      [`${LIVE}/datalookups/`]: () => json(200, page([{ dataLookupId: 3302, displayName: "Postcodes" }], 100)),
+      [`${LIVE}/datalookups/3302`]: () =>
+        json(200, {
+          dataLookupId: 3302,
+          displayName: "Postcodes",
+          organiseDirectory: null,
+          columns: [{ position: 0, name: "Code", dataType: "NVarChar" }],
+          rows: [{ rowNumber: 1, items: ["ZZ1"] }],
+          rowCount: 1,
+        }),
+      [`${LIVE}/documenttemplates/`]: () => json(200, page([], 100)),
+    };
+    for (const raw of RULES) table[`${LIVE}/rules/${String(raw.ruleId)}`] = () => json(200, raw);
+    return table;
+  }
+
+  async function readRules() {
+    const api = await start(routes(rulesRoutes()));
+    await openExport();
+    fireEvent.click(proposalPanel().getByRole("checkbox", { name: "Rules" }));
+    // A choice of Rules also chooses Endorsements and Lookups, so that a rule takes what it uses.
+    expect(proposalPanel().getByRole("checkbox", { name: "Endorsements" })).toHaveProperty("checked", true);
+    expect(proposalPanel().getByRole("checkbox", { name: "Lookups" })).toHaveProperty("checked", true);
+    await readSet();
+    return api;
+  }
+
+  it("holds the rules of the chosen insurer and the rules under any insurer, and lists each reference in summary.md", async () => {
+    await readRules();
+    // 4 question-set units, 3 rules, 2 endorsements, and 1 lookup.
+    await proposalPanel().findByText("The cut holds 10 units in 4 batches.");
+    fireEvent.click(proposalPanel().getByRole("checkbox", { name: "Synth Insurer" }));
+    // Rule 4003 of insurer 6 goes out. END6 goes out, because no held rule uses it.
+    await proposalPanel().findByText("The cut holds 8 units in 4 batches.");
+    fireEvent.click(proposalPanel().getByRole("button", { name: "Download" }));
+    await proposalPanel().findByText(/^Assist made /);
+
+    const files = unzipSync(await bytesOf(downloads[0].blob));
+    expect(Object.keys(files)).toEqual(["manifest.json", "lookups-1.json", "endorsements-1.json", "question-set-1.json", "rules-1.json", "summary.md"]);
+    const manifest = JSON.parse(new TextDecoder().decode(files["manifest.json"])) as Manifest;
+    expect(manifest.cut.insurers).toEqual([{ sourceId: 5, name: "Synth Insurer" }]);
+    expect(manifest.units.filter((unit) => unit.kind === "rule").map((unit) => unit.sourceId)).toEqual([4001, 4002]);
+    expect(new TextDecoder().decode(files["rules-1.json"])).not.toContain("DELETED-VALUE");
+    expect((await checkBundle(new Map(Object.entries(files)))).problems).toEqual([]);
+    const summary = new TextDecoder().decode(files["summary.md"]);
+    expect(summary).toContain("| Lookup | 3302 | Postcodes | Yes |");
+    expect(summary).toContain("| Action type | 3 | Include Endorsement | No |");
+  });
+
+  it("lists an excluded lookup as not held, and leaves it out of the files", async () => {
+    await readRules();
+    await proposalPanel().findByText("The cut holds 10 units in 4 batches.");
+    const lookup = proposalPanel().getByRole("checkbox", { name: "Lookup Postcodes" });
+    expect(lookup).toHaveProperty("checked", true);
+    fireEvent.click(lookup);
+    await proposalPanel().findByText("The cut holds 9 units in 3 batches.");
+    fireEvent.click(proposalPanel().getByRole("button", { name: "Download" }));
+    await proposalPanel().findByText(/^Assist made /);
+    const files = unzipSync(await bytesOf(downloads[0].blob));
+    expect(Object.keys(files)).not.toContain("lookups-1.json");
+    expect(new TextDecoder().decode(files["summary.md"])).toContain("| Lookup | 3302 | Postcodes | No |");
+  });
+
+  it("reads each rule by id, and each lookup with Skip and Size, with GET only", async () => {
+    const api = await readRules();
+    await proposalPanel().findByText("The cut holds 10 units in 4 batches.");
+    proposalPanel().getByText(/^The cut refers to \d+ items\. The bundle holds \d+ of them\./);
+    const urls = api.calls.map((call) => call.url);
+    for (const id of [4001, 4002, 4003]) expect(urls).toContain(`${LIVE}/rules/${id}`);
+    expect(urls).toContain(`${LIVE}/datalookups/3302?Skip=0&Size=250000&SortDirection=ASC`);
+    expect(api.calls.filter((call) => (call.init.method ?? "GET") !== "GET")).toEqual([]);
+  });
+});

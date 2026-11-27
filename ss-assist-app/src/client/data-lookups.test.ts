@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { fakeFetch, json, type FetchHandler } from "../../test/fake-fetch";
 import { createApiClient, type ApiClient } from "./api";
-import { getDataLookup, LOOKUP_PAGE_SIZE, listDataLookups } from "./data-lookups";
+import { getDataLookup, LOOKUP_PAGE_SIZE, LOOKUP_ROWS_PAGE_SIZE, listDataLookups, readDataLookup } from "./data-lookups";
 import { openSession, StaleSessionError, type Session } from "./session";
 import { bindToken } from "./token-access";
 
@@ -243,5 +243,115 @@ describe("getDataLookup", () => {
     expect(await getDataLookup(api, 0)).toEqual({ ok: false, kind: "bad-id" });
     expect(await getDataLookup(api, 1.5)).toEqual({ ok: false, kind: "bad-id" });
     expect(fake.calls).toHaveLength(0);
+  });
+});
+
+describe("readDataLookup", () => {
+  // GET /datalookups/{id} with Skip and Size pages the rows, up to 250,000 a page. Skip is a row offset. With no query
+  // and more rows than that, Core gives 400. Core sorts DESC by default, so Assist asks for ASC.
+  // DataLookupsApi/Models/DataLookupPageOptions.cs:9-15, BLL/DataLookupService.cs:145-149, DAL/DataLookupDb.cs:166-176,
+  // SchemeServe.Libs/SchemeServe.Core.Data/DataStructures/PageOptions.cs:50.
+  function rows(from: number, count: number) {
+    return Array.from({ length: count }, (_value, index) => ({ rowNumber: from + index + 1, items: [`R${from + index}`, null] }));
+  }
+
+  function lookupPage(id: number, list: unknown[], rowCount: number) {
+    return {
+      dataLookupId: id,
+      displayName: "Synthetic codes",
+      organiseDirectory: "Test",
+      columns: [
+        { position: 0, name: "Code", dataType: "NVarChar" },
+        { position: 1, name: "Note", dataType: "NVarChar" },
+      ],
+      rows: list,
+      rowCount,
+      accountId: 7,
+      masterAccountId: 7,
+      createdById: 1,
+      createdDate: "2026-01-01T00:00:00",
+    };
+  }
+
+  function servedRows(id: number, total: number): FetchHandler {
+    const all = rows(0, total);
+    return (url) => {
+      const query = new URL(url).searchParams;
+      const skip = Number(query.get("Skip"));
+      const size = Number(query.get("Size"));
+      return json(200, lookupPage(id, all.slice(skip, skip + size), total));
+    };
+  }
+
+  it("asks for the largest page that Core gives, in ascending order", () => {
+    expect(LOOKUP_ROWS_PAGE_SIZE).toBe(250000);
+  });
+
+  it("reads every row page by page with Skip and Size, and keeps the columns and rows", async () => {
+    const { api, fake } = client(servedRows(31, 5));
+    const result = await readDataLookup(api, 31, () => true, 2);
+    if (!result.ok) throw new Error("expected the rows");
+    expect(result.data).toEqual({
+      dataLookupId: 31,
+      displayName: "Synthetic codes",
+      organiseDirectory: "Test",
+      columns: [
+        { position: 0, name: "Code", dataType: "NVarChar" },
+        { position: 1, name: "Note", dataType: "NVarChar" },
+      ],
+      rows: rows(0, 5),
+    });
+    expect(fake.calls.map((call) => call.url)).toEqual([
+      `${DEV}/datalookups/31?Skip=0&Size=2&SortDirection=ASC`,
+      `${DEV}/datalookups/31?Skip=2&Size=2&SortDirection=ASC`,
+      `${DEV}/datalookups/31?Skip=4&Size=2&SortDirection=ASC`,
+    ]);
+  });
+
+  it("reads an empty lookup with one page, when Core leaves out the row count", async () => {
+    const { api, fake } = client(() => {
+      const body: Record<string, unknown> = lookupPage(32, [], 0);
+      delete body.rowCount;
+      return json(200, body);
+    });
+    const result = await readDataLookup(api, 32, () => true, 2);
+    expect(result.ok && result.data.rows).toEqual([]);
+    expect(fake.calls).toHaveLength(1);
+  });
+
+  it("gives incomplete when the row count changes between pages", async () => {
+    let call = 0;
+    const { api } = client((url) => {
+      call += 1;
+      const skip = Number(new URL(url).searchParams.get("Skip"));
+      return json(200, lookupPage(33, rows(skip, 2), call === 1 ? 4 : 5));
+    });
+    expect(await readDataLookup(api, 33, () => true, 2)).toMatchObject({ ok: false, kind: "incomplete" });
+  });
+
+  it("gives incomplete when a page is short before the last row", async () => {
+    const { api } = client(() => json(200, lookupPage(34, rows(0, 1), 5)));
+    expect(await readDataLookup(api, 34, () => true, 2)).toMatchObject({ ok: false, kind: "incomplete" });
+  });
+
+  it("stops between pages when the caller no longer needs the rows", async () => {
+    let current = true;
+    const { api, fake } = client((url) => {
+      current = false;
+      return servedRows(35, 5)(url, {});
+    });
+    expect(await readDataLookup(api, 35, () => current, 2)).toEqual({ ok: false, kind: "stopped" });
+    expect(fake.calls).toHaveLength(1);
+  });
+
+  it("gives the failure of a 404, and sends no request for a bad id", async () => {
+    const { api } = client(() => json(404, {}));
+    expect(await readDataLookup(api, 36)).toMatchObject({ ok: false, status: 404 });
+    expect(await readDataLookup(api, 0)).toEqual({ ok: false, kind: "bad-id" });
+  });
+
+  it("gives bad-json for a page with another lookup id", async () => {
+    const { api } = client(() => json(200, lookupPage(99, [], 0)));
+    expect(await readDataLookup(api, 37)).toMatchObject({ ok: false, kind: "bad-json" });
   });
 });
