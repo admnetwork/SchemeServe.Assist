@@ -35,7 +35,7 @@ function questionSetOf(roofType = false, longLists = false) {
     const extra = ["Extra 1", "Extra 2", "Extra 3", "Extra 4", "Extra 5"].map((value) => ({ key: value, value }));
     for (const name of ["PolicyholderType", "POL_Required"]) {
       const question = set.questionPages.flatMap((item) => item.questions).find((item) => item.formName === name);
-      question?.options.push(...extra);
+      question?.options?.push(...extra);
     }
   }
   if (roofType) {

@@ -138,6 +138,7 @@ export function FactsReview({ ingest }: { ingest: Ingest }) {
               onAnswer={ingest.answer}
               onSelect={() => ingest.select(decision.factIds)}
               onKeyDown={onKeyDown(decision.key, index)}
+              onAcceptClef={() => ingest.acceptClef(decision.key)}
               selected={sameIds(decision.factIds, selected)}
             />
           </li>
