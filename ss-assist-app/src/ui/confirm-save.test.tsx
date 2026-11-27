@@ -411,7 +411,7 @@ describe("Confirm and save", () => {
     fireEvent.click(confirmButton());
     await waitFor(() => expect(posts(api)).toHaveLength(1));
     fireEvent.click(screen.getByRole("button", { name: "Open or find" }));
-    expect(proposalPanel().queryByRole("heading", { name: `Find a case on ${SCHEME_NAME}` })).toBeNull();
+    expect(proposalPanel().queryByRole("heading", { name: `Find a case on ${SCHEME_NAME}: no proposal open` })).toBeNull();
     expect(proposalPanel().getByRole("heading", { name: `Proposal 2: ${REQUEST}` })).toBeTruthy();
     await act(async () => {
       held.resolve(json(200, savedReply(posts(api)[0].init.body)));

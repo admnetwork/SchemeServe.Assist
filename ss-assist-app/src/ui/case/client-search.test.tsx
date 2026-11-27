@@ -136,7 +136,7 @@ async function openScheme() {
 async function openClientTab() {
   await openScheme();
   fireEvent.click(screen.getByRole("button", { name: "Open or find" }));
-  fireEvent.click(proposalPanel().getByRole("tab", { name: "Client name" }));
+  fireEvent.click(proposalPanel().getByRole("button", { name: "Client name" }));
 }
 
 function search(text: string) {
@@ -247,7 +247,7 @@ describe("the Client name tab", () => {
   it("works with no scheme open", async () => {
     const api = await start();
     fireEvent.click(screen.getByRole("button", { name: "Open or find" }));
-    fireEvent.click(proposalPanel().getByRole("tab", { name: "Client name" }));
+    fireEvent.click(proposalPanel().getByRole("button", { name: "Client name" }));
     search("Pemb");
     await waitFor(() => expect(clientRows()).toHaveLength(2));
     expect(clientCalls(api)).toHaveLength(1);
@@ -327,6 +327,28 @@ describe("the case records of a picked client", () => {
     expect(proposalPanel().getByText("3 case records in 2 cases, newest first.")).toBeTruthy();
     expect(within(clientRows()[0]).getByText("picked")).toBeTruthy();
     expect(within(clientRows()[1]).queryByText("picked")).toBeNull();
+  });
+
+  it("shows the Client name tab as pressed in the tab row of the find panel", async () => {
+    await start();
+    await openClientTab();
+    const tabs = within(proposalPanel().getByRole("group", { name: "Find a case" }));
+    expect(tabs.getByRole("button", { name: "Client name" }).getAttribute("aria-pressed")).toBe("true");
+    expect(tabs.getByRole("button", { name: "Cases of this scheme" }).getAttribute("aria-pressed")).toBe("false");
+  });
+
+  it("gives a record row the row style of artboard C01: two lines, dd/mm/yyyy, and an amount with a separator", async () => {
+    await start();
+    await openClientTab();
+    search("Pemb");
+    await pickClient();
+    const lines = Array.from(recordRows()[0].querySelectorAll<HTMLElement>(".find-case__line"));
+    expect(lines).toHaveLength(2);
+    const text = (lines[1].textContent ?? "").replace(/\s+/g, " ");
+    expect(text).toContain("inception 01/02/2030");
+    expect(text).toContain("total premium 1,033.00");
+    expect(lines[0].querySelector(".find-case__spacer")).not.toBeNull();
+    expect(lines[1].querySelector(".find-case__spacer")).not.toBeNull();
   });
 
   it("marks a record on another scheme with the scheme id", async () => {

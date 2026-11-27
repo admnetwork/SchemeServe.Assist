@@ -165,7 +165,7 @@ async function openScheme() {
 // The Case id tab of the find panel (slice 4 Task 4).
 function openCase(text: string) {
   fireEvent.click(screen.getByRole("button", { name: "Open or find" }));
-  fireEvent.click(screen.getByRole("tab", { name: "Case id" }));
+  fireEvent.click(screen.getByRole("button", { name: "Case id" }));
   fireEvent.change(screen.getByLabelText("Case id"), { target: { value: text } });
   fireEvent.click(screen.getByRole("button", { name: "Open case" }));
 }
@@ -341,7 +341,7 @@ describe("open a case by its case id", () => {
   it("sends no call for a case id that is not a whole number", async () => {
     const api = await start();
     fireEvent.click(screen.getByRole("button", { name: "Open or find" }));
-    fireEvent.click(screen.getByRole("tab", { name: "Case id" }));
+    fireEvent.click(screen.getByRole("button", { name: "Case id" }));
     for (const text of ["abc", "1.5", "-4", "0"]) {
       fireEvent.change(screen.getByLabelText("Case id"), { target: { value: text } });
       fireEvent.click(screen.getByRole("button", { name: "Open case" }));
@@ -449,7 +449,7 @@ describe("open a case by its case id", () => {
     openCase(String(CASE_ID));
     await waitFor(() => expect(api.calls.some((call) => call.url.endsWith(`/questionsets/scheme/${OTHER_SCHEME_ID}/published`))).toBe(true));
     fireEvent.click(screen.getByRole("button", { name: "Open or find" }));
-    expect(screen.queryByRole("tab", { name: "Case id" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Case id" })).toBeNull();
     await act(async () => {
       held.resolve(json(200, JSON.parse(validRaw)));
       await new Promise((resolve) => setTimeout(resolve, 20));
