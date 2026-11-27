@@ -167,6 +167,8 @@ Status: done. Branch `feat/slice-7-question-set-export` at `1f0b4eb`, merged to 
 
 #### Task 3: Cut by risk group, and the other shapes
 
+Status: done. Branch `feat/slice-7-cut-and-shapes` at `a951625`, merged to `main` on 2026-11-27. Nic's manual check on live is still open.
+
 **Description:** The person picks risk groups. The cut holds those risk groups and all main pages. The panel offers the zip, separate JSON files, and `summary.md` with either. It recommends a shape from the total size. The summary says that a bundle may hold staff names from scheme configuration.
 
 **Acceptance criteria:**
@@ -534,3 +536,6 @@ Nic's answers of 2026-11-27:
    - Option A: export removes those questions from the main page and lists each one in `unmoved`.
    - Option B: import offers to leave those questions out, and lists each one in the result.
    - Task 3 does neither. The bundle lists each such risk group in `references` as not held.
+2. **A trigger whose rule tests a question on a left-out page.** Nic decides at Checkpoint 2, or Task 11 checks it on read-back.
+   - The cut removes a trigger whose target page or target question is left out (Task 3, `dropLostLinks`). It keeps a trigger whose rule tests a question on a left-out page, because Core's read keeps it too.
+   - After import, the target can hold a trigger that tests a missing question.

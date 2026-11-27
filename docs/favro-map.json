@@ -1567,7 +1567,7 @@
  },
  "task:slice-7-scheme-export-import-plan.md#3": {
   "cardId": "0dc84959f81a297cb8260216",
-  "column": null,
+  "column": "done",
   "deps": [
    "task:slice-7-scheme-export-import-plan.md#2"
   ],
