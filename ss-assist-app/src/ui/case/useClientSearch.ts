@@ -171,6 +171,8 @@ export function useClientSearch({ session, fetch, onSessionEnded }: ClientSearch
       }
       // A 403 is shown once. The same search does not go again.
       if (now.search.kind === "failed" && now.search.forbidden && now.search.query === query) return;
+      // A read of the same text is in progress. A second press sends no second call.
+      if (now.search.kind === "reading" && now.search.query === query) return;
       const request = ++latestSearch.current;
       latestPick.current += 1;
       change({ ...now, search: { kind: "reading", query }, picked: null });
