@@ -1,4 +1,4 @@
-import { foldWhiteSpace, parseMapping, type ClientType, type CoverField, type Destination, type Disposition, type MappedValue } from "../../src/domain/ingest/facts";
+import { foldWhiteSpace, parseMapping, type ClientType, type CoverField, type Destination, type Disposition, type Mapping, type MappedValue } from "../../src/domain/ingest/facts";
 import { upper } from "../../src/domain/ingest/rule-match";
 import type { ModelErrorKind } from "../../src/worker/model";
 
@@ -70,6 +70,8 @@ export type CaseScore = {
   // The names that the reply maps and that no expected fact, misfit, or gate names. They are not scored, because the
   // draft cases do not list every fact. They help a reviewer find a missing expected fact.
   unexpected: string[];
+  // The facts of the reply, and those whose quote is not in the submission. A fact with a failed quote gets no credit.
+  quotes: { checked: number; failed: number };
 };
 
 // A count of correct items, of the items that the measure applies to. rate is in 0..1, or null when `of` is 0.
@@ -85,6 +87,8 @@ export type E3Totals = {
   };
   misfits: { clarified: Measure; guessed: Measure; missed: Measure };
   gates: { correct: Measure; guessed: Measure };
+  // The facts of the parsed replies whose quote is in the submission, and those whose quote is not.
+  quotes: { passed: Measure; failed: Measure };
   errors: Partial<Record<ModelErrorKind, number>>;
 };
 
@@ -187,8 +191,17 @@ function expectedKeys(c: E3Case, aliases: SchemeAliases): Set<string> {
   return new Set(destinations.map((destination) => destinationKey(destination, aliases)));
 }
 
-// Score one reply against its case. A reply that is an error, or that does not parse, is incorrect on every measure.
-export function scoreCase(cases: E3Cases, c: E3Case, reply: E3Reply): CaseScore {
+// The dispositions that checkMapping keeps: each of a fact whose quote, with white space folded, is in the submission.
+// A disposition of a fact that does not exist is dropped too. The scorer never compares the quote span.
+function keptDispositions(mapping: Mapping, submission: string): { dispositions: Disposition[]; failed: number } {
+  const text = foldWhiteSpace(submission);
+  const found = new Set(mapping.facts.filter((fact) => text.includes(foldWhiteSpace(fact.quote))).map((fact) => fact.id));
+  return { dispositions: mapping.dispositions.filter((d) => found.has(d.factId)), failed: mapping.facts.length - found.size };
+}
+
+// Score one reply against its case. submission is the text of the case's submission file. A reply that is an error,
+// or that does not parse, is incorrect on every measure.
+export function scoreCase(cases: E3Cases, c: E3Case, reply: E3Reply, submission: string): CaseScore {
   const aliases = aliasesOf(cases, c);
   const none = (extra: { error?: ModelErrorKind }): CaseScore => ({
     id: c.id,
@@ -198,11 +211,13 @@ export function scoreCase(cases: E3Cases, c: E3Case, reply: E3Reply): CaseScore 
     misfits: c.misfits.map((misfit) => scoreMisfit(misfit, null, aliases)),
     gates: c.gates.map((gate) => scoreGate(gate, null, aliases)),
     unexpected: [],
+    quotes: { checked: 0, failed: 0 },
   });
   if ("error" in reply) return none({ error: reply.error });
   const result = parseMapping(reply.value);
   if (!result.ok) return none({});
-  const read = readReply(result.mapping.dispositions, aliases);
+  const kept = keptDispositions(result.mapping, submission);
+  const read = readReply(kept.dispositions, aliases);
   const known = expectedKeys(c, aliases);
   return {
     id: c.id,
@@ -211,6 +226,7 @@ export function scoreCase(cases: E3Cases, c: E3Case, reply: E3Reply): CaseScore 
     misfits: c.misfits.map((misfit) => scoreMisfit(misfit, read, aliases)),
     gates: c.gates.map((gate) => scoreGate(gate, read, aliases)),
     unexpected: [...read.mapped].filter((key) => !known.has(key)).sort(),
+    quotes: { checked: result.mapping.facts.length, failed: kept.failed },
   };
 }
 
@@ -229,6 +245,8 @@ export function totalsOf(scores: readonly CaseScore[]): E3Totals {
   const found = facts.filter((fact) => fact.destination);
   const misfits = scores.flatMap((score) => score.misfits);
   const gates = scores.flatMap((score) => score.gates);
+  const checked = scores.reduce((sum, score) => sum + score.quotes.checked, 0);
+  const failed = scores.reduce((sum, score) => sum + score.quotes.failed, 0);
   return {
     cases: scores.length,
     parsed: measure(countOf(scores, (s) => s.parsed), scores.length),
@@ -245,6 +263,7 @@ export function totalsOf(scores: readonly CaseScore[]): E3Totals {
       correct: measure(countOf(gates, (g) => g.correct), gates.length),
       guessed: measure(countOf(gates, (g) => g.outcome === "guessed"), gates.length),
     },
+    quotes: { passed: measure(checked - failed, checked), failed: measure(failed, checked) },
     errors,
   };
 }
@@ -263,21 +282,34 @@ function replyOf<T>(replies: ReadonlyMap<string, T>, id: string): T {
   return reply;
 }
 
-// Score one mapping run: one reply for each case id.
-export function scoreRun(cases: E3Cases, replies: ReadonlyMap<string, E3Reply>): E3RunScore {
+// Score one mapping run: one reply for each case id. submissions holds the text of each submission by file name.
+export function scoreRun(cases: E3Cases, replies: ReadonlyMap<string, E3Reply>, submissions: ReadonlyMap<string, string>): E3RunScore {
   checkRunInput(
     cases.cases.map((c) => c.id),
     replies,
   );
-  const scores = cases.cases.map((c) => scoreCase(cases, c, replyOf(replies, c.id)));
+  const scores = cases.cases.map((c) => {
+    const submission = submissions.get(c.submission);
+    if (submission === undefined) throw new Error("A case has no submission text.");
+    return scoreCase(cases, c, replyOf(replies, c.id), submission);
+  });
   return { cases: scores, totals: totalsOf(scores) };
 }
 
 // --- Clef ---
 
 // One question for Clef: the option of a misfit value, or the answer of a gate. id is the case id, the kind, and the
-// destination key, such as "e3-s1/misfit/MP_CONSTRUCTIONROOF#0".
-export type ClefItem = { id: string; caseId: string; kind: "misfit" | "gate"; destination: Destination; value: string | null; expected: string[] };
+// destination key, such as "e3-s1/misfit/MP_CONSTRUCTIONROOF#0". value is the fact value of a misfit. evidence is the
+// part of the submission that gives the detail of a gate's section. Each is null for the other kind.
+export type ClefItem = {
+  id: string;
+  caseId: string;
+  kind: "misfit" | "gate";
+  destination: Destination;
+  value: string | null;
+  evidence: string | null;
+  expected: string[];
+};
 
 // Clef's reply for one item: its option and its probability from 0 to 1, or the kind of the ModelError.
 export type ClefReply = { value: { option: string; score: number } } | { error: ModelErrorKind };
@@ -308,8 +340,8 @@ export function clefItems(cases: E3Cases): ClefItem[] {
   return cases.cases.flatMap((c) => {
     const aliases = aliasesOf(cases, c);
     return [
-      ...c.misfits.map((m): ClefItem => ({ id: `${c.id}/misfit/${destinationKey(m.destination, aliases)}`, caseId: c.id, kind: "misfit", destination: m.destination, value: m.value, expected: m.clef })),
-      ...c.gates.map((g): ClefItem => ({ id: `${c.id}/gate/${destinationKey(g.destination, aliases)}`, caseId: c.id, kind: "gate", destination: g.destination, value: null, expected: g.clef })),
+      ...c.misfits.map((m): ClefItem => ({ id: `${c.id}/misfit/${destinationKey(m.destination, aliases)}`, caseId: c.id, kind: "misfit", destination: m.destination, value: m.value, evidence: null, expected: m.clef })),
+      ...c.gates.map((g): ClefItem => ({ id: `${c.id}/gate/${destinationKey(g.destination, aliases)}`, caseId: c.id, kind: "gate", destination: g.destination, value: null, evidence: g.evidence, expected: g.clef })),
     ];
   });
 }

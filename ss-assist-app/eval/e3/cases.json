@@ -2688,7 +2688,7 @@
       "misfits": [
         {
           "label": "Walls",
-          "quote": "Wall material 1 | Brick | 60%",
+          "quote": "Wall material 1 | Brick | 60% |\n| Wall material 2 | Profiled steel cladding | 40%",
           "destination": {
             "kind": "cell",
             "table": "MP",

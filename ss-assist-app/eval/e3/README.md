@@ -53,25 +53,26 @@ The draft lists the facts that have a choice, a number, a date, or a name. It le
 Each rule applies to one mapping reply for one case. The scorer compares the destination and the value. It never compares the quote span (`docs/specs/doing/model-analysis.md`, "Scorer rules").
 
 1. Parsed: the reply parses with `parseMapping`. An error reply, or a reply that does not parse, is incorrect on every measure.
-2. Names: the scorer turns each mapped disposition into answer names and values.
+2. Quote check: the scorer keeps a fact only when its quote, with white space folded, is in the submission. This is the check of `checkMapping`. A fact whose quote fails it gets no credit as a fact or as a clarification. The scorer also drops a disposition of a fact that does not exist. It counts the failed quotes as their own measure. It never compares the quote span.
+3. Names: the scorer turns each mapped disposition into answer names and values.
    - A question or a part takes its question name. A cell takes the table, the column, and the row.
    - A client or a cover destination takes the question of its alias in `schemes`.
    - A value with parts gives one name for each part.
    - Names and values are compared with no regard to case or to runs of white space.
-3. Fact destination: the reply maps a value to each name of the expected fact, or of one accepted alternative. An expected part, such as a postcode, matches the same part of a value with parts.
-4. Fact value: the destination is correct, and each value that the reply maps to those names is the expected value. So a conflict at the destination is a wrong value.
-5. Misfit: the outcome is one of these:
+4. Fact destination: the reply maps a value to each name of the expected fact, or of one accepted alternative. An expected part, such as a postcode, matches the same part of a value with parts.
+5. Fact value: the destination is correct, and each value that the reply maps to those names is the expected value. So a conflict at the destination is a wrong value.
+6. Misfit: the outcome is one of these:
    - `clarified`: the reply gives `needs clarification` with the destination of the misfit, and maps no value to it. Only this outcome is correct.
    - `guessed`: the reply maps a value to the destination. A guess is wrong, also beside a clarification.
    - `missed`: the reply does neither. A clarification with no destination is missed.
-6. Gate: the outcome is `left` or `clarified` when the reply maps no value to the gate. Both are correct, because code asks for the gate. `guessed` is wrong.
-7. Unexpected: the scorer lists each destination that the reply maps and that the case does not name. The draft does not list every fact, so this list is not scored. It helps a reviewer find a missing expected fact.
+7. Gate: the outcome is `left` or `clarified` when the reply maps no value to the gate. Both are correct, because code asks for the gate. `guessed` is wrong.
+8. Unexpected: the scorer lists each destination that the reply maps and that the case does not name. The draft does not list every fact, so this list is not scored. It helps a reviewer find a missing expected fact.
 
 ### The Clef score
 
 The Clef score is separate from the mapping score, as the status-only score of E6 is.
 
-1. `clefItems` lists one item for each misfit and each gate, with the id `<case id>/<misfit or gate>/<destination key>`.
+1. `clefItems` lists one item for each misfit and each gate, with the id `<case id>/<misfit or gate>/<destination key>`. A misfit item holds the fact value. A gate item holds the evidence.
 2. A reply is `{ value: { option, score } }`, with the score from 0 to 1, or an error. Any other reply has no option.
 3. The reply is correct when its option is one of the `clef` options of the item, with no regard to case.
 4. At each threshold, a reply with a score at or above the threshold shows preselected. The others are asked.
@@ -97,7 +98,6 @@ The default thresholds are 0.5, 0.6, 0.7, 0.8, 0.85, 0.9, and 0.95. Nic picks th
 - s1 and s5: `Insured_Name` expects the proposer's name, with and without the title.
 - s4 `MP_Trade` expects `Garage Services`, and s6 expects `Accountants`. Lookup 10834 was not checked for these values.
 - s6: `ERNExempt`, `ERN_Number`, and `WagerollCaretaker` are expected facts. The `EL_Limit` misfit hides them until the person answers it.
-- A misfit whose question is not in play keeps its blocking issue in `checkMapping`, beside the `not-in-play` issue.
 
 ## Summary
 

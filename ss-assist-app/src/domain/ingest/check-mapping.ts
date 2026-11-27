@@ -329,20 +329,14 @@ function checkMapped(fact: Fact, disposition: Extract<Disposition, { state: "map
   return { answers, disposition: filled, issue: null };
 }
 
-// The issue of a clarification whose destination resolves (Nic, 2026-11-27). The fact's own value is checked as a
-// mapped value is: a choice value that fits no option is a misfit, which gives a decision with Clef. A value that fits
-// an option, or that has the right form, stays unresolved, because the model's question still stands.
+// The issue of a clarification whose destination resolves (Nic, 2026-11-27). A choice value that fits no option is a
+// misfit, which gives a decision with Clef. Any other clarification stays unresolved, because the model's question
+// still stands. The raw value of a question that is not a choice gets no form check (Nic, 2026-11-27).
 function clarifyIssue(fact: Fact, target: Target | CoverField, context: Context): Draft {
   const unresolved: Draft = { kind: "unresolved", state: "needs clarification", factId: fact.id, blocking: true };
-  if (typeof target === "string") {
-    return isIsoDate(fact.value) ? unresolved : { kind: "bad-form", form: "date", factId: fact.id, blocking: true, name: target };
-  }
-  const name = partName(target, target.part);
-  const choice = matchChoice(fact, target, name, fact.value, context);
-  if ("issue" in choice) return choice.issue;
-  const type = parseControlType(target.scoped.controlType);
-  if (target.part === null && type !== null && CHOICE_TYPES.includes(type)) return unresolved;
-  return formIssue(fact.id, target, target.part, name, fact.value, context.options) ?? unresolved;
+  if (typeof target === "string") return unresolved;
+  const choice = matchChoice(fact, target, partName(target, target.part), fact.value, context);
+  return "issue" in choice ? choice.issue : unresolved;
 }
 
 function coverOutcome(fact: Fact, disposition: Extract<Disposition, { state: "mapped" }>, field: CoverField): Outcome {
@@ -589,6 +583,8 @@ export function checkMapping(mapping: Mapping, submission: string, set: Question
         dispositions.push(outcome.disposition);
         if (outcome.issue !== null) {
           issues.push(outcome.issue);
+          // A misfit gets the in-play check of a clarification with the same destination. It gives no answer.
+          if (outcome.issue.kind === "misfit" && "target" in resolved) targets.push({ factId: fact.id, target: resolved.target, answers: [] });
           break;
         }
         if ("cover" in resolved && typeof disposition.value === "string") covers.push({ factId: fact.id, name: resolved.cover, value: disposition.value });
@@ -680,6 +676,10 @@ export function checkMapping(mapping: Mapping, submission: string, set: Question
       // Core's check does not ask a question that is not in play, so its answer leaves the body.
       placed.push({ kind: "not-in-play", factId, blocking: false, name: target.owner });
       for (const answer of produced) hidden.add(answer);
+      // No gate can show the question, so its misfit does not block, and only the not-in-play issue shows (Nic,
+      // 2026-11-27). With a gate, both issues stay, so that the gate decision comes first.
+      const misfit = issues.findIndex((issue) => issue.kind === "misfit" && issue.factId === factId);
+      if (misfit >= 0) issues.splice(misfit, 1);
     }
   }
   const { inPlay } = pass;
