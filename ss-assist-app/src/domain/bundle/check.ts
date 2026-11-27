@@ -64,9 +64,42 @@ function isCutItem(value: unknown): boolean {
   return isObject(value) && isSourceId(value.sourceId) && isString(value.name);
 }
 
+function isNullableString(value: unknown): boolean {
+  return value === null || isString(value);
+}
+
+function isInsurer(value: unknown): boolean {
+  return (
+    isObject(value) &&
+    isSourceId(value.sourceId) &&
+    isString(value.name) &&
+    isString(value.prefix) &&
+    isString(value.policyRefPrefix) &&
+    isString(value.fullname) &&
+    isNullableString(value.regulator) &&
+    isNullableString(value.tradeDeclaration)
+  );
+}
+
+function isScheme(value: unknown): boolean {
+  return isObject(value) && isCutItem(value.primaryCategory) && isArrayOf(value.insurers, isInsurer);
+}
+
+function isSlot(value: unknown): boolean {
+  return (
+    isObject(value) &&
+    isString(value.path) &&
+    isOneOf(ID_KINDS, value.idKind) &&
+    isSourceId(value.sourceId) &&
+    (value.name === undefined || isString(value.name)) &&
+    (value.match === undefined || (isString(value.match) && value.match.length > 0))
+  );
+}
+
 function isManifest(value: Fields): value is Manifest {
   const { source, cut } = value;
   return (
+    isScheme(value.scheme) &&
     isString(value.bundleId) &&
     isObject(source) &&
     isEnvironmentName(source.environment) &&
@@ -123,10 +156,7 @@ function isBatchFile(value: unknown, file: string): value is BatchFile {
         isObject(record) &&
         isUnitKey(record.unit) &&
         "body" in record &&
-        isArrayOf(
-          record.sourceIds,
-          (slot) => isObject(slot) && isString(slot.path) && isOneOf(ID_KINDS, slot.idKind) && isSourceId(slot.sourceId),
-        ),
+        isArrayOf(record.sourceIds, isSlot),
     )
   );
 }

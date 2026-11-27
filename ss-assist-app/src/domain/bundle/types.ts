@@ -53,9 +53,15 @@ export const ID_KINDS = [
 ] as const;
 export type IdKind = (typeof ID_KINDS)[number];
 
-// One source id that export took out of a record body.
-// `path` names the place in the body where import puts the target id, such as "pages.0.riskGroupId".
-export type SourceIdSlot = { path: string; idKind: IdKind; sourceId: SourceId };
+// One source id that a record body holds, as a value or inside text.
+// The body keeps the source value at `path` without change. Export does not remove it or replace it.
+// So import must replace every slot of a record before a write, and plan rule 4 scans the final write body.
+// `path` names the place in the body, such as "pages.0.riskGroupId".
+// `name` is the source name of the item, when import maps it by name, such as a condition type name.
+// `match` is present when the id is inside a string: it is the exact text that holds the id,
+// such as "DOCUMENTTEMPLATE_ID_31" or a test value. Import replaces that text only.
+// When `match` is absent, the whole value at `path` is the id.
+export type SourceIdSlot = { path: string; idKind: IdKind; sourceId: SourceId; name?: string; match?: string };
 
 // One record in a batch file: the record as Core gave it, less the fields that Core sets on create.
 export type BundleRecord<Body = unknown> = { unit: UnitKey; sourceIds: SourceIdSlot[]; body: Body };
@@ -72,6 +78,26 @@ export type BundleSource = {
   questionSetVersion: QuestionSetVersion;
   readAt: string;
 };
+
+// A source id with the source name of the item.
+export type NamedSourceId = { sourceId: SourceId; name: string };
+
+// An insurer of the source scheme, with the fields that import needs to create it on the target.
+// The logo does not move.
+export type BundleInsurer = {
+  sourceId: SourceId;
+  name: string;
+  prefix: string;
+  policyRefPrefix: string;
+  fullname: string;
+  regulator: string | null;
+  tradeDeclaration: string | null;
+};
+
+// The scheme record: the fields that import needs to create the scheme, apart from its name.
+// The source scheme id and name are in `source`.
+// The scheme and its insurers are in the manifest and are not units, because the person does not pick them for a cut.
+export type BundleScheme = { primaryCategory: NamedSourceId; insurers: BundleInsurer[] };
 
 // A risk group or an insurer that the person chose for the cut.
 export type CutItem = { sourceId: SourceId; name: string };
@@ -90,7 +116,9 @@ export type ManifestBatch = {
   dependsOn: string[];
 };
 
-export const REFERENCE_KINDS = ["insurer", "lookup", "template", "endorsement"] as const;
+// The items that import maps on the target. Risk groups and condition and action types are mapped by name.
+// The primary category is in `scheme`.
+export const REFERENCE_KINDS = ["insurer", "lookup", "template", "endorsement", "risk-group", "condition-type", "action-type"] as const;
 export type ReferenceKind = (typeof REFERENCE_KINDS)[number];
 
 // An item that a unit refers to. `held` is true when the bundle holds the item.
@@ -103,6 +131,7 @@ export type Manifest = {
   format: BundleFormat;
   bundleId: string;
   source: BundleSource;
+  scheme: BundleScheme;
   cut: BundleCut;
   units: ManifestUnit[];
   batches: ManifestBatch[];
@@ -120,6 +149,7 @@ export type BundleProblem =
   | { kind: "malformed-batch"; file: string }
   | { kind: "other-bundle"; file: string }
   | { kind: "unknown-dependency"; file: string; dependsOn: string }
+  | { kind: "dependency-order"; file: string; dependsOn: string }
   | { kind: "unit-without-batch"; unit: UnitKey }
   | UnitInTwoBatches
   | { kind: "unlisted-unit"; file: string; unit: UnitKey };

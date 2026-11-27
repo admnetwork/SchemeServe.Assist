@@ -264,7 +264,7 @@ describe("buildManifest", () => {
             ],
           },
         ],
-      } as BuildManifestInput),
+      } as unknown as Partial<BuildManifestInput>),
     );
     if (!result.ok) throw new Error("expected a manifest");
     const manifestKeys = keysOf(result.manifest);
