@@ -301,7 +301,7 @@
   "cardId": "0055aee1629a444d871e0f03",
   "column": "Doing",
   "deps": [],
-  "hash": "cdee9582c7da8590",
+  "hash": "4acdf2965f8c77ae",
   "path": "docs/specs/doing/slice-7-scheme-export-import.md",
   "sequentialId": 9450,
   "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9450"
@@ -1475,5 +1475,168 @@
   "path": "docs/specs/doing/slice-5-ingestion-and-quotes-plan.md",
   "sequentialId": 9431,
   "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9431"
+ },
+ "task:slice-7-scheme-export-import-plan.md#1": {
+  "cardId": "9d379e575bc4d30ee875a689",
+  "column": null,
+  "deps": [],
+  "hash": "7d9ddc652267c091",
+  "path": "docs/specs/doing/slice-7-scheme-export-import-plan.md",
+  "sequentialId": 9451,
+  "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9451"
+ },
+ "task:slice-7-scheme-export-import-plan.md#10": {
+  "cardId": "212ad4f8b9d62edd2e47a8bf",
+  "column": null,
+  "deps": [
+   "task:slice-7-scheme-export-import-plan.md#8",
+   "task:slice-7-scheme-export-import-plan.md#9"
+  ],
+  "hash": "033af712b8c495de",
+  "path": "docs/specs/doing/slice-7-scheme-export-import-plan.md",
+  "sequentialId": 9460,
+  "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9460"
+ },
+ "task:slice-7-scheme-export-import-plan.md#11": {
+  "cardId": "70b159a875cbabe235d1328c",
+  "column": null,
+  "deps": [
+   "task:slice-7-scheme-export-import-plan.md#10"
+  ],
+  "hash": "8db318f7a71aee5e",
+  "path": "docs/specs/doing/slice-7-scheme-export-import-plan.md",
+  "sequentialId": 9461,
+  "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9461"
+ },
+ "task:slice-7-scheme-export-import-plan.md#12": {
+  "cardId": "3224e3f2c0482d2a3f889992",
+  "column": null,
+  "deps": [
+   "task:slice-7-scheme-export-import-plan.md#11"
+  ],
+  "hash": "0992dd40d9f02eb4",
+  "path": "docs/specs/doing/slice-7-scheme-export-import-plan.md",
+  "sequentialId": 9462,
+  "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9462"
+ },
+ "task:slice-7-scheme-export-import-plan.md#13": {
+  "cardId": "9f6488fcdc7503322fa35326",
+  "column": null,
+  "deps": [
+   "task:slice-7-scheme-export-import-plan.md#5"
+  ],
+  "hash": "68c413e41fd6f8bd",
+  "path": "docs/specs/doing/slice-7-scheme-export-import-plan.md",
+  "sequentialId": 9463,
+  "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9463"
+ },
+ "task:slice-7-scheme-export-import-plan.md#14": {
+  "cardId": "ba7ef086d8f1286a49553170",
+  "column": null,
+  "deps": [
+   "task:slice-7-scheme-export-import-plan.md#11",
+   "task:slice-7-scheme-export-import-plan.md#13"
+  ],
+  "hash": "8b72a25b631292d5",
+  "path": "docs/specs/doing/slice-7-scheme-export-import-plan.md",
+  "sequentialId": 9464,
+  "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9464"
+ },
+ "task:slice-7-scheme-export-import-plan.md#15": {
+  "cardId": "1b88c38101001072cf589ac2",
+  "column": null,
+  "deps": [
+   "task:slice-7-scheme-export-import-plan.md#14"
+  ],
+  "hash": "3c7104c14aaa5085",
+  "path": "docs/specs/doing/slice-7-scheme-export-import-plan.md",
+  "sequentialId": 9465,
+  "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9465"
+ },
+ "task:slice-7-scheme-export-import-plan.md#2": {
+  "cardId": "ee64370d7d77d71ea1728744",
+  "column": null,
+  "deps": [
+   "task:slice-7-scheme-export-import-plan.md#1"
+  ],
+  "hash": "6fe5a74fee1c814b",
+  "path": "docs/specs/doing/slice-7-scheme-export-import-plan.md",
+  "sequentialId": 9452,
+  "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9452"
+ },
+ "task:slice-7-scheme-export-import-plan.md#3": {
+  "cardId": "0dc84959f81a297cb8260216",
+  "column": null,
+  "deps": [
+   "task:slice-7-scheme-export-import-plan.md#2"
+  ],
+  "hash": "cd32503f357d61e2",
+  "path": "docs/specs/doing/slice-7-scheme-export-import-plan.md",
+  "sequentialId": 9453,
+  "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9453"
+ },
+ "task:slice-7-scheme-export-import-plan.md#4": {
+  "cardId": "ff802bb377a37ac0b3cc954c",
+  "column": null,
+  "deps": [
+   "task:slice-7-scheme-export-import-plan.md#3"
+  ],
+  "hash": "75ae4287d1882982",
+  "path": "docs/specs/doing/slice-7-scheme-export-import-plan.md",
+  "sequentialId": 9454,
+  "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9454"
+ },
+ "task:slice-7-scheme-export-import-plan.md#5": {
+  "cardId": "43da5837a153a0d51c67a0ab",
+  "column": null,
+  "deps": [
+   "task:slice-7-scheme-export-import-plan.md#4"
+  ],
+  "hash": "721b1df5efd7ee1b",
+  "path": "docs/specs/doing/slice-7-scheme-export-import-plan.md",
+  "sequentialId": 9455,
+  "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9455"
+ },
+ "task:slice-7-scheme-export-import-plan.md#6": {
+  "cardId": "a7aac0e860bb181b8da4ea80",
+  "column": null,
+  "deps": [
+   "task:slice-7-scheme-export-import-plan.md#1"
+  ],
+  "hash": "0f175e35e0c88950",
+  "path": "docs/specs/doing/slice-7-scheme-export-import-plan.md",
+  "sequentialId": 9456,
+  "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9456"
+ },
+ "task:slice-7-scheme-export-import-plan.md#7": {
+  "cardId": "90296af25150d25f1366d691",
+  "column": null,
+  "deps": [
+   "task:slice-7-scheme-export-import-plan.md#6"
+  ],
+  "hash": "72c389753e5152e7",
+  "path": "docs/specs/doing/slice-7-scheme-export-import-plan.md",
+  "sequentialId": 9457,
+  "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9457"
+ },
+ "task:slice-7-scheme-export-import-plan.md#8": {
+  "cardId": "14224c60e4074b301fbd089b",
+  "column": null,
+  "deps": [
+   "task:slice-7-scheme-export-import-plan.md#7"
+  ],
+  "hash": "fb943a161ba65fca",
+  "path": "docs/specs/doing/slice-7-scheme-export-import-plan.md",
+  "sequentialId": 9458,
+  "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9458"
+ },
+ "task:slice-7-scheme-export-import-plan.md#9": {
+  "cardId": "5fdd8dbe0283325f237822a9",
+  "column": null,
+  "deps": [],
+  "hash": "acec57234c0b5c98",
+  "path": "docs/specs/doing/slice-7-scheme-export-import-plan.md",
+  "sequentialId": 9459,
+  "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9459"
  }
 }

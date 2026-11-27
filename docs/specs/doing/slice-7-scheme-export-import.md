@@ -257,6 +257,7 @@ Always:
 - Check every file of a bundle against its manifest before import.
 - Show every mapping before Confirm.
 - Read back every write.
+- Treat every id in a bundle as a source id. Map it to a target id before a write, including ids in text, type ids, and category ids. The plan's [Id switching](slice-7-scheme-export-import-plan.md#id-switching-for-every-task) section lists them.
 
 Ask first:
 
