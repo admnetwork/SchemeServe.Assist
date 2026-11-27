@@ -341,3 +341,46 @@ describe("useConfirm with a cleanup", () => {
     await vi.waitFor(() => expect(cleanup).toHaveBeenCalledTimes(1));
   });
 });
+
+// Slice 5 Task 15: a step function can name the states of the steps it depends on that let it run. Nic decided on
+// 2026-11-27 that the attach runs after a quote that is done or held, because the record exists in both cases.
+describe("runSteps with after", () => {
+  function outcome(state: StepOutcome["state"]): StepRun {
+    return async () => ({ state, message: state });
+  }
+
+  function withAfter(first: StepRun, second: StepRun): StepFn[] {
+    return [
+      { operation: "update", run: first },
+      { operation: "update", run: second, after: ["done", "held"] },
+    ];
+  }
+
+  it.each(["done", "held"] as const)("runs a step with after done and held when the step it depends on is %s", async (state) => {
+    const second = done();
+    const run = await runSteps(twoSteps().change.steps, withAfter(outcome(state), second), ALL_INCLUDED);
+    expect(second).toHaveBeenCalledTimes(1);
+    expect(run.result.steps[1]).toEqual({ n: 2, state: "done", message: "Saved" });
+  });
+
+  it.each(["failed", "outcome unknown", "not run"] as const)("does not run it when the step it depends on is %s", async (state) => {
+    const second = done();
+    const run = await runSteps(twoSteps().change.steps, withAfter(outcome(state), second), ALL_INCLUDED);
+    expect(second).not.toHaveBeenCalled();
+    expect(run.result.steps[1]).toEqual({ n: 2, state: "not run", message: RUNNER_TEXT.dependsOn(1) });
+  });
+
+  it("does not run it when the step it depends on was left out", async () => {
+    const second = done();
+    const run = await runSteps(twoSteps().change.steps, withAfter(done(), second), (step) => step.n !== 1);
+    expect(second).not.toHaveBeenCalled();
+    expect(run.result.steps[1]).toEqual({ n: 2, state: "not run", message: RUNNER_TEXT.dependsOn(1) });
+  });
+
+  it("keeps done as the only state for a step without after", async () => {
+    const second = done();
+    const run = await runSteps(twoSteps().change.steps, fns(outcome("held"), second), ALL_INCLUDED);
+    expect(second).not.toHaveBeenCalled();
+    expect(run.result.steps[1]).toEqual({ n: 2, state: "not run", message: RUNNER_TEXT.dependsOn(1) });
+  });
+});

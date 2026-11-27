@@ -6,6 +6,7 @@ import { page, q, rule, setOf, show, yesNo } from "../../../test/property-owners
 import { SEARCH_SIZE } from "../../client/schemes";
 import { App } from "../App";
 import { EMAIL_OPERATIONS } from "../Proposal";
+import { QUOTE_WRITE_TEXT } from "./useQuoteWrite";
 
 // The attach waits ATTACH_WAIT_MS after a not-ready 503. The tests do not wait.
 vi.mock("../../client/documents", async (importOriginal) => ({ ...(await importOriginal<typeof import("../../client/documents")>()), ATTACH_WAIT_MS: 0 }));
@@ -805,5 +806,66 @@ describe("pasted text", () => {
     fireEvent.click(confirmButton()!);
     await attachShows(/^File .* is on record/);
     expect(new Headers(uploadCalls(api)[0]!.init.headers).get("file-name")).toBe(PASTED_FILE_NAME);
+  });
+});
+
+// Nic decided on 2026-11-27: a held quote also gets the attach, because the record exists.
+describe("the attach after a held or an unclear quote", () => {
+  it("attaches the file to the record of a held quote", async () => {
+    const api = await toValid(routes({ quote: () => json(200, { caseRecord: caseRecord({ referred: true, totalPremium: 0 }) }) }));
+    fireEvent.click(confirmButton()!);
+    await resultShows("Held");
+    await attachShows(`File ${FILE_NAME} is on record ${RECORD_ID}, document ${DOCUMENT_ID}.`);
+    expect(uploadCalls(api)).toHaveLength(1);
+    expect(attachCalls(api)).toHaveLength(1);
+    expect(attachBody(api).caseRecordId).toBe(RECORD_ID);
+  });
+
+  it("does not attach when the quote has an unknown outcome", async () => {
+    const api = await toValid(routes({ quote: () => json(500, {}) }));
+    fireEvent.click(confirmButton()!);
+    await resultShows("Outcome unknown");
+    await attachShows("Step 1 did not finish, so this step did not run.");
+    expect(uploadCalls(api)).toHaveLength(0);
+    expect(attachCalls(api)).toHaveLength(0);
+  });
+});
+
+// Review O3: the chat reply says so when step 2 is not done.
+function chatTexts(): string[] {
+  return [...document.querySelectorAll(".message-bubble__text")].map((element) => element.textContent ?? "");
+}
+
+async function chatSays(line: string) {
+  await waitFor(() => expect(chatTexts().some((text) => text.includes(line))).toBe(true));
+}
+
+describe("the chat reply after the run", () => {
+  it.each<[string, Options, string]>([
+    ["failed", { upload: () => json(400, { title: "Synthetic upload refusal" }) }, QUOTE_WRITE_TEXT.attachFailed],
+    ["outcome unknown", { attach: () => json(500, {}) }, QUOTE_WRITE_TEXT.attachUnknown],
+    ["not run", { quote: () => json(200, { validationErrors: [{ questionName: "PropertyType", errorMessage: "Synthetic" }] }) }, QUOTE_WRITE_TEXT.attachNotRun],
+  ])("adds a fixed line when the attach is %s", async (_name, options, line) => {
+    await toValid(routes(options));
+    fireEvent.click(confirmButton()!);
+    await proposalPanel().findByRole("group", { name: "Attach result" });
+    await chatSays(line);
+  });
+
+  it("adds no attach line when the attach is done", async () => {
+    await toValid();
+    fireEvent.click(confirmButton()!);
+    await attachShows(`File ${FILE_NAME} is on record ${RECORD_ID}, document ${DOCUMENT_ID}.`);
+    await chatSays("Done. ");
+    const lines = [QUOTE_WRITE_TEXT.attachFailed, QUOTE_WRITE_TEXT.attachUnknown, QUOTE_WRITE_TEXT.attachNotRun];
+    expect(chatTexts().some((text) => lines.some((line) => text.includes(line)))).toBe(false);
+  });
+
+  it("adds the not-run line when the person left out the attach", async () => {
+    await toValid();
+    fireEvent.click(attachStep().getByLabelText("Include step 2"));
+    fireEvent.click(proposalPanel().getByRole("button", { name: "Confirm 1 change on dev" }));
+    await attachShows("You left out this step.");
+    await chatSays(QUOTE_WRITE_TEXT.attachNotRun);
   });
 });

@@ -3,7 +3,7 @@ import attachRaw from "../../test/fixtures/documents/attach-reply.json?raw";
 import uploadRaw from "../../test/fixtures/documents/upload-reply.json?raw";
 import { fakeFetch, header, json, type FetchHandler } from "../../test/fake-fetch";
 import { createApiClient } from "./api";
-import { ATTACH_TRIES, attachToCaseRecord, PASTED_FILE_NAME, uploadFile, uploadFileName } from "./documents";
+import { ATTACH_TRIES, ATTACH_WAIT_MS, attachToCaseRecord, PASTED_FILE_NAME, uploadFile, uploadFileName } from "./documents";
 import { openSession, StaleSessionError, type Session } from "./session";
 import { bindToken } from "./token-access";
 
@@ -276,5 +276,13 @@ describe("the live base", () => {
     await uploadFile(api, { name: "a.txt", content: new Blob(["x"]) });
     await attachToCaseRecord(api, { upload: IDS, caseRecordId: 920001, visibleToAgentsAndClients: true }, NO_WAIT);
     expect(fake.calls.some((call) => call.url.startsWith(LIVE))).toBe(false);
+  });
+});
+
+describe("the retry values", () => {
+  // A change of either value changes how long a person waits for "outcome unknown": up to 4 waits of 2 seconds.
+  it("sends at most 5 times, with a fixed wait of 2000 ms", () => {
+    expect(ATTACH_TRIES).toBe(5);
+    expect(ATTACH_WAIT_MS).toBe(2000);
   });
 });
