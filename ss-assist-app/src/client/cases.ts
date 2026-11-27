@@ -9,6 +9,9 @@ import {
   type CaseRecord,
 } from "../domain/rule-test/case";
 import { parseCaseHistory, type ParsedHistory } from "../domain/case/history";
+import type { Page, CaseProblem } from "../domain/case/read";
+import { parseCaseRecordPage, type CaseRecordRow } from "../domain/case/record-list";
+import { CASE_DATE_TYPES, CASE_TYPES, READ_ONLY_STATUSES, TARGET_STATUSES, type CaseDateType, type CaseType, type ReadOnlyStatus, type TargetStatus } from "../domain/case/statuses";
 import { parseReferrals, type ParsedReferrals } from "../domain/case/referrals";
 import type { ApiClient, ApiResult } from "./api";
 import { LIBRARY_PAGE_SIZE, readEveryPage, type IsCurrent, type PagedResult } from "./library";
@@ -186,4 +189,72 @@ export async function getReferrals(api: ApiClient, caseRecordId: number): Promis
   if (!result.ok) return result;
   if (!Array.isArray(result.data)) return badJson(result.status);
   return { ok: true, status: result.status, data: parseReferrals(result.data) };
+}
+
+// The case records of one scheme, one page at a time, for the find panel.
+// GET /cases/caserecords/?Schemes={id} with the filters of CA/Models/CaseRecordsSearch.cs:45-58.
+// - Statuses and Types take the text that Core writes, such as "On Cover" (CaseRecordsSearch.cs:11-41).
+// - DateType names the date that StartDate and EndDate compare (CA/DAL/CaseRecordsDb.cs:312-319). With no DateType,
+//   Core uses CreatedDate. The read sends DateType only with a date.
+// - StartDate is compared with >= (CaseRecordsDb.cs:321-325). EndDate is compared with <= the end of that day: Core takes
+//   the date part and adds 23:59:59 (CaseRecordsDb.cs:327-332). So the date alone includes the whole day.
+// No SortBy and no SortDirection: a SortBy on this route makes SchemeServe return 500 (see getLatestCaseRecord).
+// With no SortBy, the order is the case record id, newest first (spec R10).
+
+// The 12 statuses of the list filter: the 10 targets, then the 2 statuses that Assist cannot set. Nic decided this on 2026-11-26.
+export const CASE_LIST_STATUSES = [...TARGET_STATUSES, ...READ_ONLY_STATUSES] as const;
+export type CaseListStatus = TargetStatus | ReadOnlyStatus;
+
+// One page of the list. PageOptions.MAX_SIZE is 100 (Core.Data/DataStructures/PageOptions.cs:25).
+export const CASE_LIST_PAGE_SIZE = 100;
+
+// The filter of the list. from and to are dates as YYYY-MM-DD. None of the values is case data.
+export type CaseListFilter = {
+  schemeId: number;
+  status?: CaseListStatus;
+  type?: CaseType;
+  dateType?: CaseDateType;
+  from?: string;
+  to?: string;
+};
+
+export type CaseRecordListPage = { page: Page<CaseRecordRow>; problems: CaseProblem[]; path: string };
+
+const listStatuses: ReadonlySet<string> = new Set(CASE_LIST_STATUSES);
+const listTypes: ReadonlySet<string> = new Set(CASE_TYPES);
+const dateTypes: ReadonlySet<string> = new Set(CASE_DATE_TYPES);
+
+// A real calendar date as YYYY-MM-DD.
+function isDate(text: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(text)) return false;
+  const date = new Date(`${text}T00:00:00Z`);
+  return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === text;
+}
+
+// The path of one page, or null when the filter or the skip is not valid. Then no call goes.
+export function caseListPath(filter: CaseListFilter, skip: number): string | null {
+  if (!isId(filter.schemeId) || !Number.isInteger(skip) || skip < 0) return null;
+  const { status, type, dateType = "CreatedDate", from, to } = filter;
+  if (status !== undefined && !listStatuses.has(status)) return null;
+  if (type !== undefined && !listTypes.has(type)) return null;
+  if (!dateTypes.has(dateType)) return null;
+  if ((from !== undefined && !isDate(from)) || (to !== undefined && !isDate(to))) return null;
+  const pairs: [string, string][] = [["Schemes", String(filter.schemeId)]];
+  if (status !== undefined) pairs.push(["Statuses", status]);
+  if (type !== undefined) pairs.push(["Types", type]);
+  if (from !== undefined || to !== undefined) pairs.push(["DateType", dateType]);
+  if (from !== undefined) pairs.push(["StartDate", from]);
+  if (to !== undefined) pairs.push(["EndDate", to]);
+  pairs.push(["Skip", String(skip)], ["Size", String(CASE_LIST_PAGE_SIZE)]);
+  return `/cases/caserecords/?${pairs.map(([key, value]) => `${key}=${encodeURIComponent(value)}`).join("&")}`;
+}
+
+// One page of the list. A page that is not a PagedList is bad-json. An item that does not parse is a problem of the page.
+export async function listCaseRecords(api: ApiClient, filter: CaseListFilter, skip: number): Promise<ApiResult<CaseRecordListPage>> {
+  const path = caseListPath(filter, skip);
+  if (path === null) return { ok: false, kind: "bad-path" };
+  const result = await api.get(path);
+  if (!result.ok) return result;
+  const { page, problems } = parseCaseRecordPage(result.data);
+  return page ? { ok: true, status: result.status, data: { page, problems, path } } : badJson(result.status);
 }
