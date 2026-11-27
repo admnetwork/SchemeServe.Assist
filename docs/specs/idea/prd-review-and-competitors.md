@@ -155,6 +155,19 @@ So at least half of the customers that ask already build or buy an answer. They 
 | C8 | A third-party vendor does the extraction. | Use Workers AI through `env.AI` only. Send no request to an unknown API base. | Model rule, if Assist calls the vendor | A file drop of the vendor's result calls no vendor API. A direct call needs a vendor key in the browser or on the Worker. Both break a rule. |
 | C9 | Process in 30 to 60 seconds. | Do not cap reasoning or effort. One call may take about 230 seconds. | Target against a platform limit | Measure the time in E3. Slice by pages and run units in parallel under the limit of 20 requests each minute. |
 
+### Nic's decisions on the conflicts, 2026-11-27
+
+| # | Decision |
+|---|---|
+| C1 | Build both. Slice 5 keeps its own extraction on Workers AI. The source of facts is replaceable, so a partner result can feed the same facts review, dry run, and Confirm. |
+| C2, C3 | Brokers may use Assist. Core's permission model controls what each user can do. The Worker role check (`Administrators`, `AdmSuperUsers`) must change. The new access rule is not written yet. |
+| C4, C5, C8 | No intake route from Heron is decided. Heron's writes to SchemeServe appear in the Arden logs. The client gave 4 example emails that Heron received. Nic has support examples where Heron's mapping is still wrong. Heron built against a legacy version of the Core APIs. |
+| E3 | The 4 emails become E3 cases. The expected answers come from Heron's writes in Arden and from the support corrections. E3 scores Assist's extraction against both. Nic exports the logs to `inputs/`. The agent makes no API call. |
+| C6 | The demo runs full loops on dev and on labs. Live stays read-only. |
+| C7 | Show both where they apply: the evidence quotation, and a confidence score. |
+| Profiles | The mapping profile for each scheme stays in browser storage for Phase 1, with export and import. |
+| C9 | Do not cap the model. Slice by pages and run units in parallel. E3 records the times. Nic sets a time target from the measures. |
+
 ## Competitors
 
 VM means the only source is the vendor's own page or press release. TP means trade press or a customer states it.
