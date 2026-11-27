@@ -12,6 +12,7 @@ import {
 } from "../../domain/case/status-read-back";
 import type { EnvironmentName } from "../../domain/environments";
 import { isReferred, recordText } from "../../domain/rule-test/case";
+import { emailWarning } from "../parts/ConfirmBox";
 import type { StepOutcome } from "../useConfirm";
 
 // The step of a status change. Spec: docs/specs/done/slice-4-case-status.md, "The loop", Apply. Plan Task 10.
@@ -42,13 +43,12 @@ export const STATUS_TEXT = {
   confirmRules:
     "Then the platform runs the rules at the new status. Documents and emails may not go out while the record is referred or declined, except emails marked (Even if Referred).",
   confirmDev: "Documents and emails go to the scheme's own recipients.",
-  confirmReal: (environment: EnvironmentName) => `On ${environment} these emails are real: they go to the scheme's own recipients, not to a test inbox.`,
 } as const;
 
-// The text of the Confirm box after the environment tag. Labs and beta add the full warning of C05.
+// The text of the Confirm box after the environment tag. On labs and beta, ConfirmBox adds the email warning of C05
+// (emailWarning), so this text stops after the rules sentence.
 export function confirmTail(environment: EnvironmentName): string {
-  const last = environment === "labs" || environment === "beta" ? STATUS_TEXT.confirmReal(environment) : STATUS_TEXT.confirmDev;
-  return `. ${STATUS_TEXT.confirmRules} ${last}`;
+  return emailWarning(environment) === null ? `. ${STATUS_TEXT.confirmRules} ${STATUS_TEXT.confirmDev}` : `. ${STATUS_TEXT.confirmRules}`;
 }
 
 // What a status run read, for the result view. In memory only.
