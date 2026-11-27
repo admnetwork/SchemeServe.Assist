@@ -227,7 +227,7 @@ The import rule stays: `domain` imports nothing from the other parts.
   | Reply | Read shows the status before, which is not the target | Read shows the target, which is not the status before | Any other read, or the target equals the status before | No read |
   |-------|------|------|------|------|
   | 4xx | failed: the status did not change. | unknown: SchemeServe refused, but the status changed. Documents and emails may have gone out. | unknown: no claim about a change. Open the case again. | failed: SchemeServe refused the change. No claim about the status. |
-  | 5xx | unknown: SchemeServe reported an error. The status did not change. | unknown: the status changed, but SchemeServe reported an error. Documents and emails may be incomplete. | unknown: no claim about a change. Open the case again. | unknown |
+  | 5xx | unknown: SchemeServe reported an error. The status did not change, but SchemeServe may have sent documents or emails. Open the case again. | unknown: the status changed, but SchemeServe reported an error. Documents and emails may be incomplete. | unknown: no claim about a change. Open the case again. | unknown |
 
   A 4xx can come after the status changed. The legacy write calls other services (`QA/BLL/CaseRecordCreationService.cs:2481-2485`), and `BaseApi/Middleware/ExceptionWriter.cs:137-139` keeps the status of any `ISchemeServeException`. So Assist says "did not change" only when a read shows the status before, and "changed" only when a read shows the target. The rules can leave a third status, and the `same-status` warning does not stop a target that equals the status before.
   A referred record is not held by itself. On dev on 2026-11-26, a referred record changed to User Saved, and `referred` stayed true. That is done.
