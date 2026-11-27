@@ -71,10 +71,19 @@ export function FactIcon({ name }: { name: FactIconName }) {
 }
 
 // Two sheets: copy. After a copy, a tick.
-export function CopyIcon({ done }: { done: boolean }) {
+export function CopyIcon({ done, size = 13 }: { done: boolean; size?: number }) {
   return (
-    <svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" className="icon">
+    <svg aria-hidden="true" width={size} height={size} viewBox="0 0 24 24" className="icon">
       <path d={done ? "M5 12.5l4.5 4.5L19 7.5" : "M9 9h10v11H9zM15 9V4H5v11h4"} />
+    </svg>
+  );
+}
+
+// A tick: a done state, such as the picked client of artboard C02.
+export function TickIcon() {
+  return (
+    <svg aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" className="icon">
+      <path d="M5 12.5l4.5 4.5L19 7.5" />
     </svg>
   );
 }

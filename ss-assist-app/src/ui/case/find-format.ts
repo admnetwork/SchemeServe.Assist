@@ -19,6 +19,11 @@ export function amountText(value: number): string {
   return AMOUNT.format(value);
 }
 
+// A number with a thousands separator, such as 4,213.
+export function numberText(value: number): string {
+  return COUNT.format(value);
+}
+
 // A count with a thousands separator and the singular or the plural noun, such as "4,113 case records".
 export function countText(count: number, one: string, many: string): string {
   return `${COUNT.format(count)} ${count === 1 ? one : many}`;

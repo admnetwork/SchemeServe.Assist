@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type FocusEvent, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
 import { CASE_LIST_PAGE_SIZE, CASE_LIST_STATUSES, parseCaseId, type CaseListStatus } from "../../client/cases";
 import type { ClientRow } from "../../domain/case/clients";
 import { CASE_DATE_TYPES, CASE_TYPES, isTargetStatus, statusPickerLabel, type CaseDateType } from "../../domain/case/statuses";
@@ -10,7 +10,7 @@ import { formatTime, NotReadRow, SourceRow } from "../parts/SourceRow";
 import { LoopStrip, type Stage } from "../Proposal";
 import { plural } from "../text";
 import { ClientSearch } from "./ClientSearch";
-import { countText, findDateText } from "./find-format";
+import { countText, findDateText, numberText } from "./find-format";
 import { RecordRow, recordsPerCase } from "./RecordRow";
 import type { ClientSearchState } from "./useClientSearch";
 import { unreadCount, type CaseListFilters, type CaseListState } from "./useCaseList";
@@ -152,8 +152,9 @@ export function FindCase(props: FindCaseProps) {
 type FilterName = "Status" | "Type" | "Date" | "From" | "To";
 
 // One button of the filter row and its chooser, artboard C01. The chooser is a small non-modal dialog with a name.
-// It closes on Escape, on a second press of its button, and on a click outside it.
-// Escape and the button return the focus to the button. A click outside leaves the focus where the click put it.
+// It closes on Escape, on a second press of its button, on a click outside it, and when the focus leaves it.
+// Escape and the button return the focus to the button. A click outside or a Tab out leaves the focus where it went.
+// When the chooser would pass the right edge of the filter row, it aligns to the right edge of its button.
 function FilterChooser(props: {
   name: FilterName;
   summary: string;
@@ -170,6 +171,19 @@ function FilterChooser(props: {
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
   const chooserId = useId();
+  const [alignEnd, setAlignEnd] = useState(false);
+
+  // Measure before paint, so the chooser never shows outside the column.
+  useLayoutEffect(() => {
+    if (!open) {
+      setAlignEnd(false);
+      return;
+    }
+    const row = wrapRef.current?.closest(".find-case__filters");
+    const chooser = wrapRef.current?.querySelector("[role='dialog']");
+    if (!row || !chooser) return;
+    setAlignEnd(chooser.getBoundingClientRect().right > row.getBoundingClientRect().right);
+  }, [open]);
 
   // The focus moves to the first control of the chooser when it opens.
   useEffect(() => {
@@ -191,6 +205,13 @@ function FilterChooser(props: {
     buttonRef.current?.focus();
   }
 
+  // A focus that moves out of the chooser and its button closes it. A focus that goes nowhere, such as a switch of
+  // window, gives no relatedTarget and keeps it open.
+  function focusOut(event: FocusEvent) {
+    const next = event.relatedTarget as Node | null;
+    if (open && next && wrapRef.current && !wrapRef.current.contains(next)) onClose();
+  }
+
   function keyDown(event: KeyboardEvent) {
     if (event.key !== "Escape" || !open) return;
     event.stopPropagation();
@@ -198,7 +219,7 @@ function FilterChooser(props: {
   }
 
   return (
-    <span ref={wrapRef} className="find-filter" onKeyDown={keyDown}>
+    <span ref={wrapRef} className="find-filter" onKeyDown={keyDown} onBlur={focusOut}>
       <button
         ref={buttonRef}
         type="button"
@@ -212,7 +233,12 @@ function FilterChooser(props: {
         <Chevron open />
       </button>
       {open && (
-        <div role="dialog" id={chooserId} aria-label={`${name} filter`} className="find-filter__chooser">
+        <div
+          role="dialog"
+          id={chooserId}
+          aria-label={`${name} filter`}
+          className={alignEnd ? "find-filter__chooser find-filter__chooser--end" : "find-filter__chooser"}
+        >
           {children}
         </div>
       )}
@@ -362,20 +388,30 @@ function ListedRecords({
   onOpenCase: (caseId: number) => void;
 }) {
   const [showAll, setShowAll] = useState(false);
+  // True after a press on "<n> more case records on this page". The focus then moves to the first row that was hidden.
+  const [focusFirstHidden, setFocusFirstHidden] = useState(false);
+  const listRef = useRef<HTMLUListElement>(null);
   const { rows, total, next } = state;
   const left = unreadCount(state);
   const perCase = recordsPerCase(rows);
   const shown = showAll ? rows : rows.slice(0, FIRST_ROWS);
   const hidden = rows.length - shown.length;
+
+  useEffect(() => {
+    if (!focusFirstHidden) return;
+    setFocusFirstHidden(false);
+    listRef.current?.children[FIRST_ROWS]?.querySelector<HTMLElement>("button")?.focus();
+  }, [focusFirstHidden]);
+
   return (
     <>
       <p className="find-case__count" aria-live="polite">
-        Showing {rows.length} of {countText(total, "case record", "case records")}, newest first. {TEXT.oneRow}
+        Showing {numberText(rows.length)} of {countText(total, "case record", "case records")}, newest first. {TEXT.oneRow}
       </p>
       {rows.length === 0 ? (
         <p className="panel__empty">{TEXT.none}</p>
       ) : (
-        <ul className="find-case__rows" aria-label="Case records">
+        <ul ref={listRef} className="find-case__rows" aria-label="Case records">
           {shown.map((row) => (
             <li key={row.caseRecordId} className="find-case__row">
               <RecordRow row={row} records={perCase.get(row.caseId) ?? 1} onOpenCase={onOpenCase} />
@@ -384,14 +420,30 @@ function ListedRecords({
         </ul>
       )}
       {hidden > 0 && (
-        <button type="button" className="find-case__link find-case__show-all" onClick={() => setShowAll(true)}>
+        <button
+          type="button"
+          className="find-case__link find-case__show-all"
+          onClick={() => {
+            setShowAll(true);
+            setFocusFirstHidden(true);
+          }}
+        >
           <Chevron open />
           {countText(hidden, "more case record", "more case records")} on this page
         </button>
       )}
       {left > 0 && (
         <div className="find-case__more">
-          <button type="button" className="small-button" disabled={next.kind === "reading"} onClick={onReadNext}>
+          <button
+            type="button"
+            className="small-button"
+            disabled={next.kind === "reading"}
+            onClick={() => {
+              // The new rows come after the rows that show, so every row of the list shows from now on.
+              setShowAll(true);
+              onReadNext();
+            }}
+          >
             {next.kind === "reading" ? TEXT.readingNext : `Read the next ${CASE_LIST_PAGE_SIZE}`}
           </button>
           <span className="find-case__unread">{countText(left, "case record", "case records")} not read yet</span>

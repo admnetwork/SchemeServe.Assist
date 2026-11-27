@@ -258,7 +258,7 @@
 }
 
 .find-case__tab[aria-pressed="true"] {
-  border-bottom-color: var(--accent);
+  border-bottom-color: var(--selected);
   color: var(--text-strong);
   font-weight: 700;
 }
@@ -316,12 +316,20 @@
   flex-direction: column;
   gap: 6px;
   min-width: 180px;
+  /* The column is at least 358 pixels wide at a page width of 390, so the chooser fits on either side of its button. */
+  max-width: min(280px, calc(100vw - 32px));
   padding: 8px 10px;
   border: 1px solid var(--border);
   border-radius: 5px;
   background: var(--surface);
   color: var(--text-strong);
   font-size: 12px;
+}
+
+/* A chooser that would pass the right edge of the filter row aligns to the right edge of its button. */
+.find-filter__chooser--end {
+  right: 0;
+  left: auto;
 }
 
 .find-filter__check {
@@ -446,9 +454,19 @@
 
 /* The mark of the picked client, artboard C02. It is a state, not a warning. */
 .find-case__picked {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   font-size: 11px;
   font-weight: 700;
   color: var(--selected);
+}
+
+/* The person icon at the left of a client row and the chevron at the right of a client row that is not picked, C02. */
+.find-case__client-icon,
+.find-case__client-open {
+  display: inline-flex;
+  color: var(--muted);
 }
 
 /* A record of the picked client on a scheme that is not open, artboard C02. */
