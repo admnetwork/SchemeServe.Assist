@@ -1,16 +1,18 @@
 import { COMPOSITE_SUFFIXES } from "../question-set/control-types";
 import { CLIENT_TYPES, COVER_FIELDS } from "./facts";
 
-// The JSON schema of one mapping (facts.ts): the facts and their dispositions. It is the one source of the schema for
-// the prompt and for the response_format output method of the map-submission task.
+// The JSON schemas of the two model tasks of a submission mapping (extraction.ts): the facts of the extract-facts task,
+// and the dispositions of one unit of the map-submission task. Each is the one source of its schema for the prompt and
+// for the response_format output method.
 //
-// - Each object allows no extra field, as parseMapping requires.
+// - Each object allows no extra field, as parseExtraction and parseUnitReply require.
 // - An optional field is not in required: the part of a cell or a client destination, the conversion of a mapped
-//   value, and the destination of a clarification. parseMapping reads an optional field of null as absent.
+//   value, the destination of a clarification, and the label of a fact. The parsers read an optional field of null as
+//   absent.
 // - A value with parts is a list of { part, value }. part is a suffix of the composite types (COMPOSITE_SUFFIXES).
 //   Both fields are required. parseMapping refuses a repeated part. checkMapping checks the parts of each type.
 // - The limits that the keywords cannot state stay in parseMapping and checkMapping: a fact id as an identifier, a
-//   row from 0, an option of the question, and the form of a date or a number.
+//   row from 0, a fact id that code gave, an option of the question, and the form of a date or a number.
 // - The schema has no field for an id of a scheme, a case, a client, or an agent (spec A12).
 // The keywords are only those of the strict E1 run of 2026-11-26 (docs/model-results.md).
 
@@ -54,18 +56,6 @@ const VALUE = {
   ],
 } as const;
 
-const FACT = object(
-  {
-    id: { type: "string", minLength: 1, description: "A short id of the fact, such as fact-1. It is unique in the reply." },
-    topic: text,
-    label: text,
-    value: { type: "string", description: "The fact as the submission gives it." },
-    source: kind("submission"),
-    quote: { type: "string", minLength: 1, description: "The exact text of the submission that gives the fact." },
-  },
-  "One fact of the submission.",
-);
-
 const DISPOSITION = {
   anyOf: [
     object(
@@ -73,7 +63,6 @@ const DISPOSITION = {
       "The fact answers a question. Give a conversion when the value differs from the fact.",
       ["factId", "state", "destination", "value"],
     ),
-    object({ factId: text, state: kind("not mapped"), reason: text }, "The fact belongs to the quote, but no question of the context takes it."),
     object(
       { factId: text, state: kind("needs clarification"), question: text, destination: DESTINATION },
       "The person must answer before the fact can map. Give the destination of the question that the value belongs to when you know it.",
@@ -84,7 +73,30 @@ const DISPOSITION = {
   ],
 } as const;
 
-export const MAPPING_SCHEMA = object(
-  { facts: { type: "array", items: FACT }, dispositions: { type: "array", items: DISPOSITION } },
-  "The facts of the submission, and one disposition for each fact.",
+// The reply of one unit of the map-submission task: the dispositions of the facts that the pages of the unit take, by
+// the fact ids that code gave. A unit gives no fact and no "not mapped": code gives "not mapped" to a fact that no unit
+// takes (Nic, 2026-11-27).
+export const UNIT_SCHEMA = object(
+  { dispositions: { type: "array", items: DISPOSITION } },
+  "The dispositions of the given facts that the questions of the context take.",
+) as Record<string, unknown>;
+
+// The reply of the extract-facts task: the facts of the submission, with no id and no question (Nic, 2026-11-27).
+// label is optional.
+export const EXTRACTION_SCHEMA = object(
+  {
+    facts: {
+      type: "array",
+      items: object(
+        {
+          quote: { type: "string", minLength: 1, description: "The exact text of the submission that gives the fact." },
+          value: { type: "string", description: "The fact as the submission gives it." },
+          label: { type: "string", minLength: 1, description: "A short name of the fact, such as Start date." },
+        },
+        "One fact of the submission.",
+        ["quote", "value"],
+      ),
+    },
+  },
+  "The facts of the submission that can affect the quote.",
 ) as Record<string, unknown>;

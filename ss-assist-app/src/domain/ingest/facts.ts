@@ -71,7 +71,7 @@ export function foldWhiteSpace(text: string): string {
 
 type Fields = Record<string, unknown>;
 
-function isObject(value: unknown): value is Fields {
+export function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
@@ -96,7 +96,7 @@ function presentKeys(value: Fields, optional: readonly string[]): string[] {
 }
 
 // True when the object has each required key, no other key, and only optional keys beside them.
-function hasExactKeys(value: Fields, required: readonly string[], optional: readonly string[] = []): boolean {
+export function hasExactKeys(value: Fields, required: readonly string[], optional: readonly string[] = []): boolean {
   const keys = presentKeys(value, optional);
   return required.every((key) => key in value && value[key] !== undefined) && keys.every((key) => required.includes(key) || optional.includes(key));
 }
@@ -174,7 +174,7 @@ function readFact(value: unknown): Fact | null {
   return { id, topic, label, value: value.value, source, quote };
 }
 
-function readDisposition(value: unknown): Disposition | null {
+export function readDisposition(value: unknown): Disposition | null {
   if (!isObject(value) || !isIdentifier(value.factId)) return null;
   const factId = value.factId;
   switch (value.state) {

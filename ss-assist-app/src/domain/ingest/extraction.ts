@@ -1,0 +1,87 @@
+import { foldWhiteSpace, hasExactKeys, isObject, readDisposition, type Disposition, type Fact } from "./facts";
+
+// Extract once (Nic, 2026-11-27, slice 5 Task 9b). The mapping of a submission has two steps:
+// 1. The extract-facts task: the model gets the submission alone, with no question set, and gives the list of facts.
+//    Each fact has a quote, a value, and an optional short label. Code gives each fact its id, and drops a fact whose
+//    quote is not in the submission.
+// 2. The map-submission task, once for each unit: the model gets the whole submission, the fixed list of facts with
+//    their ids, and the pages of the unit. It gives dispositions only for the facts that the pages of the unit take.
+// joinUnits (units.ts) merges the dispositions of the units by fact id.
+
+// One fact as the model gives it. The model gives no id.
+export type ExtractedFact = { quote: string; value: string; label?: string };
+
+export type ParseExtractionResult = { ok: true; facts: ExtractedFact[] } | { ok: false; errors: string[] };
+
+function isText(value: unknown): value is string {
+  return typeof value === "string" && value.trim() !== "";
+}
+
+// Read the reply of the extract-facts task. It is strict: { facts: [{ quote, value, label? }] } and no other field. A
+// label of null is absent, because strict mode gives an optional field as null. It never throws.
+export function parseExtraction(json: unknown): ParseExtractionResult {
+  try {
+    if (!isObject(json) || !hasExactKeys(json, ["facts"]) || !Array.isArray(json.facts)) return { ok: false, errors: ["The reply must have a list of facts, and no other field."] };
+    const errors: string[] = [];
+    const facts: ExtractedFact[] = [];
+    json.facts.forEach((item: unknown, index: number) => {
+      if (!isObject(item) || !hasExactKeys(item, ["quote", "value"], ["label"]) || !isText(item.quote) || typeof item.value !== "string") {
+        errors.push(`facts[${index}] is not a valid fact.`);
+        return;
+      }
+      const label = item.label;
+      if (label !== null && label !== undefined && !isText(label)) {
+        errors.push(`facts[${index}] has a label that is not text.`);
+        return;
+      }
+      facts.push(isText(label) ? { quote: item.quote, value: item.value, label } : { quote: item.quote, value: item.value });
+    });
+    return errors.length > 0 ? { ok: false, errors } : { ok: true, facts };
+  } catch {
+    return { ok: false, errors: ["The reply could not be read."] };
+  }
+}
+
+// A fact that code dropped. index is its place in the reply, from 0. The report holds no text of the fact.
+export type ExtractDrop = { index: number; reason: "quote-not-found" };
+
+// The facts of the extraction with the ids that code gives: "fact-<n>" in reply order, from 1, after the drops. Code
+// keeps a fact only when its quote, with white space folded, is in the submission (the evidence contract). With no
+// label, the label is the value, or "Fact <n>" for an empty value.
+export function factsFromExtraction(extracted: readonly ExtractedFact[], submission: string): { facts: Fact[]; dropped: ExtractDrop[] } {
+  const text = foldWhiteSpace(submission);
+  const facts: Fact[] = [];
+  const dropped: ExtractDrop[] = [];
+  extracted.forEach((item, index) => {
+    if (!text.includes(foldWhiteSpace(item.quote))) {
+      dropped.push({ index, reason: "quote-not-found" });
+      return;
+    }
+    const id = `fact-${facts.length + 1}`;
+    const label = item.label ?? (item.value.trim() !== "" ? item.value : `Fact ${facts.length + 1}`);
+    facts.push({ id, topic: "submission", label, value: item.value, source: "submission", quote: item.quote });
+  });
+  return { facts, dropped };
+}
+
+export type ParseUnitReplyResult = { ok: true; dispositions: Disposition[] } | { ok: false; errors: string[] };
+
+// Read the reply of one unit: { dispositions } and no other field. A unit gives no fact and no "not mapped": code gives
+// "not mapped" to a fact that no unit takes. It never throws.
+export function parseUnitReply(json: unknown): ParseUnitReplyResult {
+  try {
+    if (!isObject(json) || !hasExactKeys(json, ["dispositions"]) || !Array.isArray(json.dispositions)) {
+      return { ok: false, errors: ["The reply must have a list of dispositions, and no other field."] };
+    }
+    const errors: string[] = [];
+    const dispositions: Disposition[] = [];
+    json.dispositions.forEach((item: unknown, index: number) => {
+      const disposition = readDisposition(item);
+      if (disposition === null || disposition.state === "not mapped") errors.push(`dispositions[${index}] is not a valid disposition.`);
+      else dispositions.push(disposition);
+    });
+    return errors.length > 0 ? { ok: false, errors } : { ok: true, dispositions };
+  } catch {
+    return { ok: false, errors: ["The reply could not be read."] };
+  }
+}

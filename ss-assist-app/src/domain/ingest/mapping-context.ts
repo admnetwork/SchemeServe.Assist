@@ -1,5 +1,6 @@
 import { COMPARISON_TYPES, DISPLAY_TRIGGER_ACTIONS, RULE_DATA_TYPES } from "../question-set/types";
 import { isLongList } from "./long-lists";
+import { withoutNeverShown, type NeverShown } from "./never-show";
 import type { DefaultBehaviour, OptionsBehaviour, PageBehaviour, QuestionBehaviour, RuleBehaviour, SetBehaviour, TriggerBehaviour } from "./set-behaviour";
 
 // The curated context of the map-submission task (slice 5 Task 9). Spec: docs/specs/doing/slice-5-ingestion-and-quotes.md,
@@ -48,9 +49,16 @@ export function contextOfPages(pages: PageBehaviour[], lookups: ReadonlyMap<stri
   return { pages: marked, lookups: read };
 }
 
-// The context of a whole set behaviour.
+// The context of a whole set behaviour, with the never-show pages and questions left out (never-show.ts), and the names
+// of what code left out. The coverage lists each left-out page as never shown.
+export function curatedContext(behaviour: SetBehaviour, lookups: ReadonlyMap<string, readonly string[]>): { context: MappingContext; neverShown: NeverShown } {
+  const kept = withoutNeverShown(behaviour);
+  return { context: contextOfPages(kept.behaviour.pages, lookups), neverShown: kept.neverShown };
+}
+
+// The context of a whole set behaviour, as curatedContext gives it.
 export function mappingContext(behaviour: SetBehaviour, lookups: ReadonlyMap<string, readonly string[]>): MappingContext {
-  return contextOfPages(behaviour.pages, lookups);
+  return curatedContext(behaviour, lookups).context;
 }
 
 export type ReadMappingContextResult = { ok: true; context: MappingContext } | { ok: false; message: string };

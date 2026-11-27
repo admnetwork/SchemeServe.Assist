@@ -31,6 +31,8 @@ import type { E6Case, E6Context } from "./e6/score";
 import type { MappingContext } from "../src/domain/ingest/mapping-context";
 import type { ClefModel } from "../src/worker/decision";
 import { MAP_SUBMISSION_OUTPUT_NAME, mapSubmissionFixedPart, mapSubmissionMessages } from "../src/worker/prompts/map-submission";
+import { EXTRACT_FACTS_OUTPUT_NAME, extractFactsFixedPart, extractFactsMessages } from "../src/worker/prompts/extract-facts";
+import type { Fact } from "../src/domain/ingest/facts";
 import { GATE_INSTRUCTIONS, MISFIT_INSTRUCTIONS, chooseOptionDecision, type ChooseOptionInput } from "../src/worker/prompts/choose-option";
 
 // The name of the tool for the tools method, and of the schema for the response_format method.
@@ -129,9 +131,18 @@ export async function e6PromptHash(): Promise<string> {
 // The name of the schema for the response_format method, and of the tool for the tools method.
 export const E3_OUTPUT_NAME = MAP_SUBMISSION_OUTPUT_NAME;
 
-// The GLM 5.3 messages for one unit: its curated context and the whole submission.
-export function e3Messages(context: MappingContext, submission: string): ChatMessage[] {
-  return mapSubmissionMessages(context, submission);
+// The name of the schema of the extract call.
+export const E3_EXTRACT_OUTPUT_NAME = EXTRACT_FACTS_OUTPUT_NAME;
+
+// The GLM 5.3 messages of the extract call of one case: the submission alone (Nic, 2026-11-27, extract once).
+export function e3ExtractMessages(submission: string): ChatMessage[] {
+  return extractFactsMessages(submission);
+}
+
+// The GLM 5.3 messages for one unit: its curated context, the facts of the extract call with their ids, and the whole
+// submission.
+export function e3Messages(context: MappingContext, facts: readonly Pick<Fact, "id" | "label" | "value" | "quote">[], submission: string): ChatMessage[] {
+  return mapSubmissionMessages(context, facts, submission);
 }
 
 // The Clef decision for one item, with Clef or Clef-flash.
@@ -139,10 +150,10 @@ export function e3ClefDecision(input: ChooseOptionInput, model: ClefModel): Deci
   return chooseOptionDecision(input, model);
 }
 
-// The SHA-256, as hex, of the GLM fixed part (which holds the schema) and the two Clef instructions. The context and
+// The SHA-256, as hex, of the two GLM fixed parts (each holds its schema) and the two Clef instructions. The context and
 // the submission of each unit are not in it: the runner reads them from the question set file and the submissions.
 export async function e3PromptHash(): Promise<string> {
-  const bytes = new TextEncoder().encode(`${mapSubmissionFixedPart()}\n${JSON.stringify({ misfit: MISFIT_INSTRUCTIONS, gate: GATE_INSTRUCTIONS })}`);
+  const bytes = new TextEncoder().encode(`${extractFactsFixedPart()}\n${mapSubmissionFixedPart()}\n${JSON.stringify({ misfit: MISFIT_INSTRUCTIONS, gate: GATE_INSTRUCTIONS })}`);
   const digest = await crypto.subtle.digest("SHA-256", bytes);
   return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
 }

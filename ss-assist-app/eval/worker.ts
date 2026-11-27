@@ -9,9 +9,10 @@
 // POST /e6 takes the same body for an E6 case. For a GLM method, the Worker builds the messages of the case-request act
 // task from the model part of the case context. For the method "clef", it calls Clef with the decision of the
 // case-status act task, and returns the label of Clef's choice as the value: one of the 10 TARGET_STATUSES.
-// POST /e3 takes { caseId, method, strict?, submission, context } for one unit of an E3 case. caseId is the case id,
-// or "<case id>~unit-<n>" for a case that the runner sliced. The Worker reads the context strictly, builds the messages
-// of the map-submission act task, and calls GLM 5.3. For the method "clef" or "clef-flash" it takes { caseId, method,
+// POST /e3 takes { caseId, method, strict?, submission } for the extract call of an E3 case, with caseId
+// "<case id>~extract", and builds the messages of the extract-facts act task. It takes { caseId, method, strict?,
+// submission, context, facts } for one unit, with caseId "<case id>~unit-<n>". The Worker reads the context and the
+// facts strictly, builds the messages of the map-submission act task, and calls GLM 5.3. For the method "clef" or "clef-flash" it takes { caseId, method,
 // kind, question, value or evidence, options } for one Clef item of E3, and calls that model with the decision of the
 // choose-option act task. The value is { option, score }.
 // The runner sends the E3 context and submission, because the question set of E3 is in inputs/, which git ignores.
@@ -42,12 +43,13 @@ import e5CasesJson from "./e5/cases.json";
 import e5ContextJson from "./e5/context.json";
 import type { E5Case } from "./e5/score";
 import { readMappingContext } from "../src/domain/ingest/mapping-context";
-import { MAPPING_SCHEMA } from "../src/domain/ingest/mapping-schema";
+import { EXTRACTION_SCHEMA, UNIT_SCHEMA } from "../src/domain/ingest/mapping-schema";
 import { CLEF, CLEF_FLASH, type ClefModel } from "../src/worker/decision";
 import { readChooseOptionInput } from "../src/worker/prompts/choose-option";
 import e3CasesJson from "./e3/cases.json";
 import { clefItems, type E3Cases } from "./e3/score";
-import { E3_OUTPUT_NAME, e3ClefDecision, e3Messages, e3PromptHash } from "./prompt";
+import { E3_EXTRACT_OUTPUT_NAME, E3_OUTPUT_NAME, e3ClefDecision, e3ExtractMessages, e3Messages, e3PromptHash } from "./prompt";
+import type { Fact } from "../src/domain/ingest/facts";
 
 export type EvalEnv = ModelEnv;
 
@@ -97,6 +99,23 @@ const e3Cases = e3CasesJson as E3Cases;
 const e3CaseIds: ReadonlySet<string> = new Set(e3Cases.cases.map((c) => c.id));
 const e3ClefIds: ReadonlySet<string> = new Set(clefItems(e3Cases).map((item) => item.id));
 const E3_UNIT = /^(.+)~unit-[1-9]\d*$/;
+const E3_EXTRACT = /^(.+)~extract$/;
+const FACT_ID = /^fact-[1-9]\d*$/;
+
+// The facts of an E3 unit body: a list of { id, label, value, quote }, each id once and in the form that code gives.
+function readE3Facts(value: unknown): Pick<Fact, "id" | "label" | "value" | "quote">[] | null {
+  if (!Array.isArray(value)) return null;
+  const ids = new Set<string>();
+  const facts: Pick<Fact, "id" | "label" | "value" | "quote">[] = [];
+  for (const item of value) {
+    if (!isObject(item) || Object.keys(item).length !== 4) return null;
+    const { id, label, value: text, quote } = item;
+    if (typeof id !== "string" || !FACT_ID.test(id) || ids.has(id) || typeof label !== "string" || typeof text !== "string" || typeof quote !== "string") return null;
+    ids.add(id);
+    facts.push({ id, label, value: text, quote });
+  }
+  return facts;
+}
 const CLEF_MODELS: Readonly<Record<string, ClefModel>> = { clef: CLEF, "clef-flash": CLEF_FLASH };
 
 function json(body: unknown, status: number): Response {
@@ -227,21 +246,33 @@ async function callE3(env: EvalEnv, body: unknown): Promise<Response> {
       return json(result, kind === "rate-limited" ? 429 : 502);
     }
   }
-  if (Object.keys(body).some((key) => !["caseId", "method", "strict", "submission", "context"].includes(key)))
-    return refuse("The body can hold only caseId, method, strict, submission, and context.");
-  if (!e3CaseIds.has(E3_UNIT.exec(caseId)?.[1] ?? caseId)) return refuse("caseId is not an E3 case id or unit id.");
+  const extract = E3_EXTRACT.exec(caseId)?.[1];
+  const unitCase = E3_UNIT.exec(caseId)?.[1];
+  const allowed = extract !== undefined ? ["caseId", "method", "strict", "submission"] : ["caseId", "method", "strict", "submission", "context", "facts"];
+  if (Object.keys(body).some((key) => !allowed.includes(key))) return refuse(`The body can hold only ${allowed.join(", ")}.`);
+  if (!e3CaseIds.has(extract ?? unitCase ?? "")) return refuse("caseId is not an E3 extract id or unit id.");
   const method = E1_METHODS.find((item) => item === body.method);
   if (method === undefined) return refuse("method must be tools, response_format, json, clef, or clef-flash.");
   if (body.strict !== undefined && typeof body.strict !== "boolean") return refuse("strict must be true or false.");
   if (method === "json" && body.strict !== undefined) return refuse("The json method takes no strict.");
   if (typeof body.submission !== "string" || body.submission.trim() === "") return refuse("submission must be text that is not empty.");
-  const read = readMappingContext(body.context);
-  if (!read.ok) return refuse(read.message);
   const strict = (body.strict as boolean | undefined) ?? null;
-  const output: ModelOutput = method === "json" ? { method } : { method, name: E3_OUTPUT_NAME, schema: MAPPING_SCHEMA, ...(strict === null ? {} : { strict }) };
+  let messages: ChatMessage[];
+  let output: ModelOutput;
+  if (extract !== undefined) {
+    messages = e3ExtractMessages(body.submission);
+    output = method === "json" ? { method } : { method, name: E3_EXTRACT_OUTPUT_NAME, schema: EXTRACTION_SCHEMA, ...(strict === null ? {} : { strict }) };
+  } else {
+    const read = readMappingContext(body.context);
+    if (!read.ok) return refuse(read.message);
+    const facts = readE3Facts(body.facts);
+    if (facts === null) return refuse("facts must be a list of { id, label, value, quote }, each id once.");
+    messages = e3Messages(read.context, facts, body.submission);
+    output = method === "json" ? { method } : { method, name: E3_OUTPUT_NAME, schema: UNIT_SCHEMA, ...(strict === null ? {} : { strict }) };
+  }
   const started = Date.now();
   try {
-    const reply = await workersAiModel(env).run({ task: "e3", messages: e3Messages(read.context, body.submission), output });
+    const reply = await workersAiModel(env).run({ task: "e3", messages, output });
     const result: E1CallResult = {
       ...base,
       method,

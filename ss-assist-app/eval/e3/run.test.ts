@@ -82,21 +82,26 @@ function syntheticSet(): QuestionSet {
       questions.push(q(name, yes ? "Radio" : "DropDown", { text: `Synthetic question ${name}`, options: yes ? yesNo() : asOptions(list) }));
     }
   }
-  // Each other question and column that an expected fact names, as text, so that each unit can take its facts.
+  // Each other question, table, and column that an expected fact names, as text, so that each unit can take its facts.
   const named = new Set([...questions.map((question) => question.formName), ...columns.map((column) => `MP_${column.formName}`)]);
+  const tables = new Map<string, ReturnType<typeof col>[]>([["MP", columns]]);
   for (const c of cases.cases) {
     for (const destination of c.facts.flatMap((fact) => [fact.destination, ...(fact.accept ?? []).map((item) => item.destination)])) {
-      const name = destination.kind === "cell" ? `MP_${destination.column}` : destination.kind === "question" || destination.kind === "part" ? destination.name : null;
+      const name = destination.kind === "cell" ? `${destination.table}_${destination.column}` : destination.kind === "question" || destination.kind === "part" ? destination.name : null;
       if (name === null || named.has(name)) continue;
       named.add(name);
-      if (destination.kind === "cell") columns.push(col(destination.column, "Text"));
-      else questions.push(q(name, "Text", { text: `Synthetic question ${name}` }));
+      if (destination.kind === "cell") {
+        const list = tables.get(destination.table) ?? [];
+        list.push(col(destination.column, "Text"));
+        tables.set(destination.table, list);
+      } else questions.push(q(name, "Text", { text: `Synthetic question ${name}` }));
     }
   }
+  const multiRow = [...tables].map(([table, list]) => q(table, "MultiPage", { columns: list }));
   // Two pages of text questions before the questions of the cases, so that each case has several units of at most
   // UNIT_MAX_QUESTIONS questions.
   const filler = (pageId: string) => page(pageId, Array.from({ length: UNIT_MAX_QUESTIONS }, (_value, index) => q(`${pageId}_Q${index + 1}`, "Text", { text: `Synthetic text ${index + 1}` })));
-  return setOf([filler("Filler1"), filler("Filler2"), page("Page1", questions), page("Page2", [q("MP", "MultiPage", { columns })])]);
+  return setOf([filler("Filler1"), filler("Filler2"), page("Page1", questions), page("Page2", multiRow)]);
 }
 
 // The values of the expected facts of MP_Trade, which a lookup must hold for code to match them.

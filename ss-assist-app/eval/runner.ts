@@ -49,11 +49,13 @@ import {
 } from "./e6/score";
 import { e6PromptHash } from "./prompt";
 import type { E1CallResult, EvalMethod } from "./worker";
-import { parseMapping, type Mapping } from "../src/domain/ingest/facts";
-import { mappingContext, namedLookupIds, type MappingContext } from "../src/domain/ingest/mapping-context";
+import type { Fact } from "../src/domain/ingest/facts";
+import { curatedContext, namedLookupIds, type MappingContext } from "../src/domain/ingest/mapping-context";
 import { longListsOf, matchLongLists } from "../src/domain/ingest/long-lists";
 import { lookupOptions, setBehaviour, type QuestionBehaviour, type QuoteType, type SetBehaviour } from "../src/domain/ingest/set-behaviour";
-import { mergeUnitMappings, sliceForModel, UNIT_PARALLEL_LIMIT } from "../src/domain/ingest/units";
+import { joinUnits, sliceForModel, UNIT_PARALLEL_LIMIT, type UnitResult } from "../src/domain/ingest/units";
+import { factsFromExtraction, parseExtraction, parseUnitReply } from "../src/domain/ingest/extraction";
+import type { NeverShown } from "../src/domain/ingest/never-show";
 import { upper } from "../src/domain/ingest/rule-match";
 import { CHOOSE_OPTION_MAX_OPTIONS, CHOOSE_OPTION_MIN_OPTIONS, type ChooseOptionInput } from "../src/worker/prompts/choose-option";
 import { MODEL_WINDOW_TOKENS } from "../src/worker/routes/act";
@@ -68,6 +70,7 @@ import {
   type ClefScore,
   type E3Cases,
   type E3Reply,
+  type FailedUnit,
   type E3Totals,
 } from "./e3/score";
 import { e3InputHash, e3PromptHash } from "./prompt";
@@ -688,10 +691,23 @@ export async function runCommand(args: RunArgs, outDir: string, io: CommandIo): 
     const workerHash = await e3PromptHash();
     const glm = args.configurations.filter((config) => !isClef(config));
     const clef = args.configurations.filter(isClef);
-    const glmBodies = new Map(plan.glm.map((item) => [item.id, { submission: item.submission, context: item.context }]));
+    const extractBodies = new Map(plan.extract.map((item) => [item.id, { submission: item.submission }]));
     const clefBodies = new Map(plan.clef.map((item) => [item.id, { ...item.input }]));
-    // The units of a case, and the Clef items, run in parallel up to the bound of the browser (Task 9b).
-    let lines = glm.length === 0 ? existing : await run(plan.glm, hash, glm, existing, (id) => glmBodies.get(id) ?? {}, workerHash, UNIT_PARALLEL_LIMIT);
+    // For each GLM configuration: the extract call of each case first, then the units of each case whose facts parse,
+    // with those facts (Nic, 2026-11-27, extract once). The calls run in parallel up to the bound of the browser.
+    let lines = existing;
+    for (const config of glm) {
+      lines = await run(plan.extract, hash, [config], lines, (id) => extractBodies.get(id) ?? {}, workerHash, UNIT_PARALLEL_LIMIT);
+      const facts = extractedFacts(lines, config, plan);
+      const units = plan.glm.filter((item) => facts.get(item.caseId)?.facts !== undefined);
+      const unitBody = (id: string) => {
+        const item = plan.glm.find((entry) => entry.id === id);
+        const own = item === undefined ? undefined : facts.get(item.caseId)?.facts;
+        if (item === undefined || own === undefined) return {};
+        return { submission: item.submission, context: item.context, facts: own.map(({ id: factId, label, value, quote }) => ({ id: factId, label, value, quote })) };
+      };
+      lines = await run(units, hash, [config], lines, unitBody, workerHash, UNIT_PARALLEL_LIMIT);
+    }
     if (clef.length > 0) lines = await run(plan.clef, hash, clef, lines, (id) => clefBodies.get(id) ?? {}, workerHash, UNIT_PARALLEL_LIMIT);
     summary = summarizeE3(lines, args.configurations, input, plan);
   } else if (args.set === "e6") {
@@ -783,9 +799,11 @@ export function readLookupsFile(text: string): Map<string, string[]> {
   return lookups;
 }
 
-// One GLM call of E3: one unit of one case. id is the case id, or "<case id>~<unit id>" when the case has more than one
-// unit.
+// One GLM call of E3: one unit of one case. id is "<case id>~<unit id>".
 export type E3GlmItem = { id: string; caseId: string; unitId: string; pageIds: string[]; submission: string; context: MappingContext };
+
+// The extract call of one case: id is "<case id>~extract". It gets the submission alone.
+export type E3ExtractItem = { id: string; caseId: string; submission: string };
 
 // One Clef call of E3: the input of the choose-option act task for one Clef item.
 export type E3ClefRun = { id: string; input: ChooseOptionInput };
@@ -796,8 +814,11 @@ export type E3ClefNotRunReason = "no-question" | "no-options" | "lookup-not-read
 
 // longLists holds the full options of each long list of each quote type, by question name in upper case. Code matches
 // the values of the model against them before the scorer reads a reply, as checkMapping does in the browser.
+// neverShown holds the pages and questions that code left out of the context of each quote type (never-show.ts).
 export type E3Plan = {
+  extract: E3ExtractItem[];
   glm: E3GlmItem[];
+  neverShown: Map<QuoteType, NeverShown>;
   clef: E3ClefRun[];
   clefNotRun: { id: string; reason: E3ClefNotRunReason }[];
   lookupsNotRead: string[];
@@ -823,6 +844,7 @@ function behaviourName(destination: E3Cases["cases"][number]["misfits"][number][
 // run uses the GLM 5.3 window.
 export function e3Plan(input: E3Input, set: QuestionSet, lookups: ReadonlyMap<string, readonly string[]>, windowTokens = MODEL_WINDOW_TOKENS): E3Plan {
   const contexts = new Map<QuoteType, MappingContext>();
+  const neverShown = new Map<QuoteType, NeverShown>();
   const longLists = new Map<QuoteType, Map<string, string[]>>();
   const behaviours = new Map<QuoteType, SetBehaviour>();
   const behaviourOf = (quoteType: QuoteType): SetBehaviour => {
@@ -837,21 +859,22 @@ export function e3Plan(input: E3Input, set: QuestionSet, lookups: ReadonlyMap<st
   const contextOf = (quoteType: QuoteType): MappingContext => {
     let context = contexts.get(quoteType);
     if (context === undefined) {
-      context = mappingContext(behaviourOf(quoteType), lookups);
+      const curated = curatedContext(behaviourOf(quoteType), lookups);
+      context = curated.context;
       contexts.set(quoteType, context);
+      neverShown.set(quoteType, curated.neverShown);
     }
     return context;
   };
   const glm: E3GlmItem[] = [];
+  const extract: E3ExtractItem[] = [];
   for (const c of input.cases.cases) {
     const submission = input.submissions.get(c.submission);
     if (submission === undefined) throw new Error("An E3 case has no submission file.");
     const slice = sliceForModel(contextOf(c.quoteType), submission, windowTokens);
     if (!slice.ok) throw new Error(`The submission of an E3 case does not fit the model window: ${slice.reason}.`);
-    for (const unit of slice.units) {
-      const id = slice.units.length === 1 ? c.id : `${c.id}~${unit.id}`;
-      glm.push({ id, caseId: c.id, unitId: unit.id, pageIds: unit.pageIds, submission, context: unit.context });
-    }
+    extract.push({ id: `${c.id}~extract`, caseId: c.id, submission });
+    for (const unit of slice.units) glm.push({ id: `${c.id}~${unit.id}`, caseId: c.id, unitId: unit.id, pageIds: unit.pageIds, submission, context: unit.context });
   }
 
   const clef: E3ClefRun[] = [];
@@ -886,42 +909,73 @@ export function e3Plan(input: E3Input, set: QuestionSet, lookups: ReadonlyMap<st
     });
   }
   const named = [...new Set([...contexts.values()].flatMap((context) => namedLookupIds(context.pages)))];
-  return { glm, clef, clefNotRun, lookupsNotRead: named.filter((id) => !lookups.has(id)), longLists };
+  return { extract, glm, neverShown, clef, clefNotRun, lookupsNotRead: named.filter((id) => !lookups.has(id)), longLists };
 }
 
-// The reply of each case from the replies of its units. One unit gives its own reply. More than one unit gives the
-// first error, or the first reply that does not parse, or the units' mappings joined. Code then matches the values of
-// each long list, as checkMapping does in the browser.
+// The facts of the extract call of a case, for one GLM configuration. facts is undefined while the call has no model
+// result, and when its reply does not parse. quoteDrops counts the facts whose quote is not in the submission.
+type CaseFacts = { facts?: Fact[]; quoteDrops: number; error?: ModelErrorKind | "unparsed" };
+
+// The facts of the final extract line of each case, with a model result, for one configuration.
+function extractedFacts(lines: readonly E1Line[], config: Configuration, plan: E3Plan): Map<string, CaseFacts> {
+  const last = new Map<string, E1Line>();
+  for (const line of lines) if (line.configuration === config.key) last.set(line.caseId, line);
+  const result = new Map<string, CaseFacts>();
+  for (const item of plan.extract) {
+    const line = last.get(item.id);
+    if (line === undefined || !isModelResult(line)) continue;
+    result.set(item.caseId, factsOfReply(replyOf(line), item.submission));
+  }
+  return result;
+}
+
+function factsOfReply(reply: E1Reply, submission: string): CaseFacts {
+  if ("error" in reply) return { quoteDrops: 0, error: reply.error };
+  const parsed = parseExtraction(reply.value);
+  if (!parsed.ok) return { quoteDrops: 0, error: "unparsed" };
+  const { facts, dropped } = factsFromExtraction(parsed.facts, submission);
+  return { facts, quoteDrops: dropped.length };
+}
+
+// The reply of each case: the extract call gives the facts, and joinUnits joins the units that are done (review R2). A
+// failed unit, with an error or a reply that does not parse, is listed with its pages and its error kind. The question
+// names of its pages are not covered. Code then matches the values of each long list, as checkMapping does in the
+// browser. A case whose extract call failed gives the error of that call.
 function caseReplies(plan: E3Plan, replies: ReadonlyMap<string, E1Reply>, quoteTypes: ReadonlyMap<string, QuoteType>): Map<string, E3Reply> {
-  const byCase = new Map<string, E3GlmItem[]>();
-  for (const item of plan.glm) byCase.set(item.caseId, [...(byCase.get(item.caseId) ?? []), item]);
   const result = new Map<string, E3Reply>();
-  for (const [caseId, units] of byCase) {
-    const own = units.map((unit) => ({ unit, reply: replies.get(unit.id) }));
-    if (own.some((entry) => entry.reply === undefined)) continue;
-    const lists = plan.longLists.get(quoteTypes.get(caseId) ?? "FirstPremium") ?? new Map<string, string[]>();
-    if (own.length === 1) {
-      const reply = own[0]!.reply as E3Reply;
-      const parsed = "value" in reply && lists.size > 0 ? parseMapping(reply.value) : undefined;
-      result.set(caseId, parsed?.ok ? { value: matchLongLists(parsed.mapping, lists) } : reply);
+  for (const item of plan.extract) {
+    const extractReply = replies.get(item.id);
+    if (extractReply === undefined) continue;
+    const caseFacts = factsOfReply(extractReply, item.submission);
+    if (caseFacts.facts === undefined) {
+      result.set(item.caseId, "error" in extractReply ? { error: extractReply.error } : { value: null });
       continue;
     }
-    const failed = own.find((entry) => "error" in entry.reply!);
-    if (failed !== undefined) {
-      result.set(caseId, failed.reply as E3Reply);
-      continue;
-    }
-    const mappings: { unitId: string; mapping: Mapping }[] = [];
-    let unread: E3Reply | undefined;
-    for (const { unit, reply } of own) {
-      const parsed = parseMapping((reply as { value: unknown }).value);
-      if (!parsed.ok) {
-        unread = reply as E3Reply;
-        break;
+    const units = plan.glm.filter((unit) => unit.caseId === item.caseId);
+    if (units.some((unit) => !replies.has(unit.id))) continue;
+    const failedUnits: FailedUnit[] = [];
+    const results: UnitResult[] = units.map((unit) => {
+      const reply = replies.get(unit.id)!;
+      if ("error" in reply) {
+        failedUnits.push({ unitId: unit.unitId, pageIds: unit.pageIds, error: reply.error });
+        return { unitId: unit.unitId, outcome: "failed", error: reply.error };
       }
-      mappings.push({ unitId: unit.unitId, mapping: parsed.mapping });
-    }
-    result.set(caseId, unread ?? { value: matchLongLists(mergeUnitMappings(mappings), lists) });
+      const parsed = parseUnitReply(reply.value);
+      if (!parsed.ok) {
+        failedUnits.push({ unitId: unit.unitId, pageIds: unit.pageIds, error: "unparsed" });
+        return { unitId: unit.unitId, outcome: "failed", error: "unparsed" };
+      }
+      return { unitId: unit.unitId, outcome: "done", dispositions: parsed.dispositions };
+    });
+    const slice = {
+      units: units.map((unit) => ({ id: unit.unitId, pageIds: unit.pageIds, context: unit.context, tokens: 0 })),
+      coverage: units.flatMap((unit) => unit.pageIds.map((pageId) => ({ pageId, unitId: unit.unitId }))),
+    };
+    const joined = joinUnits(caseFacts.facts, slice, results);
+    const failedIds = new Set(failedUnits.map((unit) => unit.unitId));
+    const notCovered = units.filter((unit) => failedIds.has(unit.unitId)).flatMap((unit) => unit.context.pages.flatMap((page) => page.questions.map((question) => upper(question.name))));
+    const lists = plan.longLists.get(quoteTypes.get(item.caseId) ?? "FirstPremium") ?? new Map<string, string[]>();
+    result.set(item.caseId, { value: matchLongLists(joined.mapping, lists), notCovered, failedUnits, quoteDrops: caseFacts.quoteDrops });
   }
   return result;
 }
@@ -931,13 +985,23 @@ export type E3ClefTotals = Omit<ClefRunScore, "items">;
 
 export type E3Summary = {
   cases: number;
-  // The GLM calls of each configuration: one for each unit.
+  // The GLM calls of each configuration: one extract call for each case, and one for each unit.
+  extractions: number;
   units: number;
+  // The pages and the questions that code left out of the context of each quote type, because they never show.
+  neverShown: Partial<Record<QuoteType, NeverShown>>;
   clefItems: number;
   clefNotRun: E3Plan["clefNotRun"];
   lookupsNotRead: string[];
   configurations: (ConfigurationSummary<E3Totals, E3CaseScore> | ConfigurationSummary<E3ClefTotals, ClefScore>)[];
 };
+
+// The GLM items of a configuration: the extract call of each case, and the units of each case whose extract call has
+// no model result yet or has facts. A case whose extract reply is an error or does not parse runs no unit.
+function glmItems(lines: readonly E1Line[], config: Configuration, plan: E3Plan): { id: string }[] {
+  const facts = extractedFacts(lines, config, plan);
+  return [...plan.extract, ...plan.glm.filter((unit) => facts.get(unit.caseId) === undefined || facts.get(unit.caseId)?.facts !== undefined)];
+}
 
 // Score each configuration of an E3 run. A GLM configuration takes the units and scores each case with its units'
 // replies joined. A Clef configuration takes the Clef items that ran. An item that did not run has no option, so it is
@@ -956,10 +1020,12 @@ export function summarizeE3(lines: readonly E1Line[], configurations: readonly C
   };
   return {
     cases: input.cases.cases.length,
+    extractions: plan.extract.length,
     units: plan.glm.length,
+    neverShown: Object.fromEntries(plan.neverShown),
     clefItems: plan.clef.length + plan.clefNotRun.length,
     clefNotRun: plan.clefNotRun,
     lookupsNotRead: plan.lookupsNotRead,
-    configurations: configurations.map((config) => (isClef(config) ? summarizeConfiguration(lines, config, plan.clef, clef) : summarizeConfiguration(lines, config, plan.glm, glm))),
+    configurations: configurations.map((config) => (isClef(config) ? summarizeConfiguration(lines, config, plan.clef, clef) : summarizeConfiguration(lines, config, glmItems(lines, config, plan), glm))),
   };
 }
