@@ -107,8 +107,23 @@ function clefFor(decision: Decision, proposal: ClefProposal): ReadonlyMap<string
 }
 
 describe("resolveDecisions: Clef's option for a misfit", () => {
-  it("uses a sample threshold of 0.85 until E3", () => {
-    expect(CLEF_THRESHOLD).toBe(0.85);
+  // Nic's decision of 2026-11-27 after E3: 0.80 (docs/specs/doing/slice-5-ingestion-and-quotes.md).
+  it("uses the threshold 0.80 that E3 set", () => {
+    expect(CLEF_THRESHOLD).toBe(0.8);
+  });
+
+  it("preselects Clef's option at a score of 0.82, which is under the old sample value of 0.85", () => {
+    const { checked } = misfitCase();
+    const plain = one(resolveDecisions(checked, testSet(), "FirstPremium"), "misfit");
+    const decision = one(resolveDecisions(checked, testSet(), "FirstPremium", { clef: clefFor(plain, { option: "Non-standard", score: 0.82 }) }), "misfit");
+    expect(decision.clef).toEqual({ option: "Non-standard", score: 0.82, preselected: true });
+  });
+
+  it("does not preselect Clef's option at a score of 0.79", () => {
+    const { checked } = misfitCase();
+    const plain = one(resolveDecisions(checked, testSet(), "FirstPremium"), "misfit");
+    const decision = one(resolveDecisions(checked, testSet(), "FirstPremium", { clef: clefFor(plain, { option: "Non-standard", score: 0.79 }) }), "misfit");
+    expect(decision.clef?.preselected).toBe(false);
   });
 
   it("shows Clef's option preselected above the threshold", () => {

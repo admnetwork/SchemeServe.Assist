@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { FakeAi, choicesReply, platformError, responseReply, toolCallsReply, traditionalToolCallsReply, withUsage } from "../../test/fake-ai";
-import { ModelError, workersAiModel, type ModelErrorKind, type ModelOutput } from "./model";
+import { ModelError, REASONING_EFFORTS, workersAiModel, type ModelErrorKind, type ModelOutput } from "./model";
 
 const MODEL = "@cf/zai-org/glm-5.3";
 const MESSAGES = [
@@ -144,6 +144,30 @@ describe("workersAiModel output methods", () => {
     const ai = new FakeAi([{ reply }]);
     await workersAiModel({ AI: ai, AI_MODEL: MODEL }).run({ task: "e1", messages: MESSAGES, output });
     for (const key of CAP_KEYS) expect(ai.calls[0]!.inputs).not.toHaveProperty(key);
+  });
+
+  // T9c (Nic, 2026-11-27). Only the eval Worker sets an effort. https://developers.cloudflare.com/workers-ai/models/glm-5.3/
+  it("accepts the reasoning efforts of GLM 5.3: max, high, and low", () => {
+    expect(REASONING_EFFORTS).toEqual(["max", "high", "low"]);
+  });
+
+  it.each(["max", "high", "low"] as const)("sends reasoning_effort %s when the request sets it, for each output method", async (effort) => {
+    const ai = new FakeAi([{ reply: choicesReply('{"op":"duplicate"}') }, { reply: choicesReply('{"op":"duplicate"}') }]);
+    const model = workersAiModel({ AI: ai, AI_MODEL: MODEL });
+    await model.run({ task: "e3", messages: MESSAGES, output: RESPONSE_FORMAT, effort });
+    await model.run({ task: "e3", messages: MESSAGES, output: JSON_TEXT, effort });
+    expect(ai.calls[0]!.inputs).toEqual({
+      messages: MESSAGES,
+      response_format: { type: "json_schema", json_schema: { name: "one_change", schema: SCHEMA } },
+      reasoning_effort: effort,
+    });
+    expect(ai.calls[1]!.inputs).toEqual({ messages: MESSAGES, reasoning_effort: effort });
+  });
+
+  it("sends no reasoning_effort when the request sets none, so the model default max applies", async () => {
+    const ai = new FakeAi([{ reply: choicesReply('{"op":"duplicate"}') }]);
+    await workersAiModel({ AI: ai, AI_MODEL: MODEL }).run({ task: "e3", messages: MESSAGES, output: RESPONSE_FORMAT, effort: undefined });
+    expect(ai.calls[0]!.inputs).not.toHaveProperty("reasoning_effort");
   });
 
   it("reads the value of a tool call with arguments as a JSON string", async () => {
