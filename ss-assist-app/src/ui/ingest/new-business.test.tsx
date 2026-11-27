@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { fakeAccessToken, fakeFetch, json, type FetchHandler } from "../../../test/fake-fetch";
+import { deferred, fakeAccessToken, fakeFetch, json, type FetchHandler } from "../../../test/fake-fetch";
 import { page, q, rule, setOf, show, yesNo } from "../../../test/property-owners-set";
 import { SEARCH_SIZE } from "../../client/schemes";
 import { App } from "../App";
@@ -503,5 +503,71 @@ describe("live", () => {
 describe("the email warning", () => {
   it("covers a quote create", () => {
     expect(EMAIL_OPERATIONS.has("quote.create")).toBe(true);
+  });
+});
+
+// The Apply stage of the loop strip: its status text, and whether it shows as done.
+function applyStage() {
+  const stage = within(proposalPanel().getByRole("list", { name: "The loop" })).getAllByRole("listitem")[2]!;
+  return { text: stage.textContent ?? "", done: stage.className.includes("loop-strip__stage--done") };
+}
+
+function checkBodies(api: Api): Body[] {
+  return api.calls.filter((call) => call.url === `${DEV}${CHECK_PATH}`).map((call) => JSON.parse(String(call.init.body)) as Body);
+}
+
+describe("the Apply stage after the run", () => {
+  it.each<[string, FetchHandler | undefined, string, string, boolean]>([
+    ["done", undefined, "Done", "done", true],
+    ["held", () => json(200, { caseRecord: caseRecord({ referred: true, totalPremium: 0 }) }), "Held", "held", false],
+    ["failed", () => json(200, { validationErrors: [{ questionName: "PropertyType", errorMessage: "Synthetic" }] }), "Failed", "failed", false],
+    ["unknown", () => json(500, {}), "Outcome unknown", "outcome unknown", false],
+  ])("takes its status from step 1 when the step is %s", async (_name, quote, label, status, done) => {
+    await toValid(routes({ quote }));
+    fireEvent.click(confirmButton()!);
+    await resultShows(label);
+    expect(applyStage().text).toBe(`3 Apply${status}`);
+    expect(applyStage().done).toBe(done);
+  });
+});
+
+describe("the no-repeat rule", () => {
+  it("sends one POST /quote/ for a double click on Confirm", async () => {
+    const api = await toValid();
+    const button = confirmButton()!;
+    fireEvent.click(button);
+    fireEvent.click(button);
+    await resultShows("Done");
+    await settle();
+    expect(quoteCalls(api)).toHaveLength(1);
+  });
+
+  it("sends no POST /quote/ on a re-render after the run", async () => {
+    const api = await toValid();
+    fireEvent.click(confirmButton()!);
+    await resultShows("Done");
+    // A change of an answer re-renders the column and runs the check again.
+    fireEvent.click(row("D1 PolicyholderType").getByRole("button", { name: "Individual" }));
+    await waitFor(() => expect(checkBodies(api).length).toBeGreaterThan(2));
+    await settle();
+    expect(quoteCalls(api)).toHaveLength(1);
+  });
+
+  it("sends the body of the Valid check as the create body", async () => {
+    const api = await toValid();
+    fireEvent.click(confirmButton()!);
+    await resultShows("Done");
+    const bodies = checkBodies(api);
+    expect(quoteBody(api).answers).toEqual(bodies[bodies.length - 1]!.answers);
+  });
+
+  it("disables Remove the submission while the quote runs", async () => {
+    const reply = deferred<Response>();
+    await toValid(routes({ quote: () => reply.promise }));
+    fireEvent.click(confirmButton()!);
+    await waitFor(() => expect((proposalPanel().getByRole("button", { name: "Remove the submission" }) as HTMLButtonElement).disabled).toBe(true));
+    reply.resolve(json(200, { caseRecord: caseRecord() }));
+    await resultShows("Done");
+    expect((proposalPanel().getByRole("button", { name: "Remove the submission" }) as HTMLButtonElement).disabled).toBe(false);
   });
 });

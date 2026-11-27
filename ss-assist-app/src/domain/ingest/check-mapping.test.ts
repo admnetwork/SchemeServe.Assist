@@ -477,6 +477,12 @@ describe("checkMapping: in play", () => {
     expect(result.issues).toEqual([]);
   });
 
+  it("reads the person's answer over a default whose name differs only in case", () => {
+    const b = fact("none known", "Flood detail: none known");
+    const result = check([b], [mapped(b, question("Flood_Detail"))], { defaults: { PolicyholderType: "Individual" }, answers: { ...BASE, policyholdertype: "Company" } });
+    expect(result.issues).toEqual([]);
+  });
+
   it("reports an answer to a question whose trigger the answers do not meet", () => {
     const a = fact("Individual", "The client is an individual.");
     const b = fact("none known", "Flood detail: none known");

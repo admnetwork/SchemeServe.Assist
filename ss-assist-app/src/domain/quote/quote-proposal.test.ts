@@ -161,6 +161,14 @@ describe("inPlayDraft", () => {
     expect([...inPlayDraft(set, {}, draft, "FirstPremium").keys()]).toEqual(["RolloverYN", "RolloverDetail"]);
   });
 
+  it("reads a draft answer over a default whose name differs only in case", () => {
+    const draft = draftOf([
+      ["rolloveryn", "Yes", "person"],
+      ["RolloverDetail", "Synthetic detail", "person"],
+    ]);
+    expect([...inPlayDraft(set, { RolloverYN: "No" }, draft, "FirstPremium").keys()]).toEqual(["rolloveryn", "RolloverDetail"]);
+  });
+
   it("reads a default as an answer for the triggers", () => {
     const draft = draftOf([["RolloverDetail", "Synthetic detail", "person"]]);
     expect([...inPlayDraft(set, { RolloverYN: "Yes" }, draft, "FirstPremium").keys()]).toEqual(["RolloverDetail"]);
