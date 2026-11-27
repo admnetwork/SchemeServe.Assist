@@ -10,7 +10,8 @@ import { CLIENT_SEARCH_TEXT, clientName, unreadClientRecords, type ClientRecords
 
 const TEXT = {
   field: "Client name",
-  hint: "Type part of the name. SchemeServe finds each client whose name holds this text.",
+  // Core also matches the search text of a client, FullTextSearch (CL/DAL/ClientsDb.cs:62).
+  hint: "Type part of the name. SchemeServe finds each client whose name or search text holds this text.",
   reading: "Searching the clients",
   none: "No clients match.",
   readingRecords: "Reading the case records of the client",
@@ -121,7 +122,7 @@ function ClientPick({ client, picked, onPick }: { client: ClientRow; picked: boo
     >
       <span className="find-case__line">
         <span className="case-value">{name}</span>
-        {picked && <span className="find-case__referred">picked</span>}
+        {picked && <span className="find-case__picked">picked</span>}
         {client.badClient && <span className="find-case__referred">{TEXT.badClient}</span>}
       </span>
       <span className="find-case__line">
