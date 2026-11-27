@@ -2,7 +2,7 @@
 import { act, cleanup, renderHook } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import validRaw from "../../../test/fixtures/question-sets/valid.json?raw";
-import { fakeAccessToken, fakeFetch, json, type FetchHandler } from "../../../test/fake-fetch";
+import { deferred, fakeAccessToken, fakeFetch, json, type FetchHandler } from "../../../test/fake-fetch";
 import { openCookieSession } from "../../client/cookie-session";
 import type { BundleKind } from "../../domain/bundle/types";
 import { EXPORT_TEXT, useExport } from "./useExport";
@@ -88,7 +88,8 @@ describe("useExport and 429", () => {
   }
 
   // Each route answers 200. A route in `limited` answers 429 for its first `count` calls.
-  function routes(limited: Record<string, { count: number; retryAfter?: string }> = {}) {
+  // A route in `held` answers its first call with the given promise.
+  function routes(limited: Record<string, { count: number; retryAfter?: string }> = {}, held: Record<string, Promise<Response>> = {}) {
     const table: Record<string, FetchHandler> = {
       [`${LIVE}/schemes/${SCHEME_ID}`]: () =>
         json(200, { schemeId: SCHEME_ID, name: "Synthetic shop", lcid: 2057, currencyCode: "GBP", masterAccountId: 7, primaryCategoryId: 4, insurers: [5] }),
@@ -113,13 +114,15 @@ describe("useExport and 429", () => {
     for (const id of RULE_IDS) table[`${LIVE}/rules/${id}`] = () => json(200, rawRule(id));
     const seen = new Map<string, number>();
     // Reads in flight, the most at one time, and the time of each rule read.
-    const flight = { now: 0, most: 0, ruleTimes: [] as number[] };
+    const flight = { now: 0, most: 0, ruleTimes: [] as number[], times: [] as number[] };
     const fake = fakeFetch(async (url, init) => {
       const parsed = new URL(url);
       const key = parsed.origin + parsed.pathname;
       const count = (seen.get(key) ?? 0) + 1;
       seen.set(key, count);
+      flight.times.push(Date.now());
       if (/\/rules\/\d+$/.test(key)) flight.ruleTimes.push(Date.now());
+      if (count === 1 && held[key] !== undefined) return held[key];
       flight.now += 1;
       flight.most = Math.max(flight.most, flight.now);
       await Promise.resolve();
@@ -168,7 +171,7 @@ describe("useExport and 429", () => {
     expect(api.callsTo(`${LIVE}/rules/4002`)).toBe(1);
     expect(result.current.stateFor(SCHEME_ID)).toEqual({
       status: "reading",
-      progress: `Assist read 1 of ${RULE_IDS.length} rules. SchemeServe asked Assist to slow down. Assist waits 8 seconds, then reads again. This is retry 1 of 6.`,
+      progress: `Assist read 1 of ${RULE_IDS.length} rules. SchemeServe asked Assist to send fewer reads. Assist waits 8 seconds, then reads again. This is retry 1 of 6.`,
     });
     await act(async () => {
       await vi.advanceTimersByTimeAsync(7800);
@@ -240,5 +243,54 @@ describe("useExport and 429", () => {
     });
     expect(result.current.stateFor(SCHEME_ID).status).toBe("ready");
     expect(api.callsTo(`${LIVE}/datalookups/3302?Skip=0&Size=250000&SortDirection=ASC`)).toBe(3);
+  });
+
+  it("keeps the doubled pause of the session for a new export after a failed one", async () => {
+    vi.useFakeTimers();
+    const api = routes({ [`${LIVE}/rules/4002`]: { count: 1000 } });
+    const { result } = renderExport(api.fake.fetch);
+    await act(async () => {
+      const pending = result.current.read(SCHEME_ID, "saved", KINDS);
+      await vi.runAllTimersAsync();
+      await pending;
+    });
+    expect(result.current.stateFor(SCHEME_ID).status).toBe("failed");
+    const sent = api.flight.times.length;
+    const lastSend = api.flight.times[sent - 1];
+    await act(async () => {
+      const pending = result.current.read(SCHEME_ID, "saved", ["question-set"]);
+      await vi.runAllTimersAsync();
+      await pending;
+    });
+    expect(result.current.stateFor(SCHEME_ID).status).toBe("ready");
+    // The last 429 set a wait of 60 seconds and a pause of 10 seconds. The new export keeps both.
+    expect(api.flight.times.slice(sent, sent + 2)).toEqual([lastSend + 60_000, lastSend + 70_000]);
+  });
+
+  it("makes a new export wait for an open read of the dropped export", async () => {
+    vi.useFakeTimers();
+    const held = deferred<Response>();
+    const api = routes({}, { [`${LIVE}/schemes/${SCHEME_ID}`]: held.promise });
+    const { result } = renderExport(api.fake.fetch);
+    let first: Promise<void> = Promise.resolve();
+    let second: Promise<void> = Promise.resolve();
+    await act(async () => {
+      first = result.current.read(SCHEME_ID, "saved", ["question-set"]);
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(api.fake.calls).toHaveLength(1);
+    await act(async () => {
+      second = result.current.read(SCHEME_ID, "saved", ["question-set"]);
+      await vi.advanceTimersByTimeAsync(5000);
+    });
+    expect(api.fake.calls).toHaveLength(1);
+    await act(async () => {
+      held.resolve(json(200, { schemeId: SCHEME_ID, name: "Synthetic shop", lcid: 2057, currencyCode: "GBP", masterAccountId: 7, primaryCategoryId: 4, insurers: [5] }));
+      await vi.runAllTimersAsync();
+      await Promise.all([first, second]);
+    });
+    expect(result.current.stateFor(SCHEME_ID).status).toBe("ready");
+    expect(api.flight.most).toBe(1);
+    expect(api.flight.times[1] - api.flight.times[0]).toBeGreaterThanOrEqual(5000);
   });
 });

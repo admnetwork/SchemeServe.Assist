@@ -1,12 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { fakeFetch, json } from "../../test/fake-fetch";
-import { createApiClient } from "./api";
-import { pacedReads, READ_RETRIES, ReadStoppedError, retryAfterMs } from "./retry";
+import { deferred, fakeFetch, json } from "../../test/fake-fetch";
+import { createApiClient, type ApiClient } from "./api";
+import { pacedReads, READ_RETRIES, ReadStoppedError, retryAfterMs, type RunReadOptions } from "./retry";
 import { openSession, StaleSessionError, type Session } from "./session";
 import { bindToken } from "./token-access";
 
-// SchemeServe returns 429 on a burst of reads. pacedReads sends the GETs of one export one at a time, with a pause
-// between them. After a 429 it waits and sends the same GET again. It never sends a write again.
+// SchemeServe returns 429 on a burst of reads. pacedReads makes one queue for a session API. It sends its GETs one at
+// a time, with a pause between them. After a 429 it waits and sends the same GET again. It never sends a write again.
 // The design and the values come from the experiment: ss-intent-assistant/public/client.js:88-100 and :273-326,
 // docs/build-loop.md:471-474. Synthetic data only.
 
@@ -57,6 +57,11 @@ function client(fetch: ReturnType<typeof fakeFetch>["fetch"]) {
   return createApiClient(devSession(), { fetch });
 }
 
+// The reads of one run, on a new queue.
+function runReads(api: ApiClient, options: RunReadOptions) {
+  return pacedReads(api).reads(options);
+}
+
 describe("retryAfterMs", () => {
   it("reads seconds and an HTTP date, and gives undefined for other text", () => {
     expect(retryAfterMs("5", START)).toBe(5000);
@@ -84,7 +89,7 @@ describe("createApiClient and 429", () => {
 describe("pacedReads", () => {
   it("sends one GET at a time, with a pause of 1 second after each answer", async () => {
     const fake = answers();
-    const reads = pacedReads(client(fake.fetch), { isCurrent: () => true });
+    const reads = runReads(client(fake.fetch), { isCurrent: () => true });
     const all = Promise.all([reads.get("/rules/1"), reads.get("/rules/2"), reads.get("/rules/3")]);
     await vi.advanceTimersByTimeAsync(0);
     expect(fake.calls).toHaveLength(1);
@@ -101,7 +106,7 @@ describe("pacedReads", () => {
   it("waits 5 seconds after a 429, sends the same GET again, and gives the 200", async () => {
     const fake = answers(() => tooMany());
     const onWait = vi.fn();
-    const reads = pacedReads(client(fake.fetch), { isCurrent: () => true, onWait });
+    const reads = runReads(client(fake.fetch), { isCurrent: () => true, onWait });
     const pending = reads.get("/rules/1");
     await vi.advanceTimersByTimeAsync(4999);
     expect(fake.calls).toHaveLength(1);
@@ -113,7 +118,7 @@ describe("pacedReads", () => {
 
   it("doubles the pause between later reads after each 429, up to 10 seconds", async () => {
     const fake = answers(() => tooMany(), () => tooMany());
-    const reads = pacedReads(client(fake.fetch), { isCurrent: () => true });
+    const reads = runReads(client(fake.fetch), { isCurrent: () => true });
     const first = reads.get("/rules/1");
     const second = reads.get("/rules/2");
     await vi.runAllTimersAsync();
@@ -125,7 +130,7 @@ describe("pacedReads", () => {
   it("lets a Retry-After header extend the wait, never shorten it", async () => {
     const longer = answers(() => tooMany("8"));
     const onLonger = vi.fn();
-    const one = pacedReads(client(longer.fetch), { isCurrent: () => true, onWait: onLonger });
+    const one = runReads(client(longer.fetch), { isCurrent: () => true, onWait: onLonger });
     const a = one.get("/rules/1");
     await vi.runAllTimersAsync();
     expect((await a).ok).toBe(true);
@@ -133,7 +138,7 @@ describe("pacedReads", () => {
 
     const shorter = answers(() => tooMany("2"));
     const onShorter = vi.fn();
-    const two = pacedReads(client(shorter.fetch), { isCurrent: () => true, onWait: onShorter });
+    const two = runReads(client(shorter.fetch), { isCurrent: () => true, onWait: onShorter });
     const b = two.get("/rules/1");
     await vi.runAllTimersAsync();
     expect((await b).ok).toBe(true);
@@ -143,7 +148,7 @@ describe("pacedReads", () => {
   it("reads an HTTP date in the Retry-After header", async () => {
     const fake = answers(() => tooMany("Fri, 27 Nov 2026 10:00:07 GMT"));
     const onWait = vi.fn();
-    const reads = pacedReads(client(fake.fetch), { isCurrent: () => true, onWait });
+    const reads = runReads(client(fake.fetch), { isCurrent: () => true, onWait });
     const pending = reads.get("/rules/1");
     await vi.runAllTimersAsync();
     expect((await pending).ok).toBe(true);
@@ -153,7 +158,7 @@ describe("pacedReads", () => {
   it("retries 6 times at most, with waits of 5 seconds that double up to 60 seconds, then gives the 429", async () => {
     const fake = fakeFetch(() => tooMany());
     const onWait = vi.fn();
-    const reads = pacedReads(client(fake.fetch), { isCurrent: () => true, onWait });
+    const reads = runReads(client(fake.fetch), { isCurrent: () => true, onWait });
     const pending = reads.get("/rules/1");
     await vi.runAllTimersAsync();
     expect(await pending).toEqual({ ok: false, kind: "http", status: 429 });
@@ -172,7 +177,7 @@ describe("pacedReads", () => {
   it("stops the wait at once when the run is no longer current, and sends nothing more", async () => {
     const fake = fakeFetch(() => tooMany("30"));
     let current = true;
-    const reads = pacedReads(client(fake.fetch), { isCurrent: () => current });
+    const reads = runReads(client(fake.fetch), { isCurrent: () => current });
     const pending = reads.get("/rules/1");
     const stopped = expect(pending).rejects.toBeInstanceOf(ReadStoppedError);
     await vi.advanceTimersByTimeAsync(1000);
@@ -185,24 +190,24 @@ describe("pacedReads", () => {
 
   it("sends nothing when the run is no longer current before the read", async () => {
     const fake = answers();
-    const reads = pacedReads(client(fake.fetch), { isCurrent: () => false });
+    const reads = runReads(client(fake.fetch), { isCurrent: () => false });
     await expect(reads.get("/rules/1")).rejects.toBeInstanceOf(ReadStoppedError);
     expect(fake.calls).toHaveLength(0);
   });
 
   it("does not retry a 5xx or a network failure", async () => {
     const server = answers(() => json(503, { error: "synthetic" }));
-    expect(await pacedReads(client(server.fetch), { isCurrent: () => true }).get("/rules/1")).toEqual({ ok: false, kind: "http", status: 503 });
+    expect(await runReads(client(server.fetch), { isCurrent: () => true }).get("/rules/1")).toEqual({ ok: false, kind: "http", status: 503 });
     expect(server.calls).toHaveLength(1);
 
     const network = fakeFetch(() => Promise.reject(new TypeError("synthetic")));
-    expect(await pacedReads(client(network.fetch), { isCurrent: () => true }).get("/rules/1")).toEqual({ ok: false, kind: "network" });
+    expect(await runReads(client(network.fetch), { isCurrent: () => true }).get("/rules/1")).toEqual({ ok: false, kind: "network" });
     expect(network.calls).toHaveLength(1);
   });
 
   it("never queues or sends a write again after a 429", async () => {
     // The allowlist lets only these POST routes through (allowlist.ts). PUT, PATCH, and DELETE are never sent.
-    type Reads = ReturnType<typeof pacedReads>;
+    type Reads = ReturnType<typeof runReads>;
     for (const write of [
       (api: Reads) => api.post("/questionsets/scheme/12/", { name: "A" }),
       (api: Reads) => api.post("/questionsets/scheme/12/", { name: "A" }, { errorBody: true }),
@@ -210,7 +215,7 @@ describe("pacedReads", () => {
     ]) {
       const fake = fakeFetch((url, init) => (init.method === "GET" ? json(200, {}) : tooMany("1")));
       const onWait = vi.fn();
-      const reads = pacedReads(client(fake.fetch), { isCurrent: () => true, onWait });
+      const reads = runReads(client(fake.fetch), { isCurrent: () => true, onWait });
       // A read holds the queue. The write does not wait for its pause.
       await reads.get("/rules/1");
       const result = await write(reads);
@@ -220,5 +225,50 @@ describe("pacedReads", () => {
       expect(fake.calls).toHaveLength(2);
       expect(onWait).not.toHaveBeenCalled();
     }
+  });
+});
+
+describe("one queue for each session", () => {
+  it("keeps the doubled pause and the full last wait for the next run after a failed run", async () => {
+    const fake = fakeFetch((url) => (url.endsWith("/rules/1") ? tooMany() : json(200, { id: 2 })));
+    const times: number[] = [];
+    const queue = pacedReads(client(async (url, init) => {
+      times.push(Date.now());
+      return fake.fetch(url, init);
+    }));
+    const failed = queue.reads({ isCurrent: () => true }).get("/rules/1");
+    await vi.runAllTimersAsync();
+    expect(await failed).toMatchObject({ ok: false, kind: "http", status: 429 });
+    const lastSend = times[times.length - 1];
+
+    const next = queue.reads({ isCurrent: () => true });
+    const both = Promise.all([next.get("/rules/2"), next.get("/rules/3")]);
+    await vi.runAllTimersAsync();
+    expect((await both).every((result) => result.ok)).toBe(true);
+    // The last 429 doubled the pause to 10 seconds and set the full wait of 60 seconds.
+    expect(times.slice(-2)).toEqual([lastSend + 60_000, lastSend + 70_000]);
+  });
+
+  it("makes a new run wait for an open GET of a dropped run, and does not send beside it", async () => {
+    const held = deferred<Response>();
+    const fake = fakeFetch((url) => (url.endsWith("/rules/1") ? held.promise : json(200, { id: 2 })));
+    const queue = pacedReads(client(fake.fetch));
+    let first = true;
+    const dropped = queue.reads({ isCurrent: () => first }).get("/rules/1");
+    const stopped = expect(dropped).rejects.toBeInstanceOf(ReadStoppedError);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(fake.calls).toHaveLength(1);
+    first = false;
+
+    const pending = queue.reads({ isCurrent: () => true }).get("/rules/2");
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(fake.calls).toHaveLength(1);
+    held.resolve(json(200, { id: 1 }));
+    await stopped;
+    await vi.advanceTimersByTimeAsync(999);
+    expect(fake.calls).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(await pending).toEqual({ ok: true, status: 200, data: { id: 2 } });
+    expect(fake.calls.map((call) => call.url)).toEqual(["https://api.dev.schemeserve.com/rules/1", "https://api.dev.schemeserve.com/rules/2"]);
   });
 });
