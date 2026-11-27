@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { foldQuote, foldWhiteSpace, isDestination, parseMapping } from "./facts";
+import { foldQuote, foldWhiteSpace, isDestination, parseMapping, quoteMatcher } from "./facts";
 
 // Synthetic values only. No value comes from inputs/.
 
@@ -170,9 +170,31 @@ describe("foldQuote", () => {
   });
 
   it("keeps a colon that has no line break before it, and keeps a word change", () => {
-    expect(foldQuote("Rent 500")).not.toBe(foldQuote("Rent\n: 500"));
+    // The new fold alone rejects "Rent : 500". quoteMatcher accepts it under the old fold (review R1).
+    expect(foldQuote("Rent : 500")).not.toBe(foldQuote("Rent\n: 500"));
     expect(foldQuote("Holding broker?: Yes")).not.toBe(foldQuote("Holding broker?\n: Yes"));
     expect(foldQuote("Broker firm\n: Synthetic Brokers Ltd")).not.toBe(foldQuote("Broker firm: Synthetic Broker Ltd"));
+  });
+});
+
+// Review R1: a quote is in the submission when it matches under the old fold (white space only) or the new fold
+// (with the definition marker). The old fold accepted "Term : definition" and "Term? : definition".
+describe("quoteMatcher", () => {
+  const LIST = "Sum insured\n: 500000\n\nFlood?\n: No\n";
+
+  it("accepts a quote under the old fold or the new fold", () => {
+    const found = quoteMatcher(LIST);
+    for (const quote of ["Sum insured : 500000", "Flood? : No", "Sum insured: 500000", "Flood? No", "Sum insured\n: 500000", "500000"]) {
+      expect(found(quote), quote).toBe(true);
+    }
+  });
+
+  it("refuses a quote that matches under neither fold", () => {
+    const found = quoteMatcher(LIST);
+    for (const quote of ["Sum insured 500000", "Flood?: No", "Sum insured: 50000", "Rent : 500"]) {
+      expect(found(quote), quote).toBe(false);
+    }
+    expect(quoteMatcher("abc")("   ")).toBe(false);
   });
 });
 

@@ -68,10 +68,13 @@ describe("factsFromExtraction: a definition list", () => {
         { quote: "Holding broker? Yes", value: "Yes" },
         { quote: "Broker firm\n: Synthetic Brokers Ltd", value: "Synthetic Brokers Ltd" },
         { quote: "Broker firm: Synthetic Broker Ltd", value: "Synthetic Broker Ltd" },
+        // Review R1: the old fold accepted these two forms.
+        { quote: "Broker firm : Synthetic Brokers Ltd", value: "Synthetic Brokers Ltd" },
+        { quote: "Holding broker? : Yes", value: "Yes" },
       ],
       LIST,
     );
-    expect(result.facts.map((fact) => fact.id)).toEqual(["fact-1", "fact-2", "fact-3"]);
+    expect(result.facts.map((fact) => fact.id)).toEqual(["fact-1", "fact-2", "fact-3", "fact-4", "fact-5"]);
     expect(result.dropped).toEqual([{ index: 3, reason: "quote-not-found" }]);
   });
 });

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { propertyOwnersSet, RESIDENTIAL_LOOKUP, TRADE_LOOKUP } from "../../../test/property-owners-set";
-import { mappingContext } from "../../domain/ingest/mapping-context";
+import { contextText, mappingContext } from "../../domain/ingest/mapping-context";
 import { UNIT_SCHEMA } from "../../domain/ingest/mapping-schema";
 import type { Fact } from "../../domain/ingest/facts";
 import { setBehaviour } from "../../domain/ingest/set-behaviour";
@@ -32,11 +32,11 @@ describe("the map-submission prompt", () => {
     expect(facts).toBeGreaterThan(-1);
     const submission = user.indexOf(SUBMISSION);
     expect(submission).toBeGreaterThan(facts);
-    expect(user.indexOf(JSON.stringify(context))).toBeGreaterThan(submission);
-    expect(user.endsWith(JSON.stringify(context))).toBe(true);
+    expect(user.indexOf(contextText(context))).toBeGreaterThan(submission);
+    expect(user.endsWith(contextText(context))).toBe(true);
     // Two units of one job share the text up to the context.
     const other = mapSubmissionMessages({ ...context, pages: context.pages.slice(1) }, FACTS, SUBMISSION)[1]!.content;
-    expect(other.slice(0, user.indexOf(JSON.stringify(context)))).toBe(user.slice(0, user.indexOf(JSON.stringify(context))));
+    expect(other.slice(0, user.indexOf(contextText(context)))).toBe(user.slice(0, user.indexOf(contextText(context))));
   });
 
   it("puts the schema in the fixed part, and no context or submission", () => {
@@ -44,6 +44,7 @@ describe("the map-submission prompt", () => {
     expect(fixed).toContain(JSON.stringify(UNIT_SCHEMA));
     expect(fixed).not.toContain(SUBMISSION);
     expect(fixed).not.toContain("Residential - House");
+    expect(JSON.stringify(context)).not.toBe(contextText(context));
   });
 
   it("states the rules that code checks: the given fact ids, the facts of the pages only, options, forms, conversions, misfits, and gates", () => {
@@ -57,19 +58,35 @@ describe("the map-submission prompt", () => {
   // multi-row question MP, and code dropped each one.
   it("says that a question with a parent is a column of a multi-row question, and takes only a cell destination with a row for each item", () => {
     const fixed = mapSubmissionFixedPart();
-    for (const words of ["A question with a parent is a column of a multi-row question", "only a cell destination", "never a question destination", "the table is the parent", "row counts from 0", "one row for each property or item"]) {
+    for (const words of [
+      "A question with a parent is a column of a multi-row question",
+      "only a cell destination",
+      "never a question destination",
+      "the table is the parent",
+      "row counts from 0",
+      "one row for each property or item",
+      "Its cell field gives the kind, the table, and the column of its cell destination",
+    ]) {
       expect(fixed).toContain(words);
     }
   });
 
   // Nic's decision of 2026-11-27: gates stay gates. The real E3 run answered Yes to two gates from a request for the cover.
-  it("says that a request for a cover is not a Yes to its gate question, and that a gate with no explicit Yes or No needs clarification", () => {
+  it("says that a request for a cover is not a Yes to its gate question and needs clarification, that a clear statement answers a gate, and that a gate with no answer hides nothing", () => {
     const fixed = mapSubmissionFixedPart();
     for (const words of [
-      "An explicit request for a cover is not a Yes to its gate question",
+      "A request for a cover is not a Yes to its gate question",
       "a list of covers to quote",
       "a row of a cover table",
-      'no explicit Yes or No to a gate question, give "needs clarification" with the gate question as the destination',
+      'For such a request, give "needs clarification" with the gate question as the destination',
+      // Review O1: a clear statement is an explicit answer, and rules 5 and 6 still apply.
+      "A clear statement in the submission is an explicit answer to a gate",
+      "no claims in 5 years",
+      // Review R2: one fact gives a clarification for at most one gate.
+      "A fact gives a clarification for at most one gate",
+      "code asks the person for any other gate",
+      // Review O2.
+      "A gate with no answer does not hide its section",
     ]) {
       expect(fixed).toContain(words);
     }
@@ -93,7 +110,7 @@ describe("the map-submission prompt", () => {
   // passes the window check of the act route.
   it("fits the fixed part and the labels in the reserve of a unit", () => {
     const [system, user] = mapSubmissionMessages(context, FACTS, SUBMISSION);
-    const labels = user!.content.replace(JSON.stringify(context), "").replace(FACT_LIST, "").replace(SUBMISSION, "");
+    const labels = user!.content.replace(contextText(context), "").replace(FACT_LIST, "").replace(SUBMISSION, "");
     expect(estimateTokens(system!.content) + estimateTokens(labels)).toBeLessThanOrEqual(UNIT_RESERVED_TOKENS);
   });
 });

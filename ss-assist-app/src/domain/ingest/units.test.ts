@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { OCCUPANCY_LOOKUP, propertyOwnersSet, RESIDENTIAL_LOOKUP, TRADE_LOOKUP } from "../../../test/property-owners-set";
 import type { Disposition, Fact } from "./facts";
 import { factListText } from "./extraction";
-import { mappingContext, type MappingContext } from "./mapping-context";
+import { contextText, mappingContext, type MappingContext } from "./mapping-context";
 import { setBehaviour } from "./set-behaviour";
 import type { PageBehaviour, QuestionBehaviour } from "./set-behaviour";
 import {
@@ -37,7 +37,7 @@ const SUBMISSION = "Proposer: a synthetic broker submission with a start date of
 
 // The tokens of the whole context, with the submission and the reserve: the window at which one unit just fits.
 function wholeTokens(c: MappingContext, submission = SUBMISSION): number {
-  return estimateTokens(submission) + estimateTokens(JSON.stringify(c)) + OVERHEAD;
+  return estimateTokens(submission) + estimateTokens(contextText(c)) + OVERHEAD;
 }
 
 describe("estimateTokens", () => {
@@ -472,6 +472,57 @@ describe("joinUnits", () => {
     ]);
     expect(joined.mapping.dispositions.filter((d) => d.factId === "fact-1")).toEqual([{ factId: "fact-1", state: "mapped", destination: q1, value: "value 1" }]);
     expect(joined.reports).toEqual([{ kind: "clarification-set-aside", unitId: "unit-2", factId: "fact-1" }]);
+  });
+
+  // Review R2: rule 11 lets a unit give a fact a clarification for a gate. A fact that another unit, or the same unit,
+  // maps would then have two dispositions, and the many-dispositions issue would block Confirm with no decision.
+  it("drops the gate clarification of a fact that a unit maps, and reports it", () => {
+    const gated: MappingContext = {
+      pages: [
+        pageWith("G1", [question("G1", "Sect_SI")]),
+        {
+          ...pageWith("G2", [question("G2", "Gate_YN", "YesNo"), question("G2", "Other_YN", "YesNo")]),
+          triggers: [],
+        },
+      ],
+      lookups: {},
+    };
+    gated.pages[0]!.questions[0] = {
+      ...gated.pages[0]!.questions[0]!,
+      triggers: [{ action: "Show", rules: [{ testQuestionName: "Gate_YN", testType: "EQUAL", testValueType: "String", testValue: "Yes" }] }],
+    };
+    const two = sliceForModel(gated, SUBMISSION, LARGE_WINDOW, 1);
+    if (!two.ok) throw new Error("The slice failed.");
+    expect(two.units.map((unit) => unit.pageIds)).toEqual([["G1"], ["G2"]]);
+    const sum = { factId: "fact-1", state: "mapped", destination: { kind: "question", name: "Sect_SI" }, value: "500000" } as const;
+    const gate = { factId: "fact-1", state: "needs clarification", question: "Is the section wanted?", destination: { kind: "question", name: "Gate_YN" } } as const;
+    // A clarification on a question that is no gate stays, so that the check reports two dispositions.
+    const other = { factId: "fact-2", state: "needs clarification", question: "Which?", destination: { kind: "question", name: "Other_YN" } } as const;
+    const mapTwo = { factId: "fact-2", state: "mapped", destination: { kind: "question", name: "Sect_SI" }, value: "1" } as const;
+
+    // The mapping comes from another unit.
+    const across = joinUnits(FACTS, two, [
+      { unitId: "unit-1", outcome: "done", dispositions: [sum, mapTwo] },
+      { unitId: "unit-2", outcome: "done", dispositions: [gate, other] },
+    ]);
+    expect(across.mapping.dispositions.filter((d) => d.factId === "fact-1")).toEqual([sum]);
+    expect(across.mapping.dispositions.filter((d) => d.factId === "fact-2").map((d) => d.state)).toEqual(["mapped", "needs clarification"]);
+    expect(across.reports).toEqual([{ kind: "clarification-set-aside", unitId: "unit-2", factId: "fact-1" }]);
+
+    // The mapping comes from the same unit.
+    const one = sliceForModel(gated, SUBMISSION, LARGE_WINDOW);
+    if (!one.ok) throw new Error("The slice failed.");
+    const within = joinUnits(FACTS, one, [{ unitId: "unit-1", outcome: "done", dispositions: [gate, sum] }]);
+    expect(within.mapping.dispositions.filter((d) => d.factId === "fact-1")).toEqual([sum]);
+    expect(within.reports).toEqual([{ kind: "clarification-set-aside", unitId: "unit-1", factId: "fact-1" }]);
+
+    // With no mapping, the gate clarification stays.
+    const alone = joinUnits(FACTS, two, [
+      { unitId: "unit-1", outcome: "done", dispositions: [] },
+      { unitId: "unit-2", outcome: "done", dispositions: [gate] },
+    ]);
+    expect(alone.mapping.dispositions.filter((d) => d.factId === "fact-1")).toEqual([gate]);
+    expect(alone.reports).toEqual([]);
   });
 
   it("lists a page that can never show as never shown, not as not covered", () => {

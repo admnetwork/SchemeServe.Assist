@@ -117,6 +117,16 @@ describe("scoreCase", () => {
     expect(fact("e3-s5", value(mapping), "Rollover")).toMatchObject({ destination: true, value: true });
   });
 
+  // Review R1: the old fold accepted "Term : definition" and "Term? : definition".
+  it("finds a quote with a space before the colon of a definition list, as checkMapping does", () => {
+    const mapping = mappingOf("e3-s5");
+    const start = mapping.facts.findIndex((f) => f.label === "Start date");
+    const rollover = mapping.facts.findIndex((f) => f.label === "Rollover");
+    mapping.facts[start].quote = (mapping.facts[start].quote as string).replace("\n: ", " : ");
+    mapping.facts[rollover].quote = (mapping.facts[rollover].quote as string).replace("\n: ", " : ");
+    expect(score("e3-s5", value(mapping)).quotes.failed).toBe(0);
+  });
+
   it("gives no credit to a clarification whose quote is not in the submission", () => {
     const mapping = mappingOf("e3-s1");
     const index = mapping.dispositions.findIndex((d) => d.state === "needs clarification");

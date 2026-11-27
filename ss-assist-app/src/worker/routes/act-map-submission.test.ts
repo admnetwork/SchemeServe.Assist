@@ -2,7 +2,7 @@ import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { FakeAi, choicesReply, platformError, type FakeAiStep } from "../../../test/fake-ai";
 import { AUDIENCE, ISSUER, bundle, makeKeyPair, secret, signToken, validClaims, type TestKeyPair } from "../../../test/jwt";
 import { OCCUPANCY_LOOKUP, propertyOwnersSet, q, page, setOf, RESIDENTIAL_LOOKUP } from "../../../test/property-owners-set";
-import { mappingContext, type MappingContext } from "../../domain/ingest/mapping-context";
+import { contextText, mappingContext, type MappingContext } from "../../domain/ingest/mapping-context";
 import { UNIT_SCHEMA } from "../../domain/ingest/mapping-schema";
 import type { Fact } from "../../domain/ingest/facts";
 import { setBehaviour } from "../../domain/ingest/set-behaviour";
@@ -261,7 +261,7 @@ describe("a sliced map-submission job", () => {
   // The browser slices the context by pages with sliceForModel and posts one unit at a time. Each unit gets the whole
   // submission. The coverage lists every page once.
   const c = context();
-  const window = estimateTokens(SUBMISSION) + estimateTokens(JSON.stringify(c)) + UNIT_RESERVED_TOKENS + UNIT_OUTPUT_RESERVE_TOKENS - 1;
+  const window = estimateTokens(SUBMISSION) + estimateTokens(contextText(c)) + UNIT_RESERVED_TOKENS + UNIT_OUTPUT_RESERVE_TOKENS - 1;
   const slice = sliceForModel(c, SUBMISSION, window);
   if (!slice.ok) throw new Error("The slice failed.");
 
