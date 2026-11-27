@@ -15,7 +15,7 @@ import { StatusResult } from "./case/StatusResult";
 import { confirmTail, STATUS_TEXT } from "./case/status-step";
 import { useStatusChange } from "./case/useStatusChange";
 import { useCaseRequest } from "./case/useCaseRequest";
-import { CASE_REQUEST_TEXT, proposeReply } from "./case/case-request-text";
+import { CASE_REQUEST_TEXT, isTypedConfirm, proposeReply } from "./case/case-request-text";
 import { NO_FILTERS } from "./case/useCaseList";
 import type { OpenCase } from "./case/useOpenCase";
 import type { TargetStatus } from "../domain/case/statuses";
@@ -82,6 +82,8 @@ const TEXT = {
   openSaved: "Open the Saved version to make a change.",
   setUnreadable: "Assist could not read this question set, so it cannot make a change.",
   noSubmission: "No submission yet.",
+  // Slice 5 Task 11. A typed yes in the submission view confirms nothing and accepts no choice of Clef.
+  ingestTypedYes: "A typed yes does not confirm and does not accept a choice of Clef. Use the controls of each decision.",
   notExported: "No export yet.",
 } as const;
 
@@ -424,6 +426,17 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
   if (view.kind === "find" || view.kind === "case" || (shown !== undefined && statusChange.isStatusProposal(shown.proposal.id))) {
     onSend = caseRequest.send;
     composerNote = undefined;
+  }
+  // With the submission view open, a typed yes gets a fixed reply. It calls no model, sends nothing, and changes no
+  // decision. Only the controls of the review close a decision.
+  if (view.kind === "ingest") {
+    const next = onSend;
+    onSend = async (text: string) => {
+      if (!isTypedConfirm(text)) return next(text);
+      loop.setDraft("");
+      loop.say("you", text);
+      loop.say("assist", TEXT.ingestTypedYes);
+    };
   }
   const composerBusy =
     loop.busy || edit.busy || requests.busy || caseRequest.busy || (subject !== undefined && scheme.status === "opening");

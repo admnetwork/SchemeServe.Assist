@@ -1,0 +1,289 @@
+import type { FetchLike } from "../../client/auth";
+import { checkMapping } from "../../domain/ingest/check-mapping";
+import { parseUnitReply } from "../../domain/ingest/extraction";
+import { quoteMatcher, type Disposition, type Fact, type Mapping } from "../../domain/ingest/facts";
+import { curatedContext } from "../../domain/ingest/mapping-context";
+import { resolveDecisions, wantsClef, type ClefProposal, type ClefRefusal, type Decision } from "../../domain/ingest/resolve";
+import { isPlaceholder, setBehaviour, type QuoteType } from "../../domain/ingest/set-behaviour";
+import { joinUnits, sliceForModel, UNIT_MAX_QUESTIONS, UNIT_PARALLEL_LIMIT, type PageCoverage, type Unit, type UnitResult } from "../../domain/ingest/units";
+import type { QuestionSet } from "../../domain/question-set/types";
+import { ACT_ROUTE } from "../useLoop";
+
+// The model mapping of a submission (slice 5 Task 11). Spec: docs/specs/doing/slice-5-ingestion-and-quotes.md, the
+// decisions of 2026-11-27.
+// 1. extract-facts: the act route gets the submission alone and gives the facts with the ids that code gives.
+// 2. Code builds the curated context of the set, with no never-show page or question, and slices it into units.
+// 3. map-submission: one call for each unit, at most UNIT_PARALLEL_LIMIT at one time. joinUnits joins the units. A unit
+//    that failed leaves its pages not covered.
+// 4. choose-option: one Clef call for each misfit and gate that wants Clef. A long list gets no call.
+// The submission, the facts, and the lookup rows stay in memory. Each act body goes to the Worker for one request.
+// Nothing here logs or stores a value.
+
+// The window of GLM 5.3 in tokens. MODEL_WINDOW_TOKENS of src/worker/routes/act.ts has the same value, and a test ties
+// the two. The UI does not import the Worker code.
+export const MODEL_WINDOW_TOKENS = 1_048_576;
+
+export const MAPPING_TEXT = {
+  extractFailed:
+    "The model did not read the facts of the submission, so the review did not open. Remove the submission and drop it again, or answer the required questions by hand.",
+  tooLarge: "The submission and the question set are too large for the model, so the review did not open. Answer the required questions by hand.",
+  unitFailed: "The model call failed. Its pages are not covered.",
+  unitUnreadable: "The model did not give a mapping that Assist can read. Its pages are not covered.",
+  noFacts:
+    "The model found no facts in the submission, so the review did not open. Remove the submission and drop it again, or answer the required questions by hand.",
+  clefFailed: "The Clef call failed, so this decision has no proposal.",
+} as const;
+
+// Why code refused the option of Clef, in fixed text (resolve.ts, checkClef).
+export const CLEF_REFUSED_TEXT: Readonly<Record<ClefRefusal, string>> = {
+  "not-in-list": "Clef gave an option that is not in the list, so Assist shows no proposal.",
+  placeholder: "Clef chose the select prompt, which is not an answer, so Assist shows no proposal.",
+  "bad-score": "Clef gave a score that Assist cannot read, so Assist shows no proposal.",
+  "no-option-list": "The question has no option list, so Assist shows no proposal of Clef.",
+};
+
+// One model call of the job, for the method badges. label is fixed text with names of the set only.
+export type MappingCall =
+  | { kind: "extract"; model: string; task: "extract-facts"; durationMs: number; facts: number; dropped: number }
+  | { kind: "unit"; unitId: string; number: number; pageIds: string[]; model: string | null; task: "map-submission"; durationMs: number | null; failure: string | null }
+  | { kind: "clef"; key: string; name: string; model: string; task: "choose-option"; durationMs: number };
+
+export type MappingResult = {
+  mapping: Mapping;
+  coverage: PageCoverage[];
+  clef: Map<string, ClefProposal>;
+  // The decision keys whose Clef call failed.
+  clefFailed: Set<string>;
+  calls: MappingCall[];
+  // The titles of the pages, by page id, for the coverage.
+  titles: Map<string, string>;
+};
+
+export type MappingOutcome = { ok: true; result: MappingResult } | { ok: false; text: string };
+
+export type MappingProgress = { step: "extract" } | { step: "units"; done: number; total: number } | { step: "clef"; done: number; total: number };
+
+export type MappingInput = {
+  send: FetchLike;
+  submission: string;
+  set: QuestionSet;
+  quoteType: QuoteType;
+  // The defaults of the body, as quoteAnswers gives them with no answer of the person.
+  defaults: Readonly<Record<string, string>>;
+  // The options of each data lookup that the browser read, by lookup id.
+  lookups: ReadonlyMap<string, readonly string[]>;
+  onProgress: (progress: MappingProgress) => void;
+  // False after the person removed the submission, or the session changed. The job then sends no more calls.
+  current: () => boolean;
+  // Aborted when the person removes the submission, opens another scheme, or drops a new one. It stops the calls in
+  // flight.
+  signal: AbortSignal;
+};
+
+function isObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isDuration(value: unknown): value is number {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0;
+}
+
+function isModel(value: unknown): value is string {
+  return typeof value === "string" && value.trim() !== "";
+}
+
+// One act call. The body goes out once, with no token. Any status but 200, or a body that is not JSON, gives null.
+async function postAct(send: FetchLike, body: Record<string, unknown>, signal: AbortSignal): Promise<unknown> {
+  if (signal.aborted) return null;
+  try {
+    const response = await send(ACT_ROUTE, {
+      signal,
+      method: "POST",
+      credentials: "same-origin",
+      cache: "no-store",
+      redirect: "error",
+      headers: { "content-type": "application/json", accept: "application/json" },
+      body: JSON.stringify(body),
+    });
+    if (response.status !== 200) return null;
+    return JSON.parse(await response.text()) as unknown;
+  } catch {
+    return null;
+  }
+}
+
+const FACT_ID = /^fact-[1-9]\d*$/;
+
+// The reply of extract-facts, read strictly. Code checks each quote again, and drops a fact whose quote is not in the
+// submission. Null when the reply is not one list of facts.
+function readExtract(body: unknown, submission: string): { facts: Fact[]; dropped: number; model: string; durationMs: number } | null {
+  if (!isObject(body) || !Array.isArray(body.facts) || !Array.isArray(body.dropped) || !isModel(body.model) || !isDuration(body.durationMs)) return null;
+  const found = quoteMatcher(submission);
+  const ids = new Set<string>();
+  const facts: Fact[] = [];
+  let dropped = body.dropped.length;
+  for (const item of body.facts) {
+    if (!isObject(item)) return null;
+    const { id, label, value, quote } = item;
+    if (typeof id !== "string" || !FACT_ID.test(id) || ids.has(id)) return null;
+    if (typeof label !== "string" || typeof value !== "string" || typeof quote !== "string") return null;
+    ids.add(id);
+    if (!found(quote)) {
+      dropped += 1;
+      continue;
+    }
+    facts.push({ id, topic: "submission", label, value, source: "submission", quote });
+  }
+  return { facts, dropped, model: body.model, durationMs: body.durationMs };
+}
+
+// The reply of map-submission. dispositions is null when the route says that the model reply did not parse, or when the
+// browser cannot read them again.
+function readUnit(body: unknown): { dispositions: Disposition[] | null; model: string; durationMs: number } | null {
+  if (!isObject(body) || !isModel(body.model) || !isDuration(body.durationMs)) return null;
+  if (body.dispositions === null) return { dispositions: null, model: body.model, durationMs: body.durationMs };
+  const parsed = parseUnitReply({ dispositions: body.dispositions });
+  return { dispositions: parsed.ok ? parsed.dispositions : null, model: body.model, durationMs: body.durationMs };
+}
+
+// The reply of choose-option. resolveDecisions checks that the option is in the list.
+function readClef(body: unknown): { proposal: ClefProposal; model: string; durationMs: number } | null {
+  if (!isObject(body) || typeof body.option !== "string" || typeof body.score !== "number" || !isModel(body.model) || !isDuration(body.durationMs)) return null;
+  return { proposal: { option: body.option, score: body.score }, model: body.model, durationMs: body.durationMs };
+}
+
+// Run fn on each item, at most limit at one time.
+async function inPool<T>(items: readonly T[], limit: number, fn: (item: T) => Promise<void>): Promise<void> {
+  let next = 0;
+  const worker = async () => {
+    while (next < items.length) {
+      const item = items[next]!;
+      next += 1;
+      await fn(item);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.max(1, Math.min(limit, items.length)) }, worker));
+}
+
+// The Clef input of a decision, or null when one Clef call cannot take it. A placeholder is never an option. The
+// evidence of a gate is the quotes of its facts.
+export function clefBody(decision: Decision, facts: ReadonlyMap<string, Fact>): Record<string, unknown> | null {
+  if (!wantsClef(decision) || decision.control.kind !== "options") return null;
+  const options = decision.control.options.filter((option) => !isPlaceholder(option));
+  if (options.length < 2) return null;
+  if (decision.kind === "misfit") return { task: "choose-option", kind: "misfit", question: decision.text, value: decision.value, options };
+  const evidence = decision.factIds.flatMap((id) => {
+    const fact = facts.get(id);
+    return fact === undefined ? [] : [fact.quote];
+  });
+  if (evidence.length === 0) return null;
+  return { task: "choose-option", kind: "gate", question: decision.text, evidence: evidence.join("\n"), options };
+}
+
+// One Clef call to make: the decision and the act body that clefBody gave.
+export type ClefAsk = { decision: Decision; body: Record<string, unknown> };
+
+export type ClefRun = { clef: Map<string, ClefProposal>; failed: Set<string>; calls: MappingCall[] };
+
+// The Clef calls of a list of decisions, at most UNIT_PARALLEL_LIMIT at one time. runMapping uses it for the decisions
+// of the first review, and useIngest for a misfit or a gate that appears later. calls come in the order of asks.
+export async function runClef(input: {
+  send: FetchLike;
+  signal: AbortSignal;
+  current: () => boolean;
+  asks: readonly ClefAsk[];
+  onDone?: (done: number) => void;
+}): Promise<ClefRun> {
+  const { send, signal, current, asks } = input;
+  const clef = new Map<string, ClefProposal>();
+  const failed = new Set<string>();
+  const made = new Map<string, MappingCall>();
+  let done = 0;
+  await inPool(asks, UNIT_PARALLEL_LIMIT, async ({ decision, body }) => {
+    if (!current()) return;
+    const reply = readClef(await postAct(send, body, signal));
+    if (reply === null) failed.add(decision.key);
+    else {
+      clef.set(decision.key, reply.proposal);
+      made.set(decision.key, { kind: "clef", key: decision.key, name: decision.name, model: reply.model, task: "choose-option", durationMs: reply.durationMs });
+    }
+    done += 1;
+    if (current()) input.onDone?.(done);
+  });
+  const calls = asks.flatMap(({ decision }) => {
+    const call = made.get(decision.key);
+    return call === undefined ? [] : [call];
+  });
+  return { clef, failed, calls };
+}
+
+export async function runMapping(input: MappingInput): Promise<MappingOutcome | null> {
+  const { send, submission, set, quoteType, lookups, onProgress, current } = input;
+  const calls: MappingCall[] = [];
+
+  onProgress({ step: "extract" });
+  const extractBody = await postAct(send, { task: "extract-facts", submission }, input.signal);
+  if (!current()) return null;
+  const extract = readExtract(extractBody, submission);
+  if (extract === null) return { ok: false, text: MAPPING_TEXT.extractFailed };
+  const { facts } = extract;
+  // No fact gives no mapping. No unit call goes out.
+  if (facts.length === 0) return { ok: false, text: MAPPING_TEXT.noFacts };
+  calls.push({ kind: "extract", model: extract.model, task: "extract-facts", durationMs: extract.durationMs, facts: facts.length, dropped: extract.dropped });
+
+  const behaviour = setBehaviour(set, quoteType);
+  const titles = new Map(behaviour.pages.map((page) => [page.pageId, page.title?.trim() || page.pageId]));
+  const curated = curatedContext(behaviour, lookups);
+  const slice = sliceForModel(curated.context, submission, MODEL_WINDOW_TOKENS, UNIT_MAX_QUESTIONS, facts);
+  if (!slice.ok) return { ok: false, text: MAPPING_TEXT.tooLarge };
+
+  const factList = facts.map(({ id, label, value, quote }) => ({ id, label, value, quote }));
+  const results = new Map<string, UnitResult>();
+  const unitCalls = new Map<string, MappingCall>();
+  let unitsDone = 0;
+  onProgress({ step: "units", done: 0, total: slice.units.length });
+  await inPool(slice.units, UNIT_PARALLEL_LIMIT, async (unit: Unit) => {
+    if (!current()) return;
+    const number = slice.units.indexOf(unit) + 1;
+    const reply = readUnit(await postAct(send, { task: "map-submission", submission, context: unit.context, facts: factList }, input.signal));
+    if (reply === null) {
+      results.set(unit.id, { unitId: unit.id, outcome: "failed" });
+      unitCalls.set(unit.id, { kind: "unit", unitId: unit.id, number, pageIds: unit.pageIds, model: null, task: "map-submission", durationMs: null, failure: MAPPING_TEXT.unitFailed });
+    } else {
+      const { dispositions, model, durationMs } = reply;
+      results.set(unit.id, dispositions === null ? { unitId: unit.id, outcome: "failed" } : { unitId: unit.id, outcome: "done", dispositions });
+      unitCalls.set(unit.id, { kind: "unit", unitId: unit.id, number, pageIds: unit.pageIds, model, task: "map-submission", durationMs, failure: dispositions === null ? MAPPING_TEXT.unitUnreadable : null });
+    }
+    unitsDone += 1;
+    if (current()) onProgress({ step: "units", done: unitsDone, total: slice.units.length });
+  });
+  if (!current()) return null;
+  for (const unit of slice.units) calls.push(unitCalls.get(unit.id)!);
+  const joined = joinUnits(
+    facts,
+    slice,
+    slice.units.map((unit) => results.get(unit.id)!),
+    curated.neverShown.pages,
+  );
+
+  // The decisions as the review first shows them: the defaults, and no answer of the person.
+  const checked = checkMapping(joined.mapping, submission, set, quoteType, { defaults: input.defaults, answers: {}, lookups });
+  const decisions = resolveDecisions(checked, set, quoteType, {});
+  const byId = new Map(checked.facts.map((fact) => [fact.id, fact]));
+  const asks = decisions.flatMap((decision) => {
+    const body = clefBody(decision, byId);
+    return body === null ? [] : [{ decision, body }];
+  });
+  if (asks.length > 0) onProgress({ step: "clef", done: 0, total: asks.length });
+  const clefRun = await runClef({
+    send,
+    signal: input.signal,
+    current,
+    asks,
+    onDone: (done) => onProgress({ step: "clef", done, total: asks.length }),
+  });
+  if (!current()) return null;
+  calls.push(...clefRun.calls);
+  const { clef, failed: clefFailed } = clefRun;
+  return { ok: true, result: { mapping: joined.mapping, coverage: joined.coverage, clef, clefFailed, calls, titles } };
+}

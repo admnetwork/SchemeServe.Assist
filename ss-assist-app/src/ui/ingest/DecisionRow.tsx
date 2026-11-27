@@ -89,6 +89,8 @@ export const DECISION_TEXT = {
   noFact: "No fact in the submission for this question.",
   underThreshold: (percent: number) => `Clef's score is under the ${percent}% threshold, so nothing is selected.`,
   clefHad: (option: string) => `Clef had chosen ${option}.`,
+  // A long list gets no Clef call (Nic, 2026-11-27). MAX_LISTED_OPTIONS in long-lists.ts holds the 255.
+  longList: "The list has more than 255 options, so Clef gives no proposal. Choose the option.",
 } as const;
 
 const KIND_LABEL: Record<DecisionKind, string> = {
