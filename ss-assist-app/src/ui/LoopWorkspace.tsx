@@ -30,7 +30,7 @@ import { SAVE_TEXT } from "./save-step";
 import { isStepIncluded } from "./scheme-edit-proposal";
 import { useCompareVersions } from "./useCompareVersions";
 import { useConfirm } from "./useConfirm";
-import { useLoop } from "./useLoop";
+import { useLoop, type OpenSchemeRef } from "./useLoop";
 import { useOpenScheme } from "./useOpenScheme";
 import { useSchemeEdit } from "./useSchemeEdit";
 import { Workspace, type PanelStorage } from "./Workspace";
@@ -199,6 +199,18 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onProposalCount,
     if (caseSchemeId !== undefined && caseSchemeId !== subjectSchemeId) closeCase();
   }, [subjectSchemeId, caseSchemeId, closeCase]);
   const { view } = loop;
+  // The open of the scheme of the open case, for its rules view. The last proposal of the scheme belongs to its last open.
+  const caseSchemeRef =
+    scheme.status === "opened" && subjectSchemeId !== undefined && caseSchemeId === subjectSchemeId
+      ? [...loop.proposals].reverse().find((item) => item.scheme?.schemeId === subjectSchemeId)?.scheme
+      : undefined;
+  // "Test the rules on this case": the rules view of the case's scheme on its Test tab. The rule test reads the open
+  // case by itself while the rules view shows (useRuleTest). The tab changes only when the rules view shows.
+  const showTestTab = requests.showTest;
+  async function testRulesOnCase(ref: OpenSchemeRef) {
+    if (confirmer.running) return;
+    if (await rules.open(ref)) showTestTab();
+  }
   // While a loop or a Confirm runs, the case chip does nothing.
   const showCaseOff = confirmer.running || loop.busy || view.kind === "running";
   // "Compare versions" in the subject bar: the compare view of the open scheme takes the proposal column.
@@ -311,9 +323,21 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onProposalCount,
       />
     );
   } else if (view.kind === "case") {
-    // The case view has no proposal. Context lists the record, the history, the answers, and the referrals of the open case.
+    // The case view has no proposal, artboard C03. Context lists the record, the client, the history, the answers, and the
+    // referrals of the open case.
     context = <CaseContext state={cases.state} questions={caseQuestions} />;
-    proposal = <CaseColumn state={cases.state} />;
+    proposal = (
+      <CaseColumn
+        state={cases.state}
+        questions={caseQuestions}
+        live={readOnly || environment === "live"}
+        onTestRules={caseSchemeRef ? () => void testRulesOnCase(caseSchemeRef) : undefined}
+        onFindAnother={() => {
+          // As for "Open or find", a run in progress keeps the proposal column.
+          if (!confirmer.running) loop.showFind();
+        }}
+      />
+    );
   } else if (view.kind === "find") {
     // The find panel has no proposal. Context lists the scheme and the page of case records that it read, with counts.
     const subjectId = scheme.subject?.schemeId;

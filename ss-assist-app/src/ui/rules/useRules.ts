@@ -375,13 +375,11 @@ export function useRules({ session, fetch, onSessionEnded, loop }: RulesOptions)
 
   // Opens the rules view of the scheme. When the rules of this open of the scheme are already read, the view comes back
   // with no new read. Otherwise it reads them. A failed read is not tried again until the person asks.
+  // It gives true when the rules view of this scheme shows.
   const open = useCallback(
-    async (scheme: OpenSchemeRef) => {
+    async (scheme: OpenSchemeRef): Promise<boolean> => {
       // The rules in memory belong to one open of the scheme. A new open of the same scheme reads them again.
-      if (data && data.scheme.openId === scheme.openId) {
-        showRules();
-        return;
-      }
+      if (data && data.scheme.openId === scheme.openId) return showRules();
       const request = ++latest.current;
       const token = begin(`Reading the rules of ${scheme.name}`);
       const current = () => mounted.current && request === latest.current && session.current() === session.identity;
@@ -395,13 +393,21 @@ export function useRules({ session, fetch, onSessionEnded, loop }: RulesOptions)
           error instanceof StaleSessionError ? { kind: "dropped" } : { kind: "failed", issue: loopIssue("Load", TEXT.unexpected), sources: [] };
       }
 
-      if (!mounted.current) return;
-      if (outcome.kind === "session-ended") return endedRef.current();
-      if (outcome.kind === "dropped" || !current()) return;
+      if (!mounted.current) return false;
+      if (outcome.kind === "session-ended") {
+        endedRef.current();
+        return false;
+      }
+      if (outcome.kind === "dropped" || !current()) return false;
       // A view that the person chose after the read began wins. The late outcome gives no view and no reply.
-      if (outcome.kind === "failed") return stop("Load", outcome.issue, outcome.sources, token);
+      if (outcome.kind === "failed") {
+        stop("Load", outcome.issue, outcome.sources, token);
+        return false;
+      }
       const live = session.identity.readOnly || session.identity.environment === "live";
-      if (showRules(rulesReply(outcome.data, live), token)) setData(outcome.data);
+      if (!showRules(rulesReply(outcome.data, live), token)) return false;
+      setData(outcome.data);
+      return true;
     },
     [api, session, data, begin, stop, showRules],
   );

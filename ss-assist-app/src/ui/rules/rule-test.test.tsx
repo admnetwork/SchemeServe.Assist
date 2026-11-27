@@ -545,7 +545,7 @@ describe("the rule test on the open case", () => {
     expect(inputs.getByText(String(CASE_ID))).toBeTruthy();
     expect(pathCalls(api, CASE_PATH)).toHaveLength(1);
     expect(pathCalls(api, `${CASE_PATH}/answers`)).toHaveLength(1);
-    expect(api.calls.filter((call) => new URL(call.url).pathname === "/rules/")).toHaveLength(1);
+    expect(api.calls.filter((call) => call.url.startsWith(DEV) && new URL(call.url).pathname === "/rules/")).toHaveLength(1);
   });
 
   it("does not leave the Test tab chosen for a later rules view when Test the rules on this case could not read the rules", async () => {
@@ -555,7 +555,7 @@ describe("the rule test on the open case", () => {
     openCaseFromFind(String(CASE_ID));
     await proposalPanel().findByRole("heading", { name: `Case ${CASE_ID}: no proposal open` });
     fireEvent.click(proposalPanel().getByRole("button", { name: "Test the rules on this case" }));
-    await waitFor(() => expect(api.calls.filter((call) => new URL(call.url).pathname === "/rules/")).toHaveLength(1));
+    await waitFor(() => expect(api.calls.filter((call) => call.url.startsWith(DEV) && new URL(call.url).pathname === "/rules/")).toHaveLength(1));
     await waitFor(() => expect(proposalPanel().queryByRole("heading", { name: `Rules of ${SCHEME_NAME}: no proposal open` })).toBeNull());
     fireEvent.click(screen.getByRole("button", { name: "Proposal 1: 0 changes" }));
     fireEvent.click(contextPanel().getByRole("button", { name: "Rules" }));

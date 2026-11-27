@@ -9,7 +9,7 @@ function formatCount(key: string, count: number): string {
   return `${count} ${word}`;
 }
 
-function formatSize(size: Record<string, number>): string {
+export function formatSize(size: Record<string, number>): string {
   return Object.entries(size)
     .map(([key, count]) => formatCount(key, count))
     .join(", ");
