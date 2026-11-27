@@ -108,14 +108,16 @@ Status: done. Merged to `main` in `88aa1e5` on 2026-11-26.
 
 #### Task 4: Find panel, the scheme list
 
+Status: done. Merged to `main` in `7449fa4` on 2026-11-27.
+
 **Entry check:** Nic runs request 3 with `StartDate` 2026-11-20. If `totalItemCount` stays at 139, Core ignores the date filter, and this task leaves out the date controls.
 
 **Description:** Add the find view kind and `FindCase.tsx` with three tabs, as in `C01`. "Open or find" opens it. Add `listCaseRecords(api, filter, skip)` with no `SortBy` and no `SortDirection`. The Cases of this scheme tab shows one row for each record, newest first: case id, record id, type, status, inception date, total premium, and the referred mark. It has filters for status, type, and, if the entry check passes, the date range. It shows "Showing N of M case records" and "Read the next 100". A row shows the client id, not a name. A picked row opens the case. The Case id tab replaces the box of Task 2.
 
 **Acceptance criteria:**
-- [ ] With a fake `fetch`: the query of each filter, no `SortBy`, and `Skip` on "Read the next 100".
-- [ ] A case with two records shows two rows. A test proves it.
-- [ ] Context lists the page of records as a source, with its count.
+- [x] With a fake `fetch`: the query of each filter, no `SortBy`, and `Skip` on "Read the next 100".
+- [x] A case with two records shows two rows. A test proves it.
+- [x] Context lists the page of records as a source, with its count.
 
 **Verification:** `pnpm test`, `pnpm build`. Manual: Nic lists the records of scheme 71616 with a status filter and opens a case. Spec success criterion 2.
 **Dependencies:** Task 2.
@@ -192,14 +194,16 @@ Status: done. Merged to `main` in `4a18bb8` on 2026-11-26.
 
 #### Task 9: Write route and read-back
 
+Status: done. Merged to `main` in `08d80f3` on 2026-11-27.
+
 **Entry check:** Nic runs folder 2 of the Postman collection and saves the responses. They confirm the reply shape, the status text after the change, and whether a change makes a new record.
 
 **Description:** Add `POST /quote/{id}:setstatus` to `WRITE_ROUTES`, with `id: true`. Add `setStatus(api, caseRecordId, label)` in `src/client/quote.ts`. It refuses an id that is not a whole number and a label that is not a target, and sends `{ "status": label }` only. Add `src/domain/case/status-read-back.ts`: `compareStatus` gives done, held, failed, or unknown. A new record in the history after the change is a side effect.
 
 **Acceptance criteria:**
-- [ ] The allowlist passes the route on dev, labs, and beta. It fails on live, on a read-only session, with a leading zero, with a query, and with an id above `MAX_ID`.
-- [ ] A test proves that the body holds only `status`.
-- [ ] `compareStatus` has a test for each outcome, including a 200 with another status, which is held.
+- [x] The allowlist passes the route on dev, labs, and beta. It fails on live, on a read-only session, with a leading zero, with a query, and with an id above `MAX_ID`.
+- [x] A test proves that the body holds only `status`.
+- [x] `compareStatus` has a test for each outcome, including a 200 with another status, which is held.
 
 **Verification:** `pnpm test`, `pnpm build`.
 **Dependencies:** Task 8.
@@ -363,6 +367,10 @@ Nic decided these on 2026-11-26:
 
 Still open:
 
+- Task 4: with no scheme open, "Open or find" shows the scheme search and the find panel together, so the Case id tab stays reachable. Artboard C01 does not show this state.
+- Task 4: with a case open, "Open or find" replaces the case view with the find panel. The case chip in the subject bar shows the case again. The canvas note `findpanel` says the panel takes the column when no case is open.
+- Task 4: the status and type filters take more than one value, as check boxes, so Task 16 can set them from a `list-scheme-cases` request.
+- Task 9: after a 4xx or a 5xx, Assist reads the record again and judges the result against the status before and the target. The spec's outcome tables record the rules.
 - Task 3: the answers source gives the count only. Artboard C03 also counts the table cells.
 - Task 14: the Clef window check keeps 1,024 tokens free. Cloudflare does not publish this size. Clef is not used now.
 - Task 17: record the Core defect at `RulesApi/DAL/RulesDb.cs:150`. The status filter sets the record type filter.
