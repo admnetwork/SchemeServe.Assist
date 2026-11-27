@@ -1,4 +1,4 @@
-import type { ApiClient, ApiFailureKind, ApiResult } from "../client/api";
+import { NOT_SENT_FAILURES, type ApiClient, type ApiFailureKind, type ApiResult } from "../client/api";
 import { releaseEditLock, takeEditLock, type EditLock, type LockOwner, type TakeLockResult } from "../client/edit-lock";
 import { publishQuestionSet, saveQuestionSet, type SaveIssue, type SaveResult } from "../client/question-sets";
 import { listSchemeRiskGroups } from "../client/risk-groups";
@@ -32,10 +32,9 @@ export const SAVE_TEXT = {
   unknownField: "SchemeServe sent a field that Assist does not know, so Assist does not save, to keep that field.",
 } as const;
 
-// The client refuses these before it sends the call, so SchemeServe did not get the save. The client never sends a
-// write twice, so "no-token" can only come before the first send. See createApiClient in src/client/api.ts.
-// "unauthorized-after-send" is not here: Core can answer 401 after the write landed.
-const NOT_SENT: ReadonlySet<ApiFailureKind> = new Set(["signed-out", "unknown-base", "bad-path", "auth-route", "read-only", "no-token"]);
+// The client refuses these before it sends the call, so SchemeServe did not get the save. See NOT_SENT_FAILURES in
+// src/client/api.ts.
+const NOT_SENT: ReadonlySet<ApiFailureKind> = NOT_SENT_FAILURES;
 
 function savedText(allowed: number): string {
   if (allowed === 0) return SAVE_TEXT.matches;
