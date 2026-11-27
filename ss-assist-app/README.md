@@ -77,7 +77,7 @@ The results go to the same folder as E1: `e5.jsonl` holds one line for each call
 
 ## Run E6
 
-E6 measures a request in words on cases. GLM 5.3 gives the whole `CaseRequest`, and Clef gives the status alone. Spec: `docs/specs/doing/slice-4-case-status.md`, "Requests in words". The cases and the scoring rules are in `eval/e6/README.md`. Nic runs it at the E6 checkpoint of the slice 4 plan.
+E6 measures a request in words on cases. GLM 5.3 gives the whole `CaseRequest`, and Clef gives the status alone. Spec: `docs/specs/done/slice-4-case-status.md`, "Requests in words". The cases and the scoring rules are in `eval/e6/README.md`. Nic runs it at the E6 checkpoint of the slice 4 plan.
 
 1. Select Node 22: `nvm use 22`.
 2. Start the local eval Worker in one terminal: `pnpm eval:worker`. The same Worker answers E6 at `/e6`.

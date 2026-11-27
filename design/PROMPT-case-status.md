@@ -1,7 +1,7 @@
 # Prompt for Claude Design: find a case and change its status
 
 Paste everything below the line into the Claude Design project of `PROMPT-loop-workspace.md`, so that the frame and components carry over.
-Attach nothing. Slice 4 builds from the result. See `docs/specs/doing/slice-4-case-status.md`.
+Attach nothing. Slice 4 builds from the result. See `docs/specs/done/slice-4-case-status.md`.
 
 ---
 

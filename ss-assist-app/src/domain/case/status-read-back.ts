@@ -1,6 +1,6 @@
 import type { TargetStatus } from "./statuses";
 
-// The read-back of a status change. Spec: docs/specs/doing/slice-4-case-status.md, "Module structure" and "Code
+// The read-back of a status change. Spec: docs/specs/done/slice-4-case-status.md, "Module structure" and "Code
 // style". Plan Task 9.
 // Done only when the record that Core returns on a new read has the target status. A 200 alone is not success:
 // rules can refer the case and leave the status (../ss-intent-assistant/docs/api-shape.md:1059-1062).

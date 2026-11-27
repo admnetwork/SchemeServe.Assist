@@ -12,7 +12,7 @@ import type { Loop } from "../useLoop";
 import { statusStep, STATUS_TEXT, type StatusRunDetail } from "./status-step";
 import { CASE_RECORD_SOURCE_ID, type OpenCase } from "./useOpenCase";
 
-// The status change of the open case. Spec: docs/specs/doing/slice-4-case-status.md, phase 2. Plan Task 10.
+// The status change of the open case. Spec: docs/specs/done/slice-4-case-status.md, phase 2. Plan Task 10.
 // A pick builds a proposal with one step from the record that the case open read. before never comes from model text.
 // The proposal joins the session list, so the conversation links to it, as in C04.
 // A later pick replaces the proposal: only the last pick of the open case can be confirmed. Each pick gets a new id,

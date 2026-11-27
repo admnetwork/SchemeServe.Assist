@@ -300,7 +300,7 @@ The model score before the check is the same as the checked score in each GLM 5.
 4. **Clef gives the right status on all 12 status cases**, in about 0.15 s for each call. GLM 5.3 with the chosen method also gives 12 of 12, and gives the rest of the request in the same call.
 5. One strict-on call took 28.4 s, on `e6-search-01`. Its p95 is the lowest of the four GLM 5.3 configurations.
 
-Nic chose GLM 5.3 alone, with `response_format` and strict on. It gives the status in the same call. Clef is not called (plan [Slice 4](specs/doing/slice-4-case-status-plan.md#open-points-from-the-build-2026-11-26), open points).
+Nic chose GLM 5.3 alone, with `response_format` and strict on. It gives the status in the same call. Clef is not called (plan [Slice 4](specs/done/slice-4-case-status-plan.md#open-points-from-the-build-2026-11-26), open points).
 
 ## Choices
 

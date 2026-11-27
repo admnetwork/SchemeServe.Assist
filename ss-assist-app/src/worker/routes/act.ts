@@ -12,7 +12,7 @@
 //   no record list, and no client name from a search result.
 // - task "case-status": the route calls Clef once to pick one of the 10 target statuses from the request text alone,
 //   and returns the label with the probability of each label.
-//   Spec: docs/specs/doing/slice-4-case-status.md, "Requests in words" and "worker".
+//   Spec: docs/specs/done/slice-4-case-status.md, "Requests in words" and "worker".
 // It logs no request body, no field of the context, no model text, and no token. It stores nothing.
 
 import { isEnvironmentName } from "../../domain/environments";

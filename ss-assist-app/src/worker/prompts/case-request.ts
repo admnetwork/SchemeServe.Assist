@@ -1,7 +1,7 @@
 // The prompt of a request in words on cases: the case-request task of the act route, and E6 (eval/prompt.ts).
 // It is the one source of the fixed part and of the user message. E6 sends the messages of this module with the model
 // part of each case context, so E6 measures the prompt that the act route sends.
-// Spec: docs/specs/doing/slice-4-case-status.md, "Requests in words".
+// Spec: docs/specs/done/slice-4-case-status.md, "Requests in words".
 //
 // Rules (docs/specs/doing/model-analysis.md, "Rules for GLM 5.3 calls"): the fixed part comes first, so that cached
 // input applies (rule 4). The prompt sets no token cap and no reasoning setting.

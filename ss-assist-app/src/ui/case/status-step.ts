@@ -14,7 +14,7 @@ import type { EnvironmentName } from "../../domain/environments";
 import { isReferred, recordText } from "../../domain/rule-test/case";
 import type { StepOutcome } from "../useConfirm";
 
-// The step of a status change. Spec: docs/specs/doing/slice-4-case-status.md, "The loop", Apply. Plan Task 10.
+// The step of a status change. Spec: docs/specs/done/slice-4-case-status.md, "The loop", Apply. Plan Task 10.
 // The step runner in useConfirm calls it after the person's Confirm, and only then.
 // 1. Send POST /quote/{id}:setstatus once, with the status only (setStatus).
 // 2. After every call that was sent, read the record and the history again. A call that was not sent needs no read.

@@ -1,4 +1,4 @@
-// The replies of a request in words on cases. Spec: docs/specs/doing/slice-4-case-status.md, "Requests in words".
+// The replies of a request in words on cases. Spec: docs/specs/done/slice-4-case-status.md, "Requests in words".
 // Plan Task 16. Each reply comes from a fixed template for its kind, in the words of artboard C08. Code fills it with
 // labels, dates, and ids that code checked. A reply never holds the search text or a client name.
 // The one exception is none: the reason of the model shows in its own element, marked as the model's words.

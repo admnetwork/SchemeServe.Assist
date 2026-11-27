@@ -5,7 +5,7 @@ import type { Issue, Proposal, Step } from "../proposal";
 import type { CaseRecordRow } from "./record-list";
 import { isTargetStatus } from "./statuses";
 
-// The status proposal. Spec: docs/specs/doing/slice-4-case-status.md, "Module structure". Plan Task 8.
+// The status proposal. Spec: docs/specs/done/slice-4-case-status.md, "Module structure". Plan Task 8.
 // The proposal has one step that sets the status of the latest record of a case.
 // before is the record's status. after is the target label. Neither comes from model text.
 
