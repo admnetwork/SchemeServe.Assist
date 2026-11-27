@@ -196,7 +196,9 @@ describe("compareStatus after a 4xx or a 5xx", () => {
       kind: "unknown",
       reason: READ_BACK_TEXT.errorNoChange(500),
     });
-    expect(READ_BACK_TEXT.errorNoChange(500)).toContain("The status did not change.");
+    expect(READ_BACK_TEXT.errorNoChange(500)).toBe(
+      "SchemeServe reported an error. The reply status was 500. The record read after the change has the status from before. The status did not change, but SchemeServe may have sent documents or emails. Open the case again to check them.",
+    );
   });
 
   it.each([400, 500])("gives unknown with no claim for %i when the target equals the status before", (status) => {
