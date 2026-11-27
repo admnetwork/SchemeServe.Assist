@@ -50,6 +50,11 @@ export function schemeInsurerIds(scheme: Record<string, unknown>): number[] | nu
   return [...new Set(value)];
 }
 
+// The Renewable flag of the scheme record (SchemesApi/Models/Schemes/Scheme.cs:75), or null when it is not a boolean.
+export function schemeRenewable(scheme: Record<string, unknown>): boolean | null {
+  return typeof scheme.renewable === "boolean" ? scheme.renewable : null;
+}
+
 export function schemeTitle(choice: SchemeChoice): string {
   return choice.name || `scheme ${choice.schemeId}`;
 }
@@ -190,7 +195,13 @@ export function buildSchemeProposal(input: {
     proposal,
     sources: proposal.context.sources,
     riskGroupsRead,
-    scheme: { schemeId: choice.schemeId, name: schemeTitle(choice), insurerIds: schemeInsurerIds(scheme), openId: input.id },
+    scheme: {
+      schemeId: choice.schemeId,
+      name: schemeTitle(choice),
+      insurerIds: schemeInsurerIds(scheme),
+      openId: input.id,
+      renewable: schemeRenewable(scheme),
+    },
   };
   if (parsed.ok) opened.questionSet = parsed.set;
   return opened;

@@ -22,6 +22,8 @@ import type { QuoteWrite } from "./useQuoteWrite";
 // the step: the default from :initialise and the value of the draft. Text from Core shows as plain text only.
 // Slice 5 Task 16, artboard S10: for an adjustment, step 1 shows only the answers that change, with before from the
 // latest record of the case, and a date control for the effective date. It has no client or agent pick.
+// Slice 5 Task 17: a renewal shows the same step with no date control. Core starts the renewal on the renewal date of
+// the case (QA/BLL/CaseRecordCreationService.cs:421).
 
 export const QUOTE_PROPOSAL_VIEW_TEXT = {
   waiting: "The proposal shows here when the check is Valid.",
@@ -77,6 +79,26 @@ export const ADJUSTMENT_VIEW_TEXT = {
   result: "Adjustment result",
   running: "Assist is making the adjustment.",
 } as const;
+
+export const RENEWAL_VIEW_TEXT = {
+  label: "Create the renewal",
+  summary: (count: number) => `Renewal with ${plural(count, "changed answer", "changed answers")}. Every other answer stays as it is on the case.`,
+  landsOn: (caseId: number, caseRecordId: number) => `Case ${caseId}: a new record, from the latest record ${caseRecordId}`,
+  start: "The platform starts the renewal on the renewal date of the case.",
+  confirmText: (caseId: number | undefined, environment: EnvironmentName, attach: boolean) =>
+    `Creates 1 renewal of ${caseId === undefined ? "the open case" : `case ${caseId}`} on ${environment}${attach ? ", then attaches 1 file to its new record" : ""}. Then the platform runs the rules of the scheme, and may refer or decline the renewal.`,
+  attachSummary: "The submission, to the new record of the renewal",
+  runsAfter: "It runs when the renewal is done or held, because the new record exists in both cases.",
+  result: "Renewal result",
+  running: "Assist is making the renewal.",
+} as const;
+
+// The texts that differ by purpose.
+function purposeText(write: QuoteWrite) {
+  if (write.purpose === "renewal") return RENEWAL_VIEW_TEXT;
+  if (write.purpose === "adjustment") return ADJUSTMENT_VIEW_TEXT;
+  return QUOTE_PROPOSAL_VIEW_TEXT;
+}
 
 const SOURCE_LABEL: Readonly<Record<AfterAnswer["source"], string>> = {
   default: "Default",
@@ -181,8 +203,12 @@ function QuoteStepRow({ step, state }: { step: Step; state: StateLabel }) {
   );
 }
 
-function AdjustmentStepRow({ step, state, write }: { step: Step; state: StateLabel; write: QuoteWrite }) {
+// The step of an adjustment or a renewal: only the answers that change, with before from the case. An adjustment has
+// a date control for the effective date. A renewal has a note on its start date.
+function CaseStepRow({ step, state, write }: { step: Step; state: StateLabel; write: QuoteWrite }) {
   const dateId = useId();
+  const renewal = step.operation === "quote.renew";
+  const text = renewal ? RENEWAL_VIEW_TEXT : ADJUSTMENT_VIEW_TEXT;
   const before = (step.before?.answers ?? {}) as Record<string, { value: string | null }>;
   const after = (step.after?.answers ?? {}) as Record<string, AfterAnswer>;
   const caseRecordId = typeof step.before?.caseRecordId === "number" ? step.before.caseRecordId : null;
@@ -191,30 +217,34 @@ function AdjustmentStepRow({ step, state, write }: { step: Step; state: StateLab
   if (write.effectiveFromFact) note = ADJUSTMENT_VIEW_TEXT.fromFact;
   else if (write.effectiveDate !== "") note = ADJUSTMENT_VIEW_TEXT.setByYou;
   return (
-    <li className="step-row" aria-label={`Step ${step.n}: ${ADJUSTMENT_VIEW_TEXT.label}`}>
+    <li className="step-row" aria-label={`Step ${step.n}: ${text.label}`}>
       <div className="step-row__head">
         <span className="step-row__n">{step.n}</span>
-        <span className="step-row__label">{ADJUSTMENT_VIEW_TEXT.label}</span>
+        <span className="step-row__label">{text.label}</span>
         <span className="step-row__state">
           <span className={`state-label state-label--${state.kind}`}>{state.label}</span>
         </span>
       </div>
-      <p className="proposal-part__text">{ADJUSTMENT_VIEW_TEXT.summary(names.length)}</p>
+      <p className="proposal-part__text">{text.summary(names.length)}</p>
       {/* With no case id or record id, the line does not show. */}
       {write.caseId !== undefined && caseRecordId !== null && (
         <div className="step-row__lands">
           <span className="step-row__lands-label">{QUOTE_PROPOSAL_VIEW_TEXT.landsOn}</span>
           <EnvTag environment={step.destination.environment} />
-          <span>{ADJUSTMENT_VIEW_TEXT.landsOn(write.caseId, caseRecordId)}</span>
+          <span>{text.landsOn(write.caseId, caseRecordId)}</span>
         </div>
       )}
-      <div className="adjustment-date">
-        <label htmlFor={dateId} className="manual-form__heading">
-          {ADJUSTMENT_VIEW_TEXT.date}
-        </label>{" "}
-        <input id={dateId} type="date" value={write.effectiveDate} disabled={write.confirmed} onChange={(event) => write.setEffectiveDate(event.target.value)} />
-        <p className="proposal-part__text">{note}</p>
-      </div>
+      {renewal ? (
+        <p className="proposal-part__text">{RENEWAL_VIEW_TEXT.start}</p>
+      ) : (
+        <div className="adjustment-date">
+          <label htmlFor={dateId} className="manual-form__heading">
+            {ADJUSTMENT_VIEW_TEXT.date}
+          </label>{" "}
+          <input id={dateId} type="date" value={write.effectiveDate} disabled={write.confirmed} onChange={(event) => write.setEffectiveDate(event.target.value)} />
+          <p className="proposal-part__text">{note}</p>
+        </div>
+      )}
       {names.length > 0 && (
         <div className="step-diff__scroll" role="region" aria-label={ADJUSTMENT_VIEW_TEXT.answersTable} tabIndex={0}>
           <table className="step-diff" aria-label={ADJUSTMENT_VIEW_TEXT.answersTable}>
@@ -249,7 +279,7 @@ function QuoteResultView({ write }: { write: QuoteWrite }) {
   const { progress, detail } = write;
   if (progress === undefined) return <p className="proposal-part__text">{QUOTE_PROPOSAL_VIEW_TEXT.notRun}</p>;
   if (progress.kind === "running") {
-    return <p className="proposal-part__text">{write.adjustment ? ADJUSTMENT_VIEW_TEXT.running : QUOTE_PROPOSAL_VIEW_TEXT.running}</p>;
+    return <p className="proposal-part__text">{purposeText(write).running}</p>;
   }
   const step = progress.run.result.steps[0];
   if (step === undefined) return <p className="proposal-part__text">{QUOTE_PROPOSAL_VIEW_TEXT.notRun}</p>;
@@ -259,7 +289,7 @@ function QuoteResultView({ write }: { write: QuoteWrite }) {
   const hidePremium = record !== null && (record.referred || record.recordStatus === "Declined");
   const rows = progress.run.result.readBack;
   return (
-    <div role="group" aria-label={write.adjustment ? ADJUSTMENT_VIEW_TEXT.result : QUOTE_PROPOSAL_VIEW_TEXT.result} className="quote-result">
+    <div role="group" aria-label={purposeText(write).result} className="quote-result">
       <p className={`step-result__state step-result__state--${step.state.replace(" ", "-")}`}>{RESULT_LABEL[step.state]}</p>
       {lines.map((line, index) => (
         <p key={index} className="proposal-part__text">
@@ -332,7 +362,7 @@ function AttachStepRow({ step, state, write }: { step: Step; state: StateLabel; 
           <span className={`state-label state-label--${state.kind}`}>{state.label}</span>
         </span>
       </div>
-      <p className="proposal-part__text">{write.adjustment ? ADJUSTMENT_VIEW_TEXT.attachSummary : QUOTE_PROPOSAL_VIEW_TEXT.attachSummary}</p>
+      <p className="proposal-part__text">{purposeText(write).attachSummary}</p>
       <div className="step-row__lands">
         <span className="step-row__lands-label">{QUOTE_PROPOSAL_VIEW_TEXT.landsOn}</span>
         <EnvTag environment={step.destination.environment} />
@@ -348,7 +378,7 @@ function AttachStepRow({ step, state, write }: { step: Step; state: StateLabel; 
       {step.dependsOn && step.dependsOn.length > 0 && (
         <>
           <p className="step-row__depends">{QUOTE_PROPOSAL_VIEW_TEXT.dependsOn(step.dependsOn[0]!)}</p>
-          <p className="proposal-part__text">{write.adjustment ? ADJUSTMENT_VIEW_TEXT.runsAfter : QUOTE_PROPOSAL_VIEW_TEXT.runsAfter}</p>
+          <p className="proposal-part__text">{purposeText(write).runsAfter}</p>
         </>
       )}
       <label className="step-row__include">
@@ -399,8 +429,9 @@ export function QuoteChange({ write }: { write: QuoteWrite }) {
   const attachRuns = attach !== undefined && write.attachIncluded;
   return (
     <>
-      {/* An adjustment keeps the client and the agent of the case (CaseRecordCreationService.cs:394-396). */}
-      {!write.adjustment && (
+      {/* An adjustment and a renewal keep the client and the agent of the case (CaseRecordCreationService.cs:394-396,
+          :417-419). */}
+      {write.purpose === "new-business" && (
         <ClientAgentPick
           locked={write.confirmed}
           viaAgent={write.viaAgent}
@@ -429,8 +460,8 @@ export function QuoteChange({ write }: { write: QuoteWrite }) {
             </ul>
           )}
           <ol className="step-list" aria-label="Changes">
-            {step.operation === "quote.adjust" ? (
-              <AdjustmentStepRow step={step} state={stateOf(results.find((result) => result.n === step.n), true)} write={write} />
+            {step.operation === "quote.adjust" || step.operation === "quote.renew" ? (
+              <CaseStepRow step={step} state={stateOf(results.find((result) => result.n === step.n), true)} write={write} />
             ) : (
               <QuoteStepRow step={step} state={stateOf(results.find((result) => result.n === step.n), true)} />
             )}
@@ -441,9 +472,11 @@ export function QuoteChange({ write }: { write: QuoteWrite }) {
             environment={proposal.environment}
             state={confirmState(proposal, write)}
             text={
-              step.operation === "quote.adjust"
-                ? ADJUSTMENT_VIEW_TEXT.confirmText(write.caseId, proposal.environment, attachRuns)
-                : QUOTE_PROPOSAL_VIEW_TEXT.confirmText(proposal.environment, attachRuns)
+              step.operation === "quote.renew"
+                ? RENEWAL_VIEW_TEXT.confirmText(write.caseId, proposal.environment, attachRuns)
+                : step.operation === "quote.adjust"
+                  ? ADJUSTMENT_VIEW_TEXT.confirmText(write.caseId, proposal.environment, attachRuns)
+                  : QUOTE_PROPOSAL_VIEW_TEXT.confirmText(proposal.environment, attachRuns)
             }
             emails={EMAIL_OPERATIONS.has(step.operation)}
           />

@@ -7,7 +7,7 @@ import type { ApiClient, ApiResult, HttpTextFailure } from "./api";
 import { coreMessage } from "./core-message";
 import { isId } from "./schemes";
 
-// The quote calls. setStatus, createQuote, and createAdjustment are writes. initialise is a read, and validateAll is a check.
+// The quote calls. setStatus, createQuote, createAdjustment, and createRenewal are writes. initialise is a read, and validateAll is a check.
 
 // The write call for a case status. It is an entry in WRITE_ROUTES in allowlist.ts.
 // POST /quote/{caseRecordId}:setstatus (QA/Controllers/QuoteController.cs:198-205, prefix from
@@ -150,6 +150,26 @@ export async function createAdjustment(api: ApiClient, adjustment: NewAdjustment
   const body: Record<string, unknown> = { caseId, answers };
   if (inceptionDate !== undefined) body.inceptionDate = inceptionDate;
   const result = await api.post("/quote/adjustment", body, { errorText: true });
+  if (!result.ok) return result.kind === "http" && "body" in result ? withMessage(result) : result;
+  const reply = parseQuoteReply(result.data);
+  return reply === null ? { ok: false, kind: "bad-json", status: result.status } : { ok: true, status: result.status, data: reply };
+}
+
+// A renewal of an open case (slice 5 Task 17). The body holds caseId and the answers that change, and no date.
+// RenewalRequest has CaseId only (QA/Models/CaseRecordCreation/RenewalRequest.cs:11-14). Core starts the renewal on the
+// renewal date of the case (QA/BLL/CaseRecordCreationService.cs:421).
+export type NewRenewal = { caseId: number; answers: readonly QuoteAnswer[] };
+
+// The write call for a renewal. POST /quote/renewal (QA/Controllers/QuoteController.cs:91-98). It is an entry in
+// WRITE_ROUTES in allowlist.ts, so canWrite refuses it on live and on a read-only session. Assist uses this route, not
+// POST /quote/{requestId}/renewal, because that route adds to an answer list that is never created (R13).
+// Core takes each answer that is not sent from the renewal record, then from the default (CaseRecordCreationService.cs:
+// 486-507). The reply is a CaseResponse, as for createQuote. The client sends the write once, and never again after a
+// failure. A 2xx reply that does not parse is bad-json with its status.
+export async function createRenewal(api: ApiClient, renewal: NewRenewal): Promise<CreateQuoteResult> {
+  const { caseId, answers } = renewal;
+  if (!isId(caseId)) return { ok: false, kind: "bad-path" };
+  const result = await api.post("/quote/renewal", { caseId, answers }, { errorText: true });
   if (!result.ok) return result.kind === "http" && "body" in result ? withMessage(result) : result;
   const reply = parseQuoteReply(result.data);
   return reply === null ? { ok: false, kind: "bad-json", status: result.status } : { ok: true, status: result.status, data: reply };

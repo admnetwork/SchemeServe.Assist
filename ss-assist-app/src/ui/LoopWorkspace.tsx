@@ -28,6 +28,7 @@ import { ExportPanel } from "./bundle/ExportPanel";
 import { useExport } from "./bundle/useExport";
 import { IngestColumn } from "./ingest/IngestColumn";
 import { adjustmentOffer } from "./ingest/adjustment-offer";
+import { renewalOffer } from "./ingest/renewal-offer";
 import { SubmissionSource } from "./ingest/SubmissionSource";
 import { useIngest } from "./ingest/useIngest";
 import { useQuoteWrite } from "./ingest/useQuoteWrite";
@@ -553,6 +554,10 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
       />
     );
   } else if (view.kind === "ingest" && scheme.subject) {
+    // The Renewable flag of the last open of the subject scheme (slice 5 Task 17). The open read the scheme record.
+    const ingestSchemeId = scheme.subject.schemeId;
+    const renewable =
+      scheme.status === "opened" ? ([...loop.proposals].reverse().find((item) => item.scheme?.schemeId === ingestSchemeId)?.scheme?.renewable ?? null) : null;
     // The submission drop and the manual form, artboard S01. Phase 1 has no proposal. Context lists the submission by
     // its name and size, and the reads of the form by their counts.
     context =
@@ -572,6 +577,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
         environment={environment}
         quote={quoteWrite}
         adjustment={adjustmentOffer(cases.openCase, scheme.subject.schemeId)}
+        renewal={renewalOffer(cases.openCase, scheme.subject.schemeId, renewable)}
       />
     );
   } else if (view.kind === "export" && scheme.subject) {

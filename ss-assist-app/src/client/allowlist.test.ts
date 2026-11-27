@@ -415,7 +415,6 @@ describe("canSend with the new quote route", () => {
     "/Quote/",
     "/quote/0b7c2f4e-1a2d-4c3b-9e8f-5a6b7c8d9e01",
     "/quote/0b7c2f4e-1a2d-4c3b-9e8f-5a6b7c8d9e01/adjustment",
-    "/quote/renewal",
     "/quote/cancel",
     "/api/quote/",
     "quote/",
@@ -508,6 +507,46 @@ describe("canSend with the adjustment route", () => {
     "/quote/0b7c2f4e-1a2d-4c3b-9e8f-5a6b7c8d9e01/adjustment",
     "/api/quote/adjustment",
     "quote/adjustment",
+  ])("refuses POST %s on dev", (path) => {
+    expect(canSend(dev, "POST", path)).toBe(false);
+  });
+});
+
+// Slice 5 Task 17: the renewal. POST /quote/renewal (QA/Controllers/QuoteController.cs:91-98, prefix from
+// SchemeServe.Libs/SchemeServe.Core.Common/RoutePrefixes.cs:62). It makes a new case record, so it needs canWrite.
+describe("canSend with the renewal route", () => {
+  const labs = { environment: "labs", base: "https://api.labs.schemeserve.com", readOnly: false } as const;
+  const beta = { environment: "beta", base: "https://api.beta.schemeserve.com", readOnly: false } as const;
+  const ROUTE = "/quote/renewal";
+
+  it.each([
+    ["dev", dev],
+    ["labs", labs],
+    ["beta", beta],
+  ])("allows POST /quote/renewal on %s", (_name, session) => {
+    expect(canSend(session, "POST", ROUTE)).toBe(true);
+  });
+
+  it("refuses it on live, on a read-only session, and on an unknown base", () => {
+    expect(canSend(live, "POST", ROUTE)).toBe(false);
+    expect(canSend({ ...live, readOnly: false }, "POST", ROUTE)).toBe(false);
+    expect(canSend({ ...dev, readOnly: true }, "POST", ROUTE)).toBe(false);
+    expect(canSend({ ...beta, readOnly: true }, "POST", ROUTE)).toBe(false);
+    expect(canSend({ ...dev, base: "https://example.test" }, "POST", ROUTE)).toBe(false);
+  });
+
+  it.each(["PUT", "PATCH", "DELETE", "post"])("refuses %s to the route on dev", (method) => {
+    expect(canSend(dev, method, ROUTE)).toBe(false);
+  });
+
+  it.each([
+    "/quote/renewal/",
+    "/quote/renewal?caseId=1",
+    "/quote/Renewal",
+    "/quote/renewals",
+    "/quote/0b7c2f4e-1a2d-4c3b-9e8f-5a6b7c8d9e01/renewal",
+    "/api/quote/renewal",
+    "quote/renewal",
   ])("refuses POST %s on dev", (path) => {
     expect(canSend(dev, "POST", path)).toBe(false);
   });

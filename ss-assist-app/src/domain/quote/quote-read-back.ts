@@ -57,7 +57,8 @@ export type QuoteResult =
 
 const SEARCH = "Search the cases of the scheme before you send the quote again.";
 
-// The fixed text of each outcome. QUOTE_TEXT is for new business, ADJUSTMENT_TEXT for an adjustment.
+// The fixed text of each outcome. QUOTE_TEXT is for new business, ADJUSTMENT_TEXT for an adjustment, and RENEWAL_TEXT
+// for a renewal.
 export type QuoteResultText = {
   notSent: string;
   invalid: string;
@@ -122,6 +123,47 @@ export const ADJUSTMENT_TEXT = {
   unclear: `Assist did not get a clear answer from SchemeServe. SchemeServe may have made the adjustment. ${READ_CASE}`,
 } as const satisfies QuoteResultText;
 
+const READ_RENEWAL = "Open the case again and read its records before you send the renewal again.";
+
+// The messages of CreateRenewal's refusals before it calls ProcessQuoteRequest, so before the renewal record starts at
+// :475 (QA/BLL/CaseRecordCreationService.cs:251, :259, :268-269, :277, :280). After one of these, SchemeServe changed
+// nothing. The message of :262 holds a date, so it matches by its start and its end.
+const RENEWAL_REFUSED_BEFORE_RECORD: ReadonlySet<string> = new Set([
+  "Cases on this scheme are not renewable.",
+  "Case record must be on cover.",
+  "This case cannot be renewed by Clients.",
+  "This case cannot be renewed by Agents.",
+  "This case cannot currently be renewed.",
+  "Cases by for this client cannot currently be renewed.",
+]);
+const RENEWABLE_FROM = /^Case record cannot be renewed until .+\.$/;
+
+function renewalRefusedBeforeRecord(message: string | undefined): boolean {
+  if (message === undefined) return false;
+  const text = message.trim();
+  return RENEWAL_REFUSED_BEFORE_RECORD.has(text) || RENEWABLE_FROM.test(text);
+}
+
+// The text of a renewal (slice 5 Task 17). Core starts the renewal record at CaseRecordCreationService.cs:475, before it
+// checks the answers (:600-605) and before it patches the client of the case (:629-636). The code of InitiateRenewal is
+// not in Core's source, so Assist cannot tell whether a failure after :475 leaves a record. A second send meets the
+// guard of :255-262: Core renews only a latest record that is On Cover and OkForRenewal. So a refusal and a reply with
+// errors stay failed, as for an adjustment. For a refusal before :475 the text says that SchemeServe changed nothing.
+export const RENEWAL_TEXT = {
+  notSent: "Assist did not send the renewal. SchemeServe did not change the case.",
+  invalid: `SchemeServe did not make the renewal. It found errors in the answers. SchemeServe may have started a renewal record. ${READ_RENEWAL}`,
+  noRecord: `SchemeServe answered with no record and no errors. SchemeServe may have made the renewal. ${READ_RENEWAL}`,
+  errorsWithRecord: `SchemeServe sent a record and errors in the same reply. A renewal may exist. ${READ_RENEWAL}`,
+  refused: (status: number, message?: string) =>
+    renewalRefusedBeforeRecord(message)
+      ? `SchemeServe refused the renewal. The reply status was ${status}. It did not change the case.`
+      : `SchemeServe refused the renewal. The reply status was ${status}. SchemeServe may have updated the client, or started a renewal record. ${READ_RENEWAL}`,
+  serverError: (status: number) => `SchemeServe reported an error. The reply status was ${status}. SchemeServe may have made the renewal. ${READ_RENEWAL}`,
+  unreadable: `SchemeServe answered, but Assist could not read the reply. SchemeServe may have made the renewal. ${READ_RENEWAL}`,
+  timeout: `SchemeServe did not answer within 2 minutes. SchemeServe may have made the renewal. ${READ_RENEWAL}`,
+  unclear: `Assist did not get a clear answer from SchemeServe. SchemeServe may have made the renewal. ${READ_RENEWAL}`,
+} as const satisfies QuoteResultText;
+
 const NOT_SENT: ReadonlySet<string> = new Set(NOT_SENT_KINDS);
 
 function inRange(status: number | undefined, low: number, high: number): status is number {
@@ -184,7 +226,8 @@ export function compareAnswers(sent: readonly QuoteAnswer[], stored: readonly Ca
 // 6. A 5xx, a 2xx that does not parse, a time-out, or any other failure is unknown. Core may have made the case, and
 //    Assist has no record id to read, as compareStatus does for a 5xx. Failed could lead to a second case.
 // For done and held, the read-back compares each sent answer with the stored answer (compareAnswers).
-// text gives the words of each outcome: QUOTE_TEXT by default, ADJUSTMENT_TEXT for an adjustment.
+// text gives the words of each outcome: QUOTE_TEXT by default, ADJUSTMENT_TEXT for an adjustment, RENEWAL_TEXT for a
+// renewal.
 export function compareQuote(
   reply: QuoteSendReply,
   readBack: QuoteReadBack | null,

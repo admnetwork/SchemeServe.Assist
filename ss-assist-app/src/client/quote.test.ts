@@ -8,7 +8,7 @@ import { fakeFetch, header, json, type FetchHandler } from "../../test/fake-fetc
 import { TARGET_STATUSES } from "../domain/case/statuses";
 import { NOT_SENT_KINDS } from "../domain/case/status-read-back";
 import { createApiClient, NOT_SENT_FAILURES } from "./api";
-import { createAdjustment, createQuote, initialise, setStatus, validateAll } from "./quote";
+import { createAdjustment, createQuote, createRenewal, initialise, setStatus, validateAll } from "./quote";
 import { openSession, StaleSessionError, type Session } from "./session";
 import { bindToken } from "./token-access";
 
@@ -456,6 +456,75 @@ describe("createAdjustment", () => {
   it("sends nothing on a read-only session", async () => {
     const { api, fake } = client(() => json(200, adjustmentReply()), "dev", true);
     expect(await createAdjustment(api, adjustment)).toEqual({ ok: false, kind: "read-only" });
+    expect(fake.calls).toHaveLength(0);
+  });
+});
+
+// Slice 5 Task 17: the renewal. POST /quote/renewal (QA/Controllers/QuoteController.cs:91-98). The body is a
+// RenewalRequestWithAnswers (QA/Models/CaseRecordCreation/RenewalRequest.cs:6-14): CaseId and the answers. It has no
+// date field. Core starts the renewal on the renewal date of the case (QA/BLL/CaseRecordCreationService.cs:421).
+describe("createRenewal", () => {
+  const answers = [
+    { questionName: "FlatCount", value: "14" },
+    { questionName: "MP_BuildingSI_Row#0", value: "2650000" },
+  ];
+  const renewal = { caseId: 910001, answers };
+
+  function renewalReply(): unknown {
+    const reply = JSON.parse(quoteReplyRaw) as { caseRecord: Record<string, unknown> };
+    return { caseRecord: { ...reply.caseRecord, recordType: "Renewal" } };
+  }
+
+  it("sends one POST to /quote/renewal with the case id and the answers only", async () => {
+    const { api, fake } = client(() => json(200, renewalReply()));
+    await createRenewal(api, renewal);
+    expect(fake.calls).toHaveLength(1);
+    const [call] = fake.calls;
+    expect(call!.url).toBe(`${DEV}/quote/renewal`);
+    expect(call!.init.method).toBe("POST");
+    expect(header(call!.init, "authorization")).toBe("Bearer t-1");
+    const body: unknown = JSON.parse(String(call!.init.body));
+    expect(body).toEqual({ caseId: 910001, answers });
+    expect(Object.keys(body as object)).toEqual(["caseId", "answers"]);
+  });
+
+  it("sends an empty answer list for a renewal with no change", async () => {
+    const { api, fake } = client(() => json(200, renewalReply()));
+    await createRenewal(api, { caseId: 910001, answers: [] });
+    expect(JSON.parse(String(fake.calls[0]!.init.body))).toEqual({ caseId: 910001, answers: [] });
+  });
+
+  it.each<[string, Record<string, unknown>]>([
+    ["a case id of zero", { caseId: 0 }],
+    ["a case id that is text", { caseId: "910001" }],
+    ["a case id above MAX_ID", { caseId: 2_147_483_648 }],
+  ])("refuses %s and sends nothing", async (_name, change) => {
+    const { api, fake } = client(() => json(200, renewalReply()));
+    expect(await createRenewal(api, { ...renewal, ...change } as typeof renewal)).toEqual({ ok: false, kind: "bad-path" });
+    expect(fake.calls).toHaveLength(0);
+  });
+
+  it("gives the record on 200", async () => {
+    const { api } = client(() => json(200, renewalReply()));
+    const result = await createRenewal(api, renewal);
+    expect(result.ok && result.data.caseRecord).toMatchObject({ recordType: "Renewal" });
+  });
+
+  it("gives an http failure with Core's message and does not send again", async () => {
+    const { api, fake } = client(() => json(400, { title: "Cases on this scheme are not renewable.", status: 400 }));
+    expect(await createRenewal(api, renewal)).toEqual({ ok: false, kind: "http", status: 400, message: "Cases on this scheme are not renewable." });
+    expect(fake.calls).toHaveLength(1);
+  });
+
+  it("sends nothing on live", async () => {
+    const { api, fake } = client(() => json(200, renewalReply()), "live");
+    expect(await createRenewal(api, renewal)).toEqual({ ok: false, kind: "read-only" });
+    expect(fake.calls).toHaveLength(0);
+  });
+
+  it("sends nothing on a read-only session", async () => {
+    const { api, fake } = client(() => json(200, renewalReply()), "dev", true);
+    expect(await createRenewal(api, renewal)).toEqual({ ok: false, kind: "read-only" });
     expect(fake.calls).toHaveLength(0);
   });
 });

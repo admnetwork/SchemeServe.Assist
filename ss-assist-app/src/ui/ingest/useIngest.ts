@@ -57,6 +57,7 @@ import { CLEF_REFUSED_TEXT, clefBody, MAPPING_TEXT, runClef, runMapping, type Ma
 export const INGEST_TEXT = {
   initialiseFailed: "Assist could not read the scheme defaults for new business.",
   initialiseFailedAdjustment: "Assist could not read the scheme defaults for an adjustment.",
+  initialiseFailedRenewal: "Assist could not read the scheme defaults for a renewal.",
   setFailed: "Assist could not read the question set that the scheme defaults name.",
   setUnreadable: "SchemeServe sent the question set in a form that Assist does not expect.",
   setOtherScheme: "The question set that the scheme defaults name belongs to another scheme.",
@@ -68,9 +69,12 @@ export const INGEST_TEXT = {
 // The open case that an adjustment changes (slice 5 Task 16): the case, its latest record, and the answers of that
 // record as the open of the case read them. They stay in memory only.
 // inceptionDate is the InceptionDate of the latest record, or null.
-export type AdjustTarget = { caseId: number; caseRecordId: number; answers: readonly CaseAnswer[]; inceptionDate: string | null };
+// purpose is "renewal" for a renewal of the case (slice 5 Task 17). A renewal takes the same base and the same delta.
+export type CasePurpose = "adjustment" | "renewal";
+export type AdjustTarget = { purpose: CasePurpose; caseId: number; caseRecordId: number; answers: readonly CaseAnswer[]; inceptionDate: string | null };
 
-// quoteType is FirstPremium for new business and Adjustment for an adjustment. adjust is the case of an adjustment.
+// quoteType is FirstPremium for new business, Adjustment for an adjustment, and Renewal for a renewal. adjust is the
+// case of an adjustment or a renewal.
 type Loaded = { initialise: Initialise; set: QuestionSet; ratingFigures: Set<string>; quoteType: QuoteType; adjust: AdjustTarget | null };
 
 // The names of the questions of control type InceptionDate. Core sets the inception of the record from such an answer
@@ -91,8 +95,10 @@ export type ReviewSource = {
 };
 
 // What the adjustment proposal needs (slice 5 Task 16). changes are the answers that differ from the latest record.
-// effectiveFact is the effective date that a fact gives, as yyyy-MM-dd, or null.
+// effectiveFact is the effective date that a fact gives, as yyyy-MM-dd, or null. For a renewal (purpose "renewal") it is
+// always null: Core starts the renewal on the renewal date of the case (QA/BLL/CaseRecordCreationService.cs:421).
 export type AdjustmentQuote = {
+  purpose: CasePurpose;
   caseId: number;
   caseRecordId: number;
   changes: AdjustmentChange[];
@@ -472,10 +478,11 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
         if (item.source === "fact" && names.has(name.toLowerCase())) candidates.push({ value: item.value, inDelta: changed.has(name.toLowerCase()) });
       }
       input.adjustment = {
+        purpose: adjust.purpose,
         caseId: adjust.caseId,
         caseRecordId: adjust.caseRecordId,
         changes,
-        effectiveFact: effectiveDateFact(candidates, adjust.inceptionDate),
+        effectiveFact: adjust.purpose === "renewal" ? null : effectiveDateFact(candidates, adjust.inceptionDate),
         inceptionQuestions,
       };
     }
@@ -636,6 +643,7 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
   // Load: :initialise for new business, then the question set that it names. Then the model job, when the mode asks
   // for it. Then the first check with the defaults.
   // With adjust, the load is for an adjustment of that case (slice 5 Task 16): :initialise with quoteType=Adjustment,
+  // or with quoteType=Renewal for a renewal (slice 5 Task 17),
   // and the answers of the case's latest record, which the open of the case read. The check lays them over the defaults.
   const start = useCallback(
     async (submission: Submission, mode: StartMode = "model", adjust: AdjustTarget | null = null) => {
@@ -653,13 +661,15 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
         setNotRead([text]);
       };
       try {
-        const quoteType: QuoteType = adjust === null ? "FirstPremium" : "Adjustment";
-        const purpose = adjust === null ? "new business" : "adjustment";
+        const quoteType: QuoteType = adjust === null ? "FirstPremium" : adjust.purpose === "renewal" ? "Renewal" : "Adjustment";
+        const purpose = adjust === null ? "new business" : adjust.purpose;
         const defaults = await initialise(api, schemeId, quoteType);
         if (!isCurrent(own)) return;
         if (!defaults.ok) {
           if (ended(defaults.kind)) return endedRef.current();
-          return fail(reasonOf(adjust === null ? INGEST_TEXT.initialiseFailed : INGEST_TEXT.initialiseFailedAdjustment, defaults.kind, defaults.status));
+          const failed =
+            adjust === null ? INGEST_TEXT.initialiseFailed : adjust.purpose === "renewal" ? INGEST_TEXT.initialiseFailedRenewal : INGEST_TEXT.initialiseFailedAdjustment;
+          return fail(reasonOf(failed, defaults.kind, defaults.status));
         }
         const read = await getQuestionSetById(api, defaults.data.questionSetId);
         if (!isCurrent(own)) return;

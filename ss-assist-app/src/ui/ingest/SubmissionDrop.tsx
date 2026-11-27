@@ -24,6 +24,8 @@ import type { ConvertRefusal, ConvertResult } from "./convert-file";
 // converted text becomes the submission under the original name, which stays in the browser.
 // Slice 5 Task 16: with an On Cover case of the open scheme open, the purpose "Adjustment" is offered. Otherwise it is
 // off, and the reason shows.
+// Slice 5 Task 17: with such a case open on a renewable scheme, the purpose "Renewal" is offered. Otherwise it is off,
+// and the reason shows with the two conditions (artboard S11).
 
 const TEXT_ACCEPT = ".txt,.md,text/plain,text/markdown";
 
@@ -42,8 +44,8 @@ export const DROP_TEXT = {
   purpose: "What the submission is for",
   newBusiness: "New business",
   adjustment: "Adjustment",
-  renewal: "Renewal: open an On Cover case on a renewable scheme first",
-  purposeNote: "New business makes a new case. An adjustment changes the open On Cover case, with a new record.",
+  renewal: "Renewal",
+  purposeNote: "New business makes a new case. An adjustment or a renewal changes the open On Cover case, with a new record.",
   oneAtATime: "Drop one submission at a time.",
   unreadable: "Assist could not read the file.",
   sample: "Use the sample submission",
@@ -81,9 +83,9 @@ function fileText(file: File): Promise<string> {
 export type ReadMode = "model" | "manual";
 
 // What the submission is for.
-export type Purpose = "new-business" | "adjustment";
+export type Purpose = "new-business" | "adjustment" | "renewal";
 
-// Whether the adjustment is offered: the text that names the case, or the reason that it is off.
+// Whether the adjustment or the renewal is offered: the text that names the case, or the reason that it is off.
 export type AdjustmentOfferView = { offered: true; text: string } | { offered: false; reason: string };
 
 export type SubmissionDropProps = {
@@ -91,6 +93,8 @@ export type SubmissionDropProps = {
   onSubmission: (submission: Submission, mode: ReadMode, purpose: Purpose) => void;
   // The adjustment purpose. Without it, the adjustment is off with no reason.
   adjustment?: AdjustmentOfferView;
+  // The renewal purpose. Without it, the renewal is off with no reason.
+  renewal?: AdjustmentOfferView;
   // Opens the facts review on the sample mapping (slice 5 Task 10), with no model call.
   // Not on live: each check on live saves a copy, and the sample is made-up data.
   onSample?: () => void;
@@ -98,7 +102,7 @@ export type SubmissionDropProps = {
   convert?: (file: File, kind: ConvertKind) => Promise<ConvertResult>;
 };
 
-export function SubmissionDrop({ schemeName, onSubmission, onSample, convert, adjustment }: SubmissionDropProps) {
+export function SubmissionDrop({ schemeName, onSubmission, onSample, convert, adjustment, renewal }: SubmissionDropProps) {
   const [converting, setConverting] = useState(false);
   const [over, setOver] = useState(false);
   const [refusal, setRefusal] = useState<string | null>(null);
@@ -107,9 +111,13 @@ export function SubmissionDrop({ schemeName, onSubmission, onSample, convert, ad
   const [mode, setMode] = useState<ReadMode>("model");
   const [chosen, setChosen] = useState<Purpose>("new-business");
   const adjustOffered = adjustment?.offered === true;
-  // An adjustment that is no longer offered falls back to new business.
-  const purpose: Purpose = chosen === "adjustment" && adjustOffered ? "adjustment" : "new-business";
+  const renewOffered = renewal?.offered === true;
+  // A purpose that is no longer offered falls back to new business.
+  let purpose: Purpose = "new-business";
+  if (chosen === "adjustment" && adjustOffered) purpose = "adjustment";
+  if (chosen === "renewal" && renewOffered) purpose = "renewal";
   const adjustNoteId = useId();
+  const renewNoteId = useId();
   const modeName = useId();
   const input = useRef<HTMLInputElement>(null);
   const inputId = useId();
@@ -298,13 +306,26 @@ export function SubmissionDrop({ schemeName, onSubmission, onSample, convert, ad
         >
           {DROP_TEXT.adjustment}
         </button>
-        <button type="button" className="small-button submission-drop__purpose" disabled aria-disabled="true">
+        <button
+          type="button"
+          className="small-button submission-drop__purpose"
+          aria-pressed={purpose === "renewal"}
+          disabled={!renewOffered}
+          aria-disabled={!renewOffered}
+          aria-describedby={renewal === undefined ? undefined : renewNoteId}
+          onClick={() => setChosen("renewal")}
+        >
           {DROP_TEXT.renewal}
         </button>
       </div>
       {adjustment !== undefined && (
         <p id={adjustNoteId} className="submission-drop__small">
           {adjustment.offered ? adjustment.text : adjustment.reason}
+        </p>
+      )}
+      {renewal !== undefined && (
+        <p id={renewNoteId} className="submission-drop__small">
+          {renewal.offered ? renewal.text : renewal.reason}
         </p>
       )}
       <p className="submission-drop__text">{DROP_TEXT.purposeNote}</p>
