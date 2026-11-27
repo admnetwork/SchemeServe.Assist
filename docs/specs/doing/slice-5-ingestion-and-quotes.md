@@ -144,14 +144,19 @@ Correct any of these, or I proceed with them.
 
 | Fact | Detail | Source |
 |---|---|---|
-| Initialise | `GET /quote/schemes/{id}:initialise?quoteStage=&quoteType=` returns the default request with a `requestId`. Table cells in it use `_Row0`, not `_Row#0`. | `QA/Controllers/ValidationController.cs:30`, `QA/BLL/ValidationService.cs:82` |
-| Validate | `POST /quote/{requestId}:validate-all` takes `schemeId`, `questionSetId`, and the answers. It returns `Status` Valid or Invalid, and `Questions[]` with `IsValid` and `ValidationError`. A `requestId` that does not exist gives 404. | `ValidationController.cs:117`, `:168`, `QA/Models/Validation/QuoteRequest.cs:19-27`, `ValidationService.cs:250-260` |
+| Initialise | `GET /quote/schemes/{id}:initialise?quoteStage=&quoteType=` returns the default request with a `requestId`. Table and multi-page cells in it use `_Row0`, not `_Row#0`. A default can be a token or a placeholder, not a value: on scheme 71616, `Start_Date` is `Today`, and a dropdown cell is `- Select -`. Sent as it is, `Today` fails with "Please enter a valid date value". | `QA/Controllers/ValidationController.cs:30`, `QA/BLL/ValidationService.cs:82`, dev responses of 2026-11-27, request 2 |
+| Validate | `POST /quote/{requestId}:validate-all` takes `schemeId`, `questionSetId`, and the answers. It returns `Status` Valid or Invalid, and `Questions[]` with `IsValid` and `ValidationError`. A `requestId` that does not exist gives 404. `questions` and `pages` are objects keyed by name, not lists. | `ValidationController.cs:117`, `:168`, `QA/Models/Validation/QuoteRequest.cs:19-27`, `QA/Models/Validation/QuoteResponse.cs:35-37`, `ValidationService.cs:250-260` |
+| Validate and multi-page names | The check holds the request saved at `:initialise`, with its `_Row0` cells. The answers sent add `_Row#0` cells beside them. So the reply lists each multi-page cell twice, once in each form. A `_Row0` cell passes the required check with no answer, for example `MP_ResidentialOccupancy_Row0`. The `_Row#0` cell of the same question fails it. So only the `#` form gives a true check. | Dev responses of 2026-11-27, requests 3 and 6 |
+| Validate predicts the write | Request 6 and the `POST /quote/` with the same answers gave the same 19 errors, with the same names. So the check is a true dry run of the write's validation. | Dev responses of 2026-11-27, requests 6 and 8 |
+| Dates | The check parses a date with the invariant culture. Send `yyyy-MM-dd`. | `QA/BLL/RuleEvaluationService.cs:192-196` |
+| FileLookup options | A `FileLookup` question has no options in the question set. It names a data lookup in `fileLookup`, for example `10840`. Assist must read the lookup to know the options. | Question set of scheme 71616, `MP` columns `PropertyType` and `ResidentialOccupancy` |
+| Scheme 71616 | `viaAgent` true and `renewable` true on dev. | Dev response of 2026-11-27, request 1 |
 | Validate filters | Validators are filtered by `quoteType` and `quoteStage` through page and question flags such as `ShowOnFirstPremiumQuote` and `ShowOnMtaQuote`. A required question gets "This question is required". This answers contract question 11. | `QA/DAL/ValidationData.cs:72-96`, `:110-113` |
 | Validate writes | No case record. It saves the request and the response as blobs. | `ValidationService.cs:115-138`, `QA/DAL/QuoteBlobService.cs:34-58` |
 | New quote | `POST /quote/` with `SchemeId`, `Answers`, `InceptionDate?`, `ExpiryDate?`, `ClientId?`, `AgentId?`. No quote type and no insurer field. | `QuoteController.cs:33-38`, `QA/Models/CaseRecordCreation/NewQuoteRequest.cs:10-20` |
 | Answers | `{questionName, value}`. Names match the question `FormName` without regard to case. A missing answer falls back to the earlier answer, then to the default. | `QA/Models/Answer.cs:15-16`, `CRCS:490`, `:498-507` |
 | Composite parts | `<FormName>_<Part>`, for example `_AddressLine1`, `_TownCity`, `_Postcode`, `_Title`, `_Firstname`, `_Surname`, `_Email`. | `CRCS:539`, `:1144-1179`, `:2128` |
-| Table cells | `<Parent>_<Child>_Row#<n>`, rows from 0. No `RowCount` needed. Core counts the rows from the highest index. A table with no `_Row#` names loses its earlier rows. This answers contract question 12. | `CRCS:1259-1275`, `:1279-1310`, `:1501-1521` |
+| Table and multi-page cells | `<Parent>_<Child>_Row#<n>`, rows from 0. Core counts the rows from the highest `_Row#` index, and reads no other form. A table with no `_Row#` names loses its earlier rows. So `_Row<n>` cells are dropped on the write. The experiment saw this on dev on 2026-10-13: cells in the `_Row<n>` form gave 200 and were not stored. It sent `RowCount` with the `#` form, and did not test the `#` form without it. Assist sends no `RowCount`. Folder 2 of the entry check confirms it. | `CRCS:1259-1275`, `:1279-1310`, `:1501-1521`, `ss-intent-assistant/docs/api-shape.md:1018-1046` |
 | Inception date | Defaults to now in GMT Standard Time. A request date that differs from an `InceptionDate` answer gives 400. | `CRCS:384`, `:517-519` |
 | Agent | With no `AgentId`, Core uses the caller's account. A master user may name any permitted agent. Others may name only their own account. | `CRCS:143-153`, `:381` |
 | Client | With `ClientId`, Core patches that client from the answers. With none, Core creates a client from the `Client.*` answers. `Client.ContactName` gives the name. Otherwise `Client.CompanyName` gives it. Otherwise the name is `TEMP`. | `CRCS:636`, `:643`, `:1121-1227` |
@@ -193,7 +198,7 @@ A **destination** is a question by `FormName`, a composite part, a table cell wi
 Code checks:
 
 - The destination exists in the published set, and the question is shown for the quote type.
-- A choice value is one of the question's options.
+- A choice value is one of the question's options. For a `FileLookup`, the options come from its data lookup.
 - A date, a number, and a postcode have a valid form.
 - Two facts that map to one destination with different values conflict. A conflict blocks Confirm.
 - Each fact has one disposition.
@@ -273,7 +278,7 @@ The import rule stays: `domain` imports nothing from the other parts.
 
 ### domain/quote
 
-- `quoteAnswers` starts from the `:initialise` defaults, renames `_Row<n>` to `_Row#<n>`, removes rating figures, then lays the mapped answers over them. Each name goes out once. The dry run and the write use the same body.
+- `quoteAnswers` starts from the `:initialise` defaults, renames `_Row<n>` to `_Row#<n>`, removes rating figures, turns a date token such as `Today` into a `yyyy-MM-dd` date, and leaves out a placeholder such as `- Select -`. Then it lays the mapped answers over them. It never sends a `_Row<n>` name. Each name goes out once. The dry run and the write use the same body.
 - `buildQuoteProposal` gives one step for the quote and, in phase 3, one attach step that depends on it. Each answer in the step has before (the default, or the record for an adjustment or renewal) and after (the mapped value).
 - `compareQuote`: failed on a non-2xx reply, or a 200 with `ValidationErrors` or no `CaseRecord`. Held when the record is referred or `Declined`. Done otherwise. Then the read-back compares each sent answer with the stored answer and lists each difference.
 
