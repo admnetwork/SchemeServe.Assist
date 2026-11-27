@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { compareStatus, READ_BACK_TEXT, type StatusChange, type StatusReadBack } from "./status-read-back";
 
-const change: StatusChange = { target: "User Saved", caseRecordId: 900003, recordIdsBefore: [900003, 900002] };
+const change: StatusChange = { target: "User Saved", before: "Quotation", caseRecordId: 900003, recordIdsBefore: [900003, 900002] };
+
+// The target equals the status before the change. The same-status warning only warns, so this can be sent.
+const sameStatus: StatusChange = { ...change, before: "User Saved" };
 
 function readBack(status: string, referred = false, recordIds: number[] = [900003, 900002]): StatusReadBack {
   return { ok: true, record: { caseRecordId: 900003, status, referred }, recordIds };
@@ -106,6 +109,7 @@ describe("compareStatus", () => {
         kind: "failed",
         reason: READ_BACK_TEXT.notSent,
       });
+      expect(READ_BACK_TEXT.notSent).toBe("Assist did not send the change. The status did not change.");
     },
   );
 
@@ -118,7 +122,6 @@ describe("compareStatus", () => {
   });
 
   it.each<[string, StatusReadBack]>([
-    ["another status", { ok: true, record: { caseRecordId: 900003, status: "Quotation", referred: false }, recordIds: [900003] }],
     ["no read", { ok: false }],
     ["another record", { ok: true, record: { caseRecordId: 900004, status: "User Saved", referred: false }, recordIds: [900004] }],
   ])("gives unknown for a 500 and %s", (_name, back) => {
@@ -183,5 +186,43 @@ describe("compareStatus", () => {
   it("never gives done from the reply alone", () => {
     expect(compareStatus(change, OK, readBack("Quotation")).kind).not.toBe("done");
     expect(compareStatus(change, OK, { ok: false }).kind).not.toBe("done");
+  });
+});
+
+// After a 4xx or a 5xx, the read is judged against the status before the change and the target.
+describe("compareStatus after a 4xx or a 5xx", () => {
+  it("gives unknown with the 5xx text that the status did not change, when the read shows the status before", () => {
+    expect(compareStatus(change, { ok: false, kind: "http", status: 500 }, readBack("Quotation"))).toEqual({
+      kind: "unknown",
+      reason: READ_BACK_TEXT.errorNoChange(500),
+    });
+    expect(READ_BACK_TEXT.errorNoChange(500)).toContain("The status did not change.");
+  });
+
+  it.each([400, 500])("gives unknown with no claim for %i when the target equals the status before", (status) => {
+    const reason = status === 400 ? READ_BACK_TEXT.refusedNoClaim(status) : READ_BACK_TEXT.errorNoClaim(status);
+    expect(compareStatus(sameStatus, { ok: false, kind: "http", status }, readBack("User Saved"))).toEqual({ kind: "unknown", reason });
+  });
+
+  it.each([400, 500])("gives unknown with no claim for %i when the read shows a third status", (status) => {
+    const reason = status === 400 ? READ_BACK_TEXT.refusedNoClaim(status) : READ_BACK_TEXT.errorNoClaim(status);
+    expect(compareStatus(change, { ok: false, kind: "http", status }, readBack("Declined"))).toEqual({ kind: "unknown", reason });
+  });
+
+  it.each([400, 500])("gives unknown with no claim for %i when the target equals the status before and the read shows another", (status) => {
+    const reason = status === 400 ? READ_BACK_TEXT.refusedNoClaim(status) : READ_BACK_TEXT.errorNoClaim(status);
+    expect(compareStatus(sameStatus, { ok: false, kind: "http", status }, readBack("Quotation"))).toEqual({ kind: "unknown", reason });
+  });
+
+  it("makes no claim about a change in the no-claim texts, and says to open the case again", () => {
+    for (const text of [READ_BACK_TEXT.refusedNoClaim(400), READ_BACK_TEXT.errorNoClaim(500)]) {
+      expect(text).not.toContain("did not change");
+      expect(text).not.toContain("now has the new status");
+      expect(text).toContain("Open the case again");
+    }
+  });
+
+  it("gives done after a 2xx when the target equals the status before and the read shows it", () => {
+    expect(compareStatus(sameStatus, { ok: true }, readBack("User Saved"))).toMatchObject({ kind: "done" });
   });
 });
