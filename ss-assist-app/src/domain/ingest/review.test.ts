@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { sampleReviewDefaults, sampleReviewSet } from "../../../test/sample-review-set";
 import { SAMPLE_CLEF, SAMPLE_MAPPING, SAMPLE_SUBMISSION_TEXT } from "./sample-review";
 import { quoteAnswers, type QuoteDraft } from "../quote/quote-answers";
-import { page, q, setOf } from "../../../test/property-owners-set";
+import { page, q, rule, setOf, show, yesNo } from "../../../test/property-owners-set";
 import { checkMapping } from "./check-mapping";
 import type { Mapping } from "./facts";
 import { resolveDecisions } from "./resolve";
@@ -207,5 +207,32 @@ describe("buildReview: a split fact", () => {
     expect(decisions.map((decision) => [decision.kind, decision.name])).toEqual([["misfit", "Bld_Uplift"]]);
     expect(model.pages.flatMap((group) => group.facts).map((fact) => [fact.formName, fact.value])).toEqual([["Cnt_Uplift", "15"]]);
     expect(model.withIssue).toEqual([]);
+  });
+});
+
+// Review of T9e (2026-11-27): code decides "not in play" for each part of a split, by the name of its question.
+describe("buildReview: a split fact with one part not in play", () => {
+  it("shows the part in play as a row, and the other part as not in play", () => {
+    const TEXT = "Synthetic.\nUplift on buildings and contents | 20% & 15%";
+    const QUOTE = "Uplift on buildings and contents | 20% & 15%";
+    const options = ["15", "20", "35"].map((value) => ({ key: value, value }));
+    const set = setOf([
+      page("P1", [q("Cnt_YN", "Radio", { options: yesNo() }), q("Bld_Uplift", "DropDown", { options }), q("Cnt_Uplift", "DropDown", { options })], [
+        show("Cnt_Uplift", rule("Cnt_YN", "EQUAL", "String", "Yes")),
+      ]),
+    ]);
+    const mapping: Mapping = {
+      facts: [{ id: "f1", topic: "submission", label: "Uplift", value: "20% & 15%", source: "submission", quote: QUOTE }],
+      dispositions: [
+        { factId: "f1", state: "mapped", destination: { kind: "question", name: "Bld_Uplift" }, value: "20", conversion: 'Part "20%" of the fact.' },
+        { factId: "f1", state: "mapped", destination: { kind: "question", name: "Cnt_Uplift" }, value: "15", conversion: 'Part "15%" of the fact.' },
+      ],
+    };
+    const checked = checkMapping(mapping, TEXT, set, "FirstPremium", { now: NOW, answers: { Cnt_YN: "No" } });
+    const decisions = resolveDecisions(checked, set, "FirstPremium", {});
+    const model = buildReview({ checked, set, quoteType: "FirstPremium", submission: TEXT, decisions });
+    expect(checked.answers).toEqual([{ factId: "f1", name: "Bld_Uplift", value: "20" }]);
+    expect(model.pages.flatMap((group) => group.facts).map((fact) => [fact.formName, fact.value])).toEqual([["Bld_Uplift", "20"]]);
+    expect(model.unused.map((item) => [item.id, item.state])).toEqual([["f1", "not in play"]]);
   });
 });

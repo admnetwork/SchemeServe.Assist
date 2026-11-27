@@ -107,6 +107,11 @@ describe("the map-submission prompt", () => {
       "copied exactly from the fact value",
       "Code checks that each part is in the fact value",
       "give the part as the fact writes it",
+      // Review of T9e: code compares each value with its part after the folds that it can prove.
+      "with only these changes",
+      "a trailing %",
+      "a currency sign and the thousands commas",
+      "Code compares each value with its part",
     ]) {
       expect(fixed).toContain(words);
     }
