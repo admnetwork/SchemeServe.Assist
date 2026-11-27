@@ -198,7 +198,6 @@ describe("the transcript of each probe layout of the review", () => {
     ["3a box then bold label", [item("Alarm", 40, 700, B), item(TICKED, 200, 700, D), item("Cover", 212, 700, B), item("Buildings", 300, 700)], ["Alarm [x] Cover Buildings"]],
     ["3b box then bold label, no value", [item("Alarm", 40, 700, B), item("Fitted", 150, 700), item(TICKED, 200, 700, D), item("Index", 212, 700, B)], ["Alarm Fitted [x] Index"]],
     ["4a box after its option", [item("Sum insured", 40, 700, B), item("500,000", 200, 700), item("Index linked", 260, 700), item(TICKED, 322, 700, D)], ["Sum insured 500,000 Index linked [x]"]],
-    ["4b options with a box after each", [item("Alarm", 40, 700, B), item("Yes", 200, 700), item(TICKED, 217, 700, D), item("No", 230, 700), item(EMPTY, 242, 700, D)], ["Alarm Yes [x] No [ ]"]],
     [
       "5a table with a box cell",
       [
@@ -314,12 +313,13 @@ describe("pages not read", () => {
     );
   });
 
-  it("marks a page with rotated, skewed, upside down, or mirrored text as not read (probes R1, R2, R3)", () => {
+  it("marks a page with rotated, sheared, upside down, or mirrored text as not read", () => {
     const odd = (transform: number[]): PdfTextItem => ({ ...item("Confidential draft", 210, 700), transform });
     const transforms = [
       [0, 10, -10, 0, 210, 700],
-      [10, 0, 2, 10, 212, 700],
-      [10, 1e-9, 0, 10, 212, 700],
+      [10, 0, 5, 10, 212, 700],
+      [10, 2, 0, 10, 212, 700],
+      [10, 1e-3, 0, 10, 212, 700],
       [-10, 0, 0, -10, 212, 700],
       [-10, 0, 0, 10, 212, 700],
       [10, 0, 0, -10, 212, 700],
@@ -335,18 +335,122 @@ describe("pages not read", () => {
     expect(folded([{ ...item("Alarm", 40, 700, B), transform: [10, 0, 0, 10, 40, 700] }, { ...item(TICKED, 200, 700, D), transform: [12, 0, 0, 12, 200, 700] }])).toEqual(["Alarm [x]"]);
   });
 
+  it("reads an italic shear, and b and c under 1e-6 of a, as upright", () => {
+    for (const transform of [
+      [10, 0, 2, 10, 210, 700],
+      [10, 0, -3.5, 10, 210, 700],
+      [10, 1e-9, 0, 10, 210, 700],
+      [10, 6e-17, 6e-17, 10, 210, 700],
+    ]) {
+      expect(folded([item("Alarm", 40, 700, B), { ...item("Fitted", 210, 700), transform }])).toEqual(["Alarm Fitted"]);
+    }
+  });
+
   it("reads a page with entries of -0, and a page whose only rotated item is white space (probes R4, R5)", () => {
     expect(folded([{ ...item("Alarm", 40, 700, B), transform: [10, -0, -0, 10, 40, 700] }])).toEqual(["Alarm"]);
     expect(folded([item("Alarm", 40, 700, B), { ...item("   ", 100, 700), transform: [0, 10, -10, 0, 100, 700] }])).toEqual(["Alarm"]);
   });
 
-  it("marks a page not read when a box stands on a line with no text (probes L4, L5)", () => {
-    const above = [item("Smoker", 40, 700, B, 8), item(TICKED, 200, 703.5, D), item("Diabetic", 40, 680, B, 8), item(EMPTY, 200, 683.5, D)];
-    const below = [item("Smoker", 40, 700, B, 8), item(TICKED, 200, 696.5, D), item("Diabetic", 40, 680, B, 8), item(EMPTY, 200, 676.5, D)];
+  it("joins a box to the nearest text line within half a text height (probes F2, F3, F4, L4)", () => {
+    expect(folded([item("Smoker", 40, 700), item(TICKED, 100, 703.5, D, 6, 6)])).toEqual(["Smoker [x]"]);
+    expect(folded([item("Smoker", 40, 700), item(TICKED, 100, 703.5, D, 10, 6)])).toEqual(["Smoker [x]"]);
+    expect(folded([item(TICKED, 100, 703.5, D, 10, 6), item("Smoker", 40, 700)])).toEqual(["Smoker [x]"]);
+    expect(folded([item("Smoker", 40, 700, B, 8), item(TICKED, 200, 703.5, D), item("Diabetic", 40, 680, B, 8), item(EMPTY, 200, 683.5, D)])).toEqual([
+      "Smoker [x]",
+      "Diabetic [ ]",
+    ]);
+  });
+
+  it("marks a page not read when a box is as near two text lines (probe F5)", () => {
+    const { unread } = layoutPdf([{ page: 1, items: [item("Upper", 200, 705.8), item(TICKED, 100, 702.9, D, 10, 6), item("Lower", 40, 700)] }]);
+    expect(unread).toEqual([{ page: 1, reason: "box-between-lines", detail: "The page has a tick box between two lines of text." }]);
+  });
+
+  it("marks a page not read when a box is more than half a text height from every text line", () => {
+    const above = [item("Smoker", 40, 700, B, 8), item(TICKED, 200, 706, D), item("Diabetic", 40, 680, B, 8), item(EMPTY, 200, 686, D)];
+    const below = [item("Smoker", 40, 700, B, 8), item(TICKED, 200, 694, D), item("Diabetic", 40, 680, B, 8), item(EMPTY, 200, 674, D)];
     for (const items of [above, below]) {
       const { text, unread } = layoutPdf([{ page: 1, items }]);
       expect(unread).toEqual([{ page: 1, reason: "box-own-line", detail: "The page has a tick box on a line with no text." }]);
       expect(text).toBe("Page 1\n(Not read. The page has a tick box on a line with no text.)");
     }
+  });
+});
+
+// The guard of the columns (review of 2026-11-27, round 4). The probe items have a width per character, w.
+const pw = (text: string, x: number, y: number, options: { font?: string; h?: number; w?: number } = {}): PdfTextItem =>
+  item(text, x, y, options.font ?? "Calibri", options.h ?? 10, (options.w ?? 5) * [...text].length);
+
+const NO_BOX_VALUES = Array.from({ length: 9 }, (_, index) => [
+  pw("\u00a3250,000", 300, 600 - index * 14, { w: 5.1 }),
+  pw("2019", 420, 600 - index * 14, { w: 5.1 }),
+  pw("Yes", 480, 600 - index * 14, { w: 5.1 }),
+]).flat();
+const LABEL = "Has any proposer or director ever been convicted of";
+
+describe("the guard of the columns", () => {
+  it("probe R2: a narrow label would push the Yes box under No, so the page is not read", () => {
+    const { unread } = layoutPdf([
+      {
+        page: 1,
+        items: [
+          pw("Statement", 40, 760), pw("Yes", 290, 760, { w: 5.1 }), pw("No", 320, 760, { w: 5.1 }),
+          pw(LABEL, 40, 740, { w: 4.5 }), pw(TICKED, 292, 740, { font: D, w: 8 }),
+          ...NO_BOX_VALUES,
+        ],
+      },
+    ]);
+    expect(unread).toEqual([{ page: 1, reason: "column-shift", detail: "The page has a tick box or a column header that the layout would move to another column." }]);
+  });
+
+  it("keeps a pushed item on a page with no box", () => {
+    const lines = folded([pw("Statement", 40, 760), pw("Yes", 290, 760, { w: 5.1 }), pw("No", 320, 760, { w: 5.1 }), pw(LABEL, 40, 740, { w: 4.5 }), pw("Noted", 292, 740), ...NO_BOX_VALUES]);
+    expect(lines[1]).toBe(`${LABEL} Noted`);
+  });
+
+  it("probe 4b: boxes packed after their words would push the next box, so the page is not read", () => {
+    const { unread } = layoutPdf([{ page: 1, items: [item("Alarm", 40, 700, B), item("Yes", 200, 700), item(TICKED, 217, 700, D), item("No", 230, 700), item(EMPTY, 242, 700, D)] }]);
+    expect(unread.map((entry) => entry.reason)).toEqual(["column-shift"]);
+  });
+
+  it("probe B: a narrow header label sets a narrow grid, and each box stands under its header", () => {
+    const lines = page([
+      pw("Is it filled in, illicit, little, limit ill-fit lit lilt", 40, 730, { w: 2.6 }), pw("Yes", 190, 730), pw("No", 214, 730),
+      pw("Row one", 40, 700), pw(EMPTY, 191, 700, { font: D, w: 6 }), pw(TICKED, 215, 700, { font: D, w: 6 }),
+      pw("Row two", 40, 680), pw(TICKED, 191, 680, { font: D, w: 6 }), pw(EMPTY, 215, 680, { font: D, w: 6 }),
+    ]);
+    const [header = "", one = "", two = ""] = lines;
+    const [yes, no] = [centre(header, "Yes"), centre(header, "No")];
+    expect(Math.abs(centre(one, "[x]") - no)).toBeLessThan(Math.abs(centre(one, "[x]") - yes));
+    expect(Math.abs(centre(two, "[x]") - yes)).toBeLessThan(Math.abs(centre(two, "[x]") - no));
+  });
+
+  it("probe C: one box on a row with a narrow label stands under its header", () => {
+    const [header = "", row = ""] = page([
+      pw("Statement", 40, 730), pw("Yes", 240, 730), pw("No", 262, 730),
+      pw("Illicit trading in fill-in liability limits illicitly ill", 40, 700, { w: 2.6 }), pw(TICKED, 241, 700, { font: D, w: 6 }),
+    ]);
+    const box = centre(row, "[x]");
+    expect(Math.abs(box - centre(header, "Yes"))).toBeLessThan(Math.abs(box - centre(header, "No")));
+  });
+
+  it("probe G: on a page with no box, text past column 300 is kept at the cap, and none is dropped", () => {
+    const lines = page([
+      pw("Left", 0, 700, { w: 0.5 }), pw("Far right text that must not drop", 400, 700, { w: 0.5 }),
+      pw("Another", 0, 680, { w: 0.5 }), pw("Mid", 160, 680, { w: 0.5 }), pw("Far", 400, 680, { w: 0.5 }),
+    ]);
+    expect(lines).toEqual([`Left${" ".repeat(296)}Far right text that must not drop`, `Another${" ".repeat(293)}Mid Far`]);
+  });
+
+  it("probe G3: on a page with a box, text past column 300 makes the page not read", () => {
+    const { unread } = layoutPdf([
+      { page: 1, items: [pw("Yes", 540, 730, { w: 1.5 }), pw("No", 560, 730, { w: 1.5 }), pw("Row label", 0, 700, { w: 1.5 }), pw(TICKED, 561, 700, { font: D, w: 1.5 })] },
+    ]);
+    expect(unread).toEqual([{ page: 1, reason: "column-cap", detail: "The page has a tick box and text past column 300." }]);
+  });
+
+  it("puts one space between a box and a word that touches it", () => {
+    expect(page([pw(TICKED, 40, 700, { font: D, w: 6 }), pw("Yes", 46.5, 700)])).toEqual(["[x] Yes"]);
+    expect(page([pw("Yes", 40, 700), pw(TICKED, 55.5, 700, { font: D, w: 6 })])).toEqual(["Yes [x]"]);
   });
 });
