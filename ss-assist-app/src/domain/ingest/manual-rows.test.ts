@@ -85,6 +85,12 @@ describe("manualRows", () => {
     expect(control("Smoker")).toEqual({ kind: "options", options: ["Yes", "No"] });
   });
 
+  it("gives a required CheckBox a tick control", () => {
+    const set = setOf([page("Page1", [q("Declaration", "CheckBox", { required: true })])]);
+    const rows = manualRows(set, answers({ Declaration: "" }), draft(), "FirstPremium", { now: NOW });
+    expect(rows[0].control).toEqual({ kind: "tick" });
+  });
+
   it("brings a required question into play after the answer that triggers it", () => {
     const before = manualRows(generalSet(), answers(DEFAULTS), draft(), "FirstPremium", { now: NOW });
     expect(names(before)).not.toContain("RolloverDetail");

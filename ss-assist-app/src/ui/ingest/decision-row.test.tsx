@@ -147,4 +147,20 @@ describe("DecisionRow", () => {
     const { row } = renderRow(makeRow({ inPlay: "possibly" }));
     expect(row.getByText("Possibly in play. Assist cannot work out a trigger of this question. The check decides.")).toBeTruthy();
   });
+
+  it("gives a CheckBox a tick that sends Core's stored form \"checked\", and empty when not ticked", () => {
+    const row = makeRow({ name: "Declaration", text: "I agree", controlType: "CheckBox", control: { kind: "tick" } });
+    const { row: shown, onAnswer } = renderRow(row);
+    const box = shown.getByRole("checkbox", { name: "I agree" }) as HTMLInputElement;
+    expect(box.checked).toBe(false);
+    expect(shown.queryByRole("textbox")).toBeNull();
+    fireEvent.click(box);
+    expect(onAnswer).toHaveBeenLastCalledWith("Declaration", "checked");
+    cleanup();
+    const { row: ticked, onAnswer: onTicked } = renderRow(row, { Declaration: "checked" });
+    const tickedBox = ticked.getByRole("checkbox", { name: "I agree" }) as HTMLInputElement;
+    expect(tickedBox.checked).toBe(true);
+    fireEvent.click(tickedBox);
+    expect(onTicked).toHaveBeenLastCalledWith("Declaration", "");
+  });
 });

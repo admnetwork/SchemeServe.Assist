@@ -13,6 +13,7 @@ import { PANEL_SIZES_KEY } from "../Workspace";
 
 const SESSION_URL = "/apps/assist/api/session";
 const DEV = "https://api.dev.schemeserve.com";
+const LIVE = "https://api.schemeserve.com";
 const PAGE = { cookie: `ss_access=${fakeAccessToken()}`, hostname: "acme.dev.schemeserve.com" };
 const SCHEME_ID = 55;
 const SCHEME_NAME = "Synthetic property owners";
@@ -117,9 +118,10 @@ function lookupReply() {
   };
 }
 
-function routes(extra: Record<string, FetchHandler> = {}) {
+function routes(extra: Record<string, FetchHandler> = {}, base = DEV, environment: "dev" | "live" = "dev") {
+  const DEV = base;
   const table: Record<string, FetchHandler> = {
-    [SESSION_URL]: () => json(200, { environment: "dev", accessGroup: "Administrators", userId: 42 }),
+    [SESSION_URL]: () => json(200, { environment, accessGroup: "Administrators", userId: 42 }),
     [`${DEV}/users/self`]: () => json(200, { firstname: "Test", surname: "Person" }),
     [`${DEV}/schemes/`]: () => json(200, schemePage([scheme()])),
     [`${DEV}/schemes/${SCHEME_ID}`]: () => json(200, scheme()),
@@ -140,8 +142,8 @@ function routes(extra: Record<string, FetchHandler> = {}) {
   });
 }
 
-async function start(api = routes()) {
-  render(<App fetch={api.fetch} page={PAGE} />);
+async function start(api = routes(), hostname = PAGE.hostname) {
+  render(<App fetch={api.fetch} page={{ ...PAGE, hostname }} />);
   await screen.findByText("Test Person");
   return api;
 }
@@ -179,8 +181,22 @@ function row(name: string) {
   return within(proposalPanel().getByRole("group", { name }));
 }
 
-function callsTo(api: ReturnType<typeof routes>, path: string) {
-  return api.calls.filter((call) => call.url.startsWith(`${DEV}${path}`) && new URL(call.url).pathname === path);
+function callsTo(api: ReturnType<typeof routes>, path: string, base = DEV) {
+  return api.calls.filter((call) => call.url.startsWith(`${base}${path}`) && new URL(call.url).pathname === path);
+}
+
+// Every call other than the session GET is a GET, or the :validate-all POST, on any base.
+function expectOnlyReadsAndTheCheck(api: ReturnType<typeof routes>) {
+  for (const call of api.calls) {
+    const method = call.init.method ?? "GET";
+    if (call.url === SESSION_URL) {
+      expect(method).toBe("GET");
+      continue;
+    }
+    if (method === "GET") continue;
+    expect(method).toBe("POST");
+    expect(new URL(call.url, "https://assist.invalid").pathname).toBe(CHECK_PATH);
+  }
 }
 
 function checkBodies(api: ReturnType<typeof routes>): Body[] {
@@ -221,6 +237,13 @@ describe("the submission drop", () => {
       (proposalPanel().getByRole("button", { name: "Renewal: open an On Cover case on a renewable scheme first" }) as HTMLButtonElement).disabled,
     ).toBe(true);
     expect(contextPanel().getByText("No submission yet.")).toBeTruthy();
+    // The purposes that this phase does not take are off for assistive technology too.
+    for (const name of ["Adjustment: open an On Cover case first", "Renewal: open an On Cover case on a renewable scheme first"]) {
+      expect(proposalPanel().getByRole("button", { name }).getAttribute("aria-disabled")).toBe("true");
+    }
+    // Phase 1 has no Confirm, so the lead says that nothing is written.
+    expect(proposalPanel().getByText(/Nothing is written in this phase\./)).toBeTruthy();
+    expect(proposalPanel().queryByText(/until you press Confirm/)).toBeNull();
   });
 
   it("refuses a PDF in this phase and sends nothing", async () => {
@@ -306,8 +329,7 @@ describe("the manual form", () => {
     expect(callsTo(api, LOOKUP_PATH)).toHaveLength(1);
     // No Confirm in this phase, and no write.
     expect(proposalPanel().queryByRole("button", { name: /^Confirm/ })).toBeNull();
-    const posts = api.calls.filter((call) => call.init.method !== undefined && call.init.method !== "GET" && call.url.startsWith(DEV));
-    expect(posts.every((call) => new URL(call.url).pathname === CHECK_PATH)).toBe(true);
+    expectOnlyReadsAndTheCheck(api);
   });
 
   it("shows a required question that a trigger brings into play after the answer that triggers it", async () => {
@@ -388,5 +410,86 @@ describe("the manual form", () => {
     }
     // The submission text never leaves the browser in this phase.
     for (const call of api.calls) expect(String(call.init.body ?? "")).not.toContain("Synthetic Holdings");
+    // The Worker gets no submission, no answer, and no default.
+    const workerCalls = api.calls.filter((call) => call.url.startsWith("/"));
+    expect(workerCalls.length).toBeGreaterThan(0);
+    for (const call of workerCalls) {
+      const sent = `${call.url}\n${String(call.init.body ?? "")}`;
+      for (const value of [SUBMISSION_TEXT, "Synthetic Holdings", DEFAULT_BROKER, DETAIL_ANSWER, "Today", "- Select -"]) {
+        expect(sent).not.toContain(value);
+      }
+    }
+  });
+});
+
+describe("the manual form, its scheme, and live", () => {
+  it("refuses a question set that belongs to another scheme", async () => {
+    const other = { ...questionSet(), schemeId: SCHEME_ID + 1 };
+    const api = await start(routes({ [`${DEV}/questionsets/${QUESTION_SET_ID}`]: () => json(200, JSON.parse(JSON.stringify(other))) }));
+    await openScheme();
+    await openDrop();
+    chooseFile(submissionFile());
+    await proposalPanel().findByText("The question set that the scheme defaults name belongs to another scheme.");
+    expect(callsTo(api, CHECK_PATH)).toHaveLength(0);
+    expect(proposalPanel().queryByRole("group", { name: /^D\d+ / })).toBeNull();
+  });
+
+  it("shows the live banner, and sends the check and no other POST on a live session", async () => {
+    const api = await start(routes({}, LIVE, "live"), "acme.schemeserve.com");
+    await openScheme();
+    await openDrop();
+    expect(proposalPanel().getByText("On live, Assist sends the check only. SchemeServe saves a copy of each check.")).toBeTruthy();
+    chooseFile(submissionFile());
+    await (await checkStatus()).findByText("Invalid: 3 questions");
+    expect(callsTo(api, CHECK_PATH, LIVE)).toHaveLength(1);
+    expect(callsTo(api, CHECK_PATH, LIVE)[0].init.method).toBe("POST");
+    expectOnlyReadsAndTheCheck(api);
+  });
+
+  it("clears the form on Remove the submission", async () => {
+    await start();
+    await openScheme();
+    await openDrop();
+    chooseFile(submissionFile());
+    await (await checkStatus()).findByText("Invalid: 3 questions");
+    fireEvent.click(row("D1 PolicyholderType").getByRole("button", { name: "Company" }));
+    fireEvent.click(proposalPanel().getByRole("button", { name: "Remove the submission" }));
+    await proposalPanel().findByText("Drop a submission here, or paste its text");
+    expect(contextPanel().getByText("No submission yet.")).toBeTruthy();
+    expect(contextPanel().queryByText("synthetic-submission.md")).toBeNull();
+    // A new drop starts from the defaults, with no answer of the person.
+    chooseFile(submissionFile());
+    await (await checkStatus()).findByText("Invalid: 3 questions");
+    expect(row("D1 PolicyholderType").getByRole("button", { name: "Company" }).getAttribute("aria-pressed")).toBe("false");
+  });
+
+  it("clears the form when the person opens another scheme", async () => {
+    const otherId = SCHEME_ID + 1;
+    const otherName = "Synthetic other scheme";
+    const otherScheme = { ...scheme(), schemeId: otherId, name: otherName };
+    const otherSet = JSON.parse(JSON.stringify({ ...questionSet(), schemeId: otherId }));
+    await start(
+      routes({
+        [`${DEV}/schemes/`]: () => json(200, schemePage([scheme(), otherScheme])),
+        [`${DEV}/schemes/${otherId}`]: () => json(200, otherScheme),
+        [`${DEV}/questionsets/scheme/${otherId}/saved`]: () => json(200, otherSet),
+        [`${DEV}/questionsets/scheme/${otherId}/published`]: () => json(200, otherSet),
+      }),
+    );
+    await openScheme();
+    await openDrop();
+    chooseFile(submissionFile());
+    await (await checkStatus()).findByText("Invalid: 3 questions");
+    // With a scheme open, "Open or find" shows the find panel. Its "Change scheme" opens the scheme search.
+    fireEvent.click(screen.getByRole("button", { name: "Open or find" }));
+    fireEvent.click(await proposalPanel().findByRole("button", { name: "Change scheme" }));
+    fireEvent.change(screen.getByLabelText("Scheme name or id"), { target: { value: "Synthetic" } });
+    fireEvent.click(screen.getByRole("button", { name: "Find" }));
+    fireEvent.click(await screen.findByRole("button", { name: `Open ${otherName}, id ${otherId}` }));
+    await proposalPanel().findByRole("heading", { name: `Proposal 2: Open ${otherName}` });
+    await openDrop();
+    expect(proposalPanel().getByText("Drop a submission here, or paste its text")).toBeTruthy();
+    expect(proposalPanel().queryByRole("group", { name: /^D\d+ / })).toBeNull();
+    expect(contextPanel().getByText("No submission yet.")).toBeTruthy();
   });
 });
