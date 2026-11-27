@@ -1,13 +1,16 @@
-import { useId, useState, type FormEvent } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
 import { CASE_LIST_PAGE_SIZE, CASE_LIST_STATUSES, parseCaseId, type CaseListStatus } from "../../client/cases";
 import type { ClientRow } from "../../domain/case/clients";
 import { CASE_DATE_TYPES, CASE_TYPES, isTargetStatus, statusPickerLabel, type CaseDateType } from "../../domain/case/statuses";
 import type { Source } from "../../domain/proposal";
 import { NothingRead } from "../EmptyPanels";
 import { EnvTag } from "../EnvTag";
+import { Chevron, FindTabIcon } from "../icons";
 import { formatTime, NotReadRow, SourceRow } from "../parts/SourceRow";
+import { LoopStrip, type Stage } from "../Proposal";
 import { plural } from "../text";
 import { ClientSearch } from "./ClientSearch";
+import { countText, findDateText } from "./find-format";
 import { RecordRow, recordsPerCase } from "./RecordRow";
 import type { ClientSearchState } from "./useClientSearch";
 import { unreadCount, type CaseListFilters, type CaseListState } from "./useCaseList";
@@ -15,14 +18,15 @@ import { OPEN_CASE_TEXT } from "./useOpenCase";
 
 // The find panel, artboard C01 and the canvas note "findpanel". It takes the proposal column.
 // Three tabs: the case records of the open scheme, the client name (artboard C02), and the case id.
+// The tabs are toggle buttons in one row, after the label "Find a case", as in C01.
 // A record row shows the client id, never a client name. The rows and the client names come from React state only.
 
 export type FindTab = "scheme" | "client" | "case";
 
-const TABS: { id: FindTab; label: string; panel: string }[] = [
-  { id: "scheme", label: "Cases of this scheme", panel: "Find in the cases of this scheme" },
-  { id: "client", label: "Client name", panel: "Find by client name" },
-  { id: "case", label: "Case id", panel: "Find by case id" },
+const TABS: { id: FindTab; label: string; panel: string; icon: "list" | "person" | "search" }[] = [
+  { id: "scheme", label: "Cases of this scheme", panel: "Find in the cases of this scheme", icon: "list" },
+  { id: "client", label: "Client name", panel: "Find by client name", icon: "person" },
+  { id: "case", label: "Case id", panel: "Find by case id", icon: "search" },
 ];
 
 const DATE_TYPE_LABELS: Record<CaseDateType, string> = {
@@ -31,6 +35,9 @@ const DATE_TYPE_LABELS: Record<CaseDateType, string> = {
   InceptionDate: "Inception",
   RenewalDate: "Renewal due",
 };
+
+// The first rows of a page that show. A button shows the rest of the page, as in C01.
+export const FIRST_ROWS = 6;
 
 const TEXT = {
   noScheme: "Open a scheme to list its case records.",
@@ -46,6 +53,8 @@ const TEXT = {
 export type FindCaseProps = {
   // The open scheme, if any.
   scheme?: { schemeId: number; name: string };
+  // The count of the sources that Context lists for the find. The loop strip says "<n> sources read".
+  sourcesRead: number;
   filters: CaseListFilters;
   state: CaseListState;
   onFilter: (partial: Partial<CaseListFilters>) => void;
@@ -70,27 +79,159 @@ function statusLabel(status: CaseListStatus): string {
   return isTargetStatus(status) ? statusPickerLabel(status) : status;
 }
 
-// The summary of a list filter: "All 3" when nothing is chosen, as in C01, else the chosen names.
-function chosenText<T extends string>(all: readonly T[], chosen: readonly T[], label: (value: T) => string): string {
+// The summary of a list filter on its button: "All 12" when nothing is chosen, as in C01, the label of one chosen
+// value, or the count of the chosen values, such as "2 statuses".
+export function listSummary<T extends string>(all: readonly T[], chosen: readonly T[], label: (value: T) => string, many: string): string {
   if (chosen.length === 0) return `All ${all.length}`;
-  return all.filter((value) => chosen.includes(value)).map(label).join(", ");
+  if (chosen.length === 1) return label(chosen[0]!);
+  return `${chosen.length} ${many}`;
 }
 
-// A list filter as a group of check boxes. No box checked is no filter.
-function CheckGroup<T extends string>(props: {
-  name: string;
+export function FindCase(props: FindCaseProps) {
+  const { scheme, tab, onTab: setTab } = props;
+  const labelId = useId();
+  const title = scheme ? `Find a case on ${scheme.name || `scheme ${scheme.schemeId}`}: no proposal open` : "Find a case: no proposal open";
+  const panel = TABS.find((item) => item.id === tab)!;
+  const stages: Stage[] = [
+    { name: "Load", status: `${plural(props.sourcesRead, "source", "sources")} read`, done: props.sourcesRead > 0, current: false },
+    { name: "Act", status: "no change asked for", done: false, current: false },
+    { name: "Apply", status: "nothing to apply", done: false, current: false },
+  ];
+
+  return (
+    <article className="proposal find-case">
+      <header className="proposal__header">
+        <div className="find-case__title-row">
+          <h1 className="proposal__title" tabIndex={-1}>
+            {title}
+          </h1>
+          {props.onChangeScheme && (
+            <button type="button" className="find-case__link" onClick={props.onChangeScheme}>
+              Change scheme
+            </button>
+          )}
+        </div>
+        <LoopStrip stages={stages} />
+      </header>
+      <div className="find-case__body">
+        <div role="group" aria-labelledby={labelId} className="find-case__tabs">
+          <span id={labelId} className="find-case__tabs-label">
+            Find a case
+          </span>
+          {TABS.map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              aria-pressed={tab === item.id}
+              className="find-case__tab"
+              onClick={() => setTab(item.id)}
+            >
+              <FindTabIcon name={item.icon} />
+              {item.label}
+            </button>
+          ))}
+        </div>
+        <div role="region" aria-label={panel.panel} className="find-case__panel">
+          {tab === "scheme" && (scheme ? <SchemeRecords {...props} /> : <p className="panel__empty">{TEXT.noScheme}</p>)}
+          {tab === "client" && (
+            <ClientSearch
+              state={props.clients}
+              openSchemeId={scheme?.schemeId}
+              onSearch={props.onSearchClients}
+              onPick={props.onPickClient}
+              onOpenCase={props.onOpenCase}
+            />
+          )}
+          {tab === "case" && <OpenCaseById onOpen={props.onOpenCase} />}
+        </div>
+      </div>
+    </article>
+  );
+}
+
+type FilterName = "Status" | "Type" | "Date" | "From" | "To";
+
+// One button of the filter row and its chooser, artboard C01. The chooser is a small non-modal dialog with a name.
+// It closes on Escape, on a second press of its button, and on a click outside it.
+// Escape and the button return the focus to the button. A click outside leaves the focus where the click put it.
+function FilterChooser(props: {
+  name: FilterName;
+  summary: string;
+  // True when the filter holds a value. The button then shows as set.
+  set: boolean;
+  open: boolean;
+  onOpen: () => void;
+  onClose: () => void;
+  children: ReactNode;
+}) {
+  const { name, summary, set, open, onOpen, onClose, children } = props;
+  const wrapRef = useRef<HTMLSpanElement>(null);
+  const buttonRef = useRef<HTMLButtonElement>(null);
+  const closeRef = useRef(onClose);
+  closeRef.current = onClose;
+  const chooserId = useId();
+
+  // The focus moves to the first control of the chooser when it opens.
+  useEffect(() => {
+    if (!open) return;
+    wrapRef.current?.querySelector<HTMLElement>("[role='dialog'] input, [role='dialog'] select")?.focus();
+  }, [open]);
+
+  useEffect(() => {
+    if (!open) return;
+    function down(event: MouseEvent) {
+      if (wrapRef.current && !wrapRef.current.contains(event.target as Node)) closeRef.current();
+    }
+    document.addEventListener("mousedown", down);
+    return () => document.removeEventListener("mousedown", down);
+  }, [open]);
+
+  function closeToButton() {
+    onClose();
+    buttonRef.current?.focus();
+  }
+
+  function keyDown(event: KeyboardEvent) {
+    if (event.key !== "Escape" || !open) return;
+    event.stopPropagation();
+    closeToButton();
+  }
+
+  return (
+    <span ref={wrapRef} className="find-filter" onKeyDown={keyDown}>
+      <button
+        ref={buttonRef}
+        type="button"
+        className={set ? "find-filter__button find-filter__button--set" : "find-filter__button"}
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        aria-controls={open ? chooserId : undefined}
+        onClick={() => (open ? closeToButton() : onOpen())}
+      >
+        <span className="find-filter__name">{name}:</span> {summary}
+        <Chevron open />
+      </button>
+      {open && (
+        <div role="dialog" id={chooserId} aria-label={`${name} filter`} className="find-filter__chooser">
+          {children}
+        </div>
+      )}
+    </span>
+  );
+}
+
+// The check boxes of a list filter. No box checked is no filter.
+function CheckList<T extends string>(props: {
   all: readonly T[];
   chosen: readonly T[];
   label: (value: T) => string;
   onChange: (chosen: T[]) => void;
 }) {
-  const { name, all, chosen, label, onChange } = props;
+  const { all, chosen, label, onChange } = props;
   return (
-    <fieldset className="find-case__group">
-      <legend className="rules-filter__name">{name}</legend>
-      <span className="find-case__chosen">{chosenText(all, chosen, label)}</span>
+    <>
       {all.map((value) => (
-        <label key={value} className="find-case__check">
+        <label key={value} className="find-filter__check">
           <input
             type="checkbox"
             checked={chosen.includes(value)}
@@ -99,78 +240,39 @@ function CheckGroup<T extends string>(props: {
           {label(value)}
         </label>
       ))}
-    </fieldset>
-  );
-}
-
-export function FindCase(props: FindCaseProps) {
-  const { scheme, tab, onTab: setTab } = props;
-  const baseId = useId();
-  const title = scheme ? `Find a case on ${scheme.name || `scheme ${scheme.schemeId}`}` : "Find a case";
-  const panel = TABS.find((item) => item.id === tab)!;
-
-  return (
-    <article className="proposal find-case">
-      <header className="proposal__header">
-        <h1 className="proposal__title" tabIndex={-1}>
-          {title}
-        </h1>
-        {props.onChangeScheme && (
-          <button type="button" className="small-button" onClick={props.onChangeScheme}>
-            Change scheme
-          </button>
-        )}
-      </header>
-      <div role="tablist" aria-label="Find a case by" className="rules-tabs">
-        {TABS.map((item) => (
-          <button
-            key={item.id}
-            type="button"
-            role="tab"
-            id={`${baseId}-${item.id}`}
-            aria-selected={tab === item.id}
-            aria-controls={`${baseId}-${item.id}-panel`}
-            className="rules-tabs__tab"
-            onClick={() => setTab(item.id)}
-          >
-            {item.label}
-          </button>
-        ))}
-      </div>
-      <div role="tabpanel" id={`${baseId}-${tab}-panel`} aria-label={panel.panel} className="find-case__panel">
-        {tab === "scheme" && (scheme ? <SchemeRecords {...props} /> : <p className="panel__empty">{TEXT.noScheme}</p>)}
-        {tab === "client" && (
-          <ClientSearch
-            state={props.clients}
-            openSchemeId={scheme?.schemeId}
-            onSearch={props.onSearchClients}
-            onPick={props.onPickClient}
-            onOpenCase={props.onOpenCase}
-          />
-        )}
-        {tab === "case" && <OpenCaseById onOpen={props.onOpenCase} />}
-      </div>
-    </article>
+    </>
   );
 }
 
 function SchemeRecords({ filters, state, onFilter, onClearFilters, onReadNext, onOpenCase, datesReversed }: FindCaseProps) {
   const id = useId();
+  const labelId = `${id}-filters`;
+  const [open, setOpen] = useState<FilterName | null>(null);
+  const chooser = (name: FilterName) => ({ name, open: open === name, onOpen: () => setOpen(name), onClose: () => setOpen(null) });
+  const datesSet = filters.from !== "" || filters.to !== "";
+
   return (
     <div className="find-case__records">
-      <fieldset className="find-case__filters">
-        <legend className="find-case__legend">Filters</legend>
-        <CheckGroup
-          name="Status"
-          all={CASE_LIST_STATUSES}
-          chosen={filters.statuses}
-          label={statusLabel}
-          onChange={(statuses) => onFilter({ statuses })}
-        />
-        <CheckGroup name="Type" all={CASE_TYPES} chosen={filters.types} label={(type) => type} onChange={(types) => onFilter({ types })} />
-        <label className="rules-filter">
-          <span className="rules-filter__name">Date</span>
+      <div role="group" aria-labelledby={labelId} className="find-case__filters">
+        <span id={labelId} className="find-case__filters-label">
+          Filters
+        </span>
+        <FilterChooser
+          {...chooser("Status")}
+          summary={listSummary(CASE_LIST_STATUSES, filters.statuses, statusLabel, "statuses")}
+          set={filters.statuses.length > 0}
+        >
+          <CheckList all={CASE_LIST_STATUSES} chosen={filters.statuses} label={statusLabel} onChange={(statuses) => onFilter({ statuses })} />
+        </FilterChooser>
+        <FilterChooser {...chooser("Type")} summary={listSummary(CASE_TYPES, filters.types, (type) => type, "types")} set={filters.types.length > 0}>
+          <CheckList all={CASE_TYPES} chosen={filters.types} label={(type) => type} onChange={(types) => onFilter({ types })} />
+        </FilterChooser>
+        <FilterChooser {...chooser("Date")} summary={DATE_TYPE_LABELS[filters.dateType]} set={datesSet}>
+          <label className="find-filter__label" htmlFor={`${id}-date`}>
+            Date
+          </label>
           <select
+            id={`${id}-date`}
             className="rules-filter__select"
             value={filters.dateType}
             onChange={(event) => onFilter({ dateType: event.target.value as CaseDateType })}
@@ -181,33 +283,44 @@ function SchemeRecords({ filters, state, onFilter, onClearFilters, onReadNext, o
               </option>
             ))}
           </select>
-        </label>
-        <label className="rules-filter">
-          <span className="rules-filter__name">From</span>
+        </FilterChooser>
+        <FilterChooser {...chooser("From")} summary={filters.from ? findDateText(filters.from) : "Any"} set={filters.from !== ""}>
+          <label className="find-filter__label" htmlFor={`${id}-from`}>
+            From
+          </label>
           <input
+            id={`${id}-from`}
             type="date"
             className="rules-filter__select"
             value={filters.from}
             onChange={(event) => onFilter({ from: event.target.value })}
           />
-        </label>
-        <label className="rules-filter">
-          <span className="rules-filter__name">To</span>
+        </FilterChooser>
+        {/* The To date includes the whole day. Core compares EndDate as the end of that day
+            (CasesApi/DAL/CaseRecordsDb.cs:327-332). C01 shows no hint for it. */}
+        <FilterChooser {...chooser("To")} summary={filters.to ? findDateText(filters.to) : "Any"} set={filters.to !== ""}>
+          <label className="find-filter__label" htmlFor={`${id}-to`}>
+            To
+          </label>
           <input
+            id={`${id}-to`}
             type="date"
             className="rules-filter__select"
             value={filters.to}
-            aria-describedby={`${id}-to-hint`}
             onChange={(event) => onFilter({ to: event.target.value })}
           />
-        </label>
-        <span className="field__hint" id={`${id}-to-hint`}>
-          The To date includes the whole day.
-        </span>
-        <button type="button" className="small-button" onClick={onClearFilters}>
+        </FilterChooser>
+        <button
+          type="button"
+          className="small-button"
+          onClick={() => {
+            setOpen(null);
+            onClearFilters();
+          }}
+        >
           Clear filters
         </button>
-      </fieldset>
+      </div>
       {datesReversed ? (
         <p className="error" role="alert">
           {TEXT.reversedDates}
@@ -235,31 +348,53 @@ function RecordList({ state, onReadNext, onOpenCase }: { state: CaseListState; o
       </p>
     );
   }
+  // The key of the query. A new query shows the first rows again, because the page then starts again.
+  return <ListedRecords key={state.key} state={state} onReadNext={onReadNext} onOpenCase={onOpenCase} />;
+}
+
+function ListedRecords({
+  state,
+  onReadNext,
+  onOpenCase,
+}: {
+  state: Extract<CaseListState, { kind: "listed" }>;
+  onReadNext: () => void;
+  onOpenCase: (caseId: number) => void;
+}) {
+  const [showAll, setShowAll] = useState(false);
   const { rows, total, next } = state;
   const left = unreadCount(state);
   const perCase = recordsPerCase(rows);
+  const shown = showAll ? rows : rows.slice(0, FIRST_ROWS);
+  const hidden = rows.length - shown.length;
   return (
     <>
       <p className="find-case__count" aria-live="polite">
-        Showing {rows.length} of {plural(total, "case record", "case records")}, newest first. {TEXT.oneRow}
+        Showing {rows.length} of {countText(total, "case record", "case records")}, newest first. {TEXT.oneRow}
       </p>
       {rows.length === 0 ? (
         <p className="panel__empty">{TEXT.none}</p>
       ) : (
         <ul className="find-case__rows" aria-label="Case records">
-          {rows.map((row) => (
+          {shown.map((row) => (
             <li key={row.caseRecordId} className="find-case__row">
               <RecordRow row={row} records={perCase.get(row.caseId) ?? 1} onOpenCase={onOpenCase} />
             </li>
           ))}
         </ul>
       )}
+      {hidden > 0 && (
+        <button type="button" className="find-case__link find-case__show-all" onClick={() => setShowAll(true)}>
+          <Chevron open />
+          {countText(hidden, "more case record", "more case records")} on this page
+        </button>
+      )}
       {left > 0 && (
         <div className="find-case__more">
           <button type="button" className="small-button" disabled={next.kind === "reading"} onClick={onReadNext}>
             {next.kind === "reading" ? TEXT.readingNext : `Read the next ${CASE_LIST_PAGE_SIZE}`}
           </button>
-          <span className="message__muted">{plural(left, "case record", "case records")} not read yet</span>
+          <span className="find-case__unread">{countText(left, "case record", "case records")} not read yet</span>
         </div>
       )}
       {next.kind === "failed" && (

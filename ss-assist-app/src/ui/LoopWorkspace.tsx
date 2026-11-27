@@ -332,6 +332,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onProposalCount,
     proposal = (
       <FindCase
         scheme={scheme.subject ? { schemeId: scheme.subject.schemeId, name: scheme.subject.name } : undefined}
+        sourcesRead={contextRail.sources}
         filters={caseList.filters}
         state={caseList.state}
         onFilter={caseList.setFilter}
