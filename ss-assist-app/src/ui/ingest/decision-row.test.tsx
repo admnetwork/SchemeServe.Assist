@@ -20,10 +20,13 @@ function makeRow(overrides: Partial<ManualRow> = {}): ManualRow {
     text: "In what year was the building built?",
     controlType: "Number",
     control: { kind: "number" },
-    parts: [{ name, part: null }],
+    parts: overrides.parts ?? [{ name, part: null, label: null, required: true, control: overrides.control ?? { kind: "number" } }],
     inPlay: "yes",
     missing: [name],
     byPerson: false,
+    kind: "required",
+    message: null,
+    open: true,
     ...overrides,
   };
 }
@@ -42,6 +45,17 @@ describe("DecisionRow", () => {
     expect(row.getByText("Needs you")).toBeTruthy();
     expect(row.getByText("YearBuilt")).toBeTruthy();
     expect(row.getAllByText("In what year was the building built?").length).toBeGreaterThan(0);
+  });
+
+  it("shows the question text once, as the title, with the form name beside it", () => {
+    const { row } = renderRow(makeRow());
+    expect(row.getAllByText("In what year was the building built?")).toHaveLength(1);
+    expect(row.getByText("YearBuilt").tagName).toBe("CODE");
+    cleanup();
+    // A tick shows the question text once too.
+    const { row: tick } = renderRow(makeRow({ name: "Declaration", text: "I agree", controlType: "CheckBox", control: { kind: "tick" } }));
+    expect(tick.getAllByText("I agree")).toHaveLength(1);
+    expect(tick.getByRole("checkbox", { name: "I agree" })).toBeTruthy();
   });
 
   it("shows question text as plain text, never as HTML", () => {
@@ -125,20 +139,102 @@ describe("DecisionRow", () => {
       controlType: "Address",
       control: { kind: "text", multiline: false },
       parts: [
-        { name: "MP_InsuredAddress_AddressLine1_Row#0", part: "AddressLine1" },
-        { name: "MP_InsuredAddress_Postcode_Row#0", part: "Postcode" },
+        { name: "MP_InsuredAddress_AddressLine1_Row#0", part: "AddressLine1", label: "Address line 1", required: true, control: { kind: "text", multiline: false } },
+        { name: "MP_InsuredAddress_AddressLine2_Row#0", part: "AddressLine2", label: "Address line 2", required: false, control: { kind: "text", multiline: false } },
+        { name: "MP_InsuredAddress_TownCity_Row#0", part: "TownCity", label: "Town or city", required: false, control: { kind: "text", multiline: false } },
+        { name: "MP_InsuredAddress_County_Row#0", part: "County", label: "County", required: false, control: { kind: "text", multiline: false } },
+        { name: "MP_InsuredAddress_Postcode_Row#0", part: "Postcode", label: "Postcode", required: true, control: { kind: "text", multiline: false } },
       ],
       missing: ["MP_InsuredAddress_Postcode_Row#0"],
     });
     const { row: shown, onAnswer } = renderRow(row, { "MP_InsuredAddress_AddressLine1_Row#0": "1 Synthetic Street" });
     expect(shown.getByText("row 1")).toBeTruthy();
-    expect((shown.getByLabelText("Insured address, row 1, AddressLine1") as HTMLInputElement).value).toBe("1 Synthetic Street");
+    expect((shown.getByLabelText("Insured address, row 1, Address line 1") as HTMLInputElement).value).toBe("1 Synthetic Street");
     fireEvent.change(shown.getByLabelText("Insured address, row 1, Postcode"), { target: { value: "ZZ1 1ZZ" } });
     expect(onAnswer).toHaveBeenCalledWith("MP_InsuredAddress_Postcode_Row#0", "ZZ1 1ZZ");
+    // Each part has a visible label, not only an aria label. The parts that Core requires carry a mark.
+    expect(shown.getAllByRole("textbox")).toHaveLength(5);
+    for (const label of ["Address line 1", "Address line 2", "Town or city", "County", "Postcode"]) expect(shown.getByText(label)).toBeTruthy();
+    expect(shown.getAllByText("Required part")).toHaveLength(2);
+    expect(shown.getAllByText("Optional")).toHaveLength(3);
+    // Assistive technology reads the label and the mark too.
+    for (const mark of [...shown.getAllByText("Required part"), ...shown.getAllByText("Optional")]) expect(mark.closest("[aria-hidden]")).toBeNull();
+    fireEvent.change(shown.getByLabelText("Insured address, row 1, Town or city"), { target: { value: "Synthetic Town" } });
+    expect(onAnswer).toHaveBeenCalledWith("MP_InsuredAddress_TownCity_Row#0", "Synthetic Town");
+  });
+
+  it("gives a name composite one option control for the title and a labelled text control for each name part", () => {
+    const row = makeRow({
+      name: "Contact_Name",
+      text: "Contact name",
+      controlType: "Client.ContactName",
+      control: { kind: "options", options: ["Mr", "Ms"] },
+      parts: [
+        { name: "Contact_Name_Title", part: "Title", label: "Title", required: true, control: { kind: "options", options: ["Mr", "Ms"] } },
+        { name: "Contact_Name_Firstname", part: "Firstname", label: "First name", required: true, control: { kind: "text", multiline: false } },
+        { name: "Contact_Name_Surname", part: "Surname", label: "Surname", required: true, control: { kind: "text", multiline: false } },
+      ],
+      missing: ["Contact_Name_Title", "Contact_Name_Firstname", "Contact_Name_Surname"],
+    });
+    const { row: shown, onAnswer } = renderRow(row);
+    // One option control, for the title only.
+    expect(shown.getAllByRole("button", { name: "Mr" })).toHaveLength(1);
+    expect(shown.getAllByRole("textbox")).toHaveLength(2);
+    for (const label of ["Title", "First name", "Surname"]) expect(shown.getByText(label)).toBeTruthy();
+    fireEvent.click(shown.getByRole("button", { name: "Ms" }));
+    fireEvent.change(shown.getByLabelText("Contact name, First name"), { target: { value: "Synthetic" } });
+    fireEvent.change(shown.getByLabelText("Contact name, Surname"), { target: { value: "Person" } });
+    expect(onAnswer.mock.calls).toEqual([
+      ["Contact_Name_Title", "Ms"],
+      ["Contact_Name_Firstname", "Synthetic"],
+      ["Contact_Name_Surname", "Person"],
+    ]);
+  });
+
+  it("gives an email composite one box, and sends its value under the email and its confirmation", () => {
+    const row = makeRow({
+      name: "ContactEmail",
+      text: "Contact email",
+      controlType: "Client.Email",
+      control: { kind: "text", multiline: false },
+      parts: [
+        { name: "ContactEmail_Email", part: "Email", label: "Email", required: true, control: { kind: "text", multiline: false }, copies: ["ContactEmail_ConfirmEmail"] },
+      ],
+    });
+    const { row: shown, onAnswer } = renderRow(row);
+    expect(shown.getAllByRole("textbox")).toHaveLength(1);
+    fireEvent.change(shown.getByLabelText("Contact email, Email"), { target: { value: "a@example.invalid" } });
+    expect(onAnswer.mock.calls).toEqual([
+      ["ContactEmail_Email", "a@example.invalid"],
+      ["ContactEmail_ConfirmEmail", "a@example.invalid"],
+    ]);
+  });
+
+  it("shows an Invalid multi-page cell with its question text, its row, and a number control", () => {
+    const row = makeRow({
+      name: "MP_YearOfConstruction_Row#0",
+      formName: "MP_YearOfConstruction",
+      row: "_Row#0",
+      rowNumber: 1,
+      parent: "MP",
+      text: "Year of construction",
+      kind: "invalid",
+      message: "Please enter a year",
+      missing: [],
+    });
+    const { row: shown, onAnswer } = renderRow(row);
+    expect(shown.getByText("Invalid")).toBeTruthy();
+    expect(shown.getByText("Year of construction")).toBeTruthy();
+    expect(shown.getByText("row 1")).toBeTruthy();
+    expect(shown.getByText("Please enter a year")).toBeTruthy();
+    const input = shown.getByLabelText("Year of construction, row 1") as HTMLInputElement;
+    expect(input.inputMode).toBe("decimal");
+    fireEvent.change(input, { target: { value: "1990" } });
+    expect(onAnswer).toHaveBeenCalledWith("MP_YearOfConstruction_Row#0", "1990");
   });
 
   it("marks a row that the person answered", () => {
-    const { row } = renderRow(makeRow({ missing: [], byPerson: true }), { YearBuilt: "1990" });
+    const { row } = renderRow(makeRow({ missing: [], byPerson: true, open: false }), { YearBuilt: "1990" });
     expect(row.getByText("Answered by you")).toBeTruthy();
     expect(row.queryByText("Needs you")).toBeNull();
   });

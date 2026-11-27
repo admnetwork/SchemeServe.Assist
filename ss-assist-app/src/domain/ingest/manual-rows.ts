@@ -2,11 +2,13 @@ import { parseControlType, type ControlType } from "../question-set/control-type
 import type { QuestionSet } from "../question-set/types";
 import type { QuoteAnswer, QuoteDraft } from "../quote/quote-answers";
 import { questionsInPlay, type InPlayQuestion, type QuoteType } from "./in-play";
-import { quoteScope, setBehaviour, type QuestionBehaviour } from "./set-behaviour";
+import { isPlaceholder, quoteScope, setBehaviour, type QuestionBehaviour } from "./set-behaviour";
 
-// The "Required" decision rows of the manual form (slice 5 Task 3). A row is a required question in play that has no
-// answer in the body, or a required question in play that the person answered. A question in play by a rule that code
-// cannot evaluate is a row too, marked "possibly". The check decides it.
+// The decision rows of the manual form (slice 5 Tasks 3 and 4). A "Required" row is a required question in play that
+// has no answer in the body, or a required question in play that the person answered. A question in play by a rule that
+// code cannot evaluate is a row too, marked "possibly". The check decides it.
+// An "Invalid" row is a question in play that the latest check names, or that an earlier check named and the person
+// answered. It is open until the person answers it.
 // Source: ../SchemeServe.Core. VD is SchemeServe.QuoteApi/DAL/ValidationData.cs.
 
 // The control of a row. Each kind gives an answer as text, as Core reads it.
@@ -21,10 +23,42 @@ export type RowControl =
   | { kind: "number" }
   | { kind: "text"; multiline: boolean };
 
-// One answer name of a row. part is the composite part, such as "Postcode", or null for a plain question.
-export type RowPart = { name: string; part: string | null };
+// One answer name of a row. part is the composite part, such as "Postcode", or null for a plain question. label is the
+// visible label of a composite part, or null. required is true when Core's required rule tests the part. control is
+// the control of this part. A plain question has the row's.
+// copies names the other answer names that get the same value: the email confirmation, which the person does not type.
+export type RowPart = { name: string; part: string | null; label: string | null; required: boolean; control: RowControl; copies?: string[] };
+
+// The visible label of each composite part.
+const PART_LABELS: Readonly<Record<string, string>> = {
+  AddressLine1: "Address line 1",
+  AddressLine2: "Address line 2",
+  TownCity: "Town or city",
+  County: "County",
+  Postcode: "Postcode",
+  Registration: "Registration",
+  taxOfficeNumber: "Tax office number",
+  employersReferenceNumber: "Employer's reference number",
+  Title: "Title",
+  Firstname: "First name",
+  Surname: "Surname",
+  Email: "Email",
+  Password: "Password",
+};
+
+const TEXT: RowControl = { kind: "text", multiline: false };
+
+// The control of a composite part. Only the Title part of a contact name has options: Core gives the question the
+// titles as its options (QuestionSetsApi/BLL/QuestionSetSerializerService.cs:605-620). Core stores each other part as
+// text (QuoteApi/BLL/CaseRecordCreationService.cs:1161-1166 copies Title, Firstname, and Surname to the client).
+function partControl(part: string, rowControl: RowControl): RowControl {
+  if (part === "Title" && rowControl.kind === "options") return rowControl;
+  return TEXT;
+}
 
 export type ManualRow = {
+  // "required" when code finds the row by Core's required rule. "invalid" when only the check names it.
+  kind: "required" | "invalid";
   // The name in play, with the row suffix.
   name: string;
   formName: string;
@@ -46,11 +80,21 @@ export type ManualRow = {
   missing: string[];
   // True when the draft holds an answer of the person for a part.
   byPerson: boolean;
+  // Core's message for the row from the latest check, or null. The UI shows it as plain text only.
+  message: string | null;
+  // True while the row needs the person: a part is missing, or the latest check names it and the person did not answer.
+  open: boolean;
 };
 
 export type ManualRowsOptions = {
   // The time that a date token stands for, in a trigger.
   now?: Date;
+  // The questions that the latest check names, with Core's message. The names match with no regard to case.
+  invalid?: ReadonlyMap<string, string>;
+  // Every name that a check named since the load, the latest check included.
+  named?: Iterable<string>;
+  // True when the latest check is for the current answers. Then a row that it names stays open, answered or not.
+  current?: boolean;
 };
 
 // The largest value of a C# int.
@@ -86,6 +130,31 @@ const YES_NO_TYPES: readonly ControlType[] = ["YesNo", "YesNoDropDown"];
 
 const YES_NO = ["Yes", "No"];
 
+// Every part of an address or name composite, in the order of Core's template. QCT is
+// SchemeServe.QuoteApi/Models/SchemeServeObjects/QuestionControlTypes.cs: Address QCT:193-204, Client.Address
+// QCT:222-233, AddressNoPostCode QCT:236-246, Client.AddressNoPostCode QCT:248-257, Client.ContactName QCT:260-269,
+// Standard.ContactName QCT:272-281. Another composite type shows the parts that the required rule tests only.
+// An email composite shows the Email part, and Password for Client.EmailAndPassword. ConfirmEmail is a copy of Email.
+function templateParts(type: ControlType | null): readonly string[] {
+  switch (type) {
+    case "Client.Email":
+      return ["Email"];
+    case "Client.EmailAndPassword":
+      return ["Email", "Password"];
+    case "Address":
+    case "Client.Address":
+      return ["AddressLine1", "AddressLine2", "TownCity", "County", "Postcode"];
+    case "AddressNoPostCode":
+    case "Client.AddressNoPostCode":
+      return ["AddressLine1", "AddressLine2", "TownCity", "County"];
+    case "Client.ContactName":
+    case "Standard.ContactName":
+      return ["Title", "Firstname", "Surname"];
+    default:
+      return [];
+  }
+}
+
 // The parts that Core's required rule tests for a composite type. VD:685-720. Core compares the type of the question,
 // not of the column, for Client.Email and Client.EmailAndPassword (VD:712, VD:716), so those two apply to a question only.
 export function requiredParts(type: ControlType | null, isColumn: boolean): readonly string[] {
@@ -117,7 +186,8 @@ export function controlOf(type: ControlType | null, behaviour: QuestionBehaviour
   const options = behaviour?.options;
   if (type === "CheckBox") return { kind: "tick" };
   if (type === "FileLookup" && options?.kind === "lookup") return { kind: "lookup", lookupId: lookupIdOf(options.lookupId) };
-  if (options?.kind === "list") return { kind: "options", options: options.values };
+  // A placeholder, such as "-select-", is a select prompt. It is never offered as an option.
+  if (options?.kind === "list") return { kind: "options", options: options.values.filter((value) => !isPlaceholder(value)) };
   if (type !== null && YES_NO_TYPES.includes(type)) return { kind: "options", options: [...YES_NO] };
   if (type !== null && DATE_TYPES.includes(type)) return { kind: "date" };
   if (type !== null && NUMBER_TYPES.includes(type)) return { kind: "number" };
@@ -159,22 +229,44 @@ export function manualRows(
   const record = Object.fromEntries(answers.map((answer) => [answer.questionName, answer.value]));
   const inPlay = questionsInPlay(set, record, quoteType, { now: options.now });
   const behaviours = behaviourByName(set, quoteType);
+  const messages = new Map<string, string>();
+  for (const [name, message] of options.invalid ?? []) messages.set(name.toLowerCase(), message);
+  const named = new Set<string>([...(options.named ?? [])].map((name) => name.toLowerCase()));
+  for (const name of messages.keys()) named.add(name);
 
   const rows: ManualRow[] = [];
   const add = (question: InPlayQuestion, state: ManualRow["inPlay"]) => {
-    if (!question.required) return;
     const type = parseControlType(question.controlType);
     const suffix = question.row ?? "";
-    const composite = requiredParts(type, question.parent !== null);
+    const tested = requiredParts(type, question.parent !== null);
+    const template = templateParts(type);
+    const composite = template.length > 0 ? template : tested;
+    const behaviour = behaviours.get(question.formName);
+    const control = controlOf(type, behaviour);
     const parts: RowPart[] =
       composite.length > 0
-        ? composite.map((part) => ({ name: `${question.formName}_${part}${suffix}`, part }))
-        : [{ name: question.name, part: null }];
-    const missing = parts.filter((part) => (values.get(part.name.toLowerCase()) ?? "") === "").map((part) => part.name);
+        ? composite.map((part) => ({
+            name: `${question.formName}_${part}${suffix}`,
+            part,
+            label: PART_LABELS[part] ?? part,
+            required: question.required && tested.includes(part),
+            control: partControl(part, control),
+            // Core compares <name>_Email with <name>_ConfirmEmail, in a multi-page too (ValidationData.cs:466-488).
+            ...(part === "Email" ? { copies: [`${question.formName}_ConfirmEmail${suffix}`] } : {}),
+          }))
+        : [{ name: question.name, part: null, label: null, required: question.required, control }];
+    const keys = [question.name, ...parts.map((part) => part.name)].map((name) => name.toLowerCase());
+    // Only a part that Core requires can be missing. An empty optional part leaves the row closed.
+    const missing = parts.filter((part) => part.required && (values.get(part.name.toLowerCase()) ?? "") === "").map((part) => part.name);
     const answered = parts.some((part) => byPerson.has(part.name.toLowerCase()));
-    if (missing.length === 0 && !answered) return;
-    const behaviour = behaviours.get(question.formName);
+    const required = question.required && (missing.length > 0 || answered);
+    const message = keys.map((key) => messages.get(key)).find((item) => item !== undefined) ?? null;
+    const wasNamed = keys.some((key) => named.has(key));
+    // A named question with no message now stays only when the person answered it, so that the row does not go away.
+    const invalid = message !== null || (wasNamed && answered);
+    if (!required && !invalid) return;
     rows.push({
+      kind: required ? "required" : "invalid",
       name: question.name,
       formName: question.formName,
       row: question.row,
@@ -183,11 +275,13 @@ export function manualRows(
       pageId: question.pageId,
       text: behaviour?.text ?? null,
       controlType: question.controlType,
-      control: controlOf(type, behaviour),
+      control,
       parts,
       inPlay: state,
       missing,
       byPerson: answered,
+      message,
+      open: missing.length > 0 || (message !== null && (!answered || options.current === true)),
     });
   };
   // questionsInPlay gives the known and the unknown questions apart, each in the order of the scope. The rows merge

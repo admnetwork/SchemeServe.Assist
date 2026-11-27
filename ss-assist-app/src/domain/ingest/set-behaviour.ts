@@ -140,7 +140,7 @@ const DATE_TYPES: readonly ControlType[] = ["DatePicker", "InceptionDate", "Expi
 const DATE_TOKENS: ReadonlySet<string> = new Set(["today", "[now]"]);
 
 // "- Select -" and "-select-" both become "select". The spec names both.
-function isPlaceholder(value: string): boolean {
+export function isPlaceholder(value: string): boolean {
   const folded = value.toLowerCase().replace(/[\s-]/g, "");
   return folded === "select" || folded === "pleaseselect";
 }
@@ -210,7 +210,8 @@ export function lookupOptions(rows: readonly (readonly (string | null)[])[]): st
   const seen = new Set<string>();
   for (const row of rows) {
     const value = row[0];
-    if (value !== null && value !== undefined && value !== "") seen.add(value);
+    // A placeholder row is a select prompt, not an option.
+    if (value !== null && value !== undefined && value !== "" && !isPlaceholder(value)) seen.add(value);
   }
   return [...seen];
 }

@@ -71,5 +71,7 @@ describe("lookupOptions", () => {
       ["", "E1"],
     ];
     expect(lookupOptions(rows)).toEqual(["Residential - Flats", "Commercial - Shop"]);
+    // A placeholder row is never an option.
+    expect(lookupOptions([["-select-", "S"], ...rows, ["- Select -", "S2"]])).toEqual(["Residential - Flats", "Commercial - Shop"]);
   });
 });
