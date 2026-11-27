@@ -30,7 +30,8 @@ export const INGEST_COLUMN_TEXT = {
   checkNow: "Check now",
   checkNowAnyway: "Check now anyway",
   checkAgain: "Check again",
-  openDecisions: "Decisions are open. The check runs by itself when you close the last one.",
+  openDecisions: "The check runs by itself when you close the last one.",
+  runsAgain: "The check runs again after each change.",
   noWrite: "Nothing is written in this phase. Confirm comes with new business, in a later phase.",
   remove: "Remove the submission",
   liveCheck: "On live, Assist sends the check only. SchemeServe saves a copy of each check.",
@@ -65,7 +66,12 @@ function CheckStatus({ check, rows, onCheck }: { check: CheckState; rows: readon
   let body: ReactNode;
   let action: string | null = null;
   if (check.kind === "checking") {
-    body = <p className="check-status__title">{INGEST_COLUMN_TEXT.checking}</p>;
+    body = (
+      <>
+        <p className="check-status__title">{INGEST_COLUMN_TEXT.checking}</p>
+        <p className="check-status__text">{`Sent ${plural(check.answerCount, "answer", "answers")}.`}</p>
+      </>
+    );
   } else if (check.kind === "valid") {
     className += " check-status--valid";
     body = (
@@ -83,6 +89,7 @@ function CheckStatus({ check, rows, onCheck }: { check: CheckState; rows: readon
           {questions.length === 0 ? INGEST_COLUMN_TEXT.invalid : `${INGEST_COLUMN_TEXT.invalid}: ${plural(questions.length, "question", "questions")}`}
         </p>
         <p className="check-status__text">{checkedText(check.at, check.answerCount)}</p>
+        <p className="check-status__text">{INGEST_COLUMN_TEXT.runsAgain}</p>
         {questions.length === 0 ? (
           <p className="check-status__text">{INGEST_COLUMN_TEXT.noneNamed}</p>
         ) : (
@@ -128,7 +135,12 @@ function CheckStatus({ check, rows, onCheck }: { check: CheckState; rows: readon
       <>
         <p className="check-status__title">{INGEST_COLUMN_TEXT.notChecked}</p>
         {check.text !== null && <p className="check-status__text">{check.text}</p>}
-        {check.anyway && <p className="check-status__text">{INGEST_COLUMN_TEXT.openDecisions}</p>}
+        {check.anyway && (
+          <>
+            <p className="check-status__text">{`${plural(check.open, "decision", "decisions")} ${check.open === 1 ? "is" : "are"} open.`}</p>
+            <p className="check-status__text">{INGEST_COLUMN_TEXT.openDecisions}</p>
+          </>
+        )}
         {check.before !== null && <p className="check-status__text">The last check, at {formatTime(check.before)}, was before your changes.</p>}
       </>
     );
@@ -215,6 +227,7 @@ export function IngestColumn({ ingest, schemeName, environment }: IngestColumnPr
                         <DecisionRow
                           id={decisionId(index + 1)}
                           number={index + 1}
+                          messageAt={ingest.messageAt}
                           row={row}
                           values={values}
                           lookup={row.control.kind === "lookup" && row.control.lookupId !== null ? lookups.get(row.control.lookupId) : undefined}

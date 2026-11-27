@@ -93,6 +93,8 @@ export type ManualRowsOptions = {
   invalid?: ReadonlyMap<string, string>;
   // Every name that a check named since the load, the latest check included.
   named?: Iterable<string>;
+  // True when the latest check is for the current answers. Then a row that it names stays open, answered or not.
+  current?: boolean;
 };
 
 // The largest value of a C# int.
@@ -279,7 +281,7 @@ export function manualRows(
       missing,
       byPerson: answered,
       message,
-      open: missing.length > 0 || (message !== null && !answered),
+      open: missing.length > 0 || (message !== null && (!answered || options.current === true)),
     });
   };
   // questionsInPlay gives the known and the unknown questions apart, each in the order of the scope. The rows merge

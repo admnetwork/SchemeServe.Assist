@@ -1,5 +1,6 @@
 import { useId } from "react";
 import type { ManualRow, RowPart } from "../../domain/ingest/manual-rows";
+import { formatTime } from "../parts/SourceRow";
 import { plainText } from "../plain-text";
 
 // One decision row of the manual form, artboard S04 (D7) with the S05 states. A "Required" row is a required question
@@ -16,6 +17,8 @@ export type DecisionRowProps = {
   id?: string;
   number: number;
   row: ManualRow;
+  // The time of the check that gave the message, when that check is not for the current answers.
+  messageAt?: string | null;
   // The current answer of each part, by answer name.
   values: Readonly<Record<string, string>>;
   // The options of the row's data lookup, for a FileLookup question.
@@ -144,7 +147,7 @@ function PartControl({ part, label, value, lookup, onAnswer }: { part: RowPart; 
   return <TextControl label={label} name={part.name} value={value} kind={kind} onAnswer={onAnswer} />;
 }
 
-export function DecisionRow({ id, number, row, values, lookup, onAnswer }: DecisionRowProps) {
+export function DecisionRow({ id, number, row, messageAt = null, values, lookup, onAnswer }: DecisionRowProps) {
   const textId = useId();
   const messageId = useId();
   const label = rowLabel(row);
@@ -175,6 +178,7 @@ export function DecisionRow({ id, number, row, values, lookup, onAnswer }: Decis
       {row.message !== null && (
         <p id={messageId} className="decision-row__message">
           <span className="decision-row__message-label">{DECISION_TEXT.messageLabel}</span> {row.message}
+          {messageAt !== null && <span className="decision-row__message-label"> {`From the check at ${formatTime(messageAt)}.`}</span>}
         </p>
       )}
       {row.missing.length > 0 && <p className="decision-row__note">{DECISION_TEXT.answerHere}</p>}

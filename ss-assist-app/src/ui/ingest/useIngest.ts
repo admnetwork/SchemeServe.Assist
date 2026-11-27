@@ -53,8 +53,10 @@ export type IngestState =
   | { kind: "failed"; submission: Submission; text: string }
   | { kind: "ready"; submission: Submission; loaded: Loaded };
 
-// The time from the last change to the check by itself. Typing in a text box sends one check, not one per key.
+// The time from the last change to the check by itself: after a choice, a tick, or a date, and after typed text or a
+// number. Typing sends one check after a pause, not one per key. On live each check saves a copy.
 export const CHECK_DELAY_MS = 300;
+export const TYPED_CHECK_DELAY_MS = 1000;
 
 // A reply of the platform. answerCount is the count of answers sent. at is the time of the reply. key identifies the
 // answers sent.
@@ -65,10 +67,11 @@ type Checked = { result: DryRun; at: string; answerCount: number; key: string };
 // result. anyway is true while decisions are open. before is the time of a result for earlier answers.
 // "Stale": an answer changed after the shown result, and the platform did not answer the check for the new answers.
 export type CheckState =
-  | { kind: "checking" }
+  // answerCount is the count of answers sent.
+  | { kind: "checking"; answerCount: number }
   | { kind: "valid"; at: string; answerCount: number }
   | { kind: "invalid"; at: string; answerCount: number; questions: InvalidQuestion[] }
-  | { kind: "not-checked"; anyway: boolean; text: string | null; before: string | null }
+  | { kind: "not-checked"; anyway: boolean; open: number; text: string | null; before: string | null }
   | { kind: "stale"; at: string; text: string | null };
 
 type Options = {
@@ -98,7 +101,7 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
   // The latest reply, the failure of the latest check, the key of the latest check sent, and whether it is in flight.
   const [checked, setChecked] = useState<Checked | null>(null);
   const [failure, setFailure] = useState<{ key: string; text: string } | null>(null);
-  const [sent, setSent] = useState<string | null>(null);
+  const [sent, setSent] = useState<{ key: string; count: number } | null>(null);
   const [checking, setChecking] = useState(false);
   // Every question name that a check named since the load.
   const [named, setNamed] = useState<ReadonlySet<string>>(() => new Set());
@@ -161,17 +164,25 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
     () => new Map(checked?.result.status === "Invalid" ? checked.result.questions.map((question) => [question.name, question.message]) : []),
     [checked],
   );
+  const current = checked !== null && checked.key === key;
   const rows: ManualRow[] = useMemo(
-    () => (loaded ? manualRows(loaded.set, body, draft, QUOTE_TYPE, { invalid, named }) : []),
-    [loaded, body, draft, invalid, named],
+    () => (loaded ? manualRows(loaded.set, body, draft, QUOTE_TYPE, { invalid, named, current }) : []),
+    [loaded, body, draft, invalid, named, current],
   );
+  // The time of the check that gave the rows' messages, when it is not for the current answers.
+  const messageAt = checked !== null && !current ? checked.at : null;
+  // True when the last answer came from a text, number, or date box that the person types in. Then the check waits
+  // longer.
+  const typed = useRef(false);
+  const rowsRef = useRef(rows);
+  rowsRef.current = rows;
   const openCount = rows.filter((row) => row.open).length;
 
   const runCheck = useCallback(
     async (target: Loaded, answers: readonly QuoteAnswer[], answersKey: string) => {
       const own = token.current;
       const number = ++checkNumber.current;
-      setSent(answersKey);
+      setSent({ key: answersKey, count: answers.length });
       setChecking(true);
       const { requestId, schemeId: id, questionSetId } = target.initialise;
       // Only the reply of the latest check changes the state. A newer check owns the checking flag.
@@ -202,16 +213,17 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
 
   // The check by itself: once after the load, then after each change once no decision is open. A change waits
   // CHECK_DELAY_MS, and a later change starts the wait again. A check is sent once for the same answers.
-  const due = loaded !== undefined && sent !== key && (sent === null || openCount === 0);
+  const sentKey = sent?.key ?? null;
+  const due = loaded !== undefined && sentKey !== key && (sent === null || openCount === 0);
   useEffect(() => {
     if (!due || !loaded) return;
-    if (sent === null) {
+    if (sentKey === null) {
       void runCheck(loaded, body, key);
       return;
     }
-    const timer = setTimeout(() => void runCheck(loaded, body, key), CHECK_DELAY_MS);
+    const timer = setTimeout(() => void runCheck(loaded, body, key), typed.current ? TYPED_CHECK_DELAY_MS : CHECK_DELAY_MS);
     return () => clearTimeout(timer);
-  }, [due, loaded, sent, body, key, runCheck]);
+  }, [due, loaded, sentKey, body, key, runCheck]);
 
   // Load: :initialise for new business, then the question set that it names. Then the first check with the defaults.
   const start = useCallback(
@@ -317,6 +329,9 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
 
   // An answer of the person. An empty answer removes it, so the default counts again.
   const answer = useCallback((name: string, value: string) => {
+    const key = name.toLowerCase();
+    const part = rowsRef.current.flatMap((row) => row.parts).find((item) => item.name.toLowerCase() === key);
+    typed.current = part !== undefined && (part.control.kind === "text" || part.control.kind === "number" || (part.control.kind === "lookup" && part.control.lookupId === null));
     setDraft((current) => {
       const next = new Map(current);
       if (value === "") next.delete(name);
@@ -332,16 +347,16 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
   }, [loaded, body, key, runCheck]);
 
   const check: CheckState = useMemo(() => {
-    if (checking || due) return { kind: "checking" };
+    if (checking) return { kind: "checking", answerCount: sent?.count ?? 0 };
     if (checked !== null && checked.key === key) {
       const { result, at, answerCount } = checked;
       return result.status === "Valid" ? { kind: "valid", at, answerCount } : { kind: "invalid", at, answerCount, questions: result.questions };
     }
     const text = failure !== null && failure.key === key ? failure.text : null;
     // A check was sent for the current answers, and the platform did not answer it.
-    if (checked !== null && sent === key) return { kind: "stale", at: checked.at, text };
-    return { kind: "not-checked", anyway: openCount > 0, text, before: checked?.at ?? null };
-  }, [checking, due, checked, key, failure, sent, openCount]);
+    if (checked !== null && sentKey === key) return { kind: "stale", at: checked.at, text };
+    return { kind: "not-checked", anyway: openCount > 0, open: openCount, text, before: checked?.at ?? null };
+  }, [checking, checked, key, failure, sent, sentKey, openCount]);
 
   // The current value of each answer name of the rows, from the body.
   const values = useMemo(() => {
@@ -351,7 +366,7 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
     return record;
   }, [body, rows]);
 
-  return { state, rows, values, lookups, check, sources, notRead, start, clear, answer, checkNow };
+  return { state, rows, values, lookups, check, messageAt, sources, notRead, start, clear, answer, checkNow };
 }
 
 export type Ingest = ReturnType<typeof useIngest>;

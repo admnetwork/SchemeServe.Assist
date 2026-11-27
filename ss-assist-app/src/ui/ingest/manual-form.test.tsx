@@ -526,7 +526,8 @@ describe("the check by itself, and stale (slice 5 Task 4)", () => {
     chooseFile(submissionFile());
     await (await checkStatus()).findByText("Checking");
     // Checking shows once the request is sent, with the count of answers sent.
-    expect((await checkStatus()).getByText("Sent 6 answers.")).toBeTruthy();
+    // The defaults give 5 answers. The placeholder is left out.
+    expect((await checkStatus()).getByText("Sent 5 answers.")).toBeTruthy();
     expect(checkButtons()).toEqual([]);
     held.resolve(json(200, checkReply({ answers: [] })));
     await (await checkStatus()).findByText("Invalid: 3 questions");
