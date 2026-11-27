@@ -225,28 +225,32 @@ const DISPOSITIONS: Disposition[] = [
   { factId: "fact-4", state: "mapped", destination: { kind: "question", name: "AlarmType" }, value: "Bells only" },
 ];
 
-function act_(withDate: boolean): FetchHandler {
+// dateValue replaces the value of the date fact, for example with the start of the cover again.
+function act_(withDate: boolean, dateValue?: string): FetchHandler {
   return (_url, init) => {
     const body = JSON.parse(String(init.body)) as { task: string; context?: { pages: { pageId: string }[] } };
-    const facts = withDate ? FACTS : FACTS.slice(1);
+    const dated = dateValue === undefined ? FACTS : [{ ...FACTS[0]!, value: dateValue }, ...FACTS.slice(1)];
+    const facts = withDate ? dated : FACTS.slice(1);
     if (body.task === "extract-facts") return json(200, { facts, dropped: [], model: GLM, durationMs: 1000, issues: [] });
     if (body.task === "map-submission") {
       const pageIds = (body.context?.pages ?? []).map((item) => item.pageId);
-      const dispositions = withDate ? DISPOSITIONS : DISPOSITIONS.slice(1);
+      const datedDispositions =
+        dateValue === undefined ? DISPOSITIONS : [{ ...DISPOSITIONS[0]!, value: dateValue } as Disposition, ...DISPOSITIONS.slice(1)];
+      const dispositions = withDate ? datedDispositions : DISPOSITIONS.slice(1);
       return json(200, { dispositions, dropped: [], pageIds, model: GLM, durationMs: 1000, issues: [] });
     }
     return json(400, { error: "bad_request", message: "x" });
   };
 }
 
-type Options = { status?: string; environment?: "dev" | "live"; adjust?: FetchHandler; withDate?: boolean };
+type Options = { status?: string; environment?: "dev" | "live"; adjust?: FetchHandler; withDate?: boolean; dateValue?: string };
 
-function routes({ status = "On Cover", environment = "dev", adjust, withDate = true }: Options = {}) {
+function routes({ status = "On Cover", environment = "dev", adjust, withDate = true, dateValue }: Options = {}) {
   const base = environment === "live" ? LIVE : DEV;
   let sent: Answer[] = [];
   const table: Record<string, FetchHandler> = {
     [SESSION_URL]: () => json(200, { environment, accessGroup: "Administrators", userId: 42 }),
-    [ACT_URL]: act_(withDate),
+    [ACT_URL]: act_(withDate, dateValue),
     [`${base}/users/self`]: () => json(200, { firstname: "Test", surname: "Person" }),
     [`${base}/schemes/`]: () => json(200, schemePage([scheme()])),
     [`${base}/schemes/${SCHEME_ID}`]: () => json(200, scheme()),
@@ -475,6 +479,19 @@ describe("the adjustment step", () => {
     const api = await toValid(routes({ withDate: false }));
     const date = proposalPanel().getByLabelText("Effective date") as HTMLInputElement;
     expect(date.value).toBe("");
+    fireEvent.click(confirmButton()!);
+    await resultShows("Done");
+    const body = JSON.parse(String(adjustCalls(api)[0]!.init.body)) as Record<string, unknown>;
+    expect(body).not.toHaveProperty("inceptionDate");
+  });
+
+  // The latest record starts on 2026-10-01. A submission that repeats that date changes nothing, so it must not
+  // back-date the adjustment. With no date, Core uses today once the cover has started (CRCS:403-405).
+  it("leaves the date empty for a fact that repeats the start of the cover, and sends no inceptionDate", async () => {
+    const api = await toValid(routes({ dateValue: "2026-10-01" }));
+    const date = proposalPanel().getByLabelText("Effective date") as HTMLInputElement;
+    expect(date.value).toBe("");
+    expect(proposalPanel().getByText(/^No date in the submission\./)).toBeTruthy();
     fireEvent.click(confirmButton()!);
     await resultShows("Done");
     const body = JSON.parse(String(adjustCalls(api)[0]!.init.body)) as Record<string, unknown>;
