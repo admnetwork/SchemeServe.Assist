@@ -19,11 +19,17 @@ import { isId } from "./schemes";
 // One page. PageOptions.MAX_SIZE is 100 (Core.Data/DataStructures/PageOptions.cs:25).
 export const CLIENT_SEARCH_PAGE_SIZE = 100;
 
+// Core puts the text in a LIKE pattern (CL/DAL/ClientsDb.cs:60-64). In SQL Server, %, _ and [ are wildcards there.
+// Each one goes in brackets, so that it matches as a literal character.
+function escapeLike(text: string): string {
+  return text.replace(/[%_[]/g, (character) => `[${character}]`);
+}
+
 // The path of the search, or null for blank text. Then no call goes.
 export function clientSearchPath(text: string): string | null {
   const search = text.trim();
   if (search === "") return null;
-  return `/clients?search=${encodeURIComponent(search)}&Size=${CLIENT_SEARCH_PAGE_SIZE}&Skip=0`;
+  return `/clients?search=${encodeURIComponent(escapeLike(search))}&Size=${CLIENT_SEARCH_PAGE_SIZE}&Skip=0`;
 }
 
 // more is true when more clients match than the page holds.
