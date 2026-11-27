@@ -56,7 +56,7 @@ From `../SchemeServe.Core` at `e4dafc793`:
 Found while building Task 4, 2026-11-27:
 
 - **Deleted parameters cannot be found until R9 ships.** The list route gives no marker for a deleted condition, action, or parameter. `GET /rules/{id}` gives `deletedById` and `deletedDate` on conditions and actions (`BaseApi/Controllers/CrudController.cs:48-49`, `RulesApi/Models/RuleCondition.cs:81-109`, `RuleAction.cs:57-85`). So the export reads each rule by id and leaves those out. No response gives the `Deleted` flag of a parameter (`RulesApi/Models/ParameterValue.cs:50-54`, `DAL/RulesDb.cs:280-288`). The panel and `summary.md` say that a rule can keep a deleted parameter.
-- **One GET for each rule.** The export reads the rules list, then each rule by id, four at a time. A scheme of 1,003 rules needs 1,003 reads. Nic's export of the largest scheme measures the time.
+- **One GET for each rule.** The export reads the rules list, then each rule by id. It read four at a time until the 429 fix of 2026-11-27, and now reads one at a time (see "Found in use"). A scheme of 1,003 rules needs 1,003 reads. Nic's export of the largest scheme measures the time.
 - **The whole-value slot rule.** A slot with no `match` names the whole value at its path. The body must hold the source id there, with the same type. The body may have no value there only for an id that Core sets on create (question set, page, question, risk group, rule, condition, action, parameter), or for the id of the unit itself. An insurer, a scheme, and a type id must be in the body. Two text slots on one path whose ranges overlap are refused.
 - **Commission names.** Core names the commission questions `Commission_<risk group id>` and `CommissionFromInsurer_<risk group id>` (`QuestionSetsApi/DAL/QuestionSetsData.cs:777`, `:813`). Such a name in the set or in a rule gets a risk-group slot only when it stands alone and its number is a risk-group id of the source set. Standing alone means no letter, digit, or `_` just before `Commission`, and no letter or digit just after the number. So `CommissionFromInsurer_5_Rate` holds the id 5. `TotalCommission_1`, `Broker_Commission_1`, and `Commission_12abc` hold no id. `Commission_99` holds no id when 99 is not a risk group of the source set.
 - **A rule that import cannot map does not move.** An `In_File` or `Not_In_File` test value that is not digits only and holds no `DATALOOKUP_ID_` token, or a condition or action type with no name, puts the rule in `unmoved` with the reason.
@@ -79,6 +79,21 @@ Found while building Task 5, 2026-11-27:
 - **The smallest size limit is 1024 bytes** (`MIN_BATCH_BYTES`). An empty batch file is about 130 bytes, so it never exceeds the limit. The panel takes 0.001 MB at least, which rounds to 1049 bytes. The panel warns when the plan gives more than 200 batch files.
 - **The batch files are made on demand.** `buildManifest` makes each batch file once for its size and hash, then drops the bytes. Its `files` make a batch file again when asked. `bundleDownloads` checks each batch against its hash before it gives it, and stops with `BundleChangedError` on a difference.
 - **Counts in `summary.md`.** The counts by kind count each lookup once by source id. A split lookup has a line "Lookup <id> is in <n> parts."
+
+Found in use, 2026-11-27:
+
+- **SchemeServe returns 429 on a burst of rule reads.** Nic's export on labs of a scheme with 1,063 rules, with all four kinds chosen, failed with "SchemeServe returned status 429." The export read four rules at a time, and any failure other than 404 stopped it.
+- **The export now waits and retries reads only.** Every read of one export goes through one queue, `pacedReads` in `src/client/retry.ts`. Writes do not use it, and a write is never sent again. The values are the design of the experiment, which read 1,555 rules on dev with no 429 (`ss-intent-assistant/public/client.js:88-100` and `:273-326`, `docs/build-loop.md:471-474`):
+  - One read at a time, with a pause of 1 second after each answer.
+  - Only an explicit 429 gets a retry. A network failure or a 5xx does not.
+  - At most 6 retries of one read. The wait for retry n (from 0) is the largest of the pause, min(60 s, 5 s * 2^n), and `Retry-After` (seconds or an HTTP date). So `Retry-After` can only make the wait longer.
+  - Each 429 doubles the pause between later reads: min(10 s, max(1 s, pause * 2)).
+  - The queue checks that the run is current before and after each send, and during each wait. A failure never repeats the whole read. After the last retry, the export fails with the existing text.
+  - A `session-ended` or `signed-out` result returns before the check after the send, so the export still calls `onSessionEnded`.
+  - The last 429 also doubles the pause and sets the full wait before the queue returns it.
+  - There is one queue for each session API, as the experiment has one for each client. So a new export keeps the doubled pause and the wait, and waits for an open GET of a dropped export.
+- **The cost is time.** At 1 second for each read, 1,063 rules take about 18 minutes. The progress text keeps the count of rules and shows each wait with its retry number.
+- **`Retry-After` may not be visible.** A cross-origin response exposes the header only when `Access-Control-Expose-Headers` names it. Without it, the queue uses the waits above.
 
 ## Architecture decisions
 

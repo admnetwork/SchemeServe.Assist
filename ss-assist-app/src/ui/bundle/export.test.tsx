@@ -9,6 +9,13 @@ import { checkBundle } from "../../domain/bundle/check";
 import type { Manifest } from "../../domain/bundle/types";
 import { App } from "../App";
 
+// The export reads with a pause of 1 second between reads (retry.ts). These tests of the whole page read with no
+// pause. src/client/retry.test.ts and useExport.test.tsx test the pause and the retry.
+vi.mock("../../client/retry", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../client/retry")>();
+  return { ...actual, pacedReads: (api: Parameters<typeof actual.pacedReads>[0]) => actual.pacedReads(api, { pauseMs: 0 }) };
+});
+
 // Slice 7 Task 2: export a whole question set as a zip. With a scheme open, even on live, Export reads the chosen
 // version and gives one zip with manifest.json and one question-set batch. A read failure shows the issue and gives no
 // file. Slice 7 Task 3: a cut by risk group, the separate-files shape, summary.md, and the recommended shape.

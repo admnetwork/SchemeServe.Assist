@@ -1,13 +1,19 @@
 // @vitest-environment jsdom
 import { act, cleanup, renderHook } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { fakeAccessToken, fakeFetch, json } from "../../../test/fake-fetch";
+import validRaw from "../../../test/fixtures/question-sets/valid.json?raw";
+import { deferred, fakeAccessToken, fakeFetch, json, type FetchHandler } from "../../../test/fake-fetch";
 import { openCookieSession } from "../../client/cookie-session";
+import type { BundleKind } from "../../domain/bundle/types";
 import { EXPORT_TEXT, useExport } from "./useExport";
 
 // Slice 7 Task 2: the end states of an export. Synthetic data only.
 
 const PAGE = { cookie: `ss_access=${fakeAccessToken()}`, hostname: "acme.schemeserve.com" };
+const LIVE = "https://api.schemeserve.com";
+const SCHEME_ID = 55;
+
+type Json = Record<string, unknown>;
 
 function liveSession() {
   const opened = openCookieSession(PAGE);
@@ -15,7 +21,10 @@ function liveSession() {
   return opened.session;
 }
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+});
 
 describe("useExport", () => {
   it("ends in a failed state, with no file, when the session ends during the reads", async () => {
@@ -29,5 +38,261 @@ describe("useExport", () => {
     expect(onSessionEnded).toHaveBeenCalledTimes(1);
     expect(result.current.stateFor(55)).toEqual({ status: "failed", reason: EXPORT_TEXT.sessionEnded });
     expect(download).not.toHaveBeenCalled();
+  });
+});
+
+// SchemeServe returns 429 on a burst of rule reads. The export waits and reads again. Synthetic data only.
+describe("useExport and 429", () => {
+  function page(items: unknown[]) {
+    return { skip: 0, size: 100, sortBy: null, sortDirection: 0, totalItemCount: items.length, items };
+  }
+
+  // A rule that tests lookup 3302 and includes endorsement END5, in the shape of GET /rules/{id}.
+  function rawRule(ruleId: number): Json {
+    return {
+      schemeId: SCHEME_ID,
+      insurerId: 0,
+      enabled: true,
+      priority: ruleId,
+      caseRecordType: "All",
+      caseRecordStatus: "Quotation",
+      ruleId,
+      masterAccountId: 7,
+      conditions: [
+        {
+          conditionTypeId: 4,
+          operator: "In_File",
+          testValue: "3302",
+          conditionId: ruleId + 1000,
+          conditionTypeName: "Get Answer",
+          parameters: [{ name: "QuestionName", value: "ShopType", parameterValueId: ruleId + 2000 }],
+        },
+      ],
+      actions: [
+        {
+          actionTypeId: 3,
+          actionId: ruleId + 4000,
+          actionTypeName: "Include Endorsement",
+          parameters: [{ name: "EndorsementValue", value: "END5", parameterValueId: ruleId + 5000 }],
+        },
+      ],
+    };
+  }
+
+  const RULE_IDS = Array.from({ length: 9 }, (_, index) => 4001 + index);
+
+  function tooMany(retryAfter?: string): Response {
+    const headers: Record<string, string> = { "content-type": "application/json" };
+    if (retryAfter !== undefined) headers["retry-after"] = retryAfter;
+    return new Response(JSON.stringify({ error: "synthetic" }), { status: 429, headers });
+  }
+
+  // Each route answers 200. A route in `limited` answers 429 for its first `count` calls.
+  // A route in `held` answers its first call with the given promise.
+  function routes(limited: Record<string, { count: number; retryAfter?: string }> = {}, held: Record<string, Promise<Response>> = {}) {
+    const table: Record<string, FetchHandler> = {
+      [`${LIVE}/schemes/${SCHEME_ID}`]: () =>
+        json(200, { schemeId: SCHEME_ID, name: "Synthetic shop", lcid: 2057, currencyCode: "GBP", masterAccountId: 7, primaryCategoryId: 4, insurers: [5] }),
+      [`${LIVE}/questionsets/scheme/${SCHEME_ID}/saved`]: () => json(200, { ...(JSON.parse(validRaw) as Json), schemeId: SCHEME_ID }),
+      [`${LIVE}/insurers/`]: () =>
+        json(200, page([{ insurerId: 5, name: "Synth Insurer", prefix: "SYN", policyRefPrefix: "SYNP", fullname: "Synth Insurer Limited", regulator: null, tradeDeclaration: null, masterAccountId: 7, logoPath: null }])),
+      [`${LIVE}/datalookups/`]: () => json(200, page([{ dataLookupId: 3302, displayName: "Postcodes" }])),
+      [`${LIVE}/documenttemplates/`]: () => json(200, page([])),
+      [`${LIVE}/rules/`]: () => json(200, RULE_IDS.map(rawRule)),
+      [`${LIVE}/endorsements/`]: () =>
+        json(200, page([{ schemeId: SCHEME_ID, insurerId: 5, title: "Title END5", body: "Synthetic body", type: "Conditions", identifier: "END5", endorsementLibId: 2201, orderByField: 0, masterAccountId: 7 }])),
+      [`${LIVE}/datalookups/3302`]: () =>
+        json(200, {
+          dataLookupId: 3302,
+          displayName: "Postcodes",
+          organiseDirectory: null,
+          columns: [{ position: 0, name: "Code", dataType: "NVarChar" }],
+          rows: [{ rowNumber: 1, items: ["ZZ1"] }],
+          rowCount: 1,
+        }),
+    };
+    for (const id of RULE_IDS) table[`${LIVE}/rules/${id}`] = () => json(200, rawRule(id));
+    const seen = new Map<string, number>();
+    // Reads in flight, the most at one time, and the time of each rule read.
+    const flight = { now: 0, most: 0, ruleTimes: [] as number[], times: [] as number[] };
+    const fake = fakeFetch(async (url, init) => {
+      const parsed = new URL(url);
+      const key = parsed.origin + parsed.pathname;
+      const count = (seen.get(key) ?? 0) + 1;
+      seen.set(key, count);
+      flight.times.push(Date.now());
+      if (/\/rules\/\d+$/.test(key)) flight.ruleTimes.push(Date.now());
+      if (count === 1 && held[key] !== undefined) return held[key];
+      flight.now += 1;
+      flight.most = Math.max(flight.most, flight.now);
+      await Promise.resolve();
+      await Promise.resolve();
+      flight.now -= 1;
+      const limit = limited[key];
+      if (limit !== undefined && count <= limit.count) return tooMany(limit.retryAfter);
+      const handler = table[key];
+      return handler ? handler(url, init) : json(404, { error: "not_found" });
+    });
+    const callsTo = (url: string) => fake.calls.filter((call) => call.url === url).length;
+    return { fake, flight, callsTo };
+  }
+
+  function renderExport(fetch: ReturnType<typeof routes>["fake"]["fetch"]) {
+    // One session for the life of the hook, as in the page. The read queue belongs to the session.
+    const session = liveSession();
+    return renderHook(() => useExport({ session, fetch, onSessionEnded: vi.fn(), download: vi.fn() }));
+  }
+
+  const KINDS: BundleKind[] = ["question-set", "rules", "endorsements", "lookups"];
+
+  it("waits after a 429 on a rule read, reads the rule again, and reaches the plan", async () => {
+    vi.useFakeTimers();
+    const api = routes({ [`${LIVE}/rules/4002`]: { count: 1 } });
+    const { result } = renderExport(api.fake.fetch);
+    await act(async () => {
+      const pending = result.current.read(SCHEME_ID, "saved", KINDS);
+      await vi.runAllTimersAsync();
+      await pending;
+    });
+    const state = result.current.stateFor(SCHEME_ID);
+    expect(state.status).toBe("ready");
+    expect(api.callsTo(`${LIVE}/rules/4002`)).toBe(2);
+    if (state.status === "ready") expect(state.plan.sources.find((source) => source.id === "export-rules")?.size).toEqual({ rules: RULE_IDS.length });
+  });
+
+  it("shows the wait of the Retry-After header in the progress text, and keeps the count of rules", async () => {
+    vi.useFakeTimers();
+    const api = routes({ [`${LIVE}/rules/4002`]: { count: 1, retryAfter: "8" } });
+    const { result } = renderExport(api.fake.fetch);
+    let pending: Promise<void> = Promise.resolve();
+    await act(async () => {
+      pending = result.current.read(SCHEME_ID, "saved", KINDS);
+      // Six reads come before the rules, 1 second apart. Rule 4001 goes at 6 seconds, and rule 4002 at 7 seconds.
+      await vi.advanceTimersByTimeAsync(7100);
+    });
+    expect(api.callsTo(`${LIVE}/rules/4002`)).toBe(1);
+    expect(result.current.stateFor(SCHEME_ID)).toEqual({
+      status: "reading",
+      progress: `Assist read 1 of ${RULE_IDS.length} rules. SchemeServe asked Assist to send fewer reads. Assist waits 8 seconds, then reads again. This is retry 1 of 6.`,
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(7800);
+    });
+    expect(api.callsTo(`${LIVE}/rules/4002`)).toBe(1);
+    await act(async () => {
+      await vi.runAllTimersAsync();
+      await pending;
+    });
+    expect(api.callsTo(`${LIVE}/rules/4002`)).toBe(2);
+    expect(result.current.stateFor(SCHEME_ID).status).toBe("ready");
+  });
+
+  it("fails with the rules text after the last try", async () => {
+    vi.useFakeTimers();
+    const api = routes({ [`${LIVE}/rules/4002`]: { count: 1000 } });
+    const { result } = renderExport(api.fake.fetch);
+    await act(async () => {
+      const pending = result.current.read(SCHEME_ID, "saved", KINDS);
+      await vi.runAllTimersAsync();
+      await pending;
+    });
+    expect(result.current.stateFor(SCHEME_ID)).toEqual({ status: "failed", reason: `${EXPORT_TEXT.rulesUnreadable} SchemeServe returned status 429.` });
+    expect(api.callsTo(`${LIVE}/rules/4002`)).toBe(7);
+  });
+
+  it("sends one read at a time, with a pause of 1 second between rule reads", async () => {
+    vi.useFakeTimers();
+    const api = routes({ [`${LIVE}/rules/4001`]: { count: 1 } });
+    const { result } = renderExport(api.fake.fetch);
+    await act(async () => {
+      const pending = result.current.read(SCHEME_ID, "saved", KINDS);
+      await vi.runAllTimersAsync();
+      await pending;
+    });
+    expect(result.current.stateFor(SCHEME_ID).status).toBe("ready");
+    for (const id of RULE_IDS) expect(api.callsTo(`${LIVE}/rules/${id}`)).toBe(id === 4001 ? 2 : 1);
+    expect(api.flight.most).toBe(1);
+    const gaps = api.flight.ruleTimes.slice(1).map((time, index) => time - api.flight.ruleTimes[index]);
+    expect(Math.min(...gaps)).toBeGreaterThanOrEqual(1000);
+  });
+
+  it("stops the wait and sends nothing more when the run is dropped", async () => {
+    vi.useFakeTimers();
+    const api = routes({ [`${LIVE}/rules/4002`]: { count: 1000, retryAfter: "30" } });
+    const { result, unmount } = renderExport(api.fake.fetch);
+    let pending: Promise<void> = Promise.resolve();
+    await act(async () => {
+      pending = result.current.read(SCHEME_ID, "saved", KINDS);
+      await vi.advanceTimersByTimeAsync(8000);
+    });
+    expect(api.callsTo(`${LIVE}/rules/4002`)).toBe(1);
+    const sent = api.fake.calls.length;
+    unmount();
+    await vi.advanceTimersByTimeAsync(500);
+    await pending;
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(api.fake.calls.length).toBe(sent);
+  });
+
+  it("waits after a 429 on the endorsement library and on a lookup page, and reaches the plan", async () => {
+    vi.useFakeTimers();
+    const api = routes({ [`${LIVE}/endorsements/`]: { count: 1 }, [`${LIVE}/datalookups/3302`]: { count: 2 } });
+    const { result } = renderExport(api.fake.fetch);
+    await act(async () => {
+      const pending = result.current.read(SCHEME_ID, "saved", KINDS);
+      await vi.runAllTimersAsync();
+      await pending;
+    });
+    expect(result.current.stateFor(SCHEME_ID).status).toBe("ready");
+    expect(api.callsTo(`${LIVE}/datalookups/3302?Skip=0&Size=250000&SortDirection=ASC`)).toBe(3);
+  });
+
+  it("keeps the doubled pause of the session for a new export after a failed one", async () => {
+    vi.useFakeTimers();
+    const api = routes({ [`${LIVE}/rules/4002`]: { count: 1000 } });
+    const { result } = renderExport(api.fake.fetch);
+    await act(async () => {
+      const pending = result.current.read(SCHEME_ID, "saved", KINDS);
+      await vi.runAllTimersAsync();
+      await pending;
+    });
+    expect(result.current.stateFor(SCHEME_ID).status).toBe("failed");
+    const sent = api.flight.times.length;
+    const lastSend = api.flight.times[sent - 1];
+    await act(async () => {
+      const pending = result.current.read(SCHEME_ID, "saved", ["question-set"]);
+      await vi.runAllTimersAsync();
+      await pending;
+    });
+    expect(result.current.stateFor(SCHEME_ID).status).toBe("ready");
+    // The last 429 set a wait of 60 seconds and a pause of 10 seconds. The new export keeps both.
+    expect(api.flight.times.slice(sent, sent + 2)).toEqual([lastSend + 60_000, lastSend + 70_000]);
+  });
+
+  it("makes a new export wait for an open read of the dropped export", async () => {
+    vi.useFakeTimers();
+    const held = deferred<Response>();
+    const api = routes({}, { [`${LIVE}/schemes/${SCHEME_ID}`]: held.promise });
+    const { result } = renderExport(api.fake.fetch);
+    let first: Promise<void> = Promise.resolve();
+    let second: Promise<void> = Promise.resolve();
+    await act(async () => {
+      first = result.current.read(SCHEME_ID, "saved", ["question-set"]);
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(api.fake.calls).toHaveLength(1);
+    await act(async () => {
+      second = result.current.read(SCHEME_ID, "saved", ["question-set"]);
+      await vi.advanceTimersByTimeAsync(5000);
+    });
+    expect(api.fake.calls).toHaveLength(1);
+    await act(async () => {
+      held.resolve(json(200, { schemeId: SCHEME_ID, name: "Synthetic shop", lcid: 2057, currencyCode: "GBP", masterAccountId: 7, primaryCategoryId: 4, insurers: [5] }));
+      await vi.runAllTimersAsync();
+      await Promise.all([first, second]);
+    });
+    expect(result.current.stateFor(SCHEME_ID).status).toBe("ready");
+    expect(api.flight.most).toBe(1);
+    expect(api.flight.times[1] - api.flight.times[0]).toBeGreaterThanOrEqual(5000);
   });
 });
