@@ -4,7 +4,7 @@ import type { ReactElement } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Source } from "../../domain/proposal";
 import { Banner } from "./Banner";
-import { ConfirmBox, TYPED_REPLY_NOTE, type PublishInBox } from "./ConfirmBox";
+import { ConfirmBox, emailWarning, TYPED_REPLY_NOTE, type PublishInBox } from "./ConfirmBox";
 import { DebugProvider } from "../debug";
 import { IssueRow } from "./IssueRow";
 import { formatDuration, MethodBadge } from "./MethodBadge";
@@ -222,6 +222,50 @@ describe("ConfirmBox", () => {
     render(<ConfirmBox count={2} environment="dev" state={{ kind: "confirmed" }} />);
     expect(screen.queryByRole("button")).toBeNull();
     expect(screen.getByText("Confirmed")).toBeTruthy();
+  });
+});
+
+// Artboard C05, for a status change and a quote. Core does not read sendAllEmailsTo, so the platform sends emails to
+// the scheme's own recipients (R11, spec slice 5 A8). Slice 5 plan Task 13.
+describe("ConfirmBox email warning", () => {
+  const warning = (environment: string) =>
+    `On ${environment} the emails that the platform sends are real: they go to the scheme's own recipients, not to a test inbox.`;
+
+  it.each(["labs", "beta"] as const)("gives the full warning on %s, in words that fit a status change and a quote", (environment) => {
+    expect(emailWarning(environment)).toBe(warning(environment));
+  });
+
+  it.each(["dev", "live"] as const)("gives no warning on %s", (environment) => {
+    expect(emailWarning(environment)).toBeNull();
+  });
+
+  it.each(["labs", "beta"] as const)("shows the warning on %s after the text, in the same sentence run", (environment) => {
+    render(<ConfirmBox count={1} environment={environment} state={{ kind: "blocked", reason: "Wait" }} text="Writes 1 change." emails />);
+    expect(screen.getByText(/^Writes 1 change\./).textContent).toBe(`Writes 1 change. ${warning(environment)}`);
+  });
+
+  it("shows the warning with no text", () => {
+    render(<ConfirmBox count={1} environment="beta" state={{ kind: "blocked", reason: "Wait" }} emails />);
+    expect(screen.getByText(warning("beta"))).toBeTruthy();
+  });
+
+  it("shows no warning on dev", () => {
+    render(<ConfirmBox count={1} environment="dev" state={{ kind: "blocked", reason: "Wait" }} text="Writes 1 change." emails />);
+    expect(screen.queryByText(/emails that the platform sends are real/)).toBeNull();
+    expect(screen.getByText(/^Writes 1 change\./).textContent).toBe("Writes 1 change.");
+  });
+
+  it("shows no warning when the write sends no emails", () => {
+    render(<ConfirmBox count={1} environment="labs" state={{ kind: "blocked", reason: "Wait" }} text="Writes 1 change." />);
+    expect(screen.queryByText(/emails that the platform sends are real/)).toBeNull();
+  });
+
+  it("names no recipient", () => {
+    for (const environment of ["labs", "beta"] as const) {
+      const text = emailWarning(environment)!;
+      expect(text).not.toMatch(/@/);
+      expect(text).not.toMatch(/\b(broker|client|agent|insurer|underwriter|customer)s?\b/i);
+    }
   });
 });
 

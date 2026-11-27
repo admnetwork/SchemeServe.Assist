@@ -320,7 +320,7 @@ describe("the status picker", () => {
     await caseOnScheme(api, env);
     await pick("On Cover");
     expect(part("Change").getByText(/^Writes 1 change to/).textContent).toBe(
-      `Writes 1 change to ${env.toUpperCase()}. Then the platform runs the rules at the new status. Documents and emails may not go out while the record is referred or declined, except emails marked (Even if Referred). On ${env} these emails are real: they go to the scheme's own recipients, not to a test inbox.`,
+      `Writes 1 change to ${env.toUpperCase()}. Then the platform runs the rules at the new status. Documents and emails may not go out while the record is referred or declined, except emails marked (Even if Referred). On ${env} the emails that the platform sends are real: they go to the scheme's own recipients, not to a test inbox.`,
     );
     expect(confirmButton().textContent).toBe(`Confirm 1 change on ${env}`);
   });
