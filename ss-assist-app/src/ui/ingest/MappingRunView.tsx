@@ -1,6 +1,6 @@
-import { MethodBadge } from "../parts/MethodBadge";
+import { formatDuration, MethodBadge } from "../parts/MethodBadge";
 import { plural } from "../text";
-import type { MappingCall, MappingResult } from "./mapping-run";
+import type { MappingCall, MappingResult, UnitFailure, UnitFailureKind } from "./mapping-run";
 
 // The model job of a review (slice 5 Task 11): the notes before the review, and the coverage and the model calls after
 // it. Every text is fixed, with names and counts only. No model text and no submission value shows here.
@@ -11,6 +11,23 @@ export const RUN_TEXT = {
   calls: "Model calls",
   extract: "Facts",
 } as const;
+
+// The fixed reason of each failure kind. "failed" has no reason beyond the failure.
+const FAILURE_REASON: Readonly<Record<UnitFailureKind, string | null>> = {
+  unavailable: "timed out or platform unavailable",
+  "rate-limited": "rate limited",
+  "bad-reply": "reply not readable",
+  "too-large": "unit too large",
+  "session-ended": "session ended",
+  forbidden: "not allowed",
+  failed: null,
+};
+
+// "The model call failed after 2.500 s: rate limited. Its pages are not covered."
+export function unitFailureText(failure: UnitFailure): string {
+  const reason = FAILURE_REASON[failure.kind];
+  return `The model call failed after ${formatDuration(failure.durationMs)}${reason === null ? "" : `: ${reason}`}. Its pages are not covered.`;
+}
 
 function notCoveredText(count: number): string {
   return count === 1
@@ -62,7 +79,7 @@ function CallItem({ call, titles }: { call: MappingCall; titles: ReadonlyMap<str
         {call.model !== null && call.durationMs !== null && (
           <MethodBadge method={{ kind: "model", model: call.model, task: call.task, durationMs: call.durationMs }} phrase={`mapped unit ${call.number}`} />
         )}
-        {call.failure !== null && <p className="decision-row__note">{call.failure}</p>}
+        {call.failure !== null && <p className="decision-row__note">{unitFailureText(call.failure)}</p>}
       </li>
     );
   }

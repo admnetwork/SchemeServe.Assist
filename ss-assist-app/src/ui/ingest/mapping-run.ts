@@ -27,8 +27,6 @@ export const MAPPING_TEXT = {
   extractFailed:
     "The model did not read the facts of the submission, so the review did not open. Remove the submission and drop it again, or answer the required questions by hand.",
   tooLarge: "The submission and the question set are too large for the model, so the review did not open. Answer the required questions by hand.",
-  unitFailed: "The model call failed. Its pages are not covered.",
-  unitUnreadable: "The model did not give a mapping that Assist can read. Its pages are not covered.",
   noFacts:
     "The model found no facts in the submission, so the review did not open. Remove the submission and drop it again, or answer the required questions by hand.",
   clefFailed: "The Clef call failed, so this decision has no proposal.",
@@ -42,10 +40,24 @@ export const CLEF_REFUSED_TEXT: Readonly<Record<ClefRefusal, string>> = {
   "no-option-list": "The question has no option list, so Assist shows no proposal of Clef.",
 };
 
+// Why a unit call failed. The kind comes from the HTTP status and the error code of the act route only, never from the
+// platform text or the model text.
+// - unavailable: the model timed out, or the platform was not available.
+// - rate-limited: 429.
+// - bad-reply: the model reply did not parse.
+// - too-large: 413. The unit is too large for one model call.
+// - session-ended: 401.
+// - forbidden: 403.
+// - failed: any other kind, and a call that gave no response.
+export type UnitFailureKind = "unavailable" | "rate-limited" | "bad-reply" | "too-large" | "session-ended" | "forbidden" | "failed";
+
+// durationMs is the duration of the model call when the route gave one, else the time that the browser measured.
+export type UnitFailure = { kind: UnitFailureKind; durationMs: number };
+
 // One model call of the job, for the method badges. label is fixed text with names of the set only.
 export type MappingCall =
   | { kind: "extract"; model: string; task: "extract-facts"; durationMs: number; facts: number; dropped: number }
-  | { kind: "unit"; unitId: string; number: number; pageIds: string[]; model: string | null; task: "map-submission"; durationMs: number | null; failure: string | null }
+  | { kind: "unit"; unitId: string; number: number; pageIds: string[]; model: string | null; task: "map-submission"; durationMs: number | null; failure: UnitFailure | null }
   | { kind: "clef"; key: string; name: string; model: string; task: "choose-option"; durationMs: number };
 
 export type MappingResult = {
@@ -92,8 +104,11 @@ function isModel(value: unknown): value is string {
   return typeof value === "string" && value.trim() !== "";
 }
 
-// One act call. The body goes out once, with no token. Any status but 200, or a body that is not JSON, gives null.
-async function postAct(send: FetchLike, body: Record<string, unknown>, signal: AbortSignal): Promise<unknown> {
+// One act call. The body goes out once, with no token. The reply holds the status, and the JSON body or undefined.
+// Null when the call gave no response.
+type ActReply = { status: number; body: unknown };
+
+async function sendAct(send: FetchLike, body: Record<string, unknown>, signal: AbortSignal): Promise<ActReply | null> {
   if (signal.aborted) return null;
   try {
     const response = await send(ACT_ROUTE, {
@@ -105,11 +120,35 @@ async function postAct(send: FetchLike, body: Record<string, unknown>, signal: A
       headers: { "content-type": "application/json", accept: "application/json" },
       body: JSON.stringify(body),
     });
-    if (response.status !== 200) return null;
-    return JSON.parse(await response.text()) as unknown;
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(await response.text()) as unknown;
+    } catch {
+      parsed = undefined;
+    }
+    return { status: response.status, body: parsed };
   } catch {
     return null;
   }
+}
+
+// One act call. Any status but 200, or a body that is not JSON, gives null.
+async function postAct(send: FetchLike, body: Record<string, unknown>, signal: AbortSignal): Promise<unknown> {
+  const reply = await sendAct(send, body, signal);
+  return reply === null || reply.status !== 200 ? null : reply.body;
+}
+
+// The failure kind of an act reply that is not a readable mapping. Only the status and the error code count.
+function failureKind(reply: ActReply | null): UnitFailureKind {
+  if (reply === null) return "failed";
+  if (reply.status === 200) return "bad-reply";
+  if (reply.status === 401) return "session-ended";
+  if (reply.status === 403) return "forbidden";
+  if (reply.status === 413) return "too-large";
+  if (reply.status === 429) return "rate-limited";
+  const code = isObject(reply.body) ? reply.body.error : undefined;
+  if (code === "unavailable" || code === "rate-limited" || code === "bad-reply") return code;
+  return "failed";
 }
 
 const FACT_ID = /^fact-[1-9]\d*$/;
@@ -150,6 +189,26 @@ function readUnit(body: unknown): { dispositions: Disposition[] | null; model: s
 function readClef(body: unknown): { proposal: ClefProposal; model: string; durationMs: number } | null {
   if (!isObject(body) || typeof body.option !== "string" || typeof body.score !== "number" || !isModel(body.model) || !isDuration(body.durationMs)) return null;
   return { proposal: { option: body.option, score: body.score }, model: body.model, durationMs: body.durationMs };
+}
+
+// The context of the unit calls of a job. A retry of one unit sends the same body.
+export type UnitJob = { submission: string; facts: { id: string; label: string; value: string; quote: string }[] };
+
+// One map-submission call for one unit. number is the unit's place in the job, from 1.
+export async function mapUnit(send: FetchLike, signal: AbortSignal, job: UnitJob, unit: Unit, number: number): Promise<{ result: UnitResult; call: MappingCall }> {
+  const started = performance.now();
+  const reply = await sendAct(send, { task: "map-submission", submission: job.submission, context: unit.context, facts: job.facts }, signal);
+  const measured = Math.max(0, Math.round(performance.now() - started));
+  const read = reply !== null && reply.status === 200 ? readUnit(reply.body) : null;
+  const base = { kind: "unit" as const, unitId: unit.id, number, pageIds: unit.pageIds, task: "map-submission" as const };
+  if (read === null) {
+    return { result: { unitId: unit.id, outcome: "failed" }, call: { ...base, model: null, durationMs: null, failure: { kind: failureKind(reply), durationMs: measured } } };
+  }
+  const { dispositions, model, durationMs } = read;
+  if (dispositions === null) {
+    return { result: { unitId: unit.id, outcome: "failed" }, call: { ...base, model, durationMs, failure: { kind: "bad-reply", durationMs } } };
+  }
+  return { result: { unitId: unit.id, outcome: "done", dispositions }, call: { ...base, model, durationMs, failure: null } };
 }
 
 // Run fn on each item, at most limit at one time.
@@ -237,7 +296,7 @@ export async function runMapping(input: MappingInput): Promise<MappingOutcome | 
   const slice = sliceForModel(curated.context, submission, MODEL_WINDOW_TOKENS, UNIT_MAX_QUESTIONS, facts);
   if (!slice.ok) return { ok: false, text: MAPPING_TEXT.tooLarge };
 
-  const factList = facts.map(({ id, label, value, quote }) => ({ id, label, value, quote }));
+  const job: UnitJob = { submission, facts: facts.map(({ id, label, value, quote }) => ({ id, label, value, quote })) };
   const results = new Map<string, UnitResult>();
   const unitCalls = new Map<string, MappingCall>();
   let unitsDone = 0;
@@ -245,15 +304,9 @@ export async function runMapping(input: MappingInput): Promise<MappingOutcome | 
   await inPool(slice.units, UNIT_PARALLEL_LIMIT, async (unit: Unit) => {
     if (!current()) return;
     const number = slice.units.indexOf(unit) + 1;
-    const reply = readUnit(await postAct(send, { task: "map-submission", submission, context: unit.context, facts: factList }, input.signal));
-    if (reply === null) {
-      results.set(unit.id, { unitId: unit.id, outcome: "failed" });
-      unitCalls.set(unit.id, { kind: "unit", unitId: unit.id, number, pageIds: unit.pageIds, model: null, task: "map-submission", durationMs: null, failure: MAPPING_TEXT.unitFailed });
-    } else {
-      const { dispositions, model, durationMs } = reply;
-      results.set(unit.id, dispositions === null ? { unitId: unit.id, outcome: "failed" } : { unitId: unit.id, outcome: "done", dispositions });
-      unitCalls.set(unit.id, { kind: "unit", unitId: unit.id, number, pageIds: unit.pageIds, model, task: "map-submission", durationMs, failure: dispositions === null ? MAPPING_TEXT.unitUnreadable : null });
-    }
+    const { result, call } = await mapUnit(send, input.signal, job, unit, number);
+    results.set(unit.id, result);
+    unitCalls.set(unit.id, call);
     unitsDone += 1;
     if (current()) onProgress({ step: "units", done: unitsDone, total: slice.units.length });
   });
