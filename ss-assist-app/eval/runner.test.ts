@@ -167,6 +167,44 @@ describe("runE1 against the eval Worker with the fake AI binding", () => {
     expect(run.callTimes).toEqual([0, 4000, 8000]);
   });
 
+  // Slice 5 Task 9b: the calls of a run may overlap up to a bound. The interval still spaces their starts.
+  it("lets calls in flight overlap up to the bound, and still spaces the starts by the interval", async () => {
+    const list = cases.slice(0, 6);
+    const json = configuration("json");
+    const measure = async (concurrency: number | undefined) => {
+      const run = harness(correctSteps([json], list));
+      const base = run.options().fetch;
+      const flight = { now: 0, most: 0 };
+      await runE1(
+        run.options({
+          cases: list,
+          configurations: [json],
+          ...(concurrency === undefined ? {} : { concurrency }),
+          fetch: async (url, init) => {
+            flight.now += 1;
+            flight.most = Math.max(flight.most, flight.now);
+            try {
+              const response = await base(url, init);
+              await new Promise((done) => setTimeout(done, 5));
+              return response;
+            } finally {
+              flight.now -= 1;
+            }
+          },
+        }),
+      );
+      for (let index = 1; index < run.callTimes.length; index += 1) {
+        expect((run.callTimes[index] ?? 0) - (run.callTimes[index - 1] ?? 0)).toBeGreaterThanOrEqual(3000);
+      }
+      const lines = readLines(run.state.file);
+      expect(lines).toHaveLength(list.length);
+      for (const line of lines) expect(line.value).toEqual(expectedReply(list.find((c) => c.id === line.caseId) as E1Case));
+      return flight.most;
+    };
+    expect(await measure(undefined)).toBe(1);
+    expect(await measure(3)).toBe(3);
+  });
+
   it("writes progress counts only, with no request text and no reply", async () => {
     const list = cases.slice(0, 2);
     const run = harness(correctSteps([configuration("json")], list));

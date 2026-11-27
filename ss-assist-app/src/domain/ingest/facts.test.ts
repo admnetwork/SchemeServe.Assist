@@ -198,4 +198,9 @@ describe("parseMapping, a composite value as a list of parts", () => {
   it("still refuses a part of null in the object form", () => {
     expect(parseMapping(address({ AddressLine1: "1 Synthetic Row", AddressLine2: null })).ok).toBe(false);
   });
+
+  // T9 review: the object form gets the same check for a repeated part as the list form, with no regard to case.
+  it("refuses a repeated part in other case in the object form", () => {
+    expect(parseMapping(address({ Postcode: "ZZ1 1ZZ", POSTCODE: "ZZ9 9ZZ" })).ok).toBe(false);
+  });
 });

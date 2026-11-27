@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { propertyOwnersSet, RESIDENTIAL_LOOKUP } from "../../../test/property-owners-set";
+import { propertyOwnersSet, RESIDENTIAL_LOOKUP, TRADE_LOOKUP } from "../../../test/property-owners-set";
 import { mappingContext } from "../../domain/ingest/mapping-context";
 import { MAPPING_SCHEMA } from "../../domain/ingest/mapping-schema";
 import { setBehaviour } from "../../domain/ingest/set-behaviour";
@@ -40,6 +40,19 @@ describe("the map-submission prompt", () => {
     for (const words of ["quote", "exactly one disposition", "yyyy-MM-dd", "conversion", "needs clarification", "gate", "Never invent an id"]) {
       expect(fixed).toContain(words);
     }
+  });
+
+  // Nic, 2026-11-27: a list of more than 255 options goes to the model with no options. The model gives the value as
+  // the submission writes it, and code matches it against the full list.
+  it("tells the model to give the value of a long list as the submission writes it, and sends no option of the list", () => {
+    const fixed = mapSubmissionFixedPart();
+    expect(fixed).toContain("long list");
+    expect(fixed).toContain("as the submission writes it");
+    const long = Array.from({ length: 256 }, (_value, index) => `Synthetic trade ${index + 1}`);
+    const withLong = mappingContext(setBehaviour(propertyOwnersSet(), "FirstPremium"), new Map([[TRADE_LOOKUP, long]]));
+    const [, user] = mapSubmissionMessages(withLong, SUBMISSION);
+    expect(user!.content).toContain('"kind":"long-list"');
+    expect(user!.content).not.toContain("Synthetic trade 1");
   });
 
   // sliceForModel reserves UNIT_RESERVED_TOKENS for the text of a unit that is not the context or the submission. The

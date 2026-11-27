@@ -2,18 +2,19 @@ import { describe, expect, it } from "vitest";
 import { col, page, q, setOf, yesNo } from "../../test/property-owners-set";
 import { FakeAi, choicesReply, clefChoiceReply, platformError, withUsage, type FakeAiStep } from "../../test/fake-ai";
 import { MAPPING_SCHEMA } from "../../src/domain/ingest/mapping-schema";
-import { mappingContext } from "../../src/domain/ingest/mapping-context";
+import { contextOfPages, mappingContext } from "../../src/domain/ingest/mapping-context";
 import { setBehaviour } from "../../src/domain/ingest/set-behaviour";
 import { parseQuestionSet } from "../../src/domain/question-set/parse";
 import type { Question, QuestionSet } from "../../src/domain/question-set/types";
 import { CLEF, CLEF_FLASH } from "../../src/worker/decision";
 import { mapSubmissionMessages } from "../../src/worker/prompts/map-submission";
 import { E3_OUTPUT_NAME, e3InputHash, e3PromptHash } from "../prompt";
-import { UNIT_OUTPUT_RESERVE_TOKENS, UNIT_RESERVED_TOKENS } from "../../src/domain/ingest/units";
+import { estimateTokens, sliceForModel, UNIT_MAX_QUESTIONS, UNIT_OUTPUT_RESERVE_TOKENS, UNIT_PARALLEL_LIMIT, UNIT_RESERVED_TOKENS } from "../../src/domain/ingest/units";
 import {
   CLEF_CONFIGURATION,
   CLEF_FLASH_CONFIGURATION,
   E3_DEFAULT_CONFIGURATIONS,
+  E3_DEFAULT_QUESTION_SET,
   EVAL_SETS,
   e3Plan,
   loadE3,
@@ -79,7 +80,23 @@ function syntheticSet(): QuestionSet {
       questions.push(q(name, yes ? "Radio" : "DropDown", { text: `Synthetic question ${name}`, options: yes ? yesNo() : asOptions(list) }));
     }
   }
-  return setOf([page("Page1", questions), page("Page2", [q("MP", "MultiPage", { columns })])]);
+  // Two pages of text questions before the questions of the cases, so that each case has several units of at most
+  // UNIT_MAX_QUESTIONS questions.
+  const filler = (pageId: string) => page(pageId, Array.from({ length: 30 }, (_value, index) => q(`${pageId}_Q${index + 1}`, "Text", { text: `Synthetic text ${index + 1}` })));
+  return setOf([filler("Filler1"), filler("Filler2"), page("Page1", questions), page("Page2", [q("MP", "MultiPage", { columns })])]);
+}
+
+// The values of the expected facts of MP_Trade, which a lookup must hold for code to match them.
+function tradeFactValues(): string[] {
+  return cases.cases.flatMap((c) => c.facts.filter((fact) => fact.destination.kind === "cell" && fact.destination.column === "Trade").map((fact) => String(fact.value)));
+}
+
+// A saved lookups file whose trade lookup is a long list: the options of the items, the trade fact values, and
+// synthetic options up to 300.
+function longLookupsFile(): string {
+  const trade = [...new Set([...(optionsByName().get("MP_Trade") ?? []), ...tradeFactValues()])];
+  for (let index = trade.length; index < 300; index += 1) trade.push(`Synthetic trade ${index + 1}`);
+  return JSON.stringify([{ dataLookupId: TRADE_LOOKUP, rowCount: trade.length, rows: trade.map((value) => ({ items: [value, "x"] })) }]);
 }
 
 // A saved reply of GET /datalookups/{id}: the rows of the lookup, with the option in the first column.
@@ -102,13 +119,36 @@ function glmStep(caseId: string): FakeAiStep {
   return { reply: withUsage(choicesReply(JSON.stringify(expectedMapping(c))), 5000, 800) };
 }
 
+// The reply of a GLM unit when MP_Trade is a long list: the model gives each trade value as the submission writes it,
+// in other case and with more white space, and maps the misfit of the trade as written too. Code matches the values.
+function glmLongStep(caseId: string): FakeAiStep {
+  const c = cases.cases.find((entry) => entry.id === caseId)!;
+  const mapping = expectedMapping(c) as { facts: { id: string; value: string }[]; dispositions: Record<string, any>[] };
+  const dispositions = mapping.dispositions.map((d) => {
+    if (d.destination?.kind !== "cell" || d.destination.column !== "Trade") return d;
+    if (d.state === "mapped") return { ...d, value: ` ${String(d.value).toLowerCase().replace(/ /g, "  ")} ` };
+    const fact = mapping.facts.find((entry) => entry.id === d.factId)!;
+    return { factId: d.factId, state: "mapped", destination: d.destination, value: fact.value };
+  });
+  return { reply: withUsage(choicesReply(JSON.stringify({ ...mapping, dispositions })), 5000, 800) };
+}
+
 function harness(steps: FakeAiStep[], files = new Map<string, string>([[SET_FILE, JSON.stringify(syntheticSet())], [LOOKUPS_FILE, lookupsFile()]])) {
   const ai = new FakeAi(steps);
   const env = { AI: ai, AI_MODEL: MODEL };
   let clock = 0;
   const progress: string[] = [];
+  const flight = { now: 0, most: 0 };
   const io: CommandIo = {
-    fetch: (url, init) => worker.fetch(new Request(url, init), env),
+    fetch: async (url, init) => {
+      flight.now += 1;
+      flight.most = Math.max(flight.most, flight.now);
+      try {
+        return await worker.fetch(new Request(url, init), env);
+      } finally {
+        flight.now -= 1;
+      }
+    },
     now: () => clock,
     sleep: async (ms) => {
       clock += ms;
@@ -118,7 +158,7 @@ function harness(steps: FakeAiStep[], files = new Map<string, string>([[SET_FILE
     append: (path, text) => void files.set(path, (files.get(path) ?? "") + text),
     write: (path, text) => void files.set(path, text),
   };
-  return { ai, io, files, progress };
+  return { ai, io, files, progress, flight };
 }
 
 const ARGS = ["--set", "e3", "--question-set", SET_FILE, "--lookups", LOOKUPS_FILE];
@@ -138,6 +178,11 @@ describe("parseRunArgs --set e3", () => {
     expect(E3_DEFAULT_CONFIGURATIONS.map((config) => config.key)).toEqual(["response_format:strict-on", "clef", "clef-flash"]);
     expect(CLEF_FLASH_CONFIGURATION).toEqual({ key: "clef-flash", method: "clef-flash" });
     expect(args).toMatchObject({ set: "e3", questionSet: SET_FILE, lookups: LOOKUPS_FILE });
+  });
+
+  // The UI export of a question set does not parse: parseQuestionSet needs the shape of the API reply.
+  it("reads the API reply of the dev question set of scheme 71616 by default", () => {
+    expect(E3_DEFAULT_QUESTION_SET).toBe("questionset-175267-dev-api.json");
   });
 
   it("takes clef-flash with --set e3 only, and clef with e3 or e6", () => {
@@ -172,26 +217,45 @@ describe("e3Plan", () => {
   const set = syntheticSet();
   const lookups = readLookupsFile(lookupsFile());
 
-  it("gives one GLM unit for each case when the context fits, with the whole submission and the curated context", () => {
+  it("gives each case several GLM units of whole pages with at most 40 questions, each with the whole submission", () => {
     const plan = e3Plan(input, set, lookups);
-    expect(plan.glm.map((item) => item.id)).toEqual(cases.cases.map((c) => c.id));
-    for (const item of plan.glm) {
-      const c = cases.cases.find((entry) => entry.id === item.caseId)!;
-      expect(item.submission).toBe(input.submissions.get(c.submission));
-      expect(item.context).toEqual(mappingContext(setBehaviour(set, c.quoteType), lookups));
+    for (const c of cases.cases) {
+      const units = plan.glm.filter((item) => item.caseId === c.id);
+      expect(units.map((item) => item.id)).toEqual([`${c.id}~unit-1`, `${c.id}~unit-2`, `${c.id}~unit-3`]);
+      expect(units.map((item) => item.pageIds)).toEqual([["Filler1"], ["Filler2"], ["Page1", "Page2"]]);
+      const context = mappingContext(setBehaviour(set, c.quoteType), lookups);
+      for (const unit of units) {
+        expect(unit.submission).toBe(input.submissions.get(c.submission));
+        expect(unit.context).toEqual(contextOfPages(context.pages.filter((p) => unit.pageIds.includes(p.pageId)), lookups));
+        expect(unit.context.pages.reduce((sum, p) => sum + p.questions.length, 0)).toBeLessThanOrEqual(UNIT_MAX_QUESTIONS);
+      }
     }
     expect(plan.lookupsNotRead).toEqual([]);
   });
 
-  it("slices a case by pages when the context does not fit, and lists every page once", () => {
+  it("also slices a case by the window, and lists every page once", () => {
     const c = cases.cases[0]!;
     const context = mappingContext(setBehaviour(set, c.quoteType), lookups);
     const submission = input.submissions.get(c.submission)!;
-    const whole = Math.ceil(new TextEncoder().encode(submission).length / 3) + Math.ceil(new TextEncoder().encode(JSON.stringify(context)).length / 3) + UNIT_RESERVED_TOKENS + UNIT_OUTPUT_RESERVE_TOKENS;
-    const plan = e3Plan(input, set, lookups, whole - 1);
+    const largest = Math.max(...context.pages.map((p) => estimateTokens(JSON.stringify(contextOfPages([p], lookups)))));
+    const window = estimateTokens(submission) + largest + UNIT_RESERVED_TOKENS + UNIT_OUTPUT_RESERVE_TOKENS;
+    const plan = e3Plan(input, set, lookups, window);
     const units = plan.glm.filter((item) => item.caseId === c.id);
-    expect(units.map((item) => item.id)).toEqual([`${c.id}~unit-1`, `${c.id}~unit-2`]);
-    expect(units.flatMap((item) => item.pageIds)).toEqual(["Page1", "Page2"]);
+    const expected = sliceForModel(context, submission, window);
+    if (!expected.ok) throw new Error("The slice failed.");
+    expect(units.map((item) => item.pageIds)).toEqual(expected.units.map((unit) => unit.pageIds));
+    expect(units.flatMap((item) => item.pageIds)).toEqual(["Filler1", "Filler2", "Page1", "Page2"]);
+  });
+
+  it("sends a trade lookup of more than 255 options as a long list, and gives Clef no call on its items", () => {
+    const plan = e3Plan(input, set, readLookupsFile(longLookupsFile()));
+    const trade = plan.glm[0]!.context.pages.flatMap((p) => p.questions).find((question) => question.name === "MP_Trade");
+    expect(trade?.options).toEqual({ kind: "long-list" });
+    for (const item of plan.glm) expect(JSON.stringify(item.context)).not.toContain("Synthetic trade");
+    const items = clefItems(cases).filter((item) => nameOf(item.destination) === "MP_Trade").map((item) => item.id);
+    expect(items.length).toBeGreaterThan(0);
+    expect(plan.clefNotRun).toEqual(items.map((id) => ({ id, reason: "too-many-options" })));
+    expect(plan.lookupsNotRead).toEqual([]);
   });
 
   it("gives Clef one value and one option list, or one gate with its evidence, for each item", () => {
@@ -278,7 +342,7 @@ describe("runCommand, the eval:e3 command offline", () => {
   const steps = (): FakeAiStep[] => [...plan.glm.map((item) => glmStep(item.caseId)), ...plan.clef.map((run) => clefStep(run.id)), ...plan.clef.map((run) => clefStep(run.id))];
 
   it("runs the mapping task and both Clef models on every item, and writes e3.jsonl and e3-summary.json with full scores", async () => {
-    const { ai, io, files, progress } = harness(steps());
+    const { ai, io, files, progress, flight } = harness(steps());
     const written = await runCommand(parseRunArgs(ARGS), "/out", io);
     expect(written).toEqual({ resultsFile: "/out/e3.jsonl", summaryFile: "/out/e3-summary.json" });
     const k = plan.glm.length;
@@ -312,15 +376,33 @@ describe("runCommand, the eval:e3 command offline", () => {
     }
     // Progress text holds counts only.
     for (const text of progress) for (const c of cases.cases) expect(text).not.toContain(input.submissions.get(c.submission)!.slice(0, 40));
+    // Each case has several units. The calls overlap, up to the bound.
+    expect(k).toBe(3 * cases.cases.length);
+    expect(flight.most).toBeGreaterThan(1);
+    expect(flight.most).toBeLessThanOrEqual(UNIT_PARALLEL_LIMIT);
+  });
+
+  it("matches the values of a long list by code: a match maps to the option, and no match is a misfit", async () => {
+    const longPlan = e3Plan(input, syntheticSet(), readLookupsFile(longLookupsFile()));
+    const { io, files } = harness(longPlan.glm.map((item) => glmLongStep(item.caseId)), new Map([[SET_FILE, JSON.stringify(syntheticSet())], [LOOKUPS_FILE, longLookupsFile()]]));
+    await runCommand(parseRunArgs([...ARGS, "--methods", "response_format:strict-on"]), "/out", io);
+    const summary = JSON.parse(files.get("/out/e3-summary.json") ?? "{}") as E3Summary;
+    const glm = summary.configurations[0] as unknown as { complete: boolean; totals: Record<string, any> };
+    expect(glm.complete).toBe(true);
+    const facts = cases.cases.reduce((sum, c) => sum + c.facts.length, 0);
+    expect(glm.totals.facts.value.overAll).toEqual({ count: facts, of: facts, rate: 1 });
+    expect(glm.totals.misfits.clarified.rate).toBe(1);
   });
 
   it("scores a wrong Clef option as wrong, and an item that was not run as not correct", async () => {
     const wrongPlan = e3Plan(input, syntheticSet(), new Map());
-    const { io, files } = harness([...wrongPlan.clef.map((run, index) => clefStep(run.id, index === 0))], new Map([[SET_FILE, JSON.stringify(syntheticSet())]]));
+    const { io, files, progress } = harness([...wrongPlan.clef.map((run, index) => clefStep(run.id, index === 0))], new Map([[SET_FILE, JSON.stringify(syntheticSet())]]));
     await runCommand(parseRunArgs(["--set", "e3", "--question-set", SET_FILE, "--methods", "clef"]), "/out", io);
     const summary = JSON.parse(files.get("/out/e3-summary.json") ?? "{}") as E3Summary;
     expect(summary.clefNotRun.length).toBeGreaterThan(0);
     expect(summary.lookupsNotRead).toEqual([String(TRADE_LOOKUP)]);
+    // The progress names the id of each lookup not read, so that a person can save it.
+    expect(progress.join("\n")).toContain(`1 lookups not read: ${TRADE_LOOKUP}`);
     const clef = summary.configurations[0] as unknown as { totals: { accuracy: unknown } };
     const correct = wrongPlan.clef.length - 1;
     expect(clef.totals.accuracy).toEqual({ count: correct, of: items.length, rate: correct / items.length });
