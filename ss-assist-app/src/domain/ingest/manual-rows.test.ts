@@ -130,6 +130,24 @@ describe("manualRows", () => {
     expect(rows[0].parts).toEqual([{ name: "PolicyholderType", part: null, label: null, required: true, control: rows[0].control }]);
   });
 
+  it("gives an Invalid row for a multi-page cell that is not required, with its row number and a number control", () => {
+    const set = setOf([
+      page("Page6", [q("MP", "MultiPage", { columns: [col("YearOfConstruction", "Number", { text: "Year of construction" })] })]),
+    ]);
+    const invalid = new Map([["MP_YearOfConstruction_Row#0", "Please enter a year"]]);
+    const rows = manualRows(set, answers({ "MP_YearOfConstruction_Row#0": "" }), draft(), "FirstPremium", { now: NOW, invalid, named: new Set(invalid.keys()) });
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      name: "MP_YearOfConstruction_Row#0",
+      kind: "invalid",
+      rowNumber: 1,
+      control: { kind: "number" },
+      message: "Please enter a year",
+      open: true,
+      parts: [{ name: "MP_YearOfConstruction_Row#0", part: null }],
+    });
+  });
+
   it("gives a required CheckBox a tick control", () => {
     const set = setOf([page("Page1", [q("Declaration", "CheckBox", { required: true })])]);
     const rows = manualRows(set, answers({ Declaration: "" }), draft(), "FirstPremium", { now: NOW });
@@ -212,7 +230,30 @@ describe("manualRows", () => {
   it("asks for the email part of a Client.Email question, as Core does", () => {
     const set = setOf([page("Page1", [q("ClientEmail", "Client.Email", { required: true })])]);
     const rows = manualRows(set, [], draft(), "FirstPremium", { now: NOW });
-    expect(rows[0].parts).toEqual([{ name: "ClientEmail_Email", part: "Email", label: "Email", required: true, control: { kind: "text", multiline: false } }]);
+    // One email box. Its value goes to the confirmation too, which Core's rule compares (ValidationData.cs:466-481).
+    expect(rows[0].parts).toEqual([
+      { name: "ClientEmail_Email", part: "Email", label: "Email", required: true, control: { kind: "text", multiline: false }, copies: ["ClientEmail_ConfirmEmail"] },
+    ]);
+  });
+
+  it("copies the email of a multi-page cell to its confirmation in the _Row# form", () => {
+    const set = setOf([page("Page6", [q("MP", "MultiPage", { columns: [col("ContactEmail", "Client.Email", { required: true })] })])]);
+    const invalid = new Map([["MP_ContactEmail_Email_Row#0", "Email addresses do not match"]]);
+    const rows = manualRows(set, answers({ "MP_ContactEmail_Email_Row#0": "a@example.invalid" }), draft(), "FirstPremium", {
+      now: NOW,
+      invalid,
+      named: new Set(invalid.keys()),
+    });
+    expect(rows[0].parts).toEqual([
+      {
+        name: "MP_ContactEmail_Email_Row#0",
+        part: "Email",
+        label: "Email",
+        required: false,
+        control: { kind: "text", multiline: false },
+        copies: ["MP_ContactEmail_ConfirmEmail_Row#0"],
+      },
+    ]);
   });
 
   it("gives no row for a question out of play for the quote type", () => {

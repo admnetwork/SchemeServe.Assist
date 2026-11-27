@@ -697,6 +697,7 @@ describe("the parts of a composite question", () => {
             ],
           }),
           q("Correspondence_Address", "Address", { required: true, text: "Correspondence address" }),
+          q("ContactEmail", "Client.Email", { required: true, text: "Contact email" }),
         ]),
       ]),
       schemeId: SCHEME_ID,
@@ -725,6 +726,9 @@ describe("the parts of a composite question", () => {
     fireEvent.change(name.getByLabelText("Contact name, First name"), { target: { value: "Synthetic" } });
     fireEvent.change(name.getByLabelText("Contact name, Surname"), { target: { value: "Person" } });
     fireEvent.change(address.getByLabelText("Correspondence address, Address line 1"), { target: { value: "1 Synthetic Street" } });
+    const email = row("D3 ContactEmail");
+    expect(email.getAllByRole("textbox")).toHaveLength(1);
+    fireEvent.change(email.getByLabelText("Contact email, Email"), { target: { value: "person@example.invalid" } });
     fireEvent.change(address.getByLabelText("Correspondence address, Town or city"), { target: { value: "Synthetic Town" } });
     fireEvent.change(address.getByLabelText("Correspondence address, Postcode"), { target: { value: "ZZ1 1ZZ" } });
     // The last answer closes the last decision, so the check runs by itself.
@@ -736,6 +740,9 @@ describe("the parts of a composite question", () => {
     expect(sent).toContainEqual({ questionName: "Correspondence_Address_AddressLine1", value: "1 Synthetic Street" });
     expect(sent).toContainEqual({ questionName: "Correspondence_Address_Postcode", value: "ZZ1 1ZZ" });
     expect(sent).toContainEqual({ questionName: "Correspondence_Address_TownCity", value: "Synthetic Town" });
+    // Core compares the email with its confirmation, so both names hold the same value.
+    expect(sent).toContainEqual({ questionName: "ContactEmail_Email", value: "person@example.invalid" });
+    expect(sent).toContainEqual({ questionName: "ContactEmail_ConfirmEmail", value: "person@example.invalid" });
     // The empty optional parts do not keep the row open, so the check ran by itself.
     expect(row("D2 Correspondence_Address").getByText("Answered by you")).toBeTruthy();
   });

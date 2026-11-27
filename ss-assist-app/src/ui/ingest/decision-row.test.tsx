@@ -189,6 +189,48 @@ describe("DecisionRow", () => {
     ]);
   });
 
+  it("gives an email composite one box, and sends its value under the email and its confirmation", () => {
+    const row = makeRow({
+      name: "ContactEmail",
+      text: "Contact email",
+      controlType: "Client.Email",
+      control: { kind: "text", multiline: false },
+      parts: [
+        { name: "ContactEmail_Email", part: "Email", label: "Email", required: true, control: { kind: "text", multiline: false }, copies: ["ContactEmail_ConfirmEmail"] },
+      ],
+    });
+    const { row: shown, onAnswer } = renderRow(row);
+    expect(shown.getAllByRole("textbox")).toHaveLength(1);
+    fireEvent.change(shown.getByLabelText("Contact email, Email"), { target: { value: "a@example.invalid" } });
+    expect(onAnswer.mock.calls).toEqual([
+      ["ContactEmail_Email", "a@example.invalid"],
+      ["ContactEmail_ConfirmEmail", "a@example.invalid"],
+    ]);
+  });
+
+  it("shows an Invalid multi-page cell with its question text, its row, and a number control", () => {
+    const row = makeRow({
+      name: "MP_YearOfConstruction_Row#0",
+      formName: "MP_YearOfConstruction",
+      row: "_Row#0",
+      rowNumber: 1,
+      parent: "MP",
+      text: "Year of construction",
+      kind: "invalid",
+      message: "Please enter a year",
+      missing: [],
+    });
+    const { row: shown, onAnswer } = renderRow(row);
+    expect(shown.getByText("Invalid")).toBeTruthy();
+    expect(shown.getByText("Year of construction")).toBeTruthy();
+    expect(shown.getByText("row 1")).toBeTruthy();
+    expect(shown.getByText("Please enter a year")).toBeTruthy();
+    const input = shown.getByLabelText("Year of construction, row 1") as HTMLInputElement;
+    expect(input.inputMode).toBe("decimal");
+    fireEvent.change(input, { target: { value: "1990" } });
+    expect(onAnswer).toHaveBeenCalledWith("MP_YearOfConstruction_Row#0", "1990");
+  });
+
   it("marks a row that the person answered", () => {
     const { row } = renderRow(makeRow({ missing: [], byPerson: true, open: false }), { YearBuilt: "1990" });
     expect(row.getByText("Answered by you")).toBeTruthy();
