@@ -223,6 +223,26 @@ Status: in progress. Branch `feat/slice-5-model-tasks` in the worktree `s5-t9`, 
 **Files likely touched:** `src/worker/routes/act.ts`, `src/worker/prompts/map-submission.ts`, `src/domain/ingest/units.ts`, `eval/runner.ts`, tests.
 **Estimated scope:** Large. If it grows past 6 files, split the Clef task into its own task.
 
+#### Task 9b: Smaller mapping units
+
+Status: in progress. Branch `feat/slice-5-small-units` in the worktree `s5-t9b`, not merged on 2026-11-27.
+
+**Description:** Nic decided this on 2026-11-27, after each call of the first real E3 run timed out. See "Small mapping units", "Extract once", and "Never-show questions and pages" in the spec. Code slices the context into units of whole pages with at most 40 questions. Up to 4 units run at one time. A list of more than 255 options goes to the model as a long list, and code matches the value. One extract-facts call gives the facts and code gives their ids. Each unit gives dispositions for those ids only, and `joinUnits` merges them. Code leaves out each question and page that can never show. E3 scores the units that are done and counts the items on the pages of a failed unit as not covered.
+
+**Acceptance criteria:**
+- [x] Units of at most 40 questions, of whole pages, with every page once. A larger page is a unit of its own.
+- [x] Units run in parallel up to the bound, in `runUnits` and in the E3 runner.
+- [x] A long list sends no options to the model. Code matches its value, and no match gives a misfit with no Clef call.
+- [x] The extract-facts task, and units that take the given fact ids, with each drop reported.
+- [x] The join rules, with review O1 and O2.
+- [x] Never-show questions and pages leave the context, and the coverage lists such a page as never shown.
+- [x] E3 partial scoring (review R2).
+
+**Verification:** `pnpm test`, `pnpm build`. Manual: Nic runs E3 again with the default question set.
+**Dependencies:** Task 9.
+**Files likely touched:** `src/domain/ingest/units.ts`, `extraction.ts`, `long-lists.ts`, `never-show.ts`, `src/worker/routes/act.ts`, `src/worker/prompts/`, `eval/runner.ts`, `eval/e3/score.ts`, tests.
+**Estimated scope:** Large.
+
 ### Checkpoint: E3
 
 - [ ] Nic runs `pnpm eval:e3` with `wrangler dev --remote`.

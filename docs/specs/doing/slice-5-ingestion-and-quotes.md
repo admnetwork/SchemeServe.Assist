@@ -105,20 +105,43 @@ Nic's answers on 2026-11-26:
 
 ### Small mapping units
 
-Nic decided on 2026-11-27, after the first real E3 run failed. That run sent one map-submission call for each case. Each call held the whole curated context of dev scheme 71616: 13 pages and 232 questions, and the 2511 options of the trade lookup 10834. GLM 5.3 ran at the maximum reasoning effort. Each call failed after about 235 seconds with a Workers AI time-out. The job fit the window, but one call took too long.
+Nic decided on 2026-11-27, after the first real E3 run failed. That run sent one map-submission call for each case. Each call held the whole curated context of dev scheme 71616: 11 pages in scope for new business with 336 question entries, and the 2511 options of the trade lookup 10834. A column of a multi-row question is one entry. GLM 5.3 ran at the maximum reasoning effort. Each call failed after about 235 seconds with a Workers AI time-out. The job fit the window, but one call took too long.
 
 1. Code slices the curated context into small units of whole pages. A unit holds at most 40 questions in play. A column of a multi-row question counts as one question. A page with more than 40 questions is a unit of its own. Code never splits a page and never drops a page.
-2. Each unit gets the whole submission and maps only to the questions of its own pages.
+2. Each unit gets the whole submission and maps only to the questions of its own pages. The decision "Extract once" below changes what a unit gets.
 3. The window check and the output reserve stay. A unit must fit both.
 4. Units run in parallel, at most 4 at one time. The E3 runner keeps `--interval-ms` between the starts of two calls, and up to 4 calls can be in flight.
 5. A FileLookup or a choice list with more than 255 options goes into the context as a long list, with no options. The prompt tells the model to give the value as the submission writes it. Code matches the value against the full list, with no regard to case or white space. A match maps to that option. No match gives a misfit with no Clef call, because Clef takes at most 255 options. Code never filters the list. The rows of a lookup stay in the browser and the E3 runner, and never go to the model.
-6. The coverage lists every page once. `mergeUnitMappings` joins the units. A failed unit leaves its pages not covered. Nothing is cut silently.
-7. Merged units can give one fact more than one disposition. A fact is the same fact in two units when it has the same quote and the same value, with no regard to case or white space. The rule follows the states of [The evidence contract](#the-evidence-contract):
-   1. `mapped` and `needs clarification` win over the other states, because each unit sees only its own pages.
-   2. `replaced` wins over `not mapped` and `not relevant`.
-   3. `not mapped` wins over `not relevant`.
-   4. The same destination with the same value is kept once. A question, part, or cell destination wins over a cover or client destination with the same value.
-   5. Two other dispositions of the first group are both kept. The check reports more than one disposition for the fact, and the issue blocks Confirm.
+6. The coverage lists every page once. `joinUnits` joins the units. A failed unit leaves its pages not covered. Nothing is cut silently.
+7. Merged units can give one fact more than one disposition. The rule is in "Extract once" below. It replaces the first rule of 2026-11-27, which matched the facts of two units by their quote and value.
+
+### Extract once
+
+Nic decided on 2026-11-27, after the review of Task 9b. This replaces the match of facts by their quote and value.
+
+1. **Extract.** A new model task, `extract-facts`, gets the submission alone, with no question set. It gives the list of facts: a quote, a value, and an optional short label. It uses `response_format` with strict on. Code gives each fact its id, `fact-1` and on. Code drops a fact whose quote, with white space folded, is not in the submission, and reports the place of each dropped fact.
+2. **Map.** Each unit gets the whole submission, the fixed list of facts with their ids, and its own pages. It gives dispositions only for the facts that its pages take. It gives no `not mapped`. Code drops a disposition with a fact id that code did not give, a replacement that names such an id, or a destination outside the pages of the unit. Code reports each drop. A client destination belongs to the unit that holds the question of its Client type. A cover date belongs to the unit that holds the date question. When no page asks the date, the first unit takes the cover date.
+3. **Join.** `joinUnits` merges the dispositions by fact id. A fact that no unit takes gets `not mapped` from code. The order of the states stays:
+   1. `mapped` and `needs clarification` come first.
+   2. Then `replaced`, then `not mapped`, then `not relevant`.
+   3. One change: `replaced` from any unit wins over `mapped` (review O1).
+   4. The same destination with the same value is kept once.
+   5. A clarification with no destination from one unit, next to a mapping from another unit, does not block (review O2). The mapping wins, and the join reports the clarification.
+   6. Two other dispositions of the first group are both kept. The check reports more than one disposition for the fact, and the issue blocks Confirm.
+4. **E3.** The runner sends the extract call of each case once, then the units of the case with its facts. It scores the units that are done. It lists each failed unit with its pages and its error kind. An expected item on the pages of a failed unit scores as not covered, not as wrong, and the summary counts it apart (review R2).
+
+### Never-show questions and pages
+
+Nic decided on 2026-11-27. Code leaves out of the curated context each question, column, and page whose Show triggers can never hold. Code leaves out only what it can prove from Core. A rule that code cannot evaluate keeps its target in the context.
+
+1. A String EQUAL rule compares the answer with the test value with no regard to case (`QuoteApi/BLL/RuleEvaluationService.cs:420-426`). With no answer, the answer is the empty text (`:141-143`).
+2. A trigger holds only when each of its rules holds (`QuoteApi/BLL/InternalValidationServiceDataProcessor.cs:345-365`). A Show trigger that does not hold hides its target (`:367-376`).
+3. The Show triggers of one question join with OR, and a Hide trigger joins with AND (`:215-225`, `:245-255`). So code leaves out only a target whose triggers are all Show triggers, each with a rule that never holds. A page with a Hide trigger stays.
+4. The rule that code proves: a String EQUAL rule on a date question (`DatePicker`, `InceptionDate`, `ExpiryDate`, or `Client.DOB`), with a test value that is not empty, has no digit, and is not a date word (`[Now]` or `today`, `:20`). A valid answer of a date question is empty or a date, and a date has a digit. An example is `Start_Date` EQUAL `NEVERSHOW`.
+5. A column of a multi-row question that never shows goes out too (`InternalValidationServiceDataProcessor.cs:337-343`).
+6. The coverage lists a page that never shows as "never shown", not as "not covered".
+
+On set 175267 for new business, code leaves out 3 pages (`Page8`, `Page9`, and `Page11`) and 119 other questions and columns. The context falls from 336 to 173 question entries. The units are: `Page1` with 22, `Page6` with 91, `Page5`, `Page2`, `Page4`, and `Page3` with 27, and `Page7` and `PageCalculation` with 33.
 
 ## What the experiment's last run shows
 
@@ -301,7 +324,9 @@ The import rule stays: `domain` imports nothing from the other parts.
 ### domain/ingest
 
 - `check-mapping.ts` runs every check in [The evidence contract](#the-evidence-contract). Each issue names the fact id and says whether it blocks Confirm.
-- `units.ts` gives units of at most 40 questions and a coverage list. Each page of the set is in exactly one unit. `runUnits` runs at most 4 unit calls at one time. A unit that fails shows as not covered, and its pages show as not mapped.
+- `units.ts` gives units of at most 40 questions and a coverage list. Each page of the set is in exactly one unit. `runUnits` runs at most 4 unit calls at one time. `joinUnits` merges the dispositions by fact id. A unit that fails shows as not covered, and its pages show as not mapped. A page that never shows shows as never shown.
+- `extraction.ts` reads the facts of the extract-facts task, gives each fact its id, and reads the dispositions of one unit.
+- `never-show.ts` finds the questions and pages whose Show triggers can never hold.
 - `long-lists.ts` marks a list of more than 255 options as a long list in the context, and matches a long-list value against the full list.
 
 ### domain/quote
