@@ -274,6 +274,8 @@ describe("e3PromptHash", () => {
     expect(hash).not.toBe("08349daac4000e94b982762dd4ecddb572c3224551b5844fbf2bc1a2a2464e4d");
     expect(hash).not.toBe("c3a3d9b04ca961f9f266b8a2edf0013c3cc63b0af0a1e2d852ab3a5934c3f274");
     // T9f (Nic, 2026-11-27): the rule for a derived value, and the calculation name of a clarification in the schema.
-    expect(hash).toBe("c99807fcfee9c952d857571c5f3d3237cee1be37a17f00a496d7fa20123a1908");
+    // The rebase onto the T9e review fixes joins rule 17 with the T9f rule, so the T9f-only hash below no longer holds.
+    expect(hash).not.toBe("c99807fcfee9c952d857571c5f3d3237cee1be37a17f00a496d7fa20123a1908");
+    expect(hash).toBe("1e8f8b95f7597a119ee27cc41410b857500a53eeff3545b70a51bc455f0ff3eb");
   });
 });
