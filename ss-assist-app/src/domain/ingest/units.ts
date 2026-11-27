@@ -1,10 +1,29 @@
-import type { Disposition, Mapping } from "./facts";
+import { parseControlType, type ControlType } from "../question-set/control-types";
+import { foldWhiteSpace, type CoverField, type Destination, type Disposition, type Fact, type Mapping } from "./facts";
+import { factListText } from "./extraction";
 import { contextOfPages, type MappingContext } from "./mapping-context";
+import { upper } from "./rule-match";
+import type { QuestionBehaviour } from "./set-behaviour";
 
-// The units of a map-submission job (slice 5 Task 9, spec A6). When the curated context and the submission fit the
-// model window, one unit takes every page. When they do not, code slices the context by pages. Each unit gets the
-// whole submission and its own pages. The coverage lists every page once, with its unit. Nothing is cut silently: a
-// submission or a page that does not fit gives a refusal, never a shorter text.
+// The units of a map-submission job (slice 5 Tasks 9 and 9b, spec A6). Code slices the curated context into small
+// units of whole pages. Each unit gets the whole submission, the facts of the extract-facts task with their ids, and
+// its own pages. It gives dispositions only for the facts that its pages take. A unit holds at most UNIT_MAX_QUESTIONS
+// questions, and it fits the model window with both reserves free. The coverage lists every page once, with its unit.
+// Nothing is cut silently: a submission or a page that does not fit gives a refusal, never a shorter text. A page is
+// never split and never dropped.
+
+// The most questions in one unit. Nic decided on 2026-11-27, after the first real E3 run: each map-submission call
+// sent the whole context of dev scheme 71616 (11 pages in scope for new business, with 336 question entries, and a
+// lookup of 2511 options). Each call failed after about 235 seconds with a Workers AI time-out
+// (src/worker/model.ts:245-246). The job fit the window, but one call took too long. Model analysis, "Rules for GLM 5.3
+// calls", rule 1: slice the unit smaller, and do not lower the effort. 40 is a first value, not a measured one. A
+// question is one entry of a page of the context: a column of a multi-row question counts as one question. A page with
+// more questions is a unit of its own.
+export const UNIT_MAX_QUESTIONS = 40;
+
+// The most unit calls in flight at one time, in the browser and in the E3 runner. A small value, so that a job of
+// many units stays at low load on the platform.
+export const UNIT_PARALLEL_LIMIT = 4;
 
 // The estimate of the act route: the UTF-8 bytes divided by 3, rounded up. A token of English text or JSON is often
 // longer than 3 bytes, so the estimate is usually high.
@@ -40,14 +59,27 @@ export type SliceRefusal = "submission-too-large" | "page-too-large";
 
 export type Slice = { ok: true; units: Unit[]; coverage: CoverageEntry[] } | { ok: false; reason: SliceRefusal; pageId: string | null };
 
+// submissionTokens counts the submission and the fact list, which each unit of a job gets.
 function unitTokens(context: MappingContext, submissionTokens: number): number {
   return submissionTokens + estimateTokens(JSON.stringify(context)) + UNIT_RESERVED_TOKENS + UNIT_OUTPUT_RESERVE_TOKENS;
 }
 
-// Slice the context into units that each fit the window with both reserves free. A unit takes a run of pages in set
-// order. It takes as many pages as fit, so the number of units is small. windowTokens is the model window in tokens.
-export function sliceForModel(context: MappingContext, submission: string, windowTokens: number): Slice {
-  const submissionTokens = estimateTokens(submission);
+function questionCount(pages: MappingContext["pages"]): number {
+  return pages.reduce((sum, page) => sum + page.questions.length, 0);
+}
+
+// Slice the context into units of whole pages in set order. A unit takes the next page while it holds at most
+// maxQuestions questions and fits the window with both reserves free. A page with more questions than maxQuestions is
+// a unit of its own. windowTokens is the model window in tokens. facts are the facts of the extract-facts task: each
+// unit prompt holds their list, so the slicer counts it as the act route does (review O4).
+export function sliceForModel(
+  context: MappingContext,
+  submission: string,
+  windowTokens: number,
+  maxQuestions = UNIT_MAX_QUESTIONS,
+  facts: readonly Pick<Fact, "id" | "label" | "value" | "quote">[] = [],
+): Slice {
+  const submissionTokens = estimateTokens(submission) + (facts.length === 0 ? 0 : estimateTokens(factListText(facts)));
   if (unitTokens(contextOfPages([], {}), submissionTokens) > windowTokens) {
     return { ok: false, reason: "submission-too-large", pageId: null };
   }
@@ -58,7 +90,7 @@ export function sliceForModel(context: MappingContext, submission: string, windo
     let best = contextOfPages(context.pages.slice(index, end), context.lookups);
     let bestTokens = unitTokens(best, submissionTokens);
     if (bestTokens > windowTokens) return { ok: false, reason: "page-too-large", pageId: context.pages[index]!.pageId };
-    while (end < context.pages.length) {
+    while (end < context.pages.length && questionCount(context.pages.slice(index, end + 1)) <= maxQuestions) {
       const next = contextOfPages(context.pages.slice(index, end + 1), context.lookups);
       const nextTokens = unitTokens(next, submissionTokens);
       if (nextTokens > windowTokens) break;
@@ -75,53 +107,196 @@ export function sliceForModel(context: MappingContext, submission: string, windo
 
 export type UnitOutcome = "done" | "failed";
 
-export type PageCoverage = CoverageEntry & { covered: boolean };
+// The state of a page in the coverage: covered when its unit is done, not covered when its unit failed or has no
+// outcome, and never shown when code left the page out of the context (never-show.ts). unitId is null for a page that
+// never shows.
+export type PageCoverage = { pageId: string; unitId: string | null; covered: boolean; state: "covered" | "not covered" | "never shown" };
 
-// The coverage of a job: every page once, covered only when its unit is done. A unit that failed or has no outcome
-// leaves its pages not covered, and the review shows them as not mapped.
-export function coverageOf(coverage: readonly CoverageEntry[], outcomes: ReadonlyMap<string, UnitOutcome>): PageCoverage[] {
-  return coverage.map((entry) => ({ ...entry, covered: outcomes.get(entry.unitId) === "done" }));
+// The coverage of a job: every page once. The pages of the context come in page order, then each page that never
+// shows. A unit that failed or has no outcome leaves its pages not covered, and the review shows them as not mapped.
+export function coverageOf(coverage: readonly CoverageEntry[], outcomes: ReadonlyMap<string, UnitOutcome>, neverShownPages: readonly string[] = []): PageCoverage[] {
+  return [
+    ...coverage.map((entry): PageCoverage => {
+      const covered = outcomes.get(entry.unitId) === "done";
+      return { ...entry, covered, state: covered ? "covered" : "not covered" };
+    }),
+    ...neverShownPages.map((pageId): PageCoverage => ({ pageId, unitId: null, covered: false, state: "never shown" })),
+  ];
 }
 
-// Give each fact an id made by code: "fact-<n>" in fact order. A disposition or a replacement that names an id with
-// no fact gets "unknown-<n>", the same for each place that names that id, so that checkMapping still reports it. No id
-// of the model stays in the result (spec A12).
-export function rekeyMapping(mapping: Mapping): Mapping {
-  const ids = new Map<string, string>();
-  mapping.facts.forEach((fact, index) => {
-    if (!ids.has(fact.id)) ids.set(fact.id, `fact-${index + 1}`);
-  });
-  let unknown = 0;
-  const idOf = (id: string): string => {
-    let code = ids.get(id);
-    if (code === undefined) {
-      unknown += 1;
-      code = `unknown-${unknown}`;
-      ids.set(id, code);
+// The result of one unit call: the dispositions of a unit that is done, or failed. error is the kind of the failure,
+// when the caller knows it.
+export type UnitResult = { unitId: string; outcome: "done"; dispositions: Disposition[] } | { unitId: string; outcome: "failed"; error?: string };
+
+// Run the unit calls, at most limit at one time, and give the results in unit order. A call that throws or gives no
+// dispositions is failed. The other units still run. Task 11 calls the act route for each unit through it.
+export async function runUnits(units: readonly Unit[], call: (unit: Unit) => Promise<Disposition[] | null>, limit = UNIT_PARALLEL_LIMIT): Promise<UnitResult[]> {
+  const results: UnitResult[] = new Array(units.length);
+  let next = 0;
+  const worker = async () => {
+    while (next < units.length) {
+      const index = next;
+      next += 1;
+      const unit = units[index]!;
+      let dispositions: Disposition[] | null = null;
+      try {
+        dispositions = await call(unit);
+      } catch {
+        dispositions = null;
+      }
+      results[index] = dispositions === null ? { unitId: unit.id, outcome: "failed" } : { unitId: unit.id, outcome: "done", dispositions };
     }
-    return code;
   };
-  const facts = mapping.facts.map((fact) => ({ ...fact, id: idOf(fact.id) }));
-  const dispositions = mapping.dispositions.map((disposition): Disposition => {
-    const factId = idOf(disposition.factId);
-    return disposition.state === "replaced" ? { ...disposition, factId, replacedBy: idOf(disposition.replacedBy) } : { ...disposition, factId };
-  });
-  return { facts, dispositions };
+  await Promise.all(Array.from({ length: Math.max(1, Math.min(limit, units.length)) }, worker));
+  return results;
 }
 
-// Join the mappings of the units of one job. With more than one unit, each id gets its unit id before it, so that the
-// ids of two units never meet. A replacement names a fact of its own unit.
-export function mergeUnitMappings(results: readonly { unitId: string; mapping: Mapping }[]): Mapping {
-  if (results.length === 1) return results[0]!.mapping;
-  const facts: Mapping["facts"] = [];
-  const dispositions: Disposition[] = [];
-  for (const { unitId, mapping } of results) {
-    const prefixed = (id: string) => `${unitId}.${id}`;
-    for (const fact of mapping.facts) facts.push({ ...fact, id: prefixed(fact.id) });
-    for (const disposition of mapping.dispositions) {
-      const factId = prefixed(disposition.factId);
-      dispositions.push(disposition.state === "replaced" ? { ...disposition, factId, replacedBy: prefixed(disposition.replacedBy) } : { ...disposition, factId });
+// What the join reports. Each report holds ids and places only, never a value of the submission.
+// - unknown-fact: a disposition names a fact id that code did not give. index is its place in the unit reply.
+// - outside-pages: a destination is not a question of the pages of the unit.
+// - unknown-replacement: a replacement names a fact id that code did not give.
+// - clarification-set-aside: a clarification with no destination gave way to a mapping of another unit (review O2).
+export type JoinReport =
+  | { kind: "unknown-fact"; unitId: string; index: number }
+  | { kind: "outside-pages" | "unknown-replacement"; unitId: string; index: number; factId: string }
+  | { kind: "clarification-set-aside"; unitId: string; factId: string };
+
+// The fixed reason of "not mapped" for a fact that no unit takes.
+export const NO_UNIT_TOOK = "No question of the set takes this fact.";
+
+const DATE_FIELDS: Record<CoverField, ControlType> = { inceptionDate: "InceptionDate", expiryDate: "ExpiryDate" };
+
+type PageQuestions = readonly { pageId: string; questions: readonly QuestionBehaviour[] }[];
+
+function questionsOf(pages: PageQuestions): QuestionBehaviour[] {
+  return pages.flatMap((page) => page.questions);
+}
+
+// True when the destination is a question of the pages of the unit. jobPages are the pages of every unit of the job.
+// A client destination needs the question of its Client type. A cover date needs the question of its date type. When
+// no page of the job asks the date, the first unit of the job takes the cover date, so that one unit gives it.
+function inUnit(destination: Destination, unitPages: PageQuestions, jobPages: PageQuestions, firstUnit: boolean): boolean {
+  const own = questionsOf(unitPages);
+  const top = (name: string) => own.some((question) => question.parent === null && upper(question.name) === upper(name));
+  switch (destination.kind) {
+    case "question":
+    case "part":
+      return top(destination.name);
+    case "cell":
+      return own.some((question) => question.parent !== null && upper(question.parent) === upper(destination.table) && upper(question.name) === upper(`${destination.table}_${destination.column}`));
+    case "client":
+      return own.some((question) => question.parent === null && upper(question.controlType ?? "") === upper(`Client.${destination.type}`));
+    case "cover": {
+      const type = DATE_FIELDS[destination.field];
+      const asks = (questions: QuestionBehaviour[]) => questions.some((question) => question.parent === null && parseControlType(question.controlType) === type);
+      return asks(questionsOf(jobPages)) ? asks(own) : firstUnit;
     }
   }
-  return { facts, dispositions };
+}
+
+// The order of the states when units give one fact more than one disposition (Nic, 2026-11-27). "mapped" and "needs
+// clarification" name a destination and come first. Then "replaced", "not mapped", and "not relevant". One change:
+// "replaced" from any unit wins over "mapped" and "needs clarification" (review O1, and the coordinator's decision of
+// 2026-11-27). A replaced fact is out of date, so a mapping of it or a question about it has no use.
+const RANK: Record<Disposition["state"], number> = { mapped: 0, "needs clarification": 0, replaced: 1, "not mapped": 2, "not relevant": 3 };
+
+// The key of a destination, with no regard to case.
+function destinationKey(destination: Destination): string {
+  return upper(JSON.stringify(Object.keys(destination).sort().map((key) => [key, (destination as Record<string, unknown>)[key]])));
+}
+
+function valueKey(value: Extract<Disposition, { state: "mapped" }>["value"]): string {
+  const fold = (text: string) => upper(foldWhiteSpace(text));
+  if (typeof value === "string") return fold(value);
+  return JSON.stringify(Object.keys(value).map((key) => [upper(key), fold(value[key]!)]).sort());
+}
+
+function same(a: Disposition, b: Disposition): boolean {
+  if (a.state === "mapped" && b.state === "mapped") return destinationKey(a.destination) === destinationKey(b.destination) && valueKey(a.value) === valueKey(b.value);
+  if (a.state === "needs clarification" && b.state === "needs clarification") {
+    return a.destination !== undefined && b.destination !== undefined && destinationKey(a.destination) === destinationKey(b.destination);
+  }
+  return false;
+}
+
+type Claim = { unitId: string; disposition: Disposition };
+
+// The dispositions of one fact from the claims of every unit, by the order of the states.
+function chooseClaims(claims: readonly Claim[], reports: JoinReport[]): Disposition[] {
+  let rest = claims;
+  if (rest.some((claim) => claim.disposition.state === "replaced")) {
+    rest = rest.filter((claim) => claim.disposition.state !== "mapped" && claim.disposition.state !== "needs clarification");
+  }
+  const best = Math.min(...rest.map((claim) => RANK[claim.disposition.state]));
+  const top = rest.filter((claim) => RANK[claim.disposition.state] === best);
+  // Two replacements that name different later facts both stay, so that the check blocks Confirm (review O2). The same
+  // replacement is kept once.
+  if (top[0]!.disposition.state === "replaced") {
+    const later = new Set<string>();
+    return top.flatMap((claim) => {
+      const disposition = claim.disposition as Extract<Disposition, { state: "replaced" }>;
+      if (later.has(disposition.replacedBy)) return [];
+      later.add(disposition.replacedBy);
+      return [disposition];
+    });
+  }
+  // "not mapped" and "not relevant" hold only a reason, so the first claim stands for each.
+  if (best !== 0) return [top[0]!.disposition];
+  let kept: Claim[] = [];
+  for (const claim of top) if (!kept.some((other) => same(other.disposition, claim.disposition))) kept.push(claim);
+  // A clarification with no destination gives way to a mapping of another unit, and the join reports it (review O2).
+  if (kept.some((claim) => claim.disposition.state === "mapped")) {
+    kept = kept.filter((claim) => {
+      const aside = claim.disposition.state === "needs clarification" && claim.disposition.destination === undefined;
+      if (aside) reports.push({ kind: "clarification-set-aside", unitId: claim.unitId, factId: claim.disposition.factId });
+      return !aside;
+    });
+  }
+  // Two or more dispositions stay. checkMapping reports more than one disposition for the fact, and it blocks Confirm.
+  return kept.map((claim) => claim.disposition);
+}
+
+// The mapping, the coverage, and the reports of a job (Nic, 2026-11-27, extract once). facts are the facts with the ids
+// that code gave. Each unit that is done gives dispositions by those ids. Code drops a disposition with an unknown fact
+// id, a destination outside the pages of its unit, or an unknown replacement, and reports each drop. The join merges
+// the dispositions by fact id. A fact that no unit takes gets "not mapped" from code. The pages of a failed unit show
+// as not covered. neverShownPages are the pages that code left out of the context (curatedContext).
+export function joinUnits(
+  facts: readonly Fact[],
+  slice: { units: readonly Unit[]; coverage: readonly CoverageEntry[] },
+  results: readonly UnitResult[],
+  neverShownPages: readonly string[] = [],
+): { mapping: Mapping; coverage: PageCoverage[]; reports: JoinReport[] } {
+  const ids = new Set(facts.map((fact) => fact.id));
+  const jobPages = slice.units.flatMap((unit) => unit.context.pages);
+  const reports: JoinReport[] = [];
+  const claims = new Map<string, Claim[]>(facts.map((fact) => [fact.id, []]));
+  for (const result of results) {
+    if (result.outcome !== "done") continue;
+    const index = slice.units.findIndex((unit) => unit.id === result.unitId);
+    const unit = slice.units[index];
+    if (unit === undefined) continue;
+    result.dispositions.forEach((disposition, place) => {
+      if (!ids.has(disposition.factId)) {
+        reports.push({ kind: "unknown-fact", unitId: unit.id, index: place });
+        return;
+      }
+      const destination = disposition.state === "mapped" || disposition.state === "needs clarification" ? disposition.destination : undefined;
+      if (destination !== undefined && !inUnit(destination, unit.context.pages, jobPages, index === 0)) {
+        reports.push({ kind: "outside-pages", unitId: unit.id, index: place, factId: disposition.factId });
+        return;
+      }
+      if (disposition.state === "replaced" && !ids.has(disposition.replacedBy)) {
+        reports.push({ kind: "unknown-replacement", unitId: unit.id, index: place, factId: disposition.factId });
+        return;
+      }
+      claims.get(disposition.factId)!.push({ unitId: unit.id, disposition });
+    });
+  }
+  const dispositions = facts.flatMap((fact): Disposition[] => {
+    const own = claims.get(fact.id) ?? [];
+    return own.length === 0 ? [{ factId: fact.id, state: "not mapped", reason: NO_UNIT_TOOK }] : chooseClaims(own, reports);
+  });
+  const outcomes = new Map(results.map((result) => [result.unitId, result.outcome] as const));
+  return { mapping: { facts: [...facts], dispositions }, coverage: coverageOf(slice.coverage, outcomes, neverShownPages), reports };
 }

@@ -15,11 +15,15 @@
 // - task "case-status": the route calls Clef once to pick one of the 10 target statuses from the request text alone,
 //   and returns the label with the probability of each label.
 //   Spec: docs/specs/done/slice-4-case-status.md, "Requests in words" and "worker".
-// - task "map-submission": the route calls GLM 5.3 once for the facts and the dispositions of one unit of a submission
-//   mapping, and returns the parsed mapping with ids that code gives. The body holds the whole submission and the
-//   curated context of the unit. The browser slices the context into units (src/domain/ingest/units.ts) and posts one
-//   unit at a time. The route does not run checkMapping, because the set is not in its context. The browser checks it.
-//   Spec: docs/specs/doing/slice-5-ingestion-and-quotes.md, A5, A6, and "worker".
+// - task "extract-facts": the route calls GLM 5.3 once with the submission alone, and returns the facts with the ids
+//   that code gives. Code drops a fact whose quote is not in the submission, and reports its place (Nic, 2026-11-27,
+//   extract once).
+// - task "map-submission": the route calls GLM 5.3 once for the dispositions of one unit of a submission mapping. The
+//   body holds the whole submission, the facts of the extract-facts task with their ids, and the curated context of the
+//   unit. The route drops a disposition that names a fact id that code did not give, and reports its place. The browser
+//   slices the context into units (src/domain/ingest/units.ts), posts at most UNIT_PARALLEL_LIMIT units at one time,
+//   and joins them with joinUnits. The route does not run checkMapping, because the set is not in its context.
+//   Spec: docs/specs/doing/slice-5-ingestion-and-quotes.md, A5, A6, "Small mapping units", and "worker".
 // - task "choose-option": the route calls Clef once to propose one option for a value that fits no option, or the
 //   answer of one gate, and returns the list's own option with its probability. The body holds one fact value and one
 //   option list, or one gate with its evidence. The browser applies the threshold (resolve.ts). Spec: A4.
@@ -45,10 +49,12 @@ import { CASE_REQUEST_SCHEMA } from "../../domain/case/case-request-schema";
 import { TARGET_STATUSES, type TargetStatus } from "../../domain/case/statuses";
 import { CASE_REQUEST_OUTPUT_NAME, caseRequestMessages } from "../prompts/case-request";
 import { CASE_STATUS_ANSWER_IDS, caseStatusDecision, statusOfAnswerId } from "../prompts/case-status";
-import { parseMapping, type Mapping } from "../../domain/ingest/facts";
+import type { Disposition, Fact } from "../../domain/ingest/facts";
+import { factsFromExtraction, parseExtraction, parseUnitReply, type ExtractDrop } from "../../domain/ingest/extraction";
 import { readMappingContext } from "../../domain/ingest/mapping-context";
-import { MAPPING_SCHEMA } from "../../domain/ingest/mapping-schema";
-import { rekeyMapping, UNIT_OUTPUT_RESERVE_TOKENS } from "../../domain/ingest/units";
+import { EXTRACTION_SCHEMA, UNIT_SCHEMA } from "../../domain/ingest/mapping-schema";
+import { UNIT_OUTPUT_RESERVE_TOKENS } from "../../domain/ingest/units";
+import { EXTRACT_FACTS_OUTPUT_NAME, extractFactsMessages } from "../prompts/extract-facts";
 import { MAP_SUBMISSION_OUTPUT_NAME, mapSubmissionMessages } from "../prompts/map-submission";
 import { chooseOptionDecision, optionAnswerId, optionOfAnswerId, readChooseOptionInput } from "../prompts/choose-option";
 
@@ -79,10 +85,19 @@ export type CaseStatusReply = {
   durationMs: number;
 };
 
-// The reply of the map-submission task. mapping is null when the model reply is not one mapping that parseMapping
-// reads, and issues then holds one blocking issue. Each fact id in mapping is made by code (rekeyMapping), so the body
+// The reply of the extract-facts task. facts is null when the model reply is not one list of facts that
+// parseExtraction reads, and issues then holds one blocking issue. Each fact id is made by code. dropped names the place
+// of each fact whose quote is not in the submission.
+export type ExtractFactsReply = { facts: Fact[] | null; dropped: ExtractDrop[]; model: string; durationMs: number; issues: Issue[] };
+
+// A disposition that the map-submission route dropped: its place in the reply, from 0, and why. The report holds no id
+// and no text of the model.
+export type UnitDrop = { index: number; reason: "unknown-fact" | "unknown-replacement" };
+
+// The reply of the map-submission task. dispositions is null when the model reply is not one reply that parseUnitReply
+// reads, and issues then holds one blocking issue. Each fact id in dispositions is an id that code gave, so the body
 // holds no id from the model. pageIds are the pages of the unit, from the request context, never from the model.
-export type MapSubmissionReply = { mapping: Mapping | null; pageIds: string[]; model: string; durationMs: number; issues: Issue[] };
+export type MapSubmissionReply = { dispositions: Disposition[] | null; dropped: UnitDrop[]; pageIds: string[]; model: string; durationMs: number; issues: Issue[] };
 
 // The reply of the choose-option task. option is the list's own option of Clef's choice, never Clef's text. score is
 // Clef's probability of that option. probabilities holds each option of the list, in list order.
@@ -147,6 +162,13 @@ const UNREADABLE_CASE_REQUEST: Issue = {
   id: "act:unreadable-case-request",
   title: "The model did not give a case action that Assist can read",
   reason: "The reply of the model is not one case action in the expected form. Nothing changes. Send the request again, or say it in other words.",
+  blocking: true,
+};
+
+const UNREADABLE_FACTS: Issue = {
+  id: "act:unreadable-facts",
+  title: "The model did not give facts that Assist can read",
+  reason: "The reply of the model is not one list of facts in the expected form. Nothing changes. Run the mapping again.",
   blocking: true,
 };
 
@@ -297,9 +319,10 @@ export async function act(
     if (body.task === "rules-request") return rulesRequest(body, model);
     if (body.task === "case-request") return caseRequest(body, model);
     if (body.task === "case-status") return caseStatus(body, decider);
+    if (body.task === "extract-facts") return extractFacts(body, model);
     if (body.task === "map-submission") return mapSubmission(body, model);
     if (body.task === "choose-option") return chooseOption(body, decider);
-    return bad("task must be scheme-edit, rules-request, case-request, case-status, map-submission, or choose-option, or absent for the echo task.");
+    return bad("task must be scheme-edit, rules-request, case-request, case-status, extract-facts, map-submission, or choose-option, or absent for the echo task.");
   }
   if (Object.keys(body).some((key) => key !== "message" && key !== "sources" && key !== "environment"))
     return bad("The request body can hold only message, sources, and environment.");
@@ -536,22 +559,75 @@ function characterCount(text: string, limit: number): number {
   return count;
 }
 
-// The map-submission task. The body holds exactly task, submission, and context. The context holds only the fields of
-// MappingContext, so an answer, a case, or an id of a scheme, a case, a client, or an agent gives 400.
+// The submission of an extract-facts or a map-submission body, or the text of a 400.
+function readSubmission(value: unknown): string | ActResult {
+  if (typeof value !== "string" || !value.trim()) return bad("submission must be text that is not empty.");
+  if (characterCount(value, MAX_SUBMISSION_CHARS) > MAX_SUBMISSION_CHARS) return bad(`submission can hold no more than ${MAX_SUBMISSION_CHARS} characters.`);
+  return value;
+}
+
+// The extract-facts task. The body holds exactly task and submission. The model gets the submission alone.
+async function extractFacts(body: Record<string, unknown>, model: Model): Promise<ActResult> {
+  if (Object.keys(body).some((key) => key !== "task" && key !== "submission")) return bad("The extract-facts body can hold only task and submission.");
+  const submission = readSubmission(body.submission);
+  if (typeof submission !== "string") return submission;
+  const messages = extractFactsMessages(submission);
+  if (estimatedTokens(messages) + UNIT_OUTPUT_RESERVE_TOKENS > MODEL_WINDOW_TOKENS) {
+    return error(413, "too_large_for_model", "The submission is too large for one model call.");
+  }
+  const reply = await runModel(model, {
+    task: "extract-facts",
+    messages,
+    // Spec A5: response_format with strict on. No token cap and no reasoning setting.
+    output: { method: "response_format", name: EXTRACT_FACTS_OUTPUT_NAME, schema: EXTRACTION_SCHEMA, strict: true },
+  });
+  if ("status" in reply) return reply;
+  const parsed = parseExtraction(reply.value);
+  const result: ExtractFactsReply = parsed.ok
+    ? { ...factsFromExtraction(parsed.facts, submission), model: reply.model, durationMs: reply.durationMs, issues: [] }
+    : { facts: null, dropped: [], model: reply.model, durationMs: reply.durationMs, issues: [UNREADABLE_FACTS] };
+  return { status: 200, body: result };
+}
+
+// The ids that code gives: "fact-<n>" from 1.
+const FACT_ID = /^fact-[1-9]\d*$/;
+
+// The facts of a map-submission body: a list of { id, label, value, quote }, each id once, each an id that code gives.
+// Any other shape gives the text of a 400.
+function readFacts(value: unknown): Pick<Fact, "id" | "label" | "value" | "quote">[] | string {
+  if (!Array.isArray(value)) return "facts must be a list.";
+  const facts: Pick<Fact, "id" | "label" | "value" | "quote">[] = [];
+  const ids = new Set<string>();
+  for (const item of value) {
+    if (typeof item !== "object" || item === null || Array.isArray(item)) return "Each fact must be an object.";
+    const fields = item as Record<string, unknown>;
+    const keys = Object.keys(fields);
+    if (keys.length !== 4 || !["id", "label", "value", "quote"].every((key) => Object.hasOwn(fields, key))) return "Each fact holds exactly id, label, value, and quote.";
+    const { id, label, value: text, quote } = fields;
+    if (typeof id !== "string" || !FACT_ID.test(id) || ids.has(id)) return "Each fact id must be an id that code gives, once.";
+    if (typeof label !== "string" || typeof text !== "string" || typeof quote !== "string" || !quote.trim()) return "The label, the value, and the quote of a fact must be text.";
+    ids.add(id);
+    facts.push({ id, label, value: text, quote });
+  }
+  return facts;
+}
+
+// The map-submission task. The body holds exactly task, submission, context, and facts. The context holds only the
+// fields of MappingContext, so an answer, a case, or an id of a scheme, a case, a client, or an agent gives 400.
 async function mapSubmission(body: Record<string, unknown>, model: Model): Promise<ActResult> {
-  if (Object.keys(body).some((key) => key !== "task" && key !== "submission" && key !== "context"))
-    return bad("The map-submission body can hold only task, submission, and context.");
-  const { submission } = body;
-  if (typeof submission !== "string" || !submission.trim()) return bad("submission must be text that is not empty.");
-  if (characterCount(submission, MAX_SUBMISSION_CHARS) > MAX_SUBMISSION_CHARS)
-    return bad(`submission can hold no more than ${MAX_SUBMISSION_CHARS} characters.`);
+  if (Object.keys(body).some((key) => key !== "task" && key !== "submission" && key !== "context" && key !== "facts"))
+    return bad("The map-submission body can hold only task, submission, context, and facts.");
+  const submission = readSubmission(body.submission);
+  if (typeof submission !== "string") return submission;
   const read = readMappingContext(body.context);
   if (!read.ok) return bad(read.message);
   const { context } = read;
+  const facts = readFacts(body.facts);
+  if (typeof facts === "string") return bad(facts);
 
-  const messages = mapSubmissionMessages(context, submission);
-  // The browser slices a context that does not fit into units (sliceForModel). A unit that leaves no room for the output
-  // reserve gets 413, and nothing is cut. The reserve is room in the window, not a cap on the output.
+  const messages = mapSubmissionMessages(context, facts, submission);
+  // The browser slices the context into small units of whole pages (sliceForModel). A unit that leaves no room for the
+  // output reserve gets 413, and nothing is cut. The reserve is room in the window, not a cap on the output.
   if (estimatedTokens(messages) + UNIT_OUTPUT_RESERVE_TOKENS > MODEL_WINDOW_TOKENS) {
     return error(413, "too_large_for_model", "The submission and the pages of this unit are too large for one model call.");
   }
@@ -559,15 +635,26 @@ async function mapSubmission(body: Record<string, unknown>, model: Model): Promi
     task: "map-submission",
     messages,
     // Spec A5: response_format with strict on. No token cap and no reasoning setting.
-    output: { method: "response_format", name: MAP_SUBMISSION_OUTPUT_NAME, schema: MAPPING_SCHEMA, strict: true },
+    output: { method: "response_format", name: MAP_SUBMISSION_OUTPUT_NAME, schema: UNIT_SCHEMA, strict: true },
   });
   if ("status" in reply) return reply;
 
   const pageIds = context.pages.map((page) => page.pageId);
-  const parsed = parseMapping(reply.value);
-  const result: MapSubmissionReply = parsed.ok
-    ? { mapping: rekeyMapping(parsed.mapping), pageIds, model: reply.model, durationMs: reply.durationMs, issues: [] }
-    : { mapping: null, pageIds, model: reply.model, durationMs: reply.durationMs, issues: [UNREADABLE_MAPPING] };
+  const parsed = parseUnitReply(reply.value);
+  if (!parsed.ok) {
+    const result: MapSubmissionReply = { dispositions: null, dropped: [], pageIds, model: reply.model, durationMs: reply.durationMs, issues: [UNREADABLE_MAPPING] };
+    return { status: 200, body: result };
+  }
+  // A disposition that names an id that code did not give goes, so that no id of the model reaches the body (A12).
+  const ids = new Set(facts.map((fact) => fact.id));
+  const dispositions: Disposition[] = [];
+  const dropped: UnitDrop[] = [];
+  parsed.dispositions.forEach((disposition, index) => {
+    if (!ids.has(disposition.factId)) dropped.push({ index, reason: "unknown-fact" });
+    else if (disposition.state === "replaced" && !ids.has(disposition.replacedBy)) dropped.push({ index, reason: "unknown-replacement" });
+    else dispositions.push(disposition);
+  });
+  const result: MapSubmissionReply = { dispositions, dropped, pageIds, model: reply.model, durationMs: reply.durationMs, issues: [] };
   return { status: 200, body: result };
 }
 

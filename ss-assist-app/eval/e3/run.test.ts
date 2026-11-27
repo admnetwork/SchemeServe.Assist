@@ -1,19 +1,22 @@
 import { describe, expect, it } from "vitest";
 import { col, page, q, setOf, yesNo } from "../../test/property-owners-set";
 import { FakeAi, choicesReply, clefChoiceReply, platformError, withUsage, type FakeAiStep } from "../../test/fake-ai";
-import { MAPPING_SCHEMA } from "../../src/domain/ingest/mapping-schema";
-import { mappingContext } from "../../src/domain/ingest/mapping-context";
+import { EXTRACTION_SCHEMA, UNIT_SCHEMA } from "../../src/domain/ingest/mapping-schema";
+import { factsFromExtraction } from "../../src/domain/ingest/extraction";
+import { contextOfPages, mappingContext } from "../../src/domain/ingest/mapping-context";
 import { setBehaviour } from "../../src/domain/ingest/set-behaviour";
 import { parseQuestionSet } from "../../src/domain/question-set/parse";
 import type { Question, QuestionSet } from "../../src/domain/question-set/types";
 import { CLEF, CLEF_FLASH } from "../../src/worker/decision";
 import { mapSubmissionMessages } from "../../src/worker/prompts/map-submission";
-import { E3_OUTPUT_NAME, e3InputHash, e3PromptHash } from "../prompt";
-import { UNIT_OUTPUT_RESERVE_TOKENS, UNIT_RESERVED_TOKENS } from "../../src/domain/ingest/units";
+import { extractFactsMessages } from "../../src/worker/prompts/extract-facts";
+import { E3_EXTRACT_OUTPUT_NAME, E3_OUTPUT_NAME, e3InputHash, e3PromptHash } from "../prompt";
+import { estimateTokens, sliceForModel, UNIT_MAX_QUESTIONS, UNIT_OUTPUT_RESERVE_TOKENS, UNIT_PARALLEL_LIMIT, UNIT_RESERVED_TOKENS } from "../../src/domain/ingest/units";
 import {
   CLEF_CONFIGURATION,
   CLEF_FLASH_CONFIGURATION,
   E3_DEFAULT_CONFIGURATIONS,
+  E3_DEFAULT_QUESTION_SET,
   EVAL_SETS,
   e3Plan,
   loadE3,
@@ -25,7 +28,7 @@ import {
   type E3Summary,
 } from "../runner";
 import worker from "../worker";
-import { clefItems, destinationKey, expectedMapping, type E3Cases } from "./score";
+import { clefItems, destinationKey, expectedExtraction, expectedUnitReply, type E3Cases } from "./score";
 
 // E3 offline: the runner, the eval Worker, and the fake AI binding. No test calls a real model.
 // The question set is synthetic. It holds each question that a misfit or a gate of cases.json names, with the expected
@@ -79,7 +82,39 @@ function syntheticSet(): QuestionSet {
       questions.push(q(name, yes ? "Radio" : "DropDown", { text: `Synthetic question ${name}`, options: yes ? yesNo() : asOptions(list) }));
     }
   }
-  return setOf([page("Page1", questions), page("Page2", [q("MP", "MultiPage", { columns })])]);
+  // Each other question, table, and column that an expected fact names, as text, so that each unit can take its facts.
+  const named = new Set([...questions.map((question) => question.formName), ...columns.map((column) => `MP_${column.formName}`)]);
+  const tables = new Map<string, ReturnType<typeof col>[]>([["MP", columns]]);
+  for (const c of cases.cases) {
+    for (const destination of c.facts.flatMap((fact) => [fact.destination, ...(fact.accept ?? []).map((item) => item.destination)])) {
+      const name = destination.kind === "cell" ? `${destination.table}_${destination.column}` : destination.kind === "question" || destination.kind === "part" ? destination.name : null;
+      if (name === null || named.has(name)) continue;
+      named.add(name);
+      if (destination.kind === "cell") {
+        const list = tables.get(destination.table) ?? [];
+        list.push(col(destination.column, "Text"));
+        tables.set(destination.table, list);
+      } else questions.push(q(name, "Text", { text: `Synthetic question ${name}` }));
+    }
+  }
+  const multiRow = [...tables].map(([table, list]) => q(table, "MultiPage", { columns: list }));
+  // Two pages of text questions before the questions of the cases, so that each case has several units of at most
+  // UNIT_MAX_QUESTIONS questions.
+  const filler = (pageId: string) => page(pageId, Array.from({ length: UNIT_MAX_QUESTIONS }, (_value, index) => q(`${pageId}_Q${index + 1}`, "Text", { text: `Synthetic text ${index + 1}` })));
+  return setOf([filler("Filler1"), filler("Filler2"), page("Page1", questions), page("Page2", multiRow)]);
+}
+
+// The values of the expected facts of MP_Trade, which a lookup must hold for code to match them.
+function tradeFactValues(): string[] {
+  return cases.cases.flatMap((c) => c.facts.filter((fact) => fact.destination.kind === "cell" && fact.destination.column === "Trade").map((fact) => String(fact.value)));
+}
+
+// A saved lookups file whose trade lookup is a long list: the options of the items, the trade fact values, and
+// synthetic options up to 300.
+function longLookupsFile(): string {
+  const trade = [...new Set([...(optionsByName().get("MP_Trade") ?? []), ...tradeFactValues()])];
+  for (let index = trade.length; index < 300; index += 1) trade.push(`Synthetic trade ${index + 1}`);
+  return JSON.stringify([{ dataLookupId: TRADE_LOOKUP, rowCount: trade.length, rows: trade.map((value) => ({ items: [value, "x"] })) }]);
 }
 
 // A saved reply of GET /datalookups/{id}: the rows of the lookup, with the option in the first column.
@@ -97,18 +132,67 @@ function clefStep(itemId: string, wrong = false): FakeAiStep {
   return { reply: clefChoiceReply(probabilities, { inputTokens: 300 }) };
 }
 
-function glmStep(caseId: string): FakeAiStep {
+// The GLM reply of one call: the expected facts for the extract call "<case id>~extract", and the expected dispositions
+// of every fact for a unit. Code drops the dispositions whose destination is not on the pages of the unit.
+function glmStep(itemId: string): FakeAiStep {
+  const [caseId, part] = itemId.split("~");
   const c = cases.cases.find((entry) => entry.id === caseId)!;
-  return { reply: withUsage(choicesReply(JSON.stringify(expectedMapping(c))), 5000, 800) };
+  const value = part === "extract" ? expectedExtraction(c) : expectedUnitReply(c);
+  return { reply: withUsage(choicesReply(JSON.stringify(value)), 5000, 800) };
 }
 
-function harness(steps: FakeAiStep[], files = new Map<string, string>([[SET_FILE, JSON.stringify(syntheticSet())], [LOOKUPS_FILE, lookupsFile()]])) {
-  const ai = new FakeAi(steps);
-  const env = { AI: ai, AI_MODEL: MODEL };
+// The reply of a GLM unit when MP_Trade is a long list: the model gives each trade value as the submission writes it,
+// in other case and with more white space, and maps the misfit of the trade as written too. Code matches the values.
+function glmLongStep(itemId: string): FakeAiStep {
+  const [caseId, part] = itemId.split("~");
+  if (part === "extract") return glmStep(itemId);
+  const c = cases.cases.find((entry) => entry.id === caseId)!;
+  const facts = expectedExtraction(c).facts;
+  const dispositions = (expectedUnitReply(c).dispositions as Record<string, any>[]).map((d) => {
+    if (d.destination?.kind !== "cell" || d.destination.column !== "Trade") return d;
+    if (d.state === "mapped") return { ...d, value: ` ${String(d.value).toLowerCase().replace(/ /g, "  ")} ` };
+    const fact = facts[Number(String(d.factId).slice("fact-".length)) - 1]!;
+    return { factId: d.factId, state: "mapped", destination: d.destination, value: fact.value };
+  });
+  return { reply: withUsage(choicesReply(JSON.stringify({ dispositions })), 5000, 800) };
+}
+
+// The step of one request to the eval Worker, by its caseId and method. The runner sends up to UNIT_PARALLEL_LIMIT
+// requests at one time, and the order in which they reach the AI binding can change. So each request gets a fake AI
+// binding of its own, with the step of its own item. calls holds every call of every binding, in call order.
+type StepOf = (caseId: string, method: string) => FakeAiStep | undefined;
+
+// The step of each item of a run with the expected answers.
+const expectedStep: StepOf = (caseId, method) => (method === "clef" || method === "clef-flash" ? clefStep(caseId) : glmStep(caseId));
+
+function harness(stepOf: StepOf, files = new Map<string, string>([[SET_FILE, JSON.stringify(syntheticSet())], [LOOKUPS_FILE, lookupsFile()]])) {
+  const ai = { calls: [] as FakeAi["calls"] };
+  const envOf = (init: RequestInit) => {
+    const body = JSON.parse(String(init.body)) as { caseId: string; method: string };
+    const step = stepOf(body.caseId, body.method);
+    const fake = new FakeAi(step === undefined ? [] : [step]);
+    const binding = {
+      run: (model: string, inputs: Record<string, unknown>) => {
+        const result = fake.run(model, inputs);
+        ai.calls.push(...fake.calls.splice(0));
+        return result;
+      },
+    };
+    return { AI: binding, AI_MODEL: MODEL };
+  };
   let clock = 0;
   const progress: string[] = [];
+  const flight = { now: 0, most: 0 };
   const io: CommandIo = {
-    fetch: (url, init) => worker.fetch(new Request(url, init), env),
+    fetch: async (url, init) => {
+      flight.now += 1;
+      flight.most = Math.max(flight.most, flight.now);
+      try {
+        return await worker.fetch(new Request(url, init), envOf(init));
+      } finally {
+        flight.now -= 1;
+      }
+    },
     now: () => clock,
     sleep: async (ms) => {
       clock += ms;
@@ -118,7 +202,7 @@ function harness(steps: FakeAiStep[], files = new Map<string, string>([[SET_FILE
     append: (path, text) => void files.set(path, (files.get(path) ?? "") + text),
     write: (path, text) => void files.set(path, text),
   };
-  return { ai, io, files, progress };
+  return { ai, io, files, progress, flight };
 }
 
 const ARGS = ["--set", "e3", "--question-set", SET_FILE, "--lookups", LOOKUPS_FILE];
@@ -138,6 +222,11 @@ describe("parseRunArgs --set e3", () => {
     expect(E3_DEFAULT_CONFIGURATIONS.map((config) => config.key)).toEqual(["response_format:strict-on", "clef", "clef-flash"]);
     expect(CLEF_FLASH_CONFIGURATION).toEqual({ key: "clef-flash", method: "clef-flash" });
     expect(args).toMatchObject({ set: "e3", questionSet: SET_FILE, lookups: LOOKUPS_FILE });
+  });
+
+  // The UI export of a question set does not parse: parseQuestionSet needs the shape of the API reply.
+  it("reads the API reply of the dev question set of scheme 71616 by default", () => {
+    expect(E3_DEFAULT_QUESTION_SET).toBe("questionset-175267-dev-api.json");
   });
 
   it("takes clef-flash with --set e3 only, and clef with e3 or e6", () => {
@@ -172,26 +261,52 @@ describe("e3Plan", () => {
   const set = syntheticSet();
   const lookups = readLookupsFile(lookupsFile());
 
-  it("gives one GLM unit for each case when the context fits, with the whole submission and the curated context", () => {
+  it("gives each case several GLM units of whole pages with at most 40 questions, each with the whole submission", () => {
     const plan = e3Plan(input, set, lookups);
-    expect(plan.glm.map((item) => item.id)).toEqual(cases.cases.map((c) => c.id));
-    for (const item of plan.glm) {
-      const c = cases.cases.find((entry) => entry.id === item.caseId)!;
-      expect(item.submission).toBe(input.submissions.get(c.submission));
-      expect(item.context).toEqual(mappingContext(setBehaviour(set, c.quoteType), lookups));
+    for (const c of cases.cases) {
+      const units = plan.glm.filter((item) => item.caseId === c.id);
+      expect(units.length).toBeGreaterThanOrEqual(3);
+      expect(units.map((item) => item.id)).toEqual(units.map((_item, index) => `${c.id}~unit-${index + 1}`));
+      expect(units.flatMap((item) => item.pageIds)).toEqual(["Filler1", "Filler2", "Page1", "Page2"]);
+      expect(units.slice(0, 2).map((item) => item.pageIds)).toEqual([["Filler1"], ["Filler2"]]);
+      // One extract call for the case, with the whole submission.
+      expect(plan.extract.filter((item) => item.caseId === c.id)).toEqual([{ id: `${c.id}~extract`, caseId: c.id, submission: input.submissions.get(c.submission) }]);
+      const context = mappingContext(setBehaviour(set, c.quoteType), lookups);
+      for (const unit of units) {
+        expect(unit.submission).toBe(input.submissions.get(c.submission));
+        expect(unit.context).toEqual(contextOfPages(context.pages.filter((p) => unit.pageIds.includes(p.pageId)), lookups));
+        const count = unit.context.pages.reduce((sum, p) => sum + p.questions.length, 0);
+        expect(count <= UNIT_MAX_QUESTIONS || unit.pageIds.length === 1).toBe(true);
+      }
     }
     expect(plan.lookupsNotRead).toEqual([]);
   });
 
-  it("slices a case by pages when the context does not fit, and lists every page once", () => {
+  it("also slices a case by the window, and lists every page once", () => {
     const c = cases.cases[0]!;
     const context = mappingContext(setBehaviour(set, c.quoteType), lookups);
     const submission = input.submissions.get(c.submission)!;
-    const whole = Math.ceil(new TextEncoder().encode(submission).length / 3) + Math.ceil(new TextEncoder().encode(JSON.stringify(context)).length / 3) + UNIT_RESERVED_TOKENS + UNIT_OUTPUT_RESERVE_TOKENS;
-    const plan = e3Plan(input, set, lookups, whole - 1);
+    // The window that the largest page and the longest submission just fit.
+    const largest = Math.max(...context.pages.map((p) => estimateTokens(JSON.stringify(contextOfPages([p], lookups)))));
+    const longest = Math.max(...cases.cases.map((entry) => estimateTokens(input.submissions.get(entry.submission)!)));
+    const window = longest + largest + UNIT_RESERVED_TOKENS + UNIT_OUTPUT_RESERVE_TOKENS;
+    const plan = e3Plan(input, set, lookups, window);
     const units = plan.glm.filter((item) => item.caseId === c.id);
-    expect(units.map((item) => item.id)).toEqual([`${c.id}~unit-1`, `${c.id}~unit-2`]);
-    expect(units.flatMap((item) => item.pageIds)).toEqual(["Page1", "Page2"]);
+    const expected = sliceForModel(context, submission, window);
+    if (!expected.ok) throw new Error("The slice failed.");
+    expect(units.map((item) => item.pageIds)).toEqual(expected.units.map((unit) => unit.pageIds));
+    expect(units.flatMap((item) => item.pageIds)).toEqual(["Filler1", "Filler2", "Page1", "Page2"]);
+  });
+
+  it("sends a trade lookup of more than 255 options as a long list, and gives Clef no call on its items", () => {
+    const plan = e3Plan(input, set, readLookupsFile(longLookupsFile()));
+    const trade = plan.glm.flatMap((item) => item.context.pages).flatMap((p) => p.questions).find((question) => question.name === "MP_Trade");
+    expect(trade?.options).toEqual({ kind: "long-list" });
+    for (const item of plan.glm) expect(JSON.stringify(item.context)).not.toContain("Synthetic trade");
+    const items = clefItems(cases).filter((item) => nameOf(item.destination) === "MP_Trade").map((item) => item.id);
+    expect(items.length).toBeGreaterThan(0);
+    expect(plan.clefNotRun).toEqual(items.map((id) => ({ id, reason: "too-many-options" })));
+    expect(plan.lookupsNotRead).toEqual([]);
   });
 
   it("gives Clef one value and one option list, or one gate with its evidence, for each item", () => {
@@ -222,17 +337,33 @@ describe("the eval Worker, POST /e3", () => {
   const plan = e3Plan(input, set, lookups);
   const post = (body: unknown) => new Request(`${BASE}/e3`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
 
-  it("maps one unit with the messages and the strict schema of the act route", async () => {
+  it("extracts the facts of one case with the messages and the strict schema of the act route", async () => {
+    const extract = plan.extract[0]!;
+    const ai = new FakeAi([glmStep(extract.id)]);
+    const response = await worker.fetch(post({ caseId: extract.id, method: "response_format", strict: true, submission: extract.submission }), { AI: ai, AI_MODEL: MODEL });
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as Record<string, unknown>;
+    expect(body).toMatchObject({ caseId: extract.id, method: "response_format", strict: true, model: MODEL, promptHash: await e3PromptHash() });
+    expect(body.value).toEqual(expectedExtraction(cases.cases[0]!));
+    expect(ai.calls[0]!.inputs).toEqual({
+      messages: extractFactsMessages(extract.submission),
+      response_format: { type: "json_schema", json_schema: { name: E3_EXTRACT_OUTPUT_NAME, schema: EXTRACTION_SCHEMA, strict: true } },
+    });
+  });
+
+  it("maps one unit with the facts, the messages, and the strict schema of the act route", async () => {
     const unit = plan.glm[0]!;
-    const ai = new FakeAi([glmStep(unit.caseId)]);
-    const response = await worker.fetch(post({ caseId: unit.id, method: "response_format", strict: true, submission: unit.submission, context: unit.context }), { AI: ai, AI_MODEL: MODEL });
+    const facts = factsFromExtraction(expectedExtraction(cases.cases[0]!).facts, unit.submission).facts;
+    const bodyFacts = facts.map(({ id, label, value, quote }) => ({ id, label, value, quote }));
+    const ai = new FakeAi([glmStep(unit.id)]);
+    const response = await worker.fetch(post({ caseId: unit.id, method: "response_format", strict: true, submission: unit.submission, context: unit.context, facts: bodyFacts }), { AI: ai, AI_MODEL: MODEL });
     expect(response.status).toBe(200);
     const body = (await response.json()) as Record<string, unknown>;
     expect(body).toMatchObject({ caseId: unit.id, method: "response_format", strict: true, model: MODEL, promptHash: await e3PromptHash(), promptTokens: 5000, completionTokens: 800 });
-    expect(body.value).toEqual(expectedMapping(cases.cases[0]!));
+    expect(body.value).toEqual(expectedUnitReply(cases.cases[0]!));
     expect(ai.calls[0]!.inputs).toEqual({
-      messages: mapSubmissionMessages(unit.context, unit.submission),
-      response_format: { type: "json_schema", json_schema: { name: E3_OUTPUT_NAME, schema: MAPPING_SCHEMA, strict: true } },
+      messages: mapSubmissionMessages(unit.context, facts, unit.submission),
+      response_format: { type: "json_schema", json_schema: { name: E3_OUTPUT_NAME, schema: UNIT_SCHEMA, strict: true } },
     });
   });
 
@@ -257,11 +388,14 @@ describe("the eval Worker, POST /e3", () => {
   });
 
   it.each([
-    ["an unknown case id", () => ({ caseId: "e3-s9", method: "response_format", strict: true, submission: "x", context: plan.glm[0]!.context })],
-    ["a unit of an unknown case", () => ({ caseId: "e3-s9~unit-1", method: "json", submission: "x", context: plan.glm[0]!.context })],
-    ["a context with an answer", () => ({ caseId: "e3-s1", method: "json", submission: "x", context: { ...plan.glm[0]!.context, answers: {} } })],
-    ["no submission", () => ({ caseId: "e3-s1", method: "json", context: plan.glm[0]!.context })],
-    ["a Clef item id with a GLM method", () => ({ caseId: plan.clef[0]!.id, method: "json", submission: "x", context: plan.glm[0]!.context })],
+    ["a case id with no part", () => ({ caseId: "e3-s1", method: "response_format", strict: true, submission: "x", context: plan.glm[0]!.context, facts: [] })],
+    ["a unit of an unknown case", () => ({ caseId: "e3-s9~unit-1", method: "json", submission: "x", context: plan.glm[0]!.context, facts: [] })],
+    ["an extract call of an unknown case", () => ({ caseId: "e3-s9~extract", method: "json", submission: "x" })],
+    ["an extract call with a context", () => ({ caseId: "e3-s1~extract", method: "json", submission: "x", context: plan.glm[0]!.context })],
+    ["a unit with no facts", () => ({ caseId: "e3-s1~unit-1", method: "json", submission: "x", context: plan.glm[0]!.context })],
+    ["a context with an answer", () => ({ caseId: "e3-s1~unit-1", method: "json", submission: "x", context: { ...plan.glm[0]!.context, answers: {} }, facts: [] })],
+    ["no submission", () => ({ caseId: "e3-s1~unit-1", method: "json", context: plan.glm[0]!.context, facts: [] })],
+    ["a Clef item id with a GLM method", () => ({ caseId: plan.clef[0]!.id, method: "json", submission: "x", context: plan.glm[0]!.context, facts: [] })],
     ["an unknown Clef item id", () => ({ ...plan.clef[0]!.input, caseId: "e3-s1/misfit/X#0", method: "clef" })],
     ["a Clef body with one option", () => ({ ...plan.clef[0]!.input, options: ["Yes"], caseId: plan.clef[0]!.id, method: "clef" })],
     ["a Clef body with strict", () => ({ ...plan.clef[0]!.input, caseId: plan.clef[0]!.id, method: "clef", strict: true })],
@@ -275,13 +409,12 @@ describe("the eval Worker, POST /e3", () => {
 
 describe("runCommand, the eval:e3 command offline", () => {
   const plan = e3Plan(input, syntheticSet(), readLookupsFile(lookupsFile()));
-  const steps = (): FakeAiStep[] => [...plan.glm.map((item) => glmStep(item.caseId)), ...plan.clef.map((run) => clefStep(run.id)), ...plan.clef.map((run) => clefStep(run.id))];
-
   it("runs the mapping task and both Clef models on every item, and writes e3.jsonl and e3-summary.json with full scores", async () => {
-    const { ai, io, files, progress } = harness(steps());
+    const { ai, io, files, progress, flight } = harness(expectedStep);
     const written = await runCommand(parseRunArgs(ARGS), "/out", io);
     expect(written).toEqual({ resultsFile: "/out/e3.jsonl", summaryFile: "/out/e3-summary.json" });
-    const k = plan.glm.length;
+    // One extract call for each case, then the units.
+    const k = plan.extract.length + plan.glm.length;
     const n = plan.clef.length;
     expect(ai.calls).toHaveLength(k + 2 * n);
     expect(ai.calls.slice(0, k).every((call) => call.model === MODEL)).toBe(true);
@@ -296,7 +429,7 @@ describe("runCommand, the eval:e3 command offline", () => {
     expect(lines.every((line) => line.promptHash === hash)).toBe(true);
 
     const summary = JSON.parse(files.get("/out/e3-summary.json") ?? "{}") as E3Summary;
-    expect(summary).toMatchObject({ cases: cases.cases.length, units: k, clefItems: items.length, clefNotRun: [], lookupsNotRead: [] });
+    expect(summary).toMatchObject({ cases: cases.cases.length, units: plan.glm.length, clefItems: items.length, clefNotRun: [], lookupsNotRead: [] });
     const [glm, clef, flash] = summary.configurations as unknown as { configuration: string; complete: boolean; totals: Record<string, any> }[];
     expect(glm!.configuration).toBe("response_format:strict-on");
     expect(glm!.complete).toBe(true);
@@ -305,6 +438,12 @@ describe("runCommand, the eval:e3 command offline", () => {
     expect(glm!.totals.misfits.clarified.rate).toBe(1);
     expect(glm!.totals.gates.correct.rate).toBe(1);
     expect(glm!.totals.quotes.failed.count).toBe(0);
+    expect(glm!.totals.notCovered).toEqual({ facts: 0, misfits: 0, gates: 0 });
+    expect(glm!.totals.failedUnits).toBe(0);
+    // Review O1: the totals count the reports of the join by kind. Each fake unit gives every disposition, so the join
+    // drops each one outside the pages of its unit.
+    expect(glm!.totals.joinReports).toEqual({ unknownFact: 0, outsidePages: expect.any(Number), unknownReplacement: 0, clarificationSetAside: 0 });
+    expect(glm!.totals.joinReports.outsidePages).toBeGreaterThan(0);
     for (const item of [clef!, flash!]) {
       expect(item.complete).toBe(true);
       expect(item.totals.accuracy).toEqual({ count: items.length, of: items.length, rate: 1 });
@@ -312,46 +451,89 @@ describe("runCommand, the eval:e3 command offline", () => {
     }
     // Progress text holds counts only.
     for (const text of progress) for (const c of cases.cases) expect(text).not.toContain(input.submissions.get(c.submission)!.slice(0, 40));
+    // Each case has several units. The calls overlap, up to the bound.
+    expect(plan.extract).toHaveLength(cases.cases.length);
+    expect(plan.glm.length).toBeGreaterThanOrEqual(3 * cases.cases.length);
+    expect(flight.most).toBeGreaterThan(1);
+    expect(flight.most).toBeLessThanOrEqual(UNIT_PARALLEL_LIMIT);
+  });
+
+  it("matches the values of a long list by code: a match maps to the option, and no match is a misfit", async () => {
+    const longPlan = e3Plan(input, syntheticSet(), readLookupsFile(longLookupsFile()));
+    const { io, files } = harness((caseId) => glmLongStep(caseId), new Map([[SET_FILE, JSON.stringify(syntheticSet())], [LOOKUPS_FILE, longLookupsFile()]]));
+    await runCommand(parseRunArgs([...ARGS, "--methods", "response_format:strict-on"]), "/out", io);
+    const summary = JSON.parse(files.get("/out/e3-summary.json") ?? "{}") as E3Summary;
+    const glm = summary.configurations[0] as unknown as { complete: boolean; totals: Record<string, any> };
+    expect(glm.complete).toBe(true);
+    const facts = cases.cases.reduce((sum, c) => sum + c.facts.length, 0);
+    expect(glm.totals.facts.value.overAll).toEqual({ count: facts, of: facts, rate: 1 });
+    expect(glm.totals.misfits.clarified.rate).toBe(1);
   });
 
   it("scores a wrong Clef option as wrong, and an item that was not run as not correct", async () => {
     const wrongPlan = e3Plan(input, syntheticSet(), new Map());
-    const { io, files } = harness([...wrongPlan.clef.map((run, index) => clefStep(run.id, index === 0))], new Map([[SET_FILE, JSON.stringify(syntheticSet())]]));
+    const { io, files, progress } = harness((caseId) => clefStep(caseId, caseId === wrongPlan.clef[0]!.id), new Map([[SET_FILE, JSON.stringify(syntheticSet())]]));
     await runCommand(parseRunArgs(["--set", "e3", "--question-set", SET_FILE, "--methods", "clef"]), "/out", io);
     const summary = JSON.parse(files.get("/out/e3-summary.json") ?? "{}") as E3Summary;
     expect(summary.clefNotRun.length).toBeGreaterThan(0);
     expect(summary.lookupsNotRead).toEqual([String(TRADE_LOOKUP)]);
+    // The progress names the id of each lookup not read, so that a person can save it.
+    expect(progress.join("\n")).toContain(`1 lookups not read: ${TRADE_LOOKUP}`);
     const clef = summary.configurations[0] as unknown as { totals: { accuracy: unknown } };
     const correct = wrongPlan.clef.length - 1;
     expect(clef.totals.accuracy).toEqual({ count: correct, of: items.length, rate: correct / items.length });
   });
 
+  // Review R2: a unit whose reply does not parse fails alone. The scorer joins the units that are done, lists the failed
+  // unit with its pages and its error kind, and counts the expected items on its pages as not covered, not as wrong.
+  it("scores the units that are done, and counts the items on the pages of a failed unit as not covered", async () => {
+    const c = cases.cases[0]!;
+    const units = plan.glm.filter((item) => item.caseId === c.id);
+    const failed = units.find((item) => item.pageIds.includes("Page2"))!;
+    const { io, files } = harness((caseId, method) => (caseId === failed.id ? { reply: choicesReply(JSON.stringify({ dispositions: "x" })) } : expectedStep(caseId, method)));
+    await runCommand(parseRunArgs([...ARGS, "--methods", "response_format:strict-on"]), "/out", io);
+    const summary = JSON.parse(files.get("/out/e3-summary.json") ?? "{}") as E3Summary;
+    const glm = summary.configurations[0] as unknown as { complete: boolean; totals: Record<string, any>; scores: Record<string, any>[] };
+    expect(glm.complete).toBe(true);
+    const score = glm.scores.find((item) => item.id === c.id)!;
+    expect(score.parsed).toBe(true);
+    expect(score.failedUnits).toEqual([{ unitId: "unit-" + failed.id.split("~unit-")[1], pageIds: failed.pageIds, error: "unparsed" }]);
+    const onPage2 = c.facts.filter((fact) => fact.destination.kind === "cell").length;
+    expect(onPage2).toBeGreaterThan(0);
+    expect(score.facts.filter((fact: { notCovered: boolean }) => fact.notCovered)).toHaveLength(onPage2);
+    expect(glm.totals.notCovered.facts).toBe(onPage2);
+    expect(glm.totals.failedUnits).toBe(1);
+    // The facts on the pages that are covered still score, and a fact that is not covered is not in the measure.
+    const facts = cases.cases.reduce((sum, item) => sum + item.facts.length, 0);
+    expect(glm.totals.facts.value.overAll).toEqual({ count: facts - onPage2, of: facts - onPage2, rate: 1 });
+  });
+
   it("resumes from the lines that e3.jsonl holds", async () => {
-    const first = harness(steps());
+    const first = harness(expectedStep);
     await runCommand(parseRunArgs(ARGS), "/out", first.io);
     const kept = new Map(first.files);
     kept.set("/out/e3.jsonl", (first.files.get("/out/e3.jsonl") ?? "").split("\n").slice(0, 3).join("\n") + "\n");
-    const second = harness([...plan.glm.slice(3).map((item) => glmStep(item.caseId)), ...plan.clef.map((run) => clefStep(run.id)), ...plan.clef.map((run) => clefStep(run.id))], kept);
+    const second = harness(expectedStep, kept);
     await runCommand(parseRunArgs(ARGS), "/out", second.io);
-    expect(second.ai.calls).toHaveLength(plan.glm.length - 3 + 2 * plan.clef.length);
+    expect(second.ai.calls).toHaveLength(plan.extract.length + plan.glm.length - 3 + 2 * plan.clef.length);
   });
 
   it.each([
     ["the lookups file", (files: Map<string, string>) => files.set(LOOKUPS_FILE, "[]")],
     ["the question set", (files: Map<string, string>) => files.set(SET_FILE, JSON.stringify(setOf([...syntheticSet().questionPages, page("Page3", [q("Extra", "Text")])])))],
   ])("does not resume over lines of other inputs when %s changes, and makes no call", async (_name, change) => {
-    const first = harness(steps());
+    const first = harness(expectedStep);
     await runCommand(parseRunArgs(ARGS), "/out", first.io);
     const kept = new Map(first.files);
     kept.set("/out/e3.jsonl", (first.files.get("/out/e3.jsonl") ?? "").split("\n").slice(0, 3).join("\n") + "\n");
     change(kept);
-    const second = harness(steps(), kept);
+    const second = harness(expectedStep, kept);
     await expect(runCommand(parseRunArgs(ARGS), "/out", second.io)).rejects.toThrow(/another prompt hash/);
     expect(second.ai.calls).toEqual([]);
   });
 
   it("stops before any call when the question set file does not exist", async () => {
-    const { ai, io } = harness([], new Map());
+    const { ai, io } = harness(() => undefined, new Map());
     await expect(runCommand(parseRunArgs(ARGS), "/out", io)).rejects.toThrow(/question set/);
     expect(ai.calls).toEqual([]);
   });

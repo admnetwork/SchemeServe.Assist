@@ -3,7 +3,8 @@ import { FakeAi, choicesReply, platformError, type FakeAiStep } from "../../../t
 import { AUDIENCE, ISSUER, bundle, makeKeyPair, secret, signToken, validClaims, type TestKeyPair } from "../../../test/jwt";
 import { OCCUPANCY_LOOKUP, propertyOwnersSet, q, page, setOf, RESIDENTIAL_LOOKUP } from "../../../test/property-owners-set";
 import { mappingContext, type MappingContext } from "../../domain/ingest/mapping-context";
-import { MAPPING_SCHEMA } from "../../domain/ingest/mapping-schema";
+import { UNIT_SCHEMA } from "../../domain/ingest/mapping-schema";
+import type { Fact } from "../../domain/ingest/facts";
 import { setBehaviour } from "../../domain/ingest/set-behaviour";
 import { SUBMISSION_MAX_CHARACTERS } from "../../domain/ingest/submission";
 import { coverageOf, estimateTokens, sliceForModel, UNIT_OUTPUT_RESERVE_TOKENS, UNIT_RESERVED_TOKENS, type UnitOutcome } from "../../domain/ingest/units";
@@ -11,7 +12,8 @@ import worker, { type Env } from "../index";
 import { MAP_SUBMISSION_OUTPUT_NAME, mapSubmissionMessages } from "../prompts/map-submission";
 import { MAX_BODY_BYTES, MAX_SUBMISSION_CHARS, MODEL_WINDOW_TOKENS, type MapSubmissionReply } from "./act";
 
-// The map-submission task of the act route (slice 5 Task 9). GLM 5.3 gives the facts and the dispositions of one unit.
+// The map-submission task of the act route (slice 5 Tasks 9 and 9b). GLM 5.3 gives the dispositions of one unit for the
+// facts that the extract-facts task gave, by the fact ids that code gave (Nic, 2026-11-27).
 // Spec: docs/specs/doing/slice-5-ingestion-and-quotes.md, A5, A6, and "worker". All names and values are synthetic.
 
 const MODEL = "@cf/zai-org/glm-5.3";
@@ -61,18 +63,22 @@ function context(): MappingContext {
 
 const SUBMISSION = "Synthetic broker submission.\nCover starts on 1 June 2026. The property is a detached house.";
 
+// The facts that the extract-facts task gave, with the ids that code gave.
+const FACTS: Fact[] = [
+  { id: "fact-1", topic: "submission", label: "Start date", value: "1 June 2026", source: "submission", quote: "Cover starts on 1 June 2026" },
+  { id: "fact-2", topic: "submission", label: "Property type", value: "detached house", source: "submission", quote: "a detached house" },
+];
+// The facts in the body: the id, the label, the value, and the quote.
+const BODY_FACTS = FACTS.map(({ id, label, value, quote }) => ({ id, label, value, quote }));
+
 function mapBody(overrides: Record<string, unknown> = {}): string {
-  return JSON.stringify({ task: "map-submission", submission: SUBMISSION, context: context(), ...overrides });
+  return JSON.stringify({ task: "map-submission", submission: SUBMISSION, context: context(), facts: BODY_FACTS, ...overrides });
 }
 
 const MAPPING = {
-  facts: [
-    { id: "f-start", topic: "cover", label: "Start date", value: "1 June 2026", source: "submission", quote: "Cover starts on 1 June 2026" },
-    { id: "f-type", topic: "property", label: "Property type", value: "detached house", source: "submission", quote: "a detached house" },
-  ],
   dispositions: [
-    { factId: "f-start", state: "mapped", destination: { kind: "question", name: "Start_Date" }, value: "2026-06-01", conversion: "Date as yyyy-MM-dd." },
-    { factId: "f-type", state: "needs clarification", question: "Which property type fits?", destination: { kind: "cell", table: "Properties", column: "MP_PropertyType", row: 0 } },
+    { factId: "fact-1", state: "mapped", destination: { kind: "question", name: "Start_Date" }, value: "2026-06-01", conversion: "Date as yyyy-MM-dd." },
+    { factId: "fact-2", state: "needs clarification", question: "Which property type fits?", destination: { kind: "cell", table: "Properties", column: "MP_PropertyType", row: 0 } },
   ],
 };
 
@@ -81,7 +87,7 @@ function mappingReply(value: unknown): FakeAiStep {
 }
 
 describe("POST /apps/assist/api/act, task map-submission", () => {
-  it("returns the parsed mapping with ids made by code, the pages of the unit, the model id, and the duration", async () => {
+  it("returns the parsed dispositions of the given facts, the pages of the unit, the model id, and the duration", async () => {
     const { env, ai } = makeEnv([mappingReply(MAPPING)]);
     const response = await worker.fetch(post(DEV, mapBody()), env);
     expect(response.status).toBe(200);
@@ -91,23 +97,22 @@ describe("POST /apps/assist/api/act, task map-submission", () => {
     expect(reply.durationMs).toEqual(expect.any(Number));
     expect(reply.issues).toEqual([]);
     expect(reply.pageIds).toEqual(context().pages.map((p) => p.pageId));
-    expect(reply.mapping?.facts.map((fact) => fact.id)).toEqual(["fact-1", "fact-2"]);
-    expect(reply.mapping?.facts[0]).toMatchObject({ label: "Start date", value: "1 June 2026", quote: "Cover starts on 1 June 2026" });
-    expect(reply.mapping?.dispositions).toEqual([
+    expect(reply.dropped).toEqual([]);
+    expect(reply.dispositions).toEqual([
       { factId: "fact-1", state: "mapped", destination: { kind: "question", name: "Start_Date" }, value: "2026-06-01", conversion: "Date as yyyy-MM-dd." },
       { factId: "fact-2", state: "needs clarification", question: "Which property type fits?", destination: { kind: "cell", table: "Properties", column: "MP_PropertyType", row: 0 } },
     ]);
     expect(ai.calls).toHaveLength(1);
   });
 
-  it("sends response_format with strict on and the mapping schema, with no token cap and no reasoning setting", async () => {
+  it("sends response_format with strict on and the unit schema, with no token cap and no reasoning setting", async () => {
     const { env, ai } = makeEnv([mappingReply(MAPPING)]);
     await worker.fetch(post(DEV, mapBody()), env);
     const call = ai.calls[0]!;
     expect(call.model).toBe(MODEL);
     expect(Object.keys(call.inputs).sort()).toEqual(["messages", "response_format"]);
-    expect(call.inputs.response_format).toEqual({ type: "json_schema", json_schema: { name: MAP_SUBMISSION_OUTPUT_NAME, schema: MAPPING_SCHEMA, strict: true } });
-    expect(call.inputs.messages).toEqual(mapSubmissionMessages(context(), SUBMISSION));
+    expect(call.inputs.response_format).toEqual({ type: "json_schema", json_schema: { name: MAP_SUBMISSION_OUTPUT_NAME, schema: UNIT_SCHEMA, strict: true } });
+    expect(call.inputs.messages).toEqual(mapSubmissionMessages(context(), FACTS, SUBMISSION));
   });
 
   it("works in local dev mode", async () => {
@@ -118,15 +123,16 @@ describe("POST /apps/assist/api/act, task map-submission", () => {
 
   it.each([
     ["an extra field", { ...MAPPING, schemeId: 71616 }],
-    ["a fact with an extra field", { ...MAPPING, facts: [{ ...MAPPING.facts[0], caseId: "913377" }] }],
-    ["an unknown state", { ...MAPPING, dispositions: [{ factId: "f-start", state: "guessed", reason: "x" }] }],
-    ["no dispositions", { facts: MAPPING.facts }],
-  ])("returns no mapping and one blocking issue for a reply with %s, which does not parse", async (_name, value) => {
+    ["a list of facts", { ...MAPPING, facts: [] }],
+    ["an unknown state", { dispositions: [{ factId: "fact-1", state: "guessed", reason: "x" }] }],
+    ["the state not mapped, which code gives", { dispositions: [{ factId: "fact-1", state: "not mapped", reason: "x" }] }],
+    ["no dispositions", {}],
+  ])("returns no dispositions and one blocking issue for a reply with %s, which does not parse", async (_name, value) => {
     const { env } = makeEnv([mappingReply(value)]);
     const response = await worker.fetch(post(DEV, mapBody()), env);
     expect(response.status).toBe(200);
     const reply = (await response.json()) as MapSubmissionReply;
-    expect(reply.mapping).toBeNull();
+    expect(reply.dispositions).toBeNull();
     expect(reply.issues).toEqual([{ id: "act:unreadable-mapping", title: expect.any(String), reason: expect.any(String), blocking: true }]);
     expect(reply.pageIds).toEqual(context().pages.map((p) => p.pageId));
   });
@@ -175,6 +181,12 @@ describe("POST /apps/assist/api/act, task map-submission", () => {
     ["a submission that is not text", mapBody({ submission: ["a"] })],
     ["no context", JSON.stringify({ task: "map-submission", submission: SUBMISSION })],
     ["a context with an answer", mapBody({ context: { ...context(), answers: { Start_Date: "2026-06-01" } } })],
+    ["no facts", JSON.stringify({ task: "map-submission", submission: SUBMISSION, context: context() })],
+    ["facts that are not a list", mapBody({ facts: {} })],
+    ["a fact with an extra field", mapBody({ facts: [{ ...BODY_FACTS[0], caseId: "913377" }] })],
+    ["a fact with no quote", mapBody({ facts: [{ id: "fact-1", label: "x", value: "x" }] })],
+    ["a fact id that code does not give", mapBody({ facts: [{ ...BODY_FACTS[0], id: "scheme-71616" }] })],
+    ["a repeated fact id", mapBody({ facts: [BODY_FACTS[0], BODY_FACTS[0]] })],
   ])("gives 400 for %s, and calls no model", async (_name, raw) => {
     const { env, ai } = makeEnv([mappingReply(MAPPING)]);
     const response = await worker.fetch(post(DEV, raw), env);
@@ -249,7 +261,7 @@ describe("a sliced map-submission job", () => {
       const reply = response.status === 200 ? ((await response.json()) as MapSubmissionReply) : null;
       replies.push(reply);
       expect(reply === null || reply.pageIds.join() === unit.pageIds.join()).toBe(true);
-      outcomes.set(unit.id, reply !== null && reply.mapping !== null ? "done" : "failed");
+      outcomes.set(unit.id, reply !== null && reply.dispositions !== null ? "done" : "failed");
     }
     return { outcomes, ai, replies };
   }
@@ -260,7 +272,7 @@ describe("a sliced map-submission job", () => {
     expect(ai.calls).toHaveLength(slice.units.length);
     for (const call of ai.calls) {
       const messages = call.inputs.messages as { content: string }[];
-      expect(messages[1]!.content.endsWith(SUBMISSION)).toBe(true);
+      expect(messages[1]!.content).toContain(SUBMISSION);
     }
     const coverage = coverageOf(slice.coverage, outcomes);
     expect(coverage.map((entry) => entry.pageId)).toEqual(c.pages.map((p) => p.pageId));
@@ -279,18 +291,26 @@ describe("a sliced map-submission job", () => {
 describe("act privacy, task map-submission", () => {
   afterEach(() => vi.restoreAllMocks());
 
-  it("returns no id that the model gave", async () => {
+  it("drops a disposition that names a fact id or a replacement that code did not give, reports its place, and returns no id of the model", async () => {
     const ids = ["scheme-71616", "case-913377", "client-5501", "agent-77"];
     const value = {
-      facts: ids.map((id, index) => ({ id, topic: "t", label: `Fact ${index}`, value: "v", source: "submission", quote: "q" })),
       dispositions: [
-        ...ids.map((id) => ({ factId: id, state: "replaced", reason: "r", replacedBy: ids[0] })),
-        { factId: "client-9999", state: "not relevant", reason: "r" },
+        ...ids.map((id) => ({ factId: id, state: "not relevant", reason: "r" })),
+        { factId: "fact-1", state: "replaced", reason: "r", replacedBy: "client-9999" },
+        { factId: "fact-2", state: "not relevant", reason: "r" },
       ],
     };
     const { env } = makeEnv([mappingReply(value)]);
     const text = await (await worker.fetch(post(DEV, mapBody()), env)).text();
-    expect(JSON.parse(text).mapping).not.toBeNull();
+    const reply = JSON.parse(text) as MapSubmissionReply;
+    expect(reply.dispositions).toEqual([{ factId: "fact-2", state: "not relevant", reason: "r" }]);
+    expect(reply.dropped).toEqual([
+      { index: 0, reason: "unknown-fact" },
+      { index: 1, reason: "unknown-fact" },
+      { index: 2, reason: "unknown-fact" },
+      { index: 3, reason: "unknown-fact" },
+      { index: 4, reason: "unknown-replacement" },
+    ]);
     for (const id of [...ids, "client-9999", "71616", "913377", "5501", "9999"]) expect(text).not.toContain(id);
   });
 
@@ -308,11 +328,11 @@ describe("act privacy, task map-submission", () => {
       setBehaviour(setOf([page("Page1", [q("MarkedQuestion", "DropDown", { text: markers.question, options: [{ key: markers.option, value: markers.option }] })])]), "FirstPremium"),
       new Map(),
     );
-    const raw = mapBody({ submission: markers.submission, context: marked });
-    const fact = { id: "f1", topic: "t", label: markers.fact, value: markers.fact, source: "submission", quote: markers.submission };
+    const facts = [{ id: "fact-1", label: markers.fact, value: markers.fact, quote: markers.submission }];
+    const raw = mapBody({ submission: markers.submission, context: marked, facts });
     const steps: FakeAiStep[] = [
-      mappingReply({ facts: [fact], dispositions: [{ factId: "f1", state: "not relevant", reason: markers.model }] }),
-      mappingReply({ facts: [fact], dispositions: [], extra: markers.model }),
+      mappingReply({ dispositions: [{ factId: "fact-1", state: "not relevant", reason: markers.model }] }),
+      mappingReply({ dispositions: [], extra: markers.model }),
       { reply: choicesReply(markers.model) },
       { error: platformError(502, markers.model) },
       { error: platformError(429, markers.model) },

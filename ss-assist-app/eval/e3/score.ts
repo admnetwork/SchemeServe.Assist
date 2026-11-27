@@ -41,21 +41,38 @@ export type E3Case = {
 
 export type E3Cases = { schemes: Record<string, SchemeAliases>; cases: E3Case[] };
 
-// The reply of one run for one case: the structured value of the mapping task, or the kind of the ModelError.
-export type E3Reply = { value: unknown } | { error: ModelErrorKind };
+// A unit of a case that failed: its pages, and the kind of the error. "unparsed" is a reply that does not parse.
+export type FailedUnit = { unitId: string; pageIds: string[]; error: ModelErrorKind | "unparsed" };
+
+// The reply of one run for one case: the joined mapping of the units that are done, or the kind of the ModelError.
+// notCovered holds the question names, in upper case, of the pages of the failed units (review R2). An expected item
+// on those pages scores as not covered, not as wrong. quoteDrops is the number of facts that code dropped at the
+// extraction, because their quote is not in the submission.
+// The counts of the reports of joinUnits, by kind (review O1).
+export type JoinReportCounts = { unknownFact: number; outsidePages: number; unknownReplacement: number; clarificationSetAside: number };
+
+export function noJoinReports(): JoinReportCounts {
+  return { unknownFact: 0, outsidePages: 0, unknownReplacement: 0, clarificationSetAside: 0 };
+}
+
+export type E3Reply =
+  | { value: unknown; notCovered?: string[]; failedUnits?: FailedUnit[]; quoteDrops?: number; joinReports?: JoinReportCounts }
+  | { error: ModelErrorKind };
 
 // The score of one expected fact. destination: the reply maps a value to each name of the expected fact.
 // value: each value that the reply maps to those names is the expected value.
-export type FactScore = { label: string; destination: boolean; value: boolean };
+// notCovered: the fact is on a page of a failed unit. It counts in no measure of the facts.
+export type FactScore = { label: string; destination: boolean; value: boolean; notCovered: boolean };
 
 // clarified: the reply gives needs clarification with the destination, and maps no value to it.
 // guessed: the reply maps a value to the destination. A guess is wrong, even beside a clarification.
 // missed: the reply does neither. no-reply: the reply is an error or does not parse.
-export type MisfitOutcome = "clarified" | "guessed" | "missed" | "no-reply";
+// not-covered: the misfit is on a page of a failed unit.
+export type MisfitOutcome = "clarified" | "guessed" | "missed" | "no-reply" | "not-covered";
 
 // left: the reply maps no value to the gate. clarified: the reply also gives needs clarification for the gate.
 // guessed: the reply maps a value to the gate.
-export type GateOutcome = "left" | "clarified" | "guessed" | "no-reply";
+export type GateOutcome = "left" | "clarified" | "guessed" | "no-reply" | "not-covered";
 
 export type MisfitScore = { label: string; name: string; outcome: MisfitOutcome; correct: boolean };
 export type GateScore = { name: string; outcome: GateOutcome; correct: boolean };
@@ -72,6 +89,10 @@ export type CaseScore = {
   unexpected: string[];
   // The facts of the reply, and those whose quote is not in the submission. A fact with a failed quote gets no credit.
   quotes: { checked: number; failed: number };
+  // The units of the case that failed (review R2).
+  failedUnits: FailedUnit[];
+  // The reports of the join of the units of the case, by kind.
+  joinReports: JoinReportCounts;
 };
 
 // A count of correct items, of the items that the measure applies to. rate is in 0..1, or null when `of` is 0.
@@ -89,6 +110,12 @@ export type E3Totals = {
   gates: { correct: Measure; guessed: Measure };
   // The facts of the parsed replies whose quote is in the submission, and those whose quote is not.
   quotes: { passed: Measure; failed: Measure };
+  // The expected items on the pages of failed units. They count in no other measure (review R2).
+  notCovered: { facts: number; misfits: number; gates: number };
+  // The number of failed units over all cases.
+  failedUnits: number;
+  // The reports of the join over all cases, by kind.
+  joinReports: JoinReportCounts;
   errors: Partial<Record<ModelErrorKind, number>>;
 };
 
@@ -116,6 +143,11 @@ export function destinationKey(destination: Destination, aliases: SchemeAliases)
       return name === undefined ? `COVER:${fold(destination.field)}` : fold(name);
     }
   }
+}
+
+// The question name of a destination, with no row and no part, in upper case: the name that notCovered holds.
+function questionOf(destination: Destination, aliases: SchemeAliases): string {
+  return destination.kind === "cell" ? fold(`${destination.table}_${destination.column}`) : destinationKey(destination, aliases);
 }
 
 function partOf(destination: Destination): string | null {
@@ -160,7 +192,7 @@ function scoreFact(fact: E3Fact, reply: Reply, aliases: SchemeAliases): FactScor
   const destination = alternatives.some((pairs) => pairs.every(([name]) => reply.answers.has(name)));
   // Two facts that give one name different values conflict, so every value at the name must be correct.
   const value = alternatives.some((pairs) => pairs.every(([name, expected]) => (reply.answers.get(name) ?? []).length > 0 && reply.answers.get(name)?.every((given) => given === expected)));
-  return { label: fact.label, destination, value };
+  return { label: fact.label, destination, value, notCovered: false };
 }
 
 function scoreMisfit(misfit: E3Misfit, reply: Reply | null, aliases: SchemeAliases): MisfitScore {
@@ -207,11 +239,13 @@ export function scoreCase(cases: E3Cases, c: E3Case, reply: E3Reply, submission:
     id: c.id,
     ...extra,
     parsed: false,
-    facts: c.facts.map((fact) => ({ label: fact.label, destination: false, value: false })),
+    facts: c.facts.map((fact) => ({ label: fact.label, destination: false, value: false, notCovered: false })),
     misfits: c.misfits.map((misfit) => scoreMisfit(misfit, null, aliases)),
     gates: c.gates.map((gate) => scoreGate(gate, null, aliases)),
     unexpected: [],
     quotes: { checked: 0, failed: 0 },
+    failedUnits: [],
+    joinReports: noJoinReports(),
   });
   if ("error" in reply) return none({ error: reply.error });
   const result = parseMapping(reply.value);
@@ -219,14 +253,21 @@ export function scoreCase(cases: E3Cases, c: E3Case, reply: E3Reply, submission:
   const kept = keptDispositions(result.mapping, submission);
   const read = readReply(kept.dispositions, aliases);
   const known = expectedKeys(c, aliases);
+  const notCovered = new Set(reply.notCovered ?? []);
+  const off = (destination: Destination) => notCovered.has(questionOf(destination, aliases));
+  const drops = reply.quoteDrops ?? 0;
   return {
     id: c.id,
     parsed: true,
-    facts: c.facts.map((fact) => scoreFact(fact, read, aliases)),
-    misfits: c.misfits.map((misfit) => scoreMisfit(misfit, read, aliases)),
-    gates: c.gates.map((gate) => scoreGate(gate, read, aliases)),
+    facts: c.facts.map((fact) => (off(fact.destination) ? { label: fact.label, destination: false, value: false, notCovered: true } : scoreFact(fact, read, aliases))),
+    misfits: c.misfits.map((misfit) =>
+      off(misfit.destination) ? { label: misfit.label, name: destinationKey(misfit.destination, aliases), outcome: "not-covered", correct: false } : scoreMisfit(misfit, read, aliases),
+    ),
+    gates: c.gates.map((gate) => (off(gate.destination) ? { name: destinationKey(gate.destination, aliases), outcome: "not-covered", correct: false } : scoreGate(gate, read, aliases))),
     unexpected: [...read.mapped].filter((key) => !known.has(key)).sort(),
-    quotes: { checked: result.mapping.facts.length, failed: kept.failed },
+    quotes: { checked: result.mapping.facts.length + drops, failed: kept.failed + drops },
+    failedUnits: reply.failedUnits ?? [],
+    joinReports: reply.joinReports ?? noJoinReports(),
   };
 }
 
@@ -241,10 +282,14 @@ function countOf<T>(items: readonly T[], test: (item: T) => boolean): number {
 export function totalsOf(scores: readonly CaseScore[]): E3Totals {
   const errors: Partial<Record<ModelErrorKind, number>> = {};
   for (const { error } of scores) if (error !== undefined) errors[error] = (errors[error] ?? 0) + 1;
-  const facts = scores.flatMap((score) => score.facts);
+  const allFacts = scores.flatMap((score) => score.facts);
+  const allMisfits = scores.flatMap((score) => score.misfits);
+  const allGates = scores.flatMap((score) => score.gates);
+  // An item that is not covered counts in no measure. The totals count it apart.
+  const facts = allFacts.filter((fact) => !fact.notCovered);
   const found = facts.filter((fact) => fact.destination);
-  const misfits = scores.flatMap((score) => score.misfits);
-  const gates = scores.flatMap((score) => score.gates);
+  const misfits = allMisfits.filter((misfit) => misfit.outcome !== "not-covered");
+  const gates = allGates.filter((gate) => gate.outcome !== "not-covered");
   const checked = scores.reduce((sum, score) => sum + score.quotes.checked, 0);
   const failed = scores.reduce((sum, score) => sum + score.quotes.failed, 0);
   return {
@@ -264,6 +309,13 @@ export function totalsOf(scores: readonly CaseScore[]): E3Totals {
       guessed: measure(countOf(gates, (g) => g.outcome === "guessed"), gates.length),
     },
     quotes: { passed: measure(checked - failed, checked), failed: measure(failed, checked) },
+    notCovered: { facts: allFacts.length - facts.length, misfits: allMisfits.length - misfits.length, gates: allGates.length - gates.length },
+    failedUnits: scores.reduce((sum, score) => sum + score.failedUnits.length, 0),
+    joinReports: scores.reduce((sum, score) => {
+      const next = { ...sum };
+      for (const key of Object.keys(next) as (keyof JoinReportCounts)[]) next[key] += score.joinReports[key];
+      return next;
+    }, noJoinReports()),
     errors,
   };
 }
@@ -414,6 +466,31 @@ export function expectedMapping(c: E3Case): { facts: unknown[]; dispositions: un
     dispositions.push({ factId: id, state: "needs clarification", question: "Which option fits?", destination: misfit.destination });
   });
   return { facts, dispositions };
+}
+
+// The reply of the extract call that the expected answers give: the facts, then the misfits, each with its quote and its
+// value. Code gives them the ids "fact-1" and on, in this order.
+export function expectedExtraction(c: E3Case): { facts: { quote: string; value: string; label: string }[] } {
+  return {
+    facts: [
+      ...c.facts.map((fact) => ({ quote: fact.quote, value: typeof fact.value === "string" ? fact.value : Object.values(fact.value).join(" "), label: fact.label })),
+      ...c.misfits.map((misfit) => ({ quote: misfit.quote, value: misfit.value, label: misfit.label })),
+    ],
+  };
+}
+
+// The reply of a unit that the expected answers give: a disposition for each expected fact and misfit, by the ids of
+// expectedExtraction. Each unit gives every disposition, and code drops those outside the pages of the unit.
+export function expectedUnitReply(c: E3Case): { dispositions: unknown[] } {
+  const dispositions: unknown[] = [];
+  c.facts.forEach((fact, index) => {
+    const value = typeof fact.value === "string" ? fact.value : Object.entries(fact.value).map(([part, text]) => ({ part, value: text }));
+    dispositions.push({ factId: `fact-${index + 1}`, state: "mapped", destination: fact.destination, value, conversion: "The expected value." });
+  });
+  c.misfits.forEach((misfit, index) => {
+    dispositions.push({ factId: `fact-${c.facts.length + index + 1}`, state: "needs clarification", question: "Which option fits?", destination: misfit.destination });
+  });
+  return { dispositions };
 }
 
 // The Clef replies that the expected answers give, each with a score of 1.

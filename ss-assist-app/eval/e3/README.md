@@ -91,8 +91,10 @@ E3 runs with the real AI binding of `pnpm eval:worker`, at the E3 checkpoint of 
 
 Before the run, save these files in `inputs/`. Git ignores that folder.
 
-1. The question set export of scheme 71616: `residential-and-commercial-property-owners-questionset-2026-11-23-120302+0000.json`. `--question-set <file>` names another file.
-2. The lookups: `e3-lookups.json`, a JSON list of the saved replies of `GET /datalookups/{id}`, one for each lookup. Include 10840, 10841, 10834, and 5143. `--lookups <file>` names another file. With no file, the run continues. The summary then lists each lookup not read in `lookupsNotRead`, and each Clef item on such a lookup in `clefNotRun`.
+1. The question set of scheme 71616: `questionset-175267-dev-api.json`, the reply of `GET /questionsets/175267` on dev. The input is the API reply. The UI export of a question set does not parse, because it has no `schemeId` and no `masterAccountId`. `--question-set <file>` names another file.
+2. The lookups: `e3-lookups.json`, a JSON list of the saved replies of `GET /datalookups/{id}`, one for each lookup. `--lookups <file>` names another file. With no file, or with a lookup missing, the run continues. The progress then names the id of each lookup not read, so that you can save it. The summary lists each lookup not read in `lookupsNotRead`, and each Clef item on such a lookup in `clefNotRun`.
+
+On 2026-11-27 the new business context of set 175267 named 16 lookups. `e3-lookups.json` held 11 of them. The 5 not read were 10833, 10835, 10837, 10844, and 10846.
 
 Then run these steps with Node 22:
 
@@ -101,12 +103,16 @@ Then run these steps with Node 22:
 
 What the run does:
 
-- The runner reads the question set and builds the curated context of each case, as the browser does: `setBehaviour` for the quote type, and the options of each lookup that was read. It sends the context and the submission in the body to `/e3`. The eval Worker bundles no question set.
-- When a context and its submission do not fit the GLM 5.3 window, `sliceForModel` slices the context by pages. Each unit gets the whole submission, and its line id is `<case id>~unit-<n>`. The scorer joins the units of a case. With the six cases, one unit takes each case.
+- The runner reads the question set and builds the curated context of each case, as the browser does: `setBehaviour` for the quote type, and the options of each lookup that was read. Code leaves out each question and page whose Show triggers can never hold, and the summary lists them in `neverShown`. The eval Worker bundles no question set.
+- Each case has one extract call first, with the line id `<case id>~extract`. It sends the submission alone, and the model gives the facts. Code gives each fact its id, and drops a fact whose quote is not in the submission.
+- `sliceForModel` slices the context into small units of whole pages, each with at most 40 questions, and each in the GLM 5.3 window. A page with more questions is a unit of its own. Each unit gets the whole submission, the facts with their ids, and its own pages, and its line id is `<case id>~unit-<n>`. A case whose extract reply is an error or does not parse runs no unit. Nic decided this on 2026-11-27, after each call of the first real run timed out with the whole context of 336 question entries. On set 175267 a new business case has 4 units.
+- The scorer joins the units of a case with `joinUnits`, by fact id. It scores the units that are done. `failedUnits` in each case score lists a failed unit with its pages and its error kind. An expected item on the pages of a failed unit scores as not covered, and `notCovered` in the totals counts it apart. A failed unit is a unit whose final line is a bad reply or a reply that does not parse. A platform error is not a model result, so a second run calls that unit again.
+- The runner keeps `--interval-ms` between the starts of two calls. Up to 4 calls can be in flight at one time.
+- A lookup or a choice list with more than 255 options goes to the model as a long list, with no options. The model gives the value as the submission writes it. Before the scorer reads a reply, code matches each such value against the full list, with no regard to case or white space. A match maps to the option. No match becomes needs clarification with the destination, which is a misfit. On scheme 71616 the trade lookup 10834, with 2511 options, is a long list.
 - The default configurations are `response_format:strict-on`, the method of the act route, then `clef` and `clef-flash`. `--methods` takes the other GLM configurations of E1.
-- Clef gets one item at a time: the fact value and the option list of a misfit, or the gate question with its evidence and its options. The question text of the set goes with it. An item with no option list, a lookup that was not read, or more than 255 options gets no call. It has no option, so it is not correct.
+- Clef gets one item at a time: the fact value and the option list of a misfit, or the gate question with its evidence and its options. The question text of the set goes with it. An item with no option list, a lookup that was not read, or more than 255 options gets no call. It has no option, so it is not correct. So the `MP_Trade` item of s2 gets no Clef call.
 - `e3.jsonl` holds one line for each call. `e3-summary.json` holds the mapping score of each GLM configuration, the Clef score of each Clef configuration at each threshold, the durations, the tokens, the 429 count, and the error counts. A second run with the same folder resumes from `e3.jsonl`.
-- Each line holds a hash of the prompt and of the inputs of the run: the context and the submission of each unit, and the input of each Clef item. When the question set, the lookups file, or a submission changes, the hash changes. A run into a folder with lines of another hash then stops before any call. Use a new output folder.
+- Each line holds a hash of the prompts and of the inputs of the run: the context and the submission of each unit, and the input of each Clef item. The facts are model output, so they are not in the hash. When the question set, the lookups file, or a submission changes, the hash changes. A run into a folder with lines of another hash then stops before any call. Use a new output folder.
 - A list of more than 255 options gets no Clef call in slice 5. Code does not filter the list. Task 11 shows the person why no proposal is given.
 
 ### Open points for Nic
@@ -120,7 +126,7 @@ What the run does:
   - s6: `Limited Partnership` for an LLP, and `Other or more than 1 of the above` for the heat pump.
 - `DisclosureStatment` expects `Yes` in each case. The submissions answer the separate declarations, not the one statement.
 - s1 and s5: `Insured_Name` expects the proposer's name, with and without the title.
-- s4 `MP_Trade` expects `Garage Services`, and s6 expects `Accountants`. Lookup 10834 was not checked for these values.
+- s4 `MP_Trade` expects `Garage Services`, and s6 expects `Accountants`. Lookup 10834 in `e3-lookups.json` holds both options. `MP_Trade` is a long list, so code matches only the words that the model gives. A value such as the whole s4 line, with "vehicle servicing and MOT testing", matches no option and becomes a misfit.
 - s6: `ERNExempt`, `ERN_Number`, and `WagerollCaretaker` are expected facts. The `EL_Limit` misfit hides them until the person answers it.
 
 ## Summary

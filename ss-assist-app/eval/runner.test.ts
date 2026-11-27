@@ -167,6 +167,62 @@ describe("runE1 against the eval Worker with the fake AI binding", () => {
     expect(run.callTimes).toEqual([0, 4000, 8000]);
   });
 
+  // Slice 5 Task 9b: the calls of a run may overlap up to a bound. The interval still spaces their starts.
+  it("lets calls in flight overlap up to the bound, and still spaces the starts by the interval", async () => {
+    const list = cases.slice(0, 6);
+    const json = configuration("json");
+    const measure = async (concurrency: number | undefined) => {
+      const run = harness([]);
+      // Each request gets a fake binding of its own, with the reply of its own case, so that each line proves that it
+      // holds the reply of its case.
+      const own = async (url: string, init: RequestInit): Promise<Response> => {
+        const caseId = (JSON.parse(String(init.body)) as { caseId: string }).caseId;
+        const c = list.find((item) => item.id === caseId)!;
+        return worker.fetch(new Request(url, init), { AI: new FakeAi([correctReply(c, json)]), AI_MODEL: MODEL });
+      };
+      const flight = { now: 0, most: 0 };
+      // A clock of its own: a sleep ends at its own time, after the sleeps that end before it.
+      let clock = 0;
+      const starts: number[] = [];
+      await runE1(
+        run.options({
+          cases: list,
+          configurations: [json],
+          ...(concurrency === undefined ? {} : { concurrency }),
+          now: () => clock,
+          sleep: async (ms: number) => {
+            const end = clock + ms;
+            await new Promise((done) => setTimeout(done, 0));
+            clock = Math.max(clock, end);
+          },
+          fetch: async (url, init) => {
+            starts.push(clock);
+            flight.now += 1;
+            flight.most = Math.max(flight.most, flight.now);
+            try {
+              const response = await own(url, init);
+              await new Promise((done) => setTimeout(done, 5));
+              return response;
+            } finally {
+              flight.now -= 1;
+            }
+          },
+        }),
+      );
+      expect(starts).toHaveLength(list.length);
+      for (let index = 1; index < starts.length; index += 1) {
+        expect((starts[index] ?? 0) - (starts[index - 1] ?? 0)).toBeGreaterThanOrEqual(3000);
+      }
+      const lines = readLines(run.state.file);
+      expect(lines).toHaveLength(list.length);
+      expect(new Set(lines.map((line) => line.caseId))).toEqual(new Set(list.map((c) => c.id)));
+      for (const line of lines) expect(line.value).toEqual(expectedReply(list.find((c) => c.id === line.caseId) as E1Case));
+      return flight.most;
+    };
+    expect(await measure(undefined)).toBe(1);
+    expect(await measure(3)).toBe(3);
+  });
+
   it("writes progress counts only, with no request text and no reply", async () => {
     const list = cases.slice(0, 2);
     const run = harness(correctSteps([configuration("json")], list));

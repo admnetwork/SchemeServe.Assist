@@ -93,7 +93,7 @@ describe("scoreCase", () => {
     const index = mapping.dispositions.findIndex((d) => (d.destination as Record<string, unknown>).column === "BuildingSIQ");
     mapping.facts[index].quote = "Buildings rebuild value | £658,000";
     const result = score("e3-s1", value(mapping));
-    expect(result.facts.find((f) => f.label === "Buildings sum insured")).toEqual({ label: "Buildings sum insured", destination: false, value: false });
+    expect(result.facts.find((f) => f.label === "Buildings sum insured")).toEqual({ label: "Buildings sum insured", destination: false, value: false, notCovered: false });
     expect(result.quotes.failed).toBe(1);
   });
 
@@ -123,7 +123,7 @@ describe("scoreCase", () => {
     const mapping = mappingOf("e3-s1");
     cellDisposition(mapping, "BuildingSIQ").destination = { kind: "cell", table: "MP", column: "BuildingsSumInsured", row: 0 };
     const result = score("e3-s1", value(mapping));
-    expect(result.facts.find((f) => f.label === "Buildings sum insured")).toEqual({ label: "Buildings sum insured", destination: false, value: false });
+    expect(result.facts.find((f) => f.label === "Buildings sum insured")).toEqual({ label: "Buildings sum insured", destination: false, value: false, notCovered: false });
     expect(result.facts.filter((f) => !f.destination)).toHaveLength(1);
     expect(result.unexpected).toEqual(["MP_BUILDINGSSUMINSURED#0"]);
   });
@@ -131,7 +131,7 @@ describe("scoreCase", () => {
   it("scores a wrong value at the right destination", () => {
     const mapping = mappingOf("e3-s1");
     cellDisposition(mapping, "BuildingSIQ").value = "685";
-    expect(fact("e3-s1", value(mapping), "Buildings sum insured")).toEqual({ label: "Buildings sum insured", destination: true, value: false });
+    expect(fact("e3-s1", value(mapping), "Buildings sum insured")).toEqual({ label: "Buildings sum insured", destination: true, value: false, notCovered: false });
   });
 
   it("compares a value with no regard to case or to runs of white space", () => {
@@ -210,7 +210,7 @@ describe("scoreCase", () => {
   it("scores a conflict at the destination as a wrong value", () => {
     const mapping = mappingOf("e3-s1");
     addFact(mapping, "again", { state: "mapped", destination: { kind: "cell", table: "MP", column: "BuildingSIQ", row: 0 }, value: "700000", conversion: "c" });
-    expect(fact("e3-s1", value(mapping), "Buildings sum insured")).toMatchObject({ destination: true, value: false });
+    expect(fact("e3-s1", value(mapping), "Buildings sum insured")).toMatchObject({ destination: true, value: false, notCovered: false });
   });
 
   it("scores an error reply and a reply that does not parse as incorrect on every measure", () => {
@@ -250,6 +250,9 @@ describe("scoreRun", () => {
       misfits: { clarified: { count: 18, of: 18, rate: 1 }, guessed: { count: 0, of: 18, rate: 0 }, missed: { count: 0, of: 18, rate: 0 } },
       gates: { correct: { count: 12, of: 12, rate: 1 }, guessed: { count: 0, of: 12, rate: 0 } },
       quotes: { passed: { count: quotes, of: quotes, rate: 1 }, failed: { count: 0, of: quotes, rate: 0 } },
+      notCovered: { facts: 0, misfits: 0, gates: 0 },
+      failedUnits: 0,
+      joinReports: { unknownFact: 0, outsidePages: 0, unknownReplacement: 0, clarificationSetAside: 0 },
       errors: {},
     });
   });

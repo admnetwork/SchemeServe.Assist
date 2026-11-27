@@ -12,10 +12,12 @@
 // - Clef has no output cap and no reasoning setting.
 
 import { foldWhiteSpace } from "../../domain/ingest/facts";
+import { MAX_LISTED_OPTIONS } from "../../domain/ingest/long-lists";
 import { CLEF, type ClefModel, type DecisionRequest } from "../decision";
 
 export const CHOOSE_OPTION_MIN_OPTIONS = 2;
-export const CHOOSE_OPTION_MAX_OPTIONS = 255;
+// The domain holds the limit, because the curated context and the decisions also use it (long-lists.ts).
+export const CHOOSE_OPTION_MAX_OPTIONS = MAX_LISTED_OPTIONS;
 // The character limit of the value, the evidence, and the question: the message limit of the act route.
 export const CHOOSE_OPTION_MAX_TEXT = 20_000;
 const MAX_OPTION_CHARS = 1000;

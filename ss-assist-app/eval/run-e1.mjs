@@ -16,10 +16,11 @@
 //   --max-setup-errors <n>  Stop after n setup errors in a row (rate-limited, unavailable, failed, no-binding).
 //                        Default 3.
 //   --out <folder>       The output folder. Default inputs/eval-runs/<YYYY-MM-DD>/ in the repo root.
-//   --question-set <file>  E3 only. The question set export of the E3 scheme. Default
-//                        inputs/residential-and-commercial-property-owners-questionset-2026-11-23-120302+0000.json.
+//   --question-set <file>  E3 only. The reply of GET /questionsets/{id} for the E3 scheme. The UI export does not
+//                        parse. Default inputs/questionset-175267-dev-api.json.
 //   --lookups <file>     E3 only. A JSON list of saved GET /datalookups/{id} replies. Default inputs/e3-lookups.json.
-//                        With no file, the run lists each lookup not read and gives Clef no call on its items.
+//                        With no file, the run names each lookup not read and gives Clef no call on its items.
+//   E3 runs up to 4 calls in flight at one time. --interval-ms still spaces their starts.
 //
 // The output folder gets e1.jsonl (one line for each result, appended as it arrives) and summary.json for E1,
 // e3.jsonl and e3-summary.json for E3, e5.jsonl and e5-summary.json for E5, or e6.jsonl and e6-summary.json for E6.

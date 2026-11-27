@@ -3,6 +3,7 @@ import type { QuestionSet } from "../question-set/types";
 import { provenSplit } from "./conversions";
 import { foldWhiteSpace, type CoverField, type Destination, type Disposition, type Fact, type Mapping, type MappedValue } from "./facts";
 import { questionsInPlay, type InPlayQuestion } from "./in-play";
+import { foldOption } from "./long-lists";
 import { upper } from "./rule-match";
 import { quoteScope, setBehaviour, type QuestionBehaviour, type QuoteType, type ScopedQuestion } from "./set-behaviour";
 
@@ -278,7 +279,9 @@ function matchChoice(fact: Fact, target: Target, name: string, value: string, co
   } else if (options.kind === "list") values = options.values;
   else if (type === "FileLookup") return { value };
   else values = [];
-  const match = values.find((option) => fold(option) === fold(value));
+  // A long list sends no options to the model, which gives the value as the submission writes it. So white space does
+  // not count either (Nic, 2026-11-27). The match sends the option's own value.
+  const match = values.find((option) => foldOption(option) === foldOption(value));
   if (match !== undefined) return { value: match };
   return { issue: { kind: "misfit", factId: fact.id, blocking: true, name, value, options: [...values] } };
 }

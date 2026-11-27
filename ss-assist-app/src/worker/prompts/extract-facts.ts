@@ -1,0 +1,45 @@
+// The prompt of the fact extraction of a submission: the extract-facts task of the act route, and the extract call of
+// E3 (eval/prompt.ts). Nic decided on 2026-11-27 to extract once: the model gets the submission alone, with no
+// question set, and gives the list of facts. Code gives each fact its id. Each unit of the map-submission task then
+// gets the fixed list of facts.
+//
+// Rules (docs/specs/doing/model-analysis.md, "Rules for GLM 5.3 calls"): the fixed part comes first, so that cached
+// input applies (rule 4). The prompt sets no token cap and no reasoning setting.
+
+import { EXTRACTION_SCHEMA } from "../../domain/ingest/mapping-schema";
+import type { ChatMessage } from "../model";
+
+// The name of the schema for the response_format method.
+export const EXTRACT_FACTS_OUTPUT_NAME = "submission_facts";
+
+const TASK = [
+  "You read a broker submission for an insurance quote in SchemeServe Assist, and you list its facts.",
+  "You give one JSON object with the list of facts. You get no question set. Later steps map each fact to the questions of a question set. Code checks every quote. A person reviews the result and must press Confirm. Your reply never writes anything.",
+  "The user message gives the submission.",
+].join("\n");
+
+const RULES = [
+  "Rules:",
+  "1. Give each fact of the submission that can affect the quote: the proposer and the client, the cover dates, the risk, the sums insured, the claims, and the answers to declarations. Give one fact for each value.",
+  "2. The quote of a fact is a copy of the exact text of the submission that gives the fact. Do not change a word, a number, or a sign. Keep the quote short.",
+  "3. The value of a fact is the value as the submission gives it. Do not convert it.",
+  "4. The label is optional. When you give it, keep it short, such as Start date.",
+  "5. When the submission gives one value twice, for example a corrected date, give each one as a fact.",
+  "6. Give each item of a list in the submission as its own fact.",
+  "7. Do not give an id. Code gives each fact its id.",
+  "8. Do not invent a fact. Each fact comes from the submission.",
+  "9. Reply with the JSON object only. Do not add text before or after it.",
+].join("\n");
+
+// The fixed part of the prompt: the system message.
+export function extractFactsFixedPart(): string {
+  return [TASK, "The JSON schema of the facts:", JSON.stringify(EXTRACTION_SCHEMA), RULES].join("\n\n");
+}
+
+// The messages of the extract-facts task: the fixed part, and the submission alone.
+export function extractFactsMessages(submission: string): ChatMessage[] {
+  return [
+    { role: "system", content: extractFactsFixedPart() },
+    { role: "user", content: `The submission:\n${submission}` },
+  ];
+}

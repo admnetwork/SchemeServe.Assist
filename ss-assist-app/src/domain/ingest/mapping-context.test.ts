@@ -15,7 +15,10 @@ describe("mappingContext", () => {
       ["7777", ["Not named by the set"]],
     ]);
     const context = mappingContext(behaviour, lookups);
-    expect(context.pages).toEqual(behaviour.pages);
+    // The pages of the set behaviour, with no never-show question (never-show.test.ts): MP_TradeGroup never shows.
+    const names = (pages: typeof behaviour.pages) => pages.flatMap((p) => p.questions).map((question) => question.name);
+    expect(context.pages.map((p) => p.pageId)).toEqual(behaviour.pages.map((p) => p.pageId));
+    expect(names(context.pages)).toEqual(names(behaviour.pages).filter((name) => name !== "MP_TradeGroup"));
     expect(context.lookups).toEqual({ [RESIDENTIAL_LOOKUP]: ["Residential - House"], [OCCUPANCY_LOOKUP]: ["Private Rental"] });
     // A lookup that was not read is not in the context. The question still names its lookup id.
     expect(context.lookups[TRADE_LOOKUP]).toBeUndefined();
