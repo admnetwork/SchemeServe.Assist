@@ -39,3 +39,11 @@ export function identityClaims(token: string): { userId: number; accountId: numb
   if (userId === undefined || accountId === undefined) return undefined;
   return { userId, accountId };
 }
+
+// Only a FULL token gets the permissions of its access group. Core gives a GRACE token when the user has no
+// two-factor method. That token can only log out and edit the user, so every other call gets 403.
+// SchemeServe.Libs/SchemeServe.Core.Auth/Authentication/Jwt/JwtToken.cs:14-22
+// SchemeServe.AuthApi/Services/JwtTokenServiceWithSitesApiAccess.cs:153-156
+export function isFullToken(token: string): boolean {
+  return claimsOf(token)?.TokenType === "FULL";
+}

@@ -86,6 +86,15 @@ describe("checkAccess", () => {
     }
   });
 
+  it("answers 403 limited-token for a token that is not FULL", async () => {
+    // Core gives AdmSuperUsers a GRACE token when two-factor sign-in is not set up.
+    for (const type of ["GRACE", "PASSWORD", "2FA", "PIN", "full", undefined]) {
+      const claims = validClaims({ AccessGroup: "AdmSuperUsers", TokenType: type });
+      const result = await check(await signToken(a, claims));
+      expect(result).toEqual({ ok: false, status: 403, error: "limited-token" });
+    }
+  });
+
   it("answers 401 for a token with no group", async () => {
     const result = await check(await signToken(a, validClaims({ AccessGroup: undefined })));
     expect(result).toMatchObject({ ok: false, status: 401 });

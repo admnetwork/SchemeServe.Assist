@@ -14,8 +14,10 @@ const BASE_PATH = "/apps/assist";
 const API_PATH = `${BASE_PATH}/api`;
 
 const DENIED_TEXT = {
-  401: "Sign in to SchemeServe first.",
-  403: "You do not have access to SchemeServe Assist.",
+  unauthenticated: "Sign in to SchemeServe first.",
+  forbidden: "You do not have access to SchemeServe Assist.",
+  "limited-token":
+    "Your SchemeServe sign-in is limited. Set up two-factor sign-in in SchemeServe, sign in again, then reload this page.",
 } as const;
 
 // connect-src holds 'self' and the given API bases only.
@@ -139,7 +141,7 @@ export default {
       if (!result.ok) {
         const body = isApiPath(url.pathname)
           ? json({ error: result.error }, result.status)
-          : text(DENIED_TEXT[result.status], result.status);
+          : text(DENIED_TEXT[result.error], result.status);
         return withSecurityHeaders(body, bases);
       }
       access = result;

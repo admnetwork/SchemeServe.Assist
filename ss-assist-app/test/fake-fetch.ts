@@ -27,7 +27,7 @@ export function json(status: number, body: unknown): Response {
 
 // An unsigned token with the given claims. The browser reads claims only. It never checks a signature.
 export function fakeAccessToken(claims: Record<string, unknown> = {}): string {
-  const payload = { UserId: "42", MasterAccountId: "7", AccessGroup: "Administrators", ...claims };
+  const payload = { UserId: "42", MasterAccountId: "7", AccessGroup: "Administrators", TokenType: "FULL", ...claims };
   return `${base64Url(JSON.stringify({ alg: "RS512", typ: "JWT" }))}.${base64Url(JSON.stringify(payload))}.c2ln`;
 }
 

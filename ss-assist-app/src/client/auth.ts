@@ -1,5 +1,5 @@
 import { canSend } from "./allowlist";
-import { identityClaims, isAccountId } from "./claims";
+import { identityClaims, isAccountId, isFullToken } from "./claims";
 import { ENVIRONMENTS, isEnvironmentName, type EnvironmentName } from "./environments";
 import { openSession, type Session } from "./session";
 import { bindToken } from "./token-access";
@@ -18,6 +18,7 @@ export type SignInFailure =
   | "unknown-environment"
   | "bad-credentials"
   | "extra-step"
+  | "limited-token"
   | "network"
   | "unexpected";
 
@@ -30,7 +31,7 @@ type Tokens = { access: string; refresh: string; expiry: string | undefined };
 
 type TokenAnswer =
   | { ok: true; tokens: Tokens; userId: number; accountId: number }
-  | { ok: false; kind: "bad-credentials" | "extra-step" | "network" | "unexpected" };
+  | { ok: false; kind: "bad-credentials" | "extra-step" | "limited-token" | "network" | "unexpected" };
 
 function defaultFetch(url: string, init: RequestInit): Promise<Response> {
   // Call fetch as a plain function. The browser refuses it with another receiver.
@@ -71,6 +72,7 @@ async function requestToken(send: FetchLike, url: string, init: RequestInit): Pr
   if (typeof refresh !== "string" || refresh === "") return { ok: false, kind: "unexpected" };
   const ids = identityClaims(access);
   if (ids === undefined) return { ok: false, kind: "unexpected" };
+  if (!isFullToken(access)) return { ok: false, kind: "limited-token" };
   return {
     ok: true,
     tokens: { access, refresh, expiry: typeof expiry === "string" ? expiry : undefined },

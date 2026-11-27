@@ -10,7 +10,7 @@ export type AccessEnv = { DEPLOYMENT_ENV: string };
 
 // accountId is the MasterAccountId claim, or null when the claim is absent or not a positive id.
 export type AccessAllowed = { ok: true; userId: number; accountId: number | null; accessGroup: string; environment: string };
-export type AccessDenied = { ok: false; status: 401 | 403; error: "unauthenticated" | "forbidden" };
+export type AccessDenied = { ok: false; status: 401 | 403; error: "unauthenticated" | "forbidden" | "limited-token" };
 export type AccessResult = AccessAllowed | AccessDenied;
 
 const NBF_SKEW_SECONDS = 30;
@@ -19,6 +19,15 @@ const LOOPBACK = new Set(["localhost", "127.0.0.1", "[::1]"]);
 
 const UNAUTHENTICATED: AccessDenied = { ok: false, status: 401, error: "unauthenticated" };
 const FORBIDDEN: AccessDenied = { ok: false, status: 403, error: "forbidden" };
+const LIMITED_TOKEN: AccessDenied = { ok: false, status: 403, error: "limited-token" };
+
+// Only a FULL token gets the permissions of its access group. Core gives a GRACE token when the user has no
+// two-factor method, and that token can only log out and edit the user. Every other token type is also limited.
+// SchemeServe.Libs/SchemeServe.Core.Auth/Authentication/Jwt/JwtToken.cs:14-22
+// SchemeServe.AuthApi/Services/JwtTokenServiceWithSitesApiAccess.cs:153-156
+// SchemeServe.BaseApi/Auth/Services/JwtTokenService.cs:210-228
+// SchemeServe.Libs/SchemeServe.Core.Auth/Authorisation/CrudRequirementHandler.cs:139-158
+export const FULL_TOKEN_TYPE = "FULL";
 
 // Local dev mode: dev, over HTTP, on a loopback host. In any other case the checks run.
 export function isLocalDev(url: URL, env: AccessEnv): boolean {
@@ -150,6 +159,7 @@ export async function checkAccess(
   if (typeof accessGroup !== "string" || !accessGroup.trim()) return UNAUTHENTICATED;
   const groups = accessGroup.split(/[,\s|]+/).filter(Boolean);
   if (!groups.some((group) => ALLOWED_GROUPS.includes(group))) return FORBIDDEN;
+  if (claims.TokenType !== FULL_TOKEN_TYPE) return LIMITED_TOKEN;
 
   const accountId = positiveId(claims, ["MasterAccountId"]);
   return { ok: true, userId, accountId, accessGroup, environment: env.DEPLOYMENT_ENV };

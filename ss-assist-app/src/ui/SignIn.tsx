@@ -10,6 +10,7 @@ export const FAILURE_TEXT: Record<SignInFailure, string> = {
   "unknown-environment": "Choose an environment.",
   "bad-credentials": "The user name, password, or account id is not correct.",
   "extra-step": "This account needs a further sign-in step, such as a second factor. Assist cannot do that step yet.",
+  "limited-token": "Your SchemeServe sign-in is limited. Set up two-factor sign-in in SchemeServe, then sign in here again.",
   network: "Assist could not connect to SchemeServe. Check your network and try again.",
   unexpected: "SchemeServe sent an answer that Assist cannot read. Try again.",
 };

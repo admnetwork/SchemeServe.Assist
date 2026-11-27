@@ -55,6 +55,7 @@ export function validClaims(overrides: Record<string, unknown> = {}): Record<str
     nbf: now() - 10,
     UserId: "42",
     AccessGroup: "Administrators",
+    TokenType: "FULL",
     ...overrides,
   };
 }
