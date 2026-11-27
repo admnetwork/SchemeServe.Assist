@@ -55,6 +55,19 @@ To view a page, serve the handoff folder with a local web server and open a `.dc
 | `C09` | Case open on live |
 | `C10a`, `C10b` | Narrow width: C01 and C04 |
 | `C11a`, `C11b` | Dark theme: C03 and C04 |
+| `S01` | Drop a submission, with the purpose: new business, adjustment, renewal |
+| `S02` | Mapping in progress, with the coverage of each unit |
+| `S03` | Facts review: summary line, decisions, mapped facts by page |
+| `S04` | Every state of the decision row |
+| `S05` | Validation Invalid, with each message linked to its row |
+| `S06`, `S07` | New business proposal: on dev with no client, and on labs with a client and an agent |
+| `S08`, `S09` | Quote result: done with the read-back, then held and failed |
+| `S10` | Adjustment on an On Cover case |
+| `S11` | Renewal blocked |
+| `S12` | PDF converted, and a PDF that cannot convert |
+| `S13a`, `S13b` | Facts review and validation on live |
+| `S14a`, `S14b` | Narrow width: S03 and S06 |
+| `S15a`, `S15b` | Dark theme: S03 and S06 |
 
 ## The rules handoff
 
@@ -98,8 +111,30 @@ These become the React components. The fields become the shape of a proposal.
 | Result pill | done, failed, held, not run, outcome unknown | new id, platform message, Check |
 | Read-back table | matches, differs | field, intended, read back |
 | Banner | stop, unknown outcome, read only, all done | message |
+| Submission drop | empty, file over, refused | file kinds, limit, purpose |
+| Decision row | misfit above the threshold, misfit below the threshold, gate, conflict, required with no fact, invalid, accepted, changed by you, keyboard selected | number, kind, label, status, quote, locator, question, form name, control, Clef mark and score, note |
+| Fact row | mapped, converted, selected, changed by you | label, quote, locator, question, form name, value, conversion |
+| Page group | folded, with a change, not relevant | page, title, count, changed count |
+| Summary line | counts as links, accept action | counts |
+| Validation status | valid, invalid, not checked, stale, checking | status, time, answer count, invalid question with its message and link |
+| Client and agent row | none picked, picked | name, reference, kind, agent id, platform note |
+| Attach step | included, left out, uploading, done, failed, outcome unknown, not run | file, size, destination, dependency, visible box |
+| Quote result | done, held, failed | case id, record id, status, total premium, referred mark, referral reasons, platform messages |
 
 Also in the artboards: the subject chip, the loop strip, the session chip, the conversation message with its link to a proposal, the composer, the conversation dock, the starting-point card, the dependency review row, the uncovered-items row, the search and filter toolbar, and the sign-in panel.
+
+## The ingestion handoff
+
+Nic ran `PROMPT-ingestion-quotes.md` on 2026-11-27. The S artboards came back in the same project, and B02 gained the slice 5 components.
+The designer's note `factsreview` in `canvas.json` gives the layout:
+
+- The facts review is in part 2 Action, in the proposal column. The submission stays open in part 1 Context. Selecting a fact marks its quote in the submission. Every row also carries its own quote.
+- The column order: summary line, decisions, mapped facts folded by page, not relevant and replaced, then the validation status. The write steps and Confirm follow in part 3.
+- The decisions are numbered D1 to Dn. Two kinds join the misfit, gate, and conflict: "Required", a required question with no fact, and "Invalid", a question that the check names.
+- Clef's choice has a dashed outline, "Clef", and its score. The person's choice has a solid outline and a tick. The 85% threshold is sample data until E3 sets it.
+- The review opens only when all units are done.
+- The validation check runs by itself after each change, once no decision is open. "Check now anyway" runs it while decisions are open. "Stale" means that an answer changed and the platform did not answer the new check. "Check again" shows only then.
+- Below 1100 pixels the conversation goes to the dock. Below 1000 Context goes to its rail, and "shown in the submission" opens it over the review at the marked quote. Below 640 the controls stack.
 
 ## Where the build differs from the artboards
 
@@ -139,6 +174,32 @@ The build follows the rules in `docs/rewrite-brief.md` in these places.
 | `B02` | A failed state with "409 StatusChangeNotAllowed ... locked by another user". | Show Core's real error. That message is invented. |
 | `C06`, `C07`, `B02` | "Check the case screen for documents" labelled a platform fact. | It is Assist's words. Use the assistant style. |
 | `C04`, `B02` | "If it does, the platform holds the case and sends nothing", in the platform style. | It is Assist's reading. Use the assistant style. |
+| `S01` to `S15b`, `B02` | `SCH-19644`, `CL-131877`, `AG-0192`, `ATT-55102`, and the model `ss-assist-large-2`. | Show the numbers. Show `clientRef` as a field. Show the real model id. |
+| `S01`, `B02` | "One file, up to 10 MB", with PDF and DOCX from the start. | Show the character limit of the submission. Phase 1 takes `.txt` and `.md`. PDF and DOCX come in phase 6. |
+| `S01` | "Renewal: open a case first". | Say both conditions: an On Cover record, on a renewable scheme. |
+| `S02`, `S03`, `S12` | Page numbers in a DOCX, and in a converted PDF. | A DOCX has no pages, and the converted text may keep no page breaks. Use a locator that the text can prove. |
+| `S12` | Two files dropped at once. | One submission at a time. |
+| `S03` to `S14a` | Options for a `FileLookup` question. | The question set holds none. Read them from the question's data lookup. |
+| `S03`, `S04`, `B02` | The option `10000000`. | Show and send the option label, such as `£10,000,000`. |
+| `S03` to `S10`, `B02` | Multi-page answer names with no row. | Use `<MP>_<Child>_Row#<n>`. Link a validation message in either name form to its one row. |
+| `S05`, `S13b` | "Value must be at least 1000 when MP_NearWater is Yes". | Show Core's `validationError` text. That message is invented. |
+| `S06`, `S07`, `S14b`, `B02` | "212 questions at the scheme's defaults", each with its default as "before". | A default can be a token, such as `Today`, or a placeholder, such as `- Select -`. Mark it so. Never show it as a "before" value without a note. |
+| `S06`, `S07`, `B02` | Client kind "Business". | Core stores no client kind. Mark it as Assist's reading of the answers. |
+| `S07`, `B02` | "The quote is created for this agent." | A master user may name any permitted agent. Others may name only their own account. Show Core's refusal when it comes. |
+| `S07` | Emails go to the agent and to the client's email in the answers. | Core has no email redirect, and sends only when `EmailOnCreation` is set. Use the `C05` text. Do not name recipients. |
+| `S08` | A client name on the case chip. | A case record holds `clientId` only. Show the name only after Assist reads the client. |
+| `S08`, `B02` | The read-back compares every answer sent with the answer stored. | Turn `Today` into its date, and `_Row<n>` into `_Row#<n>`, before the compare. |
+| `S08` | "The platform stores postcodes in capitals." | No source proves it. Show it as Assist's reading. |
+| `S08` | "Documents the platform produced not read. Check the case screen." | Keep the words. Use the assistant style. |
+| `S09`, `B02` | Referral reasons "from rule 48190". | The referral reply has no rule id. Show the reason and the authority level only. |
+| `S09`, `B02` | Held shows referred only. | Also show held for status `Declined`. A referred quote returns the figures as 0. Never show them as figures. |
+| `S09`, `B02` | Failed with "400 QuoteRejected: ...". | A validation failure is a 200 with `validationErrors` and no record. Show each entry. That message is invented. |
+| `S10` | The check runs on the case answers with 3 changes. | The adjustment check body is an open question in the slice 5 spec. |
+| `S10` | The effective date comes from the submission, with no control. | Show a date control, filled from the fact. |
+| `S10` | The attach lands on the case. | The attach takes the record id of the new record from step 1. |
+| `S11` | "Mapped 5 facts", and "Question set not sent to the model". | The two contradict. Say that the mapping did not run. |
+| `S13a`, `S13b` | "Read only on live", while the check runs. | The check is a POST that saves a copy of the request on the platform. Say so. |
+| `canvas.json` | The check "writes nothing ... no cost to running it". | It saves request and response copies each time. See the slice 5 spec for how often it runs on live. |
 
 Not drawn, so the first spec that needs each must decide it: History opened, Publish enabled and its result, a stopped build and its resume.
 

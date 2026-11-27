@@ -123,7 +123,7 @@
   },
   "B02-components.dc.html": {
    "expand": "fill",
-   "h": 6399,
+   "h": 9579,
    "title": "Components and states",
    "w": 1440,
    "x": 1040,
@@ -139,7 +139,7 @@
   },
   "R01-rules-view.dc.html": {
    "x": 0,
-   "y": 17322,
+   "y": 20502,
    "w": 1440,
    "h": 1454,
    "title": "R1 Rules view, default",
@@ -147,7 +147,7 @@
   },
   "R02-rules-search-open.dc.html": {
    "x": 1520,
-   "y": 17322,
+   "y": 20502,
    "w": 1440,
    "h": 1698,
    "title": "R2 Rules view, searched and open",
@@ -155,7 +155,7 @@
   },
   "R03-rules-warnings.dc.html": {
    "x": 3040,
-   "y": 17322,
+   "y": 20502,
    "w": 1440,
    "h": 1337,
    "title": "R3 Rules view, warnings",
@@ -163,7 +163,7 @@
   },
   "R04-rules-by-insurer.dc.html": {
    "x": 4560,
-   "y": 17322,
+   "y": 20502,
    "w": 1440,
    "h": 1447,
    "title": "R4 Rules view, grouped by insurer",
@@ -171,7 +171,7 @@
   },
   "R05-test-question.dc.html": {
    "x": 0,
-   "y": 19140,
+   "y": 22320,
    "w": 1440,
    "h": 1094,
    "title": "R5 Rule test, question",
@@ -179,7 +179,7 @@
   },
   "R06-test-result.dc.html": {
    "x": 1520,
-   "y": 19140,
+   "y": 22320,
    "w": 1440,
    "h": 2048,
    "title": "R6 Rule test, result",
@@ -187,7 +187,7 @@
   },
   "R07-test-switched-off-rule.dc.html": {
    "x": 3040,
-   "y": 19140,
+   "y": 22320,
    "w": 1440,
    "h": 1948,
    "title": "R7 Rule test of a switched-off rule",
@@ -195,7 +195,7 @@
   },
   "R08-rules-live.dc.html": {
    "x": 4560,
-   "y": 19140,
+   "y": 22320,
    "w": 1440,
    "h": 1515,
    "title": "R8 Rules view on live, read only",
@@ -203,7 +203,7 @@
   },
   "R09a-narrow-rules-search.dc.html": {
    "x": 0,
-   "y": 21308,
+   "y": 24488,
    "w": 964,
    "h": 1863,
    "title": "R9a Narrow, in a host page: rules view, searched and open",
@@ -211,7 +211,7 @@
   },
   "R09b-narrow-test-result.dc.html": {
    "x": 1044,
-   "y": 21308,
+   "y": 24488,
    "w": 964,
    "h": 2146,
    "title": "R9b Narrow, in a host page: rule test, result",
@@ -219,7 +219,7 @@
   },
   "R10a-dark-rules-search.dc.html": {
    "x": 2088,
-   "y": 21308,
+   "y": 24488,
    "w": 1440,
    "h": 1698,
    "title": "R10a Dark: rules view, searched and open",
@@ -227,7 +227,7 @@
   },
   "R10b-dark-test-result.dc.html": {
    "x": 3608,
-   "y": 21308,
+   "y": 24488,
    "w": 1440,
    "h": 2048,
    "title": "R10b Dark: rule test, result",
@@ -235,7 +235,7 @@
   },
   "C01-find-scheme-list.dc.html": {
    "x": 0,
-   "y": 23574,
+   "y": 26754,
    "w": 1440,
    "h": 956,
    "title": "C1 Find, scheme list",
@@ -243,7 +243,7 @@
   },
   "C02-find-client-search.dc.html": {
    "x": 1520,
-   "y": 23574,
+   "y": 26754,
    "w": 1440,
    "h": 956,
    "title": "C2 Find, client search",
@@ -251,7 +251,7 @@
   },
   "C03-case-open.dc.html": {
    "x": 3040,
-   "y": 23574,
+   "y": 26754,
    "w": 1440,
    "h": 1787,
    "title": "C3 Case open",
@@ -259,7 +259,7 @@
   },
   "C04-status-proposal.dc.html": {
    "x": 4560,
-   "y": 23574,
+   "y": 26754,
    "w": 1440,
    "h": 1375,
    "title": "C4 Status proposal",
@@ -267,7 +267,7 @@
   },
   "C05-status-proposal-labs.dc.html": {
    "x": 0,
-   "y": 25481,
+   "y": 28661,
    "w": 1440,
    "h": 1285,
    "title": "C5 Status proposal on labs",
@@ -275,7 +275,7 @@
   },
   "C06-result-done.dc.html": {
    "x": 1520,
-   "y": 25481,
+   "y": 28661,
    "w": 1440,
    "h": 956,
    "title": "C6 Result, done",
@@ -283,7 +283,7 @@
   },
   "C07-result-held.dc.html": {
    "x": 3040,
-   "y": 25481,
+   "y": 28661,
    "w": 1440,
    "h": 1112,
    "title": "C7 Result, held",
@@ -291,7 +291,7 @@
   },
   "C08-typed-request.dc.html": {
    "x": 4560,
-   "y": 25481,
+   "y": 28661,
    "w": 1440,
    "h": 1368,
    "title": "C8 Typed request",
@@ -299,7 +299,7 @@
   },
   "C09-case-live.dc.html": {
    "x": 0,
-   "y": 26969,
+   "y": 30149,
    "w": 1440,
    "h": 1787,
    "title": "C9 Case open on live, read only",
@@ -307,7 +307,7 @@
   },
   "C10a-narrow-find.dc.html": {
    "x": 1520,
-   "y": 26969,
+   "y": 30149,
    "w": 964,
    "h": 987,
    "title": "C10a Narrow, in a host page: find, scheme list",
@@ -315,7 +315,7 @@
   },
   "C10b-narrow-status-proposal.dc.html": {
    "x": 2564,
-   "y": 26969,
+   "y": 30149,
    "w": 964,
    "h": 1664,
    "title": "C10b Narrow, in a host page: status proposal",
@@ -323,7 +323,7 @@
   },
   "C11a-dark-case-open.dc.html": {
    "x": 3608,
-   "y": 26969,
+   "y": 30149,
    "w": 1440,
    "h": 1787,
    "title": "C11a Dark: case open",
@@ -331,10 +331,154 @@
   },
   "C11b-dark-status-proposal.dc.html": {
    "x": 5128,
-   "y": 26969,
+   "y": 30149,
    "w": 1440,
    "h": 1375,
    "title": "C11b Dark: status proposal",
+   "expand": "fill"
+  },
+  "S01-drop.dc.html": {
+   "x": 0,
+   "y": 32056,
+   "w": 1440,
+   "h": 956,
+   "title": "S1 Drop",
+   "expand": "fill"
+  },
+  "S02-mapping.dc.html": {
+   "x": 1520,
+   "y": 32056,
+   "w": 1440,
+   "h": 987,
+   "title": "S2 Mapping",
+   "expand": "fill"
+  },
+  "S03-facts-review.dc.html": {
+   "x": 3040,
+   "y": 32056,
+   "w": 1440,
+   "h": 2253,
+   "title": "S3 Facts review",
+   "expand": "fill"
+  },
+  "S04-decision-rows.dc.html": {
+   "x": 4560,
+   "y": 32056,
+   "w": 1440,
+   "h": 1881,
+   "title": "S4 Decision rows close up",
+   "expand": "fill"
+  },
+  "S05-validation-invalid.dc.html": {
+   "x": 0,
+   "y": 34429,
+   "w": 1440,
+   "h": 1770,
+   "title": "S5 Validation Invalid",
+   "expand": "fill"
+  },
+  "S06-new-business-proposal.dc.html": {
+   "x": 1520,
+   "y": 34429,
+   "w": 1440,
+   "h": 1977,
+   "title": "S6 New business proposal",
+   "expand": "fill"
+  },
+  "S07-new-business-labs.dc.html": {
+   "x": 3040,
+   "y": 34429,
+   "w": 1440,
+   "h": 1973,
+   "title": "S7 New business on labs",
+   "expand": "fill"
+  },
+  "S08-result-done.dc.html": {
+   "x": 4560,
+   "y": 34429,
+   "w": 1440,
+   "h": 1447,
+   "title": "S8 Result, done",
+   "expand": "fill"
+  },
+  "S09-result-held-failed.dc.html": {
+   "x": 0,
+   "y": 36526,
+   "w": 1440,
+   "h": 1226,
+   "title": "S9 Result, held and failed",
+   "expand": "fill"
+  },
+  "S10-adjustment.dc.html": {
+   "x": 1520,
+   "y": 36526,
+   "w": 1440,
+   "h": 1575,
+   "title": "S10 Adjustment",
+   "expand": "fill"
+  },
+  "S11-renewal-blocked.dc.html": {
+   "x": 3040,
+   "y": 36526,
+   "w": 1440,
+   "h": 956,
+   "title": "S11 Renewal blocked",
+   "expand": "fill"
+  },
+  "S12-pdf.dc.html": {
+   "x": 4560,
+   "y": 36526,
+   "w": 1440,
+   "h": 965,
+   "title": "S12 PDF",
+   "expand": "fill"
+  },
+  "S13a-live-facts-review.dc.html": {
+   "x": 0,
+   "y": 38221,
+   "w": 1440,
+   "h": 2275,
+   "title": "S13a Live: facts review",
+   "expand": "fill"
+  },
+  "S13b-live-validation-invalid.dc.html": {
+   "x": 1520,
+   "y": 38221,
+   "w": 1440,
+   "h": 1774,
+   "title": "S13b Live: validation Invalid",
+   "expand": "fill"
+  },
+  "S14a-narrow-facts-review.dc.html": {
+   "x": 3040,
+   "y": 38221,
+   "w": 964,
+   "h": 2395,
+   "title": "S14a Narrow, in a host page: facts review",
+   "expand": "fill"
+  },
+  "S14b-narrow-new-business.dc.html": {
+   "x": 4084,
+   "y": 38221,
+   "w": 964,
+   "h": 2205,
+   "title": "S14b Narrow, in a host page: new business proposal",
+   "expand": "fill"
+  },
+  "S15a-dark-facts-review.dc.html": {
+   "x": 0,
+   "y": 40736,
+   "w": 1440,
+   "h": 2253,
+   "title": "S15a Dark: facts review",
+   "expand": "fill"
+  },
+  "S15b-dark-new-business.dc.html": {
+   "x": 1520,
+   "y": 40736,
+   "w": 1440,
+   "h": 1977,
+   "title": "S15b Dark: new business proposal",
    "expand": "fill"
   }
  },
@@ -365,7 +509,7 @@
   },
   "rulesview": {
    "x": -1000,
-   "y": 17322,
+   "y": 20502,
    "w": 900,
    "size": 24,
    "fill": "purple",
@@ -373,11 +517,19 @@
   },
   "findpanel": {
    "x": -1000,
-   "y": 23574,
+   "y": 26754,
    "w": 900,
    "size": 24,
    "fill": "purple",
    "text": "Where the find panel lives\n\nThe find panel takes the proposal column when no case is open. \"Open or find\" in the subject bar opens it, and so does a typed request such as \"Cases for Smith\". It has three tabs: Cases of this scheme, Client name, Case id.\n\nWhy there: a case record row needs the width (two ids, client, type, status, inception, premium, referred mark), and the column is empty until there is a proposal. Context keeps its one job and lists what the find read: the scheme, the page of case records or clients, and what was not read yet.\n\nPicking a row opens the case. The case chip joins the scheme chip, Context fills with the four case sources, and the column shows the case summary and the status picker. Picking a status builds a proposal in the same column, in parts 2, 3 and 4.\n\nNarrow width (artboards C10a, C10b):\n1. Below 1100: Conversation collapses to the dock.\n2. Below 1000 with the find panel open: Context collapses to its rail, as for the rules view. A case record row then wraps to two lines and keeps every field.\n3. With a status proposal open, Context stays beside the change at 300, because the latest record is what the person checks the step against. Before and after stack.\n4. Below 800: Context unpins above Action."
+  },
+  "factsreview": {
+   "x": -1000,
+   "y": 32056,
+   "w": 900,
+   "size": 24,
+   "fill": "purple",
+   "text": "Where the facts review lives\n\nBoth panels, each with one job. The review is in the proposal column, in part 2 Action, because the facts are the evidence for the change and the decisions are controls the person works through. The submission is in part 1 Context, open, because it is what was read. Selecting a fact or a decision marks its quote in the submission, so the person never searches the document. Every row also carries its own quote, so the review can be read without Context.\n\nOrder in the column: summary line, decisions, mapped facts folded by page, not relevant, then the validation status. The write steps and the one Confirm follow in part 3.\n\nValidation check: it runs by itself after each change, once no decision is open. It writes nothing and creates no quote, so there is no cost to running it, and a check the person must remember to press is the one that goes stale before Confirm. While decisions are open it shows Not checked, with \"Check now anyway\". The \"Check again\" button appears only on Stale, when the platform did not answer the automatic check.\n\nNarrow width (artboards S14a, S14b):\n1. Below 1100: Conversation collapses to the dock.\n2. Below 1000: Context collapses to its rail. Each row keeps its quote, so nothing is lost; \"shown in the submission\" opens Context over the review at the marked quote.\n3. Below 640: the two quotes of a conflict stack, option lists wrap, before and after stack."
   }
  },
  "order": [
@@ -422,7 +574,25 @@
   "C10a-narrow-find.dc.html",
   "C10b-narrow-status-proposal.dc.html",
   "C11a-dark-case-open.dc.html",
-  "C11b-dark-status-proposal.dc.html"
+  "C11b-dark-status-proposal.dc.html",
+  "S01-drop.dc.html",
+  "S02-mapping.dc.html",
+  "S03-facts-review.dc.html",
+  "S04-decision-rows.dc.html",
+  "S05-validation-invalid.dc.html",
+  "S06-new-business-proposal.dc.html",
+  "S07-new-business-labs.dc.html",
+  "S08-result-done.dc.html",
+  "S09-result-held-failed.dc.html",
+  "S10-adjustment.dc.html",
+  "S11-renewal-blocked.dc.html",
+  "S12-pdf.dc.html",
+  "S13a-live-facts-review.dc.html",
+  "S13b-live-validation-invalid.dc.html",
+  "S14a-narrow-facts-review.dc.html",
+  "S14b-narrow-new-business.dc.html",
+  "S15a-dark-facts-review.dc.html",
+  "S15b-dark-new-business.dc.html"
  ],
  "pages": [],
  "title": "SchemeServe Assist main screen"
