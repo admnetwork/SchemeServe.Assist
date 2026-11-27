@@ -56,7 +56,8 @@ const RULES = [
   '25. If the request asks to add an insurer to the scheme and to make it the insurer of a risk group, give two changes in this order: "scheme.add-insurer", then "risk-group.set-insurer" with the same insurer name.',
   '26. If the request asks to set or add an insurer but names no insurer, give "risk-group.set-insurer" or "scheme.add-insurer" with "insurerName": "". Assist then shows a blocking issue.',
   "27. Use only the form names, page ids, option keys, lookup ids, risk group names, and control types that the set, the risk groups, the lookups, the schema, and the earlier changes in the list give.",
-  "28. Reply with the JSON object only. Do not add text before or after it.",
+  '28. If the request is not a change to the question set, the risk groups, or the insurers of the scheme, give one change with op "not-scheme-edit" as the only change in the list. Give "reason": "submission" for a request to add, attach, map, or quote from a broker submission. Give "quote" for a new business quote, an adjustment, or a renewal with no submission. Give "case" to find a case, open a case, or change the status of a case. Give "other" for any other request. Never add a page or a question for such a request.',
+  "29. Reply with the JSON object only. Do not add text before or after it.",
 ].join("\n");
 
 // The fixed part of the prompt: the system message.

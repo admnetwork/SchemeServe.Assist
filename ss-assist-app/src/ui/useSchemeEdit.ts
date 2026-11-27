@@ -3,8 +3,8 @@ import { createApiClient } from "../client/api";
 import type { FetchLike } from "../client/auth";
 import type { Session } from "../client/session";
 import { curatedContext, type CuratedContext } from "../domain/change/context";
-import { parseOneChange, type OneChange } from "../domain/change/one-change";
-import type { Issue } from "../domain/proposal";
+import { parseOneChange, type NotSchemeEditReason, type OneChange } from "../domain/change/one-change";
+import type { Issue, Method, Source } from "../domain/proposal";
 import type { QuestionSet } from "../domain/question-set/types";
 import { validateProposal } from "../domain/validate-proposal";
 import { droppedText, holdDecision, ORDER_NOTE_ID, ORDER_TEXT, orderNote, runDecision, type RunDecision } from "./change-order";
@@ -110,6 +110,8 @@ function readReply(body: unknown): SchemeEditReply | undefined {
     if (!result.ok) return undefined;
     parsed.push(result.change);
   }
+  // A request that is not a scheme edit has no change beside it, as parseChanges reads it in the Worker.
+  if (parsed.length > 1 && parsed.some((change) => change.op === "not-scheme-edit")) return undefined;
   return { changes: parsed, model, durationMs, issues };
 }
 
@@ -212,9 +214,12 @@ type SchemeEditOptions = {
   // Retires the base after a save with an unknown outcome. Then no proposal from it can save.
   retireBase: (used: OpenBase) => void;
   isRetired: (base: OpenBase) => boolean;
+  // Task T3b. The reply says that the request is not a scheme edit. Assist makes no proposal. token is the view token
+  // of the run, from begin. The handler ends the run view: it opens the drop, or it stops with a fixed text.
+  onNotSchemeEdit: (reason: NotSchemeEditReason, run: { token: number; sources: Source[]; method: Method }) => void;
 };
 
-export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBase, isOpenBase, replaceBase, retireBase, isRetired }: SchemeEditOptions) {
+export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBase, isOpenBase, replaceBase, retireBase, isRetired, onNotSchemeEdit }: SchemeEditOptions) {
   const [busy, setBusy] = useState(false);
   // The set that each proposal saved, for the tree. In memory only.
   const [savedSets, setSavedSets] = useState<ReadonlyMap<string, QuestionSet>>(() => new Map());
@@ -232,6 +237,9 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
   const queues = useRef(new Map<string, Queue>());
   const api = useMemo(() => createApiClient(session, { fetch }), [session, fetch]);
   const { begin, stop, add, say, setDraft } = loop;
+  // The handler of the render now. A request that started in an earlier render reads the open scheme of now.
+  const notSchemeEdit = useRef(onNotSchemeEdit);
+  notSchemeEdit.current = onNotSchemeEdit;
 
   // The cleanup runs when the open base changes and at unmount. A request that waits for the lookups then stops.
   useEffect(
@@ -363,7 +371,7 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
       setBusy(true);
       setDraft("");
       say("you", text);
-      begin(TEXT.title, "Act");
+      const token = begin(TEXT.title, "Act");
       const identity = session.identity;
       const current = () => mounted.current && session.current() === identity;
       // A reply for a set that is no longer open is dropped. A new open, also of the same scheme, gives a new base.
@@ -417,9 +425,13 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
       if (outcome.kind === "failed") return stop("Act", loopIssue("Act", outcome.reason), base.sources);
 
       const { changes, model, durationMs, issues } = outcome.reply;
+      // A request that is not a scheme edit gives no proposal. parseChanges allows this item only as the one item.
+      const first = changes[0];
+      if (first?.op === "not-scheme-edit") {
+        return notSchemeEdit.current(first.reason, { token, sources: base.sources, method: { kind: "model", model, task: "scheme-edit", durationMs } });
+      }
       // A risk group insurer change needs the scheme's insurer list to find the id. An add of an insurer also needs the
       // account's insurer list. Only then does the proposal wait for the reads. A change of the open base stops the wait.
-      const first = changes[0];
       if ((needsInsurers(first) && base.insurers === undefined) || (needsAccountInsurers(first) && base.accountInsurers === undefined)) {
         // The composer stays busy, so no second request starts during the wait.
         running.current = true;

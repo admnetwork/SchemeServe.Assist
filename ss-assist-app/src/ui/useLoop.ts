@@ -403,9 +403,16 @@ export function useLoop({ session, fetch, onSessionEnded }: LoopOptions) {
 
   // The submission drop and the manual form take the proposal column. While any loop runs, the panel stays, as for
   // showFind. It returns false when it does nothing.
-  const showIngest = useCallback((): boolean => {
-    if (!mounted.current || running.current || viewRef.current.kind === "running") return false;
-    viewToken.current += 1;
+  // With a token from begin, it ends that run: it acts only while that token is current (Task T3b, a typed request
+  // for a submission).
+  const showIngest = useCallback((token?: number): boolean => {
+    if (!mounted.current) return false;
+    if (token !== undefined) {
+      if (token !== viewToken.current) return false;
+    } else {
+      if (running.current || viewRef.current.kind === "running") return false;
+      viewToken.current += 1;
+    }
     setView({ kind: "ingest" });
     return true;
   }, []);

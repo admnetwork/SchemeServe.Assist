@@ -575,17 +575,17 @@ describe("scoreRun", () => {
   it("scores the expected change of each case as correct on every measure", () => {
     const replies = new Map(cases.map((c) => [c.id, correct(c)] as const));
     const { totals, cases: scores } = scoreRun(cases, replies, set, nameIndex, lookups, insurers, accountInsurers);
-    expect(scores).toHaveLength(64);
-    const all = { count: 64, of: 64, rate: 1 };
+    expect(scores).toHaveLength(67);
+    const all = { count: 67, of: 67, rate: 1 };
     expect(totals).toEqual({
-      cases: 64,
+      cases: 67,
       valid: all,
       target: { whereOpMatches: all, overAll: all },
       afterValue: { whereOpMatches: all, overAll: all },
       duplicateCheck: {
         all: { whereParsed: all, overAll: all },
         duplicateCases: { whereParsed: { count: 4, of: 4, rate: 1 }, overAll: { count: 4, of: 4, rate: 1 } },
-        otherCases: { whereParsed: { count: 60, of: 60, rate: 1 }, overAll: { count: 60, of: 60, rate: 1 } },
+        otherCases: { whereParsed: { count: 63, of: 63, rate: 1 }, overAll: { count: 63, of: 63, rate: 1 } },
       },
       errors: {},
       groups: expect.any(Object),
@@ -595,7 +595,7 @@ describe("scoreRun", () => {
   it("gives the valid rate, the target, and the after value for each case group", () => {
     const replies = new Map(cases.map((c) => [c.id, correct(c)] as const));
     const { totals } = scoreRun(cases, replies, set, nameIndex, lookups, insurers, accountInsurers);
-    const sizes = { "e1-add": 12, "e1-update": 8, "e1-option": 6, "e1-duplicate": 4, "e1-remove": 4, "e1-update-option": 4, "e1-info": 2, "e1-flag": 4, "e1-lookup": 4, "e1-page": 4, "e1-order": 3, "e1-insurer": 4, "e1-add-insurer": 3, "e1-no-insurer": 2 };
+    const sizes = { "e1-add": 12, "e1-update": 8, "e1-option": 6, "e1-duplicate": 4, "e1-remove": 4, "e1-update-option": 4, "e1-info": 2, "e1-flag": 4, "e1-lookup": 4, "e1-page": 4, "e1-order": 3, "e1-insurer": 4, "e1-add-insurer": 3, "e1-no-insurer": 2, "e1-not-edit": 3 };
     expect(Object.keys(totals.groups).sort()).toEqual(Object.keys(sizes).sort());
     for (const [group, size] of Object.entries(sizes)) {
       const all = { count: size, of: size, rate: 1 };
@@ -633,7 +633,7 @@ describe("scoreRun", () => {
   });
 
   it("scores the expected change of each of the 48 cases before add-page as correct, as before", () => {
-    const old = cases.filter((c) => !/^e1-(page|order|insurer|add-insurer|no-insurer)-/.test(c.id));
+    const old = cases.filter((c) => !/^e1-(page|order|insurer|add-insurer|no-insurer|not-edit)-/.test(c.id));
     expect(old).toHaveLength(48);
     const { totals } = scoreRun(old, new Map(old.map((c) => [c.id, correct(c)] as const)), set, nameIndex, lookups, insurers, accountInsurers);
     const all = { count: 48, of: 48, rate: 1 };
@@ -643,7 +643,7 @@ describe("scoreRun", () => {
   });
 
   it("scores the expected change of each of the 52 cases before changes in order as correct, with a reply of one change", () => {
-    const old = cases.filter((c) => !/^e1-(order|insurer|add-insurer|no-insurer)-/.test(c.id));
+    const old = cases.filter((c) => !/^e1-(order|insurer|add-insurer|no-insurer|not-edit)-/.test(c.id));
     expect(old).toHaveLength(52);
     const replies = new Map(old.map((c) => [c.id, { value: { changes: [c.expected] } }] as const));
     const { totals } = scoreRun(old, replies, set, nameIndex, lookups, insurers, accountInsurers);
