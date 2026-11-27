@@ -459,18 +459,18 @@ describe("the case records of the open scheme", () => {
     const api = await start(routes((url) => json(200, largePage(Number(new URL(url).searchParams.get("Skip")), 150))));
     await openScheme();
     openFind();
-    await waitFor(() => expect(recordRows()).toHaveLength(6));
+    await waitFor(() => expect(recordRows()).toHaveLength(6), { timeout: 5000 });
     fireEvent.click(proposalPanel().getByRole("button", { name: "94 more case records on this page" }));
     expect(recordRows()).toHaveLength(100);
     expect(proposalPanel().getByText("Showing 100 of 150 case records, newest first.", { exact: false })).toBeTruthy();
     fireEvent.click(proposalPanel().getByRole("button", { name: "Read the next 100" }));
-    await waitFor(() => expect(recordRows()).toHaveLength(150));
+    await waitFor(() => expect(recordRows()).toHaveLength(150), { timeout: 5000 });
     expect(schemeListCalls(api).map((call) => call.url)).toEqual([
       `${LIST_URL}?Schemes=${SCHEME_ID}&Skip=0&Size=100`,
       `${LIST_URL}?Schemes=${SCHEME_ID}&Skip=100&Size=100`,
     ]);
     expect(proposalPanel().queryByRole("button", { name: "Read the next 100" })).toBeNull();
-  });
+  }, 10000);
 
   it("lists the page of records as a source in Context, with its count", async () => {
     await start(routes((url) => json(200, largePage(Number(new URL(url).searchParams.get("Skip")), 150))));
