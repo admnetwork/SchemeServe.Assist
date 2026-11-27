@@ -3,7 +3,7 @@ import type { Rule } from "../rules/types";
 import { cutQuestionSet } from "./cut";
 import { endorsementRecord, lookupRecord, type LookupRead } from "./library";
 import { buildManifest, type BuildManifestResult } from "./manifest";
-import { QUESTION_SET_BATCH, questionSetRecords, questionSetReferences } from "./question-set";
+import { QUESTION_SET_BATCH, questionSetRecords, questionSetReferences, riskGroupIdsOf } from "./question-set";
 import { documentNames, endorsementIdentifiers, ruleRecord } from "./rules";
 import {
   BUNDLE_KINDS,
@@ -156,6 +156,7 @@ export function lookupIdsToRead(set: unknown, rules: readonly RuleRead[]): numbe
   const records: BundleRecord[] = isObject(set) ? questionSetRecords(set).records : [];
   for (const { raw } of rules) {
     const built = raw === undefined ? undefined : ruleRecord(raw);
+    // Lookup slots do not depend on the risk-group ids, so the rules need none here.
     if (built?.ok) records.push(built.record);
   }
   return lookupIdsOf(records).filter(isPositiveInteger);
@@ -230,6 +231,8 @@ export async function buildSchemeBundle(input: SchemeBundleInput): Promise<Schem
   const chosenInsurers = new Set(input.insurers ?? []);
   const insurerIn = (id: number) => chosenInsurers.size === 0 || id === 0 || chosenInsurers.has(id);
   const templates = input.templates ?? [];
+  // The risk-group ids of the whole source set, for the commission names in the set and in the rules.
+  const sourceRiskGroupIds = riskGroupIdsOf(input.set);
   // Within a cut by insurer, the insurers whose endorsements a rule under any insurer can take in.
   const endorsementInCut = (id: number) => chosenInsurers.size === 0 || id === 0 || chosenInsurers.has(id);
 
@@ -244,7 +247,7 @@ export async function buildSchemeBundle(input: SchemeBundleInput): Promise<Schem
     if (parsed.set.riskGroups.length === 0) return { ok: false, reason: "no-risk-groups", problems: [] };
     const cut = cutQuestionSet(input.set, input.riskGroups ?? []);
     if (!cut.ok) return { ok: false, reason: cut.reason, problems: [] };
-    const built = questionSetRecords(cut.set);
+    const built = questionSetRecords(cut.set, sourceRiskGroupIds);
     setRecords = built.records;
     unmoved.push(...built.unmoved, ...cut.lost);
     cutRiskGroups = cut.cut;
@@ -267,7 +270,7 @@ export async function buildSchemeBundle(input: SchemeBundleInput): Promise<Schem
         unmoved.push({ kind: "rule", sourceId: read.ruleId, reason: RULE_UNMOVED_TEXT.notFound });
         continue;
       }
-      const built = ruleRecord(read.raw);
+      const built = ruleRecord(read.raw, sourceRiskGroupIds);
       if (!built.ok) {
         unmoved.push({ kind: "rule", sourceId: read.ruleId, reason: RULE_FAILURE_TEXT[built.reason] });
         continue;

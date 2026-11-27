@@ -2,7 +2,7 @@ import { DOCUMENT_ACTION_TYPES, DOCUMENT_NAME } from "../rules/document-actions"
 import { parseRules } from "../rules/parse";
 import type { Rule, RuleParameter } from "../rules/types";
 import { DIGITS, idOf, tokenSlots } from "./question-set";
-import type { BundleRecord, SourceIdSlot } from "./types";
+import type { BundleRecord, SourceId, SourceIdSlot } from "./types";
 
 // The record of one rule in a bundle. Plan: docs/specs/doing/slice-7-scheme-export-import-plan.md, Task 4.
 // Source: ../SchemeServe.Core at e4dafc793. RA is SchemeServe.RulesApi.
@@ -31,7 +31,8 @@ import type { BundleRecord, SourceIdSlot } from "./types";
 //   as in the question set (tokenSlots in question-set.ts). Core builds RISKGROUP_ID_<n> commission question names
 //   (QuestionSetsApi/DAL/QuestionSetsData.cs:498-500).
 // - In any test value or parameter value: Commission_<n> and CommissionFromInsurer_<n>, the commission question names
-//   that Core builds from a risk-group id (QuestionSetsApi/DAL/QuestionSetsData.cs:777, :813).
+//   that Core builds from a risk-group id (QuestionSetsApi/DAL/QuestionSetsData.cs:777, :813), when the name stands
+//   alone and n is a risk-group id of the source set (tokenSlots in question-set.ts).
 // - The RiskGroup parameter of a commission action, as the whole text in digits: a risk-group id. This is a reading,
 //   not a Core contract. Core keys the commission questions by risk-group id (QuestionSetsData.cs:777, :813), and the
 //   slice 3 rule test reads RiskGroup as that id (src/domain/rule-test/actions.ts). No Core code reads the parameter.
@@ -82,21 +83,22 @@ function parameterBodies(parameters: readonly RuleParameter[]): Json[] {
 
 // The slots of the parameters at `path`: each parameter id, each id token in a value, and the RiskGroup id of a
 // commission action.
-function parameterSlots(path: string, parameters: readonly RuleParameter[], commission: boolean): SourceIdSlot[] {
+function parameterSlots(path: string, parameters: readonly RuleParameter[], commission: boolean, riskGroupIds: ReadonlySet<SourceId>): SourceIdSlot[] {
   return parameters.flatMap(({ parameterValueId, name, value }, index) => {
     const at = `${path}.parameters.${index}`;
     const slots: SourceIdSlot[] = [{ path: `${at}.parameterValueId`, idKind: "parameter", sourceId: parameterValueId }];
     if (value === null) return slots;
     if (commission && name === RISK_GROUP && DIGITS.test(value)) {
       slots.push({ path: `${at}.value`, idKind: "risk-group", sourceId: idOf(value), match: value, at: 0 });
-    } else slots.push(...tokenSlots(`${at}.value`, value));
+    } else slots.push(...tokenSlots(`${at}.value`, value, riskGroupIds));
     return slots;
   });
 }
 
 // The record of one rule from GET /rules/{id}, with no deleted condition or action. A rule that does not have the
 // shape of a rule, or that import could not map, gives { ok: false } with the reason.
-export function ruleRecord(raw: unknown): RuleRecordResult {
+// riskGroupIds holds the risk-group ids of the source set. A commission name is claimed only for one of them.
+export function ruleRecord(raw: unknown, riskGroupIds: ReadonlySet<SourceId> = new Set()): RuleRecordResult {
   if (!isObject(raw)) return { ok: false, reason: "unreadable" };
   const filtered: Json = { ...raw };
   if (Object.hasOwn(raw, "conditions")) filtered.conditions = live(raw.conditions);
@@ -129,9 +131,9 @@ export function ruleRecord(raw: unknown): RuleRecordResult {
     if (testValue !== null) {
       if (LOOKUP_OPERATORS.has(operator) && DIGITS.test(testValue)) {
         slots.push({ path: `${path}.testValue`, idKind: "lookup", sourceId: idOf(testValue), match: testValue, at: 0 });
-      } else slots.push(...tokenSlots(`${path}.testValue`, testValue));
+      } else slots.push(...tokenSlots(`${path}.testValue`, testValue, riskGroupIds));
     }
-    slots.push(...parameterSlots(path, condition.parameters, false));
+    slots.push(...parameterSlots(path, condition.parameters, false, riskGroupIds));
     return { conditionTypeId: condition.conditionTypeId, operator, testValue, parameters: parameterBodies(condition.parameters) };
   });
 
@@ -141,7 +143,7 @@ export function ruleRecord(raw: unknown): RuleRecordResult {
       { path: `${path}.actionId`, idKind: "action", sourceId: action.actionId },
       { path: `${path}.actionTypeId`, idKind: "action-type", sourceId: action.actionTypeId, name: action.actionTypeName ?? "" },
     );
-    slots.push(...parameterSlots(path, action.parameters, COMMISSION_ACTIONS.has(action.actionTypeName ?? "")));
+    slots.push(...parameterSlots(path, action.parameters, COMMISSION_ACTIONS.has(action.actionTypeName ?? ""), riskGroupIds));
     return { actionTypeId: action.actionTypeId, parameters: parameterBodies(action.parameters) };
   });
 

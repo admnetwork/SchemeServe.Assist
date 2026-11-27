@@ -78,36 +78,53 @@ const TEMPLATE_FIELDS: ReadonlySet<string> = new Set(["privacyDocumentTemplateId
 export const DIGITS = /^[0-9]+$/;
 
 // The tokens that name an id inside text. Each pattern must have the global flag and one group for the digits.
-// Commission_<n> and CommissionFromInsurer_<n> are the commission question names that Core builds from a risk-group id
-// (QSA/DAL/QuestionSetsData.cs:777, :813). A rule names them in QuestionName and in formulas, such as
-// CommissionFromInsurer_<n>_Rate (src/domain/rule-test/actions.ts). The left boundary refuses a letter or a digit just
-// before "Commission", so a name such as the reserved TotalCommission_1 is not claimed. The match is case-sensitive,
-// as Core builds the names.
+// The tokens that name an id inside text in every case. Each pattern must have the global flag and one group for the digits.
 const TOKENS: readonly { idKind: IdKind; pattern: RegExp }[] = [
   { idKind: "template", pattern: /DOCUMENTTEMPLATE_ID_([0-9]+)/g },
   { idKind: "lookup", pattern: /DATALOOKUP_ID_([0-9]+)/gi },
   { idKind: "risk-group", pattern: /RISKGROUP_ID_([0-9]+)/g },
-  { idKind: "risk-group", pattern: /(?<![A-Za-z0-9])Commission(?:FromInsurer)?_([0-9]+)/g },
 ];
 
+// Commission_<n> and CommissionFromInsurer_<n> are the commission question names that Core builds from a risk-group id
+// (QSA/DAL/QuestionSetsData.cs:777, :813). A rule names them in QuestionName and in formulas, such as
+// CommissionFromInsurer_<n>_Rate (src/domain/rule-test/actions.ts). The name must stand alone: no letter, digit, or "_"
+// just before "Commission", and no letter or digit just after the number, so "_Rate" may follow. So the reserved
+// TotalCommission_1, Broker_Commission_1, and Commission_12abc are not claimed. The match is case-sensitive, as Core
+// builds the names. The number must also be a risk-group id of the source set. Otherwise it only looks like an id.
+const COMMISSION = /(?<![A-Za-z0-9_])Commission(?:FromInsurer)?_([0-9]+)(?![0-9A-Za-z])/g;
+
+// The risk-group ids of a set as Core returned it: each riskGroups[].id that is a whole number above 0.
+export function riskGroupIdsOf(set: unknown): Set<SourceId> {
+  const ids = new Set<SourceId>();
+  const groups = isObject(set) && Array.isArray(set.riskGroups) ? set.riskGroups : [];
+  for (const group of groups) if (isObject(group) && isPositiveInteger(group.id)) ids.add(group.id);
+  return ids;
+}
+
 // The slots of one string at path. key is the field name of the string, or undefined for an array item.
-function textSlots(path: string, key: string | undefined, text: string): SourceIdSlot[] {
+// riskGroupIds holds the risk-group ids of the source set, for the commission names.
+function textSlots(path: string, key: string | undefined, text: string, riskGroupIds: ReadonlySet<SourceId>): SourceIdSlot[] {
   if (DIGITS.test(text)) {
     if (key === "fileLookup") return [{ path, idKind: "lookup", sourceId: idOf(text), match: text, at: 0 }];
     if (key !== undefined && TEMPLATE_FIELDS.has(key)) return [{ path, idKind: "template", sourceId: idOf(text), match: text, at: 0 }];
     return [];
   }
-  return tokenSlots(path, text);
+  return tokenSlots(path, text, riskGroupIds);
 }
 
 // The slots of each id token in one string, in the order of their offsets: DOCUMENTTEMPLATE_ID_<n>,
-// DATALOOKUP_ID_<n>, and RISKGROUP_ID_<n>. The rule export uses the same tokens.
-export function tokenSlots(path: string, text: string): SourceIdSlot[] {
+// DATALOOKUP_ID_<n>, RISKGROUP_ID_<n>, and a commission name whose number is in riskGroupIds. With no riskGroupIds, no
+// commission name is claimed. The rule export uses the same tokens.
+export function tokenSlots(path: string, text: string, riskGroupIds: ReadonlySet<SourceId> = new Set()): SourceIdSlot[] {
   const slots: SourceIdSlot[] = [];
   for (const { idKind, pattern } of TOKENS) {
     for (const found of text.matchAll(pattern)) {
       slots.push({ path, idKind, sourceId: idOf(found[1]), match: found[0], at: found.index });
     }
+  }
+  for (const found of text.matchAll(COMMISSION)) {
+    const sourceId = idOf(found[1]);
+    if (riskGroupIds.has(sourceId)) slots.push({ path, idKind: "risk-group", sourceId, match: found[0], at: found.index });
   }
   return slots.sort((a, b) => (a.at ?? 0) - (b.at ?? 0));
 }
@@ -152,12 +169,12 @@ function join(path: string, part: string | number): string {
   return path === "" ? String(part) : `${path}.${part}`;
 }
 
-type Walk = { slots: SourceIdSlot[] };
+type Walk = { slots: SourceIdSlot[]; riskGroupIds: ReadonlySet<SourceId> };
 
 // Copy the value without the fields that Core sets, and add a slot for each id. The walk keeps the key order.
 function walk(value: unknown, path: string, key: string | undefined, place: Place, state: Walk): unknown {
   if (typeof value === "string") {
-    state.slots.push(...textSlots(path, key, value));
+    state.slots.push(...textSlots(path, key, value, state.riskGroupIds));
     return value;
   }
   if (Array.isArray(value)) {
@@ -190,8 +207,8 @@ function walk(value: unknown, path: string, key: string | undefined, place: Plac
   return copy;
 }
 
-function recordOf(unit: BundleRecord["unit"], value: Json, place: Place): BundleRecord {
-  const state: Walk = { slots: [] };
+function recordOf(unit: BundleRecord["unit"], value: Json, place: Place, riskGroupIds: ReadonlySet<SourceId>): BundleRecord {
+  const state: Walk = { slots: [], riskGroupIds };
   const body = walk(value, "", undefined, place, state);
   return { unit, sourceIds: state.slots, body };
 }
@@ -200,11 +217,14 @@ export type QuestionSetRecords = { records: BundleRecord[]; unmoved: Unmoved[] }
 
 // The records of a whole set: the question-set unit first, then one page unit for each page that has its own page id.
 // A page with no page id, or with the id of an earlier page, goes in `unmoved` by its position, from 0.
-export function questionSetRecords(set: Json): QuestionSetRecords {
+// riskGroupIds holds the risk-group ids of the whole source set, for the commission names. A cut set can leave out a
+// risk group that a main page still names, so the caller gives the ids of the set before the cut. With no ids, the ids
+// of this set apply.
+export function questionSetRecords(set: Json, riskGroupIds: ReadonlySet<SourceId> = riskGroupIdsOf(set)): QuestionSetRecords {
   const schemeId = isPositiveInteger(set.schemeId) ? set.schemeId : 0;
   const settings: Json = {};
   for (const [field, value] of Object.entries(set)) if (field !== "questionPages") settings[field] = value;
-  const records: BundleRecord[] = [recordOf({ kind: "question-set", sourceId: schemeId }, settings, "set")];
+  const records: BundleRecord[] = [recordOf({ kind: "question-set", sourceId: schemeId }, settings, "set", riskGroupIds)];
   const unmoved: Unmoved[] = [];
   const seen = new Set<string>();
   const pages = Array.isArray(set.questionPages) ? set.questionPages : [];
@@ -220,7 +240,7 @@ export function questionSetRecords(set: Json): QuestionSetRecords {
     }
     seen.add(id);
     // The questions of a page are at "questions", so the page itself has the place "other".
-    records.push(recordOf({ kind: "page", sourceId: id }, page, "other"));
+    records.push(recordOf({ kind: "page", sourceId: id }, page, "other", riskGroupIds));
   });
   return { records, unmoved };
 }
@@ -302,7 +322,7 @@ export async function buildQuestionSetBundle(input: QuestionSetBundleInput): Pro
   if (parsed.set.riskGroups.length === 0) return { ok: false, reason: "no-risk-groups", problems: [] };
   const cut = cutQuestionSet(input.set, input.riskGroups ?? []);
   if (!cut.ok) return { ok: false, reason: cut.reason, problems: [] };
-  const { records, unmoved } = questionSetRecords(cut.set);
+  const { records, unmoved } = questionSetRecords(cut.set, riskGroupIdsOf(input.set));
   const result = await buildManifest({
     bundleId: input.bundleId,
     source: input.source,
