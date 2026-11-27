@@ -1,0 +1,29 @@
+import { describe, expect, it } from "vitest";
+import { EXTRACTION_SCHEMA } from "../../domain/ingest/mapping-schema";
+import { EXTRACT_FACTS_OUTPUT_NAME, extractFactsFixedPart, extractFactsMessages } from "./extract-facts";
+
+// Nic's decision of 2026-11-27, extract once: the model gets the submission alone, with no question set. All values
+// are synthetic.
+
+const SUBMISSION = "Synthetic submission. Start date: 1 June 2026.";
+
+describe("the extract-facts prompt", () => {
+  it("has an output name that the response_format method accepts", () => {
+    expect(EXTRACT_FACTS_OUTPUT_NAME).toMatch(/^[a-z_]+$/);
+  });
+
+  it("sends the fixed part with the schema as the system message, and the submission alone as the user message", () => {
+    const messages = extractFactsMessages(SUBMISSION);
+    expect(messages).toEqual([
+      { role: "system", content: extractFactsFixedPart() },
+      { role: "user", content: `The submission:\n${SUBMISSION}` },
+    ]);
+    expect(extractFactsFixedPart()).toContain(JSON.stringify(EXTRACTION_SCHEMA));
+    expect(extractFactsFixedPart()).not.toContain(SUBMISSION);
+  });
+
+  it("states the rules that code checks: exact quotes, the value as written, no id, and no question", () => {
+    const fixed = extractFactsFixedPart();
+    for (const words of ["exact text of the submission", "as the submission gives it", "Do not give an id", "no question set"]) expect(fixed).toContain(words);
+  });
+});
