@@ -288,7 +288,7 @@ The import rule stays: `domain` imports nothing from the other parts.
 - `quoteAnswers` starts from the `:initialise` defaults, renames `_Row<n>` to `_Row#<n>`, removes rating figures, turns a date token such as `Today` into a `yyyy-MM-dd` date, and leaves out a placeholder such as `- Select -`. Then it lays the mapped answers over them. It never sends a `_Row<n>` name. Each name goes out once. The dry run and the write use the same body.
 - `buildQuoteProposal` gives one step for the quote and, in phase 3, one attach step that depends on it. Each answer in the step has before (the default, or the record for an adjustment or renewal) and after (the mapped value).
 - The read-back matches names without regard to case, because Core stores the question's own `FormName`.
-- `compareQuote`: failed on a non-2xx reply, or a 200 with `ValidationErrors` or no `CaseRecord`. Held when the record is referred or `Declined`. Done otherwise. Then the read-back compares each sent answer with the stored answer and lists each difference.
+- `compareQuote`: failed when the client did not send the quote, on a 4xx, or on a 200 with `ValidationErrors` and no `CaseRecord`. Unknown on a 5xx, a time-out, a network failure, a 2xx that does not parse, or a 2xx with no `CaseRecord` and no `ValidationErrors`, because a case may exist. Held when the record is referred or `Declined`. Done otherwise. Then the read-back compares each sent answer with the stored answer and lists each difference.
 
 ### client
 
@@ -329,10 +329,12 @@ Same as slice 4. In addition:
 
 ```ts
 // A 200 is not success: Core returns validation errors with a 200 and no record (CRCS:602-605).
+// A 4xx is failed. A 5xx, a time-out, a network failure, or a 2xx that does not parse is unknown: a case may exist.
 export function compareQuote(reply: ApiReply<CaseResponse>): QuoteResult {
-  if (!reply.ok) return { kind: "failed", reason: replyReason(reply) };
-  if (reply.body.validationErrors?.length) return { kind: "failed", errors: reply.body.validationErrors };
+  if (!reply.ok) return isRefusal(reply) ? { kind: "failed", reason: replyReason(reply) } : { kind: "unknown", reason: replyReason(reply) };
   const record = reply.body.caseRecord;
+  if (record && reply.body.validationErrors?.length) return { kind: "unknown", reason: ERRORS_WITH_RECORD };
+  if (reply.body.validationErrors?.length) return { kind: "failed", errors: reply.body.validationErrors };
   if (!record) return { kind: "unknown", reason: NO_RECORD };
   if (record.referred || record.recordStatus === "Declined") return { kind: "held", record };
   return { kind: "done", record };
