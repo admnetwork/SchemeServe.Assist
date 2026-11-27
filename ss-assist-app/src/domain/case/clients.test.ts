@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import clientsRaw from "../../../test/fixtures/case/clients.json?raw";
-import { parseClientPage } from "./clients";
+import { parseClient, parseClientPage } from "./clients";
 
 type Node = Record<string, unknown>;
 
@@ -138,5 +138,77 @@ describe("parseClientPage", () => {
       [{ path: "$.items[0]", message: "expected an object" }],
       [{ path: "$.items[1]", message: "expected an object" }],
     ]);
+  });
+});
+
+// Slice 4, the case page of artboard C03: one client by GET /clients/{id}. Synthetic data only.
+describe("parseClient", () => {
+  // The shape of Client (CL/Models/Client.cs:11-31, :68-72). Assist reads the id and the name fields only.
+  function single(fields: Node = {}): Node {
+    return {
+      clientId: 700003,
+      clientRef: "CL-0003",
+      name: "Synthetic Lettings Ltd",
+      title: null,
+      firstname: null,
+      surname: null,
+      address1: "1 Synthetic Street",
+      postcode: "ZZ1 1ZZ",
+      badClient: false,
+      ...fields,
+    };
+  }
+
+  it("reads the id and the name fields only", () => {
+    expect(parseClient(single(), 700003)).toEqual({
+      clientId: 700003,
+      name: "Synthetic Lettings Ltd",
+      title: null,
+      firstname: null,
+      surname: null,
+    });
+  });
+
+  it("reads an absent name field as null", () => {
+    const json = single({ name: "", title: "Mx", firstname: "Sam", surname: "Sample" });
+    delete json.title;
+    expect(parseClient(json, 700003)).toEqual({ clientId: 700003, name: "", title: null, firstname: "Sam", surname: "Sample" });
+  });
+
+  it.each([
+    ["clientId", "700003"],
+    ["name", 1],
+    ["title", {}],
+    ["firstname", []],
+    ["surname", false],
+  ])("reads no client when %s has the wrong type", (key, value) => {
+    expect(parseClient(single({ [key]: value }), 700003)).toBeUndefined();
+  });
+
+  it("reads no client for another client id, for a missing id, or for a reply that is not an object", () => {
+    expect(parseClient(single(), 700004)).toBeUndefined();
+    const json = single();
+    delete json.clientId;
+    expect(parseClient(json, 700003)).toBeUndefined();
+    for (const value of [null, undefined, "text", 3, [single()]]) expect(parseClient(value, 700003)).toBeUndefined();
+  });
+
+  it("never throws", () => {
+    const hostile = new Proxy(
+      {},
+      {
+        get() {
+          throw new Error("no read");
+        },
+        has() {
+          throw new Error("no read");
+        },
+        getOwnPropertyDescriptor() {
+          throw new Error("no read");
+        },
+      },
+    );
+    expect(() => parseClient(hostile, 700003)).not.toThrow();
+    expect(parseClient(hostile, 700003)).toBeUndefined();
   });
 });
