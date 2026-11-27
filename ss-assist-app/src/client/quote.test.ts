@@ -2,11 +2,13 @@ import { describe, expect, it } from "vitest";
 import replyRaw from "../../test/fixtures/case/setstatus-reply.json?raw";
 import initialiseRaw from "../../test/fixtures/quote/initialise.json?raw";
 import invalidRaw from "../../test/fixtures/quote/validate-invalid.json?raw";
+import quoteInvalidRaw from "../../test/fixtures/quote/quote-invalid.json?raw";
+import quoteReplyRaw from "../../test/fixtures/quote/quote-reply.json?raw";
 import { fakeFetch, header, json, type FetchHandler } from "../../test/fake-fetch";
 import { TARGET_STATUSES } from "../domain/case/statuses";
 import { NOT_SENT_KINDS } from "../domain/case/status-read-back";
 import { createApiClient, NOT_SENT_FAILURES } from "./api";
-import { initialise, setStatus, validateAll } from "./quote";
+import { createQuote, initialise, setStatus, validateAll } from "./quote";
 import { openSession, StaleSessionError, type Session } from "./session";
 import { bindToken } from "./token-access";
 
@@ -268,6 +270,99 @@ describe("validateAll", () => {
   ])("refuses %s and sends nothing", async (_name, change) => {
     const { api, fake } = client(() => json(200, JSON.parse(invalidRaw)));
     expect(await validateAll(api, { ...check, ...change } as typeof check, answers)).toEqual({ ok: false, kind: "bad-path" });
+    expect(fake.calls).toHaveLength(0);
+  });
+});
+
+// POST /quote/ (QA/Controllers/QuoteController.cs:33-38). The body is a NewQuoteRequestWithAnswers
+// (QA/Models/CaseRecordCreation/NewQuoteRequest.cs:8-20). The reply is a CaseResponse (CaseResponse.cs:9-15).
+describe("createQuote", () => {
+  const answers = [
+    { questionName: "AnyClaims", value: "No" },
+    { questionName: "TP_Alarm_Row#0", value: "No" },
+  ];
+  const quote = { schemeId: 900001, answers };
+
+  function quoteReply(): unknown {
+    return JSON.parse(quoteReplyRaw);
+  }
+
+  it("sends one POST to /quote/ with the scheme id and the answers only", async () => {
+    const { api, fake } = client(() => json(200, quoteReply()));
+    await createQuote(api, quote);
+    expect(fake.calls).toHaveLength(1);
+    const [call] = fake.calls;
+    expect(call!.url).toBe(`${DEV}/quote/`);
+    expect(call!.init.method).toBe("POST");
+    expect(header(call!.init, "authorization")).toBe("Bearer t-1");
+    const body: unknown = JSON.parse(String(call!.init.body));
+    expect(body).toEqual({ schemeId: 900001, answers });
+    expect(Object.keys(body as object)).toEqual(["schemeId", "answers"]);
+  });
+
+  it("adds clientId and agentId only when each is picked", async () => {
+    const { api, fake } = client(() => json(200, quoteReply()));
+    await createQuote(api, { ...quote, clientId: 700001 });
+    await createQuote(api, { ...quote, agentId: 600001 });
+    await createQuote(api, { ...quote, clientId: 700001, agentId: 600001 });
+    const bodies = fake.calls.map((call) => JSON.parse(String(call.init.body)) as Record<string, unknown>);
+    expect(bodies[0]).toEqual({ schemeId: 900001, answers, clientId: 700001 });
+    expect(bodies[1]).toEqual({ schemeId: 900001, answers, agentId: 600001 });
+    expect(bodies[2]).toEqual({ schemeId: 900001, answers, clientId: 700001, agentId: 600001 });
+  });
+
+  it("gives the record on 200", async () => {
+    const { api } = client(() => json(200, quoteReply()));
+    const result = await createQuote(api, quote);
+    expect(result.ok && result.data.caseRecord).toMatchObject({ caseRecordId: 920001, recordStatus: "Quotation" });
+    expect(result.ok && result.data.validationErrors).toEqual([]);
+  });
+
+  it("gives the validation errors of a 200 with no record", async () => {
+    const { api } = client(() => json(200, JSON.parse(quoteInvalidRaw)));
+    const result = await createQuote(api, quote);
+    expect(result.ok && result.data.caseRecord).toBeNull();
+    expect(result.ok && result.data.validationErrors).toHaveLength(3);
+  });
+
+  it("gives bad-json for a 200 reply that does not parse", async () => {
+    const { api } = client(() => json(200, { caseRecord: { caseRecordId: "x" } }));
+    expect(await createQuote(api, quote)).toEqual({ ok: false, kind: "bad-json", status: 200 });
+  });
+
+  it("gives an http failure with Core's message and does not send again", async () => {
+    const { api, fake } = client(() => json(400, { title: "Synthetic refusal", status: 400 }));
+    expect(await createQuote(api, quote)).toEqual({ ok: false, kind: "http", status: 400, message: "Synthetic refusal" });
+    expect(fake.calls).toHaveLength(1);
+  });
+
+  it("gives an http failure with no message for a 500 with no readable body", async () => {
+    const { api, fake } = client(() => new Response("<html>Synthetic</html>", { status: 500 }));
+    expect(await createQuote(api, quote)).toEqual({ ok: false, kind: "http", status: 500 });
+    expect(fake.calls).toHaveLength(1);
+  });
+
+  it.each<[string, Record<string, unknown>]>([
+    ["a scheme id of zero", { schemeId: 0 }],
+    ["a scheme id that is text", { schemeId: "900001" }],
+    ["a client id of zero", { clientId: 0 }],
+    ["a client id above MAX_ID", { clientId: 2_147_483_648 }],
+    ["an agent id that is a fraction", { agentId: 1.5 }],
+  ])("refuses %s and sends nothing", async (_name, change) => {
+    const { api, fake } = client(() => json(200, quoteReply()));
+    expect(await createQuote(api, { ...quote, ...change } as typeof quote)).toEqual({ ok: false, kind: "bad-path" });
+    expect(fake.calls).toHaveLength(0);
+  });
+
+  it("sends nothing on live", async () => {
+    const { api, fake } = client(() => json(200, quoteReply()), "live");
+    expect(await createQuote(api, quote)).toEqual({ ok: false, kind: "read-only" });
+    expect(fake.calls).toHaveLength(0);
+  });
+
+  it("sends nothing on a read-only session", async () => {
+    const { api, fake } = client(() => json(200, quoteReply()), "dev", true);
+    expect(await createQuote(api, quote)).toEqual({ ok: false, kind: "read-only" });
     expect(fake.calls).toHaveLength(0);
   });
 });

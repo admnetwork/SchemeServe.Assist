@@ -289,7 +289,6 @@ describe("canSend with the status route", () => {
     "/quote/900003:proceed",
     "/quote/900003:saveforlater",
     "/quote/900003",
-    "/quote/",
     "/quote/900003/900004:setstatus",
     "/api/quote/900003:setstatus",
     "quote/900003:setstatus",
@@ -380,5 +379,48 @@ describe("canSend with the check route", () => {
 
   it("allows the GET of :initialise on live", () => {
     expect(canSend(live, "GET", "/quote/schemes/71616:initialise?quoteStage=Quote&quoteType=FirstPremium")).toBe(true);
+  });
+});
+
+// Slice 5 Task 12: the new business quote. POST /quote/ (QA/Controllers/QuoteController.cs:33-38, prefix from
+// SchemeServe.Libs/SchemeServe.Core.Common/RoutePrefixes.cs:62). It is a business write, so it needs canWrite.
+describe("canSend with the new quote route", () => {
+  const labs = { environment: "labs", base: "https://api.labs.schemeserve.com", readOnly: false } as const;
+  const beta = { environment: "beta", base: "https://api.beta.schemeserve.com", readOnly: false } as const;
+
+  it.each([
+    ["dev", dev],
+    ["labs", labs],
+    ["beta", beta],
+  ])("allows POST /quote/ on %s", (_name, session) => {
+    expect(canSend(session, "POST", "/quote/")).toBe(true);
+  });
+
+  it("refuses POST /quote/ on live and on a read-only session", () => {
+    expect(canSend(live, "POST", "/quote/")).toBe(false);
+    expect(canSend({ ...live, readOnly: false }, "POST", "/quote/")).toBe(false);
+    expect(canSend({ ...dev, readOnly: true }, "POST", "/quote/")).toBe(false);
+    expect(canSend({ ...beta, readOnly: true }, "POST", "/quote/")).toBe(false);
+    expect(canSend({ ...dev, base: "https://example.test" }, "POST", "/quote/")).toBe(false);
+  });
+
+  it.each(["PUT", "PATCH", "DELETE", "post"])("refuses %s to the route on dev", (method) => {
+    expect(canSend(dev, method, "/quote/")).toBe(false);
+  });
+
+  it.each([
+    "/quote",
+    "/quote//",
+    "/quote/?schemeId=1",
+    "/Quote/",
+    "/quote/0b7c2f4e-1a2d-4c3b-9e8f-5a6b7c8d9e01",
+    "/quote/0b7c2f4e-1a2d-4c3b-9e8f-5a6b7c8d9e01/adjustment",
+    "/quote/adjustment",
+    "/quote/renewal",
+    "/quote/cancel",
+    "/api/quote/",
+    "quote/",
+  ])("refuses POST %s on dev", (path) => {
+    expect(canSend(dev, "POST", path)).toBe(false);
   });
 });

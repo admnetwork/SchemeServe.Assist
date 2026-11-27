@@ -1,0 +1,20 @@
+{
+  "caseRecord": {
+    "siteId": 400001,
+    "agentId": 400001,
+    "clientId": 700001,
+    "schemeId": 900001,
+    "caseId": 910001,
+    "caseRecordId": 920001,
+    "recordType": "First Premium",
+    "recordStatus": "Quotation",
+    "inceptionDate": "2030-02-01T00:00:00",
+    "expiryDate": "2031-01-31T23:59:59",
+    "totalPremium": 512,
+    "policyFee": 25,
+    "commissionToAgent": 0,
+    "tax": 59,
+    "currency": "GBP",
+    "referred": false
+  }
+}
