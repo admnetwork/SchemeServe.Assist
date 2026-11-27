@@ -14,5 +14,6 @@ If the configured value has no matching adapter file, stop and tell the user the
 Available adapters:
 - `none` — no external tracker; no-op (git branch/PR state is the status signal)
 - `favro` — moves the Favro card to the matching column and posts a status comment
+- `favro-local` — moves and comments on the task card with `.agent/tools/favro.py`, and keeps the local plan's status in step
 
 See `.agent/adapters-readme.md` for how to add another adapter.
