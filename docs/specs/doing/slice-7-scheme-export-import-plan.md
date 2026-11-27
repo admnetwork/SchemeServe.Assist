@@ -208,7 +208,7 @@ Status: done. Branch `feat/slice-7-cut-and-shapes` at `a951625`, merged to `main
 
 #### Task 4: Rules, endorsements, and lookups in the export
 
-Status: built on branch `feat/slice-7-rules-export`, not merged. The risk-group filter of the spec for rules, endorsements, and lookups is deferred: a cut by risk group cuts the question set only. A deleted parameter cannot be left out until R9 ships. See "Found while building Task 4".
+Status: done. Branch `feat/slice-7-rules-export` at `621ab50`, merged to `main` on 2026-11-27. Nic's manual check on live is still open. The risk-group filter of the spec for rules, endorsements, and lookups is deferred: a cut by risk group cuts the question set only. A deleted parameter cannot be left out until R9 ships. See "Found while building Task 4".
 
 **Description:** The cut can add rules, endorsements, and lookups, with an optional insurer filter. Code walks the references: a rule pulls in the lookups, endorsements, and template names that it uses, unless the person excludes them. Deleted children of a rule are left out (R9). An excluded or missing reference goes in `references` as not held. Each lookup's rows are read with `Skip` and `Size`.
 
