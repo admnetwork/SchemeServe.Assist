@@ -115,6 +115,19 @@ describe("POST /apps/assist/api/act, task map-submission", () => {
     expect(call.inputs.messages).toEqual(mapSubmissionMessages(context(), FACTS, SUBMISSION));
   });
 
+  // T9c (Nic, 2026-11-27): only the eval Worker may lower the reasoning effort. The act route keeps the model default max.
+  it.each([
+    ["effort", { effort: "low" }],
+    ["reasoning_effort", { reasoning_effort: "low" }],
+  ])("gives 400 for a body with %s, calls no model, and sends no reasoning_effort on a plain call", async (_name, overrides) => {
+    const { env, ai } = makeEnv([mappingReply(MAPPING)]);
+    expect((await worker.fetch(post(DEV, mapBody(overrides)), env)).status).toBe(400);
+    expect(ai.calls).toEqual([]);
+    expect((await worker.fetch(post(DEV, mapBody()), env)).status).toBe(200);
+    expect(ai.calls).toHaveLength(1);
+    expect(ai.calls[0]!.inputs).not.toHaveProperty("reasoning_effort");
+  });
+
   it("works in local dev mode", async () => {
     const { env } = makeEnv([mappingReply(MAPPING)]);
     const response = await worker.fetch(post(LOCAL, mapBody(), { origin: VITE }), env);

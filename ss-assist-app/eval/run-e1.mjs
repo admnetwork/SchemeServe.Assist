@@ -20,6 +20,10 @@
 //                        parse. Default inputs/questionset-175267-dev-api.json.
 //   --lookups <file>     E3 only. A JSON list of saved GET /datalookups/{id} replies. Default inputs/e3-lookups.json.
 //                        With no file, the run names each lookup not read and gives Clef no call on its items.
+//   --effort <value>     E3 only. The reasoning effort of GLM 5.3 on each extract call and each unit: max, high, or
+//                        low. Clef calls never get it. With no --effort, the calls send none and the model default max
+//                        applies. The effort is part of the input hash, so a run at another effort needs a new --out.
+//                        Each line records the effort, or null when the call sent none.
 //   E3 runs up to 4 calls in flight at one time. --interval-ms still spaces their starts.
 //
 // The output folder gets e1.jsonl (one line for each result, appended as it arrives) and summary.json for E1,

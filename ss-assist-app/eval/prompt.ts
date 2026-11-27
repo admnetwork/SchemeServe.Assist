@@ -19,7 +19,7 @@ import { contextInsurance, contextLookups, curatedContext } from "../src/domain/
 import type { InsurerList } from "../src/domain/change/insurers";
 import type { DataLookup } from "../src/domain/change/lookups";
 import type { QuestionSet } from "../src/domain/question-set/types";
-import type { ChatMessage } from "../src/worker/model";
+import type { ChatMessage, ReasoningEffort } from "../src/worker/model";
 import { ONE_CHANGE_OUTPUT_NAME, oneChangeFixedPart, oneChangeMessages } from "../src/worker/prompts/one-change";
 import type { RulesRequestContext } from "../src/domain/rules/request-context";
 import { RULES_REQUEST_OUTPUT_NAME, rulesRequestFixedPart, rulesRequestMessages } from "../src/worker/prompts/rules-request";
@@ -161,15 +161,21 @@ export async function e3PromptHash(): Promise<string> {
 // The SHA-256, as hex, of the prompt hash and of the inputs of one E3 run: the id, the context, and the submission of
 // each unit, and the id and the input of each Clef item. Each line of the run holds it. A changed question set,
 // lookups file, or submission gives another hash, so a resume never mixes the lines of two runs.
-export async function e3InputHash(plan: {
-  glm: readonly { id: string; context: MappingContext; submission: string }[];
-  clef: readonly { id: string; input: ChooseOptionInput }[];
-}): Promise<string> {
+// A run with an effort also hashes the effort (T9c), so a run at another effort needs a new output folder. A run with no
+// effort keeps the hash that it had before T9c.
+export async function e3InputHash(
+  plan: {
+    glm: readonly { id: string; context: MappingContext; submission: string }[];
+    clef: readonly { id: string; input: ChooseOptionInput }[];
+  },
+  effort?: ReasoningEffort,
+): Promise<string> {
   const inputs = {
     glm: plan.glm.map((item) => ({ id: item.id, context: item.context, submission: item.submission })),
     clef: plan.clef.map((item) => ({ id: item.id, input: item.input })),
   };
-  const bytes = new TextEncoder().encode(`${await e3PromptHash()}\n${JSON.stringify(inputs)}`);
+  const effortPart = effort === undefined ? "" : `effort ${effort}\n`;
+  const bytes = new TextEncoder().encode(`${await e3PromptHash()}\n${effortPart}${JSON.stringify(inputs)}`);
   const digest = await crypto.subtle.digest("SHA-256", bytes);
   return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
 }

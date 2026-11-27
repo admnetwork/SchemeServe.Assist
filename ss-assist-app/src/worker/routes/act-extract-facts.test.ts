@@ -127,6 +127,19 @@ describe("POST /apps/assist/api/act, task extract-facts", () => {
     expect(ai.calls).toEqual([]);
   });
 
+  // T9c (Nic, 2026-11-27): only the eval Worker may lower the reasoning effort. The act route keeps the model default max.
+  it.each([
+    ["effort", { effort: "low" }],
+    ["reasoning_effort", { reasoning_effort: "low" }],
+  ])("gives 400 for a body with %s, calls no model, and sends no reasoning_effort on a plain call", async (_name, overrides) => {
+    const { env, ai } = makeEnv([reply(EXTRACTION)]);
+    expect((await worker.fetch(post(DEV, body(overrides)), env)).status).toBe(400);
+    expect(ai.calls).toEqual([]);
+    expect((await worker.fetch(post(DEV, body()), env)).status).toBe(200);
+    expect(ai.calls).toHaveLength(1);
+    expect(ai.calls[0]!.inputs).not.toHaveProperty("reasoning_effort");
+  });
+
   it("works in local dev mode", async () => {
     const { env } = makeEnv([reply(EXTRACTION)]);
     expect((await worker.fetch(post(LOCAL, body(), { origin: VITE }), env)).status).toBe(200);

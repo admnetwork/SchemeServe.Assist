@@ -190,7 +190,7 @@ describe("the facts review", () => {
     expect(d2.getByRole("button", { name: "£5,000,000" })).toBeTruthy();
     expect(d2.getByRole("button", { name: "NIL" })).toBeTruthy();
     expect(d2.getByText("Clef 62%")).toBeTruthy();
-    expect(d2.getByText("Clef's score is under the 85% threshold, so nothing is selected.")).toBeTruthy();
+    expect(d2.getByText("Clef's score is under the 80% threshold, so nothing is selected.")).toBeTruthy();
   });
 
   it("gate, conflict, and required with no fact", async () => {

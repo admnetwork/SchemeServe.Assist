@@ -131,7 +131,7 @@ The designer's note `factsreview` in `canvas.json` gives the layout:
 - The facts review is in part 2 Action, in the proposal column. The submission stays open in part 1 Context. Selecting a fact marks its quote in the submission. Every row also carries its own quote.
 - The column order: summary line, decisions, mapped facts folded by page, not relevant and replaced, then the validation status. The write steps and Confirm follow in part 3.
 - The decisions are numbered D1 to Dn. Two kinds join the misfit, gate, and conflict: "Required", a required question with no fact, and "Invalid", a question that the check names.
-- Clef's choice has a dashed outline, "Clef", and its score. The person's choice has a solid outline and a tick. The 85% threshold is sample data until E3 sets it.
+- Clef's choice has a dashed outline, "Clef", and its score. The person's choice has a solid outline and a tick. The artboards show a sample threshold of 85%. E3 set the threshold to 80% (Nic, 2026-11-27).
 - The review opens only when all units are done.
 - The validation check runs by itself after each change, once no decision is open. "Check now anyway" runs it while decisions are open. "Stale" means that an answer changed and the platform did not answer the new check. "Check again" shows only then.
 - Below 1100 pixels the conversation goes to the dock. Below 1000 Context goes to its rail, and "shown in the submission" opens it over the review at the marked quote. Below 640 the controls stack.

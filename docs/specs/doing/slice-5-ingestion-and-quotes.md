@@ -3,7 +3,7 @@ type: Guide
 title: "Spec: Slice 5, ingestion and quotes"
 description: Map a broker submission to the answers of the open scheme, with a facts review and a dry run by Core's validation. Then write it after one Confirm as a new business quote, an adjustment, or a renewal, and attach the submission file to the case record. Text first, then PDF and DOCX.
 tags: [spec, slice-5, ingestion, quotes, cases, write, model]
-timestamp: 2026-11-26T00:00:00Z
+timestamp: 2026-11-27T00:00:00Z
 ---
 
 # Spec: Slice 5, ingestion and quotes
@@ -151,6 +151,20 @@ The facts from Core:
 6. The coverage lists a page that never shows as "never shown", not as "not covered".
 
 On set 175267 for new business, code leaves out 3 pages (`Page8`, `Page9`, and `Page11`) and 119 other questions and columns. The context falls from 336 to 173 question entries. The units are: `Page1` with 22, `Page6` with 91, `Page5`, `Page2`, `Page4`, and `Page3` with 27, and `Page7` and `PageCalculation` with 33.
+
+### Clef threshold
+
+Nic decided on 2026-11-27, after the second E3 run: the Clef threshold is 0.80. At or above 0.80, the control shows Clef's option preselected. Before, the threshold was the sample value 0.85. `CLEF_THRESHOLD` in `domain/ingest/resolve.ts` holds it.
+
+The evidence is the Clef score of E3 on 30 items: 18 misfits and 12 gates. One misfit had no Clef call, because its list has more than 255 options. It counts as not correct. Clef gave the right answer on 12 of 12 gates.
+
+| Threshold | Preselected | Correct when preselected | Wrong and preselected |
+|---|---|---|---|
+| 0.80 | 17 | 16 | 1 |
+| 0.85 | 15 | 15 | 0 |
+| 0.90 | 12 | 12 | 0 |
+
+At 0.80, Clef preselects 2 more items than at 0.85, and 1 of the 17 is wrong. The person always decides, and a preselected option stays editable. Clef-flash was worse than Clef at each threshold, so Clef stays the model (model analysis, Clef rule 6). [Model Results](../../model-results.md#e3-run-2-small-units-2026-11-27) holds the full tables.
 
 ## What the experiment's last run shows
 

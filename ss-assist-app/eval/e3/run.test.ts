@@ -236,6 +236,17 @@ describe("parseRunArgs --set e3", () => {
     expect(() => parseRunArgs(["--methods", "clef"])).toThrow(/e6/);
   });
 
+  // T9c (Nic, 2026-11-27): --effort sets the reasoning effort of the GLM calls of E3 only.
+  it("takes --effort max, high, or low with --set e3 only, and has no effort by default", () => {
+    expect(parseRunArgs(ARGS).effort).toBeUndefined();
+    expect(parseRunArgs([...ARGS, "--effort", "high"]).effort).toBe("high");
+    expect(parseRunArgs([...ARGS, "--effort", "low"]).effort).toBe("low");
+    expect(parseRunArgs([...ARGS, "--effort", "max"]).effort).toBe("max");
+    expect(() => parseRunArgs([...ARGS, "--effort", "medium"])).toThrow(/--effort/);
+    expect(() => parseRunArgs(["--effort", "low"])).toThrow(/e3/);
+    expect(() => parseRunArgs(["--set", "e6", "--effort", "low"])).toThrow(/e3/);
+  });
+
   it("takes --question-set and --lookups with --set e3 only", () => {
     expect(() => parseRunArgs(["--question-set", SET_FILE])).toThrow(/e3/);
     expect(() => parseRunArgs(["--set", "e5", "--lookups", LOOKUPS_FILE])).toThrow(/e3/);
@@ -380,6 +391,38 @@ describe("the eval Worker, POST /e3", () => {
     expect(ai.calls[0]!.model).toBe(model);
   });
 
+  // T9c (Nic, 2026-11-27): the body of a GLM call can set the reasoning effort. Each result records it.
+  it.each(["high", "low", "max"] as const)("passes the effort %s of an extract call and of a unit to the binding, and records it", async (effort) => {
+    const extract = plan.extract[0]!;
+    const unit = plan.glm[0]!;
+    const facts = factsFromExtraction(expectedExtraction(cases.cases[0]!).facts, unit.submission).facts;
+    const bodyFacts = facts.map(({ id, label, value, quote }) => ({ id, label, value, quote }));
+    const ai = new FakeAi([glmStep(extract.id), glmStep(unit.id)]);
+    const first = await worker.fetch(post({ caseId: extract.id, method: "response_format", strict: true, submission: extract.submission, effort }), { AI: ai, AI_MODEL: MODEL });
+    const second = await worker.fetch(post({ caseId: unit.id, method: "response_format", strict: true, submission: unit.submission, context: unit.context, facts: bodyFacts, effort }), { AI: ai, AI_MODEL: MODEL });
+    expect(first.status).toBe(200);
+    expect(second.status).toBe(200);
+    expect(await first.json()).toMatchObject({ caseId: extract.id, effort });
+    expect(await second.json()).toMatchObject({ caseId: unit.id, effort });
+    expect(ai.calls.map((call) => call.inputs.reasoning_effort)).toEqual([effort, effort]);
+  });
+
+  it("sends no reasoning_effort for a GLM call with no effort, and records the effort as null", async () => {
+    const extract = plan.extract[0]!;
+    const ai = new FakeAi([glmStep(extract.id)]);
+    const response = await worker.fetch(post({ caseId: extract.id, method: "response_format", strict: true, submission: extract.submission }), { AI: ai, AI_MODEL: MODEL });
+    expect(await response.json()).toMatchObject({ caseId: extract.id, effort: null });
+    expect(ai.calls[0]!.inputs).not.toHaveProperty("reasoning_effort");
+  });
+
+  it("records the effort of a Clef call as null, and sends Clef no reasoning_effort", async () => {
+    const run = plan.clef[0]!;
+    const ai = new FakeAi([clefStep(run.id)]);
+    const response = await worker.fetch(post({ caseId: run.id, method: "clef", ...run.input }), { AI: ai, AI_MODEL: MODEL });
+    expect(await response.json()).toMatchObject({ caseId: run.id, effort: null });
+    expect(ai.calls[0]!.inputs).not.toHaveProperty("reasoning_effort");
+  });
+
   it("records a model error with its kind", async () => {
     const run = plan.clef[0]!;
     const response = await worker.fetch(post({ caseId: run.id, method: "clef", ...run.input }), { AI: new FakeAi([{ error: platformError(429) }]), AI_MODEL: MODEL });
@@ -399,6 +442,13 @@ describe("the eval Worker, POST /e3", () => {
     ["an unknown Clef item id", () => ({ ...plan.clef[0]!.input, caseId: "e3-s1/misfit/X#0", method: "clef" })],
     ["a Clef body with one option", () => ({ ...plan.clef[0]!.input, options: ["Yes"], caseId: plan.clef[0]!.id, method: "clef" })],
     ["a Clef body with strict", () => ({ ...plan.clef[0]!.input, caseId: plan.clef[0]!.id, method: "clef", strict: true })],
+    ["a Clef body with an effort", () => ({ ...plan.clef[0]!.input, caseId: plan.clef[0]!.id, method: "clef", effort: "low" })],
+    ["a Clef-flash body with an effort", () => ({ ...plan.clef[0]!.input, caseId: plan.clef[0]!.id, method: "clef-flash", effort: "high" })],
+    ["the effort medium, which GLM 5.3 maps to max", () => ({ caseId: "e3-s1~extract", method: "json", submission: "x", effort: "medium" })],
+    ["the effort none", () => ({ caseId: "e3-s1~extract", method: "json", submission: "x", effort: "none" })],
+    ["an effort that is not text", () => ({ caseId: "e3-s1~extract", method: "json", submission: "x", effort: 1 })],
+    ["an effort of null", () => ({ caseId: "e3-s1~extract", method: "json", submission: "x", effort: null })],
+    ["a unit with an unknown effort", () => ({ caseId: "e3-s1~unit-1", method: "json", submission: "x", context: plan.glm[0]!.context, facts: [], effort: "xhigh" })],
   ])("gives 400 for %s, and calls no model", async (_name, build) => {
     const ai = new FakeAi([]);
     const response = await worker.fetch(post(build()), { AI: ai, AI_MODEL: MODEL });
@@ -529,6 +579,44 @@ describe("runCommand, the eval:e3 command offline", () => {
     change(kept);
     const second = harness(expectedStep, kept);
     await expect(runCommand(parseRunArgs(ARGS), "/out", second.io)).rejects.toThrow(/another prompt hash/);
+    expect(second.ai.calls).toEqual([]);
+  });
+
+  // T9c (Nic, 2026-11-27): a run at another effort sends it on each GLM call, never on a Clef call, records it on each
+  // line, and has another input hash, so it needs a new output folder.
+  it("sends the --effort on each extract call and unit, never on a Clef call, and records it on each line", async () => {
+    const { ai, io, files } = harness(expectedStep);
+    await runCommand(parseRunArgs([...ARGS, "--effort", "low"]), "/out", io);
+    const k = plan.extract.length + plan.glm.length;
+    const n = plan.clef.length;
+    expect(ai.calls).toHaveLength(k + 2 * n);
+    expect(ai.calls.slice(0, k).every((call) => call.inputs.reasoning_effort === "low")).toBe(true);
+    expect(ai.calls.slice(k).every((call) => !Object.hasOwn(call.inputs, "reasoning_effort"))).toBe(true);
+    const lines = readLines(files.get("/out/e3.jsonl") ?? "");
+    expect(lines.filter((line) => line.method !== "clef" && line.method !== "clef-flash").every((line) => line.effort === "low")).toBe(true);
+    expect(lines.filter((line) => line.method === "clef" || line.method === "clef-flash").every((line) => line.effort === null)).toBe(true);
+    const hash = await e3InputHash(plan, "low");
+    expect(hash).not.toBe(await e3InputHash(plan));
+    expect(hash).not.toBe(await e3InputHash(plan, "high"));
+    expect(lines.every((line) => line.promptHash === hash)).toBe(true);
+  });
+
+  it("records the effort as null on each line of a run with no --effort, and keeps the input hash of the plan", async () => {
+    const { ai, io, files } = harness(expectedStep);
+    await runCommand(parseRunArgs(ARGS), "/out", io);
+    expect(ai.calls.every((call) => !Object.hasOwn(call.inputs, "reasoning_effort"))).toBe(true);
+    const lines = readLines(files.get("/out/e3.jsonl") ?? "");
+    expect(lines.every((line) => line.effort === null)).toBe(true);
+    expect(await e3InputHash(plan, undefined)).toBe(await e3InputHash(plan));
+  });
+
+  it("does not resume a folder of another effort, and makes no call", async () => {
+    const first = harness(expectedStep);
+    await runCommand(parseRunArgs(ARGS), "/out", first.io);
+    const kept = new Map(first.files);
+    kept.set("/out/e3.jsonl", (first.files.get("/out/e3.jsonl") ?? "").split("\n").slice(0, 3).join("\n") + "\n");
+    const second = harness(expectedStep, kept);
+    await expect(runCommand(parseRunArgs([...ARGS, "--effort", "high"]), "/out", second.io)).rejects.toThrow(/another prompt hash/);
     expect(second.ai.calls).toEqual([]);
   });
 
