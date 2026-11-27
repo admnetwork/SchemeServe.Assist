@@ -1,5 +1,5 @@
 // The dates, amounts, and counts of the find panel and its record rows, as in artboards C01 and C02.
-// Intl with the en-GB locale. The case summary keeps dateText of CaseContext.
+// Intl with the en-GB locale. The case view of artboard C03 uses the same formats.
 
 const DATE = new Intl.DateTimeFormat("en-GB", { day: "2-digit", month: "2-digit", year: "numeric", timeZone: "UTC" });
 const AMOUNT = new Intl.NumberFormat("en-GB", { minimumFractionDigits: 2, maximumFractionDigits: 2 });

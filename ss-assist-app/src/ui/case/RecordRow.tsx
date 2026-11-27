@@ -18,7 +18,8 @@ export type RecordRowProps = {
   otherScheme?: boolean;
 };
 
-function Field({ label, value }: { label: string; value: string }) {
+// A label and its value in mono, as in C01. The case view of C03 uses it too.
+export function RecordField({ label, value }: { label: string; value: string }) {
   return (
     <span className="find-case__field">
       <span className="find-case__label">{label}</span> <code className="find-case__value">{value}</code>
@@ -35,8 +36,8 @@ export function RecordRow({ row, records, onOpenCase, otherScheme = false }: Rec
       onClick={() => onOpenCase(row.caseId)}
     >
       <span className="find-case__line">
-        <Field label="case" value={String(row.caseId)} /> <Field label="record" value={String(row.caseRecordId)} />{" "}
-        <Field label="client" value={String(row.clientId)} />{" "}
+        <RecordField label="case" value={String(row.caseId)} /> <RecordField label="record" value={String(row.caseRecordId)} />{" "}
+        <RecordField label="client" value={String(row.clientId)} />{" "}
         {otherScheme && (
           <>
             <span className="find-case__other mono">on scheme {row.schemeId}</span>{" "}
@@ -54,8 +55,8 @@ export function RecordRow({ row, records, onOpenCase, otherScheme = false }: Rec
         <span className="find-case__tag">{row.status}</span>
       </span>
       <span className="find-case__line">
-        <span className="find-case__tag">{row.type}</span> <Field label="inception" value={findDateText(row.inceptionDate)} />{" "}
-        <Field label="total premium" value={amountText(row.totalPremium)} />
+        <span className="find-case__tag">{row.type}</span> <RecordField label="inception" value={findDateText(row.inceptionDate)} />{" "}
+        <RecordField label="total premium" value={amountText(row.totalPremium)} />
         <span className="find-case__spacer" />
         {records > 1 && (
           <span className="find-case__count-mark">

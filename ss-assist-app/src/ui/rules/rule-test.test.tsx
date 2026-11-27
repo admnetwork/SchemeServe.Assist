@@ -532,6 +532,38 @@ describe("the rule test on the open case", () => {
     expect(pathCalls(api, `${CASE_PATH}/answers`)).toHaveLength(1);
   });
 
+  // Artboard C03: the case view's control opens the rules view on its Test tab with the open case.
+  it("opens the Test tab with the open case from Test the rules on this case, and reads its record only once", async () => {
+    const api = await start();
+    await openScheme();
+    openCaseFromFind(String(CASE_ID));
+    await proposalPanel().findByRole("heading", { name: `Case ${CASE_ID}: no proposal open` });
+    fireEvent.click(proposalPanel().getByRole("button", { name: "Test the rules on this case" }));
+    await proposalPanel().findByRole("heading", { name: `Rules of ${SCHEME_NAME}: no proposal open` });
+    await waitFor(() => expect(proposalPanel().getByRole("tab", { name: "Test on a case" }).getAttribute("aria-selected")).toBe("true"));
+    const inputs = within(await proposalPanel().findByRole("group", { name: "Test inputs" }));
+    expect(inputs.getByText(String(CASE_ID))).toBeTruthy();
+    expect(pathCalls(api, CASE_PATH)).toHaveLength(1);
+    expect(pathCalls(api, `${CASE_PATH}/answers`)).toHaveLength(1);
+    expect(api.calls.filter((call) => call.url.startsWith(DEV) && new URL(call.url).pathname === "/rules/")).toHaveLength(1);
+  });
+
+  it("does not leave the Test tab chosen for a later rules view when Test the rules on this case could not read the rules", async () => {
+    let reads = 0;
+    const api = await start(routes({ [`${DEV}/rules/`]: () => (++reads === 1 ? json(500, {}) : json(200, rules())) }));
+    await openScheme();
+    openCaseFromFind(String(CASE_ID));
+    await proposalPanel().findByRole("heading", { name: `Case ${CASE_ID}: no proposal open` });
+    fireEvent.click(proposalPanel().getByRole("button", { name: "Test the rules on this case" }));
+    await waitFor(() => expect(api.calls.filter((call) => call.url.startsWith(DEV) && new URL(call.url).pathname === "/rules/")).toHaveLength(1));
+    await waitFor(() => expect(proposalPanel().queryByRole("heading", { name: `Rules of ${SCHEME_NAME}: no proposal open` })).toBeNull());
+    fireEvent.click(screen.getByRole("button", { name: "Proposal 1: 0 changes" }));
+    fireEvent.click(contextPanel().getByRole("button", { name: "Rules" }));
+    await proposalPanel().findByRole("heading", { name: `Rules of ${SCHEME_NAME}: no proposal open` });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(proposalPanel().getByRole("tab", { name: "Rules" }).getAttribute("aria-selected")).toBe("true");
+  });
+
   // A case on the other scheme, for the refusal of the case id box.
   const OTHER_CASE_ID = 620009;
   const OTHER_RECORD_ID = 790009;

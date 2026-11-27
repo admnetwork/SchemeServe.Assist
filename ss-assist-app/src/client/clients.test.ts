@@ -3,7 +3,7 @@ import clientsRaw from "../../test/fixtures/case/clients.json?raw";
 import recordPageRaw from "../../test/fixtures/case/record-page.json?raw";
 import { fakeFetch, json, type FetchHandler } from "../../test/fake-fetch";
 import { createApiClient, type ApiClient } from "./api";
-import { CLIENT_SEARCH_PAGE_SIZE, clientRecordsPath, clientSearchPath, listClientCaseRecords, searchClients } from "./clients";
+import { CLIENT_SEARCH_PAGE_SIZE, clientPath, clientRecordsPath, clientSearchPath, getClient, listClientCaseRecords, searchClients } from "./clients";
 import { openSession, StaleSessionError, type Session } from "./session";
 import { bindToken } from "./token-access";
 
@@ -147,6 +147,48 @@ describe("listClientCaseRecords", () => {
   it("gives the 403 of Core as it is", async () => {
     const { api, fake } = client(() => json(403, {}));
     expect(await listClientCaseRecords(api, 700001)).toMatchObject({ ok: false, kind: "http", status: 403 });
+    expect(fake.calls).toHaveLength(1);
+  });
+});
+
+// Slice 4, the case page of artboard C03: the name of the client of the open case.
+describe("getClient", () => {
+  function single(fields: Node = {}): Node {
+    return { clientId: 700003, clientRef: "CL-0003", name: "Synthetic Lettings Ltd", title: null, firstname: null, surname: null, ...fields };
+  }
+
+  it("reads one client with GET /clients/{id}", async () => {
+    const { api, fake } = client(() => json(200, single()));
+    const result = await getClient(api, 700003);
+    expect(clientPath(700003)).toBe("/clients/700003");
+    expect(fake.calls).toHaveLength(1);
+    expect(fake.calls[0].init.method).toBe("GET");
+    expect(fake.calls[0].url).toBe(`${DEV}/clients/700003`);
+    expect(result).toEqual({
+      ok: true,
+      status: 200,
+      data: { clientId: 700003, name: "Synthetic Lettings Ltd", title: null, firstname: null, surname: null },
+    });
+  });
+
+  it("sends no call for an id that is not a whole number above 0", async () => {
+    const { api, fake } = client(() => json(200, single()));
+    for (const id of [0, -1, 1.5, Number.NaN, 2_147_483_648]) {
+      expect(await getClient(api, id)).toEqual({ ok: false, kind: "bad-path" });
+    }
+    expect(fake.calls).toHaveLength(0);
+  });
+
+  it("gives bad-json for a reply that does not parse, or that names another client", async () => {
+    for (const reply of [single({ clientId: "700003" }), single({ clientId: 700004 }), [single()]]) {
+      const { api } = client(() => json(200, reply));
+      expect(await getClient(api, 700003)).toEqual({ ok: false, kind: "bad-json", status: 200 });
+    }
+  });
+
+  it("gives the 403 of Core as it is, and sends the call once", async () => {
+    const { api, fake } = client(() => json(403, {}));
+    expect(await getClient(api, 700003)).toMatchObject({ ok: false, kind: "http", status: 403 });
     expect(fake.calls).toHaveLength(1);
   });
 });

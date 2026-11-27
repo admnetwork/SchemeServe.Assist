@@ -140,6 +140,9 @@ export function useRulesRequest({ session, fetch, onSessionEnded, loop, data, on
     setAction({ ...input, seq: nextSeq.current++ } as RulesAction);
   }, []);
 
+  // The Test on a case tab, from the "Test the rules on this case" control of the case view (artboard C03).
+  const showTest = useCallback(() => dispatch({ kind: "test" }), [dispatch]);
+
   // RulesColumn applied the action.
   const actionDone = useCallback((seq: number) => {
     setAction((current) => (current?.seq === seq ? undefined : current));
@@ -270,5 +273,5 @@ export function useRulesRequest({ session, fetch, onSessionEnded, loop, data, on
     [data, session, fetch, say, setDraft, run],
   );
 
-  return { busy, send, action, actionDone };
+  return { busy, send, action, actionDone, showTest };
 }

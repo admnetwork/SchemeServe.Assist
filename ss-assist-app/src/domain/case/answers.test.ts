@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import answersRaw from "../../../test/fixtures/case/answers.json?raw";
 import { validSet } from "../../../test/question-set-builder";
 import { parseAnswers } from "../rule-test/case";
-import { answerNames, answerRows, searchAnswers, type AnswerNames } from "./answers";
+import { answerNames, answerRows, searchAnswers, tableCellCount, type AnswerNames } from "./answers";
 
 // Slice 4 Task 3: the answers of a case with the question text of the Published set. Synthetic data only.
 
@@ -174,5 +174,20 @@ describe("searchAnswers", () => {
 
   it("gives no answer when nothing matches", () => {
     expect(searchAnswers(rows(), "no such text")).toEqual([]);
+  });
+});
+
+describe("tableCellCount", () => {
+  it("counts the answers whose names end with _Row#<n>, the flag of a deleted row too", () => {
+    const answers = [
+      { questionName: "ShopName", value: "Synthetic" },
+      { questionName: "Stock_Value_Row#0", value: "1" },
+      { questionName: "Stock_Value_row#12", value: "2" },
+      { questionName: "Stock_DeletedTableRow_Row#1", value: "true" },
+      { questionName: "Row#3", value: "3" },
+      { questionName: "Stock_Value_Row#", value: "4" },
+    ];
+    expect(tableCellCount(answers)).toBe(3);
+    expect(tableCellCount([])).toBe(0);
   });
 });

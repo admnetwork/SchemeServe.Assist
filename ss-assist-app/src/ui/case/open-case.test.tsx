@@ -10,12 +10,14 @@ import type { SessionIdentity } from "../../client/session";
 import { REFERRED_NO_READABLE_REASON } from "../../domain/case/referrals";
 import { App } from "../App";
 import { PANEL_SIZES_KEY } from "../Workspace";
-import { CASE_ANSWERS_SOURCE_ID, loadOpenCase } from "./useOpenCase";
+import { CASE_ANSWERS_SOURCE_ID, CASE_CLIENT_SOURCE_ID, loadOpenCase, openCaseReply } from "./useOpenCase";
 
 // Slice 4 Task 2: open a case by its case id as a workspace subject. Synthetic data only. No value comes from inputs/.
+// The case page follows artboard C03, and C09 on live.
 
 const SESSION_URL = "/apps/assist/api/session";
 const DEV = "https://api.dev.schemeserve.com";
+const LIVE = "https://api.schemeserve.com";
 const PAGE = { cookie: `ss_access=${fakeAccessToken()}`, hostname: "acme.dev.schemeserve.com" };
 const SCHEME_ID = 55;
 const SCHEME_NAME = "Synthetic cargo";
@@ -33,6 +35,12 @@ const PUBLISHED_PATH = `/questionsets/scheme/${SCHEME_ID}/published`;
 // Case values that must never reach browser storage.
 const REASON_ONE = "Synthetic reason sum insured";
 const REASON_TWO = "Synthetic reason claims";
+// The client of the case. The name shows in the case summary only. It must never reach a Source, the conversation,
+// a log line, or browser storage.
+const CLIENT_ID = 5;
+const CLIENT_PATH = `/clients/${CLIENT_ID}`;
+const CLIENT_NAME = "Synthetic Lettings Ltd";
+const CLIENT_403 = `Assist could not read client ${CLIENT_ID} of case ${CASE_ID}. SchemeServe returned status 403: the client may belong to another site.`;
 // Answer values from the synthetic fixture. They must never reach browser storage, a Source, or a log line.
 const ANSWER_VALUES = ["Synthetic Corner Shop", "Synthetic grocer", "Synthetic shelving", "Synthetic orphan value"];
 
@@ -115,9 +123,25 @@ function referrals() {
   return [referral(1, REASON_ONE, 1), referral(2, REASON_TWO, 3), referral(3, "Synthetic removed", 1, true)];
 }
 
-function routes(extra: Record<string, FetchHandler> = {}) {
+// GET /clients/{id} (CL/Controllers/ClientsController.cs:18, BaseApi/Controllers/CrudController.cs:48-73, CL/Models/Client.cs:11-72).
+function clientReply(clientId = CLIENT_ID, name = CLIENT_NAME) {
+  return {
+    clientId,
+    clientRef: "SYN-0005",
+    name,
+    title: null,
+    firstname: null,
+    surname: null,
+    address1: "1 Synthetic Street",
+    postcode: "ZZ1 1ZZ",
+    badClient: false,
+  };
+}
+
+function routes(extra: Record<string, FetchHandler> = {}, base = DEV, environment: "dev" | "live" = "dev") {
+  const DEV = base;
   const table: Record<string, FetchHandler> = {
-    [SESSION_URL]: () => json(200, { environment: "dev", accessGroup: "Administrators", userId: 42 }),
+    [SESSION_URL]: () => json(200, { environment, accessGroup: "Administrators", userId: 42 }),
     [`${DEV}/users/self`]: () => json(200, { firstname: "Test", surname: "Person" }),
     [`${DEV}/schemes/`]: () => json(200, page([scheme()])),
     [`${DEV}/schemes/${SCHEME_ID}`]: () => json(200, scheme()),
@@ -125,11 +149,12 @@ function routes(extra: Record<string, FetchHandler> = {}) {
     [`${DEV}/questionsets/scheme/${SCHEME_ID}/saved`]: () => json(200, JSON.parse(validRaw)),
     [`${DEV}/questionsets/scheme/${SCHEME_ID}/published`]: () => json(200, JSON.parse(validRaw)),
     [`${DEV}/questionsets/scheme/${OTHER_SCHEME_ID}/published`]: () => json(200, JSON.parse(validRaw)),
-    [LIST_URL]: () => json(200, recordList()),
+    [`${DEV}/cases/caserecords/`]: () => json(200, recordList()),
     [`${DEV}${CASE_PATH}`]: () => json(200, caseRecord()),
     [`${DEV}${HISTORY_PATH}`]: () => json(200, history()),
     [`${DEV}${REFERRALS_PATH}`]: () => json(200, referrals()),
     [`${DEV}${ANSWERS_PATH}`]: () => json(200, JSON.parse(answersRaw)),
+    [`${DEV}${CLIENT_PATH}`]: () => json(200, clientReply()),
     ...extra,
   };
   return fakeFetch((url, init) => {
@@ -140,8 +165,8 @@ function routes(extra: Record<string, FetchHandler> = {}) {
   });
 }
 
-async function start(api = routes()) {
-  render(<App fetch={api.fetch} page={PAGE} />);
+async function start(api = routes(), hostname = PAGE.hostname) {
+  render(<App fetch={api.fetch} page={{ ...PAGE, hostname }} />);
   await screen.findByText("Test Person");
   return api;
 }
@@ -218,6 +243,10 @@ describe("open a case by its case id", () => {
     );
     expect(calls).toHaveLength(5);
     expect(calls.every((call) => call.init.method === "GET")).toBe(true);
+    // The client of the record, for its name in the case summary.
+    const client = callsTo(api, CLIENT_PATH);
+    expect(client).toHaveLength(1);
+    expect(client[0].init.method).toBe("GET");
   });
 
   it("shows the case chip beside the scheme chip, and the latest record in the proposal column", async () => {
@@ -235,23 +264,163 @@ describe("open a case by its case id", () => {
     expect(summary.getByText("Referred")).toBeTruthy();
   });
 
-  it("lists the record, the history, and the referrals as sources with times and counts", async () => {
+  // Artboard C03: line 1 the client, the case, and the latest record, then the referred mark. Line 2 the type and the
+  // status as tags, then the dates and the total premium.
+  it("shows the client name, the ids, the tags, the dates, and the total premium in the case summary, as C03", async () => {
+    await start();
+    await openScheme();
+    openCase(String(CASE_ID));
+    await caseOpen();
+    const group = proposalPanel().getByRole("group", { name: "Latest record" });
+    const summary = within(group);
+    expect(await summary.findByText(CLIENT_NAME)).toBeTruthy();
+    expect(summary.getByText("case")).toBeTruthy();
+    expect(summary.getByText(String(CASE_ID))).toBeTruthy();
+    expect(summary.getByText("latest record")).toBeTruthy();
+    expect(summary.getByText(String(RECORD_ID))).toBeTruthy();
+    expect(summary.getByText("Referred").className).toContain("find-case__referred");
+    expect(summary.getByText("First Premium").className).toContain("find-case__tag");
+    expect(summary.getByText("Quotation").className).toContain("find-case__tag");
+    expect(summary.getByText("inception")).toBeTruthy();
+    expect(summary.getByText("01/01/2026")).toBeTruthy();
+    expect(summary.getByText("expiry")).toBeTruthy();
+    expect(summary.getByText("31/12/2026")).toBeTruthy();
+    expect(summary.getByText("total premium")).toBeTruthy();
+    expect(summary.getByText("120.00")).toBeTruthy();
+    // The client name comes first, before the ids.
+    expect(group.textContent?.indexOf(CLIENT_NAME)).toBe(0);
+  });
+
+  it("shows no referred mark and a thousands separator for a record that is not referred", async () => {
+    await start(routes({ [`${DEV}${CASE_PATH}`]: () => json(200, caseRecord({ referred: false, totalPremium: 2065.4 })) }));
+    await openScheme();
+    openCase(String(CASE_ID));
+    await caseOpen();
+    const summary = within(proposalPanel().getByRole("group", { name: "Latest record" }));
+    expect(summary.queryByText("Referred")).toBeNull();
+    expect(summary.getByText("2,065.40")).toBeTruthy();
+  });
+
+  it("shows the heading and the loop strip with the count of the sources in Context, as C03", async () => {
+    await start();
+    await openScheme();
+    openCase(String(CASE_ID));
+    await caseOpen();
+    const strip = within(proposalPanel().getByRole("list", { name: "The loop" }));
+    expect(strip.getByText("1 Load")).toBeTruthy();
+    // The record, the client, the history, the answers, the Published question set, and the referrals.
+    expect(await strip.findByText("6 sources read")).toBeTruthy();
+    expect(contextPanel().getAllByText(/^read \d\d:\d\d:\d\d$/)).toHaveLength(6);
+    expect(strip.getByText("2 Act")).toBeTruthy();
+    expect(strip.getByText("no change asked for")).toBeTruthy();
+    expect(strip.getByText("3 Apply")).toBeTruthy();
+    expect(strip.getByText("nothing to apply")).toBeTruthy();
+    const note = proposalPanel().getByText("No proposal is open. The case is shown in full in Context, on the left.");
+    // The note is in the same column group as the summary and the controls, so it has their 12 pixel gap, as C03.
+    expect(note.parentElement).toBe(proposalPanel().getByRole("group", { name: "Latest record" }).parentElement);
+  });
+
+  it("says why Test the rules on this case is off while the scheme of the case is not open", async () => {
+    await start(routes({ [`${DEV}/schemes/${OTHER_SCHEME_ID}`]: () => json(500, {}), [`${DEV}${CASE_PATH}`]: () => json(200, caseRecord({ schemeId: OTHER_SCHEME_ID })) }));
+    await openScheme();
+    openCase(String(CASE_ID));
+    await caseOpen();
+    const button = await waitFor(() => {
+      const found = proposalPanel().getByRole("button", { name: "Test the rules on this case" }) as HTMLButtonElement;
+      expect(found.disabled).toBe(true);
+      return found;
+    });
+    const reason = proposalPanel().getByText("Opens when the scheme of the case is open.");
+    expect(button.getAttribute("aria-describedby")).toBe(reason.id);
+  });
+
+  it("shows the two case controls below the summary, and Find another case opens the find panel", async () => {
+    await start();
+    await openScheme();
+    openCase(String(CASE_ID));
+    await caseOpen();
+    const test = proposalPanel().getByRole("button", { name: "Test the rules on this case" });
+    const find = proposalPanel().getByRole("button", { name: "Find another case" });
+    const summary = proposalPanel().getByRole("group", { name: "Latest record" });
+    expect(summary.compareDocumentPosition(test) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(test.compareDocumentPosition(find) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    fireEvent.click(find);
+    expect(await proposalPanel().findByRole("heading", { name: `Find a case on ${SCHEME_NAME}: no proposal open` })).toBeTruthy();
+    // The case stays open in the subject bar.
+    expect(within(screen.getByRole("group", { name: "Open case" })).getByText(String(CASE_ID))).toBeTruthy();
+  });
+
+  it("lists the sources with the titles, codes, and summaries of C03, each open", async () => {
     await start();
     await openScheme();
     openCase(String(CASE_ID));
     await caseOpen();
     const sources = within(contextPanel().getByRole("list", { name: "Sources" }));
-    expect(sources.getByText(`Latest record, case ${CASE_ID}`)).toBeTruthy();
-    expect(sources.getByText(`History, case ${CASE_ID}`)).toBeTruthy();
-    expect(sources.getByText("2 records")).toBeTruthy();
-    expect(sources.getByText(`Referrals, record ${RECORD_ID}`)).toBeTruthy();
-    expect(sources.getByText("2 live referrals")).toBeTruthy();
-    // The record, the history, the answers, the referrals, and the Published question set.
-    expect(contextPanel().getAllByText(/^read \d\d:\d\d:\d\d$/)).toHaveLength(5);
+    const record = within(sources.getByRole("listitem", { name: "Latest record" }));
+    expect(record.getByText(`${CASE_ID} / ${RECORD_ID}`)).toBeTruthy();
+    expect(record.getByText("1 case record, First Premium")).toBeTruthy();
+    const history = within(sources.getByRole("listitem", { name: "History" }));
+    expect(history.getByText(String(CASE_ID))).toBeTruthy();
+    expect(history.getByText("2 records of the case")).toBeTruthy();
+    const answers = within(sources.getByRole("listitem", { name: "Answers" }));
+    expect(answers.getByText(`${CASE_ID} / ${RECORD_ID}`)).toBeTruthy();
+    expect(answers.getByText("6 answers, 2 of them table cells")).toBeTruthy();
+    const referrals = within(sources.getByRole("listitem", { name: "Referrals" }));
+    expect(referrals.getByText(`${CASE_ID} / ${RECORD_ID}`)).toBeTruthy();
+    expect(referrals.getByText("2 referral reasons")).toBeTruthy();
+    // Each source starts open, as in C03, and closes on a click.
+    for (const name of ["Latest record", "History", "Answers", "Referrals"]) {
+      const head = within(sources.getByRole("listitem", { name })).getAllByRole("button", { expanded: true })[0]!;
+      expect(head.getAttribute("aria-expanded")).toBe("true");
+    }
+    const recordHead = record.getAllByRole("button", { expanded: true })[0]!;
+    fireEvent.click(recordHead);
+    expect(recordHead.getAttribute("aria-expanded")).toBe("false");
     // The reasons show in the browser, in memory only.
     expect(contextPanel().getByText(REASON_ONE)).toBeTruthy();
     expect(contextPanel().getByText(REASON_TWO)).toBeTruthy();
     expect(contextPanel().queryByText("Synthetic removed")).toBeNull();
+  });
+
+  it("shows the fields of the latest record in its source, with the formats of the summary", async () => {
+    await start();
+    await openScheme();
+    openCase(String(CASE_ID));
+    await caseOpen();
+    const record = within(within(contextPanel().getByRole("list", { name: "Sources" })).getByRole("listitem", { name: "Latest record" }));
+    const line = (label: string) => record.getByText(`${label}:`).parentElement?.textContent;
+    expect(line("CaseId")).toBe(`CaseId: ${CASE_ID}`);
+    expect(line("RecordId")).toBe(`RecordId: ${RECORD_ID}`);
+    expect(line("Type")).toBe("Type: First Premium");
+    expect(line("Status")).toBe("Status: Quotation");
+    expect(line("InceptionDate")).toBe("InceptionDate: 01/01/2026");
+    expect(line("ExpiryDate")).toBe("ExpiryDate: 31/12/2026");
+    expect(line("TotalPremium")).toBe("TotalPremium: 120.00");
+    expect(line("Referred")).toBe("Referred: Yes");
+  });
+
+  it("shows each referral reason on its own row with its authority level, as C03", async () => {
+    await start();
+    await openScheme();
+    openCase(String(CASE_ID));
+    await caseOpen();
+    const rows = within(contextPanel().getByRole("list", { name: "Referral reasons" })).getAllByRole("listitem");
+    expect(rows).toHaveLength(2);
+    const [one, two] = rows.map((row) => within(row));
+    expect(one.getByText(REASON_ONE)).toBeTruthy();
+    expect(one.getByText("authority level")).toBeTruthy();
+    expect(one.getByText("1")).toBeTruthy();
+    expect(two.getByText(REASON_TWO)).toBeTruthy();
+    expect(two.getByText("3")).toBeTruthy();
+  });
+
+  it("lists the documents and the notes of the case as not read, as C03", async () => {
+    await start();
+    await openScheme();
+    openCase(String(CASE_ID));
+    await caseOpen();
+    expect(contextPanel().getByText("Documents already on the case not read. Assist cannot list them.")).toBeTruthy();
+    expect(contextPanel().getByText("Notes and diary entries on the case not read.")).toBeTruthy();
   });
 
   it("says that the reasons are above the referral authority level when a referred record gives no live referral", async () => {
@@ -358,7 +527,9 @@ describe("open a case by its case id", () => {
     await caseOpen();
     const log = within(screen.getByRole("log"));
     expect(
-      log.getByText(`Case ${CASE_ID} is open. Assist read its latest record, 2 records of history, 6 answers, and 2 live referrals.`),
+      log.getByText(
+        `Case ${CASE_ID} is open. I read the latest record, 2 records of history, 6 answers, and 2 referral reasons. Pick a status to build a proposal.`,
+      ),
     ).toBeTruthy();
   });
 
@@ -369,7 +540,8 @@ describe("open a case by its case id", () => {
     await caseOpen();
     for (const [key] of setItem.mock.calls) expect(key).toBe(PANEL_SIZES_KEY);
     const stored = storedValues().join("\n");
-    for (const value of [REASON_ONE, REASON_TWO, String(RECORD_ID), String(CASE_ID), "First Premium", "Quotation", "caseRecordId", ...ANSWER_VALUES]) {
+    await proposalPanel().findByText(CLIENT_NAME);
+    for (const value of [REASON_ONE, REASON_TWO, String(RECORD_ID), String(CASE_ID), "First Premium", "Quotation", "caseRecordId", CLIENT_NAME, ...ANSWER_VALUES]) {
       expect(stored).not.toContain(value);
     }
   });
@@ -388,12 +560,33 @@ describe("open a case by its case id", () => {
     const [latest, older] = records.map((item) => within(item));
     expect(latest.getByText(String(RECORD_ID))).toBeTruthy();
     expect(latest.getByText("inception")).toBeTruthy();
-    expect(latest.getByText("2026-01-01")).toBeTruthy();
+    expect(latest.getByText("01/01/2026")).toBeTruthy();
     expect(latest.getByText("expiry")).toBeTruthy();
-    expect(latest.getByText("2026-12-31")).toBeTruthy();
+    expect(latest.getByText("31/12/2026")).toBeTruthy();
     expect(older.getByText(String(OLDER_RECORD_ID))).toBeTruthy();
-    expect(older.getByText("2025-01-01")).toBeTruthy();
-    expect(older.getByText("2025-12-31")).toBeTruthy();
+    expect(older.getByText("01/01/2025")).toBeTruthy();
+    expect(older.getByText("31/12/2025")).toBeTruthy();
+  });
+
+  // Artboard C03: line 1 the record id, the type and the status as tags, then the referred mark at the right.
+  // The latest row says that a status change acts on it.
+  it("shows the type, the status, and the referred mark of each history row, and marks the latest", async () => {
+    const rows = [{ ...historyRow(OLDER_RECORD_ID, "On Cover"), type: "Adjustment" }, { ...historyRow(RECORD_ID, "Quotation"), referred: true }];
+    await start(routes({ [`${DEV}${HISTORY_PATH}`]: () => json(200, history(rows)) }));
+    await openScheme();
+    openCase(String(CASE_ID));
+    await caseOpen();
+    const [latest, older] = within(contextPanel().getByRole("list", { name: "Records of the case" }))
+      .getAllByRole("listitem")
+      .map((item) => within(item));
+    expect(latest.getByText("Quotation").className).toContain("find-case__tag");
+    expect(latest.getByText("First Premium").className).toContain("find-case__tag");
+    expect(latest.getByText("Referred").className).toContain("find-case__referred");
+    expect(latest.getByText("latest: a status change acts on this record")).toBeTruthy();
+    expect(older.getByText("Adjustment").className).toContain("find-case__tag");
+    expect(older.getByText("On Cover")).toBeTruthy();
+    expect(older.getByText("Not referred")).toBeTruthy();
+    expect(older.queryByText(/^latest/)).toBeNull();
   });
 
   it("says that the history holds more records than the first page", async () => {
@@ -496,11 +689,10 @@ describe("answers with question text", () => {
     return api;
   }
 
-  it("lists the answers as a source with the count only", async () => {
+  it("lists the answers as a source with the counts only", async () => {
     await openWithAnswers();
-    const sources = within(contextPanel().getByRole("list", { name: "Sources" }));
-    expect(sources.getByText(`Answers, record ${RECORD_ID}`)).toBeTruthy();
-    expect(sources.getByText("6 answers")).toBeTruthy();
+    const answers = within(within(contextPanel().getByRole("list", { name: "Sources" })).getByRole("listitem", { name: "Answers" }));
+    expect(answers.getByText("6 answers, 2 of them table cells")).toBeTruthy();
   });
 
   it("shows the question text, the form name, and the value of each answer", async () => {
@@ -555,15 +747,19 @@ describe("answers with question text", () => {
     expect(answersTable().getByText("deleted row")).toBeTruthy();
   });
 
-  it("shows the first 20 answers, and the next 20 on request", async () => {
+  // Artboard C03: 8 rows first, then 20 more on each request.
+  it("shows the first 8 answers, and the next 20 on request", async () => {
     const many = Array.from({ length: 45 }, (_, index) => ({ questionId: index, questionName: `Synthetic${index}`, value: String(index), questionType: "Text" }));
     await openWithAnswers(routes({ [`${DEV}${ANSWERS_PATH}`]: () => json(200, many) }));
-    expect(answerRowNames()).toHaveLength(20);
-    fireEvent.click(contextPanel().getByRole("button", { name: "Showing 20 of 45 answers. Show the next 20." }));
-    expect(answerRowNames()).toHaveLength(40);
-    fireEvent.click(contextPanel().getByRole("button", { name: "Showing 40 of 45 answers. Show the next 20." }));
+    expect(answerRowNames()).toHaveLength(8);
+    fireEvent.click(contextPanel().getByRole("button", { name: "Showing 8 of 45 answers. Show the next 20." }));
+    expect(answerRowNames()).toHaveLength(28);
+    fireEvent.click(contextPanel().getByRole("button", { name: "Showing 28 of 45 answers. Show the next 20." }));
     expect(answerRowNames()).toHaveLength(45);
     expect(contextPanel().queryByRole("button", { name: /Show the next 20/ })).toBeNull();
+    // A new search starts again at 8 rows.
+    search("Synthetic");
+    expect(answerRowNames()).toHaveLength(8);
   });
 
   it("reads the Published question set of the case's scheme when the Saved version is open", async () => {
@@ -661,6 +857,14 @@ describe("answers with question text", () => {
     expect(box.getAttribute("placeholder")).toBe("Search 6 answers by question, form name, or value");
   });
 
+  // Artboard C03: a label element that only a screen reader reads, around the search icon and the input.
+  it("names the search with a label element for screen readers", async () => {
+    await openWithAnswers();
+    const box = contextPanel().getByRole("searchbox", { name: "Search the answers" }) as HTMLInputElement;
+    expect(box.getAttribute("aria-label")).toBeNull();
+    expect(box.labels?.[0]?.textContent).toBe("Search the answers");
+  });
+
   it("drops the question set of an earlier case that arrives after a later case opened", async () => {
     const B_CASE_ID = 620002;
     const B_RECORD_ID = 790002;
@@ -728,6 +932,7 @@ describe("the Source of the answers", () => {
       [HISTORY_PATH]: history(),
       [REFERRALS_PATH]: referrals(),
       [ANSWERS_PATH]: answers,
+      [CLIENT_PATH]: clientReply(),
     };
     const api = {
       get: async (path: string) => {
@@ -743,6 +948,196 @@ describe("the Source of the answers", () => {
     expect(source?.size).toEqual({ answers: 6 });
     expect(source?.fields).toBeUndefined();
     const text = JSON.stringify(outcome.openCase.sources);
-    for (const value of [...ANSWER_VALUES, "ShopName", "StockItems_Value_Row#0", "SyntheticOrphan"]) expect(text).not.toContain(value);
+    for (const value of [...ANSWER_VALUES, "ShopName", "StockItems_Value_Row#0", "SyntheticOrphan", CLIENT_NAME]) expect(text).not.toContain(value);
+  });
+
+  it("holds the client read with the id and the count only, never the name", async () => {
+    const data: Record<string, unknown> = {
+      "/cases/caserecords": recordList(),
+      [CASE_PATH]: caseRecord(),
+      [HISTORY_PATH]: history(),
+      [REFERRALS_PATH]: referrals(),
+      [ANSWERS_PATH]: JSON.parse(answersRaw),
+      [CLIENT_PATH]: clientReply(),
+    };
+    const api = {
+      get: async (path: string) => {
+        const key = new URL(path, DEV).pathname;
+        return key in data ? { ok: true, status: 200, data: data[key] } : { ok: false, kind: "http", status: 404 };
+      },
+    } as unknown as ApiClient;
+    const identity = { environment: "dev" } as SessionIdentity;
+    const outcome = await loadOpenCase(api, identity, CASE_ID, { openSchemeId: SCHEME_ID, otherScheme: "open" }, "case-1", () => true);
+    if (outcome.kind !== "open") throw new Error(`The case did not open: ${outcome.kind}.`);
+    const source = outcome.openCase.sources.find((item) => item.id === CASE_CLIENT_SOURCE_ID);
+    expect(source).toEqual(expect.objectContaining({ path: CLIENT_PATH, size: { clients: 1 } }));
+    expect(source?.fields).toBeUndefined();
+    expect(JSON.stringify(outcome.openCase.sources)).not.toContain(CLIENT_NAME);
+    expect(outcome.openCase.client).toEqual({ kind: "read", clientId: CLIENT_ID, name: CLIENT_NAME });
+    expect(openCaseReply(outcome.openCase, false)).not.toContain(CLIENT_NAME);
+  });
+});
+
+// The client of the case, for its name in the case summary (Nic, 2026-11-27).
+// GET /clients/{id} (CL/Controllers/ClientsController.cs:18, BaseApi/Controllers/CrudController.cs:48-73).
+describe("the client of the case", () => {
+  it("lists the client read as a source with the id and no name", async () => {
+    await start();
+    await openScheme();
+    openCase(String(CASE_ID));
+    await caseOpen();
+    await proposalPanel().findByText(CLIENT_NAME);
+    const client = within(within(contextPanel().getByRole("list", { name: "Sources" })).getByRole("listitem", { name: "Client" }));
+    expect(client.getByText(String(CLIENT_ID))).toBeTruthy();
+    expect(client.getByText("1 client, name only")).toBeTruthy();
+    expect(contextPanel().queryByText(CLIENT_NAME)).toBeNull();
+  });
+
+  it("shows the client id and a not-read line for a 403, reads the client once, and still opens the case", async () => {
+    const api = await start(routes({ [`${DEV}${CLIENT_PATH}`]: () => json(403, {}) }));
+    await openScheme();
+    openCase(String(CASE_ID));
+    await caseOpen();
+    const summary = within(proposalPanel().getByRole("group", { name: "Latest record" }));
+    expect(summary.getByText(`Client ${CLIENT_ID}`)).toBeTruthy();
+    expect(summary.getByText("name not read")).toBeTruthy();
+    expect(summary.queryByText("Test the rules on this case")).toBeNull();
+    expect(proposalPanel().queryByText("Opens when the scheme of the case is open.")).toBeNull();
+    expect(screen.getAllByText(CLIENT_403)).toHaveLength(1);
+    expect(within(contextPanel().getByRole("list", { name: "Sources" })).queryByRole("listitem", { name: "Client" })).toBeNull();
+    expect(contextPanel().getByRole("table", { name: "Answers of the latest record" })).toBeTruthy();
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(callsTo(api, CLIENT_PATH)).toHaveLength(1);
+  });
+
+  it("shows the client id and says that the client record has no name, when the name fields are empty", async () => {
+    const reply = { ...clientReply(), name: "", title: null, firstname: " ", surname: null };
+    await start(routes({ [`${DEV}${CLIENT_PATH}`]: () => json(200, reply) }));
+    await openScheme();
+    openCase(String(CASE_ID));
+    await caseOpen();
+    const summary = within(proposalPanel().getByRole("group", { name: "Latest record" }));
+    expect(await summary.findByText(`Client ${CLIENT_ID}`)).toBeTruthy();
+    expect(summary.getByText("no name on the client record")).toBeTruthy();
+    expect(summary.queryByText("name not read")).toBeNull();
+    expect(within(within(contextPanel().getByRole("list", { name: "Sources" })).getByRole("listitem", { name: "Client" })).getByText("1 client, name only")).toBeTruthy();
+  });
+
+  it("shows the client id and a not-read line for a reply that does not parse or names another client", async () => {
+    for (const reply of [{ clientId: "5", name: CLIENT_NAME }, clientReply(6)]) {
+      const api = await start(routes({ [`${DEV}${CLIENT_PATH}`]: () => json(200, reply) }));
+      await openScheme();
+      openCase(String(CASE_ID));
+      await caseOpen();
+      const summary = within(proposalPanel().getByRole("group", { name: "Latest record" }));
+      expect(summary.getByText(`Client ${CLIENT_ID}`)).toBeTruthy();
+      expect(summary.queryByText(CLIENT_NAME)).toBeNull();
+      expect(
+        contextPanel().getByText(`Assist could not read client ${CLIENT_ID} of case ${CASE_ID}. The answer is not JSON that Assist can read.`),
+      ).toBeTruthy();
+      expect(callsTo(api, CLIENT_PATH)).toHaveLength(1);
+      cleanup();
+    }
+  });
+
+  it("drops the client of an earlier case that arrives after a later case opened", async () => {
+    const B_CASE_ID = 620002;
+    const B_RECORD_ID = 790002;
+    const B_PATH = `/cases/caserecords/${B_RECORD_ID}`;
+    const B_CLIENT_NAME = "Synthetic Holdings Ltd";
+    const held = deferred<Response>();
+    await start(
+      routes({
+        [LIST_URL]: (url) => {
+          const caseId = Number(new URL(url).searchParams.get("Cases"));
+          const item = caseId === B_CASE_ID ? { ...listItem(B_RECORD_ID), caseId: B_CASE_ID } : listItem(RECORD_ID);
+          return json(200, recordList([item]));
+        },
+        [`${DEV}${B_PATH}`]: () => json(200, caseRecord({ caseId: B_CASE_ID, caseRecordId: B_RECORD_ID, clientId: 6 })),
+        [`${DEV}/cases/${B_CASE_ID}/history`]: () => json(200, history([])),
+        [`${DEV}${B_PATH}/referrals`]: () => json(200, []),
+        [`${DEV}${B_PATH}/answers`]: () => json(200, JSON.parse(answersRaw)),
+        [`${DEV}${CLIENT_PATH}`]: () => held.promise,
+        [`${DEV}/clients/6`]: () => json(200, clientReply(6, B_CLIENT_NAME)),
+      }),
+    );
+    await openScheme();
+    openCase(String(CASE_ID));
+    await waitFor(() => expect(screen.getByRole("heading", { name: `Opening case ${CASE_ID}` })).toBeTruthy());
+    openCase(String(B_CASE_ID));
+    await proposalPanel().findByRole("heading", { name: `Case ${B_CASE_ID}: no proposal open` });
+    expect(await proposalPanel().findByText(B_CLIENT_NAME)).toBeTruthy();
+    await act(async () => {
+      held.resolve(json(200, clientReply()));
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    expect(screen.queryByText(CLIENT_NAME)).toBeNull();
+    expect(proposalPanel().getByText(B_CLIENT_NAME)).toBeTruthy();
+    expect(proposalPanel().getByRole("heading", { name: `Case ${B_CASE_ID}: no proposal open` })).toBeTruthy();
+  });
+
+  it("never puts the client name in a Source, a log line, the conversation, or browser storage", async () => {
+    const logged: unknown[] = [];
+    for (const method of ["log", "info", "warn", "error", "debug"] as const) {
+      vi.spyOn(console, method).mockImplementation((...args: unknown[]) => {
+        logged.push(...args);
+      });
+    }
+    await start();
+    await openScheme();
+    openCase(String(CASE_ID));
+    await caseOpen();
+    await proposalPanel().findByText(CLIENT_NAME);
+    for (const [key] of setItem.mock.calls) expect(key).toBe(PANEL_SIZES_KEY);
+    expect(storedValues().join("\n")).not.toContain(CLIENT_NAME);
+    expect(logged.map((item) => (item instanceof Error ? item.message : String(item))).join("\n")).not.toContain(CLIENT_NAME);
+    expect(screen.getByRole("log").textContent ?? "").not.toContain(CLIENT_NAME);
+    expect(contextPanel().queryByText(CLIENT_NAME)).toBeNull();
+  });
+});
+
+// Artboard C09: the case open on live. The case reads as on dev. Nothing offers a change.
+describe("the case on live", () => {
+  async function openOnLive() {
+    const api = await start(routes({}, LIVE, "live"), "acme.schemeserve.com");
+    openCase(String(CASE_ID));
+    await caseOpen();
+    return api;
+  }
+
+  it("says that Apply is not available on live, and that the status cannot be changed from Assist", async () => {
+    await openOnLive();
+    const strip = within(proposalPanel().getByRole("list", { name: "The loop" }));
+    expect(strip.getByText("not available on live")).toBeTruthy();
+    expect(strip.queryByText("nothing to apply")).toBeNull();
+    expect(proposalPanel().getByText("Live is read only. The case can be read here. Its status cannot be changed from Assist.")).toBeTruthy();
+    expect(proposalPanel().getByText("No status control on live. Open this case on an environment that can be written to.")).toBeTruthy();
+    expect(proposalPanel().getByRole("button", { name: "Test the rules on this case" })).toBeTruthy();
+    const log = within(screen.getByRole("log"));
+    expect(
+      await log.findByText(
+        `Case ${CASE_ID} is open. I read the latest record, 2 records of history, 6 answers, and 2 referral reasons. Live is read only, so there is no status control here.`,
+      ),
+    ).toBeTruthy();
+  });
+
+  it("marks each case source as read only", async () => {
+    await openOnLive();
+    const sources = within(contextPanel().getByRole("list", { name: "Sources" }));
+    for (const name of ["Latest record", "History", "Answers", "Referrals"]) {
+      const mark = within(sources.getByRole("listitem", { name })).getByText("Read only");
+      // The lock icon comes before the words, as C09.
+      expect(mark.firstElementChild?.tagName.toLowerCase()).toBe("svg");
+    }
+  });
+
+  it("shows no live notes on dev", async () => {
+    await start();
+    await openScheme();
+    openCase(String(CASE_ID));
+    await caseOpen();
+    expect(proposalPanel().queryByText(/Live is read only/)).toBeNull();
+    expect(proposalPanel().queryByText(/No status control on live/)).toBeNull();
+    expect(within(contextPanel().getByRole("list", { name: "Sources" })).queryByText("Read only")).toBeNull();
   });
 });

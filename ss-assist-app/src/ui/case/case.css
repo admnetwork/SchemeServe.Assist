@@ -1,87 +1,248 @@
-/* The open case, artboard C03. */
+/* The open case, artboard C03, and C09 on live. The sizes and colours come from the inline styles of C03, mapped to the
+   tokens of tokens.css as for the find panel below: primary-500 is --selected, primary-25 and neutral-50 are
+   --surface-page, and the warning colour is --warning-text. The rows reuse the record row classes of the find panel. */
 .case-value {
   color: var(--text-strong);
   overflow-wrap: anywhere;
 }
 
+.case-view__body {
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+}
+
+.case-view__case,
+.case-view__controls {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.case-view__controls {
+  gap: 8px;
+}
+
+/* The case summary: line 1 the client and the ids, line 2 the tags, the dates, and the total premium. */
 .case-summary {
   display: flex;
   flex-direction: column;
+  gap: 6px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+}
+
+/* Line 1 of the summary has an 8 pixel gap, as C03. */
+.case-summary__first {
+  gap: 4px 8px;
+}
+
+.case-summary__client {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--text-strong);
+  overflow-wrap: anywhere;
+}
+
+.case-summary__unread {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--muted);
+}
+
+.case-view__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   gap: 8px;
+}
+
+.case-view__action {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 8px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--surface);
+  color: var(--text);
+  font-family: var(--font-sans);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.case-view__action:hover:not(:disabled) {
+  border-color: var(--accent);
+}
+
+.case-view__action:disabled {
+  color: var(--muted);
+  cursor: not-allowed;
+}
+
+/* Why "Test the rules on this case" is off. */
+.case-view__off {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+/* The lock before "Read only" on a live source, as C09. */
+.case-source__read-only {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+/* A dashed note: no proposal is open, and on live, no status control. */
+.case-view__note {
+  margin: 0;
   padding: 10px 12px;
+  border: 1px dashed var(--border);
+  border-radius: 5px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+/* A case source with no body: its head does not open. */
+.case-source__head--fixed {
+  cursor: default;
+}
+
+/* The fields of the latest record in its source. */
+.case-fields {
+  padding: 7px 10px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--surface-page);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  letter-spacing: 0;
+  line-height: 1.55;
+  color: var(--text-strong);
+  overflow-wrap: anywhere;
+}
+
+.case-fields__label {
+  color: var(--muted);
+}
+
+/* The records of the history: two lines each, and the latest marked. */
+.case-history,
+.case-referrals__list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.case-history__row {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 6px 8px;
   border: 1px solid var(--border);
   border-radius: 5px;
   background: var(--surface);
   font-size: 13px;
 }
 
-.case-summary__mark {
-  align-self: flex-start;
+.case-history__row--latest {
+  border-color: var(--selected);
+  background: var(--surface-page);
+}
+
+.case-history__not-referred {
+  font-size: 11px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.case-history__latest {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--selected);
+}
+
+/* The referral reasons: one row for each reason, with its authority level. */
+.case-referrals {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 12px;
+}
+
+.case-referrals p {
+  margin: 0;
+}
+
+.case-referral {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 4px 8px;
+  padding: 7px 10px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--surface);
+}
+
+.case-referral__icon {
+  display: inline-flex;
+  padding-top: 1px;
+  color: var(--warning-text);
+}
+
+.case-referral__reason {
+  flex: 1;
+  min-width: 0;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  letter-spacing: 0;
+  color: var(--text-strong);
+  overflow-wrap: anywhere;
+}
+
+/* What was not read, in one dashed box. */
+.case-not-read {
+  flex-direction: row;
+  gap: 8px;
+}
+
+.case-not-read__icon {
+  display: inline-flex;
+  padding-top: 1px;
+  color: var(--warning-text);
+}
+
+.case-not-read__text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.case-not-read__title {
   font-size: 12px;
   font-weight: 700;
   color: var(--text-strong);
 }
 
-.case-summary__fields {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px 20px;
-  margin: 0;
-}
-
-.case-summary__field {
+.case-not-read__list {
   display: flex;
   flex-direction: column;
   gap: 2px;
-  min-width: 0;
-}
-
-.case-summary__field dt {
+  margin: 3px 0 0;
+  padding-left: 16px;
   font-size: 12px;
-  color: var(--muted);
-}
-
-.case-summary__field dd {
-  margin: 0;
-}
-
-.case-history,
-.case-referrals__list {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.case-history__row,
-.case-referrals__item {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 10px;
-  font-size: 12px;
-}
-
-.case-history__latest,
-.case-referrals__level {
-  color: var(--muted);
-}
-
-/* The inception and expiry dates of a history row, on their own line, from artboard C03. */
-.case-history__dates {
-  display: flex;
-  flex-basis: 100%;
-  flex-wrap: wrap;
-  gap: 4px 6px;
-}
-
-.case-history__label {
-  color: var(--muted);
-}
-
-.case-referrals p {
-  margin: 0;
+  color: var(--text);
 }
 
 /* The "Case id" box sits below the scheme search in the find panel. */
@@ -97,18 +258,31 @@
   min-width: 0;
 }
 
+/* The search: a label around the icon, a name for screen readers, and the input, as in C03. */
 .case-answers__search {
+  display: flex;
+  align-items: center;
+  gap: 6px;
   height: 34px;
   padding: 0 10px;
   border: 1px solid var(--border);
   border-radius: 5px;
   background: var(--surface-input);
+  color: var(--muted);
+}
+
+.case-answers__input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline-offset: 5px;
+  background: transparent;
   color: var(--text-strong);
   font-family: var(--font-sans);
   font-size: 13px;
 }
 
-.case-answers__search::placeholder {
+.case-answers__input::placeholder {
   color: var(--placeholder);
 }
 
@@ -126,7 +300,7 @@
 }
 
 .case-answers__table th {
-  padding: 6px 8px;
+  padding: 5px 8px;
   border-bottom: 1px solid var(--border);
   color: var(--muted);
   font-weight: 700;
@@ -134,7 +308,7 @@
 }
 
 .case-answers__table td {
-  padding: 6px 8px;
+  padding: 4px 8px;
   border-bottom: 1px solid var(--border-soft);
   vertical-align: top;
 }

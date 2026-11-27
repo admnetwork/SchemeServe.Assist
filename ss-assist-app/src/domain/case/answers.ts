@@ -114,3 +114,9 @@ export function searchAnswers(rows: readonly AnswerRow[], text: string): AnswerR
   if (term === "") return [...rows];
   return rows.filter((row) => [row.text, row.name, row.value].some((field) => field !== null && field.toLowerCase().includes(term)));
 }
+
+// The count of the answers that are table cells: each name that ends with "_Row#<n>". The flag of a deleted row counts too,
+// because Core sends it as a cell of the row. The answers source of artboard C03 shows this count.
+export function tableCellCount(answers: readonly CaseAnswer[]): number {
+  return answers.filter((answer) => ANY_ROW.test(answer.questionName)).length;
+}

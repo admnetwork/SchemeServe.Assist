@@ -111,3 +111,39 @@ export function FindTabIcon({ name }: { name: keyof typeof FIND_TAB_PATHS }) {
     </svg>
   );
 }
+
+// The icons of the case sources in Context, artboard C03: the record, the client, the history, the answers, the
+// question set, and the referrals.
+const CASE_SOURCE_PATHS = {
+  record: "M7 3h7l5 5v13H7zM14 3v5h5M10 13h6M10 17h6",
+  client: "M12 4.5a3.5 3.5 0 110 7 3.5 3.5 0 010-7zM5 20a7 7 0 0114 0",
+  history: "M4 12a8 8 0 108-8 8 8 0 00-6.5 3.4M4 4v4h4M12 8v4l3 2",
+  answers: "M5 5h14a2 2 0 012 2v10a2 2 0 01-2 2H5a2 2 0 01-2-2V7a2 2 0 012-2zM3 10h18M9 5v14",
+  set: "M8 6h12M8 12h12M8 18h12M4 6h.1M4 12h.1M4 18h.1",
+  referrals: "M12 4l9 16H3zM12 10v4.5M12 17.5v.1",
+} as const;
+
+export type CaseSourceIconName = keyof typeof CASE_SOURCE_PATHS;
+
+export function CaseSourceIcon({ name }: { name: CaseSourceIconName }) {
+  return (
+    <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" className="icon scheme-source__icon">
+      <path d={CASE_SOURCE_PATHS[name]} />
+    </svg>
+  );
+}
+
+// The controls and marks of the case view, artboard C03: a run mark, an arrow, and a crossed eye for what was not read.
+const CASE_MARK_PATHS = {
+  play: "M8 5l11 7-11 7z",
+  arrow: "M4 12h15M13 6l6 6-6 6",
+  "not-read": "M4 4l16 16M10 6.3A9 9 0 0121 12a12 12 0 01-2.4 3.2M6.3 7.6A12 12 0 003 12a9 9 0 0012 4.8M10 10a3 3 0 004 4",
+} as const;
+
+export function CaseMarkIcon({ name, size = 14 }: { name: keyof typeof CASE_MARK_PATHS; size?: number }) {
+  return (
+    <svg aria-hidden="true" width={size} height={size} viewBox="0 0 24 24" className="icon">
+      <path d={CASE_MARK_PATHS[name]} />
+    </svg>
+  );
+}
