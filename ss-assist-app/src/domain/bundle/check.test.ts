@@ -12,6 +12,12 @@ async function wholeBundle(): Promise<Map<string, Uint8Array>> {
   const result = await buildManifest({
     bundleId: "b-1",
     source: { environment: "live", schemeId: 501, schemeName: "Synth Home", questionSetVersion: "saved", readAt: "2026-11-27T10:00:00Z" },
+    scheme: {
+      primaryCategory: { sourceId: 4, name: "Synth Category" },
+      insurers: [
+        { sourceId: 7, name: "Synth Insurer", prefix: "SYN", policyRefPrefix: "SYNP", fullname: "Synth Insurer Limited", regulator: null, tradeDeclaration: null },
+      ],
+    },
     cut: { kinds: ["question-set", "rules"], riskGroups: [{ sourceId: 11, name: "Buildings" }], insurers: [] },
     batches: [
       {
@@ -25,10 +31,23 @@ async function wholeBundle(): Promise<Map<string, Uint8Array>> {
       {
         file: "rules-1.json",
         dependsOn: ["question-set-1.json"],
-        records: [{ unit: { kind: "rule", sourceId: 42 }, sourceIds: [], body: {} }],
+        records: [
+          {
+            unit: { kind: "rule", sourceId: 42 },
+            sourceIds: [
+              { path: "conditions.0.actionTypeId", idKind: "action-type", sourceId: 8, name: "SetReferral" },
+              { path: "conditions.0.testValue", idKind: "lookup", sourceId: 3, match: "3" },
+            ],
+            body: {},
+          },
+        ],
       },
     ],
-    references: [{ kind: "lookup", sourceId: 3, name: "Synth Postcodes", held: false }],
+    references: [
+      { kind: "lookup", sourceId: 3, name: "Synth Postcodes", held: false },
+      { kind: "risk-group", sourceId: 11, name: "Buildings", held: true },
+      { kind: "action-type", sourceId: 8, name: "SetReferral", held: false },
+    ],
     unmoved: [],
   });
   if (!result.ok) throw new Error("expected a manifest");
@@ -99,6 +118,18 @@ describe("checkBundle", () => {
     ["a batch with no hash", (manifest: Manifest) => ({ ...manifest, batches: manifest.batches.map(({ sha256: _, ...rest }) => rest) })],
     ["a source with an unknown environment", (manifest: Manifest) => ({ ...manifest, source: { ...manifest.source, environment: "prod" } })],
     ["a reference with no held mark", (manifest: Manifest) => ({ ...manifest, references: [{ kind: "lookup", sourceId: 3, name: "X" }] })],
+    ["no scheme", (manifest: Manifest) => ({ ...manifest, scheme: undefined })],
+    [
+      "a scheme with no primary category name",
+      (manifest: Manifest) => ({ ...manifest, scheme: { ...manifest.scheme, primaryCategory: { sourceId: 4 } } }),
+    ],
+    [
+      "an insurer with no prefix",
+      (manifest: Manifest) => ({
+        ...manifest,
+        scheme: { ...manifest.scheme, insurers: manifest.scheme.insurers.map(({ prefix: _, ...rest }) => rest) },
+      }),
+    ],
   ])("refuses a manifest with %s", async (_label, change) => {
     const files = withManifest(await wholeBundle(), change);
     expect(await checkBundle(files)).toEqual({ problems: [{ kind: "malformed-manifest" }], manifest: undefined });
@@ -188,6 +219,36 @@ describe("checkBundle", () => {
     expect((await checkBundle(files)).problems).toEqual([
       { kind: "unknown-dependency", file: "rules-1.json", dependsOn: "lookups-1.json" },
     ]);
+  });
+
+  it.each([
+    ["itself", ["rules-1.json"]],
+    ["a later batch", ["rules-1.json"]],
+  ])("refuses a batch that depends on %s", async (label, dependsOn) => {
+    const files = withManifest(await wholeBundle(), (manifest) => ({
+      ...manifest,
+      batches: manifest.batches.map((batch) =>
+        label === "itself"
+          ? batch.file === "rules-1.json"
+            ? { ...batch, dependsOn }
+            : batch
+          : batch.file === "question-set-1.json"
+            ? { ...batch, dependsOn }
+            : batch,
+      ),
+    }));
+    const file = label === "itself" ? "rules-1.json" : "question-set-1.json";
+    expect((await checkBundle(files)).problems).toEqual([{ kind: "dependency-order", file, dependsOn: "rules-1.json" }]);
+  });
+
+  it.each([
+    ["a name that is not text", { path: "x", idKind: "lookup", sourceId: 3, name: 3 }],
+    ["an empty match", { path: "x", idKind: "lookup", sourceId: 3, match: "" }],
+  ])("refuses an id slot with %s", async (_label, slot) => {
+    const files = await wholeBundle();
+    const batch = batchOf(files, "rules-1.json");
+    const next = await withBatch(files, { ...batch, records: [{ ...batch.records[0], sourceIds: [slot] }] } as unknown as BatchFile);
+    expect((await checkBundle(next)).problems).toEqual([{ kind: "malformed-batch", file: "rules-1.json" }]);
   });
 
   it("returns every problem of a bundle, by kind", async () => {

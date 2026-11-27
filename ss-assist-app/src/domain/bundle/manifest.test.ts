@@ -18,6 +18,20 @@ function input(fields: Partial<BuildManifestInput> = {}): BuildManifestInput {
       questionSetVersion: "published",
       readAt: "2026-11-27T10:00:00Z",
     },
+    scheme: {
+      primaryCategory: { sourceId: 4, name: "Synth Category" },
+      insurers: [
+        {
+          sourceId: 7,
+          name: "Synth Insurer",
+          prefix: "SYN",
+          policyRefPrefix: "SYNP",
+          fullname: "Synth Insurer Limited",
+          regulator: null,
+          tradeDeclaration: "Synth declaration",
+        },
+      ],
+    },
     cut: { kinds: ["question-set", "rules"], riskGroups: [], insurers: [] },
     batches: [
       {
@@ -34,13 +48,20 @@ function input(fields: Partial<BuildManifestInput> = {}): BuildManifestInput {
         records: [
           record({
             unit: { kind: "rule", sourceId: 42 },
-            sourceIds: [{ path: "insurerId", idKind: "insurer", sourceId: 7 }],
+            sourceIds: [
+              { path: "insurerId", idKind: "insurer", sourceId: 7 },
+              { path: "conditions.0.conditionTypeId", idKind: "condition-type", sourceId: 12, name: "Equals" },
+              { path: "actions.0.parameters.0.value", idKind: "template", sourceId: 31, match: "DOCUMENTTEMPLATE_ID_31" },
+            ],
             body: { description: "Synth rule" },
           }),
         ],
       },
     ],
-    references: [{ kind: "insurer", sourceId: 7, name: "Synth Insurer", held: false }],
+    references: [
+      { kind: "insurer", sourceId: 7, name: "Synth Insurer", held: false },
+      { kind: "condition-type", sourceId: 12, name: "Equals", held: false },
+    ],
     unmoved: [{ kind: "rule", sourceId: 43, reason: "Synth reason" }],
     ...fields,
   };
@@ -79,6 +100,7 @@ describe("buildManifest", () => {
     expect(manifest.format).toEqual(BUNDLE_FORMAT);
     expect(manifest.bundleId).toBe("b-1");
     expect(manifest.source).toEqual(input().source);
+    expect(manifest.scheme).toEqual(input().scheme);
     expect(manifest.cut).toEqual(input().cut);
     expect(manifest.references).toEqual(input().references);
     expect(manifest.unmoved).toEqual(input().unmoved);
@@ -118,7 +140,11 @@ describe("buildManifest", () => {
       records: [
         {
           unit: { kind: "rule", sourceId: 42 },
-          sourceIds: [{ path: "insurerId", idKind: "insurer", sourceId: 7 }],
+          sourceIds: [
+            { path: "insurerId", idKind: "insurer", sourceId: 7 },
+            { path: "conditions.0.conditionTypeId", idKind: "condition-type", sourceId: 12, name: "Equals" },
+            { path: "actions.0.parameters.0.value", idKind: "template", sourceId: 31, match: "DOCUMENTTEMPLATE_ID_31" },
+          ],
           body: { description: "Synth rule" },
         },
       ],
@@ -205,8 +231,69 @@ describe("buildManifest", () => {
 
   it("gives a manifest whose type has only the spec's fields", async () => {
     const { manifest } = await built();
-    const fields: (keyof Manifest)[] = ["format", "bundleId", "source", "cut", "units", "batches", "references", "unmoved"];
+    const fields: (keyof Manifest)[] = ["format", "bundleId", "source", "scheme", "cut", "units", "batches", "references", "unmoved"];
     expect(Object.keys(manifest).sort()).toEqual([...fields].sort());
     expect(Object.keys(manifest.source).sort()).toEqual(["environment", "questionSetVersion", "readAt", "schemeId", "schemeName"]);
+  });
+
+  it("copies only the known fields of the source, the scheme, the cut, the references, the unmoved list, and the id slots", async () => {
+    const extra = { userName: "synth.user", account: 99, token: "synth-token" };
+    const plain = input();
+    const result = await buildManifest(
+      input({
+        source: { ...plain.source, ...extra },
+        scheme: {
+          primaryCategory: { ...plain.scheme.primaryCategory, ...extra },
+          insurers: plain.scheme.insurers.map((insurer) => ({ ...insurer, ...extra })),
+          ...extra,
+        },
+        cut: {
+          kinds: plain.cut.kinds,
+          riskGroups: [{ sourceId: 11, name: "Buildings", ...extra }],
+          insurers: [{ sourceId: 7, name: "Synth Insurer", ...extra }],
+          ...extra,
+        },
+        references: plain.references.map((reference) => ({ ...reference, ...extra })),
+        unmoved: plain.unmoved.map((item) => ({ ...item, ...extra })),
+        batches: [
+          {
+            file: "a.json",
+            dependsOn: [],
+            records: [
+              { unit: { kind: "rule", sourceId: 1, ...extra }, sourceIds: [{ path: "insurerId", idKind: "insurer", sourceId: 7, ...extra }], body: {} },
+            ],
+          },
+        ],
+      } as BuildManifestInput),
+    );
+    if (!result.ok) throw new Error("expected a manifest");
+    const manifestKeys = keysOf(result.manifest);
+    const batchBytes = result.files.get("a.json");
+    const batch = batchBytes && (decode(batchBytes) as BatchFile);
+    const batchKeys = keysOf(batch?.records.map(({ unit, sourceIds }) => ({ unit, sourceIds })));
+    for (const key of Object.keys(extra)) {
+      expect(manifestKeys).not.toContain(key);
+      expect(batchKeys).not.toContain(key);
+    }
+    expect(result.manifest.cut.riskGroups).toEqual([{ sourceId: 11, name: "Buildings" }]);
+  });
+
+  it.each([
+    ["itself", [{ file: "a.json", dependsOn: ["a.json"] }], { kind: "dependency-order", file: "a.json", dependsOn: "a.json" }],
+    [
+      "a later batch",
+      [
+        { file: "a.json", dependsOn: ["b.json"] },
+        { file: "b.json", dependsOn: [] },
+      ],
+      { kind: "dependency-order", file: "a.json", dependsOn: "b.json" },
+    ],
+  ])("refuses a batch that depends on %s", async (_label, batches, problem) => {
+    const result = await buildManifest(
+      input({
+        batches: batches.map((batch, index) => ({ ...batch, records: [record({ unit: { kind: "rule", sourceId: index } })] })),
+      }),
+    );
+    expect(result).toEqual({ ok: false, problems: [problem] });
   });
 });
