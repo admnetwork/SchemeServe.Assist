@@ -243,6 +243,24 @@ Status: in progress. Branch `feat/slice-5-small-units` in the worktree `s5-t9b`,
 **Files likely touched:** `src/domain/ingest/units.ts`, `extraction.ts`, `long-lists.ts`, `never-show.ts`, `src/worker/routes/act.ts`, `src/worker/prompts/`, `eval/runner.ts`, `eval/e3/score.ts`, tests.
 **Estimated scope:** Large.
 
+#### Task 9d: The mapping tasks at the effort high
+
+Status: in progress. Branch `feat/slice-5-effort-high` in the worktree `s5-t9d`, not merged on 2026-11-27.
+
+**Description:** Nic decided this on 2026-11-27, after the E3 runs at the effort `high` and `low`. See "Mapping effort" in the spec. The act route sends `effort: "high"` on the `extract-facts` and `map-submission` tasks only. Every other task sends no effort. A body still cannot set the effort.
+
+**Acceptance criteria:**
+- [x] The act route sends `reasoning_effort` `high` on `extract-facts` and `map-submission`, from a named constant.
+- [x] The echo, scheme edit, rules request, case request, case status, and choose-option tasks send no effort.
+- [x] A body with `effort` or `reasoning_effort` gives 400, and no model call.
+- [x] The E3 runner keeps no default effort. Its README says to run with `--effort high` to match the act route.
+- [x] `CLAUDE.md`, model analysis GLM 5.3 rule 1, and `docs/model-results.md` record the exception and the evidence.
+
+**Verification:** `pnpm test`, `pnpm build`.
+**Dependencies:** Task 9b.
+**Files likely touched:** `src/worker/routes/act.ts`, `src/worker/model.ts`, the act route tests, `eval/e3/README.md`, `CLAUDE.md`, `docs/`.
+**Estimated scope:** Small.
+
 ### Checkpoint: E3
 
 - [ ] Nic runs `pnpm eval:e3` with `wrangler dev --remote`.
