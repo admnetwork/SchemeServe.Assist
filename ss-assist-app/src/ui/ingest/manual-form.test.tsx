@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { deferred, fakeAccessToken, fakeFetch, json, type FetchHandler } from "../../../test/fake-fetch";
 import { page, q, rule, setOf, show, yesNo } from "../../../test/property-owners-set";
+import { SESSION_ENDED_MESSAGE } from "../../client/cookie-session";
 import { SEARCH_SIZE } from "../../client/schemes";
 import { App } from "../App";
 import { PANEL_SIZES_KEY } from "../Workspace";
@@ -268,14 +269,28 @@ describe("the submission drop", () => {
     expect(proposalPanel().queryByText(/Nothing is written in this phase/)).toBeNull();
   });
 
-  it("refuses a PDF in this phase and sends nothing", async () => {
-    const api = await start();
+  // Slice 5 Task 18: a PDF goes to the Worker for conversion, with no file name. The converted text is the source.
+  it("converts a PDF through the Worker, and the source row says that the file was converted", async () => {
+    const api = await start(routes({ "/apps/assist/api/convert": () => json(200, { text: SUBMISSION_TEXT }) }));
     await openScheme();
     await openDrop();
-    const before = api.calls.length;
-    chooseFile(new File(["%PDF"], "broker.pdf", { type: "application/pdf" }));
-    await proposalPanel().findByText("Assist cannot read this kind of file. Use a .txt or .md file, or paste the text.");
-    expect(api.calls.length).toBe(before);
+    chooseFile(new File(["%PDF-1.4 synthetic"], "broker.pdf", { type: "application/pdf" }));
+    await contextPanel().findByText("broker.pdf");
+    expect(contextPanel().getByText("Converted from PDF")).toBeTruthy();
+    expect(contextPanel().getByText(`${SUBMISSION_TEXT.length} characters`)).toBeTruthy();
+    const converts = api.calls.filter((call) => call.url === "/apps/assist/api/convert");
+    expect(converts).toHaveLength(1);
+    expect(converts[0].init.body).not.toBeInstanceOf(File);
+    expect(JSON.stringify(new Headers(converts[0].init.headers).get("content-type"))).toBe('"application/pdf"');
+    await (await checkStatus()).findByText("Invalid: 3 questions");
+  });
+
+  it("ends the session when the convert route answers 401", async () => {
+    await start(routes({ "/apps/assist/api/convert": () => json(401, { error: "unauthenticated" }) }));
+    await openScheme();
+    await openDrop();
+    chooseFile(new File(["%PDF-1.4 synthetic"], "broker.pdf", { type: "application/pdf" }));
+    expect(await screen.findByText(SESSION_ENDED_MESSAGE)).toBeTruthy();
   });
 
   it("refuses two files at once", async () => {

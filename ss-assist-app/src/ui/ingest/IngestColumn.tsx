@@ -244,6 +244,7 @@ export function IngestColumn({ ingest, schemeName, environment, quote }: IngestC
           schemeName={schemeName}
           onSubmission={(submission, mode) => void ingest.start(submission, mode)}
           onSample={live ? undefined : ingest.startSample}
+          convert={ingest.convert}
         />
       ) : (
         <>

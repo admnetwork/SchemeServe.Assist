@@ -1,0 +1,145 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { syntheticDocx, syntheticPdf, SYNTHETIC_LINE } from "../../../test/convert-fixtures";
+import { CONVERT_MAX_BYTES } from "../../domain/ingest/submission";
+import type { ConvertResult } from "./convert-file";
+import { CONVERT_REFUSAL, DROP_TEXT, SubmissionDrop } from "./SubmissionDrop";
+
+// Slice 5 Task 18: the drop offers PDF and DOCX. It sends the file to convert, and the converted text becomes the
+// submission under the original name. Synthetic files only.
+
+afterEach(cleanup);
+
+function setup(convert: (file: File, kind: "pdf" | "docx") => Promise<ConvertResult>) {
+  const onSubmission = vi.fn();
+  const view = render(<SubmissionDrop schemeName="Synthetic scheme" onSubmission={onSubmission} convert={convert} />);
+  const input = screen.getByLabelText("Submission file") as HTMLInputElement;
+  const choose = (file: File) => fireEvent.change(input, { target: { files: [file] } });
+  return { onSubmission, input, choose, view };
+}
+
+function held() {
+  let finish: (result: ConvertResult) => void = () => undefined;
+  const convert = vi.fn(() => new Promise<ConvertResult>((resolve) => (finish = resolve)));
+  return { convert, finish: (result: ConvertResult) => finish(result) };
+}
+
+describe("SubmissionDrop with PDF and DOCX", () => {
+  it("offers PDF and DOCX in the file picker and in the kinds line", () => {
+    const { input } = setup(vi.fn());
+    for (const accepted of [".pdf", ".docx", "application/pdf"]) expect(input.accept).toContain(accepted);
+    expect(screen.getByText(DROP_TEXT.kinds)).toBeTruthy();
+    expect(DROP_TEXT.kinds).toContain("PDF");
+    expect(DROP_TEXT.kinds).toContain("DOCX");
+    expect(DROP_TEXT.kinds).not.toContain("later phase");
+  });
+
+  it("converts a PDF and gives the text under the original name", async () => {
+    const convert = vi.fn(async (): Promise<ConvertResult> => ({ ok: true, text: SYNTHETIC_LINE }));
+    const { onSubmission, choose } = setup(convert);
+    const file = new File([syntheticPdf()], "broker.pdf", { type: "application/pdf" });
+    choose(file);
+    await waitFor(() => expect(onSubmission).toHaveBeenCalledTimes(1));
+    expect(convert).toHaveBeenCalledWith(file, "pdf");
+    expect(onSubmission).toHaveBeenCalledWith({ name: "broker.pdf", kind: "pdf", text: SYNTHETIC_LINE, characters: SYNTHETIC_LINE.length }, "model");
+  });
+
+  it("converts a DOCX", async () => {
+    const convert = vi.fn(async (_file: File, _kind: "pdf" | "docx"): Promise<ConvertResult> => ({ ok: true, text: SYNTHETIC_LINE }));
+    const { onSubmission, choose } = setup(convert);
+    choose(new File([syntheticDocx()], "broker.docx"));
+    await waitFor(() => expect(onSubmission).toHaveBeenCalledTimes(1));
+    expect(convert.mock.calls[0]![1]).toBe("docx");
+    expect(onSubmission.mock.calls[0]![0].kind).toBe("docx");
+  });
+
+  it("says that it converts the file while the Worker works", async () => {
+    let finish: (result: ConvertResult) => void = () => undefined;
+    const convert = vi.fn(() => new Promise<ConvertResult>((resolve) => (finish = resolve)));
+    const { choose } = setup(convert);
+    choose(new File([syntheticPdf()], "broker.pdf"));
+    expect(await screen.findByText(DROP_TEXT.converting)).toBeTruthy();
+    finish({ ok: false, reason: "failed" });
+    await waitFor(() => expect(screen.queryByText(DROP_TEXT.converting)).toBeNull());
+  });
+
+  it("disables the file choice, Paste text, and Use this text while a conversion runs", async () => {
+    const { convert, finish } = held();
+    const { choose } = setup(convert);
+    fireEvent.click(screen.getByRole("button", { name: "Paste text" }));
+    choose(new File([syntheticPdf()], "broker.pdf"));
+    await screen.findByText(DROP_TEXT.converting);
+    for (const name of ["Choose a file", "Paste text", "Use this text"]) {
+      expect((screen.getByRole("button", { name }) as HTMLButtonElement).disabled).toBe(true);
+    }
+    finish({ ok: false, reason: "failed" });
+    await waitFor(() => expect((screen.getByRole("button", { name: "Use this text" }) as HTMLButtonElement).disabled).toBe(false));
+    expect((screen.getByRole("button", { name: "Choose a file" }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it("drops a result that comes after a scheme change", async () => {
+    const { convert, finish } = held();
+    const onSubmission = vi.fn();
+    const view = render(<SubmissionDrop schemeName="Synthetic scheme" onSubmission={onSubmission} convert={convert} />);
+    fireEvent.change(screen.getByLabelText("Submission file"), { target: { files: [new File([syntheticPdf()], "broker.pdf")] } });
+    await screen.findByText(DROP_TEXT.converting);
+    view.rerender(<SubmissionDrop schemeName="Another synthetic scheme" onSubmission={onSubmission} convert={convert} />);
+    finish({ ok: true, text: SYNTHETIC_LINE });
+    await waitFor(() => expect(screen.queryByText(DROP_TEXT.converting)).toBeNull());
+    expect(onSubmission).not.toHaveBeenCalled();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("drops a result that comes after the drop closes", async () => {
+    const { convert, finish } = held();
+    const { onSubmission, choose, view } = setup(convert);
+    choose(new File([syntheticPdf()], "broker.pdf"));
+    await screen.findByText(DROP_TEXT.converting);
+    view.unmount();
+    finish({ ok: true, text: SYNTHETIC_LINE });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(onSubmission).not.toHaveBeenCalled();
+  });
+
+  it("names the body limit in MiB, as the limit is 10 MiB", () => {
+    expect(CONVERT_REFUSAL["too-large"]).toBe("The file is larger than 10 MiB.");
+  });
+
+  it("shows a fixed not-allowed text for 403, apart from the session-ended text", () => {
+    expect(CONVERT_REFUSAL.forbidden).toBe("You are not allowed to convert files in Assist.");
+    expect(CONVERT_REFUSAL.forbidden).not.toBe(CONVERT_REFUSAL["session-ended"]);
+  });
+
+  for (const reason of ["not-convertible", "too-long", "too-large", "kind", "failed", "session-ended", "forbidden"] as const) {
+    it(`shows fixed text for the refusal ${reason}`, async () => {
+      const { onSubmission, choose } = setup(async () => ({ ok: false, reason }));
+      choose(new File([syntheticPdf()], "broker.pdf"));
+      expect((await screen.findByRole("alert")).textContent).toBe(CONVERT_REFUSAL[reason]);
+      expect(onSubmission).not.toHaveBeenCalled();
+    });
+  }
+
+  it("refuses an empty converted text", async () => {
+    const { onSubmission, choose } = setup(async () => ({ ok: true, text: "  " }));
+    choose(new File([syntheticPdf()], "broker.pdf"));
+    expect((await screen.findByRole("alert")).textContent).toBe("The submission has no text.");
+    expect(onSubmission).not.toHaveBeenCalled();
+  });
+
+  it("refuses a file over the body limit with no call", async () => {
+    const convert = vi.fn();
+    const { choose } = setup(convert);
+    choose(new File([new Uint8Array(CONVERT_MAX_BYTES + 1)], "broker.pdf"));
+    expect((await screen.findByRole("alert")).textContent).toBe(CONVERT_REFUSAL["too-large"]);
+    expect(convert).not.toHaveBeenCalled();
+  });
+
+  it("still refuses another kind", async () => {
+    const convert = vi.fn();
+    const { choose } = setup(convert);
+    choose(new File(["x"], "broker.doc"));
+    expect((await screen.findByRole("alert")).textContent).toContain("Assist cannot read this kind of file.");
+    expect(convert).not.toHaveBeenCalled();
+  });
+});

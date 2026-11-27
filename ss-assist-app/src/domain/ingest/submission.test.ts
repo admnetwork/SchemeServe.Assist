@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
+  CONVERT_MAX_BYTES,
+  convertedSubmission,
+  convertKind,
   pastedSubmission,
   readSubmission,
   SUBMISSION_MAX_CHARACTERS,
@@ -97,5 +100,49 @@ describe("submissionSource", () => {
     const read = pastedSubmission(TEXT);
     if (!read.ok) throw new Error("The text must read.");
     expect(submissionSource(read.submission, "live", "2026-11-27T10:00:00.000Z").path).toBe("(pasted text)");
+  });
+});
+
+// Slice 5 Task 18: a PDF or a DOCX goes to the Worker for conversion. The converted text then reads as a submission.
+describe("convertKind", () => {
+  it("takes .pdf and .docx, with no regard to case", () => {
+    expect(convertKind("broker.pdf")).toBe("pdf");
+    expect(convertKind("BROKER.PDF")).toBe("pdf");
+    expect(convertKind("broker.docx")).toBe("docx");
+    expect(convertKind("broker.Docx")).toBe("docx");
+  });
+
+  it("refuses every other kind", () => {
+    for (const name of ["broker.txt", "broker.doc", "broker.pdf.exe", "broker", "broker.xlsx"]) expect(convertKind(name)).toBeNull();
+  });
+});
+
+describe("convertedSubmission", () => {
+  it("keeps the original name in the browser, with the kind of the file", () => {
+    expect(convertedSubmission("broker.pdf", "pdf", TEXT)).toEqual({
+      ok: true,
+      submission: { name: "broker.pdf", kind: "pdf", text: TEXT, characters: TEXT.length },
+    });
+  });
+
+  it("refuses an empty text and a text over the limit, and never cuts it", () => {
+    expect(convertedSubmission("broker.docx", "docx", " \n ")).toEqual({ ok: false, reason: "empty" });
+    expect(convertedSubmission("broker.docx", "docx", "a".repeat(SUBMISSION_MAX_CHARACTERS + 1))).toEqual({ ok: false, reason: "too-long" });
+  });
+
+  it("has a body limit of 10 MiB", () => {
+    expect(CONVERT_MAX_BYTES).toBe(10 * 1024 * 1024);
+  });
+});
+
+describe("submissionSource of a converted file", () => {
+  it("says that the file was converted", () => {
+    const pdf = convertedSubmission("broker.pdf", "pdf", TEXT);
+    const docx = convertedSubmission("broker.docx", "docx", TEXT);
+    if (!pdf.ok || !docx.ok) throw new Error("The text must read.");
+    expect(submissionSource(pdf.submission, "dev", "2026-11-27T10:00:00.000Z").path).toBe("(local file, converted from PDF)");
+    expect(submissionSource(docx.submission, "dev", "2026-11-27T10:00:00.000Z").path).toBe("(local file, converted from DOCX)");
+    expect(submissionSource(pdf.submission, "dev", "2026-11-27T10:00:00.000Z").note).toBe("Converted from PDF");
+    expect(submissionSource(docx.submission, "dev", "2026-11-27T10:00:00.000Z").note).toBe("Converted from DOCX");
   });
 });

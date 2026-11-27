@@ -3,6 +3,7 @@ import { checkAccess, isLocalDev, type AccessAllowed } from "./access";
 import { loadAccessConfig, type KeyEnv } from "./keys";
 import { workersAiDecider, workersAiModel, type ModelEnv } from "./model";
 import { act } from "./routes/act";
+import { convert } from "./routes/convert";
 import { session } from "./routes/session";
 
 export interface Env extends KeyEnv, ModelEnv {
@@ -102,6 +103,10 @@ async function api(request: Request, env: Env, pathname: string, access: AccessA
   }
   if (pathname === `${API_PATH}/act`) {
     const result = await act(request, env, access, workersAiModel(env), workersAiDecider(env));
+    return json(result.body, result.status);
+  }
+  if (pathname === `${API_PATH}/convert`) {
+    const result = await convert(request, env, access);
     return json(result.body, result.status);
   }
   return json({ error: "not_found" }, 404);

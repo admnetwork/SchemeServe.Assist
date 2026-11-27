@@ -47,6 +47,7 @@ export function SourceRow({ source }: SourceRowProps) {
         {debug && <code className="source-row__path">{source.path}</code>}
         <time dateTime={source.readAt}>read {formatTime(source.readAt)}</time>
         <span>{formatSize(source.size)}</span>
+        {source.note && <span className="source-row__note">{source.note}</span>}
       </div>
       {debug && (
         <>
