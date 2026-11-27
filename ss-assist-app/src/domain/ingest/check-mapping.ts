@@ -476,6 +476,8 @@ export function checkMapping(mapping: Mapping, submission: string, set: Question
   const answers: MappedAnswer[] = [];
   const cover: CheckedMapping["cover"] = {};
   const targets: { factId: string; target: Target }[] = [];
+  // The cover dates that go in the request fields. Each name is a CoverField.
+  const covers: MappedAnswer[] = [];
 
   for (const disposition of kept) {
     const entry = byId.get(disposition.factId);
@@ -511,7 +513,7 @@ export function checkMapping(mapping: Mapping, submission: string, set: Question
           issues.push(outcome.issue);
           break;
         }
-        if ("cover" in resolved && typeof disposition.value === "string") cover[resolved.cover] = { factId: fact.id, value: disposition.value };
+        if ("cover" in resolved && typeof disposition.value === "string") covers.push({ factId: fact.id, name: resolved.cover, value: disposition.value });
         if ("target" in resolved) targets.push({ factId: fact.id, target: resolved.target });
         answers.push(...outcome.answers);
         break;
@@ -519,12 +521,17 @@ export function checkMapping(mapping: Mapping, submission: string, set: Question
     }
   }
 
-  // Two facts that give one name different values conflict. Core matches a name with no regard to case.
+  // Two facts that give one name different values conflict. Core matches a name with no regard to case. A cover
+  // date of the request has its own key, so it cannot meet an answer name. The first fact keeps the name.
   const first = new Map<string, MappedAnswer>();
   const conflicted = new Set<string>();
-  for (const answer of answers) {
-    const earlier = first.get(fold(answer.name));
-    if (earlier === undefined) first.set(fold(answer.name), answer);
+  const keyed = [...answers.map((answer) => ({ key: fold(answer.name), answer })), ...covers.map((answer) => ({ key: `cover ${answer.name}`, answer }))];
+  for (const { key, answer } of keyed) {
+    const earlier = first.get(key);
+    if (earlier === undefined) {
+      first.set(key, answer);
+      if (key.startsWith("cover ")) cover[answer.name as CoverField] = { factId: answer.factId, value: answer.value };
+    }
     else if (earlier.value !== answer.value && earlier.factId !== answer.factId && !conflicted.has(`${answer.factId} ${earlier.factId}`)) {
       conflicted.add(`${answer.factId} ${earlier.factId}`);
       issues.push({ kind: "conflict", factId: answer.factId, with: earlier.factId, blocking: true, name: answer.name });
