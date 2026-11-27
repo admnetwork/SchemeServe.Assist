@@ -57,6 +57,25 @@ describe("factsFromExtraction", () => {
   });
 });
 
+describe("factsFromExtraction: a definition list", () => {
+  // The form of a markdown definition list. Synthetic values only.
+  const LIST = "Broker firm\n: Synthetic Brokers Ltd\n\nHolding broker?\n: Yes\n";
+
+  it("keeps a quote that joins a term and its definition as a reader sees them", () => {
+    const result = factsFromExtraction(
+      [
+        { quote: "Broker firm: Synthetic Brokers Ltd", value: "Synthetic Brokers Ltd" },
+        { quote: "Holding broker? Yes", value: "Yes" },
+        { quote: "Broker firm\n: Synthetic Brokers Ltd", value: "Synthetic Brokers Ltd" },
+        { quote: "Broker firm: Synthetic Broker Ltd", value: "Synthetic Broker Ltd" },
+      ],
+      LIST,
+    );
+    expect(result.facts.map((fact) => fact.id)).toEqual(["fact-1", "fact-2", "fact-3"]);
+    expect(result.dropped).toEqual([{ index: 3, reason: "quote-not-found" }]);
+  });
+});
+
 describe("parseUnitReply", () => {
   it("reads the dispositions of a unit for the given fact ids", () => {
     const read = parseUnitReply({

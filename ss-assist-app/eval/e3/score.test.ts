@@ -104,6 +104,19 @@ describe("scoreCase", () => {
     expect(fact("e3-s1", value(mapping), "Buildings sum insured")).toMatchObject({ destination: true, value: true });
   });
 
+  // The real E3 run of 2026-11-27: the model quoted the definition list of s5 as "Term: value" and "Term? value".
+  it("finds a quote that joins a term and its definition of a definition list, as checkMapping does", () => {
+    const mapping = mappingOf("e3-s5");
+    const start = mapping.facts.findIndex((f) => f.label === "Start date");
+    const rollover = mapping.facts.findIndex((f) => f.label === "Rollover");
+    mapping.facts[start].quote = (mapping.facts[start].quote as string).replace("\n: ", ": ");
+    mapping.facts[rollover].quote = (mapping.facts[rollover].quote as string).replace("\n: ", " ");
+    const result = score("e3-s5", value(mapping));
+    expect(result.quotes.failed).toBe(0);
+    expect(fact("e3-s5", value(mapping), "Start date")).toMatchObject({ destination: true, value: true });
+    expect(fact("e3-s5", value(mapping), "Rollover")).toMatchObject({ destination: true, value: true });
+  });
+
   it("gives no credit to a clarification whose quote is not in the submission", () => {
     const mapping = mappingOf("e3-s1");
     const index = mapping.dispositions.findIndex((d) => d.state === "needs clarification");

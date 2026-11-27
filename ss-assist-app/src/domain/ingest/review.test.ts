@@ -30,6 +30,18 @@ describe("findQuote", () => {
     expect(span!.line).toBe(2);
   });
 
+  it("finds a quote that joins a term and its definition of a definition list, and gives the span in the text", () => {
+    const text = "Intro\n\nBroker firm\n: Synthetic Brokers Ltd\n\nHolding broker?\n: Yes\n";
+    const firm = findQuote(text, "Broker firm: Synthetic Brokers Ltd");
+    expect(firm).not.toBeNull();
+    expect(text.slice(firm!.start, firm!.end)).toBe("Broker firm\n: Synthetic Brokers Ltd");
+    expect(firm!.line).toBe(3);
+    const holding = findQuote(text, "Holding broker? Yes");
+    expect(holding).not.toBeNull();
+    expect(text.slice(holding!.start, holding!.end)).toBe("Holding broker?\n: Yes");
+    expect(holding!.line).toBe(6);
+  });
+
   it("gives null for a quote that is not in the text, and for an empty quote", () => {
     expect(findQuote("abc", "abd")).toBeNull();
     expect(findQuote("abc", "   ")).toBeNull();

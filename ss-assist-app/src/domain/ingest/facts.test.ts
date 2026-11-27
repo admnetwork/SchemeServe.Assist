@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { foldWhiteSpace, isDestination, parseMapping } from "./facts";
+import { foldQuote, foldWhiteSpace, isDestination, parseMapping } from "./facts";
 
 // Synthetic values only. No value comes from inputs/.
 
@@ -145,6 +145,34 @@ it("names no fact id in an error", () => {
 describe("foldWhiteSpace", () => {
   it("folds each run of white space to one space and trims the ends", () => {
     expect(foldWhiteSpace("  The client\n is an \t individual. ")).toBe("The client is an individual.");
+  });
+});
+
+// The real E3 run of 2026-11-27 lost 65 of 66 quotes of one submission. The submission is a markdown definition list:
+// each term is on its own line, and its definition is on the next line after ": ". The model wrote "Term: value", or
+// "Term? value" when the term ends with a question mark. Synthetic values only.
+describe("foldQuote", () => {
+  it("folds a definition marker to a colon after the term, as a reader sees the pair", () => {
+    expect(foldQuote("Broker firm\n: Synthetic Brokers Ltd")).toBe("Broker firm: Synthetic Brokers Ltd");
+    expect(foldQuote("Broker firm  \r\n  :\tSynthetic   Brokers Ltd")).toBe("Broker firm: Synthetic Brokers Ltd");
+    expect(foldQuote("Broker firm: Synthetic Brokers Ltd")).toBe("Broker firm: Synthetic Brokers Ltd");
+  });
+
+  it("drops the definition marker after a term that ends with a question mark", () => {
+    expect(foldQuote("Holding broker?\n: Yes")).toBe("Holding broker? Yes");
+    expect(foldQuote("Holding broker? Yes")).toBe("Holding broker? Yes");
+  });
+
+  it("folds white space as foldWhiteSpace does when the text has no definition marker", () => {
+    for (const text of ["  The client\n is an \t individual. ", "Start: 10:30", "a\n:b", "Rent: 500", "| Roof | Thatch |", "\n: Yes"]) {
+      expect(foldQuote(text), text).toBe(foldWhiteSpace(text));
+    }
+  });
+
+  it("keeps a colon that has no line break before it, and keeps a word change", () => {
+    expect(foldQuote("Rent 500")).not.toBe(foldQuote("Rent\n: 500"));
+    expect(foldQuote("Holding broker?: Yes")).not.toBe(foldQuote("Holding broker?\n: Yes"));
+    expect(foldQuote("Broker firm\n: Synthetic Brokers Ltd")).not.toBe(foldQuote("Broker firm: Synthetic Broker Ltd"));
   });
 });
 
