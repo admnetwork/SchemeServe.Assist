@@ -3,7 +3,7 @@ type: Reference
 title: Core Contract Questions
 description: SchemeServe API contract questions that the experiment could only probe or guess, now answerable from the SchemeServe.Core source, grouped by the slice that needs them.
 tags: [api, reference]
-timestamp: 2026-11-26T00:00:00Z
+timestamp: 2026-11-27T00:00:00Z
 ---
 
 # Core Contract Questions
@@ -30,7 +30,7 @@ Answer a question before the slice that depends on it. Write the answer under th
 Cite the file and line. Say whether the behaviour is documented, implemented, or still unknown.
 Remove nothing: an answered question stays here as the contract note.
 
-Questions 1, 3, 6, 7, 8, 9, 20, 21, and 22 have answers from 2026-11-25. Questions 2 and 33 have partial answers from 2026-11-25. Questions 45, 46, and 47 have answers from 2026-11-26. Slice 2 added the save half of questions 6 and 7, and the read half of question 6, on 2026-11-26. Slice 3 added partial answers to questions 4, 40, 41, 43, and 44 on 2026-11-26. Query D1 and the saved rules list of scheme 71616 give a partial answer to question 42. Slice 3 also added a note to question 47 in [Rule runs and panels](#rule-runs-and-panels), the case record question, not the edit lock question. It also added the saved rules lists to the result of query D2. All answers cite Core at commit `247c7db`. The other questions have no answer yet.
+Questions 1, 3, 6, 7, 8, 9, 20, 21, and 22 have answers from 2026-11-25. Questions 2 and 33 have partial answers from 2026-11-25. Questions 45, 46, and 47 have answers from 2026-11-26. Slice 2 added the save half of questions 6 and 7, and the read half of question 6, on 2026-11-26. Slice 3 added partial answers to questions 4, 40, 41, 43, and 44 on 2026-11-26. Query D1 and the saved rules list of scheme 71616 give a partial answer to question 42. Slice 3 also added a note to question 47 in [Rule runs and panels](#rule-runs-and-panels), the case record question, not the edit lock question. It also added the saved rules lists to the result of query D2. All answers cite Core at commit `247c7db`. Slice 4 added notes to questions 10 and 21, an answer to question 16, and questions 48 to 52 on 2026-11-27. The slice 4 answers cite Core at commit `e4dafc793`. Each file that they cite is the same at `247c7db`, except `SchemeServe.RulesApi/Models/Rule.cs` (question 21). The other questions have no answer yet.
 
 ## Session and access
 
@@ -109,6 +109,13 @@ Needed by slices 4, 5, and 6.
 
 10. Does `:setstatus` use `sendAllEmailsTo`, `action`, and `reRunRating`? The dev code appeared to ignore them.
     - **Answer: no.** The service reads only `status` and `autoRenew` (`SchemeServe.QuoteApi/BLL/CaseRecordCreationService.cs:2449-2496`). It always calls the legacy status change, which runs the rules and sends documents and emails unless the record is referred or declined (`:2481-2485`). See [R11](/docs/core-issues/r11-setstatus-ignores-email-redirect.md).
+    - Correction from slice 4, 2026-11-27. Core shows only the name of the call, `SetStatusNoDocumentsIfReferredOrDeclined` (`CaseRecordCreationService.cs:2481`). The call is in the package `admSchemeServeDBLib` (`SchemeServe.QuoteApi/SchemeServe.QuoteApi.csproj:26`, `using Monolith = Adm.DB.Objects` at `CaseRecordCreationService.cs:25`). Core has no source for it, and no source for the rule run. So "runs the rules" and "unless the record is referred or declined" come from the name, not from code. Assist says that documents and emails may not go out while the record is referred or declined, except emails marked "(Even if Referred)".
+    - Nic's statements of 2026-11-27. These are not Core facts, because the code is not in Core:
+      - The platform runs the rule set when it writes a status change, for example a change to User Saved.
+      - Referred is a status that rules apply. So a change to it does not run the rules.
+      - The rules filed under On Save Questions run when a status change is written.
+      - On a referred case, an email action marked "(Even if Referred)" still sends.
+    - The readings `REFERRED_OR_DECLINED_SENDS` and `ON_SAVE_QUESTIONS_ON_STATUS_CHANGE` in `ss-assist-app/src/domain/rules/readings.ts` record how Assist uses these statements. Question 49 has the result of one status change on dev.
 11. Does `:validate-all` enforce required questions for each `quoteType`?
     - **Answer: yes. Implemented.** Validators are filtered by `quoteType` and `quoteStage` through page and question flags such as `ShowOnFirstPremiumQuote` and `ShowOnMtaQuote` (`SchemeServe.QuoteApi/DAL/ValidationData.cs:72-96`). A required question gets the rule "This question is required" (`:110-113`). The route writes no case record. It saves the request and the response as blobs (`QuoteApi/BLL/ValidationService.cs:115-138`). See [Slice 5](specs/doing/slice-5-ingestion-and-quotes.md#facts-from-core).
 12. Is `RowCount` what makes `POST /quote` keep table rows? What is stored for default row cells that are sent without it?
@@ -120,11 +127,42 @@ Needed by slices 4, 5, and 6.
     - **Answer.** `/referrals` returns only the referrals at or below the signed-in user's `ReferralAuthLevel` (`SchemeServe.CasesApi/DAL/CaseRecordsData.cs:150`, `CaseRecordsDb.cs:510-511`). `referred` counts every referral that is not deleted, at any level (`CaseRecordsDb.cs:70`). So an empty list can mean that the user's level is too low. A dev record with `referred` true gave an empty list on 2026-11-26. With a token of a higher referral level, the same record gave one referral at level 9, created by user id 1. So rule referrals are in the same table, and the level filter hid them.
 15. Is there a readable `RenewableFromDate`?
 16. Which client fields does `GET /clients` search?
+    - **Answer from slice 4: `FullTextSearch` and `Name`. Implemented.** With a `search` text, Core adds `C.FullTextSearch LIKE @Search OR C.Name LIKE @Search`, with `@Search` set to `%text%` (`SchemeServe.ClientsApi/DAL/ClientsDb.cs:60-64`). So `%`, `_`, and `[` in the text are `LIKE` wildcards. Assist escapes them before it sends a search.
+    - With an empty or missing `search`, the controller calls `GetList`, not `Search` (`SchemeServe.ClientsApi/Controllers/ClientsController.cs:39-46`). So an empty search returns a page of every client that the user can see, not an empty list. The account filter is at `ClientsDb.cs:51-58`.
+    - One client: `GET /clients/{id}`. The controller is a `CrudController` with the route prefix `""` and `AgentUserAccess("Clients")` (`ClientsController.cs:16-18`). The base `GetSingle` returns 404 when the client is not found, and checks read access before it reads the client (`SchemeServe.BaseApi/Controllers/CrudController.cs:48-73`). Assist reads the client once when a case opens, to show the name in the summary card. The name stays in React state only.
 17. What is the stored form of a CheckBox answer?
     - **Partial answer from dev, 2026-11-27.** An unticked CheckBox is stored as an empty value. The form of a ticked one is still unknown.
 18. Can `GET /emails` filter by case record?
 19. Is the email redirect honoured? A status step in the experiment could email the scheme's own recipients.
     - **Answer: no**, for `:setstatus`. See question 10 and [R11](/docs/core-issues/r11-setstatus-ignores-email-redirect.md).
+
+Questions 48 to 51 come from slice 4, 2026-11-27. The dev results come from Nic's saved Postman export of 2026-11-26/27 in `inputs/`, "Assist slice 4 - case reads and one status change". This page copies no value from it.
+
+48. Does `GET /cases/caserecords/` apply the date filter? How do `Statuses` and `Types` bind?
+    - **Answer: yes. Implemented, and seen on dev.** Request 3 of the export sent `DateType=CreatedDate&StartDate=2026-11-20&EndDate=2026-11-26` on one scheme. It returned 73 records. Request 1, the same scheme with no filter, returned 139. So Core applies the filter.
+    - `StartDate` gives `>=` on the date column (`SchemeServe.CasesApi/DAL/CaseRecordsDb.cs:321-325`). Core sets the time of `EndDate` to 23:59:59 and gives `<=` (`CaseRecordsDb.cs:327-332`). So `EndDate` includes the whole day.
+    - The date column comes from `DateType`: `CreatedDate`, `ModifiedLastDate`, `InceptionDate`, or `RenewalDate`, which reads `RenewalDueDate` (`CaseRecordsDb.cs:312-319`). The default is `CreatedDate`, the first value of the enum (`SchemeServe.CasesApi/Models/CasesSearch.cs:11`), because `DateType` has no initial value (`SchemeServe.CasesApi/Models/CaseRecordsSearch.cs:51`). The date filter applies only when a date is sent, because both dates default to the SQL minimum (`CaseRecordsSearch.cs:49-50`).
+    - `Statuses` and `Types` are lists (`CaseRecordsSearch.cs:47-48`). The list binder takes repeated keys, and splits each value at commas (`SchemeServe.BaseApi/Middleware/CommaSeparatedListModelBinder.cs:47-68`). For an enum it parses each item with `EnumExtensions.TryParse` (`:84-92`). That parse accepts the member name, the `Display` name, and the `Description`, with an exact match first and then a match that ignores case (`SchemeServe.Libs/SchemeServe.Core.Common/Extensions/Enum.cs:45-93`). So `On Cover` and `OnCover` are the same filter. An unknown item gives a binding error (`CommaSeparatedListModelBinder.cs:70-75`, `:91`). The controller has `[ApiController]` (`SchemeServe.CasesApi/Controllers/CaseRecordsController.cs:15`), so the request probably gets 400.
+49. What does `POST /quote/{caseRecordId}:setstatus` return, and does a status change make a new record?
+    - **Answer: the same record, with its new status. Seen on dev.** The route returns a `CaseRecordResponse` (`SchemeServe.QuoteApi/Controllers/QuoteController.cs:198-205`, `SchemeServe.QuoteApi/Models/CaseRecordCreation/CaseResponse.cs:17-40`).
+    - Folder 2 of the export, one status change on a dev test record: the record was referred, at Quotation, and the target was User Saved.
+      - The reply had the 16 fields of `CaseRecordResponse`. `recordStatus` was the display text `User Saved`, with a space. `referred` stayed true.
+      - The read-back of the same record id gave the status `User Saved` and `referred` true.
+      - The case history after the change held the same records as before it. So the change made no new record.
+    - So a status change to User Saved on a referred record applies. The referral stays.
+    - The target status list is the enum at `CaseResponse.cs:53-66`. Core writes `More Info`, `On Cover`, and `User Saved` from the `Display` name (`SchemeServe.QuoteApi/BLL/CaseRecordCreationService.cs:2458-2471`).
+50. What body does Core send for an error?
+    - **Answer: it depends on the exception and on the host environment. Implemented.** Core registers three exception handlers in this order (`SchemeServe.BaseApi/Startup.cs:818-820`). Each handler is tried until one handles the exception.
+      1. `BadRequestExceptionWriter` handles a `BadRequestException` only (`SchemeServe.BaseApi/Middleware/BadRequestExceptionWriter.cs:27-30`). It answers 400 with a ProblemDetails body, with `Title` set to the exception message (`:34`, `:58-68`). It adds the exception `Data` as `errors` when it has items (`:70-73`). It adds a `Stacktrace` for an `AdmSuperUsers` user, or when the host environment is Development (`:75-87`).
+      2. `ExceptionWriterWithStacktrace` handles every other exception when the host environment is not Production (`SchemeServe.BaseApi/Middleware/ExceptionWriter.cs:78-81`, `:130`). It writes an `Error` body with `Message`, `Data`, and `Stacktrace` for every user (`ExceptionWriter.cs:152-160`).
+      3. `ExceptionWriterNoStackTrace` handles the rest (`ExceptionWriter.cs:56`). It removes `Data` and `Stacktrace` unless the user is an `AdmSuperUsers` user (`ExceptionWriter.cs:36-51`).
+    - The status code of an `Error` body comes from the exception: an `ISchemeServeException` gives its own code, and every other exception gives 500 (`ExceptionWriter.cs:135-150`).
+    - Still unknown: which host environment name dev, labs, beta, and live use. If an environment is not Production, its `Error` body holds a stack trace for every user.
+    - Assist shows only the `title` of a ProblemDetails body or the `Message` of an `Error` body, up to 500 characters, as "SchemeServe said: <text>". It never shows a stack trace.
+51. Can a 4xx from `:setstatus` come after the status changed?
+    - **Answer: yes, it can. Inferred from the code.** The service writes the status in the legacy call (`CaseRecordCreationService.cs:2481-2485`). Then it saves a debug log, sets `autoRenew` when sent, and builds the reply (`:2487-2495`). An exception in those steps after the write gives its own status code when it is an `ISchemeServeException` (`ExceptionWriter.cs:137-139`), or 500. So a 4xx or a 5xx does not prove that the status did not change. No saved response shows this case.
+    - The On Cover guard runs before the write (`CaseRecordCreationService.cs:2473-2479`). An Administrator skips it (`:2502-2505`).
+    - Assist reads the record again after every 4xx and 5xx, and judges the outcome from that read.
 
 ## Rules, endorsements, and lookups
 
@@ -141,6 +179,7 @@ Needed by slices 3, 7, 8, and 10.
     - Nic reported on 2026-11-05 that dev accepts `InsurerId: 0`. So dev probably runs that fix. Labs, beta, and live are unknown.
     - No request in the experiment's captures shows a rule created with 0. Query A shows how the admin screens store these rules.
     - To be sure for an environment: Nic sends one `POST /rules` with `insurerId: 0` there, then reads the rule back.
+    - Note from slice 4, 2026-11-27: `master` now accepts 0. Commit `73a86e308`, "[RulesApi] Allows InsurerId 0 in line with monolith (#611)", 2026-11-26, changes the range to `[Range(0, double.MaxValue)]` (`SchemeServe.RulesApi/Models/Rule.cs:24` at `e4dafc793`). Which environments run this build is still unknown. [R3](/docs/core-issues/r3-rule-post-insurer-zero.md) still says that the fix is not merged.
 22. What is the full list of `conditionTypeId` and `actionTypeId`?
     - **Answer: not in the source.** Both ids point at `[dbo].[MethodWrappers]`, where `Type` 0 is a condition and 1 is an action (`Models/MethodWrapper.cs:12-17`, `DAL/RulesData.cs:40-44`). No enum and no list route exist. A rule read returns the names. Query B below lists them.
     - The condition operators are an enum: `Equal_To`, `Greater_Than`, `Contains`, `Less_Than`, `Less_Than_Or_Equal_To`, `Not_In_File`, `Not_Contains`, `Not_Equal_To`, `Greater_Than_Or_EqualTo`, `Regular_Expression`, `Contained_In_List`, `In_File`, `In_Sanctions_Data` (`Models/RuleCondition.cs:15-29`).
@@ -151,6 +190,9 @@ Needed by slices 3, 7, 8, and 10.
 25. Is a lookup that was created inline usable by `IN_LOOKUP` at quote time? Which column does index 1 read?
 26. For a lookup over 250,000 rows: are the paging arguments `Size` and `Skip`? Is `Skip` a row offset? Is `/file` CSV or zip?
 27. Can a 408 or a 5xx follow a write that landed? Is anything unique on rules, endorsement identifiers, or lookup names?
+52. Does `GET /rules` filter by `CaseRecordStatus`? Found by slice 4, 2026-11-27.
+    - **Answer: not as intended. A Core defect. Implemented.** The search declares `filterCaseRecordType` and `filterCaseRecordStatus` (`SchemeServe.RulesApi/DAL/RulesDb.cs:125-126`). The status branch assigns its clause to `filterCaseRecordType` (`RulesDb.cs:150`), not to `filterCaseRecordStatus`. So a status filter replaces the record type filter, and `filterCaseRecordStatus` stays empty (`RulesDb.cs:184-185`). A request with both filters gets the status filter only.
+    - Assist does not send this query parameter. The rules view reads every rule of the scheme and filters in the browser.
 
 ## Ratings
 
