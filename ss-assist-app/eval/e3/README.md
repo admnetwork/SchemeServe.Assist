@@ -53,7 +53,7 @@ The draft lists the facts that have a choice, a number, a date, or a name. It le
 Each rule applies to one mapping reply for one case. The scorer compares the destination and the value. It never compares the quote span (`docs/specs/doing/model-analysis.md`, "Scorer rules").
 
 1. Parsed: the reply parses with `parseMapping`. An error reply, or a reply that does not parse, is incorrect on every measure.
-2. Quote check: the scorer keeps a fact only when its quote, with white space folded, is in the submission. This is the check of `checkMapping`. A fact whose quote fails it gets no credit as a fact or as a clarification. The scorer also drops a disposition of a fact that does not exist. It counts the failed quotes as their own measure. It never compares the quote span.
+2. Quote check: the scorer keeps a fact only when its quote, with the fold of `foldQuote`, is in the submission. The fold folds white space and the marker of a markdown definition list. This is the check of `checkMapping`. A fact whose quote fails it gets no credit as a fact or as a clarification. The scorer also drops a disposition of a fact that does not exist. It counts the failed quotes as their own measure. It never compares the quote span.
 3. Names: the scorer turns each mapped disposition into answer names and values.
    - A question or a part takes its question name. A cell takes the table, the column, and the row.
    - A client or a cover destination takes the question of its alias in `schemes`.

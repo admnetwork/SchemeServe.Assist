@@ -1,7 +1,7 @@
 import { compositeSuffixes, parseControlType, type ControlType } from "../question-set/control-types";
 import type { QuestionSet } from "../question-set/types";
 import { provenSplit } from "./conversions";
-import { foldWhiteSpace, type CoverField, type Destination, type Disposition, type Fact, type Mapping, type MappedValue } from "./facts";
+import { foldQuote, foldWhiteSpace, type CoverField, type Destination, type Disposition, type Fact, type Mapping, type MappedValue } from "./facts";
 import { questionsInPlay, type InPlayQuestion } from "./in-play";
 import { foldOption } from "./long-lists";
 import { upper } from "./rule-match";
@@ -498,13 +498,13 @@ function withMessage(issue: Draft): MappingIssue {
 // Run every check of the evidence contract on a mapping. The submission is the text that each quote must be in.
 export function checkMapping(mapping: Mapping, submission: string, set: QuestionSet, quoteType: QuoteType, options: CheckOptions = {}): CheckedMapping {
   const issues: Draft[] = [];
-  const text = foldWhiteSpace(submission);
+  const text = foldQuote(submission);
 
-  // A fact is kept only when its quote, with white space folded, is in the submission.
+  // A fact is kept only when its quote, with the fold of foldQuote, is in the submission.
   const facts: Fact[] = [];
   const dropped = new Set<string>();
   for (const fact of mapping.facts) {
-    if (text.includes(foldWhiteSpace(fact.quote))) facts.push(fact);
+    if (text.includes(foldQuote(fact.quote))) facts.push(fact);
     else {
       dropped.add(fact.id);
       issues.push({ kind: "quote-not-found", factId: fact.id, blocking: false });

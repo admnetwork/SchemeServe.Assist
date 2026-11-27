@@ -1,4 +1,4 @@
-import { foldWhiteSpace, parseMapping, type ClientType, type CoverField, type Destination, type Disposition, type Mapping, type MappedValue } from "../../src/domain/ingest/facts";
+import { foldQuote, foldWhiteSpace, parseMapping, type ClientType, type CoverField, type Destination, type Disposition, type Mapping, type MappedValue } from "../../src/domain/ingest/facts";
 import { upper } from "../../src/domain/ingest/rule-match";
 import type { ModelErrorKind } from "../../src/worker/model";
 
@@ -223,11 +223,11 @@ function expectedKeys(c: E3Case, aliases: SchemeAliases): Set<string> {
   return new Set(destinations.map((destination) => destinationKey(destination, aliases)));
 }
 
-// The dispositions that checkMapping keeps: each of a fact whose quote, with white space folded, is in the submission.
+// The dispositions that checkMapping keeps: each of a fact whose quote, with the fold of foldQuote, is in the submission.
 // A disposition of a fact that does not exist is dropped too. The scorer never compares the quote span.
 function keptDispositions(mapping: Mapping, submission: string): { dispositions: Disposition[]; failed: number } {
-  const text = foldWhiteSpace(submission);
-  const found = new Set(mapping.facts.filter((fact) => text.includes(foldWhiteSpace(fact.quote))).map((fact) => fact.id));
+  const text = foldQuote(submission);
+  const found = new Set(mapping.facts.filter((fact) => text.includes(foldQuote(fact.quote))).map((fact) => fact.id));
   return { dispositions: mapping.dispositions.filter((d) => found.has(d.factId)), failed: mapping.facts.length - found.size };
 }
 
