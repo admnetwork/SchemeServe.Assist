@@ -272,6 +272,8 @@ describe("e3PromptHash", () => {
     expect(hash).not.toBe("424798eaceafe1a971b80143c5d47e73c1f13c30e0d15819a54c8bd95c95357b");
     // The review of T9e changes rule 17: the value of each part is its part, with only the folds that code checks.
     expect(hash).not.toBe("08349daac4000e94b982762dd4ecddb572c3224551b5844fbf2bc1a2a2464e4d");
-    expect(hash).toBe("c3a3d9b04ca961f9f266b8a2edf0013c3cc63b0af0a1e2d852ab3a5934c3f274");
+    expect(hash).not.toBe("c3a3d9b04ca961f9f266b8a2edf0013c3cc63b0af0a1e2d852ab3a5934c3f274");
+    // T9f (Nic, 2026-11-27): the rule for a derived value, and the calculation name of a clarification in the schema.
+    expect(hash).toBe("PENDING");
   });
 });

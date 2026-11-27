@@ -331,3 +331,45 @@ describe("DecisionRow with Clef in a drop-down", () => {
     expect(screen.queryByRole("button", { name: /^Accept/ })).toBeNull();
   });
 });
+
+// T9f (Nic, 2026-11-27): code works out a value from a date. The row shows the value preselected, the calculation, and
+// a status that waits for the accept. The person can change it.
+describe("DecisionRow with a derived value", () => {
+  const options = ["1", "2", "3"];
+  const labels = new Map([
+    ["1", "18 to 49"],
+    ["2", "50 to 59"],
+    ["3", "60+"],
+  ]);
+  function view(status: "derived-chose" | "accepted" | "changed") {
+    const row = makeRow({ name: "AgeofInsured", text: "Proposer's Date of Birth", controlType: "DropDown", control: { kind: "options", options } });
+    return {
+      ...manualRowView(row),
+      kind: "misfit" as const,
+      status,
+      open: status === "derived-chose",
+      labels,
+      notes: ["Age 54 on 2026-12-01, from the date of birth."],
+      derived: { value: "2", computed: 54, note: "Age 54 on 2026-12-01, from the date of birth.", preselected: true },
+    };
+  }
+
+  it("marks the derived option with a dashed outline and the word Derived, shows the calculation, and waits for the accept", () => {
+    render(<DecisionRow number={1} view={view("derived-chose")} values={{}} onAnswer={vi.fn()} />);
+    const row = within(screen.getByRole("group", { name: "D1 AgeofInsured" }));
+    expect(row.getByText("Worked out by code. Not accepted yet.")).toBeTruthy();
+    expect(row.getByText("Age 54 on 2026-12-01, from the date of birth.")).toBeTruthy();
+    expect(row.getByRole("button", { name: "50 to 59" }).className).toContain("decision-option--clef");
+    expect(row.getByText("Derived").className).toContain("clef-mark");
+  });
+
+  it("lets the person pick another option, and then says what code had worked out", () => {
+    const onAnswer = vi.fn();
+    render(<DecisionRow number={1} view={view("derived-chose")} values={{}} onAnswer={onAnswer} />);
+    fireEvent.click(screen.getByRole("button", { name: "60+" }));
+    expect(onAnswer).toHaveBeenCalledWith("AgeofInsured", "3");
+    cleanup();
+    render(<DecisionRow number={1} view={view("changed")} values={{ AgeofInsured: "3" }} onAnswer={vi.fn()} />);
+    expect(screen.getByText("Code had worked out 50 to 59.")).toBeTruthy();
+  });
+});

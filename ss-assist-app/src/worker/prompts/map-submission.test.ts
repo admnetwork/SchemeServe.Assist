@@ -117,6 +117,22 @@ describe("the map-submission prompt", () => {
     }
   });
 
+  // T9f (Nic, 2026-11-27): a labs submission gave a date of birth for an age question with options. The model never
+  // computes the number. It names the calculation, and code makes it.
+  it("tells the model to mark a fact that answers a question only after a calculation, and to name the calculation from the closed set", () => {
+    const fixed = mapSubmissionFixedPart();
+    for (const words of [
+      "answers a question only after a calculation",
+      "Do not calculate",
+      'give "needs clarification" with the destination of the question',
+      '"age at inception" for an age from a date of birth',
+      '"years since" for a number of years from a date or a year',
+      "Code makes the calculation from the fact value as the fact writes it",
+    ]) {
+      expect(fixed).toContain(words);
+    }
+  });
+
   // Nic, 2026-11-27: a list of more than 255 options goes to the model with no options. The model gives the value as
   // the submission writes it, and code matches it against the full list.
   it("tells the model to give the value of a long list as the submission writes it, and sends no option of the list", () => {

@@ -978,3 +978,40 @@ describe("checkMapping: the value of each part of a split", () => {
     expect(result.issues).toEqual([expect.objectContaining({ kind: "misfit", factId: f.id, name: "Bld_Uplift", value: "about a fifth" })]);
   });
 });
+
+// T9f (Nic, 2026-11-27): a clarification can name a calculation. Code makes it in resolve.ts. checkMapping only
+// carries the name of the calculation to the decision.
+describe("checkMapping: a clarification that names a calculation", () => {
+  function derived(f: Fact, destination: Destination, conversion: "age at inception" | "years since"): Disposition {
+    return { factId: f.id, state: "needs clarification", question: "Which band?", destination, conversion };
+  }
+
+  it("gives a misfit with the fact value and the name of the calculation for a choice question", () => {
+    const f = fact("sole trader", "Business type: sole trader");
+    const result = check([f], [derived(f, question("PolicyholderType"), "age at inception")]);
+    expect(result.issues).toEqual([
+      expect.objectContaining({ kind: "misfit", factId: f.id, blocking: true, name: "PolicyholderType", value: "sole trader", derivation: "age at inception" }),
+    ]);
+    expect(result.answers).toEqual([]);
+  });
+
+  it("gives a derive issue with the fact value for a number question", () => {
+    const f = fact("12 employees", "Staff: 12 employees");
+    const result = check([f], [derived(f, question("Employees"), "years since")]);
+    expect(result.issues).toEqual([expect.objectContaining({ kind: "derive", factId: f.id, blocking: true, name: "Employees", value: "12 employees", derivation: "years since" })]);
+    expect(result.answers).toEqual([]);
+  });
+
+  it("stays unresolved for a text question", () => {
+    const f = fact("none known", "Flood detail: none known");
+    const result = check([f], [derived(f, question("Extra_Detail"), "years since")]);
+    expect(only(result.issues, "unresolved")).toHaveLength(1);
+    expect(only(result.issues, "derive")).toEqual([]);
+  });
+
+  it("gives a misfit with no calculation name when the clarification names none", () => {
+    const f = fact("sole trader", "Business type: sole trader");
+    const result = check([f], [{ factId: f.id, state: "needs clarification", question: "q", destination: question("PolicyholderType") }]);
+    expect(only(result.issues, "misfit")[0]).not.toHaveProperty("derivation");
+  });
+});

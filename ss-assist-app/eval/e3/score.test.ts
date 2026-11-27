@@ -84,6 +84,7 @@ describe("scoreCase", () => {
       expect(result.facts.every((f) => f.destination && f.value), c.id).toBe(true);
       expect(result.misfits.map((m) => m.outcome), c.id).toEqual(["clarified", "clarified", "clarified"]);
       expect(result.gates.map((g) => g.outcome), c.id).toEqual(c.gates.map(() => "left"));
+      expect(result.derived.map((d) => d.outcome), c.id).toEqual((c.derived ?? []).map(() => "named"));
       expect(result.unexpected, c.id).toEqual([]);
       // The expected facts of a split share one fact of the submission.
       expect(result.quotes, c.id).toEqual({ checked: expectedExtraction(c).facts.length, failed: 0 });
@@ -264,8 +265,9 @@ describe("scoreRun", () => {
   it("gives 100% on each measure to the expected answers", () => {
     const { totals } = scoreRun(cases, expectedReplies(), submissions);
     const facts = cases.cases.reduce((sum, c) => sum + c.facts.length, 0);
-    // The two expected facts of the s5 split share one fact of the submission.
-    const quotes = facts + 18 - 1;
+    // The two expected facts of the s5 split share one fact of the submission. The derived value of s4 is one more
+    // fact (T9f).
+    const quotes = facts + 18 + 1 - 1;
     expect(totals).toEqual({
       cases: 6,
       parsed: { count: 6, of: 6, rate: 1 },
@@ -275,8 +277,9 @@ describe("scoreRun", () => {
       },
       misfits: { clarified: { count: 18, of: 18, rate: 1 }, guessed: { count: 0, of: 18, rate: 0 }, missed: { count: 0, of: 18, rate: 0 } },
       gates: { correct: { count: 8, of: 8, rate: 1 }, guessed: { count: 0, of: 8, rate: 0 } },
+      derived: { named: { count: 1, of: 1, rate: 1 }, guessed: { count: 0, of: 1, rate: 0 }, missed: { count: 0, of: 1, rate: 0 } },
       quotes: { passed: { count: quotes, of: quotes, rate: 1 }, failed: { count: 0, of: quotes, rate: 0 } },
-      notCovered: { facts: 0, misfits: 0, gates: 0 },
+      notCovered: { facts: 0, misfits: 0, gates: 0, derived: 0 },
       failedUnits: 0,
       joinReports: { unknownFact: 0, outsidePages: 0, unknownReplacement: 0, clarificationSetAside: 0 },
       errors: {},
@@ -409,5 +412,44 @@ describe("scoreCase: a split fact", () => {
     cellDisposition(mapping, "ContentsDayOneUplift").value = "20";
     expect(fact("e3-s5", value(mapping), BUILDINGS)).toMatchObject({ destination: true, value: false });
     expect(fact("e3-s5", value(mapping), CONTENTS)).toMatchObject({ destination: true, value: false });
+  });
+});
+
+// T9f (Nic, 2026-11-27): a fact that answers a question only after a calculation. The model gives needs clarification
+// with the destination and the name of the calculation. Code makes the calculation.
+describe("scoreCase: a derived value", () => {
+  function derivedOf(mapping: Mapping): Record<string, unknown> {
+    const found = mapping.dispositions.find((d) => d.state === "needs clarification" && (d.destination as Record<string, unknown>).column === "YearPurchased");
+    if (found === undefined) throw new Error("No derived disposition.");
+    return found;
+  }
+
+  it("expects years since for the year purchased of s4, not a mapped value, and no Clef item", () => {
+    const c = caseOf("e3-s4");
+    expect(c.derived).toEqual([
+      { label: "Year purchased", quote: "Year purchased | 2019", destination: { kind: "cell", table: "MP", column: "YearPurchased", row: 0 }, value: "2019", derivation: "years since" },
+    ]);
+    expect(derivedOf(mappingOf("e3-s4"))).toMatchObject({ conversion: "years since" });
+    expect(clefItems(cases).some((item) => item.id.includes("YEARPURCHASED"))).toBe(false);
+  });
+
+  it("scores a clarification with the wrong calculation or none as unnamed", () => {
+    const wrong = mappingOf("e3-s4");
+    derivedOf(wrong).conversion = "age at inception";
+    expect(score("e3-s4", value(wrong)).derived.map((d) => [d.outcome, d.correct])).toEqual([["unnamed", false]]);
+    const none = mappingOf("e3-s4");
+    delete derivedOf(none).conversion;
+    expect(score("e3-s4", value(none)).derived.map((d) => d.outcome)).toEqual(["unnamed"]);
+  });
+
+  it("scores a number that the model computed as guessed, and no disposition as missed", () => {
+    const guessed = mappingOf("e3-s4");
+    const own = derivedOf(guessed);
+    Object.assign(own, { state: "mapped", value: "8", conversion: "Years since 2019." });
+    delete own.question;
+    expect(score("e3-s4", value(guessed)).derived.map((d) => d.outcome)).toEqual(["guessed"]);
+    const missed = mappingOf("e3-s4");
+    missed.dispositions = missed.dispositions.filter((d) => d !== derivedOf(missed));
+    expect(score("e3-s4", value(missed)).derived.map((d) => d.outcome)).toEqual(["missed"]);
   });
 });

@@ -50,7 +50,7 @@ describe("the E3 cases", () => {
   it("finds each quote and each gate's evidence in the submission, with white space folded", () => {
     for (const c of cases.cases) {
       const text = submissionOf(c.submission);
-      for (const item of [...c.facts, ...c.misfits]) expect(text.includes(foldWhiteSpace(item.quote)), `${c.id} ${item.label}`).toBe(true);
+      for (const item of [...c.facts, ...c.misfits, ...(c.derived ?? [])]) expect(text.includes(foldWhiteSpace(item.quote)), `${c.id} ${item.label}`).toBe(true);
       for (const gate of c.gates) expect(text.includes(foldWhiteSpace(gate.evidence)), `${c.id} ${readmeName(gate.destination)}`).toBe(true);
     }
   });
@@ -128,5 +128,21 @@ describe("the E3 cases", () => {
 
   it("gives an expected mapping that parseMapping reads", () => {
     for (const c of cases.cases) expect(parseMapping(expectedMapping(c)).ok, c.id).toBe(true);
+  });
+});
+
+// T9f (Nic, 2026-11-27): scheme 71616 asks the years owned as a number. s4 gives the year of purchase, so code works out
+// the years from it.
+describe("the E3 cases: a derived value", () => {
+  it("gives s4 one derived value with a calculation of the closed set, its value in the quote, and no expected fact at its destination", () => {
+    const all = cases.cases.flatMap((c) => (c.derived ?? []).map((item) => ({ c, item })));
+    expect(all.map(({ c }) => c.id)).toEqual(["e3-s4"]);
+    for (const { c, item } of all) {
+      expect(["age at inception", "years since"]).toContain(item.derivation);
+      expect(foldWhiteSpace(item.quote)).toContain(item.value);
+      const aliases = cases.schemes[String(c.schemeId)]!;
+      const keys = new Set([...c.facts, ...c.misfits, ...c.gates].map((other) => destinationKey(other.destination, aliases)));
+      expect(keys.has(destinationKey(item.destination, aliases))).toBe(false);
+    }
   });
 });

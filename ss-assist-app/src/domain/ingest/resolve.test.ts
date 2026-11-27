@@ -5,7 +5,7 @@ import type { DraftAnswer, QuoteDraft } from "../quote/quote-answers";
 import { checkMapping, type CheckOptions } from "./check-mapping";
 import type { Destination, Disposition, Fact, Mapping } from "./facts";
 import { SAMPLE_MAPPING, SAMPLE_SUBMISSION_TEXT } from "./sample-review";
-import { acceptClef, answerDecision, CLEF_THRESHOLD, resolveDecisions, type ClefProposal, type Decision } from "./resolve";
+import { acceptClef, acceptDerived, answerDecision, CLEF_THRESHOLD, DERIVED_NEEDS_ACCEPT, resolveDecisions, wantsClef, type ClefProposal, type Decision } from "./resolve";
 
 // A synthetic submission and a synthetic set. No value comes from inputs/.
 
@@ -486,5 +486,112 @@ describe("Clef and a placeholder option", () => {
     expect(decision?.clef).toBeNull();
     expect(decision?.clefRefused).toBe("placeholder");
     expect(acceptClef(draftOf(), decision!)).toEqual({ ok: false, reason: "no-clef" });
+  });
+});
+
+// T9f (Nic, 2026-11-27): code works out an age or a number of years from a date, and shows the option that holds it.
+// The value is preselected and waits for an accept (DERIVED_NEEDS_ACCEPT). All values are synthetic.
+describe("resolveDecisions: a derived value", () => {
+  const DERIVED_SUBMISSION = `Date of birth (DD/MM/YYYY) | 13/10/1972
+Year purchased | 2019
+Born in the early seventies`;
+
+  function derivedSet() {
+    return setOf([
+      page("Page1", [
+        q("Start_Date", "InceptionDate"),
+        q("AgeofInsured", "DropDown", {
+          text: "Proposer's Date of Birth",
+          options: [
+            { key: "- Select -", value: "- Select -" },
+            { key: "18 to 49", value: "1" },
+            { key: "50 to 59", value: "2" },
+            { key: "60+", value: "3" },
+          ],
+        }),
+        q("YearsOwned", "Number", { text: "How many years have you owned the property?" }),
+      ]),
+    ]);
+  }
+
+  const dob = fact("13/10/1972", "Date of birth (DD/MM/YYYY) | 13/10/1972");
+  const bought = fact("2019", "Year purchased | 2019");
+  const vague = fact("the early seventies", "Born in the early seventies");
+
+  function clarify(f: Fact, name: string, conversion: "age at inception" | "years since"): Disposition {
+    return { factId: f.id, state: "needs clarification", question: "Which band?", destination: { kind: "question", name }, conversion };
+  }
+
+  function checkDerived(dispositions: Disposition[], facts: Fact[] = [dob, bought, vague], answers: Record<string, string> = {}) {
+    return checkMapping({ facts, dispositions }, DERIVED_SUBMISSION, derivedSet(), "FirstPremium", { now: NOW, answers });
+  }
+
+  function resolveDerived(dispositions: Disposition[], options: Parameters<typeof resolveDecisions>[3] = {}, answers: Record<string, string> = {}) {
+    return resolveDecisions(checkDerived(dispositions, undefined, answers), derivedSet(), "FirstPremium", { today: "2026-11-27", ...options });
+  }
+
+  it("waits for an accept by default", () => {
+    expect(DERIVED_NEEDS_ACCEPT).toBe(true);
+  });
+
+  it("preselects the option that holds the age on the inception date, with the calculation, and gets no Clef call", () => {
+    const draft = draftOf({ Start_Date: { value: "2026-12-01", source: "person" } });
+    const decision = one(resolveDerived([clarify(dob, "AgeofInsured", "age at inception")], { draft }, { Start_Date: "2026-12-01" }), "misfit");
+    expect(decision.derived).toEqual({ value: "2", computed: 54, note: "Age 54 on 2026-12-01, from the date of birth.", preselected: true });
+    expect(decision.derivedRefused).toBeNull();
+    expect(decision.closed).toBeNull();
+    expect(wantsClef(decision)).toBe(false);
+  });
+
+  it("takes the inception date from the draft, then from the cover date, then from today", () => {
+    const disposition = clarify(dob, "AgeofInsured", "age at inception");
+    const born = fact("13/10/1972", "Date of birth (DD/MM/YYYY) | 13/10/1972");
+    // 2032-10-12 gives 59, and 2032-10-13 gives 60, so the option shows the date that code used.
+    const byDraft = one(resolveDerived([disposition], { draft: draftOf({ Start_Date: { value: "2032-10-13", source: "person" } }) }), "misfit");
+    expect(byDraft.derived?.value).toBe("3");
+    const checked = checkDerived([disposition], [dob, born]);
+    const byCover = one(resolveDecisions({ ...checked, cover: { inceptionDate: { factId: born.id, value: "2032-10-12" } } }, derivedSet(), "FirstPremium", { today: "2026-11-27" }), "misfit");
+    expect(byCover.derived).toMatchObject({ value: "2", computed: 59 });
+    const byToday = one(resolveDerived([disposition]), "misfit");
+    expect(byToday.derived?.note).toBe("Age 54 on 2026-11-27, today, because no inception date is known, from the date of birth.");
+  });
+
+  it("leaves the misfit to Clef when the value does not parse", () => {
+    const decision = one(resolveDerived([clarify(vague, "AgeofInsured", "age at inception")]), "misfit");
+    expect(decision.derived).toBeNull();
+    expect(decision.derivedRefused).toBe("value-unparsed");
+    expect(decision.value).toBe("the early seventies");
+    expect(wantsClef(decision)).toBe(true);
+  });
+
+  it("gives a number of years for a number question, as a derive decision", () => {
+    const decision = one(resolveDerived([clarify(bought, "YearsOwned", "years since")]), "derive");
+    expect(decision.derived).toEqual({ value: "7", computed: 7, note: "7 years on 2026-11-27, today, because no inception date is known, from the year 2019.", preselected: true });
+    expect(decision.control).toEqual({ kind: "number" });
+    expect(wantsClef(decision)).toBe(false);
+  });
+
+  it("puts an accepted value in the draft with the source derived, and the decision closes", () => {
+    const decision = one(resolveDerived([clarify(dob, "AgeofInsured", "age at inception")]), "misfit");
+    const result = acceptDerived(draftOf(), decision);
+    expect(result).toEqual({ ok: true, draft: draftOf({ AgeofInsured: { value: "2", source: "derived" } }) });
+    if (!result.ok) return;
+    const closed = one(resolveDerived([clarify(dob, "AgeofInsured", "age at inception")], { draft: result.draft }), "misfit");
+    expect(closed.closed).toEqual({ source: "derived", answers: [{ name: "AgeofInsured", value: "2" }] });
+  });
+
+  it("lets the person change a derived value, and never replaces the person's answer", () => {
+    const decision = one(resolveDerived([clarify(dob, "AgeofInsured", "age at inception")]), "misfit");
+    const person = answerDecision(draftOf(), decision, "3");
+    expect(person.ok).toBe(true);
+    if (!person.ok) return;
+    expect(acceptDerived(person.draft, decision)).toEqual({ ok: false, reason: "closed-by-person" });
+    expect(acceptDerived(draftOf(), { ...decision, derived: null })).toEqual({ ok: false, reason: "no-derived" });
+  });
+
+  // The single switch: with no accept needed, the derived value closes the decision.
+  it("closes the decision with the derived value when the switch says that no accept is needed", () => {
+    const decision = one(resolveDerived([clarify(dob, "AgeofInsured", "age at inception")], { derivedNeedsAccept: false }), "misfit");
+    expect(decision.closed).toEqual({ source: "derived", answers: [{ name: "AgeofInsured", value: "2" }] });
   });
 });
