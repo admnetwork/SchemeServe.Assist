@@ -560,7 +560,7 @@ Born in the early seventies`;
     const decision = one(resolveDerived([clarify(vague, "AgeofInsured", "age at inception")]), "misfit");
     expect(decision.derived).toBeNull();
     expect(decision.derivedRefused).toBe("value-unparsed");
-    expect(decision.value).toBe("the early seventies");
+    expect(decision).toMatchObject({ value: "the early seventies" });
     expect(wantsClef(decision)).toBe(true);
   });
 

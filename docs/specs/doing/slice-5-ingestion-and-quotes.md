@@ -299,6 +299,25 @@ Code checks:
 
 `MappingEvidence` in `src/domain/proposal.ts` already has these states. It gains a fact id and a destination.
 
+### Derived values
+
+Nic decided on 2026-11-27, after a labs test (T9f). A real broker submission gave a date of birth. The scheme asked the proposer's age as a choice of ages or age bands. The mapping gave no fact, so the row said "No fact in the submission". A question of the years owned was missed in the same way. Each answer needs a calculation before an option fits.
+
+1. The model never computes the number. For a fact that answers a question only after a calculation, the model gives `needs clarification` with the destination of the question. The optional `conversion` field names the calculation from a closed set: `age at inception` for an age from a date of birth, or `years since` for a number of years from a date or a year. The schema stays strict, and an enum holds the set.
+2. Code makes the calculation in `src/domain/ingest/derived.ts`. The value is the fact value as the fact writes it. Code computes only from a date or a year that the quote of the fact holds (`quoteMatcher`).
+3. Code reads a date as dd/MM/yyyy, d/M/yyyy, or yyyy-MM-dd. A value with no date, or with two dates, does not parse.
+4. Assumption: a date with slashes reads UK day first, because the platform and the brokers are UK. So 05/06/1972 is 5 June 1972.
+5. The age is in whole years on the inception date. The inception date is the draft's answer to the `InceptionDate` question, else a mapped answer to it, else the cover inception date, else today. The review says when code used today.
+6. `years since` counts whole years from a date to the same date of reference. With a year alone, it counts the reference year minus that year.
+7. Code reads each option label as a single number (`5`), a range (`50-59`, `50 to 59`), an open end (`5+`, `Over 60`, `Under 25`, `Less than 1`), or `None` and `Nil` as 0. A trailing "years" is allowed. "Over" and "Under" leave out the bound. When a label does not parse, code reads the option value. A select prompt is left out.
+8. `Pre 1850` and `Post 1850` are calendar years. Code reads a year in a label as a calendar year only when the question asks a year, such as the year built. Then the value is the calendar year from the fact, not a count.
+9. When exactly one option holds the value, the decision shows that option with the source "derived" and the calculation, for example "Age 54 on 2026-12-01, from the date of birth." A number question gets the number, as a decision of the kind `derive`.
+10. In every other case the decision stays a misfit, and Clef runs with the value and the quote (T9e). This covers a value that does not parse, a date that is not in the quote, a date after the inception date, an option set that does not parse, no option that fits, and two options that fit. A number question with no derived value waits for the person.
+11. A derived value is shown and can be changed, like a Clef choice. `DERIVED_NEEDS_ACCEPT` in `src/domain/ingest/resolve.ts` is one switch. At `true`, the value shows preselected and waits for the person's accept. At `false`, the derived value closes the decision with the source "derived". The build uses `true`. Nic decides the final value.
+12. Known limit: an accepted derived value stays in the draft when the inception date changes later. The person must check it again.
+
+E3: scheme 71616 asks the years owned as a Number column, `MP_YearPurchased`, and has no age question. Submission s4 now gives the year of purchase, "Year purchased | 2019", in place of the years owned. The case expects `needs clarification` with the calculation `years since`. E3 cannot measure the age at inception or an option match on 71616. Unit tests cover them.
+
 ## Tech stack
 
 No change. TypeScript, React with Vite, Cloudflare Workers, vitest. Workers AI through `env.AI` and the one adapter. GLM 5.3 for the mapping. `env.AI.toMarkdown()` for PDF and DOCX in phase 6. No new dependency.
@@ -330,6 +349,7 @@ ss-assist-app/src/
     set-behaviour.ts     # options, defaults, display triggers, required by quote type: the curated context
     in-play.ts           # questionsInPlay(questionSet, answers, quoteType): code works out the triggers
     resolve.ts           # the decision for each blocked fact: the options, Clef's proposal and score, the threshold
+    derived.ts           # an age or a number of years from a date, and the option that holds it (T9f)
   domain/quote/
     quote-answers.ts     # quoteAnswers(defaults, mapped, quoteType): one body for the dry run and the write
     dry-run.ts           # readDryRun(reply, initialise): Valid, or the invalid questions

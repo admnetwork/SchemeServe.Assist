@@ -1,6 +1,7 @@
 import { compositeSuffixes, parseControlType, type ControlType } from "../question-set/control-types";
 import type { QuestionSet } from "../question-set/types";
 import { isSplitValue, provenSplit, splitPart } from "./conversions";
+import type { Derivation } from "./derived";
 import { foldWhiteSpace, quoteMatcher, type CoverField, type Destination, type Disposition, type Fact, type Mapping, type MappedValue } from "./facts";
 import { foldedAnswers, questionsInPlay, type InPlayQuestion } from "./in-play";
 import { foldOption } from "./long-lists";
@@ -49,7 +50,10 @@ export type IssueDetail =
     | { kind: "missing-conversion"; name: string }
     // The value of a part of a split is not the part that its conversion names (review of T9e).
     | { kind: "split-value"; name: string }
-    | { kind: "misfit"; name: string; value: string; options: string[] }
+    // derivation names the calculation that code makes from the value before an option fits (T9f).
+    | { kind: "misfit"; name: string; value: string; options: string[]; derivation?: Derivation }
+    // A number question that takes a value only after a calculation that code makes from the fact value (T9f).
+    | { kind: "derive"; name: string; value: string; derivation: Derivation }
     | { kind: "lookup-not-read"; name: string; lookupId: string }
     | { kind: "bad-form"; name: string; form: "date" | "number" | "postcode" }
     | { kind: "postcode-form-unreadable"; name: string; pattern: string }
@@ -352,11 +356,19 @@ function checkMapped(fact: Fact, disposition: Extract<Disposition, { state: "map
 // The issue of a clarification whose destination resolves (Nic, 2026-11-27). A choice value that fits no option is a
 // misfit, which gives a decision with Clef. Any other clarification stays unresolved, because the model's question
 // still stands. The raw value of a question that is not a choice gets no form check (Nic, 2026-11-27).
-function clarifyIssue(fact: Fact, target: Target | CoverField, context: Context): Draft {
+// A clarification that names a calculation (T9f) carries the name to the misfit. On a number question it gives a
+// derive issue. resolve.ts makes the calculation. The value is always the fact value, never a number of the model.
+function clarifyIssue(fact: Fact, target: Target | CoverField, context: Context, derivation: Derivation | undefined): Draft {
   const unresolved: Draft = { kind: "unresolved", state: "needs clarification", factId: fact.id, blocking: true };
   if (typeof target === "string") return unresolved;
-  const choice = matchChoice(fact, target, partName(target, target.part), fact.value, context);
-  return "issue" in choice ? choice.issue : unresolved;
+  const name = partName(target, target.part);
+  const type = parseControlType(target.scoped.controlType);
+  if (derivation !== undefined && target.part === null && type !== null && NUMBER_TYPES.includes(type)) {
+    return { kind: "derive", factId: fact.id, blocking: true, name, value: fact.value, derivation };
+  }
+  const choice = matchChoice(fact, target, name, fact.value, context);
+  if (!("issue" in choice)) return unresolved;
+  return choice.issue.kind === "misfit" && derivation !== undefined ? { ...choice.issue, derivation } : choice.issue;
 }
 
 function coverOutcome(fact: Fact, disposition: Extract<Disposition, { state: "mapped" }>, field: CoverField): Outcome {
@@ -490,6 +502,8 @@ function messageOf(issue: Draft): string {
       return "The value differs from the part of the fact that its conversion names.";
     case "misfit":
       return "The value fits no option of the question.";
+    case "derive":
+      return "The question takes a number that code works out from the value.";
     case "lookup-not-read":
       return "The options of the question come from a data lookup that was not read.";
     case "bad-form":
@@ -604,7 +618,7 @@ export function checkMapping(mapping: Mapping, submission: string, set: Question
           issues.push({ kind: resolved.kind, factId: fact.id, blocking: true, name: resolved.name });
           break;
         }
-        issues.push(clarifyIssue(fact, "cover" in resolved ? resolved.cover : resolved.target, context));
+        issues.push(clarifyIssue(fact, "cover" in resolved ? resolved.cover : resolved.target, context, disposition.conversion));
         // The in-play check of a mapped target also applies. The clarification gives no answer.
         if ("target" in resolved) targets.push({ factId: fact.id, target: resolved.target, answers: [] });
         break;
@@ -730,7 +744,8 @@ export function checkMapping(mapping: Mapping, submission: string, set: Question
       // 2026-11-27). With a gate, both issues stay, so that the gate decision comes first.
       // A split fact can have a misfit on each of its questions, so the name finds the misfit of this target.
       const name = fold(partName(target, target.part));
-      const misfit = issues.findIndex((issue) => issue.kind === "misfit" && issue.factId === factId && fold(issue.name) === name);
+      // A derive issue waits for its question in the same way (T9f).
+      const misfit = issues.findIndex((issue) => (issue.kind === "misfit" || issue.kind === "derive") && issue.factId === factId && fold(issue.name) === name);
       if (misfit >= 0) issues.splice(misfit, 1);
     }
   }

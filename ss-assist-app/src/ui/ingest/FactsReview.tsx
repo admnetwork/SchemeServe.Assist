@@ -32,6 +32,7 @@ const KIND_WORDS: [DecisionKind, string, string][] = [
   ["gate", "gate", "gates"],
   ["required", "required", "required"],
   ["invalid", "invalid", "invalid"],
+  ["derive", "derived value", "derived values"],
 ];
 
 // The element id of decision row n. The validation status links to it.
@@ -67,9 +68,10 @@ export function FactsReview({ ingest }: { ingest: Ingest }) {
     return n === 0 ? [] : [`${n} ${n === 1 ? one : many}`];
   });
   const clefChoices = open.filter((item) => item.decision.clef?.preselected === true).length;
+  const derivedChoices = open.filter((item) => item.decision.derived !== null).length;
   const pageCount = review.pages.length;
 
-  // Up and Down move between decision rows. Enter on a row accepts Clef's preselected option. A key that a control
+  // Up and Down move between decision rows. Enter on a row accepts the derived value or Clef's preselected option. A key that a control
   // inside the row gets, such as Down in a drop-down, stays with that control.
   const onKeyDown = (key: string, index: number) => (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.target !== event.currentTarget) return;
@@ -122,6 +124,11 @@ export function FactsReview({ ingest }: { ingest: Ingest }) {
         {clefChoices > 0 && (
           <button type="button" className="small-button" onClick={ingest.acceptAllClef}>
             {`Accept the ${clefChoices} ${clefChoices === 1 ? "choice" : "choices"} Clef made`}
+          </button>
+        )}
+        {derivedChoices > 0 && (
+          <button type="button" className="small-button" onClick={ingest.acceptAllDerived}>
+            {`Accept the ${derivedChoices} ${derivedChoices === 1 ? "value" : "values"} that code worked out`}
           </button>
         )}
       </div>

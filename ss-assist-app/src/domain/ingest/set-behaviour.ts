@@ -1,4 +1,5 @@
 import { isMultiRow, parseControlType, type ControlType } from "../question-set/control-types";
+import { upper } from "./rule-match";
 import type { DisplayTriggerAction, Question, QuestionPage, QuestionSet, Rule, TableColumn } from "../question-set/types";
 
 // The behaviour of a question set for one quote type: for each question its options, its default, its display
@@ -216,4 +217,24 @@ export function lookupOptions(rows: readonly (readonly (string | null)[])[]): st
     if (value !== null && value !== undefined && value !== "" && !isPlaceholder(value)) seen.add(value);
   }
   return [...seen];
+}
+
+// The label of each option whose label differs from its value, by folded form name. The review shows the label, as
+// design/README.md says for the option 10000000.
+export function optionLabels(set: QuestionSet): Map<string, Map<string, string>> {
+  const labels = new Map<string, Map<string, string>>();
+  const add = (name: string, options: readonly { key: string | null; value: string | null }[] | undefined) => {
+    const own = new Map<string, string>();
+    for (const option of options ?? []) {
+      if (option.key !== null && option.value !== null && option.key !== "" && option.key !== option.value) own.set(option.value, option.key);
+    }
+    if (own.size > 0) labels.set(upper(name), own);
+  };
+  for (const page of set.questionPages) {
+    for (const question of page.questions) {
+      add(question.formName ?? "", question.options);
+      for (const column of question.columns ?? []) add(`${question.formName}_${column.formName}`, column.options);
+    }
+  }
+  return labels;
 }

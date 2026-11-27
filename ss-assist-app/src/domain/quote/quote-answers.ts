@@ -20,7 +20,8 @@ export type Initialise = {
 };
 
 // Where an answer of the draft came from. case: the latest record of the case, for an adjustment (slice 5 Task 16).
-export type AnswerSource = "default" | "fact" | "clef" | "person" | "case";
+// derived: a value that code worked out from a date of the submission, such as an age (T9f, resolve.ts).
+export type AnswerSource = "default" | "fact" | "clef" | "person" | "case" | "derived";
 export type DraftAnswer = { value: string; source: AnswerSource };
 
 // The answers that Assist adds to the defaults, by question name.

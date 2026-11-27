@@ -1,4 +1,5 @@
 import { COMPOSITE_SUFFIXES } from "../question-set/control-types";
+import { DERIVATIONS } from "./derived";
 import { CLIENT_TYPES, COVER_FIELDS } from "./facts";
 
 // The JSON schemas of the two model tasks of a submission mapping (extraction.ts): the facts of the extract-facts task,
@@ -7,7 +8,7 @@ import { CLIENT_TYPES, COVER_FIELDS } from "./facts";
 //
 // - Each object allows no extra field, as parseExtraction and parseUnitReply require.
 // - An optional field is not in required: the part of a cell or a client destination, the conversion of a mapped
-//   value, the destination of a clarification, and the label of a fact. The parsers read an optional field of null as
+//   value, the destination and the calculation of a clarification, and the label of a fact. The parsers read an optional field of null as
 //   absent.
 // - A value with parts is a list of { part, value }. part is a suffix of the composite types (COMPOSITE_SUFFIXES).
 //   Both fields are required. parseMapping refuses a repeated part. checkMapping checks the parts of each type.
@@ -67,7 +68,13 @@ const DISPOSITION = {
       ["factId", "state", "destination", "value"],
     ),
     object(
-      { factId: text, state: kind("needs clarification"), question: text, destination: DESTINATION },
+      {
+        factId: text,
+        state: kind("needs clarification"),
+        question: text,
+        destination: DESTINATION,
+        conversion: { type: "string", enum: [...DERIVATIONS], description: "The calculation that code makes from the fact value, when the fact answers the question only after a calculation." },
+      },
       "The person must answer before the fact can map. Give the destination of the question that the value belongs to when you know it.",
       ["factId", "state", "question"],
     ),
