@@ -7,7 +7,13 @@ import { fakeAccessToken, fakeFetch, json, type FetchHandler } from "../../../te
 import { SEARCH_SIZE } from "../../client/schemes";
 import { REFERRED_NO_READABLE_REASON } from "../../domain/case/referrals";
 import { READ_BACK_TEXT } from "../../domain/case/status-read-back";
+import { openSession, StaleSessionError, type Session } from "../../client/session";
+import { bindToken } from "../../client/token-access";
+import { compareStatus } from "../../domain/case/status-read-back";
 import { App } from "../App";
+import { LoopWorkspace } from "../LoopWorkspace";
+import { PICKER_TEXT, StatusPicker } from "./StatusPicker";
+import { StatusResult } from "./StatusResult";
 
 // Slice 4 Task 10: the status picker, the status proposal, Confirm, and the read-back. Synthetic data only. No value
 // comes from inputs/. The picker follows artboard C03. The proposal follows C04, and C05 on labs.
@@ -291,7 +297,7 @@ describe("the status picker", () => {
     await caseOnScheme(api);
     await pick("User Saved");
     expect(part("Change").getByText(/^Writes 1 change to/).textContent).toBe(
-      "Writes 1 change to DEV. Then the platform runs the rules at the new status. Documents and emails go out unless the rules refer or decline the case. They go to the scheme's own recipients.",
+      "Writes 1 change to DEV. Then the platform runs the rules at the new status. Documents and emails go out unless the record is referred or declined. Documents and emails go to the scheme's own recipients.",
     );
   });
 
@@ -300,7 +306,7 @@ describe("the status picker", () => {
     await caseOnScheme(api, env);
     await pick("On Cover");
     expect(part("Change").getByText(/^Writes 1 change to/).textContent).toBe(
-      `Writes 1 change to ${env.toUpperCase()}. Then the platform runs the rules at the new status. Documents and emails go out unless the rules refer or decline the case. On ${env} these emails are real: they go to the scheme's own recipients, not to a test inbox.`,
+      `Writes 1 change to ${env.toUpperCase()}. Then the platform runs the rules at the new status. Documents and emails go out unless the record is referred or declined. On ${env} these emails are real: they go to the scheme's own recipients, not to a test inbox.`,
     );
     expect(confirmButton().textContent).toBe(`Confirm 1 change on ${env}`);
   });
@@ -388,6 +394,8 @@ describe("Confirm and the read-back", () => {
     const row = await result();
     expect(row.getByText("failed")).toBeTruthy();
     expect(row.getByText(READ_BACK_TEXT.refusedNoChange(400))).toBeTruthy();
+    // Core's message shows after the status sentence. The outcome still comes from the read.
+    expect(row.getByText("SchemeServe said: Synthetic refusal")).toBeTruthy();
   });
 
   it("shows an unknown outcome after a 500, and says what the read shows", async () => {
@@ -494,6 +502,7 @@ describe("the result of a status change", () => {
   it("shows the status before and the status read again, and the history read again, for done", async () => {
     const view = await confirmAndRead(server());
     const before = within(view.getByRole("group", { name: "Before the change" }));
+    expect(before.getByText(/^Before, read at \d\d:\d\d:\d\d$/)).toBeTruthy();
     expect(before.getByText("Quotation")).toBeTruthy();
     expect(before.getByText("No")).toBeTruthy();
     const after = readAgain(view);
@@ -526,6 +535,9 @@ describe("the result of a status change", () => {
     expect(view.getByText("Status asked for:")).toBeTruthy();
     const reasons = within(view.getByRole("group", { name: "Referral reasons on the record" }));
     expect(reasons.getByText("2 reasons")).toBeTruthy();
+    // The documents note of C07. The note of C06 is for done only.
+    expect(view.getByText("A referred case normally sends nothing. Assist cannot read what was produced.")).toBeTruthy();
+    expect(view.queryByText(/Check the case screen/)).toBeNull();
     const rows = reasons.getAllByRole("listitem");
     expect(rows.map((row) => row.textContent)).toEqual([`${REASON_ONE}authority level 1`, `${REASON_TWO}authority level 2`]);
     // The step reads the referrals of the record again after held.
@@ -558,5 +570,59 @@ describe("the result of a status change", () => {
     const view = await confirmAndRead(server({ onSetStatus: () => json(403, {}), extra: { [`${BASES.dev}${CASE_PATH}`]: record } }));
     expect(view.getByText("Assist could not read the record again.")).toBeTruthy();
     expect(view.queryByRole("group", { name: "Read again" })).toBeNull();
+  });
+});
+
+describe("review changes", () => {
+  it("blocks Confirm when the record holds no status text", async () => {
+    const api = server({ extra: { [`${BASES.dev}${CASE_PATH}`]: () => json(200, { ...caseRecord({ status: "", referred: false, records: [] }), status: null }) } });
+    await caseOnScheme(api);
+    await pick("User Saved");
+    expect(part("Action").getAllByText("Assist cannot read the status of the record, so it cannot judge the change.").length).toBeGreaterThan(0);
+    expect(confirmButton().disabled).toBe(true);
+  });
+
+  it("shows no picker on a read-only session that is not on live, and sends only GET", async () => {
+    const api = server();
+    const state = openSession({ mode: "cookie", environment: "dev", accountId: 7, userId: 42 });
+    const identity = Object.freeze({ ...state.identity, readOnly: true });
+    const session: Session = {
+      identity,
+      current: () => identity,
+      assertCurrent: (seen) => {
+        if (seen !== identity) throw new StaleSessionError();
+      },
+      signOut: () => {},
+    };
+    bindToken(session, () => fakeAccessToken());
+    render(<LoopWorkspace session={session} fetch={api.fetch} onSessionEnded={() => {}} width={1440} />);
+    await openCase();
+    expect(proposalPanel().queryByRole("group", { name: "Set the status of the latest record" })).toBeNull();
+    expect(proposalPanel().queryByRole("button", { name: /^Confirm/ })).toBeNull();
+    const calls = api.calls.filter((call) => call.url.startsWith(api.base));
+    expect(calls.length).toBeGreaterThan(0);
+    expect(calls.every((call) => (call.init.method ?? "GET") === "GET")).toBe(true);
+  });
+
+  it("turns the picker off with the busy reason, linked to each option", () => {
+    render(<StatusPicker current="Quotation" onPick={() => {}} offReason={PICKER_TEXT.busy} />);
+    const group = within(screen.getByRole("group", { name: "Set the status of the latest record" }));
+    const options = group.getAllByRole("button") as HTMLButtonElement[];
+    expect(options.every((option) => option.disabled)).toBe(true);
+    const id = options[0].getAttribute("aria-describedby");
+    expect(id).toBeTruthy();
+    expect(document.getElementById(id ?? "")?.textContent).toBe(PICKER_TEXT.busy);
+  });
+
+  it("says that Assist did not read the record again after a call that was not sent", () => {
+    const change = { target: "User Saved" as const, before: "Quotation", caseRecordId: RECORD_ID, recordIdsBefore: [] };
+    const result = compareStatus(change, { ok: false, kind: "read-only" }, { ok: false });
+    render(
+      <StatusResult
+        detail={{ result, target: "User Saved", sent: false, before: { status: "Quotation", referred: false, readAt: null }, after: null, newRecords: null }}
+      />,
+    );
+    expect(screen.getByText("Assist did not send the change, so it did not read the record again.")).toBeTruthy();
+    expect(screen.queryByText("Assist could not read the record again.")).toBeNull();
   });
 });

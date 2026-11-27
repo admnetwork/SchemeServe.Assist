@@ -82,6 +82,24 @@ describe("setStatus", () => {
     expect(fake.calls).toHaveLength(1);
   });
 
+  it("reads Core's message from a ProblemDetails body of a refusal", async () => {
+    const { api, fake } = client(() => json(400, { title: "Synthetic refusal", status: 400, errors: { a: ["b"] } }));
+    expect(await setStatus(api, 900003, "User Saved")).toEqual({ ok: false, kind: "http", status: 400, message: "Synthetic refusal" });
+    expect(fake.calls).toHaveLength(1);
+  });
+
+  it("reads only the Message of an Error body, never its stacktrace", async () => {
+    const { api } = client(() => json(500, { Message: "Synthetic failure", Stacktrace: ["at Synthetic.Secret()"], ExceptionType: "X" }));
+    const result = await setStatus(api, 900003, "User Saved");
+    expect(result).toEqual({ ok: false, kind: "http", status: 500, message: "Synthetic failure" });
+    expect(JSON.stringify(result)).not.toContain("Secret");
+  });
+
+  it("gives no message for an error body that does not parse", async () => {
+    const { api } = client(() => new Response("<html>Synthetic</html>", { status: 502 }));
+    expect(await setStatus(api, 900003, "User Saved")).toEqual({ ok: false, kind: "http", status: 502 });
+  });
+
   it.each<[string, unknown]>([
     ["zero", 0],
     ["a negative number", -1],
