@@ -192,8 +192,42 @@ describe("the find panel", () => {
     await proposalPanel().findByRole("heading", { name: `Case ${TWO_RECORD_CASE}: no proposal open` });
     openFind();
     expect(within(screen.getByRole("group", { name: "Open case" })).getByText(String(TWO_RECORD_CASE))).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: `Show case ${TWO_RECORD_CASE}` }));
+    fireEvent.click(screen.getByRole("button", { name: `Show case ${TWO_RECORD_CASE}, record 900002` }));
     expect(await proposalPanel().findByRole("heading", { name: `Case ${TWO_RECORD_CASE}: no proposal open` })).toBeTruthy();
+  });
+
+  it("marks the case chip as off while a scheme open runs, and a click then keeps the proposal column", async () => {
+    const held = deferred<Response>();
+    let reads = 0;
+    await start(
+      routes(undefined, {
+        [`${DEV}/questionsets/scheme/${SCHEME_ID}/saved`]: () => {
+          reads += 1;
+          return reads === 1 ? json(200, JSON.parse(validRaw)) : held.promise;
+        },
+      }),
+    );
+    await openScheme();
+    openFind();
+    await waitFor(() => expect(recordRows()).toHaveLength(3));
+    fireEvent.click(within(recordRows()[1]).getByRole("button", { name: `Open case ${TWO_RECORD_CASE}. Opens its latest record.` }));
+    await proposalPanel().findByRole("heading", { name: `Case ${TWO_RECORD_CASE}: no proposal open` });
+    const chip = () => screen.getByRole("button", { name: `Show case ${TWO_RECORD_CASE}, record 900002` });
+    expect(chip().getAttribute("aria-disabled")).toBeNull();
+    // Open the same scheme again. Its question set read waits, so a loop runs.
+    openFind();
+    fireEvent.click(proposalPanel().getByRole("button", { name: "Change scheme" }));
+    fireEvent.change(screen.getByLabelText("Scheme name or id"), { target: { value: "Synthetic" } });
+    fireEvent.click(screen.getByRole("button", { name: "Find" }));
+    fireEvent.click(await screen.findByRole("button", { name: `Open ${SCHEME_NAME}, id ${SCHEME_ID}` }));
+    await waitFor(() => expect(reads).toBe(2));
+    expect(chip().getAttribute("aria-disabled")).toBe("true");
+    fireEvent.click(chip());
+    expect(proposalPanel().queryByRole("heading", { name: `Case ${TWO_RECORD_CASE}: no proposal open` })).toBeNull();
+    await act(async () => {
+      held.resolve(json(200, JSON.parse(validRaw)));
+      await held.promise;
+    });
   });
 
   it("does not replace a scheme open in progress, so its failure reason still shows", async () => {
