@@ -69,14 +69,16 @@ export function FactsReview({ ingest }: { ingest: Ingest }) {
   const clefChoices = open.filter((item) => item.decision.clef?.preselected === true).length;
   const pageCount = review.pages.length;
 
-  // Up and Down move between decision rows. Enter on a row accepts Clef's preselected option.
+  // Up and Down move between decision rows. Enter on a row accepts Clef's preselected option. A key that a control
+  // inside the row gets, such as Down in a drop-down, stays with that control.
   const onKeyDown = (key: string, index: number) => (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.target !== event.currentTarget) return;
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       const next = reviewRows[index + (event.key === "ArrowDown" ? 1 : -1)];
       if (next === undefined) return;
       event.preventDefault();
       focusId(reviewDecisionId(next.decision.number));
-    } else if (event.key === "Enter" && event.target === event.currentTarget) {
+    } else if (event.key === "Enter") {
       event.preventDefault();
       ingest.acceptClef(key);
     }

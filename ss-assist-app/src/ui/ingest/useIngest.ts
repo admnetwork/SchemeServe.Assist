@@ -205,8 +205,9 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
   const [notRead, setNotRead] = useState<string[]>([]);
   // The facts selected in the review. Their quotes are marked in the submission in Context.
   const [selected, setSelected] = useState<string[]>([]);
-  // The decisions seen since the review opened, with their numbers.
-  const registry = useRef<DecisionRegistry>(new Map());
+  // The decisions seen since the review opened, with their numbers. An effect saves it after a commit, so a render
+  // that React discards uses up no number.
+  const [registry, setRegistry] = useState<DecisionRegistry>(() => new Map());
   // Each start or clear gives a new token. A reply for an older token is dropped.
   const token = useRef(0);
   // Each check gives a new number. Only the reply of the latest check shows.
@@ -239,7 +240,7 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
     setSources([]);
     setNotRead([]);
     setSelected([]);
-    registry.current = new Map();
+    setRegistry(new Map());
   }, []);
 
   // A change of the open scheme clears the form.
@@ -304,11 +305,14 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
     () => (loaded && reviewSource && mapped ? resolveDecisions(mapped, loaded.set, QUOTE_TYPE, { draft, clef: reviewSource.clef, dryRun: latestResult }) : []),
     [loaded, reviewSource, mapped, draft, latestResult],
   );
-  const decisions = useMemo(() => {
-    const kept = keepDecisions(registry.current, resolved, draft);
-    registry.current = kept.registry;
-    return kept.decisions;
-  }, [resolved, draft]);
+  // keepDecisions is pure. The same inputs give the same numbers, so the numbers of this render are the ones saved.
+  const kept = useMemo(() => keepDecisions(registry, resolved, draft), [registry, resolved, draft]);
+  const decisions = kept.decisions;
+  useEffect(() => {
+    // Save only when a decision is new. A closed decision that leaves the resolved list shows in its saved form, and
+    // keepDecisions works out its closed state from the draft again.
+    if ([...kept.registry.keys()].some((key) => !registry.has(key))) setRegistry(kept.registry);
+  }, [kept, registry]);
   const labels = useMemo(() => (loaded ? optionLabels(loaded.set) : new Map<string, Map<string, string>>()), [loaded]);
   const facts = useMemo(() => new Map((mapped?.facts ?? []).map((fact) => [fact.id, fact])), [mapped]);
   const invalidByName = useMemo(() => new Map([...invalid].map(([name, message]) => [fold(name), message])), [invalid]);

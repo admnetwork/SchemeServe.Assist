@@ -52,6 +52,7 @@ export type SubmissionDropProps = {
   schemeName: string;
   onSubmission: (submission: Submission) => void;
   // Opens the facts review on the sample mapping (slice 5 Task 10). Task 11 replaces the sample with the model.
+  // Not on live: each check on live saves a copy, and the sample is made-up data.
   onSample?: () => void;
 };
 

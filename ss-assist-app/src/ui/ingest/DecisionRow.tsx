@@ -165,18 +165,31 @@ type OptionProps = {
 function OptionControl({ label, name, value, options, onAnswer, clef = null, labels }: OptionProps) {
   const shown = (option: string) => labels?.get(option) ?? option;
   if (options.length > MAX_BUTTONS) {
+    // Clef's option above the threshold gives the drop-down a dashed outline while the person has not answered.
+    // The option itself and the mark beside the drop-down carry the word Clef and the score.
+    const dashed = clef !== null && clef.preselected && value === "";
     return (
-      <>
-        <select className="decision-row__select" aria-label={label} value={value} onChange={(event) => onAnswer(name, event.target.value)}>
+      <span className="decision-option__item">
+        <select
+          className={dashed ? "decision-row__select decision-row__select--clef" : "decision-row__select"}
+          aria-label={label}
+          value={value}
+          onChange={(event) => onAnswer(name, event.target.value)}
+        >
           <option value="">{DECISION_TEXT.choose}</option>
           {options.map((option) => (
             <option key={option} value={option}>
-              {shown(option)}
+              {clef !== null && option === clef.option ? `${shown(option)}, ${clefMark(clef.score)}` : shown(option)}
             </option>
           ))}
         </select>
-        {clef !== null && <span className="clef-mark">{`${shown(clef.option)}: ${clefMark(clef.score)}`}</span>}
-      </>
+        {clef !== null && (
+          <>
+            <span>{shown(clef.option)}</span>
+            <span className="clef-mark">{clefMark(clef.score)}</span>
+          </>
+        )}
+      </span>
     );
   }
   return (

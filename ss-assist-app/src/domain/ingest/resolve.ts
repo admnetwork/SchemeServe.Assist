@@ -5,7 +5,7 @@ import type { QuoteDraft } from "../quote/quote-answers";
 import type { CheckedMapping } from "./check-mapping";
 import { controlOf, rowParts, type RowControl, type RowPart } from "./manual-rows";
 import { upper } from "./rule-match";
-import { setBehaviour, type QuestionBehaviour, type QuoteType } from "./set-behaviour";
+import { isPlaceholder, setBehaviour, type QuestionBehaviour, type QuoteType } from "./set-behaviour";
 
 // The decisions of the facts review (slice 5 Task 6, spec A4). Each blocking issue that the person can settle with the
 // question's own control becomes a decision: a value that fits no option, a gate with no answer, two facts that
@@ -34,9 +34,9 @@ export type ClefProposal = { option: string; score: number };
 // Clef's proposal after the checks. option is the list's own value. preselected is true at or above the threshold.
 export type ClefView = { option: string; score: number; preselected: boolean };
 
-// Why code refused Clef's proposal: the option is not in the list, the score is not from 0 to 1, or the control has
-// no option list.
-export type ClefRefusal = "not-in-list" | "bad-score" | "no-option-list";
+// Why code refused Clef's proposal: the option is not in the list, the option is a placeholder such as "-select-", the
+// score is not from 0 to 1, or the control has no option list.
+export type ClefRefusal = "not-in-list" | "placeholder" | "bad-score" | "no-option-list";
 
 export type ClosedBy = "clef" | "person";
 
@@ -129,6 +129,8 @@ function checkClef(control: DecisionControl, proposal: ClefProposal | undefined)
   if (!Number.isFinite(proposal.score) || proposal.score < 0 || proposal.score > 1) return { clef: null, clefRefused: "bad-score" };
   const option = control.options.find((value) => fold(value) === fold(proposal.option));
   if (option === undefined) return { clef: null, clefRefused: "not-in-list" };
+  // A placeholder is a select prompt, not an answer. The review never offers it, so Clef cannot choose it.
+  if (isPlaceholder(option)) return { clef: null, clefRefused: "placeholder" };
   return { clef: { option, score: proposal.score, preselected: proposal.score >= CLEF_THRESHOLD }, clefRefused: null };
 }
 

@@ -207,7 +207,7 @@ export function IngestColumn({ ingest, schemeName, environment }: IngestColumnPr
       </header>
       {live && <Banner kind="read-only" message={INGEST_COLUMN_TEXT.liveCheck} />}
       {state.kind === "empty" ? (
-        <SubmissionDrop schemeName={schemeName} onSubmission={(submission) => void ingest.start(submission)} onSample={ingest.startSample} />
+        <SubmissionDrop schemeName={schemeName} onSubmission={(submission) => void ingest.start(submission)} onSample={live ? undefined : ingest.startSample} />
       ) : (
         <>
           <Part n={2} title="Action" subtitle={review !== null ? "facts, decisions and the validation check" : "required questions and the validation check"}>

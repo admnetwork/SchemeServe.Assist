@@ -326,6 +326,10 @@
   border: 2px dashed var(--accent);
 }
 
+.decision-row__select--clef {
+  border: 2px dashed var(--accent);
+}
+
 .decision-option__item {
   display: inline-flex;
   align-items: center;
