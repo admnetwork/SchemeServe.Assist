@@ -343,9 +343,17 @@ function hasAnswer(names: ReadonlyMap<string, string>, name: string): boolean {
   return value !== undefined && value.trim() !== "";
 }
 
-// The gate of a target that is not in play: the yes/no question of a Show trigger whose test question has no answer
-// from the submission or the person. A default does not count, because the submission did not answer the gate.
-function findGate(set: QuestionSet, target: Target, given: ReadonlyMap<string, string>): { gate: string; gateValue: string } | null {
+// The gate of a target that is not in play: the test question of an EQUAL rule of a Show trigger, when the question
+// is in play or possibly in play and has no answer from the submission or the person. A default does not count,
+// because the submission did not answer the gate. A gate that is itself not in play cannot take an answer that Core
+// reads, so it is not a gate. The test value is often Yes, but an EQUAL rule on a DropDown can test any option.
+function findGate(
+  set: QuestionSet,
+  target: Target,
+  given: ReadonlyMap<string, string>,
+  shown: ReadonlySet<string>,
+  maybe: ReadonlySet<string>,
+): { gate: string; gateValue: string } | null {
   for (const page of set.questionPages) {
     for (const trigger of page.questionTriggers) {
       // Core keys a trigger by the exact target name (VD:196-215).
@@ -355,7 +363,8 @@ function findGate(set: QuestionSet, target: Target, given: ReadonlyMap<string, s
         // A test question in the same multi-row question acts on the same row (spec, "Triggers inside a multi-page").
         const sameTable = target.scoped.parent !== null && fold(rule.testQuestionName).startsWith(fold(`${target.scoped.parent}_`));
         const gate = rule.testQuestionName + (sameTable ? (target.row ?? "") : "");
-        if (!hasAnswer(given, gate)) return { gate, gateValue: rule.testValue };
+        const inPlay = shown.has(fold(gate)) || maybe.has(fold(gate));
+        if (inPlay && !hasAnswer(given, gate)) return { gate, gateValue: rule.testValue };
       }
     }
   }
@@ -559,34 +568,50 @@ export function checkMapping(mapping: Mapping, submission: string, set: Question
     }
   }
 
-  // In play: the defaults, then the mapped answers, then the person's answers, as the body lays them.
-  const all = nameMap(options.defaults, answers, options.answers);
-  const given = nameMap(answers, options.answers);
-  const bodyAnswers: Record<string, string> = { ...options.defaults };
-  for (const answer of answers) bodyAnswers[answer.name] = answer.value;
-  Object.assign(bodyAnswers, options.answers);
-  const inPlay = questionsInPlay(set, bodyAnswers, quoteType, { now: options.now });
-  const shown = new Set(inPlay.questions.map((question) => fold(question.name)));
-  const maybe = new Set(inPlay.unknown.map((question) => fold(question.name)));
+  // In play: the defaults, then the mapped answers, then the person's answers, as the body lays them. An answer that
+  // is not in play leaves the body. A rule can read that answer, and a cell answer adds its row, so code works out the
+  // triggers again on the body without it. It repeats until no more answers leave. Each pass can only add to hidden,
+  // so the loop ends.
   const hidden = new Set<MappedAnswer>();
-  for (const { factId, target, answers: produced } of targets) {
-    const owner = fold(target.owner);
-    if (shown.has(owner)) continue;
-    if (maybe.has(owner)) {
-      issues.push({ kind: "in-play-unknown", factId, blocking: false, name: target.owner });
-      continue;
+  let placed: Draft[];
+  let inPlay: ReturnType<typeof questionsInPlay>;
+  for (;;) {
+    const sent = answers.filter((answer) => !hidden.has(answer));
+    const bodyAnswers: Record<string, string> = { ...options.defaults };
+    for (const answer of sent) bodyAnswers[answer.name] = answer.value;
+    Object.assign(bodyAnswers, options.answers);
+    inPlay = questionsInPlay(set, bodyAnswers, quoteType, { now: options.now });
+    const shown = new Set(inPlay.questions.map((question) => fold(question.name)));
+    const maybe = new Set(inPlay.unknown.map((question) => fold(question.name)));
+    const given = nameMap(sent, options.answers);
+    placed = [];
+    let grew = false;
+    for (const { factId, target, answers: produced } of targets) {
+      const owner = fold(target.owner);
+      if (shown.has(owner)) continue;
+      if (maybe.has(owner)) {
+        placed.push({ kind: "in-play-unknown", factId, blocking: false, name: target.owner });
+        continue;
+      }
+      const gate = findGate(set, target, given, shown, maybe);
+      if (gate !== null) {
+        placed.push({ kind: "gate", factId, blocking: true, name: target.owner, ...gate });
+      } else {
+        // Core's check does not ask a question that is not in play, so its answer leaves the body.
+        placed.push({ kind: "not-in-play", factId, blocking: false, name: target.owner });
+        for (const answer of produced) {
+          if (!hidden.has(answer)) {
+            hidden.add(answer);
+            grew = true;
+          }
+        }
+      }
     }
-    const gate = findGate(set, target, given);
-    if (gate !== null) {
-      issues.push({ kind: "gate", factId, blocking: true, name: target.owner, ...gate });
-    } else {
-      // Core's check does not ask a question that is not in play, so its answer leaves the body.
-      issues.push({ kind: "not-in-play", factId, blocking: false, name: target.owner });
-      for (const answer of produced) hidden.add(answer);
-    }
+    if (!grew) break;
   }
 
-  issues.push(...requiredIssues(inPlay.questions, true, all, behaviour), ...requiredIssues(inPlay.unknown, "unknown", all, behaviour));
   answers = answers.filter((answer) => !hidden.has(answer));
+  const all = nameMap(options.defaults, answers, options.answers);
+  issues.push(...placed, ...requiredIssues(inPlay.questions, true, all, behaviour), ...requiredIssues(inPlay.unknown, "unknown", all, behaviour));
   return { facts, dispositions, answers, cover, issues: issues.map(withMessage) };
 }

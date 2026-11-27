@@ -214,7 +214,7 @@ describe("resolveDecisions: gates", () => {
     const checked = check([a, b], [mapped(a, "Buildings_SI"), mapped(b, "Contents_SI")]);
     const decision = one(resolveDecisions(checked, testSet(), "FirstPremium"), "gate");
     expect(decision.factIds).toEqual([a.id, b.id]);
-    expect(decision.targets).toEqual(["Buildings_SI", "Contents_SI"]);
+    expect(decision).toMatchObject({ targets: ["Buildings_SI", "Contents_SI"] });
   });
 
   it("lets a gate on a DropDown carry any option of the question", () => {

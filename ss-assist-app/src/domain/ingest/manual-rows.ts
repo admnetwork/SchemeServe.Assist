@@ -88,7 +88,7 @@ const YES_NO = ["Yes", "No"];
 
 // The parts that Core's required rule tests for a composite type. VD:685-720. Core compares the type of the question,
 // not of the column, for Client.Email and Client.EmailAndPassword (VD:712, VD:716), so those two apply to a question only.
-function requiredParts(type: ControlType | null, isColumn: boolean): readonly string[] {
+export function requiredParts(type: ControlType | null, isColumn: boolean): readonly string[] {
   switch (type) {
     case "Address":
     case "Client.Address":
@@ -112,7 +112,8 @@ function requiredParts(type: ControlType | null, isColumn: boolean): readonly st
   }
 }
 
-function controlOf(type: ControlType | null, behaviour: QuestionBehaviour | undefined): RowControl {
+// The control of a question. A decision of resolve.ts uses the same control as a row.
+export function controlOf(type: ControlType | null, behaviour: QuestionBehaviour | undefined): RowControl {
   const options = behaviour?.options;
   if (type === "CheckBox") return { kind: "tick" };
   if (type === "FileLookup" && options?.kind === "lookup") return { kind: "lookup", lookupId: lookupIdOf(options.lookupId) };

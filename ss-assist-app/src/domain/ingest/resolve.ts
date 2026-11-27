@@ -1,0 +1,325 @@
+import { parseControlType } from "../question-set/control-types";
+import type { QuestionSet } from "../question-set/types";
+import type { DryRun } from "../quote/dry-run";
+import type { QuoteDraft } from "../quote/quote-answers";
+import type { CheckedMapping } from "./check-mapping";
+import { controlOf, requiredParts, type RowControl, type RowPart } from "./manual-rows";
+import { upper } from "./rule-match";
+import { setBehaviour, type QuestionBehaviour, type QuoteType } from "./set-behaviour";
+
+// The decisions of the facts review (slice 5 Task 6, spec A4). Each blocking issue that the person can settle with the
+// question's own control becomes a decision: a value that fits no option, a gate with no answer, two facts that
+// conflict, a required question with no answer, or a question that Core's check calls invalid. Clef proposes an option
+// for a misfit and for a gate. Code checks that the option is in the list. The person always decides.
+//
+// A gate decision uses the gate question's own control. For a Yes or No gate the options are Yes and No. An EQUAL
+// rule on a DropDown can test another option, such as "Commercial", so the decision then offers every option of the
+// DropDown, and Clef's option must be one of them.
+//
+// Other blocking issues, such as a bad form or a missing conversion, are not decisions. The person comments, and the
+// model makes a new proposal (spec A4).
+
+// The score at or above which the control shows Clef's option preselected. A sample value until E3 sets it.
+export const CLEF_THRESHOLD = 0.85;
+
+export type DecisionKind = "misfit" | "gate" | "conflict" | "required" | "invalid";
+
+// The control of a decision is the control of a manual row, so both use one model. "no-options" is a DropDown or a
+// Radio with no options: no value can fit it, so the decision offers no list.
+export type DecisionControl = RowControl | { kind: "no-options" };
+
+// Clef's proposal before code checks it. score is Clef's probability of the option, from 0 to 1.
+export type ClefProposal = { option: string; score: number };
+
+// Clef's proposal after the checks. option is the list's own value. preselected is true at or above the threshold.
+export type ClefView = { option: string; score: number; preselected: boolean };
+
+// Why code refused Clef's proposal: the option is not in the list, the score is not from 0 to 1, or the control has
+// no option list.
+export type ClefRefusal = "not-in-list" | "bad-score" | "no-option-list";
+
+export type ClosedBy = "clef" | "person";
+
+// A closed decision: the answers of its parts in the draft, and who gave them. The person's answer wins.
+export type Closed = { source: ClosedBy; answers: { name: string; value: string }[] };
+
+export type DecisionDetail =
+  // value is the fact's value that fits no option.
+  | { kind: "misfit"; value: string }
+  // gateValue is the answer that shows the targets. targets are the questions that wait for the gate.
+  | { kind: "gate"; gateValue: string; targets: string[] }
+  // values are the different values of the facts, in fact order.
+  | { kind: "conflict"; values: string[] }
+  | { kind: "required"; inPlay: true | "unknown" }
+  // coreMessage is Core's validation text. The UI renders it as plain text only, and no log gets it.
+  | { kind: "invalid"; coreMessage: string };
+
+export type Decision = {
+  // A stable id of the decision, for Clef's proposals and for the UI.
+  key: string;
+  // The number that the person sees, from 1.
+  number: number;
+  // The answer name that the decision fills, with the row suffix.
+  name: string;
+  // The question of the set, without the row suffix, or null when the set has no such question.
+  formName: string | null;
+  text: string | null;
+  controlType: string | null;
+  control: DecisionControl;
+  // The answer names that the decision fills. A composite required question has more than one.
+  parts: RowPart[];
+  // The facts that the decision settles. A required or invalid decision has none.
+  factIds: string[];
+  clef: ClefView | null;
+  clefRefused: ClefRefusal | null;
+  closed: Closed | null;
+  // Fixed text for the kind. The fields hold the names and values.
+  message: string;
+} & DecisionDetail;
+
+export type ResolveOptions = {
+  // The answer set. An answer of the person or an accepted Clef answer closes a decision.
+  draft?: QuoteDraft;
+  // Clef's proposals, by decision key.
+  clef?: ReadonlyMap<string, ClefProposal>;
+  // The result of Core's validation check.
+  dryRun?: DryRun | null;
+};
+
+export type CloseRefusal = "no-clef" | "no-options" | "not-an-option" | "empty" | "unknown-part";
+
+export type CloseResult = { ok: true; draft: QuoteDraft } | { ok: false; reason: CloseRefusal };
+
+// Core sends "checked" for a ticked box (manual-rows.ts).
+const CHECKED = "checked";
+
+const ROW_SUFFIX = /_Row#?\d+$/i;
+
+function fold(name: string): string {
+  return upper(name);
+}
+
+function withoutRow(name: string): string {
+  return name.replace(ROW_SUFFIX, "");
+}
+
+function rowOf(name: string): string {
+  return ROW_SUFFIX.exec(name)?.[0] ?? "";
+}
+
+function messageOf(detail: DecisionDetail, control: DecisionControl): string {
+  switch (detail.kind) {
+    case "misfit":
+      return control.kind === "no-options" ? "The question has no options, so no value can fit it." : "The value fits no option of the question. Pick the option that fits.";
+    case "gate":
+      return "The submission gives an answer that is in play only after this question. Answer this question.";
+    case "conflict":
+      return "Two facts give the question different values. Pick the value to send.";
+    case "required":
+      return detail.inPlay === true ? "The question is required, is in play, and has no answer." : "The question is required, may be in play, and has no answer.";
+    case "invalid":
+      return "Core's check says that the answer to this question is not valid.";
+  }
+}
+
+// Check Clef's proposal against the control. Code keeps the list's own value of the option.
+function checkClef(control: DecisionControl, proposal: ClefProposal | undefined): { clef: ClefView | null; clefRefused: ClefRefusal | null } {
+  if (proposal === undefined) return { clef: null, clefRefused: null };
+  if (control.kind !== "options") return { clef: null, clefRefused: "no-option-list" };
+  if (!Number.isFinite(proposal.score) || proposal.score < 0 || proposal.score > 1) return { clef: null, clefRefused: "bad-score" };
+  const option = control.options.find((value) => fold(value) === fold(proposal.option));
+  if (option === undefined) return { clef: null, clefRefused: "not-in-list" };
+  return { clef: { option, score: proposal.score, preselected: proposal.score >= CLEF_THRESHOLD }, clefRefused: null };
+}
+
+// The draft answer of a name, matched with no regard to case, as Core matches it.
+function draftAnswer(draft: QuoteDraft, name: string) {
+  for (const [key, answer] of draft) if (fold(key) === fold(name)) return answer;
+  return undefined;
+}
+
+function closedOf(draft: QuoteDraft, parts: readonly RowPart[]): Closed | null {
+  const answers: Closed["answers"] = [];
+  let source: ClosedBy = "clef";
+  for (const part of parts) {
+    const answer = draftAnswer(draft, part.name);
+    if (answer === undefined || (answer.source !== "person" && answer.source !== "clef") || answer.value.trim() === "") return null;
+    if (answer.source === "person") source = "person";
+    answers.push({ name: part.name, value: answer.value });
+  }
+  return { source, answers };
+}
+
+type Shape = Pick<Decision, "formName" | "text" | "controlType" | "parts"> & { control: RowControl };
+
+// The question of an answer name: its control and the parts that it fills.
+function shapeOf(name: string, behaviours: ReadonlyMap<string, QuestionBehaviour>, composite: boolean): Shape {
+  const formName = withoutRow(name);
+  const behaviour = behaviours.get(fold(formName));
+  if (behaviour === undefined) return { formName: null, text: null, controlType: null, control: { kind: "text", multiline: false }, parts: [{ name, part: null }] };
+  const type = parseControlType(behaviour.controlType);
+  const partNames = composite ? requiredParts(type, behaviour.parent !== null) : [];
+  const row = rowOf(name);
+  const parts = partNames.length > 0 ? partNames.map((part) => ({ name: `${behaviour.name}_${part}${row}`, part })) : [{ name, part: null }];
+  return { formName: behaviour.name, text: behaviour.text, controlType: behaviour.controlType, control: controlOf(type, behaviour), parts };
+}
+
+type Pending = { key: string; name: string; shape: Omit<Shape, "control"> & { control: DecisionControl }; factIds: string[]; detail: DecisionDetail; clefAllowed: boolean };
+
+// The decisions of a checked mapping, in issue order, then the invalid questions of Core's check.
+export function resolveDecisions(
+  checked: Pick<CheckedMapping, "answers" | "issues">,
+  set: QuestionSet,
+  quoteType: QuoteType,
+  options: ResolveOptions = {},
+): Decision[] {
+  const behaviours = new Map<string, QuestionBehaviour>();
+  for (const page of setBehaviour(set, quoteType).pages) {
+    for (const question of page.questions) if (!behaviours.has(fold(question.name))) behaviours.set(fold(question.name), question);
+  }
+  const pending: Pending[] = [];
+  const byKey = new Map<string, Pending>();
+  // A name has one decision. The first kind that names it keeps it.
+  const named = new Set<string>();
+  const add = (item: Pending) => {
+    pending.push(item);
+    byKey.set(item.key, item);
+    named.add(fold(item.name));
+  };
+
+  const blocking = checked.issues.filter((issue) => issue.blocking);
+  for (const issue of blocking) {
+    switch (issue.kind) {
+      case "misfit": {
+        const shape = shapeOf(issue.name, behaviours, false);
+        const control: DecisionControl = issue.options.length === 0 ? { kind: "no-options" } : { kind: "options", options: [...issue.options] };
+        add({
+          key: `misfit:${issue.factId ?? ""}:${fold(issue.name)}`,
+          name: issue.name,
+          shape: { ...shape, control, parts: [{ name: issue.name, part: null }] },
+          factIds: issue.factId === null ? [] : [issue.factId],
+          detail: { kind: "misfit", value: issue.value },
+          clefAllowed: true,
+        });
+        break;
+      }
+      case "gate": {
+        const key = `gate:${fold(issue.gate)}`;
+        const earlier = byKey.get(key);
+        if (earlier !== undefined && earlier.detail.kind === "gate") {
+          if (issue.factId !== null && !earlier.factIds.includes(issue.factId)) earlier.factIds.push(issue.factId);
+          if (!earlier.detail.targets.includes(issue.name)) earlier.detail.targets.push(issue.name);
+          break;
+        }
+        add({
+          key,
+          name: issue.gate,
+          shape: shapeOf(issue.gate, behaviours, false),
+          factIds: issue.factId === null ? [] : [issue.factId],
+          detail: { kind: "gate", gateValue: issue.gateValue, targets: [issue.name] },
+          clefAllowed: true,
+        });
+        break;
+      }
+      case "conflict": {
+        if (issue.with === null) break;
+        const key = `conflict:${fold(issue.name)}`;
+        const ids = [issue.with, ...(issue.factId === null ? [] : [issue.factId])];
+        const earlier = byKey.get(key);
+        if (earlier !== undefined) {
+          for (const id of ids) if (!earlier.factIds.includes(id)) earlier.factIds.push(id);
+          break;
+        }
+        add({ key, name: issue.name, shape: shapeOf(issue.name, behaviours, false), factIds: ids, detail: { kind: "conflict", values: [] }, clefAllowed: false });
+        break;
+      }
+      case "required":
+        add({
+          key: `required:${fold(issue.name)}`,
+          name: issue.name,
+          shape: shapeOf(issue.name, behaviours, true),
+          factIds: [],
+          detail: { kind: "required", inPlay: issue.inPlay },
+          clefAllowed: false,
+        });
+        break;
+      default:
+        break;
+    }
+  }
+
+  // The values of each conflict, in fact order.
+  for (const item of pending) {
+    if (item.detail.kind !== "conflict") continue;
+    const values: string[] = [];
+    for (const answer of checked.answers) {
+      if (fold(answer.name) === fold(item.name) && item.factIds.includes(answer.factId) && !values.includes(answer.value)) values.push(answer.value);
+    }
+    item.detail.values = values;
+  }
+
+  if (options.dryRun?.status === "Invalid") {
+    for (const question of options.dryRun.questions) {
+      if (named.has(fold(question.name))) continue;
+      add({
+        key: `invalid:${fold(question.name)}`,
+        name: question.name,
+        shape: shapeOf(question.name, behaviours, true),
+        factIds: [],
+        detail: { kind: "invalid", coreMessage: question.message },
+        clefAllowed: false,
+      });
+    }
+  }
+
+  const draft = options.draft ?? new Map();
+  return pending.map((item, index): Decision => {
+    const { control } = item.shape;
+    const clef = item.clefAllowed ? checkClef(control, options.clef?.get(item.key)) : { clef: null, clefRefused: null };
+    return {
+      key: item.key,
+      number: index + 1,
+      name: item.name,
+      ...item.shape,
+      control,
+      factIds: item.factIds,
+      ...clef,
+      closed: closedOf(draft, item.shape.parts),
+      message: messageOf(item.detail, control),
+      ...item.detail,
+    };
+  });
+}
+
+// The draft with name set to the answer. An entry whose name differs only in case leaves, so the name goes out once.
+function setAnswer(draft: QuoteDraft, name: string, value: string, source: ClosedBy): QuoteDraft {
+  const next = new Map(draft);
+  for (const key of draft.keys()) if (fold(key) === fold(name)) next.delete(key);
+  next.set(name, { value, source });
+  return next;
+}
+
+// Accept Clef's option. The answer goes into the draft with the source "clef".
+export function acceptClef(draft: QuoteDraft, decision: Decision): CloseResult {
+  if (decision.clef === null || decision.parts.length !== 1) return { ok: false, reason: "no-clef" };
+  return { ok: true, draft: setAnswer(draft, decision.parts[0].name, decision.clef.option, "clef") };
+}
+
+// The person's answer to a decision, or to one part of it. It replaces any answer of Clef. part names the answer name
+// of a part, and a decision with more than one part needs it. A choice keeps the list's own value of the option.
+export function answerDecision(draft: QuoteDraft, decision: Decision, value: string, part?: string): CloseResult {
+  const target = part === undefined ? (decision.parts.length === 1 ? decision.parts[0] : undefined) : decision.parts.find((item) => fold(item.name) === fold(part));
+  if (target === undefined) return { ok: false, reason: "unknown-part" };
+  const { control } = decision;
+  if (control.kind === "no-options") return { ok: false, reason: "no-options" };
+  if (value.trim() === "") return { ok: false, reason: "empty" };
+  let sent = value;
+  // A choice applies to the question itself, not to a part of a composite question.
+  if (control.kind === "options" && target.part === null) {
+    const option = control.options.find((item) => fold(item) === fold(value));
+    if (option === undefined) return { ok: false, reason: "not-an-option" };
+    sent = option;
+  }
+  if (control.kind === "tick" && value !== CHECKED) return { ok: false, reason: "not-an-option" };
+  return { ok: true, draft: setAnswer(draft, target.name, sent, "person") };
+}
