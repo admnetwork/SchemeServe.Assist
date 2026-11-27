@@ -6,6 +6,7 @@ The design language lives in Claude Design. This directory holds the briefs and 
 design/
   PROMPT-loop-workspace.md        # brief: the one workspace frame for every loop
   PROMPT-rules-view.md            # brief: the rules view and the rule test, for slice 3
+  PROMPT-ingestion-quotes.md      # brief: the facts review, the validation check, and the quote steps, for slice 5
   handoff/assist-main-screen/     # what Claude Design returned on 2026-11-25, with the R artboards of 2026-11-26
 ```
 
