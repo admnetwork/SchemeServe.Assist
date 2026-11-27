@@ -32,7 +32,14 @@ export type StatusResult =
 
 export const READ_BACK_TEXT = {
   notSent: "Assist did not send the change, because this session cannot write now. The status did not change.",
-  refused: (status: number) => `SchemeServe refused the change (status ${status}). The status did not change.`,
+  refusedNoRead: (status: number) =>
+    `SchemeServe refused the change. The reply status was ${status}. Assist could not read the record again. Open the case again to see its status.`,
+  refusedNoChange: (status: number) =>
+    `SchemeServe refused the change. The reply status was ${status}. The record read after the change does not have the new status. The status did not change.`,
+  refusedButChanged: (status: number) =>
+    `SchemeServe refused the change, but the record now has the new status. The reply status was ${status}. Documents and emails may have gone out. Open the case again to check them.`,
+  errorButChanged: (status: number) =>
+    `The record has the new status, but SchemeServe reported an error. The reply status was ${status}. Documents and emails may be incomplete. Open the case again to check them.`,
   unclear:
     "Assist did not get a clear answer from SchemeServe. SchemeServe may have changed the status. Open the case again to see its status.",
   timeout:
@@ -44,9 +51,9 @@ export const READ_BACK_TEXT = {
 } as const;
 
 // The client refuses these before it sends the call, so SchemeServe did not get the change. "bad-status" is the
-// refusal of setStatus for a label that is not a target. The list matches NOT_SENT in src/ui/save-step.ts.
-// A kind that is not here and is not a 4xx reply gives unknown, because the change may have landed.
-const NOT_SENT: ReadonlySet<string> = new Set([
+// refusal of setStatus for a label that is not a target. The other kinds are NOT_SENT in src/ui/save-step.ts.
+// src/client/quote.test.ts checks that the two lists match.
+export const NOT_SENT_KINDS: readonly string[] = Object.freeze([
   "signed-out",
   "unknown-base",
   "bad-path",
@@ -56,8 +63,12 @@ const NOT_SENT: ReadonlySet<string> = new Set([
   "bad-status",
 ]);
 
-function isRefusal(reply: { kind: string; status?: number }): reply is { kind: "http"; status: number } {
-  return reply.kind === "http" && reply.status !== undefined && reply.status >= 400 && reply.status < 500;
+const NOT_SENT: ReadonlySet<string> = new Set(NOT_SENT_KINDS);
+
+type Failure = { kind: string; status?: number };
+
+function inRange(reply: Failure, low: number, high: number): reply is { kind: string; status: number } {
+  return reply.status !== undefined && reply.status >= low && reply.status <= high;
 }
 
 function newIds(before: readonly number[], after: readonly number[]): number[] {
@@ -65,22 +76,55 @@ function newIds(before: readonly number[], after: readonly number[]): number[] {
   return after.filter((id) => !seen.has(id)).sort((a, b) => a - b);
 }
 
-// 1. A call that was not sent, or a 4xx reply, is failed.
-// 2. Any other failure of the call is unknown: a 5xx, a time-out, a network failure, a 401 after the send, or a 200
-//    that does not parse. The change may have landed, so Assist stops, as in slice 2.
-// 3. After a 2xx reply, a failed read, or a read of another record, is unknown.
-// 4. The status of the record read after the change decides done or held, as exact text.
-export function compareStatus(change: StatusChange, reply: StatusReply, readBack: StatusReadBack): StatusResult {
-  if (!reply.ok) {
-    if (NOT_SENT.has(reply.kind)) return { kind: "failed", reason: READ_BACK_TEXT.notSent };
-    if (isRefusal(reply)) return { kind: "failed", reason: READ_BACK_TEXT.refused(reply.status) };
-    if (reply.kind === "timeout") return { kind: "unknown", reason: READ_BACK_TEXT.timeout };
-    return { kind: "unknown", reason: READ_BACK_TEXT.unclear };
-  }
-  if (!readBack.ok) return { kind: "unknown", reason: READ_BACK_TEXT.readFailed };
+// The record read after the change, or why there is none. A read of another record is not a read of this one.
+type Read =
+  | { kind: "none" }
+  | { kind: "other-record" }
+  | { kind: "record"; status: string; referred: boolean; recordIds: readonly number[] };
+
+function readOf(change: StatusChange, readBack: StatusReadBack): Read {
+  if (!readBack.ok) return { kind: "none" };
   const { record } = readBack;
-  if (record.caseRecordId !== change.caseRecordId) return { kind: "unknown", reason: READ_BACK_TEXT.otherRecord };
-  const newRecordIds = newIds(change.recordIdsBefore, readBack.recordIds);
-  const kind = record.status === change.target ? "done" : "held";
-  return { kind, landed: record.status, referred: record.referred, newRecordIds };
+  if (record.caseRecordId !== change.caseRecordId) return { kind: "other-record" };
+  return { kind: "record", status: record.status, referred: record.referred, recordIds: readBack.recordIds };
+}
+
+// After a 2xx reply, parsed or not, the read decides.
+function fromRead(change: StatusChange, read: Read): StatusResult {
+  if (read.kind === "none") return { kind: "unknown", reason: READ_BACK_TEXT.readFailed };
+  if (read.kind === "other-record") return { kind: "unknown", reason: READ_BACK_TEXT.otherRecord };
+  const newRecordIds = newIds(change.recordIdsBefore, read.recordIds);
+  const kind = read.status === change.target ? "done" : "held";
+  return { kind, landed: read.status, referred: read.referred, newRecordIds };
+}
+
+// A 4xx can come after the status changed. The legacy write calls other services
+// (QA/BLL/CaseRecordCreationService.cs:2481-2485), and BaseApi/Middleware/ExceptionWriter.cs:137-139 keeps the status of any
+// ISchemeServeException. So "did not change" needs a read that shows it.
+function fromRefusal(change: StatusChange, status: number, read: Read): StatusResult {
+  if (read.kind !== "record") return { kind: "failed", reason: READ_BACK_TEXT.refusedNoRead(status) };
+  if (read.status === change.target) return { kind: "unknown", reason: READ_BACK_TEXT.refusedButChanged(status) };
+  return { kind: "failed", reason: READ_BACK_TEXT.refusedNoChange(status) };
+}
+
+// 1. A call that was not sent is failed.
+// 2. A 2xx reply, parsed or not: the read decides. The target status is done. Another status is held. No read, or a
+//    read of another record, is unknown.
+// 3. A 4xx: the target status in the read is unknown. Another status is failed. No read is failed, with no claim
+//    about the status.
+// 4. A 5xx: the target status in the read is unknown with its own text. Any other read is unknown.
+// 5. A time-out, a network failure, a 401 after the send, an ended session, or a kind that Assist does not know is
+//    unknown, whatever the read shows. The change may have landed, so Assist stops, as in slice 2.
+// The status compares as exact text.
+export function compareStatus(change: StatusChange, reply: StatusReply, readBack: StatusReadBack): StatusResult {
+  const read = readOf(change, readBack);
+  if (reply.ok) return fromRead(change, read);
+  if (NOT_SENT.has(reply.kind)) return { kind: "failed", reason: READ_BACK_TEXT.notSent };
+  if (reply.kind === "bad-json" && inRange(reply, 200, 299)) return fromRead(change, read);
+  if (reply.kind === "http" && inRange(reply, 400, 499)) return fromRefusal(change, reply.status, read);
+  if (reply.kind === "http" && inRange(reply, 500, 599) && read.kind === "record" && read.status === change.target) {
+    return { kind: "unknown", reason: READ_BACK_TEXT.errorButChanged(reply.status) };
+  }
+  if (reply.kind === "timeout") return { kind: "unknown", reason: READ_BACK_TEXT.timeout };
+  return { kind: "unknown", reason: READ_BACK_TEXT.unclear };
 }
