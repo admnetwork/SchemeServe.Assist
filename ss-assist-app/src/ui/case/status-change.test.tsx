@@ -14,6 +14,7 @@ import { App } from "../App";
 import { LoopWorkspace } from "../LoopWorkspace";
 import { PICKER_TEXT, StatusPicker } from "./StatusPicker";
 import { StatusResult } from "./StatusResult";
+import { CONSEQUENCES_UI_TEXT } from "./Consequences";
 
 // Slice 4 Task 10: the status picker, the status proposal, Confirm, and the read-back. Synthetic data only. No value
 // comes from inputs/. The picker follows artboard C03. The proposal follows C04, and C05 on labs.
@@ -248,6 +249,13 @@ function callsAfter(api: Server, count: number): string[] {
     .map((call) => `${call.init.method ?? "GET"} ${new URL(call.url).pathname}`);
 }
 
+// The consequences block of the status proposal, Task 11. It shows after its reads.
+async function consequences() {
+  const block = await part("Change").findByRole("region", { name: "Consequences" });
+  await waitFor(() => expect(within(block).queryByText(CONSEQUENCES_UI_TEXT.reading)).toBeNull());
+  return within(block);
+}
+
 async function result() {
   await proposalPanel().findByRole("list", { name: "Results" }, { timeout: 3000 });
   return within(part("Result").getByRole("listitem", { name: "Step 1: Set the case status" }));
@@ -287,7 +295,9 @@ describe("the status picker", () => {
     const step = within(part("Change").getByRole("listitem", { name: "Step 1: Set the case status" }));
     expect(step.getByRole("group", { name: "Before" }).textContent).toBe("Quotation");
     expect(step.getByRole("group", { name: "After" }).textContent).toBe("User Saved");
-    expect(callsAfter(api, count)).toEqual([]);
+    // Task 11: the consequences block reads the rules, the matrix, and the endorsements. Each call is a GET.
+    await consequences();
+    expect(callsAfter(api, count).every((call) => call.startsWith("GET "))).toBe(true);
     expect(setStatusCalls(api)).toHaveLength(0);
     expect(confirmButton().disabled).toBe(false);
   });
@@ -623,5 +633,199 @@ describe("review changes", () => {
     );
     expect(screen.getByText("Assist did not send the change, so it did not read the record again.")).toBeTruthy();
     expect(screen.queryByText("Assist could not read the record again.")).toBeNull();
+  });
+});
+
+// Slice 4 Task 11: the consequences block, artboard C04. Synthetic rules only. Rule 401 reads an Agent field, so the
+// run stops at a question. Rule 404 has a condition type that Assist does not evaluate, so its line may run.
+// Rule 405 is at Referral and rule 406 at Quotation, so neither runs at User Saved.
+let rawId = 5000;
+
+function rawCondition(type: string, parameters: Record<string, string>, testValue = "") {
+  return {
+    conditionId: rawId++,
+    conditionTypeId: 1,
+    conditionTypeName: type,
+    operator: "Equal_To",
+    testValue,
+    parameters: Object.entries(parameters).map(([name, value], index) => ({ parameterValueId: index + 1, name, value })),
+  };
+}
+
+function rawAction(type: string, parameters: Record<string, string> = {}) {
+  return {
+    actionId: rawId++,
+    actionTypeId: 1,
+    actionTypeName: type,
+    parameters: Object.entries(parameters).map(([name, value], index) => ({ parameterValueId: index + 1, name, value })),
+  };
+}
+
+function rawRule(ruleId: number, fields: Record<string, unknown>) {
+  return {
+    ruleId,
+    schemeId: SCHEME_ID,
+    insurerId: 0,
+    enabled: true,
+    priority: 10,
+    caseRecordType: "All",
+    caseRecordStatus: "User Saved",
+    masterAccountId: 7,
+    conditions: [rawCondition("Always Run", {})],
+    actions: [],
+    ...fields,
+  };
+}
+
+const QUESTION_RULE = () =>
+  rawRule(401, {
+    priority: 1,
+    conditions: [rawCondition("Formula", { FormulaOne: '[Agent.Group] = "A"' }, "true")],
+    actions: [rawAction("Include Endorsement", { EndorsementValue: "SYN3C" })],
+  });
+
+function blockRules(question = true) {
+  return [
+    ...(question ? [QUESTION_RULE()] : []),
+    rawRule(402, { priority: 2, actions: [rawAction("Generate Document", { DocumentName: "Synthetic schedule" })] }),
+    rawRule(403, { priority: 3, actions: [rawAction("Send Email", { EmailTemplate: "Synthetic quote email" })] }),
+    rawRule(404, { priority: 4, conditions: [rawCondition("Sales Type", {})], actions: [rawAction("Refer", { Reason: "Synthetic referral", AuthLevel: "1" })] }),
+    rawRule(405, { caseRecordStatus: "Referral", actions: [rawAction("Decline", { Reason: "Synthetic decline" })] }),
+    rawRule(406, { caseRecordStatus: "Quotation", actions: [rawAction("Generate Document", { DocumentName: "Synthetic other" })] }),
+  ];
+}
+
+// The matrix of the case names one insurer, so the test uses it (CasesApi matrix route).
+function blockMatrix() {
+  return {
+    caseRecordId: RECORD_ID,
+    riskGroups: [{ riskGroupId: 1721, insurerId: 42, riskGroupName: "Main", isAddOn: false, paymentFlow: 0, questions: [], modifiers: [], commissions: [] }],
+    commissions: [],
+  };
+}
+
+function blockRoutes(rules: unknown[] = blockRules()): Record<string, FetchHandler> {
+  const base = BASES.dev;
+  return {
+    [`${base}/rules/`]: () => json(200, rules),
+    [`${base}${CASE_PATH}/matrix`]: () => json(200, blockMatrix()),
+    [`${base}${CASE_PATH}/endorsements`]: () => json(200, page([])),
+    [`${base}/endorsements/`]: () => json(200, page([])),
+    [`${base}/documenttemplates/`]: () => json(200, page([])),
+  };
+}
+
+function blockLine(block: ReturnType<typeof within>, name: string) {
+  return within(block.getByRole("listitem", { name }));
+}
+
+function ruleTestOpenShows() {
+  return part("Action").queryByText("Some consequences may run. Assist cannot say.") !== null;
+}
+
+describe("the consequences block", () => {
+  it("shows the block with its label, asks the question, and shows the lines after the answer, with a may run line", async () => {
+    const api = server({ extra: blockRoutes() });
+    await caseOnScheme(api);
+    await pick("User Saved");
+    const block = await consequences();
+    expect(block.getByText("Assist's reading of the rules, not a platform run.")).toBeTruthy();
+    expect(block.getByRole("heading").textContent).toBe("Consequences: what the rules would give at User Saved");
+    // The run stops at rule 401. The question has no answer, so the warning shows.
+    const card = within(block.getByRole("group", { name: "Assist asks, question 1" }));
+    expect(ruleTestOpenShows()).toBe(true);
+    fireEvent.change(card.getByLabelText("Value of Agent.Group"), { target: { value: "A" } });
+    fireEvent.click(card.getByRole("button", { name: "Use this answer" }));
+
+    const answered = within(await block.findByRole("group", { name: "Assist asked, question 1. Answered." }));
+    expect(answered.getByText("A")).toBeTruthy();
+    expect(answered.getByRole("button", { name: "Change answer to question 1" })).toBeTruthy();
+    expect(blockLine(block, "Endorsement added, from rule 401").getByText("Would run")).toBeTruthy();
+    expect(blockLine(block, "Document, from rule 402").getByText("Synthetic schedule")).toBeTruthy();
+    expect(blockLine(block, "Document, from rule 402").getByText("Would run")).toBeTruthy();
+    expect(blockLine(block, "Email, from rule 403").getByText("Synthetic quote email")).toBeTruthy();
+    const mayRun = blockLine(block, "Referral, from rule 404");
+    expect(mayRun.getByText("May run")).toBeTruthy();
+    expect(mayRun.getByText(/^Assist cannot say if rule 404 fires\./)).toBeTruthy();
+    // Rules at Referral and at another status do not run.
+    expect(block.queryByRole("listitem", { name: /from rule 405/ })).toBeNull();
+    expect(block.queryByRole("listitem", { name: /from rule 406/ })).toBeNull();
+    // Rule 404 may run, so the warning still shows. A warning never blocks Confirm.
+    expect(ruleTestOpenShows()).toBe(true);
+    expect(confirmButton().disabled).toBe(false);
+  });
+
+  it("does not show the rule-test-open warning when every line is evaluated and no question is open", async () => {
+    const rules = blockRules(false).filter((rule) => rule.ruleId !== 404);
+    const api = server({ extra: blockRoutes(rules) });
+    await caseOnScheme(api);
+    await pick("User Saved");
+    const block = await consequences();
+    expect(blockLine(block, "Document, from rule 402").getByText("Would run")).toBeTruthy();
+    expect(ruleTestOpenShows()).toBe(false);
+  });
+
+  it("shows the documents and emails of a referred case as not sent while the case is referred", async () => {
+    const api = server({ state: { referred: true }, extra: blockRoutes(blockRules(false)) });
+    await caseOnScheme(api);
+    await pick("User Saved");
+    const block = await consequences();
+    for (const name of ["Document, from rule 402", "Email, from rule 403"]) {
+      const row = blockLine(block, name);
+      expect(row.getByText("Not sent")).toBeTruthy();
+      expect(row.getByText("The case is referred. SchemeServe sends no document or email while the record is referred.")).toBeTruthy();
+      expect(row.queryByText("Would run")).toBeNull();
+    }
+    expect(blockLine(block, "Referral, from rule 404").getByText("May run")).toBeTruthy();
+  });
+
+  it("never changes the step, before, or after, and Confirm sends the status only", async () => {
+    const api = server({ extra: blockRoutes() });
+    await caseOnScheme(api);
+    await pick("User Saved");
+    const step = () => within(part("Change").getByRole("listitem", { name: "Step 1: Set the case status" }));
+    const stepText = step().textContent;
+    const block = await consequences();
+    const card = within(block.getByRole("group", { name: "Assist asks, question 1" }));
+    fireEvent.change(card.getByLabelText("Value of Agent.Group"), { target: { value: "A" } });
+    fireEvent.click(card.getByRole("button", { name: "Use this answer" }));
+    await block.findByRole("group", { name: "Assist asked, question 1. Answered." });
+    expect(step().textContent).toBe(stepText);
+    expect(step().getByRole("group", { name: "Before" }).textContent).toBe("Quotation");
+    expect(step().getByRole("group", { name: "After" }).textContent).toBe("User Saved");
+    fireEvent.click(confirmButton());
+    await result();
+    expect(setStatusCalls(api)).toHaveLength(1);
+    expect(JSON.parse(String(setStatusCalls(api)[0].init.body))).toEqual({ status: "User Saved" });
+  });
+
+  it("shows a refused rules read as a not-read line, and reads the rules once only", async () => {
+    const api = server({ extra: { ...blockRoutes(), [`${BASES.dev}/rules/`]: () => json(403, null) } });
+    await caseOnScheme(api);
+    await pick("User Saved");
+    const block = await consequences();
+    expect(block.getByText(/^Assist could not read the rules from SchemeServe\./)).toBeTruthy();
+    expect(block.queryByRole("listitem")).toBeNull();
+    // With no rule test, the warning is not evaluated, and Confirm stays enabled.
+    expect(ruleTestOpenShows()).toBe(false);
+    expect(confirmButton().disabled).toBe(false);
+    fireEvent.click(within(screen.getByRole("group", { name: "Open case" })).getByRole("button"));
+    await proposalPanel().findByRole("heading", { name: `Case ${CASE_ID}: no proposal open` });
+    await pick("On Cover", 3);
+    await consequences();
+    expect(api.calls.filter((call) => new URL(call.url, "https://assist.invalid").pathname === "/rules/")).toHaveLength(1);
+  });
+
+  it("keeps the answer of the question out of browser storage", async () => {
+    const api = server({ extra: blockRoutes() });
+    await caseOnScheme(api);
+    await pick("User Saved");
+    const block = await consequences();
+    const card = within(block.getByRole("group", { name: "Assist asks, question 1" }));
+    fireEvent.change(card.getByLabelText("Value of Agent.Group"), { target: { value: "Synthetic agent group 7781" } });
+    fireEvent.click(card.getByRole("button", { name: "Use this answer" }));
+    await block.findByRole("group", { name: "Assist asked, question 1. Answered." });
+    const stored = [localStorage, sessionStorage].flatMap((store) => Object.keys(store).map((key) => store.getItem(key) ?? ""));
+    expect(stored.join("\n")).not.toContain("Synthetic agent group 7781");
   });
 });
