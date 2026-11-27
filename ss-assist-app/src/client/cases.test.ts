@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import historyRaw from "../../test/fixtures/case/history.json?raw";
+import recordPageRaw from "../../test/fixtures/case/record-page.json?raw";
 import referralsRaw from "../../test/fixtures/case/referrals.json?raw";
 import { fakeFetch, json, type FetchHandler } from "../../test/fake-fetch";
 import { isReferred } from "../domain/rule-test/case";
@@ -15,6 +16,7 @@ import {
   getLatestCaseRecord,
   getMatrix,
   getReferrals,
+  listCaseRecords,
   parseCaseId,
   referralsPath,
 } from "./cases";
@@ -456,6 +458,123 @@ describe("the history and the referrals of a case", () => {
       expect(await getCaseHistory(api, id)).toEqual({ ok: false, kind: "bad-path" });
       expect(await getReferrals(api, id)).toEqual({ ok: false, kind: "bad-path" });
     }
+    expect(fake.calls).toHaveLength(0);
+  });
+});
+
+describe("the case records of a scheme", () => {
+  const SCHEME = 800001;
+  const LIST = `${DEV}/cases/caserecords/`;
+  const pageJson = () => JSON.parse(recordPageRaw) as Record<string, unknown>;
+
+  async function urlOf(filter: Parameters<typeof listCaseRecords>[1], skip = 0): Promise<string> {
+    const { api, fake } = client(() => json(200, pageJson()));
+    const result = await listCaseRecords(api, filter, skip);
+    expect(result.ok).toBe(true);
+    expect(fake.calls).toHaveLength(1);
+    expect(fake.calls[0].init.method).toBe("GET");
+    return fake.calls[0].url;
+  }
+
+  it("reads one page of 100 with Schemes=<id>, and sends no SortBy or SortDirection", async () => {
+    const url = await urlOf({ schemeId: SCHEME });
+    expect(url).toBe(`${LIST}?Schemes=${SCHEME}&Skip=0&Size=100`);
+    expect(query(url, "SortBy")).toBeNull();
+    expect(query(url, "SortDirection")).toBeNull();
+  });
+
+  it("sends the status filter as the text that Core reads", async () => {
+    expect(await urlOf({ schemeId: SCHEME, statuses: ["On Cover"] })).toBe(`${LIST}?Schemes=${SCHEME}&Statuses=On%20Cover&Skip=0&Size=100`);
+    expect(await urlOf({ schemeId: SCHEME, statuses: ["Imminent"] })).toBe(`${LIST}?Schemes=${SCHEME}&Statuses=Imminent&Skip=0&Size=100`);
+    expect(await urlOf({ schemeId: SCHEME, statuses: ["Pending"] })).toBe(`${LIST}?Schemes=${SCHEME}&Statuses=Pending&Skip=0&Size=100`);
+  });
+
+  it("sends the type filter as the text that Core reads", async () => {
+    expect(await urlOf({ schemeId: SCHEME, types: ["First Premium"] })).toBe(`${LIST}?Schemes=${SCHEME}&Types=First%20Premium&Skip=0&Size=100`);
+  });
+
+  // Core reads each repeated key and splits each value at commas (BaseApi/Middleware/CommaSeparatedListModelBinder.cs:54-69).
+  it("sends two statuses and two types as repeated keys", async () => {
+    expect(await urlOf({ schemeId: SCHEME, statuses: ["Quotation", "On Cover"], types: ["First Premium", "Renewal"] })).toBe(
+      `${LIST}?Schemes=${SCHEME}&Statuses=Quotation&Statuses=On%20Cover&Types=First%20Premium&Types=Renewal&Skip=0&Size=100`,
+    );
+  });
+
+  it("sends no Statuses or Types for an empty list", async () => {
+    expect(await urlOf({ schemeId: SCHEME, statuses: [], types: [] })).toBe(`${LIST}?Schemes=${SCHEME}&Skip=0&Size=100`);
+  });
+
+  // Core compares EndDate as the end of that day (CasesApi/DAL/CaseRecordsDb.cs:327-332), so the date alone includes the whole day.
+  it("sends the date type with the from date and the to date, as dates only", async () => {
+    expect(await urlOf({ schemeId: SCHEME, dateType: "InceptionDate", from: "2026-11-20", to: "2026-11-26" })).toBe(
+      `${LIST}?Schemes=${SCHEME}&DateType=InceptionDate&StartDate=2026-11-20&EndDate=2026-11-26&Skip=0&Size=100`,
+    );
+    expect(await urlOf({ schemeId: SCHEME, dateType: "CreatedDate", from: "2026-11-20" })).toBe(
+      `${LIST}?Schemes=${SCHEME}&DateType=CreatedDate&StartDate=2026-11-20&Skip=0&Size=100`,
+    );
+    expect(await urlOf({ schemeId: SCHEME, dateType: "RenewalDate", to: "2026-11-26" })).toBe(
+      `${LIST}?Schemes=${SCHEME}&DateType=RenewalDate&EndDate=2026-11-26&Skip=0&Size=100`,
+    );
+  });
+
+  it("sends no date type when the filter has no date", async () => {
+    expect(await urlOf({ schemeId: SCHEME, dateType: "InceptionDate" })).toBe(`${LIST}?Schemes=${SCHEME}&Skip=0&Size=100`);
+  });
+
+  it("sends every filter together, and Skip for a later page", async () => {
+    const url = await urlOf(
+      { schemeId: SCHEME, statuses: ["Quotation"], types: ["Renewal"], dateType: "CreatedDate", from: "2026-11-01", to: "2026-11-30" },
+      100,
+    );
+    expect(url).toBe(
+      `${LIST}?Schemes=${SCHEME}&Statuses=Quotation&Types=Renewal&DateType=CreatedDate&StartDate=2026-11-01&EndDate=2026-11-30&Skip=100&Size=100`,
+    );
+  });
+
+  it("gives the parsed page and the path that it read", async () => {
+    const { api } = client(() => json(200, pageJson()));
+    const result = await listCaseRecords(api, { schemeId: SCHEME }, 0);
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.data.path).toBe(`/cases/caserecords/?Schemes=${SCHEME}&Skip=0&Size=100`);
+    expect(result.data.problems).toEqual([]);
+    expect(result.data.page.totalItemCount).toBe(3);
+    expect(result.data.page.items.map((row) => [row.caseRecordId, row.caseId])).toEqual([
+      [900003, 910002],
+      [900002, 910001],
+      [900001, 910001],
+    ]);
+  });
+
+  it("gives bad-json for an answer that is not a page", async () => {
+    const { api } = client(() => json(200, [{ caseRecordId: 1 }]));
+    expect(await listCaseRecords(api, { schemeId: SCHEME }, 0)).toEqual({ ok: false, kind: "bad-json", status: 200 });
+  });
+
+  it("gives the 403 of Core as it is", async () => {
+    const { api, fake } = client(() => json(403, {}));
+    const result = await listCaseRecords(api, { schemeId: SCHEME }, 0);
+    expect(result).toMatchObject({ ok: false, kind: "http", status: 403 });
+    expect(fake.calls).toHaveLength(1);
+  });
+
+  it("sends no call for a filter or a skip that is not valid", async () => {
+    const { api, fake } = client(() => json(200, pageJson()));
+    const bad: [Parameters<typeof listCaseRecords>[1], number][] = [
+      [{ schemeId: 0 }, 0],
+      [{ schemeId: 1.5 }, 0],
+      [{ schemeId: SCHEME }, -100],
+      [{ schemeId: SCHEME }, 1.5],
+      [{ schemeId: SCHEME, statuses: ["Referral" as never] }, 0],
+      [{ schemeId: SCHEME, statuses: ["Quotation", "Quotation"] }, 0],
+      [{ schemeId: SCHEME, types: ["Endorsement" as never] }, 0],
+      [{ schemeId: SCHEME, from: "2026-11-27", to: "2026-11-26" }, 0],
+      [{ schemeId: SCHEME, dateType: "QuoteDate" as never, from: "2026-11-20" }, 0],
+      [{ schemeId: SCHEME, from: "20/11/2026" }, 0],
+      [{ schemeId: SCHEME, to: "2026-02-30" }, 0],
+      [{ schemeId: SCHEME, to: "2026-11-26&Cases=1" }, 0],
+    ];
+    for (const [filter, skip] of bad) expect(await listCaseRecords(api, filter, skip)).toEqual({ ok: false, kind: "bad-path" });
     expect(fake.calls).toHaveLength(0);
   });
 });

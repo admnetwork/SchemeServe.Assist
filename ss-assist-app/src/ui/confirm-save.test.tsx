@@ -403,6 +403,22 @@ describe("Confirm and save", () => {
     expect(callsAfter(api, before)).toEqual(FULL_RUN);
   });
 
+  it("keeps the proposal in the proposal column when Open or find is pressed during a Confirm", async () => {
+    const held = deferred<Response>();
+    const api = await start(server({ [SAVE_URL]: () => held.promise }));
+    await openScheme();
+    await proposalReady();
+    fireEvent.click(confirmButton());
+    await waitFor(() => expect(posts(api)).toHaveLength(1));
+    fireEvent.click(screen.getByRole("button", { name: "Open or find" }));
+    expect(proposalPanel().queryByRole("heading", { name: `Find a case on ${SCHEME_NAME}` })).toBeNull();
+    expect(proposalPanel().getByRole("heading", { name: `Proposal 2: ${REQUEST}` })).toBeTruthy();
+    await act(async () => {
+      held.resolve(json(200, savedReply(posts(api)[0].init.body)));
+    });
+    await part("Result").findByRole("list", { name: "Results" });
+  });
+
   it("allows one Confirm run at a time, and blocks a proposal from an older base after the save", async () => {
     const held = deferred<Response>();
     const api = await start(server({ [SAVE_URL]: () => held.promise }));

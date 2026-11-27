@@ -571,3 +571,20 @@
   opacity: 0.6;
   cursor: default;
 }
+
+/* The case chip is a button. It shows the case view again. */
+.subject-chip__show {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.subject-chip__show[aria-disabled="true"] {
+  cursor: default;
+}

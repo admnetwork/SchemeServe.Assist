@@ -181,3 +181,115 @@
 .case-answers__more {
   align-self: flex-start;
 }
+
+/* The find panel, artboard C01. It takes the proposal column. */
+.find-case__panel,
+.find-case__records {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 10px;
+}
+
+.find-case__filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  margin: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+}
+
+.find-case__legend {
+  padding: 0 4px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text-strong);
+}
+
+.find-case__count {
+  margin: 0;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.find-case__rows {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.find-case__pick {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--surface);
+  color: var(--text);
+  font-family: var(--font-sans);
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.find-case__pick:hover {
+  border-color: var(--accent);
+}
+
+.find-case__line {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+}
+
+.find-case__label {
+  color: var(--muted);
+}
+
+.find-case__referred {
+  font-weight: 700;
+  color: var(--text-strong);
+}
+
+.find-case__more {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  font-size: 12px;
+}
+
+.find-case__group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  font-size: 12px;
+}
+
+.find-case__group legend {
+  float: left;
+  margin-right: 6px;
+}
+
+.find-case__chosen {
+  flex-basis: 100%;
+  color: var(--text-strong);
+}
+
+.find-case__check {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}

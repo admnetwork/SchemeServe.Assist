@@ -20,7 +20,7 @@ import {
 
 // The date part of an ISO date and time, such as "2026-01-01". Other text shows as it is.
 // The case summary and the history rows both use it.
-function dateText(value: string | null): string {
+export function dateText(value: string | null): string {
   if (value === null) return "not known";
   return /^\d{4}-\d{2}-\d{2}T/.test(value) ? value.slice(0, 10) : value;
 }

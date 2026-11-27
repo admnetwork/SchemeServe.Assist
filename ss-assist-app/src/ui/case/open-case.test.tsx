@@ -162,8 +162,10 @@ async function openScheme() {
   await proposalPanel().findByRole("heading", { name: `Proposal 1: Open ${SCHEME_NAME}` });
 }
 
+// The Case id tab of the find panel (slice 4 Task 4).
 function openCase(text: string) {
   fireEvent.click(screen.getByRole("button", { name: "Open or find" }));
+  fireEvent.click(screen.getByRole("tab", { name: "Case id" }));
   fireEvent.change(screen.getByLabelText("Case id"), { target: { value: text } });
   fireEvent.click(screen.getByRole("button", { name: "Open case" }));
 }
@@ -172,8 +174,9 @@ async function caseOpen() {
   return proposalPanel().findByRole("heading", { name: `Case ${CASE_ID}: no proposal open` });
 }
 
+// The calls of the case open. The find panel's list of the scheme's records (Schemes=<id>) is not one of them.
 function caseCalls(api: ReturnType<typeof routes>) {
-  return api.calls.filter((call) => call.url.startsWith(`${DEV}/cases/`));
+  return api.calls.filter((call) => call.url.startsWith(`${DEV}/cases/`) && !new URL(call.url).searchParams.has("Schemes"));
 }
 
 function callsTo(api: ReturnType<typeof routes>, path: string) {
@@ -338,6 +341,7 @@ describe("open a case by its case id", () => {
   it("sends no call for a case id that is not a whole number", async () => {
     const api = await start();
     fireEvent.click(screen.getByRole("button", { name: "Open or find" }));
+    fireEvent.click(screen.getByRole("tab", { name: "Case id" }));
     for (const text of ["abc", "1.5", "-4", "0"]) {
       fireEvent.change(screen.getByLabelText("Case id"), { target: { value: text } });
       fireEvent.click(screen.getByRole("button", { name: "Open case" }));
@@ -403,39 +407,56 @@ describe("open a case by its case id", () => {
     ).toBeTruthy();
   });
 
-  it("says nothing about a case whose open a later case replaced while its scheme opened", async () => {
-    // Case A is on the other scheme. Its scheme open waits. Case B, on the first scheme, opens meanwhile.
-    const B_CASE_ID = 620002;
-    const B_RECORD_ID = 790002;
-    const B_PATH = `/cases/caserecords/${B_RECORD_ID}`;
+  // The case closes when the person opens another scheme while the scheme of the case opens. The held open then ends,
+  // and Assist says nothing about the closed case (the isOpen check in openCaseById).
+  it("says nothing about a case that closed while its scheme opened", async () => {
     const held = deferred<Response>();
     const api = await start(
       routes({
-        [LIST_URL]: (url) => {
-          const caseId = Number(new URL(url).searchParams.get("Cases"));
-          const item = caseId === B_CASE_ID ? { ...listItem(B_RECORD_ID), caseId: B_CASE_ID } : listItem(RECORD_ID);
-          return json(200, recordList([item]));
-        },
         [`${DEV}${CASE_PATH}`]: () => json(200, caseRecord({ schemeId: OTHER_SCHEME_ID })),
-        [`${DEV}${B_PATH}`]: () => json(200, caseRecord({ caseId: B_CASE_ID, caseRecordId: B_RECORD_ID })),
-        [`${DEV}/cases/${B_CASE_ID}/history`]: () => json(200, history([])),
-        [`${DEV}${B_PATH}/referrals`]: () => json(200, []),
         [`${DEV}/questionsets/scheme/${OTHER_SCHEME_ID}/published`]: () => held.promise,
       }),
     );
     await openScheme();
     openCase(String(CASE_ID));
     await waitFor(() => expect(api.calls.some((call) => call.url.endsWith(`/questionsets/scheme/${OTHER_SCHEME_ID}/published`))).toBe(true));
-    openCase(String(B_CASE_ID));
-    const log = within(screen.getByRole("log"));
-    await log.findByText(`Case ${B_CASE_ID} is open. Assist read its latest record, 0 records of history, and 0 live referrals.`);
+    // The scheme open runs, so Open or find opens the scheme search. Pick the first scheme again.
+    fireEvent.click(screen.getByRole("button", { name: "Open or find" }));
+    fireEvent.change(screen.getByLabelText("Scheme name or id"), { target: { value: "Synthetic" } });
+    fireEvent.click(screen.getByRole("button", { name: "Find" }));
+    fireEvent.click(await screen.findByRole("button", { name: `Open ${SCHEME_NAME}, id ${SCHEME_ID}` }));
+    await waitFor(() => expect(screen.queryByRole("group", { name: "Open case" })).toBeNull());
     await act(async () => {
       held.resolve(json(200, JSON.parse(validRaw)));
       await new Promise((resolve) => setTimeout(resolve, 20));
     });
+    const log = within(screen.getByRole("log"));
     expect(log.queryByText(new RegExp(`^Case ${CASE_ID} is open`))).toBeNull();
-    expect(within(screen.getByRole("group", { name: "Open case" })).getByText(String(B_CASE_ID))).toBeTruthy();
-    expect(proposalPanel().getByRole("heading", { name: `Case ${B_CASE_ID}: no proposal open` })).toBeTruthy();
+    expect(screen.queryByRole("group", { name: "Open case" })).toBeNull();
+  });
+
+  // Slice 4 Task 4 review: the find panel does not replace a run in progress. So a second case cannot start from the
+  // find panel while the scheme of the first case opens. The first case opens and says what it read.
+  it("keeps the proposal column while the scheme of an opened case opens, and then says what the case read", async () => {
+    const held = deferred<Response>();
+    const api = await start(
+      routes({
+        [`${DEV}${CASE_PATH}`]: () => json(200, caseRecord({ schemeId: OTHER_SCHEME_ID })),
+        [`${DEV}/questionsets/scheme/${OTHER_SCHEME_ID}/published`]: () => held.promise,
+      }),
+    );
+    await openScheme();
+    openCase(String(CASE_ID));
+    await waitFor(() => expect(api.calls.some((call) => call.url.endsWith(`/questionsets/scheme/${OTHER_SCHEME_ID}/published`))).toBe(true));
+    fireEvent.click(screen.getByRole("button", { name: "Open or find" }));
+    expect(screen.queryByRole("tab", { name: "Case id" })).toBeNull();
+    await act(async () => {
+      held.resolve(json(200, JSON.parse(validRaw)));
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    const log = within(screen.getByRole("log"));
+    expect(await log.findByText(new RegExp(`^Case ${CASE_ID} is open`))).toBeTruthy();
+    expect(proposalPanel().getByRole("heading", { name: `Case ${CASE_ID}: no proposal open` })).toBeTruthy();
   });
 });
 

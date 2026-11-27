@@ -166,6 +166,9 @@ function contextPanel() {
 
 async function openScheme(number = 1) {
   fireEvent.click(screen.getByRole("button", { name: "Open or find" }));
+  // With a scheme open, Open or find shows the find panel. Its Change scheme opens the scheme search.
+  const changeScheme = screen.queryByRole("button", { name: "Change scheme" });
+  if (changeScheme) fireEvent.click(changeScheme);
   fireEvent.change(screen.getByLabelText("Scheme name or id"), { target: { value: "Synthetic" } });
   fireEvent.click(screen.getByRole("button", { name: "Find" }));
   fireEvent.click(await screen.findByRole("button", { name: `Open ${SCHEME_NAME}, id ${SCHEME_ID}` }));
