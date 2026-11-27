@@ -407,6 +407,34 @@ describe("open a case by its case id", () => {
     ).toBeTruthy();
   });
 
+  // The case closes when the person opens another scheme while the scheme of the case opens. The held open then ends,
+  // and Assist says nothing about the closed case (the isOpen check in openCaseById).
+  it("says nothing about a case that closed while its scheme opened", async () => {
+    const held = deferred<Response>();
+    const api = await start(
+      routes({
+        [`${DEV}${CASE_PATH}`]: () => json(200, caseRecord({ schemeId: OTHER_SCHEME_ID })),
+        [`${DEV}/questionsets/scheme/${OTHER_SCHEME_ID}/published`]: () => held.promise,
+      }),
+    );
+    await openScheme();
+    openCase(String(CASE_ID));
+    await waitFor(() => expect(api.calls.some((call) => call.url.endsWith(`/questionsets/scheme/${OTHER_SCHEME_ID}/published`))).toBe(true));
+    // The scheme open runs, so Open or find opens the scheme search. Pick the first scheme again.
+    fireEvent.click(screen.getByRole("button", { name: "Open or find" }));
+    fireEvent.change(screen.getByLabelText("Scheme name or id"), { target: { value: "Synthetic" } });
+    fireEvent.click(screen.getByRole("button", { name: "Find" }));
+    fireEvent.click(await screen.findByRole("button", { name: `Open ${SCHEME_NAME}, id ${SCHEME_ID}` }));
+    await waitFor(() => expect(screen.queryByRole("group", { name: "Open case" })).toBeNull());
+    await act(async () => {
+      held.resolve(json(200, JSON.parse(validRaw)));
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    const log = within(screen.getByRole("log"));
+    expect(log.queryByText(new RegExp(`^Case ${CASE_ID} is open`))).toBeNull();
+    expect(screen.queryByRole("group", { name: "Open case" })).toBeNull();
+  });
+
   // Slice 4 Task 4 review: the find panel does not replace a run in progress. So a second case cannot start from the
   // find panel while the scheme of the first case opens. The first case opens and says what it read.
   it("keeps the proposal column while the scheme of an opened case opens, and then says what the case read", async () => {
