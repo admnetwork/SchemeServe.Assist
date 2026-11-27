@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { page, propertyOwnersSet, q, rule, setOf, show, hide, yesNo } from "../../../test/property-owners-set";
+import { col, page, propertyOwnersSet, q, rule, setOf, show, hide, yesNo } from "../../../test/property-owners-set";
 import { questionsInPlay, type InPlayResult } from "./in-play";
 
 // Core works out the display triggers in SchemeServe.QuoteApi/BLL/InternalValidationServiceDataProcessor.cs (IVS
@@ -104,6 +104,26 @@ describe("questionsInPlay on the property owners shape", () => {
     // SchemeServe.QuoteApi/Models/Answers.cs:60-63.
     const result = questionsInPlay(propertyOwnersSet(), { start_date: "2026-12-01" }, "FirstPremium", { now: NOW });
     expect(names(result)).toContain("RolloverYN");
+  });
+
+  it("gives a known result for a Decimal rule on a date answer, as Core reads the date as 0", () => {
+    // The shape of two rules on dev: a multi-page cell shown by a Decimal test of the start date.
+    const set = setOf([
+      page("Page1", [q("Start_Date", "InceptionDate")]),
+      page(
+        "Page6",
+        [q("MP", "MultiPage", { columns: [col("PropertyType", "Text"), col("AlarmYN", "Radio", { required: true }), col("TheftExcess", "Text", { required: true })] })],
+        [
+          show("MP_AlarmYN", rule("Start_Date", "GREATER_THAN", "Decimal", "31-10-2024")),
+          show("MP_TheftExcess", rule("Start_Date", "EQUAL", "Decimal", "250")),
+        ],
+      ),
+    ]);
+    const result = questionsInPlay(set, { Start_Date: "2026-12-01", "MP_PropertyType_Row#0": "a" }, "FirstPremium", { now: NOW });
+    expect(result.unknown).toEqual([]);
+    expect(result.issues).toEqual([]);
+    expect(names(result)).not.toContain("MP_AlarmYN_Row#0");
+    expect(names(result)).not.toContain("MP_TheftExcess_Row#0");
   });
 
   it("marks a multi-page as not required, because VD:721 adds no rule for a multi-row type", () => {

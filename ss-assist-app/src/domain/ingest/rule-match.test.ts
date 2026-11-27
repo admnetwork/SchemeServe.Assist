@@ -86,6 +86,15 @@ describe("matchAnswer, the other test types", () => {
     expect(matchAnswer(rule("X", "EQUAL", "Decimal", "0"), "- Select -", NOW)).toEqual(yes(true));
   });
 
+  it("reads a date as the decimal 0, as no culture parses digits with a sign between them, RES:380-384 and VD:832-835", () => {
+    // decimal.TryParse fails, so the answer is 0 (RES:380-384), and the test value keeps its default 0
+    // (VD:832-835, SchemeServe.QuoteApi/Models/Validation/Rule.cs:74).
+    expect(matchAnswer(rule("Start_Date", "GREATER_THAN", "Decimal", "31-10-2024"), "2026-12-01", NOW)).toEqual(yes(false));
+    expect(matchAnswer(rule("Start_Date", "EQUAL", "Decimal", "250"), "2026-12-01", NOW)).toEqual(yes(false));
+    expect(matchAnswer(rule("Start_Date", "EQUAL", "Decimal", "0"), "2026-12-01", NOW)).toEqual(yes(true));
+    expect(matchAnswer(rule("Start_Date", "EQUAL", "Decimal", "31-10-2024"), "", NOW)).toEqual(yes(true));
+  });
+
   it("compares a Boolean, RES:310-329", () => {
     expect(matchAnswer(rule("X", "EQUAL", "Boolean", "true"), "True", NOW)).toEqual(yes(true));
     // bool.TryParse fails for "checked", so the answer is false.
@@ -117,6 +126,13 @@ describe("matchAnswer reports what code cannot evaluate", () => {
     const result = matchAnswer(testRule, answer, NOW);
     expect(result.known).toBe(false);
     if (!result.known) expect(result.reason.length).toBeGreaterThan(0);
+  });
+
+  it("names the invariant culture for a date answer and Core's culture for a test date", () => {
+    const answerResult = matchAnswer(rule("X", "GREATER_THAN", "Date", "2025-05-01"), "01/12/2026", NOW);
+    expect(answerResult.known ? "" : answerResult.reason).toContain("RES:333-337");
+    const testResult = matchAnswer(rule("X", "GREATER_THAN", "Date", "01/05/2025"), "2026-12-01", NOW);
+    expect(testResult.known ? "" : testResult.reason).toContain("VD:842-845");
   });
 
   it("gives an EMAIL check of an empty answer as a match, RES:462-466", () => {

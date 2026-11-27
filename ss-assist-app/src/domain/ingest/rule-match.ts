@@ -76,13 +76,21 @@ type ParsedDate = { ok: true; value: number } | { ok: false; reason: string };
 
 // DateTime.TryParse for the forms that give one sure result in every culture: yyyy-MM-dd, with an optional time.
 // An empty text, or a text with no digit and no month name, cannot give a date, so it is DateTime.MinValue.
-// Any other text may parse in Core by rules of culture that code here does not copy, so it is reported.
-function parseDate(text: string | null): ParsedDate {
+// Core reads an answer with the invariant culture (RES:333-337) and a test date with the server culture (VD:842-845).
+// Code here reads only yyyy-MM-dd, so any other text with a digit or a month name is reported.
+
+// The reason for a date that code here does not read, by the source of the text.
+const DATE_REASONS = {
+  answer: (text: string) => `Core reads the answer "${text}" with the invariant culture (RES:333-337). Code here reads only yyyy-MM-dd.`,
+  test: (text: string) => `Core reads the test date "${text}" with the server culture (VD:842-845), so its meaning can change with the culture.`,
+};
+
+function parseDate(text: string | null, source: keyof typeof DATE_REASONS): ParsedDate {
   if (text === null || text === "") return { ok: true, value: MIN_DATE };
   const match = ISO_DATE.exec(text);
   if (match === null) {
     if (!/\d/.test(text) && !MONTH_NAMES.test(text)) return { ok: true, value: MIN_DATE };
-    return { ok: false, reason: `The date "${text}" is not in the form yyyy-MM-dd, so its meaning depends on Core's culture.` };
+    return { ok: false, reason: DATE_REASONS[source](text) };
   }
   const parts: (string | undefined)[] = match.slice(1, 8);
   const [year, month, day, hour, minute, second] = parts.slice(0, 6).map((part) => Number(part ?? "0"));
@@ -101,14 +109,20 @@ type ParsedNumber = { ok: true; value: number; valid: boolean } | { ok: false; r
 // The plain form of a number: a sign, digits with optional thousands commas, and a decimal point.
 const PLAIN_NUMBER = /^[+-]?(?:\d[\d,]*(?:\.\d*)?|\.\d+)$/;
 
-// decimal.TryParse. A text with no digit cannot parse, so it is 0 (RES:380-384, VD:832-835).
-// A plain number has the same value in every culture that uses "." for the decimal point. Core reads the answer with
-// the invariant culture (RES:383). Any other text with a digit is reported, because NumberStyles.Any accepts forms
-// such as "(1)" and "1e3". A number with more than 15 digits is reported, because a JavaScript number cannot hold it.
+// decimal.TryParse. When it fails, the answer is 0 (RES:380-384), and the test value keeps its default 0
+// (VD:832-835, SchemeServe.QuoteApi/Models/Validation/Rule.cs:74).
+// Core reads the answer with NumberStyles.Any and the invariant culture (RES:380-384), and the test value with the
+// server culture (VD:832). Some texts fail in every culture:
+// - A text with no digit.
+// - A text with "-" between two digits, such as a date. A sign may only lead or trail the number, and no .NET
+//   culture uses "-" as a decimal or group separator.
+// A plain number has the same value in every culture that uses "." for the decimal point. Any other text with a
+// digit is reported, because a style or a culture can read it, for example "(1)" and "1e3". A number with more than
+// 15 digits is reported, because a JavaScript number cannot hold it.
 function parseDecimal(text: string | null): ParsedNumber {
   const trimmed = (text ?? "").trim();
-  if (!/\d/.test(trimmed)) return { ok: true, value: 0, valid: false };
-  if (!PLAIN_NUMBER.test(trimmed)) return { ok: false, reason: `The number "${trimmed}" is not in a plain form.` };
+  if (!/\d/.test(trimmed) || /\d-\d/.test(trimmed)) return { ok: true, value: 0, valid: false };
+  if (!PLAIN_NUMBER.test(trimmed)) return { ok: false, reason: `The number "${trimmed}" is not in a plain form, so a number style or a culture can change its value.` };
   if (trimmed.replace(/\D/g, "").length > 15) return { ok: false, reason: `The number "${trimmed}" has too many digits.` };
   return { ok: true, value: Number(trimmed.replace(/,/g, "")), valid: true };
 }
@@ -187,13 +201,13 @@ function dateMatch(comparison: CoreComparison, initial: boolean, answer: string,
     answerDate = now.getTime();
     answerValid = true;
   } else {
-    const parsed = parseDate(answer);
+    const parsed = parseDate(answer, "answer");
     if (!parsed.ok) return unknown(parsed.reason);
     answerDate = parsed.value;
     answerValid = parsed.value !== MIN_DATE;
   }
   if (comparison === "DATATYPE") return known(answer === "" || answerValid);
-  const test = parseDate(testValue);
+  const test = parseDate(testValue, "test");
   if (!test.ok) return unknown(test.reason);
   switch (comparison) {
     case "EQUAL":
