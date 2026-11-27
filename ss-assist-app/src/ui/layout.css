@@ -112,7 +112,7 @@
   font-weight: 700;
 }
 
-/* Context rail, below 1000 with the rules view open. Artboard R09a.
+/* Context rail, below 1000 with the rules view or the find panel open. Artboards R09a and C10a.
    The width matches RAIL_WIDTH in Workspace.tsx. */
 .context-rail {
   box-sizing: border-box;

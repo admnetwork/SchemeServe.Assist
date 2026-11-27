@@ -336,6 +336,14 @@ export type FindContextProps = {
   caseOpen: boolean;
 };
 
+// The counts of the Context rail of the find panel, from the same rows that FindContext shows.
+export function findContextCounts({ scheme, list, caseOpen }: Omit<FindContextProps, "environment">): { sources: number; notRead: number } {
+  return {
+    sources: (scheme ? 1 : 0) + list.sources.length,
+    notRead: list.notRead.length + (scheme && !caseOpen ? 1 : 0),
+  };
+}
+
 // Part 1 for the find panel, as in C01: the scheme (name and id only), the page of case records, and what was not read.
 export function FindContext({ scheme, environment, list, caseOpen }: FindContextProps) {
   if (!scheme && list.sources.length === 0 && list.notRead.length === 0) return <NothingRead />;
