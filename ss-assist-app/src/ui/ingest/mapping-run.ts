@@ -3,7 +3,7 @@ import { checkMapping } from "../../domain/ingest/check-mapping";
 import { parseUnitReply } from "../../domain/ingest/extraction";
 import { quoteMatcher, type Disposition, type Fact, type Mapping } from "../../domain/ingest/facts";
 import { curatedContext } from "../../domain/ingest/mapping-context";
-import { resolveDecisions, wantsClef, type ClefProposal, type Decision } from "../../domain/ingest/resolve";
+import { resolveDecisions, wantsClef, type ClefProposal, type ClefRefusal, type Decision } from "../../domain/ingest/resolve";
 import { isPlaceholder, setBehaviour, type QuoteType } from "../../domain/ingest/set-behaviour";
 import { joinUnits, sliceForModel, UNIT_MAX_QUESTIONS, UNIT_PARALLEL_LIMIT, type PageCoverage, type Unit, type UnitResult } from "../../domain/ingest/units";
 import type { QuestionSet } from "../../domain/question-set/types";
@@ -29,8 +29,18 @@ export const MAPPING_TEXT = {
   tooLarge: "The submission and the question set are too large for the model, so the review did not open. Answer the required questions by hand.",
   unitFailed: "The model call failed. Its pages are not covered.",
   unitUnreadable: "The model did not give a mapping that Assist can read. Its pages are not covered.",
+  noFacts:
+    "The model found no facts in the submission, so the review did not open. Remove the submission and drop it again, or answer the required questions by hand.",
   clefFailed: "The Clef call failed, so this decision has no proposal.",
 } as const;
+
+// Why code refused the option of Clef, in fixed text (resolve.ts, checkClef).
+export const CLEF_REFUSED_TEXT: Readonly<Record<ClefRefusal, string>> = {
+  "not-in-list": "Clef gave an option that is not in the list, so Assist shows no proposal.",
+  placeholder: "Clef chose the select prompt, which is not an answer, so Assist shows no proposal.",
+  "bad-score": "Clef gave a score that Assist cannot read, so Assist shows no proposal.",
+  "no-option-list": "The question has no option list, so Assist shows no proposal of Clef.",
+};
 
 // One model call of the job, for the method badges. label is fixed text with names of the set only.
 export type MappingCall =
@@ -65,6 +75,9 @@ export type MappingInput = {
   onProgress: (progress: MappingProgress) => void;
   // False after the person removed the submission, or the session changed. The job then sends no more calls.
   current: () => boolean;
+  // Aborted when the person removes the submission, opens another scheme, or drops a new one. It stops the calls in
+  // flight.
+  signal: AbortSignal;
 };
 
 function isObject(value: unknown): value is Record<string, unknown> {
@@ -80,9 +93,11 @@ function isModel(value: unknown): value is string {
 }
 
 // One act call. The body goes out once, with no token. Any status but 200, or a body that is not JSON, gives null.
-async function postAct(send: FetchLike, body: Record<string, unknown>): Promise<unknown> {
+async function postAct(send: FetchLike, body: Record<string, unknown>, signal: AbortSignal): Promise<unknown> {
+  if (signal.aborted) return null;
   try {
     const response = await send(ACT_ROUTE, {
+      signal,
       method: "POST",
       credentials: "same-origin",
       cache: "no-store",
@@ -152,7 +167,7 @@ async function inPool<T>(items: readonly T[], limit: number, fn: (item: T) => Pr
 
 // The Clef input of a decision, or null when one Clef call cannot take it. A placeholder is never an option. The
 // evidence of a gate is the quotes of its facts.
-function clefBody(decision: Decision, facts: ReadonlyMap<string, Fact>): Record<string, unknown> | null {
+export function clefBody(decision: Decision, facts: ReadonlyMap<string, Fact>): Record<string, unknown> | null {
   if (!wantsClef(decision) || decision.control.kind !== "options") return null;
   const options = decision.control.options.filter((option) => !isPlaceholder(option));
   if (options.length < 2) return null;
@@ -165,16 +180,55 @@ function clefBody(decision: Decision, facts: ReadonlyMap<string, Fact>): Record<
   return { task: "choose-option", kind: "gate", question: decision.text, evidence: evidence.join("\n"), options };
 }
 
+// One Clef call to make: the decision and the act body that clefBody gave.
+export type ClefAsk = { decision: Decision; body: Record<string, unknown> };
+
+export type ClefRun = { clef: Map<string, ClefProposal>; failed: Set<string>; calls: MappingCall[] };
+
+// The Clef calls of a list of decisions, at most UNIT_PARALLEL_LIMIT at one time. runMapping uses it for the decisions
+// of the first review, and useIngest for a misfit or a gate that appears later. calls come in the order of asks.
+export async function runClef(input: {
+  send: FetchLike;
+  signal: AbortSignal;
+  current: () => boolean;
+  asks: readonly ClefAsk[];
+  onDone?: (done: number) => void;
+}): Promise<ClefRun> {
+  const { send, signal, current, asks } = input;
+  const clef = new Map<string, ClefProposal>();
+  const failed = new Set<string>();
+  const made = new Map<string, MappingCall>();
+  let done = 0;
+  await inPool(asks, UNIT_PARALLEL_LIMIT, async ({ decision, body }) => {
+    if (!current()) return;
+    const reply = readClef(await postAct(send, body, signal));
+    if (reply === null) failed.add(decision.key);
+    else {
+      clef.set(decision.key, reply.proposal);
+      made.set(decision.key, { kind: "clef", key: decision.key, name: decision.name, model: reply.model, task: "choose-option", durationMs: reply.durationMs });
+    }
+    done += 1;
+    if (current()) input.onDone?.(done);
+  });
+  const calls = asks.flatMap(({ decision }) => {
+    const call = made.get(decision.key);
+    return call === undefined ? [] : [call];
+  });
+  return { clef, failed, calls };
+}
+
 export async function runMapping(input: MappingInput): Promise<MappingOutcome | null> {
   const { send, submission, set, quoteType, lookups, onProgress, current } = input;
   const calls: MappingCall[] = [];
 
   onProgress({ step: "extract" });
-  const extractBody = await postAct(send, { task: "extract-facts", submission });
+  const extractBody = await postAct(send, { task: "extract-facts", submission }, input.signal);
   if (!current()) return null;
   const extract = readExtract(extractBody, submission);
   if (extract === null) return { ok: false, text: MAPPING_TEXT.extractFailed };
   const { facts } = extract;
+  // No fact gives no mapping. No unit call goes out.
+  if (facts.length === 0) return { ok: false, text: MAPPING_TEXT.noFacts };
   calls.push({ kind: "extract", model: extract.model, task: "extract-facts", durationMs: extract.durationMs, facts: facts.length, dropped: extract.dropped });
 
   const behaviour = setBehaviour(set, quoteType);
@@ -191,7 +245,7 @@ export async function runMapping(input: MappingInput): Promise<MappingOutcome | 
   await inPool(slice.units, UNIT_PARALLEL_LIMIT, async (unit: Unit) => {
     if (!current()) return;
     const number = slice.units.indexOf(unit) + 1;
-    const reply = readUnit(await postAct(send, { task: "map-submission", submission, context: unit.context, facts: factList }));
+    const reply = readUnit(await postAct(send, { task: "map-submission", submission, context: unit.context, facts: factList }, input.signal));
     if (reply === null) {
       results.set(unit.id, { unitId: unit.id, outcome: "failed" });
       unitCalls.set(unit.id, { kind: "unit", unitId: unit.id, number, pageIds: unit.pageIds, model: null, task: "map-submission", durationMs: null, failure: MAPPING_TEXT.unitFailed });
@@ -220,26 +274,16 @@ export async function runMapping(input: MappingInput): Promise<MappingOutcome | 
     const body = clefBody(decision, byId);
     return body === null ? [] : [{ decision, body }];
   });
-  const clef = new Map<string, ClefProposal>();
-  const clefFailed = new Set<string>();
-  const clefCalls = new Map<string, MappingCall>();
-  let clefDone = 0;
   if (asks.length > 0) onProgress({ step: "clef", done: 0, total: asks.length });
-  await inPool(asks, UNIT_PARALLEL_LIMIT, async ({ decision, body }) => {
-    if (!current()) return;
-    const reply = readClef(await postAct(send, body));
-    if (reply === null) clefFailed.add(decision.key);
-    else {
-      clef.set(decision.key, reply.proposal);
-      clefCalls.set(decision.key, { kind: "clef", key: decision.key, name: decision.name, model: reply.model, task: "choose-option", durationMs: reply.durationMs });
-    }
-    clefDone += 1;
-    if (current()) onProgress({ step: "clef", done: clefDone, total: asks.length });
+  const clefRun = await runClef({
+    send,
+    signal: input.signal,
+    current,
+    asks,
+    onDone: (done) => onProgress({ step: "clef", done, total: asks.length }),
   });
   if (!current()) return null;
-  for (const { decision } of asks) {
-    const call = clefCalls.get(decision.key);
-    if (call !== undefined) calls.push(call);
-  }
+  calls.push(...clefRun.calls);
+  const { clef, failed: clefFailed } = clefRun;
   return { ok: true, result: { mapping: joined.mapping, coverage: joined.coverage, clef, clefFailed, calls, titles } };
 }

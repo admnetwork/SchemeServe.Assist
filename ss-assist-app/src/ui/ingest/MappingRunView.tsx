@@ -14,8 +14,8 @@ export const RUN_TEXT = {
 
 function notCoveredText(count: number): string {
   return count === 1
-    ? "1 page is not covered, because a model call failed. Answer its questions in the decisions, or remove the submission and drop it again."
-    : `${count} pages are not covered, because a model call failed. Answer their questions in the decisions, or remove the submission and drop it again.`;
+    ? "1 page is not covered, because a model call failed. Answer its required questions in the decisions, or remove the submission and drop it again."
+    : `${count} pages are not covered, because a model call failed. Answer their required questions in the decisions, or remove the submission and drop it again.`;
 }
 
 function droppedText(count: number): string {

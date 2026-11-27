@@ -33,7 +33,7 @@ import { isLongList } from "../../domain/ingest/long-lists";
 import { namedLookupIds } from "../../domain/ingest/mapping-context";
 import { withoutNeverShown } from "../../domain/ingest/never-show";
 import { setBehaviour } from "../../domain/ingest/set-behaviour";
-import { MAPPING_TEXT, runMapping, type MappingProgress, type MappingResult } from "./mapping-run";
+import { CLEF_REFUSED_TEXT, clefBody, MAPPING_TEXT, runClef, runMapping, type MappingProgress, type MappingResult } from "./mapping-run";
 
 // The manual form of slice 5 Tasks 3 and 4. Phase 1 takes new business only.
 // Load: the submission in the browser, :initialise for new business, and the question set that :initialise names.
@@ -188,6 +188,7 @@ function decisionView(
   // Why a misfit or a gate has no proposal of Clef: a long list, or a Clef call that failed.
   if ((decision.kind === "misfit" || decision.kind === "gate") && clef === null) {
     if (decision.control.kind === "options" && isLongList(decision.control.options)) notes.push(DECISION_TEXT.longList);
+    else if (decision.clefRefused !== null) notes.push(CLEF_REFUSED_TEXT[decision.clefRefused]);
     else if (context.clefFailed.has(decision.key)) notes.push(MAPPING_TEXT.clefFailed);
   }
   if (clef !== null && !clef.preselected) notes.push(DECISION_TEXT.underThreshold(Math.round(CLEF_THRESHOLD * 100)));
@@ -244,6 +245,10 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
   const checkNumber = useRef(0);
   const requested = useRef(new Map<number, Promise<string[] | undefined>>());
   const mounted = useRef(false);
+  // The controller of the model calls of the current submission. Remove, a change of scheme, and a new drop abort it.
+  const abort = useRef<AbortController | null>(null);
+  // The decision keys that got a Clef call after the review opened.
+  const askedLate = useRef(new Set<string>());
   const endedRef = useRef(onSessionEnded);
   endedRef.current = onSessionEnded;
 
@@ -252,11 +257,15 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
     return () => {
       mounted.current = false;
       token.current += 1;
+      abort.current?.abort();
     };
   }, []);
 
   const clear = useCallback(() => {
     token.current += 1;
+    abort.current?.abort();
+    abort.current = null;
+    askedLate.current = new Set();
     checkNumber.current += 1;
     requested.current = new Map();
     setState({ kind: "empty" });
@@ -480,7 +489,7 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
   // The model job (mapping-run.ts): read each data lookup that the curated context names, then extract, the units, and
   // Clef. The review opens only when the job ends. A failed extract step opens no review.
   const mapWithModel = useCallback(
-    async (own: number, submission: Submission, target: Loaded) => {
+    async (own: number, submission: Submission, target: Loaded, signal: AbortSignal) => {
       const set = target.set;
       const pages = withoutNeverShown(setBehaviour(set, QUOTE_TYPE)).behaviour.pages;
       const read = new Map<string, string[]>();
@@ -504,6 +513,7 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
         defaults,
         lookups: read,
         current: () => isCurrent(own),
+        signal,
         onProgress: (progress) => {
           if (isCurrent(own)) setState({ kind: "mapping", submission, progress });
         },
@@ -528,6 +538,8 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
       if (schemeId === undefined) return;
       clear();
       const own = token.current;
+      const controller = new AbortController();
+      abort.current = controller;
       const readAt = new Date().toISOString();
       setSources([submissionSource(submission, environment, readAt)]);
       setState({ kind: "loading", submission });
@@ -574,7 +586,7 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
           },
         ]);
         const target: Loaded = { initialise: defaults.data, set: parsed.set, ratingFigures: ratingFigureNames(parsed.set) };
-        if (mode === "model") return await mapWithModel(own, submission, target);
+        if (mode === "model") return await mapWithModel(own, submission, target, controller.signal);
         // The effect of the check by itself sends the first check.
         setState({ kind: "ready", submission, loaded: target, review: mode === "manual" ? null : mode });
       } catch (error) {
@@ -584,6 +596,39 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
     },
     [api, schemeId, environment, clear, isCurrent, mapWithModel],
   );
+
+  // A misfit or a gate that appears after the review opened, for example after an answer brings a question into play,
+  // gets one Clef call. A key that has a proposal, a failed call, or an earlier call gets none.
+  useEffect(() => {
+    const run = reviewSource?.run;
+    const controller = abort.current;
+    if (reviewSource === null || run === undefined || controller === null) return;
+    const own = token.current;
+    const asks = decisions.flatMap((decision) => {
+      const { key } = decision;
+      if (decision.closed !== null || reviewSource.clef.has(key) || run.clefFailed.has(key) || askedLate.current.has(key)) return [];
+      const body = clefBody(decision, facts);
+      return body === null ? [] : [{ decision, body }];
+    });
+    if (asks.length === 0) return;
+    for (const ask of asks) askedLate.current.add(ask.decision.key);
+    void runClef({ send: fetch, signal: controller.signal, current: () => isCurrent(own), asks }).then((result) => {
+      if (!isCurrent(own)) return;
+      setState((current) => {
+        if (current.kind !== "ready" || current.review === null || current.review.run === undefined) return current;
+        const { review } = current;
+        const earlier = review.run!;
+        return {
+          ...current,
+          review: {
+            ...review,
+            clef: new Map([...review.clef, ...result.clef]),
+            run: { ...earlier, clefFailed: new Set([...earlier.clefFailed, ...result.failed]), calls: [...earlier.calls, ...result.calls] },
+          },
+        };
+      });
+    });
+  }, [decisions, reviewSource, facts, fetch, isCurrent]);
 
   // A FileLookup row reads its lookup once, with GET, when the row first shows.
   useEffect(() => {
