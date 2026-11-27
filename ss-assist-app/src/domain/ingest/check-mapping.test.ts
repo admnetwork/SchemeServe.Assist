@@ -1,0 +1,455 @@
+import { describe, expect, it } from "vitest";
+import { col, page, q, rule, setOf, show, yesNo } from "../../../test/property-owners-set";
+import { checkMapping, type CheckOptions, type MappingIssue } from "./check-mapping";
+import type { Destination, Disposition, Fact, Mapping } from "./facts";
+
+// A synthetic submission and a synthetic set. No value comes from inputs/.
+
+const SUBMISSION = `Proposer: Mr Alan Example
+Correspondence address: 1 Sample Road, Testville, Exampleshire, AB1 2CD
+Email: alan@example.test
+Cover to start on 2026-12-01.
+The client is an
+  individual.
+Business type: sole trader
+Buildings sum insured: 250000
+Staff: 12 employees
+Flood detail: none known
+Property 1 type: Residential - Flats
+Property 1 type again: Residential - House
+Extra detail: one`;
+
+const LOOKUP = "9001";
+const NOW = new Date("2026-11-27T10:00:00Z");
+
+function testSet() {
+  return setOf([
+    page("Page1", [
+      q("Client_Name", "Client.ContactName", { required: true }),
+      q("Client_Address", "Client.Address"),
+      q("Client_Email", "Client.Email"),
+      q("Start_Date", "InceptionDate"),
+      q("PolicyholderType", "DropDown", {
+        options: [
+          { key: "Individual", value: "Individual" },
+          { key: "Company", value: "Company" },
+        ],
+      }),
+      q("Buildings_YN", "Radio", { options: yesNo() }),
+      q("Buildings_SI", "Money"),
+      q("Employees", "Number"),
+      q("Flood_Detail", "Text"),
+      q("Extra_Detail", "Text", { required: true }),
+      q("RenewalReason", "Text", { showOnFirstPremiumQuote: false, showOnMtaQuote: false }),
+    ], [
+      show("Buildings_SI", rule("Buildings_YN", "EQUAL", "String", "Yes")),
+      show("Flood_Detail", rule("PolicyholderType", "REGEX", "String", "^Comp")),
+      show("Extra_Detail", rule("Start_Date", "GREATER_THAN", "Date", "2025-05-01")),
+    ]),
+    page("Page2", [
+      q("MP", "MultiPage", {
+        columns: [col("PropertyType", "FileLookup", { fileLookup: LOOKUP }), col("InsuredAddress", "Address")],
+      }),
+    ]),
+  ]);
+}
+
+let next = 0;
+
+function fact(value: string, quote: string, id = `f${++next}`): Fact {
+  return { id, topic: "risk", label: "A fact", value, source: "submission", quote };
+}
+
+function mapped(f: Fact, destination: Destination, value: string | Record<string, string> = f.value, conversion?: string): Disposition {
+  return conversion === undefined ? { factId: f.id, state: "mapped", destination, value } : { factId: f.id, state: "mapped", destination, value, conversion };
+}
+
+function question(name: string): Destination {
+  return { kind: "question", name };
+}
+
+const LOOKUPS: CheckOptions["lookups"] = new Map([[LOOKUP, ["Residential - Flats", "Residential - House"]]]);
+
+// The person's answers for the client name. They keep the required name quiet.
+const NAME = { Client_Name_Title: "Mr", Client_Name_Firstname: "Alan", Client_Name_Surname: "Example" };
+
+// NAME and an answer for Extra_Detail, which the start date can bring into play.
+const BASE = { ...NAME, Extra_Detail: "x" };
+
+function check(facts: Fact[], dispositions: Disposition[], options: CheckOptions = {}, quoteType: "FirstPremium" | "Renewal" = "FirstPremium") {
+  const mapping: Mapping = { facts, dispositions };
+  return checkMapping(mapping, SUBMISSION, testSet(), quoteType, { now: NOW, lookups: LOOKUPS, answers: BASE, ...options });
+}
+
+function kinds(issues: MappingIssue[]): string[] {
+  return issues.map((issue) => issue.kind);
+}
+
+function only(issues: MappingIssue[], kind: MappingIssue["kind"]): MappingIssue[] {
+  return issues.filter((issue) => issue.kind === kind);
+}
+
+describe("checkMapping: the quote", () => {
+  it("keeps a fact whose quote is in the text with white space folded", () => {
+    const f = fact("Individual", "The client is an individual.");
+    const result = check([f], [mapped(f, question("PolicyholderType"))]);
+    expect(result.facts).toEqual([f]);
+    expect(result.issues).toEqual([]);
+    expect(result.answers).toEqual([{ factId: f.id, name: "PolicyholderType", value: "Individual" }]);
+  });
+
+  it("drops a fact whose quote is not in the text, with its disposition", () => {
+    const f = fact("Company", "The client is a company.");
+    const result = check([f], [mapped(f, question("PolicyholderType"))]);
+    expect(result.facts).toEqual([]);
+    expect(result.dispositions).toEqual([]);
+    expect(result.answers).toEqual([]);
+    expect(result.issues).toEqual([expect.objectContaining({ kind: "quote-not-found", factId: f.id, blocking: false })]);
+  });
+});
+
+describe("checkMapping: one disposition for each fact", () => {
+  it("passes a fact with one disposition", () => {
+    const f = fact("none known", "Flood detail: none known");
+    expect(check([f], [{ factId: f.id, state: "not relevant", reason: "No question asks it." }]).issues).toEqual([]);
+  });
+
+  it("blocks a fact with no disposition", () => {
+    const f = fact("none known", "Flood detail: none known");
+    expect(check([f], []).issues).toEqual([expect.objectContaining({ kind: "no-disposition", factId: f.id, blocking: true })]);
+  });
+
+  it("blocks a fact with two dispositions", () => {
+    const f = fact("none known", "Flood detail: none known");
+    const result = check([f], [
+      { factId: f.id, state: "not relevant", reason: "r" },
+      { factId: f.id, state: "not mapped", reason: "r" },
+    ]);
+    expect(only(result.issues, "many-dispositions")).toEqual([expect.objectContaining({ factId: f.id, blocking: true })]);
+  });
+
+  it("reports a disposition for a fact that does not exist, and drops it", () => {
+    const result = check([], [{ factId: "ghost", state: "not relevant", reason: "r" }]);
+    expect(result.dispositions).toEqual([]);
+    expect(result.issues).toEqual([expect.objectContaining({ kind: "unknown-fact", factId: "ghost", blocking: false })]);
+  });
+});
+
+describe("checkMapping: the states", () => {
+  it("blocks a fact that is not mapped, and a fact that needs clarification", () => {
+    const a = fact("none known", "Flood detail: none known");
+    const b = fact("sole trader", "Business type: sole trader");
+    const result = check([a, b], [
+      { factId: a.id, state: "not mapped", reason: "No question fits." },
+      { factId: b.id, state: "needs clarification", question: "Which type?" },
+    ]);
+    expect(result.issues).toEqual([
+      expect.objectContaining({ kind: "unresolved", factId: a.id, blocking: true, state: "not mapped" }),
+      expect.objectContaining({ kind: "unresolved", factId: b.id, blocking: true, state: "needs clarification" }),
+    ]);
+  });
+
+  it("passes a fact replaced by a later fact", () => {
+    const a = fact("Residential - Flats", "Property 1 type: Residential - Flats");
+    const b = fact("Residential - House", "Property 1 type again: Residential - House");
+    const result = check([a, b], [
+      { factId: a.id, state: "replaced", reason: "A later statement.", replacedBy: b.id },
+      mapped(b, { kind: "cell", table: "MP", column: "PropertyType", row: 0 }),
+    ]);
+    expect(result.issues).toEqual([]);
+  });
+
+  it("blocks a fact replaced by a fact that does not exist, by itself, or by an earlier fact", () => {
+    const a = fact("Residential - Flats", "Property 1 type: Residential - Flats");
+    const b = fact("Residential - House", "Property 1 type again: Residential - House");
+    const result = check([a, b], [
+      { factId: a.id, state: "replaced", reason: "r", replacedBy: a.id },
+      { factId: b.id, state: "replaced", reason: "r", replacedBy: a.id },
+    ]);
+    expect(only(result.issues, "bad-replacement").map((issue) => issue.factId)).toEqual([a.id, b.id]);
+    expect(only(result.issues, "bad-replacement").every((issue) => issue.blocking)).toBe(true);
+  });
+});
+
+describe("checkMapping: the destination", () => {
+  it("blocks a destination that is not in the published set", () => {
+    const f = fact("12", "Staff: 12 employees");
+    const result = check([f], [mapped(f, question("Staff_Count"))]);
+    expect(result.issues).toEqual([expect.objectContaining({ kind: "unknown-destination", factId: f.id, blocking: true, name: "Staff_Count" })]);
+    expect(result.answers).toEqual([]);
+  });
+
+  it("blocks a question that the quote type does not show, and passes it for a quote type that shows it", () => {
+    const f = fact("none known", "Flood detail: none known");
+    const first = check([f], [mapped(f, question("RenewalReason"))]);
+    expect(first.issues).toEqual([expect.objectContaining({ kind: "not-for-quote-type", factId: f.id, blocking: true })]);
+    const renewal = check([f], [mapped(f, question("RenewalReason"))], {}, "Renewal");
+    expect(kinds(renewal.issues)).not.toContain("not-for-quote-type");
+  });
+
+  it("matches a question name with no regard to case, and sends the set's spelling", () => {
+    const f = fact("12", "Staff: 12 employees");
+    const result = check([f], [mapped(f, question("employees"), "12")]);
+    expect(result.issues).toEqual([]);
+    expect(result.answers).toEqual([{ factId: f.id, name: "Employees", value: "12" }]);
+  });
+
+  it("blocks a part that the composite type does not have", () => {
+    const f = fact("Example", "Proposer: Mr Alan Example");
+    const result = check([f], [mapped(f, { kind: "part", name: "Client_Name", part: "Middle" })]);
+    expect(result.issues).toEqual([expect.objectContaining({ kind: "unknown-destination", blocking: true })]);
+  });
+
+  it("names a table cell with its row, and a client or cover destination by its question", () => {
+    const a = fact("Residential - Flats", "Property 1 type: Residential - Flats");
+    const b = fact("2026-12-01", "Cover to start on 2026-12-01.");
+    const c = fact("Example", "Proposer: Mr Alan Example");
+    const result = check([a, b, c], [
+      mapped(a, { kind: "cell", table: "MP", column: "PropertyType", row: 1 }),
+      mapped(b, { kind: "cover", field: "inceptionDate" }),
+      mapped(c, { kind: "client", type: "ContactName", part: "Surname" }, "Example"),
+    ]);
+    expect(result.issues).toEqual([]);
+    expect(result.answers).toEqual([
+      { factId: a.id, name: "MP_PropertyType_Row#1", value: "Residential - Flats" },
+      { factId: b.id, name: "Start_Date", value: "2026-12-01" },
+      { factId: c.id, name: "Client_Name_Surname", value: "Example" },
+    ]);
+  });
+
+  it("blocks a client type that the set does not ask", () => {
+    const f = fact("Example", "Proposer: Mr Alan Example");
+    const result = check([f], [mapped(f, { kind: "client", type: "CompanyName" })]);
+    expect(result.issues).toEqual([expect.objectContaining({ kind: "unknown-destination", blocking: true })]);
+  });
+});
+
+describe("checkMapping: the options", () => {
+  it("passes a value that is one of the options, with no regard to case", () => {
+    const f = fact("individual", "The client is an individual.");
+    expect(check([f], [mapped(f, question("PolicyholderType"))]).issues).toEqual([]);
+  });
+
+  it("makes a value that fits no option need clarification, and keeps the options for the decision", () => {
+    const f = fact("sole trader", "Business type: sole trader");
+    const result = check([f], [mapped(f, question("PolicyholderType"))]);
+    expect(result.issues).toEqual([
+      expect.objectContaining({ kind: "misfit", factId: f.id, blocking: true, name: "PolicyholderType", value: "sole trader", options: ["Individual", "Company"] }),
+    ]);
+    expect(result.dispositions).toEqual([{ factId: f.id, state: "needs clarification", question: expect.any(String) }]);
+    expect(result.answers).toEqual([]);
+  });
+
+  it("takes the options of a FileLookup from its data lookup", () => {
+    const a = fact("Residential - Flats", "Property 1 type: Residential - Flats");
+    expect(check([a], [mapped(a, { kind: "cell", table: "MP", column: "PropertyType", row: 0 })]).issues).toEqual([]);
+    const b = fact("sole trader", "Business type: sole trader");
+    const misfit = check([b], [mapped(b, { kind: "cell", table: "MP", column: "PropertyType", row: 0 })]);
+    expect(misfit.issues).toEqual([expect.objectContaining({ kind: "misfit", options: ["Residential - Flats", "Residential - House"] })]);
+  });
+
+  it("blocks a FileLookup value when its lookup was not read", () => {
+    const a = fact("Residential - Flats", "Property 1 type: Residential - Flats");
+    const result = check([a], [mapped(a, { kind: "cell", table: "MP", column: "PropertyType", row: 0 })], { lookups: new Map() });
+    expect(result.issues).toEqual([expect.objectContaining({ kind: "lookup-not-read", blocking: true, lookupId: LOOKUP })]);
+  });
+});
+
+describe("checkMapping: the forms", () => {
+  it("passes a date as yyyy-MM-dd, and blocks another form", () => {
+    const a = fact("2026-12-01", "Cover to start on 2026-12-01.");
+    expect(check([a], [mapped(a, question("Start_Date"))]).issues).toEqual([]);
+    const b = fact("2026-12-01", "Cover to start on 2026-12-01.");
+    const result = check([b], [mapped(b, question("Start_Date"), "01/12/2026", "Day first.")]);
+    expect(result.issues).toEqual([expect.objectContaining({ kind: "bad-form", form: "date", blocking: true })]);
+  });
+
+  it("blocks a date that does not exist", () => {
+    const f = fact("2026-12-01", "Cover to start on 2026-12-01.");
+    const result = check([f], [mapped(f, question("Start_Date"), "2026-02-30", "A test.")]);
+    expect(result.issues).toEqual([expect.objectContaining({ kind: "bad-form", form: "date" })]);
+  });
+
+  it("passes a plain number, and blocks a value that is not one", () => {
+    const a = fact("250000", "Buildings sum insured: 250000");
+    const b = fact("12", "Staff: 12 employees");
+    const ok = check([a, b], [mapped(a, question("Employees")), mapped(b, question("Employees"), "12")]);
+    expect(only(ok.issues, "bad-form")).toEqual([]);
+    const c = fact("12 employees", "Staff: 12 employees");
+    const bad = check([c], [mapped(c, question("Employees"))]);
+    expect(bad.issues).toEqual([expect.objectContaining({ kind: "bad-form", form: "number", blocking: true })]);
+  });
+
+  it("passes a postcode of Core's default form, and blocks another", () => {
+    const a = fact("AB1 2CD", "1 Sample Road, Testville, Exampleshire, AB1 2CD");
+    expect(check([a], [mapped(a, { kind: "part", name: "Client_Address", part: "Postcode" })]).issues).toEqual([]);
+    const b = fact("Testville", "1 Sample Road, Testville, Exampleshire, AB1 2CD");
+    const result = check([b], [mapped(b, { kind: "part", name: "Client_Address", part: "Postcode" })]);
+    expect(result.issues).toEqual([expect.objectContaining({ kind: "bad-form", form: "postcode", blocking: true })]);
+  });
+
+  it("checks a postcode against the scheme's own form when one is given", () => {
+    const a = fact("AB1 2CD", "1 Sample Road, Testville, Exampleshire, AB1 2CD");
+    const result = check([a], [mapped(a, { kind: "part", name: "Client_Address", part: "Postcode" })], { postcodeRegex: "^\\d{4}$" });
+    expect(result.issues).toEqual([expect.objectContaining({ kind: "bad-form", form: "postcode" })]);
+  });
+});
+
+describe("checkMapping: conflicts", () => {
+  it("blocks two facts that give one destination different values", () => {
+    const a = fact("Residential - Flats", "Property 1 type: Residential - Flats");
+    const b = fact("Residential - House", "Property 1 type again: Residential - House");
+    const cell: Destination = { kind: "cell", table: "MP", column: "PropertyType", row: 0 };
+    const result = check([a, b], [mapped(a, cell), mapped(b, cell)]);
+    expect(result.issues).toEqual([expect.objectContaining({ kind: "conflict", factId: b.id, with: a.id, blocking: true, name: "MP_PropertyType_Row#0" })]);
+  });
+
+  it("passes two facts that give one destination the same value", () => {
+    const a = fact("12", "Staff: 12 employees");
+    const b = fact("12", "Staff: 12");
+    const result = check([a, b], [mapped(a, question("Employees")), mapped(b, question("Employees"))]);
+    expect(only(result.issues, "conflict")).toEqual([]);
+  });
+
+  it("finds a conflict between a part and a split of the same question", () => {
+    const a = fact("Mr Alan Example", "Proposer: Mr Alan Example");
+    const b = fact("Exampleshire", "Exampleshire");
+    const result = check([a, b], [
+      mapped(a, question("Client_Name"), { Title: "Mr", Firstname: "Alan", Surname: "Example" }),
+      mapped(b, { kind: "part", name: "Client_Name", part: "Surname" }),
+    ]);
+    expect(result.issues).toEqual([expect.objectContaining({ kind: "conflict", factId: b.id, with: a.id, name: "Client_Name_Surname" })]);
+  });
+});
+
+describe("checkMapping: conversions", () => {
+  it("fills the conversion of a name split that code can prove", () => {
+    const f = fact("Mr Alan Example", "Proposer: Mr Alan Example");
+    const result = check([f], [mapped(f, question("Client_Name"), { Title: "Mr", Firstname: "Alan", Surname: "Example" })]);
+    expect(result.issues).toEqual([]);
+    expect(result.dispositions[0]).toMatchObject({ conversion: "Code split the value into Title, Firstname, and Surname." });
+    expect(result.answers.map((answer) => answer.name)).toEqual(["Client_Name_Title", "Client_Name_Firstname", "Client_Name_Surname"]);
+  });
+
+  it("blocks a split that code cannot prove and that has no conversion", () => {
+    const f = fact("Mr Alan Example", "Proposer: Mr Alan Example");
+    const result = check([f], [mapped(f, question("Client_Name"), { Title: "Mr", Firstname: "A.", Surname: "Example" })]);
+    expect(result.issues).toEqual([expect.objectContaining({ kind: "missing-conversion", factId: f.id, blocking: true })]);
+  });
+
+  it("passes a split that code cannot prove when the mapping gives its conversion", () => {
+    const f = fact("Mr Alan Example", "Proposer: Mr Alan Example");
+    const result = check([f], [mapped(f, question("Client_Name"), { Title: "Mr", Firstname: "A.", Surname: "Example" }, "The first name as an initial.")]);
+    expect(result.issues).toEqual([]);
+  });
+
+  it("blocks a single value that differs from the fact and has no conversion", () => {
+    const f = fact("12 employees", "Staff: 12 employees");
+    const result = check([f], [mapped(f, question("Employees"), "12")]);
+    expect(result.issues).toEqual([expect.objectContaining({ kind: "missing-conversion", factId: f.id, blocking: true })]);
+  });
+
+  it("copies an email into the email and its confirmation", () => {
+    const f = fact("alan@example.test", "Email: alan@example.test");
+    const result = check([f], [mapped(f, question("Client_Email"))]);
+    expect(result.issues).toEqual([]);
+    expect(result.answers).toEqual([
+      { factId: f.id, name: "Client_Email_Email", value: "alan@example.test" },
+      { factId: f.id, name: "Client_Email_ConfirmEmail", value: "alan@example.test" },
+    ]);
+  });
+
+  it("blocks a name given as one value to a composite question", () => {
+    const f = fact("Mr Alan Example", "Proposer: Mr Alan Example");
+    const result = check([f], [mapped(f, question("Client_Name"))]);
+    expect(result.issues).toEqual([expect.objectContaining({ kind: "bad-value", factId: f.id, blocking: true })]);
+  });
+
+  it("blocks parts given to a question that is not composite", () => {
+    const f = fact("12", "Staff: 12 employees");
+    const result = check([f], [mapped(f, question("Employees"), { Value: "12" })]);
+    expect(result.issues).toEqual([expect.objectContaining({ kind: "bad-value", blocking: true })]);
+  });
+});
+
+describe("checkMapping: in play", () => {
+  it("passes an answer to a question whose trigger the answers meet", () => {
+    const a = fact("Company", "Business type: sole trader");
+    const b = fact("none known", "Flood detail: none known");
+    const result = check([a, b], [mapped(a, question("PolicyholderType")), mapped(b, question("Flood_Detail"))]);
+    expect(result.issues).toEqual([]);
+  });
+
+  it("reports an answer to a question whose trigger the answers do not meet", () => {
+    const a = fact("Individual", "The client is an individual.");
+    const b = fact("none known", "Flood detail: none known");
+    const result = check([a, b], [mapped(a, question("PolicyholderType")), mapped(b, question("Flood_Detail"))]);
+    expect(result.issues).toEqual([expect.objectContaining({ kind: "not-in-play", factId: b.id, blocking: false, name: "Flood_Detail" })]);
+  });
+
+  it("treats a question that is possibly in play as in play, and names it", () => {
+    const f = fact("one", "Extra detail: one");
+    // Code reads only yyyy-MM-dd, so the start date makes the trigger of Extra_Detail unknown.
+    const result = check([f], [mapped(f, question("Extra_Detail"))], { answers: { Start_Date: "1 December 2026", ...NAME } });
+    expect(result.issues).toEqual([expect.objectContaining({ kind: "in-play-unknown", factId: f.id, blocking: false, name: "Extra_Detail" })]);
+  });
+});
+
+describe("checkMapping: gates", () => {
+  it("asks for the gate of a sum insured whose gate has no answer", () => {
+    const f = fact("250000", "Buildings sum insured: 250000");
+    const result = check([f], [mapped(f, question("Buildings_SI"))]);
+    expect(result.issues).toEqual([
+      expect.objectContaining({ kind: "gate", factId: f.id, blocking: true, name: "Buildings_SI", gate: "Buildings_YN", gateValue: "Yes" }),
+    ]);
+  });
+
+  it("passes a sum insured whose gate has the answer that shows it", () => {
+    const f = fact("250000", "Buildings sum insured: 250000");
+    const result = check([f], [mapped(f, question("Buildings_SI"))], { answers: { Buildings_YN: "Yes", ...NAME } });
+    expect(result.issues).toEqual([]);
+  });
+
+  it("reports a sum insured whose gate has another answer as not in play", () => {
+    const f = fact("250000", "Buildings sum insured: 250000");
+    const result = check([f], [mapped(f, question("Buildings_SI"))], { answers: { Buildings_YN: "No", ...NAME } });
+    expect(result.issues).toEqual([expect.objectContaining({ kind: "not-in-play", factId: f.id })]);
+  });
+
+  it("asks for the gate when only a default answers it", () => {
+    const f = fact("250000", "Buildings sum insured: 250000");
+    const result = check([f], [mapped(f, question("Buildings_SI"))], { defaults: { Buildings_YN: "No" } });
+    expect(result.issues).toEqual([expect.objectContaining({ kind: "gate", gate: "Buildings_YN" })]);
+  });
+});
+
+describe("checkMapping: required questions", () => {
+  it("blocks a required question in play with no answer and no default", () => {
+    const result = check([], [], { answers: {} });
+    expect(only(result.issues, "required")).toEqual([
+      expect.objectContaining({ kind: "required", factId: null, blocking: true, name: "Client_Name", inPlay: true }),
+    ]);
+  });
+
+  it("passes a required question that a mapped fact answers", () => {
+    const f = fact("Mr Alan Example", "Proposer: Mr Alan Example");
+    const result = check([f], [mapped(f, question("Client_Name"), { Title: "Mr", Firstname: "Alan", Surname: "Example" })], { answers: {} });
+    expect(only(result.issues, "required")).toEqual([]);
+  });
+
+  it("passes a required question that a default answers", () => {
+    const result = check([], [], { answers: {}, defaults: { Client_Name_Title: "Mr", Client_Name_Firstname: "A", Client_Name_Surname: "B" } });
+    expect(only(result.issues, "required")).toEqual([]);
+  });
+
+  it("blocks a required question that is possibly in play, and names it", () => {
+    const result = check([], [], { answers: { Start_Date: "1 December 2026", ...NAME } });
+    expect(only(result.issues, "required")).toEqual([expect.objectContaining({ name: "Extra_Detail", blocking: true, inPlay: "unknown" })]);
+  });
+
+  it("blocks a required question that a trigger brings into play", () => {
+    const f = fact("2026-12-01", "Cover to start on 2026-12-01.");
+    const result = check([f], [mapped(f, question("Start_Date"))], { answers: NAME });
+    expect(only(result.issues, "required")).toEqual([expect.objectContaining({ name: "Extra_Detail", inPlay: true })]);
+  });
+});

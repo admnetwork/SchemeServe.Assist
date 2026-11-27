@@ -1,0 +1,129 @@
+import { describe, expect, it } from "vitest";
+import { foldWhiteSpace, isDestination, parseMapping } from "./facts";
+
+// Synthetic values only. No value comes from inputs/.
+
+function fact(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+  return { id: "f1", topic: "client", label: "Proposer", value: "Mr Alan Example", source: "submission", quote: "Proposer: Mr Alan Example", ...overrides };
+}
+
+function mapped(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+  return { factId: "f1", state: "mapped", destination: { kind: "question", name: "Client_Name" }, value: "Mr Alan Example", ...overrides };
+}
+
+function mapping(facts: unknown[], dispositions: unknown[]): Record<string, unknown> {
+  return { facts, dispositions };
+}
+
+describe("parseMapping", () => {
+  it("reads a mapping with each state and each destination kind", () => {
+    const result = parseMapping(
+      mapping(
+        [fact(), fact({ id: "f2" }), fact({ id: "f3" }), fact({ id: "f4" }), fact({ id: "f5" }), fact({ id: "f6" }), fact({ id: "f7" }), fact({ id: "f8" }), fact({ id: "f9" })],
+        [
+          mapped({ value: { Title: "Mr", Firstname: "Alan", Surname: "Example" }, conversion: null }),
+          mapped({ factId: "f2", destination: { kind: "part", name: "Client_Name", part: "Surname" }, value: "Example", conversion: "The surname only." }),
+          mapped({ factId: "f3", destination: { kind: "cell", table: "MP", column: "PropertyType", row: 0 }, value: "Residential - Flats" }),
+          mapped({ factId: "f4", destination: { kind: "client", type: "ContactName" } }),
+          mapped({ factId: "f5", destination: { kind: "cover", field: "inceptionDate" }, value: "2026-12-01" }),
+          { factId: "f6", state: "not mapped", reason: "No question asks it." },
+          { factId: "f7", state: "needs clarification", question: "Which option fits?" },
+          { factId: "f8", state: "not relevant", reason: "A greeting." },
+          { factId: "f9", state: "replaced", reason: "A later figure.", replacedBy: "f2" },
+        ],
+      ),
+    );
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.mapping.facts).toHaveLength(9);
+    expect(result.mapping.dispositions[0]).toEqual({
+      factId: "f1",
+      state: "mapped",
+      destination: { kind: "question", name: "Client_Name" },
+      value: { Title: "Mr", Firstname: "Alan", Surname: "Example" },
+    });
+    expect(result.mapping.dispositions[1]).toMatchObject({ conversion: "The surname only." });
+    expect(result.mapping.dispositions[2]).toMatchObject({ destination: { kind: "cell", table: "MP", column: "PropertyType", row: 0 } });
+    expect(result.mapping.dispositions[8]).toEqual({ factId: "f9", state: "replaced", reason: "A later figure.", replacedBy: "f2" });
+  });
+
+  it.each([
+    ["an extra field on the mapping", { ...mapping([fact()], [mapped()]), notes: "x" }],
+    ["an extra field on a fact", mapping([fact({ confidence: 0.9 })], [mapped()])],
+    ["an extra field on a disposition", mapping([fact()], [mapped({ reason: "x" })])],
+    ["an extra field on a destination", mapping([fact()], [mapped({ destination: { kind: "question", name: "A", row: 1 } })])],
+    ["a field of another state", mapping([fact()], [{ factId: "f1", state: "not mapped", reason: "r", question: "q" }])],
+  ])("refuses %s", (_name, value) => {
+    const result = parseMapping(value);
+    expect(result.ok).toBe(false);
+  });
+
+  it.each([
+    ["the facts list", { dispositions: [] }],
+    ["a fact quote", mapping([{ ...fact(), quote: undefined }], [])],
+    ["a fact id", mapping([{ ...fact(), id: undefined }], [])],
+    ["a mapped value", mapping([fact()], [{ ...mapped(), value: undefined }])],
+    ["a mapped destination", mapping([fact()], [{ ...mapped(), destination: undefined }])],
+    ["a reason", mapping([fact()], [{ factId: "f1", state: "not relevant" }])],
+    ["a clarification question", mapping([fact()], [{ factId: "f1", state: "needs clarification" }])],
+    ["the id that replaces a fact", mapping([fact()], [{ factId: "f1", state: "replaced", reason: "r" }])],
+    ["a cell row", mapping([fact()], [mapped({ destination: { kind: "cell", table: "MP", column: "A" } })])],
+  ])("refuses a missing field: %s", (_name, value) => {
+    expect(parseMapping(value).ok).toBe(false);
+  });
+
+  it.each([
+    ["an unknown state", mapping([fact()], [{ factId: "f1", state: "superseded", reason: "r" }])],
+    ["an unknown destination kind", mapping([fact()], [mapped({ destination: { kind: "page", name: "Page1" } })])],
+    ["an unknown client type", mapping([fact()], [mapped({ destination: { kind: "client", type: "Nickname" } })])],
+    ["an unknown cover field", mapping([fact()], [mapped({ destination: { kind: "cover", field: "renewalDate" } })])],
+    ["an unknown source", mapping([fact({ source: "email" })], [])],
+    ["a negative row", mapping([fact()], [mapped({ destination: { kind: "cell", table: "MP", column: "A", row: -1 } })])],
+    ["a row that is not a whole number", mapping([fact()], [mapped({ destination: { kind: "cell", table: "MP", column: "A", row: 0.5 } })])],
+    ["a value that is a number", mapping([fact()], [mapped({ value: 12 })])],
+    ["a part value that is not text", mapping([fact()], [mapped({ value: { Title: 1 } })])],
+    ["an empty part list", mapping([fact()], [mapped({ value: {} })])],
+    ["a fact id that is not an identifier", mapping([fact({ id: "f 1" })], [])],
+    ["an empty quote", mapping([fact({ quote: "  " })], [])],
+    ["two facts with one id", mapping([fact(), fact()], [])],
+  ])("refuses %s", (_name, value) => {
+    expect(parseMapping(value).ok).toBe(false);
+  });
+
+  it.each([
+    ["undefined", undefined],
+    ["null", null],
+    ["a string", "{}"],
+    ["an array", []],
+    ["a facts list that is an object", { facts: {}, dispositions: [] }],
+    ["a fact that is null", mapping([null], [])],
+    ["a disposition that is a string", mapping([fact()], ["mapped"])],
+    ["a destination that is null", mapping([fact()], [mapped({ destination: null })])],
+  ])("gives an error and does not throw for %s", (_name, value) => {
+    const result = parseMapping(value);
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.errors.length).toBeGreaterThan(0);
+  });
+
+  it("names the place of each error", () => {
+    const result = parseMapping(mapping([fact(), fact({ id: "f2", label: 3 })], [{ factId: "f1", state: "guess" }]));
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.errors).toEqual(expect.arrayContaining([expect.stringContaining("facts[1]"), expect.stringContaining("dispositions[0]")]));
+  });
+});
+
+describe("foldWhiteSpace", () => {
+  it("folds each run of white space to one space and trims the ends", () => {
+    expect(foldWhiteSpace("  The client\n is an \t individual. ")).toBe("The client is an individual.");
+  });
+});
+
+describe("isDestination", () => {
+  it("accepts each destination kind and refuses an extra field", () => {
+    expect(isDestination({ kind: "question", name: "A" })).toBe(true);
+    expect(isDestination({ kind: "cell", table: "MP", column: "A", row: 2, part: "Postcode" })).toBe(true);
+    expect(isDestination({ kind: "question", name: "A", extra: 1 })).toBe(false);
+    expect(isDestination("A")).toBe(false);
+  });
+});
