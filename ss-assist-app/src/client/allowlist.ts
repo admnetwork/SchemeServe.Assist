@@ -20,6 +20,8 @@ export const MAX_ID = 2_147_483_647;
 // one path segment. Assist does not use refresh (:43-61), so it is not here.
 // Status change: POST /quote/{caseRecordId}:setstatus (QA/Controllers/QuoteController.cs:198-205, prefix from
 // SchemeServe.Libs/SchemeServe.Core.Common/RoutePrefixes.cs:62). Only quote.ts sends it.
+// New business quote: POST /quote/ (QA/Controllers/QuoteController.cs:33-38, same prefix). It makes a case, so it is a
+// business write. Only quote.ts sends it.
 // A route with id true captures the id in group 1, and the id must be at most MAX_ID. A route with id false has no
 // capture group. allowlist.test.ts checks that each route with a capture group has id true.
 export const WRITE_ROUTES: readonly Readonly<{ method: "POST"; pattern: RegExp; id: boolean }>[] = Object.freeze([
@@ -28,6 +30,7 @@ export const WRITE_ROUTES: readonly Readonly<{ method: "POST"; pattern: RegExp; 
   Object.freeze({ method: "POST", pattern: /^\/interfaceaccess\/access$/, id: false }),
   Object.freeze({ method: "POST", pattern: /^\/interfaceaccess\/access\/(?:[A-Za-z0-9+]{1,256}={0,2}):release$/, id: false }),
   Object.freeze({ method: "POST", pattern: /^\/quote\/([1-9][0-9]{0,9}):setstatus$/, id: true }),
+  Object.freeze({ method: "POST", pattern: /^\/quote\/$/, id: false }),
 ]);
 
 // The check routes. A check is not a business write, so it is allowed on every environment, live included.

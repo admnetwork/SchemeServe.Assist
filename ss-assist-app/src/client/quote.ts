@@ -2,11 +2,12 @@ import { parseCaseRecordReply, type CaseRecordReply } from "../domain/case/recor
 import { isTargetStatus } from "../domain/case/statuses";
 import { readDryRun, type DryRun } from "../domain/quote/dry-run";
 import { parseInitialise, REQUEST_ID, type Initialise, type QuoteAnswer } from "../domain/quote/quote-answers";
+import { parseQuoteReply, type QuoteReply } from "../domain/quote/quote-read-back";
 import type { ApiClient, ApiResult } from "./api";
 import { coreMessage } from "./core-message";
 import { isId } from "./schemes";
 
-// The quote calls. setStatus is a write. initialise is a read, and validateAll is a check.
+// The quote calls. setStatus and createQuote are writes. initialise is a read, and validateAll is a check.
 
 // The write call for a case status. It is an entry in WRITE_ROUTES in allowlist.ts.
 // POST /quote/{caseRecordId}:setstatus (QA/Controllers/QuoteController.cs:198-205, prefix from
@@ -29,14 +30,16 @@ export async function setStatus(api: ApiClient, caseRecordId: number, label: str
   if (!isId(caseRecordId)) return { ok: false, kind: "bad-path" };
   if (!isTargetStatus(label)) return { ok: false, kind: "bad-status" };
   const result = await api.post(`/quote/${caseRecordId}:setstatus`, { status: label }, { errorText: true });
-  if (!result.ok) {
-    if (result.kind !== "http" || !("body" in result)) return result;
-    // Only the message leaves this function. The rest of the body, such as a stack trace, is dropped here.
-    const message = coreMessage(result.body);
-    return message === null ? { ok: false, kind: "http", status: result.status } : { ok: false, kind: "http", status: result.status, message };
-  }
+  if (!result.ok) return result.kind === "http" && "body" in result ? withMessage(result) : result;
   const { record } = parseCaseRecordReply(result.data);
   return record === null ? { ok: false, kind: "bad-json", status: result.status } : { ok: true, status: result.status, data: record };
+}
+
+// An error status with Core's message when the body had one. Only the message leaves this file. The rest of the body,
+// such as a stack trace, is dropped here.
+function withMessage(result: { ok: false; kind: "http"; status: number; body: string | undefined }): RefusedWithMessage | ApiResult<never> {
+  const message = coreMessage(result.body);
+  return message === null ? { ok: false, kind: "http", status: result.status } : { ok: false, kind: "http", status: result.status, message };
 }
 
 // The quote types that Assist sends, as the names of Core's CaseRecordTypes enum
@@ -76,4 +79,32 @@ export async function validateAll(api: ApiClient, target: CheckTarget, answers: 
   if (!result.ok) return result;
   const dryRun = readDryRun(result.data);
   return dryRun === null ? { ok: false, kind: "bad-json", status: result.status } : { ok: true, status: result.status, data: dryRun };
+}
+
+// A new business quote. schemeId and answers always go in the body. clientId and agentId go in only when the person
+// picked each one. With no clientId, Core makes the client from the answers. With no agentId, the agent is the
+// caller's account (dev, request 8a of 2026-11-27).
+export type NewQuote = { schemeId: number; answers: readonly QuoteAnswer[]; clientId?: number; agentId?: number };
+
+export type CreateQuoteResult = ApiResult<QuoteReply> | RefusedWithMessage;
+
+// The write call for a new business quote. POST /quote/ (QA/Controllers/QuoteController.cs:33-38). It is an entry in
+// WRITE_ROUTES in allowlist.ts, so canWrite refuses it on live and on a read-only session. The body is a
+// NewQuoteRequestWithAnswers (QA/Models/CaseRecordCreation/NewQuoteRequest.cs:8-20). Assist uses this route, not
+// POST /quote/{requestId}, because that route adds to an answer list that is never created (docs/core-issues R13).
+// The answers come from quoteAnswers. The client sends the write once. It never sends it again after a failure.
+// A 200 can hold validation errors and no record (CaseRecordCreationService.cs:602-605). compareQuote reads that.
+// A 2xx reply that does not parse is bad-json with its status.
+export async function createQuote(api: ApiClient, quote: NewQuote): Promise<CreateQuoteResult> {
+  const { schemeId, answers, clientId, agentId } = quote;
+  if (!isId(schemeId)) return { ok: false, kind: "bad-path" };
+  if (clientId !== undefined && !isId(clientId)) return { ok: false, kind: "bad-path" };
+  if (agentId !== undefined && !isId(agentId)) return { ok: false, kind: "bad-path" };
+  const body: Record<string, unknown> = { schemeId, answers };
+  if (clientId !== undefined) body.clientId = clientId;
+  if (agentId !== undefined) body.agentId = agentId;
+  const result = await api.post("/quote/", body, { errorText: true });
+  if (!result.ok) return result.kind === "http" && "body" in result ? withMessage(result) : result;
+  const reply = parseQuoteReply(result.data);
+  return reply === null ? { ok: false, kind: "bad-json", status: result.status } : { ok: true, status: result.status, data: reply };
 }
