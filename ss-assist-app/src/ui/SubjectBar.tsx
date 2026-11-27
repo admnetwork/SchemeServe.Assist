@@ -15,6 +15,8 @@ export type SubjectBarProps = {
   // The open case of the workspace, if any: the case id and the id of its latest case record.
   // The chip shows the ids only.
   openCase?: { caseId: number; caseRecordId: number };
+  // Shows the case view of the open case again, for example after the find panel took the proposal column.
+  onShowCase?: () => void;
   onOpen?: (choice: SchemeChoice) => void;
   onVersion?: (version: QuestionSetVersion) => void;
   // Opens the compare of two versions of the question set. Absent when no scheme is open.
@@ -29,7 +31,7 @@ export type SubjectBarProps = {
 };
 
 export function SubjectBar(props: SubjectBarProps) {
-  const { session, fetch, subject, subjectFailed, openCase, onOpen, onVersion, onCompare, compareOff = false, onSessionEnded } =
+  const { session, fetch, subject, subjectFailed, openCase, onShowCase, onOpen, onVersion, onCompare, compareOff = false, onSessionEnded } =
     props;
   const [ownFinding, setOwnFinding] = useState(false);
   const controlled = props.finding !== undefined && props.onFinding !== undefined;
@@ -59,9 +61,17 @@ export function SubjectBar(props: SubjectBarProps) {
         )}
         {openCase !== undefined && (
           <div role="group" aria-label="Open case" className="subject-chip">
-            <span className="subject-chip__kind">Case</span>
-            <span className="mono subject-chip__id">{openCase.caseId}</span>
-            <span className="mono subject-chip__id">record {openCase.caseRecordId}</span>
+            <button
+              type="button"
+              className="subject-chip__show"
+              aria-label={`Show case ${openCase.caseId}`}
+              disabled={!onShowCase}
+              onClick={onShowCase}
+            >
+              <span className="subject-chip__kind">Case</span>
+              <span className="mono subject-chip__id">{openCase.caseId}</span>
+              <span className="mono subject-chip__id">record {openCase.caseRecordId}</span>
+            </button>
           </div>
         )}
         <button

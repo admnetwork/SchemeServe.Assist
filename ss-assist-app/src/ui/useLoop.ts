@@ -380,11 +380,13 @@ export function useLoop({ session, fetch, onSessionEnded }: LoopOptions) {
     [say],
   );
 
-  // The find panel takes the proposal column, as the case view does. A later proposal or case replaces it.
-  const showFind = useCallback(() => {
-    if (!mounted.current) return;
+  // The find panel takes the proposal column. A later proposal or case replaces it. While any loop runs, the panel
+  // stays, as for showCompare, so the reason of a failed run still shows. It returns false when it does nothing.
+  const showFind = useCallback((): boolean => {
+    if (!mounted.current || running.current || viewRef.current.kind === "running") return false;
     viewToken.current += 1;
     setView({ kind: "find" });
+    return true;
   }, []);
 
   return {

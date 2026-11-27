@@ -183,6 +183,9 @@ function contextPanel() {
 async function openRules(api?: Api) {
   const used = await start(api);
   fireEvent.click(screen.getByRole("button", { name: "Open or find" }));
+  // With a scheme open, Open or find shows the find panel. Its Change scheme opens the scheme search.
+  const changeScheme = screen.queryByRole("button", { name: "Change scheme" });
+  if (changeScheme) fireEvent.click(changeScheme);
   fireEvent.change(screen.getByLabelText("Scheme name or id"), { target: { value: "Synthetic" } });
   fireEvent.click(screen.getByRole("button", { name: "Find" }));
   fireEvent.click(await screen.findByRole("button", { name: `Open ${SCHEME_NAME}, id ${SCHEME_ID}` }));
@@ -504,6 +507,9 @@ describe("a request that the check refuses", () => {
     await waitFor(() => expect(sendButton().disabled).toBe(true));
     // A new open of the scheme gives a new open id.
     fireEvent.click(screen.getByRole("button", { name: "Open or find" }));
+    // With a scheme open, Open or find shows the find panel. Its Change scheme opens the scheme search.
+    const changeScheme = screen.queryByRole("button", { name: "Change scheme" });
+    if (changeScheme) fireEvent.click(changeScheme);
     fireEvent.change(screen.getByLabelText("Scheme name or id"), { target: { value: "Synthetic" } });
     fireEvent.click(screen.getByRole("button", { name: "Find" }));
     fireEvent.click(await screen.findByRole("button", { name: `Open ${SCHEME_NAME}, id ${SCHEME_ID}` }));

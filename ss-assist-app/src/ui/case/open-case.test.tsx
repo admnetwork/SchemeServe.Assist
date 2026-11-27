@@ -407,39 +407,28 @@ describe("open a case by its case id", () => {
     ).toBeTruthy();
   });
 
-  it("says nothing about a case whose open a later case replaced while its scheme opened", async () => {
-    // Case A is on the other scheme. Its scheme open waits. Case B, on the first scheme, opens meanwhile.
-    const B_CASE_ID = 620002;
-    const B_RECORD_ID = 790002;
-    const B_PATH = `/cases/caserecords/${B_RECORD_ID}`;
+  // Slice 4 Task 4 review: the find panel does not replace a run in progress. So a second case cannot start from the
+  // find panel while the scheme of the first case opens. The first case opens and says what it read.
+  it("keeps the proposal column while the scheme of an opened case opens, and then says what the case read", async () => {
     const held = deferred<Response>();
     const api = await start(
       routes({
-        [LIST_URL]: (url) => {
-          const caseId = Number(new URL(url).searchParams.get("Cases"));
-          const item = caseId === B_CASE_ID ? { ...listItem(B_RECORD_ID), caseId: B_CASE_ID } : listItem(RECORD_ID);
-          return json(200, recordList([item]));
-        },
         [`${DEV}${CASE_PATH}`]: () => json(200, caseRecord({ schemeId: OTHER_SCHEME_ID })),
-        [`${DEV}${B_PATH}`]: () => json(200, caseRecord({ caseId: B_CASE_ID, caseRecordId: B_RECORD_ID })),
-        [`${DEV}/cases/${B_CASE_ID}/history`]: () => json(200, history([])),
-        [`${DEV}${B_PATH}/referrals`]: () => json(200, []),
         [`${DEV}/questionsets/scheme/${OTHER_SCHEME_ID}/published`]: () => held.promise,
       }),
     );
     await openScheme();
     openCase(String(CASE_ID));
     await waitFor(() => expect(api.calls.some((call) => call.url.endsWith(`/questionsets/scheme/${OTHER_SCHEME_ID}/published`))).toBe(true));
-    openCase(String(B_CASE_ID));
-    const log = within(screen.getByRole("log"));
-    await log.findByText(`Case ${B_CASE_ID} is open. Assist read its latest record, 0 records of history, and 0 live referrals.`);
+    fireEvent.click(screen.getByRole("button", { name: "Open or find" }));
+    expect(screen.queryByRole("tab", { name: "Case id" })).toBeNull();
     await act(async () => {
       held.resolve(json(200, JSON.parse(validRaw)));
       await new Promise((resolve) => setTimeout(resolve, 20));
     });
-    expect(log.queryByText(new RegExp(`^Case ${CASE_ID} is open`))).toBeNull();
-    expect(within(screen.getByRole("group", { name: "Open case" })).getByText(String(B_CASE_ID))).toBeTruthy();
-    expect(proposalPanel().getByRole("heading", { name: `Case ${B_CASE_ID}: no proposal open` })).toBeTruthy();
+    const log = within(screen.getByRole("log"));
+    expect(await log.findByText(new RegExp(`^Case ${CASE_ID} is open`))).toBeTruthy();
+    expect(proposalPanel().getByRole("heading", { name: `Case ${CASE_ID}: no proposal open` })).toBeTruthy();
   });
 });
 

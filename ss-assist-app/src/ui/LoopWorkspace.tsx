@@ -4,7 +4,7 @@ import type { Session } from "../client/session";
 import type { SchemeChoice } from "./FindScheme";
 import { CaseColumn, CaseContext } from "./case/CaseContext";
 import { caseSchemeSet, useCaseQuestions } from "./case/useCaseQuestions";
-import { FindCase } from "./case/FindCase";
+import { FindCase, FindContext } from "./case/FindCase";
 import { caseListContext, useCaseList } from "./case/useCaseList";
 import { openCaseReply, useOpenCase } from "./case/useOpenCase";
 import { Composer } from "./Composer";
@@ -125,13 +125,24 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onProposalCount,
   // the pick then opens the scheme as usual and shows its rules view. "Open or find" opens it with the purpose "open".
   const [finding, setFinding] = useState(false);
   const findPurpose = useRef<"open" | "rules">("open");
-  // "Open or find" also shows the find panel of a case in the proposal column (canvas note "findpanel").
+  // "Open or find", from artboard C01 and the canvas note "findpanel":
+  // - With a scheme open, it shows the find panel in the proposal column, with no scheme search over it.
+  // - With no scheme open, it opens the scheme search as before. The find panel shows too, for its Case id tab.
+  // While a loop or a Confirm runs, the proposal column stays. "Open or find" then opens the scheme search only.
   function onFinding(open: boolean) {
-    if (open) {
-      findPurpose.current = "open";
-      loop.showFind();
+    if (!open) {
+      setFinding(false);
+      return;
     }
-    setFinding(open);
+    findPurpose.current = "open";
+    const shown = !confirmer.running && loop.showFind();
+    if (shown && scheme.subject) return;
+    setFinding(true);
+  }
+  // "Change scheme" in the find panel opens the scheme search of the subject bar.
+  function changeScheme() {
+    findPurpose.current = "open";
+    setFinding(true);
   }
   function findForRules() {
     findPurpose.current = "rules";
@@ -289,8 +300,20 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onProposalCount,
     context = <CaseContext state={cases.state} questions={caseQuestions} />;
     proposal = <CaseColumn state={cases.state} />;
   } else if (view.kind === "find") {
-    // The find panel has no proposal. Context lists the page of case records that it read, with its counts.
-    context = <ContextPart context={caseListContext(caseList.state, environment)} />;
+    // The find panel has no proposal. Context lists the scheme and the page of case records that it read, with counts.
+    const subjectId = scheme.subject?.schemeId;
+    const schemeRead = [...loop.proposals]
+      .reverse()
+      .find((item) => item.scheme?.schemeId === subjectId)
+      ?.sources.find((source) => source.id === "scheme")?.readAt;
+    context = (
+      <FindContext
+        scheme={scheme.subject ? { schemeId: scheme.subject.schemeId, name: scheme.subject.name, readAt: schemeRead } : undefined}
+        environment={environment}
+        list={caseListContext(caseList.state, environment)}
+        caseOpen={cases.openCase !== undefined}
+      />
+    );
     proposal = (
       <FindCase
         scheme={scheme.subject ? { schemeId: scheme.subject.schemeId, name: scheme.subject.name } : undefined}
@@ -299,6 +322,8 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onProposalCount,
         onFilter={caseList.setFilter}
         onClearFilters={caseList.clearFilters}
         onReadNext={caseList.readNext}
+        datesReversed={caseList.datesReversed}
+        onChangeScheme={scheme.subject ? changeScheme : undefined}
         onOpenCase={(caseId) => {
           // The scheme search of the subject bar closes, as it does after a scheme pick.
           setFinding(false);
@@ -408,6 +433,10 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onProposalCount,
         subject={scheme.subject}
         subjectFailed={scheme.status === "failed"}
         openCase={cases.openCase ? { caseId: cases.openCase.caseId, caseRecordId: cases.openCase.record.caseRecordId } : undefined}
+        onShowCase={() => {
+          // As for the find panel, a run in progress keeps the proposal column.
+          if (!confirmer.running && !loop.busy && view.kind !== "running") loop.showCase();
+        }}
         onOpen={(choice) => void openChoice(choice)}
         onVersion={scheme.changeVersion}
         onCompare={onCompare}

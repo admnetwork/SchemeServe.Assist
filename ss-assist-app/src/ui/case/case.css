@@ -266,3 +266,30 @@
   gap: 8px 12px;
   font-size: 12px;
 }
+
+.find-case__group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  font-size: 12px;
+}
+
+.find-case__group legend {
+  float: left;
+  margin-right: 6px;
+}
+
+.find-case__chosen {
+  flex-basis: 100%;
+  color: var(--text-strong);
+}
+
+.find-case__check {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}

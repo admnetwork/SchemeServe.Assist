@@ -1,7 +1,11 @@
 import { useId, useState, type FormEvent } from "react";
 import { CASE_LIST_PAGE_SIZE, CASE_LIST_STATUSES, parseCaseId, type CaseListStatus } from "../../client/cases";
 import type { CaseRecordRow } from "../../domain/case/record-list";
-import { CASE_DATE_TYPES, CASE_TYPES, type CaseDateType, type CaseType } from "../../domain/case/statuses";
+import { CASE_DATE_TYPES, CASE_TYPES, isTargetStatus, statusPickerLabel, type CaseDateType } from "../../domain/case/statuses";
+import type { Source } from "../../domain/proposal";
+import { NothingRead } from "../EmptyPanels";
+import { EnvTag } from "../EnvTag";
+import { formatTime, NotReadRow, SourceRow } from "../parts/SourceRow";
 import { plural } from "../text";
 import { dateText } from "./CaseContext";
 import { unreadCount, type CaseListFilters, type CaseListState } from "./useCaseList";
@@ -33,6 +37,9 @@ const TEXT = {
   readingNext: "Reading the next 100",
   none: "No case records match the filters.",
   oneRow: "One row is one record, so a case with several records shows more than once.",
+  reversedDates: "The From date is after the To date.",
+  schemeSize: "1 scheme, name and id only",
+  noCase: "No case is open, so no answers or referrals were read.",
 } as const;
 
 const premium = new Intl.NumberFormat("en-GB", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -46,7 +53,49 @@ export type FindCaseProps = {
   onClearFilters: () => void;
   onReadNext: () => void;
   onOpenCase: (caseId: number) => void;
+  // True when the From date is after the To date. The list then reads nothing.
+  datesReversed: boolean;
+  // Opens the scheme search of the subject bar. Absent when no scheme is open, because that search is open then.
+  onChangeScheme?: () => void;
 };
+
+// The text of a status in the filter. Pending shows as "Pending (Invited)", as in the status picker. The query sends "Pending".
+function statusLabel(status: CaseListStatus): string {
+  return isTargetStatus(status) ? statusPickerLabel(status) : status;
+}
+
+// The summary of a list filter: "All 3" when nothing is chosen, as in C01, else the chosen names.
+function chosenText<T extends string>(all: readonly T[], chosen: readonly T[], label: (value: T) => string): string {
+  if (chosen.length === 0) return `All ${all.length}`;
+  return all.filter((value) => chosen.includes(value)).map(label).join(", ");
+}
+
+// A list filter as a group of check boxes. No box checked is no filter.
+function CheckGroup<T extends string>(props: {
+  name: string;
+  all: readonly T[];
+  chosen: readonly T[];
+  label: (value: T) => string;
+  onChange: (chosen: T[]) => void;
+}) {
+  const { name, all, chosen, label, onChange } = props;
+  return (
+    <fieldset className="find-case__group">
+      <legend className="rules-filter__name">{name}</legend>
+      <span className="find-case__chosen">{chosenText(all, chosen, label)}</span>
+      {all.map((value) => (
+        <label key={value} className="find-case__check">
+          <input
+            type="checkbox"
+            checked={chosen.includes(value)}
+            onChange={(event) => onChange(event.target.checked ? [...chosen, value] : chosen.filter((item) => item !== value))}
+          />
+          {label(value)}
+        </label>
+      ))}
+    </fieldset>
+  );
+}
 
 export function FindCase(props: FindCaseProps) {
   const { scheme } = props;
@@ -61,6 +110,11 @@ export function FindCase(props: FindCaseProps) {
         <h1 className="proposal__title" tabIndex={-1}>
           {title}
         </h1>
+        {props.onChangeScheme && (
+          <button type="button" className="small-button" onClick={props.onChangeScheme}>
+            Change scheme
+          </button>
+        )}
       </header>
       <div role="tablist" aria-label="Find a case by" className="rules-tabs">
         {TABS.map((item) => (
@@ -87,42 +141,20 @@ export function FindCase(props: FindCaseProps) {
   );
 }
 
-function SchemeRecords({ filters, state, onFilter, onClearFilters, onReadNext, onOpenCase }: FindCaseProps) {
+function SchemeRecords({ filters, state, onFilter, onClearFilters, onReadNext, onOpenCase, datesReversed }: FindCaseProps) {
   const id = useId();
   return (
     <div className="find-case__records">
       <fieldset className="find-case__filters">
         <legend className="find-case__legend">Filters</legend>
-        <label className="rules-filter">
-          <span className="rules-filter__name">Status</span>
-          <select
-            className="rules-filter__select"
-            value={filters.status}
-            onChange={(event) => onFilter({ status: event.target.value as CaseListStatus | "" })}
-          >
-            <option value="">All</option>
-            {CASE_LIST_STATUSES.map((status) => (
-              <option key={status} value={status}>
-                {status}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="rules-filter">
-          <span className="rules-filter__name">Type</span>
-          <select
-            className="rules-filter__select"
-            value={filters.type}
-            onChange={(event) => onFilter({ type: event.target.value as CaseType | "" })}
-          >
-            <option value="">All</option>
-            {CASE_TYPES.map((type) => (
-              <option key={type} value={type}>
-                {type}
-              </option>
-            ))}
-          </select>
-        </label>
+        <CheckGroup
+          name="Status"
+          all={CASE_LIST_STATUSES}
+          chosen={filters.statuses}
+          label={statusLabel}
+          onChange={(statuses) => onFilter({ statuses })}
+        />
+        <CheckGroup name="Type" all={CASE_TYPES} chosen={filters.types} label={(type) => type} onChange={(types) => onFilter({ types })} />
         <label className="rules-filter">
           <span className="rules-filter__name">Date</span>
           <select
@@ -163,7 +195,13 @@ function SchemeRecords({ filters, state, onFilter, onClearFilters, onReadNext, o
           Clear filters
         </button>
       </fieldset>
-      <RecordList state={state} onReadNext={onReadNext} onOpenCase={onOpenCase} />
+      {datesReversed ? (
+        <p className="error" role="alert">
+          {TEXT.reversedDates}
+        </p>
+      ) : (
+        <RecordList state={state} onReadNext={onReadNext} onOpenCase={onOpenCase} />
+      )}
     </div>
   );
 }
@@ -227,7 +265,7 @@ function RecordRow({ row, records, onOpenCase }: { row: CaseRecordRow; records: 
     <button
       type="button"
       className="find-case__pick"
-      aria-label={`Open case ${row.caseId}, record ${row.caseRecordId}`}
+      aria-label={`Open case ${row.caseId}. Opens its latest record.`}
       onClick={() => onOpenCase(row.caseId)}
     >
       <span className="find-case__line">
@@ -306,5 +344,44 @@ function OpenCaseById({ onOpen }: { onOpen: (caseId: number) => void }) {
         </p>
       )}
     </form>
+  );
+}
+
+export type FindContextProps = {
+  // The open scheme. readAt is the time of the scheme read of its open, when Assist has it.
+  scheme?: { schemeId: number; name: string; readAt?: string };
+  environment: Source["environment"];
+  // The page of case records and its not-read lines, from caseListContext.
+  list: { sources: Source[]; notRead: string[] };
+  caseOpen: boolean;
+};
+
+// Part 1 for the find panel, as in C01: the scheme (name and id only), the page of case records, and what was not read.
+export function FindContext({ scheme, environment, list, caseOpen }: FindContextProps) {
+  if (!scheme && list.sources.length === 0 && list.notRead.length === 0) return <NothingRead />;
+  return (
+    <ul className="source-list" aria-label="Sources">
+      {scheme && (
+        <li className="source-row">
+          <div className="source-row__head">
+            <span className="source-row__name">{scheme.name || `Scheme ${scheme.schemeId}`}</span>
+            {environment === "live" && <span className="source-row__read-only">Read only</span>}
+          </div>
+          <div className="source-row__meta">
+            <EnvTag environment={environment} />
+            <span className="mono">{scheme.schemeId}</span>
+            {scheme.readAt && <time dateTime={scheme.readAt}>read {formatTime(scheme.readAt)}</time>}
+            <span>{TEXT.schemeSize}</span>
+          </div>
+        </li>
+      )}
+      {list.sources.map((source) => (
+        <SourceRow key={source.id} source={source} />
+      ))}
+      {list.notRead.map((text, index) => (
+        <NotReadRow key={`${index}:${text}`} text={text} />
+      ))}
+      {scheme && !caseOpen && <NotReadRow text={TEXT.noCase} />}
+    </ul>
   );
 }

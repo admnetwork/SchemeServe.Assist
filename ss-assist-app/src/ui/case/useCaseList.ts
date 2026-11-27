@@ -1,10 +1,17 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createApiClient, type ApiFailureKind } from "../../client/api";
 import type { FetchLike } from "../../client/auth";
-import { CASE_LIST_PAGE_SIZE, listCaseRecords, type CaseListFilter, type CaseListStatus } from "../../client/cases";
+import {
+  CASE_LIST_PAGE_SIZE,
+  CASE_LIST_STATUSES,
+  isDateRangeReversed,
+  listCaseRecords,
+  type CaseListFilter,
+  type CaseListStatus,
+} from "../../client/cases";
 import { StaleSessionError, type Session } from "../../client/session";
 import type { CaseRecordRow } from "../../domain/case/record-list";
-import type { CaseDateType, CaseType } from "../../domain/case/statuses";
+import { CASE_TYPES, type CaseDateType, type CaseType } from "../../domain/case/statuses";
 import type { Source } from "../../domain/proposal";
 import { failureReason, plural } from "../text";
 
@@ -12,27 +19,31 @@ import { failureReason, plural } from "../text";
 // The rows stay in React state only. Nothing here writes to browser storage.
 // The Source holds the path, the time, and the counts. The path holds the filter values, which are not case data.
 // It never holds a record value.
+// Limit: each page is a separate query, so the pages are not one snapshot. A record deleted between two page reads
+// moves the later records one place up, and the next page then starts one record too far. That record goes unlisted.
+// A record added between two reads moves them down, and a row can come twice. The list shows such a row once.
 
 export const CASE_LIST_SOURCE_ID = "case-record-list";
 
 export const CASE_LIST_TEXT = {
   sourceName: "Case records of the scheme",
   failed: "Assist could not read the case records of this scheme.",
+  reversedDates: "The From date is after the To date.",
   moreFailed: "Assist could not read the next page of case records.",
   unexpected: "Assist stopped because of an unexpected error.",
 } as const;
 
-// The filters as the controls hold them. "" is no filter. from and to are dates as YYYY-MM-DD, or "".
+// The filters as the controls hold them. An empty list is no filter. from and to are dates as YYYY-MM-DD, or "".
 export type CaseListFilters = {
-  status: CaseListStatus | "";
-  type: CaseType | "";
+  statuses: readonly CaseListStatus[];
+  types: readonly CaseType[];
   dateType: CaseDateType;
   from: string;
   to: string;
 };
 
 // With no DateType, Core uses CreatedDate (CA/Models/CasesSearch.cs:11). The control starts there too.
-export const NO_FILTERS: CaseListFilters = { status: "", type: "", dateType: "CreatedDate", from: "", to: "" };
+export const NO_FILTERS: CaseListFilters = { statuses: [], types: [], dateType: "CreatedDate", from: "", to: "" };
 
 export type CaseListPage =
   | { kind: "idle" }
@@ -69,8 +80,11 @@ export function caseListFailure(base: string, kind: ApiFailureKind, status: numb
 
 function toFilter(schemeId: number, filters: CaseListFilters): CaseListFilter {
   const filter: CaseListFilter = { schemeId };
-  if (filters.status !== "") filter.status = filters.status;
-  if (filters.type !== "") filter.type = filters.type;
+  // Core's order, so that the same choice in another click order gives the same query.
+  const statuses = CASE_LIST_STATUSES.filter((status) => filters.statuses.includes(status));
+  const types = CASE_TYPES.filter((type) => filters.types.includes(type));
+  if (statuses.length > 0) filter.statuses = statuses;
+  if (types.length > 0) filter.types = types;
   if (filters.from !== "" || filters.to !== "") filter.dateType = filters.dateType;
   if (filters.from !== "") filter.from = filters.from;
   if (filters.to !== "") filter.to = filters.to;
@@ -136,7 +150,12 @@ export function useCaseList({ session, fetch, onSessionEnded, schemeId, active }
   }, []);
 
   // A list belongs to one session and one query. A date type with no date changes no query, so it reads nothing.
-  const filter = useMemo(() => (schemeId === undefined ? null : toFilter(schemeId, filters)), [schemeId, filters]);
+  // A From date after the To date matches nothing. The panel says so, and no call goes.
+  const datesReversed = isDateRangeReversed(filters.from, filters.to);
+  const filter = useMemo(
+    () => (schemeId === undefined || isDateRangeReversed(filters.from, filters.to) ? null : toFilter(schemeId, filters)),
+    [schemeId, filters],
+  );
   const key = filter === null ? null : `${session.identity.revision}:${JSON.stringify(filter)}`;
 
   // Only the last read gives a state. A reply to an earlier read is dropped.
@@ -229,5 +248,5 @@ export function useCaseList({ session, fetch, onSessionEnded, schemeId, active }
 
   // The state of the current key only. A list of another scheme or other filters is not shown.
   const shown: CaseListState = state.kind !== "none" && state.key === key ? state : { kind: "none" };
-  return { filters, setFilter, clearFilters, state: shown, readNext };
+  return { filters, setFilter, clearFilters, state: shown, readNext, datesReversed };
 }
