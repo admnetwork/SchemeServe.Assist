@@ -18,16 +18,36 @@ export type { BatchLimits };
 //   `question-set-1.json`, `rules-1.json`, `rules-2.json`. The same cut and limits give the same names.
 // - A batch depends on each other batch that holds a lookup, an endorsement, or a risk group that its records name.
 //   A batch that holds a later part of a lookup depends on the batches of the earlier parts. Each such batch is
-//   earlier in the list, so a batch never depends on a later batch.
+//   earlier in the list, so a batch never depends on a later batch. A need on a later batch, other than the later parts
+//   of the record's own lookup, throws BatchOrderError.
+// - The parts of one lookup are one group: import must load every batch that holds a part of it in the same import,
+//   because `POST /datalookups` creates the lookup from one body (DataLookupsApi/DAL/DataLookupData.cs:48-58). The
+//   units' `part` and `parts` name the group. dependsOn alone does not say that a batch must come with a later one.
 // Splitting changes no body and no slot of a whole unit.
 
 // The working defaults, until Nic measures the largest real scheme (plan, "Decisions at approval", 1).
 // The row limit is the largest page of rows that Core gives (DataLookupsApi/Models/DataLookupPageOptions.cs:9).
 export const DEFAULT_BATCH_LIMITS: BatchLimits = { maxRules: 500, maxBytes: 20 * 1024 * 1024, maxLookupRows: 250000 };
 
+// The smallest byte limit. An empty batch file holds the format, the bundle id (a UUID of 36 characters), and the file
+// name, about 130 bytes, so a batch file with no record never exceeds this limit.
+export const MIN_BATCH_BYTES = 1024;
+
 export function isBatchLimits(limits: BatchLimits): boolean {
   const whole = (value: number) => Number.isSafeInteger(value) && value >= 1;
-  return whole(limits.maxRules) && whole(limits.maxBytes) && whole(limits.maxLookupRows);
+  return whole(limits.maxRules) && whole(limits.maxBytes) && limits.maxBytes >= MIN_BATCH_BYTES && whole(limits.maxLookupRows);
+}
+
+// A record that needs an item that only a later batch holds. planBatches never makes such a plan from the records of
+// an export, so this is a fault in the records.
+export class BatchOrderError extends Error {
+  constructor(
+    readonly file: string,
+    readonly dependsOn: string,
+  ) {
+    super("A batch needs an item that only a later batch holds.");
+    this.name = "BatchOrderError";
+  }
 }
 
 // True when the batch file is larger than the byte limit, or holds more rules than the rule limit.
@@ -190,18 +210,25 @@ export function planBatches(input: BatchPlanInput): BatchInput[] {
   const order: BatchInput[] = [...lookupBatches, ...endorsementBatches, ...setBatches, ...ruleBatches];
   const indexOf = new Map(order.map((batch, index) => [batch.file, index]));
   return order.map((batch, index) => {
-    const needs = new Set<string>();
+    // Each need, with true when a later batch may hold it: the later parts of the record's own lookup.
+    const needs = new Map<string, boolean>();
+    const need = (key: string, ownLookup: boolean) => needs.set(key, (needs.get(key) ?? true) && ownLookup);
     for (const record of batch.records) {
+      const own = record.unit.kind === "lookup" ? idKey("lookup", record.unit.sourceId) : undefined;
       for (const slot of record.sourceIds) {
-        if (slot.idKind === "lookup" || slot.idKind === "risk-group") needs.add(idKey(slot.idKind, slot.sourceId));
+        if (slot.idKind === "lookup" || slot.idKind === "risk-group") {
+          const key = idKey(slot.idKind, slot.sourceId);
+          need(key, key === own);
+        }
       }
-      for (const id of endorsementsOf.get(record) ?? []) needs.add(idKey("endorsement", id));
+      for (const id of endorsementsOf.get(record) ?? []) need(idKey("endorsement", id), false);
     }
     const dependsOn = new Set<string>();
-    for (const key of needs) {
+    for (const [key, laterAllowed] of needs) {
       for (const file of holders.get(key) ?? []) {
-        // A batch does not depend on itself, or on a later batch that holds a later part of the same lookup.
-        if ((indexOf.get(file) ?? index) < index) dependsOn.add(file);
+        const at = indexOf.get(file) ?? index;
+        if (at < index) dependsOn.add(file);
+        else if (at > index && !laterAllowed) throw new BatchOrderError(batch.file, file);
       }
     }
     // Keep the order of the batch list.

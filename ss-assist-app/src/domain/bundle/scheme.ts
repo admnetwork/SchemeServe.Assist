@@ -1,6 +1,6 @@
 import { parseQuestionSet } from "../question-set/parse";
 import type { Rule } from "../rules/types";
-import { DEFAULT_BATCH_LIMITS, isBatchLimits, planBatches } from "./batch";
+import { BatchOrderError, DEFAULT_BATCH_LIMITS, isBatchLimits, planBatches } from "./batch";
 import { cutQuestionSet } from "./cut";
 import { endorsementRecord, lookupRecord, type LookupRead } from "./library";
 import { buildManifest, type BuildManifestResult } from "./manifest";
@@ -68,7 +68,7 @@ export const RULE_UNMOVED_TEXT = {
 // Why a lookup of the cut is not in the bundle. Fixed text, never record text.
 export const LOOKUP_UNMOVED_TEXT = {
   unstableOrder:
-    "The lookup has more rows than SchemeServe gives in one page, and two pages gave the same first value, or a row with no first value. SchemeServe does not keep the order of the rows between pages, so Assist could not prove that it read each row once.",
+    "The lookup has more rows than one SchemeServe page holds. Two rows have the same first value, or a row has no first value. SchemeServe does not keep the order of the rows between pages, so Assist could not prove that it read each row once.",
 } as const;
 
 // Why the bundle does not hold an item that a rule names. Fixed text, never record text.
@@ -390,17 +390,23 @@ export async function buildSchemeBundle(input: SchemeBundleInput): Promise<Schem
   const heldRiskGroupIds = setRecords.flatMap(({ unit, sourceIds }) =>
     unit.kind === "question-set" ? sourceIds.filter((slot) => slot.idKind === "risk-group" && slot.name !== undefined).map((slot) => slot.sourceId) : [],
   );
-  const batches = planBatches({
-    bundleId: input.bundleId,
-    limits,
-    lookups: lookupRecords,
-    endorsements: endorsementRecords,
-    ...(want("question-set") ? { questionSet: { records: setRecords, riskGroups: heldRiskGroupIds } } : {}),
-    rules: heldRules.map(({ record, named }) => ({
-      record,
-      endorsements: named.flatMap((item) => (item.kind === "endorsement" && item.sourceId !== null ? [item.sourceId] : [])),
-    })),
-  });
+  let batches;
+  try {
+    batches = planBatches({
+      bundleId: input.bundleId,
+      limits,
+      lookups: lookupRecords,
+      endorsements: endorsementRecords,
+      ...(want("question-set") ? { questionSet: { records: setRecords, riskGroups: heldRiskGroupIds } } : {}),
+      rules: heldRules.map(({ record, named }) => ({
+        record,
+        endorsements: named.flatMap((item) => (item.kind === "endorsement" && item.sourceId !== null ? [item.sourceId] : [])),
+      })),
+    });
+  } catch (error) {
+    if (!(error instanceof BatchOrderError)) throw error;
+    return { ok: false, reason: "bundle-problems", problems: [{ kind: "dependency-order", file: error.file, dependsOn: error.dependsOn }] };
+  }
 
   const cutInsurers: CutItem[] = (input.insurers ?? []).map((sourceId) => ({ sourceId, name: insurerNames.get(sourceId) ?? "" }));
   const result = await buildManifest({

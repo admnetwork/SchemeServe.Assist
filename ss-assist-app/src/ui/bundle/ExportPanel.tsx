@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from "react";
 import type { QuestionSetVersion } from "../../client/schemes";
+import { DEFAULT_BATCH_LIMITS, MIN_BATCH_BYTES } from "../../domain/bundle/batch";
 import type { ExclusionChoice } from "../../domain/bundle/scheme";
 import { SUMMARY_FILE, ZIP_MAX_BYTES, type BundleShape } from "../../domain/bundle/shape";
 import type { BundleKind } from "../../domain/bundle/types";
@@ -38,8 +39,8 @@ export const EXPORT_PANEL_TEXT = {
   rulesLimit: "Rules in a batch",
   bytesLimit: "Megabytes in a batch",
   applyLimits: "Apply limits",
-  limitsNote:
-    "Assist starts with 500 rules and 20 MB in a batch. A unit larger than the size limit alone gets its own batch. A lookup larger than the size limit, or with more rows than a part holds, splits into parts.",
+  limitsNote: `Assist starts with ${DEFAULT_BATCH_LIMITS.maxRules} rules and ${DEFAULT_BATCH_LIMITS.maxBytes / (1024 * 1024)} MB in a batch. A unit larger than the size limit alone gets its own batch. A lookup larger than the size limit, or with more rows than a part holds, splits into parts.`,
+  manyBatches: "That is a large count of files to download and to load. Raise the limits to make fewer batches.",
   badLimits: "Enter a whole number of rules from 1, and a size from 0.001 MB.",
   batches: "Batches",
   overUnit: "It is over the size limit, because one unit alone is larger than the limit.",
@@ -109,8 +110,12 @@ function doneText(done: ExportDone, plan: ExportPlan): string {
 
 const MEGABYTE = 1024 * 1024;
 
-// The smallest size limit that the panel takes, in megabytes.
+// The smallest size limit that the panel takes, in megabytes. It rounds to 1049 bytes, not less than MIN_BATCH_BYTES, so
+// an empty batch file never exceeds it.
 const SMALLEST_MEGABYTES = 0.001;
+
+// Above this count of batches, the panel warns.
+export const MANY_BATCHES = 200;
 
 // A byte limit as megabytes, with up to three decimal places.
 function megabytes(bytes: number): string {
@@ -227,7 +232,7 @@ export function ExportPanel({ name, version, state, off, onRead, onChoose, onDow
       return;
     }
     setBadLimits(false);
-    const limits = { ...plan.plan.limits, maxRules: rules, maxBytes: Math.round(size * MEGABYTE) };
+    const limits = { ...plan.plan.limits, maxRules: rules, maxBytes: Math.max(MIN_BATCH_BYTES, Math.round(size * MEGABYTE)) };
     onChoose(cutOf(plan.plan, { limits }));
   };
 
@@ -371,6 +376,9 @@ export function ExportPanel({ name, version, state, off, onRead, onChoose, onDow
             {badLimits && <p className="compare__note">{EXPORT_PANEL_TEXT.badLimits}</p>}
           </fieldset>
           {!building && <p className="compare__note">{planText(plan.plan)}</p>}
+          {!building && plan.plan.batches > MANY_BATCHES && (
+            <p className="compare__note">{`The plan gives ${plan.plan.batches} batch files. ${EXPORT_PANEL_TEXT.manyBatches}`}</p>
+          )}
           {!building && (
             <ul className="compare__note" aria-label={EXPORT_PANEL_TEXT.batches}>
               {plan.plan.batchList.map((batch) => (

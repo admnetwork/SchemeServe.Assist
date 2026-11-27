@@ -19,13 +19,6 @@ export const SUMMARY_FILE = "summary.md";
 // (spec, "Decisions for this slice", size limits, and Open question 1).
 export const ZIP_MAX_BYTES = 50 * 1024 * 1024;
 
-// The total size of every file of the bundle, in bytes.
-export function bundleBytes(files: BundleFiles): number {
-  let total = 0;
-  for (const [, bytes] of files) total += bytes.byteLength;
-  return total;
-}
-
 export function recommendShape(bytes: number): BundleShape {
   return bytes <= ZIP_MAX_BYTES ? "zip" : "files";
 }

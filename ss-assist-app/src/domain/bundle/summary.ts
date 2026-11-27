@@ -101,9 +101,19 @@ export function bundleSummary(manifest: Manifest): string {
     `- ${plural(units.length, ["unit", "units"])} in ${plural(batches.length, ["batch", "batches"])}. The batch files have a total size of ${totalBytes} bytes. The size does not include manifest.json.`,
   ];
 
+  // Each unit once by kind and source id, so that the parts of a split lookup count as one lookup.
   const counts = new Map<UnitKind, number>();
-  for (const { kind } of units) counts.set(kind, (counts.get(kind) ?? 0) + 1);
+  const seen = new Set<string>();
+  const parts = new Map<string, { sourceId: SourceId; parts: number }>();
+  for (const { kind, sourceId, parts: count } of units) {
+    const key = JSON.stringify([kind, typeof sourceId, sourceId]);
+    if (count !== undefined && !parts.has(key)) parts.set(key, { sourceId, parts: count });
+    if (seen.has(key)) continue;
+    seen.add(key);
+    counts.set(kind, (counts.get(kind) ?? 0) + 1);
+  }
   if (counts.size > 0) lines.push(`- ${[...counts].map(([kind, count]) => plural(count, UNIT_TEXT[kind])).join(", ")}.`);
+  for (const { sourceId, parts: count } of parts.values()) lines.push(`- Lookup ${idText(sourceId)} is in ${plural(count, ["part", "parts"])}.`);
   const { limits } = manifest;
   if (limits) {
     lines.push(
