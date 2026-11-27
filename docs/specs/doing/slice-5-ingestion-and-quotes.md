@@ -136,7 +136,7 @@ Correct any of these, or I proceed with them.
 | A8 | Emails | A new business quote sends notifications when the scheme has `EmailOnCreation`, with no redirect (`CaseRecordCreationService.cs:2156-2210`). On labs and beta, the Confirm box says that these emails are real, as for a status change. Nic confirmed on 2026-11-26. |
 | A9 | Attach | The attach step uploads the original file, with its name, to the new case record. Nic decided on 2026-11-26: it is visible to agents and clients by default, and the person can untick it. |
 | A10 | Data | The submission text, the facts, and the answers stay in browser memory. The Worker receives them for one request and stores nothing. Browser storage holds no case, client, or submission data. Nic confirmed on 2026-11-26. |
-| A11 | Choices | Assist sends the option label for a DropDown, Radio, or FileLookup answer, as the experiment found on dev. Nic confirmed on 2026-11-26. The entry check confirms it on dev. |
+| A11 | Choices | Assist shows the option label and sends the option value for a DropDown or Radio answer. Nic decided on 2026-11-27. Core sets each option with `Key = option.Text` and `Value = option.Value` (`QuestionSetsApi/BLL/QuestionSetSerializerService.cs:687`, `:800`). The check joins `o.Value` (`QuoteApi/DAL/ValidationData.cs:358`, `:364`). The answer must equal one value, with no regard to case (`QuoteApi/BLL/RuleEvaluationService.cs:472-477`). A FileLookup answer is a cell of the first column of its data lookup. The earlier finding on dev, "send the label", probably used options whose label and value are the same. This replaces the decision of 2026-11-26. |
 | A12 | Ids | The scheme id, the case id, the client id, and the agent id come from the person's picks and from Core's replies. They never come from model text. Nic confirmed on 2026-11-26. |
 | A13 | Adjustment check | The check of an adjustment sends `:initialise` with `quoteType=Adjustment`, with the case's current answers laid over the defaults, then the changes. The write sends only the changes. So for an adjustment the check body and the write body differ. The experiment ran one adjustment this way on dev on 2026-10-15 (`ss-intent-assistant/docs/specs/doing/case-management-plan.md:354`). That adjustment sent `_Row#` cells with no `RowCount`. Raised by the design review of `S10`. |
 
@@ -422,7 +422,7 @@ Answered on 2026-11-26:
 5. Agent picker: on every scheme. Attach: visible by default.
 6. Clef proposes the option for a misfit value and the Yes or No of a gate. The person always decides.
 7. Live: the validation check is allowed. No write.
-8. Emails warning on labs and beta, and option labels for choices: confirmed.
+8. Emails warning on labs and beta: confirmed. Choices: show the option label and send the option value (A11, Nic, 2026-11-27).
 9. The slice 1 parser already reads question and page triggers, default values, the required flag, and the `showOnFirstPremiumQuote`, `showOnMtaQuote`, and `showOnRenewalQuote` flags (`ss-assist-app/src/domain/question-set/types.ts:141-155`, `:183-186`, `:221-223`). `in-play.ts` builds on them.
 10. Live: the validation check runs by itself after each change, as on the other environments. Nic decided on 2026-11-27.
 11. The test of a blocked renewal (`S11`) waits. Scheme 71616 is renewable. Nic decided on 2026-11-27 to leave it for now.
