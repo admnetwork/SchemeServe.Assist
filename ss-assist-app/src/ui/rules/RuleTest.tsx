@@ -92,7 +92,7 @@ export function referralNote(statuses: readonly string[]): string {
 
 // The note under the status to test when a rule uses On Save Questions. Nic stated the reason on 2026-11-27.
 export function onSaveQuestionsNote(statuses: readonly string[]): string {
-  return `Offered: ${quotedList(statuses)}. The platform runs these rules when a status change is written.`;
+  return `Offered: ${quotedList(statuses)}. The platform runs these rules when a status change is written. At this status, [Record.Status] reads the status of the case record.`;
 }
 
 // The insurers of the scheme record, then any other named insurer of the matrix.

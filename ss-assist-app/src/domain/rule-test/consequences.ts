@@ -65,8 +65,8 @@ const KINDS: ReadonlyMap<ActionKind, ConsequenceKind> = new Map([
 const SENDS: ReadonlySet<ConsequenceKind> = new Set(["document", "email"]);
 
 // Run the rule test on the case at the target status, and give the lines of the block. It does not change its inputs.
-// A rule at Referral or On Save Questions never runs here: they are not case statuses (reading
-// RULE_ONLY_STATUS_NOT_TESTED).
+// The block runs at the target case status, so the rules filed under Referral or On Save Questions do not run in it.
+// Whether the block should also run the On Save Questions rules is open for Nic.
 export function consequencesOf(rules: readonly Rule[], read: CaseRead, inputs: RuleTestInputs): Consequences {
   const caseRules = rules.filter((rule) => rule.caseRecordStatus === null || !isRuleOnlyStatus(rule.caseRecordStatus));
   const result = runRuleTest(caseRules, read, inputs);
