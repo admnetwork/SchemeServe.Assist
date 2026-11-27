@@ -6,6 +6,7 @@ import { deferred, fakeAccessToken, fakeFetch, json, type FetchHandler } from ".
 import { SEARCH_SIZE } from "../../client/schemes";
 import { RULES_REQUEST_CONTEXT_KEYS } from "../../domain/rules/request-context";
 import { App } from "../App";
+import { pickProposal } from "../../../test/history";
 
 // Requests in words on the rules view. Slice 3, Task 20. A fake act route gives the ViewRequest. Code checks it, runs
 // it, and gives the reply. Synthetic data only. No value comes from inputs/.
@@ -522,9 +523,9 @@ describe("a request that the check refuses", () => {
 });
 
 describe("review fixes", () => {
-  // Leave the rules view: the reply link of the open selects proposal 1.
+  // Leave the rules view: History selects proposal 1, the open.
   function leaveRulesView() {
-    fireEvent.click(within(screen.getByRole("log", { name: "Messages" })).getByRole("button", { name: /^Proposal 1:/ }));
+    pickProposal(1);
   }
 
   function log() {

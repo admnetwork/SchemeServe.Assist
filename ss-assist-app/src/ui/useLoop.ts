@@ -292,11 +292,8 @@ export function useLoop({ session, fetch, onSessionEnded }: LoopOptions) {
       seen.current.add(proposal.id);
       setProposals((list) => [...list, { number, proposal, sources }]);
       setView({ kind: "proposal", id: proposal.id });
-      say(
-        "assist",
-        outcome.ready ? `Proposal ${number} is ready.` : `Proposal ${number} has an issue that blocks sign-off.`,
-        proposal.id,
-      );
+      // The proposal panel shows a ready proposal. Only a proposal with a blocking issue gets a reply.
+      if (!outcome.ready) say("assist", `Proposal ${number} has an issue that blocks sign-off.`, proposal.id);
     },
     [session, fetch, say],
   );
@@ -342,7 +339,8 @@ export function useLoop({ session, fetch, onSessionEnded }: LoopOptions) {
   );
 
   // Returns the number of the proposal in this session, or undefined when the id is already in this session. The
-  // proposal is then not added. A reply replaces the line "Proposal N is ready." It gets the readiness of the proposal.
+  // proposal is then not added. Without a reply, only a proposal with a blocking issue gets a line. A reply gets the
+  // readiness of the proposal.
   const add = useCallback(
     (entry: OtherProposal, reply?: { text: (ready: boolean) => string; method?: Method }): number | undefined => {
       if (!mounted.current || seen.current.has(entry.proposal.id)) return undefined;
@@ -353,7 +351,7 @@ export function useLoop({ session, fetch, onSessionEnded }: LoopOptions) {
       setView({ kind: "proposal", id: entry.proposal.id });
       const ready = validateProposal(entry.proposal).length === 0;
       if (reply) say("assist", reply.text(ready), entry.proposal.id, reply.method);
-      else say("assist", ready ? `Proposal ${number} is ready.` : `Proposal ${number} has an issue that blocks sign-off.`, entry.proposal.id);
+      else if (!ready) say("assist", `Proposal ${number} has an issue that blocks sign-off.`, entry.proposal.id);
       return number;
     },
     [say],

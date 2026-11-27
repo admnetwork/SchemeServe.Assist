@@ -35,6 +35,8 @@ type ProposalViewProps = {
   proposal: Proposal;
   number: number;
   session: SessionItem[];
+  // Selects a proposal of the "This session" strip.
+  onSelect?: (id: string) => void;
   readOnly: boolean;
   // The step numbers that the person left out, and the change of an include control. LoopWorkspace keeps them in
   // useLoop, so they stay when this view mounts again.
@@ -89,21 +91,34 @@ export function Part({ n, title, subtitle, children }: { n: number; title: strin
   );
 }
 
-function SessionStrip({ items, current }: { items: SessionItem[]; current: string }) {
+// Each chip selects its proposal. The conversation has no proposal links, so this strip is the way back to an earlier
+// proposal. Without onSelect, each chip is a plain label.
+function SessionStrip({ items, current, onSelect }: { items: SessionItem[]; current: string; onSelect?: (id: string) => void }) {
   return (
     <div role="group" aria-label="This session" className="session-strip">
       <span className="session-strip__label">This session</span>
-      {items.map((item) => (
-        <span
-          key={item.id}
-          className="session-chip"
-          title={item.title}
-          aria-current={item.id === current ? "true" : undefined}
-        >
-          Proposal {item.number}
-          <span className="visually-hidden">{item.title}</span>
-        </span>
-      ))}
+      {items.map((item) => {
+        const props = {
+          className: "session-chip",
+          title: item.title,
+          "aria-current": item.id === current ? ("true" as const) : undefined,
+        };
+        const content = (
+          <>
+            Proposal {item.number}
+            <span className="visually-hidden">{item.title}</span>
+          </>
+        );
+        return onSelect ? (
+          <button key={item.id} type="button" {...props} onClick={() => onSelect(item.id)}>
+            {content}
+          </button>
+        ) : (
+          <span key={item.id} {...props}>
+            {content}
+          </span>
+        );
+      })}
     </div>
   );
 }
@@ -326,6 +341,7 @@ export function ProposalView({
   confirmText,
   consequences,
   resultDetail,
+  onSelect,
 }: ProposalViewProps) {
   const { debug } = useDebug();
   // Validate before anything shows as ready. A proposal with any issue never enables Confirm.
@@ -425,7 +441,7 @@ export function ProposalView({
         <h1 className="proposal__title" tabIndex={-1}>
           Proposal {number}: {proposal.title}
         </h1>
-        <SessionStrip items={session} current={proposal.id} />
+        <SessionStrip items={session} current={proposal.id} onSelect={onSelect} />
         <LoopStrip stages={stages} />
       </header>
 

@@ -11,7 +11,7 @@ import {
 import { isEnvironmentName, type EnvironmentName } from "../client/environments";
 import { StaleSessionError, type Session } from "../client/session";
 import { DebugProvider, hasAssistGroup } from "./debug";
-import { LoopWorkspace } from "./LoopWorkspace";
+import { LoopWorkspace, type SessionHistory } from "./LoopWorkspace";
 import { SignIn } from "./SignIn";
 import { ThemeProvider } from "./theme";
 import { TopBar } from "./TopBar";
@@ -111,9 +111,9 @@ export function App({ fetch, page }: AppProps = {}) {
   const send = fetch ?? browserFetch;
   const [view, setView] = useState<View>({ kind: "checking" });
   const [user, setUser] = useState<User>({ status: "loading" });
-  // The number of proposals in the loop of this session. A sign-out or an ended session sets it to 0,
-  // so that the first render of the next session does not show the count of the earlier session.
-  const [proposalCount, setProposalCount] = useState(0);
+  // The proposals in the loop of this session, for History. A sign-out or an ended session empties it,
+  // so that the first render of the next session does not show the proposals of the earlier session.
+  const [history, setHistory] = useState<SessionHistory | undefined>(undefined);
   // The Debug switch shows in local dev mode and for a session of Administrators or AdmSuperUsers.
   // Own login opens only in local dev mode, so the Worker's answer decides for both sign-in modes.
   const [debugAvailable, setDebugAvailable] = useState(false);
@@ -146,7 +146,7 @@ export function App({ fetch, page }: AppProps = {}) {
 
   const sessionEnded = useCallback((session: Session) => {
     session.signOut();
-    setProposalCount(0);
+    setHistory(undefined);
     setView(
       session.identity.mode === "own"
         ? { kind: "sign-in", notice: TEXT.ownEnded }
@@ -187,7 +187,7 @@ export function App({ fetch, page }: AppProps = {}) {
   function signOut(current: Session) {
     current.signOut();
     setUser({ status: "loading" });
-    setProposalCount(0);
+    setHistory(undefined);
     setView({ kind: "sign-in" });
   }
 
@@ -206,7 +206,10 @@ export function App({ fetch, page }: AppProps = {}) {
           <TopBar
             identity={identity}
             userName={user.status === "ready" ? user.name : undefined}
-            proposalCount={proposalCount}
+            proposalCount={history?.items.length ?? 0}
+            proposals={history?.items}
+            currentProposal={history?.current}
+            onSelectProposal={history?.select}
             onSignOut={identity.mode === "own" ? () => signOut(view.session) : undefined}
           />
           {user.status === "failed" && (
@@ -220,7 +223,7 @@ export function App({ fetch, page }: AppProps = {}) {
             session={view.session}
             fetch={send}
             onSessionEnded={() => sessionEnded(view.session)}
-            onProposalCount={setProposalCount}
+            onHistory={setHistory}
           />
         </div>
       );

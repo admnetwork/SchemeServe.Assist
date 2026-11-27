@@ -133,6 +133,68 @@
   cursor: default;
 }
 
+/* History and its list of the proposals of this session. */
+.history {
+  position: relative;
+}
+
+.history__list {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  z-index: 20;
+  min-width: 240px;
+  max-width: min(360px, calc(100vw - 32px));
+  max-height: 60vh;
+  overflow-y: auto;
+  margin: 0;
+  padding: 4px;
+  list-style: none;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  box-shadow: 0 6px 20px rgb(0 0 0 / 25%);
+}
+
+.history__item {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  width: 100%;
+  padding: 6px 8px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.history__item:hover,
+.history__item:focus-visible {
+  border-color: var(--selected);
+  outline: none;
+}
+
+.history__item[aria-current="true"] .history__number {
+  color: var(--text-strong);
+}
+
+.history__number {
+  font-weight: 700;
+}
+
+.history__title {
+  overflow: hidden;
+  max-width: 100%;
+  color: var(--muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 /* A toggle in the top bar, such as Debug, when it is on. */
 .bar-button[aria-pressed="true"] {
   border-color: var(--accent);

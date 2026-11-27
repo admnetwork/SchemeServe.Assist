@@ -11,6 +11,7 @@ import type { OneChange } from "../domain/change/one-change";
 import worker, { type Env } from "../worker/index";
 import { App } from "./App";
 import { PANEL_SIZES_KEY } from "./Workspace";
+import { pickProposal } from "../../test/history";
 
 // The scheme-edit proposal in the UI. Spec: docs/specs/done/slice-2-scheme-edit.md, "The loop" and "Contracts".
 // Plan: docs/specs/done/slice-2-scheme-edit-plan.md, Task 8. All names and values are synthetic.
@@ -247,7 +248,7 @@ describe("the scheme-edit proposal", () => {
     const strip = within(proposalPanel().getByRole("group", { name: "This session" }));
     // Each session chip holds its number and, hidden, its title.
     expect(strip.getAllByText(/^Proposal \d$/).map((chip) => chip.textContent)).toEqual([`Proposal 1Open ${SCHEME_NAME}`, `Proposal 2${REQUEST}`]);
-    expect(screen.getByText("Proposal 2 is ready.")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "History, 2 proposals" })).toBeTruthy();
   });
 
   it("sends the request and the curated context only, with no risk group, modifier, trigger, validator, or rate", async () => {
@@ -573,9 +574,9 @@ describe("the scheme-edit proposal", () => {
     await request();
     await proposal2();
     fireEvent.click(part("Change").getByRole("checkbox", { name: "Include step 2" }));
-    fireEvent.click(screen.getByRole("button", { name: "Proposal 1: 0 changes" }));
+    pickProposal(1);
     await proposalPanel().findByRole("heading", { name: `Proposal 1: Open ${SCHEME_NAME}` });
-    fireEvent.click(screen.getByRole("button", { name: "Proposal 2: 1 change" }));
+    pickProposal(2);
     await proposal2();
     expect((part("Change").getByRole("checkbox", { name: "Include step 2" }) as HTMLInputElement).checked).toBe(false);
     expect(confirmButton().textContent).toBe("Confirm 1 step on dev");

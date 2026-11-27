@@ -106,7 +106,7 @@ async function start(api = routes()) {
   fireEvent.change(screen.getByLabelText("Scheme name or id"), { target: { value: "Synthetic" } });
   fireEvent.click(screen.getByRole("button", { name: "Find" }));
   fireEvent.click(await screen.findByRole("button", { name: `Open ${SCHEME_NAME}, id ${SCHEME_ID}` }));
-  await screen.findByText("Proposal 1 is ready.");
+  await screen.findByRole("heading", { name: `Proposal 1: Open ${SCHEME_NAME}` });
   return api;
 }
 
@@ -352,7 +352,7 @@ describe("Compare versions", () => {
     expect(reads(api, "/datalookups/")).toHaveLength(1);
     const versions = within(screen.getByRole("group", { name: "Question set version" }));
     expect(versions.getByRole("button", { name: "Saved" }).getAttribute("aria-pressed")).toBe("true");
-    expect(screen.queryByText("Proposal 2 is ready.")).toBeNull();
+    expect(screen.getByRole("button", { name: "History, 1 proposal" })).toBeTruthy();
     // The composer still sends a scheme edit from the Saved set.
     expect(screen.queryByText("Open the Saved version to make a change.")).toBeNull();
   });

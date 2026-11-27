@@ -267,7 +267,7 @@ describe("the scheme-edit proposal with Debug off", () => {
     expect(part("Change").getByText("2 steps, applied in this order.")).toBeTruthy();
     expect(part("Change").getByRole("button", { name: /^Confirm/ }).textContent).toBe("Confirm 2 steps on dev");
     expect(within(proposalPanel().getByRole("list", { name: "The loop" })).getByText("1 change drafted")).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Proposal 2: 1 change" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "History, 2 proposals" })).toBeTruthy();
   });
 
   it("says how the model drafted the change in plain words, with no task key", async () => {

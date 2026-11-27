@@ -44,7 +44,8 @@ export function listDataLookups(api: ApiClient, isCurrent?: () => boolean): Prom
 
 // The rows of one data lookup. Each row is its items in column order, as text or null. Assist keeps no column names.
 // A FileLookup question takes its options from the first column (lookupOptions in src/domain/ingest/set-behaviour.ts).
-export type DataLookupRows = { dataLookupId: number; rows: (string | null)[][] };
+// displayName is the name that Core keeps for the lookup (DataLookup.cs:19), or "" when Core sends none.
+export type DataLookupRows = { dataLookupId: number; displayName: string; rows: (string | null)[][] };
 
 export type DataLookupRowsResult =
   | ApiResult<DataLookupRows>
@@ -77,6 +78,8 @@ export async function getDataLookup(api: ApiClient, id: number): Promise<DataLoo
   const data = result.data;
   const badJson = { ok: false, kind: "bad-json", status } as const;
   if (!isObject(data) || data.dataLookupId !== id || !Array.isArray(data.rows)) return badJson;
+  const displayName = data.displayName ?? "";
+  if (typeof displayName !== "string") return badJson;
   const rowCount = data.rowCount ?? 0;
   if (typeof rowCount !== "number" || !Number.isInteger(rowCount) || rowCount < 0) return badJson;
   const rows: (string | null)[][] = [];
@@ -86,5 +89,5 @@ export async function getDataLookup(api: ApiClient, id: number): Promise<DataLoo
     rows.push(row);
   }
   if (rows.length !== rowCount) return { ok: false, kind: "incomplete", status };
-  return { ok: true, status, data: { dataLookupId: id, rows } };
+  return { ok: true, status, data: { dataLookupId: id, displayName, rows } };
 }

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { FetchLike } from "../client/auth";
 import type { Session } from "../client/session";
 import type { Source } from "../domain/proposal";
@@ -54,12 +54,18 @@ import { useSchemeEdit } from "./useSchemeEdit";
 import { NOT_SCHEME_EDIT_TEXT, notSchemeEditRoute } from "./not-scheme-edit";
 import { Workspace, type PanelStorage } from "./Workspace";
 
+export type SessionHistory = {
+  items: readonly SessionItem[];
+  current?: string;
+  select: (id: string) => void;
+};
+
 export type LoopWorkspaceProps = {
   session: Session;
   fetch: FetchLike;
   onSessionEnded: () => void;
-  // Gives the number of proposals in this session to the top bar.
-  onProposalCount?: (count: number) => void;
+  // Gives the proposals of this session, the shown proposal, and the select action to the History control of the top bar.
+  onHistory?: (history: SessionHistory) => void;
   // Tests give a width and a storage double. The page measures the element and uses localStorage.
   width?: number;
   storage?: PanelStorage | null;
@@ -82,7 +88,7 @@ type FindReads = { sources: Source[]; notRead: string[] };
 function joinContext(a: FindReads, b: FindReads): FindReads {
   return { sources: [...a.sources, ...b.sources], notRead: [...a.notRead, ...b.notRead] };
 }
-export function LoopWorkspace({ session, fetch, onSessionEnded, onProposalCount, width, storage }: LoopWorkspaceProps) {
+export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width, storage }: LoopWorkspaceProps) {
   const loop = useLoop({ session, fetch, onSessionEnded });
   const scheme = useOpenScheme({ session, fetch, onSessionEnded, loop });
   const edit = useSchemeEdit({
@@ -354,7 +360,11 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onProposalCount,
 
   const replies = loop.messages.filter((message) => message.speaker === "assist");
   const lastReply = replies.length > 0 ? replies[replies.length - 1].text : greetingText(environment);
-  const items: SessionItem[] = loop.proposals.map(({ number, proposal }) => ({ id: proposal.id, number, title: proposal.title }));
+  // useMemo keeps the same list while the proposals are the same, so the History report below runs only on a change.
+  const items: SessionItem[] = useMemo(
+    () => loop.proposals.map(({ number, proposal }) => ({ id: proposal.id, number, title: proposal.title })),
+    [loop.proposals],
+  );
   const shown = view.kind === "proposal" ? loop.proposals.find((item) => item.proposal.id === view.id) : undefined;
 
   // The tree reads the parsed set from memory. A set that does not parse has none, so it shows no tree.
@@ -368,18 +378,23 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onProposalCount,
     ? { ...schemeOfShown, set: questionSet, tree, onRules: () => void openRules(schemeOfShown) }
     : undefined;
 
-  const proposalCount = loop.proposals.length;
-  useEffect(() => {
-    onProposalCount?.(proposalCount);
-  }, [proposalCount, onProposalCount]);
-
-  // A reply link moves focus to the heading of its proposal, after the panel shows it.
+  // A pick in History or in the "This session" strip moves focus to the heading of its proposal, after the panel
+  // shows it.
   const panel = useRef<HTMLDivElement>(null);
   const focusHeading = useRef(false);
-  function select(id: string) {
-    focusHeading.current = true;
-    loop.select(id);
-  }
+  const loopSelect = loop.select;
+  const select = useCallback(
+    (id: string) => {
+      focusHeading.current = true;
+      loopSelect(id);
+    },
+    [loopSelect],
+  );
+
+  const shownId = shown?.proposal.id;
+  useEffect(() => {
+    onHistory?.({ items, current: shownId, select });
+  }, [items, shownId, select, onHistory]);
   useEffect(() => {
     if (!focusHeading.current) return;
     focusHeading.current = false;
@@ -580,6 +595,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onProposalCount,
         proposal={shownProposal}
         number={shown.number}
         session={items}
+        onSelect={select}
         readOnly={readOnly}
         onConfirm={onConfirm}
         progress={confirmer.runs.get(proposalId)}
@@ -658,6 +674,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onProposalCount,
         proposal={shownProposal}
         number={shown.number}
         session={items}
+        onSelect={select}
         readOnly={readOnly}
         leftOut={leftOut}
         onInclude={(n, included) => loop.setIncluded(proposalId, n, included)}
@@ -706,13 +723,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onProposalCount,
         width={width}
         storage={storage}
         conversation={
-          <Conversation
-            environment={environment}
-            messages={loop.messages}
-            proposals={loop.proposals}
-            selected={shown?.proposal.id}
-            onSelect={select}
-          />
+          <Conversation environment={environment} messages={loop.messages} />
         }
         composer={<Composer draft={loop.draft} busy={composerBusy} onDraft={loop.setDraft} onSend={onSend} note={composerNote} />}
         lastReply={lastReply}

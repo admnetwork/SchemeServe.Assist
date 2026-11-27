@@ -8,6 +8,7 @@ import { SEARCH_SIZE } from "../client/schemes";
 import type { OneChange } from "../domain/change/one-change";
 import { App } from "./App";
 import { PANEL_SIZES_KEY } from "./Workspace";
+import { pickProposal } from "../../test/history";
 
 // Confirm and save. Spec: docs/specs/done/slice-2-scheme-edit.md, "The loop", Apply.
 // Plan: docs/specs/done/slice-2-scheme-edit-plan.md, Task 9. All names and values are synthetic.
@@ -266,7 +267,7 @@ describe("Confirm and save", () => {
     expect(posts(api)).toEqual([]);
 
     // After the person used it, Load again does not show on that proposal.
-    fireEvent.click(screen.getByRole("button", { name: "Proposal 2: 1 change" }));
+    pickProposal(2);
     await proposalPanel().findByRole("heading", { name: `Proposal 2: ${REQUEST}` });
     expect(part("Result").queryByRole("button", { name: "Load again" })).toBeNull();
   });
@@ -306,7 +307,7 @@ describe("Confirm and save", () => {
     await confirmAndWait();
     expect(stepResult(1).getByText("outcome unknown")).toBeTruthy();
 
-    fireEvent.click(screen.getByRole("button", { name: "Proposal 2: 1 change" }));
+    pickProposal(2);
     await proposalPanel().findByRole("heading", { name: `Proposal 2: ${REQUEST}` });
     expect(confirmButton().disabled).toBe(true);
     expect(part("Change").getByText(TEXT.reload)).toBeTruthy();
@@ -319,7 +320,7 @@ describe("Confirm and save", () => {
     expect(screen.getByText(TEXT.reload, { selector: "[role=status]" })).toBeTruthy();
 
     // Load again gives a new base.
-    fireEvent.click(screen.getByRole("button", { name: "Proposal 3: 1 change" }));
+    pickProposal(3);
     await proposalPanel().findByRole("heading", { name: `Proposal 3: ${next}` });
     fireEvent.click(part("Result").getByRole("button", { name: "Load again" }));
     await proposalPanel().findByRole("heading", { name: `Proposal 4: Open ${SCHEME_NAME}` });
@@ -433,7 +434,7 @@ describe("Confirm and save", () => {
     await waitFor(() => expect(posts(api)).toHaveLength(1));
 
     // Proposal 2 cannot run while the save of proposal 3 runs.
-    fireEvent.click(screen.getByRole("button", { name: "Proposal 2: 1 change" }));
+    pickProposal(2);
     await proposalPanel().findByRole("heading", { name: `Proposal 2: ${REQUEST}` });
     expect(confirmButton().disabled).toBe(true);
     expect(part("Change").getByText(TEXT.wait)).toBeTruthy();
@@ -465,9 +466,9 @@ describe("Confirm and save", () => {
     await openScheme();
     await proposalReady();
     await confirmAndWait();
-    fireEvent.click(screen.getByRole("button", { name: "Proposal 1: 0 changes" }));
+    pickProposal(1);
     await proposalPanel().findByRole("heading", { name: `Proposal 1: Open ${SCHEME_NAME}` });
-    fireEvent.click(screen.getByRole("button", { name: "Proposal 2: 1 change" }));
+    pickProposal(2);
     await proposalPanel().findByRole("heading", { name: `Proposal 2: ${REQUEST}` });
     expect(stepResult(1).getByText("done")).toBeTruthy();
     expect(part("Change").queryByRole("button", { name: /^Confirm/ })).toBeNull();

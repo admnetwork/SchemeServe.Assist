@@ -427,7 +427,8 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
           ...current,
           {
             id: "ingest-question-set",
-            name: `Question set ${defaults.data.questionSetId}`,
+            // A question set has no name. Debug shows its id in the path.
+            name: "Question set, new business",
             environment,
             path: `/questionsets/${defaults.data.questionSetId}`,
             readAt: setRead,
@@ -480,7 +481,8 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
             ...current,
             {
               id: `ingest-lookup-${id}`,
-              name: `Data lookup ${id}`,
+              // Debug shows the id in the path. A lookup with no name shows its id.
+              name: result.data.displayName.trim() || `Data lookup ${id}`,
               environment,
               path: `/datalookups/${id}`,
               readAt: new Date().toISOString(),

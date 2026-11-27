@@ -15,6 +15,7 @@ import { LoopWorkspace } from "../LoopWorkspace";
 import { PICKER_TEXT, StatusPicker } from "./StatusPicker";
 import { StatusResult } from "./StatusResult";
 import { CONSEQUENCES_UI_TEXT } from "./Consequences";
+import { pickProposal } from "../../../test/history";
 
 // Slice 4 Task 10: the status picker, the status proposal, Confirm, and the read-back. Synthetic data only. No value
 // comes from inputs/. The picker follows artboard C03. The proposal follows C04, and C05 on labs.
@@ -349,8 +350,8 @@ describe("the status picker", () => {
     await proposalPanel().findByRole("heading", { name: `Case ${CASE_ID}: no proposal open` });
     await pick("On Cover", 3);
     expect(confirmButton().disabled).toBe(false);
-    // The reply link of Proposal 2 selects it again.
-    fireEvent.click(within(screen.getByRole("log")).getByRole("button", { name: "Proposal 2: 1 change" }));
+    // History selects Proposal 2 again.
+    pickProposal(2);
     await proposalPanel().findByRole("heading", { name: `Proposal 2: Set case ${CASE_ID} to User Saved` });
     expect(confirmButton().disabled).toBe(true);
     expect(part("Change").getByText("A later pick replaced this proposal. Pick the status again in the case view.")).toBeTruthy();
