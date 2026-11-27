@@ -161,6 +161,7 @@
  },
  "slice:4": {
   "cardId": "d92ae34ce71aad60164c241f",
+  "column": "done",
   "sequentialId": 9375,
   "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe/fbe63216c6211c36c3aba52f?card=Sch-9375"
  },
@@ -281,10 +282,10 @@
  },
  "spec:slice-4-case-status.md": {
   "cardId": "c3a47a5a643bd2d5b0b865ce",
-  "column": "Doing",
+  "column": "Done",
   "deps": [],
-  "hash": "372a28ed6dfc931d",
-  "path": "docs/specs/doing/slice-4-case-status.md",
+  "hash": "567c251576877d99",
+  "path": "docs/specs/done/slice-4-case-status.md",
   "sequentialId": 9376,
   "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9376"
  },
@@ -1123,12 +1124,12 @@
  },
  "task:slice-4-case-status-plan.md#11": {
   "cardId": "97a102f552507ed207219660",
-  "column": null,
+  "column": "Done",
   "deps": [
    "task:slice-4-case-status-plan.md#10"
   ],
-  "hash": "adfb1a7f3ee2b9b1",
-  "path": "docs/specs/doing/slice-4-case-status-plan.md",
+  "hash": "9b225e1817718481",
+  "path": "docs/specs/done/slice-4-case-status-plan.md",
   "sequentialId": 9387,
   "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9387"
  },
@@ -1177,23 +1178,23 @@
  },
  "task:slice-4-case-status-plan.md#16": {
   "cardId": "ea5b4b66afa0b4b532bc8f50",
-  "column": null,
+  "column": "Done",
   "deps": [
    "task:slice-4-case-status-plan.md#15",
    "task:slice-4-case-status-plan.md#5",
    "task:slice-4-case-status-plan.md#11"
   ],
-  "hash": "2872589261975cc5",
-  "path": "docs/specs/doing/slice-4-case-status-plan.md",
+  "hash": "1278468b9677ae47",
+  "path": "docs/specs/done/slice-4-case-status-plan.md",
   "sequentialId": 9392,
   "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9392"
  },
  "task:slice-4-case-status-plan.md#17": {
   "cardId": "8aecae0d45e4b72f020b8479",
-  "column": null,
+  "column": "Done",
   "deps": [],
-  "hash": "558eefa999773967",
-  "path": "docs/specs/doing/slice-4-case-status-plan.md",
+  "hash": "bb71af43e50ef5f5",
+  "path": "docs/specs/done/slice-4-case-status-plan.md",
   "sequentialId": 9393,
   "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9393"
  },
