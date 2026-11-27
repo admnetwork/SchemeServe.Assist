@@ -459,6 +459,9 @@ describe("buildSchemeBundle batches", () => {
     expect(manifest.unmoved).toContainEqual({ kind: "lookup", sourceId: 3302, reason: LOOKUP_UNMOVED_TEXT.unstableOrder });
     expect(reference(manifest, "lookup", 3302)).toEqual({ kind: "lookup", sourceId: 3302, name: "Postcodes", held: false, reason: LOOKUP_UNMOVED_TEXT.unstableOrder });
     expect(choices.some((item) => item.kind === "lookup" && item.sourceId === 3302)).toBe(false);
+    expect(LOOKUP_UNMOVED_TEXT.unstableOrder).toBe(
+      "The lookup has more rows than one SchemeServe page holds. Two rows have the same first value, or a row has no first value. SchemeServe does not keep the order of the rows between pages, so Assist could not prove that it read each row once.",
+    );
   });
 });
 

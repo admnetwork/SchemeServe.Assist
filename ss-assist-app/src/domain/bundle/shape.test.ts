@@ -2,7 +2,7 @@ import { unzipSync } from "fflate";
 import { describe, expect, it } from "vitest";
 import { checkBundle } from "./check";
 import { buildManifest } from "./manifest";
-import { BundleChangedError, bundleBytes, bundleDownloads, recommendShape, SUMMARY_FILE, ZIP_MAX_BYTES, type BundleDownload, type ShapeOptions } from "./shape";
+import { BundleChangedError, bundleDownloads, recommendShape, SUMMARY_FILE, ZIP_MAX_BYTES, type BundleDownload, type ShapeOptions } from "./shape";
 import { MANIFEST_FILE, type BundleFiles, type Manifest } from "./types";
 
 // The file shapes of a bundle. Plan: docs/specs/doing/slice-7-scheme-export-import-plan.md, Task 3.
@@ -63,14 +63,6 @@ describe("recommendShape", () => {
     expect(recommendShape(0)).toBe("zip");
     expect(recommendShape(ZIP_MAX_BYTES)).toBe("zip");
     expect(recommendShape(ZIP_MAX_BYTES + 1)).toBe("files");
-  });
-});
-
-describe("bundleBytes", () => {
-  it("gives the total size of every file of the bundle", async () => {
-    const bundle = await files();
-    const total = [...bundle].reduce((sum, [, bytes]) => sum + bytes.byteLength, 0);
-    expect(bundleBytes(bundle)).toBe(total);
   });
 });
 

@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
+  BatchOrderError,
   batchOverLimit,
   DEFAULT_BATCH_LIMITS,
+  MIN_BATCH_BYTES,
   isBatchLimits,
   joinLookupParts,
   planBatches,
@@ -9,7 +11,7 @@ import {
   type BatchPlanInput,
 } from "./batch";
 import { checkBundle } from "./check";
-import { buildManifest } from "./manifest";
+import { buildManifest, encodeBatchFile } from "./manifest";
 import { unitKeyText, type BatchFile, type BundleRecord, type Manifest, type SourceId, type SourceIdSlot } from "./types";
 
 // Batches. Plan: docs/specs/doing/slice-7-scheme-export-import-plan.md, Task 5. Spec: "Cuts and batches".
@@ -72,7 +74,7 @@ function generate(seed: number): Generated {
   const next = random(seed);
   const limits: BatchLimits = {
     maxRules: 1 + Math.floor(next() * 7),
-    maxBytes: 700 + Math.floor(next() * 3500),
+    maxBytes: MIN_BATCH_BYTES + Math.floor(next() * 3500),
     maxLookupRows: 1 + Math.floor(next() * 40),
   };
   const lookupIds = Array.from({ length: Math.floor(next() * 5) }, (_value, index) => 3301 + index);
@@ -191,6 +193,25 @@ describe("planBatches over generated cuts", () => {
       const alone = batch.unitCount === 1 || batch.kinds.includes("question-set");
       if (!alone) expect(batch.bytes).toBeLessThanOrEqual(limits.maxBytes);
       expect(batchOverLimit(batch, limits)).toBe(batch.bytes > limits.maxBytes);
+    }
+
+    // An over-limit batch holds one unit that is over the limit alone. For a lookup part, that unit is one row.
+    for (const batch of manifest.batches) {
+      if (!batchOverLimit(batch, limits) || batch.kinds.includes("question-set")) continue;
+      expect(batch.unitCount).toBe(1);
+      const [record] = recordsOf(files, batch.file);
+      if (record.unit.part !== undefined) expect((record.body as { rows: unknown[] }).rows).toHaveLength(1);
+    }
+
+    // Greedy packing: the first unit of the next batch of a kind does not fit in the batch before it.
+    const kindOf = (file: string) => file.replace(/-\d+\.json$/, "");
+    for (const [index, batch] of manifest.batches.entries()) {
+      const after = manifest.batches[index + 1];
+      if (!after || kindOf(after.file) !== kindOf(batch.file)) continue;
+      const [first] = recordsOf(files, after.file);
+      const firstBytes = new TextEncoder().encode(JSON.stringify(first)).byteLength;
+      const full = batch.kinds.includes("rules") && batch.unitCount >= limits.maxRules;
+      expect(full || batch.bytes + 1 + firstBytes > limits.maxBytes, `${after.file} could start in ${batch.file}`).toBe(true);
     }
 
     // A lookup part holds at most the row limit, unless the lookup has fewer rows than the limit.
@@ -343,5 +364,35 @@ describe("isBatchLimits", () => {
     expect(isBatchLimits({ ...DEFAULT_BATCH_LIMITS, maxRules: 0 })).toBe(false);
     expect(isBatchLimits({ ...DEFAULT_BATCH_LIMITS, maxBytes: 1.5 })).toBe(false);
     expect(isBatchLimits({ ...DEFAULT_BATCH_LIMITS, maxLookupRows: Number.NaN })).toBe(false);
+    expect(isBatchLimits({ ...DEFAULT_BATCH_LIMITS, maxBytes: MIN_BATCH_BYTES - 1 })).toBe(false);
+    expect(isBatchLimits({ ...DEFAULT_BATCH_LIMITS, maxBytes: MIN_BATCH_BYTES })).toBe(true);
+  });
+
+  it("keeps the smallest size limit above the bytes of an empty batch file with a random bundle id and a long name", () => {
+    const empty = encodeBatchFile("123e4567-e89b-12d3-a456-426614174000", "endorsements-999999.json", []).byteLength;
+    expect(empty).toBeLessThan(MIN_BATCH_BYTES);
+  });
+});
+
+describe("planBatches dependency order", () => {
+  it("refuses a record that needs an item that only a later batch holds, apart from a later part of its own lookup", () => {
+    // A lookup record with a slot of a risk group that only the question set holds. The question set comes after the
+    // lookups, so the lookup batch would need a later batch.
+    const lookup = lookupRecord(3301, [{ rowNumber: 1, items: ["A"] }]);
+    const odd: BundleRecord = { ...lookup, sourceIds: [...lookup.sourceIds, { path: "riskGroupId", idKind: "risk-group", sourceId: 11 }] };
+    const input: BatchPlanInput = {
+      bundleId: BUNDLE_ID,
+      limits: DEFAULT_BATCH_LIMITS,
+      lookups: [odd],
+      endorsements: [],
+      questionSet: { records: [{ unit: { kind: "question-set", sourceId: 101 }, sourceIds: [], body: {} }], riskGroups: [11] },
+      rules: [],
+    };
+    expect(() => planBatches(input)).toThrow(BatchOrderError);
+    try {
+      planBatches(input);
+    } catch (error) {
+      expect(error).toMatchObject({ file: "lookups-1.json", dependsOn: "question-set-1.json" });
+    }
   });
 });
