@@ -500,3 +500,83 @@ describe("the case records of the open scheme", () => {
     for (const value of ["900003", "910001", "700001", "On Cover", "Quotation", "caseRecordId"]) expect(stored).not.toContain(value);
   });
 });
+
+// Slice 4 Task 7: the canvas note "findpanel" and artboard C10a. Below 1000 with the find panel open, Context
+// collapses to its rail, and a record row keeps every field on two lines.
+describe("the find panel at a narrow width", () => {
+  // jsdom measures no width. The fake observer gives the workspace its width.
+  function narrowTo(width: number) {
+    let report: ((value: number) => void) | undefined;
+    class FakeResizeObserver {
+      constructor(callback: ResizeObserverCallback) {
+        report = (value) => callback([{ contentRect: { width: value } } as ResizeObserverEntry], this as unknown as ResizeObserver);
+      }
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    }
+    vi.stubGlobal("ResizeObserver", FakeResizeObserver);
+    return () => act(() => report!(width));
+  }
+
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("collapses Context to its rail at 900, and each record row keeps every field on two lines", async () => {
+    const resize = narrowTo(900);
+    await start();
+    resize();
+    await openScheme();
+    expect(screen.queryByRole("button", { name: /^Open context panel/ })).toBeNull();
+    openFind();
+    await waitFor(() => expect(recordRows()).toHaveLength(3));
+    expect(screen.queryByRole("region", { name: "Context" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Open context panel: 2 sources, 1 not read" })).toBeTruthy();
+    const row = within(recordRows()[0]);
+    for (const text of ["case 910002", "record 900003", "client 700001", "First Premium", "Quotation", "Referred", "2030-02-01", "1,033.00"]) {
+      expect(row.getByText(text, { exact: false })).toBeTruthy();
+    }
+    expect(recordRows()[0].querySelectorAll(".find-case__line")).toHaveLength(2);
+  });
+
+  it("opens Context from its rail with one press, with the sources of the find", async () => {
+    const resize = narrowTo(900);
+    await start();
+    resize();
+    await openScheme();
+    openFind();
+    await waitFor(() => expect(recordRows()).toHaveLength(3));
+    const rail = screen.getByRole("button", { name: "Open context panel: 2 sources, 1 not read" });
+    fireEvent.click(rail);
+    expect(rail.getAttribute("aria-expanded")).toBe("true");
+    const sources = within(contextPanel().getByRole("list", { name: "Sources" }));
+    expect(sources.getByText("Case records of the scheme")).toBeTruthy();
+    expect(sources.getByText(SCHEME_NAME)).toBeTruthy();
+    expect(sources.getByText("No case is open, so no answers or referrals were read.")).toBeTruthy();
+    // The find panel stays beside the open Context.
+    expect(recordRows()).toHaveLength(3);
+  });
+
+  it("keeps Context as a panel at 1040 with the find panel open", async () => {
+    const resize = narrowTo(1040);
+    await start();
+    resize();
+    await openScheme();
+    openFind();
+    await waitFor(() => expect(recordRows()).toHaveLength(3));
+    expect(screen.queryByRole("button", { name: /^Open context panel/ })).toBeNull();
+    expect(contextPanel().getByText("Case records of the scheme")).toBeTruthy();
+  });
+
+  it("brings the Context panel back when a picked row opens the case", async () => {
+    const resize = narrowTo(900);
+    await start();
+    resize();
+    await openScheme();
+    openFind();
+    await waitFor(() => expect(recordRows()).toHaveLength(3));
+    expect(screen.getByRole("button", { name: /^Open context panel/ })).toBeTruthy();
+    fireEvent.click(proposalPanel().getAllByRole("button", { name: `Open case ${TWO_RECORD_CASE}. Opens its latest record.` })[0]);
+    await waitFor(() => expect(screen.queryByRole("button", { name: /^Open context panel/ })).toBeNull());
+    expect(screen.getByRole("region", { name: "Context" })).toBeTruthy();
+  });
+});
