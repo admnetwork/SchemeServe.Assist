@@ -10,7 +10,7 @@ import type { SessionIdentity } from "../../client/session";
 import { REFERRED_NO_READABLE_REASON } from "../../domain/case/referrals";
 import { App } from "../App";
 import { PANEL_SIZES_KEY } from "../Workspace";
-import { CASE_ANSWERS_SOURCE_ID, CASE_CLIENT_SOURCE_ID, loadOpenCase } from "./useOpenCase";
+import { CASE_ANSWERS_SOURCE_ID, CASE_CLIENT_SOURCE_ID, loadOpenCase, openCaseReply } from "./useOpenCase";
 
 // Slice 4 Task 2: open a case by its case id as a workspace subject. Synthetic data only. No value comes from inputs/.
 // The case page follows artboard C03, and C09 on live.
@@ -315,7 +315,23 @@ describe("open a case by its case id", () => {
     expect(strip.getByText("no change asked for")).toBeTruthy();
     expect(strip.getByText("3 Apply")).toBeTruthy();
     expect(strip.getByText("nothing to apply")).toBeTruthy();
-    expect(proposalPanel().getByText("No proposal is open. The case is shown in full in Context, on the left.")).toBeTruthy();
+    const note = proposalPanel().getByText("No proposal is open. The case is shown in full in Context, on the left.");
+    // The note is in the same column group as the summary and the controls, so it has their 12 pixel gap, as C03.
+    expect(note.parentElement).toBe(proposalPanel().getByRole("group", { name: "Latest record" }).parentElement);
+  });
+
+  it("says why Test the rules on this case is off while the scheme of the case is not open", async () => {
+    await start(routes({ [`${DEV}/schemes/${OTHER_SCHEME_ID}`]: () => json(500, {}), [`${DEV}${CASE_PATH}`]: () => json(200, caseRecord({ schemeId: OTHER_SCHEME_ID })) }));
+    await openScheme();
+    openCase(String(CASE_ID));
+    await caseOpen();
+    const button = await waitFor(() => {
+      const found = proposalPanel().getByRole("button", { name: "Test the rules on this case" }) as HTMLButtonElement;
+      expect(found.disabled).toBe(true);
+      return found;
+    });
+    const reason = proposalPanel().getByText("Opens when the scheme of the case is open.");
+    expect(button.getAttribute("aria-describedby")).toBe(reason.id);
   });
 
   it("shows the two case controls below the summary, and Find another case opens the find panel", async () => {
@@ -511,7 +527,9 @@ describe("open a case by its case id", () => {
     await caseOpen();
     const log = within(screen.getByRole("log"));
     expect(
-      log.getByText(`Case ${CASE_ID} is open. Assist read its latest record, 2 records of history, 6 answers, and 2 live referrals.`),
+      log.getByText(
+        `Case ${CASE_ID} is open. I read the latest record, 2 records of history, 6 answers, and 2 referral reasons. Pick a status to build a proposal.`,
+      ),
     ).toBeTruthy();
   });
 
@@ -956,6 +974,7 @@ describe("the Source of the answers", () => {
     expect(source?.fields).toBeUndefined();
     expect(JSON.stringify(outcome.openCase.sources)).not.toContain(CLIENT_NAME);
     expect(outcome.openCase.client).toEqual({ kind: "read", clientId: CLIENT_ID, name: CLIENT_NAME });
+    expect(openCaseReply(outcome.openCase, false)).not.toContain(CLIENT_NAME);
   });
 });
 
@@ -982,11 +1001,26 @@ describe("the client of the case", () => {
     const summary = within(proposalPanel().getByRole("group", { name: "Latest record" }));
     expect(summary.getByText(`Client ${CLIENT_ID}`)).toBeTruthy();
     expect(summary.getByText("name not read")).toBeTruthy();
+    expect(summary.queryByText("Test the rules on this case")).toBeNull();
+    expect(proposalPanel().queryByText("Opens when the scheme of the case is open.")).toBeNull();
     expect(screen.getAllByText(CLIENT_403)).toHaveLength(1);
     expect(within(contextPanel().getByRole("list", { name: "Sources" })).queryByRole("listitem", { name: "Client" })).toBeNull();
     expect(contextPanel().getByRole("table", { name: "Answers of the latest record" })).toBeTruthy();
     await new Promise((resolve) => setTimeout(resolve, 30));
     expect(callsTo(api, CLIENT_PATH)).toHaveLength(1);
+  });
+
+  it("shows the client id and says that the client record has no name, when the name fields are empty", async () => {
+    const reply = { ...clientReply(), name: "", title: null, firstname: " ", surname: null };
+    await start(routes({ [`${DEV}${CLIENT_PATH}`]: () => json(200, reply) }));
+    await openScheme();
+    openCase(String(CASE_ID));
+    await caseOpen();
+    const summary = within(proposalPanel().getByRole("group", { name: "Latest record" }));
+    expect(await summary.findByText(`Client ${CLIENT_ID}`)).toBeTruthy();
+    expect(summary.getByText("no name on the client record")).toBeTruthy();
+    expect(summary.queryByText("name not read")).toBeNull();
+    expect(within(within(contextPanel().getByRole("list", { name: "Sources" })).getByRole("listitem", { name: "Client" })).getByText("1 client, name only")).toBeTruthy();
   });
 
   it("shows the client id and a not-read line for a reply that does not parse or names another client", async () => {
@@ -1079,13 +1113,21 @@ describe("the case on live", () => {
     expect(proposalPanel().getByText("Live is read only. The case can be read here. Its status cannot be changed from Assist.")).toBeTruthy();
     expect(proposalPanel().getByText("No status control on live. Open this case on an environment that can be written to.")).toBeTruthy();
     expect(proposalPanel().getByRole("button", { name: "Test the rules on this case" })).toBeTruthy();
+    const log = within(screen.getByRole("log"));
+    expect(
+      await log.findByText(
+        `Case ${CASE_ID} is open. I read the latest record, 2 records of history, 6 answers, and 2 referral reasons. Live is read only, so there is no status control here.`,
+      ),
+    ).toBeTruthy();
   });
 
   it("marks each case source as read only", async () => {
     await openOnLive();
     const sources = within(contextPanel().getByRole("list", { name: "Sources" }));
     for (const name of ["Latest record", "History", "Answers", "Referrals"]) {
-      expect(within(sources.getByRole("listitem", { name })).getByText("Read only")).toBeTruthy();
+      const mark = within(sources.getByRole("listitem", { name })).getByText("Read only");
+      // The lock icon comes before the words, as C09.
+      expect(mark.firstElementChild?.tagName.toLowerCase()).toBe("svg");
     }
   });
 
