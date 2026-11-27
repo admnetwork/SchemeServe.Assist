@@ -297,6 +297,15 @@
   "sequentialId": 9395,
   "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9395"
  },
+ "spec:slice-7-scheme-export-import.md": {
+  "cardId": "0055aee1629a444d871e0f03",
+  "column": "Doing",
+  "deps": [],
+  "hash": "cdee9582c7da8590",
+  "path": "docs/specs/doing/slice-7-scheme-export-import.md",
+  "sequentialId": 9450,
+  "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9450"
+ },
  "task:slice-0-skeleton-plan.md#1": {
   "cardId": "3b194ea66a684f3fed7b5d85",
   "column": "Done",

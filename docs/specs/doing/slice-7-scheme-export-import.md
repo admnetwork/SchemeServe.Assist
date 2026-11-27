@@ -1,0 +1,301 @@
+---
+type: Guide
+title: "Spec: Slice 7, scheme export and import"
+description: Export a whole scheme or a logical cut of it to files, signed in to the source environment only. Then import the files on dev, labs, or beta as a new scheme, or open them as the start of a new-scheme proposal. Cuts by kind, risk group, and insurer, in batches for very large schemes. No second sign-in.
+tags: [spec, slice-7, export, import, scheme-copy, rules, endorsements, templates, write]
+timestamp: 2026-11-27T00:00:00Z
+---
+
+# Spec: Slice 7, scheme export and import
+
+Status: approved by Nic, 2026-11-27.
+Source: Nic's request of 2026-11-27 in session. It replaces the old slice 7 row, "Rules and endorsement moves", in [Rewrite Brief](../../rewrite-brief.md#slice-order), and takes parts of the old slices 9 and 10.
+Core facts cite `../SchemeServe.Core` at commit `e4dafc793`.
+Depends on: [Slice 1](../done/slice-1-domain-library.md) for the question-set parser. [Slice 2](../done/slice-2-scheme-edit.md) for the Confirm surface, the step runner, save, and Publish. [Slice 3](../done/slice-3-rules-view.md) for the rules parser and the endorsement and template reads.
+
+- [Objective](#objective)
+- [Decisions for this slice](#decisions-for-this-slice)
+- [Changes to the slice order](#changes-to-the-slice-order)
+- [Assumptions to confirm](#assumptions-to-confirm)
+- [Facts from Core](#facts-from-core)
+- [The bundle](#the-bundle)
+- [Cuts and batches](#cuts-and-batches)
+- [The loop](#the-loop)
+- [Tech stack](#tech-stack)
+- [Commands](#commands)
+- [Project structure](#project-structure)
+- [Module structure](#module-structure)
+- [Code style](#code-style)
+- [Testing strategy](#testing-strategy)
+- [Boundaries](#boundaries)
+- [Success criteria](#success-criteria)
+- [Risks](#risks)
+- [Open questions](#open-questions)
+
+## Objective
+
+Today a scheme moves between environments by hand, or by the admin screens' copy and import. Import fails from beta to live, and ids break between sites.
+The experiment's copy read the source through a second sign-in and bound two sessions together. Its ledger and id mapping were never fully solved.
+
+Slice 7 splits the copy into two halves with files between them:
+
+1. **Export.** Signed in to the source environment, the person picks a scheme and a cut. Assist reads it and gives one or more files to download.
+2. **Import.** Signed in to the target environment, the person loads the files. Assist maps names to the target, shows the proposal, and writes a new scheme after one Confirm.
+
+Each half uses one session only. No second sign-in exists.
+
+A new scheme is also the only route today that gives a scheme an insurer that it did not have. `POST /schemes/` takes insurer ids, and `PATCH /schemes/{id}` always fails ([R12](../../core-issues/r12-scheme-patch-not-implemented.md)).
+So the import proposal lets the person add insurers to the new scheme.
+
+Cuts let a person move a very large scheme in parts. Each part is small enough to check in full.
+
+The user is a SchemeServe staff member in `Administrators` or `AdmSuperUsers`.
+
+User stories, phase 1, export:
+
+1. With a scheme open on any environment, including live, I choose Export.
+2. I choose the cut: the whole scheme, or a set of kinds, risk groups, and insurers.
+3. Assist reads the cut and shows a plan: the count of each kind, the dependencies, the batches, and anything it cannot export with the reason.
+4. Assist recommends a file shape from the size of the cut. I can choose another shape.
+5. I download the files. The manifest lists every unit of the cut and the batch that holds it.
+
+User stories, phase 2, import as a proposal:
+
+6. Signed in to dev, labs, or beta, I load the files of one bundle.
+7. Assist checks the files against the manifest: format version, file hashes, and coverage of every unit. A missing or changed file blocks the import.
+8. Assist maps each insurer, lookup, template, and endorsement reference to the target by name. I see every mapping and can change it.
+   For an insurer with no match, I can create it on the target from the source record, or pick an existing insurer. I can also map a source insurer to a different target insurer on purpose.
+9. The proposal shows the new scheme: its name, its insurers, and each part with its counts. I can rename the scheme, add or remove insurers, and leave parts out.
+10. Checks run on the proposal. Confirm stays blocked while a check fails or a mapping is not resolved. Phase 2 writes nothing.
+
+User stories, phase 3, import write:
+
+11. After Confirm, Assist creates the scheme with its insurers, then the lookups, endorsements, question set, and rules, in that order.
+12. Assist reads back each write and compares it with the bundle. The result lists each created id, each failure, and anything that did not move.
+13. Publish of the question set is a step that I can leave out, as in slice 2.
+14. Assist keeps an import map of source ids to target ids in browser storage, and offers it as a download.
+15. A later batch of the same bundle adds to the scheme that the first batch created. It uses the import map for its references.
+
+User stories, phase 4, templates:
+
+16. A cut can include document templates with their settings and file bytes.
+17. Import creates each template on the new scheme before the question set and the rules, and maps the template ids in both.
+
+## Decisions for this slice
+
+Nic's answers of 2026-11-27:
+
+| Decision | Choice |
+|---|---|
+| Scope | Export and import in slice 7. The second sign-in of the experiment is not carried over. |
+| Cuts | Question set, rules with endorsements and lookups, and document templates. Ratings wait for slice 12. |
+| File shape | All three shapes are options: a zip with a manifest, separate JSON files, and either of these with a readable summary. The right shape can depend on the size of the scheme. |
+| Cut grain | By kind, by risk group, and by insurer. Very large cuts split into batches. |
+| Target | A new scheme only. A later batch may add to a scheme that an earlier batch of the same bundle created. |
+| Model | None. Export, mapping, and import are deterministic code. |
+| Slice order | Approved as written in [Changes to the slice order](#changes-to-the-slice-order). |
+| Zip library | Add `fflate`. |
+| Size limits | Start with working defaults. Nic exports the largest real scheme on live, and the measure sets the limits. |
+| Missing insurer | Import offers to create it on the target as a step behind Confirm. The person can instead pick an existing target insurer. |
+| Cut by risk group | All main pages always go with the cut. |
+| Re-target | The import proposal can map one source insurer to another target insurer. Its endorsements and rules then move to that insurer. Slice 8 reuses this mapping. |
+| Summary | Markdown, `summary.md`. |
+
+## Changes to the slice order
+
+This slice changes three rows of the brief. Nic approved the change on 2026-11-27, and the brief now shows it.
+
+| Slice | Old outcome | New outcome |
+|---|---|---|
+| 7 | Copy rules, endorsements, and lookups to a new scheme in one environment. Then manual twins, one change across schemes, and the starter rule set. | Scheme export and import, as this spec says. Manual twins, one change across schemes, and the starter rule set move to a later slice. |
+| 9 | Source read from another environment, compare, and specification export. | Compare and specification export. A compare can read two bundles, or a bundle and an open scheme. The read from another environment is removed. |
+| 10 | Copy between environments with a new ledger design, templates, and rating lookups. | The parts that slice 7 leaves: rating lookups over the size limit, the template cases that slice 7 blocks, and import into an existing scheme if Nic still wants it. |
+
+## Assumptions to confirm
+
+1. Export only reads, so it works on every environment, including live. Import writes on dev, labs, and beta only.
+2. The bundle holds scheme configuration only. It holds no case or client data. The browser builds it and the Worker never receives it.
+3. The bundle records the source environment name and the source scheme id and name. It records no user name, account, or token.
+4. Import maps by name on the target: insurers by name, lookups by exact name, templates by name, endorsements by identifier within the insurer. The person reviews every mapping. Equal numeric ids across environments prove nothing.
+5. An insurer that is not on the target gets one of two choices: create it from the source record, or pick an existing target insurer. An insurer with no choice blocks the parts that need it.
+6. A rule under any insurer needs R3 on the target environment. Where R3 is absent, the rule does not move, and the result says why.
+7. The import map in browser storage holds ids and names only. That matches the rule for job and ledger state.
+
+## Facts from Core
+
+| Fact | Source |
+|---|---|
+| `POST /schemes/` creates the scheme, then adds the insurer ids in its body to the scheme. | `SchemeServe.SchemesApi/BLL/SchemesService.cs:48` |
+| `PATCH /schemes/{id}` saves the scheme before its insurer step, then fails with 500. No route adds an insurer to an existing scheme. | `SchemesService.cs:105-129`, [R12](../../core-issues/r12-scheme-patch-not-implemented.md) |
+| `POST /riskgroups` needs a service credential. A user token cannot create a risk group directly. | `SchemeServe.RiskGroupsApi/Controllers/RiskGroupsController.cs:157` |
+| A question-set save resolves risk groups by name against the scheme's risk groups. So a save on the new scheme assigns the risk-group ids, and Assist reads them back by name. | `SchemeServe.QuestionSetsApi/BLL/QuestionSetSerializerService.cs:146-178` |
+| `POST /questionsets/scheme/{id}/` saves a set. `POST /questionsets/scheme/{id}:publish` publishes it. Slice 2 already calls both. | `QuestionSetsController.cs:164`, `:192`, `ss-assist-app/src/client/question-sets.ts:73-85` |
+| `POST /rules` refuses `InsurerId` 0 on builds without R3. R3 is on Core master since 2026-11-26. | [R3](../../core-issues/r3-rule-post-insurer-zero.md) |
+| `GET /rules` returns deleted conditions, actions, and parameters with no marker. Export must leave them out. | [R9](../../core-issues/r9-rules-list-deleted-children.md) |
+| Templates: `POST /documenttemplates` creates the record. `POST /documenttemplates/{id}:uploaddocument` uploads the file and answers 202. When the file is ready is unknown. | `SchemeServe.DocumentTemplatesApi/Controllers/*.cs:24`, `:125`, [question 30](../../core-contract-questions.md#templates-and-documents) |
+| `POST /insurers/` needs `Name` (letters, digits, and spaces, up to 50), `Prefix` (up to 50), `PolicyRefPrefix` (up to 50), and `Fullname` (up to 256). `Regulator` (up to 256) and `TradeDeclaration` (up to 8000) are optional. The logo is a separate upload, which slice 7 does not move. | `SchemeServe.InsurersApi/Models/Insurer.cs:36-50`, `Controllers/InsurersController.cs:99` |
+| Lookups: `POST /datalookups/fromfile` creates a lookup from a file. Paging over 250,000 rows is unknown. | `SchemeServe.DataLookupsApi/Controllers/DataLookupsController.cs:34`, [question 26](../../core-contract-questions.md#rules-endorsements-and-lookups) |
+
+The plan's first task reads the create bodies of rules, endorsements, lookups, and templates in full and adds them here with file and line.
+
+## The bundle
+
+A bundle is the output of one export. It has one manifest and one or more batch files.
+
+The manifest (`manifest.json`) holds:
+
+- `format`: the bundle format name and version. Import refuses a version that it does not know.
+- `bundleId`: a random id for this export.
+- `source`: the environment name, the scheme id, the scheme name, the question-set version (saved or published), and the time of the read.
+- `cut`: the kinds, risk groups, and insurers that the person chose.
+- `units`: every unit of the cut, by kind and source id, with the batch that holds it.
+- `batches`: for each batch, the file name, the kinds, the unit count, the byte size, the SHA-256 hash, and the batches it depends on.
+- `references`: every insurer, lookup, template, and endorsement that a unit refers to, with its source id and name, and whether the bundle holds it.
+- `unmoved`: each item of the cut that the export left out, with the reason.
+
+Each batch file holds the records of its units as Core returned them, less the fields that Core sets on create, such as ids and audit dates. Source ids stay in a separate field so that import can map them.
+
+The three shapes:
+
+| Shape | Contents | Fits |
+|---|---|---|
+| Zip | One `.zip` with the manifest and every batch file. | Most cuts. One download, nothing lost. |
+| Separate files | The manifest and each batch file as its own `.json` download. | Very large cuts, where one zip is too large to build in browser memory, and cuts that a person wants to read or edit. |
+| With summary | Either shape above, plus `summary.md`: the cut, the counts, the references, and the unmoved list in words. | A cut that an underwriter reviews before import. |
+
+Assist recommends a shape from the total size. The person can choose another.
+
+## Cuts and batches
+
+A cut is a set of kinds, with an optional filter by risk group and an optional filter by insurer.
+
+| Kind | Units | Filter by risk group | Filter by insurer |
+|---|---|---|---|
+| Question set | Pages and their questions. A risk group's pages go with that risk group. | Only those risk groups, plus all main pages. | Not applicable. |
+| Rules | Rules, with conditions, actions, and parameters. | Rules whose conditions or actions name a question of those risk groups. | Rules of those insurers, plus rules under any insurer. |
+| Endorsements | Library endorsements. | Endorsements that a rule in the cut refers to. | Endorsements of those insurers. |
+| Lookups | Data lookups with their rows. A large lookup splits into row batches. | Lookups that a question or rule in the cut refers to. | Lookups that a rule in the cut refers to. |
+| Templates | Template settings and file bytes. | Templates that a question or rule in the cut refers to. | Templates of those insurers. |
+
+Dependencies follow the references. A rule in the cut pulls in the lookups, endorsements, and templates that it names, unless the person excludes them. An excluded dependency goes in `references` as not held, and import must find it on the target or block the units that need it.
+
+Batching:
+
+1. Code splits each kind into batches under a size limit per batch.
+2. Every unit appears in exactly one batch. The manifest proves it, and import checks it again.
+3. A batch depends on the batches that hold its references. Import runs batches in dependency order.
+4. A batch can import in a later session. The import map of the earlier batches supplies its target ids.
+
+Assist never truncates a cut silently. A unit that it cannot export goes in `unmoved` with the reason.
+
+## The loop
+
+Export:
+
+1. **Load.** Read the scheme, the question set (saved or published), the risk groups, the insurers, and the chosen kinds, as slices 1 and 3 already do. Read each referenced lookup and template.
+2. **Act.** Code builds the cut, follows the references, splits the batches, and builds the manifest. Checks run: coverage, hashes, and references.
+3. **Apply.** No write. The person downloads the files.
+
+Import:
+
+1. **Load.** Read the files. Read the target's insurers, lookups, and templates. Read the import map if a batch follows an earlier one.
+2. **Act.** Code checks the manifest, maps the references by name, and builds the ordered steps. The person reviews the mappings and edits the proposal.
+3. **Apply.** One Confirm runs the steps: create the scheme, lookups, endorsements, templates, the question set (save, then optional Publish), and the rules. Each step reads back its write. A failure stops the steps that depend on it, not the others.
+
+A step that may have written, such as a timeout after a create, shows as uncertain. Assist does not retry it automatically.
+
+## Tech stack
+
+As in the [brief](../../rewrite-brief.md): TypeScript, React with Vite, vitest, Cloudflare Workers. No model call.
+
+A zip needs a library. Nic approved `fflate` on 2026-11-27. It runs in the browser with no native code, and it can stream a large zip.
+SHA-256 uses the browser's `crypto.subtle`.
+
+## Commands
+
+As in `CLAUDE.md`. Run each command from `ss-assist-app/` under Node 22:
+
+```bash
+fish -c 'nvm use 22 >/dev/null; and pnpm test'
+fish -c 'nvm use 22 >/dev/null; and pnpm build'
+fish -c 'nvm use 22 >/dev/null; and pnpm dev'
+```
+
+## Project structure
+
+All work is inside `ss-assist-app/`. No Worker route is added, because the browser makes every SchemeServe call and builds every file.
+
+## Module structure
+
+| Path | Contents |
+|---|---|
+| `src/domain/bundle/` | The bundle types, the manifest, the cut, reference walk, batching, coverage, hashes, and the check that a loaded bundle is whole. Pure code. |
+| `src/domain/bundle/import-plan.ts` | Name mapping against the target, the ordered steps, and the import map. Pure code. |
+| `src/domain/checks/bundle/` | The checks on an export plan and on an import proposal. |
+| `src/client/` | The create routes that slice 7 adds: scheme, rule, endorsement, lookup, and template. Each in the file of its service. |
+| `src/ui/bundle/` | The export panel, the import panel, the mapping review, and the import steps for the step runner. |
+
+## Code style
+
+As in [Coding Standards](../../coding-standards.md). Domain code is pure and takes parsed records. Client code returns `ApiResult`. A step uses the slice 2 step runner and its read-back.
+
+## Testing strategy
+
+- vitest, offline. Fake the API client as earlier slices do.
+- Fixtures are synthetic. A fixture made from a real scheme needs every identifying feature removed first.
+- Round trip: export a synthetic scheme, load the files, and check that the import steps carry every unit with the right mapped ids.
+- Batching: for many cut sizes, each unit is in exactly one batch, and dependency order holds.
+- Whole-bundle check: a missing file, a changed hash, an unknown format version, and a unit with no batch each block the import.
+- Mapping: an insurer with no match, two matches, and a case or whitespace variant each need review. An unresolved nonzero insurer never becomes 0.
+- UI: the export panel shows the plan and gives the files. The import panel blocks Confirm on a failed check. Confirm runs the steps and shows the read-back.
+
+## Boundaries
+
+Always:
+
+- Read the source with the signed-in session of the source environment. Write with the signed-in session of the target environment.
+- Check every file of a bundle against its manifest before import.
+- Show every mapping before Confirm.
+- Read back every write.
+
+Ask first:
+
+- Add a dependency other than `fflate`.
+- Import into a scheme that the bundle did not create.
+
+Never:
+
+- Ask for a second sign-in, or hold two sessions at once.
+- Put case or client data, a user name, or a token in a bundle.
+- Send a bundle to the Worker.
+- Write to live.
+- Turn an unresolved insurer into any insurer (0).
+- Create an insurer without the person's choice in the mapping review and Confirm.
+- Retry a write whose result is uncertain without the person's choice.
+
+## Success criteria
+
+1. On live, Nic exports a whole scheme and a cut by risk group. He downloads each shape. The manifest covers every unit.
+2. On dev, Nic loads the bundle, sees each mapping, renames the scheme, adds an insurer, and sees Confirm blocked until each mapping resolves.
+3. After Confirm on dev, the new scheme has the chosen insurers, the question set, the rules, the endorsements, and the lookups of the cut. The read-back matches the bundle.
+4. A second batch of the same bundle, loaded in a new session, adds to the same new scheme with the right ids.
+5. A cut with templates imports with each template id mapped in the question set and the rules.
+6. Tests pass offline. No test calls SchemeServe.
+
+## Risks
+
+- **Size.** A very large lookup or template set may not fit in browser memory as one zip. The separate-files shape and row batches are the answer. The limits need a measure on a real large scheme.
+- **Personal data in configuration.** Rules can hold staff names in user and assignee lists. A lookup can hold names. These are scheme configuration, but the bundle is a file on the person's machine. The summary should say that the bundle may hold such names.
+- **Async template upload.** `:uploaddocument` answers 202. If the file is not ready when the rules step runs, the read-back may fail. Question 30 is open.
+- **Risk groups.** Assist cannot create a risk group directly. A cut by risk group depends on the question-set save to create them by name.
+- **Insurer create.** A created insurer has no logo, and its name must pass Core's character check. A source name with other characters needs an edit in the mapping review.
+- **Partial import.** A failure part way leaves a new scheme with some parts. The result and the import map must say what exists, so that a person can finish or remove it.
+
+## Open questions
+
+1. Which working defaults should the batch and zip limits start with? Nic's export of the largest real scheme on live sets the final values.
+
+## Follow-ups
+
+- Slice 11 may use a bundle as a starting point for a scheme built from a specification. Keep the bundle format open for it.
+- Slice 8 reuses the insurer mapping and the re-target of this slice.
