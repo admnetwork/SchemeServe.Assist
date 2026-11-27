@@ -618,6 +618,7 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
         lookups: read,
         current: () => isCurrent(own),
         signal,
+        onSessionEnded: () => endedRef.current(),
         onProgress: (progress) => {
           if (isCurrent(own)) setState({ kind: "mapping", submission, progress });
         },
@@ -834,13 +835,18 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
       setRetrying((current) => new Set(current).add(unitId));
       const outcome = await retryUnit({ send: fetch, signal: controller.signal, run, unitId });
       inFlight.delete(unitId);
-      if (!isCurrent(own)) return;
+      // A stale reply clears the flag too, so the button never stays disabled.
       setRetrying((current) => {
+        if (!current.has(unitId)) return current;
         const next = new Set(current);
         next.delete(unitId);
         return next;
       });
-      if (outcome === null) return;
+      if (!isCurrent(own) || outcome === null) return;
+      if (outcome.call.kind === "unit" && outcome.call.failure?.kind === "session-ended") {
+        endedRef.current();
+        return;
+      }
       setState((current) => {
         if (current.kind !== "ready" || current.review === null || current.review.run === undefined) return current;
         const next = withUnit(current.review.run, outcome.result, outcome.call);

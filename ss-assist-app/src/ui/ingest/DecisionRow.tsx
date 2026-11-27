@@ -193,7 +193,8 @@ function OptionControl({ label, name, value, options, onAnswer, clef = null, lab
           ))}
         </select>
         {clef !== null && !dashed && <span>{shown(clef.option)}</span>}
-        {clef !== null && <span className="clef-mark">{clefMark(clef.score)}</span>}
+        {/* The shown option of a dashed drop-down carries the mark. S04 shows the mark once. */}
+        {clef !== null && !dashed && <span className="clef-mark">{clefMark(clef.score)}</span>}
         {dashed && onAcceptClef !== undefined && (
           <button type="button" className="small-button" aria-label={DECISION_TEXT.acceptClef(shown(clef.option))} onClick={onAcceptClef}>
             {DECISION_TEXT.accept}

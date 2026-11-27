@@ -101,6 +101,8 @@ export type MappingInput = {
   // Aborted when the person removes the submission, opens another scheme, or drops a new one. It stops the calls in
   // flight.
   signal: AbortSignal;
+  // A unit call gave 401. The caller ends the session, as for the convert route.
+  onSessionEnded?: () => void;
 };
 
 function isObject(value: unknown): value is Record<string, unknown> {
@@ -337,6 +339,7 @@ export async function runMapping(input: MappingInput): Promise<MappingOutcome | 
     if (!current()) return;
     const number = slice.units.indexOf(unit) + 1;
     const { result, call } = await mapUnit(send, input.signal, job, unit, number);
+    if (call.kind === "unit" && call.failure?.kind === "session-ended" && current()) input.onSessionEnded?.();
     results.set(unit.id, result);
     unitCalls.set(unit.id, call);
     unitsDone += 1;

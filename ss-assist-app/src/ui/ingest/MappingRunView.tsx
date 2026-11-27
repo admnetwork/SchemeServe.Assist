@@ -24,6 +24,9 @@ const FAILURE_REASON: Readonly<Record<UnitFailureKind, string | null>> = {
   failed: null,
 };
 
+// The kinds that a second call with the same body may fix. A too-large unit, 403, and 401 fail again.
+const RETRY_KINDS: ReadonlySet<UnitFailureKind> = new Set(["unavailable", "rate-limited", "bad-reply", "failed"]);
+
 // "The model call failed after 2.500 s: rate limited. Its pages are not covered."
 export function unitFailureText(failure: UnitFailure): string {
   const reason = FAILURE_REASON[failure.kind];
@@ -87,7 +90,7 @@ function CallItem({ call, titles, onRetry, retrying }: { call: MappingCall; titl
           <MethodBadge method={{ kind: "model", model: call.model, task: call.task, durationMs: call.durationMs }} phrase={`mapped unit ${call.number}`} />
         )}
         {call.failure !== null && <p className="decision-row__note">{unitFailureText(call.failure)}</p>}
-        {call.failure !== null && onRetry !== undefined && (
+        {call.failure !== null && RETRY_KINDS.has(call.failure.kind) && onRetry !== undefined && (
           <button type="button" className="small-button" disabled={retrying?.has(call.unitId) === true} onClick={() => onRetry(call.unitId)}>
             {RUN_TEXT.retry}
           </button>
