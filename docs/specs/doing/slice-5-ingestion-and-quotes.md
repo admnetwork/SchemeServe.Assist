@@ -418,6 +418,4 @@ Done on 2026-11-27:
 2. [Model Analysis](model-analysis.md): E3 gates slice 5, and E2 is not built.
 3. Contract questions 11 and 12 are answered in [Core Contract Questions](../../core-contract-questions.md).
 
-Still to do:
-
-1. Write the Claude Design prompt in `design/` for the submission drop, the facts review, the dry run result, and the quote proposal.
+4. The Claude Design prompt is `design/PROMPT-ingestion-quotes.md`. The phase 1 UI waits for its artboards.
