@@ -14,5 +14,6 @@ If the configured value has no matching adapter file, stop and tell the user the
 Available adapters:
 - `none` — no external tracker; the local plan document is the record, this is a no-op
 - `favro` — creates one Favro card per task, nested under the parent spec card, with dependency links
+- `favro-local` — keeps the plan document as the record, then mirrors each task to a card under the spec card with `.agent/tools/favro.py`
 
 See `.agent/adapters-readme.md` for how to add another adapter.

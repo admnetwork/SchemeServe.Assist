@@ -49,7 +49,7 @@ Claims and payments are parked.
 Layout (no application code exists yet):
 
 - `ss-assist-app/` - the Worker package. Its layout matches `workers/ss-assist-app` in the Workers repo, so deployment is a plain copy.
-- `docs/` - project docs. `docs/specs/` holds specs and plans, because no ticket tracker is in use.
+- `docs/` - project docs. `docs/specs/` holds specs and plans. They are the record. The `favro-local` tracker adapter mirrors them to Favro cards under Sch-9288 on the NB - Assist board.
 - `design/` - Claude Design briefs and handoffs.
 - `inputs/` - local source material. Git ignores it. Read `inputs/README.md` before you use it.
 
@@ -153,4 +153,11 @@ See `.agent/harness.config.json` for active adapters (ticket tracker, build scaf
 
 Run `/harness-audit` when this file, `docs/index.md` or `.agent/harness.config.json` may have fallen behind the project — it sweeps the whole repo for harness drift and reports both tiers. `/ship` already gates on the diff-scoped tier-1 subset, so the periodic sweep is for what a single diff cannot see. See `docs/harness-maintenance.md` for what drifts and why the tiers split where they do.
 
-The harness is installed from the template without changes. Do not add harness features here. Ideas for the harness go in `../claude-code-harness-template/docs/intent/`.
+The harness is installed from the template without changes. Do not add harness features here. Make a harness change in `../claude-code-harness-template`, then run `upgrade-harness` here. Ideas for the harness go in `../claude-code-harness-template/docs/intent/`.
+
+Favro tracking:
+
+- The ticket tracker is `favro-local`. The local specs and plans are the record. `.agent/tools/favro.py` mirrors them to Favro. The `favro` object in `.agent/harness.config.json` holds the settings. The credentials are in KDE Wallet under the `arden` namespace, the same entries that the Arden CLI uses.
+- `docs/favro-map.json` records the card of each spec, task, slice, and Core request. Commit it with the doc change that changed it.
+- A slice spec nests under its slice card: `python3 .agent/tools/favro.py sync <spec> --parent slice:<n> --apply`. A plan nests its tasks under its spec card. Each plan sets `cardLabel: S<n>` in its frontmatter.
+- `tools/favro_sync.py` creates the slice cards, and the Core request cards under Sch-9443, grouped by Core service. Run it after a change to the slice order or to `docs/core-issues/`.

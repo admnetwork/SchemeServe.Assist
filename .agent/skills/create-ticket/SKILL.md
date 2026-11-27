@@ -14,5 +14,6 @@ If the configured value has no matching adapter file, stop and tell the user the
 Available adapters:
 - `none` — no external tracker; offers to save the spec as a local file instead
 - `favro` — creates/updates a Favro card
+- `favro-local` — saves the spec as a local file, then mirrors it to a Favro card with `.agent/tools/favro.py` (credentials from KDE Wallet)
 
 See `.agent/adapters-readme.md` for how to add another adapter (e.g. Jira, Linear, GitHub Issues).

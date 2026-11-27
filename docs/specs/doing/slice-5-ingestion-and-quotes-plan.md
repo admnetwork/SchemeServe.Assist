@@ -1,4 +1,5 @@
 ---
+cardLabel: S5
 type: Guide
 title: "Plan: Slice 5, ingestion and quotes"
 description: Ordered tasks with acceptance criteria and checkpoints for slice 5. The validation check and a manual answer form first, then the evidence contract, E3, and the facts review, then new business, the attach, adjustment, renewal, PDF and DOCX, and the docs.

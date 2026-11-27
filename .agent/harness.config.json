@@ -3,7 +3,7 @@
   "generatedAt": "2026-11-25",
   "templateOrigin": "git@github.com:admnetwork/claude-code-harness-template.git",
   "adapters": {
-    "ticketTracker": "none",
+    "ticketTracker": "favro-local",
     "buildScaffolding": "none",
     "gitWorkflow": "plain"
   },
@@ -11,5 +11,23 @@
     "graphify": false,
     "apiSpecFetch": false
   },
-  "blockedCliTools": []
+  "blockedCliTools": [],
+  "favro": {
+    "parentCard": "Sch-9288",
+    "cardLinkPrefix": "Sch",
+    "namePrefix": "[Assist] ",
+    "specsRoot": "docs/specs",
+    "map": "docs/favro-map.json",
+    "folderColumns": {
+      "doing": "Doing",
+      "done": "Done"
+    },
+    "todoColumn": "To do",
+    "doneColumn": "Done",
+    "wallet": {
+      "name": "kdewallet",
+      "folder": "Passwords",
+      "namespace": "arden"
+    }
+  }
 }

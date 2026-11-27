@@ -25,11 +25,13 @@ Hand-edit `.agent/harness.config.json` and change the value. No re-run of `/harn
 
 | Capability | Adapters shipped |
 |---|---|
-| `create-ticket` | `none`, `favro` |
-| `create-task-cards` | `none`, `favro` |
-| `fetch-ticket-spec` | `none`, `favro` |
-| `update-ticket-status` | `none`, `favro` |
+| `create-ticket` | `none`, `favro`, `favro-local` |
+| `create-task-cards` | `none`, `favro`, `favro-local` |
+| `fetch-ticket-spec` | `none`, `favro`, `favro-local` |
+| `update-ticket-status` | `none`, `favro`, `favro-local` |
 | `scaffold-module` | `none`, `schemeserve-nx` |
 | `git-workflow-and-versioning` | `plain`, `schemeserve-worktree` (extends `plain`) |
+
+`favro-local` keeps local files as the record and mirrors them to Favro through `.agent/tools/favro.py`. It reads credentials from KDE Wallet, not fnox, and reads its settings from the `favro` object in `harness.config.json`.
 
 `query-graphify` and `fetch-api-spec` are **optional skills**, not adapters — see `optionalSkills` in `harness.config.json`. "Off" for those means the skill (and its stub, hook, docs mentions) is removed entirely, not swapped for a `none` backend, because their absence isn't a different workflow — it's the absence of the workflow.

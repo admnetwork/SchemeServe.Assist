@@ -48,7 +48,7 @@ The repo exposes the lifecycle as slash commands (defined in `.agent/commands/`,
 | `/ship` | Ship | verify → harness-drift gate (diff-scoped, offline; tier-1 findings repaired via update-harness and committed before the rebase) → rebase → push → PR to trunk → ticket status sync |
 | `/harness-audit` | Cross-cutting | audit-harness over the whole repo, both tiers reported separately, including the upstream check `/ship` must not run; offers repairs and hands them to update-harness only on an explicit yes |
 
-`create-ticket`, `fetch-ticket-spec`, `create-task-cards`, and `update-ticket-status` are adapter-dispatched skills — see `.agent/harness.config.json` and `.agent/adapters-readme.md`. With `adapters.ticketTracker: "none"` they no-op or fall back to local files; configuring a real tracker (e.g. `"favro"`) wires them to that tracker's API.
+`create-ticket`, `fetch-ticket-spec`, `create-task-cards`, and `update-ticket-status` are adapter-dispatched skills — see `.agent/harness.config.json` and `.agent/adapters-readme.md`. With `adapters.ticketTracker: "none"` they no-op or fall back to local files; configuring a real tracker (e.g. `"favro"`) wires them to that tracker's API. `"favro-local"` keeps the local files as the record and mirrors them to Favro.
 
 ## Core Operating Behaviors
 

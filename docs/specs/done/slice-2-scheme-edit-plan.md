@@ -1,4 +1,5 @@
 ---
+cardLabel: S2
 type: Guide
 title: "Plan: Slice 2, scheme edit"
 description: Ordered tasks with acceptance criteria and checkpoints for slice 2. The new checks, the five operations, apply, diff, read-back, the write routes, the scheme-edit act task, the proposal in the UI, Confirm with save, and Publish.

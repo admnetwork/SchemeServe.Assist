@@ -1,4 +1,5 @@
 ---
+cardLabel: S3
 type: Guide
 title: "Plan: Slice 3, rules view and rule test"
 description: Ordered tasks with acceptance criteria and checkpoints for slice 3. The rules view and its six checks, the formula subset and the rule test, requests in words with E5, and the docs.
