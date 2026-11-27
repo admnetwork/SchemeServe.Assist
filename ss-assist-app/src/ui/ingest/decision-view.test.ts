@@ -1,0 +1,60 @@
+import { describe, expect, it } from "vitest";
+import { page, q, setOf } from "../../../test/property-owners-set";
+import type { QuoteDraft } from "../../domain/quote/quote-answers";
+import { checkMapping } from "../../domain/ingest/check-mapping";
+import type { Disposition, Fact } from "../../domain/ingest/facts";
+import { resolveDecisions } from "../../domain/ingest/resolve";
+import { optionLabels } from "../../domain/ingest/set-behaviour";
+import { decisionView } from "./useIngest";
+
+// Review of T9f: an accepted derived value can go stale when the inception date changes after the accept. The row
+// says what code works out now, and the decision opens again. Code does not change the value. All values are synthetic.
+
+const SUBMISSION = "Date of birth (DD/MM/YYYY) | 13/10/1972";
+const NOW = new Date("2026-11-27T10:00:00Z");
+
+function set() {
+  return setOf([
+    page("Page1", [
+      q("Start_Date", "InceptionDate"),
+      q("AgeofInsured", "DropDown", {
+        text: "Proposer's Date of Birth",
+        options: [
+          { key: "18 to 49", value: "1" },
+          { key: "50 to 59", value: "2" },
+          { key: "60+", value: "3" },
+        ],
+      }),
+    ]),
+  ]);
+}
+
+const dob: Fact = { id: "f1", topic: "proposer", label: "Date of birth", value: "13/10/1972", source: "submission", quote: SUBMISSION };
+const clarify: Disposition = { factId: "f1", state: "needs clarification", question: "Which band?", destination: { kind: "question", name: "AgeofInsured" }, conversion: "age at inception" };
+
+function viewOf(draft: QuoteDraft) {
+  const checked = checkMapping({ facts: [dob], dispositions: [clarify] }, SUBMISSION, set(), "FirstPremium", { now: NOW });
+  const decision = resolveDecisions(checked, set(), "FirstPremium", { draft, today: "2026-11-27" }).find((item) => item.kind === "misfit")!;
+  return decisionView(decision, { text: SUBMISSION, facts: new Map([[dob.id, dob]]), labels: optionLabels(set()), invalid: new Map(), clefFailed: new Set() });
+}
+
+describe("decisionView: a derived value that goes stale", () => {
+  it("shows no stale note while the accepted value still holds", () => {
+    const view = viewOf(new Map([["AgeofInsured", { value: "2", source: "derived" }]]));
+    expect(view.status).toBe("accepted");
+    expect(view.notes.some((note) => note.startsWith("Worked out again"))).toBe(false);
+  });
+
+  it("says what code works out now, and opens the decision again", () => {
+    const view = viewOf(
+      new Map([
+        ["AgeofInsured", { value: "2", source: "derived" }],
+        ["Start_Date", { value: "2032-10-13", source: "person" }],
+      ]),
+    );
+    expect(view.open).toBe(true);
+    expect(view.status).toBe("derived-chose");
+    expect(view.notes).toContain("Worked out again: now 60+");
+    expect(view.derived?.value).toBe("3");
+  });
+});

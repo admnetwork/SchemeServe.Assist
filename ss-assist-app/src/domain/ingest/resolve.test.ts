@@ -566,7 +566,12 @@ Born in the early seventies`;
 
   it("gives a number of years for a number question, as a derive decision", () => {
     const decision = one(resolveDerived([clarify(bought, "YearsOwned", "years since")]), "derive");
-    expect(decision.derived).toEqual({ value: "7", computed: 7, note: "7 years on 2026-11-27, today, because no inception date is known, from the year 2019.", preselected: true });
+    expect(decision.derived).toEqual({
+      value: "7",
+      computed: 7,
+      note: "About 7 years on 2026-11-27, today, because no inception date is known, from the year 2019. With a year alone, the count can be one too high.",
+      preselected: true,
+    });
     expect(decision.control).toEqual({ kind: "number" });
     expect(wantsClef(decision)).toBe(false);
   });
@@ -587,6 +592,30 @@ Born in the early seventies`;
     if (!person.ok) return;
     expect(acceptDerived(person.draft, decision)).toEqual({ ok: false, reason: "closed-by-person" });
     expect(acceptDerived(draftOf(), { ...decision, derived: null })).toEqual({ ok: false, reason: "no-derived" });
+  });
+
+  // Review of T9f: an accepted value can go stale when the inception date changes after the accept. Code reopens the
+  // decision and does not change the value without the person.
+  it("reopens an accepted derived value that code works out again to another value, and keeps the draft", () => {
+    const disposition = clarify(dob, "AgeofInsured", "age at inception");
+    const accepted = draftOf({ AgeofInsured: { value: "2", source: "derived" } });
+    const same = one(resolveDerived([disposition], { draft: accepted }), "misfit");
+    expect(same.closed).toEqual({ source: "derived", answers: [{ name: "AgeofInsured", value: "2" }] });
+    expect(same.derivedStale).toBe(false);
+
+    const later = draftOf({ AgeofInsured: { value: "2", source: "derived" }, Start_Date: { value: "2032-10-13", source: "person" } });
+    const stale = one(resolveDerived([disposition], { draft: later }), "misfit");
+    expect(stale.closed).toBeNull();
+    expect(stale.derivedStale).toBe(true);
+    expect(stale.derived?.value).toBe("3");
+    const result = acceptDerived(later, stale);
+    expect(result.ok && result.draft.get("AgeofInsured")).toEqual({ value: "3", source: "derived" });
+
+    // The person's answer is never reopened.
+    const person = draftOf({ AgeofInsured: { value: "2", source: "person" }, Start_Date: { value: "2032-10-13", source: "person" } });
+    const own = one(resolveDerived([disposition], { draft: person }), "misfit");
+    expect(own.closed?.source).toBe("person");
+    expect(own.derivedStale).toBe(false);
   });
 
   // The single switch: with no accept needed, the derived value closes the decision.

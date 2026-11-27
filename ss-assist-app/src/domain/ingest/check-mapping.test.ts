@@ -854,6 +854,32 @@ describe("checkMapping: a split of one fact into two or more questions", () => {
   });
 
   it("gives a part that fits no option a misfit with the part as its value, and keeps the answer of the other part", () => {
+    const f = fact("35% & 15%", "Day one uplift on buildings and contents: 35% & 15%");
+    const result = checkMapping(
+      {
+        facts: [f],
+        dispositions: [mapped(f, question("Bld_Uplift"), "35% uplift", 'Part "35%" of the fact, for buildings.'), mapped(f, question("Cnt_Uplift"), "15", 'Part "15%" of the fact, for contents.')],
+      },
+      "Day one uplift on buildings and contents: 35% & 15%",
+      uplifts(),
+      "FirstPremium",
+      { now: NOW },
+    );
+    expect(result.issues).toEqual([expect.objectContaining({ kind: "misfit", factId: f.id, blocking: true, name: "Bld_Uplift", value: "35%" })]);
+    expect(result.answers).toEqual([{ factId: f.id, name: "Cnt_Uplift", value: "15" }]);
+  });
+
+  // Review of T9f: a choice also compares with one trailing % removed, the fold that rule 17 of the prompt allows.
+  it.each([
+    ["30", "30"],
+    ["30%", "30%"],
+  ])("maps the part \"30%\" to the option %j, and sends %j", (option, sent) => {
+    const set = setOf([
+      page("Page1", [
+        q("Bld_Uplift", "DropDown", { options: ["15", "20", option].map((value) => ({ key: value, value })) }),
+        q("Cnt_Uplift", "DropDown", { options: ["15", "20", option].map((value) => ({ key: value, value })) }),
+      ]),
+    ]);
     const f = fact("30% & 15%", "Day one uplift on buildings and contents: 30% & 15%");
     const result = checkMapping(
       {
@@ -861,12 +887,15 @@ describe("checkMapping: a split of one fact into two or more questions", () => {
         dispositions: [mapped(f, question("Bld_Uplift"), "30% uplift", 'Part "30%" of the fact, for buildings.'), mapped(f, question("Cnt_Uplift"), "15", 'Part "15%" of the fact, for contents.')],
       },
       "Day one uplift on buildings and contents: 30% & 15%",
-      uplifts(),
+      set,
       "FirstPremium",
       { now: NOW },
     );
-    expect(result.issues).toEqual([expect.objectContaining({ kind: "misfit", factId: f.id, blocking: true, name: "Bld_Uplift", value: "30%" })]);
-    expect(result.answers).toEqual([{ factId: f.id, name: "Cnt_Uplift", value: "15" }]);
+    expect(result.issues).toEqual([]);
+    expect(result.answers).toEqual([
+      { factId: f.id, name: "Bld_Uplift", value: sent },
+      { factId: f.id, name: "Cnt_Uplift", value: "15" },
+    ]);
   });
 });
 

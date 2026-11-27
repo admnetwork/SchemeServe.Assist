@@ -30,7 +30,8 @@ const CLEF = "@cf/cloudflare/clef";
 const FILE_NAME = "synthetic-submission.md";
 const TRADE_LINE = "Trade: synthetic widget polishing";
 const SHOP_LINE = "Shop trade: synthetic glass blowing";
-const SUBMISSION_TEXT = `${SAMPLE_SUBMISSION_TEXT}${TRADE_LINE}\n${SHOP_LINE}\n`;
+const YEAR_LINE = "Year built: 1990";
+const SUBMISSION_TEXT = `${SAMPLE_SUBMISSION_TEXT}${TRADE_LINE}\n${SHOP_LINE}\n${YEAR_LINE}\n`;
 
 // The sample set, and a last page of 41 extra questions with a long list. A page with more than 40 questions is a unit
 // of its own, so the job has two units: the three sample pages, then the extra page.
@@ -632,5 +633,39 @@ describe("Try this unit again", () => {
     await openReview(retryRoutes([unavailable, () => json(401, { error: "unauthenticated", message: "Synthetic platform text" })]));
     fireEvent.click(extraUnit().getByRole("button", { name: "Try this unit again" }));
     expect(await screen.findByText(SESSION_ENDED_MESSAGE, undefined, { timeout: 3000 })).toBeTruthy();
+  });
+});
+
+// Review of T9f: a value that code derived waits for the person's accept. The check and the write send one body
+// (useIngest.ts), so the check body shows what the proposal body holds.
+describe("a derived value in the body", () => {
+  const YEAR_FACT = { id: "fact-16", topic: "submission", label: "Year built", value: "1990", source: "submission", quote: YEAR_LINE };
+  const YEAR_CLARIFY: Disposition = {
+    factId: "fact-16",
+    state: "needs clarification",
+    question: "The year built needs a calculation.",
+    destination: { kind: "question", name: "YearBuilt" },
+    conversion: "years since",
+  };
+
+  function checkBodies(api: ReturnType<typeof routes>): Body[] {
+    return api.calls.filter((call) => new URL(call.url, "https://assist.invalid").pathname === CHECK_PATH).map((call) => JSON.parse(String(call.init.body)) as Body);
+  }
+
+  it("the body of the check and the proposal leaves out a derived value until the person accepts it", async () => {
+    const api = await openReview(
+      routes({
+        extract: () => json(200, { facts: [...FACTS, YEAR_FACT], dropped: [], model: GLM, durationMs: 12000, issues: [] }),
+        unit: (pageId, body) =>
+          pageId === "Proposer" ? unitReply((body.context as { pages: { pageId: string }[] }).pages.map((item) => item.pageId), [...sampleDispositions(), YEAR_CLARIFY], 41000) : undefined,
+      }),
+    );
+    await waitFor(() => expect(checkBodies(api).length).toBeGreaterThanOrEqual(1));
+    for (const body of checkBodies(api)) expect(body.answers.find((answer) => answer.questionName === "YearBuilt")?.value ?? "").toBe("");
+    const before = checkBodies(api).length;
+    fireEvent.click(proposalPanel().getByRole("button", { name: "Accept the 1 value that code worked out" }));
+    fireEvent.click(await proposalPanel().findByRole("button", { name: "Check now anyway" }));
+    await waitFor(() => expect(checkBodies(api).length).toBeGreaterThan(before));
+    expect(checkBodies(api).at(-1)!.answers).toContainEqual({ questionName: "YearBuilt", value: "1990" });
   });
 });

@@ -96,8 +96,32 @@ describe("matchOption", () => {
     expect(matchOption(54, [{ value: "- Select -", label: "- Select -" }, ...ages], false)).toEqual({ ok: true, option: "A3" });
   });
 
-  it("reads the value of an option when its label does not parse", () => {
-    expect(matchOption(3, [{ value: "0-4", label: "Up to four" }, { value: "5+", label: "Five or more" }], false)).toEqual({ ok: true, option: "0-4" });
+  // Review of T9f: the value of an option is often a code, so code never reads it in place of the label.
+  it("refuses the whole set when a label does not parse, and never reads the option value", () => {
+    expect(matchOption(3, [{ value: "0-4", label: "Up to four" }, { value: "5+", label: "Five or more" }], false)).toEqual({ ok: false, reason: "options-unparsed" });
+    expect(matchOption(0, [{ value: "0", label: "Not known" }, { value: "1", label: "1-5" }], false)).toEqual({ ok: false, reason: "options-unparsed" });
+    expect(matchOption(99, [{ value: "99", label: "Unknown" }, { value: "a", label: "0-10" }, { value: "b", label: "11-50" }], false)).toEqual({ ok: false, reason: "options-unparsed" });
+  });
+
+  // Review of T9f: in calendar mode, a count such as "0-10 years" is not a calendar year.
+  it("refuses a calendar match unless every bound is a four-digit year", () => {
+    const counts = [
+      { value: "a", label: "0-10 years" },
+      { value: "b", label: "11-50 years" },
+      { value: "c", label: "Over 50 years" },
+    ];
+    expect(matchOption(1990, counts, true)).toEqual({ ok: false, reason: "options-unparsed" });
+    expect(matchOption(1990, [{ value: "n", label: "None" }, { value: "p", label: "Pre 1850" }, { value: "v", label: "1850-2026" }], true)).toEqual({ ok: false, reason: "options-unparsed" });
+  });
+
+  // A count of years never reaches 1000. A bound that is a four-digit year names a calendar year, so a count refuses.
+  it("refuses a count match when a bound is a four-digit year", () => {
+    const years = [
+      { value: "a", label: "Under 2000" },
+      { value: "b", label: "2000-2010" },
+      { value: "c", label: "Over 2010" },
+    ];
+    expect(matchOption(7, years, false)).toEqual({ ok: false, reason: "options-unparsed" });
   });
 
   it("treats Over as more than, and None as 0", () => {
@@ -159,7 +183,7 @@ describe("derive", () => {
   it("gives a number of years since a date or a year", () => {
     const owned = { ...base, derivation: "years since" as const, options: null };
     expect(derive({ ...owned, value: "01/03/2018", quote: "Purchased: 01/03/2018" })).toEqual({ ok: true, value: "8", computed: 8, note: "8 years on 2026-12-01, from the date 2018-03-01." });
-    expect(derive({ ...owned, value: "2019", quote: "Year purchased | 2019" })).toEqual({ ok: true, value: "7", computed: 7, note: "7 years on 2026-12-01, from the year 2019." });
+    expect(derive({ ...owned, value: "2019", quote: "Year purchased | 2019" })).toMatchObject({ ok: true, value: "7", computed: 7 });
   });
 
   it("gives the calendar year for a question about a year", () => {
@@ -173,6 +197,86 @@ describe("derive", () => {
       computed: 1905,
       note: "The year 1905, from the year 1905.",
     });
+  });
+
+  // Review of T9f: years since takes only an exact date or an exact four-digit year. Approximate text refuses.
+  it.each(["1990s", "c. 1900", "approx 1985", "£1500", "1500 GBP", "about 2019", "2019 or 2020", "Built 2019"])("refuses the approximate or other text %j for years since", (value) => {
+    expect(derive({ ...base, derivation: "years since", value, quote: `Text | ${value}`, options: null })).toEqual({ ok: false, reason: "value-unparsed" });
+  });
+
+  it("takes an exact date or an exact four-digit year for years since, with white space trimmed", () => {
+    const owned = { ...base, derivation: "years since" as const, options: null };
+    expect(derive({ ...owned, value: " 01/03/2018 ", quote: "Purchased: 01/03/2018" })).toMatchObject({ ok: true, computed: 8 });
+    expect(derive({ ...owned, value: "2018-03-01", quote: "Purchased: 2018-03-01" })).toMatchObject({ ok: true, computed: 8 });
+    expect(derive({ ...owned, value: " 2019\n", quote: "Year purchased | 2019" })).toMatchObject({ ok: true, computed: 7 });
+  });
+
+  // The year must stand alone in the quote. "£1500", "1990s", and "19905" do not prove the year.
+  it.each([
+    ["1500", "Sum insured | £1500"],
+    ["1990", "Built in the 1990s"],
+    ["1990", "Reference 19905"],
+    ["1990", "Range 1990-1995"],
+  ])("refuses the year %j when the quote %j does not hold it as a year", (value, quote) => {
+    expect(derive({ ...base, derivation: "years since", value, quote, options: null })).toEqual({ ok: false, reason: "not-in-quote" });
+  });
+
+  // Review of T9f: a question about a year whose options are counts gets no calendar year as a count.
+  it("refuses a year question whose options are counts", () => {
+    const counts = [
+      { value: "a", label: "0-10 years" },
+      { value: "b", label: "11-50 years" },
+      { value: "c", label: "Over 50 years" },
+    ];
+    expect(derive({ ...base, derivation: "years since", value: "1990", quote: "Year built | 1990", reference: { date: "2026-06-01", source: "inception" }, options: counts, yearQuestion: true })).toEqual({
+      ok: false,
+      reason: "options-unparsed",
+    });
+  });
+
+  // Review of T9f: with a year alone, the count can be one too high. On a band edge code cannot prove the band.
+  it("refuses a count from a year alone that sits on a band edge", () => {
+    const bands = [
+      { value: "a", label: "0-5" },
+      { value: "b", label: "6-10" },
+      { value: "c", label: "Over 10" },
+    ];
+    const owned = { ...base, derivation: "years since" as const, quote: "Year purchased | 2020", value: "2020", reference: { date: "2026-06-01", source: "inception" as const }, options: bands };
+    // 2026 - 2020 = 6, but the true count can be 5, which is in another band.
+    expect(derive(owned)).toEqual({ ok: false, reason: "year-only-on-edge" });
+    // 2026 - 2018 = 8, and 7 is in the same band.
+    expect(derive({ ...owned, value: "2018", quote: "Year purchased | 2018" })).toMatchObject({ ok: true, value: "b", computed: 8 });
+    // A full date gives the exact count, so a band edge is not a problem.
+    expect(derive({ ...owned, value: "01/01/2020", quote: "Purchased | 01/01/2020" })).toMatchObject({ ok: true, value: "b", computed: 6 });
+  });
+
+  it("says that a count from a year alone is approximate", () => {
+    const result = derive({ ...base, derivation: "years since", value: "2019", quote: "Year purchased | 2019", options: null });
+    expect(result).toEqual({ ok: true, value: "7", computed: 7, note: "About 7 years on 2026-12-01, from the year 2019. With a year alone, the count can be one too high." });
+  });
+
+  // The cases of the reviewer's probe for T9f.
+  it.each([
+    ["15/06/1972", "2026-06-14", 53],
+    ["15/06/1972", "2026-06-15", 54],
+    ["29/02/2000", "2001-02-28", 0],
+    ["29/02/2000", "2001-03-01", 1],
+    ["29/02/2000", "2004-02-29", 4],
+    ["01/01/2026", "2026-01-01", 0],
+  ])("gives the age from %s on %s as %i", (born, on, age) => {
+    expect(derive({ ...base, value: born, quote: `DOB | ${born}`, reference: { date: on, source: "inception" }, options: null })).toMatchObject({ ok: true, computed: age });
+  });
+
+  it("refuses a date that does not exist, a two-digit year, and a date written differently in the quote", () => {
+    expect(derive({ ...base, value: "30/02/2000", quote: "DOB | 30/02/2000" })).toEqual({ ok: false, reason: "value-unparsed" });
+    expect(derive({ ...base, value: "05/06/72", quote: "DOB | 05/06/72" })).toEqual({ ok: false, reason: "value-unparsed" });
+    expect(derive({ ...base, value: "05/06/1972", quote: "DOB 5/6/1972" })).toEqual({ ok: false, reason: "not-in-quote" });
+  });
+
+  it("counts 0 years from this year, and refuses a year after the reference date", () => {
+    const owned = { ...base, derivation: "years since" as const, reference: { date: "2026-06-01", source: "inception" as const }, options: null };
+    expect(derive({ ...owned, value: "2026", quote: "Year purchased | 2026" })).toMatchObject({ ok: true, computed: 0 });
+    expect(derive({ ...owned, value: "2027", quote: "Year purchased | 2027" })).toEqual({ ok: false, reason: "after-reference" });
   });
 
   it("refuses a value that does not parse", () => {
