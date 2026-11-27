@@ -209,6 +209,14 @@ describe("caseFacts", () => {
     expect(facts.now()).toEqual(NOW);
   });
 
+  // Reading ON_SAVE_QUESTIONS_TESTED. On Save Questions is a rule status, not a case status. The case keeps its own status.
+  it("gives the status of the case record, not the test status, in a test at On Save Questions", () => {
+    for (const status of ["On Save Questions", " on save questions "]) {
+      const facts = caseFacts(read(), inputs({ status }));
+      expect(facts.record("Status")).toEqual({ kind: "known", value: "On Cover" });
+    }
+  });
+
   it("gives each other field of the case record from the case read, and missing when the record does not hold it", () => {
     const facts = caseFacts(read(), inputs());
     expect(facts.record("TotalPremium")).toEqual({ kind: "known", value: 1250.5 });

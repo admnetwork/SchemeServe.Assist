@@ -109,15 +109,27 @@ export const RULE_ONLY_STATUS_GROUPS: Reading = {
     "Core keeps the status of a rule as text with no list of values: RulesApi/Models/Rule.cs:38, RulesApi/BLL/RuleTranslationService.cs:36 and :54. RulesApi/DAL/RulesDb.cs:150 filters by the same text. The names come from the status list of a rule in ../SchemeServe.QA at commit 949cdaf, api/tests/playwright/data/dataBuilder/rulesapi/rulesAPI_data.ts:8-21.",
 };
 
-// Assumption on when the platform runs these rules. See RuleTest.tsx statusOptions and view-request.ts checkViewRequest.
-export const RULE_ONLY_STATUS_NOT_TESTED: Reading = {
-  id: "rule-only-status-not-tested",
-  topic: "Referral and On Save Questions in the rule test",
+// Assumption from Nic's statement. See RuleTest.tsx statusOptions, view-request.ts checkViewRequest, and
+// rule-test/facts.ts record.
+export const ON_SAVE_QUESTIONS_TESTED: Reading = {
+  id: "on-save-questions-tested",
+  topic: "On Save Questions in the rule test",
   reading:
-    "The rule test does not offer Referral or On Save Questions as the status to test, and refuses a test request in words at either status. It ignores case and the spaces at the ends. Each of them is a rule status, not a status that a case record can have. Assist does not know when the platform runs the rules at either status, so it cannot test them on a case.",
+    "The rule test offers On Save Questions as the status to test, with this reason: The platform runs these rules when a status change is written. A test at On Save Questions runs only the rules filed under that status. [Record.Status] reads the status of the case record, because On Save Questions is not a status that a case record can have. No source says which status [Record.Status] reads when the platform runs these rules. The platform probably reads the status that the change writes, but the rule test has no target status, so it reads the current status. A request in words can ask for a test at On Save Questions. The match ignores case and the spaces at the ends.",
   basis: "assumption",
   source:
-    "The case record statuses of Core do not have either name: CasesApi/Models/CaseRecordsSearch.cs:20-43 for a read, and QuoteApi/BLL/CaseRecordCreationService.cs:2458-2471 for :setstatus. Core has Referral as a status at which a document was made: DocumentsApi/Models/Document.cs:15-28 declares it, and Document.GeneratedAtStatus at :114 uses it. Libs/SchemeServe.Core.Router/OpenApi/DocumentsApi.json:1296-1335 lists it. Core's source has no On Save Questions status. The rules run in admSchemeServeDBLib, which is not in Core's source. For example, QuoteApi/BLL/CaseRecordCreationService.cs:343 calls SetCancelledAndRunRules in it. Open for Nic.",
+    "Nic stated on 2026-11-27: the platform runs the rule set on certain actions, and a status change is one. The rules run when the status change is written, for example a change to User Saved. The rules filed under On Save Questions run when the status change is written. The case record statuses of Core do not have the name On Save Questions: CasesApi/Models/CaseRecordsSearch.cs:20-43 for a read, and QuoteApi/BLL/CaseRecordCreationService.cs:2458-2471 for :setstatus. Core's source has no On Save Questions status. The rules run in admSchemeServeDBLib, which is not in Core's source. For example, QuoteApi/BLL/CaseRecordCreationService.cs:343 calls SetCancelledAndRunRules in it.",
+};
+
+// Assumption from Nic's statement. See RuleTest.tsx statusOptions and view-request.ts checkViewRequest.
+export const REFERRAL_NOT_TESTED: Reading = {
+  id: "referral-not-tested",
+  topic: "Referral in the rule test",
+  reading:
+    "The rule test does not offer Referral as the status to test, and refuses a test request in words at it. Referral is a status that the rules apply. A change to it does not run the rules. The match ignores case and the spaces at the ends.",
+  basis: "assumption",
+  source:
+    "Nic stated on 2026-11-27 that Referral (Referred) is a status that the rules apply, and that a change to it does not run the rules. The case record statuses of Core do not have the name Referral: CasesApi/Models/CaseRecordsSearch.cs:20-43 for a read, and QuoteApi/BLL/CaseRecordCreationService.cs:2458-2471 for :setstatus. Core has Referral as a status at which a document was made: DocumentsApi/Models/Document.cs:15-28 declares it, and Document.GeneratedAtStatus at :114 uses it. Libs/SchemeServe.Core.Router/OpenApi/DocumentsApi.json:1296-1335 lists it. The rules run in admSchemeServeDBLib, which is not in Core's source.",
 };
 
 // Assumption. See run-order.ts rulesInRunOrder. The view and the trace show no tie mark.
@@ -365,7 +377,7 @@ export const FORMULA_RECORD_FIELDS: Reading = {
   id: "formula-record-fields",
   topic: "Record fields in a formula",
   reading:
-    "[Record.<Field>] reads a field of the case record, with exact case. [Record.Status] is the status of the test, from the test inputs. A date field reads as a date, a number field as a number, a text field as a text, and Referred as true or false. A list field, CaseRecordRiskGroups or Tags, is not evaluated. A field that the case record does not hold is not evaluated. A name that is not a field of the case record is refused, so a wrong name never reads as a value.",
+    "[Record.<Field>] reads a field of the case record, with exact case. [Record.Status] is the status of the test, from the test inputs, except at On Save Questions, where it is the status of the case record (reading on-save-questions-tested). A date field reads as a date, a number field as a number, a text field as a text, and Referred as true or false. A list field, CaseRecordRiskGroups or Tags, is not evaluated. A field that the case record does not hold is not evaluated. A name that is not a field of the case record is refused, so a wrong name never reads as a value.",
   basis: "assumption",
   source:
     "The fields and their types: SchemeServe.CasesApi/Models/CaseRecord.cs:14-32, :69-117. AccountId and SharedToMasterAccountId are JsonIgnore (:115-116). Core leaves RenewalDueDate and the ModifiedLast and Deleted fields out when they hold the default value (:82-113). Assist does not read a left-out field as 0 or as a default date. No source says how the platform names a Record field, or whether it ignores the case of a field name.",
@@ -621,7 +633,8 @@ export const READINGS: readonly Reading[] = [
   NULL_RECORD_TYPE,
   NULL_STATUS,
   RULE_ONLY_STATUS_GROUPS,
-  RULE_ONLY_STATUS_NOT_TESTED,
+  ON_SAVE_QUESTIONS_TESTED,
+  REFERRAL_NOT_TESTED,
   TIES,
   ALL_CONDITIONS,
   RULE_CHECKS_READ_ON_RULES,

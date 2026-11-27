@@ -253,7 +253,7 @@ The 71616 response, saved on 2026-11-26, has 797 formulas. The corpus subset alo
 | Answer reference | `[MP_BuildingSI_Value]`, `[Name_DateValue]` | The answer from `/answers` |
 | Matrix reference | `[MP_BuildingSI_Cover]`, `_Result`, `_Rate` | The value from `/matrix` |
 | Row reference | `[Property_SumInsured_Row#0_Cover]` | The row cell |
-| Record reference | `[Record.Type]`, `[Record.Status]`, `[Record.InceptionDate]`, `[Record.TotalPremium]`, and each other field of the case record | `Status` comes from the test inputs. Each other field comes from `GET /cases/caserecords/{id}` (`CA/Models/CaseRecord.cs:14-32`, `:69-117`). The `FORMULA_RECORD_FIELDS` reading records it. |
+| Record reference | `[Record.Type]`, `[Record.Status]`, `[Record.InceptionDate]`, `[Record.TotalPremium]`, and each other field of the case record | `Status` comes from the test inputs. Follow-up, slice 4, 2026-11-27: at the test status On Save Questions, `Status` comes from the case record (`ON_SAVE_QUESTIONS_TESTED`). Each other field comes from `GET /cases/caserecords/{id}` (`CA/Models/CaseRecord.cs:14-32`, `:69-117`). The `FORMULA_RECORD_FIELDS` reading records it. |
 | Now | `[Now]` | The time of the test |
 | Risk group insurer | `[RiskGroup_1721.Insurer.Name]`. 170 uses. | The name of the test insurer, from `GET /insurers/{id}`, when risk group `1721` is on the case. Rules under any insurer use it to pick an insurer by formula. |
 | Bare question reference | `[MP_Trade]`. 29 uses. | The answer from `/answers`. The corpus says that a bare name usually fails or reads the wrong value, so this is an assumption in the readings. |

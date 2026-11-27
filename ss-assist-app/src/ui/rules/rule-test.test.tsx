@@ -388,8 +388,8 @@ describe("open a case on the Test tab", () => {
     expect(insurer.value).toBe(String(MUTUAL));
   });
 
-  // Task 6 of slice 4, reading RULE_ONLY_STATUS_NOT_TESTED. Referral and On Save Questions are rule statuses, not case statuses.
-  it("does not offer Referral or On Save Questions as the status to test, and says why", async () => {
+  // Task 6 of slice 4, readings ON_SAVE_QUESTIONS_TESTED and REFERRAL_NOT_TESTED. Nic stated the reasons on 2026-11-27.
+  it("offers On Save Questions and not Referral as the status to test, and says why", async () => {
     const withRuleOnly = () =>
       json(200, [...rules(), rule(104, { caseRecordStatus: "Referral" }), rule(105, { caseRecordStatus: "On Save Questions" })]);
     await start(routes({ [`${DEV}/rules/`]: withRuleOnly }));
@@ -397,15 +397,19 @@ describe("open a case on the Test tab", () => {
     enterCase(String(CASE_ID));
     const inputs = within(await proposalPanel().findByRole("group", { name: "Test inputs" }));
     const status = inputs.getByLabelText("Status to test") as HTMLSelectElement;
-    expect(Array.from(status.options).map((option) => option.value)).toEqual(["Quotation", "Pending", "On Cover"]);
+    expect(status.value).toBe("On Cover");
+    expect(Array.from(status.options).map((option) => option.value)).toEqual(["Quotation", "Pending", "On Cover", "On Save Questions"]);
     expect(
       inputs.getByText(
-        'Not offered: "On Save Questions" and "Referral". They are rule statuses, not statuses that a case record can have. Assist does not know when the platform runs the rules at them.',
+        'Offered: "On Save Questions". The platform runs these rules when a status change is written. At this status, [Record.Status] reads the status of the case record.',
       ),
+    ).toBeTruthy();
+    expect(
+      inputs.getByText('Not offered: "Referral". Referral is a status that the rules apply. A change to it does not run the rules.'),
     ).toBeTruthy();
   });
 
-  it("does not offer a rule-only status with another case", async () => {
+  it("does not offer Referral with another case, and quotes the stored value", async () => {
     const withRuleOnly = () => json(200, [...rules(), rule(104, { caseRecordStatus: "referral" })]);
     await start(routes({ [`${DEV}/rules/`]: withRuleOnly }));
     await openTestTab();
@@ -414,10 +418,9 @@ describe("open a case on the Test tab", () => {
     const status = inputs.getByLabelText("Status to test") as HTMLSelectElement;
     expect(Array.from(status.options).map((option) => option.value)).toEqual(["Quotation", "Pending", "On Cover"]);
     expect(
-      inputs.getByText(
-        'Not offered: "referral". It is a rule status, not a status that a case record can have. Assist does not know when the platform runs the rules at it.',
-      ),
+      inputs.getByText('Not offered: "referral". Referral is a status that the rules apply. A change to it does not run the rules.'),
     ).toBeTruthy();
+    expect(inputs.queryByText(/^Offered:/)).toBeNull();
   });
 
   it("gives no note on rule statuses when no rule uses one", async () => {
@@ -426,6 +429,7 @@ describe("open a case on the Test tab", () => {
     enterCase(String(CASE_ID));
     const inputs = within(await proposalPanel().findByRole("group", { name: "Test inputs" }));
     expect(inputs.queryByText(/^Not offered:/)).toBeNull();
+    expect(inputs.queryByText(/^Offered:/)).toBeNull();
   });
 
   it("asks for a choice of the scheme's insurers when the matrix has more than one insurer", async () => {
@@ -877,6 +881,27 @@ describe("run the test on the Test tab", () => {
         "This is my reading of the rules, not a platform run. 3 rules apply: 2 would fire, 0 would not fire, 0 are not evaluated, and 1 needs an answer.",
       ),
     ).toBeTruthy();
+  });
+
+  // Reading ON_SAVE_QUESTIONS_TESTED. The case is at Quotation. Only the rules filed under On Save Questions run.
+  it("runs the rules filed under On Save Questions, and [Record.Status] reads the status of the case record", async () => {
+    const onSaveRules = () =>
+      json(200, [
+        ...runRules(),
+        rule(301, { caseRecordStatus: "On Save Questions", priority: 1, conditions: [rawCondition("Formula", { FormulaOne: '[Record.Status] = "Quotation"' }, "true")] }),
+        rule(302, {
+          caseRecordStatus: "On Save Questions",
+          priority: 2,
+          conditions: [rawCondition("Formula", { FormulaOne: '[Record.Status] = "On Save Questions"' }, "true")],
+        }),
+      ]);
+    await readCaseForRun(runRoutes({ [`${DEV}/rules/`]: onSaveRules }));
+    const inputs = within(proposalPanel().getByRole("group", { name: "Test inputs" }));
+    fireEvent.change(inputs.getByLabelText("Status to test"), { target: { value: "On Save Questions" } });
+    runTest();
+    expect(trace().getAllByRole("listitem").map((row) => row.getAttribute("aria-label"))).toEqual(["Rule 301", "Rule 302"]);
+    expect(traceRow(301).getByText("Fired")).toBeTruthy();
+    expect(traceRow(302).getByText("Did not fire")).toBeTruthy();
   });
 
   it("shows the case value that each condition read in the trace, and keeps it out of storage and the conversation", async () => {

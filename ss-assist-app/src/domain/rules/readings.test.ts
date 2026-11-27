@@ -10,6 +10,7 @@ import {
   FORMULA_EMPTY_ANSWER,
   FORMULA_LOGIC,
   FORMULA_POLICY_DATE,
+  FORMULA_RECORD_FIELDS,
   FORMULA_RESULT,
   FORMULA_ROW_COLUMN,
   FORMULA_TEXT_AS_NUMBER,
@@ -25,7 +26,8 @@ import {
   RULE_MATCH,
   RULE_PAIR,
   RULE_ONLY_STATUS_GROUPS,
-  RULE_ONLY_STATUS_NOT_TESTED,
+  ON_SAVE_QUESTIONS_TESTED,
+  REFERRAL_NOT_TESTED,
   COMPARE_READS_ON_RULES,
   OVERLAPPING_SCOPES,
   PRIORITY_IN_GROUP,
@@ -188,22 +190,44 @@ describe("the readings of the rule-only statuses", () => {
     expect(RULE_ONLY_STATUS_GROUPS.source).toMatch(/949cdaf/);
   });
 
-  it("records that the rule test does not offer either status, with the case statuses of Core as the source", () => {
-    expect(READINGS).toContain(RULE_ONLY_STATUS_NOT_TESTED);
-    expect(RULE_ONLY_STATUS_NOT_TESTED.basis).toBe("assumption");
-    expect(RULE_ONLY_STATUS_NOT_TESTED.reading).toMatch(/does not offer/);
-    expect(RULE_ONLY_STATUS_NOT_TESTED.reading).toMatch(/not a status that a case record can have/);
-    expect(RULE_ONLY_STATUS_NOT_TESTED.source).toMatch(/CasesApi\/Models\/CaseRecordsSearch\.cs/);
-    expect(RULE_ONLY_STATUS_NOT_TESTED.source).toMatch(/QuoteApi\/BLL\/CaseRecordCreationService\.cs:2458-2471/);
-    expect(RULE_ONLY_STATUS_NOT_TESTED.source).toMatch(/admSchemeServeDBLib/);
-    // Core's documents API has Referral as the status at which a document was made.
-    expect(RULE_ONLY_STATUS_NOT_TESTED.source).toMatch(/DocumentsApi\/Models\/Document\.cs:15-28/);
-    expect(RULE_ONLY_STATUS_NOT_TESTED.source).toMatch(/GeneratedAtStatus/);
-    expect(RULE_ONLY_STATUS_NOT_TESTED.source).not.toMatch(/no text Referral/);
+  it("records that the rule test offers On Save Questions, from Nic's statement of 2026-11-27", () => {
+    expect(READINGS).toContain(ON_SAVE_QUESTIONS_TESTED);
+    expect(ON_SAVE_QUESTIONS_TESTED.basis).toBe("assumption");
+    expect(ON_SAVE_QUESTIONS_TESTED.reading).toMatch(/offers On Save Questions/);
+    expect(ON_SAVE_QUESTIONS_TESTED.reading).toMatch(/The platform runs these rules when a status change is written\./);
+    expect(ON_SAVE_QUESTIONS_TESTED.reading).toMatch(/\[Record\.Status\] reads the status of the case record/);
+    expect(ON_SAVE_QUESTIONS_TESTED.source).toMatch(/Nic stated on 2026-11-27/);
+    expect(ON_SAVE_QUESTIONS_TESTED.source).toMatch(/Core's source has no On Save Questions status/);
+    expect(ON_SAVE_QUESTIONS_TESTED.reading).toMatch(
+      /The platform probably reads the status that the change writes, but the rule test has no target status, so it reads the current status\./,
+    );
+    expect(ON_SAVE_QUESTIONS_TESTED.source).toMatch(/CasesApi\/Models\/CaseRecordsSearch\.cs:20-43/);
+    expect(ON_SAVE_QUESTIONS_TESTED.source).toMatch(/QuoteApi\/BLL\/CaseRecordCreationService\.cs:2458-2471/);
+    expect(ON_SAVE_QUESTIONS_TESTED.source).toMatch(/admSchemeServeDBLib/);
   });
 
-  it("writes the full Core project names in the sources of both readings", () => {
-    for (const reading of [RULE_ONLY_STATUS_GROUPS, RULE_ONLY_STATUS_NOT_TESTED]) {
+  it("records in the reading of record fields that [Record.Status] at On Save Questions is the status of the case record", () => {
+    expect(FORMULA_RECORD_FIELDS.reading).toMatch(
+      /\[Record\.Status\] is the status of the test, from the test inputs, except at On Save Questions, where it is the status of the case record \(reading on-save-questions-tested\)\./,
+    );
+  });
+
+  it("records that the rule test does not offer Referral, from Nic's statement and the case statuses of Core", () => {
+    expect(READINGS).toContain(REFERRAL_NOT_TESTED);
+    expect(REFERRAL_NOT_TESTED.basis).toBe("assumption");
+    expect(REFERRAL_NOT_TESTED.reading).toMatch(/does not offer Referral/);
+    expect(REFERRAL_NOT_TESTED.reading).toMatch(/Referral is a status that the rules apply\. A change to it does not run the rules\./);
+    expect(REFERRAL_NOT_TESTED.source).toMatch(/Nic stated on 2026-11-27/);
+    expect(REFERRAL_NOT_TESTED.source).toMatch(/CasesApi\/Models\/CaseRecordsSearch\.cs/);
+    expect(REFERRAL_NOT_TESTED.source).toMatch(/QuoteApi\/BLL\/CaseRecordCreationService\.cs:2458-2471/);
+    // Core's documents API has Referral as the status at which a document was made.
+    expect(REFERRAL_NOT_TESTED.source).toMatch(/DocumentsApi\/Models\/Document\.cs:15-28/);
+    expect(REFERRAL_NOT_TESTED.source).toMatch(/GeneratedAtStatus/);
+    expect(REFERRAL_NOT_TESTED.source).not.toMatch(/no text Referral/);
+  });
+
+  it("writes the full Core project names in the sources of the three readings", () => {
+    for (const reading of [RULE_ONLY_STATUS_GROUPS, ON_SAVE_QUESTIONS_TESTED, REFERRAL_NOT_TESTED]) {
       expect(reading.source).not.toMatch(/\b(RA|QA|CA)\//);
     }
   });

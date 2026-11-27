@@ -1,5 +1,6 @@
 import { caseRiskGroupIds, type CaseRead, type MatrixQuestion } from "./case";
 import type { RecordField, RecordValue } from "./record-fields";
+import { isOnSaveQuestionsStatus } from "../rules/status-groups";
 
 export type { RecordField, RecordValue } from "./record-fields";
 
@@ -36,7 +37,7 @@ export interface Facts {
   matrixValue(questionName: string, field: MatrixField): Fact<number | null>;
   // The value of one cell of a multi-row question. name is "<Parent>_<Child>", as for rowAnswer.
   matrixRowValue(name: string, row: number, field: MatrixField): Fact<number | null>;
-  // [Record.<Field>]: Status comes from the test inputs. Each other field comes from the case record, with the
+  // [Record.<Field>]: Status comes from the test inputs, except at On Save Questions. Each other field comes from the case record, with the
   // JSON type of its kind (record-fields.ts). Missing when the case record does not hold the field.
   record(field: RecordField): Fact<RecordValue>;
   // [RiskGroup_N.Insurer.Name]: the name of the test insurer, when risk group N is on the case.
@@ -281,7 +282,8 @@ export function caseFacts(read: CaseRead, inputs: TestInputs, observer: FactObse
       return single(cells.map((cell) => cell[field]));
     },
     record(field) {
-      const value = field === "Status" ? inputs.status : read.record.values[field];
+      // Reading ON_SAVE_QUESTIONS_TESTED: On Save Questions is not a case status, so the case keeps its own status.
+      const value = field === "Status" && !isOnSaveQuestionsStatus(inputs.status) ? inputs.status : read.record.values[field];
       return value === null || value === undefined ? MISSING : known(value);
     },
     riskGroupInsurerName(riskGroupId) {
