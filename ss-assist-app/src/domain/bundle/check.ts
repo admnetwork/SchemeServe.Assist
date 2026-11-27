@@ -1,6 +1,7 @@
 import { isEnvironmentName } from "../environments";
 import { sha256Hex } from "./hash";
 import { batchListProblems, unitsInTwoBatches } from "./manifest";
+import { slotProblems } from "./slots";
 import {
   BUNDLE_FORMAT,
   BUNDLE_KINDS,
@@ -14,7 +15,6 @@ import {
   type BundleFiles,
   type BundleProblem,
   type Manifest,
-  type SourceIdSlot,
   type UnitKey,
 } from "./types";
 
@@ -96,24 +96,6 @@ function isSlot(value: unknown): boolean {
     ((value.match === undefined && value.at === undefined) ||
       (isString(value.match) && value.match.length > 0 && isCount(value.at)))
   );
-}
-
-// The value at a slot path, or undefined when the path names no value.
-function valueAt(body: unknown, path: string): unknown {
-  let value = body;
-  for (const part of path.split(".")) {
-    if (Array.isArray(value) && /^(0|[1-9][0-9]*)$/.test(part)) value = value[Number(part)];
-    else if (isObject(value) && Object.hasOwn(value, part)) value = value[part];
-    else return undefined;
-  }
-  return value;
-}
-
-// A slot inside text must name a string in the body that holds `match` at offset `at`.
-function slotFits(body: unknown, slot: SourceIdSlot): boolean {
-  if (slot.match === undefined || slot.at === undefined) return true;
-  const text = valueAt(body, slot.path);
-  return isString(text) && text.slice(slot.at, slot.at + slot.match.length) === slot.match;
 }
 
 function isManifest(value: Fields): value is Manifest {
@@ -215,11 +197,7 @@ async function readBatch(
   const parsed = parseJson(bytes);
   if (!parsed.ok || !isBatchFile(parsed.value, file)) return { problem: { kind: "malformed-batch", file } };
   if (parsed.value.bundleId !== manifest.bundleId) return { problem: { kind: "other-bundle", file } };
-  const mismatch = parsed.value.records.flatMap(({ unit, sourceIds, body }) =>
-    sourceIds
-      .filter((slot) => !slotFits(body, slot))
-      .map((slot): BundleProblem => ({ kind: "slot-mismatch", file, unit: unitKeyOf(unit), path: slot.path })),
-  );
+  const mismatch = slotProblems(file, parsed.value.records);
   return { units: parsed.value.records.map(({ unit }) => unitKeyOf(unit)), mismatch };
 }
 

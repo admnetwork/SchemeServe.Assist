@@ -27,6 +27,8 @@ export type SubjectBarProps = {
   compareOff?: boolean;
   // Opens the submission drop of the open scheme. Absent when no scheme is open. compareOff turns it off too.
   onSubmission?: () => void;
+  // Opens the export panel of the open scheme. Absent when no scheme is open. compareOff turns it off too.
+  onExport?: () => void;
   onSessionEnded?: () => void;
   // Give both to control the find panel from outside, such as from a starting point.
   // Without them, the bar keeps the open state itself.
@@ -35,7 +37,7 @@ export type SubjectBarProps = {
 };
 
 export function SubjectBar(props: SubjectBarProps) {
-  const { session, fetch, subject, subjectFailed, openCase, onShowCase, showCaseOff = false, onOpen, onVersion, onCompare, compareOff = false, onSubmission, onSessionEnded } =
+  const { session, fetch, subject, subjectFailed, openCase, onShowCase, showCaseOff = false, onOpen, onVersion, onCompare, compareOff = false, onSubmission, onExport, onSessionEnded } =
     props;
   const [ownFinding, setOwnFinding] = useState(false);
   const controlled = props.finding !== undefined && props.onFinding !== undefined;
@@ -66,6 +68,11 @@ export function SubjectBar(props: SubjectBarProps) {
         {subject && onSubmission && (
           <button type="button" className="small-button" disabled={compareOff} aria-disabled={compareOff} onClick={onSubmission}>
             Add a submission
+          </button>
+        )}
+        {subject && onExport && (
+          <button type="button" className="small-button" disabled={compareOff} aria-disabled={compareOff} onClick={onExport}>
+            Export
           </button>
         )}
         {openCase !== undefined && (

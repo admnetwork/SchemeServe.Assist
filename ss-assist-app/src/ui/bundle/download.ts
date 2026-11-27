@@ -1,0 +1,22 @@
+// Give bytes to the person as a file download. The browser makes the file. Nothing goes to the Worker or to storage.
+// The object URL is revoked after a delay, so the bytes do not stay in memory. Some browsers cancel the download when
+// the page revokes the URL in the same task as the click.
+// The wait before the revoke, in milliseconds.
+export const REVOKE_DELAY_MS = 60_000;
+
+export function downloadFile(name: string, bytes: Uint8Array, type = "application/zip"): void {
+  // A Blob takes a view of an ArrayBuffer only. A view of a SharedArrayBuffer is copied first.
+  const view = bytes.buffer instanceof ArrayBuffer ? (bytes as Uint8Array<ArrayBuffer>) : bytes.slice();
+  const url = URL.createObjectURL(new Blob([view], { type }));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = name;
+  link.rel = "noopener";
+  document.body.append(link);
+  try {
+    link.click();
+  } finally {
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), REVOKE_DELAY_MS);
+  }
+}

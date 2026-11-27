@@ -24,6 +24,8 @@ import { useConsequences } from "./case/useConsequences";
 import { ConsequencesBlock } from "./case/Consequences";
 import { withConsequenceChecks } from "../domain/case/status-proposal";
 import { EnvTag } from "./EnvTag";
+import { ExportPanel } from "./bundle/ExportPanel";
+import { useExport } from "./bundle/useExport";
 import { IngestColumn } from "./ingest/IngestColumn";
 import { SubmissionSource } from "./ingest/SubmissionSource";
 import { useIngest } from "./ingest/useIngest";
@@ -80,6 +82,7 @@ const TEXT = {
   openSaved: "Open the Saved version to make a change.",
   setUnreadable: "Assist could not read this question set, so it cannot make a change.",
   noSubmission: "No submission yet.",
+  notExported: "No export yet.",
 } as const;
 
 type FindReads = { sources: Source[]; notRead: string[] };
@@ -184,6 +187,8 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
   // The submission and the manual form of the open scheme (slice 5 Task 3). The submission, the defaults, and the
   // answers stay in its React state. A change of scheme clears it.
   const ingest = useIngest({ session, fetch, onSessionEnded, schemeId: scheme.subject?.schemeId });
+  // The export of the open scheme. It only reads. The bundle stays in memory until the download starts.
+  const exporter = useExport({ session, fetch, onSessionEnded });
   // The Client name tab of the find panel. The client names and the search text stay in its React state.
   const clientSearch = useClientSearch({ session, fetch, onSessionEnded });
   // The tab of the find panel. It stays when the find panel shows again.
@@ -543,6 +548,26 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
         </>
       );
     proposal = <IngestColumn ingest={ingest} schemeName={scheme.subject.name || `scheme ${scheme.subject.schemeId}`} environment={environment} />;
+  } else if (view.kind === "export" && scheme.subject) {
+    // The export panel has no proposal. Context lists the reads of the last export of this scheme.
+    const exportSubject = scheme.subject;
+    const exportState = exporter.stateFor(exportSubject.schemeId);
+    context =
+      exportState.status === "exported" ? (
+        <ContextPart context={{ sources: exportState.sources, notRead: [] }} />
+      ) : (
+        <ContextPart context={{ sources: [], notRead: [TEXT.notExported] }} />
+      );
+    proposal = (
+      <ExportPanel
+        key={exportSubject.schemeId}
+        name={exportSubject.name || `scheme ${exportSubject.schemeId}`}
+        version={exportSubject.version}
+        state={exportState}
+        off={compareOff}
+        onExport={(version) => void exporter.start(exportSubject.schemeId, version)}
+      />
+    );
   } else if (view.kind === "rules" && rules.data) {
     // The rules view takes the proposal column when no proposal is selected. Context lists its sources only.
     // A case that the rule test read comes first, as in artboard R06.
@@ -712,6 +737,15 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
                 if (compareOff) return;
                 setFinding(false);
                 loop.showIngest();
+              }
+            : undefined
+        }
+        onExport={
+          compareSchemeId !== undefined
+            ? () => {
+                if (compareOff) return;
+                setFinding(false);
+                loop.showExport();
               }
             : undefined
         }

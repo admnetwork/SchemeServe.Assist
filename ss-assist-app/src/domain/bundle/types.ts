@@ -63,7 +63,9 @@ export type IdKind = (typeof ID_KINDS)[number];
 // holds the id, such as "DOCUMENTTEMPLATE_ID_31" or a test value. `at` is the character offset of `match`
 // in the string, so that "3" in "13,3" is the one at offset 3 and not the one inside 13.
 // Import replaces only the text at that offset. It refuses the slot if the text there differs from `match`.
-// checkBundle refuses the same slot. When `match` and `at` are absent, the whole value at `path` is the id.
+// checkBundle and buildManifest refuse the same slot. When `match` and `at` are absent, the whole value at `path` is the id.
+// A slot of an id that Core sets on create, such as a risk-group id, names a field that the body no longer holds.
+// Import never sends it, and finds the target id after the write, by name.
 export type SourceIdSlot = {
   path: string;
   idKind: IdKind;
