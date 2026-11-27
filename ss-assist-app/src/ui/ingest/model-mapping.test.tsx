@@ -303,7 +303,8 @@ describe("the model in the UI", () => {
     expect(proposalPanel().getByText("1 page is not covered, because a model call failed. Answer its required questions in the decisions, or remove the submission and drop it again.")).toBeTruthy();
     // The rest of the review stands.
     expect(row("D1 PolicyholderType").getByText("Clef 91%")).toBeTruthy();
-    expect(within(methods().getByText("Unit 2: Extra details").closest("li")!).getByText("The model call failed. Its pages are not covered.")).toBeTruthy();
+    const unit = within(methods().getByText("Unit 2: Extra details").closest("li")!);
+    expect(unit.getByText(/^The model call failed after [\d.]+ s\. Its pages are not covered\.$/)).toBeTruthy();
   });
 
   it("a reply that does not parse: the pages of the unit are not covered, and the review opens", async () => {
@@ -314,7 +315,7 @@ describe("the model in the UI", () => {
     // The unit has a model reply, so its badge shows, with the reason.
     const unit = within(methods().getByText("Unit 1: Proposer details, Cover, Premium and claims").closest("li")!);
     expect(unit.getByText("mapped unit 1 in 9 s")).toBeTruthy();
-    expect(unit.getByText("The model did not give a mapping that Assist can read. Its pages are not covered.")).toBeTruthy();
+    expect(unit.getByText("The model call failed after 9 s: reply not readable. Its pages are not covered.")).toBeTruthy();
   });
 
   it("the extract step fails: the review does not open, and a fixed message shows", async () => {
@@ -454,5 +455,40 @@ describe("the model in the UI", () => {
     fireEvent.click(await proposalPanel().findByRole("button", { name: "Use the sample submission" }));
     await proposalPanel().findByRole("group", { name: "Summary" }, { timeout: 3000 });
     expect(actBodies(api)).toHaveLength(0);
+  });
+});
+
+describe("why a unit failed", () => {
+  // The browser measures the duration of a call that gave no model reply. The fake clock moves 2.5 s in each failed call.
+  let clock = 0;
+  beforeEach(() => {
+    clock = 0;
+    vi.spyOn(performance, "now").mockImplementation(() => clock);
+  });
+
+  const failing = (reply: () => Response) => routes({ unit: (pageId) => (pageId === "Extra" ? ((clock += 2500), reply()) : undefined) });
+  const extraUnit = () => within(methods().getByText("Unit 2: Extra details").closest("li")!);
+
+  const cases: [string, () => Response, string][] = [
+    ["unavailable", () => json(502, { error: "unavailable", message: "Synthetic platform text" }), ": timed out or platform unavailable"],
+    ["rate-limited", () => json(429, { error: "rate-limited", message: "Synthetic platform text" }), ": rate limited"],
+    ["bad-reply", () => json(502, { error: "bad-reply", message: "Synthetic platform text" }), ": reply not readable"],
+    ["413", () => json(413, { error: "too_large_for_model", message: "Synthetic platform text" }), ": unit too large"],
+    ["401", () => json(401, { error: "unauthenticated", message: "Synthetic platform text" }), ": session ended"],
+    ["403", () => json(403, { error: "forbidden_origin", message: "Synthetic platform text" }), ": not allowed"],
+    ["any other kind", () => json(500, { error: "bad-request", message: "Synthetic platform text" }), ""],
+  ];
+  for (const [name, reply, reason] of cases) {
+    it(`${name}: shows its fixed text and the duration, and no platform text`, async () => {
+      await openReview(failing(reply));
+      expect(extraUnit().getByText(`The model call failed after 2.500 s${reason}. Its pages are not covered.`)).toBeTruthy();
+      expect(proposalPanel().queryByText(/Synthetic platform text/)).toBeNull();
+      expect(coverage().getByText("Extra details: not covered")).toBeTruthy();
+    });
+  }
+
+  it("a reply that does not parse keeps the duration of the model reply, and shows no model text", async () => {
+    await openReview(failing(() => unitReply(["Extra"], null, 7000)));
+    expect(extraUnit().getByText("The model call failed after 7 s: reply not readable. Its pages are not covered.")).toBeTruthy();
   });
 });
