@@ -120,19 +120,28 @@ Nic decided on 2026-11-27, after the first real E3 run failed. That run sent one
 Nic decided on 2026-11-27, after the review of Task 9b. This replaces the match of facts by their quote and value.
 
 1. **Extract.** A new model task, `extract-facts`, gets the submission alone, with no question set. It gives the list of facts: a quote, a value, and an optional short label. It uses `response_format` with strict on. Code gives each fact its id, `fact-1` and on. Code drops a fact whose quote, with white space folded, is not in the submission, and reports the place of each dropped fact.
-2. **Map.** Each unit gets the whole submission, the fixed list of facts with their ids, and its own pages. It gives dispositions only for the facts that its pages take. It gives no `not mapped`. Code drops a disposition with a fact id that code did not give, a replacement that names such an id, or a destination outside the pages of the unit. Code reports each drop. A client destination belongs to the unit that holds the question of its Client type. A cover date belongs to the unit that holds the date question. When no page asks the date, the first unit takes the cover date.
+2. **Map.** Each unit gets the fixed list of facts with their ids, the whole submission, and its own pages, in that order. The facts and the submission are the same for each unit of a job, so they come first and cached input applies to them (model analysis, rule 4). `sliceForModel` counts the fact list in each unit, as the act route does. It gives dispositions only for the facts that its pages take. It gives no `not mapped`. Code drops a disposition with a fact id that code did not give, a replacement that names such an id, or a destination outside the pages of the unit. Code reports each drop. A client destination belongs to the unit that holds the question of its Client type. A cover date belongs to the unit that holds the date question. When no page asks the date, the first unit takes the cover date.
 3. **Join.** `joinUnits` merges the dispositions by fact id. A fact that no unit takes gets `not mapped` from code. The order of the states stays:
    1. `mapped` and `needs clarification` come first.
    2. Then `replaced`, then `not mapped`, then `not relevant`.
-   3. One change: `replaced` from any unit wins over `mapped` (review O1).
-   4. The same destination with the same value is kept once.
-   5. A clarification with no destination from one unit, next to a mapping from another unit, does not block (review O2). The mapping wins, and the join reports the clarification.
-   6. Two other dispositions of the first group are both kept. The check reports more than one disposition for the fact, and the issue blocks Confirm.
-4. **E3.** The runner sends the extract call of each case once, then the units of the case with its facts. It scores the units that are done. It lists each failed unit with its pages and its error kind. An expected item on the pages of a failed unit scores as not covered, not as wrong, and the summary counts it apart (review R2).
+   3. One change: `replaced` from any unit wins over `mapped` and over `needs clarification` (review O1, and the coordinator's decision of 2026-11-27). A replaced fact is out of date, so a mapping of it or a question about it has no use.
+   4. Two `replaced` claims that name different later facts both stay, so the check blocks Confirm (review O2). The same replacement is kept once. For `not mapped` and `not relevant`, the first claim stands.
+   5. The same destination with the same value is kept once.
+   6. A clarification with no destination from one unit, next to a mapping from another unit, does not block (review O2). The mapping wins, and the join reports the clarification.
+   7. Two other dispositions of the first group are both kept. The check reports more than one disposition for the fact, and the issue blocks Confirm.
+4. **E3.** The runner sends the extract call of each case once, then the units of the case with its facts. It scores the units that are done. It lists each failed unit with its pages and its error kind. An expected item on the pages of a failed unit scores as not covered, not as wrong, and the summary counts it apart (review R2). The totals also count each kind of join report: unknown fact, outside the pages, unknown replacement, and clarification set aside.
 
 ### Never-show questions and pages
 
-Nic decided on 2026-11-27. Code leaves out of the curated context each question, column, and page whose Show triggers can never hold. Code leaves out only what it can prove from Core. A rule that code cannot evaluate keeps its target in the context.
+Nic decided on 2026-11-27. Code leaves out of the curated context each question, column, and page whose Show triggers can never hold. A rule that code cannot evaluate keeps its target in the context.
+
+Nic decided on 2026-11-27 to keep this rule as a named underwriter convention, the NEVERSHOW convention. Underwriters use a Show trigger such as `Start_Date` EQUAL `NEVERSHOW` to hide a question or a page for good. Core's date check backs the convention:
+
+- Core's trigger compares the raw text of the answer (`QuoteApi/BLL/RuleEvaluationService.cs:141-143`, `:424`). A request can send any text to a date question, so the trigger alone does not prove that the text never comes.
+- Core's check refuses text that is not a date in a date question, with "Please enter a valid date value" (`QuoteApi/DAL/ValidationData.cs:531-537`). So a request that passes the check never holds that text.
+- The assumption: the context serves a quote that must pass Core's check. With that assumption, the rule never holds.
+
+The facts from Core:
 
 1. A String EQUAL rule compares the answer with the test value with no regard to case (`QuoteApi/BLL/RuleEvaluationService.cs:420-426`). With no answer, the answer is the empty text (`:141-143`).
 2. A trigger holds only when each of its rules holds (`QuoteApi/BLL/InternalValidationServiceDataProcessor.cs:345-365`). A Show trigger that does not hold hides its target (`:367-376`).
