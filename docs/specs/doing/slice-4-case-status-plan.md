@@ -326,12 +326,14 @@ Status: done. Merged to `main` in `7298a9a` on 2026-11-26.
 
 #### Task 16: Requests in the UI
 
+Status: done. Merged to `main` in `714a458` on 2026-11-27.
+
 **Description:** The composer sends a typed request with the curated context to `/api/act`. The browser checks the `CaseRequest` and runs it: it sets the find controls and reads the list, runs a client search, opens a case, or builds the status proposal. If Nic chose Clef for the status, a second call picks it. The reply comes from a fixed template for each kind, with the model badge. It never confirms.
 
 **Acceptance criteria:**
-- [ ] With the fake model, each kind sets the view as expected, and each control stays editable after it.
-- [ ] A test proves that the `/api/act` body holds only the fields of the curated context.
-- [ ] A typed "yes" after a proposal gets the reply that only Confirm writes.
+- [x] With the fake model, each kind sets the view as expected, and each control stays editable after it.
+- [x] A test proves that the `/api/act` body holds only the fields of the curated context.
+- [x] A typed "yes" after a proposal gets the reply that only Confirm writes.
 
 **Verification:** `pnpm test`, `pnpm build`. Manual: Nic types "Put case N on User Saved" on dev. Spec success criterion 9.
 **Dependencies:** Task 15, the E6 checkpoint, Task 5, Task 11.
@@ -373,7 +375,6 @@ Nic decided these on 2026-11-26:
 - Task 12: the list filter takes all 12 statuses. The status proposal takes the 10 targets.
 - E6 checkpoint: Task 16 uses GLM 5.3 alone, with `response_format` strict on. It gives the status in the same call. Clef is not called.
 - Case page, 2026-11-27: the summary card shows the client name, as artboard C03 does. Assist reads the client once with `GET /clients/{id}` when a case opens (`BaseApi/Controllers/CrudController.cs:48-73`, `ClientsApi/Controllers/ClientsController.cs:17-18`). The name stays in React state only. The client Source holds the client id and a count only. The model context holds ids only. The conversation line and the find list rows hold no client name. A failed read shows the client id and one not-read line, and does not stop the open.
-- Task 6: the rule test offers the rule-only statuses with a reason. Nic stated that the platform runs the rule set on certain actions, and a status change is one. A change to User Saved runs the rules. A change to Referred does not, because Referred is a status that the rules apply. The trigger for "On Save Questions" is still open.
 
 Still open:
 
@@ -389,6 +390,8 @@ Still open:
 - Task 10: the Confirm box says "unless the record is referred or declined" and, on dev, "Documents and emails go to the scheme's own recipients." `design/README.md` records these and the held reply as differences from C04, C05 and C07.
 - Task 11: Nic stated on 2026-11-27 that on a referred case an email action named "(Even if Referred)" still sends. Other emails and every document show "May not send" when the record is referred or declined, or when a rule of the test may refer it. The reading `REFERRED_OR_DECLINED_SENDS` records this. The Confirm box says the same, as a possibility.
 - Task 6 follow-up: Nic stated on 2026-11-27 that the platform runs the rule set when a status change is written, for example to User Saved, and that Referred is a status that rules apply, so a change to it does not run the rules. The rule test offers "On Save Questions" with that reason and keeps "Referral" out with its reason.
+- Task 16, differences from artboard C08: no "How the typed request was read" block, because C08 echoes the typed text, which can hold a client name; the model badge only, with no code badge; "The case is referred. See the notes." as two sentences. The model's reason in a `none` reply shows in its own quoted block, with quote marks, control characters and format characters removed. A reply that arrives after the view, the scheme or the case changed does not run.
+- Task 11 follow-up, 2026-11-27: Nic decided that the consequences block also runs the rules filed under On Save Questions. Each line names its group, "at <target>" or "on save questions". In that group `[Record.Status]` reads the target status. The reading `ON_SAVE_QUESTIONS_ON_STATUS_CHANGE` records this as an assumption.
 - Task 3: the answers source gives the count only. Artboard C03 also counts the table cells.
 - Task 14: the Clef window check keeps 1,024 tokens free. Cloudflare does not publish this size. Clef is not used now.
 - Task 17: record the Core defect at `RulesApi/DAL/RulesDb.cs:150`. The status filter sets the record type filter.
