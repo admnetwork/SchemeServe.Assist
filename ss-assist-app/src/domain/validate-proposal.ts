@@ -1,5 +1,6 @@
 import { isTargetStatus } from "./case/statuses";
 import { ENVIRONMENTS, isEnvironmentName } from "./environments";
+import { isDestination } from "./ingest/facts";
 import type { CheckLevel, CheckState } from "./checks/types";
 import type { Issue, Operation, Proposal, RecordValues } from "./proposal";
 
@@ -103,8 +104,8 @@ function isSource(source: Record<string, unknown>): boolean {
 function isEvidence(item: Record<string, unknown>): boolean {
   if (item.kind === "model-reply") return isString(item.quote);
   if (item.kind !== undefined && item.kind !== "mapping") return false;
-  const texts = [item.locator, item.target, item.value, item.conversion, item.note];
-  return isString(item.state) && isString(item.quote) && texts.every((text) => optional(text, isString));
+  const texts = [item.locator, item.target, item.value, item.conversion, item.note, item.factId];
+  return isString(item.state) && isString(item.quote) && texts.every((text) => optional(text, isString)) && optional(item.destination, isDestination);
 }
 
 function isQuestion(question: Record<string, unknown>): boolean {

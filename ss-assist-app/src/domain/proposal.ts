@@ -1,5 +1,6 @@
 import type { CheckResult } from "./checks/types";
 import type { EnvironmentName } from "./environments";
+import type { Destination as MappingDestination } from "./ingest/facts";
 
 // The proposal contract. It has the four parts of the loop: context, action, change, and result.
 
@@ -34,6 +35,10 @@ export type MappingEvidence = {
   value?: string;
   conversion?: string;
   note?: string;
+  // The fact of a submission mapping, and where its value goes. Spec: slice-5-ingestion-and-quotes.md,
+  // "The evidence contract".
+  factId?: string;
+  destination?: MappingDestination;
 };
 
 // The text of a model reply. It maps nothing, so it has no mapping state.

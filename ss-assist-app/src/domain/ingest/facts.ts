@@ -1,0 +1,211 @@
+// The evidence contract of a submission mapping: facts, dispositions, and destinations.
+// Spec: docs/specs/doing/slice-5-ingestion-and-quotes.md, "The evidence contract". The design comes from the
+// experiment (ss-intent-assistant/src/case/mapping.ts). The code is new.
+
+// One fact of the submission. The quote is the text that the fact comes from.
+export type Fact = {
+  id: string;
+  topic: string;
+  label: string;
+  value: string;
+  source: "submission";
+  quote: string;
+};
+
+// The Client.* control types that Core reads to build the client (QA/BLL/CaseRecordCreationService.cs:1137-1194),
+// without the "Client." prefix.
+export const CLIENT_TYPES = [
+  "CompanyName",
+  "BusinessDescription",
+  "Address",
+  "AddressNoPostCode",
+  "ContactName",
+  "Phone",
+  "MobilePhone",
+  "Email",
+  "EmailAndPassword",
+  "DOB",
+] as const;
+export type ClientType = (typeof CLIENT_TYPES)[number];
+
+// The cover dates of the request: InceptionDate and ExpiryDate (QA/Models/CaseRecordCreation/NewQuoteRequest.cs:10-20).
+export const COVER_FIELDS = ["inceptionDate", "expiryDate"] as const;
+export type CoverField = (typeof COVER_FIELDS)[number];
+
+// Where a mapped value goes.
+// - question: a question by its FormName.
+// - part: one part of a composite question, such as "Surname" of a contact name (CRCS:539).
+// - cell: a column of a table or multi-page, in one row from 0, with an optional composite part (CRCS:1259-1310).
+// - client: the question of a Client.* type, with an optional part.
+// - cover: a cover date.
+export type Destination =
+  | { kind: "question"; name: string }
+  | { kind: "part"; name: string; part: string }
+  | { kind: "cell"; table: string; column: string; row: number; part?: string }
+  | { kind: "client"; type: ClientType; part?: string }
+  | { kind: "cover"; field: CoverField };
+
+// A mapped value is one text, or the parts of a composite question by suffix.
+export type MappedValue = string | Readonly<Record<string, string>>;
+
+export const STATES = ["mapped", "not mapped", "needs clarification", "not relevant", "replaced"] as const;
+export type DispositionState = (typeof STATES)[number];
+
+// The outcome of one fact.
+export type Disposition =
+  | { factId: string; state: "mapped"; destination: Destination; value: MappedValue; conversion?: string }
+  | { factId: string; state: "not mapped"; reason: string }
+  | { factId: string; state: "needs clarification"; question: string }
+  | { factId: string; state: "not relevant"; reason: string }
+  | { factId: string; state: "replaced"; reason: string; replacedBy: string };
+
+export type Mapping = { facts: Fact[]; dispositions: Disposition[] };
+
+export type ParseMappingResult = { ok: true; mapping: Mapping } | { ok: false; errors: string[] };
+
+// Fold each run of white space to one space, and trim both ends. Case and punctuation stay.
+export function foldWhiteSpace(text: string): string {
+  return text.replace(/\s+/gu, " ").trim();
+}
+
+type Fields = Record<string, unknown>;
+
+function isObject(value: unknown): value is Fields {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isText(value: unknown): value is string {
+  return typeof value === "string" && value.trim() !== "";
+}
+
+const IDENTIFIER = /^[A-Za-z0-9][A-Za-z0-9_.:-]*$/;
+
+function isIdentifier(value: unknown): value is string {
+  return typeof value === "string" && IDENTIFIER.test(value);
+}
+
+function isOneOf<T extends string>(list: readonly T[], value: unknown): value is T {
+  return typeof value === "string" && (list as readonly string[]).includes(value);
+}
+
+// The keys of the object, with each optional key that holds null or undefined left out.
+// strict mode of response_format gives each optional field as null.
+function presentKeys(value: Fields, optional: readonly string[]): string[] {
+  return Object.keys(value).filter((key) => !(optional.includes(key) && (value[key] === null || value[key] === undefined)));
+}
+
+// True when the object has each required key, no other key, and only optional keys beside them.
+function hasExactKeys(value: Fields, required: readonly string[], optional: readonly string[] = []): boolean {
+  const keys = presentKeys(value, optional);
+  return required.every((key) => key in value && value[key] !== undefined) && keys.every((key) => required.includes(key) || optional.includes(key));
+}
+
+function optionalText(value: unknown): value is string | null | undefined {
+  return value === null || value === undefined || isText(value);
+}
+
+function readDestination(value: unknown): Destination | null {
+  if (!isObject(value)) return null;
+  switch (value.kind) {
+    case "question":
+      return hasExactKeys(value, ["kind", "name"]) && isText(value.name) ? { kind: "question", name: value.name } : null;
+    case "part":
+      return hasExactKeys(value, ["kind", "name", "part"]) && isText(value.name) && isText(value.part) ? { kind: "part", name: value.name, part: value.part } : null;
+    case "cell": {
+      const { table, column, row, part } = value;
+      if (!hasExactKeys(value, ["kind", "table", "column", "row"], ["part"]) || !isText(table) || !isText(column) || !optionalText(part)) return null;
+      if (typeof row !== "number" || !Number.isSafeInteger(row) || row < 0) return null;
+      return isText(part) ? { kind: "cell", table, column, row, part } : { kind: "cell", table, column, row };
+    }
+    case "client": {
+      const { type, part } = value;
+      if (!hasExactKeys(value, ["kind", "type"], ["part"]) || !isOneOf(CLIENT_TYPES, type) || !optionalText(part)) return null;
+      return isText(part) ? { kind: "client", type, part } : { kind: "client", type };
+    }
+    case "cover":
+      return hasExactKeys(value, ["kind", "field"]) && isOneOf(COVER_FIELDS, value.field) ? { kind: "cover", field: value.field } : null;
+    default:
+      return null;
+  }
+}
+
+// True when the value is a destination of the contract, with no extra field.
+export function isDestination(value: unknown): value is Destination {
+  return readDestination(value) !== null;
+}
+
+function readValue(value: unknown): MappedValue | null {
+  if (typeof value === "string") return value;
+  if (!isObject(value)) return null;
+  const entries = Object.entries(value);
+  if (entries.length === 0 || !entries.every(([key, part]) => key !== "" && typeof part === "string")) return null;
+  return Object.fromEntries(entries) as Record<string, string>;
+}
+
+const FACT_KEYS = ["id", "topic", "label", "value", "source", "quote"] as const;
+
+function readFact(value: unknown): Fact | null {
+  if (!isObject(value) || !hasExactKeys(value, FACT_KEYS)) return null;
+  const { id, topic, label, source, quote } = value;
+  if (!isIdentifier(id) || !isText(topic) || !isText(label) || typeof value.value !== "string" || source !== "submission" || !isText(quote)) return null;
+  return { id, topic, label, value: value.value, source, quote };
+}
+
+function readDisposition(value: unknown): Disposition | null {
+  if (!isObject(value) || !isIdentifier(value.factId)) return null;
+  const factId = value.factId;
+  switch (value.state) {
+    case "mapped": {
+      if (!hasExactKeys(value, ["factId", "state", "destination", "value"], ["conversion"])) return null;
+      const destination = readDestination(value.destination);
+      const mapped = readValue(value.value);
+      if (destination === null || mapped === null || !optionalText(value.conversion)) return null;
+      return isText(value.conversion)
+        ? { factId, state: "mapped", destination, value: mapped, conversion: value.conversion }
+        : { factId, state: "mapped", destination, value: mapped };
+    }
+    case "not mapped":
+    case "not relevant":
+      return hasExactKeys(value, ["factId", "state", "reason"]) && isText(value.reason) ? { factId, state: value.state, reason: value.reason } : null;
+    case "needs clarification":
+      return hasExactKeys(value, ["factId", "state", "question"]) && isText(value.question) ? { factId, state: "needs clarification", question: value.question } : null;
+    case "replaced":
+      return hasExactKeys(value, ["factId", "state", "reason", "replacedBy"]) && isText(value.reason) && isIdentifier(value.replacedBy)
+        ? { factId, state: "replaced", reason: value.reason, replacedBy: value.replacedBy }
+        : null;
+    default:
+      return null;
+  }
+}
+
+// Read a mapping from the model's JSON. It is strict: an extra field, a missing field, an unknown state, or an
+// unknown destination kind refuses the whole mapping, because a reply in strict mode never has one. It never throws.
+// Each error names its place, such as "facts[1]".
+export function parseMapping(json: unknown): ParseMappingResult {
+  try {
+    if (!isObject(json) || !hasExactKeys(json, ["facts", "dispositions"])) return { ok: false, errors: ["The mapping must have facts and dispositions, and no other field."] };
+    if (!Array.isArray(json.facts) || !Array.isArray(json.dispositions)) return { ok: false, errors: ["facts and dispositions must be lists."] };
+    const errors: string[] = [];
+    const facts: Fact[] = [];
+    const ids = new Set<string>();
+    json.facts.forEach((item: unknown, index: number) => {
+      const fact = readFact(item);
+      if (fact === null) errors.push(`facts[${index}] is not a valid fact.`);
+      else if (ids.has(fact.id)) errors.push(`facts[${index}] repeats the id of an earlier fact.`);
+      else {
+        ids.add(fact.id);
+        facts.push(fact);
+      }
+    });
+    const dispositions: Disposition[] = [];
+    json.dispositions.forEach((item: unknown, index: number) => {
+      const disposition = readDisposition(item);
+      if (disposition === null) errors.push(`dispositions[${index}] is not a valid disposition.`);
+      else dispositions.push(disposition);
+    });
+    return errors.length > 0 ? { ok: false, errors } : { ok: true, mapping: { facts, dispositions } };
+  } catch {
+    // A getter or a proxy in the input can throw. The parse still gives a result.
+    return { ok: false, errors: ["The mapping could not be read."] };
+  }
+}

@@ -159,6 +159,8 @@ describe("validateProposal", () => {
       ["an evidence state that is not a string", withAction({ evidence: [{ state: 1, quote: "Hello" }] })],
       ["an evidence note that is not a string", withAction({ evidence: [{ state: "mapped", quote: "Hello", note: [] }] })],
       ["an evidence target that is not a string", withAction({ evidence: [{ state: "mapped", quote: "Hello", target: 3 }] })],
+      ["an evidence fact id that is not a string", withAction({ evidence: [{ state: "mapped", quote: "Hello", factId: 1 }] })],
+      ["an evidence destination of an unknown kind", withAction({ evidence: [{ state: "mapped", quote: "Hello", destination: { kind: "page", name: "P1" } }] })],
       ["a model reply without a quote", withAction({ evidence: [{ kind: "model-reply" }] })],
       ["an evidence item of an unknown kind", withAction({ evidence: [{ kind: "guess", quote: "Hello" }] })],
       ["a proposal without notRead", withContext({ notRead: undefined })],
@@ -212,6 +214,12 @@ describe("validateProposal", () => {
       const p = makeProposal();
       const q = makeProposal({ action: { ...p.action, evidence: [{ kind: "mapping", state: "mapped", quote: "Hello" }] } });
       expect(ids(validateProposal(q))).toEqual([]);
+    });
+
+    it("accepts a mapping item with a fact id and a destination", () => {
+      const p = makeProposal();
+      const evidence = [{ state: "mapped" as const, quote: "Hello", factId: "f1", destination: { kind: "cell" as const, table: "MP", column: "Type", row: 0 } }];
+      expect(ids(validateProposal(makeProposal({ action: { ...p.action, evidence } })))).toEqual([]);
     });
 
     it("accepts a code method and optional evidence fields", () => {
