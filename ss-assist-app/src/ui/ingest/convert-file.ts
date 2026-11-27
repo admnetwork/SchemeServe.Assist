@@ -7,12 +7,14 @@ import { CONVERT_MAX_BYTES, CONVERT_MIME, type ConvertKind } from "../../domain/
 
 export const CONVERT_ROUTE = "/apps/assist/api/convert";
 
-export type ConvertRefusal = "kind" | "too-large" | "not-convertible" | "too-long" | "failed" | "session-ended";
+export type ConvertRefusal = "kind" | "too-large" | "not-convertible" | "too-long" | "failed" | "session-ended" | "forbidden";
 
 export type ConvertResult = { ok: true; text: string } | { ok: false; reason: ConvertRefusal };
 
 function refusalOf(status: number, error: unknown): ConvertRefusal {
-  if (status === 401 || status === 403) return "session-ended";
+  // 401: the ss_access session ended. 403: the person or the request origin is not allowed.
+  if (status === 401) return "session-ended";
+  if (status === 403) return "forbidden";
   if (status === 415) return "kind";
   if (status === 413) return "too-large";
   if (status === 422) return error === "too_long" ? "too-long" : "not-convertible";

@@ -36,7 +36,7 @@ import { CHANGES_SCHEMA } from "../../domain/change/one-change-schema";
 import { parseChanges, type OneChange } from "../../domain/change/one-change";
 import type { Issue, Proposal, Source } from "../../domain/proposal";
 import { validateProposal } from "../../domain/validate-proposal";
-import { isLocalDev, type AccessAllowed, type AccessEnv } from "../access";
+import { originAllowed, type AccessAllowed, type AccessEnv } from "../access";
 import { ModelError, type ChatMessage, type Decider, type Model, type ModelErrorKind, type ModelReply, type ModelRequest, type ReasoningEffort } from "../model";
 import { ONE_CHANGE_OUTPUT_NAME, oneChangeMessages } from "../prompts/one-change";
 import { RULES_REQUEST_OUTPUT_NAME, rulesRequestMessages } from "../prompts/rules-request";
@@ -203,22 +203,6 @@ function isJson(request: Request): boolean {
 
 function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-// Origin rule. A browser sends Origin on each fetch POST. A request with no Origin gives 403.
-// - Not local: Origin must equal the origin of the request URL. Another trusted SchemeServe origin is refused.
-// - Local dev mode: the page is on the Vite server and Vite sends the call on to wrangler, so the two ports differ.
-//   Origin must then be an HTTP loopback origin on dev (isLocalDev), on any port.
-function originAllowed(request: Request, url: URL, env: AccessEnv, local: boolean): boolean {
-  const origin = request.headers.get("Origin");
-  if (origin === null) return false;
-  if (!local) return origin === url.origin;
-  try {
-    const parsed = new URL(origin);
-    return parsed.origin === origin && isLocalDev(parsed, env);
-  } catch {
-    return false;
-  }
 }
 
 // Return the sources, or a text that says why the input is not a valid list of source summaries.

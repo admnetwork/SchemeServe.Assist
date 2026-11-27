@@ -106,7 +106,7 @@ async function api(request: Request, env: Env, pathname: string, access: AccessA
     return json(result.body, result.status);
   }
   if (pathname === `${API_PATH}/convert`) {
-    const result = await convert(request, env);
+    const result = await convert(request, env, access);
     return json(result.body, result.status);
   }
   return json({ error: "not_found" }, 404);

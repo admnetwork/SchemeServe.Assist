@@ -1,4 +1,4 @@
-import { useId, useRef, useState, type DragEvent } from "react";
+import { useEffect, useId, useRef, useState, type DragEvent } from "react";
 import {
   CONVERT_MAX_BYTES,
   CONVERT_MIME,
@@ -56,11 +56,12 @@ const REFUSAL: Record<SubmissionRefusal, string> = {
 
 export const CONVERT_REFUSAL: Record<ConvertRefusal, string> = {
   kind: "Assist converts a PDF or a DOCX file only.",
-  "too-large": `The file is larger than ${CONVERT_MAX_BYTES / (1024 * 1024)} MB.`,
+  "too-large": `The file is larger than ${CONVERT_MAX_BYTES / (1024 * 1024)} MiB.`,
   "not-convertible": "Assist could not get text from the file. A file of scanned pages has no text. Paste the text instead.",
   "too-long": `The converted text has more than ${LIMIT} characters.`,
   failed: "The file conversion failed. Try again, or paste the text.",
   "session-ended": "Your session ended. Sign in again, then try again.",
+  forbidden: "You are not allowed to convert files in Assist.",
 };
 
 // Blob.text() where the browser has it, else FileReader.
@@ -98,10 +99,21 @@ export function SubmissionDrop({ schemeName, onSubmission, onSample, convert }: 
   const input = useRef<HTMLInputElement>(null);
   const inputId = useId();
   const pasteId = useId();
+  // The conversion in flight. A scheme change or the close of the drop makes its result stale, and Assist drops it.
+  const generation = useRef(0);
+  const busy = useRef(false);
+
+  useEffect(() => {
+    busy.current = false;
+    setConverting(false);
+    return () => {
+      generation.current += 1;
+    };
+  }, [schemeName]);
 
   async function takeFiles(files: FileList | readonly File[] | null) {
     const list = files ? Array.from(files) : [];
-    if (list.length === 0 || converting) return;
+    if (list.length === 0 || busy.current) return;
     if (list.length > 1) return setRefusal(DROP_TEXT.oneAtATime);
     const file = list[0];
     const toConvert = convertKind(file.name);
@@ -123,15 +135,18 @@ export function SubmissionDrop({ schemeName, onSubmission, onSample, convert }: 
   async function convertAndTake(file: File, kind: ConvertKind, run: NonNullable<SubmissionDropProps["convert"]>) {
     if (file.size > CONVERT_MAX_BYTES) return setRefusal(CONVERT_REFUSAL["too-large"]);
     setRefusal(null);
+    const own = generation.current;
+    busy.current = true;
     setConverting(true);
     let result: ConvertResult;
     try {
       result = await run(file, kind);
     } catch {
       result = { ok: false, reason: "failed" };
-    } finally {
-      setConverting(false);
     }
+    if (own !== generation.current) return;
+    busy.current = false;
+    setConverting(false);
     if (!result.ok) return setRefusal(CONVERT_REFUSAL[result.reason]);
     const read = convertedSubmission(file.name, kind, result.text);
     if (!read.ok) return setRefusal(REFUSAL[read.reason]);
@@ -139,6 +154,7 @@ export function SubmissionDrop({ schemeName, onSubmission, onSample, convert }: 
   }
 
   function usePasted() {
+    if (busy.current) return;
     const result = pastedSubmission(pasted);
     if (!result.ok) return setRefusal(REFUSAL[result.reason]);
     setRefusal(null);
@@ -173,10 +189,16 @@ export function SubmissionDrop({ schemeName, onSubmission, onSample, convert }: 
         <span className="submission-drop__title">{DROP_TEXT.title}</span>
         <p className="submission-drop__text">{DROP_TEXT.lead(schemeName)}</p>
         <div className="submission-drop__buttons">
-          <button type="button" className="small-button" onClick={() => input.current?.click()}>
+          <button type="button" className="small-button" disabled={converting} onClick={() => input.current?.click()}>
             Choose a file
           </button>
-          <button type="button" className="small-button" aria-expanded={pasting} onClick={() => setPasting((value) => !value)}>
+          <button
+            type="button"
+            className="small-button"
+            aria-expanded={pasting}
+            disabled={converting}
+            onClick={() => setPasting((value) => !value)}
+          >
             Paste text
           </button>
           {onSample && (
@@ -220,7 +242,7 @@ export function SubmissionDrop({ schemeName, onSubmission, onSample, convert }: 
             Submission text
           </label>
           <textarea id={pasteId} className="submission-drop__paste" value={pasted} onChange={(event) => setPasted(event.target.value)} />
-          <button type="button" className="primary-button primary-button--small" onClick={usePasted}>
+          <button type="button" className="primary-button primary-button--small" disabled={converting} onClick={usePasted}>
             Use this text
           </button>
         </div>

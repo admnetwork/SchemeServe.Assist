@@ -164,3 +164,19 @@ export async function checkAccess(
   const accountId = positiveId(claims, ["MasterAccountId"]);
   return { ok: true, userId, accountId, accessGroup, environment: env.DEPLOYMENT_ENV };
 }
+
+// Origin rule of a POST route (act and convert). A browser sends Origin on each fetch POST. A request with no Origin gives 403.
+// - Not local: Origin must equal the origin of the request URL. Another trusted SchemeServe origin is refused.
+// - Local dev mode: the page is on the Vite server and Vite sends the call on to wrangler, so the two ports differ.
+//   Origin must then be an HTTP loopback origin on dev (isLocalDev), on any port.
+export function originAllowed(request: Request, url: URL, env: AccessEnv, local: boolean): boolean {
+  const origin = request.headers.get("Origin");
+  if (origin === null) return false;
+  if (!local) return origin === url.origin;
+  try {
+    const parsed = new URL(origin);
+    return parsed.origin === origin && isLocalDev(parsed, env);
+  } catch {
+    return false;
+  }
+}

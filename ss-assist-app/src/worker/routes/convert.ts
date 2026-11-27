@@ -14,24 +14,39 @@
 //   pdf.metadata false leaves out the PDF metadata.
 // - The Ai.toMarkdown overloads and the ConversionResponse type in @cloudflare/workers-types 5.20261110.1 agree.
 //   The type names the media type field mimeType. The binding page names it mimetype. The route reads neither.
-// The docs do not say how a file of scanned images converts, or whether toMarkdown can throw. So the route treats a
-// result with no letter or digit outside image marks, comments, and page headings as a file that cannot convert,
-// and a thrown error as a failed conversion.
 //
-// Statuses: 200 { text }. 405 for a method other than POST. 415 for another type. 413 over CONVERT_MAX_BYTES.
-// 422 when the file cannot convert, or when the text is over SUBMISSION_MAX_CHARACTERS. The route never cuts the text.
-// 502 when the binding throws. 503 when the binding has no toMarkdown.
+// The real shapes. Captured on 2026-11-27 from env.AI.toMarkdown() through wrangler dev --remote, for four synthetic
+// files made in code. The docs do not give these shapes. Content is left out here.
+// - Each reply was one object with id, name (the fixed name), mimeType, format "markdown", tokens, and data.
+// - Text PDF, pdf.metadata false: "# submission.pdf\n## Contents\n### Page 1\n<text>\n\n".
+// - Text PDF, default options: the same, with "## Metadata\n" and six "- Key=value" lines and three blank lines
+//   after the file-name heading.
+// - PDF of one image with no text layer: the same headings, and only blank lines after "### Page 1". No OCR text.
+// - Text DOCX: "# submission.docx\n\n<text>". pdf.metadata has no effect.
+// - DOCX of one image: "# submission.docx\n\n![]()".
+// - A file that is not a PDF or not a DOCX: format "error" and error text. It did not throw.
+// So hasText leaves out the file-name heading, "## Contents", "### Page N", the Metadata section, image marks, and
+// HTML comments. A result with no letter or digit in what is left is a file that cannot convert. A thrown error is a
+// failed conversion.
+//
+// Statuses: 200 { text }. 405 for a method other than POST. 403 for an Origin that is not allowed (originAllowed, as
+// in act.ts). 415 for another type. 413 over CONVERT_MAX_BYTES. 400 when the body read fails. 422 when the file cannot
+// convert, or when the text is over SUBMISSION_MAX_CHARACTERS. The route never cuts the text. 502 when the binding
+// throws. 503 when the binding has no toMarkdown.
 
 import { characterCount, CONVERT_MAX_BYTES, CONVERT_MIME, SUBMISSION_MAX_CHARACTERS, type ConvertKind } from "../../domain/ingest/submission";
+import { originAllowed, type AccessAllowed, type AccessEnv } from "../access";
 import type { AiBinding } from "../model";
 
-export type ConvertEnv = { AI?: AiBinding };
+export type ConvertEnv = AccessEnv & { AI?: AiBinding };
 
 export type ConvertResult = { status: number; body: unknown };
 
 export const CONVERT_TEXT = {
   unsupported: "Assist converts a PDF or a DOCX file only.",
-  tooLarge: "The file is larger than 10 MB.",
+  tooLarge: `The file is larger than ${CONVERT_MAX_BYTES / (1024 * 1024)} MiB.`,
+  unreadable: "Assist could not read the request body.",
+  forbiddenOrigin: "The request must come from the Assist page.",
   notConvertible: "Assist could not get text from the file. A file of scanned pages has no text.",
   tooLong: `The converted text has more than ${SUBMISSION_MAX_CHARACTERS.toLocaleString("en-GB")} characters.`,
   failed: "The file conversion failed.",
@@ -86,20 +101,29 @@ function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-// True when the text has a letter or a digit outside image marks, HTML comments, and headings that name a page or the
-// fixed file name. A file of scanned images gives no such text.
+// A structural heading of the toMarkdown output: the file-name heading, "## Contents", "## Metadata", or "### Page N".
+const STRUCTURAL_HEADING = /^#{1,6}[ \t]+(submission\.(pdf|docx)|contents|metadata|page[ \t]+\d+)[ \t]*$/i;
+const METADATA_HEADING = /^#{1,6}[ \t]+metadata[ \t]*$/i;
+
+// True when the text has a letter or a digit outside the structural headings, the Metadata section, image marks, and
+// HTML comments. A file of scanned images gives no such text. The Metadata section runs from its heading to the next
+// heading.
 function hasText(text: string): boolean {
-  const rest = text
-    .replace(/<!--[\s\S]*?-->/g, "")
-    .replace(/!\[[^\]]*\]\([^)]*\)/g, "")
-    .split("\n")
-    .filter((line) => !/^\s*#+\s*(page\s+\d+|submission\.(pdf|docx))\s*$/i.test(line))
-    .join("\n");
-  return /[\p{L}\p{N}]/u.test(rest);
+  let inMetadata = false;
+  const rest: string[] = [];
+  for (const line of text.replace(/<!--[\s\S]*?-->/g, "").split("\n")) {
+    if (/^#{1,6}[ \t]/.test(line)) inMetadata = METADATA_HEADING.test(line);
+    if (inMetadata || STRUCTURAL_HEADING.test(line)) continue;
+    rest.push(line.replace(/!\[[^\]]*\]\([^)]*\)/g, ""));
+  }
+  return /[\p{L}\p{N}]/u.test(rest.join("\n"));
 }
 
-export async function convert(request: Request, env: ConvertEnv): Promise<ConvertResult> {
+export async function convert(request: Request, env: ConvertEnv, access: AccessAllowed | "local"): Promise<ConvertResult> {
   if (request.method !== "POST") return { status: 405, body: { error: "method_not_allowed" } };
+  if (!originAllowed(request, new URL(request.url), env, access === "local")) {
+    return refuse(403, "forbidden_origin", CONVERT_TEXT.forbiddenOrigin);
+  }
   const kind = kindOf(request.headers.get("content-type"));
   if (kind === null) return refuse(415, "unsupported_type", CONVERT_TEXT.unsupported);
   const toMarkdown = env.AI?.toMarkdown?.bind(env.AI);
@@ -109,7 +133,7 @@ export async function convert(request: Request, env: ConvertEnv): Promise<Conver
   try {
     bytes = await readCapped(request);
   } catch {
-    return refuse(422, "not_convertible", CONVERT_TEXT.notConvertible);
+    return refuse(400, "unreadable_body", CONVERT_TEXT.unreadable);
   }
   if (bytes === null) return refuse(413, "too_large", CONVERT_TEXT.tooLarge);
   if (bytes.byteLength === 0) return refuse(422, "not_convertible", CONVERT_TEXT.notConvertible);

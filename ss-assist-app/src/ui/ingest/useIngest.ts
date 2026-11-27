@@ -564,7 +564,15 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
   );
 
   // Converts a PDF or a DOCX to text through the Worker (slice 5 Task 18). The drop then starts on the text.
-  const convert = useCallback((file: File, kind: ConvertKind): Promise<ConvertResult> => convertFile(fetch, file, kind), [fetch]);
+  // A 401 ends the session, as each other call does.
+  const convert = useCallback(
+    async (file: File, kind: ConvertKind): Promise<ConvertResult> => {
+      const result = await convertFile(fetch, file, kind);
+      if (!result.ok && result.reason === "session-ended") endedRef.current();
+      return result;
+    },
+    [fetch],
+  );
 
   // Load: :initialise for new business, then the question set that it names. Then the model job, when the mode asks
   // for it. Then the first check with the defaults.

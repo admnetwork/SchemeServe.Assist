@@ -173,7 +173,7 @@ describe("convert route", () => {
     const request = new Request(URL_CONVERT, {
       method: "POST",
       body: streamOf(CONVERT_MAX_BYTES + 1),
-      headers: { "content-type": CONVERT_MIME.pdf },
+      headers: { "content-type": CONVERT_MIME.pdf, origin: LOCAL_ORIGIN },
       // @ts-expect-error duplex is needed for a stream body in Node and is not in the DOM type.
       duplex: "half",
     });
