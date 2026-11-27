@@ -375,4 +375,63 @@ describe("Export rules, endorsements, and lookups", () => {
     expect(urls).toContain(`${LIVE}/datalookups/3302?Skip=0&Size=250000&SortDirection=ASC`);
     expect(api.calls.filter((call) => (call.init.method ?? "GET") !== "GET")).toEqual([]);
   });
+
+  // Slice 7 Task 5: batches. The person sets the batch limits, and the panel shows each batch, its size, and the total.
+  function batchList() {
+    return within(proposalPanel().getByRole("list", { name: "Batches" }));
+  }
+
+  it("shows each batch with its size and dependencies, applies new limits, and gives each batch as its own file", async () => {
+    await readRules();
+    await proposalPanel().findByText("The cut holds 10 units in 4 batches.");
+    expect(proposalPanel().getByRole("spinbutton", { name: "Rules in a batch" })).toHaveProperty("value", "500");
+    expect(proposalPanel().getByRole("spinbutton", { name: "Megabytes in a batch" })).toHaveProperty("value", "20");
+    batchList().getByText(/^lookups-1\.json: 1 unit, [\d.]+ (bytes|KB)\. It depends on no other batch\.$/);
+    batchList().getByText(/^rules-1\.json: 3 units, [\d.]+ (bytes|KB)\. It depends on lookups-1\.json, endorsements-1\.json\.$/);
+
+    fireEvent.change(proposalPanel().getByRole("spinbutton", { name: "Rules in a batch" }), { target: { value: "1" } });
+    fireEvent.click(proposalPanel().getByRole("button", { name: "Apply limits" }));
+    await proposalPanel().findByText("The cut holds 10 units in 6 batches.");
+    // Rules 4001 and 4002 include END5 of insurer 5. Rule 4003 includes END6 of insurer 6. Each tests lookup 3302.
+    batchList().getByText(/^rules-2\.json: 1 unit, .* It depends on lookups-1\.json, endorsements-1\.json\.$/);
+    batchList().getByText(/^rules-3\.json: 1 unit, .* It depends on lookups-1\.json, endorsements-1\.json\.$/);
+
+    fireEvent.click(proposalPanel().getByRole("radio", { name: "Separate JSON files" }));
+    fireEvent.click(proposalPanel().getByRole("button", { name: "Download" }));
+    await proposalPanel().findByText(/^Assist gave 8 files: /);
+    expect(downloads.map((item) => item.name)).toEqual([
+      "manifest.json",
+      "lookups-1.json",
+      "endorsements-1.json",
+      "question-set-1.json",
+      "rules-1.json",
+      "rules-2.json",
+      "rules-3.json",
+      "summary.md",
+    ]);
+    const loaded = new Map<string, Uint8Array>();
+    for (const item of downloads) loaded.set(item.name, await bytesOf(item.blob));
+    const checked = await checkBundle(loaded);
+    expect(checked.problems).toEqual([]);
+    expect(checked.manifest?.limits).toEqual({ maxRules: 1, maxBytes: 20 * 1024 * 1024, maxLookupRows: 250000 });
+    expect(new TextDecoder().decode(loaded.get("summary.md"))).toContain("Batch limits: 1 rule and 20971520 bytes in a batch, and 250000 rows in a part of a lookup.");
+  });
+
+  it("says when a batch is over the size limit because one unit alone is larger, and when the question set does not split", async () => {
+    await readRules();
+    await proposalPanel().findByText("The cut holds 10 units in 4 batches.");
+    fireEvent.change(proposalPanel().getByRole("spinbutton", { name: "Megabytes in a batch" }), { target: { value: "0.001" } });
+    fireEvent.click(proposalPanel().getByRole("button", { name: "Apply limits" }));
+    await proposalPanel().findByText(/^question-set-1\.json: 4 units, .* It is over the size limit\. The question set does not split, because SchemeServe saves the whole set at once\.$/);
+    batchList().getAllByText(/^rules-\d\.json: 1 unit, .* It is over the size limit, because one unit alone is larger than the limit\.$/);
+  });
+
+  it("refuses a limit that is not a whole number of rules from 1, and keeps the plan", async () => {
+    await readRules();
+    await proposalPanel().findByText("The cut holds 10 units in 4 batches.");
+    fireEvent.change(proposalPanel().getByRole("spinbutton", { name: "Rules in a batch" }), { target: { value: "0" } });
+    fireEvent.click(proposalPanel().getByRole("button", { name: "Apply limits" }));
+    proposalPanel().getByText("Enter a whole number of rules from 1, and a size from 0.001 MB.");
+    proposalPanel().getByText("The cut holds 10 units in 4 batches.");
+  });
 });
