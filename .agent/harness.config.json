@@ -3,7 +3,7 @@
   "generatedAt": "2026-11-25",
   "templateOrigin": "git@github.com:admnetwork/claude-code-harness-template.git",
   "adapters": {
-    "ticketTracker": "none",
+    "ticketTracker": "favro-local",
     "buildScaffolding": "none",
     "gitWorkflow": "plain"
   },
