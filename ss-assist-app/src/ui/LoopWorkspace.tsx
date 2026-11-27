@@ -18,6 +18,8 @@ import { useConsequences } from "./case/useConsequences";
 import { ConsequencesBlock } from "./case/Consequences";
 import { withConsequenceChecks } from "../domain/case/status-proposal";
 import { EnvTag } from "./EnvTag";
+import { IngestColumn } from "./ingest/IngestColumn";
+import { useIngest } from "./ingest/useIngest";
 import { Composer } from "./Composer";
 import { CompareVersions } from "./CompareVersions";
 import { ContextPart } from "./ContextPart";
@@ -63,6 +65,7 @@ export type LoopWorkspaceProps = {
 const TEXT = {
   openSaved: "Open the Saved version to make a change.",
   setUnreadable: "Assist could not read this question set, so it cannot make a change.",
+  noSubmission: "No submission yet.",
 } as const;
 
 type FindReads = { sources: Source[]; notRead: string[] };
@@ -151,6 +154,9 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onProposalCount,
     schemeId: scheme.subject?.schemeId,
     active: loop.view.kind === "find",
   });
+  // The submission and the manual form of the open scheme (slice 5 Task 3). The submission, the defaults, and the
+  // answers stay in its React state. A change of scheme clears it.
+  const ingest = useIngest({ session, fetch, onSessionEnded, schemeId: scheme.subject?.schemeId });
   // The Client name tab of the find panel. The client names and the search text stay in its React state.
   const clientSearch = useClientSearch({ session, fetch, onSessionEnded });
   // The tab of the find panel. It stays when the find panel shows again.
@@ -409,6 +415,16 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onProposalCount,
         }}
       />
     );
+  } else if (view.kind === "ingest" && scheme.subject) {
+    // The submission drop and the manual form, artboard S01. Phase 1 has no proposal. Context lists the submission by
+    // its name and size, and the reads of the form by their counts.
+    context =
+      ingest.sources.length === 0 && ingest.notRead.length === 0 ? (
+        <ContextPart context={{ sources: [], notRead: [TEXT.noSubmission] }} />
+      ) : (
+        <ContextPart context={{ sources: ingest.sources, notRead: ingest.notRead }} />
+      );
+    proposal = <IngestColumn ingest={ingest} schemeName={scheme.subject.name || `scheme ${scheme.subject.schemeId}`} environment={environment} />;
   } else if (view.kind === "rules" && rules.data) {
     // The rules view takes the proposal column when no proposal is selected. Context lists its sources only.
     // A case that the rule test read comes first, as in artboard R06.
@@ -570,6 +586,15 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onProposalCount,
         onVersion={scheme.changeVersion}
         onCompare={onCompare}
         compareOff={compareOff}
+        onSubmission={
+          compareSchemeId !== undefined
+            ? () => {
+                if (compareOff) return;
+                setFinding(false);
+                loop.showIngest();
+              }
+            : undefined
+        }
         onSessionEnded={onSessionEnded}
         finding={finding}
         onFinding={onFinding}

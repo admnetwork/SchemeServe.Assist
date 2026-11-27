@@ -39,7 +39,7 @@ function schemePage(items: unknown[]) {
 // The Published set: a start date that brings a rollover question into play, a rollover detail that a Yes brings into
 // play, a policyholder type with a placeholder default, and a property type from a data lookup.
 function questionSet() {
-  return setOf([
+  const set = setOf([
     page(
       "Page1",
       [
@@ -64,6 +64,7 @@ function questionSet() {
       ],
     ),
   ]);
+  return { ...set, schemeId: SCHEME_ID, questionSetId: QUESTION_SET_ID };
 }
 
 // GET /quote/schemes/{id}:initialise, in the shape of the saved dev reply. The values are synthetic.
@@ -124,6 +125,8 @@ function routes(extra: Record<string, FetchHandler> = {}) {
     [`${DEV}/schemes/${SCHEME_ID}`]: () => json(200, scheme()),
     [`${DEV}/questionsets/scheme/${SCHEME_ID}/saved`]: () => json(200, JSON.parse(JSON.stringify(questionSet()))),
     [`${DEV}/questionsets/scheme/${SCHEME_ID}/published`]: () => json(200, JSON.parse(JSON.stringify(questionSet()))),
+    // The set that :initialise names, read by its id.
+    [`${DEV}/questionsets/${QUESTION_SET_ID}`]: () => json(200, JSON.parse(JSON.stringify(questionSet()))),
     [`${DEV}${INITIALISE_PATH}`]: () => json(200, initialiseReply()),
     [`${DEV}${CHECK_PATH}`]: (_url, init) => json(200, checkReply(JSON.parse(String(init.body)) as Body)),
     [`${DEV}${LOOKUP_PATH}`]: () => json(200, lookupReply()),
@@ -184,8 +187,9 @@ function checkBodies(api: ReturnType<typeof routes>): Body[] {
   return callsTo(api, CHECK_PATH).map((call) => JSON.parse(String(call.init.body)) as Body);
 }
 
-function checkStatus() {
-  return within(proposalPanel().getByRole("status", { name: "Validation check" }));
+// The validation status shows once the scheme defaults and the set are read.
+async function checkStatus() {
+  return within(await proposalPanel().findByRole("status", { name: "Validation check" }));
 }
 
 let setItem: ReturnType<typeof vi.spyOn>;
@@ -262,7 +266,7 @@ describe("the manual form", () => {
     expect(contextPanel().getByText(`${SUBMISSION_TEXT.length} characters`)).toBeTruthy();
 
     // Assist reads :initialise for new business, and runs the check with the defaults.
-    await checkStatus().findByText("Invalid: 3 questions");
+    await (await checkStatus()).findByText("Invalid: 3 questions");
     const initialise = callsTo(api, INITIALISE_PATH);
     expect(initialise).toHaveLength(1);
     expect(initialise[0].init.method).toBe("GET");
@@ -274,7 +278,7 @@ describe("the manual form", () => {
     expect(firstNames).not.toContain("PolicyholderType");
     expect(first[0].answers.find((answer) => answer.questionName === "Start_Date")?.value).toMatch(/^\d{4}-\d{2}-\d{2}$/);
     // Core's messages show as plain text.
-    expect(checkStatus().getByText("This question is required for PolicyholderType")).toBeTruthy();
+    expect((await checkStatus()).getByText("This question is required for PolicyholderType")).toBeTruthy();
 
     // Three "Required" rows, with the question's own control.
     const rows = proposalPanel().getAllByRole("group", { name: /^D\d+ / });
@@ -293,7 +297,7 @@ describe("the manual form", () => {
     expect(checkBodies(api)).toHaveLength(1);
 
     fireEvent.click(proposalPanel().getByRole("button", { name: "Check now" }));
-    await checkStatus().findByText("Valid");
+    await (await checkStatus()).findByText("Valid");
     const second = checkBodies(api)[1].answers;
     expect(second).toContainEqual({ questionName: "PolicyholderType", value: "Company" });
     expect(second).toContainEqual({ questionName: "RolloverYN", value: "No" });
@@ -311,7 +315,7 @@ describe("the manual form", () => {
     await openScheme();
     await openDrop();
     chooseFile(submissionFile());
-    await checkStatus().findByText("Invalid: 3 questions");
+    await (await checkStatus()).findByText("Invalid: 3 questions");
     expect(proposalPanel().queryByRole("group", { name: /RolloverDetail$/ })).toBeNull();
     fireEvent.click(row("D2 RolloverYN").getByRole("button", { name: "Yes" }));
     const detail = await proposalPanel().findByRole("group", { name: "D3 RolloverDetail" });
@@ -333,9 +337,9 @@ describe("the manual form", () => {
     await openScheme();
     await openDrop();
     chooseFile(submissionFile());
-    await checkStatus().findByText("Invalid");
+    await (await checkStatus()).findByText("Invalid");
     expect(
-      checkStatus().getByText("SchemeServe named no question that Assist can show. A saved default of a table or multi-page row may have failed the check."),
+      (await checkStatus()).getByText("SchemeServe named no question that Assist can show. A saved default of a table or multi-page row may have failed the check."),
     ).toBeTruthy();
   });
 
@@ -358,7 +362,7 @@ describe("the manual form", () => {
     await openScheme();
     await openDrop();
     chooseFile(submissionFile());
-    await checkStatus().findByText("Invalid: 3 questions");
+    await (await checkStatus()).findByText("Invalid: 3 questions");
     fireEvent.click(row("D2 RolloverYN").getByRole("button", { name: "Yes" }));
     const detail = await proposalPanel().findByRole("group", { name: "D3 RolloverDetail" });
     fireEvent.change(within(detail).getByLabelText("Rollover detail"), { target: { value: DETAIL_ANSWER } });
