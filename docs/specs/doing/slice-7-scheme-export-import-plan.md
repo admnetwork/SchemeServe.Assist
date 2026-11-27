@@ -140,6 +140,8 @@ Status: done. Branch `feat/slice-7-bundle-format` at `ddfc813`, merged to `main`
 
 #### Task 2: Export a whole question set as a zip
 
+Status: done. Branch `feat/slice-7-question-set-export` at `1f0b4eb`, merged to `main` on 2026-11-27. Nic's manual check on live is still open.
+
 **Description:** The export panel, a new view kind `export` for the open scheme. The person picks saved or published. Assist reads the set and builds one batch with the manifest. It adds `fflate` and downloads one zip. This is the first thing Nic can use, on any environment.
 
 **Acceptance criteria:**
