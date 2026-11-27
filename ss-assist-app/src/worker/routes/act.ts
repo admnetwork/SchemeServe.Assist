@@ -15,6 +15,11 @@
 // - task "case-status": the route calls Clef once to pick one of the 10 target statuses from the request text alone,
 //   and returns the label with the probability of each label.
 //   Spec: docs/specs/done/slice-4-case-status.md, "Requests in words" and "worker".
+// - task "map-submission": the route calls GLM 5.3 once for the facts and the dispositions of one unit of a submission
+//   mapping, and returns the parsed mapping with ids that code gives. The body holds the whole submission and the
+//   curated context of the unit. The browser slices the context into units (src/domain/ingest/units.ts) and posts one
+//   unit at a time. The route does not run checkMapping, because the set is not in its context. The browser checks it.
+//   Spec: docs/specs/doing/slice-5-ingestion-and-quotes.md, A5, A6, and "worker".
 // It logs no request body, no field of the context, no model text, and no token. It stores nothing.
 
 import { isEnvironmentName } from "../../domain/environments";
@@ -37,6 +42,11 @@ import { CASE_REQUEST_SCHEMA } from "../../domain/case/case-request-schema";
 import { TARGET_STATUSES, type TargetStatus } from "../../domain/case/statuses";
 import { CASE_REQUEST_OUTPUT_NAME, caseRequestMessages } from "../prompts/case-request";
 import { CASE_STATUS_ANSWER_IDS, caseStatusDecision, statusOfAnswerId } from "../prompts/case-status";
+import { parseMapping, type Mapping } from "../../domain/ingest/facts";
+import { readMappingContext } from "../../domain/ingest/mapping-context";
+import { MAPPING_SCHEMA } from "../../domain/ingest/mapping-schema";
+import { rekeyMapping } from "../../domain/ingest/units";
+import { MAP_SUBMISSION_OUTPUT_NAME, mapSubmissionMessages } from "../prompts/map-submission";
 
 export type ActResult = { status: number; body: unknown };
 
@@ -65,6 +75,11 @@ export type CaseStatusReply = {
   durationMs: number;
 };
 
+// The reply of the map-submission task. mapping is null when the model reply is not one mapping that parseMapping
+// reads, and issues then holds one blocking issue. Each fact id in mapping is made by code (rekeyMapping), so the body
+// holds no id from the model. pageIds are the pages of the unit, from the request context, never from the model.
+export type MapSubmissionReply = { mapping: Mapping | null; pageIds: string[]; model: string; durationMs: number; issues: Issue[] };
+
 // One body limit for every task. Slice 0 sized 256 KiB for the echo body, which holds no scheme data.
 // The curated context of a large question set can be larger. Nic chose one limit of 10 MiB for all tasks on
 // 2026-11-25. A larger body gets 413, and nothing is cut.
@@ -76,6 +91,11 @@ export const MAX_BODY_BYTES = 10 * 1024 * 1024;
 export const MODEL_WINDOW_TOKENS = 1_048_576;
 const BYTES_PER_TOKEN = 3;
 const MAX_MESSAGE_CHARS = 20_000;
+// The character limit of the submission field of the map-submission task, counted as a person counts characters.
+// MAX_MESSAGE_CHARS does not apply to it. It must take each submission that the browser takes
+// (SUBMISSION_MAX_CHARACTERS in src/domain/ingest/submission.ts), and stay under the model window. A test ties the
+// limits together.
+export const MAX_SUBMISSION_CHARS = 200_000;
 const MAX_SOURCES = 50;
 const MAX_FIELDS = 1000;
 const MAX_SIZE_KEYS = 50;
@@ -113,6 +133,13 @@ const UNREADABLE_CASE_REQUEST: Issue = {
   id: "act:unreadable-case-request",
   title: "The model did not give a case action that Assist can read",
   reason: "The reply of the model is not one case action in the expected form. Nothing changes. Send the request again, or say it in other words.",
+  blocking: true,
+};
+
+const UNREADABLE_MAPPING: Issue = {
+  id: "act:unreadable-mapping",
+  title: "The model did not give a mapping that Assist can read",
+  reason: "The reply of the model is not one mapping of facts in the expected form. Nothing changes. The pages of this unit are not covered. Run the mapping again.",
   blocking: true,
 };
 
@@ -256,7 +283,8 @@ export async function act(
     if (body.task === "rules-request") return rulesRequest(body, model);
     if (body.task === "case-request") return caseRequest(body, model);
     if (body.task === "case-status") return caseStatus(body, decider);
-    return bad("task must be scheme-edit, rules-request, case-request, or case-status, or absent for the echo task.");
+    if (body.task === "map-submission") return mapSubmission(body, model);
+    return bad("task must be scheme-edit, rules-request, case-request, case-status, or map-submission, or absent for the echo task.");
   }
   if (Object.keys(body).some((key) => key !== "message" && key !== "sources" && key !== "environment"))
     return bad("The request body can hold only message, sources, and environment.");
@@ -480,5 +508,49 @@ async function caseStatus(body: Record<string, unknown>, decider: Decider): Prom
     TARGET_STATUSES.map((label) => [label, reply.probabilities[CASE_STATUS_ANSWER_IDS[label]] ?? 0]),
   ) as Record<TargetStatus, number>;
   const result: CaseStatusReply = { status, confidence: reply.confidence, probabilities, model: reply.model, durationMs: reply.durationMs };
+  return { status: 200, body: result };
+}
+
+// The count of characters as a person counts them: a character outside the basic plane counts once. It stops at limit + 1.
+function characterCount(text: string, limit: number): number {
+  let count = 0;
+  for (const _ of text) {
+    count += 1;
+    if (count > limit) break;
+  }
+  return count;
+}
+
+// The map-submission task. The body holds exactly task, submission, and context. The context holds only the fields of
+// MappingContext, so an answer, a case, or an id of a scheme, a case, a client, or an agent gives 400.
+async function mapSubmission(body: Record<string, unknown>, model: Model): Promise<ActResult> {
+  if (Object.keys(body).some((key) => key !== "task" && key !== "submission" && key !== "context"))
+    return bad("The map-submission body can hold only task, submission, and context.");
+  const { submission } = body;
+  if (typeof submission !== "string" || !submission.trim()) return bad("submission must be text that is not empty.");
+  if (characterCount(submission, MAX_SUBMISSION_CHARS) > MAX_SUBMISSION_CHARS)
+    return bad(`submission can hold no more than ${MAX_SUBMISSION_CHARS} characters.`);
+  const read = readMappingContext(body.context);
+  if (!read.ok) return bad(read.message);
+  const { context } = read;
+
+  const messages = mapSubmissionMessages(context, submission);
+  // The browser slices a context that does not fit into units. A unit above the window gets 413, and nothing is cut.
+  if (estimatedTokens(messages) > MODEL_WINDOW_TOKENS) {
+    return error(413, "too_large_for_model", "The submission and the pages of this unit are too large for one model call.");
+  }
+  const reply = await runModel(model, {
+    task: "map-submission",
+    messages,
+    // Spec A5: response_format with strict on. No token cap and no reasoning setting.
+    output: { method: "response_format", name: MAP_SUBMISSION_OUTPUT_NAME, schema: MAPPING_SCHEMA, strict: true },
+  });
+  if ("status" in reply) return reply;
+
+  const pageIds = context.pages.map((page) => page.pageId);
+  const parsed = parseMapping(reply.value);
+  const result: MapSubmissionReply = parsed.ok
+    ? { mapping: rekeyMapping(parsed.mapping), pageIds, model: reply.model, durationMs: reply.durationMs, issues: [] }
+    : { mapping: null, pageIds, model: reply.model, durationMs: reply.durationMs, issues: [UNREADABLE_MAPPING] };
   return { status: 200, body: result };
 }
