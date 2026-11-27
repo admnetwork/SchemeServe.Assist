@@ -4,7 +4,7 @@ import type { FetchLike } from "../../client/auth";
 import { listDataLookups, readDataLookup } from "../../client/data-lookups";
 import { listSchemeInsurerRecords, type InsurerRecord } from "../../client/insurers";
 import { documentTemplatesPath, endorsementLibraryPath, getDocumentTemplates, getEndorsementRecords } from "../../client/library";
-import { retryReads } from "../../client/retry";
+import { pacedReads, READ_RETRIES, ReadStoppedError } from "../../client/retry";
 import { getRule, getRules, rulesPath } from "../../client/rules";
 import { getQuestionSet, getScheme, isId, type QuestionSetVersion } from "../../client/schemes";
 import { StaleSessionError, type Session } from "../../client/session";
@@ -40,8 +40,8 @@ import { downloadFile } from "./download";
 // the bundle again from the same reads. A change of the kinds needs a new read. Apply: no write. The browser downloads
 // the files of the chosen shape. The separate-files shape makes and gives one batch file at a time (bundleDownloads).
 // The reads and the bundle never go to the Worker or to browser storage. They stay in memory in this hook.
-// SchemeServe returns 429 on a burst of reads. Each read of the export waits and reads again (retry.ts). After a 429,
-// the export reads one rule at a time.
+// SchemeServe returns 429 on a burst of reads. So every read of one export goes through one queue (retry.ts): one
+// read at a time, a pause after each answer, and a wait and a new send after a 429.
 
 export const EXPORT_TEXT = {
   schemeUnreadable: "Assist could not read the scheme from SchemeServe.",
@@ -71,13 +71,10 @@ export const EXPORT_TEXT = {
 // The kinds that the person can choose in this task. Templates follow in Task 13.
 export const EXPORT_KINDS: readonly BundleKind[] = ["question-set", "rules", "endorsements", "lookups"];
 
-// The rule reads that Assist sends at the same time. After a 429, Assist sends one at a time.
-export const RULE_READS_AT_ONCE = 4;
-
-// The progress text of a wait after a 429.
-export function slowDownText(ms: number): string {
+// The progress text of a wait after a 429, with the number of the retry from 1.
+export function slowDownText(ms: number, retry: number): string {
   const seconds = Math.ceil(ms / 1000);
-  return `SchemeServe asked Assist to slow down. Assist waits ${seconds} ${seconds === 1 ? "second" : "seconds"}, then reads again.`;
+  return `SchemeServe asked Assist to slow down. Assist waits ${seconds} ${seconds === 1 ? "second" : "seconds"}, then reads again. This is retry ${retry} of ${READ_RETRIES}.`;
 }
 
 // The cut that the person chose after the read: risk groups by name, insurers by id, excluded items, and the batch
@@ -254,12 +251,11 @@ export function useExport({ session, fetch, onSessionEnded, download = downloadF
         counted = text;
         showProgress(text);
       };
-      const reads = retryReads(sessionApi, {
+      // Every read of the export goes through this one queue. The export sends no write.
+      const api = pacedReads(sessionApi, {
         isCurrent,
-        onWait: (ms) => showProgress(counted === "" ? slowDownText(ms) : `${counted} ${slowDownText(ms)}`),
+        onWait: (ms, retry) => showProgress(counted === "" ? slowDownText(ms, retry) : `${counted} ${slowDownText(ms, retry)}`),
       });
-      // Every read of the export goes through reads.api. The export sends no write.
-      const api = reads.api;
       const identity = session.identity;
       const environment = identity.environment;
       const readAt = new Date().toISOString();
@@ -315,7 +311,7 @@ export function useExport({ session, fetch, onSessionEnded, download = downloadF
         sources.push({ id: "export-templates", name: "Document templates", environment, path: documentTemplatesPath(id), readAt, size: { templates: templates.length } });
       }
 
-      // Each rule by id, a few at a time.
+      // Each rule by id, one at a time.
       const rules: RuleRead[] = [];
       if (kinds.includes("rules")) {
         const list = await getRules(api, id);
@@ -325,19 +321,14 @@ export function useExport({ session, fetch, onSessionEnded, download = downloadF
         }
         const entries = ruleListEntries(list.data);
         if (entries === undefined) return { kind: "failed", reason: EXPORT_TEXT.rulesShape };
-        for (let start = 0; start < entries.length; ) {
+        for (const [index, entry] of entries.entries()) {
           if (!isCurrent()) return { kind: "dropped" };
-          progress(`Assist read ${start} of ${entries.length} rules.`);
-          const chunk = entries.slice(start, start + (reads.limited() ? 1 : RULE_READS_AT_ONCE));
-          start += chunk.length;
-          const results = await Promise.all(chunk.map((entry) => getRule(api, entry.ruleId)));
-          if (!isCurrent()) return { kind: "dropped" };
-          for (const [index, result] of results.entries()) {
-            if (result.ok) rules.push({ ...chunk[index], raw: result.data });
-            else if (result.kind === "http" && result.status === 404) rules.push({ ...chunk[index], raw: undefined });
-            else if (ended(result.kind)) return { kind: "session-ended" };
-            else return { kind: "failed", reason: failureReason(EXPORT_TEXT.rulesUnreadable, result.kind, result.status) };
-          }
+          progress(`Assist read ${index} of ${entries.length} rules.`);
+          const result = await getRule(api, entry.ruleId);
+          if (result.ok) rules.push({ ...entry, raw: result.data });
+          else if (result.kind === "http" && result.status === 404) rules.push({ ...entry, raw: undefined });
+          else if (ended(result.kind)) return { kind: "session-ended" };
+          else return { kind: "failed", reason: failureReason(EXPORT_TEXT.rulesUnreadable, result.kind, result.status) };
         }
         if (!isCurrent()) return { kind: "dropped" };
         sources.push({ id: "export-rules", name: "Rules, each read by id", environment, path: rulesPath(id), readAt, size: { rules: entries.length } });
@@ -421,7 +412,8 @@ export function useExport({ session, fetch, onSessionEnded, download = downloadF
       try {
         outcome = await run(id, version, kinds, current, progress);
       } catch (error) {
-        outcome = error instanceof StaleSessionError ? { kind: "dropped" } : { kind: "failed", reason: EXPORT_TEXT.unexpected };
+        // The read queue stops with ReadStoppedError when the run is no longer current.
+        outcome = error instanceof StaleSessionError || error instanceof ReadStoppedError ? { kind: "dropped" } : { kind: "failed", reason: EXPORT_TEXT.unexpected };
       }
       if (!mounted.current) return;
       if (outcome.kind === "session-ended") {
