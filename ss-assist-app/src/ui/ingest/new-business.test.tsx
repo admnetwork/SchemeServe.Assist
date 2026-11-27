@@ -200,6 +200,8 @@ function routes({ quote, upload, attach, viaAgent = true, environment = "dev" }:
   let sent: Answer[] = [];
   const table: Record<string, FetchHandler> = {
     [SESSION_URL]: () => json(200, { environment, accessGroup: "Administrators", userId: 42 }),
+    // Slice 5 Task 18: the Worker converts a PDF or a DOCX to text.
+    "/apps/assist/api/convert": () => json(200, { text: SUBMISSION_TEXT }),
     [`${base}/users/self`]: () => json(200, { firstname: "Test", surname: "Person" }),
     [`${base}/schemes/`]: () => json(200, schemePage([scheme(viaAgent)])),
     [`${base}/schemes/${SCHEME_ID}`]: () => json(200, scheme(viaAgent)),
@@ -867,5 +869,98 @@ describe("the chat reply after the run", () => {
     fireEvent.click(proposalPanel().getByRole("button", { name: "Confirm 1 change on dev" }));
     await attachShows("You left out this step.");
     await chatSays(QUOTE_WRITE_TEXT.attachNotRun);
+  });
+});
+
+// Nic decided on 2026-11-27: the attach of a converted PDF or DOCX uploads the original file, not the converted text.
+const PDF_NAME = "synthetic-broker.pdf";
+const PDF_BYTES = new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d, 0x31, 0x2e, 0x34, 0x0a, 0x00, 0xff, 0x7f]);
+
+async function dropFile(file: File) {
+  fireEvent.click(screen.getByRole("button", { name: "Add a submission" }));
+  await proposalPanel().findByRole("heading", { name: "Quote from a submission: no proposal open" });
+  fireEvent.click(proposalPanel().getByLabelText("Answer the required questions by hand"));
+  fireEvent.change(proposalPanel().getByLabelText("Submission file"), { target: { files: [file] } });
+}
+
+function pdfFile(): File {
+  return new File([PDF_BYTES], PDF_NAME, { type: "application/pdf" });
+}
+
+describe("the attach of a converted file", () => {
+  it("uploads the original PDF bytes under the original name, not the converted text", async () => {
+    const api = routes();
+    await start(api);
+    await openScheme();
+    await dropFile(pdfFile());
+    await answerAll();
+    expect(attachStep().getByText(PDF_NAME)).toBeTruthy();
+    expect(attachStep().getByText(`${PDF_BYTES.length} bytes`)).toBeTruthy();
+    fireEvent.click(confirmButton()!);
+    await attachShows(/^File .* is on record/);
+    const upload = uploadCalls(api)[0]!;
+    expect(new Headers(upload.init.headers).get("file-name")).toBe(PDF_NAME);
+    const sent = new Uint8Array(await (upload.init.body as Blob).arrayBuffer());
+    expect(sent).toEqual(PDF_BYTES);
+    expect(await (upload.init.body as Blob).text()).not.toBe(SUBMISSION_TEXT);
+  });
+
+  it("keeps the file out of every Worker call but the convert, out of storage, and out of every log line", async () => {
+    const spies = (["log", "info", "warn", "error", "debug"] as const).map((name) => vi.spyOn(console, name));
+    const api = routes();
+    await start(api);
+    await openScheme();
+    await dropFile(pdfFile());
+    await answerAll();
+    fireEvent.click(confirmButton()!);
+    await attachShows(/^File .* is on record/);
+    await settle();
+    const worker = api.calls.filter((call) => call.url.startsWith("/"));
+    for (const call of worker) {
+      expect(call.url).not.toContain(PDF_NAME);
+      expect(JSON.stringify([...new Headers(call.init.headers).entries()])).not.toContain(PDF_NAME);
+      if (call.url === "/apps/assist/api/convert") continue;
+      // No other Worker call has a file body or the name.
+      expect(call.init.body === undefined || typeof call.init.body === "string").toBe(true);
+      expect(String(call.init.body ?? "")).not.toContain(PDF_NAME);
+    }
+    for (const storage of [localStorage, sessionStorage]) {
+      for (let index = 0; index < storage.length; index += 1) {
+        expect(storage.getItem(storage.key(index)!) ?? "").not.toContain(PDF_NAME);
+      }
+    }
+    for (const spy of spies) {
+      for (const args of spy.mock.calls) {
+        expect(args.some((arg) => arg instanceof Blob)).toBe(false);
+        expect(JSON.stringify(args.map(String))).not.toContain(PDF_NAME);
+      }
+    }
+  });
+
+  it("drops the file on Remove: the next text submission uploads its own text", async () => {
+    const api = routes();
+    await start(api);
+    await openScheme();
+    await dropFile(pdfFile());
+    await (await checkStatus()).findByText("Invalid: 3 questions");
+    fireEvent.click(proposalPanel().getByRole("button", { name: "Remove the submission" }));
+    await proposalPanel().findByRole("heading", { name: "Quote from a submission: no proposal open" });
+    fireEvent.click(proposalPanel().getByLabelText("Answer the required questions by hand"));
+    fireEvent.change(proposalPanel().getByLabelText("Submission file"), {
+      target: { files: [new File([SUBMISSION_TEXT], FILE_NAME, { type: "text/markdown" })] },
+    });
+    await answerAll();
+    fireEvent.click(confirmButton()!);
+    await attachShows(/^File .* is on record/);
+    const upload = uploadCalls(api)[0]!;
+    expect(new Headers(upload.init.headers).get("file-name")).toBe(FILE_NAME);
+    expect(await (upload.init.body as Blob).text()).toBe(SUBMISSION_TEXT);
+  });
+
+  it("still uploads the text of a .md drop under its name", async () => {
+    const api = await toValid();
+    fireEvent.click(confirmButton()!);
+    await attachShows(/^File .* is on record/);
+    expect(await (uploadCalls(api)[0]!.init.body as Blob).text()).toBe(SUBMISSION_TEXT);
   });
 });
