@@ -932,6 +932,17 @@
   color: var(--muted);
 }
 
+/* The group mark of a line: "at <target>" or "on save questions". C04 does not show it (design/README.md). */
+.consequence__group {
+  padding: 0 6px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
 .consequence__reason {
   margin: 2px 0 0;
   font-size: 12px;

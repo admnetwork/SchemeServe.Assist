@@ -121,6 +121,17 @@ export const ON_SAVE_QUESTIONS_TESTED: Reading = {
     "Nic stated on 2026-11-27: the platform runs the rule set on certain actions, and a status change is one. The rules run when the status change is written, for example a change to User Saved. The rules filed under On Save Questions run when the status change is written. The case record statuses of Core do not have the name On Save Questions: CasesApi/Models/CaseRecordsSearch.cs:20-43 for a read, and QuoteApi/BLL/CaseRecordCreationService.cs:2458-2471 for :setstatus. Core's source has no On Save Questions status. The rules run in admSchemeServeDBLib, which is not in Core's source. For example, QuoteApi/BLL/CaseRecordCreationService.cs:343 calls SetCancelledAndRunRules in it.",
 };
 
+// Assumption from Nic's statement. See rule-test/consequences.ts consequencesOf and rule-test/facts.ts record.
+export const ON_SAVE_QUESTIONS_ON_STATUS_CHANGE: Reading = {
+  id: "on-save-questions-on-status-change",
+  topic: "On Save Questions in the consequences block",
+  reading:
+    'The consequences block of a status change runs two groups: the rules at the target status, and the rules filed under On Save Questions. It runs one test for each stored form of On Save Questions. The match ignores case and the spaces at the ends. In the On Save Questions group, [Record.Status] reads the target status, because the platform runs these rules when the change to the target is written. The rule test has no target, so there it reads the status of the case record (reading on-save-questions-tested). Each group starts from the case read. The block does not carry the answers or endorsements that one group sets into the other group. Each line names its group: "at <target>" or "on save questions". The rules filed under Referral never run in the block.',
+  basis: "assumption",
+  source:
+    "Nic decided on 2026-11-27 that the block runs the target status rules and the On Save Questions rules, and marks the group of each line. Nic stated on 2026-11-27 that the platform runs the rule set when a status change is written, and that the rules filed under On Save Questions run when the status change is written. No source says which status [Record.Status] reads in these rules, or in which order the platform runs the two groups. The rules run in admSchemeServeDBLib, which is not in Core's source.",
+};
+
 // Assumption from Nic's statement. See RuleTest.tsx statusOptions and view-request.ts checkViewRequest.
 export const REFERRAL_NOT_TESTED: Reading = {
   id: "referral-not-tested",
@@ -377,7 +388,7 @@ export const FORMULA_RECORD_FIELDS: Reading = {
   id: "formula-record-fields",
   topic: "Record fields in a formula",
   reading:
-    "[Record.<Field>] reads a field of the case record, with exact case. [Record.Status] is the status of the test, from the test inputs, except at On Save Questions, where it is the status of the case record (reading on-save-questions-tested). A date field reads as a date, a number field as a number, a text field as a text, and Referred as true or false. A list field, CaseRecordRiskGroups or Tags, is not evaluated. A field that the case record does not hold is not evaluated. A name that is not a field of the case record is refused, so a wrong name never reads as a value.",
+    "[Record.<Field>] reads a field of the case record, with exact case. [Record.Status] is the status of the test, from the test inputs, except at On Save Questions, where it is the status of the case record (reading on-save-questions-tested). In the consequences block, a rule filed under On Save Questions reads the target status (reading on-save-questions-on-status-change). A date field reads as a date, a number field as a number, a text field as a text, and Referred as true or false. A list field, CaseRecordRiskGroups or Tags, is not evaluated. A field that the case record does not hold is not evaluated. A name that is not a field of the case record is refused, so a wrong name never reads as a value.",
   basis: "assumption",
   source:
     "The fields and their types: SchemeServe.CasesApi/Models/CaseRecord.cs:14-32, :69-117. AccountId and SharedToMasterAccountId are JsonIgnore (:115-116). Core leaves RenewalDueDate and the ModifiedLast and Deleted fields out when they hold the default value (:82-113). Assist does not read a left-out field as 0 or as a default date. No source says how the platform names a Record field, or whether it ignores the case of a field name.",
@@ -634,6 +645,7 @@ export const READINGS: readonly Reading[] = [
   NULL_STATUS,
   RULE_ONLY_STATUS_GROUPS,
   ON_SAVE_QUESTIONS_TESTED,
+  ON_SAVE_QUESTIONS_ON_STATUS_CHANGE,
   REFERRAL_NOT_TESTED,
   TIES,
   ALL_CONDITIONS,

@@ -904,7 +904,7 @@ describe("the consequences block", () => {
       ...blockRules(false).filter((rule) => rule.ruleId !== 404),
       rawRule(410, { caseRecordStatus: "On Save Questions", priority: 1, actions: [rawAction("Refer", { Reason: "Synthetic referral", AuthLevel: "1" })] }),
       rawRule(411, {
-        caseRecordStatus: " on save questions",
+        caseRecordStatus: "On Save Questions",
         priority: 2,
         conditions: [rawCondition("Formula", { FormulaOne: '[Record.Status] = "User Saved"' }, "true")],
         actions: [rawAction("Send Email", { EmailTemplate: "Synthetic saved email" })],

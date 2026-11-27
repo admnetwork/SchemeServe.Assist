@@ -104,6 +104,9 @@ export type TestInputs = {
   // The name of the test insurer, or null when Assist did not read it.
   insurerName: string | null;
   now: Date;
+  // The status that [Record.Status] reads, when it is not the status of the test. The consequences block gives the
+  // target status for the rules filed under On Save Questions (reading ON_SAVE_QUESTIONS_ON_STATUS_CHANGE).
+  recordStatus?: string;
 };
 
 const known = <T,>(value: T): Fact<T> => ({ kind: "known", value });
@@ -283,7 +286,9 @@ export function caseFacts(read: CaseRead, inputs: TestInputs, observer: FactObse
     },
     record(field) {
       // Reading ON_SAVE_QUESTIONS_TESTED: On Save Questions is not a case status, so the case keeps its own status.
-      const value = field === "Status" && !isOnSaveQuestionsStatus(inputs.status) ? inputs.status : read.record.values[field];
+      // Reading ON_SAVE_QUESTIONS_ON_STATUS_CHANGE: the consequences block gives the target status as recordStatus.
+      const status = inputs.recordStatus ?? (isOnSaveQuestionsStatus(inputs.status) ? undefined : inputs.status);
+      const value = field === "Status" && status !== undefined ? status : read.record.values[field];
       return value === null || value === undefined ? MISSING : known(value);
     },
     riskGroupInsurerName(riskGroupId) {
