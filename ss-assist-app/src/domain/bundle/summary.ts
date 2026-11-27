@@ -1,3 +1,4 @@
+import { batchOverLimit } from "./batch";
 import type { BundleKind, CutItem, Manifest, ReferenceKind, SourceId, UnitKind, UnmovedItem } from "./types";
 
 // summary.md: the cut, the counts, the references, and the unmoved list in words, for a person who reviews a bundle
@@ -14,6 +15,7 @@ export const SUMMARY_TEXT = {
   noName: "(no name read)",
   deletedParameters:
     "Assist left out each deleted condition and action of a rule. SchemeServe gives no marker for a deleted parameter (Core request R9), so a rule in this bundle can keep one.",
+  overLimit: "It is over the size limit, because one unit alone is larger than the limit, or because the question set does not split.",
   byName: "\"by name\" means that a rule names the item by name, and the bundle has no source id for it. Import must find it on the target by name.",
 } as const;
 
@@ -102,9 +104,16 @@ export function bundleSummary(manifest: Manifest): string {
   const counts = new Map<UnitKind, number>();
   for (const { kind } of units) counts.set(kind, (counts.get(kind) ?? 0) + 1);
   if (counts.size > 0) lines.push(`- ${[...counts].map(([kind, count]) => plural(count, UNIT_TEXT[kind])).join(", ")}.`);
+  const { limits } = manifest;
+  if (limits) {
+    lines.push(
+      `- Batch limits: ${plural(limits.maxRules, ["rule", "rules"])} and ${limits.maxBytes} bytes in a batch, and ${limits.maxLookupRows} rows in a part of a lookup.`,
+    );
+  }
   for (const batch of batches) {
     const depends = batch.dependsOn.length === 0 ? "It depends on no other batch." : `It depends on ${batch.dependsOn.map(escapeMarkdown).join(", ")}.`;
-    lines.push(`- ${escapeMarkdown(batch.file)}: ${plural(batch.unitCount, ["unit", "units"])}, ${batch.bytes} bytes. ${depends}`);
+    const over = limits && batchOverLimit(batch, limits) ? ` ${SUMMARY_TEXT.overLimit}` : "";
+    lines.push(`- ${escapeMarkdown(batch.file)}: ${plural(batch.unitCount, ["unit", "units"])}, ${batch.bytes} bytes. ${depends}${over}`);
   }
 
   if (cut.kinds.includes("rules")) lines.push("", SUMMARY_TEXT.deletedParameters);

@@ -7,6 +7,7 @@ import { documentTemplatesPath, endorsementLibraryPath, getDocumentTemplates, ge
 import { getRule, getRules, rulesPath } from "../../client/rules";
 import { getQuestionSet, getScheme, isId, type QuestionSetVersion } from "../../client/schemes";
 import { StaleSessionError, type Session } from "../../client/session";
+import { batchOverLimit, DEFAULT_BATCH_LIMITS, type BatchLimits } from "../../domain/bundle/batch";
 import { riskGroupChoices } from "../../domain/bundle/cut";
 import { ruleListEntries } from "../../domain/bundle/rules";
 import {
@@ -20,15 +21,15 @@ import {
   type SchemeBundleResult,
   type TemplateName,
 } from "../../domain/bundle/scheme";
-import { bundleBytes, recommendShape, shapeDownloads, type BundleShape } from "../../domain/bundle/shape";
+import { BundleChangedError, bundleDownloads, recommendShape, type BundleShape } from "../../domain/bundle/shape";
 import { bundleSummary } from "../../domain/bundle/summary";
-import type { BundleInsurer, BundleKind, BundleProblem, CutItem } from "../../domain/bundle/types";
+import { MANIFEST_FILE, type BundleInsurer, type BundleKind, type BundleProblem, type CutItem, type ManifestBatch } from "../../domain/bundle/types";
 import type { Source } from "../../domain/proposal";
 import { failureReason } from "../text";
 import { downloadFile } from "./download";
 
 // Export a scheme, whole or cut, in the shape that the person picks.
-// Plan: docs/specs/doing/slice-7-scheme-export-import-plan.md, Tasks 2, 3, and 4.
+// Plan: docs/specs/doing/slice-7-scheme-export-import-plan.md, Tasks 2, 3, 4, and 5.
 // Load: read the scheme, the chosen version of the question set, the insurers of the scheme, the names of the lookups
 // of the account, and the names of the templates of the scheme. For the chosen kinds, also read the rules list, each
 // rule by id (so that a deleted condition or action stays out, R9), the endorsement library, and each lookup that the
@@ -36,7 +37,7 @@ import { downloadFile } from "./download";
 // on every environment, also live.
 // Act: code builds the bundle for the cut, and gives the plan with the recommended shape. A change of the cut builds
 // the bundle again from the same reads. A change of the kinds needs a new read. Apply: no write. The browser downloads
-// the files of the chosen shape.
+// the files of the chosen shape. The separate-files shape makes and gives one batch file at a time (bundleDownloads).
 // The reads and the bundle never go to the Worker or to browser storage. They stay in memory in this hook.
 
 export const EXPORT_TEXT = {
@@ -60,6 +61,8 @@ export const EXPORT_TEXT = {
     "Assist could not read every endorsement of the scheme. SchemeServe reported more endorsements than Assist could read. Assist made no file.",
   lookupUnreadable: "Assist could not read the rows of a lookup from SchemeServe.",
   lookupIncomplete: "Assist could not read every row of a lookup. The pages do not agree with the row count. Assist made no file.",
+  badLimits: "The batch limits are not whole numbers from 1. Assist made no file.",
+  changed: "A batch file no longer has the hash that the manifest lists. Read the scheme again. Assist gave no further file.",
 } as const;
 
 // The kinds that the person can choose in this task. Templates follow in Task 13.
@@ -68,10 +71,14 @@ export const EXPORT_KINDS: readonly BundleKind[] = ["question-set", "rules", "en
 // The rule reads that Assist sends at the same time.
 export const RULE_READS_AT_ONCE = 4;
 
-// The cut that the person chose after the read: risk groups by name, insurers by id, and excluded items.
-export type ExportCut = { riskGroups: string[]; insurers: number[]; excluded: ExcludedItem[] };
+// The cut that the person chose after the read: risk groups by name, insurers by id, excluded items, and the batch
+// limits.
+export type ExportCut = { riskGroups: string[]; insurers: number[]; excluded: ExcludedItem[]; limits: BatchLimits };
 
-export const NO_CUT: ExportCut = { riskGroups: [], insurers: [], excluded: [] };
+export const NO_CUT: ExportCut = { riskGroups: [], insurers: [], excluded: [], limits: DEFAULT_BATCH_LIMITS };
+
+// One batch of the plan, as the manifest lists it, with a mark when it is over a limit.
+export type PlanBatch = Pick<ManifestBatch, "file" | "kinds" | "unitCount" | "bytes" | "dependsOn"> & { overLimit: boolean };
 
 // The plan of the export: the cut, the counts, the total size, and the recommended shape.
 export type ExportPlan = {
@@ -91,6 +98,10 @@ export type ExportPlan = {
   references: { total: number; held: number };
   units: number;
   batches: number;
+  // Each batch in the order of import, and the limits that split them.
+  batchList: PlanBatch[];
+  limits: BatchLimits;
+  // The bytes of the manifest and every batch file.
   bytes: number;
   unmoved: number;
   recommended: BundleShape;
@@ -162,8 +173,10 @@ async function build(input: ExportRead["input"], cut: ExportCut): Promise<Built>
     riskGroups: cut.riskGroups,
     insurers: cut.insurers,
     excluded: cut.excluded,
+    limits: cut.limits,
   });
   if (built.ok) return { kind: "built", built };
+  if (built.reason === "bad-limits") return { kind: "failed", reason: EXPORT_TEXT.badLimits };
   if (built.reason === "set-unreadable") return { kind: "failed", reason: EXPORT_TEXT.setShape };
   if (built.reason === "no-risk-groups") return { kind: "failed", reason: EXPORT_TEXT.noRiskGroups };
   if (built.reason === "unknown-risk-group") return { kind: "failed", reason: EXPORT_TEXT.unknownRiskGroup };
@@ -172,7 +185,8 @@ async function build(input: ExportRead["input"], cut: ExportCut): Promise<Built>
 
 function planOf(read: ExportRead): ExportPlan {
   const { manifest, files, choices } = read.built;
-  const bytes = bundleBytes(files);
+  // The size from the manifest, so that no batch file is made again here.
+  const bytes = (files.get(MANIFEST_FILE)?.byteLength ?? 0) + manifest.batches.reduce((sum, batch) => sum + batch.bytes, 0);
   return {
     version: read.version,
     kinds: [...read.input.kinds],
@@ -184,6 +198,15 @@ function planOf(read: ExportRead): ExportPlan {
     references: { total: manifest.references.length, held: manifest.references.filter((reference) => reference.held).length },
     units: manifest.units.length,
     batches: manifest.batches.length,
+    batchList: manifest.batches.map(({ file, kinds, unitCount, bytes: size, dependsOn }) => ({
+      file,
+      kinds: [...kinds],
+      unitCount,
+      bytes: size,
+      dependsOn: [...dependsOn],
+      overLimit: batchOverLimit({ bytes: size, kinds, unitCount }, read.cut.limits),
+    })),
+    limits: { ...read.cut.limits },
     bytes,
     unmoved: manifest.unmoved.length,
     recommended: recommendShape(bytes),
@@ -197,6 +220,9 @@ export function useExport({ session, fetch, onSessionEnded, download = downloadF
   // The scheme of the last export. A new scheme shows the panel idle again.
   const [schemeId, setSchemeId] = useState<number | undefined>(undefined);
   const lastRead = useRef<ExportRead | undefined>(undefined);
+  // The limits that the person chose last. A new read keeps them.
+  const lastLimits = useRef<BatchLimits>(DEFAULT_BATCH_LIMITS);
+  const downloading = useRef(false);
   const latest = useRef(0);
   const mounted = useRef(false);
   const endedRef = useRef(onSessionEnded);
@@ -346,11 +372,12 @@ export function useExport({ session, fetch, onSessionEnded, download = downloadF
         lookupNames: new Map(lookupList.data.map(({ dataLookupId, displayName }) => [dataLookupId, displayName])),
         templates,
       };
-      const built = await build(input, NO_CUT);
+      const cut: ExportCut = { ...NO_CUT, limits: lastLimits.current };
+      const built = await build(input, cut);
       if (built.kind === "failed") return built;
       if (!isCurrent()) return { kind: "dropped" };
       sources[1] = { ...sources[1], size: { units: built.built.manifest.units.length } };
-      return { kind: "done", read: { id, version, environment, input, sources, built: built.built, cut: NO_CUT } };
+      return { kind: "done", read: { id, version, environment, input, sources, built: built.built, cut } };
     },
     [api, session],
   );
@@ -430,33 +457,43 @@ export function useExport({ session, fetch, onSessionEnded, download = downloadF
         return;
       }
       last.built = built.built;
-      last.cut = { riskGroups: [...cut.riskGroups], insurers: [...cut.insurers], excluded: [...cut.excluded] };
+      last.cut = { riskGroups: [...cut.riskGroups], insurers: [...cut.insurers], excluded: [...cut.excluded], limits: { ...cut.limits } };
+      lastLimits.current = last.cut.limits;
       setState({ status: "ready", plan: planOf(last), building: false });
     },
     [session],
   );
 
   // Give the files of the plan in the chosen shape. It reads nothing and builds nothing new, apart from the zip and
-  // summary.md.
+  // summary.md. The separate files go one at a time: each batch file is made, checked against its hash, given, and
+  // then dropped, before the next one.
   const downloadPlan = useCallback(
-    (id: number, shape: BundleShape, summary: boolean) => {
+    async (id: number, shape: BundleShape, summary: boolean) => {
       const last = lastRead.current;
-      if (!last || last.id !== id || state.status !== "ready" || state.building) return;
+      if (!last || last.id !== id || state.status !== "ready" || state.building || downloading.current) return;
       const { manifest, files } = last.built;
-      let downloads;
+      const given: string[] = [];
+      downloading.current = true;
       try {
-        downloads = shapeDownloads(files, {
+        const downloads = bundleDownloads(files, manifest, {
           shape,
           zipName: zipName(last.environment, id, last.version),
           ...(summary ? { summary: bundleSummary(manifest) } : {}),
         });
-        for (const item of downloads) download(item.name, item.bytes, item.type);
-      } catch {
-        setState({ status: "failed", reason: EXPORT_TEXT.unexpected });
+        for await (const item of downloads) {
+          download(item.name, item.bytes, item.type);
+          given.push(item.name);
+        }
+      } catch (error) {
+        if (!mounted.current) return;
+        setState({ status: "failed", reason: error instanceof BundleChangedError ? EXPORT_TEXT.changed : EXPORT_TEXT.unexpected });
         lastRead.current = undefined;
         return;
+      } finally {
+        downloading.current = false;
       }
-      setState({ status: "ready", plan: planOf(last), building: false, done: { shape, files: downloads.map(({ name }) => name), summary } });
+      if (!mounted.current || lastRead.current !== last) return;
+      setState({ status: "ready", plan: planOf(last), building: false, done: { shape, files: given, summary } });
     },
     [state, download],
   );

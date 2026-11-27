@@ -235,7 +235,7 @@ function namedReferences(
 
 type HeldRule = { record: BundleRecord; rule: Rule; named: NamedReference[] };
 
-// Build the bundle of the cut: the manifest and one batch for each kind that holds a unit.
+// Build the bundle of the cut: the manifest and the batches of each kind that holds a unit, under the limits.
 export async function buildSchemeBundle(input: SchemeBundleInput): Promise<SchemeBundleResult> {
   const limits = input.limits ?? DEFAULT_BATCH_LIMITS;
   if (!isBatchLimits(limits)) return { ok: false, reason: "bad-limits", problems: [] };

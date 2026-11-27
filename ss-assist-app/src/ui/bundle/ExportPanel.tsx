@@ -5,17 +5,18 @@ import { SUMMARY_FILE, ZIP_MAX_BYTES, type BundleShape } from "../../domain/bund
 import type { BundleKind } from "../../domain/bundle/types";
 import { useDebug } from "../debug";
 import { plural } from "../text";
-import { EXPORT_KINDS, type ExportCut, type ExportDone, type ExportPlan, type ExportState } from "./useExport";
+import { EXPORT_KINDS, type ExportCut, type ExportDone, type ExportPlan, type ExportState, type PlanBatch } from "./useExport";
 
-// The export panel of the open scheme, slice 7 Tasks 2, 3, and 4. The person picks the saved or the published question
+// The export panel of the open scheme, slice 7 Tasks 2, 3, 4, and 5. The person picks the saved or the published question
 // set and the kinds, and Read reads them. The plan then shows the risk groups and the insurers to choose, the lookups
 // and endorsements to exclude, the counts, the references, the total size, and the shapes, with the recommended shape
-// chosen first. Download gives the files of the chosen shape.
+// chosen first. Download gives the files of the chosen shape. The person can change the batch limits, and the plan
+// shows each batch with its size and the batches that it depends on.
 // Export only reads, so the panel shows on every environment.
 // No design artboard yet: the panel uses the parts of the compare view.
 
 export const EXPORT_PANEL_TEXT = {
-  lead: "Assist reads this scheme and gives a bundle: a manifest and one batch for each kind. You can cut the bundle by risk group and by insurer.",
+  lead: "Assist reads this scheme and gives a bundle: a manifest and one or more batches for each kind. You can cut the bundle by risk group and by insurer.",
   readOnly: "Export only reads. It writes nothing to SchemeServe.",
   names: "Scheme configuration can hold staff names, such as a user list. Keep the files safe.",
   version: "Version",
@@ -33,6 +34,16 @@ export const EXPORT_PANEL_TEXT = {
   deletedParameters: "Assist leaves out each deleted condition and action of a rule. SchemeServe gives no marker for a deleted parameter, so a rule can keep one.",
   noChoices: "The question set has no risk group apart from Main, so the cut holds the whole set.",
   building: "Assist is building the cut.",
+  limits: "Batch limits",
+  rulesLimit: "Rules in a batch",
+  bytesLimit: "Megabytes in a batch",
+  applyLimits: "Apply limits",
+  limitsNote:
+    "Assist starts with 500 rules and 20 MB in a batch. A unit larger than the size limit alone gets its own batch. A lookup larger than the size limit, or with more rows than a part holds, splits into parts.",
+  badLimits: "Enter a whole number of rules from 1, and a size from 0.001 MB.",
+  batches: "Batches",
+  overUnit: "It is over the size limit, because one unit alone is larger than the limit.",
+  overSet: "It is over the size limit. The question set does not split, because SchemeServe saves the whole set at once.",
   shape: "Shape",
   summary: `Add ${SUMMARY_FILE}`,
   files: "Save each export in its own folder. The browser renames a second manifest.json, and it can ask you to allow more than one download.",
@@ -96,6 +107,22 @@ function doneText(done: ExportDone, plan: ExportPlan): string {
   return `Assist gave ${plural(done.files.length, "file", "files")}: ${done.files.join(", ")}.`;
 }
 
+const MEGABYTE = 1024 * 1024;
+
+// The smallest size limit that the panel takes, in megabytes.
+const SMALLEST_MEGABYTES = 0.001;
+
+// A byte limit as megabytes, with up to three decimal places.
+function megabytes(bytes: number): string {
+  return String(Number((bytes / MEGABYTE).toFixed(3)));
+}
+
+function batchText(batch: PlanBatch): string {
+  const depends = batch.dependsOn.length === 0 ? "It depends on no other batch." : `It depends on ${batch.dependsOn.join(", ")}.`;
+  const over = !batch.overLimit ? "" : batch.kinds.includes("question-set") ? ` ${EXPORT_PANEL_TEXT.overSet}` : ` ${EXPORT_PANEL_TEXT.overUnit}`;
+  return `${batch.file}: ${plural(batch.unitCount, "unit", "units")}, ${sizeText(batch.bytes)}. ${depends}${over}`;
+}
+
 function referencesText(plan: ExportPlan): string {
   const { total, held } = plan.references;
   return `The cut refers to ${plural(total, "item", "items")}. The bundle holds ${held} of them. The manifest lists each reference.`;
@@ -126,11 +153,26 @@ export function ExportPanel({ name, version, state, off, onRead, onChoose, onDow
   // The shape that the person picked. Until then, the recommended shape of the plan applies.
   const [shape, setShape] = useState<BundleShape | undefined>(undefined);
   const [summary, setSummary] = useState(true);
+  const limitsId = useId();
+  // The limits as the person types them. They apply only on Apply limits.
+  const [rulesText, setRulesText] = useState("");
+  const [megabytesText, setMegabytesText] = useState("");
+  const [badLimits, setBadLimits] = useState(false);
   const busy = off || state.status === "reading";
   // The plan shows only for the version and the kinds that it read.
   const plan = state.status === "ready" && state.plan.version === chosen && sameKinds(state.plan.kinds, kinds) ? state : undefined;
   const building = plan?.building ?? false;
   const shown: BundleShape | undefined = plan ? (shape ?? plan.plan.recommended) : undefined;
+
+  // The fields show the limits of each new plan.
+  const planRules = plan?.plan.limits.maxRules;
+  const planBytes = plan?.plan.limits.maxBytes;
+  useEffect(() => {
+    if (planRules === undefined || planBytes === undefined) return;
+    setRulesText(String(planRules));
+    setMegabytesText(megabytes(planBytes));
+    setBadLimits(false);
+  }, [planRules, planBytes]);
 
   // The focus goes to the heading when the panel opens, so a keyboard user starts at the top of the panel.
   useEffect(() => {
@@ -145,6 +187,7 @@ export function ExportPanel({ name, version, state, off, onRead, onChoose, onDow
 
   // The cut of the plan, with one change.
   const cutOf = (current: ExportPlan, change: Partial<ExportCut>): ExportCut => ({
+    limits: current.limits,
     riskGroups: current.chosen,
     insurers: current.chosenInsurers,
     excluded: current.exclusions.filter((item) => item.excluded).map(({ kind, sourceId }) => ({ kind, sourceId })),
@@ -172,6 +215,20 @@ export function ExportPanel({ name, version, state, off, onRead, onChoose, onDow
       .filter((other) => (other.kind === item.kind && other.sourceId === item.sourceId ? !hold : other.excluded))
       .map(({ kind, sourceId }) => ({ kind, sourceId }));
     onChoose(cutOf(plan.plan, { excluded }));
+  };
+
+  // Apply the typed limits: a whole number of rules from 1, and a size from 0.001 MB.
+  const applyLimits = () => {
+    if (!plan || busy || building) return;
+    const rules = Number(rulesText);
+    const size = Number(megabytesText);
+    if (rulesText.trim() === "" || megabytesText.trim() === "" || !Number.isSafeInteger(rules) || rules < 1 || !Number.isFinite(size) || size < SMALLEST_MEGABYTES) {
+      setBadLimits(true);
+      return;
+    }
+    setBadLimits(false);
+    const limits = { ...plan.plan.limits, maxRules: rules, maxBytes: Math.round(size * MEGABYTE) };
+    onChoose(cutOf(plan.plan, { limits }));
   };
 
   // A choice of Rules also chooses Endorsements and Lookups. Each can then be cleared.
@@ -290,7 +347,37 @@ export function ExportPanel({ name, version, state, off, onRead, onChoose, onDow
             </fieldset>
           )}
           {plan.plan.kinds.includes("rules") && <p className="compare__note">{EXPORT_PANEL_TEXT.deletedParameters}</p>}
+          <fieldset className="find-scheme__versions" aria-labelledby={limitsId}>
+            <legend id={limitsId}>{EXPORT_PANEL_TEXT.limits}</legend>
+            <label className="find-scheme__version">
+              {EXPORT_PANEL_TEXT.rulesLimit}
+              <input type="number" min={1} step={1} value={rulesText} disabled={busy || building} onChange={(event) => setRulesText(event.target.value)} />
+            </label>
+            <label className="find-scheme__version">
+              {EXPORT_PANEL_TEXT.bytesLimit}
+              <input
+                type="number"
+                min={SMALLEST_MEGABYTES}
+                step="any"
+                value={megabytesText}
+                disabled={busy || building}
+                onChange={(event) => setMegabytesText(event.target.value)}
+              />
+            </label>
+            <button type="button" className="small-button" disabled={busy || building} aria-disabled={busy || building} onClick={applyLimits}>
+              {EXPORT_PANEL_TEXT.applyLimits}
+            </button>
+            <p className="compare__note">{EXPORT_PANEL_TEXT.limitsNote}</p>
+            {badLimits && <p className="compare__note">{EXPORT_PANEL_TEXT.badLimits}</p>}
+          </fieldset>
           {!building && <p className="compare__note">{planText(plan.plan)}</p>}
+          {!building && (
+            <ul className="compare__note" aria-label={EXPORT_PANEL_TEXT.batches}>
+              {plan.plan.batchList.map((batch) => (
+                <li key={batch.file}>{batchText(batch)}</li>
+              ))}
+            </ul>
+          )}
           {!building && plan.plan.references.total > 0 && <p className="compare__note">{referencesText(plan.plan)}</p>}
           {!building && <p className="compare__note">{recommendText(plan.plan)}</p>}
           <div className="compare__choices">
