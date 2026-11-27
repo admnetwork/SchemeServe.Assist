@@ -3,7 +3,7 @@ import type { Rule, RuleAction, RuleCondition } from "../rules/types";
 import type { CaseRead } from "./case";
 import { CONSEQUENCES_TEXT, consequencesOf, type ConsequenceLine } from "./consequences";
 import { NO_INSURER_REASON, type RuleTestInputs } from "./run";
-import { READINGS, REFERRED_EMAIL, REFERRED_OR_DECLINED_SENDS } from "../rules/readings";
+import { ON_SAVE_QUESTIONS_ON_STATUS_CHANGE, READINGS, REFERRED_EMAIL, REFERRED_OR_DECLINED_SENDS } from "../rules/readings";
 
 // Slice 4 Task 11: the consequences block of a status proposal. Synthetic rules and a synthetic case only.
 // No value comes from inputs/.
@@ -125,8 +125,7 @@ describe("consequencesOf", () => {
   it("stops at a question with no answer, gives no line after it, and counts the question", () => {
     const list = [rule(310, { priority: 0, conditions: [agentGroup()], actions: [document()] }), ...rules()];
     const result = consequencesOf(list, read(), INPUTS);
-    expect(result.result.questions).toEqual(["Group"]);
-    expect(result.result.stoppedAt).toBe(310);
+    expect(result.questions).toEqual([{ field: "Group", stoppedAt: 310 }]);
     expect(result.lines).toEqual([]);
     expect(result.counts).toEqual({ mayRun: 0, unanswered: 1 });
   });
@@ -134,7 +133,7 @@ describe("consequencesOf", () => {
   it("uses the answer of the person to the question", () => {
     const list = [rule(310, { priority: 0, conditions: [agentGroup()], actions: [document()] }), ...plainRules()];
     const result = consequencesOf(list, read(), { ...INPUTS, agentAnswers: new Map([["Group", "A"]]) });
-    expect(result.result.questions).toEqual([]);
+    expect(result.questions).toEqual([]);
     expect(line(result.lines, 310).state).toBe("would run");
     expect(result.counts).toEqual({ mayRun: 0, unanswered: 0 });
   });
@@ -200,22 +199,127 @@ describe("consequencesOf", () => {
     expect(REFERRED_EMAIL.source).toContain("Nic stated on 2026-11-27");
   });
 
-  it("never runs a rule at Referral or On Save Questions, which are not case statuses", () => {
+  it("never runs a rule at Referral", () => {
     const list = [
       rule(330, { caseRecordStatus: "Referral", actions: [document()] }),
-      rule(331, { caseRecordStatus: "On Save Questions", actions: [email()] }),
+      rule(332, { caseRecordStatus: " referral ", actions: [action("Refer", { Reason: "Synthetic referral", AuthLevel: "1" })] }),
     ];
-    for (const status of ["Referral", "On Save Questions"]) {
-      const result = consequencesOf(list, read(), { ...INPUTS, status });
+    const result = consequencesOf(list, read(), INPUTS);
+    expect(result.lines).toEqual([]);
+    expect(result.runs.flatMap((run) => run.result.trace.map((entry) => entry.rule.ruleId))).toEqual([]);
+  });
+
+  // Nic stated on 2026-11-27 that the rules filed under On Save Questions run when a status change is written.
+  // Reading ON_SAVE_QUESTIONS_ON_STATUS_CHANGE.
+  describe("the rules filed under On Save Questions", () => {
+    const refer = () => action("Refer", { Reason: "Synthetic referral", AuthLevel: "1" });
+    const statusIs = (status: string) => condition("Formula", { FormulaOne: `[Record.Status] = "${status}"` }, "true");
+
+    it("gives the target status lines first, then the On Save Questions lines, each in run order and with its group mark", () => {
+      const list = [
+        rule(350, { caseRecordStatus: "On Save Questions", priority: 2, actions: [email()] }),
+        rule(351, { caseRecordStatus: "On Save Questions", priority: 1, actions: [document()] }),
+        rule(301, { priority: 1, actions: [document()] }),
+        rule(302, { priority: 2, actions: [email()] }),
+        rule(307, { caseRecordStatus: "Quotation", actions: [document()] }),
+      ];
+      const result = consequencesOf(list, read(), INPUTS);
+      expect(result.lines.map((item) => [item.ruleId, item.group, item.mark])).toEqual([
+        [301, "target", "at User Saved"],
+        [302, "target", "at User Saved"],
+        [351, "on save questions", "on save questions"],
+        [350, "on save questions", "on save questions"],
+      ]);
+      expect(result.runs.map((run) => [run.group, run.status])).toEqual([
+        ["target", "User Saved"],
+        ["on save questions", "On Save Questions"],
+      ]);
+    });
+
+    it("runs the rules at each stored form of On Save Questions, with a trimmed match that ignores case", () => {
+      const list = [
+        rule(352, { caseRecordStatus: " on save QUESTIONS ", actions: [document()] }),
+        rule(353, { caseRecordStatus: "On Save Questions", actions: [email()] }),
+      ];
+      const result = consequencesOf(list, read(), INPUTS);
+      expect(result.lines.map((item) => item.ruleId).sort()).toEqual([352, 353]);
+      expect(result.lines.every((item) => item.group === "on save questions")).toBe(true);
+    });
+
+    it("reads the target status for [Record.Status] in a rule filed under On Save Questions", () => {
+      const list = [
+        rule(354, { caseRecordStatus: "On Save Questions", priority: 1, conditions: [statusIs("User Saved")], actions: [document()] }),
+        rule(355, { caseRecordStatus: "On Save Questions", priority: 2, conditions: [statusIs("Quotation")], actions: [email()] }),
+        rule(356, { caseRecordStatus: "On Save Questions", priority: 3, conditions: [statusIs("On Save Questions")], actions: [email()] }),
+      ];
+      const result = consequencesOf(list, read(), INPUTS);
+      expect(result.lines.map((item) => item.ruleId)).toEqual([354]);
+    });
+
+    it("gives may not send to a target status document when a Refer of the On Save Questions group would run", () => {
+      const list = [
+        rule(301, { priority: 1, actions: [document()] }),
+        rule(357, { caseRecordStatus: "On Save Questions", actions: [refer()] }),
+      ];
+      const result = consequencesOf(list, read(), INPUTS);
+      expect(line(result.lines, 301).state).toBe("may not send");
+      expect(line(result.lines, 301).reason).toBe(CONSEQUENCES_TEXT.mayNotSend(["Rule 357 of this test refers the case."]));
+      expect(line(result.lines, 357).group).toBe("on save questions");
+    });
+
+    it("gives may not send to an On Save Questions document when a target status rule may refer the case", () => {
+      const list = [
+        rule(303, { conditions: [unsupported()], actions: [refer()] }),
+        rule(358, { caseRecordStatus: "On Save Questions", actions: [document()] }),
+      ];
+      const result = consequencesOf(list, read(), INPUTS);
+      expect(line(result.lines, 358).state).toBe("may not send");
+      expect(line(result.lines, 358).reason).toBe(CONSEQUENCES_TEXT.mayNotSend(["Rule 303 may refer the case, and Assist did not decide it."]));
+    });
+
+    it("counts the may run lines of both groups, and a question asked by both groups once", () => {
+      const groupIsA = () => condition("Formula", { FormulaOne: '[Agent.Group] = "A"' }, "true");
+      const open = [
+        rule(303, { conditions: [unsupported()], actions: [document()] }),
+        rule(359, { caseRecordStatus: "On Save Questions", conditions: [unsupported()], actions: [email()] }),
+      ];
+      expect(consequencesOf(open, read(), INPUTS).counts).toEqual({ mayRun: 2, unanswered: 0 });
+
+      const asked = [
+        rule(360, { conditions: [groupIsA()], actions: [document()] }),
+        rule(361, { caseRecordStatus: "On Save Questions", conditions: [groupIsA()], actions: [email()] }),
+        rule(362, { caseRecordStatus: "On Save Questions", priority: 20, conditions: [condition("Formula", { FormulaOne: '[Agent.Region] = "B"' }, "true")], actions: [email()] }),
+      ];
+      const stopped = consequencesOf(asked, read(), INPUTS);
+      expect(stopped.questions).toEqual([{ field: "Group", stoppedAt: 360 }]);
+      expect(stopped.lines).toEqual([]);
+      expect(stopped.counts).toEqual({ mayRun: 0, unanswered: 1 });
+
+      const next = consequencesOf(asked, read(), { ...INPUTS, agentAnswers: new Map([["Group", "A"]]) });
+      expect(next.questions).toEqual([{ field: "Region", stoppedAt: 362 }]);
+      expect(next.counts).toEqual({ mayRun: 0, unanswered: 1 });
+    });
+
+    it("gives no counts when the On Save Questions test is refused", () => {
+      const list = [rule(301, { actions: [document()] }), rule(363, { caseRecordStatus: "On Save Questions", insurerId: 41, actions: [email()] })];
+      const result = consequencesOf(list, read(), { ...INPUTS, insurerId: null, insurerName: null });
+      expect(result.refused).toBe(NO_INSURER_REASON);
       expect(result.lines).toEqual([]);
-      expect(result.result.coverage.rules).toBe(0);
-    }
+      expect(result.counts).toBeNull();
+    });
+
+    it("records the choice in a reading with basis assumption and Nic's statement as the source", () => {
+      expect(READINGS).toContain(ON_SAVE_QUESTIONS_ON_STATUS_CHANGE);
+      expect(ON_SAVE_QUESTIONS_ON_STATUS_CHANGE.basis).toBe("assumption");
+      expect(ON_SAVE_QUESTIONS_ON_STATUS_CHANGE.reading).toMatch(/\[Record\.Status\] reads the target status/);
+      expect(ON_SAVE_QUESTIONS_ON_STATUS_CHANGE.source).toMatch(/Nic stated on 2026-11-27/);
+    });
   });
 
   it("gives no counts when the test is refused, so the warning says that Assist did not run the test", () => {
     const list = [rule(340, { insurerId: 41, actions: [document()] })];
     const result = consequencesOf(list, read(), { ...INPUTS, insurerId: null, insurerName: null });
-    expect(result.result.refused).toBe(NO_INSURER_REASON);
+    expect(result.refused).toBe(NO_INSURER_REASON);
     expect(result.lines).toEqual([]);
     expect(result.counts).toBeNull();
   });
