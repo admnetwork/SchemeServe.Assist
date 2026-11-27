@@ -1,16 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { OCCUPANCY_LOOKUP, propertyOwnersSet, RESIDENTIAL_LOOKUP, TRADE_LOOKUP } from "../../../test/property-owners-set";
-import { parseMapping, type Mapping } from "./facts";
+import type { Disposition, Fact } from "./facts";
 import { mappingContext, type MappingContext } from "./mapping-context";
 import { setBehaviour } from "./set-behaviour";
-import { checkMapping } from "./check-mapping";
-import type { PageBehaviour } from "./set-behaviour";
+import type { PageBehaviour, QuestionBehaviour } from "./set-behaviour";
 import {
   coverageOf,
   estimateTokens,
   joinUnits,
-  mergeUnitMappings,
-  rekeyMapping,
   runUnits,
   sliceForModel,
   UNIT_MAX_QUESTIONS,
@@ -152,126 +149,6 @@ describe("coverageOf", () => {
   });
 });
 
-const MODEL_MAPPING: Mapping = {
-  facts: [
-    { id: "scheme-71616", topic: "cover", label: "Start date", value: "1 June 2026", source: "submission", quote: "start date of 1 June 2026" },
-    { id: "case.9", topic: "cover", label: "Old start", value: "1 May 2026", source: "submission", quote: "1 May 2026" },
-  ],
-  dispositions: [
-    { factId: "scheme-71616", state: "mapped", destination: { kind: "question", name: "Start_Date" }, value: "2026-06-01", conversion: "Date as yyyy-MM-dd." },
-    { factId: "case.9", state: "replaced", reason: "A later date replaces it.", replacedBy: "scheme-71616" },
-    { factId: "client-42", state: "not relevant", reason: "No such fact." },
-  ],
-};
-
-describe("rekeyMapping", () => {
-  it("gives each fact an id made by code, and keeps no id of the model", () => {
-    const mapping = rekeyMapping(MODEL_MAPPING);
-    expect(mapping.facts.map((fact) => fact.id)).toEqual(["fact-1", "fact-2"]);
-    expect(mapping.dispositions.map((d) => d.factId)).toEqual(["fact-1", "fact-2", "unknown-1"]);
-    expect(mapping.dispositions[1]).toMatchObject({ state: "replaced", replacedBy: "fact-1" });
-    const text = JSON.stringify(mapping);
-    for (const id of ["scheme-71616", "case.9", "client-42", "71616"]) expect(text).not.toContain(id);
-    expect(parseMapping(mapping).ok).toBe(true);
-  });
-
-  it("gives the same code id to each place that names one unknown id", () => {
-    const mapping = rekeyMapping({
-      facts: [],
-      dispositions: [
-        { factId: "a", state: "not relevant", reason: "x" },
-        { factId: "b", state: "replaced", reason: "y", replacedBy: "a" },
-      ],
-    });
-    expect(mapping.dispositions).toEqual([
-      { factId: "unknown-1", state: "not relevant", reason: "x" },
-      { factId: "unknown-2", state: "replaced", reason: "y", replacedBy: "unknown-1" },
-    ]);
-  });
-});
-
-describe("mergeUnitMappings", () => {
-  it("keeps the ids of one unit", () => {
-    const mapping = rekeyMapping(MODEL_MAPPING);
-    expect(mergeUnitMappings([{ unitId: "unit-1", mapping }])).toEqual(mapping);
-  });
-
-  it("joins the facts of more than one unit, with the unit id before each fact id, and keeps one copy of a fact that each unit gives", () => {
-    const mapping = rekeyMapping(MODEL_MAPPING);
-    const merged = mergeUnitMappings([
-      { unitId: "unit-1", mapping },
-      { unitId: "unit-2", mapping },
-    ]);
-    expect(merged.facts.map((fact) => fact.id)).toEqual(["unit-1.fact-1", "unit-1.fact-2"]);
-    // A disposition that names no fact stays for each unit, so that checkMapping reports each one.
-    expect(merged.dispositions.map((d) => d.factId)).toEqual(["unit-1.fact-1", "unit-1.fact-2", "unit-1.unknown-1", "unit-2.unknown-1"]);
-    expect(merged.dispositions[1]).toMatchObject({ replacedBy: "unit-1.fact-1" });
-    expect(parseMapping(merged).ok).toBe(true);
-  });
-
-  // Nic, 2026-11-27: merged units can give one fact two dispositions. A fact is the same fact in two units when it has
-  // the same quote and the same value, with no regard to case or white space.
-  const fact = (id: string, quote = "Trade: cafe", value = "cafe"): Mapping["facts"][number] => ({ id, topic: "risk", label: "Trade", value, source: "submission", quote });
-  const cell = { kind: "cell", table: "MP", column: "Trade", row: 0 } as const;
-
-  it("gives a fact the mapped disposition of one unit over not relevant and not mapped of the others", () => {
-    const merged = mergeUnitMappings([
-      { unitId: "unit-1", mapping: { facts: [fact("fact-1")], dispositions: [{ factId: "fact-1", state: "not relevant", reason: "No question here." }] } },
-      { unitId: "unit-2", mapping: { facts: [fact("fact-1", "Trade:  CAFE")], dispositions: [{ factId: "fact-1", state: "mapped", destination: cell, value: "Cafe", conversion: "The option." }] } },
-      { unitId: "unit-3", mapping: { facts: [fact("fact-1")], dispositions: [{ factId: "fact-1", state: "not mapped", reason: "No question here." }] } },
-    ]);
-    expect(merged.facts).toEqual([fact("unit-1.fact-1")]);
-    expect(merged.dispositions).toEqual([{ factId: "unit-1.fact-1", state: "mapped", destination: cell, value: "Cafe", conversion: "The option." }]);
-  });
-
-  it("gives not mapped over not relevant, and replaced over both, with the replacement named in the merged ids", () => {
-    const later = fact("fact-2", "Trade now: garage", "garage");
-    const merged = mergeUnitMappings([
-      { unitId: "unit-1", mapping: { facts: [fact("fact-1")], dispositions: [{ factId: "fact-1", state: "not relevant", reason: "x" }] } },
-      { unitId: "unit-2", mapping: { facts: [fact("fact-1")], dispositions: [{ factId: "fact-1", state: "not mapped", reason: "y" }] } },
-      { unitId: "unit-3", mapping: { facts: [later, fact("fact-1")], dispositions: [{ factId: "fact-2", state: "not relevant", reason: "z" }, { factId: "fact-1", state: "replaced", reason: "A later trade.", replacedBy: "fact-2" }] } },
-    ]);
-    expect(merged.facts.map((f) => f.id)).toEqual(["unit-1.fact-1", "unit-3.fact-2"]);
-    expect(merged.dispositions).toContainEqual({ factId: "unit-1.fact-1", state: "replaced", reason: "A later trade.", replacedBy: "unit-3.fact-2" });
-    expect(merged.dispositions.filter((d) => d.factId === "unit-1.fact-1")).toHaveLength(1);
-    const notMapped = mergeUnitMappings([
-      { unitId: "unit-1", mapping: { facts: [fact("fact-1")], dispositions: [{ factId: "fact-1", state: "not relevant", reason: "x" }] } },
-      { unitId: "unit-2", mapping: { facts: [fact("fact-1")], dispositions: [{ factId: "fact-1", state: "not mapped", reason: "y" }] } },
-    ]);
-    expect(notMapped.dispositions).toEqual([{ factId: "unit-1.fact-1", state: "not mapped", reason: "y" }]);
-  });
-
-  it("keeps one copy of the same mapped answer, and a question destination over a cover destination with the same value", () => {
-    const date = fact("fact-1", "Start: 1 June 2026", "1 June 2026");
-    const merged = mergeUnitMappings([
-      { unitId: "unit-1", mapping: { facts: [date], dispositions: [{ factId: "fact-1", state: "mapped", destination: { kind: "cover", field: "inceptionDate" }, value: "2026-06-01", conversion: "a" }] } },
-      { unitId: "unit-2", mapping: { facts: [date], dispositions: [{ factId: "fact-1", state: "mapped", destination: { kind: "question", name: "Start_Date" }, value: "2026-06-01", conversion: "b" }] } },
-      { unitId: "unit-3", mapping: { facts: [date], dispositions: [{ factId: "fact-1", state: "mapped", destination: { kind: "question", name: "start_date" }, value: "2026-06-01", conversion: "c" }] } },
-    ]);
-    expect(merged.dispositions).toEqual([{ factId: "unit-1.fact-1", state: "mapped", destination: { kind: "question", name: "Start_Date" }, value: "2026-06-01", conversion: "b" }]);
-  });
-
-  it("keeps both dispositions when two units map one fact to two answers, and checkMapping reports the conflict", () => {
-    const merged = mergeUnitMappings([
-      { unitId: "unit-1", mapping: { facts: [fact("fact-1")], dispositions: [{ factId: "fact-1", state: "mapped", destination: { kind: "question", name: "Start_Date" }, value: "cafe" }] } },
-      { unitId: "unit-2", mapping: { facts: [fact("fact-1")], dispositions: [{ factId: "fact-1", state: "needs clarification", question: "Which trade?", destination: cell }] } },
-    ]);
-    expect(merged.dispositions.map((d) => d.state)).toEqual(["mapped", "needs clarification"]);
-    const checked = checkMapping(merged, "Trade: cafe", propertyOwnersSet(), "FirstPremium");
-    expect(checked.issues).toContainEqual(expect.objectContaining({ kind: "many-dispositions", factId: "unit-1.fact-1", blocking: true }));
-  });
-
-  it("keeps two facts of one unit with the same quote and value apart", () => {
-    const one = { facts: [fact("fact-1"), fact("fact-2")], dispositions: [{ factId: "fact-1", state: "not relevant", reason: "x" }, { factId: "fact-2", state: "not relevant", reason: "y" }] } satisfies Mapping;
-    const merged = mergeUnitMappings([
-      { unitId: "unit-1", mapping: one },
-      { unitId: "unit-2", mapping: one },
-    ]);
-    expect(merged.facts.map((f) => f.id)).toEqual(["unit-1.fact-1", "unit-1.fact-2"]);
-    expect(merged.dispositions.map((d) => d.factId)).toEqual(["unit-1.fact-1", "unit-1.fact-2"]);
-  });
-});
-
 // A page of count synthetic questions, as setBehaviour gives them.
 function pageOf(pageId: string, count: number): PageBehaviour {
   return {
@@ -349,10 +226,7 @@ async function settle(): Promise<void> {
   for (let index = 0; index < 10; index += 1) await Promise.resolve();
 }
 
-const unitMapping = (unitId: string): Mapping => ({
-  facts: [{ id: "fact-1", topic: "risk", label: unitId, value: unitId, source: "submission", quote: unitId }],
-  dispositions: [{ factId: "fact-1", state: "not relevant", reason: "x" }],
-});
+const unitDispositions = (unitId: string): Disposition[] => [{ factId: "fact-1", state: "not relevant", reason: unitId }];
 
 describe("runUnits", () => {
   const c = contextOfCounts([40, 40, 40, 40, 40, 40, 40]);
@@ -361,13 +235,13 @@ describe("runUnits", () => {
 
   it("runs the units in parallel, at most 4 at a time", async () => {
     expect(UNIT_PARALLEL_LIMIT).toBe(4);
-    const calls = new Map<string, ReturnType<typeof deferred<Mapping | null>>>();
+    const calls = new Map<string, ReturnType<typeof deferred<Disposition[] | null>>>();
     let inFlight = 0;
     let most = 0;
     const run = runUnits(slice.units, async (unit: Unit) => {
       inFlight += 1;
       most = Math.max(most, inFlight);
-      const call = deferred<Mapping | null>();
+      const call = deferred<Disposition[] | null>();
       calls.set(unit.id, call);
       try {
         return await call.promise;
@@ -377,16 +251,16 @@ describe("runUnits", () => {
     });
     await settle();
     expect([...calls.keys()]).toEqual(["unit-1", "unit-2", "unit-3", "unit-4"]);
-    calls.get("unit-2")!.resolve(unitMapping("unit-2"));
+    calls.get("unit-2")!.resolve(unitDispositions("unit-2"));
     await settle();
     expect([...calls.keys()]).toEqual(["unit-1", "unit-2", "unit-3", "unit-4", "unit-5"]);
     for (const unit of slice.units) {
       await settle();
-      calls.get(unit.id)?.resolve(unitMapping(unit.id));
+      calls.get(unit.id)?.resolve(unitDispositions(unit.id));
     }
     for (let index = 0; index < 5; index += 1) {
       await settle();
-      for (const unit of slice.units) calls.get(unit.id)?.resolve(unitMapping(unit.id));
+      for (const unit of slice.units) calls.get(unit.id)?.resolve(unitDispositions(unit.id));
     }
     const results = await run;
     expect(most).toBe(UNIT_PARALLEL_LIMIT);
@@ -404,40 +278,170 @@ describe("runUnits", () => {
         most = Math.max(most, inFlight);
         await settle();
         inFlight -= 1;
-        return unitMapping(unit.id);
+        return unitDispositions(unit.id);
       },
       2,
     );
     expect(most).toBe(2);
   });
 
-  it("gives a unit whose call throws or gives no mapping the outcome failed, and runs the others", async () => {
+  it("gives a unit whose call throws or gives no dispositions the outcome failed, and runs the others", async () => {
     const results = await runUnits(slice.units, async (unit) => {
       if (unit.id === "unit-2") throw new Error("unavailable");
       if (unit.id === "unit-5") return null;
-      return unitMapping(unit.id);
+      return unitDispositions(unit.id);
     });
     expect(results.map((result) => result.outcome)).toEqual(["done", "failed", "done", "done", "failed", "done", "done"]);
   });
 });
 
+// A question of a page, as setBehaviour gives it.
+function question(pageId: string, name: string, controlType = "Text", parent: string | null = null): QuestionBehaviour {
+  return { name, pageId, parent, text: null, controlType, required: false, options: { kind: "none" }, default: null, triggers: [] };
+}
+
+function pageWith(pageId: string, questions: QuestionBehaviour[]): PageBehaviour {
+  return { pageId, title: null, triggers: [], questions };
+}
+
+const fact = (n: number): Fact => ({ id: `fact-${n}`, topic: "submission", label: `Fact ${n}`, value: `value ${n}`, source: "submission", quote: `value ${n}` });
+const FACTS = [fact(1), fact(2), fact(3), fact(4)];
+
+// Nic's decision of 2026-11-27, extract once: each unit gives dispositions for the fact ids that code gave. The join
+// merges them by fact id.
 describe("joinUnits", () => {
-  const c = contextOfCounts([30, 20, 30]);
+  // Three pages, each a unit of its own: P1 with Q1, P2 with a multi-page MP and its column MP_Roof and a client
+  // question, P3 with an inception date.
+  const c: MappingContext = {
+    pages: [
+      pageWith("P1", [question("P1", "Q1"), ...Array.from({ length: 39 }, (_v, i) => question("P1", `P1_Fill${i}`))]),
+      pageWith("P2", [question("P2", "MP", "MultiPage"), question("P2", "MP_Roof", "DropDown", "MP"), question("P2", "Insured_Name", "Client.CompanyName"), ...Array.from({ length: 38 }, (_v, i) => question("P2", `P2_Fill${i}`))]),
+      pageWith("P3", [question("P3", "Start_Date", "InceptionDate")]),
+    ],
+    lookups: {},
+  };
   const slice = sliceForModel(c, SUBMISSION, LARGE_WINDOW);
   if (!slice.ok) throw new Error("The slice failed.");
+  const q1 = { kind: "question", name: "Q1" } as const;
+  const roof = { kind: "cell", table: "MP", column: "Roof", row: 0 } as const;
 
-  it("leaves only the pages of a failed unit not covered, and joins the mappings of the units that are done", () => {
-    expect(slice.units).toHaveLength(3);
-    const joined = joinUnits(slice, [
-      { unitId: "unit-1", outcome: "done", mapping: unitMapping("unit-1") },
-      { unitId: "unit-2", outcome: "failed" },
-      { unitId: "unit-3", outcome: "done", mapping: unitMapping("unit-3") },
+  it("joins the dispositions by fact id, gives not mapped to a fact that no unit takes, and leaves the pages of a failed unit not covered", () => {
+    expect(slice.units.map((unit) => unit.pageIds)).toEqual([["P1"], ["P2"], ["P3"]]);
+    const joined = joinUnits(FACTS, slice, [
+      { unitId: "unit-1", outcome: "done", dispositions: [{ factId: "fact-1", state: "mapped", destination: q1, value: "value 1" }] },
+      { unitId: "unit-2", outcome: "done", dispositions: [{ factId: "fact-2", state: "mapped", destination: roof, value: "value 2" }, { factId: "fact-4", state: "not relevant", reason: "A greeting." }] },
+      { unitId: "unit-3", outcome: "failed" },
+    ]);
+    expect(joined.mapping.facts).toEqual(FACTS);
+    expect(joined.mapping.dispositions).toEqual([
+      { factId: "fact-1", state: "mapped", destination: q1, value: "value 1" },
+      { factId: "fact-2", state: "mapped", destination: roof, value: "value 2" },
+      { factId: "fact-3", state: "not mapped", reason: expect.any(String) },
+      { factId: "fact-4", state: "not relevant", reason: "A greeting." },
     ]);
     expect(joined.coverage).toEqual([
-      { pageId: "P1", unitId: "unit-1", covered: true },
-      { pageId: "P2", unitId: "unit-2", covered: false },
-      { pageId: "P3", unitId: "unit-3", covered: true },
+      { pageId: "P1", unitId: "unit-1", covered: true, state: "covered" },
+      { pageId: "P2", unitId: "unit-2", covered: true, state: "covered" },
+      { pageId: "P3", unitId: "unit-3", covered: false, state: "not covered" },
     ]);
-    expect(joined.mapping.facts.map((f) => f.label)).toEqual(["unit-1", "unit-3"]);
+    expect(joined.reports).toEqual([]);
+  });
+
+  it("drops a disposition with an unknown fact id, a destination outside the pages of its unit, or an unknown replacement, and reports each", () => {
+    const joined = joinUnits(FACTS, slice, [
+      {
+        unitId: "unit-1",
+        outcome: "done",
+        dispositions: [
+          { factId: "fact-9", state: "not relevant", reason: "x" },
+          { factId: "fact-1", state: "mapped", destination: roof, value: "value 1" },
+          { factId: "fact-2", state: "needs clarification", question: "Which roof?", destination: roof },
+          { factId: "fact-3", state: "replaced", reason: "y", replacedBy: "fact-8" },
+          { factId: "fact-4", state: "mapped", destination: { kind: "client", type: "CompanyName" }, value: "value 4" },
+        ],
+      },
+      { unitId: "unit-2", outcome: "done", dispositions: [] },
+      { unitId: "unit-3", outcome: "done", dispositions: [] },
+    ]);
+    expect(joined.reports).toEqual([
+      { kind: "unknown-fact", unitId: "unit-1", index: 0 },
+      { kind: "outside-pages", unitId: "unit-1", index: 1, factId: "fact-1" },
+      { kind: "outside-pages", unitId: "unit-1", index: 2, factId: "fact-2" },
+      { kind: "unknown-replacement", unitId: "unit-1", index: 3, factId: "fact-3" },
+      { kind: "outside-pages", unitId: "unit-1", index: 4, factId: "fact-4" },
+    ]);
+    expect(joined.mapping.dispositions.every((d) => d.state === "not mapped")).toBe(true);
+    // The report holds ids and places only, never a value of the submission.
+    expect(JSON.stringify(joined.reports)).not.toContain("value");
+  });
+
+  it("keeps a client destination in the unit that holds the client question, and a cover date in the unit that holds the date question", () => {
+    const cover = { kind: "cover", field: "inceptionDate" } as const;
+    const joined = joinUnits(FACTS, slice, [
+      { unitId: "unit-1", outcome: "done", dispositions: [{ factId: "fact-1", state: "mapped", destination: cover, value: "2026-06-01" }] },
+      { unitId: "unit-2", outcome: "done", dispositions: [{ factId: "fact-2", state: "mapped", destination: { kind: "client", type: "CompanyName" }, value: "value 2" }] },
+      { unitId: "unit-3", outcome: "done", dispositions: [{ factId: "fact-3", state: "mapped", destination: cover, value: "2026-06-01" }] },
+    ]);
+    expect(joined.reports).toEqual([{ kind: "outside-pages", unitId: "unit-1", index: 0, factId: "fact-1" }]);
+    expect(joined.mapping.dispositions.filter((d) => d.state === "mapped").map((d) => d.factId)).toEqual(["fact-2", "fact-3"]);
+  });
+
+  it("keeps a cover date in the first unit when no page of the job asks the date", () => {
+    const noDate: MappingContext = { pages: c.pages.slice(0, 2), lookups: {} };
+    const two = sliceForModel(noDate, SUBMISSION, LARGE_WINDOW);
+    if (!two.ok) throw new Error("The slice failed.");
+    const cover = { kind: "cover", field: "inceptionDate" } as const;
+    const joined = joinUnits(FACTS, two, [
+      { unitId: "unit-1", outcome: "done", dispositions: [{ factId: "fact-1", state: "mapped", destination: cover, value: "2026-06-01" }] },
+      { unitId: "unit-2", outcome: "done", dispositions: [{ factId: "fact-2", state: "mapped", destination: cover, value: "2026-06-01" }] },
+    ]);
+    expect(joined.reports).toEqual([{ kind: "outside-pages", unitId: "unit-2", index: 0, factId: "fact-2" }]);
+  });
+
+  it("gives replaced from any unit over mapped (review O1)", () => {
+    const joined = joinUnits(FACTS, slice, [
+      { unitId: "unit-1", outcome: "done", dispositions: [{ factId: "fact-1", state: "mapped", destination: q1, value: "value 1" }] },
+      { unitId: "unit-2", outcome: "done", dispositions: [{ factId: "fact-1", state: "replaced", reason: "A later value.", replacedBy: "fact-2" }] },
+      { unitId: "unit-3", outcome: "done", dispositions: [] },
+    ]);
+    expect(joined.mapping.dispositions.filter((d) => d.factId === "fact-1")).toEqual([{ factId: "fact-1", state: "replaced", reason: "A later value.", replacedBy: "fact-2" }]);
+  });
+
+  it("gives replaced over not relevant", () => {
+    const joined = joinUnits(FACTS, slice, [
+      { unitId: "unit-1", outcome: "done", dispositions: [{ factId: "fact-1", state: "not relevant", reason: "x" }] },
+      { unitId: "unit-2", outcome: "done", dispositions: [{ factId: "fact-1", state: "replaced", reason: "y", replacedBy: "fact-2" }] },
+      { unitId: "unit-3", outcome: "done", dispositions: [] },
+    ]);
+    expect(joined.mapping.dispositions.filter((d) => d.factId === "fact-1").map((d) => d.state)).toEqual(["replaced"]);
+  });
+
+  it("keeps two dispositions that name a destination, so that the check reports more than one disposition", () => {
+    const joined = joinUnits(FACTS, slice, [
+      { unitId: "unit-1", outcome: "done", dispositions: [{ factId: "fact-1", state: "mapped", destination: q1, value: "value 1" }, { factId: "fact-1", state: "mapped", destination: q1, value: "VALUE  1" }] },
+      { unitId: "unit-2", outcome: "done", dispositions: [{ factId: "fact-1", state: "needs clarification", question: "Which roof?", destination: roof }] },
+      { unitId: "unit-3", outcome: "done", dispositions: [] },
+    ]);
+    // The same destination and value is kept once.
+    expect(joined.mapping.dispositions.filter((d) => d.factId === "fact-1").map((d) => d.state)).toEqual(["mapped", "needs clarification"]);
+  });
+
+  it("keeps a mapping over a clarification with no destination from another unit, and reports the clarification (review O2)", () => {
+    const joined = joinUnits(FACTS, slice, [
+      { unitId: "unit-1", outcome: "done", dispositions: [{ factId: "fact-1", state: "mapped", destination: q1, value: "value 1" }] },
+      { unitId: "unit-2", outcome: "done", dispositions: [{ factId: "fact-1", state: "needs clarification", question: "Which question?" }] },
+      { unitId: "unit-3", outcome: "done", dispositions: [] },
+    ]);
+    expect(joined.mapping.dispositions.filter((d) => d.factId === "fact-1")).toEqual([{ factId: "fact-1", state: "mapped", destination: q1, value: "value 1" }]);
+    expect(joined.reports).toEqual([{ kind: "clarification-set-aside", unitId: "unit-2", factId: "fact-1" }]);
+  });
+
+  it("lists a page that can never show as never shown, not as not covered", () => {
+    const joined = joinUnits(FACTS, slice, [
+      { unitId: "unit-1", outcome: "done", dispositions: [] },
+      { unitId: "unit-2", outcome: "done", dispositions: [] },
+      { unitId: "unit-3", outcome: "done", dispositions: [] },
+    ], ["P9"]);
+    expect(joined.coverage.at(-1)).toEqual({ pageId: "P9", unitId: null, covered: false, state: "never shown" });
   });
 });
