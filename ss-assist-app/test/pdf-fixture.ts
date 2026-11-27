@@ -183,6 +183,15 @@ export const FIXTURE = {
     ["Intruder alarm", false],
     ["Sprinklers", false],
   ] as [string, boolean][],
+  yesNo: [
+    ["Any claims in the last five years?", "No"],
+    ["Is the building listed?", "Yes"],
+    ["Any flat roofs?", "No"],
+  ] as [string, "Yes" | "No"][],
+  inline: [
+    ["Smoke alarms fitted", "Yes"],
+    ["Burglar alarm fitted", "No"],
+  ] as [string, "Yes" | "No"][],
   claimsHeading: "Claims History [2 Claims]",
   claimsHeader: ["Date", "Cause", "Description", "Claim settled?", "Paid (£)", "Reserve (£)", "Recovery (£)", "Total (£)"],
   claims: [
@@ -305,9 +314,44 @@ function pageFive(): Draw[] {
   ];
 }
 
-// The presentation: pages 1 to 3 with text, page 4 with no text, and page 5 with the unknown box.
+// Page 6: separate Yes and No box columns, as UK proposal forms often have. Each row has one tick.
+function pageSix(): Draw[] {
+  const yesX = 480.4;
+  const noX = YES_X;
+  const rows = FIXTURE.yesNo.map(([question, answer], index): Draw[] => {
+    const y = 720 - index * 20.7;
+    return [
+      label(question, y),
+      { ...box(answer === "Yes", y), x: yesX + 1.8 },
+      { ...box(answer === "No", y), x: noX + 1.8 },
+    ];
+  });
+  return [
+    heading("Further questions", 760),
+    { font: BOLD, size: 10, x: yesX, y: 740, text: "Yes" },
+    { font: BOLD, size: 10, x: noX + 2.6, y: 740, text: "No" },
+    ...rows.flat(),
+  ];
+}
+
+// Page 7: each box inline, before its own word: "box Yes box No".
+function pageSeven(): Draw[] {
+  return FIXTURE.inline.flatMap(([question, answer], index): Draw[] => {
+    const y = 760 - index * 21;
+    return [
+      label(question, y),
+      { ...box(answer === "Yes", y), x: VALUE_X },
+      value("Yes", y, VALUE_X + 14),
+      { ...box(answer === "No", y), x: VALUE_X + 50 },
+      value("No", y, VALUE_X + 64),
+    ];
+  });
+}
+
+// The presentation: pages 1 to 3 with text, page 4 with no text, page 5 with the unknown box, page 6 with Yes and No
+// columns, and page 7 with inline boxes.
 export function presentationPdf(): Uint8Array<ArrayBuffer> {
-  return pdfOf([pageOne(), pageTwo(), pageThree(), [], pageFive()]);
+  return pdfOf([pageOne(), pageTwo(), pageThree(), [], pageFive(), pageSix(), pageSeven()]);
 }
 
 // A PDF whose text has more than limit characters. Each page has 150 lines of the same made-up words in 4 point text.

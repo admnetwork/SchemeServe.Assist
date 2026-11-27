@@ -75,7 +75,7 @@ describe("readPdf on the synthetic presentation", () => {
       expect(all).toContain(`## ${heading}`);
     }
     const markers = all.filter((line) => /^Page \d+$/.test(line));
-    expect(markers).toEqual(["Page 1", "Page 2", "Page 3", "Page 4", "Page 5"]);
+    expect(markers).toEqual(["Page 1", "Page 2", "Page 3", "Page 4", "Page 5", "Page 6", "Page 7"]);
     expect(all[0]).toBe("Page 1");
   });
 
@@ -91,6 +91,51 @@ describe("readPdf on the synthetic presentation", () => {
     expect(all[all.indexOf("Page 4") + 1]).toBe("(Not read. The page has no text layer.)");
   });
 
+  it("reads separate Yes and No columns as one answer per row", async () => {
+    const all = lines((await presentation()).text);
+    for (const [question, answer] of FIXTURE.yesNo) {
+      expect(all).toContain(`${question} ${answer === "Yes" ? "[x] Yes [ ] No" : "[ ] Yes [x] No"}`);
+    }
+  });
+
+  it("reads inline boxes, each before its own word", async () => {
+    const all = lines((await presentation()).text);
+    for (const [question, answer] of FIXTURE.inline) {
+      expect(all).toContain(`${question}: ${answer === "Yes" ? "[x] Yes [ ] No" : "[ ] Yes [x] No"}`);
+    }
+  });
+
+  it("gets the operator list only of a page with text, for its font names", async () => {
+    let operatorLists = 0;
+    const counting = async (): Promise<PdfJsLib> => {
+      const lib = await legacy();
+      return {
+        getDocument: (params) => {
+          const task = lib.getDocument(params);
+          const promise = task.promise.then((document) => ({
+            numPages: document.numPages,
+            getPage: async (number: number) => {
+              const page = await document.getPage(number);
+              return Object.assign(Object.create(page) as typeof page, {
+                getOperatorList: () => {
+                  operatorLists += 1;
+                  return page.getOperatorList();
+                },
+                getTextContent: () => page.getTextContent(),
+                cleanup: () => page.cleanup(),
+              });
+            },
+          }));
+          return { promise, destroy: () => task.destroy() };
+        },
+      };
+    };
+    const result = await readPdf(new Blob([presentationPdf()]), counting);
+    expect(result.ok).toBe(true);
+    // Seven pages, and page 4 has no text.
+    expect(operatorLists).toBe(6);
+  });
+
   it("refuses a text over the limit, and never cuts it", async () => {
     const result = await readPdf(new Blob([longPdf(SUBMISSION_MAX_CHARACTERS)]), legacy);
     expect(result).toEqual({ ok: false, reason: "too-long" });
@@ -101,9 +146,21 @@ describe("readPdf on the synthetic presentation", () => {
     expect(result).toEqual({ ok: false, reason: "not-convertible" });
   });
 
-  it("refuses a PDF with no page read", async () => {
+  it("refuses a PDF with no page read, and keeps the list of pages not read for the vision fallback", async () => {
     const { pdfOf } = await import("../../../test/pdf-fixture");
-    const result = await readPdf(new Blob([pdfOf([[]])]), legacy);
-    expect(result).toEqual({ ok: false, reason: "not-convertible" });
+    const result = await readPdf(new Blob([pdfOf([[], []])]), legacy);
+    expect(result).toEqual({
+      ok: false,
+      reason: "not-convertible",
+      unread: [
+        { page: 1, reason: "no-text", detail: "The page has no text layer." },
+        { page: 2, reason: "no-text", detail: "The page has no text layer." },
+      ],
+    });
+  });
+
+  it("gives its own reason when the PDF reader does not load", async () => {
+    const result = await readPdf(new Blob([presentationPdf()]), () => Promise.reject(new Error("chunk load failed")));
+    expect(result).toEqual({ ok: false, reason: "reader-unavailable" });
   });
 });

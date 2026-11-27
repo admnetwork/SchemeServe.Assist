@@ -123,7 +123,7 @@ describe("SubmissionDrop with PDF and DOCX", () => {
     expect(CONVERT_REFUSAL.forbidden).not.toBe(CONVERT_REFUSAL["session-ended"]);
   });
 
-  for (const reason of ["not-convertible", "too-long", "too-large", "kind", "failed", "session-ended", "forbidden"] as const) {
+  for (const reason of ["not-convertible", "too-long", "too-large", "kind", "failed", "session-ended", "forbidden", "reader-unavailable"] as const) {
     it(`shows fixed text for the refusal ${reason}`, async () => {
       const { onSubmission, choose } = setup(async () => ({ ok: false, reason }));
       choose(new File([syntheticPdf()], "broker.pdf"));
