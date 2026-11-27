@@ -3,7 +3,7 @@ import type { QuestionSet } from "../question-set/types";
 import type { DryRun } from "../quote/dry-run";
 import type { QuoteDraft } from "../quote/quote-answers";
 import type { CheckedMapping } from "./check-mapping";
-import { controlOf, requiredParts, type RowControl, type RowPart } from "./manual-rows";
+import { controlOf, rowParts, type RowControl, type RowPart } from "./manual-rows";
 import { upper } from "./rule-match";
 import { setBehaviour, type QuestionBehaviour, type QuoteType } from "./set-behaviour";
 
@@ -138,12 +138,20 @@ function draftAnswer(draft: QuoteDraft, name: string) {
   return undefined;
 }
 
+// Closed when each required part has an answer of the person or of Clef. A decision with no required part closes on
+// any such answer. answers holds each part with such an answer.
 function closedOf(draft: QuoteDraft, parts: readonly RowPart[]): Closed | null {
   const answers: Closed["answers"] = [];
   let source: ClosedBy = "clef";
-  for (const part of parts) {
+  const given = (part: RowPart) => {
     const answer = draftAnswer(draft, part.name);
-    if (answer === undefined || (answer.source !== "person" && answer.source !== "clef") || answer.value.trim() === "") return null;
+    return answer !== undefined && (answer.source === "person" || answer.source === "clef") && answer.value.trim() !== "" ? answer : undefined;
+  };
+  const needed = parts.filter((part) => part.required);
+  if (needed.length > 0 ? needed.some((part) => given(part) === undefined) : parts.every((part) => given(part) === undefined)) return null;
+  for (const part of parts) {
+    const answer = given(part);
+    if (answer === undefined) continue;
     if (answer.source === "person") source = "person";
     answers.push({ name: part.name, value: answer.value });
   }
@@ -152,16 +160,20 @@ function closedOf(draft: QuoteDraft, parts: readonly RowPart[]): Closed | null {
 
 type Shape = Pick<Decision, "formName" | "text" | "controlType" | "parts"> & { control: RowControl };
 
-// The question of an answer name: its control and the parts that it fills.
-function shapeOf(name: string, behaviours: ReadonlyMap<string, QuestionBehaviour>, composite: boolean): Shape {
+// The question of an answer name: its control and the parts that it fills. A composite decision gets the parts of a
+// manual row. Any other decision gets one plain part with partControl, or with the question's control.
+function shapeOf(name: string, behaviours: ReadonlyMap<string, QuestionBehaviour>, composite: boolean, partControl?: RowControl): Shape {
   const formName = withoutRow(name);
   const behaviour = behaviours.get(fold(formName));
-  if (behaviour === undefined) return { formName: null, text: null, controlType: null, control: { kind: "text", multiline: false }, parts: [{ name, part: null }] };
+  const row = rowOf(name) || null;
+  if (behaviour === undefined) {
+    const control: RowControl = { kind: "text", multiline: false };
+    return { formName: null, text: null, controlType: null, control, parts: rowParts({ formName, name, row, type: null, required: false, isColumn: false }, partControl ?? control) };
+  }
   const type = parseControlType(behaviour.controlType);
-  const partNames = composite ? requiredParts(type, behaviour.parent !== null) : [];
-  const row = rowOf(name);
-  const parts = partNames.length > 0 ? partNames.map((part) => ({ name: `${behaviour.name}_${part}${row}`, part })) : [{ name, part: null }];
-  return { formName: behaviour.name, text: behaviour.text, controlType: behaviour.controlType, control: controlOf(type, behaviour), parts };
+  const control = controlOf(type, behaviour);
+  const source = { formName: behaviour.name, name, row, type: composite ? type : null, required: behaviour.required, isColumn: behaviour.parent !== null };
+  return { formName: behaviour.name, text: behaviour.text, controlType: behaviour.controlType, control, parts: rowParts(source, partControl ?? control) };
 }
 
 type Pending = { key: string; name: string; shape: Omit<Shape, "control"> & { control: DecisionControl }; factIds: string[]; detail: DecisionDetail; clefAllowed: boolean };
@@ -200,12 +212,14 @@ export function resolveDecisions(
     switch (issue.kind) {
       case "misfit": {
         if (earlierFor(issue.name, "misfit", factIds) !== undefined) break;
-        const shape = shapeOf(issue.name, behaviours, false);
+        // The part offers the options of the issue, which for a FileLookup come from its lookup. No options gives an
+        // empty list, and the decision says that the question has no options.
+        const shape = shapeOf(issue.name, behaviours, false, { kind: "options", options: [...issue.options] });
         const control: DecisionControl = issue.options.length === 0 ? { kind: "no-options" } : { kind: "options", options: [...issue.options] };
         add({
           key: `misfit:${fold(issue.name)}`,
           name: issue.name,
-          shape: { ...shape, control, parts: [{ name: issue.name, part: null }] },
+          shape: { ...shape, control },
           factIds,
           detail: { kind: "misfit", value: issue.value },
           clefAllowed: true,
@@ -317,16 +331,19 @@ export function acceptClef(draft: QuoteDraft, decision: Decision): CloseResult {
 export function answerDecision(draft: QuoteDraft, decision: Decision, value: string, part?: string): CloseResult {
   const target = part === undefined ? (decision.parts.length === 1 ? decision.parts[0] : undefined) : decision.parts.find((item) => fold(item.name) === fold(part));
   if (target === undefined) return { ok: false, reason: "unknown-part" };
-  const { control } = decision;
-  if (control.kind === "no-options") return { ok: false, reason: "no-options" };
+  if (decision.control.kind === "no-options") return { ok: false, reason: "no-options" };
   if (value.trim() === "") return { ok: false, reason: "empty" };
+  // Each part has its own control. Only a Title part of a contact name, or a plain choice, has options.
+  const { control } = target;
   let sent = value;
-  // A choice applies to the question itself, not to a part of a composite question.
-  if (control.kind === "options" && target.part === null) {
+  if (control.kind === "options") {
     const option = control.options.find((item) => fold(item) === fold(value));
     if (option === undefined) return { ok: false, reason: "not-an-option" };
     sent = option;
   }
   if (control.kind === "tick" && value !== CHECKED) return { ok: false, reason: "not-an-option" };
-  return { ok: true, draft: setAnswer(draft, target.name, sent, "person") };
+  // A copy, such as the email confirmation, gets the same value. The person does not type it.
+  let next = setAnswer(draft, target.name, sent, "person");
+  for (const copy of target.copies ?? []) next = setAnswer(next, copy, sent, "person");
+  return { ok: true, draft: next };
 }
