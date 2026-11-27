@@ -949,6 +949,6 @@
   color: var(--warning-text);
 }
 
-.consequence__state--not-sent {
+.consequence__state--may-not-send {
   color: var(--muted);
 }

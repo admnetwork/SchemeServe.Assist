@@ -49,6 +49,12 @@ const TEXT = {
   publishedFallback: "The rules show form names, not question text.",
 } as const;
 
+// True for the not-read line of the Published set. The consequences block shows it, because the rule test reads the
+// columns of the set.
+export function isPublishedSetNotRead(text: string): boolean {
+  return text.startsWith(TEXT.publishedNotRead);
+}
+
 export const RULES_SOURCE_ID = "rules";
 export const INSURERS_SOURCE_ID = "insurers";
 export const PUBLISHED_SET_SOURCE_ID = "published-set";

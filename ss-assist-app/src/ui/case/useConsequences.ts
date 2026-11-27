@@ -6,7 +6,7 @@ import type { TargetStatus } from "../../domain/case/statuses";
 import type { AgentAnswers } from "../../domain/formula/evaluate";
 import type { CaseRead } from "../../domain/rule-test/case";
 import { consequencesOf, type Consequences } from "../../domain/rule-test/consequences";
-import { loadRules, rulesNotReadText, type RulesData } from "../rules/useRules";
+import { isPublishedSetNotRead, loadRules, rulesNotReadText, type RulesData } from "../rules/useRules";
 import { defaultInsurer, loadCase } from "../rules/useRuleTest";
 import type { OpenSchemeRef } from "../useLoop";
 import type { OpenCase } from "./useOpenCase";
@@ -70,7 +70,8 @@ function viewOf(entry: Entry): ConsequencesView {
     columns: data.columns,
     agentAnswers: entry.answers,
   });
-  const ruleNotRead = data.problems.length > 0 ? [rulesNotReadText(data.problems.length)] : [];
+  // The parse problems of the rules and the Published set change the test. The other lines of loadRules do not.
+  const ruleNotRead = [...(data.problems.length > 0 ? [rulesNotReadText(data.problems.length)] : []), ...data.notRead.filter(isPublishedSetNotRead)];
   return { kind: "ready", target, consequences, notRead: [...ruleNotRead, ...parts.notRead], answers: entry.answers, questionOrder: entry.questionOrder };
 }
 

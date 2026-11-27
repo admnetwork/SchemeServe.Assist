@@ -1,4 +1,4 @@
-import { useId, useState, type FormEvent } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import type { ConsequenceKind, ConsequenceLine } from "../../domain/rule-test/consequences";
 import { QuestionCard } from "../parts/QuestionCard";
 import { ReadingLabel } from "../rules/ReadingLabel";
@@ -27,15 +27,15 @@ const KIND_LABEL: Readonly<Record<ConsequenceKind, string>> = {
   email: "Email",
 };
 
-const STATE_LABEL = { "would run": "Would run", "may run": "May run", "not sent": "Not sent" } as const;
+const STATE_LABEL = { "would run": "Would run", "may run": "May run", "may not send": "May not send" } as const;
 
-// The groups of the summary line, as in C04: a group with no line says "none".
+// The groups of the summary line, with the words of C04: a group with no line says "none read".
 const SUMMARY: readonly { label: string; kinds: readonly ConsequenceKind[]; none: string }[] = [
-  { label: "Referrals", kinds: ["referral"], none: "none" },
-  { label: "Declines", kinds: ["decline"], none: "none" },
+  { label: "Referrals", kinds: ["referral"], none: "none read" },
+  { label: "Declines", kinds: ["decline"], none: "none read" },
   { label: "Endorsements", kinds: ["endorsement-add", "endorsement-remove"], none: "none added or removed" },
-  { label: "Documents", kinds: ["document"], none: "none" },
-  { label: "Emails", kinds: ["email"], none: "none" },
+  { label: "Documents", kinds: ["document"], none: "none read" },
+  { label: "Emails", kinds: ["email"], none: "none read" },
 ];
 
 function summaryLine(lines: readonly ConsequenceLine[]): string | null {
@@ -66,14 +66,37 @@ function Line({ line }: { line: ConsequenceLine }) {
           </p>
         ))}
       </div>
-      <span className={`consequence__state consequence__state--${line.state.replace(" ", "-")}`}>{STATE_LABEL[line.state]}</span>
+      <span className={`consequence__state consequence__state--${line.state.replace(/ /g, "-")}`}>{STATE_LABEL[line.state]}</span>
     </li>
   );
 }
 
-function OpenQuestion({ field, number, stoppedAt, initial, onAnswer }: { field: string; number: number; stoppedAt: number; initial: string; onAnswer: (value: string) => void }) {
+function OpenQuestion({
+  field,
+  number,
+  stoppedAt,
+  initial,
+  focus,
+  onFocused,
+  onAnswer,
+}: {
+  field: string;
+  number: number;
+  stoppedAt: number;
+  initial: string;
+  // True when Change answer reopened this question. The input then takes focus, as in the slice 3 rule test.
+  focus: boolean;
+  onFocused: () => void;
+  onAnswer: (value: string) => void;
+}) {
   const [value, setValue] = useState(initial);
   const inputId = useId();
+  const inputRef = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (!focus) return;
+    inputRef.current?.focus();
+    onFocused();
+  }, [focus, onFocused]);
   const submit = (event: FormEvent) => {
     event.preventDefault();
     if (value.trim() !== "") onAnswer(value.trim());
@@ -97,7 +120,7 @@ function OpenQuestion({ field, number, stoppedAt, initial, onAnswer }: { field: 
         <label htmlFor={inputId} className="rule-test__name">
           Value of Agent.{field}
         </label>
-        <input id={inputId} className="rule-test__value" autoComplete="off" value={value} onChange={(event) => setValue(event.target.value)} />
+        <input ref={inputRef} id={inputId} className="rule-test__value" autoComplete="off" value={value} onChange={(event) => setValue(event.target.value)} />
         <button type="submit" className="small-button" disabled={value.trim() === ""}>
           {CONSEQUENCES_UI_TEXT.useAnswer}
         </button>
@@ -123,7 +146,11 @@ export function ConsequencesBlock({ view, onAnswer, onChangeAnswer }: Consequenc
         </h3>
         <ReadingLabel />
       </div>
-      {view.kind === "reading" && <p className="consequences__note">{CONSEQUENCES_UI_TEXT.reading}</p>}
+      {view.kind === "reading" && (
+        <p role="status" className="consequences__note">
+          {CONSEQUENCES_UI_TEXT.reading}
+        </p>
+      )}
       {view.kind !== "reading" && view.notRead.length > 0 && (
         <div className="consequences__not-read" role="group" aria-label="Not read">
           {view.notRead.map((text, index) => (
@@ -156,10 +183,31 @@ function ReadyBlock({
   const number = (field: string) => (questionOrder.includes(field) ? questionOrder.indexOf(field) + 1 : questionOrder.length + fresh.indexOf(field) + 1);
   const answered = [...answers].sort(([a], [b]) => number(a) - number(b));
   const summary = summaryLine(lines);
+  // Where focus goes after the next render: the answered question, or the input of a reopened question.
+  const [focus, setFocus] = useState<{ kind: "answered" | "question"; field: string } | null>(null);
+  const answeredRefs = useRef(new Map<string, HTMLDivElement>());
+  useEffect(() => {
+    if (focus?.kind !== "answered") return;
+    const element = answeredRefs.current.get(focus.field);
+    if (!element) return;
+    element.focus();
+    setFocus(null);
+  }, [focus, view]);
+  const focused = () => setFocus(null);
   return (
     <>
       {answered.map(([field, value]) => (
-        <div key={field} role="group" aria-label={`Assist asked, question ${number(field)}. Answered.`} className="consequences__answered">
+        <div
+          key={field}
+          ref={(element) => {
+            if (element) answeredRefs.current.set(field, element);
+            else answeredRefs.current.delete(field);
+          }}
+          role="group"
+          tabIndex={-1}
+          aria-label={`Assist asked, question ${number(field)}. Answered.`}
+          className="consequences__answered"
+        >
           <span className="consequences__answered-label">Assist asked, question {number(field)}. Answered.</span>
           <span>
             A rule reads <code>Agent.{field}</code>.
@@ -173,6 +221,7 @@ function ReadyBlock({
             onClick={() => {
               setReopened(new Map(reopened).set(field, value));
               onChangeAnswer(field);
+              setFocus({ kind: "question", field });
             }}
           >
             {CONSEQUENCES_UI_TEXT.changeAnswer}
@@ -188,7 +237,12 @@ function ReadyBlock({
             number={number(field)}
             stoppedAt={result.stoppedAt as number}
             initial={reopened.get(field) ?? ""}
-            onAnswer={(value) => onAnswer(field, value)}
+            focus={focus?.kind === "question" && focus.field === field}
+            onFocused={focused}
+            onAnswer={(value) => {
+              onAnswer(field, value);
+              setFocus({ kind: "answered", field });
+            }}
           />
         ))}
       {result.stoppedAt !== null && <p className="consequences__note">{CONSEQUENCES_UI_TEXT.stopped}</p>}
