@@ -553,8 +553,8 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
     const exportSubject = scheme.subject;
     const exportState = exporter.stateFor(exportSubject.schemeId);
     context =
-      exportState.status === "exported" ? (
-        <ContextPart context={{ sources: exportState.sources, notRead: [] }} />
+      exportState.status === "ready" ? (
+        <ContextPart context={{ sources: exportState.plan.sources, notRead: [] }} />
       ) : (
         <ContextPart context={{ sources: [], notRead: [TEXT.notExported] }} />
       );
@@ -565,7 +565,9 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
         version={exportSubject.version}
         state={exportState}
         off={compareOff}
-        onExport={(version) => void exporter.start(exportSubject.schemeId, version)}
+        onRead={(version) => void exporter.read(exportSubject.schemeId, version)}
+        onChoose={(riskGroups) => void exporter.choose(exportSubject.schemeId, riskGroups)}
+        onDownload={(shape, summary) => exporter.download(exportSubject.schemeId, shape, summary)}
       />
     );
   } else if (view.kind === "rules" && rules.data) {

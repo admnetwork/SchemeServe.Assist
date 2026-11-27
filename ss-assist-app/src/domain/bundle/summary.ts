@@ -1,0 +1,117 @@
+import type { BundleKind, CutItem, Manifest, ReferenceKind, SourceId, UnitKind } from "./types";
+
+// summary.md: the cut, the counts, the references, and the unmoved list in words, for a person who reviews a bundle
+// before import. Plan: docs/specs/doing/slice-7-scheme-export-import-plan.md, Task 3.
+// It holds only what the manifest holds: no record body, no user name, no account, and no token.
+// Names come from scheme configuration, so each name is escaped for Markdown.
+
+export const SUMMARY_TEXT = {
+  names:
+    "This bundle can hold staff names from scheme configuration, such as a user list or an assignee list in a rule, or a name in a lookup. Keep the files safe.",
+  mainAlways: "Main and every main page always go with the cut.",
+  noUnmoved: "Every unit of the cut is in the bundle.",
+  noReferences: "No unit refers to an item outside the bundle.",
+  noName: "(no name read)",
+} as const;
+
+const KIND_TEXT: Readonly<Record<BundleKind, string>> = {
+  "question-set": "question set",
+  rules: "rules",
+  endorsements: "endorsements",
+  lookups: "lookups",
+  templates: "templates",
+};
+
+const UNIT_TEXT: Readonly<Record<UnitKind, [string, string]>> = {
+  "question-set": ["question-set settings unit", "question-set settings units"],
+  page: ["page", "pages"],
+  rule: ["rule", "rules"],
+  endorsement: ["endorsement", "endorsements"],
+  lookup: ["lookup", "lookups"],
+  template: ["template", "templates"],
+};
+
+const UNMOVED_LABEL: Readonly<Record<UnitKind, string>> = {
+  "question-set": "Question-set settings",
+  page: "Page",
+  rule: "Rule",
+  endorsement: "Endorsement",
+  lookup: "Lookup",
+  template: "Template",
+};
+
+const REFERENCE_TEXT: Readonly<Record<ReferenceKind, string>> = {
+  insurer: "Insurer",
+  lookup: "Lookup",
+  template: "Template",
+  endorsement: "Endorsement",
+  "risk-group": "Risk group",
+  "condition-type": "Condition type",
+  "action-type": "Action type",
+};
+
+function plural(count: number, [one, many]: readonly [string, string]): string {
+  return `${count} ${count === 1 ? one : many}`;
+}
+
+// Escape the characters that Markdown or a table reads as syntax, and put each line break as a space.
+export function escapeMarkdown(text: string): string {
+  return text.replace(/[\r\n]+/g, " ").replace(/[\\`*_[\]<>|#]/g, (found) => `\\${found}`);
+}
+
+function idText(id: SourceId): string {
+  return escapeMarkdown(String(id));
+}
+
+function itemsText(items: readonly CutItem[]): string {
+  return items.map(({ name }) => escapeMarkdown(name)).join(", ");
+}
+
+// The text of summary.md for the manifest of a bundle.
+export function bundleSummary(manifest: Manifest): string {
+  const { source, cut, units, batches, references, unmoved } = manifest;
+  const totalBytes = batches.reduce((sum, batch) => sum + batch.bytes, 0);
+  const lines: string[] = [
+    `# Bundle of ${escapeMarkdown(source.schemeName)}`,
+    "",
+    `Source: ${source.environment}, scheme ${idText(source.schemeId)}, ${source.questionSetVersion} question set, read at ${escapeMarkdown(source.readAt)}.`,
+    `Bundle id: ${escapeMarkdown(manifest.bundleId)}.`,
+    "",
+    SUMMARY_TEXT.names,
+    "",
+    "## Cut",
+    "",
+    `- Kinds: ${cut.kinds.map((kind) => KIND_TEXT[kind]).join(", ")}.`,
+    cut.riskGroups.length === 0 ? "- Risk groups: all." : `- Risk groups: ${itemsText(cut.riskGroups)}. ${SUMMARY_TEXT.mainAlways}`,
+    cut.insurers.length === 0 ? "- Insurers: all." : `- Insurers: ${itemsText(cut.insurers)}.`,
+    "",
+    "## Counts",
+    "",
+    `- ${plural(units.length, ["unit", "units"])} in ${plural(batches.length, ["batch", "batches"])}, ${totalBytes} bytes.`,
+  ];
+
+  const counts = new Map<UnitKind, number>();
+  for (const { kind } of units) counts.set(kind, (counts.get(kind) ?? 0) + 1);
+  if (counts.size > 0) lines.push(`- ${[...counts].map(([kind, count]) => plural(count, UNIT_TEXT[kind])).join(", ")}.`);
+  for (const batch of batches) {
+    const depends = batch.dependsOn.length === 0 ? "It depends on no other batch." : `It depends on ${batch.dependsOn.map(escapeMarkdown).join(", ")}.`;
+    lines.push(`- ${escapeMarkdown(batch.file)}: ${plural(batch.unitCount, ["unit", "units"])}, ${batch.bytes} bytes. ${depends}`);
+  }
+
+  lines.push("", "## References", "");
+  if (references.length === 0) lines.push(SUMMARY_TEXT.noReferences);
+  else {
+    lines.push("| Kind | Source id | Name | In the bundle |", "|---|---|---|---|");
+    for (const { kind, sourceId, name, held } of references) {
+      lines.push(`| ${REFERENCE_TEXT[kind]} | ${idText(sourceId)} | ${name === "" ? SUMMARY_TEXT.noName : escapeMarkdown(name)} | ${held ? "Yes" : "No"} |`);
+    }
+  }
+
+  lines.push("", "## Not moved", "");
+  if (unmoved.length === 0) lines.push(SUMMARY_TEXT.noUnmoved);
+  for (const { kind, sourceId, name, reason } of unmoved) {
+    const named = name === undefined ? "" : ` (${escapeMarkdown(name)})`;
+    lines.push(`- ${UNMOVED_LABEL[kind]} ${idText(sourceId)}${named}: ${reason}`);
+  }
+  return `${lines.join("\n")}\n`;
+}

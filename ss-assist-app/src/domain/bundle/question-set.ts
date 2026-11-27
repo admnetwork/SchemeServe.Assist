@@ -1,7 +1,9 @@
 import { parseQuestionSet } from "../question-set/parse";
+import { cutQuestionSet, leftOutById, riskGroupNamesOf } from "./cut";
 import { buildManifest, type BuildManifestResult } from "./manifest";
 import type {
   BundleProblem,
+  CutItem,
   BundleRecord,
   BundleScheme,
   BundleSource,
@@ -220,30 +222,42 @@ const REFERENCE_OF: Partial<Record<IdKind, ReferenceKind>> = {
 // One reference for each item that a slot names, in the order of the slots. Risk groups are held when the set has
 // a risk group with that id. Insurers are held when the manifest lists them. Lookups and templates are not held:
 // this export holds the question set only. A name that the export did not read is "".
-export function questionSetReferences(records: readonly BundleRecord[], scheme: BundleScheme): Reference[] {
+// `leftOut` holds the risk groups that a cut leaves out. A slot of one of them gets its name. Then each left-out risk
+// group that a held page names by name, and that no slot named, follows as not held.
+export function questionSetReferences(records: readonly BundleRecord[], scheme: BundleScheme, leftOut: readonly CutItem[] = []): Reference[] {
   const riskGroupNames = new Map<SourceId, string>();
   for (const { sourceIds } of records) {
     for (const slot of sourceIds) if (slot.idKind === "risk-group" && slot.name !== undefined) riskGroupNames.set(slot.sourceId, slot.name);
   }
+  const leftOutNames = leftOutById(leftOut);
   const insurerNames = new Map<SourceId, string>(scheme.insurers.map((insurer) => [insurer.sourceId, insurer.name]));
   const seen = new Set<string>();
   const references: Reference[] = [];
+  const add = (reference: Reference) => {
+    const key = JSON.stringify([reference.kind, typeof reference.sourceId, reference.sourceId]);
+    if (seen.has(key)) return;
+    seen.add(key);
+    references.push(reference);
+  };
   for (const { sourceIds } of records) {
     for (const slot of sourceIds) {
       const kind = REFERENCE_OF[slot.idKind];
       if (kind === undefined) continue;
-      const key = JSON.stringify([kind, typeof slot.sourceId, slot.sourceId]);
-      if (seen.has(key)) continue;
-      seen.add(key);
       if (kind === "risk-group") {
         const name = riskGroupNames.get(slot.sourceId);
-        references.push({ kind, sourceId: slot.sourceId, name: name ?? "", held: name !== undefined });
+        add({ kind, sourceId: slot.sourceId, name: name ?? leftOutNames.get(slot.sourceId) ?? "", held: name !== undefined });
       } else if (kind === "insurer") {
         const name = insurerNames.get(slot.sourceId);
-        references.push({ kind, sourceId: slot.sourceId, name: name ?? "", held: name !== undefined });
+        add({ kind, sourceId: slot.sourceId, name: name ?? "", held: name !== undefined });
       } else {
-        references.push({ kind, sourceId: slot.sourceId, name: "", held: false });
+        add({ kind, sourceId: slot.sourceId, name: "", held: false });
       }
+    }
+  }
+  const named = new Set(records.filter(({ unit }) => unit.kind === "page").flatMap(({ body }) => riskGroupNamesOf(body)));
+  for (const { sourceId, name } of leftOut) {
+    if (named.has(name) && !references.some((reference) => reference.kind === "risk-group" && reference.name === name)) {
+      add({ kind: "risk-group", sourceId, name, held: false });
     }
   }
   return references;
@@ -255,28 +269,33 @@ export type QuestionSetBundleInput = {
   scheme: BundleScheme;
   // The set as Core returned it.
   set: unknown;
+  // The names of the risk groups that the person chose. None, or no field, means the whole set.
+  riskGroups?: readonly string[];
 };
 
 // A refusal before the manifest: a set that does not parse, or a set with no risk groups. Core gives the risk groups
 // only to a master user of the owning account (SER:144-153), and a save needs at least one (QuestionSetInput.cs:22-23).
 export type QuestionSetBundleResult =
   | Extract<BuildManifestResult, { ok: true }>
-  | { ok: false; reason: "set-unreadable" | "no-risk-groups" | "bundle-problems"; problems: BundleProblem[] };
+  | { ok: false; reason: "set-unreadable" | "no-risk-groups" | "unknown-risk-group" | "bundle-problems"; problems: BundleProblem[] };
 
-// Build the bundle of a whole question set: the manifest and one batch. It runs the same checks as buildManifest,
-// so a text id slot that does not fit its body refuses the export before any file is made.
+// Build the bundle of a question set, whole or cut by risk group: the manifest and one batch. It runs the same checks
+// as buildManifest, so a text id slot that does not fit its body refuses the export before any file is made.
+// A risk group that is not a choice of the set, such as Main, refuses the export.
 export async function buildQuestionSetBundle(input: QuestionSetBundleInput): Promise<QuestionSetBundleResult> {
   const parsed = parseQuestionSet(input.set);
   if (!parsed.ok || !isObject(input.set)) return { ok: false, reason: "set-unreadable", problems: [] };
   if (parsed.set.riskGroups.length === 0) return { ok: false, reason: "no-risk-groups", problems: [] };
-  const { records, unmoved } = questionSetRecords(input.set);
+  const cut = cutQuestionSet(input.set, input.riskGroups ?? []);
+  if (!cut.ok) return { ok: false, reason: cut.reason, problems: [] };
+  const { records, unmoved } = questionSetRecords(cut.set);
   const result = await buildManifest({
     bundleId: input.bundleId,
     source: input.source,
     scheme: input.scheme,
-    cut: { kinds: ["question-set"], riskGroups: [], insurers: [] },
+    cut: { kinds: ["question-set"], riskGroups: cut.cut, insurers: [] },
     batches: [{ file: QUESTION_SET_BATCH, dependsOn: [], records }],
-    references: questionSetReferences(records, input.scheme),
+    references: questionSetReferences(records, input.scheme, cut.leftOut),
     unmoved,
   });
   return result.ok ? result : { ok: false, reason: "bundle-problems", problems: result.problems };
