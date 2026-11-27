@@ -185,12 +185,12 @@ describe("the E1 insurers", () => {
 });
 
 describe("the E1 cases", () => {
-  it("has 64 cases with unique ids", () => {
-    expect(cases).toHaveLength(64);
-    expect(new Set(cases.map((c) => c.id)).size).toBe(64);
+  it("has 67 cases with unique ids", () => {
+    expect(cases).toHaveLength(67);
+    expect(new Set(cases.map((c) => c.id)).size).toBe(67);
   });
 
-  it("has 16 add-question, 14 update-question, 4 remove-question, 6 add-option, 4 update-option, 4 duplicate, 4 add-page, 4 in-order, 4 risk-group.set-insurer, 1 risk-group.clear-insurer, and 3 scheme.add-insurer cases", () => {
+  it("has 16 add-question, 14 update-question, 4 remove-question, 6 add-option, 4 update-option, 4 duplicate, 4 add-page, 4 in-order, 4 risk-group.set-insurer, 1 risk-group.clear-insurer, 3 scheme.add-insurer, and 3 not-scheme-edit cases", () => {
     const count = (kind: string) => cases.filter((c) => c.kind === kind).length;
     const kinds = [
       "add-question",
@@ -204,8 +204,9 @@ describe("the E1 cases", () => {
       "risk-group.set-insurer",
       "risk-group.clear-insurer",
       "scheme.add-insurer",
+      "not-scheme-edit",
     ];
-    expect(kinds.map(count)).toEqual([16, 14, 4, 6, 4, 4, 4, 4, 4, 1, 3]);
+    expect(kinds.map(count)).toEqual([16, 14, 4, 6, 4, 4, 4, 4, 4, 1, 3, 3]);
   });
 
   // Plan: docs/specs/done/slice-2-scheme-edit-plan.md, Task 25.
@@ -286,7 +287,7 @@ describe("the E1 cases", () => {
     expect(close.length).toBeGreaterThanOrEqual(1);
   });
 
-  it("has the 30 slice 1 cases and 34 slice 2 cases, grouped by the id", () => {
+  it("has the 30 slice 1 cases, 34 slice 2 cases, and 3 slice 5 cases, grouped by the id", () => {
     const count = (prefix: string) => cases.filter((c) => new RegExp(`^${prefix}-\\d+$`).test(c.id)).length;
     const groups = [
       "e1-add",
@@ -303,8 +304,9 @@ describe("the E1 cases", () => {
       "e1-insurer",
       "e1-add-insurer",
       "e1-no-insurer",
+      "e1-not-edit",
     ];
-    expect(groups.map(count)).toEqual([12, 8, 6, 4, 4, 4, 2, 4, 4, 4, 3, 4, 3, 2]);
+    expect(groups.map(count)).toEqual([12, 8, 6, 4, 4, 4, 2, 4, 4, 4, 3, 4, 3, 2, 3]);
   });
 
   it("covers each field of update-question except showOnRenewalQuote, which an add covers", () => {
@@ -369,6 +371,13 @@ describe("the E1 cases", () => {
       const problems = checkOneChange(expected, set, buildNameIndex(set), ids, before, accountInsurers).map((problem) => problem.kind);
       expect(problems).toEqual(c.blocked === undefined ? [] : [c.blocked]);
     }
+  });
+
+  // Task T3b: requests that are not a scheme edit. Two ask for a broker submission, and one asks for a case status.
+  it("has not-scheme-edit cases for a submission and for a case, each with a reason from the closed list", () => {
+    const reasons = cases.filter((c) => c.kind === "not-scheme-edit").map((c) => (c.expected as { reason: string }).reason);
+    expect(reasons).toEqual(["submission", "submission", "case"]);
+    expect(cases.find((c) => c.id === "e1-not-edit-01")?.request).toBe("Add a submission");
   });
 
   it("names a question that exists in each duplicate case", () => {

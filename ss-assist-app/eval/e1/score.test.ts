@@ -157,6 +157,25 @@ describe("scoreCase", () => {
     expect(score("e1-duplicate-01", value(reply))).toMatchObject({ valid: true, target: true, afterValue: true, duplicateCheck: true });
   });
 
+  // Task T3b. The op alone is the target. The after value is the reason.
+  it("scores a not-scheme-edit reply with the expected reason as correct", () => {
+    expect(score("e1-not-edit-01", value(expectedOf("e1-not-edit-01")))).toMatchObject({ valid: true, opMatches: true, target: true, afterValue: true, duplicateCheck: true });
+  });
+
+  it("scores a not-scheme-edit reply with another reason as a right target and a wrong after value", () => {
+    const reply = { op: "not-scheme-edit", reason: "other" };
+    expect(score("e1-not-edit-01", value(reply))).toMatchObject({ valid: true, opMatches: true, target: true, afterValue: false });
+  });
+
+  it("scores a new page for a submission request as a wrong op", () => {
+    const reply = {
+      op: "add-page",
+      page: { questionPageId: "PageSubmission", pageTitle: "Submission", stubTitle: "Submission", showOnFirstPremiumQuote: true, showOnMtaQuote: true, showOnRenewalQuote: true },
+      after: null,
+    };
+    expect(score("e1-not-edit-01", value(reply))).toMatchObject({ valid: true, opMatches: false, target: false, afterValue: false });
+  });
+
   it("scores a false duplicate as a wrong duplicate check", () => {
     const reply = { op: "duplicate", formName: "TradeCategory", reason: "It exists." };
     const result = score("e1-add-07", value(reply));

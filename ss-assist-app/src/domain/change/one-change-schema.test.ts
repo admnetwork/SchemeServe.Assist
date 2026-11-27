@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { CONTROL_TYPES } from "../question-set/control-types";
 import { LOOKUP_TYPES } from "./lookups";
 import { CHANGES_SCHEMA, ONE_CHANGE_SCHEMA } from "./one-change-schema";
-import { OPS, QUOTE_TYPE_FLAGS, UPDATE_FIELDS, parseChanges, parseOneChange } from "./one-change";
+import { NOT_SCHEME_EDIT_REASONS, OPS, QUOTE_TYPE_FLAGS, UPDATE_FIELDS, parseChanges, parseOneChange } from "./one-change";
 
 type Schema = Record<string, unknown>;
 
@@ -213,9 +213,25 @@ describe("CHANGES_SCHEMA", () => {
   });
 
   it("allows only values that parseChanges reads, for each variant", () => {
-    for (const variant of variants()) {
+    // The not-scheme-edit variant is the only item of its list. The test below reads it alone.
+    for (const variant of variants().filter((item) => opOf(item) !== "not-scheme-edit")) {
       const value = { changes: [sample(variant), sample(variant)] };
       expect(parseChanges(value), JSON.stringify(value)).toEqual({ ok: true, changes: value.changes });
+    }
+  });
+
+  // Task T3b: a typed request that is not a scheme edit.
+  it("has one not-scheme-edit variant with a reason from the closed list, which parseChanges reads alone", () => {
+    const [variant, ...others] = variantsOf("not-scheme-edit");
+    expect(others).toEqual([]);
+    expect(variant).toMatchObject({
+      properties: { op: { type: "string", enum: ["not-scheme-edit"] }, reason: { type: "string", enum: [...NOT_SCHEME_EDIT_REASONS] } },
+      required: ["op", "reason"],
+      additionalProperties: false,
+    });
+    for (const reason of NOT_SCHEME_EDIT_REASONS) {
+      const value = { changes: [{ op: "not-scheme-edit", reason }] };
+      expect(parseChanges(value)).toEqual({ ok: true, changes: value.changes });
     }
   });
 

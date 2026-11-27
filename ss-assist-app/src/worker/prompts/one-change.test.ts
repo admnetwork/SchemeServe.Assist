@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { validSet } from "../../../test/question-set-builder";
 import { curatedContext } from "../../domain/change/context";
 import { CHANGES_SCHEMA } from "../../domain/change/one-change-schema";
-import { OPS, QUOTE_TYPE_FLAGS } from "../../domain/change/one-change";
+import { NOT_SCHEME_EDIT_REASONS, OPS, QUOTE_TYPE_FLAGS } from "../../domain/change/one-change";
 import { ONE_CHANGE_OUTPUT_NAME, oneChangeFixedPart, oneChangeMessages } from "./one-change";
 
 // The prompt of the scheme-edit task. E1 sends the same messages (eval/prompt.ts), and eval/prompt.test.ts checks the
@@ -173,5 +173,20 @@ describe("the rules for the add of an insurer to the scheme", () => {
 
   it("names the account insurers in the task", () => {
     expect(oneChangeFixedPart()).toMatch(/the insurers of the account/);
+  });
+});
+
+// Task T3b: a typed request that is not a scheme edit, such as "Add a submission", gives the op "not-scheme-edit".
+describe("the rule for a request that is not a scheme edit", () => {
+  const rules = () => oneChangeFixedPart().slice(oneChangeFixedPart().indexOf("Rules:"));
+
+  it("names the op and each reason of the closed list", () => {
+    expect(rules()).toContain('"not-scheme-edit"');
+    for (const reason of NOT_SCHEME_EDIT_REASONS) expect(rules(), reason).toContain(`"${reason}"`);
+  });
+
+  it("says that a broker submission request is not a scheme edit, and that the item is the only change", () => {
+    expect(rules()).toMatch(/broker submission/i);
+    expect(rules()).toMatch(/only change in the list/i);
   });
 });

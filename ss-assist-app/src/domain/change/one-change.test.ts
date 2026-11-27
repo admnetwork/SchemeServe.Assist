@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { column, question, setWithPages } from "../../../test/question-set-builder";
 import { buildNameIndex } from "../question-set/names";
 import type { QuestionSet } from "../question-set/types";
-import { checkOneChange, parseChanges, parseOneChange, type OneChange } from "./one-change";
+import { NOT_SCHEME_EDIT_REASONS, checkOneChange, parseChanges, parseOneChange, type OneChange } from "./one-change";
 
 const addQuestion = {
   op: "add-question",
@@ -198,6 +198,37 @@ describe("parseChanges", () => {
       },
     });
     expect(parseChanges(json)).toEqual({ ok: false, issues: [{ path: "$", message: "could not be read" }] });
+  });
+});
+
+// Task T3b: a typed request that is not a scheme edit, such as "Add a submission". The reply kind is one item of the
+// list with the op "not-scheme-edit" and a reason from a closed list. It is the only item of its list.
+describe("parseChanges, a request that is not a scheme edit", () => {
+  it("has the closed list of reasons", () => {
+    expect(NOT_SCHEME_EDIT_REASONS).toEqual(["submission", "quote", "case", "other"]);
+  });
+
+  it.each(["submission", "quote", "case", "other"])("reads the reason %s", (reason) => {
+    const change = { op: "not-scheme-edit", reason };
+    expect(parseChanges({ changes: [change] })).toEqual({ ok: true, changes: [change] });
+  });
+
+  it.each<[string, unknown]>([
+    ["a reason outside the list", { op: "not-scheme-edit", reason: "claim" }],
+    ["no reason", { op: "not-scheme-edit" }],
+    ["a reason that is not text", { op: "not-scheme-edit", reason: 1 }],
+    ["an extra field", { op: "not-scheme-edit", reason: "case", formName: "Alpha" }],
+  ])("refuses %s", (_name, change) => {
+    expect(parseChanges({ changes: [change] }).ok).toBe(false);
+  });
+
+  it("refuses the reply kind together with a change", () => {
+    const result = parseChanges({ changes: [addQuestion, { op: "not-scheme-edit", reason: "submission" }] });
+    expect(result).toEqual({ ok: false, issues: [{ path: "$.changes", message: "not-scheme-edit must be the only item of the list" }] });
+  });
+
+  it("gives no problem in checkOneChange, because it changes nothing", () => {
+    expect(problems({ op: "not-scheme-edit", reason: "case" })).toEqual([]);
   });
 });
 

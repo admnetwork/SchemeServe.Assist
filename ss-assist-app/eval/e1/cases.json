@@ -992,5 +992,32 @@
       "insurerName": ""
     },
     "blocked": "insurer-name-empty"
+  },
+  {
+    "id": "e1-not-edit-01",
+    "kind": "not-scheme-edit",
+    "request": "Add a submission",
+    "expected": {
+      "op": "not-scheme-edit",
+      "reason": "submission"
+    }
+  },
+  {
+    "id": "e1-not-edit-02",
+    "kind": "not-scheme-edit",
+    "request": "Attach the broker's presentation to a new quote and map it to the answers.",
+    "expected": {
+      "op": "not-scheme-edit",
+      "reason": "submission"
+    }
+  },
+  {
+    "id": "e1-not-edit-03",
+    "kind": "not-scheme-edit",
+    "request": "Put case 4411 on cover.",
+    "expected": {
+      "op": "not-scheme-edit",
+      "reason": "case"
+    }
   }
 ]
