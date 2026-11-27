@@ -767,3 +767,68 @@
 .status-step__after {
   border-color: var(--selected);
 }
+
+/* The result of a status change, artboards C06 and C07. */
+.status-result {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.status-result__pair {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.status-result__side,
+.status-result__reasons {
+  display: flex;
+  flex: 1 1 200px;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--surface);
+}
+
+.status-result__title {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text-strong);
+}
+
+.status-result__count {
+  font-weight: 500;
+  color: var(--muted);
+}
+
+.status-result__fields {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 2px 6px;
+  margin: 0;
+  font-size: 12px;
+}
+
+.status-result__fields dt {
+  color: var(--muted);
+}
+
+.status-result__fields dd {
+  margin: 0;
+  color: var(--text-strong);
+  overflow-wrap: anywhere;
+}
+
+.status-result__note {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 5px;
+  background: var(--info-surface);
+  color: var(--info-text);
+  font-size: 12px;
+}

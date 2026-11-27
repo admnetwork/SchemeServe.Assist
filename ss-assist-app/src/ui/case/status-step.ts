@@ -52,6 +52,9 @@ export type StatusRunDetail = {
   target: string;
   before: { status: string; referred: boolean };
   after: { status: string; referred: boolean; readAt: string; records: number } | null;
+  // The records of the history after the change that were not in it before. Null when Assist did not read the
+  // history before the change, because every record would then look new.
+  newRecords: number[] | null;
   referrals?: { ok: true; parsed: ParsedReferrals; reasons: ReferralReasons } | { ok: false };
 };
 
@@ -132,10 +135,17 @@ export async function statusStep({ api, caseId, change, referredBefore, historyB
   const sent = reply.ok || !NOT_SENT.has(reply.kind);
   const read: ReadAgain = sent ? await readAgain(api, caseId, change.caseRecordId) : { readBack: { ok: false }, after: null };
   const result = compareStatus(change, reply, read.readBack);
-  const detail: StatusRunDetail = { result, target: change.target, before: { status: change.before, referred: referredBefore }, after: read.after };
-  if (result.kind === "held") detail.referrals = await readReferrals(api, change.caseRecordId, result.referred);
   // Without the history before the change, every record would look new. Assist then lists none.
-  const newRecords = (result.kind === "done" || result.kind === "held") && historyBefore ? result.newRecordIds : [];
+  const landed = result.kind === "done" || result.kind === "held";
+  const newRecords = landed && historyBefore ? result.newRecordIds : [];
+  const detail: StatusRunDetail = {
+    result,
+    target: change.target,
+    before: { status: change.before, referred: referredBefore },
+    after: read.after,
+    newRecords: historyBefore ? newRecords : null,
+  };
+  if (result.kind === "held") detail.referrals = await readReferrals(api, change.caseRecordId, result.referred);
   onDetail(detail);
   return outcomeOf(result, change.target, newRecords);
 }

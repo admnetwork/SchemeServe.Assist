@@ -60,6 +60,8 @@ type ProposalViewProps = {
   confirmText?: ReactNode;
   // The consequences block of a status change, after the step in part 3. Plan Task 11 supplies it.
   consequences?: ReactNode;
+  // A view of the result after the step results, such as the status before and after of a status change.
+  resultDetail?: ReactNode;
 };
 
 const NONE_LEFT_OUT: ReadonlySet<number> = new Set();
@@ -322,6 +324,7 @@ export function ProposalView({
   fieldLabel,
   confirmText,
   consequences,
+  resultDetail,
 }: ProposalViewProps) {
   const { debug } = useDebug();
   // Validate before anything shows as ready. A proposal with any issue never enables Confirm.
@@ -508,6 +511,7 @@ export function ProposalView({
                 <ResultRow key={index} result={stepResult} step={steps.find((step) => step.n === stepResult.n)} />
               ))}
             </ol>
+            {resultDetail}
             {result.readBack.length > 0 && (
               <ReadBackTable rows={result.readBack} label={plain && !debug ? fieldLabel : undefined} value={(field, value) => readBackValue(field, value, plain)} />
             )}

@@ -11,6 +11,7 @@ import { clientSearchContext, useClientSearch } from "./case/useClientSearch";
 import { caseListContext, useCaseList } from "./case/useCaseList";
 import { openCaseReply, useOpenCase } from "./case/useOpenCase";
 import { StatusPicker } from "./case/StatusPicker";
+import { StatusResult } from "./case/StatusResult";
 import { confirmTail, STATUS_TEXT } from "./case/status-step";
 import { useStatusChange } from "./case/useStatusChange";
 import { EnvTag } from "./EnvTag";
@@ -431,6 +432,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onProposalCount,
     context = <CaseContext state={cases.state} questions={caseQuestions} />;
     // A later pick, or a new read of the case, blocks Confirm with its reason.
     const blockReason = statusChange.blockReason(proposalId);
+    const statusDetail = statusChange.details.get(proposalId);
     // Only the Confirm button runs the step. The step function is made when the person presses it.
     const onConfirm = () => {
       if (statusChange.blockReason(proposalId)) return;
@@ -449,6 +451,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onProposalCount,
         onConfirm={onConfirm}
         progress={confirmer.runs.get(proposalId)}
         waitReason={confirmer.running ? SAVE_TEXT.wait : blockReason}
+        resultDetail={statusDetail ? <StatusResult detail={statusDetail} /> : undefined}
         confirmText={
           <>
             {STATUS_TEXT.confirmLead} <EnvTag environment={shownProposal.environment} />
