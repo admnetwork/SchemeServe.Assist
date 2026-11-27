@@ -51,7 +51,7 @@ The originals are in `ss-intent-assistant` git history under `next-iteration/`.
 | Agent sessions | They read `../SchemeServe.Core`. They do not call the SchemeServe APIs. For the database, the agent drafts a query and Nic runs it. |
 | Access | `Administrators` and `AdmSuperUsers` may open Assist, for now. The Worker checks this on the server. |
 | Test runner | vitest. The Mono repo uses it too. |
-| Job and ledger state | Browser storage, for now. The experiment never fully solved the copy ledger and the change of ids between environments. Slice 10 designs them again and does not port them. |
+| Job and ledger state | Browser storage, for now. The experiment never fully solved the copy ledger and the change of ids between environments. Slice 7 designs them again as the import map and does not port them. |
 | Workers AI approval | Nic has approval. The open note in the Workers repo is out of date. |
 | Remote | None yet. Nic adds one when he needs it. |
 | Commit trailer | None, as in the experiment. |
@@ -364,6 +364,7 @@ R1 gives the most value. It serves the underwriters' first request, the CEO's re
 Nic approved this order on 2026-11-25, including the two changes after his note on underwriter needs:
 the rules view is slice 3, and the insurer work is a slice of its own.
 On 2026-11-27 Nic joined slices 5 and 6 as slice 5, with ingestion first.
+On 2026-11-27 Nic also made slice 7 the scheme export and import, and cut slices 9 and 10 to what it leaves.
 Each slice ends with a feature that Nic can use in the UI on dev.
 Scheme work and case work alternate, so the product joins up early.
 
@@ -376,10 +377,10 @@ Scheme work and case work alternate, so the product joins up early.
 | 4. Case status | Find a case. Show its records and answers as context. Then one status change with read-back. | The smallest full case loop. Slice 3 already opens a case. |
 | 5. Ingestion and quotes | A text submission mapped to answers, with the facts review and a dry run by Core's validation. Then a new business quote, the file attach, an adjustment, and a renewal, each after one Confirm. Then PDF and DOCX. E3 gates the model. See [the spec](specs/doing/slice-5-ingestion-and-quotes.md). | Closes the gap the experiment never closed. Nic joined the old slices 5 and 6 on 2026-11-27, with ingestion first. |
 | 6. None | The old slice 6 is part of slice 5. The numbers of the later slices stay. | - |
-| 7. Rules and endorsement moves | Copy rules, endorsements, and lookups to a new scheme, with any-insurer rules. Then manual twins, one change across schemes, and the starter rule set. | The bulk move for a new product. Reuses the step runner. |
+| 7. Scheme export and import | Export a whole scheme or a cut by kind, risk group, or insurer to files, signed in to the source environment only. Import the files on dev, labs, or beta as a new scheme, with insurers created or mapped. No second sign-in. See [the spec](specs/doing/slice-7-scheme-export-import.md). Manual twins, one change across schemes, and the starter rule set move to a later slice. | The bulk move for a new product, and the only route today to give a scheme a new insurer. Nic changed this row on 2026-11-27. |
 | 8. Insurer across schemes | Add an insurer to many schemes by copy from another insurer. The panel view and the comparison come later. | A client does this by hand now. A small copy with an id mapping, before the large one. |
-| 9. Read and compare | Source read from another environment, compare, and specification export. | Deterministic. It is the measure for later slices. |
-| 10. Scheme copy | Copy between environments with a new ledger design, templates, and rating lookups. | The highest real use. Needs contract answers first. |
+| 9. Compare | Compare and specification export. A compare reads two bundles, or a bundle and an open scheme. The read from another environment is removed. | Deterministic. It is the measure for later slices. |
+| 10. Copy gaps | What slice 7 leaves: rating lookups over the size limit, the template cases that slice 7 blocks, and import into an existing scheme. | Slice 7 does the main copy. Needs contract answers first. |
 | 11. Build from specification | Sliced build with coverage checks. A deterministic import for Acturis data-capture workbooks. | The hardest model work. Needs slice 9 to measure it. |
 | 12. Gaps and rating | Close gaps on top of slices 7 to 11. The rating generator: rating drafts from Core's rating model, with real ratings as examples, a check by Core's convert route, and a draft rating written after Confirm. See [the stub](specs/idea/slice-12-rating-generator.md). | Composition of earlier slices. Core and database access make the rating draft much better than the experiment's CSV draft. |
 | 13. The rest | Synthetic submissions, voice, action routing. The "Get quote" link after Publish, from the Mono editor review, moved here from the old slice 5. | Isolated. Buttons are enough until then. |
