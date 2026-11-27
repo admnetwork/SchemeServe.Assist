@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { page, q, rule, setOf, show, yesNo } from "../../../test/property-owners-set";
+import { sampleReviewSet } from "../../../test/sample-review-set";
 import type { DraftAnswer, QuoteDraft } from "../quote/quote-answers";
 import { checkMapping, type CheckOptions } from "./check-mapping";
 import type { Destination, Disposition, Fact, Mapping } from "./facts";
+import { SAMPLE_MAPPING, SAMPLE_SUBMISSION_TEXT } from "./sample-review";
 import { acceptClef, answerDecision, CLEF_THRESHOLD, resolveDecisions, type ClefProposal, type Decision } from "./resolve";
 
 // A synthetic submission and a synthetic set. No value comes from inputs/.
@@ -457,5 +459,17 @@ describe("resolveDecisions: review fixes", () => {
     expect(acceptClef(answered.draft, closed)).toEqual({ ok: false, reason: "closed-by-person" });
     // A person answer that differs only in case of the name still wins.
     expect(acceptClef(draftOf({ construction: { value: "Non-standard", source: "person" } }), open)).toEqual({ ok: false, reason: "closed-by-person" });
+  });
+});
+
+describe("Clef and a placeholder option", () => {
+  it("refuses Clef's option when it is a placeholder, so no one can accept -select-", () => {
+    const set = sampleReviewSet();
+    const checked = checkMapping(SAMPLE_MAPPING, SAMPLE_SUBMISSION_TEXT, set, "FirstPremium", { now: NOW });
+    const clef = new Map<string, ClefProposal>([["misfit:POLICYHOLDERTYPE", { option: "-select-", score: 0.99 }]]);
+    const decision = resolveDecisions(checked, set, "FirstPremium", { clef }).find((item) => item.key === "misfit:POLICYHOLDERTYPE");
+    expect(decision?.clef).toBeNull();
+    expect(decision?.clefRefused).toBe("placeholder");
+    expect(acceptClef(draftOf(), decision!)).toEqual({ ok: false, reason: "no-clef" });
   });
 });

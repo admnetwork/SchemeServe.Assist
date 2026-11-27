@@ -2,6 +2,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fakeAccessToken, fakeFetch, json, type FetchHandler } from "../../../test/fake-fetch";
+import { q } from "../../../test/property-owners-set";
 import { sampleReviewDefaults, sampleReviewSet } from "../../../test/sample-review-set";
 import { SEARCH_SIZE } from "../../client/schemes";
 import { App } from "../App";
@@ -12,6 +13,7 @@ import { SAMPLE_SUBMISSION_NAME, SAMPLE_SUBMISSION_TEXT } from "../../domain/ing
 
 const SESSION_URL = "/apps/assist/api/session";
 const DEV = "https://api.dev.schemeserve.com";
+const LIVE = "https://api.schemeserve.com";
 const PAGE = { cookie: `ss_access=${fakeAccessToken()}`, hostname: "acme.dev.schemeserve.com" };
 const SCHEME_ID = 71616;
 const SCHEME_NAME = "Synthetic property owners";
@@ -25,8 +27,14 @@ function scheme() {
   return { schemeId: SCHEME_ID, name: SCHEME_NAME, description: "Test only", lcid: 2057, currencyCode: "GBP", masterAccountId: 7, insurers: [] };
 }
 
-function questionSet() {
-  return { ...sampleReviewSet(), schemeId: SCHEME_ID, questionSetId: QUESTION_SET_ID };
+// With roofType, the set adds a required drop-down of seven options that no fact answers.
+function questionSetOf(roofType = false) {
+  const set = sampleReviewSet();
+  if (roofType) {
+    const options = ["Slate", "Tile", "Felt", "Metal", "Glass", "Thatch", "Other"].map((value) => ({ key: value, value }));
+    set.questionPages[0].questions.push(q("RoofType", "DropDown", { required: true, text: "Roof type", options }));
+  }
+  return { ...set, schemeId: SCHEME_ID, questionSetId: QUESTION_SET_ID };
 }
 
 type Body = { answers: { questionName: string; value: string }[] };
@@ -41,9 +49,11 @@ function checkReply(body: Body, invalidName: boolean) {
   return { requestId: REQUEST_ID, schemeId: SCHEME_ID, questionSetId: QUESTION_SET_ID, status: valid ? "Valid" : "Invalid", pages: {}, questions };
 }
 
-function routes({ invalidName = false }: { invalidName?: boolean } = {}) {
+function routes({ invalidName = false, roofType = false, live = false }: { invalidName?: boolean; roofType?: boolean; live?: boolean } = {}) {
+  const DEV = live ? LIVE : "https://api.dev.schemeserve.com";
+  const questionSet = () => questionSetOf(roofType);
   const table: Record<string, FetchHandler> = {
-    [SESSION_URL]: () => json(200, { environment: "dev", accessGroup: "Administrators", userId: 42 }),
+    [SESSION_URL]: () => json(200, { environment: live ? "live" : "dev", accessGroup: "Administrators", userId: 42 }),
     [`${DEV}/users/self`]: () => json(200, { firstname: "Test", surname: "Person" }),
     [`${DEV}/schemes/`]: () => json(200, { skip: 0, size: SEARCH_SIZE, sortBy: null, sortDirection: "ASC", totalItemCount: 1, items: [scheme()] }),
     [`${DEV}/schemes/${SCHEME_ID}`]: () => json(200, scheme()),
@@ -99,8 +109,8 @@ async function wait(ms: number) {
 }
 
 // Opens the scheme, opens the drop, and starts the sample review. Resolves after the first check.
-async function openSample(api = routes()) {
-  render(<App fetch={api.fetch} page={PAGE} />);
+async function openScheme(api: ReturnType<typeof routes>, page = PAGE) {
+  render(<App fetch={api.fetch} page={page} />);
   await screen.findByText("Test Person");
   fireEvent.click(screen.getByRole("button", { name: "Open or find" }));
   fireEvent.change(screen.getByLabelText("Scheme name or id"), { target: { value: "Synthetic" } });
@@ -108,6 +118,10 @@ async function openSample(api = routes()) {
   fireEvent.click(await screen.findByRole("button", { name: `Open ${SCHEME_NAME}, id ${SCHEME_ID}` }));
   await proposalPanel().findByRole("heading", { name: `Proposal 1: Open ${SCHEME_NAME}` });
   fireEvent.click(screen.getByRole("button", { name: "Add a submission" }));
+}
+
+async function openSample(api = routes()) {
+  await openScheme(api);
   fireEvent.click(await proposalPanel().findByRole("button", { name: "Use the sample submission" }));
   await (await checkStatus()).findByText(/^Invalid/);
   return api;
@@ -324,5 +338,35 @@ describe("the facts review", () => {
     const sources = within(contextPanel().getByRole("list", { name: "Sources" }));
     expect(sources.queryByText(/Larchmont/)).toBeNull();
     expect(sources.getByText(`${[...SAMPLE_SUBMISSION_TEXT].length} characters`)).toBeTruthy();
+  });
+
+  it("leaves Up and Down to a control inside a row: a drop-down keeps the focus and its own key", async () => {
+    await openSample(routes({ roofType: true }));
+    const roof = proposalPanel().getByRole("group", { name: /^D\d+ RoofType$/ });
+    const select = within(roof).getByLabelText("Roof type") as HTMLSelectElement;
+    select.focus();
+    // fireEvent gives false when a handler called preventDefault.
+    expect(fireEvent.keyDown(select, { key: "ArrowDown" })).toBe(true);
+    fireEvent.change(select, { target: { value: "Tile" } });
+    expect(document.activeElement).toBe(select);
+    expect(select.value).toBe("Tile");
+    // A text box inside a row keeps the arrow keys too.
+    const year = row("D5 YearBuilt").getByLabelText("In what year was the building built?");
+    year.focus();
+    expect(fireEvent.keyDown(year, { key: "ArrowUp" })).toBe(true);
+    expect(document.activeElement).toBe(year);
+  });
+
+  it("calls no model: the fake fetch gets no /api/act call", async () => {
+    const api = await openSample();
+    fireEvent.click(proposalPanel().getByRole("button", { name: "Accept the 2 choices Clef made" }));
+    await wait(20);
+    expect(api.calls.some((call) => new URL(call.url, "https://assist.invalid").pathname.endsWith("/api/act"))).toBe(false);
+  });
+
+  it("does not offer the sample on live, because each check on live saves a copy", async () => {
+    await openScheme(routes({ live: true }), { ...PAGE, hostname: "acme.schemeserve.com" });
+    await proposalPanel().findByText("Drop a submission here, or paste its text");
+    expect(proposalPanel().queryByRole("button", { name: "Use the sample submission" })).toBeNull();
   });
 });
