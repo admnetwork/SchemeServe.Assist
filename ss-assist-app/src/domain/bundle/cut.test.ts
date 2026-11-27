@@ -300,3 +300,33 @@ describe("a trigger or a validator that the cut makes lose its target", () => {
     expect((await checkBundle((await cut(["Contents"], setWithLinks())).files)).problems).toEqual([]);
   });
 });
+
+describe("a trigger whose target is on a page that the bundle leaves out", () => {
+  // A page with no page id, or a later page with the id of an earlier page, does not go in the bundle
+  // (questionSetRecords). So a trigger that targets a question on it loses its target, and goes in unmoved.
+  function setWithLeftOutPages(): Json {
+    const set = cutSet();
+    const pages = set.questionPages as Json[];
+    const noId = page("PageNoId", [question("NoIdSum")]);
+    delete noId.questionPageId;
+    pages.push(noId, page("PageContents", [question("RepeatSum")]));
+    const page1 = pages[0];
+    for (const target of ["NoIdSum", "RepeatSum"]) {
+      (page1.questionTriggers as Json[]).push({
+        rules: [{ testQuestionName: "ShopType", warningText: null, testValue: "Retail", testParameter: null, testParameterColumnIndex: 1, testType: "EQUAL", testValueType: "String", actionType: "DisplayTrigger" }],
+        action: "Show",
+        targetQuestion: target,
+      });
+    }
+    return set;
+  }
+
+  it("removes a question trigger whose target is only on a page with no page id or a repeated page id, and lists it", async () => {
+    const { manifest, files } = await cut(undefined, setWithLeftOutPages());
+    const page1 = records(files).find((record) => record.unit.sourceId === "Page1")?.body as Json;
+    expect((page1.questionTriggers as Json[]).map((trigger) => trigger.targetQuestion)).toEqual(["StockItems"]);
+    expect(manifest.unmoved).toContainEqual({ kind: "page", sourceId: "Page1", item: "question-trigger", name: "NoIdSum", reason: UNMOVED_TEXT.lostQuestionTrigger });
+    expect(manifest.unmoved).toContainEqual({ kind: "page", sourceId: "Page1", item: "question-trigger", name: "RepeatSum", reason: UNMOVED_TEXT.lostQuestionTrigger });
+    expect((await checkBundle(files)).problems).toEqual([]);
+  });
+});
