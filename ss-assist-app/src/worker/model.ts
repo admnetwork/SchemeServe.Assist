@@ -3,7 +3,13 @@
 // Both call Workers AI through env.AI. A second provider can implement Model later.
 //
 // Rules (docs/specs/doing/model-analysis.md, "Rules for GLM 5.3 calls"):
-// - Send no max_tokens, no max_completion_tokens, and no reasoning_effort. The model defaults apply.
+// - Send no max_tokens and no max_completion_tokens. The model defaults apply.
+// - Send no reasoning_effort unless the request sets an effort. Then the model default max applies.
+//   Only the eval Worker's /e3 route sets an effort (T9c, Nic, 2026-11-27). The act route never sets one.
+//   GLM 5.3 accepts max, high, and low, with the default max. It maps the aliases none, minimal, medium, and xhigh
+//   to max, so the adapter does not accept them. Source, read on 2026-11-27:
+//   https://developers.cloudflare.com/workers-ai/models/glm-5.3/ (reasoning_effort), and the
+//   Base_Ai_Cf_Zai_Org_Glm_5_3 type in @cloudflare/workers-types.
 // - Read each reply strictly. A reply with no text is a bad-reply error, never a default.
 // - A ModelError message is a fixed sentence. It never holds platform text or model text.
 //
@@ -47,7 +53,17 @@ export type ModelOutput =
   | { method: "response_format"; name: string; schema: JsonSchema; strict?: boolean }
   | { method: "json" };
 
-export type ModelRequest = { task: string; messages: ChatMessage[]; output?: ModelOutput };
+// The reasoning efforts that GLM 5.3 accepts. max is the model default.
+export const REASONING_EFFORTS = ["max", "high", "low"] as const;
+
+export type ReasoningEffort = (typeof REASONING_EFFORTS)[number];
+
+export function isReasoningEffort(value: unknown): value is ReasoningEffort {
+  return REASONING_EFFORTS.some((effort) => effort === value);
+}
+
+// effort is absent for every act task. The adapter then sends no reasoning_effort, and the model default max applies.
+export type ModelRequest = { task: string; messages: ChatMessage[]; output?: ModelOutput; effort?: ReasoningEffort };
 
 // text is the reply text. For the tools method, it is the tool call arguments as JSON text.
 // value is the parsed structured value. It is present only when the request has an output.
@@ -249,7 +265,7 @@ function errorKind(error: unknown): ModelErrorKind {
 
 export function workersAiModel(env: ModelEnv, clock: () => number = Date.now): Model {
   return {
-    async run({ messages, output }: ModelRequest): Promise<ModelReply> {
+    async run({ messages, output, effort }: ModelRequest): Promise<ModelReply> {
       const ai = env.AI;
       if (ai === undefined) throw new ModelError("no-binding");
       const model = env.AI_MODEL;
@@ -258,8 +274,9 @@ export function workersAiModel(env: ModelEnv, clock: () => number = Date.now): M
       const started = clock();
       let reply: unknown;
       try {
-        // No output cap and no reasoning cap, for each output method.
-        reply = await ai.run(model, requestInputs(messages, output));
+        // No output cap for each output method. reasoning_effort only when the request sets an effort.
+        const inputs = requestInputs(messages, output);
+        reply = await ai.run(model, effort === undefined ? inputs : { ...inputs, reasoning_effort: effort });
       } catch (error) {
         throw new ModelError(errorKind(error));
       }

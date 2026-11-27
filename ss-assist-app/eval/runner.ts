@@ -7,7 +7,8 @@
 // /e6. The sets have the same GLM configurations, the same line format, and the same summary format. Only the scorer
 // differs. E6 also has the Clef configuration, which runs on the status cases only and gives the status-only score.
 // E3 posts to /e3 with the context and the submission of each unit in the body, because its question set is in
-// inputs/. It runs the mapping task on each unit, then Clef and Clef-flash on each misfit and gate.
+// inputs/. It runs the mapping task on each unit, then Clef and Clef-flash on each misfit and gate. With --effort, E3
+// sends that reasoning effort on each extract call and each unit, never on a Clef call (T9c, Nic, 2026-11-27).
 // - It waits at least intervalMs between the starts of two calls, so it stays under 20 calls a minute. Calls in flight
 //   may overlap, up to concurrency calls. E3 runs UNIT_PARALLEL_LIMIT calls at one time. The other sets run one.
 // - On a 429 it waits with backoff and tries again, up to maxRetries times. The line records each 429.
@@ -25,7 +26,7 @@ import type { LoadedLookups } from "../src/domain/change/one-change";
 import { buildNameIndex, type NameIndex } from "../src/domain/question-set/names";
 import { parseQuestionSet } from "../src/domain/question-set/parse";
 import type { QuestionSet } from "../src/domain/question-set/types";
-import type { ModelErrorKind } from "../src/worker/model";
+import { isReasoningEffort, REASONING_EFFORTS, type ModelErrorKind, type ReasoningEffort } from "../src/worker/model";
 import casesJson from "./e1/cases.json";
 import accountInsurersJson from "./e1/account-insurers.json";
 import insurersJson from "./e1/insurers.json";
@@ -540,6 +541,8 @@ export type RunArgs = {
   // E3 only: the question set file, and the file of saved lookups. run-e1.mjs gives the defaults in inputs/.
   questionSet?: string;
   lookups?: string;
+  // E3 only: the reasoning effort of the GLM calls. Absent means no reasoning_effort, so the model default max applies.
+  effort?: ReasoningEffort;
 };
 
 const LOOPBACK = new Set(["localhost", "127.0.0.1", "[::1]"]);
@@ -569,7 +572,7 @@ function readConfigurations(value: string): Configuration[] {
 }
 
 // Read the command line: --set <e1, e5, or e6>, --base <url>, --methods <names>, --interval-ms <ms>,
-// --max-setup-errors <n>, --out <folder>. With no --methods, the configurations are the defaults of the set.
+// --max-setup-errors <n>, --out <folder>, and for E3 --question-set, --lookups, and --effort. With no --methods, the configurations are the defaults of the set.
 // The name clef is valid with --set e6 only.
 export function parseRunArgs(argv: readonly string[]): RunArgs {
   let methods: Configuration[] | undefined;
@@ -619,13 +622,18 @@ export function parseRunArgs(argv: readonly string[]): RunArgs {
       case "--lookups":
         args.lookups = value;
         break;
+      case "--effort":
+        if (!isReasoningEffort(value)) throw new Error(`--effort takes ${REASONING_EFFORTS.join(", ")}.`);
+        args.effort = value;
+        break;
       default:
-        throw new Error("Use --set, --base, --methods, --interval-ms, --max-setup-errors, --out, --question-set, or --lookups.");
+        throw new Error("Use --set, --base, --methods, --interval-ms, --max-setup-errors, --out, --question-set, --lookups, or --effort.");
     }
   }
   if (methods?.includes(CLEF_CONFIGURATION) && args.set !== "e6" && args.set !== "e3") throw new Error("--methods clef needs --set e6 or --set e3.");
   if (methods?.includes(CLEF_FLASH_CONFIGURATION) && args.set !== "e3") throw new Error("--methods clef-flash needs --set e3.");
   if ((args.questionSet !== undefined || args.lookups !== undefined) && args.set !== "e3") throw new Error("--question-set and --lookups need --set e3.");
+  if (args.effort !== undefined && args.set !== "e3") throw new Error("--effort needs --set e3.");
   args.configurations = methods ?? defaultConfigurations(args.set);
   return args;
 }
@@ -688,11 +696,13 @@ export async function runCommand(args: RunArgs, outDir: string, io: CommandIo): 
       io.progress(`e3: ${plan.lookupsNotRead.length} lookups not read: ${plan.lookupsNotRead.join(", ")}. ${plan.clefNotRun.length} Clef items not run.`);
     }
     // Each line holds the hash of the inputs. The eval Worker gives the hash of the fixed prompt only.
-    const hash = await e3InputHash(plan);
+    const hash = await e3InputHash(plan, args.effort);
     const workerHash = await e3PromptHash();
     const glm = args.configurations.filter((config) => !isClef(config));
     const clef = args.configurations.filter(isClef);
-    const extractBodies = new Map(plan.extract.map((item) => [item.id, { submission: item.submission }]));
+    // The effort goes on the GLM bodies only. A Clef body never holds it.
+    const effortField = args.effort === undefined ? {} : { effort: args.effort };
+    const extractBodies = new Map(plan.extract.map((item) => [item.id, { submission: item.submission, ...effortField }]));
     const clefBodies = new Map(plan.clef.map((item) => [item.id, { ...item.input }]));
     // For each GLM configuration: the extract call of each case first, then the units of each case whose facts parse,
     // with those facts (Nic, 2026-11-27, extract once). The calls run in parallel up to the bound of the browser.
@@ -705,7 +715,7 @@ export async function runCommand(args: RunArgs, outDir: string, io: CommandIo): 
         const item = plan.glm.find((entry) => entry.id === id);
         const own = item === undefined ? undefined : facts.get(item.caseId)?.facts;
         if (item === undefined || own === undefined) return {};
-        return { submission: item.submission, context: item.context, facts: own.map(({ id: factId, label, value, quote }) => ({ id: factId, label, value, quote })) };
+        return { submission: item.submission, context: item.context, facts: own.map(({ id: factId, label, value, quote }) => ({ id: factId, label, value, quote })), ...effortField };
       };
       lines = await run(units, hash, [config], lines, unitBody, workerHash, UNIT_PARALLEL_LIMIT);
     }

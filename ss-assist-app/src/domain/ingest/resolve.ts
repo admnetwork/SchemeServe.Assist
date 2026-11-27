@@ -20,8 +20,9 @@ import { isPlaceholder, setBehaviour, type QuestionBehaviour, type QuoteType } f
 // Other blocking issues, such as a bad form or a missing conversion, are not decisions. The person comments, and the
 // model makes a new proposal (spec A4).
 
-// The score at or above which the control shows Clef's option preselected. A sample value until E3 sets it.
-export const CLEF_THRESHOLD = 0.85;
+// The score at or above which the control shows Clef's option preselected. Nic set 0.80 on 2026-11-27 from E3
+// (docs/specs/doing/slice-5-ingestion-and-quotes.md, "Clef threshold").
+export const CLEF_THRESHOLD = 0.8;
 
 export type DecisionKind = "misfit" | "gate" | "conflict" | "required" | "invalid";
 

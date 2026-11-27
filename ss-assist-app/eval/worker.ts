@@ -15,6 +15,9 @@
 // facts strictly, builds the messages of the map-submission act task, and calls GLM 5.3. For the method "clef" or "clef-flash" it takes { caseId, method,
 // kind, question, value or evidence, options } for one Clef item of E3, and calls that model with the decision of the
 // choose-option act task. The value is { option, score }.
+// A GLM body of /e3 can also hold effort: max, high, or low. The Worker passes it to the adapter as the reasoning effort
+// (T9c, Nic, 2026-11-27). With no effort, the adapter sends none and the model default max applies. A Clef body
+// takes no effort. Each /e3 result records the effort, or null when the call sent none. No other route takes an effort.
 // The runner sends the E3 context and submission, because the question set of E3 is in inputs/, which git ignores.
 // It reads only the bundled JSON. It never calls SchemeServe. It holds no case or client data. It logs nothing.
 
@@ -23,7 +26,18 @@ import type { DataLookup } from "../src/domain/change/lookups";
 import { parseQuestionSet } from "../src/domain/question-set/parse";
 import type { QuestionSet } from "../src/domain/question-set/types";
 import { CHANGES_SCHEMA } from "../src/domain/change/one-change-schema";
-import { ModelError, workersAiDecider, workersAiModel, type ChatMessage, type ModelEnv, type ModelErrorKind, type ModelOutput } from "../src/worker/model";
+import {
+  isReasoningEffort,
+  ModelError,
+  REASONING_EFFORTS,
+  workersAiDecider,
+  workersAiModel,
+  type ChatMessage,
+  type ModelEnv,
+  type ModelErrorKind,
+  type ModelOutput,
+  type ReasoningEffort,
+} from "../src/worker/model";
 import { CASE_REQUEST_SCHEMA } from "../src/domain/case/case-request-schema";
 import type { DecisionRequest } from "../src/worker/decision";
 import { statusOfAnswerId } from "../src/worker/prompts/case-status";
@@ -65,6 +79,7 @@ export type EvalMethod = E1Method | "clef" | "clef-flash";
 // no model id. value is present only for a reply that the adapter reads. error is present only for a ModelError.
 // For the method "clef" of E6: value is the label of Clef's choice, confidence is Clef's confidence, and promptTokens is the
 // input token count of Clef. Clef gives no completion tokens.
+// effort is present only for /e3: the reasoning effort that the call sent, or null when it sent none.
 export type E1CallResult = {
   caseId: string;
   method: EvalMethod;
@@ -76,6 +91,7 @@ export type E1CallResult = {
   completionTokens?: number;
   value?: unknown;
   confidence?: number;
+  effort?: ReasoningEffort | null;
   error?: ModelErrorKind;
 };
 
@@ -225,7 +241,7 @@ async function callE3(env: EvalEnv, body: unknown): Promise<Response> {
   const refuse = (message: string) => json({ error: "bad_request", message }, 400);
   if (!isObject(body) || typeof body.caseId !== "string") return refuse("The body must be an object with caseId and method.");
   const caseId = body.caseId;
-  const base = { caseId, promptHash: await e3PromptHash() };
+  const base = { caseId, promptHash: await e3PromptHash(), effort: null };
   const clefModel = typeof body.method === "string" && Object.hasOwn(CLEF_MODELS, body.method) ? CLEF_MODELS[body.method] : undefined;
   if (clefModel !== undefined) {
     if (!e3ClefIds.has(caseId)) return refuse("caseId is not an E3 Clef item id.");
@@ -248,7 +264,7 @@ async function callE3(env: EvalEnv, body: unknown): Promise<Response> {
   }
   const extract = E3_EXTRACT.exec(caseId)?.[1];
   const unitCase = E3_UNIT.exec(caseId)?.[1];
-  const allowed = extract !== undefined ? ["caseId", "method", "strict", "submission"] : ["caseId", "method", "strict", "submission", "context", "facts"];
+  const allowed = extract !== undefined ? ["caseId", "method", "strict", "submission", "effort"] : ["caseId", "method", "strict", "submission", "context", "facts", "effort"];
   if (Object.keys(body).some((key) => !allowed.includes(key))) return refuse(`The body can hold only ${allowed.join(", ")}.`);
   if (!e3CaseIds.has(extract ?? unitCase ?? "")) return refuse("caseId is not an E3 extract id or unit id.");
   const method = E1_METHODS.find((item) => item === body.method);
@@ -256,7 +272,10 @@ async function callE3(env: EvalEnv, body: unknown): Promise<Response> {
   if (body.strict !== undefined && typeof body.strict !== "boolean") return refuse("strict must be true or false.");
   if (method === "json" && body.strict !== undefined) return refuse("The json method takes no strict.");
   if (typeof body.submission !== "string" || body.submission.trim() === "") return refuse("submission must be text that is not empty.");
+  if (body.effort !== undefined && !isReasoningEffort(body.effort)) return refuse(`effort must be ${REASONING_EFFORTS.join(", ")}.`);
+  const effort = body.effort as ReasoningEffort | undefined;
   const strict = (body.strict as boolean | undefined) ?? null;
+  const glmBase = { ...base, effort: effort ?? null };
   let messages: ChatMessage[];
   let output: ModelOutput;
   if (extract !== undefined) {
@@ -272,9 +291,9 @@ async function callE3(env: EvalEnv, body: unknown): Promise<Response> {
   }
   const started = Date.now();
   try {
-    const reply = await workersAiModel(env).run({ task: "e3", messages, output });
+    const reply = await workersAiModel(env).run({ task: "e3", messages, output, ...(effort === undefined ? {} : { effort }) });
     const result: E1CallResult = {
-      ...base,
+      ...glmBase,
       method,
       strict,
       model: reply.model,
@@ -287,7 +306,7 @@ async function callE3(env: EvalEnv, body: unknown): Promise<Response> {
   } catch (caught) {
     const kind = caught instanceof ModelError ? caught.kind : "failed";
     const model = typeof env.AI_MODEL === "string" && env.AI_MODEL !== "" ? env.AI_MODEL : null;
-    const result: E1CallResult = { ...base, method, strict, model, durationMs: Math.max(0, Date.now() - started), error: kind };
+    const result: E1CallResult = { ...glmBase, method, strict, model, durationMs: Math.max(0, Date.now() - started), error: kind };
     return json(result, kind === "rate-limited" ? 429 : 502);
   }
 }
