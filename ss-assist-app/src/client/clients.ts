@@ -1,0 +1,61 @@
+import type { CaseProblem, Page } from "../domain/case/read";
+import { parseClientPage, type ClientRow } from "../domain/case/clients";
+import { parseCaseRecordPage } from "../domain/case/record-list";
+import type { ApiClient, ApiResult } from "./api";
+import type { CaseRecordListPage } from "./cases";
+import { isId } from "./schemes";
+
+// The client search and the case records of one client, with GET only. Source: ../SchemeServe.Core at e4dafc793.
+// CL is SchemeServe.ClientsApi. CA is SchemeServe.CasesApi.
+// - GET /clients?search={text} (CL/Controllers/ClientsController.cs:34-62). Each item is a ClientListItem
+//   (CL/Models/ClientListItem.cs:6-19). Core matches Name or FullTextSearch with LIKE %text% (CL/DAL/ClientsDb.cs:60-64).
+//   totalItemCount counts every match (ClientsDb.cs:97). An empty search gives every client (ClientsController.cs:39-42),
+//   so blank text sends no call. Core gives 403 for the whole list when one client fails the access check
+//   (ClientsController.cs:51-58).
+// - GET /cases/caserecords/?Clients={id} (CA/Models/CaseRecordsSearch.cs:56, CA/DAL/CaseRecordsDb.cs:282-285).
+//   The records of a client can be on other schemes.
+// The search text and the client names stay in memory with the caller. No result holds the search text.
+
+// One page. PageOptions.MAX_SIZE is 100 (Core.Data/DataStructures/PageOptions.cs:25).
+export const CLIENT_SEARCH_PAGE_SIZE = 100;
+
+// The path of the search, or null for blank text. Then no call goes.
+export function clientSearchPath(text: string): string | null {
+  const search = text.trim();
+  if (search === "") return null;
+  return `/clients?search=${encodeURIComponent(search)}&Size=${CLIENT_SEARCH_PAGE_SIZE}&Skip=0`;
+}
+
+// more is true when more clients match than the page holds.
+export type ClientSearchPage = { page: Page<ClientRow>; problems: CaseProblem[]; more: boolean };
+
+function badJson(status: number): { ok: false; kind: "bad-json"; status: number } {
+  return { ok: false, kind: "bad-json", status };
+}
+
+// The first page of the search. A page that is not a PagedList is bad-json. An item that does not parse is a problem.
+export async function searchClients(api: ApiClient, text: string): Promise<ApiResult<ClientSearchPage>> {
+  const path = clientSearchPath(text);
+  if (path === null) return { ok: false, kind: "bad-path" };
+  const result = await api.get(path);
+  if (!result.ok) return result;
+  const { page, problems } = parseClientPage(result.data);
+  if (!page) return badJson(result.status);
+  const sent = page.items.length + problems.length;
+  return { ok: true, status: result.status, data: { page, problems, more: page.totalItemCount > sent } };
+}
+
+// The path of the first page of the records of a client. No SortBy: see listCaseRecords in cases.ts.
+export function clientRecordsPath(clientId: number): string {
+  return `/cases/caserecords/?Clients=${clientId}&Skip=0&Size=${CLIENT_SEARCH_PAGE_SIZE}`;
+}
+
+// The first page of the case records of a client, newest first by case record id.
+export async function listClientCaseRecords(api: ApiClient, clientId: number): Promise<ApiResult<CaseRecordListPage>> {
+  if (!isId(clientId)) return { ok: false, kind: "bad-path" };
+  const path = clientRecordsPath(clientId);
+  const result = await api.get(path);
+  if (!result.ok) return result;
+  const { page, problems } = parseCaseRecordPage(result.data);
+  return page ? { ok: true, status: result.status, data: { page, problems, path } } : badJson(result.status);
+}
