@@ -156,7 +156,7 @@ The designer's note `factsreview` in `canvas.json` gives the layout:
 
 ## The export and import handoff
 
-Nic ran `PROMPT-scheme-export-import.md` on 2026-11-27. The E artboards came back in the same project.
+Nic ran `PROMPT-scheme-export-import.md` on 2026-11-27 and accepted the result. The E artboards came back in the same project.
 The designer's note `exportimport` in `canvas.json` gives the layout:
 
 - The import entry is in two places: a starting point "Import a scheme bundle" on the empty workspace, and a control in the subject bar while no scheme is open. Neither shows on live. Export stays on the subject bar of an open scheme.
