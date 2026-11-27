@@ -74,7 +74,7 @@ export const EXPORT_KINDS: readonly BundleKind[] = ["question-set", "rules", "en
 // The progress text of a wait after a 429, with the number of the retry from 1.
 export function slowDownText(ms: number, retry: number): string {
   const seconds = Math.ceil(ms / 1000);
-  return `SchemeServe asked Assist to slow down. Assist waits ${seconds} ${seconds === 1 ? "second" : "seconds"}, then reads again. This is retry ${retry} of ${READ_RETRIES}.`;
+  return `SchemeServe asked Assist to send fewer reads. Assist waits ${seconds} ${seconds === 1 ? "second" : "seconds"}, then reads again. This is retry ${retry} of ${READ_RETRIES}.`;
 }
 
 // The cut that the person chose after the read: risk groups by name, insurers by id, excluded items, and the batch
@@ -222,6 +222,8 @@ function planOf(read: ExportRead): ExportPlan {
 
 export function useExport({ session, fetch, onSessionEnded, download = downloadFile }: ExportOptions) {
   const sessionApi = useMemo(() => createApiClient(session, { fetch }), [session, fetch]);
+  // One read queue for the session API. Its pause and its wait after a 429 stay for the next export.
+  const queue = useMemo(() => pacedReads(sessionApi), [sessionApi]);
   const [state, setState] = useState<ExportState>({ status: "idle" });
   // The scheme of the last export. A new scheme shows the panel idle again.
   const [schemeId, setSchemeId] = useState<number | undefined>(undefined);
@@ -252,7 +254,7 @@ export function useExport({ session, fetch, onSessionEnded, download = downloadF
         showProgress(text);
       };
       // Every read of the export goes through this one queue. The export sends no write.
-      const api = pacedReads(sessionApi, {
+      const api = queue.reads({
         isCurrent,
         onWait: (ms, retry) => showProgress(counted === "" ? slowDownText(ms, retry) : `${counted} ${slowDownText(ms, retry)}`),
       });
@@ -393,7 +395,7 @@ export function useExport({ session, fetch, onSessionEnded, download = downloadF
       sources[1] = { ...sources[1], size: { units: built.built.manifest.units.length } };
       return { kind: "done", read: { id, version, environment, input, sources, built: built.built, cut } };
     },
-    [sessionApi, session],
+    [queue, session],
   );
 
   // Read the chosen version and kinds, and build the plan with no cut.

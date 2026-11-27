@@ -28,12 +28,21 @@ export class ReadStoppedError extends Error {
 }
 
 export type PacedReadOptions = {
+  // The first pause between two reads. Tests of the whole page set 0. A 429 still doubles it to READ_PAUSE_MS at least.
+  pauseMs?: number;
+};
+
+// The options of one run of reads on a queue.
+export type RunReadOptions = {
   // False when the caller no longer needs the reads, for example after a new run or the end of the session.
   isCurrent: () => boolean;
   // Called before each wait after a 429, with the wait in milliseconds and the number of the retry, from 1.
   onWait?: (ms: number, retry: number) => void;
-  // The first pause between two reads. Tests of the whole page set 0. A 429 still doubles it to READ_PAUSE_MS at least.
-  pauseMs?: number;
+};
+
+export type ReadQueue = {
+  // A client for one run. Its GETs go through the queue and check isCurrent. Its writes do not use the queue.
+  reads: (options: RunReadOptions) => ApiClient;
 };
 
 // The wait that a Retry-After value asks for: whole seconds, or an HTTP date. Undefined for other text.
@@ -54,29 +63,25 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-// Each GET of the returned client goes through the queue. Each queue has its own pause, so make one for each run.
+// One queue for a session API, as the experiment has one for each client. Make it once for each session, so that the
+// pause and the wait after a 429 stay for the next run, and a new run waits for an open GET of an earlier run.
 // A read that is no longer current rejects with ReadStoppedError.
-export function pacedReads(api: ApiClient, { isCurrent, onWait, pauseMs = READ_PAUSE_MS }: PacedReadOptions): ApiClient {
+export function pacedReads(api: ApiClient, { pauseMs = READ_PAUSE_MS }: PacedReadOptions = {}): ReadQueue {
   let pause = pauseMs;
   let nextReadAt = 0;
   let tail: Promise<unknown> = Promise.resolve();
 
-  function check(): void {
-    if (!isCurrent()) throw new ReadStoppedError();
-  }
-
-  // Wait until nextReadAt. Check isCurrent before and during the wait.
-  async function waitTurn(): Promise<void> {
-    check();
-    for (let left = nextReadAt - Date.now(); left > 0; left = nextReadAt - Date.now()) {
-      await sleep(Math.min(left, WAIT_CHECK_MS));
-      check();
-    }
-  }
-
-  async function read<T>(path: string, options: CallOptions | undefined): Promise<ApiResult<T>> {
+  async function read<T>(path: string, options: CallOptions | undefined, { isCurrent, onWait }: RunReadOptions): Promise<ApiResult<T>> {
+    const check = () => {
+      if (!isCurrent()) throw new ReadStoppedError();
+    };
     for (let retry = 0; ; retry += 1) {
-      await waitTurn();
+      // Wait until nextReadAt. Check isCurrent before and during the wait.
+      check();
+      for (let left = nextReadAt - Date.now(); left > 0; left = nextReadAt - Date.now()) {
+        await sleep(Math.min(left, WAIT_CHECK_MS));
+        check();
+      }
       let result: ApiResult<T>;
       try {
         result = await api.get<T>(path, options);
@@ -87,21 +92,26 @@ export function pacedReads(api: ApiClient, { isCurrent, onWait, pauseMs = READ_P
       if (!result.ok && (result.kind === "session-ended" || result.kind === "signed-out")) return result;
       check();
       // Only an explicit 429 gets a retry. A network failure or a 5xx does not.
-      if (!isRateLimited(result) || retry >= READ_RETRIES) return result;
+      if (!isRateLimited(result)) return result;
       pause = Math.min(READ_PAUSE_MAX_MS, Math.max(READ_PAUSE_MS, pause * 2));
       // Retry-After can only make the wait longer.
       const asked = retryAfterMs(result.retryAfter, Date.now()) ?? 0;
       const wait = Math.max(pause, Math.min(READ_WAIT_MAX_MS, READ_WAIT_FIRST_MS * 2 ** retry), asked);
+      // The last 429 also sets the full wait, so the next read of the session waits too.
       nextReadAt = Date.now() + wait;
+      if (retry >= READ_RETRIES) return result;
       onWait?.(wait, retry + 1);
     }
   }
 
-  function get<T = unknown>(path: string, options?: CallOptions): Promise<ApiResult<T>> {
-    const pending = tail.then(() => read<T>(path, options));
-    tail = pending.catch(() => undefined);
-    return pending;
+  function reads(run: RunReadOptions): ApiClient {
+    function get<T = unknown>(path: string, options?: CallOptions): Promise<ApiResult<T>> {
+      const pending = tail.then(() => read<T>(path, options, run));
+      tail = pending.catch(() => undefined);
+      return pending;
+    }
+    return { ...api, get };
   }
 
-  return { ...api, get };
+  return { reads };
 }

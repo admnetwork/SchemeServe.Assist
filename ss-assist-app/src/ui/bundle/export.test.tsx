@@ -13,7 +13,7 @@ import { App } from "../App";
 // pause. src/client/retry.test.ts and useExport.test.tsx test the pause and the retry.
 vi.mock("../../client/retry", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../client/retry")>();
-  return { ...actual, pacedReads: (...[api, options]: Parameters<typeof actual.pacedReads>) => actual.pacedReads(api, { ...options, pauseMs: 0 }) };
+  return { ...actual, pacedReads: (api: Parameters<typeof actual.pacedReads>[0]) => actual.pacedReads(api, { pauseMs: 0 }) };
 });
 
 // Slice 7 Task 2: export a whole question set as a zip. With a scheme open, even on live, Export reads the chosen

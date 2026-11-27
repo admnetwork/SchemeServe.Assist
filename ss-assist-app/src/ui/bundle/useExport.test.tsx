@@ -138,7 +138,9 @@ describe("useExport and 429", () => {
   }
 
   function renderExport(fetch: ReturnType<typeof routes>["fake"]["fetch"]) {
-    return renderHook(() => useExport({ session: liveSession(), fetch, onSessionEnded: vi.fn(), download: vi.fn() }));
+    // One session for the life of the hook, as in the page. The read queue belongs to the session.
+    const session = liveSession();
+    return renderHook(() => useExport({ session, fetch, onSessionEnded: vi.fn(), download: vi.fn() }));
   }
 
   const KINDS: BundleKind[] = ["question-set", "rules", "endorsements", "lookups"];
