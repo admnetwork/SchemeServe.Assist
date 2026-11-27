@@ -258,22 +258,25 @@ function formIssue(factId: string, target: Target, part: string | null, name: st
 }
 
 // The options check of a choice. VD:345-373 joins the option values, and RES:472-477 compares them with no regard to
-// case.
-function choiceIssue(fact: Fact, target: Target, name: string, value: string, context: Context): Draft | null {
+// case. A match sends the option's own value. A DropDown or a Radio with no options refuses any value, because Core
+// joins no option (VD:358). A FileLookup with no lookup has no options check.
+type Choice = { value: string } | { issue: Draft };
+
+function matchChoice(fact: Fact, target: Target, name: string, value: string, context: Context): Choice {
   const type = parseControlType(target.scoped.controlType);
-  if (target.part !== null || type === null || !CHOICE_TYPES.includes(type)) return null;
-  const options = context.behaviour.get(fold(target.scoped.name))?.options;
+  if (target.part !== null || type === null || !CHOICE_TYPES.includes(type)) return { value };
+  const options = context.behaviour.get(fold(target.scoped.name))?.options ?? { kind: "none" };
   let values: readonly string[];
-  if (options === undefined || options.kind === "none") return null;
   if (options.kind === "lookup") {
     const read = context.options.lookups?.get(options.lookupId);
-    if (read === undefined) {
-      return { kind: "lookup-not-read", factId: fact.id, blocking: true, name, lookupId: options.lookupId };
-    }
+    if (read === undefined) return { issue: { kind: "lookup-not-read", factId: fact.id, blocking: true, name, lookupId: options.lookupId } };
     values = read;
-  } else values = options.values;
-  if (values.some((option) => fold(option) === fold(value))) return null;
-  return { kind: "misfit", factId: fact.id, blocking: true, name, value, options: [...values] };
+  } else if (options.kind === "list") values = options.values;
+  else if (type === "FileLookup") return { value };
+  else values = [];
+  const match = values.find((option) => fold(option) === fold(value));
+  if (match !== undefined) return { value: match };
+  return { issue: { kind: "misfit", factId: fact.id, blocking: true, name, value, options: [...values] } };
 }
 
 function checkMapped(fact: Fact, disposition: Extract<Disposition, { state: "mapped" }>, target: Target, context: Context): Outcome {
@@ -309,13 +312,14 @@ function checkMapped(fact: Fact, disposition: Extract<Disposition, { state: "map
   const answers: MappedAnswer[] = [];
   for (const [part, partValue] of parts) {
     const name = partName(target, part);
-    const choice = choiceIssue(fact, target, name, partValue, context);
-    if (choice !== null && choice.kind === "misfit") {
-      return { answers: [], disposition: { factId: fact.id, state: "needs clarification", question: CLARIFY_OPTION }, issue: choice };
+    const choice = matchChoice(fact, target, name, partValue, context);
+    if ("issue" in choice) {
+      const disposition: Disposition = choice.issue.kind === "misfit" ? { factId: fact.id, state: "needs clarification", question: CLARIFY_OPTION } : filled;
+      return { answers: [], disposition, issue: choice.issue };
     }
-    const issue = choice ?? formIssue(fact.id, target, part, name, partValue, context.options);
+    const issue = formIssue(fact.id, target, part, name, choice.value, context.options);
     if (issue !== null) return { answers: [], disposition: filled, issue };
-    answers.push({ factId: fact.id, name, value: partValue });
+    answers.push({ factId: fact.id, name, value: choice.value });
   }
   return { answers, disposition: filled, issue: null };
 }
