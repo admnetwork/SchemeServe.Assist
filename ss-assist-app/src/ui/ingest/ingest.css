@@ -514,3 +514,49 @@
     align-items: flex-start;
   }
 }
+
+/* Slice 5 Task 11: how the submission is read, and the model job of a review. */
+.submission-drop__how {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.submission-drop__mode {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.mapping-run__notes {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.mapping-run__heading {
+  margin: 4px 0 0;
+  font-size: 0.875rem;
+}
+
+.mapping-run__list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.mapping-run__call {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.mapping-run__page--missing {
+  font-weight: 600;
+}

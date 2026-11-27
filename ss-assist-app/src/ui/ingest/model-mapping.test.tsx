@@ -241,13 +241,13 @@ describe("the model in the UI", () => {
     // Clef runs for the two misfits and the gate. The long list gets no Clef call.
     expect(actBodies(api, "choose-option").map((body) => body.question).sort()).toEqual(Object.keys(CLEF_CHOICES).sort());
 
-    expect(decisionNames()).toEqual(["D1 PolicyholderType", "D2 POL_Required", "D3 Target_Premium", "D4 Legal_Expenses_Required", "D5 TradeCode", "D6 YearBuilt"]);
+    expect(decisionNames()).toEqual(["D1 PolicyholderType", "D2 POL_Required", "D3 TradeCode", "D4 Target_Premium", "D5 Legal_Expenses_Required", "D6 YearBuilt"]);
     expect(row("D1 PolicyholderType").getByText("Clef 91%")).toBeTruthy();
     expect(row("D1 PolicyholderType").getByText("Clef chose. Not accepted yet.")).toBeTruthy();
     expect(row("D2 POL_Required").getByText("Clef 62%")).toBeTruthy();
-    expect(row("D4 Legal_Expenses_Required").getByText("Clef 93%")).toBeTruthy();
+    expect(row("D5 Legal_Expenses_Required").getByText("Clef 93%")).toBeTruthy();
     // A long list gets no Clef call, and the row says why in fixed text.
-    expect(row("D5 TradeCode").getByText("The list has more than 255 options, so Clef gives no proposal. Choose the option.")).toBeTruthy();
+    expect(row("D3 TradeCode").getByText("The list has more than 255 options, so Clef gives no proposal. Choose the option.")).toBeTruthy();
 
     // Every page is covered.
     expect(coverage().getByText("Proposer details: covered")).toBeTruthy();
@@ -311,7 +311,7 @@ describe("the model in the UI", () => {
     expect(actBodies(api, "map-submission")).toHaveLength(0);
     // The manual form stays open to the person.
     fireEvent.click(proposalPanel().getByRole("button", { name: "Answer the required questions by hand" }));
-    await proposalPanel().findByRole("group", { name: "D1 YearBuilt" }, { timeout: 3000 });
+    await proposalPanel().findByRole("group", { name: /^D\d+ YearBuilt$/ }, { timeout: 3000 });
     expect(actBodies(api)).toHaveLength(1);
   });
 
@@ -348,8 +348,9 @@ describe("the model in the UI", () => {
     for (const body of actBodies(api, "choose-option")) {
       expect(Object.keys(body).sort()).toEqual(body.kind === "misfit" ? ["kind", "options", "question", "task", "value"] : ["evidence", "kind", "options", "question", "task"]);
     }
-    // The submission goes in the extract and unit bodies only. No SchemeServe call holds it.
-    const holders = api.calls.filter((call) => String(call.init.body ?? "").includes("Larchmont Lettings"));
+    // The submission goes in the extract and unit bodies only. No SchemeServe call holds it. A mapped answer goes in
+    // the check, so the test looks for a line that no question takes.
+    const holders = api.calls.filter((call) => String(call.init.body ?? "").includes("closes at 5pm on Fridays"));
     expect(holders.every((call) => call.url === ACT_URL)).toBe(true);
     expect(holders.map((call) => (JSON.parse(String(call.init.body)) as ActBody).task)).toEqual(["extract-facts", "map-submission", "map-submission"]);
     // No browser storage, no log line, no Source.

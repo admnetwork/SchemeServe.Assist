@@ -8,14 +8,19 @@ import { DecisionRow } from "./DecisionRow";
 import { FactsReview, reviewDecisionId } from "./FactsReview";
 import { SubmissionDrop } from "./SubmissionDrop";
 import type { CheckState, Ingest } from "./useIngest";
+import type { MappingProgress } from "./mapping-run";
+import { MappingRunDetails, MappingRunNotes } from "./MappingRunView";
 import type { ManualRow } from "../../domain/ingest/manual-rows";
 
-// The proposal column of a submission, artboard S01 before the drop, and the manual form after it (slice 5 Tasks 3
-// and 4). Phase 1 has no Confirm. Part 3 says that nothing is written.
+// The proposal column of a submission, artboard S01 before the drop. After it: the progress of the model job, then the
+// facts review (slice 5 Tasks 10 and 11), or the manual form (Tasks 3 and 4). Phase 1 has no Confirm. Part 3 says that
+// nothing is written.
 
 export const INGEST_COLUMN_TEXT = {
   title: "Quote from a submission: no proposal open",
   reading: "Reading the scheme defaults and the question set.",
+  extracting: "Reading the facts of the submission with the model.",
+  byHand: "Answer the required questions by hand",
   decisions: "Decisions",
   noRows: "Every required question in play has an answer.",
   checkTitle: "Validation check by the platform",
@@ -165,6 +170,13 @@ function CheckStatus({ check, rows, onCheck }: { check: CheckState; rows: readon
   );
 }
 
+// The progress of the model job, in fixed text with counts only.
+function progressText(progress: MappingProgress): string {
+  if (progress.step === "extract") return INGEST_COLUMN_TEXT.extracting;
+  if (progress.step === "units") return `Mapping the facts: ${progress.done} of ${plural(progress.total, "unit", "units")} done.`;
+  return `Clef is choosing options: ${progress.done} of ${plural(progress.total, "decision", "decisions")} done.`;
+}
+
 export type IngestColumnProps = {
   ingest: Ingest;
   schemeName: string;
@@ -191,9 +203,11 @@ export function IngestColumn({ ingest, schemeName, environment }: IngestColumnPr
             ? `${plural(open, "decision", "decisions")} open`
             : state.kind === "failed"
               ? "stopped"
-              : "waiting",
+              : state.kind === "mapping"
+                ? "the model maps the submission"
+                : "waiting",
       done: state.kind === "ready" && open === 0,
-      current: state.kind === "ready",
+      current: state.kind === "ready" || state.kind === "mapping",
     },
     { name: "Apply", status: live ? "not available on live" : "nothing to apply", done: false, current: false },
   ];
@@ -207,7 +221,11 @@ export function IngestColumn({ ingest, schemeName, environment }: IngestColumnPr
       </header>
       {live && <Banner kind="read-only" message={INGEST_COLUMN_TEXT.liveCheck} />}
       {state.kind === "empty" ? (
-        <SubmissionDrop schemeName={schemeName} onSubmission={(submission) => void ingest.start(submission)} onSample={live ? undefined : ingest.startSample} />
+        <SubmissionDrop
+          schemeName={schemeName}
+          onSubmission={(submission, mode) => void ingest.start(submission, mode)}
+          onSample={live ? undefined : ingest.startSample}
+        />
       ) : (
         <>
           <Part n={2} title="Action" subtitle={review !== null ? "facts, decisions and the validation check" : "required questions and the validation check"}>
@@ -216,14 +234,28 @@ export function IngestColumn({ ingest, schemeName, environment }: IngestColumnPr
                 {INGEST_COLUMN_TEXT.reading}
               </p>
             )}
-            {state.kind === "failed" && (
-              <p className="error" role="alert">
-                {state.text}
+            {state.kind === "mapping" && (
+              <p className="proposal-part__text" aria-live="polite">
+                {progressText(state.progress)}
               </p>
+            )}
+            {state.kind === "failed" && (
+              <>
+                <p className="error" role="alert">
+                  {state.text}
+                </p>
+                {state.byHand === true && (
+                  <button type="button" className="small-button" onClick={ingest.startByHand}>
+                    {INGEST_COLUMN_TEXT.byHand}
+                  </button>
+                )}
+              </>
             )}
             {state.kind === "ready" && review !== null && (
               <>
+                {state.review?.run !== undefined && <MappingRunNotes run={state.review.run} />}
                 <FactsReview ingest={ingest} />
+                {state.review?.run !== undefined && <MappingRunDetails run={state.review.run} />}
                 <CheckStatus check={check} rows={targets} onCheck={ingest.checkNow} />
               </>
             )}

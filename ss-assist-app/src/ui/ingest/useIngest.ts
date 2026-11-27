@@ -29,6 +29,11 @@ import {
 import { failureReason } from "../text";
 import { DECISION_TEXT, type DecisionView, type LookupState } from "./DecisionRow";
 import { SAMPLE_CLEF, SAMPLE_MAPPING, sampleSubmission } from "../../domain/ingest/sample-review";
+import { isLongList } from "../../domain/ingest/long-lists";
+import { namedLookupIds } from "../../domain/ingest/mapping-context";
+import { withoutNeverShown } from "../../domain/ingest/never-show";
+import { setBehaviour } from "../../domain/ingest/set-behaviour";
+import { MAPPING_TEXT, runMapping, type MappingProgress, type MappingResult } from "./mapping-run";
 
 // The manual form of slice 5 Tasks 3 and 4. Phase 1 takes new business only.
 // Load: the submission in the browser, :initialise for new business, and the question set that :initialise names.
@@ -36,7 +41,9 @@ import { SAMPLE_CLEF, SAMPLE_MAPPING, sampleSubmission } from "../../domain/inge
 // names. The browser runs the check after the load, and by itself after each change once no decision is open.
 // Apply: nothing in this phase.
 // The facts review of slice 5 Task 10 runs on a mapping: code checks it, the mapped facts go into the body, and each
-// blocking issue that the person can settle is a decision. The sample mapping stands in for the model until Task 11.
+// blocking issue that the person can settle is a decision. Task 11: a dropped submission goes to the model by default
+// (mapping-run.ts). The review opens only when every unit is done or failed. The person can pick the manual form
+// before the drop, or after the extract step fails. The sample mapping stays, with no model call, off live.
 // The submission, the defaults, and the answers stay in React state only. A Source holds names, ids, and counts only.
 // Nothing here writes to browser storage or to a log.
 
@@ -54,8 +61,17 @@ export const INGEST_TEXT = {
 
 type Loaded = { initialise: Initialise; set: QuestionSet; ratingFigures: Set<string> };
 
-// A mapping to review, with Clef's proposals by decision key.
-export type ReviewSource = { mapping: Mapping; clef: ReadonlyMap<string, ClefProposal> };
+// A mapping to review, with Clef's proposals by decision key. lookups holds the options of each data lookup that the
+// browser read for the mapping, by lookup id. run is the model job: its calls, its coverage, and the failed Clef calls.
+export type ReviewSource = {
+  mapping: Mapping;
+  clef: ReadonlyMap<string, ClefProposal>;
+  lookups?: ReadonlyMap<string, readonly string[]>;
+  run?: MappingResult;
+};
+
+// How a submission starts: the model mapping, the manual form with no model, or a fixed review such as the sample.
+export type StartMode = "model" | "manual" | ReviewSource;
 
 // One decision of the review with its row view.
 export type ReviewRow = { decision: Decision; view: DecisionView };
@@ -63,7 +79,10 @@ export type ReviewRow = { decision: Decision; view: DecisionView };
 export type IngestState =
   | { kind: "empty" }
   | { kind: "loading"; submission: Submission }
-  | { kind: "failed"; submission: Submission; text: string }
+  // The model job runs. The review opens when it ends.
+  | { kind: "mapping"; submission: Submission; progress: MappingProgress }
+  // byHand is true when the model step failed, so the person can open the manual form on the same submission.
+  | { kind: "failed"; submission: Submission; text: string; byHand?: boolean }
   | { kind: "ready"; submission: Submission; loaded: Loaded; review: ReviewSource | null };
 
 // The time from the last change to the check by itself: after a choice, a tick, or a date, and after typed text or a
@@ -130,7 +149,13 @@ function rowNumberOf(name: string): number | null {
 // The row view of a decision. The quotes are the spans that code found in the submission. Every note is fixed text.
 function decisionView(
   decision: Decision,
-  context: { text: string; facts: ReadonlyMap<string, { quote: string }>; labels: ReadonlyMap<string, ReadonlyMap<string, string>>; invalid: ReadonlyMap<string, string> },
+  context: {
+    text: string;
+    facts: ReadonlyMap<string, { quote: string }>;
+    labels: ReadonlyMap<string, ReadonlyMap<string, string>>;
+    invalid: ReadonlyMap<string, string>;
+    clefFailed: ReadonlySet<string>;
+  },
 ): DecisionView {
   const quotes = decision.factIds.flatMap((factId) => {
     const fact = context.facts.get(factId);
@@ -160,6 +185,11 @@ function decisionView(
       break;
   }
   const { clef, closed } = decision;
+  // Why a misfit or a gate has no proposal of Clef: a long list, or a Clef call that failed.
+  if ((decision.kind === "misfit" || decision.kind === "gate") && clef === null) {
+    if (decision.control.kind === "options" && isLongList(decision.control.options)) notes.push(DECISION_TEXT.longList);
+    else if (context.clefFailed.has(decision.key)) notes.push(MAPPING_TEXT.clefFailed);
+  }
   if (clef !== null && !clef.preselected) notes.push(DECISION_TEXT.underThreshold(Math.round(CLEF_THRESHOLD * 100)));
   let status: DecisionView["status"];
   if (closed === null) status = clef?.preselected ? "clef-chose" : "needs-you";
@@ -212,7 +242,7 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
   const token = useRef(0);
   // Each check gives a new number. Only the reply of the latest check shows.
   const checkNumber = useRef(0);
-  const requested = useRef(new Set<number>());
+  const requested = useRef(new Map<number, Promise<string[] | undefined>>());
   const mounted = useRef(false);
   const endedRef = useRef(onSessionEnded);
   endedRef.current = onSessionEnded;
@@ -228,7 +258,7 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
   const clear = useCallback(() => {
     token.current += 1;
     checkNumber.current += 1;
-    requested.current = new Set();
+    requested.current = new Map();
     setState({ kind: "empty" });
     setDraft(EMPTY_DRAFT);
     setChecked(null);
@@ -272,7 +302,10 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
     [draft],
   );
   const mapped = useMemo(
-    () => (loaded && reviewSource ? checkMapping(reviewSource.mapping, submissionText, loaded.set, QUOTE_TYPE, { defaults, answers: decided }) : null),
+    () =>
+      loaded && reviewSource
+        ? checkMapping(reviewSource.mapping, submissionText, loaded.set, QUOTE_TYPE, { defaults, answers: decided, lookups: reviewSource.lookups })
+        : null,
     [loaded, reviewSource, submissionText, defaults, decided],
   );
   // The answers of the body: the mapped facts, then the answers of the person and Clef over them. Of two facts that
@@ -316,9 +349,14 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
   const labels = useMemo(() => (loaded ? optionLabels(loaded.set) : new Map<string, Map<string, string>>()), [loaded]);
   const facts = useMemo(() => new Map((mapped?.facts ?? []).map((fact) => [fact.id, fact])), [mapped]);
   const invalidByName = useMemo(() => new Map([...invalid].map(([name, message]) => [fold(name), message])), [invalid]);
+  const clefFailed = reviewSource?.run?.clefFailed;
   const reviewRows: ReviewRow[] = useMemo(
-    () => decisions.map((decision) => ({ decision, view: decisionView(decision, { text: submissionText, facts, labels, invalid: invalidByName }) })),
-    [decisions, submissionText, facts, labels, invalidByName],
+    () =>
+      decisions.map((decision) => ({
+        decision,
+        view: decisionView(decision, { text: submissionText, facts, labels, invalid: invalidByName, clefFailed: clefFailed ?? new Set() }),
+      })),
+    [decisions, submissionText, facts, labels, invalidByName, clefFailed],
   );
   const review: ReviewModel | null = useMemo(
     () => (loaded && mapped ? buildReview({ checked: mapped, set: loaded.set, quoteType: QUOTE_TYPE, submission: submissionText, decisions }) : null),
@@ -392,9 +430,101 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
     return () => clearTimeout(timer);
   }, [due, loaded, sentKey, body, key, runCheck]);
 
-  // Load: :initialise for new business, then the question set that it names. Then the first check with the defaults.
+  // Read one data lookup once, with GET. A second request for the same id gets the same read. The options go to the
+  // lookup state of the rows, and the read becomes a source. Undefined when the lookup was not read.
+  const readLookup = useCallback(
+    (id: number, own: number): Promise<string[] | undefined> => {
+      const earlier = requested.current.get(id);
+      if (earlier !== undefined) return earlier;
+      setLookups((current) => new Map(current).set(id, { kind: "reading" }));
+      const done = (lookup: LookupState) => {
+        if (isCurrent(own)) setLookups((current) => new Map(current).set(id, lookup));
+        return lookup.kind === "read" ? lookup.options : undefined;
+      };
+      const read = getDataLookup(api, id)
+        .then((result) => {
+          if (!isCurrent(own)) return undefined;
+          if (!result.ok) {
+            if (result.kind === "bad-id") return done({ kind: "failed", text: `Data lookup ${id} not read.` });
+            if (result.kind === "incomplete") return done({ kind: "failed", text: `Data lookup ${id} not read. SchemeServe sent fewer or more rows than its count.` });
+            if (ended(result.kind)) {
+              endedRef.current();
+              return undefined;
+            }
+            return done({ kind: "failed", text: reasonOf(`Data lookup ${id} not read.`, result.kind, result.status) });
+          }
+          setSources((current) => [
+            ...current,
+            {
+              id: `ingest-lookup-${id}`,
+              // Debug shows the id in the path. A lookup with no name shows its id.
+              name: result.data.displayName.trim() || `Data lookup ${id}`,
+              environment,
+              path: `/datalookups/${id}`,
+              readAt: new Date().toISOString(),
+              size: { rows: result.data.rows.length },
+            },
+          ]);
+          return done({ kind: "read", options: lookupOptions(result.data.rows) });
+        })
+        .catch((error: unknown) => {
+          if (error instanceof StaleSessionError) return undefined;
+          return done({ kind: "failed", text: `Data lookup ${id} not read. ${INGEST_TEXT.unexpected}` });
+        });
+      requested.current.set(id, read);
+      return read;
+    },
+    [api, environment, isCurrent],
+  );
+
+  // The model job (mapping-run.ts): read each data lookup that the curated context names, then extract, the units, and
+  // Clef. The review opens only when the job ends. A failed extract step opens no review.
+  const mapWithModel = useCallback(
+    async (own: number, submission: Submission, target: Loaded) => {
+      const set = target.set;
+      const pages = withoutNeverShown(setBehaviour(set, QUOTE_TYPE)).behaviour.pages;
+      const read = new Map<string, string[]>();
+      await Promise.all(
+        namedLookupIds(pages).map(async (id) => {
+          const number = Number(id);
+          if (!Number.isSafeInteger(number) || number <= 0) return;
+          const options = await readLookup(number, own);
+          if (options !== undefined) read.set(id, options);
+        }),
+      );
+      if (!isCurrent(own)) return;
+      const defaults = Object.fromEntries(
+        quoteAnswers(target.initialise.answers, EMPTY_DRAFT, { today: localDate(new Date()), ratingFigures: target.ratingFigures }).map((item) => [item.questionName, item.value]),
+      );
+      const outcome = await runMapping({
+        send: fetch,
+        submission: submission.text,
+        set,
+        quoteType: QUOTE_TYPE,
+        defaults,
+        lookups: read,
+        current: () => isCurrent(own),
+        onProgress: (progress) => {
+          if (isCurrent(own)) setState({ kind: "mapping", submission, progress });
+        },
+      });
+      if (outcome === null || !isCurrent(own)) return;
+      if (!outcome.ok) {
+        setState({ kind: "failed", submission, text: outcome.text, byHand: true });
+        setNotRead([outcome.text]);
+        return;
+      }
+      const { result } = outcome;
+      // The effect of the check by itself sends the first check.
+      setState({ kind: "ready", submission, loaded: target, review: { mapping: result.mapping, clef: result.clef, lookups: read, run: result } });
+    },
+    [fetch, readLookup, isCurrent],
+  );
+
+  // Load: :initialise for new business, then the question set that it names. Then the model job, when the mode asks
+  // for it. Then the first check with the defaults.
   const start = useCallback(
-    async (submission: Submission, review: ReviewSource | null = null) => {
+    async (submission: Submission, mode: StartMode = "model") => {
       if (schemeId === undefined) return;
       clear();
       const own = token.current;
@@ -444,14 +574,15 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
           },
         ]);
         const target: Loaded = { initialise: defaults.data, set: parsed.set, ratingFigures: ratingFigureNames(parsed.set) };
+        if (mode === "model") return await mapWithModel(own, submission, target);
         // The effect of the check by itself sends the first check.
-        setState({ kind: "ready", submission, loaded: target, review });
+        setState({ kind: "ready", submission, loaded: target, review: mode === "manual" ? null : mode });
       } catch (error) {
         if (error instanceof StaleSessionError || !isCurrent(own)) return;
         fail(INGEST_TEXT.unexpected);
       }
     },
-    [api, schemeId, environment, clear, isCurrent],
+    [api, schemeId, environment, clear, isCurrent, mapWithModel],
   );
 
   // A FileLookup row reads its lookup once, with GET, when the row first shows.
@@ -460,42 +591,9 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
     const controls = [...rows.map((row) => row.control), ...decisions.map((decision) => decision.control)];
     for (const control of controls) {
       if (control.kind !== "lookup" || control.lookupId === null) continue;
-      const id = control.lookupId;
-      if (requested.current.has(id)) continue;
-      requested.current.add(id);
-      setLookups((current) => new Map(current).set(id, { kind: "reading" }));
-      const done = (lookup: LookupState) => {
-        if (isCurrent(own)) setLookups((current) => new Map(current).set(id, lookup));
-      };
-      void getDataLookup(api, id)
-        .then((result) => {
-          if (!isCurrent(own)) return;
-          if (!result.ok) {
-            if (result.kind === "bad-id") return done({ kind: "failed", text: `Data lookup ${id} not read.` });
-            if (result.kind === "incomplete") return done({ kind: "failed", text: `Data lookup ${id} not read. SchemeServe sent fewer or more rows than its count.` });
-            if (ended(result.kind)) return endedRef.current();
-            return done({ kind: "failed", text: reasonOf(`Data lookup ${id} not read.`, result.kind, result.status) });
-          }
-          done({ kind: "read", options: lookupOptions(result.data.rows) });
-          setSources((current) => [
-            ...current,
-            {
-              id: `ingest-lookup-${id}`,
-              // Debug shows the id in the path. A lookup with no name shows its id.
-              name: result.data.displayName.trim() || `Data lookup ${id}`,
-              environment,
-              path: `/datalookups/${id}`,
-              readAt: new Date().toISOString(),
-              size: { rows: result.data.rows.length },
-            },
-          ]);
-        })
-        .catch((error: unknown) => {
-          if (error instanceof StaleSessionError) return;
-          done({ kind: "failed", text: `Data lookup ${id} not read. ${INGEST_TEXT.unexpected}` });
-        });
+      void readLookup(control.lookupId, own);
     }
-  }, [rows, decisions, api, environment, isCurrent]);
+  }, [rows, decisions, readLookup]);
 
   // An answer of the person. An empty answer removes it, so the default counts again.
   const answer = useCallback((name: string, value: string) => {
@@ -541,6 +639,11 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
   }, []);
 
   const startSample = useCallback(() => void start(sampleSubmission(), { mapping: SAMPLE_MAPPING, clef: SAMPLE_CLEF }), [start]);
+
+  // The manual form on the submission of a failed model step, with no model call.
+  const startByHand = useCallback(() => {
+    if (state.kind === "failed") void start(state.submission, "manual");
+  }, [state, start]);
 
   // "Check now", "Check now anyway", and "Check again".
   const checkNow = useCallback(() => {
@@ -596,6 +699,7 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
     acceptClef: acceptClefOf,
     acceptAllClef,
     startSample,
+    startByHand,
   };
 }
 

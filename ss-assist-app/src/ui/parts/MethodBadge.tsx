@@ -5,6 +5,9 @@ import { useDebug } from "../debug";
 const TASK_PHRASE: Readonly<Record<string, string>> = {
   "scheme-edit": "drafted the change",
   "case-request": "read the request",
+  "extract-facts": "read the facts",
+  "map-submission": "mapped the facts",
+  "choose-option": "chose an option",
   echo: "replied",
 };
 
@@ -15,8 +18,9 @@ export function formatDuration(ms: number): string {
 }
 
 // How the action was produced. A model method shows the real model id, the task, and the duration.
-// Either method shows a one-line detail when it has one, such as the check summary.
-export function MethodBadge({ method, detail }: { method: Method; detail?: string }) {
+// Either method shows a one-line detail when it has one, such as the check summary. phrase replaces the words of the
+// task, such as "mapped unit 2" for one unit of a mapping.
+export function MethodBadge({ method, detail, phrase }: { method: Method; detail?: string; phrase?: string }) {
   const { debug } = useDebug();
   if (method.kind === "code") {
     return (
@@ -37,7 +41,7 @@ export function MethodBadge({ method, detail }: { method: Method; detail?: strin
         </>
       ) : (
         <span className="method-badge__task">
-          {TASK_PHRASE[method.task] ?? "did the task"} in {formatDuration(method.durationMs)}
+          {phrase ?? TASK_PHRASE[method.task] ?? "did the task"} in {formatDuration(method.durationMs)}
         </span>
       )}
       {detail && <span className="method-badge__task">{detail}</span>}

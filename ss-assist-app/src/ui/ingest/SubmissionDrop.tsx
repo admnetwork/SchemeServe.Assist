@@ -12,13 +12,19 @@ import {
 // The submission drop, artboard S01, with the build rules of design/README.md: the character limit, .txt and .md only
 // in phase 1, one submission at a time, and both conditions of a renewal. Phase 1 takes new business only.
 // The text goes to onSubmission and stays in React state. Nothing here logs or stores it.
+// Slice 5 Task 11: by default the submission goes to the model, which maps it for the facts review. The person can pick
+// the manual form instead, with no model call.
 
 const LIMIT = SUBMISSION_MAX_CHARACTERS.toLocaleString("en-GB");
 
 export const DROP_TEXT = {
   title: "Drop a submission here, or paste its text",
   lead: (scheme: string) =>
-    `Assist reads it and shows each required question of ${scheme} that has no answer. Nothing is written in this phase.`,
+    `The model maps it to the questions of ${scheme}. Assist then shows the facts and each decision for you. Nothing is written in this phase.`,
+  how: "How Assist reads the submission",
+  byModel: "Map it with the model",
+  byHand: "Answer the required questions by hand",
+  byHandNote: "By hand, no model reads the submission. Assist shows each required question that has no answer.",
   kinds: `Text or Markdown, .txt or .md. One file, up to ${LIMIT} characters. PDF and DOCX come in a later phase.`,
   purpose: "What the submission is for",
   newBusiness: "New business",
@@ -48,10 +54,13 @@ function fileText(file: File): Promise<string> {
   });
 }
 
+// How the submission goes on: to the model mapping, or to the manual form with no model call.
+export type ReadMode = "model" | "manual";
+
 export type SubmissionDropProps = {
   schemeName: string;
-  onSubmission: (submission: Submission) => void;
-  // Opens the facts review on the sample mapping (slice 5 Task 10). Task 11 replaces the sample with the model.
+  onSubmission: (submission: Submission, mode: ReadMode) => void;
+  // Opens the facts review on the sample mapping (slice 5 Task 10), with no model call.
   // Not on live: each check on live saves a copy, and the sample is made-up data.
   onSample?: () => void;
 };
@@ -61,6 +70,8 @@ export function SubmissionDrop({ schemeName, onSubmission, onSample }: Submissio
   const [refusal, setRefusal] = useState<string | null>(null);
   const [pasting, setPasting] = useState(false);
   const [pasted, setPasted] = useState("");
+  const [mode, setMode] = useState<ReadMode>("model");
+  const modeName = useId();
   const input = useRef<HTMLInputElement>(null);
   const inputId = useId();
   const pasteId = useId();
@@ -81,7 +92,7 @@ export function SubmissionDrop({ schemeName, onSubmission, onSample }: Submissio
     const result = readSubmission(file.name, text);
     if (!result.ok) return setRefusal(REFUSAL[result.reason]);
     setRefusal(null);
-    onSubmission(result.submission);
+    onSubmission(result.submission, mode);
   }
 
   function usePasted() {
@@ -89,7 +100,7 @@ export function SubmissionDrop({ schemeName, onSubmission, onSample }: Submissio
     if (!result.ok) return setRefusal(REFUSAL[result.reason]);
     setRefusal(null);
     setPasted("");
-    onSubmission(result.submission);
+    onSubmission(result.submission, mode);
   }
 
   function onDrop(event: DragEvent<HTMLDivElement>) {
@@ -166,6 +177,20 @@ export function SubmissionDrop({ schemeName, onSubmission, onSample }: Submissio
           </button>
         </div>
       )}
+      <fieldset className="submission-drop__how">
+        <legend className="submission-drop__heading">{DROP_TEXT.how}</legend>
+        {(
+          [
+            ["model", DROP_TEXT.byModel],
+            ["manual", DROP_TEXT.byHand],
+          ] as const
+        ).map(([value, label]) => (
+          <label key={value} className="submission-drop__mode">
+            <input type="radio" name={modeName} value={value} checked={mode === value} onChange={() => setMode(value)} /> {label}
+          </label>
+        ))}
+        {mode === "manual" && <p className="submission-drop__small">{DROP_TEXT.byHandNote}</p>}
+      </fieldset>
       <h3 className="submission-drop__heading">{DROP_TEXT.purpose}</h3>
       <div className="submission-drop__purposes">
         <button type="button" className="small-button submission-drop__purpose" aria-pressed="true">
