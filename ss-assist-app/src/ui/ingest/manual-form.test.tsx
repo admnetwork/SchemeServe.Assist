@@ -525,9 +525,12 @@ describe("the check by itself, and stale (slice 5 Task 4)", () => {
     await openDrop();
     chooseFile(submissionFile());
     await (await checkStatus()).findByText("Checking");
+    // Checking shows once the request is sent, with the count of answers sent.
+    expect((await checkStatus()).getByText("Sent 6 answers.")).toBeTruthy();
     expect(checkButtons()).toEqual([]);
     held.resolve(json(200, checkReply({ answers: [] })));
     await (await checkStatus()).findByText("Invalid: 3 questions");
+    expect((await checkStatus()).getByText("The check runs again after each change.")).toBeTruthy();
     // A result for the current answers needs no button.
     expect(checkButtons()).toEqual([]);
   });
@@ -545,6 +548,7 @@ describe("the check by itself, and stale (slice 5 Task 4)", () => {
     expect(status.queryByText("Invalid: 3 questions")).toBeNull();
     expect(status.queryByText("This question is required for PolicyholderType")).toBeNull();
     expect(checkButtons()).toEqual(["Check now anyway"]);
+    expect(status.getByText("2 decisions are open.")).toBeTruthy();
     await settle();
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 500));
@@ -679,6 +683,22 @@ describe("the check by itself, and stale (slice 5 Task 4)", () => {
     });
     expect(checkBodies(api)).toHaveLength(1);
     expect(checkButtons()).toEqual(["Check now anyway"]);
+
+    // A typed answer closes the row. The message from the older check shows its time.
+    fireEvent.change(row("D4 BrokerName").getByLabelText("Broker name"), { target: { value: "Synthetic broker" } });
+    expect(row("D4 BrokerName").getByText("Answered by you")).toBeTruthy();
+    expect(row("D4 BrokerName").getByText(/^From the check at /)).toBeTruthy();
+    // A text answer waits longer than a choice before the check runs by itself.
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 500));
+    });
+    expect(checkBodies(api)).toHaveLength(1);
+    expect((await checkStatus()).getByText("Not checked")).toBeTruthy();
+    await waitFor(() => expect(checkBodies(api)).toHaveLength(2), { timeout: 3000 });
+    // The check of these answers still names the row, so the row is open again.
+    await (await checkStatus()).findByText("Invalid: 1 question");
+    expect(row("D4 BrokerName").getByText("Needs you")).toBeTruthy();
+    expect(row("D4 BrokerName").queryByText(/^From the check at /)).toBeNull();
   });
 });
 

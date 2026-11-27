@@ -305,6 +305,15 @@ describe("manualRows with the questions that the check names (slice 5 Task 4)", 
     expect(names(none)).not.toContain("Optional");
   });
 
+  it("keeps an answered row open when the check of the current answers still names it", () => {
+    const options = { now: NOW, invalid: new Map([["Optional", "Synthetic message one"]]), named: new Set(["Optional"]) };
+    const person = draft({ Optional: "Synthetic optional" });
+    const current = manualRows(generalSet(), answers(filled), person, "FirstPremium", { ...options, current: true });
+    expect(current.find((row) => row.name === "Optional")).toMatchObject({ byPerson: true, open: true });
+    const older = manualRows(generalSet(), answers(filled), person, "FirstPremium", { ...options, current: false });
+    expect(older.find((row) => row.name === "Optional")).toMatchObject({ byPerson: true, open: false });
+  });
+
   it("matches a named part of a composite question to its row", () => {
     const set = setOf([page("Page1", [q("RiskAddress", "Address", { required: true })])]);
     const sent = answers({ RiskAddress_AddressLine1: "1 Synthetic Street", RiskAddress_Postcode: "ZZ1 1ZZ" });
