@@ -5,15 +5,16 @@
 import type { ConsequencesCount } from "../checks/case/types";
 import { isRuleOnlyStatus } from "../rules/status-groups";
 import type { Rule } from "../rules/types";
-import { actionKind, actionParameters, type ActionKind, type ActionParameter } from "./actions";
+import { actionKind, actionParameters, sendsEvenIfReferred, type ActionKind, type ActionParameter } from "./actions";
 import { isReferred, type CaseRead } from "./case";
 import { runRuleTest, type RuleTestInputs, type RuleTestResult } from "./run";
 
 export type ConsequenceKind = "referral" | "decline" | "endorsement-add" | "endorsement-remove" | "document" | "email";
 
 // "would run": the rule fired in the test. "may run": the test cannot evaluate the rule.
-// "not sent": a document or email while the record is referred.
-export type ConsequenceState = "would run" | "may run" | "not sent";
+// "may not send": a document, or an email without "(Even if Referred)", on a record that is or may become referred
+// or declined. Reading REFERRED_OR_DECLINED_SENDS.
+export type ConsequenceState = "would run" | "may run" | "may not send";
 
 export type ConsequenceLine = {
   kind: ConsequenceKind;
@@ -22,7 +23,9 @@ export type ConsequenceLine = {
   actionType: string;
   parameters: ActionParameter[];
   state: ConsequenceState;
-  // Why the line may run or is not sent. Undefined for a line that would run.
+  // True for a line of a rule that the test cannot evaluate. The rule-test-open warning counts these lines.
+  notEvaluated: boolean;
+  // Why the line may run or may not send. Undefined for a line that would run.
   reason?: string;
   // The notes of the rule test on the line, such as an email that may not send.
   notes: string[];
@@ -35,10 +38,19 @@ export type Consequences = {
   counts: ConsequencesCount | null;
 };
 
+function ruleList(ids: readonly number[]): string {
+  return `Rule ${[...new Set(ids)].join(", rule ")}`;
+}
+
 export const CONSEQUENCES_TEXT = {
-  // Core: SetStatus calls SetStatusNoDocumentsIfReferredOrDeclined (QA/BLL/CaseRecordCreationService.cs:2481-2485).
-  notSentReferred: "The case is referred. SchemeServe sends no document or email while the record is referred.",
   mayRun: (ruleId: number, reason: string) => `Assist cannot say if rule ${ruleId} fires. ${reason}`,
+  referred: "The record is referred.",
+  declined: "The target status is Declined, so the record is declined.",
+  refers: (ids: readonly number[]) => `${ruleList(ids)} of this test refers the case.`,
+  mayRefer: (ids: readonly number[]) => `${ruleList(ids)} may refer the case, and Assist did not decide it.`,
+  // Reading REFERRED_OR_DECLINED_SENDS. Assist's reading, not a platform fact.
+  mayNotSend: (reasons: readonly string[]) =>
+    `${reasons.join(" ")} The action has no "(Even if Referred)", so it may not send on a referred or declined record.`,
 } as const;
 
 const KINDS: ReadonlyMap<ActionKind, ConsequenceKind> = new Map([
@@ -68,10 +80,11 @@ export function consequencesOf(rules: readonly Rule[], read: CaseRead, inputs: R
         for (const line of result.combined.filter((item) => item.ruleId === entry.rule.ruleId)) {
           const kind = KINDS.get(line.kind);
           if (kind === undefined) continue;
-          const notes = [line.sendReason, line.note, line.replacedBy === undefined ? undefined : `Replaced by rule ${line.replacedBy}.`].filter(
+          // The email note of REFERRED_EMAIL is left out: the block gives its own reason below.
+          const notes = [line.note, line.replacedBy === undefined ? undefined : `Replaced by rule ${line.replacedBy}.`].filter(
             (note): note is string => note !== undefined,
           );
-          lines.push({ kind, ruleId: line.ruleId, actionId: line.actionId, actionType: line.actionType, parameters: line.parameters, state: "would run", notes });
+          lines.push({ kind, ruleId: line.ruleId, actionId: line.actionId, actionType: line.actionType, parameters: line.parameters, state: "would run", notEvaluated: false, notes });
         }
       } else if (entry.outcome.kind === "not evaluated") {
         for (const action of entry.rule.actions) {
@@ -84,6 +97,7 @@ export function consequencesOf(rules: readonly Rule[], read: CaseRead, inputs: R
             actionType: action.actionTypeName ?? "(no type name)",
             parameters: actionParameters(action),
             state: "may run",
+            notEvaluated: true,
             reason: CONSEQUENCES_TEXT.mayRun(entry.rule.ruleId, entry.outcome.reason),
             notes: [],
           });
@@ -92,12 +106,22 @@ export function consequencesOf(rules: readonly Rule[], read: CaseRead, inputs: R
     }
   }
 
-  const referred = isReferred(read.record);
-  const shown = lines.map((line): ConsequenceLine =>
-    referred && SENDS.has(line.kind) ? { ...line, state: "not sent", reason: CONSEQUENCES_TEXT.notSentReferred, notes: [] } : line,
-  );
+  // Reading REFERRED_OR_DECLINED_SENDS: why a document, or an email without "(Even if Referred)", may not send.
+  const reasons: string[] = [];
+  if (isReferred(read.record)) reasons.push(CONSEQUENCES_TEXT.referred);
+  if (inputs.status === "Declined") reasons.push(CONSEQUENCES_TEXT.declined);
+  const refers = lines.filter((line) => line.kind === "referral" && !line.notEvaluated).map((line) => line.ruleId);
+  const mayRefer = lines.filter((line) => line.kind === "referral" && line.notEvaluated).map((line) => line.ruleId);
+  if (refers.length > 0) reasons.push(CONSEQUENCES_TEXT.refers(refers));
+  if (mayRefer.length > 0) reasons.push(CONSEQUENCES_TEXT.mayRefer(mayRefer));
+  const holds = (line: ConsequenceLine) => SENDS.has(line.kind) && !(line.kind === "email" && sendsEvenIfReferred({ actionTypeName: line.actionType }));
+  const shown = lines.map((line): ConsequenceLine => {
+    if (reasons.length === 0 || !holds(line)) return line;
+    const reason = CONSEQUENCES_TEXT.mayNotSend(reasons);
+    return { ...line, state: "may not send", reason: line.reason === undefined ? reason : `${line.reason} ${reason}` };
+  });
   const counts: ConsequencesCount = {
-    mayRun: shown.filter((line) => line.state === "may run").length,
+    mayRun: shown.filter((line) => line.notEvaluated).length,
     unanswered: result.questions.length,
   };
   return { result, lines: shown, counts };
