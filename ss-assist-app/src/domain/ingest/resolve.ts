@@ -3,10 +3,11 @@ import type { QuestionSet } from "../question-set/types";
 import type { DryRun } from "../quote/dry-run";
 import type { QuoteDraft } from "../quote/quote-answers";
 import type { CheckedMapping } from "./check-mapping";
+import { derive, isCalendarIso, isYearQuestion, todayIso, type DeriveRefusal, type Derivation, type ReferenceDate } from "./derived";
 import { isLongList } from "./long-lists";
 import { controlOf, rowParts, type RowControl, type RowPart } from "./manual-rows";
 import { upper } from "./rule-match";
-import { isPlaceholder, setBehaviour, type QuestionBehaviour, type QuoteType } from "./set-behaviour";
+import { isPlaceholder, optionLabels, setBehaviour, type QuestionBehaviour, type QuoteType } from "./set-behaviour";
 
 // The decisions of the facts review (slice 5 Task 6, spec A4). Each blocking issue that the person can settle with the
 // question's own control becomes a decision: a value that fits no option, a gate with no answer, two facts that
@@ -24,7 +25,14 @@ import { isPlaceholder, setBehaviour, type QuestionBehaviour, type QuoteType } f
 // (docs/specs/doing/slice-5-ingestion-and-quotes.md, "Clef threshold").
 export const CLEF_THRESHOLD = 0.8;
 
-export type DecisionKind = "misfit" | "gate" | "conflict" | "required" | "invalid";
+// T9f (Nic, 2026-11-27): a value that code derives from a date is shown and can be changed, like a Clef choice. This
+// switch decides whether it waits for the person's accept. true: the control shows it preselected, and the decision
+// stays open until the person accepts or changes it. false: the derived value closes the decision with the source
+// "derived". Nic decides the value. The default is true.
+export const DERIVED_NEEDS_ACCEPT = true;
+
+// derive: a number question that takes a value only after a calculation from a date or a year (T9f).
+export type DecisionKind = "misfit" | "gate" | "conflict" | "required" | "invalid" | "derive";
 
 // The control of a decision is the control of a manual row, so both use one model. "no-options" is a DropDown or a
 // Radio with no options: no value can fit it, so the decision offers no list.
@@ -40,14 +48,21 @@ export type ClefView = { option: string; score: number; preselected: boolean };
 // score is not from 0 to 1, or the control has no option list.
 export type ClefRefusal = "not-in-list" | "placeholder" | "bad-score" | "no-option-list";
 
-export type ClosedBy = "clef" | "person";
+// The value that code derived (derived.ts). value is the option value, or the number for a number question. computed
+// is the age, the years, or the year. note is the calculation as the review shows it. preselected is always true,
+// because code proved the value from the quote.
+export type DerivedView = { value: string; computed: number; note: string; preselected: boolean };
+
+export type ClosedBy = "clef" | "person" | "derived";
 
 // A closed decision: the answers of its parts in the draft, and who gave them. The person's answer wins.
 export type Closed = { source: ClosedBy; answers: { name: string; value: string }[] };
 
 export type DecisionDetail =
-  // value is the fact's value that fits no option.
-  | { kind: "misfit"; value: string }
+  // value is the fact's value that fits no option. derivation names the calculation that code makes from it (T9f).
+  | { kind: "misfit"; value: string; derivation?: Derivation }
+  // value is the fact's value. Code works out the number from it (T9f).
+  | { kind: "derive"; value: string; derivation: Derivation }
   // targets are the questions that wait for the gate, each with the answer of the gate that shows it.
   | { kind: "gate"; targets: { name: string; gateValue: string }[] }
   // values are the different values of the facts, in fact order.
@@ -74,6 +89,13 @@ export type Decision = {
   factIds: string[];
   clef: ClefView | null;
   clefRefused: ClefRefusal | null;
+  // The value that code derived, or null. derivedRefused says why code derived no value for a calculation.
+  derived: DerivedView | null;
+  derivedRefused: DeriveRefusal | null;
+  // True when the person accepted a derived value, and code now works out another value or none, for example after a
+  // change of the inception date (review of T9f). The decision opens again. The draft keeps the accepted value until
+  // the person accepts the new value or gives an answer.
+  derivedStale: boolean;
   closed: Closed | null;
   // Fixed text for the kind. The fields hold the names and values.
   message: string;
@@ -86,9 +108,13 @@ export type ResolveOptions = {
   clef?: ReadonlyMap<string, ClefProposal>;
   // The result of Core's validation check.
   dryRun?: DryRun | null;
+  // The date of today as yyyy-MM-dd. A derived value counts to it when no inception date is known.
+  today?: string;
+  // DERIVED_NEEDS_ACCEPT, unless a test sets it.
+  derivedNeedsAccept?: boolean;
 };
 
-export type CloseRefusal = "no-clef" | "closed-by-person" | "no-options" | "not-an-option" | "empty" | "unknown-part";
+export type CloseRefusal = "no-clef" | "no-derived" | "closed-by-person" | "no-options" | "not-an-option" | "empty" | "unknown-part";
 
 export type CloseResult = { ok: true; draft: QuoteDraft } | { ok: false; reason: CloseRefusal };
 
@@ -113,6 +139,8 @@ function messageOf(detail: DecisionDetail, control: DecisionControl): string {
   switch (detail.kind) {
     case "misfit":
       return control.kind === "no-options" ? "The question has no options, so no value can fit it." : "The value fits no option of the question. Pick the option that fits.";
+    case "derive":
+      return "The question takes a number that code works out from the fact. Check the number.";
     case "gate":
       return "The submission gives an answer that is in play only after this question. Answer this question.";
     case "conflict":
@@ -133,7 +161,8 @@ function clefTakes(control: DecisionControl): boolean {
 // True when the decision gets a Clef call: a misfit or a gate whose options one Clef call can take. A misfit of a long
 // list gets none, and the person picks with no proposal.
 export function wantsClef(decision: Decision): boolean {
-  return (decision.kind === "misfit" || decision.kind === "gate") && clefTakes(decision.control);
+  // A value that code derived needs no Clef call (T9f).
+  return decision.derived === null && (decision.kind === "misfit" || decision.kind === "gate") && clefTakes(decision.control);
 }
 
 // Check Clef's proposal against the control. Code keeps the list's own value of the option.
@@ -154,14 +183,15 @@ function draftAnswer(draft: QuoteDraft, name: string) {
   return undefined;
 }
 
-// Closed when each required part has an answer of the person or of Clef. A decision with no required part closes on
-// any such answer. answers holds each part with such an answer.
+// Closed when each required part has an answer of the person, of Clef, or derived by code. A decision with no required
+// part closes on any such answer. answers holds each part with such an answer. The source is the person when one
+// answer is the person's, else derived when one answer is derived, else Clef.
 export function closedOf(draft: QuoteDraft, parts: readonly RowPart[]): Closed | null {
   const answers: Closed["answers"] = [];
   let source: ClosedBy = "clef";
   const given = (part: RowPart) => {
     const answer = draftAnswer(draft, part.name);
-    return answer !== undefined && (answer.source === "person" || answer.source === "clef") && answer.value.trim() !== "" ? answer : undefined;
+    return answer !== undefined && (answer.source === "person" || answer.source === "clef" || answer.source === "derived") && answer.value.trim() !== "" ? answer : undefined;
   };
   const needed = parts.filter((part) => part.required);
   if (needed.length > 0 ? needed.some((part) => given(part) === undefined) : parts.every((part) => given(part) === undefined)) return null;
@@ -169,6 +199,7 @@ export function closedOf(draft: QuoteDraft, parts: readonly RowPart[]): Closed |
     const answer = given(part);
     if (answer === undefined) continue;
     if (answer.source === "person") source = "person";
+    else if (answer.source === "derived" && source !== "person") source = "derived";
     answers.push({ name: part.name, value: answer.value });
   }
   return { source, answers };
@@ -196,7 +227,7 @@ type Pending = { key: string; name: string; shape: Omit<Shape, "control"> & { co
 
 // The decisions of a checked mapping, in issue order, then the invalid questions of Core's check.
 export function resolveDecisions(
-  checked: Pick<CheckedMapping, "answers" | "issues">,
+  checked: Pick<CheckedMapping, "answers" | "issues"> & Partial<Pick<CheckedMapping, "facts" | "cover">>,
   set: QuestionSet,
   quoteType: QuoteType,
   options: ResolveOptions = {},
@@ -237,7 +268,7 @@ export function resolveDecisions(
           name: issue.name,
           shape: { ...shape, control },
           factIds,
-          detail: { kind: "misfit", value: issue.value },
+          detail: issue.derivation === undefined ? { kind: "misfit", value: issue.value } : { kind: "misfit", value: issue.value, derivation: issue.derivation },
           // A long list gets no Clef call (Nic, 2026-11-27).
           clefAllowed: !isLongList(issue.options),
         });
@@ -268,6 +299,17 @@ export function resolveDecisions(
         add({ key: `conflict:${fold(issue.name)}`, name: issue.name, shape: shapeOf(issue.name, behaviours, false), factIds: ids, detail: { kind: "conflict", values: [] }, clefAllowed: false });
         break;
       }
+      case "derive":
+        if (earlierFor(issue.name, "derive", factIds) !== undefined) break;
+        add({
+          key: `derive:${fold(issue.name)}`,
+          name: issue.name,
+          shape: shapeOf(issue.name, behaviours, false),
+          factIds,
+          detail: { kind: "derive", value: issue.value, derivation: issue.derivation },
+          clefAllowed: false,
+        });
+        break;
       case "required":
         if (earlierFor(issue.name, "required", factIds) !== undefined) break;
         add({
@@ -309,9 +351,21 @@ export function resolveDecisions(
   }
 
   const draft = options.draft ?? new Map();
+  const needsAccept = options.derivedNeedsAccept ?? DERIVED_NEEDS_ACCEPT;
+  const reference = referenceDate(checked, draft, behaviours, options.today ?? todayIso());
+  const labels = optionLabels(set);
+  const facts = new Map((checked.facts ?? []).map((fact) => [fact.id, fact]));
   return pending.map((item, index): Decision => {
     const { control } = item.shape;
-    const clef = item.clefAllowed ? checkClef(control, options.clef?.get(item.key)) : { clef: null, clefRefused: null };
+    const own = derivedOf(item, facts, reference, labels);
+    const clef = item.clefAllowed && own.derived === null ? checkClef(control, options.clef?.get(item.key)) : { clef: null, clefRefused: null };
+    let closed = closedOf(draft, item.shape.parts);
+    const derivedStale = isStale(closed, own);
+    if (derivedStale) closed = null;
+    // With no accept needed, the derived value closes the decision (DERIVED_NEEDS_ACCEPT).
+    if (closed === null && own.derived !== null && !needsAccept && item.shape.parts.length === 1) {
+      closed = { source: "derived", answers: [{ name: item.shape.parts[0]!.name, value: own.derived.value }] };
+    }
     return {
       key: item.key,
       number: index + 1,
@@ -320,11 +374,60 @@ export function resolveDecisions(
       control,
       factIds: item.factIds,
       ...clef,
-      closed: closedOf(draft, item.shape.parts),
+      ...own,
+      derivedStale,
+      closed,
       message: messageOf(item.detail, control),
       ...item.detail,
     };
   });
+}
+
+// True when the draft closes the decision with an accepted derived value, and code now works out another value or
+// none. Only an answer with the source "derived" can go stale. The person's answer always wins.
+function isStale(closed: Closed | null, own: Pick<Decision, "derived" | "derivedRefused">): boolean {
+  if (closed?.source !== "derived" || (own.derived === null && own.derivedRefused === null)) return false;
+  return own.derived === null || closed.answers.some((answer) => fold(answer.value) !== fold(own.derived!.value));
+}
+
+// The date that a derived value counts to: the draft's answer to the InceptionDate question, else a mapped answer to
+// it, else the cover inception date, else today (Nic, 2026-11-27).
+function referenceDate(
+  checked: Pick<CheckedMapping, "answers"> & Partial<Pick<CheckedMapping, "cover">>,
+  draft: QuoteDraft,
+  behaviours: ReadonlyMap<string, QuestionBehaviour>,
+  today: string,
+): ReferenceDate {
+  const names = new Set([...behaviours.values()].filter((item) => parseControlType(item.controlType) === "InceptionDate").map((item) => fold(item.name)));
+  for (const [name, answer] of draft) if (names.has(fold(name)) && isCalendarIso(answer.value)) return { date: answer.value, source: "inception" };
+  for (const answer of checked.answers) if (names.has(fold(answer.name)) && isCalendarIso(answer.value)) return { date: answer.value, source: "inception" };
+  const cover = checked.cover?.inceptionDate?.value;
+  if (cover !== undefined && isCalendarIso(cover)) return { date: cover, source: "inception" };
+  return { date: today, source: "today" };
+}
+
+// The derived value of a decision with a calculation, from the value and the quote of its first fact. A misfit
+// matches the options of its control by their labels. A derive decision gives the number.
+function derivedOf(
+  item: Pending,
+  facts: ReadonlyMap<string, { quote: string }>,
+  reference: ReferenceDate,
+  labels: ReadonlyMap<string, ReadonlyMap<string, string>>,
+): Pick<Decision, "derived" | "derivedRefused"> {
+  const { detail } = item;
+  const none = { derived: null, derivedRefused: null };
+  if ((detail.kind !== "misfit" && detail.kind !== "derive") || detail.derivation === undefined) return none;
+  const fact = facts.get(item.factIds[0] ?? "");
+  if (fact === undefined) return none;
+  let options: { value: string; label: string }[] | null = null;
+  if (detail.kind === "misfit") {
+    if (item.shape.control.kind !== "options") return { derived: null, derivedRefused: "options-unparsed" };
+    const own = item.shape.formName === null ? undefined : labels.get(fold(item.shape.formName));
+    options = item.shape.control.options.map((value) => ({ value, label: own?.get(value) ?? value }));
+  }
+  const result = derive({ derivation: detail.derivation, value: detail.value, quote: fact.quote, reference, options, yearQuestion: isYearQuestion(item.shape.text) });
+  if (!result.ok) return { derived: null, derivedRefused: result.reason };
+  return { derived: { value: result.value, computed: result.computed, note: result.note, preselected: true }, derivedRefused: null };
 }
 
 // The draft with name set to the answer. An entry whose name differs only in case leaves, so the name goes out once.
@@ -341,6 +444,14 @@ export function acceptClef(draft: QuoteDraft, decision: Decision): CloseResult {
   if (decision.clef === null || decision.parts.length !== 1) return { ok: false, reason: "no-clef" };
   if (decision.closed?.source === "person" || draftAnswer(draft, decision.parts[0].name)?.source === "person") return { ok: false, reason: "closed-by-person" };
   return { ok: true, draft: setAnswer(draft, decision.parts[0].name, decision.clef.option, "clef") };
+}
+
+// Accept the value that code derived. The answer goes into the draft with the source "derived". The person's answer
+// always wins, as for acceptClef.
+export function acceptDerived(draft: QuoteDraft, decision: Decision): CloseResult {
+  if (decision.derived === null || decision.parts.length !== 1) return { ok: false, reason: "no-derived" };
+  if (decision.closed?.source === "person" || draftAnswer(draft, decision.parts[0].name)?.source === "person") return { ok: false, reason: "closed-by-person" };
+  return { ok: true, draft: setAnswer(draft, decision.parts[0].name, decision.derived.value, "derived") };
 }
 
 // The person's answer to a decision, or to one part of it. It replaces any answer of Clef. part names the answer name

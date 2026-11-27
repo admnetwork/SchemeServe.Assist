@@ -854,6 +854,32 @@ describe("checkMapping: a split of one fact into two or more questions", () => {
   });
 
   it("gives a part that fits no option a misfit with the part as its value, and keeps the answer of the other part", () => {
+    const f = fact("35% & 15%", "Day one uplift on buildings and contents: 35% & 15%");
+    const result = checkMapping(
+      {
+        facts: [f],
+        dispositions: [mapped(f, question("Bld_Uplift"), "35% uplift", 'Part "35%" of the fact, for buildings.'), mapped(f, question("Cnt_Uplift"), "15", 'Part "15%" of the fact, for contents.')],
+      },
+      "Day one uplift on buildings and contents: 35% & 15%",
+      uplifts(),
+      "FirstPremium",
+      { now: NOW },
+    );
+    expect(result.issues).toEqual([expect.objectContaining({ kind: "misfit", factId: f.id, blocking: true, name: "Bld_Uplift", value: "35%" })]);
+    expect(result.answers).toEqual([{ factId: f.id, name: "Cnt_Uplift", value: "15" }]);
+  });
+
+  // Review of T9f: a choice also compares with one trailing % removed, the fold that rule 17 of the prompt allows.
+  it.each([
+    ["30", "30"],
+    ["30%", "30%"],
+  ])("maps the part \"30%\" to the option %j, and sends %j", (option, sent) => {
+    const set = setOf([
+      page("Page1", [
+        q("Bld_Uplift", "DropDown", { options: ["15", "20", option].map((value) => ({ key: value, value })) }),
+        q("Cnt_Uplift", "DropDown", { options: ["15", "20", option].map((value) => ({ key: value, value })) }),
+      ]),
+    ]);
     const f = fact("30% & 15%", "Day one uplift on buildings and contents: 30% & 15%");
     const result = checkMapping(
       {
@@ -861,12 +887,15 @@ describe("checkMapping: a split of one fact into two or more questions", () => {
         dispositions: [mapped(f, question("Bld_Uplift"), "30% uplift", 'Part "30%" of the fact, for buildings.'), mapped(f, question("Cnt_Uplift"), "15", 'Part "15%" of the fact, for contents.')],
       },
       "Day one uplift on buildings and contents: 30% & 15%",
-      uplifts(),
+      set,
       "FirstPremium",
       { now: NOW },
     );
-    expect(result.issues).toEqual([expect.objectContaining({ kind: "misfit", factId: f.id, blocking: true, name: "Bld_Uplift", value: "30%" })]);
-    expect(result.answers).toEqual([{ factId: f.id, name: "Cnt_Uplift", value: "15" }]);
+    expect(result.issues).toEqual([]);
+    expect(result.answers).toEqual([
+      { factId: f.id, name: "Bld_Uplift", value: sent },
+      { factId: f.id, name: "Cnt_Uplift", value: "15" },
+    ]);
   });
 });
 
@@ -893,25 +922,42 @@ describe("checkMapping: the value of each part of a split", () => {
     return { f, result: checkMapping({ facts: [f], dispositions: dispositions(f) }, `Intro\n${quote}`, set(), "FirstPremium", { now: NOW, answers }) };
   };
 
-  it("gives a misfit with the named part for swapped parts of choice questions", () => {
+  // Review of T9f: a part with a trailing % fits its option with the % removed. So code sends the option of each
+  // named part, never the swapped values of the model.
+  it("sends the option of each named part for swapped parts of choice questions", () => {
     const { f, result } = run("20% & 15%", (f) => [
       mapped(f, question("Bld_Uplift"), "15", 'Part "20%" of the fact.'),
       mapped(f, question("Cnt_Uplift"), "20", 'Part "15%" of the fact.'),
     ]);
+    expect(result.issues).toEqual([]);
+    expect(result.answers.filter((answer) => answer.factId === f.id)).toEqual([
+      { factId: f.id, name: "Bld_Uplift", value: "20" },
+      { factId: f.id, name: "Cnt_Uplift", value: "15" },
+    ]);
+  });
+
+  it("gives a misfit with the named part for swapped parts that fit no option", () => {
+    const { f, result } = run("40% & 45%", (f) => [
+      mapped(f, question("Bld_Uplift"), "45", 'Part "40%" of the fact.'),
+      mapped(f, question("Cnt_Uplift"), "40", 'Part "45%" of the fact.'),
+    ]);
     expect(result.issues).toEqual([
-      expect.objectContaining({ kind: "misfit", factId: f.id, blocking: true, name: "Bld_Uplift", value: "20%" }),
-      expect.objectContaining({ kind: "misfit", factId: f.id, blocking: true, name: "Cnt_Uplift", value: "15%" }),
+      expect.objectContaining({ kind: "misfit", factId: f.id, blocking: true, name: "Bld_Uplift", value: "40%" }),
+      expect.objectContaining({ kind: "misfit", factId: f.id, blocking: true, name: "Cnt_Uplift", value: "45%" }),
     ]);
     expect(result.answers.filter((answer) => answer.factId === f.id)).toEqual([]);
   });
 
-  it("gives a misfit with the named part when the value is another option", () => {
+  it("sends the option of the named part when the value is another option", () => {
     const { f, result } = run("20% & 15%", (f) => [
       mapped(f, question("Bld_Uplift"), "35", 'Part "20%" of the fact.'),
       mapped(f, question("Cnt_Uplift"), "15", 'Part "15%" of the fact.'),
     ]);
-    expect(result.issues).toEqual([expect.objectContaining({ kind: "misfit", factId: f.id, name: "Bld_Uplift", value: "20%" })]);
-    expect(result.answers).toEqual([{ factId: f.id, name: "Cnt_Uplift", value: "15" }]);
+    expect(result.issues).toEqual([]);
+    expect(result.answers).toEqual([
+      { factId: f.id, name: "Bld_Uplift", value: "20" },
+      { factId: f.id, name: "Cnt_Uplift", value: "15" },
+    ]);
   });
 
   it("maps the option that the named part fits when the value differs from the part", () => {
@@ -976,5 +1022,42 @@ describe("checkMapping: the value of each part of a split", () => {
   it("gives a mapped misfit that is not a split the fact value, not the model's value", () => {
     const { f, result } = run("about a fifth", (f) => [mapped(f, question("Bld_Uplift"), "Twenty per cent", "The model's words.")]);
     expect(result.issues).toEqual([expect.objectContaining({ kind: "misfit", factId: f.id, name: "Bld_Uplift", value: "about a fifth" })]);
+  });
+});
+
+// T9f (Nic, 2026-11-27): a clarification can name a calculation. Code makes it in resolve.ts. checkMapping only
+// carries the name of the calculation to the decision.
+describe("checkMapping: a clarification that names a calculation", () => {
+  function derived(f: Fact, destination: Destination, conversion: "age at inception" | "years since"): Disposition {
+    return { factId: f.id, state: "needs clarification", question: "Which band?", destination, conversion };
+  }
+
+  it("gives a misfit with the fact value and the name of the calculation for a choice question", () => {
+    const f = fact("sole trader", "Business type: sole trader");
+    const result = check([f], [derived(f, question("PolicyholderType"), "age at inception")]);
+    expect(result.issues).toEqual([
+      expect.objectContaining({ kind: "misfit", factId: f.id, blocking: true, name: "PolicyholderType", value: "sole trader", derivation: "age at inception" }),
+    ]);
+    expect(result.answers).toEqual([]);
+  });
+
+  it("gives a derive issue with the fact value for a number question", () => {
+    const f = fact("12 employees", "Staff: 12 employees");
+    const result = check([f], [derived(f, question("Employees"), "years since")]);
+    expect(result.issues).toEqual([expect.objectContaining({ kind: "derive", factId: f.id, blocking: true, name: "Employees", value: "12 employees", derivation: "years since" })]);
+    expect(result.answers).toEqual([]);
+  });
+
+  it("stays unresolved for a text question", () => {
+    const f = fact("none known", "Flood detail: none known");
+    const result = check([f], [derived(f, question("Extra_Detail"), "years since")]);
+    expect(only(result.issues, "unresolved")).toHaveLength(1);
+    expect(only(result.issues, "derive")).toEqual([]);
+  });
+
+  it("gives a misfit with no calculation name when the clarification names none", () => {
+    const f = fact("sole trader", "Business type: sole trader");
+    const result = check([f], [{ factId: f.id, state: "needs clarification", question: "q", destination: question("PolicyholderType") }]);
+    expect(only(result.issues, "misfit")[0]).not.toHaveProperty("derivation");
   });
 });

@@ -52,7 +52,7 @@ Issued 27 November 2026. Contact Cosmo Threlkeld at Harrowgate Lane Insurance (t
 | Tenant | Hollowmere Motors Ltd (test tenant), on a 6 year lease |
 | Tenant's trade | Garage Services: vehicle servicing and MOT testing |
 | Other trades at the premises | No |
-| Years owned | 7 |
+| Year purchased | 2019 |
 | Year built | 1988 |
 | Listed | No |
 

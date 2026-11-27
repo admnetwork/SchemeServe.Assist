@@ -1,3 +1,5 @@
+import { isDerivation, type Derivation } from "./derived";
+
 // The evidence contract of a submission mapping: facts, dispositions, and destinations.
 // Spec: docs/specs/doing/slice-5-ingestion-and-quotes.md, "The evidence contract". The design comes from the
 // experiment (ss-intent-assistant/src/case/mapping.ts). The code is new.
@@ -55,8 +57,9 @@ export type DispositionState = (typeof STATES)[number];
 export type Disposition =
   | { factId: string; state: "mapped"; destination: Destination; value: MappedValue; conversion?: string }
   | { factId: string; state: "not mapped"; reason: string }
-  // destination is the question that the value belongs to, when the model knows it (Nic, 2026-11-27).
-  | { factId: string; state: "needs clarification"; question: string; destination?: Destination }
+  // destination is the question that the value belongs to, when the model knows it (Nic, 2026-11-27). conversion
+  // names a calculation that code makes from the fact value, from a closed set (T9f, derived.ts).
+  | { factId: string; state: "needs clarification"; question: string; destination?: Destination; conversion?: Derivation }
   | { factId: string; state: "not relevant"; reason: string }
   | { factId: string; state: "replaced"; reason: string; replacedBy: string };
 
@@ -257,10 +260,13 @@ export function readDisposition(value: unknown): Disposition | null {
     case "not relevant":
       return hasExactKeys(value, ["factId", "state", "reason"]) && isText(value.reason) ? { factId, state: value.state, reason: value.reason } : null;
     case "needs clarification": {
-      if (!hasExactKeys(value, ["factId", "state", "question"], ["destination"]) || !isText(value.question)) return null;
-      if (value.destination === null || value.destination === undefined) return { factId, state: "needs clarification", question: value.question };
+      if (!hasExactKeys(value, ["factId", "state", "question"], ["destination", "conversion"]) || !isText(value.question)) return null;
+      // A calculation name outside the closed set refuses the disposition, as strict mode never gives one.
+      if (value.conversion !== null && value.conversion !== undefined && !isDerivation(value.conversion)) return null;
+      const conversion = isDerivation(value.conversion) ? { conversion: value.conversion } : {};
+      if (value.destination === null || value.destination === undefined) return { factId, state: "needs clarification", question: value.question, ...conversion };
       const destination = readDestination(value.destination);
-      return destination === null ? null : { factId, state: "needs clarification", question: value.question, destination };
+      return destination === null ? null : { factId, state: "needs clarification", question: value.question, destination, ...conversion };
     }
     case "replaced":
       return hasExactKeys(value, ["factId", "state", "reason", "replacedBy"]) && isText(value.reason) && isIdentifier(value.replacedBy)

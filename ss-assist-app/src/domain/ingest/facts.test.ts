@@ -254,3 +254,23 @@ describe("parseMapping, a composite value as a list of parts", () => {
     expect(parseMapping(address({ Postcode: "ZZ1 1ZZ", POSTCODE: "ZZ9 9ZZ" })).ok).toBe(false);
   });
 });
+
+// T9f (Nic, 2026-11-27): a clarification can name a calculation that code makes, from a closed set.
+describe("parseMapping: the calculation of a clarification", () => {
+  it.each(["age at inception", "years since"])("reads the conversion %s on a clarification", (conversion) => {
+    const destination = { kind: "question", name: "AgeBand" };
+    const result = parseMapping(mapping([fact()], [{ factId: "f1", state: "needs clarification", question: "Which band?", destination, conversion }]));
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.mapping.dispositions[0]).toEqual({ factId: "f1", state: "needs clarification", question: "Which band?", destination, conversion });
+  });
+
+  it("reads a conversion of null as absent", () => {
+    const result = parseMapping(mapping([fact()], [{ factId: "f1", state: "needs clarification", question: "q", conversion: null }]));
+    expect(result.ok && result.mapping.dispositions[0]).toEqual({ factId: "f1", state: "needs clarification", question: "q" });
+  });
+
+  it("refuses a conversion that is not in the closed set", () => {
+    expect(parseMapping(mapping([fact()], [{ factId: "f1", state: "needs clarification", question: "q", conversion: "age now" }])).ok).toBe(false);
+  });
+});

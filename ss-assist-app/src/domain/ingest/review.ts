@@ -5,7 +5,7 @@ import { foldQuote, foldQuoteText, foldWhiteSpace, type Destination, type Dispos
 import type { RowPart } from "./manual-rows";
 import { closedOf, type Closed, type Decision } from "./resolve";
 import { upper } from "./rule-match";
-import { setBehaviour, type QuestionBehaviour, type QuoteType } from "./set-behaviour";
+import { optionLabels, setBehaviour, type QuestionBehaviour, type QuoteType } from "./set-behaviour";
 
 // The model of the facts review (slice 5 Task 10, artboards S03 and S04): the counts of the summary line, the stable
 // numbers of the decisions, the mapped facts folded by page, and the facts not relevant or replaced.
@@ -73,25 +73,8 @@ export function keepDecisions(registry: DecisionRegistry, current: readonly Deci
   return { decisions: shown, registry: next };
 }
 
-// The label of each option whose label differs from its value, by folded form name. The review shows the label, as
-// design/README.md says for the option 10000000.
-export function optionLabels(set: QuestionSet): Map<string, Map<string, string>> {
-  const labels = new Map<string, Map<string, string>>();
-  const add = (name: string, options: readonly { key: string | null; value: string | null }[] | undefined) => {
-    const own = new Map<string, string>();
-    for (const option of options ?? []) {
-      if (option.key !== null && option.value !== null && option.key !== "" && option.key !== option.value) own.set(option.value, option.key);
-    }
-    if (own.size > 0) labels.set(fold(name), own);
-  };
-  for (const page of set.questionPages) {
-    for (const question of page.questions) {
-      add(question.formName ?? "", question.options);
-      for (const column of question.columns ?? []) add(`${question.formName}_${column.formName}`, column.options);
-    }
-  }
-  return labels;
-}
+// optionLabels lives in set-behaviour.ts, so that resolve.ts can read the labels too (T9f).
+export { optionLabels } from "./set-behaviour";
 
 // One mapped fact row: the fact, its quote, the question, the value, and the conversion.
 export type FactView = {
@@ -156,6 +139,14 @@ function shownValue(value: MappedValue, name: string | null, labels: ReadonlyMap
       .join(", ");
   }
   return (name === null ? undefined : labels.get(fold(name))?.get(value)) ?? value;
+}
+
+// The value that the body sends for a part of a fact: the answer of the check, else the mapped value. The check can
+// send the option that the named part of a split fits, such as "30" for the part "30%", in place of the model's value
+// (review of T9f). So the row shows the answer that goes out.
+function sentValue(answers: CheckedMapping["answers"], factId: string, owner: string | null, value: MappedValue): MappedValue {
+  if (typeof value !== "string" || owner === null) return value;
+  return answers.find((answer) => answer.factId === factId && fold(answer.name) === owner)?.value ?? value;
 }
 
 export function buildReview({ checked, set, quoteType, submission, decisions }: ReviewInput): ReviewModel {
@@ -238,7 +229,7 @@ export function buildReview({ checked, set, quoteType, submission, decisions }: 
         ...where(fact),
         formName: question?.name ?? null,
         questionText: question?.text ?? null,
-        value: shownValue(part.value, question?.name ?? null, labels),
+        value: shownValue(sentValue(checked.answers, fact.id, owner, part.value), question?.name ?? null, labels),
         conversion: part.conversion ?? null,
         changedByYou: changed.has(fact.id),
       });

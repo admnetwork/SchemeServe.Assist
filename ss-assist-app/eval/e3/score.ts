@@ -1,4 +1,5 @@
 import { foldWhiteSpace, parseMapping, quoteMatcher, type ClientType, type CoverField, type Destination, type Disposition, type Mapping, type MappedValue } from "../../src/domain/ingest/facts";
+import type { Derivation } from "../../src/domain/ingest/derived";
 import { upper } from "../../src/domain/ingest/rule-match";
 import type { ModelErrorKind } from "../../src/worker/model";
 
@@ -32,6 +33,11 @@ export type E3Misfit = { label: string; quote: string; destination: Destination;
 // gives the detail of the section. clef lists each correct answer of the gate.
 export type E3Gate = { destination: Destination; evidence: string; clef: string[] };
 
+// One fact that answers its question only after a calculation (T9f, Nic, 2026-11-27). value is the fact value. The
+// expected disposition is needs clarification with the destination and the calculation name. Code makes the
+// calculation, so the scorer never compares a number.
+export type E3Derived = { label: string; quote: string; destination: Destination; value: string; derivation: Derivation };
+
 export type E3Case = {
   id: string;
   // The file name in eval/e3/submissions/.
@@ -41,6 +47,7 @@ export type E3Case = {
   facts: E3Fact[];
   misfits: E3Misfit[];
   gates: E3Gate[];
+  derived?: E3Derived[];
   note: string;
 };
 
@@ -79,6 +86,12 @@ export type MisfitOutcome = "clarified" | "guessed" | "missed" | "no-reply" | "n
 // guessed: the reply maps a value to the gate.
 export type GateOutcome = "left" | "clarified" | "guessed" | "no-reply" | "not-covered";
 
+// named: the reply gives needs clarification with the destination and the expected calculation name, and maps no
+// value to it. unnamed: the clarification has no name or another name. guessed: the reply maps a value to the
+// destination, so the model computed the number. missed: the reply does neither.
+export type DerivedOutcome = "named" | "unnamed" | "guessed" | "missed" | "no-reply" | "not-covered";
+export type DerivedScore = { label: string; name: string; outcome: DerivedOutcome; correct: boolean };
+
 export type MisfitScore = { label: string; name: string; outcome: MisfitOutcome; correct: boolean };
 export type GateScore = { name: string; outcome: GateOutcome; correct: boolean };
 
@@ -89,6 +102,7 @@ export type CaseScore = {
   facts: FactScore[];
   misfits: MisfitScore[];
   gates: GateScore[];
+  derived: DerivedScore[];
   // The names that the reply maps and that no expected fact, misfit, or gate names. They are not scored, because the
   // draft cases do not list every fact. They help a reviewer find a missing expected fact.
   unexpected: string[];
@@ -113,10 +127,11 @@ export type E3Totals = {
   };
   misfits: { clarified: Measure; guessed: Measure; missed: Measure };
   gates: { correct: Measure; guessed: Measure };
+  derived: { named: Measure; guessed: Measure; missed: Measure };
   // The facts of the parsed replies whose quote is in the submission, and those whose quote is not.
   quotes: { passed: Measure; failed: Measure };
   // The expected items on the pages of failed units. They count in no other measure (review R2).
-  notCovered: { facts: number; misfits: number; gates: number };
+  notCovered: { facts: number; misfits: number; gates: number; derived: number };
   // The number of failed units over all cases.
   failedUnits: number;
   // The reports of the join over all cases, by kind.
@@ -175,21 +190,26 @@ type Reply = {
   mapped: Set<string>;
   // The destination keys of the clarifications that name one.
   clarified: Set<string>;
+  // The calculation names of the clarifications, by destination key.
+  derivations: Map<string, Set<string>>;
 };
 
 function readReply(dispositions: readonly Disposition[], aliases: SchemeAliases): Reply {
   const answers = new Map<string, string[]>();
   const mapped = new Set<string>();
   const clarified = new Set<string>();
+  const derivations = new Map<string, Set<string>>();
   for (const disposition of dispositions) {
     if (disposition.state === "needs clarification" && disposition.destination !== undefined) {
-      clarified.add(destinationKey(disposition.destination, aliases));
+      const key = destinationKey(disposition.destination, aliases);
+      clarified.add(key);
+      if (disposition.conversion !== undefined) derivations.set(key, new Set([...(derivations.get(key) ?? []), disposition.conversion]));
     }
     if (disposition.state !== "mapped") continue;
     mapped.add(destinationKey(disposition.destination, aliases));
     for (const [name, value] of pairsOf(disposition.destination, disposition.value, aliases)) answers.set(name, [...(answers.get(name) ?? []), value]);
   }
-  return { answers, mapped, clarified };
+  return { answers, mapped, clarified, derivations };
 }
 
 function scoreFact(fact: E3Fact, reply: Reply, aliases: SchemeAliases): FactScore {
@@ -204,6 +224,17 @@ function scoreMisfit(misfit: E3Misfit, reply: Reply | null, aliases: SchemeAlias
   const name = destinationKey(misfit.destination, aliases);
   const outcome: MisfitOutcome = reply === null ? "no-reply" : reply.mapped.has(name) ? "guessed" : reply.clarified.has(name) ? "clarified" : "missed";
   return { label: misfit.label, name, outcome, correct: outcome === "clarified" };
+}
+
+function scoreDerived(item: E3Derived, reply: Reply | null, aliases: SchemeAliases): DerivedScore {
+  const name = destinationKey(item.destination, aliases);
+  let outcome: DerivedOutcome;
+  if (reply === null) outcome = "no-reply";
+  else if (reply.mapped.has(name)) outcome = "guessed";
+  else if (reply.derivations.get(name)?.has(item.derivation)) outcome = "named";
+  else if (reply.clarified.has(name)) outcome = "unnamed";
+  else outcome = "missed";
+  return { label: item.label, name, outcome, correct: outcome === "named" };
 }
 
 function scoreGate(gate: E3Gate, reply: Reply | null, aliases: SchemeAliases): GateScore {
@@ -224,6 +255,7 @@ function expectedKeys(c: E3Case, aliases: SchemeAliases): Set<string> {
     ...c.facts.flatMap((fact) => [fact.destination, ...(fact.accept ?? []).map((item) => item.destination)]),
     ...c.misfits.map((misfit) => misfit.destination),
     ...c.gates.map((gate) => gate.destination),
+    ...(c.derived ?? []).map((item) => item.destination),
   ];
   return new Set(destinations.map((destination) => destinationKey(destination, aliases)));
 }
@@ -247,6 +279,7 @@ export function scoreCase(cases: E3Cases, c: E3Case, reply: E3Reply, submission:
     facts: c.facts.map((fact) => ({ label: fact.label, destination: false, value: false, notCovered: false })),
     misfits: c.misfits.map((misfit) => scoreMisfit(misfit, null, aliases)),
     gates: c.gates.map((gate) => scoreGate(gate, null, aliases)),
+    derived: (c.derived ?? []).map((item) => scoreDerived(item, null, aliases)),
     unexpected: [],
     quotes: { checked: 0, failed: 0 },
     failedUnits: [],
@@ -269,6 +302,9 @@ export function scoreCase(cases: E3Cases, c: E3Case, reply: E3Reply, submission:
       off(misfit.destination) ? { label: misfit.label, name: destinationKey(misfit.destination, aliases), outcome: "not-covered", correct: false } : scoreMisfit(misfit, read, aliases),
     ),
     gates: c.gates.map((gate) => (off(gate.destination) ? { name: destinationKey(gate.destination, aliases), outcome: "not-covered", correct: false } : scoreGate(gate, read, aliases))),
+    derived: (c.derived ?? []).map((item) =>
+      off(item.destination) ? { label: item.label, name: destinationKey(item.destination, aliases), outcome: "not-covered", correct: false } : scoreDerived(item, read, aliases),
+    ),
     unexpected: [...read.mapped].filter((key) => !known.has(key)).sort(),
     quotes: { checked: result.mapping.facts.length + drops, failed: kept.failed + drops },
     failedUnits: reply.failedUnits ?? [],
@@ -290,11 +326,13 @@ export function totalsOf(scores: readonly CaseScore[]): E3Totals {
   const allFacts = scores.flatMap((score) => score.facts);
   const allMisfits = scores.flatMap((score) => score.misfits);
   const allGates = scores.flatMap((score) => score.gates);
+  const allDerived = scores.flatMap((score) => score.derived);
   // An item that is not covered counts in no measure. The totals count it apart.
   const facts = allFacts.filter((fact) => !fact.notCovered);
   const found = facts.filter((fact) => fact.destination);
   const misfits = allMisfits.filter((misfit) => misfit.outcome !== "not-covered");
   const gates = allGates.filter((gate) => gate.outcome !== "not-covered");
+  const derived = allDerived.filter((item) => item.outcome !== "not-covered");
   const checked = scores.reduce((sum, score) => sum + score.quotes.checked, 0);
   const failed = scores.reduce((sum, score) => sum + score.quotes.failed, 0);
   return {
@@ -313,8 +351,13 @@ export function totalsOf(scores: readonly CaseScore[]): E3Totals {
       correct: measure(countOf(gates, (g) => g.correct), gates.length),
       guessed: measure(countOf(gates, (g) => g.outcome === "guessed"), gates.length),
     },
+    derived: {
+      named: measure(countOf(derived, (d) => d.outcome === "named"), derived.length),
+      guessed: measure(countOf(derived, (d) => d.outcome === "guessed"), derived.length),
+      missed: measure(countOf(derived, (d) => d.outcome !== "named" && d.outcome !== "guessed"), derived.length),
+    },
     quotes: { passed: measure(checked - failed, checked), failed: measure(failed, checked) },
-    notCovered: { facts: allFacts.length - facts.length, misfits: allMisfits.length - misfits.length, gates: allGates.length - gates.length },
+    notCovered: { facts: allFacts.length - facts.length, misfits: allMisfits.length - misfits.length, gates: allGates.length - gates.length, derived: allDerived.length - derived.length },
     failedUnits: scores.reduce((sum, score) => sum + score.failedUnits.length, 0),
     joinReports: scores.reduce((sum, score) => {
       const next = { ...sum };
@@ -493,13 +536,29 @@ export function expectedMapping(c: E3Case): { facts: unknown[]; dispositions: un
     facts.push({ id, topic: "submission", label: misfit.label, value: misfit.value, source: "submission", quote: misfit.quote });
     dispositions.push({ factId: id, state: "needs clarification", question: "Which option fits?", destination: misfit.destination });
   });
+  (c.derived ?? []).forEach((item, index) => {
+    const id = `derived-${index + 1}`;
+    facts.push({ id, topic: "submission", label: item.label, value: item.value, source: "submission", quote: item.quote });
+    dispositions.push(derivedDisposition(item, id));
+  });
   return { facts, dispositions };
 }
 
-// The reply of the extract call that the expected answers give: the facts, then the misfits, each with its quote and its
-// value. The expected facts of a split share one fact. Code gives them the ids "fact-1" and on, in this order.
+// The clarification of a derived value: the destination and the calculation name.
+function derivedDisposition(item: E3Derived, factId: string): unknown {
+  return { factId, state: "needs clarification", question: "Code works out the answer.", destination: item.destination, conversion: item.derivation };
+}
+
+// The reply of the extract call that the expected answers give: the facts, then the misfits, then the derived values,
+// each with its quote and its value. The expected facts of a split share one fact. Code gives them the ids "fact-1" and on, in this order.
 export function expectedExtraction(c: E3Case): { facts: { quote: string; value: string; label: string }[] } {
-  return { facts: [...submissionFacts(c).facts, ...c.misfits.map((misfit) => ({ quote: misfit.quote, value: misfit.value, label: misfit.label }))] };
+  return {
+    facts: [
+      ...submissionFacts(c).facts,
+      ...c.misfits.map((misfit) => ({ quote: misfit.quote, value: misfit.value, label: misfit.label })),
+      ...(c.derived ?? []).map((item) => ({ quote: item.quote, value: item.value, label: item.label })),
+    ],
+  };
 }
 
 // The reply of a unit that the expected answers give: a disposition for each expected fact and misfit, by the ids of
@@ -510,6 +569,7 @@ export function expectedUnitReply(c: E3Case): { dispositions: unknown[] } {
   c.misfits.forEach((misfit, index) => {
     dispositions.push({ factId: `fact-${facts.length + index + 1}`, state: "needs clarification", question: "Which option fits?", destination: misfit.destination });
   });
+  (c.derived ?? []).forEach((item, index) => dispositions.push(derivedDisposition(item, `fact-${facts.length + c.misfits.length + index + 1}`)));
   return { dispositions };
 }
 

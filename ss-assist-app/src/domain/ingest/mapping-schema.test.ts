@@ -151,3 +151,17 @@ describe("EXTRACTION_SCHEMA", () => {
     expect(matches(EXTRACTION_SCHEMA, { facts: [], dispositions: [] })).toBe(false);
   });
 });
+
+// T9f (Nic, 2026-11-27): a clarification can name a calculation that code makes. The schema stays strict, and the
+// name is one of a closed set.
+describe("UNIT_SCHEMA: the calculation of a clarification", () => {
+  const clarification = (conversion: unknown) => ({
+    dispositions: [{ factId: "fact-1", state: "needs clarification", question: "Which band?", destination: { kind: "question", name: "AgeBand" }, conversion }],
+  });
+
+  it("accepts each name of the closed set, and no other text", () => {
+    expect(matches(UNIT_SCHEMA, clarification("age at inception"))).toBe(true);
+    expect(matches(UNIT_SCHEMA, clarification("years since"))).toBe(true);
+    expect(matches(UNIT_SCHEMA, clarification("age today"))).toBe(false);
+  });
+});

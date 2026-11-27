@@ -106,6 +106,7 @@ const SOURCE_LABEL: Readonly<Record<AfterAnswer["source"], string>> = {
   clef: "Clef",
   person: "You",
   case: "Case",
+  derived: "Worked out by code",
 };
 
 function beforeText(before: BeforeAnswer | undefined): string {

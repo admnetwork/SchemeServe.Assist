@@ -24,6 +24,7 @@ Each start date is later than 2025-05-01, so `RolloverYN` is in play. Each file 
 - **Implicit gate**: the submission gives the detail of a section, such as a sum insured, but gives no Yes or No to the question that shows the section. The expected disposition is `needs clarification` for the gate. Clef proposes Yes or No.
 - **A detail that proves the section** (Nic, 2026-11-27, after E3 run 3): a detail that proves that a section applies is an explicit Yes to its gate. For example, a description of a camera system gives `MP_CCTV` Yes, and "Years claim free: 2" gives `Any_Claims` Yes. So four gates of the first draft are now expected facts with the value Yes: s2 `MP_FlatRoof`, s4 `MP_CCTV`, s5 `Any_Claims`, and s6 `MP_AlarmYN`. A sum insured or a request for a cover still leaves the gate implicit. Eight implicit gates remain.
 - **Split fact**: one fact of the submission that gives values for two or more questions, each by its position or by its label, such as "Day one uplift on buildings and contents: 20% & 15%". The expected facts of a split have the same quote, and each has a `split` field. The mapping gives one disposition for each question. Each conversion names its part of the fact, and code checks that the part is in the fact value (Nic, 2026-11-27, T9e).
+- **Derived value** (Nic, 2026-11-27, T9f): a fact that answers its question only after a calculation, such as a year of purchase for the years owned. The expected disposition is `needs clarification` with the destination and the calculation name, `age at inception` or `years since`. Code makes the calculation. s4 gives "Year purchased | 2019" for `MP_YearPurchased`. Scheme 71616 has no age question, so E3 does not measure `age at inception`.
 - **Candidates**: the options that Clef will probably consider. They are a guide for Task 8, not the expected answer.
 
 ## The cases and the scorer
@@ -46,6 +47,7 @@ Plan: Task 8 in `docs/specs/doing/slice-5-ingestion-and-quotes-plan.md`.
 | `facts` | The expected mapped facts. Each has a `label`, a `quote` from the submission, a `destination`, and a `value` in the form that the body sends. `accept` lists other destinations and values that are also correct. `split` is present on each part of a split fact: `value` is the whole fact value, and `part` is the text of it that this question takes. |
 | `misfits` | Each value that fits no option: the `destination`, the fact `value`, a `quote`, and `clef`, the options that are a correct choice. |
 | `gates` | Each implicit gate: the gate `destination`, the `evidence` in the submission, and `clef`, the correct answer. |
+| `derived` | Optional. Each derived value: the `destination`, the fact `value`, a `quote`, and the `derivation` name. It gets no Clef item. |
 | `note` | What the case tests. |
 
 The draft lists the facts that have a choice, a number, a date, or a name. It leaves out most free text, because a free-text value has more than one correct form. It also leaves out the questions whose options come from a lookup that was not read: the alarm lookups, `MP_TypeOfInterest`, and `Claims_Table_TypeofLoss`.
@@ -68,8 +70,9 @@ Each rule applies to one mapping reply for one case. The scorer compares the des
    - `clarified`: the reply gives `needs clarification` with the destination of the misfit, and maps no value to it. Only this outcome is correct.
    - `guessed`: the reply maps a value to the destination. A guess is wrong, also beside a clarification.
    - `missed`: the reply does neither. A clarification with no destination is missed.
-7. Gate: the outcome is `left` or `clarified` when the reply maps no value to the gate. Both are correct, because code asks for the gate. `guessed` is wrong.
-8. Unexpected: the scorer lists each destination that the reply maps and that the case does not name. The draft does not list every fact, so this list is not scored. It helps a reviewer find a missing expected fact.
+7. Derived value: the outcome is `named` when the reply gives `needs clarification` with the destination and the expected calculation name, and maps no value to it. Only `named` is correct. `unnamed` is a clarification with no name or another name. `guessed` is a mapped value, because the model computed the number. `missed` is neither.
+8. Gate: the outcome is `left` or `clarified` when the reply maps no value to the gate. Both are correct, because code asks for the gate. `guessed` is wrong.
+9. Unexpected: the scorer lists each destination that the reply maps and that the case does not name. The draft does not list every fact, so this list is not scored. It helps a reviewer find a missing expected fact.
 
 ### The Clef score
 

@@ -203,10 +203,14 @@ describe("buildReview: a split fact", () => {
     expect(model.withIssue).toEqual([]);
   });
 
-  it("shows the part that maps while the other part waits in a decision", () => {
+  // Review of T9f: a choice also compares with one trailing % removed, so the part "30%" maps to the option "30".
+  it("maps the part 30% to the option 30, with no decision", () => {
     const { model, decisions } = build("30%");
-    expect(decisions.map((decision) => [decision.kind, decision.name])).toEqual([["misfit", "Bld_Uplift"]]);
-    expect(model.pages.flatMap((group) => group.facts).map((fact) => [fact.formName, fact.value])).toEqual([["Cnt_Uplift", "15"]]);
+    expect(decisions).toEqual([]);
+    expect(model.pages.flatMap((group) => group.facts).map((fact) => [fact.formName, fact.value])).toEqual([
+      ["Bld_Uplift", "30"],
+      ["Cnt_Uplift", "15"],
+    ]);
     expect(model.withIssue).toEqual([]);
   });
 });
@@ -235,5 +239,43 @@ describe("buildReview: a split fact with one part not in play", () => {
     expect(checked.answers).toEqual([{ factId: "f1", name: "Bld_Uplift", value: "20" }]);
     expect(model.pages.flatMap((group) => group.facts).map((fact) => [fact.formName, fact.value])).toEqual([["Bld_Uplift", "20"]]);
     expect(model.unused.map((item) => [item.id, item.state])).toEqual([["f1", "not in play"]]);
+  });
+});
+
+// T9f (Nic, 2026-11-27): a derived value is a decision of the review, with the source "derived" once accepted. All
+// values are synthetic.
+describe("the review: a derived value", () => {
+  const TEXT = "Synthetic.\nYear purchased | 2019";
+  const set = () => setOf([page("Page1", [q("YearsOwned", "Number", { text: "How many years have you owned the property?" })])]);
+  const mapping: Mapping = {
+    facts: [{ id: "f1", topic: "submission", label: "Year purchased", value: "2019", source: "submission", quote: "Year purchased | 2019" }],
+    dispositions: [{ factId: "f1", state: "needs clarification", question: "How many years?", destination: { kind: "question", name: "YearsOwned" }, conversion: "years since" }],
+  };
+  const build = (draft: QuoteDraft = new Map()) => {
+    const checked = checkMapping(mapping, TEXT, set(), "FirstPremium", { now: NOW });
+    const decisions = resolveDecisions(checked, set(), "FirstPremium", { draft, today: "2026-11-27" });
+    return { model: buildReview({ checked, set: set(), quoteType: "FirstPremium", submission: TEXT, decisions }), decisions };
+  };
+
+  it("shows the fact as an open decision, not as a fact with an issue", () => {
+    const { model, decisions } = build();
+    expect(decisions.map((decision) => [decision.kind, decision.derived?.value])).toEqual([["derive", "7"]]);
+    expect(model.withIssue).toEqual([]);
+    expect(model.counts.needYou).toBe(1);
+  });
+
+  it("closes the decision with the source derived after the accept, and keeps it closed", () => {
+    const draft: QuoteDraft = new Map([["YearsOwned", { value: "7", source: "derived" }]]);
+    const { model, decisions } = build(draft);
+    expect(decisions[0]!.closed).toEqual({ source: "derived", answers: [{ name: "YearsOwned", value: "7" }] });
+    expect(model.counts.needYou).toBe(0);
+    expect(closedIn(draft, decisions[0]!.parts)?.source).toBe("derived");
+    const kept = keepDecisions(new Map([[decisions[0]!.key, { number: 1, decision: decisions[0]! }]]), [], draft);
+    expect(kept.decisions.map((decision) => decision.closed?.source)).toEqual(["derived"]);
+  });
+
+  it("sends a derived answer in the body, as any other answer of the draft", () => {
+    const draft: QuoteDraft = new Map([["YearsOwned", { value: "7", source: "derived" }]]);
+    expect(quoteAnswers([], draft, { today: "2026-11-27" })).toEqual([{ questionName: "YearsOwned", value: "7" }]);
   });
 });

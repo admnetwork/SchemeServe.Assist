@@ -9,7 +9,8 @@ import { checkMapping } from "../../domain/ingest/check-mapping";
 import type { CoverField, Mapping } from "../../domain/ingest/facts";
 import { isPlaceholder, lookupOptions } from "../../domain/ingest/set-behaviour";
 import { manualRows, type ManualRow, type RowPart } from "../../domain/ingest/manual-rows";
-import { acceptClef, CLEF_THRESHOLD, resolveDecisions, type ClefProposal, type Decision } from "../../domain/ingest/resolve";
+import { acceptClef, acceptDerived, CLEF_THRESHOLD, resolveDecisions, type ClefProposal, type Decision } from "../../domain/ingest/resolve";
+import type { DeriveRefusal } from "../../domain/ingest/derived";
 import { buildReview, findQuote, keepDecisions, optionLabels, type DecisionRegistry, type QuoteSpan, type ReviewModel } from "../../domain/ingest/review";
 import { submissionSource, type Submission } from "../../domain/ingest/submission";
 import type { Source } from "../../domain/proposal";
@@ -196,8 +197,19 @@ function rowNumberOf(name: string): number | null {
   return match === null ? null : Number(match[1]) + 1;
 }
 
+// Why code derived no value from a date of the submission (T9f). The decision stays a misfit for Clef and the person.
+const DERIVE_REFUSED_TEXT: Readonly<Record<DeriveRefusal, string>> = {
+  "value-unparsed": "The value is not an exact date or an exact year, so code worked out no answer.",
+  "not-in-quote": "The date or the year is not in the quote of the fact, so code worked out no answer.",
+  "after-reference": "The date is after the inception date, so code worked out no answer.",
+  "options-unparsed": "Code could not read every option as a number or a range, so it worked out no answer.",
+  "no-option-fits": "The value that code worked out fits no option.",
+  "many-options-fit": "The value that code worked out fits more than one option.",
+  "year-only-on-edge": "With a year alone, the count can be one too high, and then another option fits. So code worked out no answer.",
+};
+
 // The row view of a decision. The quotes are the spans that code found in the submission. Every note is fixed text.
-function decisionView(
+export function decisionView(
   decision: Decision,
   context: {
     text: string;
@@ -215,9 +227,14 @@ function decisionView(
   });
   const notes: string[] = [];
   let message: string | null = context.invalid.get(fold(decision.name)) ?? null;
+  const { derived } = decision;
   switch (decision.kind) {
     case "misfit":
-      notes.push(decision.control.kind === "no-options" ? decision.message : `The value ${decision.value} fits no option.`);
+      // A value that code derived shows its calculation in place of the misfit note (T9f).
+      if (derived === null) notes.push(decision.control.kind === "no-options" ? decision.message : `The value ${decision.value} fits no option.`);
+      break;
+    case "derive":
+      if (derived === null) notes.push(decision.message);
       break;
     case "gate":
       notes.push(decision.message);
@@ -234,6 +251,14 @@ function decisionView(
       message = decision.coreMessage;
       break;
   }
+  // An accepted derived value that code now works out to another value opens again (review of T9f). The draft keeps
+  // the accepted value until the person decides. The note shows the label of an option, as the row does.
+  if (decision.derivedStale && derived !== null) {
+    const label = decision.formName === null ? undefined : context.labels.get(fold(decision.formName))?.get(derived.value);
+    notes.push(`Worked out again: now ${label ?? derived.value}`);
+  }
+  if (derived !== null) notes.push(derived.note);
+  else if (decision.derivedRefused !== null) notes.push(DERIVE_REFUSED_TEXT[decision.derivedRefused]);
   const { clef, closed } = decision;
   // Why a misfit or a gate has no proposal of Clef: a long list, or a Clef call that failed.
   if ((decision.kind === "misfit" || decision.kind === "gate") && clef === null) {
@@ -243,9 +268,10 @@ function decisionView(
   }
   if (clef !== null && !clef.preselected) notes.push(DECISION_TEXT.underThreshold(Math.round(CLEF_THRESHOLD * 100)));
   let status: DecisionView["status"];
-  if (closed === null) status = clef?.preselected ? "clef-chose" : "needs-you";
-  else if (closed.source === "clef") status = "accepted";
-  else status = clef !== null && closed.answers.some((answer) => fold(answer.value) !== fold(clef.option)) ? "changed" : "answered";
+  const proposed = derived?.value ?? clef?.option ?? null;
+  if (closed === null) status = derived !== null ? "derived-chose" : clef?.preselected ? "clef-chose" : "needs-you";
+  else if (closed.source === "clef" || closed.source === "derived") status = "accepted";
+  else status = proposed !== null && closed.answers.some((answer) => fold(answer.value) !== fold(proposed)) ? "changed" : "answered";
   // A placeholder, such as "-select-", is never offered as an option.
   const parts: RowPart[] = decision.parts.map((part) =>
     part.control.kind === "options" ? { ...part, control: { kind: "options", options: part.control.options.filter((option) => !isPlaceholder(option)) } } : part,
@@ -264,6 +290,7 @@ function decisionView(
     open: closed === null,
     quotes,
     clef,
+    derived,
     labels: decision.formName === null ? undefined : context.labels.get(fold(decision.formName)),
     choices: decision.kind === "conflict" ? decision.values : undefined,
   };
@@ -369,7 +396,7 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
     [loaded, base, today],
   );
   const decided = useMemo(
-    () => Object.fromEntries([...draft].filter(([, item]) => item.source === "person" || item.source === "clef").map(([name, item]) => [name, item.value])),
+    () => Object.fromEntries([...draft].filter(([, item]) => item.source === "person" || item.source === "clef" || item.source === "derived").map(([name, item]) => [name, item.value])),
     [draft],
   );
   const mapped = useMemo(
@@ -378,6 +405,18 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
         ? checkMapping(reviewSource.mapping, submissionText, loaded.set, quoteType, { defaults, answers: decided, lookups: reviewSource.lookups })
         : null,
     [loaded, reviewSource, submissionText, quoteType, defaults, decided],
+  );
+  // The decisions of the review. Each keeps its number, and a closed decision stays visible (review.ts).
+  const latestResult = checked?.result ?? null;
+  const resolved = useMemo(
+    () => (loaded && reviewSource && mapped ? resolveDecisions(mapped, loaded.set, quoteType, { draft, clef: reviewSource.clef, dryRun: latestResult, today }) : []),
+    [loaded, reviewSource, mapped, draft, quoteType, latestResult, today],
+  );
+  // With DERIVED_NEEDS_ACCEPT false, a derived value closes its decision with no draft entry, so it joins the body.
+  // The text form keeps the body stable when a new check result gives new decision objects with the same answers.
+  const derivedClosed = useMemo(
+    () => JSON.stringify(resolved.flatMap((decision) => (decision.closed?.source === "derived" ? decision.closed.answers.map((answer) => [answer.name, answer.value]) : []))),
+    [resolved],
   );
   // The answers of the body: the mapped facts, then the answers of the person and Clef over them. Of two facts that
   // conflict, the first gives the value until the person picks one. An answer whose question left play leaves the body,
@@ -389,10 +428,13 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
       const joined = new Map<string, DraftAnswer>();
       for (const item of mapped.answers) if (draftValue(joined, item.name) === undefined) joined.set(item.name, { value: item.value, source: "fact" });
       for (const [name, item] of draft) withAnswer(joined, name, item);
+      for (const [name, value] of JSON.parse(derivedClosed) as [string, string][]) {
+        if (draftValue(draft, name) === undefined) withAnswer(joined, name, { value, source: "derived" });
+      }
       merged = joined;
     }
     return loaded ? inPlayDraft(loaded.set, defaults, merged, quoteType) : merged;
-  }, [mapped, draft, loaded, defaults, quoteType]);
+  }, [mapped, draft, derivedClosed, loaded, defaults, quoteType]);
   // The body of the check. For an adjustment: the defaults, then the case's answers, then the draft (spec A13).
   const body = useMemo(
     () => (loaded ? quoteAnswers(loaded.initialise.answers, overCase(base, sendDraft), { today, ratingFigures: loaded.ratingFigures }) : []),
@@ -408,12 +450,6 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
   const rows: ManualRow[] = useMemo(
     () => (loaded && !reviewSource ? manualRows(loaded.set, body, draft, quoteType, { invalid, named, current }) : []),
     [loaded, reviewSource, body, draft, quoteType, invalid, named, current],
-  );
-  // The decisions of the review. Each keeps its number, and a closed decision stays visible (review.ts).
-  const latestResult = checked?.result ?? null;
-  const resolved = useMemo(
-    () => (loaded && reviewSource && mapped ? resolveDecisions(mapped, loaded.set, quoteType, { draft, clef: reviewSource.clef, dryRun: latestResult }) : []),
-    [loaded, reviewSource, mapped, draft, quoteType, latestResult],
   );
   // keepDecisions is pure. The same inputs give the same numbers, so the numbers of this render are the ones saved.
   const kept = useMemo(() => keepDecisions(registry, resolved, draft), [registry, resolved, draft]);
@@ -798,10 +834,13 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
   // nothing to accept. acceptClef also refuses a decision that the person closed.
   const acceptClefOf = useCallback((key: string) => {
     const decision = decisionsRef.current.find((item) => item.key === key);
-    if (decision === undefined || decision.closed !== null || decision.clef?.preselected !== true) return;
+    if (decision === undefined || decision.closed !== null) return;
+    // A value that code derived comes first, because Clef gives no proposal beside it (T9f).
+    const accept = decision.derived !== null ? acceptDerived : decision.clef?.preselected === true ? acceptClef : null;
+    if (accept === null) return;
     typed.current = false;
     setDraft((current) => {
-      const result = acceptClef(current, decision);
+      const result = accept(current, decision);
       return result.ok ? result.draft : current;
     });
   }, []);
@@ -856,6 +895,20 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
     [reviewSource, fetch, isCurrent],
   );
 
+  // "Accept the N values that code worked out": each open decision with a derived value (T9f).
+  const acceptAllDerived = useCallback(() => {
+    const open = decisionsRef.current.filter((item) => item.closed === null && item.derived !== null);
+    typed.current = false;
+    setDraft((current) => {
+      let next = current;
+      for (const decision of open) {
+        const result = acceptDerived(next, decision);
+        if (result.ok) next = result.draft;
+      }
+      return next;
+    });
+  }, []);
+
   const startSample = useCallback(() => void start(sampleSubmission(), { mapping: SAMPLE_MAPPING, clef: SAMPLE_CLEF }), [start]);
 
   // The manual form on the submission of a failed model step, with no model call.
@@ -890,7 +943,7 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
     for (const decision of decisions) {
       for (const part of decision.parts) {
         const item = draftValue(draft, part.name);
-        record[part.name] = item !== undefined && (item.source === "person" || item.source === "clef") ? item.value : "";
+        record[part.name] = item !== undefined && (item.source === "person" || item.source === "clef" || item.source === "derived") ? item.value : "";
       }
     }
     return record;
@@ -918,6 +971,7 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
     acceptAllClef,
     retrying,
     retryUnit: retry,
+    acceptAllDerived,
     startSample,
     startByHand,
     convert,

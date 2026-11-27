@@ -2294,17 +2294,6 @@
           "value": "No"
         },
         {
-          "label": "Years owned",
-          "quote": "Years owned | 7",
-          "destination": {
-            "kind": "cell",
-            "table": "MP",
-            "column": "YearPurchased",
-            "row": 0
-          },
-          "value": "7"
-        },
-        {
           "label": "Year built",
           "quote": "Year built | 1988",
           "destination": {
@@ -2753,7 +2742,21 @@
           ]
         }
       ],
-      "note": "A commercial industrial unit let to a garage, owned by a limited company. Mixed tables with ticks."
+      "derived": [
+        {
+          "label": "Year purchased",
+          "quote": "Year purchased | 2019",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "YearPurchased",
+            "row": 0
+          },
+          "value": "2019",
+          "derivation": "years since"
+        }
+      ],
+      "note": "A commercial industrial unit let to a garage, owned by a limited company. Mixed tables with ticks. The year of purchase needs a calculation of the years owned (T9f)."
     },
     {
       "id": "e3-s5",

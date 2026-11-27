@@ -1,6 +1,6 @@
 import { useId, type KeyboardEvent } from "react";
 import type { ManualRow, RowPart } from "../../domain/ingest/manual-rows";
-import type { ClefView, DecisionKind } from "../../domain/ingest/resolve";
+import type { ClefView, DecisionKind, DerivedView } from "../../domain/ingest/resolve";
 import { formatTime } from "../parts/SourceRow";
 import { plainText } from "../plain-text";
 
@@ -14,9 +14,10 @@ import { plainText } from "../plain-text";
 // The state of the options of one data lookup.
 export type LookupState = { kind: "reading" } | { kind: "read"; options: string[] } | { kind: "failed"; text: string };
 
-// The status of a row: open and waiting for the person, Clef's option preselected and not accepted, closed by the
-// person, Clef's option accepted, or the person's option in place of Clef's.
-export type DecisionStatus = "needs-you" | "clef-chose" | "answered" | "accepted" | "changed";
+// The status of a row: open and waiting for the person, Clef's option preselected and not accepted, the value that code
+// derived preselected and not accepted (T9f), closed by the person, Clef's or the derived option accepted, or the
+// person's option in place of Clef's or the derived one.
+export type DecisionStatus = "needs-you" | "clef-chose" | "derived-chose" | "answered" | "accepted" | "changed";
 
 // One quote of the submission that the row settles. text is the span that code found in the submission.
 export type RowQuote = { factId: string; text: string; locator: string | null };
@@ -40,6 +41,8 @@ export type DecisionView = {
   open: boolean;
   quotes: RowQuote[];
   clef: ClefView | null;
+  // The value that code derived from a date of the submission, or null (T9f).
+  derived?: DerivedView | null;
   // The label of each option whose label differs from its value.
   labels?: ReadonlyMap<string, string>;
   // The options of a conflict: the values of the facts. They replace the control of the question.
@@ -85,6 +88,11 @@ export const DECISION_TEXT = {
   gate: "Gate",
   conflict: "Conflict",
   clefChose: "Clef chose. Not accepted yet.",
+  derive: "Derived",
+  derivedChose: "Worked out by code. Not accepted yet.",
+  derivedMark: "Derived",
+  derivedHad: (value: string) => `Code had worked out ${value}.`,
+  acceptDerived: (value: string) => `Accept the value that code worked out, ${value}`,
   accepted: "Accepted",
   changed: "Changed by you",
   clef: "Clef",
@@ -103,11 +111,13 @@ const KIND_LABEL: Record<DecisionKind, string> = {
   misfit: DECISION_TEXT.misfit,
   gate: DECISION_TEXT.gate,
   conflict: DECISION_TEXT.conflict,
+  derive: DECISION_TEXT.derive,
 };
 
 const STATUS_TEXT: Record<DecisionStatus, string> = {
   "needs-you": DECISION_TEXT.needsYou,
   "clef-chose": DECISION_TEXT.clefChose,
+  "derived-chose": DECISION_TEXT.derivedChose,
   answered: DECISION_TEXT.answered,
   accepted: DECISION_TEXT.accepted,
   changed: DECISION_TEXT.changed,
@@ -132,12 +142,23 @@ export function manualRowView(row: ManualRow): DecisionView {
     open: row.open,
     quotes: [],
     clef: null,
+    derived: null,
   };
 }
 
 // "Clef 91%".
 export function clefMark(score: number): string {
   return `${DECISION_TEXT.clef} ${Math.round(score * 100)}%`;
+}
+
+// The option that a row proposes: the value that code derived, else Clef's option (T9f). mark is the text beside it,
+// and accept is the accessible name of its Accept button.
+type Proposal = { option: string; preselected: boolean; mark: string; accept: (shown: string) => string };
+
+function proposalOf(row: { clef: ClefView | null; derived?: DerivedView | null }): Proposal | null {
+  if (row.derived) return { option: row.derived.value, preselected: row.derived.preselected, mark: DECISION_TEXT.derivedMark, accept: DECISION_TEXT.acceptDerived };
+  if (row.clef !== null) return { option: row.clef.option, preselected: row.clef.preselected, mark: clefMark(row.clef.score), accept: DECISION_TEXT.acceptClef };
+  return null;
 }
 
 // The value that Core stores for a ticked CheckBox (set-behaviour.ts, defaultOf).
@@ -162,13 +183,14 @@ type OptionProps = {
   value: string;
   options: readonly string[];
   onAnswer: (name: string, value: string) => void;
-  clef?: ClefView | null;
+  clef?: Proposal | null;
   labels?: ReadonlyMap<string, string>;
   onAcceptClef?: () => void;
 };
 
-// An option list. The person's choice has a solid outline and a tick. Clef's option above the threshold has a dashed
-// outline while the person has not answered. Clef's option shows the word Clef and its score beside it.
+// An option list. The person's choice has a solid outline and a tick. A preselected proposal, Clef's option above the
+// threshold or the value that code derived (T9f), has a dashed outline while the person has not answered. The proposal
+// shows its mark beside it: the word Clef and its score, or the word Derived. clef holds the proposal of either kind.
 function OptionControl({ label, name, value, options, onAnswer, clef = null, labels, onAcceptClef }: OptionProps) {
   const shown = (option: string) => labels?.get(option) ?? option;
   if (options.length > MAX_BUTTONS) {
@@ -188,15 +210,15 @@ function OptionControl({ label, name, value, options, onAnswer, clef = null, lab
           <option value="">{DECISION_TEXT.choose}</option>
           {options.map((option) => (
             <option key={option} value={option}>
-              {clef !== null && option === clef.option ? `${shown(option)}, ${clefMark(clef.score)}` : shown(option)}
+              {clef !== null && option === clef.option ? `${shown(option)}, ${clef.mark}` : shown(option)}
             </option>
           ))}
         </select>
         {clef !== null && !dashed && <span>{shown(clef.option)}</span>}
         {/* The shown option of a dashed drop-down carries the mark. S04 shows the mark once. */}
-        {clef !== null && !dashed && <span className="clef-mark">{clefMark(clef.score)}</span>}
+        {clef !== null && !dashed && <span className="clef-mark">{clef.mark}</span>}
         {dashed && onAcceptClef !== undefined && (
-          <button type="button" className="small-button" aria-label={DECISION_TEXT.acceptClef(shown(clef.option))} onClick={onAcceptClef}>
+          <button type="button" className="small-button" aria-label={clef.accept(shown(clef.option))} onClick={onAcceptClef}>
             {DECISION_TEXT.accept}
           </button>
         )}
@@ -215,7 +237,7 @@ function OptionControl({ label, name, value, options, onAnswer, clef = null, lab
             <button type="button" className={className} aria-pressed={option === value} onClick={() => onAnswer(name, option)}>
               {shown(option)}
             </button>
-            {isClef && <span className="clef-mark">{clefMark(clef.score)}</span>}
+            {isClef && <span className="clef-mark">{clef.mark}</span>}
           </span>
         );
       })}
@@ -257,7 +279,7 @@ type PartProps = {
   value: string;
   lookup?: LookupState;
   onAnswer: (name: string, value: string) => void;
-  clef?: ClefView | null;
+  clef?: Proposal | null;
   labels?: ReadonlyMap<string, string>;
   choices?: string[];
   onAcceptClef?: () => void;
@@ -362,7 +384,7 @@ export function DecisionRow({ id, number, row: manual, view, messageAt = null, v
                 label={part.label === null ? label : `${label}, ${part.label}`}
                 value={values[part.name] ?? ""}
                 lookup={lookup}
-                clef={onePart ? row.clef : null}
+                clef={onePart ? proposalOf(row) : null}
                 labels={row.labels}
                 choices={onePart ? row.choices : undefined}
                 onAcceptClef={onePart ? onAcceptClef : undefined}
@@ -388,7 +410,10 @@ export function DecisionRow({ id, number, row: manual, view, messageAt = null, v
           })}
         </div>
       )}
-      {row.status === "changed" && row.clef !== null && row.clef.option !== chosen && (
+      {row.status === "changed" && row.derived && row.derived.value !== chosen && (
+        <p className="decision-row__note">{DECISION_TEXT.derivedHad(row.labels?.get(row.derived.value) ?? row.derived.value)}</p>
+      )}
+      {row.status === "changed" && !row.derived && row.clef !== null && row.clef.option !== chosen && (
         <p className="decision-row__note">
           <span>{DECISION_TEXT.clefHad(row.labels?.get(row.clef.option) ?? row.clef.option)}</span> <span className="clef-mark">{clefMark(row.clef.score)}</span>
         </p>
