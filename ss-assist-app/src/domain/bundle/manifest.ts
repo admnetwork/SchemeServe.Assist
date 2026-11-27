@@ -120,13 +120,14 @@ function copyUnmoved({ kind, sourceId, name, reason }: Unmoved): Unmoved {
   return name === undefined ? { kind, sourceId, reason } : { kind, sourceId, name, reason };
 }
 
-function copySlot({ path, idKind, sourceId, name, match }: SourceIdSlot): SourceIdSlot {
+function copySlot({ path, idKind, sourceId, name, match, at }: SourceIdSlot): SourceIdSlot {
   return {
     path,
     idKind,
     sourceId,
     ...(name === undefined ? {} : { name }),
     ...(match === undefined ? {} : { match }),
+    ...(at === undefined ? {} : { at }),
   };
 }
 

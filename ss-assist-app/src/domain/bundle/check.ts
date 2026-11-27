@@ -14,6 +14,7 @@ import {
   type BundleFiles,
   type BundleProblem,
   type Manifest,
+  type SourceIdSlot,
   type UnitKey,
 } from "./types";
 
@@ -92,8 +93,27 @@ function isSlot(value: unknown): boolean {
     isOneOf(ID_KINDS, value.idKind) &&
     isSourceId(value.sourceId) &&
     (value.name === undefined || isString(value.name)) &&
-    (value.match === undefined || (isString(value.match) && value.match.length > 0))
+    ((value.match === undefined && value.at === undefined) ||
+      (isString(value.match) && value.match.length > 0 && isCount(value.at)))
   );
+}
+
+// The value at a slot path, or undefined when the path names no value.
+function valueAt(body: unknown, path: string): unknown {
+  let value = body;
+  for (const part of path.split(".")) {
+    if (Array.isArray(value) && /^(0|[1-9][0-9]*)$/.test(part)) value = value[Number(part)];
+    else if (isObject(value) && Object.hasOwn(value, part)) value = value[part];
+    else return undefined;
+  }
+  return value;
+}
+
+// A slot inside text must name a string in the body that holds `match` at offset `at`.
+function slotFits(body: unknown, slot: SourceIdSlot): boolean {
+  if (slot.match === undefined || slot.at === undefined) return true;
+  const text = valueAt(body, slot.path);
+  return isString(text) && text.slice(slot.at, slot.at + slot.match.length) === slot.match;
 }
 
 function isManifest(value: Fields): value is Manifest {
@@ -187,7 +207,7 @@ async function readBatch(
   manifest: Manifest,
   entry: Manifest["batches"][number],
   files: BundleFiles,
-): Promise<{ units: UnitKey[] } | { problem: BundleProblem }> {
+): Promise<{ units: UnitKey[]; mismatch: BundleProblem[] } | { problem: BundleProblem }> {
   const { file } = entry;
   const bytes = files.get(file);
   if (!bytes) return { problem: { kind: "missing-file", file } };
@@ -195,7 +215,12 @@ async function readBatch(
   const parsed = parseJson(bytes);
   if (!parsed.ok || !isBatchFile(parsed.value, file)) return { problem: { kind: "malformed-batch", file } };
   if (parsed.value.bundleId !== manifest.bundleId) return { problem: { kind: "other-bundle", file } };
-  return { units: parsed.value.records.map(({ unit }) => unitKeyOf(unit)) };
+  const mismatch = parsed.value.records.flatMap(({ unit, sourceIds, body }) =>
+    sourceIds
+      .filter((slot) => !slotFits(body, slot))
+      .map((slot): BundleProblem => ({ kind: "slot-mismatch", file, unit: unitKeyOf(unit), path: slot.path })),
+  );
+  return { units: parsed.value.records.map(({ unit }) => unitKeyOf(unit)), mismatch };
 }
 
 // Check that every unit is in exactly one batch, in the manifest and in the batch files.
@@ -250,7 +275,10 @@ export async function checkBundle(files: BundleFiles): Promise<BundleCheck> {
     if (held.has(entry.file)) continue;
     const batch = await readBatch(manifest, entry, files);
     if ("problem" in batch) problems.push(batch.problem);
-    else held.set(entry.file, batch.units);
+    else {
+      held.set(entry.file, batch.units);
+      problems.push(...batch.mismatch);
+    }
   }
   problems.push(...batchListProblems(manifest.batches), ...unitProblems(manifest, held));
   return { problems, manifest };

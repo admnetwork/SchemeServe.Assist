@@ -56,12 +56,22 @@ export type IdKind = (typeof ID_KINDS)[number];
 // One source id that a record body holds, as a value or inside text.
 // The body keeps the source value at `path` without change. Export does not remove it or replace it.
 // So import must replace every slot of a record before a write, and plan rule 4 scans the final write body.
-// `path` names the place in the body, such as "pages.0.riskGroupId".
+// `path` names the place in the body. Its parts are separated by ".", and a number is an array index,
+// such as "pages.0.riskGroupId".
 // `name` is the source name of the item, when import maps it by name, such as a condition type name.
-// `match` is present when the id is inside a string: it is the exact text that holds the id,
-// such as "DOCUMENTTEMPLATE_ID_31" or a test value. Import replaces that text only.
-// When `match` is absent, the whole value at `path` is the id.
-export type SourceIdSlot = { path: string; idKind: IdKind; sourceId: SourceId; name?: string; match?: string };
+// `match` and `at` are present together when the id is inside a string. `match` is the exact text that
+// holds the id, such as "DOCUMENTTEMPLATE_ID_31" or a test value. `at` is the character offset of `match`
+// in the string, so that "3" in "13,3" is the one at offset 3 and not the one inside 13.
+// Import replaces only the text at that offset. It refuses the slot if the text there differs from `match`.
+// checkBundle refuses the same slot. When `match` and `at` are absent, the whole value at `path` is the id.
+export type SourceIdSlot = {
+  path: string;
+  idKind: IdKind;
+  sourceId: SourceId;
+  name?: string;
+  match?: string;
+  at?: number;
+};
 
 // One record in a batch file: the record as Core gave it, less the fields that Core sets on create.
 export type BundleRecord<Body = unknown> = { unit: UnitKey; sourceIds: SourceIdSlot[]; body: Body };
@@ -152,7 +162,8 @@ export type BundleProblem =
   | { kind: "dependency-order"; file: string; dependsOn: string }
   | { kind: "unit-without-batch"; unit: UnitKey }
   | UnitInTwoBatches
-  | { kind: "unlisted-unit"; file: string; unit: UnitKey };
+  | { kind: "unlisted-unit"; file: string; unit: UnitKey }
+  | { kind: "slot-mismatch"; file: string; unit: UnitKey; path: string };
 
 export type UnitInTwoBatches = { kind: "unit-in-two-batches"; unit: UnitKey; batches: string[] };
 
