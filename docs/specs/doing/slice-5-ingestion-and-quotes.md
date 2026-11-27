@@ -10,6 +10,7 @@ timestamp: 2026-11-26T00:00:00Z
 
 Status: approved by Nic, 2026-11-27.
 Source: slices 5 and 6 in [Rewrite Brief](../../rewrite-brief.md#slice-order). Nic moved ingestion before the quote slice on 2026-11-26 and joined them. Core facts cite `../SchemeServe.Core` at commit `247c7db`. R13 and R14 were checked again at `e4dafc793`.
+Design: the S artboards in `design/handoff/assist-main-screen/`, from `design/PROMPT-ingestion-quotes.md`, received on 2026-11-27. The build follows [design/README.md](../../../design/README.md#the-ingestion-handoff) for the layout, and [the differences](../../../design/README.md#where-the-build-differs-from-the-artboards) where an artboard shows what the platform cannot do.
 Depends on: [Slice 4](slice-4-case-status.md) for the open case, the client search, and the status write. [Slice 2](../done/slice-2-scheme-edit.md) for the Confirm surface and the step runner. [Model Analysis](model-analysis.md) for E3.
 
 - [Objective](#objective)
@@ -137,6 +138,7 @@ Correct any of these, or I proceed with them.
 | A10 | Data | The submission text, the facts, and the answers stay in browser memory. The Worker receives them for one request and stores nothing. Browser storage holds no case, client, or submission data. Nic confirmed on 2026-11-26. |
 | A11 | Choices | Assist sends the option label for a DropDown, Radio, or FileLookup answer, as the experiment found on dev. Nic confirmed on 2026-11-26. The entry check confirms it on dev. |
 | A12 | Ids | The scheme id, the case id, the client id, and the agent id come from the person's picks and from Core's replies. They never come from model text. Nic confirmed on 2026-11-26. |
+| A13 | Adjustment check | The check of an adjustment sends `:initialise` with `quoteType=Adjustment`, with the case's current answers laid over the defaults, then the changes. The write sends only the changes. So for an adjustment the check body and the write body differ. The experiment ran one adjustment this way on dev on 2026-10-15 (`ss-intent-assistant/docs/specs/doing/case-management-plan.md:354`). That adjustment sent `_Row#` cells with no `RowCount`. Raised by the design review of `S10`. |
 
 ## Facts from Core
 
@@ -402,6 +404,9 @@ Entry checks, not blockers. Nic approved the spec on 2026-11-27 with these two s
 
 1. Before phase 1: folder 1. One `:initialise` and the `:validate-all` checks on dev for scheme 71616. It confirms the reply shape, the default forms, the choice label or key, and the agent list.
 2. Before phase 2: folder 2. One `POST /quote/` on dev, with the record, its answers, and its referrals read back. It confirms the stored form of a CheckBox, a date, and a choice. Folder 3, the file attach, is optional before phase 3.
+
+3. The design shows the validation check running by itself after each change. On live, each check saves a request and a response copy on the platform. Does the check run by itself on live too, or only on a button there?
+4. `S11` shows a renewal blocked on a scheme that is not renewable. Scheme 71616 is renewable. Which dev scheme is not renewable, for that test?
 
 Answered on 2026-11-26:
 
