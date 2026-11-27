@@ -414,6 +414,51 @@ Status: done. Merged to `main` in `1523119` on 2026-11-27.
 **Files likely touched:** `src/worker/routes/convert.ts`, `src/worker/index.ts`, `src/ui/ingest/SubmissionDrop.tsx`, tests.
 **Estimated scope:** Medium.
 
+#### Task 18b: PDF text from the browser with pdf.js (done)
+
+Status: merged on 2026-11-27 (`dc74eaa`). The browser reads a PDF with pdf.js and writes a faithful transcript in layout mode. Each tick box shows as `[x]` or `[ ]` where it stands. Code makes no claim of a label, a pair, a header, or a table. A page is not read when code cannot place its text or its boxes. The spec section "PDF transcript" lists each reason. DOCX still goes to `env.AI.toMarkdown()`.
+
+#### Task 18c: Vision model for PDF pages that are not read (next)
+
+**Description:** Nic asked for this task on 2026-11-27, after a labs test of a real broker presentation. Send each PDF page that the transcript marks "not read" to a Workers AI vision model, through the one model adapter. The browser renders the page to an image. The model gives the text of the page, with a state for each tick box.
+
+The spike of 2026-11-27 showed these results:
+- `@cf/meta/llama-4-scout-17b-16e-instruct` read the ticks, the labels, and the table cells of a synthetic page correctly.
+- It dropped the option "None" from both tick lists.
+- It took 30 to 80 seconds per page with a JSON schema.
+- The image goes in as a data URI.
+
+So the text layer must check each reply. The option words of a page are in the text layer even when the boxes cannot be placed. Code checks that the reply gives a state for every option word of the page, "None" included. A page whose reply misses an option stays not read.
+
+Decide first, from the labs presentation and E3: vision for not-read pages only, as decided on 2026-11-27, or vision for every page. Some common inline "[ ] Yes [x] No" rows now give `column-shift`, so their pages need this task.
+
+**Acceptance criteria:**
+- [ ] With a fake binding: a page that reads, a reply that misses an option, a reply that does not parse, and a model error.
+- [ ] The page image goes to the Worker for one request only. Nothing is logged or stored.
+- [ ] E3 has a synthetic not-read page, and the vision result for it is recorded in `docs/model-results.md`.
+
+**Dependencies:** Task 18b.
+**Estimated scope:** Large.
+
+#### Task 9g: The part marker of a split breaks the JSON reply (next, before 18c)
+
+**Description:** Found on 2026-11-27 in E3 run 4 (`inputs/eval-runs/2026-11-27-e3-dev-high-v4`). Rule 17 of the map-submission prompt (`src/worker/prompts/map-submission.ts:54`) asks for each conversion to start with `Part "<the part>" of the fact`. In a strict JSON reply, a raw `"` ends the string. Two unit replies (s1 and s3, Page6) stopped at a conversion that read only `Part `. Each later fact of the unit then got a silent "not mapped": 12 facts in s1 and 21 in s3. In s2 and s4, 15 conversions lost the named part, so their split check could not pass.
+
+**Fix:**
+1. Use a part delimiter that needs no escape in JSON, for example `«part»`, in the prompt rule.
+2. Widen the part pattern in `src/domain/ingest/conversions.ts:68` (NAMED_PART).
+3. Treat a unit reply whose conversion is a bare `Part` as a failed unit, so that its pages show as not covered and never get a silent "not mapped".
+4. Update the pinned prompt test and the E3 hash.
+5. Run E3 again at the effort high.
+
+**Acceptance criteria:**
+- [ ] A test with a reply cut at `Part ` gives a failed unit.
+- [ ] The prompt has no raw double quote in the part marker.
+- [ ] E3 at the effort high gives no silent "not mapped" block in s1 and s3.
+
+**Dependencies:** none.
+**Estimated scope:** Small.
+
 #### Task 19: Docs
 
 **Description:** Record what slice 5 learned. `docs/core-contract-questions.md`: any new contract fact. `docs/model-results.md`: the E3 run and the Clef threshold. `design/README.md`: any new difference from the S artboards. Move the spec and the plan to `done/` after the last checkpoint.
