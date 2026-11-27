@@ -3,6 +3,7 @@ import type { Rule, RuleAction, RuleCondition } from "../rules/types";
 import type { CaseRead } from "./case";
 import { CONSEQUENCES_TEXT, consequencesOf, type ConsequenceLine } from "./consequences";
 import { NO_INSURER_REASON, type RuleTestInputs } from "./run";
+import { READINGS, REFERRED_EMAIL, REFERRED_OR_DECLINED_SENDS } from "../rules/readings";
 
 // Slice 4 Task 11: the consequences block of a status proposal. Synthetic rules and a synthetic case only.
 // No value comes from inputs/.
@@ -66,6 +67,7 @@ const INPUTS: RuleTestInputs = { status: "User Saved", insurerId: 42, insurerNam
 
 const document = () => action("Generate Document", { DocumentName: "Synthetic schedule" });
 const email = () => action("Send Email", { EmailTemplate: "Synthetic quote email" });
+const evenIfReferred = () => action("Send Email (Even if Referred)", { EmailTemplate: "Synthetic referral email" });
 
 function rules(): Rule[] {
   return [
@@ -77,6 +79,11 @@ function rules(): Rule[] {
     rule(306, { priority: 6, actions: [action("Decline", { Reason: "Synthetic decline" })] }),
     rule(307, { caseRecordStatus: "Quotation", actions: [document()] }),
   ];
+}
+
+// The rules with no rule that refers or may refer the case.
+function plainRules(): Rule[] {
+  return rules().filter((item) => item.ruleId !== 303);
 }
 
 function line(lines: readonly ConsequenceLine[], ruleId: number): ConsequenceLine {
@@ -95,9 +102,16 @@ describe("consequencesOf", () => {
       [305, "endorsement-add"],
       [306, "decline"],
     ]);
-    expect(line(result.lines, 301).state).toBe("would run");
     expect(line(result.lines, 301).parameters).toEqual([{ name: "DocumentName", value: "Synthetic schedule" }]);
     expect(line(result.lines, 306).state).toBe("would run");
+  });
+
+  it("gives would run to the documents and emails when no rule refers the case and the record is not referred", () => {
+    const result = consequencesOf(plainRules(), read(), INPUTS);
+    expect(line(result.lines, 301).state).toBe("would run");
+    expect(line(result.lines, 302).state).toBe("would run");
+    expect(line(result.lines, 301).reason).toBeUndefined();
+    expect(result.counts).toEqual({ mayRun: 0, unanswered: 0 });
   });
 
   it("gives a line that the test cannot evaluate as may run, with the reason, and counts it", () => {
@@ -118,28 +132,72 @@ describe("consequencesOf", () => {
   });
 
   it("uses the answer of the person to the question", () => {
-    const list = [rule(310, { priority: 0, conditions: [agentGroup()], actions: [document()] }), ...rules()];
+    const list = [rule(310, { priority: 0, conditions: [agentGroup()], actions: [document()] }), ...plainRules()];
     const result = consequencesOf(list, read(), { ...INPUTS, agentAnswers: new Map([["Group", "A"]]) });
     expect(result.result.questions).toEqual([]);
     expect(line(result.lines, 310).state).toBe("would run");
-    expect(result.counts).toEqual({ mayRun: 1, unanswered: 0 });
+    expect(result.counts).toEqual({ mayRun: 0, unanswered: 0 });
   });
 
-  it("shows the documents and emails of a referred case as not sent, with the reason", () => {
-    const result = consequencesOf(rules(), read(true), INPUTS);
+  it("gives may not send to the documents and the emails without (Even if Referred) of a referred record, with the reason", () => {
+    const list = [...plainRules(), rule(308, { priority: 7, actions: [evenIfReferred()] })];
+    const result = consequencesOf(list, read(true), INPUTS);
     for (const ruleId of [301, 302]) {
-      expect(line(result.lines, ruleId).state).toBe("not sent");
-      expect(line(result.lines, ruleId).reason).toBe(CONSEQUENCES_TEXT.notSentReferred);
+      expect(line(result.lines, ruleId).state).toBe("may not send");
+      expect(line(result.lines, ruleId).reason).toBe(CONSEQUENCES_TEXT.mayNotSend(["The record is referred."]));
     }
+    expect(line(result.lines, 308).state).toBe("would run");
     expect(line(result.lines, 306).state).toBe("would run");
-    expect(line(result.lines, 303).state).toBe("may run");
   });
 
-  it("also shows a document or email of a rule that may run as not sent on a referred case", () => {
+  it("does not state as a fact that SchemeServe sends nothing", () => {
+    const result = consequencesOf(plainRules(), read(true), INPUTS);
+    expect(line(result.lines, 301).reason).not.toMatch(/SchemeServe sends no/);
+    expect(line(result.lines, 301).reason).toMatch(/may not send/);
+  });
+
+  it("gives may not send when a Refer of this test would run", () => {
+    const list = [...plainRules(), rule(309, { priority: 8, actions: [action("Refer", { Reason: "Synthetic referral", AuthLevel: "1" })] })];
+    const result = consequencesOf(list, read(), INPUTS);
+    expect(line(result.lines, 301).state).toBe("may not send");
+    expect(line(result.lines, 301).reason).toBe(CONSEQUENCES_TEXT.mayNotSend(["Rule 309 of this test refers the case."]));
+    expect(line(result.lines, 302).state).toBe("may not send");
+  });
+
+  it("gives may not send when a rule that is not evaluated may refer the case", () => {
+    const list = [...rules(), rule(308, { priority: 7, actions: [evenIfReferred()] })];
+    const result = consequencesOf(list, read(), INPUTS);
+    expect(line(result.lines, 301).state).toBe("may not send");
+    expect(line(result.lines, 301).reason).toBe(CONSEQUENCES_TEXT.mayNotSend(["Rule 303 may refer the case, and Assist did not decide it."]));
+    expect(line(result.lines, 308).state).toBe("would run");
+  });
+
+  it("gives may not send at the target Declined, with the reason that the record is declined", () => {
+    const list = plainRules().map((item) => ({ ...item, caseRecordStatus: item.caseRecordStatus === "User Saved" ? "Declined" : item.caseRecordStatus }));
+    list.push(rule(308, { caseRecordStatus: "Declined", priority: 7, actions: [evenIfReferred()] }));
+    const result = consequencesOf(list, read(), { ...INPUTS, status: "Declined" });
+    expect(line(result.lines, 301).state).toBe("may not send");
+    expect(line(result.lines, 301).reason).toBe(CONSEQUENCES_TEXT.mayNotSend(["The target status is Declined, so the record is declined."]));
+    expect(line(result.lines, 302).state).toBe("may not send");
+    expect(line(result.lines, 308).state).toBe("would run");
+  });
+
+  it("keeps counting a line of a rule that is not evaluated when it may not send", () => {
     const list = [rule(320, { conditions: [unsupported()], actions: [document(), email()] })];
     const result = consequencesOf(list, read(true), INPUTS);
-    expect(result.lines.map((item) => item.state)).toEqual(["not sent", "not sent"]);
-    expect(result.counts).toEqual({ mayRun: 0, unanswered: 0 });
+    expect(result.lines.map((item) => item.state)).toEqual(["may not send", "may not send"]);
+    expect(result.lines[0].reason).toMatch(/^Assist cannot say if rule 320 fires\. /);
+    expect(result.counts).toEqual({ mayRun: 2, unanswered: 0 });
+  });
+
+  it("records the reading for documents and emails on a referred or declined record, and Nic's statement on REFERRED_EMAIL", () => {
+    expect(READINGS).toContain(REFERRED_OR_DECLINED_SENDS);
+    expect(REFERRED_OR_DECLINED_SENDS.basis).toBe("assumption");
+    expect(REFERRED_OR_DECLINED_SENDS.source).toContain("SetStatusNoDocumentsIfReferredOrDeclined");
+    expect(REFERRED_OR_DECLINED_SENDS.source).toContain("QuoteApi/BLL/CaseRecordCreationService.cs:2481");
+    expect(REFERRED_OR_DECLINED_SENDS.source).toContain("not in Core");
+    expect(REFERRED_OR_DECLINED_SENDS.source).toContain("2026-11-27");
+    expect(REFERRED_EMAIL.source).toContain("Nic stated on 2026-11-27");
   });
 
   it("never runs a rule at Referral or On Save Questions, which are not case statuses", () => {

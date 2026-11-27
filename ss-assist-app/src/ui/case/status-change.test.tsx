@@ -251,8 +251,8 @@ function callsAfter(api: Server, count: number): string[] {
 
 // The consequences block of the status proposal, Task 11. It shows after its reads.
 async function consequences() {
-  const block = await part("Change").findByRole("region", { name: "Consequences" });
-  await waitFor(() => expect(within(block).queryByText(CONSEQUENCES_UI_TEXT.reading)).toBeNull());
+  const block = await part("Change").findByRole("region", { name: "Consequences" }, { timeout: 5000 });
+  await waitFor(() => expect(within(block).queryByText(CONSEQUENCES_UI_TEXT.reading)).toBeNull(), { timeout: 5000 });
   return within(block);
 }
 
@@ -297,7 +297,10 @@ describe("the status picker", () => {
     expect(step.getByRole("group", { name: "After" }).textContent).toBe("User Saved");
     // Task 11: the consequences block reads the rules, the matrix, and the endorsements. Each call is a GET.
     await consequences();
-    expect(callsAfter(api, count).every((call) => call.startsWith("GET "))).toBe(true);
+    // The rules list gives 404 here, so loadRules stops after it.
+    expect([...new Set(callsAfter(api, count))].sort()).toEqual(
+      [`GET /rules/`, `GET ${CASE_PATH}/matrix`, `GET ${CASE_PATH}/endorsements`].sort(),
+    );
     expect(setStatusCalls(api)).toHaveLength(0);
     expect(confirmButton().disabled).toBe(false);
   });
@@ -742,7 +745,9 @@ describe("the consequences block", () => {
     expect(answered.getByRole("button", { name: "Change answer to question 1" })).toBeTruthy();
     expect(blockLine(block, "Endorsement added, from rule 401").getByText("Would run")).toBeTruthy();
     expect(blockLine(block, "Document, from rule 402").getByText("Synthetic schedule")).toBeTruthy();
-    expect(blockLine(block, "Document, from rule 402").getByText("Would run")).toBeTruthy();
+    // Rule 404 may refer the case, so the document and the email may not send.
+    expect(blockLine(block, "Document, from rule 402").getByText("May not send")).toBeTruthy();
+    expect(blockLine(block, "Document, from rule 402").getByText(/Rule 404 may refer the case, and Assist did not decide it\./)).toBeTruthy();
     expect(blockLine(block, "Email, from rule 403").getByText("Synthetic quote email")).toBeTruthy();
     const mayRun = blockLine(block, "Referral, from rule 404");
     expect(mayRun.getByText("May run")).toBeTruthy();
@@ -765,18 +770,92 @@ describe("the consequences block", () => {
     expect(ruleTestOpenShows()).toBe(false);
   });
 
-  it("shows the documents and emails of a referred case as not sent while the case is referred", async () => {
-    const api = server({ state: { referred: true }, extra: blockRoutes(blockRules(false)) });
+  it("shows the documents and emails of a referred case as may not send, and an email (Even if Referred) as would run", async () => {
+    const rules = [
+      ...blockRules(false).filter((rule) => rule.ruleId !== 404),
+      rawRule(407, { priority: 5, actions: [rawAction("Send Email (Even if Referred)", { EmailTemplate: "Synthetic referral email" })] }),
+    ];
+    const api = server({ state: { referred: true }, extra: blockRoutes(rules) });
     await caseOnScheme(api);
     await pick("User Saved");
     const block = await consequences();
     for (const name of ["Document, from rule 402", "Email, from rule 403"]) {
       const row = blockLine(block, name);
-      expect(row.getByText("Not sent")).toBeTruthy();
-      expect(row.getByText("The case is referred. SchemeServe sends no document or email while the record is referred.")).toBeTruthy();
+      expect(row.getByText("May not send")).toBeTruthy();
+      expect(row.getByText(/^The record is referred\. .*may not send/)).toBeTruthy();
       expect(row.queryByText("Would run")).toBeNull();
+      expect(row.queryByText(/SchemeServe sends no/)).toBeNull();
     }
-    expect(blockLine(block, "Referral, from rule 404").getByText("May run")).toBeTruthy();
+    expect(blockLine(block, "Email, from rule 407").getByText("Would run")).toBeTruthy();
+  });
+
+  it("shows the documents and emails as may not send at the target Declined", async () => {
+    const rules = blockRules(false)
+      .filter((rule) => rule.ruleId !== 404)
+      .map((rule) => (rule.caseRecordStatus === "User Saved" ? { ...rule, caseRecordStatus: "Declined" } : rule));
+    const api = server({ extra: blockRoutes(rules) });
+    await caseOnScheme(api);
+    await pick("Declined");
+    const block = await consequences();
+    expect(blockLine(block, "Document, from rule 402").getByText("May not send")).toBeTruthy();
+    expect(blockLine(block, "Document, from rule 402").getByText(/^The target status is Declined, so the record is declined\./)).toBeTruthy();
+  });
+
+  it("moves focus to the answered question after an answer, and to the reopened input after Change answer", async () => {
+    const api = server({ extra: blockRoutes() });
+    await caseOnScheme(api);
+    await pick("User Saved");
+    const block = await consequences();
+    const card = within(block.getByRole("group", { name: "Assist asks, question 1" }));
+    fireEvent.change(card.getByLabelText("Value of Agent.Group"), { target: { value: "A" } });
+    fireEvent.click(card.getByRole("button", { name: "Use this answer" }));
+    const answered = await block.findByRole("group", { name: "Assist asked, question 1. Answered." });
+    await waitFor(() => expect(document.activeElement).toBe(answered));
+    fireEvent.click(within(answered).getByRole("button", { name: "Change answer to question 1" }));
+    const input = (await block.findByLabelText("Value of Agent.Group")) as HTMLInputElement;
+    await waitFor(() => expect(document.activeElement).toBe(input));
+    expect(input.value).toBe("A");
+  });
+
+  it("says that it reads the rules in a status note", async () => {
+    const api = server({ extra: { ...blockRoutes(), [`${BASES.dev}/rules/`]: () => new Promise<Response>(() => undefined) } });
+    await caseOnScheme(api);
+    await pick("User Saved");
+    const block = within(await part("Change").findByRole("region", { name: "Consequences" }));
+    expect(block.getByRole("status").textContent).toBe(CONSEQUENCES_UI_TEXT.reading);
+  });
+
+  it("shows the not-read line of the Published set when that read fails", async () => {
+    const api = server({ extra: { ...blockRoutes(), [`${BASES.dev}/questionsets/scheme/${SCHEME_ID}/published`]: () => json(500, {}) } });
+    await caseOnScheme(api);
+    await pick("User Saved");
+    const block = await consequences();
+    expect(within(block.getByRole("group", { name: "Not read" })).getByText(/^Published question set not read\./)).toBeTruthy();
+  });
+
+  it("reads the rules of the case's scheme when the case is on another scheme than the open one", async () => {
+    const otherId = 77;
+    const record = caseRecord({ status: "Quotation", referred: false, records: [OLDER_RECORD_ID, RECORD_ID] });
+    const api = server({
+      extra: {
+        ...blockRoutes(blockRules(false).map((rule) => ({ ...rule, schemeId: otherId }))),
+        [`${BASES.dev}${CASE_PATH}`]: () => json(200, { ...record, schemeId: otherId }),
+        [`${BASES.dev}/cases/caserecords/`]: () =>
+          json(200, { skip: 0, size: 100, sortBy: null, sortDirection: "DESC", totalItemCount: 2, items: [OLDER_RECORD_ID, RECORD_ID].map((id) => ({ ...listItem(id), schemeId: otherId })) }),
+        [`${BASES.dev}/schemes/${otherId}`]: () => json(200, { ...scheme(), schemeId: otherId, name: "Synthetic marine" }),
+        [`${BASES.dev}/questionsets/scheme/${otherId}/saved`]: () => json(200, JSON.parse(validRaw)),
+        [`${BASES.dev}/questionsets/scheme/${otherId}/published`]: () => json(200, JSON.parse(validRaw)),
+      },
+    });
+    await caseOnScheme(api);
+    const heading = await proposalPanel().findByRole("heading", { name: `Case ${CASE_ID}: no proposal open` });
+    expect(heading).toBeTruthy();
+    fireEvent.click(picker().getByRole("button", { name: /^User Saved/ }));
+    await proposalPanel().findByRole("heading", { name: /^Proposal \d+: Set case 620001 to User Saved$/ });
+    const block = await consequences();
+    expect(blockLine(block, "Document, from rule 402").getByText("Would run")).toBeTruthy();
+    const ruleReads = api.calls.filter((call) => call.url.includes("/rules"));
+    expect(ruleReads.map((call) => new URL(call.url).searchParams.get("Schemes"))).toEqual([String(otherId)]);
   });
 
   it("never changes the step, before, or after, and Confirm sends the status only", async () => {
