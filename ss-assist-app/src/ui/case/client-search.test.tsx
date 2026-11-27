@@ -49,7 +49,7 @@ function clientPage(items = [clientItem(CLIENT_ID, CLIENT_NAME, "CL-0101"), clie
 // The three synthetic records, all of the client. The newest is on the other scheme.
 function clientRecords(): Node {
   const page = JSON.parse(pageRaw) as Node;
-  const items = (page.items as Node[]).map((item) => ({ ...item, clientId: CLIENT_ID }));
+  const items: Node[] = (page.items as Node[]).map((item) => ({ ...item, clientId: CLIENT_ID }));
   items[0].schemeId = OTHER_SCHEME_ID;
   return { ...page, items };
 }
