@@ -53,6 +53,15 @@ From `../SchemeServe.Core` at `e4dafc793`:
 - **A model validation error gives 400** with a `ValidationProblemDetails` body, by framework default. This is not checked on an environment (`BaseApi/Controllers/CrudController.cs:150-183`).
 - **Insurer create** needs `Name` (letters, digits, and spaces, up to 50), `Prefix`, `PolicyRefPrefix` (up to 50 each), and `Fullname` (up to 256) (`InsurersApi/Models/Insurer.cs:36-50`).
 
+Found while building Task 4, 2026-11-27:
+
+- **Deleted parameters cannot be found until R9 ships.** The list route gives no marker for a deleted condition, action, or parameter. `GET /rules/{id}` gives `deletedById` and `deletedDate` on conditions and actions (`BaseApi/Controllers/CrudController.cs:48-49`, `RulesApi/Models/RuleCondition.cs:81-109`, `RuleAction.cs:57-85`). So the export reads each rule by id and leaves those out. No response gives the `Deleted` flag of a parameter (`RulesApi/Models/ParameterValue.cs:50-54`, `DAL/RulesDb.cs:280-288`). The panel and `summary.md` say that a rule can keep a deleted parameter.
+- **One GET for each rule.** The export reads the rules list, then each rule by id, four at a time. A scheme of 1,003 rules needs 1,003 reads. Nic's export of the largest scheme measures the time.
+- **The whole-value slot rule.** A slot with no `match` names the whole value at its path. The body must hold the source id there, with the same type. The body may have no value there only for an id that Core sets on create (question set, page, question, risk group, rule, condition, action, parameter), or for the id of the unit itself. An insurer, a scheme, and a type id must be in the body. Two text slots on one path whose ranges overlap are refused.
+- **Commission names.** Core names the commission questions `Commission_<risk group id>` and `CommissionFromInsurer_<risk group id>` (`QuestionSetsApi/DAL/QuestionSetsData.cs:777`, `:813`). Each such name in the set or in a rule gets a risk-group slot. A letter or a digit before `Commission`, as in `TotalCommission_1`, means it is not such a name.
+- **A rule that import cannot map does not move.** An `In_File` or `Not_In_File` test value that is not digits only and holds no `DATALOOKUP_ID_` token, or a condition or action type with no name, puts the rule in `unmoved` with the reason.
+- **The endorsement match.** A rule names an endorsement by `EndorsementValue` on Include Endorsement and Remove Endorsement, split on `,` and `/`. The identifier matches an endorsement under the rule's insurer or under insurer 0. A rule under any insurer matches the endorsement of any insurer. In a cut by insurer, it takes in only the endorsements of the chosen insurers and of insurer 0. It lists the others as not held, with the reason. This follows the experiment's notes on the rules engine (`ss-intent-assistant/docs/api-shape.md`), not Core.
+
 ## Architecture decisions
 
 - **One step per kind per batch, not one step per record.** A whole scheme can hold hundreds of rules. One step "Create 120 rules" keeps the proposal readable. The step's read-back rows list each record. The step is `done` only when every record is done. Otherwise it is `failed` or `outcome unknown`, and its rows say which records exist.
@@ -199,6 +208,8 @@ Status: done. Branch `feat/slice-7-cut-and-shapes` at `a951625`, merged to `main
 
 #### Task 4: Rules, endorsements, and lookups in the export
 
+Status: built on branch `feat/slice-7-rules-export`, not merged. The risk-group filter of the spec for rules, endorsements, and lookups is deferred: a cut by risk group cuts the question set only. A deleted parameter cannot be left out until R9 ships. See "Found while building Task 4".
+
 **Description:** The cut can add rules, endorsements, and lookups, with an optional insurer filter. Code walks the references: a rule pulls in the lookups, endorsements, and template names that it uses, unless the person excludes them. Deleted children of a rule are left out (R9). An excluded or missing reference goes in `references` as not held. Each lookup's rows are read with `Skip` and `Size`.
 
 **Acceptance criteria:**
@@ -225,6 +236,8 @@ Status: done. Branch `feat/slice-7-cut-and-shapes` at `a951625`, merged to `main
 #### Task 5: Batches
 
 **Description:** Split each kind into batches under a size limit, with working defaults that Nic can change in the panel. A large lookup splits into row batches. Each batch lists the batches that it depends on. The panel shows each batch, its size, and the total. The separate-files shape streams each batch, so that a very large cut does not build one zip in memory.
+
+**Note from Task 4.** Core pages lookup rows with `OFFSET` on an order by the `OrderBy` column, or else by `RowNumber` (`DataLookupsApi/DAL/DataLookupDb.cs:147-149`, `:166-174`). When the lookup has no `OrderBy` column, the order of a lookup over 250,000 rows may not be stable between pages. The row-count check cannot find a row that comes twice or a row that is missing. Task 5 must check this before it relies on row batches.
 
 **Acceptance criteria:**
 - [ ] For many generated cut sizes, every unit is in exactly one batch, and no batch is over the limit unless one unit alone is.
@@ -539,3 +552,4 @@ Nic's answers of 2026-11-27:
 2. **A trigger whose rule tests a question on a left-out page.** Nic decides at Checkpoint 2, or Task 11 checks it on read-back.
    - The cut removes a trigger whose target page or target question is left out (Task 3, `dropLostLinks`). It keeps a trigger whose rule tests a question on a left-out page, because Core's read keeps it too.
    - After import, the target can hold a trigger that tests a missing question.
+3. **The RiskGroup parameter of a commission action.** Task 4 reads the `RiskGroup` parameter of Set Risk Group Commission and Set Risk Group Insurer Commission as a risk-group id when it is digits only, and gives it a slot. Core does not prove this. No Core code reads the parameter. The reading comes from the commission question names (`QuestionSetsData.cs:777`, `:813`) and the slice 3 rule test (`src/domain/rule-test/actions.ts`). Nic confirms it with a read-only query of `ParameterValues` for these two action types, which compares each value with the risk-group ids of the scheme.

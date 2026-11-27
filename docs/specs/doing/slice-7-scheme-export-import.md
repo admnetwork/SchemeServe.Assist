@@ -152,6 +152,8 @@ The manifest (`manifest.json`) holds:
 - `units`: every unit of the cut, by kind and source id, with the batch that holds it.
 - `batches`: for each batch, the file name, the kinds, the unit count, the byte size, the SHA-256 hash, and the batches it depends on. A batch depends only on a batch earlier in the list. A batch that depends on itself or on a later batch is a `dependency-order` problem, and export and import both refuse it.
 - `references`: every insurer, lookup, template, endorsement, risk group, condition type, and action type that a unit refers to, with its source id and name, and whether the bundle holds it.
+  - A rule can name an endorsement by identifier and a template by document name. When the match finds no source item, the reference has `sourceId` null and `byName` true. A source id of 0 is never this mark, because insurer 0 means any insurer.
+  - `reason` is optional fixed text. It says why the bundle does not hold the item, for example that Assist could not read the template list.
 - `unmoved`: each item of the cut that the export left out, with the reason.
 
 Each batch file holds the records of its units as Core returned them, less the fields that Core sets on create, such as ids and audit dates. Source ids stay in a separate field so that import can map them.
