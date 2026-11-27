@@ -24,6 +24,7 @@ export const EXPORT_PANEL_TEXT = {
   building: "Assist is building the cut.",
   shape: "Shape",
   summary: `Add ${SUMMARY_FILE}`,
+  files: "Save each export in its own folder. The browser renames a second manifest.json, and it can ask you to allow more than one download.",
   download: "Download",
 } as const;
 
@@ -61,7 +62,7 @@ function planText(plan: ExportPlan): string {
 }
 
 function recommendText(plan: ExportPlan): string {
-  const size = `The files have a total size of ${sizeText(plan.bytes)}.`;
+  const size = `The manifest and the batch files have a total size of ${sizeText(plan.bytes)}.`;
   if (plan.recommended === "zip") return `${size} Assist recommends the zip, because the size is not more than ${sizeText(ZIP_MAX_BYTES)}.`;
   return `${size} Assist recommends separate files, because the size is more than ${sizeText(ZIP_MAX_BYTES)}. The browser builds a zip in memory.`;
 }
@@ -74,8 +75,9 @@ function doneText(done: ExportDone, plan: ExportPlan): string {
   return `Assist gave ${plural(done.files.length, "file", "files")}: ${done.files.join(", ")}.`;
 }
 
-function unmovedText(count: number): string {
-  return `${plural(count, "page", "pages")} did not go in the bundle. The manifest lists each one with the reason.`;
+function unmovedText(count: number, summary: boolean): string {
+  const lists = summary ? `The manifest and ${SUMMARY_FILE} list each one with the reason.` : "The manifest lists each one with the reason.";
+  return `${plural(count, "item", "items")} of the cut did not go in the bundle. ${lists}`;
 }
 
 export function ExportPanel({ name, version, state, off, onRead, onChoose, onDownload }: ExportPanelProps) {
@@ -84,6 +86,8 @@ export function ExportPanel({ name, version, state, off, onRead, onChoose, onDow
   const versionId = useId();
   const riskGroupsId = useId();
   const shapeId = useId();
+  const versionName = useId();
+  const shapeName = useId();
   const [chosen, setChosen] = useState<QuestionSetVersion>(version);
   // The shape that the person picked. Until then, the recommended shape of the plan applies.
   const [shape, setShape] = useState<BundleShape | undefined>(undefined);
@@ -128,7 +132,7 @@ export function ExportPanel({ name, version, state, off, onRead, onChoose, onDow
             <label key={choice.value} className="find-scheme__version">
               <input
                 type="radio"
-                name="export-version"
+                name={versionName}
                 value={choice.value}
                 checked={chosen === choice.value}
                 onChange={() => setChosen(choice.value)}
@@ -179,7 +183,7 @@ export function ExportPanel({ name, version, state, off, onRead, onChoose, onDow
                 <label key={choice.value} className="find-scheme__version">
                   <input
                     type="radio"
-                    name="export-shape"
+                    name={shapeName}
                     value={choice.value}
                     checked={shown === choice.value}
                     onChange={() => setShape(choice.value)}
@@ -192,6 +196,7 @@ export function ExportPanel({ name, version, state, off, onRead, onChoose, onDow
                 {EXPORT_PANEL_TEXT.summary}
               </label>
             </fieldset>
+            {shown === "files" && <p className="compare__note">{EXPORT_PANEL_TEXT.files}</p>}
             <button
               type="button"
               className="small-button"
@@ -209,7 +214,7 @@ export function ExportPanel({ name, version, state, off, onRead, onChoose, onDow
       <p role="status" className={state.status === "failed" ? "compare__status compare__status--failed" : "compare__status"}>
         {status}
       </p>
-      {plan && plan.plan.unmoved > 0 && <p className="compare__note">{unmovedText(plan.plan.unmoved)}</p>}
+      {plan && !building && plan.plan.unmoved > 0 && <p className="compare__note">{unmovedText(plan.plan.unmoved, summary)}</p>}
       {debug && state.status === "failed" && state.debug !== undefined && <p className="compare__note mono">{state.debug}</p>}
     </article>
   );

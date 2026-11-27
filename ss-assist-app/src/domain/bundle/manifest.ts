@@ -118,8 +118,14 @@ function copyReference({ kind, sourceId, name, held }: Reference): Reference {
   return { kind, sourceId, name, held };
 }
 
-function copyUnmoved({ kind, sourceId, name, reason }: Unmoved): Unmoved {
-  return name === undefined ? { kind, sourceId, reason } : { kind, sourceId, name, reason };
+function copyUnmoved({ kind, sourceId, item, name, reason }: Unmoved): Unmoved {
+  return {
+    kind,
+    sourceId,
+    ...(item === undefined ? {} : { item }),
+    ...(name === undefined ? {} : { name }),
+    reason,
+  };
 }
 
 function copySlot({ path, idKind, sourceId, name, match, at }: SourceIdSlot): SourceIdSlot {

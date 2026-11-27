@@ -1,5 +1,5 @@
 import { parseQuestionSet } from "../question-set/parse";
-import { cutQuestionSet, leftOutById, riskGroupNamesOf } from "./cut";
+import { cutQuestionSet, leftOutById, LOST_TEXT, riskGroupNamesOf } from "./cut";
 import { buildManifest, type BuildManifestResult } from "./manifest";
 import type {
   BundleProblem,
@@ -54,6 +54,7 @@ export const QUESTION_SET_BATCH = "question-set-1.json";
 export const UNMOVED_TEXT = {
   noPageId: "The page has no page id, so the bundle cannot name it.",
   samePageId: "An earlier page has the same page id, so the bundle cannot name it.",
+  ...LOST_TEXT,
 } as const;
 
 type Json = Record<string, unknown>;
@@ -296,7 +297,7 @@ export async function buildQuestionSetBundle(input: QuestionSetBundleInput): Pro
     cut: { kinds: ["question-set"], riskGroups: cut.cut, insurers: [] },
     batches: [{ file: QUESTION_SET_BATCH, dependsOn: [], records }],
     references: questionSetReferences(records, input.scheme, cut.leftOut),
-    unmoved,
+    unmoved: [...unmoved, ...cut.lost],
   });
   return result.ok ? result : { ok: false, reason: "bundle-problems", problems: result.problems };
 }

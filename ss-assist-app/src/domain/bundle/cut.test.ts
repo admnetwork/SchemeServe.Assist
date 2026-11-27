@@ -282,16 +282,18 @@ describe("a trigger or a validator that the cut makes lose its target", () => {
     expect(manifest.unmoved).toContainEqual({ kind: "page", sourceId: "Page1", item: "question-trigger", name: "BuildingsSum", reason: UNMOVED_TEXT.lostQuestionTrigger });
   });
 
-  it("removes a lost validator from its page, and lists it as unmoved", async () => {
+  // Core checks a validator against the questions of its own page, and a page goes whole. So a cut alone never makes a
+  // validator lose its target. This validator tests a question of another page, as a set from another client can.
+  it("removes a validator that tests a question its page does not hold, and lists it as unmoved", async () => {
     const { manifest, files } = await cut(["Contents"], setWithLinks());
     const page1 = records(files).find((record) => record.unit.sourceId === "Page1")?.body as Json;
     expect(page1.validators as Json[]).toHaveLength(1);
     expect(manifest.unmoved).toContainEqual({ kind: "page", sourceId: "Page1", item: "validator", name: "BuildingsSum", reason: UNMOVED_TEXT.lostValidator });
   });
 
-  it("keeps each trigger and validator whose target the cut holds", async () => {
+  it("keeps each trigger whose target the cut holds", async () => {
     const { manifest } = await cut(["Contents", "Buildings"], setWithLinks());
-    expect(manifest.unmoved).toEqual([]);
+    expect(manifest.unmoved.map((item) => item.item)).toEqual(["validator"]);
   });
 
   it("gives a bundle with a lost item that passes the whole-bundle check", async () => {

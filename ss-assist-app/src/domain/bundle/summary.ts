@@ -1,4 +1,4 @@
-import type { BundleKind, CutItem, Manifest, ReferenceKind, SourceId, UnitKind } from "./types";
+import type { BundleKind, CutItem, Manifest, ReferenceKind, SourceId, UnitKind, UnmovedItem } from "./types";
 
 // summary.md: the cut, the counts, the references, and the unmoved list in words, for a person who reviews a bundle
 // before import. Plan: docs/specs/doing/slice-7-scheme-export-import-plan.md, Task 3.
@@ -38,6 +38,12 @@ const UNMOVED_LABEL: Readonly<Record<UnitKind, string>> = {
   endorsement: "Endorsement",
   lookup: "Lookup",
   template: "Template",
+};
+
+const ITEM_LABEL: Readonly<Record<UnmovedItem, string>> = {
+  "page-trigger": "Page trigger",
+  "question-trigger": "Question trigger",
+  validator: "Validator",
 };
 
 const REFERENCE_TEXT: Readonly<Record<ReferenceKind, string>> = {
@@ -87,7 +93,7 @@ export function bundleSummary(manifest: Manifest): string {
     "",
     "## Counts",
     "",
-    `- ${plural(units.length, ["unit", "units"])} in ${plural(batches.length, ["batch", "batches"])}, ${totalBytes} bytes.`,
+    `- ${plural(units.length, ["unit", "units"])} in ${plural(batches.length, ["batch", "batches"])}. The batch files have a total size of ${totalBytes} bytes. The size does not include manifest.json.`,
   ];
 
   const counts = new Map<UnitKind, number>();
@@ -109,9 +115,11 @@ export function bundleSummary(manifest: Manifest): string {
 
   lines.push("", "## Not moved", "");
   if (unmoved.length === 0) lines.push(SUMMARY_TEXT.noUnmoved);
-  for (const { kind, sourceId, name, reason } of unmoved) {
+  for (const { kind, sourceId, item, name, reason } of unmoved) {
     const named = name === undefined ? "" : ` (${escapeMarkdown(name)})`;
-    lines.push(`- ${UNMOVED_LABEL[kind]} ${idText(sourceId)}${named}: ${reason}`);
+    const unit = `${UNMOVED_LABEL[kind]} ${idText(sourceId)}`;
+    const label = item === undefined ? unit : `${ITEM_LABEL[item]} of ${unit.charAt(0).toLowerCase()}${unit.slice(1)}`;
+    lines.push(`- ${label}${named}: ${reason}`);
   }
   return `${lines.join("\n")}\n`;
 }

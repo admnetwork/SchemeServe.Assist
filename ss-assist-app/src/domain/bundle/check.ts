@@ -9,6 +9,7 @@ import {
   MANIFEST_FILE,
   REFERENCE_KINDS,
   UNIT_KINDS,
+  UNMOVED_ITEMS,
   unitKeyOf,
   unitKeyText,
   type BatchFile,
@@ -140,6 +141,7 @@ function isManifest(value: Fields): value is Manifest {
         isObject(item) &&
         isOneOf(UNIT_KINDS, item.kind) &&
         isSourceId(item.sourceId) &&
+        (item.item === undefined || isOneOf(UNMOVED_ITEMS, item.item)) &&
         (item.name === undefined || isString(item.name)) &&
         isString(item.reason),
     )
