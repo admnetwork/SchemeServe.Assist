@@ -6,7 +6,7 @@ import { mappingContext, type MappingContext } from "../../domain/ingest/mapping
 import { MAPPING_SCHEMA } from "../../domain/ingest/mapping-schema";
 import { setBehaviour } from "../../domain/ingest/set-behaviour";
 import { SUBMISSION_MAX_CHARACTERS } from "../../domain/ingest/submission";
-import { coverageOf, estimateTokens, sliceForModel, UNIT_RESERVED_TOKENS, type UnitOutcome } from "../../domain/ingest/units";
+import { coverageOf, estimateTokens, sliceForModel, UNIT_OUTPUT_RESERVE_TOKENS, UNIT_RESERVED_TOKENS, type UnitOutcome } from "../../domain/ingest/units";
 import worker, { type Env } from "../index";
 import { MAP_SUBMISSION_OUTPUT_NAME, mapSubmissionMessages } from "../prompts/map-submission";
 import { MAX_BODY_BYTES, MAX_SUBMISSION_CHARS, MODEL_WINDOW_TOKENS, type MapSubmissionReply } from "./act";
@@ -190,7 +190,7 @@ describe("the submission limit of the map-submission task", () => {
   // at most 4 bytes of UTF-8, and the estimate is 3 bytes for each token.
   it("takes at least each submission that the browser takes, and stays under the model window", () => {
     expect(MAX_SUBMISSION_CHARS).toBeGreaterThanOrEqual(SUBMISSION_MAX_CHARACTERS);
-    expect(Math.ceil((MAX_SUBMISSION_CHARS * 4) / 3) + UNIT_RESERVED_TOKENS).toBeLessThan(MODEL_WINDOW_TOKENS);
+    expect(Math.ceil((MAX_SUBMISSION_CHARS * 4) / 3) + UNIT_RESERVED_TOKENS + UNIT_OUTPUT_RESERVE_TOKENS).toBeLessThan(MODEL_WINDOW_TOKENS);
     expect(MAX_SUBMISSION_CHARS * 4).toBeLessThan(MAX_BODY_BYTES);
   });
 
@@ -210,6 +210,17 @@ describe("the submission limit of the map-submission task", () => {
     expect(ai.calls).toEqual([]);
   });
 
+  it("gives 413 and calls no model when the prompt leaves no room for the output reserve", async () => {
+    // A question text of 2.4 million bytes is about 800,000 tokens: under the window, and over it with the reserve.
+    const big = mappingContext(setBehaviour(setOf([page("Page1", [q("Huge", "Text", { text: "x".repeat(2_400_000) })])]), "FirstPremium"), new Map());
+    expect(estimateTokens(JSON.stringify(big))).toBeLessThan(MODEL_WINDOW_TOKENS);
+    expect(estimateTokens(JSON.stringify(big)) + UNIT_OUTPUT_RESERVE_TOKENS).toBeGreaterThan(MODEL_WINDOW_TOKENS);
+    const { env, ai } = makeEnv([mappingReply(MAPPING)]);
+    const response = await worker.fetch(post(DEV, mapBody({ context: big })), env);
+    expect(response.status).toBe(413);
+    expect(ai.calls).toEqual([]);
+  });
+
   it("gives 413 and calls no model when the estimate of the prompt is above the model window, and cuts nothing", async () => {
     // One question text of 3.2 million bytes passes the body limit and not the window.
     const big = mappingContext(setBehaviour(setOf([page("Page1", [q("Huge", "Text", { text: "x".repeat(3_200_000) })])]), "FirstPremium"), new Map());
@@ -225,7 +236,7 @@ describe("a sliced map-submission job", () => {
   // The browser slices the context by pages with sliceForModel and posts one unit at a time. Each unit gets the whole
   // submission. The coverage lists every page once.
   const c = context();
-  const window = estimateTokens(SUBMISSION) + estimateTokens(JSON.stringify(c)) + UNIT_RESERVED_TOKENS - 1;
+  const window = estimateTokens(SUBMISSION) + estimateTokens(JSON.stringify(c)) + UNIT_RESERVED_TOKENS + UNIT_OUTPUT_RESERVE_TOKENS - 1;
   const slice = sliceForModel(c, SUBMISSION, window);
   if (!slice.ok) throw new Error("The slice failed.");
 

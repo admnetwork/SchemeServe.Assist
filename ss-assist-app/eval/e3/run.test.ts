@@ -8,7 +8,8 @@ import { parseQuestionSet } from "../../src/domain/question-set/parse";
 import type { Question, QuestionSet } from "../../src/domain/question-set/types";
 import { CLEF, CLEF_FLASH } from "../../src/worker/decision";
 import { mapSubmissionMessages } from "../../src/worker/prompts/map-submission";
-import { E3_OUTPUT_NAME, e3PromptHash } from "../prompt";
+import { E3_OUTPUT_NAME, e3InputHash, e3PromptHash } from "../prompt";
+import { UNIT_OUTPUT_RESERVE_TOKENS, UNIT_RESERVED_TOKENS } from "../../src/domain/ingest/units";
 import {
   CLEF_CONFIGURATION,
   CLEF_FLASH_CONFIGURATION,
@@ -186,7 +187,7 @@ describe("e3Plan", () => {
     const c = cases.cases[0]!;
     const context = mappingContext(setBehaviour(set, c.quoteType), lookups);
     const submission = input.submissions.get(c.submission)!;
-    const whole = Math.ceil(new TextEncoder().encode(submission).length / 3) + Math.ceil(new TextEncoder().encode(JSON.stringify(context)).length / 3) + 16_384;
+    const whole = Math.ceil(new TextEncoder().encode(submission).length / 3) + Math.ceil(new TextEncoder().encode(JSON.stringify(context)).length / 3) + UNIT_RESERVED_TOKENS + UNIT_OUTPUT_RESERVE_TOKENS;
     const plan = e3Plan(input, set, lookups, whole - 1);
     const units = plan.glm.filter((item) => item.caseId === c.id);
     expect(units.map((item) => item.id)).toEqual([`${c.id}~unit-1`, `${c.id}~unit-2`]);
@@ -287,7 +288,9 @@ describe("runCommand, the eval:e3 command offline", () => {
     expect(ai.calls.slice(k, k + n).every((call) => call.model === CLEF)).toBe(true);
     expect(ai.calls.slice(k + n).every((call) => call.model === CLEF_FLASH)).toBe(true);
 
-    const hash = await e3PromptHash();
+    // Each line holds the hash of the prompt and of the inputs of the run: each unit and each Clef input.
+    const hash = await e3InputHash(plan);
+    expect(hash).not.toBe(await e3PromptHash());
     const lines = readLines(files.get("/out/e3.jsonl") ?? "");
     expect(lines).toHaveLength(k + 2 * n);
     expect(lines.every((line) => line.promptHash === hash)).toBe(true);
@@ -331,6 +334,20 @@ describe("runCommand, the eval:e3 command offline", () => {
     const second = harness([...plan.glm.slice(3).map((item) => glmStep(item.caseId)), ...plan.clef.map((run) => clefStep(run.id)), ...plan.clef.map((run) => clefStep(run.id))], kept);
     await runCommand(parseRunArgs(ARGS), "/out", second.io);
     expect(second.ai.calls).toHaveLength(plan.glm.length - 3 + 2 * plan.clef.length);
+  });
+
+  it.each([
+    ["the lookups file", (files: Map<string, string>) => files.set(LOOKUPS_FILE, "[]")],
+    ["the question set", (files: Map<string, string>) => files.set(SET_FILE, JSON.stringify(setOf([...syntheticSet().questionPages, page("Page3", [q("Extra", "Text")])])))],
+  ])("does not resume over lines of other inputs when %s changes, and makes no call", async (_name, change) => {
+    const first = harness(steps());
+    await runCommand(parseRunArgs(ARGS), "/out", first.io);
+    const kept = new Map(first.files);
+    kept.set("/out/e3.jsonl", (first.files.get("/out/e3.jsonl") ?? "").split("\n").slice(0, 3).join("\n") + "\n");
+    change(kept);
+    const second = harness(steps(), kept);
+    await expect(runCommand(parseRunArgs(ARGS), "/out", second.io)).rejects.toThrow(/another prompt hash/);
+    expect(second.ai.calls).toEqual([]);
   });
 
   it("stops before any call when the question set file does not exist", async () => {

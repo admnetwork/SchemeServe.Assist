@@ -3,7 +3,10 @@ import { OCCUPANCY_LOOKUP, propertyOwnersSet, RESIDENTIAL_LOOKUP, TRADE_LOOKUP }
 import { parseMapping, type Mapping } from "./facts";
 import { mappingContext, type MappingContext } from "./mapping-context";
 import { setBehaviour } from "./set-behaviour";
-import { coverageOf, estimateTokens, mergeUnitMappings, rekeyMapping, sliceForModel, UNIT_RESERVED_TOKENS } from "./units";
+import { coverageOf, estimateTokens, mergeUnitMappings, rekeyMapping, sliceForModel, UNIT_OUTPUT_RESERVE_TOKENS, UNIT_RESERVED_TOKENS } from "./units";
+
+// The tokens of a unit that are not the context or the submission: the fixed part, and the room for the output.
+const OVERHEAD = UNIT_RESERVED_TOKENS + UNIT_OUTPUT_RESERVE_TOKENS;
 
 // All names and values are synthetic.
 
@@ -21,7 +24,7 @@ const SUBMISSION = "Proposer: a synthetic broker submission with a start date of
 
 // The tokens of the whole context, with the submission and the reserve: the window at which one unit just fits.
 function wholeTokens(c: MappingContext, submission = SUBMISSION): number {
-  return estimateTokens(submission) + estimateTokens(JSON.stringify(c)) + UNIT_RESERVED_TOKENS;
+  return estimateTokens(submission) + estimateTokens(JSON.stringify(c)) + OVERHEAD;
 }
 
 describe("estimateTokens", () => {
@@ -35,6 +38,18 @@ describe("estimateTokens", () => {
 });
 
 describe("sliceForModel", () => {
+  // GLM 5.3 has a window of 1,048,576 tokens for the input and the output together, with no output maximum
+  // (docs/specs/doing/model-analysis.md, "Platform facts"). A unit keeps room for the output. It is not a cap.
+  it("keeps the output reserve free in each unit, and the reserve is a quarter of the GLM 5.3 window", () => {
+    expect(UNIT_OUTPUT_RESERVE_TOKENS).toBe(262_144);
+    const c = context();
+    const fits = estimateTokens(SUBMISSION) + estimateTokens(JSON.stringify(c)) + UNIT_RESERVED_TOKENS;
+    const slice = sliceForModel(c, SUBMISSION, fits + UNIT_OUTPUT_RESERVE_TOKENS - 1);
+    if (!slice.ok) throw new Error("The slice failed.");
+    expect(slice.units.length).toBeGreaterThan(1);
+    expect(sliceForModel(c, SUBMISSION, fits).ok).toBe(false);
+  });
+
   it("gives one unit with every page when the context and the submission fit the window", () => {
     const c = context();
     const slice = sliceForModel(c, SUBMISSION, wholeTokens(c));
@@ -53,7 +68,7 @@ describe("sliceForModel", () => {
     expect(slice.units.length).toBeGreaterThan(1);
     for (const unit of slice.units) {
       expect(unit.tokens).toBeLessThanOrEqual(window);
-      expect(unit.tokens).toBe(estimateTokens(SUBMISSION) + estimateTokens(JSON.stringify(unit.context)) + UNIT_RESERVED_TOKENS);
+      expect(unit.tokens).toBe(estimateTokens(SUBMISSION) + estimateTokens(JSON.stringify(unit.context)) + OVERHEAD);
       expect(unit.context.pages.map((p) => p.pageId)).toEqual(unit.pageIds);
     }
     // Each page is in exactly one unit, in set order.
@@ -65,7 +80,7 @@ describe("sliceForModel", () => {
   it("gives each unit only the lookups that its pages name", () => {
     const c = context();
     const largest = Math.max(...c.pages.map((p) => estimateTokens(JSON.stringify(mappingContextOf(c, [p.pageId])))));
-    const slice = sliceForModel(c, SUBMISSION, estimateTokens(SUBMISSION) + largest + UNIT_RESERVED_TOKENS);
+    const slice = sliceForModel(c, SUBMISSION, estimateTokens(SUBMISSION) + largest + OVERHEAD);
     if (!slice.ok) throw new Error("The slice failed.");
     expect(slice.units.length).toBeGreaterThan(1);
     for (const unit of slice.units) {
@@ -76,14 +91,14 @@ describe("sliceForModel", () => {
 
   it("refuses, and cuts nothing, when the submission alone does not fit", () => {
     const c = context();
-    expect(sliceForModel(c, SUBMISSION, estimateTokens(SUBMISSION) + UNIT_RESERVED_TOKENS)).toEqual({ ok: false, reason: "submission-too-large", pageId: null });
+    expect(sliceForModel(c, SUBMISSION, estimateTokens(SUBMISSION) + OVERHEAD)).toEqual({ ok: false, reason: "submission-too-large", pageId: null });
   });
 
   it("refuses, and cuts nothing, when one page with the submission does not fit", () => {
     const c = context();
     const sizes = c.pages.map((p) => estimateTokens(JSON.stringify(mappingContextOf(c, [p.pageId]))));
     const largest = Math.max(...sizes);
-    const slice = sliceForModel(c, SUBMISSION, estimateTokens(SUBMISSION) + largest - 1 + UNIT_RESERVED_TOKENS);
+    const slice = sliceForModel(c, SUBMISSION, estimateTokens(SUBMISSION) + largest - 1 + OVERHEAD);
     expect(slice).toEqual({ ok: false, reason: "page-too-large", pageId: c.pages[sizes.indexOf(largest)]!.pageId });
   });
 
@@ -102,7 +117,7 @@ function mappingContextOf(c: MappingContext, pageIds: string[]): MappingContext 
 
 describe("coverageOf", () => {
   const c = context();
-  const window = estimateTokens(SUBMISSION) + Math.max(...c.pages.map((p) => estimateTokens(JSON.stringify(mappingContextOf(c, [p.pageId]))))) + UNIT_RESERVED_TOKENS;
+  const window = estimateTokens(SUBMISSION) + Math.max(...c.pages.map((p) => estimateTokens(JSON.stringify(mappingContextOf(c, [p.pageId]))))) + OVERHEAD;
   const slice = sliceForModel(c, SUBMISSION, window);
   if (!slice.ok) throw new Error("The slice failed.");
 
