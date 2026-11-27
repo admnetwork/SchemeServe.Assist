@@ -24,12 +24,16 @@ export type RowControl =
   | { kind: "text"; multiline: boolean };
 
 // One answer name of a row. part is the composite part, such as "Postcode", or null for a plain question. label is the
-// visible label of a composite part, or null. control is the control of this part. A plain question has the row's.
-export type RowPart = { name: string; part: string | null; label: string | null; control: RowControl };
+// visible label of a composite part, or null. required is true when Core's required rule tests the part. control is
+// the control of this part. A plain question has the row's.
+export type RowPart = { name: string; part: string | null; label: string | null; required: boolean; control: RowControl };
 
-// The visible label of each composite part that requiredParts gives.
+// The visible label of each composite part.
 const PART_LABELS: Readonly<Record<string, string>> = {
   AddressLine1: "Address line 1",
+  AddressLine2: "Address line 2",
+  TownCity: "Town or city",
+  County: "County",
   Postcode: "Postcode",
   Registration: "Registration",
   taxOfficeNumber: "Tax office number",
@@ -123,6 +127,26 @@ const YES_NO_TYPES: readonly ControlType[] = ["YesNo", "YesNoDropDown"];
 
 const YES_NO = ["Yes", "No"];
 
+// Every part of an address or name composite, in the order of Core's template. QCT is
+// SchemeServe.QuoteApi/Models/SchemeServeObjects/QuestionControlTypes.cs: Address QCT:193-204, Client.Address
+// QCT:222-233, AddressNoPostCode QCT:236-246, Client.AddressNoPostCode QCT:248-257, Client.ContactName QCT:260-269,
+// Standard.ContactName QCT:272-281. Another composite type shows the parts that the required rule tests only.
+function templateParts(type: ControlType | null): readonly string[] {
+  switch (type) {
+    case "Address":
+    case "Client.Address":
+      return ["AddressLine1", "AddressLine2", "TownCity", "County", "Postcode"];
+    case "AddressNoPostCode":
+    case "Client.AddressNoPostCode":
+      return ["AddressLine1", "AddressLine2", "TownCity", "County"];
+    case "Client.ContactName":
+    case "Standard.ContactName":
+      return ["Title", "Firstname", "Surname"];
+    default:
+      return [];
+  }
+}
+
 // The parts that Core's required rule tests for a composite type. VD:685-720. Core compares the type of the question,
 // not of the column, for Client.Email and Client.EmailAndPassword (VD:712, VD:716), so those two apply to a question only.
 export function requiredParts(type: ControlType | null, isColumn: boolean): readonly string[] {
@@ -206,7 +230,9 @@ export function manualRows(
   const add = (question: InPlayQuestion, state: ManualRow["inPlay"]) => {
     const type = parseControlType(question.controlType);
     const suffix = question.row ?? "";
-    const composite = requiredParts(type, question.parent !== null);
+    const tested = requiredParts(type, question.parent !== null);
+    const template = templateParts(type);
+    const composite = tested.length > 0 && template.length > 0 ? template : tested;
     const behaviour = behaviours.get(question.formName);
     const control = controlOf(type, behaviour);
     const parts: RowPart[] =
@@ -215,11 +241,13 @@ export function manualRows(
             name: `${question.formName}_${part}${suffix}`,
             part,
             label: PART_LABELS[part] ?? part,
+            required: question.required && tested.includes(part),
             control: partControl(part, control),
           }))
-        : [{ name: question.name, part: null, label: null, control }];
+        : [{ name: question.name, part: null, label: null, required: question.required, control }];
     const keys = [question.name, ...parts.map((part) => part.name)].map((name) => name.toLowerCase());
-    const missing = question.required ? parts.filter((part) => (values.get(part.name.toLowerCase()) ?? "") === "").map((part) => part.name) : [];
+    // Only a part that Core requires can be missing. An empty optional part leaves the row closed.
+    const missing = parts.filter((part) => part.required && (values.get(part.name.toLowerCase()) ?? "") === "").map((part) => part.name);
     const answered = parts.some((part) => byPerson.has(part.name.toLowerCase()));
     const required = question.required && (missing.length > 0 || answered);
     const message = keys.map((key) => messages.get(key)).find((item) => item !== undefined) ?? null;

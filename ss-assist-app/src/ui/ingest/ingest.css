@@ -309,3 +309,12 @@
   font-size: 12px;
   color: var(--muted);
 }
+
+.decision-row__part-mark {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.decision-row__part-mark--required {
+  color: var(--text-strong);
+}

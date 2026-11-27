@@ -33,6 +33,9 @@ export const DECISION_TEXT = {
   possibly: "Possibly in play. Assist cannot work out a trigger of this question. The check decides.",
   noLookupId: "The question names no data lookup that Assist can read. Type the answer.",
   choose: "Choose an option",
+  requiredPart: "Required part",
+  optionalPart: "Optional",
+  tick: "Tick for yes",
 } as const;
 
 // The value that Core stores for a ticked CheckBox (set-behaviour.ts, defaultOf).
@@ -101,8 +104,9 @@ function TextControl({ label, name, value, kind, onAnswer }: { label: string; na
 function TickControl({ label, name, value, onAnswer }: { label: string; name: string; value: string; onAnswer: (name: string, value: string) => void }) {
   return (
     <label className="decision-row__tick">
-      <input type="checkbox" checked={value === TICKED} onChange={(event) => onAnswer(name, event.target.checked ? TICKED : "")} />
-      <span>{label}</span>
+      {/* The title shows the question text. The box has it as its accessible name only. */}
+      <input type="checkbox" aria-label={label} checked={value === TICKED} onChange={(event) => onAnswer(name, event.target.checked ? TICKED : "")} />
+      <span aria-hidden="true">{DECISION_TEXT.tick}</span>
     </label>
   );
 }
@@ -159,15 +163,15 @@ export function DecisionRow({ id, number, row, values, lookup, onAnswer }: Decis
       <div className="decision-row__head">
         <span className="decision-row__number mono">D{number}</span>
         <span className="decision-row__kind">{row.kind === "invalid" ? DECISION_TEXT.invalidKind : DECISION_TEXT.kind}</span>
-        <span className="decision-row__label">{text}</span>
+        <span id={textId} className="decision-row__label">
+          {text}
+        </span>
+        <code className="mono decision-row__form-name">{row.formName}</code>
         {row.rowNumber !== null && <span className="decision-row__row">row {row.rowNumber}</span>}
         <span className={open ? "decision-row__status" : "decision-row__status decision-row__status--done"}>
           {open ? DECISION_TEXT.needsYou : DECISION_TEXT.answered}
         </span>
       </div>
-      <p id={textId} className="decision-row__question">
-        <span>{text}</span> <code className="mono decision-row__form-name">{row.formName}</code>
-      </p>
       {row.message !== null && (
         <p id={messageId} className="decision-row__message">
           <span className="decision-row__message-label">{DECISION_TEXT.messageLabel}</span> {row.message}
@@ -192,7 +196,10 @@ export function DecisionRow({ id, number, row, values, lookup, onAnswer }: Decis
           return (
             <div key={part.name} className="decision-row__part">
               <span className="decision-row__part-label" aria-hidden="true">
-                {part.label}
+                <span>{part.label}</span>{" "}
+                <span className={part.required ? "decision-row__part-mark decision-row__part-mark--required" : "decision-row__part-mark"}>
+                  {part.required ? DECISION_TEXT.requiredPart : DECISION_TEXT.optionalPart}
+                </span>
               </span>
               {control}
             </div>
