@@ -1,23 +1,25 @@
 import { useId, useState, type FormEvent } from "react";
 import { CASE_LIST_PAGE_SIZE, CASE_LIST_STATUSES, parseCaseId, type CaseListStatus } from "../../client/cases";
-import type { CaseRecordRow } from "../../domain/case/record-list";
+import type { ClientRow } from "../../domain/case/clients";
 import { CASE_DATE_TYPES, CASE_TYPES, isTargetStatus, statusPickerLabel, type CaseDateType } from "../../domain/case/statuses";
 import type { Source } from "../../domain/proposal";
 import { NothingRead } from "../EmptyPanels";
 import { EnvTag } from "../EnvTag";
 import { formatTime, NotReadRow, SourceRow } from "../parts/SourceRow";
 import { plural } from "../text";
-import { dateText } from "./CaseContext";
+import { ClientSearch } from "./ClientSearch";
+import { RecordRow, recordsPerCase } from "./RecordRow";
+import type { ClientSearchState } from "./useClientSearch";
 import { unreadCount, type CaseListFilters, type CaseListState } from "./useCaseList";
 import { OPEN_CASE_TEXT } from "./useOpenCase";
 
 // The find panel, artboard C01 and the canvas note "findpanel". It takes the proposal column.
-// Three tabs: the case records of the open scheme, the client name (slice 4 Task 5), and the case id.
-// A row shows the client id, never a client name. The rows come from React state only.
+// Three tabs: the case records of the open scheme, the client name (artboard C02), and the case id.
+// A record row shows the client id, never a client name. The rows and the client names come from React state only.
 
-type TabId = "scheme" | "client" | "case";
+export type FindTab = "scheme" | "client" | "case";
 
-const TABS: { id: TabId; label: string; panel: string }[] = [
+const TABS: { id: FindTab; label: string; panel: string }[] = [
   { id: "scheme", label: "Cases of this scheme", panel: "Find in the cases of this scheme" },
   { id: "client", label: "Client name", panel: "Find by client name" },
   { id: "case", label: "Case id", panel: "Find by case id" },
@@ -32,7 +34,6 @@ const DATE_TYPE_LABELS: Record<CaseDateType, string> = {
 
 const TEXT = {
   noScheme: "Open a scheme to list its case records.",
-  noClientSearch: "Assist cannot find a case by client name yet. Use the case id, or the list of this scheme.",
   reading: "Reading the case records",
   readingNext: "Reading the next 100",
   none: "No case records match the filters.",
@@ -41,8 +42,6 @@ const TEXT = {
   schemeSize: "1 scheme, name and id only",
   noCase: "No case is open, so no answers or referrals were read.",
 } as const;
-
-const premium = new Intl.NumberFormat("en-GB", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 export type FindCaseProps = {
   // The open scheme, if any.
@@ -57,6 +56,13 @@ export type FindCaseProps = {
   datesReversed: boolean;
   // Opens the scheme search of the subject bar. Absent when no scheme is open, because that search is open then.
   onChangeScheme?: () => void;
+  // The client search: its state, a search, and a pick of a client.
+  clients: ClientSearchState;
+  onSearchClients: (text: string) => void;
+  onPickClient: (client: ClientRow) => void;
+  // The tab that shows. The workspace keeps it, so the tab stays when the find panel shows again.
+  tab: FindTab;
+  onTab: (tab: FindTab) => void;
 };
 
 // The text of a status in the filter. Pending shows as "Pending (Invited)", as in the status picker. The query sends "Pending".
@@ -98,8 +104,7 @@ function CheckGroup<T extends string>(props: {
 }
 
 export function FindCase(props: FindCaseProps) {
-  const { scheme } = props;
-  const [tab, setTab] = useState<TabId>("scheme");
+  const { scheme, tab, onTab: setTab } = props;
   const baseId = useId();
   const title = scheme ? `Find a case on ${scheme.name || `scheme ${scheme.schemeId}`}` : "Find a case";
   const panel = TABS.find((item) => item.id === tab)!;
@@ -134,7 +139,15 @@ export function FindCase(props: FindCaseProps) {
       </div>
       <div role="tabpanel" id={`${baseId}-${tab}-panel`} aria-label={panel.panel} className="find-case__panel">
         {tab === "scheme" && (scheme ? <SchemeRecords {...props} /> : <p className="panel__empty">{TEXT.noScheme}</p>)}
-        {tab === "client" && <p className="panel__empty">{TEXT.noClientSearch}</p>}
+        {tab === "client" && (
+          <ClientSearch
+            state={props.clients}
+            openSchemeId={scheme?.schemeId}
+            onSearch={props.onSearchClients}
+            onPick={props.onPickClient}
+            onOpenCase={props.onOpenCase}
+          />
+        )}
         {tab === "case" && <OpenCaseById onOpen={props.onOpenCase} />}
       </div>
     </article>
@@ -224,9 +237,7 @@ function RecordList({ state, onReadNext, onOpenCase }: { state: CaseListState; o
   }
   const { rows, total, next } = state;
   const left = unreadCount(state);
-  // The count of the records of each case in the list, so that a case with several records says so.
-  const perCase = new Map<number, number>();
-  for (const row of rows) perCase.set(row.caseId, (perCase.get(row.caseId) ?? 0) + 1);
+  const perCase = recordsPerCase(rows);
   return (
     <>
       <p className="find-case__count" aria-live="polite">
@@ -257,37 +268,6 @@ function RecordList({ state, onReadNext, onOpenCase }: { state: CaseListState; o
         </p>
       )}
     </>
-  );
-}
-
-function RecordRow({ row, records, onOpenCase }: { row: CaseRecordRow; records: number; onOpenCase: (caseId: number) => void }) {
-  return (
-    <button
-      type="button"
-      className="find-case__pick"
-      aria-label={`Open case ${row.caseId}. Opens its latest record.`}
-      onClick={() => onOpenCase(row.caseId)}
-    >
-      <span className="find-case__line">
-        <span className="mono">case {row.caseId}</span>
-        <span className="mono">record {row.caseRecordId}</span>
-        <span className="mono">client {row.clientId}</span>
-        {row.referred && <span className="find-case__referred">Referred</span>}
-        <span className="case-value">{row.status}</span>
-      </span>
-      <span className="find-case__line">
-        <span className="case-value">{row.type}</span>
-        <span>
-          <span className="find-case__label">inception </span>
-          <span className="case-value">{dateText(row.inceptionDate)}</span>
-        </span>
-        <span>
-          <span className="find-case__label">total premium </span>
-          <span className="case-value">{premium.format(row.totalPremium)}</span>
-        </span>
-        {records > 1 && <span className="find-case__label">{records} records of this case in the list</span>}
-      </span>
-    </button>
   );
 }
 

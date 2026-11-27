@@ -1,10 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { FetchLike } from "../client/auth";
 import type { Session } from "../client/session";
+import type { Source } from "../domain/proposal";
 import type { SchemeChoice } from "./FindScheme";
 import { CaseColumn, CaseContext } from "./case/CaseContext";
 import { caseSchemeSet, useCaseQuestions } from "./case/useCaseQuestions";
-import { FindCase, FindContext } from "./case/FindCase";
+import { FindCase, FindContext, type FindTab } from "./case/FindCase";
+import { clientSearchContext, useClientSearch } from "./case/useClientSearch";
 import { caseListContext, useCaseList } from "./case/useCaseList";
 import { openCaseReply, useOpenCase } from "./case/useOpenCase";
 import { Composer } from "./Composer";
@@ -53,6 +55,13 @@ const TEXT = {
   openSaved: "Open the Saved version to make a change.",
   setUnreadable: "Assist could not read this question set, so it cannot make a change.",
 } as const;
+
+type FindReads = { sources: Source[]; notRead: string[] };
+
+// The reads of the find panel for Context: the case records of the scheme, then the client search.
+function joinContext(a: FindReads, b: FindReads): FindReads {
+  return { sources: [...a.sources, ...b.sources], notRead: [...a.notRead, ...b.notRead] };
+}
 export function LoopWorkspace({ session, fetch, onSessionEnded, onProposalCount, width, storage }: LoopWorkspaceProps) {
   const loop = useLoop({ session, fetch, onSessionEnded });
   const scheme = useOpenScheme({ session, fetch, onSessionEnded, loop });
@@ -121,6 +130,10 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onProposalCount,
     schemeId: scheme.subject?.schemeId,
     active: loop.view.kind === "find",
   });
+  // The Client name tab of the find panel. The client names and the search text stay in its React state.
+  const clientSearch = useClientSearch({ session, fetch, onSessionEnded });
+  // The tab of the find panel. It stays when the find panel shows again.
+  const [findTab, setFindTab] = useState<FindTab>("scheme");
   // The find panel of the subject bar. The "Update rules" starting point opens it with the purpose "rules":
   // the pick then opens the scheme as usual and shows its rules view. "Open or find" opens it with the purpose "open".
   const [finding, setFinding] = useState(false);
@@ -312,7 +325,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onProposalCount,
       <FindContext
         scheme={scheme.subject ? { schemeId: scheme.subject.schemeId, name: scheme.subject.name, readAt: schemeRead } : undefined}
         environment={environment}
-        list={caseListContext(caseList.state, environment)}
+        list={joinContext(caseListContext(caseList.state, environment), clientSearchContext(clientSearch.state, environment))}
         caseOpen={cases.openCase !== undefined}
       />
     );
@@ -326,6 +339,11 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onProposalCount,
         onReadNext={caseList.readNext}
         datesReversed={caseList.datesReversed}
         onChangeScheme={scheme.subject ? changeScheme : undefined}
+        clients={clientSearch.state}
+        onSearchClients={clientSearch.search}
+        onPickClient={clientSearch.pick}
+        tab={findTab}
+        onTab={setFindTab}
         onOpenCase={(caseId) => {
           // The scheme search of the subject bar closes, as it does after a scheme pick.
           setFinding(false);
