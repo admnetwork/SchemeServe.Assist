@@ -20,18 +20,23 @@ describe("the map-submission prompt", () => {
     expect(MAP_SUBMISSION_OUTPUT_NAME).toMatch(/^[a-z_]+$/);
   });
 
-  it("sends the fixed part first as the system message, then the context, the facts with their ids, and the whole submission", () => {
+  // Review O5 (model-analysis rule 4): the facts and the submission are the same for each unit of a job, so they come
+  // before the context of the unit.
+  it("sends the fixed part first as the system message, then the facts with their ids, the whole submission, and the context", () => {
     const messages = mapSubmissionMessages(context, FACTS, SUBMISSION);
     expect(messages).toHaveLength(2);
     expect(messages[0]).toEqual({ role: "system", content: mapSubmissionFixedPart() });
     expect(messages[1]!.role).toBe("user");
     const user = messages[1]!.content;
-    const at = user.indexOf(JSON.stringify(context));
-    expect(at).toBeGreaterThan(-1);
     const facts = user.indexOf(FACT_LIST);
-    expect(facts).toBeGreaterThan(at);
-    expect(user.indexOf(SUBMISSION)).toBeGreaterThan(facts);
-    expect(user.endsWith(SUBMISSION)).toBe(true);
+    expect(facts).toBeGreaterThan(-1);
+    const submission = user.indexOf(SUBMISSION);
+    expect(submission).toBeGreaterThan(facts);
+    expect(user.indexOf(JSON.stringify(context))).toBeGreaterThan(submission);
+    expect(user.endsWith(JSON.stringify(context))).toBe(true);
+    // Two units of one job share the text up to the context.
+    const other = mapSubmissionMessages({ ...context, pages: context.pages.slice(1) }, FACTS, SUBMISSION)[1]!.content;
+    expect(other.slice(0, user.indexOf(JSON.stringify(context)))).toBe(user.slice(0, user.indexOf(JSON.stringify(context))));
   });
 
   it("puts the schema in the fixed part, and no context or submission", () => {

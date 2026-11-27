@@ -272,7 +272,7 @@ describe("a sliced map-submission job", () => {
     expect(ai.calls).toHaveLength(slice.units.length);
     for (const call of ai.calls) {
       const messages = call.inputs.messages as { content: string }[];
-      expect(messages[1]!.content.endsWith(SUBMISSION)).toBe(true);
+      expect(messages[1]!.content).toContain(SUBMISSION);
     }
     const coverage = coverageOf(slice.coverage, outcomes);
     expect(coverage.map((entry) => entry.pageId)).toEqual(c.pages.map((p) => p.pageId));

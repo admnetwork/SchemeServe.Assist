@@ -252,6 +252,7 @@ describe("scoreRun", () => {
       quotes: { passed: { count: quotes, of: quotes, rate: 1 }, failed: { count: 0, of: quotes, rate: 0 } },
       notCovered: { facts: 0, misfits: 0, gates: 0 },
       failedUnits: 0,
+      joinReports: { unknownFact: 0, outsidePages: 0, unknownReplacement: 0, clarificationSetAside: 0 },
       errors: {},
     });
   });

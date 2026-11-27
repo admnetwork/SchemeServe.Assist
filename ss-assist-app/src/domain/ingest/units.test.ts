@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { OCCUPANCY_LOOKUP, propertyOwnersSet, RESIDENTIAL_LOOKUP, TRADE_LOOKUP } from "../../../test/property-owners-set";
 import type { Disposition, Fact } from "./facts";
+import { factListText } from "./extraction";
 import { mappingContext, type MappingContext } from "./mapping-context";
 import { setBehaviour } from "./set-behaviour";
 import type { PageBehaviour, QuestionBehaviour } from "./set-behaviour";
@@ -174,6 +175,21 @@ function contextOfCounts(counts: number[]): MappingContext {
 }
 
 const LARGE_WINDOW = 1_048_576;
+
+describe("sliceForModel with the fact list", () => {
+  // Review O4: the unit prompt holds the fact list, so the slicer counts it as the act route does.
+  it("counts the fact list of the extract-facts task in each unit", () => {
+    const c = contextOfCounts([10, 10]);
+    const facts = [{ id: "fact-1", label: "Start date", value: "1 June 2026", quote: "Start date: 1 June 2026" }];
+    const slice = sliceForModel(c, SUBMISSION, LARGE_WINDOW, UNIT_MAX_QUESTIONS, facts);
+    if (!slice.ok) throw new Error("The slice failed.");
+    expect(slice.units[0]!.tokens).toBe(estimateTokens(SUBMISSION) + estimateTokens(factListText(facts)) + estimateTokens(JSON.stringify(slice.units[0]!.context)) + OVERHEAD);
+    // A window that the unit fits with no facts, and does not fit with them.
+    const tight = slice.units[0]!.tokens - 1;
+    expect(sliceForModel(c, SUBMISSION, tight).ok).toBe(true);
+    expect(sliceForModel(c, SUBMISSION, tight, UNIT_MAX_QUESTIONS, facts).ok).toBe(false);
+  });
+});
 
 describe("sliceForModel, small units of whole pages", () => {
   // The first real E3 run of 2026-11-27 sent the whole context of 232 questions in one call, and each call timed out.
@@ -405,6 +421,28 @@ describe("joinUnits", () => {
       { unitId: "unit-3", outcome: "done", dispositions: [] },
     ]);
     expect(joined.mapping.dispositions.filter((d) => d.factId === "fact-1")).toEqual([{ factId: "fact-1", state: "replaced", reason: "A later value.", replacedBy: "fact-2" }]);
+  });
+
+  // The coordinator's decision of 2026-11-27 (review R1): a replaced fact is out of date, so a question about it has no
+  // use. replaced wins over needs clarification too.
+  it("gives replaced from any unit over needs clarification", () => {
+    const joined = joinUnits(FACTS, slice, [
+      { unitId: "unit-1", outcome: "done", dispositions: [{ factId: "fact-1", state: "needs clarification", question: "Which roof?", destination: q1 }] },
+      { unitId: "unit-2", outcome: "done", dispositions: [{ factId: "fact-1", state: "replaced", reason: "A later value.", replacedBy: "fact-2" }] },
+      { unitId: "unit-3", outcome: "done", dispositions: [{ factId: "fact-1", state: "needs clarification", question: "Which date?" }] },
+    ]);
+    expect(joined.mapping.dispositions.filter((d) => d.factId === "fact-1")).toEqual([{ factId: "fact-1", state: "replaced", reason: "A later value.", replacedBy: "fact-2" }]);
+  });
+
+  // Review O2: two units that name different later facts both stay, so that the check reports more than one
+  // disposition and blocks Confirm. The same replacement is kept once.
+  it("keeps two replaced claims that name different later facts, and one copy of the same replacement", () => {
+    const joined = joinUnits(FACTS, slice, [
+      { unitId: "unit-1", outcome: "done", dispositions: [{ factId: "fact-1", state: "replaced", reason: "a", replacedBy: "fact-2" }] },
+      { unitId: "unit-2", outcome: "done", dispositions: [{ factId: "fact-1", state: "replaced", reason: "b", replacedBy: "fact-3" }] },
+      { unitId: "unit-3", outcome: "done", dispositions: [{ factId: "fact-1", state: "replaced", reason: "c", replacedBy: "fact-2" }] },
+    ]);
+    expect(joined.mapping.dispositions.filter((d) => d.factId === "fact-1").map((d) => (d.state === "replaced" ? d.replacedBy : d.state))).toEqual(["fact-2", "fact-3"]);
   });
 
   it("gives replaced over not relevant", () => {

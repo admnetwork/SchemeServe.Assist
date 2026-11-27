@@ -440,6 +440,10 @@ describe("runCommand, the eval:e3 command offline", () => {
     expect(glm!.totals.quotes.failed.count).toBe(0);
     expect(glm!.totals.notCovered).toEqual({ facts: 0, misfits: 0, gates: 0 });
     expect(glm!.totals.failedUnits).toBe(0);
+    // Review O1: the totals count the reports of the join by kind. Each fake unit gives every disposition, so the join
+    // drops each one outside the pages of its unit.
+    expect(glm!.totals.joinReports).toEqual({ unknownFact: 0, outsidePages: expect.any(Number), unknownReplacement: 0, clarificationSetAside: 0 });
+    expect(glm!.totals.joinReports.outsidePages).toBeGreaterThan(0);
     for (const item of [clef!, flash!]) {
       expect(item.complete).toBe(true);
       expect(item.totals.accuracy).toEqual({ count: items.length, of: items.length, rate: 1 });
