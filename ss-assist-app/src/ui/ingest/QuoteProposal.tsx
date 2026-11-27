@@ -42,6 +42,7 @@ export const QUOTE_PROPOSAL_VIEW_TEXT = {
   file: "File",
   size: "Size",
   dependsOn: (n: number) => `Depends on step ${n}`,
+  runsAfter: "It runs when the quote is done or held, because the record exists in both cases.",
   visible: "Visible to agents and clients",
   include: (n: number) => `Include step ${n}`,
   attachResult: "Attach result",
@@ -255,7 +256,12 @@ function AttachStepRow({ step, state, write }: { step: Step; state: StateLabel; 
         <dt>{QUOTE_PROPOSAL_VIEW_TEXT.size}</dt>
         <dd>{sizeText(bytes)}</dd>
       </dl>
-      {step.dependsOn && step.dependsOn.length > 0 && <p className="step-row__depends">{QUOTE_PROPOSAL_VIEW_TEXT.dependsOn(step.dependsOn[0]!)}</p>}
+      {step.dependsOn && step.dependsOn.length > 0 && (
+        <>
+          <p className="step-row__depends">{QUOTE_PROPOSAL_VIEW_TEXT.dependsOn(step.dependsOn[0]!)}</p>
+          <p className="proposal-part__text">{QUOTE_PROPOSAL_VIEW_TEXT.runsAfter}</p>
+        </>
+      )}
       <label className="step-row__include">
         <input type="checkbox" checked={write.visible} disabled={locked} onChange={(event) => write.setVisible(event.target.checked)} />{" "}
         {QUOTE_PROPOSAL_VIEW_TEXT.visible}

@@ -4,7 +4,8 @@ import type { Submission } from "../../domain/ingest/submission";
 import type { StepOutcome } from "../useConfirm";
 
 // Step 2 of a new business proposal: attach the submission to the new case record (plan Task 15, artboards S06 and
-// S08). The step runner calls it after the person's Confirm, and only when step 1 is "done".
+// S08). The step runner calls it after the person's Confirm, and only when step 1 is "done" or "held": a held quote has
+// a record too (Nic, 2026-11-27).
 // 1. Send POST /fileuploads/upload once (uploadFile). It is never sent again.
 // 2. Send POST /documents/ with the two upload ids and the record id from step 1 (attachToCaseRecord). Only Core's
 //    not-ready 503 gets a new send, up to ATTACH_TRIES sends. documents.ts gives the rule and its source.
@@ -31,9 +32,14 @@ export const ATTACH_STEP_TEXT = {
   said: (message: string) => `SchemeServe said: ${message}`,
 } as const;
 
-// The file that the upload sends: the submission's own name and its text. A dropped file keeps the name that the person
-// dropped. Pasted text has the fixed name. The content is the text as Assist read it, in UTF-8.
-export function submissionFile(submission: Submission): UploadFile {
+// The original bytes of a dropped file, with its name and type. A File is one.
+export type OriginalFile = Blob & { readonly name: string };
+
+// The file that the upload sends, under the submission's own name. With the original bytes of a dropped file, such as a
+// PDF or a DOCX, it sends those bytes under the dropped name. Without them it sends the text as Assist read it, in
+// UTF-8: a dropped .txt or .md keeps its name, and pasted text has the fixed name.
+export function submissionFile(submission: Submission, original?: OriginalFile): UploadFile {
+  if (original !== undefined) return { name: uploadFileName(original.name), content: original };
   const name = submission.kind === "pasted" ? PASTED_FILE_NAME : uploadFileName(submission.name);
   return { name, content: new Blob([submission.text], { type: "text/plain" }) };
 }
@@ -62,6 +68,23 @@ function differences(result: Extract<AttachResult, { ok: true }>, sent: { caseRe
   if (document.fileName !== sent.fileName) fields.push("the file name");
   if (document.visibleToSubAccount !== sent.visible) fields.push("the visibility");
   return fields;
+}
+
+// The message of the one 400 that comes only before Core writes the document row: the status read of the upload
+// (DocumentsApi/DAL/DocumentsData.cs:136-146, called through DocumentsService.cs:67-71 and :202-211).
+const STATUS_READ_REFUSAL = "Document does not exist";
+
+// True for a 4xx that Core sends only before it writes the document row at DocumentsApi/BLL/DocumentsService.cs:82.
+// - 403: the create check in BaseApi/Controllers/CrudController.cs:158-161, before _service.Create at :182.
+// - 404: the read of the uploaded file, DocumentsApi/DAL/DocumentsData.cs:149-153, called at DocumentsService.cs:73.
+// - 400 with STATUS_READ_REFUSAL only. Every other 400 can come after the row: the read again at DocumentsService.cs:101
+//   goes through DocumentsData.GetSingle and GetDocument (DocumentsData.cs:234-241, :61-63) to GetCaseRecord, which
+//   turns any failure into the 400 "The Case Record with ID {id} does not exist" (DocumentsData.cs:171-181). The check
+//   before the row at DocumentsService.cs:35 gives the same message, so the message cannot tell them apart.
+// Each other 4xx, 401 included, can come after the row or from elsewhere, so it gives "outcome unknown".
+function comesBeforeTheRow(status: number, message: string | undefined): boolean {
+  if (status === 403 || status === 404) return true;
+  return status === 400 && message === STATUS_READ_REFUSAL;
 }
 
 // It never throws. A throw after the upload is a reply with no clear answer, so the result is unknown.
@@ -94,12 +117,13 @@ export async function attachStep({ api, file, caseRecordId, visibleToAgentsAndCl
   }
   if (result.kind === "not-ready") return unknown([ATTACH_STEP_TEXT.notReady(result.tries), ATTACH_STEP_TEXT.uploadIds(ids)]);
   if (NOT_SENT_FAILURES.has(result.kind as ApiFailureKind)) return failed([ATTACH_STEP_TEXT.notSent]);
-  // A 4xx other than 401 comes before Core writes the document row (DocumentsApi/BLL/DocumentsService.cs:35, :67-73,
-  // DocumentsApi/DAL/DocumentsData.cs:136-147, :171-181). A 401 can come after it, as api.ts says.
-  if (result.kind === "http" && result.status !== undefined && result.status >= 400 && result.status < 500 && result.status !== 401) {
+  const message = result.kind === "http" && "message" in result ? result.message : undefined;
+  if (result.kind === "http" && result.status !== undefined && comesBeforeTheRow(result.status, message)) {
     const lines = [ATTACH_STEP_TEXT.refused(result.status)];
-    if ("message" in result && result.message !== undefined) lines.push(ATTACH_STEP_TEXT.said(result.message));
+    if (message !== undefined) lines.push(ATTACH_STEP_TEXT.said(message));
     return failed(lines);
   }
-  return unknown([ATTACH_STEP_TEXT.unclear, ATTACH_STEP_TEXT.uploadIds(ids)]);
+  const lines = [ATTACH_STEP_TEXT.unclear, ATTACH_STEP_TEXT.uploadIds(ids)];
+  if (message !== undefined) lines.push(ATTACH_STEP_TEXT.said(message));
+  return unknown(lines);
 }

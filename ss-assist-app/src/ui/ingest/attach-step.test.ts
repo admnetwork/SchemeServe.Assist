@@ -1,9 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { fakeFetch, json, type FetchHandler } from "../../../test/fake-fetch";
+import { fakeFetch, json, tokenResponse, type FetchHandler } from "../../../test/fake-fetch";
 import { createApiClient } from "../../client/api";
+import { signIn } from "../../client/auth";
 import { PASTED_FILE_NAME } from "../../client/documents";
-import { openSession, StaleSessionError, type Session } from "../../client/session";
-import { bindToken } from "../../client/token-access";
 import type { Submission } from "../../domain/ingest/submission";
 import { ATTACH_STEP_TEXT, attachStep, submissionFile } from "./attach-step";
 
@@ -13,31 +12,21 @@ const DEV = "https://api.dev.schemeserve.com";
 const RECORD_ID = 920001;
 const IDS = { correlationId: "5d1c9a2e-7b3f-4e8a-9c0d-1f2e3a4b5c6d", messageId: "8e2f4a6c-1d3b-4f5e-a7c9-0b1d2e3f4a5b" };
 
-function devSession(): Session {
-  const state = openSession({ mode: "cookie", environment: "dev", accountId: 7, userId: 42 });
-  const identity = state.identity;
-  const session: Session = {
-    identity,
-    current: () => identity,
-    assertCurrent: (seen) => {
-      if (seen !== identity) throw new StaleSessionError();
-    },
-    signOut: () => {},
-  };
-  bindToken(session, () => "t-1");
-  return session;
-}
-
-// The upload answers 202 with the ids. The attach answers as the test says.
-function client(attach: FetchHandler) {
-  const fake = fakeFetch((url, init) => (url === `${DEV}/fileuploads/upload` ? json(202, IDS) : attach(url, init)));
-  return { api: createApiClient(devSession(), { fetch: fake.fetch }), fake };
+// A session from the tool's own login on dev. The upload answers 202 with the ids. The attach answers as the test says.
+async function client(attach: FetchHandler) {
+  const fake = fakeFetch((url, init) => {
+    if (url.endsWith("/auth/token") || url.endsWith("/auth/refresh")) return tokenResponse();
+    return url === `${DEV}/fileuploads/upload` ? json(202, IDS) : attach(url, init);
+  });
+  const result = await signIn({ environment: "dev", username: "synthetic", password: "pw", accountId: 7 }, { fetch: fake.fetch });
+  if (!result.ok) throw new Error(`sign-in failed: ${result.kind}`);
+  return { api: createApiClient(result.session, { fetch: fake.fetch }), fake };
 }
 
 const TEXT_SUBMISSION: Submission = { name: "synthetic-submission.md", kind: "markdown", text: "Synthetic text", characters: 14 };
 
 async function run(attach: FetchHandler) {
-  const { api, fake } = client(attach);
+  const { api, fake } = await client(attach);
   const file = submissionFile(TEXT_SUBMISSION);
   const outcome = await attachStep({ api, file, caseRecordId: () => RECORD_ID, visibleToAgentsAndClients: true });
   return { outcome, fake };
@@ -65,7 +54,7 @@ describe("attachStep, a 4xx from POST /documents/", () => {
   });
 
   it("gives failed for a 403, which comes before the service runs", async () => {
-    // BaseApi/Controllers/CrudController.cs:159-161, before _service.Create.
+    // BaseApi/Controllers/CrudController.cs:158-161, before _service.Create at :182.
     const { outcome } = await run(() => json(403, "Auth to create Document forbidden"));
     expect(outcome.state).toBe("failed");
   });
@@ -107,7 +96,7 @@ describe("submissionFile", () => {
   it("uploads the original bytes", async () => {
     const bytes = new Uint8Array([1, 2, 3, 250]);
     const original = Object.assign(new Blob([bytes], { type: "application/octet-stream" }), { name: "synthetic.docx" });
-    const { api, fake } = client(() => json(200, {}));
+    const { api, fake } = await client(() => json(200, {}));
     await attachStep({ api, file: submissionFile(TEXT_SUBMISSION, original), caseRecordId: () => RECORD_ID, visibleToAgentsAndClients: true });
     const upload = fake.calls.find((call) => call.url === `${DEV}/fileuploads/upload`)!;
     expect(new Headers(upload.init.headers).get("file-name")).toBe("synthetic.docx");

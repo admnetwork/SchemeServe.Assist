@@ -358,7 +358,7 @@ Status: done. Merged to `main` in `1523119` on 2026-11-27.
 
 #### Task 15: Attach the submission
 
-**Description:** Add `src/client/documents.ts`: `uploadFile`, which sends the raw file with its `file-name` header, and `attachToCaseRecord`, which sends `POST /documents` with `DocumentTemplateId` 0. A 503 retries with a fixed back-off and a limit. At the limit, the step shows "outcome unknown". Add both routes to `WRITE_ROUTES`. The proposal gains step 2, which depends on step 1 and takes the new record id. The person can leave it out. "Visible to agents and clients" is ticked by default. The signed `fileUrl` in the reply is never logged, stored, or shown.
+**Description:** Add `src/client/documents.ts`: `uploadFile`, which sends the raw file with its `file-name` header, and `attachToCaseRecord`, which sends `POST /documents` with `DocumentTemplateId` 0. A 503 retries with a fixed back-off and a limit. At the limit, the step shows "outcome unknown". Add both routes to `WRITE_ROUTES`. The proposal gains step 2, which depends on step 1 and takes the new record id. Step 2 runs when step 1 is done or held, because a held quote has a record too (Nic, 2026-11-27). The person can leave it out. "Visible to agents and clients" is ticked by default. The signed `fileUrl` in the reply is never logged, stored, or shown.
 
 **Acceptance criteria:**
 - [ ] With a fake `fetch`: upload then attach, a 503 then 200, and a 503 to the limit.

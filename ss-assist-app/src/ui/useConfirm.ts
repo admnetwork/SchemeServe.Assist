@@ -31,8 +31,12 @@ export type StepOutcome = {
 
 export type StepRun = () => Promise<StepOutcome>;
 
-// The function of one step, with the operation of the step that it is for.
-export type StepFn = { operation: Operation; run: StepRun };
+// The function of one step, with the operation of the step that it is for. after lists the states of each step that
+// it depends on that let it run. The default is "done" only. The attach of slice 5 also runs after "held", because a
+// held quote has a record (Nic, 2026-11-27).
+export type StepFn = { operation: Operation; run: StepRun; after?: readonly StepState[] };
+
+const AFTER_DONE: readonly StepState[] = ["done"];
 
 // Notes about a run that are not the result of a step. A note shows in plain words. A Debug note shows only with
 // Debug on. Neither changes a step result.
@@ -55,7 +59,7 @@ function resultOf(n: number, outcome: StepOutcome): StepResult {
 
 // Run the steps in order. runs[i] is the function of steps[i]. Before any call, the count and the operation of each
 // function must match the steps. Else no step runs. A step runs only when it is included and each step that it
-// depends on is "done". A function that throws gives "outcome unknown", because the step may have written before the
+// depends on has a state in the after list of its function, "done" by default. A function that throws gives "outcome unknown", because the step may have written before the
 // error.
 export async function runSteps(steps: readonly Step[], runs: readonly StepFn[], isIncluded: (step: Step) => boolean): Promise<ConfirmRun> {
   const matches = runs.length === steps.length && steps.every((step, index) => runs[index].operation === step.operation);
@@ -67,8 +71,11 @@ export async function runSteps(steps: readonly Step[], runs: readonly StepFn[], 
   const readBack: ReadBackRow[] = [];
   let loadAgain = false;
   for (const [index, step] of steps.entries()) {
-    const notDone = (step.dependsOn ?? []).find((n) => results.find((result) => result.n === n)?.state !== "done");
-    const { run } = runs[index];
+    const { run, after = AFTER_DONE } = runs[index];
+    const notDone = (step.dependsOn ?? []).find((n) => {
+      const state = results.find((result) => result.n === n)?.state;
+      return state === undefined || !after.includes(state);
+    });
     let outcome: StepOutcome;
     if (!isIncluded(step)) outcome = { state: "not run", message: RUNNER_TEXT.leftOut };
     else if (notDone !== undefined) outcome = { state: "not run", message: RUNNER_TEXT.dependsOn(notDone) };
