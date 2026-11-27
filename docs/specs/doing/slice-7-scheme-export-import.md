@@ -153,7 +153,7 @@ The manifest (`manifest.json`) holds:
   - A part of a split lookup also holds `part`, from 0, and `parts`, the part count. The parts of one lookup must be 0 to `parts` - 1, each once, with one part count. The same lookup cannot also be whole. Export and import both refuse other parts as a `unit-parts` problem.
 - `batches`: for each batch, the file name, the kinds, the unit count, the byte size, the SHA-256 hash, and the batches it depends on. A batch depends only on a batch earlier in the list. A batch that depends on itself or on a later batch is a `dependency-order` problem, and export and import both refuse it.
   - The unit count and the kinds must match the records of the batch file. Import refuses a difference as a `batch-mismatch` problem.
-- `limits`: the batch limits of the export: `maxRules`, `maxBytes`, and `maxLookupRows`. A bundle from before slice 7 Task 5 has no `limits`.
+- `limits`: the batch limits of the export: `maxRules`, `maxBytes`, and `maxLookupRows`. `maxBytes` is at least 1024, so a batch file with no record never exceeds it. A bundle from before slice 7 Task 5 has no `limits`.
 - `references`: every insurer, lookup, template, endorsement, risk group, condition type, and action type that a unit refers to, with its source id and name, and whether the bundle holds it.
   - A rule can name an endorsement by identifier and a template by document name. When the match finds no source item, the reference has `sourceId` null and `byName` true. A source id of 0 is never this mark, because insurer 0 means any insurer.
   - `reason` is optional fixed text. It says why the bundle does not hold the item, for example that Assist could not read the template list.
@@ -213,6 +213,7 @@ Batching:
 2. Every unit appears in exactly one batch. The manifest proves it, and import checks it again.
 3. A batch depends on the batches that hold its references. Import runs batches in dependency order.
 4. A batch can import in a later session. The import map of the earlier batches supplies its target ids.
+5. The parts of one lookup are one group. `POST /datalookups` creates a lookup from one body (`DataLookupsApi/DAL/DataLookupData.cs:48-58`), so import joins every part before it creates the lookup. Every batch that holds a part of one lookup must load in the same import. Import refuses a set of files that holds some, but not all, of those batches. The manifest marks the group: the units of the lookup have `part` and `parts`, and their `batch` names each file of the group. `dependsOn` alone does not mark it, because an earlier part does not depend on a later one.
 
 Assist never truncates a cut silently. A unit that it cannot export goes in `unmoved` with the reason.
 
