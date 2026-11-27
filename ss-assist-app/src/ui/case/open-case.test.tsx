@@ -162,8 +162,10 @@ async function openScheme() {
   await proposalPanel().findByRole("heading", { name: `Proposal 1: Open ${SCHEME_NAME}` });
 }
 
+// The Case id tab of the find panel (slice 4 Task 4).
 function openCase(text: string) {
   fireEvent.click(screen.getByRole("button", { name: "Open or find" }));
+  fireEvent.click(screen.getByRole("tab", { name: "Case id" }));
   fireEvent.change(screen.getByLabelText("Case id"), { target: { value: text } });
   fireEvent.click(screen.getByRole("button", { name: "Open case" }));
 }
@@ -172,8 +174,9 @@ async function caseOpen() {
   return proposalPanel().findByRole("heading", { name: `Case ${CASE_ID}: no proposal open` });
 }
 
+// The calls of the case open. The find panel's list of the scheme's records (Schemes=<id>) is not one of them.
 function caseCalls(api: ReturnType<typeof routes>) {
-  return api.calls.filter((call) => call.url.startsWith(`${DEV}/cases/`));
+  return api.calls.filter((call) => call.url.startsWith(`${DEV}/cases/`) && !new URL(call.url).searchParams.has("Schemes"));
 }
 
 function callsTo(api: ReturnType<typeof routes>, path: string) {
@@ -338,6 +341,7 @@ describe("open a case by its case id", () => {
   it("sends no call for a case id that is not a whole number", async () => {
     const api = await start();
     fireEvent.click(screen.getByRole("button", { name: "Open or find" }));
+    fireEvent.click(screen.getByRole("tab", { name: "Case id" }));
     for (const text of ["abc", "1.5", "-4", "0"]) {
       fireEvent.change(screen.getByLabelText("Case id"), { target: { value: text } });
       fireEvent.click(screen.getByRole("button", { name: "Open case" }));
