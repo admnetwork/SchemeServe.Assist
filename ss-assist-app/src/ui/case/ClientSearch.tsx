@@ -118,13 +118,20 @@ function matchText(total: number, query: string): string {
   return total === 1 ? `1 client matches ${quoted}.` : `${countText(total, "client", "clients")} match ${quoted}.`;
 }
 
+// The name of a client row: the client, the client reference, and the bad client mark when it is set.
+function clientRowName(client: ClientRow): string {
+  const reference = client.clientRef ? `client reference ${client.clientRef}` : TEXT.noReference;
+  const bad = client.badClient ? ` ${TEXT.badClient}.` : "";
+  return `Show the case records of ${clientName(client)}, ${reference}.${bad}`;
+}
+
 function ClientPick({ client, picked, onPick }: { client: ClientRow; picked: boolean; onPick: (client: ClientRow) => void }) {
   const name = clientName(client);
   return (
     <button
       type="button"
       className="find-case__pick"
-      aria-label={`Show the case records of ${name}`}
+      aria-label={clientRowName(client)}
       aria-pressed={picked}
       onClick={() => onPick(client)}
     >

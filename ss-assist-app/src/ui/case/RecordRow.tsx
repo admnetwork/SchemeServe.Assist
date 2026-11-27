@@ -31,7 +31,7 @@ export function RecordRow({ row, records, onOpenCase, otherScheme = false }: Rec
     <button
       type="button"
       className="find-case__pick"
-      aria-label={`Open case ${row.caseId}, record ${row.caseRecordId}. Opens its latest record.`}
+      aria-label={`Open case ${row.caseId}, record ${row.caseRecordId}, ${row.status}${row.referred ? ", Referred" : ""}. Opens its latest record.`}
       onClick={() => onOpenCase(row.caseId)}
     >
       <span className="find-case__line">
