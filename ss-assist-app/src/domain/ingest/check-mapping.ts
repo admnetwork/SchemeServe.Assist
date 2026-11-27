@@ -49,6 +49,7 @@ export type IssueDetail =
     | { kind: "misfit"; name: string; value: string; options: string[] }
     | { kind: "lookup-not-read"; name: string; lookupId: string }
     | { kind: "bad-form"; name: string; form: "date" | "number" | "postcode" }
+    | { kind: "postcode-form-unreadable"; name: string; pattern: string }
     | { kind: "conflict"; name: string; with: string }
     | { kind: "not-in-play"; name: string }
     | { kind: "in-play-unknown"; name: string }
@@ -250,7 +251,9 @@ function formIssue(factId: string, target: Target, part: string | null, name: st
   }
   if (part === "Postcode" && type !== null && POSTCODE_TYPES.includes(type)) {
     const form = postcodeForm(options);
-    if (form === null || !form.test(value)) {
+    // A .NET pattern that JavaScript cannot compile is the cause, not the postcode.
+    if (form === null) return { kind: "postcode-form-unreadable", factId, blocking: true, name, pattern: options.postcodeRegex ?? DEFAULT_POSTCODE };
+    if (!form.test(value)) {
       return { kind: "bad-form", form: "postcode", factId, blocking: true, name };
     }
   }
@@ -422,6 +425,8 @@ function messageOf(issue: Draft): string {
     case "bad-form":
       if (issue.form === "date") return "The question needs a date as yyyy-MM-dd.";
       return issue.form === "number" ? "The question needs a plain number." : "The question needs a valid postcode.";
+    case "postcode-form-unreadable":
+      return "Code cannot read the scheme's postcode form, so it cannot check the postcode.";
     case "conflict":
       return "Two facts give the question different values.";
     case "not-in-play":
