@@ -2,7 +2,7 @@ import { parseControlType, type ControlType } from "../question-set/control-type
 import type { QuestionSet } from "../question-set/types";
 import type { QuoteAnswer, QuoteDraft } from "../quote/quote-answers";
 import { questionsInPlay, type InPlayQuestion, type QuoteType } from "./in-play";
-import { quoteScope, setBehaviour, type QuestionBehaviour } from "./set-behaviour";
+import { isPlaceholder, quoteScope, setBehaviour, type QuestionBehaviour } from "./set-behaviour";
 
 // The decision rows of the manual form (slice 5 Tasks 3 and 4). A "Required" row is a required question in play that
 // has no answer in the body, or a required question in play that the person answered. A question in play by a rule that
@@ -129,7 +129,8 @@ export function controlOf(type: ControlType | null, behaviour: QuestionBehaviour
   const options = behaviour?.options;
   if (type === "CheckBox") return { kind: "tick" };
   if (type === "FileLookup" && options?.kind === "lookup") return { kind: "lookup", lookupId: lookupIdOf(options.lookupId) };
-  if (options?.kind === "list") return { kind: "options", options: options.values };
+  // A placeholder, such as "-select-", is a select prompt. It is never offered as an option.
+  if (options?.kind === "list") return { kind: "options", options: options.values.filter((value) => !isPlaceholder(value)) };
   if (type !== null && YES_NO_TYPES.includes(type)) return { kind: "options", options: [...YES_NO] };
   if (type !== null && DATE_TYPES.includes(type)) return { kind: "date" };
   if (type !== null && NUMBER_TYPES.includes(type)) return { kind: "number" };
