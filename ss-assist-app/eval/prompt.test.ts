@@ -260,9 +260,11 @@ describe("e3PromptHash", () => {
   it("is the fixed hash of the prompts of E3, so that a change is never silent", async () => {
     // The E3 runs of 2026-11-27 sent hash 48dcc5d2…0d30. Nic's decisions of 2026-11-27 change the map-submission
     // prompt: a question with a parent takes only a cell destination, and a request for a cover is not a Yes to its
-    // gate. E3 must then run again.
+    // gate. E3 has not run with this hash yet. A later change to the E3 prompts changes this hash, and E3 must then run
+    // again.
     const hash = await e3PromptHash();
     expect(hash).toMatch(/^[0-9a-f]{64}$/);
     expect(hash).not.toBe("48dcc5d2419a8c974ef4334b5884943d8aa00d70ace0517fc928647089ec0d30");
+    expect(hash).toBe("4b6a500f289e570ca467c41c9575e8a05d9ce5e87a3c52aa4fefc7109d1a7018");
   });
 });

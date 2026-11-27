@@ -30,11 +30,14 @@ const SUFFIXES = [...new Set(Object.values(COMPOSITE_SUFFIXES).flatMap((suffixes
 
 const DESTINATION = {
   anyOf: [
-    object({ kind: kind("question"), name: text }, "A question by its name in the context."),
+    object(
+      { kind: kind("question"), name: text },
+      "A question by its name in the context, only for a question with no parent. A question with a parent is a column of a multi-row question and takes a cell destination, never a question destination.",
+    ),
     object({ kind: kind("part"), name: text, part: text }, "One part of a composite question, such as the Surname of a contact name."),
     object(
       { kind: kind("cell"), table: text, column: text, row: { type: "integer", description: "The row, from 0." }, part: text },
-      "A column of a table or multi-page question in one row. The column is the name of the column without the table name before it.",
+      "A column of a table or multi-page question in one row. The table is the parent of the column in the context. The column is the name of the column without the table name before it.",
       ["kind", "table", "column", "row"],
     ),
     object({ kind: kind("client"), type: { type: "string", enum: [...CLIENT_TYPES] }, part: text }, "The client question of a Client type, with an optional part.", ["kind", "type"]),
