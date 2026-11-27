@@ -232,7 +232,7 @@ describe("the find panel", () => {
     await openScheme();
     openFind();
     await waitFor(() => expect(recordRows()).toHaveLength(3));
-    fireEvent.click(within(recordRows()[1]).getByRole("button", { name: `Open case ${TWO_RECORD_CASE}. Opens its latest record.` }));
+    fireEvent.click(within(recordRows()[1]).getByRole("button", { name: `Open case ${TWO_RECORD_CASE}, record 900002. Opens its latest record.` }));
     await proposalPanel().findByRole("heading", { name: `Case ${TWO_RECORD_CASE}: no proposal open` });
     openFind();
     expect(within(screen.getByRole("group", { name: "Open case" })).getByText(String(TWO_RECORD_CASE))).toBeTruthy();
@@ -254,7 +254,7 @@ describe("the find panel", () => {
     await openScheme();
     openFind();
     await waitFor(() => expect(recordRows()).toHaveLength(3));
-    fireEvent.click(within(recordRows()[1]).getByRole("button", { name: `Open case ${TWO_RECORD_CASE}. Opens its latest record.` }));
+    fireEvent.click(within(recordRows()[1]).getByRole("button", { name: `Open case ${TWO_RECORD_CASE}, record 900002. Opens its latest record.` }));
     await proposalPanel().findByRole("heading", { name: `Case ${TWO_RECORD_CASE}: no proposal open` });
     const chip = () => screen.getByRole("button", { name: `Show case ${TWO_RECORD_CASE}, record 900002` });
     expect(chip().getAttribute("aria-disabled")).toBeNull();
@@ -491,7 +491,7 @@ describe("the case records of the open scheme", () => {
     await openScheme();
     openFind();
     await waitFor(() => expect(recordRows()).toHaveLength(3));
-    fireEvent.click(within(recordRows()[1]).getByRole("button", { name: `Open case ${TWO_RECORD_CASE}. Opens its latest record.` }));
+    fireEvent.click(within(recordRows()[1]).getByRole("button", { name: `Open case ${TWO_RECORD_CASE}, record 900002. Opens its latest record.` }));
     expect(await proposalPanel().findByRole("heading", { name: `Case ${TWO_RECORD_CASE}: no proposal open` })).toBeTruthy();
     expect(within(screen.getByRole("group", { name: "Open case" })).getByText(String(TWO_RECORD_CASE))).toBeTruthy();
   });
@@ -641,6 +641,46 @@ describe("the filter row", () => {
     expect(document.activeElement).toBe(filterButton("To"));
   });
 
+  it("closes a chooser when the focus leaves it by Tab, and leaves the focus where it went", async () => {
+    await ready();
+    fireEvent.click(filterButton("Status"));
+    const dialog = proposalPanel().getByRole("dialog", { name: "Status filter" });
+    const box = within(dialog).getByRole("checkbox", { name: "Draft" });
+    // A move of the focus inside the chooser keeps it open.
+    fireEvent.focusOut(box, { relatedTarget: within(dialog).getByRole("checkbox", { name: "NTU" }) });
+    expect(proposalPanel().getByRole("dialog", { name: "Status filter" })).toBeTruthy();
+    // Tab to the next filter button, outside the chooser.
+    const next = filterButton("Type");
+    next.focus();
+    fireEvent.focusOut(box, { relatedTarget: next });
+    expect(proposalPanel().queryByRole("dialog", { name: "Status filter" })).toBeNull();
+    expect(document.activeElement).toBe(next);
+  });
+
+  it("aligns a chooser to the right edge of its button when it would pass the right edge of the filter row", async () => {
+    await ready();
+    const rect = (left: number, width: number) => ({ left, right: left + width, width, top: 0, bottom: 20, height: 20, x: left, y: 0, toJSON: () => ({}) });
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      if (this.classList.contains("find-case__filters")) return rect(0, 360) as DOMRect;
+      if (this.getAttribute("role") === "dialog") return rect(300, 180) as DOMRect;
+      return rect(0, 0) as DOMRect;
+    });
+    fireEvent.click(filterButton("To"));
+    expect(proposalPanel().getByRole("dialog", { name: "To filter" }).className).toContain("find-filter__chooser--end");
+  });
+
+  it("keeps a chooser at the left edge of its button when it fits in the filter row", async () => {
+    await ready();
+    const rect = (left: number, width: number) => ({ left, right: left + width, width, top: 0, bottom: 20, height: 20, x: left, y: 0, toJSON: () => ({}) });
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      if (this.classList.contains("find-case__filters")) return rect(0, 800) as DOMRect;
+      if (this.getAttribute("role") === "dialog") return rect(40, 180) as DOMRect;
+      return rect(0, 0) as DOMRect;
+    });
+    fireEvent.click(filterButton("Status"));
+    expect(proposalPanel().getByRole("dialog", { name: "Status filter" }).className).not.toContain("find-filter__chooser--end");
+  });
+
   it("shows the From-after-To message under the filter row", async () => {
     await ready();
     fireEvent.change(chooser("From").getByLabelText("From"), { target: { value: "2026-11-27" } });
@@ -672,6 +712,40 @@ describe("the rows of a page", () => {
     fireEvent.click(more);
     expect(recordRows()).toHaveLength(100);
     expect(proposalPanel().queryByRole("button", { name: /more case records on this page/ })).toBeNull();
+  });
+
+  it("moves the focus to row 7 when the rest of the page shows", async () => {
+    await start(routes((url) => json(200, largePage(Number(new URL(url).searchParams.get("Skip")), 150))));
+    await openScheme();
+    openFind();
+    await waitFor(() => expect(recordRows()).toHaveLength(6));
+    fireEvent.click(proposalPanel().getByRole("button", { name: "94 more case records on this page" }));
+    expect(document.activeElement).toBe(within(recordRows()[6]).getByRole("button"));
+  });
+
+  it("shows every row after Read the next 100, so the new rows show", async () => {
+    await start(routes((url) => json(200, largePage(Number(new URL(url).searchParams.get("Skip")), 150))));
+    await openScheme();
+    openFind();
+    await waitFor(() => expect(recordRows()).toHaveLength(6));
+    fireEvent.click(proposalPanel().getByRole("button", { name: "Read the next 100" }));
+    await waitFor(() => expect(recordRows()).toHaveLength(150));
+    expect(proposalPanel().queryByRole("button", { name: /more case records on this page/ })).toBeNull();
+  });
+
+  it("gives the counts a thousands separator", async () => {
+    await start(routes((url) => json(200, largePage(Number(new URL(url).searchParams.get("Skip")), 4213))));
+    await openScheme();
+    openFind();
+    expect(await proposalPanel().findByText("Showing 100 of 4,213 case records, newest first.", { exact: false })).toBeTruthy();
+  });
+
+  it("names each row by its case and its record", async () => {
+    await start();
+    await openScheme();
+    openFind();
+    await waitFor(() => expect(recordRows()).toHaveLength(3));
+    expect(within(recordRows()[0]).getByRole("button", { name: "Open case 910002, record 900003. Opens its latest record." })).toBeTruthy();
   });
 
   it("shows no button when the page has 6 rows or fewer", async () => {
@@ -783,7 +857,7 @@ describe("the find panel at a narrow width", () => {
     openFind();
     await waitFor(() => expect(recordRows()).toHaveLength(3));
     expect(screen.getByRole("button", { name: /^Open context panel/ })).toBeTruthy();
-    fireEvent.click(proposalPanel().getAllByRole("button", { name: `Open case ${TWO_RECORD_CASE}. Opens its latest record.` })[0]);
+    fireEvent.click(proposalPanel().getAllByRole("button", { name: `Open case ${TWO_RECORD_CASE}, record 900002. Opens its latest record.` })[0]);
     await waitFor(() => expect(screen.queryByRole("button", { name: /^Open context panel/ })).toBeNull());
     expect(screen.getByRole("region", { name: "Context" })).toBeTruthy();
   });

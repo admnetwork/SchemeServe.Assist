@@ -197,7 +197,31 @@ describe("the Client name tab", () => {
     expect(first.getByText(CLIENT_NAME)).toBeTruthy();
     expect(first.getByText("CL-0101")).toBeTruthy();
     expect(within(clientRows()[1]).getByText(OTHER_CLIENT_NAME)).toBeTruthy();
-    expect(proposalPanel().getByText("2 clients match.")).toBeTruthy();
+    expect(proposalPanel().getByText("2 clients match “Pemb”.")).toBeTruthy();
+  });
+
+  it("shows a client row as in C02: the person icon, the name, the client reference, no client id, and a chevron", async () => {
+    await start();
+    await openClientTab();
+    search("Pemb");
+    await waitFor(() => expect(clientRows()).toHaveLength(2));
+    const row = clientRows()[0];
+    expect(row.textContent).not.toContain(String(CLIENT_ID));
+    expect(row.querySelector(".find-case__client-icon svg")).not.toBeNull();
+    expect(row.querySelector(".find-case__client-open")).not.toBeNull();
+    await pickClient();
+    // The picked row has a tick before "picked", and no chevron.
+    const picked = clientRows()[0];
+    expect(picked.querySelector(".find-case__client-open")).toBeNull();
+    expect(within(picked).getByText("picked").querySelector("svg")).not.toBeNull();
+    expect(clientRows()[1].querySelector(".find-case__client-open")).not.toBeNull();
+  });
+
+  it("names each client row by the client, and says that a press lists the case records", async () => {
+    await start();
+    await openClientTab();
+    search("Pemb");
+    expect(await proposalPanel().findByRole("button", { name: `Show the case records of ${CLIENT_NAME}` })).toBeTruthy();
   });
 
   it("shows no count of records on a client that is not picked", async () => {
@@ -294,7 +318,7 @@ describe("the Client name tab", () => {
       await first.promise;
     });
     expect(clientRows()).toHaveLength(1);
-    expect(proposalPanel().getByText("1 client matches.")).toBeTruthy();
+    expect(proposalPanel().getByText("1 client matches “Pemb”.")).toBeTruthy();
   });
 
   it("shows a 403 once, asks for more of the name, and does not send the same search again", async () => {
@@ -366,7 +390,7 @@ describe("the case records of a picked client", () => {
     await openClientTab();
     search("Pemb");
     await pickClient();
-    fireEvent.click(within(recordRows()[0]).getByRole("button", { name: `Open case ${OTHER_CASE_ID}. Opens its latest record.` }));
+    fireEvent.click(within(recordRows()[0]).getByRole("button", { name: `Open case ${OTHER_CASE_ID}, record ${OTHER_RECORD_ID}. Opens its latest record.` }));
     expect(await proposalPanel().findByRole("heading", { name: `Case ${OTHER_CASE_ID}: no proposal open` })).toBeTruthy();
     await waitFor(() => expect(within(screen.getByRole("group", { name: "Open scheme" })).getByText(OTHER_SCHEME_NAME)).toBeTruthy());
     expect(api.calls.some((call) => call.url === `${DEV}/questionsets/scheme/${OTHER_SCHEME_ID}/published`)).toBe(true);
