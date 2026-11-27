@@ -89,6 +89,9 @@ Found in use, 2026-11-27:
   - At most 6 retries of one read. The wait for retry n (from 0) is the largest of the pause, min(60 s, 5 s * 2^n), and `Retry-After` (seconds or an HTTP date). So `Retry-After` can only make the wait longer.
   - Each 429 doubles the pause between later reads: min(10 s, max(1 s, pause * 2)).
   - The queue checks that the run is current before and after each send, and during each wait. A failure never repeats the whole read. After the last retry, the export fails with the existing text.
+  - A `session-ended` or `signed-out` result returns before the check after the send, so the export still calls `onSessionEnded`.
+  - The last 429 also doubles the pause and sets the full wait before the queue returns it.
+  - There is one queue for each session API, as the experiment has one for each client. So a new export keeps the doubled pause and the wait, and waits for an open GET of a dropped export.
 - **The cost is time.** At 1 second for each read, 1,063 rules take about 18 minutes. The progress text keeps the count of rules and shows each wait with its retry number.
 - **`Retry-After` may not be visible.** A cross-origin response exposes the header only when `Access-Control-Expose-Headers` names it. Without it, the queue uses the waits above.
 
