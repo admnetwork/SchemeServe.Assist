@@ -157,6 +157,8 @@ describe("DecisionRow", () => {
     for (const label of ["Address line 1", "Address line 2", "Town or city", "County", "Postcode"]) expect(shown.getByText(label)).toBeTruthy();
     expect(shown.getAllByText("Required part")).toHaveLength(2);
     expect(shown.getAllByText("Optional")).toHaveLength(3);
+    // Assistive technology reads the label and the mark too.
+    for (const mark of [...shown.getAllByText("Required part"), ...shown.getAllByText("Optional")]) expect(mark.closest("[aria-hidden]")).toBeNull();
     fireEvent.change(shown.getByLabelText("Insured address, row 1, Town or city"), { target: { value: "Synthetic Town" } });
     expect(onAnswer).toHaveBeenCalledWith("MP_InsuredAddress_TownCity_Row#0", "Synthetic Town");
   });

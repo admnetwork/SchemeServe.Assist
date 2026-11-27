@@ -767,4 +767,32 @@ describe("the parts of a composite question", () => {
     // The empty optional parts do not keep the row open, so the check ran by itself.
     expect(row("D2 Correspondence_Address").getByText("Answered by you")).toBeTruthy();
   });
+
+  it("waits the typed delay after the email box, though the row also sends the confirmation", async () => {
+    const set = {
+      ...setOf([page("Page1", [q("ContactEmail", "Client.Email", { required: true, text: "Contact email" })])]),
+      schemeId: SCHEME_ID,
+      questionSetId: QUESTION_SET_ID,
+    };
+    const api = await start(
+      routes({
+        [`${DEV}/questionsets/${QUESTION_SET_ID}`]: () => json(200, JSON.parse(JSON.stringify(set))),
+        [`${DEV}${INITIALISE_PATH}`]: () => json(200, { ...initialiseReply(), answers: [] }),
+      }),
+    );
+    await openScheme();
+    await openDrop();
+    chooseFile(submissionFile());
+    await (await checkStatus()).findByText(/^Invalid/);
+    expect(checkBodies(api)).toHaveLength(1);
+    fireEvent.change(row("D1 ContactEmail").getByLabelText("Contact email, Email"), { target: { value: "person@example.invalid" } });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 500));
+    });
+    expect(checkBodies(api)).toHaveLength(1);
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 700));
+    });
+    expect(checkBodies(api)).toHaveLength(2);
+  });
 });
