@@ -135,8 +135,28 @@ export function isDestination(value: unknown): value is Destination {
   return readDestination(value) !== null;
 }
 
+// One part of a composite value in the list form of the strict schema (mapping-schema.ts): { part, value }, both
+// required. The list form has no optional field, so strict mode cannot fill an unused part with null.
+function readParts(list: readonly unknown[]): Record<string, string> | null {
+  if (list.length === 0) return null;
+  const parts: Record<string, string> = {};
+  const seen = new Set<string>();
+  for (const item of list) {
+    if (!isObject(item) || !hasExactKeys(item, ["part", "value"]) || !isText(item.part) || typeof item.value !== "string") return null;
+    // A repeated part, also in other case, would give one answer name two values.
+    const key = item.part.toUpperCase();
+    if (seen.has(key)) return null;
+    seen.add(key);
+    parts[item.part] = item.value;
+  }
+  return parts;
+}
+
+// A mapped value: one text, the list of parts that the model gives, or the object of parts that code builds (for
+// example when it joins the units of a job). Each form gives the object of parts. A part of null is refused.
 function readValue(value: unknown): MappedValue | null {
   if (typeof value === "string") return value;
+  if (Array.isArray(value)) return readParts(value);
   if (!isObject(value)) return null;
   const entries = Object.entries(value);
   if (entries.length === 0 || !entries.every(([key, part]) => key !== "" && typeof part === "string")) return null;

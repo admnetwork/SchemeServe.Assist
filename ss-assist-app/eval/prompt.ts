@@ -28,6 +28,10 @@ import type { DecisionRequest } from "../src/worker/decision";
 import { CASE_REQUEST_OUTPUT_NAME, caseRequestFixedPart, caseRequestMessages } from "../src/worker/prompts/case-request";
 import { caseStatusDecision } from "../src/worker/prompts/case-status";
 import type { E6Case, E6Context } from "./e6/score";
+import type { MappingContext } from "../src/domain/ingest/mapping-context";
+import type { ClefModel } from "../src/worker/decision";
+import { MAP_SUBMISSION_OUTPUT_NAME, mapSubmissionFixedPart, mapSubmissionMessages } from "../src/worker/prompts/map-submission";
+import { GATE_INSTRUCTIONS, MISFIT_INSTRUCTIONS, chooseOptionDecision, type ChooseOptionInput } from "../src/worker/prompts/choose-option";
 
 // The name of the tool for the tools method, and of the schema for the response_format method.
 export const E1_OUTPUT_NAME = ONE_CHANGE_OUTPUT_NAME;
@@ -112,6 +116,49 @@ export function e6StatusDecision(c: Pick<E6Case, "request">): DecisionRequest {
 export async function e6PromptHash(): Promise<string> {
   const { instructions, answers } = caseStatusDecision("");
   const bytes = new TextEncoder().encode(`${e6FixedPart()}\n${JSON.stringify({ instructions, answers })}`);
+  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+// The E3 prompt: the GLM 5.3 messages of one unit of a submission mapping, and the Clef decision of one misfit or gate.
+// The messages come from src/worker/prompts/map-submission.ts and the decision from src/worker/prompts/choose-option.ts,
+// as the map-submission and choose-option act tasks build them. So E3 measures what the act route sends.
+// The runner builds the curated context of each unit from a question set that Nic saves in inputs/, and sends it in
+// the body. The eval Worker bundles no question set.
+
+// The name of the schema for the response_format method, and of the tool for the tools method.
+export const E3_OUTPUT_NAME = MAP_SUBMISSION_OUTPUT_NAME;
+
+// The GLM 5.3 messages for one unit: its curated context and the whole submission.
+export function e3Messages(context: MappingContext, submission: string): ChatMessage[] {
+  return mapSubmissionMessages(context, submission);
+}
+
+// The Clef decision for one item, with Clef or Clef-flash.
+export function e3ClefDecision(input: ChooseOptionInput, model: ClefModel): DecisionRequest {
+  return chooseOptionDecision(input, model);
+}
+
+// The SHA-256, as hex, of the GLM fixed part (which holds the schema) and the two Clef instructions. The context and
+// the submission of each unit are not in it: the runner reads them from the question set file and the submissions.
+export async function e3PromptHash(): Promise<string> {
+  const bytes = new TextEncoder().encode(`${mapSubmissionFixedPart()}\n${JSON.stringify({ misfit: MISFIT_INSTRUCTIONS, gate: GATE_INSTRUCTIONS })}`);
+  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+// The SHA-256, as hex, of the prompt hash and of the inputs of one E3 run: the id, the context, and the submission of
+// each unit, and the id and the input of each Clef item. Each line of the run holds it. A changed question set,
+// lookups file, or submission gives another hash, so a resume never mixes the lines of two runs.
+export async function e3InputHash(plan: {
+  glm: readonly { id: string; context: MappingContext; submission: string }[];
+  clef: readonly { id: string; input: ChooseOptionInput }[];
+}): Promise<string> {
+  const inputs = {
+    glm: plan.glm.map((item) => ({ id: item.id, context: item.context, submission: item.submission })),
+    clef: plan.clef.map((item) => ({ id: item.id, input: item.input })),
+  };
+  const bytes = new TextEncoder().encode(`${await e3PromptHash()}\n${JSON.stringify(inputs)}`);
   const digest = await crypto.subtle.digest("SHA-256", bytes);
   return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
 }

@@ -396,15 +396,17 @@ export function scoreClefRun(cases: E3Cases, replies: ReadonlyMap<string, ClefRe
 
 // --- The expected replies ---
 
-// The mapping that the expected answers of a case give, in the strict shape of the evidence contract. The scorer gives
-// it 100%. A test and the fake AI binding use it.
+// The mapping that the expected answers of a case give, in the strict shape of the evidence contract and of
+// MAPPING_SCHEMA. The scorer gives it 100%. A test and the fake AI binding use it.
 export function expectedMapping(c: E3Case): { facts: unknown[]; dispositions: unknown[] } {
   const facts: unknown[] = [];
   const dispositions: unknown[] = [];
   c.facts.forEach((fact, index) => {
     const id = `fact-${index + 1}`;
     facts.push({ id, topic: "submission", label: fact.label, value: typeof fact.value === "string" ? fact.value : Object.values(fact.value).join(" "), source: "submission", quote: fact.quote });
-    dispositions.push({ factId: id, state: "mapped", destination: fact.destination, value: fact.value, conversion: "The expected value." });
+    // A value with parts takes the list form of the strict schema, as the model gives it.
+    const value = typeof fact.value === "string" ? fact.value : Object.entries(fact.value).map(([part, text]) => ({ part, value: text }));
+    dispositions.push({ factId: id, state: "mapped", destination: fact.destination, value, conversion: "The expected value." });
   });
   c.misfits.forEach((misfit, index) => {
     const id = `misfit-${index + 1}`;

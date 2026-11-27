@@ -1,22 +1,29 @@
-// The E1, E5, and E6 runner. Run it with Node 22 from ss-assist-app/: pnpm eval:e1 [options], pnpm eval:e5 [options],
-// or pnpm eval:e6 [options]. Start the eval Worker first: pnpm eval:worker. See README.md, "Run E1", "Run E5", and
-// "Run E6".
+// The E1, E3, E5, and E6 runner. Run it with Node 22 from ss-assist-app/: pnpm eval:e1 [options], pnpm eval:e3
+// [options], pnpm eval:e5 [options], or pnpm eval:e6 [options]. Start the eval Worker first: pnpm eval:worker. See
+// README.md, "Run E1", "Run E5", and "Run E6", and eval/e3/README.md, "Run E3".
 //
 // Options:
-//   --set <name>         e1, e5, or e6. Default e1. pnpm eval:e5 gives --set e5, and pnpm eval:e6 gives --set e6.
+//   --set <name>         e1, e3, e5, or e6. Default e1. pnpm eval:e3 gives --set e3, pnpm eval:e5 gives --set e5,
+//                        and pnpm eval:e6 gives --set e6.
 //   --base <url>         The eval Worker. Default http://localhost:8790. Only an http URL on localhost.
 //   --methods <names>    A comma list of tools:strict-off, tools:strict-on, response_format:strict-off,
 //                        response_format:strict-on, json, or a bare method name. Default: all but
 //                        tools:strict-on, which hangs. Name it to run it. With --set e6, the name clef
 //                        runs Clef on the status cases. The E6 default is the GLM default and clef.
+//                        With --set e3, the names clef and clef-flash run each model on the misfits and gates.
+//                        The E3 default is response_format:strict-on, clef, and clef-flash.
 //   --interval-ms <ms>   The least time between the starts of two calls. Default 3000, which is the least allowed.
 //   --max-setup-errors <n>  Stop after n setup errors in a row (rate-limited, unavailable, failed, no-binding).
 //                        Default 3.
 //   --out <folder>       The output folder. Default inputs/eval-runs/<YYYY-MM-DD>/ in the repo root.
+//   --question-set <file>  E3 only. The question set export of the E3 scheme. Default
+//                        inputs/residential-and-commercial-property-owners-questionset-2026-11-23-120302+0000.json.
+//   --lookups <file>     E3 only. A JSON list of saved GET /datalookups/{id} replies. Default inputs/e3-lookups.json.
+//                        With no file, the run lists each lookup not read and gives Clef no call on its items.
 //
 // The output folder gets e1.jsonl (one line for each result, appended as it arrives) and summary.json for E1,
-// e5.jsonl and e5-summary.json for E5, or e6.jsonl and e6-summary.json for E6. The line and summary formats are the
-// same for each set.
+// e3.jsonl and e3-summary.json for E3, e5.jsonl and e5-summary.json for E5, or e6.jsonl and e6-summary.json for E6.
+// The line and summary formats are the same for each set.
 // A second run with the same folder resumes: it skips each case and configuration pair that has a model result
 // (a value or a bad-reply) in the .jsonl file of the set.
 // Git ignores inputs/. Never commit a results file.
@@ -60,6 +67,10 @@ async function main() {
   const { runner, close } = await loadRunner();
   try {
     const args = runner.parseRunArgs(process.argv.slice(2));
+    if (args.set === "e3") {
+      args.questionSet = resolve(process.cwd(), args.questionSet ?? join(repoRoot, "inputs", runner.E3_DEFAULT_QUESTION_SET));
+      args.lookups = resolve(process.cwd(), args.lookups ?? join(repoRoot, "inputs", runner.E3_DEFAULT_LOOKUPS));
+    }
     const outDir = args.outDir === undefined ? join(repoRoot, "inputs", "eval-runs", today()) : resolve(process.cwd(), args.outDir);
     mkdirSync(outDir, { recursive: true });
     await runner.runCommand(args, outDir, {

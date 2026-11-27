@@ -9,6 +9,12 @@
 // POST /e6 takes the same body for an E6 case. For a GLM method, the Worker builds the messages of the case-request act
 // task from the model part of the case context. For the method "clef", it calls Clef with the decision of the
 // case-status act task, and returns the label of Clef's choice as the value: one of the 10 TARGET_STATUSES.
+// POST /e3 takes { caseId, method, strict?, submission, context } for one unit of an E3 case. caseId is the case id,
+// or "<case id>~unit-<n>" for a case that the runner sliced. The Worker reads the context strictly, builds the messages
+// of the map-submission act task, and calls GLM 5.3. For the method "clef" or "clef-flash" it takes { caseId, method,
+// kind, question, value or evidence, options } for one Clef item of E3, and calls that model with the decision of the
+// choose-option act task. The value is { option, score }.
+// The runner sends the E3 context and submission, because the question set of E3 is in inputs/, which git ignores.
 // It reads only the bundled JSON. It never calls SchemeServe. It holds no case or client data. It logs nothing.
 
 import type { InsurerList, SchemeInsurer } from "../src/domain/change/insurers";
@@ -20,6 +26,7 @@ import { ModelError, workersAiDecider, workersAiModel, type ChatMessage, type Mo
 import { CASE_REQUEST_SCHEMA } from "../src/domain/case/case-request-schema";
 import type { DecisionRequest } from "../src/worker/decision";
 import { statusOfAnswerId } from "../src/worker/prompts/case-status";
+import { optionOfAnswerId as optionOf } from "../src/worker/prompts/choose-option";
 import e6CasesJson from "./e6/cases.json";
 import type { E6Case } from "./e6/score";
 import casesJson from "./e1/cases.json";
@@ -34,6 +41,13 @@ import { VIEW_REQUEST_SCHEMA } from "../src/domain/rules/view-request-schema";
 import e5CasesJson from "./e5/cases.json";
 import e5ContextJson from "./e5/context.json";
 import type { E5Case } from "./e5/score";
+import { readMappingContext } from "../src/domain/ingest/mapping-context";
+import { MAPPING_SCHEMA } from "../src/domain/ingest/mapping-schema";
+import { CLEF, CLEF_FLASH, type ClefModel } from "../src/worker/decision";
+import { readChooseOptionInput } from "../src/worker/prompts/choose-option";
+import e3CasesJson from "./e3/cases.json";
+import { clefItems, type E3Cases } from "./e3/score";
+import { E3_OUTPUT_NAME, e3ClefDecision, e3Messages, e3PromptHash } from "./prompt";
 
 export type EvalEnv = ModelEnv;
 
@@ -41,12 +55,13 @@ export type E1Method = ModelOutput["method"];
 
 export const E1_METHODS: readonly E1Method[] = ["tools", "response_format", "json"];
 
-// A method of the eval Worker: an output method of GLM 5.3, or "clef" for the Clef decision call of E6.
-export type EvalMethod = E1Method | "clef";
+// A method of the eval Worker: an output method of GLM 5.3, "clef" for the Clef decision call of E6 and E3, or
+// "clef-flash" for the Clef-flash decision call of E3.
+export type EvalMethod = E1Method | "clef" | "clef-flash";
 
 // The record of one call, for E1, E5, and E6. strict is null when the request has none. model is null when the Worker has
 // no model id. value is present only for a reply that the adapter reads. error is present only for a ModelError.
-// For the method "clef": value is the label of Clef's choice, confidence is Clef's confidence, and promptTokens is the
+// For the method "clef" of E6: value is the label of Clef's choice, confidence is Clef's confidence, and promptTokens is the
 // input token count of Clef. Clef gives no completion tokens.
 export type E1CallResult = {
   caseId: string;
@@ -78,6 +93,12 @@ function loadSet(): QuestionSet {
 
 const set = loadSet();
 
+const e3Cases = e3CasesJson as E3Cases;
+const e3CaseIds: ReadonlySet<string> = new Set(e3Cases.cases.map((c) => c.id));
+const e3ClefIds: ReadonlySet<string> = new Set(clefItems(e3Cases).map((item) => item.id));
+const E3_UNIT = /^(.+)~unit-[1-9]\d*$/;
+const CLEF_MODELS: Readonly<Record<string, ClefModel>> = { clef: CLEF, "clef-flash": CLEF_FLASH };
+
 function json(body: unknown, status: number): Response {
   return new Response(JSON.stringify(body), {
     status,
@@ -91,7 +112,8 @@ function isObject(value: unknown): value is Record<string, unknown> {
 
 type EvalCase = { id: string; request: string };
 
-type CallRequest = { c: EvalCase; method: EvalMethod; strict: boolean | null };
+// The sets of SETS have no Clef-flash method. Only /e3 takes it.
+type CallRequest = { c: EvalCase; method: E1Method | "clef"; strict: boolean | null };
 
 // What one set gives the call: its cases, its output name and schema, its messages, its prompt hash, and the Clef
 // decision of a case when the set has the method "clef".
@@ -179,6 +201,66 @@ async function callClef(env: EvalEnv, decision: DecisionRequest, base: Pick<E1Ca
   }
 }
 
+// The E3 call of one body. A GLM method maps one unit. A Clef method decides one item.
+async function callE3(env: EvalEnv, body: unknown): Promise<Response> {
+  const refuse = (message: string) => json({ error: "bad_request", message }, 400);
+  if (!isObject(body) || typeof body.caseId !== "string") return refuse("The body must be an object with caseId and method.");
+  const caseId = body.caseId;
+  const base = { caseId, promptHash: await e3PromptHash() };
+  const clefModel = typeof body.method === "string" && Object.hasOwn(CLEF_MODELS, body.method) ? CLEF_MODELS[body.method] : undefined;
+  if (clefModel !== undefined) {
+    if (!e3ClefIds.has(caseId)) return refuse("caseId is not an E3 Clef item id.");
+    const input = readChooseOptionInput(body, ["caseId", "method"]);
+    if (typeof input === "string") return refuse(input);
+    const method = body.method as EvalMethod;
+    const started = Date.now();
+    try {
+      const reply = await workersAiDecider(env).decide(e3ClefDecision(input, clefModel));
+      const option = optionOf(input.options, reply.choice);
+      if (option === undefined) throw new ModelError("bad-reply");
+      const score = reply.probabilities[reply.choice] ?? 0;
+      const result: E1CallResult = { ...base, method, strict: null, model: reply.model, durationMs: reply.durationMs, promptTokens: reply.inputTokens, value: { option, score }, confidence: reply.confidence };
+      return json(result, 200);
+    } catch (caught) {
+      const kind = caught instanceof ModelError ? caught.kind : "failed";
+      const result: E1CallResult = { ...base, method, strict: null, model: clefModel, durationMs: Math.max(0, Date.now() - started), error: kind };
+      return json(result, kind === "rate-limited" ? 429 : 502);
+    }
+  }
+  if (Object.keys(body).some((key) => !["caseId", "method", "strict", "submission", "context"].includes(key)))
+    return refuse("The body can hold only caseId, method, strict, submission, and context.");
+  if (!e3CaseIds.has(E3_UNIT.exec(caseId)?.[1] ?? caseId)) return refuse("caseId is not an E3 case id or unit id.");
+  const method = E1_METHODS.find((item) => item === body.method);
+  if (method === undefined) return refuse("method must be tools, response_format, json, clef, or clef-flash.");
+  if (body.strict !== undefined && typeof body.strict !== "boolean") return refuse("strict must be true or false.");
+  if (method === "json" && body.strict !== undefined) return refuse("The json method takes no strict.");
+  if (typeof body.submission !== "string" || body.submission.trim() === "") return refuse("submission must be text that is not empty.");
+  const read = readMappingContext(body.context);
+  if (!read.ok) return refuse(read.message);
+  const strict = (body.strict as boolean | undefined) ?? null;
+  const output: ModelOutput = method === "json" ? { method } : { method, name: E3_OUTPUT_NAME, schema: MAPPING_SCHEMA, ...(strict === null ? {} : { strict }) };
+  const started = Date.now();
+  try {
+    const reply = await workersAiModel(env).run({ task: "e3", messages: e3Messages(read.context, body.submission), output });
+    const result: E1CallResult = {
+      ...base,
+      method,
+      strict,
+      model: reply.model,
+      durationMs: reply.durationMs,
+      ...(reply.promptTokens === undefined ? {} : { promptTokens: reply.promptTokens }),
+      ...(reply.completionTokens === undefined ? {} : { completionTokens: reply.completionTokens }),
+      value: reply.value,
+    };
+    return json(result, 200);
+  } catch (caught) {
+    const kind = caught instanceof ModelError ? caught.kind : "failed";
+    const model = typeof env.AI_MODEL === "string" && env.AI_MODEL !== "" ? env.AI_MODEL : null;
+    const result: E1CallResult = { ...base, method, strict, model, durationMs: Math.max(0, Date.now() - started), error: kind };
+    return json(result, kind === "rate-limited" ? 429 : 502);
+  }
+}
+
 async function callModel(env: EvalEnv, evalSet: EvalSet, { c, method, strict }: CallRequest): Promise<Response> {
   const base = { caseId: c.id, method, strict, promptHash: await evalSet.promptHash() };
   if (method === "clef") {
@@ -209,6 +291,16 @@ async function callModel(env: EvalEnv, evalSet: EvalSet, { c, method, strict }: 
 export default {
   async fetch(request: Request, env: EvalEnv): Promise<Response> {
     const url = new URL(request.url);
+    if (url.pathname === "/e3") {
+      if (request.method !== "POST") return json({ error: "method_not_allowed" }, 405);
+      let e3Body: unknown;
+      try {
+        e3Body = JSON.parse(await request.text());
+      } catch {
+        return json({ error: "bad_request", message: "The body must be JSON." }, 400);
+      }
+      return callE3(env, e3Body);
+    }
     const evalSet = Object.hasOwn(SETS, url.pathname) ? SETS[url.pathname] : undefined;
     if (evalSet === undefined) return json({ error: "not_found" }, 404);
     if (request.method !== "POST") return json({ error: "method_not_allowed" }, 405);
