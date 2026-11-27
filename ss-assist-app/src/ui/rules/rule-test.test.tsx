@@ -189,8 +189,9 @@ function enterCase(text: string) {
   fireEvent.click(proposalPanel().getByRole("button", { name: "Read the case" }));
 }
 
+// The find panel's list of the scheme's records (Schemes=<id>) is not a call of the case read.
 function caseCalls(api: ReturnType<typeof routes>) {
-  return api.calls.filter((call) => call.url.startsWith(`${DEV}/cases/`));
+  return api.calls.filter((call) => call.url.startsWith(`${DEV}/cases/`) && !new URL(call.url).searchParams.has("Schemes"));
 }
 
 function storedValues(): string[] {
@@ -504,8 +505,9 @@ describe("open a case on the Test tab", () => {
 describe("the rule test on the open case", () => {
   function openCaseFromFind(text: string) {
     fireEvent.click(screen.getByRole("button", { name: "Open or find" }));
-    // The Test tab has its own "Case id" box, so look only in the find panel.
-    const find = within(document.getElementById("find-scheme") as HTMLElement);
+    // The find panel takes the proposal column. Look only in its Case id tab.
+    fireEvent.click(proposalPanel().getByRole("tab", { name: "Case id" }));
+    const find = within(proposalPanel().getByRole("tabpanel", { name: "Find by case id" }));
     fireEvent.change(find.getByLabelText("Case id"), { target: { value: text } });
     fireEvent.click(find.getByRole("button", { name: "Open case" }));
   }

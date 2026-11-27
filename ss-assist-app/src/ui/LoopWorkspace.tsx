@@ -4,6 +4,8 @@ import type { Session } from "../client/session";
 import type { SchemeChoice } from "./FindScheme";
 import { CaseColumn, CaseContext } from "./case/CaseContext";
 import { caseSchemeSet, useCaseQuestions } from "./case/useCaseQuestions";
+import { FindCase } from "./case/FindCase";
+import { caseListContext, useCaseList } from "./case/useCaseList";
 import { openCaseReply, useOpenCase } from "./case/useOpenCase";
 import { Composer } from "./Composer";
 import { CompareVersions } from "./CompareVersions";
@@ -111,12 +113,24 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onProposalCount,
     },
   });
   const { environment, readOnly } = session.identity;
+  // The case records of the open scheme in the find panel. They read only while the find panel shows.
+  const caseList = useCaseList({
+    session,
+    fetch,
+    onSessionEnded,
+    schemeId: scheme.subject?.schemeId,
+    active: loop.view.kind === "find",
+  });
   // The find panel of the subject bar. The "Update rules" starting point opens it with the purpose "rules":
   // the pick then opens the scheme as usual and shows its rules view. "Open or find" opens it with the purpose "open".
   const [finding, setFinding] = useState(false);
   const findPurpose = useRef<"open" | "rules">("open");
+  // "Open or find" also shows the find panel of a case in the proposal column (canvas note "findpanel").
   function onFinding(open: boolean) {
-    if (open) findPurpose.current = "open";
+    if (open) {
+      findPurpose.current = "open";
+      loop.showFind();
+    }
     setFinding(open);
   }
   function findForRules() {
@@ -134,7 +148,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onProposalCount,
     const opened = await scheme.open({ schemeId, name: name ?? "", version: scheme.subject?.version ?? "published" });
     if (opened) await rules.open(opened);
   }
-  // The "Case id" box of the find panel. A case on another scheme, or with no scheme open, opens its scheme too,
+  // The find panel: a picked row or the Case id tab. A case on another scheme, or with no scheme open, opens its scheme too,
   // with the Published question set. Then the case view takes the proposal column again.
   async function openCaseById(caseId: number) {
     loop.showCase();
@@ -274,6 +288,24 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onProposalCount,
     // The case view has no proposal. Context lists the record, the history, the answers, and the referrals of the open case.
     context = <CaseContext state={cases.state} questions={caseQuestions} />;
     proposal = <CaseColumn state={cases.state} />;
+  } else if (view.kind === "find") {
+    // The find panel has no proposal. Context lists the page of case records that it read, with its counts.
+    context = <ContextPart context={caseListContext(caseList.state, environment)} />;
+    proposal = (
+      <FindCase
+        scheme={scheme.subject ? { schemeId: scheme.subject.schemeId, name: scheme.subject.name } : undefined}
+        filters={caseList.filters}
+        state={caseList.state}
+        onFilter={caseList.setFilter}
+        onClearFilters={caseList.clearFilters}
+        onReadNext={caseList.readNext}
+        onOpenCase={(caseId) => {
+          // The scheme search of the subject bar closes, as it does after a scheme pick.
+          setFinding(false);
+          void openCaseById(caseId);
+        }}
+      />
+    );
   } else if (view.kind === "rules" && rules.data) {
     // The rules view takes the proposal column when no proposal is selected. Context lists its sources only.
     // A case that the rule test read comes first, as in artboard R06.
@@ -377,7 +409,6 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onProposalCount,
         subjectFailed={scheme.status === "failed"}
         openCase={cases.openCase ? { caseId: cases.openCase.caseId, caseRecordId: cases.openCase.record.caseRecordId } : undefined}
         onOpen={(choice) => void openChoice(choice)}
-        onOpenCase={(caseId) => void openCaseById(caseId)}
         onVersion={scheme.changeVersion}
         onCompare={onCompare}
         compareOff={compareOff}

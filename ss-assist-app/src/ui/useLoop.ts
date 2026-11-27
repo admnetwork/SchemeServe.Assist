@@ -75,7 +75,9 @@ export type LoopView =
   // The compare of two versions of the open scheme's question set. It has no proposal. useCompareVersions holds it.
   | { kind: "compare" }
   // The open case. It has no proposal. useOpenCase holds the case.
-  | { kind: "case" };
+  | { kind: "case" }
+  // The find panel: the case records of the open scheme, and a case id. It has no proposal. useCaseList holds the list.
+  | { kind: "find" };
 
 type Outcome =
   | { kind: "proposal"; proposal: Proposal; sources: Source[]; ready: boolean }
@@ -378,6 +380,13 @@ export function useLoop({ session, fetch, onSessionEnded }: LoopOptions) {
     [say],
   );
 
+  // The find panel takes the proposal column, as the case view does. A later proposal or case replaces it.
+  const showFind = useCallback(() => {
+    if (!mounted.current) return;
+    viewToken.current += 1;
+    setView({ kind: "find" });
+  }, []);
+
   return {
     messages,
     draft,
@@ -396,6 +405,7 @@ export function useLoop({ session, fetch, onSessionEnded }: LoopOptions) {
     showRules,
     showCompare,
     showCase,
+    showFind,
   };
 }
 
