@@ -1,0 +1,222 @@
+import { useId, type KeyboardEvent } from "react";
+import type { DecisionKind } from "../../domain/ingest/resolve";
+import { plural } from "../text";
+import { DecisionRow } from "./DecisionRow";
+import { FactRow } from "./FactRow";
+import type { Ingest } from "./useIngest";
+
+// The facts review in part 2 Action, artboards S03 and S04 and the canvas note factsreview. The order: the summary
+// line with counts as links, the decisions D1 to Dn, the facts with an issue, the mapped facts folded by page, then
+// not relevant and replaced. IngestColumn adds the validation status after it.
+
+export const REVIEW_TEXT = {
+  summary: "Summary",
+  decisions: "Decisions",
+  keyboard: "Keyboard: Up and Down move between decisions. Enter accepts the selected option.",
+  noneOpen: "None open.",
+  mapped: "Mapped facts",
+  withIssue: "Facts with an issue",
+  issueNote: "Resolve this fact before Confirm. Comment to get a new mapping.",
+  unused: "Not relevant and replaced",
+  noMapped: "No fact maps to a question with no decision.",
+  noUnused: "No fact is not relevant or replaced.",
+  replaced: "Replaced",
+  notRelevant: "Not relevant",
+  notInPlay: "Not in play",
+} as const;
+
+// The kinds in the order of the open count line, each with its singular and plural word.
+const KIND_WORDS: [DecisionKind, string, string][] = [
+  ["misfit", "misfit", "misfits"],
+  ["conflict", "conflict", "conflicts"],
+  ["gate", "gate", "gates"],
+  ["required", "required", "required"],
+  ["invalid", "invalid", "invalid"],
+];
+
+// The element id of decision row n. The validation status links to it.
+export function reviewDecisionId(n: number): string {
+  return `ingest-decision-${n}`;
+}
+
+function focusId(id: string) {
+  const element = document.getElementById(id);
+  if (!element) return;
+  // jsdom has no scrollIntoView.
+  element.scrollIntoView?.({ block: "nearest" });
+  element.focus();
+}
+
+function sameIds(a: readonly string[], b: readonly string[]): boolean {
+  return a.length > 0 && a.length === b.length && a.every((id) => b.includes(id));
+}
+
+export function FactsReview({ ingest }: { ingest: Ingest }) {
+  const { review, reviewRows, values, lookups, selected } = ingest;
+  const ids = {
+    decisions: useId(),
+    mapped: useId(),
+    issues: useId(),
+    unused: useId(),
+  };
+  if (review === null) return null;
+  const { counts } = review;
+  const open = reviewRows.filter((item) => item.view.open);
+  const byKind = KIND_WORDS.flatMap(([kind, one, many]) => {
+    const n = open.filter((item) => item.decision.kind === kind).length;
+    return n === 0 ? [] : [`${n} ${n === 1 ? one : many}`];
+  });
+  const clefChoices = open.filter((item) => item.decision.clef?.preselected === true).length;
+  const pageCount = review.pages.length;
+
+  // Up and Down move between decision rows. Enter on a row accepts Clef's preselected option.
+  const onKeyDown = (key: string, index: number) => (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      const next = reviewRows[index + (event.key === "ArrowDown" ? 1 : -1)];
+      if (next === undefined) return;
+      event.preventDefault();
+      focusId(reviewDecisionId(next.decision.number));
+    } else if (event.key === "Enter" && event.target === event.currentTarget) {
+      event.preventDefault();
+      ingest.acceptClef(key);
+    }
+  };
+
+  return (
+    <div className="facts-review">
+      <div role="group" aria-label={REVIEW_TEXT.summary} className="review-summary">
+        <button type="button" className="review-summary__link" onClick={() => focusId(ids.mapped)}>
+          {plural(counts.facts, "fact", "facts")}
+        </button>
+        .{" "}
+        <button type="button" className="review-summary__link" onClick={() => focusId(ids.mapped)}>
+          {`${counts.mapped} mapped`}
+        </button>
+        .{" "}
+        <button type="button" className="review-summary__link" onClick={() => focusId(ids.decisions)}>
+          {`${counts.needYou} need you`}
+        </button>
+        .{" "}
+        <button type="button" className="review-summary__link" onClick={() => focusId(ids.unused)}>
+          {`${counts.notRelevant} not relevant`}
+        </button>
+        .
+        {counts.withIssue > 0 && (
+          <>
+            {" "}
+            <button type="button" className="review-summary__link" onClick={() => focusId(ids.issues)}>
+              {`${counts.withIssue} with an issue`}
+            </button>
+            .
+          </>
+        )}
+      </div>
+
+      <h3 id={ids.decisions} tabIndex={-1} className="manual-form__heading">
+        {REVIEW_TEXT.decisions}
+      </h3>
+      <div className="review-decisions__bar">
+        <span className="review-decisions__open">{open.length === 0 ? REVIEW_TEXT.noneOpen : `${open.length} open: ${byKind.join(", ")}`}</span>
+        {clefChoices > 0 && (
+          <button type="button" className="small-button" onClick={ingest.acceptAllClef}>
+            {`Accept the ${clefChoices} ${clefChoices === 1 ? "choice" : "choices"} Clef made`}
+          </button>
+        )}
+      </div>
+      <p className="review-decisions__keys">{REVIEW_TEXT.keyboard}</p>
+      <ul className="manual-form__rows">
+        {reviewRows.map(({ decision, view }, index) => (
+          <li key={decision.key}>
+            <DecisionRow
+              id={reviewDecisionId(decision.number)}
+              number={decision.number}
+              view={view}
+              values={values}
+              lookup={decision.control.kind === "lookup" && decision.control.lookupId !== null ? lookups.get(decision.control.lookupId) : undefined}
+              onAnswer={ingest.answer}
+              onSelect={() => ingest.select(decision.factIds)}
+              onKeyDown={onKeyDown(decision.key, index)}
+              selected={sameIds(decision.factIds, selected)}
+            />
+          </li>
+        ))}
+      </ul>
+
+      {review.withIssue.length > 0 && (
+        <section aria-labelledby={ids.issues} className="review-section">
+          <h3 id={ids.issues} tabIndex={-1} className="manual-form__heading">
+            {REVIEW_TEXT.withIssue}
+          </h3>
+          <ul className="manual-form__rows">
+            {review.withIssue.map((item) => (
+              <li key={item.id} className="fact-row">
+                <span className="fact-row__label">{item.label}</span>
+                <p className="fact-row__quote">
+                  <q>{item.excerpt}</q>
+                  {item.quote !== null && <span className="decision-row__locator">{`line ${item.quote.line}`}</span>}
+                </p>
+                <p className="decision-row__note">{item.message}</p>
+                <p className="decision-row__note">{REVIEW_TEXT.issueNote}</p>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      <section aria-labelledby={ids.mapped} className="review-section">
+        <h3 id={ids.mapped} tabIndex={-1} className="manual-form__heading">
+          {REVIEW_TEXT.mapped}
+        </h3>
+        {pageCount === 0 ? (
+          <p className="proposal-part__text">{REVIEW_TEXT.noMapped}</p>
+        ) : (
+          <>
+            <p className="proposal-part__text">{`${plural(counts.mapped, "fact", "facts")} on ${plural(pageCount, "page", "pages")}. Open a page to check a value.`}</p>
+            {review.pages.map((page) => (
+              <details key={page.pageId} className="page-group">
+                <summary className="page-group__summary">{`${page.title}: ${plural(page.facts.length, "fact", "facts")} mapped`}</summary>
+                <ul className="manual-form__rows">
+                  {page.facts.map((fact) => (
+                    <li key={fact.id}>
+                      <FactRow fact={fact} selected={sameIds([fact.id], selected)} onSelect={() => ingest.select([fact.id])} />
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            ))}
+          </>
+        )}
+      </section>
+
+      <section aria-labelledby={ids.unused} className="review-section">
+        <h3 id={ids.unused} tabIndex={-1} className="manual-form__heading">
+          {REVIEW_TEXT.unused}
+        </h3>
+        {review.unused.length === 0 ? (
+          <p className="proposal-part__text">{REVIEW_TEXT.noUnused}</p>
+        ) : (
+          <ul className="manual-form__rows">
+            {review.unused.map((item) => (
+              <li key={item.id} className="fact-row">
+                <div className="fact-row__head">
+                  <span className="fact-row__label">{item.label}</span>
+                  <span className="fact-row__state">
+                    {item.state === "replaced" ? REVIEW_TEXT.replaced : item.state === "not relevant" ? REVIEW_TEXT.notRelevant : REVIEW_TEXT.notInPlay}
+                  </span>
+                </div>
+                <p className="fact-row__quote">
+                  <q>{item.excerpt}</q>
+                  {item.quote !== null && <span className="decision-row__locator">{`line ${item.quote.line}`}</span>}
+                </p>
+                <p className="decision-row__note">{item.reason}</p>
+                <button type="button" className="check-status__link" onClick={() => ingest.select([item.id])}>
+                  Show in the submission
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+    </div>
+  );
+}

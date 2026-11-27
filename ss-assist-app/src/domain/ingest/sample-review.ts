@@ -1,6 +1,6 @@
-import type { Mapping } from "../../domain/ingest/facts";
-import type { ClefProposal } from "../../domain/ingest/resolve";
-import type { Submission } from "../../domain/ingest/submission";
+import type { Mapping } from "./facts";
+import type { ClefProposal } from "./resolve";
+import type { Submission } from "./submission";
 
 // The sample of the facts review (slice 5 Task 10). It is a fixture mapping with no model call. Task 11 replaces it
 // with the model's mapping. Every name, figure, and line here is made up. The destinations are form names of the

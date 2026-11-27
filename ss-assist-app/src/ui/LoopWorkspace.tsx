@@ -25,6 +25,7 @@ import { ConsequencesBlock } from "./case/Consequences";
 import { withConsequenceChecks } from "../domain/case/status-proposal";
 import { EnvTag } from "./EnvTag";
 import { IngestColumn } from "./ingest/IngestColumn";
+import { SubmissionSource } from "./ingest/SubmissionSource";
 import { useIngest } from "./ingest/useIngest";
 import { Composer } from "./Composer";
 import { CompareVersions } from "./CompareVersions";
@@ -520,7 +521,11 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onProposalCount,
       ingest.sources.length === 0 && ingest.notRead.length === 0 ? (
         <ContextPart context={{ sources: [], notRead: [TEXT.noSubmission] }} />
       ) : (
-        <ContextPart context={{ sources: ingest.sources, notRead: ingest.notRead }} />
+        <>
+          <ContextPart context={{ sources: ingest.sources, notRead: ingest.notRead }} />
+          {/* The facts review keeps the submission open in Context, with the selected quote marked (slice 5 Task 10). */}
+          {ingest.review !== null && ingest.state.kind === "ready" && <SubmissionSource text={ingest.state.submission.text} marks={ingest.marks} />}
+        </>
       );
     proposal = <IngestColumn ingest={ingest} schemeName={scheme.subject.name || `scheme ${scheme.subject.schemeId}`} environment={environment} />;
   } else if (view.kind === "rules" && rules.data) {

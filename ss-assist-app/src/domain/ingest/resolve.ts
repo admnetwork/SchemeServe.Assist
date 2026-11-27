@@ -140,7 +140,7 @@ function draftAnswer(draft: QuoteDraft, name: string) {
 
 // Closed when each required part has an answer of the person or of Clef. A decision with no required part closes on
 // any such answer. answers holds each part with such an answer.
-function closedOf(draft: QuoteDraft, parts: readonly RowPart[]): Closed | null {
+export function closedOf(draft: QuoteDraft, parts: readonly RowPart[]): Closed | null {
   const answers: Closed["answers"] = [];
   let source: ClosedBy = "clef";
   const given = (part: RowPart) => {

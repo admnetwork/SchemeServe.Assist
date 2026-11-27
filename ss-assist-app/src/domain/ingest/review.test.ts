@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { sampleReviewDefaults, sampleReviewSet } from "../../../test/sample-review-set";
-import { SAMPLE_CLEF, SAMPLE_MAPPING, SAMPLE_SUBMISSION_TEXT } from "../../ui/ingest/sample-review";
+import { SAMPLE_CLEF, SAMPLE_MAPPING, SAMPLE_SUBMISSION_TEXT } from "./sample-review";
 import { quoteAnswers, type QuoteDraft } from "../quote/quote-answers";
 import { checkMapping } from "./check-mapping";
 import { resolveDecisions } from "./resolve";
@@ -70,8 +70,9 @@ describe("keepDecisions", () => {
 });
 
 describe("closedIn", () => {
-  it("is closed only when each part has an answer of the person or Clef", () => {
-    const parts = [{ name: "A" }, { name: "B" }];
+  it("is closed only when each required part has an answer of the person or Clef", () => {
+    const part = (name: string) => ({ name, part: null, label: null, required: true, control: { kind: "text" as const, multiline: false } });
+    const parts = [part("A"), part("B")];
     expect(closedIn(new Map([["a", { value: "1", source: "person" }]]), parts)).toBeNull();
     expect(closedIn(new Map([["A", { value: "1", source: "fact" }], ["B", { value: "2", source: "person" }]]), parts)).toBeNull();
     expect(

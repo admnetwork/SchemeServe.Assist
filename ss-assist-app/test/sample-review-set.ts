@@ -1,7 +1,7 @@
 import type { QuestionSet } from "../src/domain/question-set/types";
 import { page, q, rule, setOf, show, yesNo } from "./property-owners-set";
 
-// A synthetic set with the form names of the sample review (src/ui/ingest/sample-review.ts). The options, defaults,
+// A synthetic set with the form names of the sample review (src/domain/ingest/sample-review.ts). The options, defaults,
 // and texts are made up. YearBuilt is a required question that no fact answers. LegalNotes is a required question
 // that the Yes of the legal expenses gate brings into play.
 export function sampleReviewSet(): QuestionSet {

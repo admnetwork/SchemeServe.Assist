@@ -6,7 +6,7 @@ import { sampleReviewDefaults, sampleReviewSet } from "../../../test/sample-revi
 import { SEARCH_SIZE } from "../../client/schemes";
 import { App } from "../App";
 import { PANEL_SIZES_KEY } from "../Workspace";
-import { SAMPLE_SUBMISSION_NAME, SAMPLE_SUBMISSION_TEXT } from "./sample-review";
+import { SAMPLE_SUBMISSION_NAME, SAMPLE_SUBMISSION_TEXT } from "../../domain/ingest/sample-review";
 
 // Slice 5 Task 10: the facts review on the sample mapping, artboards S03 and S04. No model call. Synthetic data only.
 
