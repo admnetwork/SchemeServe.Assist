@@ -49,6 +49,21 @@ export function contextOfPages(pages: PageBehaviour[], lookups: ReadonlyMap<stri
   return { pages: marked, lookups: read };
 }
 
+// The text of the context that the map-submission prompt sends, and that sliceForModel counts. It is the context as
+// JSON, with one more field first in each column: cell, the cell destination of the column with no row. Nic decided on
+// 2026-11-27, after the second E3 run: in two of six cases the model still gave a question destination for each column
+// of a multi-row question. The name of a column, "<parent>_<column>", looks like the name of a question. The cell field
+// gives the destination to copy. The reader of the act route does not take the field: the browser sends the context.
+export function contextText(context: MappingContext): string {
+  const pages = context.pages.map((page) => ({
+    ...page,
+    questions: page.questions.map((question) =>
+      question.parent === null ? question : { cell: { kind: "cell", table: question.parent, column: question.name.slice(question.parent.length + 1) }, ...question },
+    ),
+  }));
+  return JSON.stringify({ pages, lookups: context.lookups });
+}
+
 // The context of a whole set behaviour, with the never-show pages and questions left out (never-show.ts), and the names
 // of what code left out. The coverage lists each left-out page as never shown.
 export function curatedContext(behaviour: SetBehaviour, lookups: ReadonlyMap<string, readonly string[]>): { context: MappingContext; neverShown: NeverShown } {

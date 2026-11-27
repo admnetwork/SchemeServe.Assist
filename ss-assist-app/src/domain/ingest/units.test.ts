@@ -81,7 +81,7 @@ describe("sliceForModel", () => {
     expect(slice.units.length).toBeGreaterThan(1);
     for (const unit of slice.units) {
       expect(unit.tokens).toBeLessThanOrEqual(window);
-      expect(unit.tokens).toBe(estimateTokens(SUBMISSION) + estimateTokens(JSON.stringify(unit.context)) + OVERHEAD);
+      expect(unit.tokens).toBe(estimateTokens(SUBMISSION) + estimateTokens(contextText(unit.context)) + OVERHEAD);
       expect(unit.context.pages.map((p) => p.pageId)).toEqual(unit.pageIds);
     }
     // Each page is in exactly one unit, in set order.
@@ -92,7 +92,7 @@ describe("sliceForModel", () => {
 
   it("gives each unit only the lookups that its pages name", () => {
     const c = context();
-    const largest = Math.max(...c.pages.map((p) => estimateTokens(JSON.stringify(mappingContextOf(c, [p.pageId])))));
+    const largest = Math.max(...c.pages.map((p) => estimateTokens(contextText(mappingContextOf(c, [p.pageId])))));
     const slice = sliceForModel(c, SUBMISSION, estimateTokens(SUBMISSION) + largest + OVERHEAD);
     if (!slice.ok) throw new Error("The slice failed.");
     expect(slice.units.length).toBeGreaterThan(1);
@@ -109,7 +109,7 @@ describe("sliceForModel", () => {
 
   it("refuses, and cuts nothing, when one page with the submission does not fit", () => {
     const c = context();
-    const sizes = c.pages.map((p) => estimateTokens(JSON.stringify(mappingContextOf(c, [p.pageId]))));
+    const sizes = c.pages.map((p) => estimateTokens(contextText(mappingContextOf(c, [p.pageId]))));
     const largest = Math.max(...sizes);
     const slice = sliceForModel(c, SUBMISSION, estimateTokens(SUBMISSION) + largest - 1 + OVERHEAD);
     expect(slice).toEqual({ ok: false, reason: "page-too-large", pageId: c.pages[sizes.indexOf(largest)]!.pageId });
@@ -130,7 +130,7 @@ function mappingContextOf(c: MappingContext, pageIds: string[]): MappingContext 
 
 describe("coverageOf", () => {
   const c = context();
-  const window = estimateTokens(SUBMISSION) + Math.max(...c.pages.map((p) => estimateTokens(JSON.stringify(mappingContextOf(c, [p.pageId]))))) + OVERHEAD;
+  const window = estimateTokens(SUBMISSION) + Math.max(...c.pages.map((p) => estimateTokens(contextText(mappingContextOf(c, [p.pageId]))))) + OVERHEAD;
   const slice = sliceForModel(c, SUBMISSION, window);
   if (!slice.ok) throw new Error("The slice failed.");
 

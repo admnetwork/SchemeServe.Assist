@@ -1,4 +1,4 @@
-import { foldQuote, hasExactKeys, isObject, readDisposition, type Disposition, type Fact } from "./facts";
+import { hasExactKeys, quoteMatcher, isObject, readDisposition, type Disposition, type Fact } from "./facts";
 
 // Extract once (Nic, 2026-11-27, slice 5 Task 9b). The mapping of a submission has two steps:
 // 1. The extract-facts task: the model gets the submission alone, with no question set, and gives the list of facts.
@@ -46,14 +46,14 @@ export function parseExtraction(json: unknown): ParseExtractionResult {
 export type ExtractDrop = { index: number; reason: "quote-not-found" };
 
 // The facts of the extraction with the ids that code gives: "fact-<n>" in reply order, from 1, after the drops. Code
-// keeps a fact only when its quote, with the fold of foldQuote, is in the submission (the evidence contract). With no
+// keeps a fact only when quoteMatcher finds its quote in the submission (the evidence contract). With no
 // label, the label is the value, or "Fact <n>" for an empty value.
 export function factsFromExtraction(extracted: readonly ExtractedFact[], submission: string): { facts: Fact[]; dropped: ExtractDrop[] } {
-  const text = foldQuote(submission);
+  const found = quoteMatcher(submission);
   const facts: Fact[] = [];
   const dropped: ExtractDrop[] = [];
   extracted.forEach((item, index) => {
-    if (!text.includes(foldQuote(item.quote))) {
+    if (!found(item.quote)) {
       dropped.push({ index, reason: "quote-not-found" });
       return;
     }

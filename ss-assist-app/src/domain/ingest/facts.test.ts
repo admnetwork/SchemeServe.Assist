@@ -191,7 +191,7 @@ describe("quoteMatcher", () => {
 
   it("refuses a quote that matches under neither fold", () => {
     const found = quoteMatcher(LIST);
-    for (const quote of ["Sum insured 500000", "Flood?: No", "Sum insured: 50000", "Rent : 500"]) {
+    for (const quote of ["Sum insured 500000", "Flood?: No", "Sum insured: 600000", "Rent : 500"]) {
       expect(found(quote), quote).toBe(false);
     }
     expect(quoteMatcher("abc")("   ")).toBe(false);

@@ -10,10 +10,11 @@
 // 1. The system message: the task, the JSON schema of the reply of one unit, and the rules. It is the same for each
 //    request.
 // 2. The user message: the facts of the extract-facts task with the ids that code gave, then the whole submission,
-//    then the curated context of one unit as JSON (Nic, 2026-11-27, extract once). The facts and the submission are
+//    then the curated context of one unit as JSON, with the cell field of each column (contextText) (Nic, 2026-11-27,
+//    extract once). The facts and the submission are
 //    the same for each unit of a job, so they come first and cached input applies to them (rule 4, review O5).
 
-import type { MappingContext } from "../../domain/ingest/mapping-context";
+import { contextText, type MappingContext } from "../../domain/ingest/mapping-context";
 import { factListText } from "../../domain/ingest/extraction";
 import type { Fact } from "../../domain/ingest/facts";
 import { UNIT_SCHEMA } from "../../domain/ingest/mapping-schema";
@@ -27,7 +28,7 @@ const TASK = [
   "You give one JSON object with dispositions. Code checks every question name, option, and value. A person reviews the result and must press Confirm. Your reply never writes anything.",
   "The user message gives the list of facts, then the submission, and then the context.",
   "The context has some pages of the question set. Each question has its name, its text, its control type, its required flag, its options, its default, and its display triggers. A trigger shows or hides a question when the answer to another question meets its rules.",
-  "A question with a parent is a column of a multi-row question. The parent is the name of the multi-row question.",
+  "A question with a parent is a column of a multi-row question. The parent is the name of the multi-row question. Its cell field gives the kind, the table, and the column of its cell destination, with no row.",
   'The options of a question are a list, a data lookup, a long list, or none. The lookups field of the context gives the options of each lookup by its id. A lookup that is not in lookups was not read. A long list has too many options to send, so the context gives none of them.',
   "The list of facts is fixed. Code took it from the submission and gave each fact its id. Other calls map the same facts to the other pages of the set.",
 ].join("\n");
@@ -41,14 +42,14 @@ const RULES = [
   "5. A choice value is one of the options of the question, written exactly as the option is written. A Yes or No question takes Yes or No. A question whose options are a long list takes the value as the submission writes it. Code matches it against the full list.",
   "6. Give a conversion in plain words when the value differs from the fact, for example a date in another form, a sum with no currency sign, or a name in its parts.",
   "7. A composite question, such as an address or a contact name, takes a value as a list of its parts, each with the part suffix and its value. Give each part that the fact holds, once. Leave out a part that the fact does not hold.",
-  "8. A question with a parent is a column of a multi-row question. A column takes only a cell destination, never a question destination. In the cell destination, the table is the parent, the column is the name without the table name and the underscore after it, and the row counts from 0. Give one row for each property or item in the submission.",
+  "8. A question with a parent is a column of a multi-row question. A column takes only a cell destination, never a question destination. Its cell field gives the kind, the table, and the column of its cell destination: copy them and add the row. In the cell destination, the table is the parent, the column is the name without the table name and the underscore after it, and the row counts from 0. Give one row for each property or item in the submission.",
   '9. A client destination takes the Client type of a question of the context, such as CompanyName or Address. A cover destination takes inceptionDate or expiryDate. Code keeps a cover destination only for the pages that ask the date.',
   '10. When the value of a choice question with a list or a data lookup fits no option, do not pick the nearest option. Give "needs clarification" with the destination of the question and a short question for the person. Code and the person choose the option.',
-  '11. A gate question is a Yes or No question that shows a section, such as a sum insured. An explicit request for a cover is not a Yes to its gate question, for example a cover in a list of covers to quote, or a row of a cover table. When the submission gives no explicit Yes or No to a gate question, give "needs clarification" with the gate question as the destination. Map the detail of the section. A fact has one disposition, so give the clarification on a fact that no other question takes, such as the request for the cover. When no such fact exists, code asks the person for the gate.',
+  '11. A gate question is a Yes or No question that shows a section, such as a sum insured. A clear statement in the submission is an explicit answer to a gate, for example "no claims in 5 years", and rules 5 and 6 apply to it. A request for a cover is not a Yes to its gate question, for example a cover in a list of covers to quote, or a row of a cover table. For such a request, give "needs clarification" with the gate question as the destination, and map the detail of the section. A fact gives a clarification for at most one gate, and code asks the person for any other gate. Give the clarification on a fact that no other question takes, such as the request for the cover.',
   '12. "not relevant": the fact has no effect on the quote, such as a greeting or a broker\'s note to the insurer. Give the reason.',
   '13. "replaced": a later fact of the list replaces this fact, for example a corrected date. Give the reason and the id of the later fact.',
   "14. Two facts never map to one destination with different values. When the submission gives two values, map the later one and mark the earlier one as replaced, or ask with needs clarification.",
-  "15. Do not map a value to a question that a trigger hides for the answers of the submission.",
+  "15. Do not map a value to a question that a trigger hides for the answers of the submission. A gate with no answer does not hide its section.",
   "16. Never invent an id. The only ids in the reply are the fact ids of the list.",
   "17. Reply with the JSON object only. Do not add text before or after it.",
 ].join("\n");
@@ -63,6 +64,6 @@ export function mapSubmissionFixedPart(): string {
 export function mapSubmissionMessages(context: MappingContext, facts: readonly Pick<Fact, "id" | "label" | "value" | "quote">[], submission: string): ChatMessage[] {
   return [
     { role: "system", content: mapSubmissionFixedPart() },
-    { role: "user", content: `The facts:\n${factListText(facts)}\n\nThe submission:\n${submission}\n\nThe context:\n${JSON.stringify(context)}` },
+    { role: "user", content: `The facts:\n${factListText(facts)}\n\nThe submission:\n${submission}\n\nThe context:\n${contextText(context)}` },
   ];
 }

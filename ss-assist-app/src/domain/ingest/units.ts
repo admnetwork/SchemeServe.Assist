@@ -1,7 +1,7 @@
 import { parseControlType, type ControlType } from "../question-set/control-types";
 import { foldWhiteSpace, type CoverField, type Destination, type Disposition, type Fact, type Mapping } from "./facts";
 import { factListText } from "./extraction";
-import { contextOfPages, type MappingContext } from "./mapping-context";
+import { contextOfPages, contextText, type MappingContext } from "./mapping-context";
 import { upper } from "./rule-match";
 import type { QuestionBehaviour } from "./set-behaviour";
 
@@ -61,7 +61,7 @@ export type Slice = { ok: true; units: Unit[]; coverage: CoverageEntry[] } | { o
 
 // submissionTokens counts the submission and the fact list, which each unit of a job gets.
 function unitTokens(context: MappingContext, submissionTokens: number): number {
-  return submissionTokens + estimateTokens(JSON.stringify(context)) + UNIT_RESERVED_TOKENS + UNIT_OUTPUT_RESERVE_TOKENS;
+  return submissionTokens + estimateTokens(contextText(context)) + UNIT_RESERVED_TOKENS + UNIT_OUTPUT_RESERVE_TOKENS;
 }
 
 function questionCount(pages: MappingContext["pages"]): number {
@@ -155,7 +155,8 @@ export async function runUnits(units: readonly Unit[], call: (unit: Unit) => Pro
 // - unknown-fact: a disposition names a fact id that code did not give. index is its place in the unit reply.
 // - outside-pages: a destination is not a question of the pages of the unit.
 // - unknown-replacement: a replacement names a fact id that code did not give.
-// - clarification-set-aside: a clarification with no destination gave way to a mapping of another unit (review O2).
+// - clarification-set-aside: a clarification with no destination gave way to a mapping of another unit (review O2), or
+//   a clarification of a gate gave way to a mapping of the same fact from any unit (review R2 of 2026-11-27).
 export type JoinReport =
   | { kind: "unknown-fact"; unitId: string; index: number }
   | { kind: "outside-pages" | "unknown-replacement"; unitId: string; index: number; factId: string }
@@ -221,8 +222,31 @@ function same(a: Disposition, b: Disposition): boolean {
 
 type Claim = { unitId: string; disposition: Disposition };
 
-// The dispositions of one fact from the claims of every unit, by the order of the states.
-function chooseClaims(claims: readonly Claim[], reports: JoinReport[]): Disposition[] {
+// The names of the gates of the job, in upper case: each question that a rule of a page trigger or a question trigger
+// tests.
+function gateNames(pages: PageQuestions & readonly { triggers: readonly { rules: readonly { testQuestionName: string | null }[] }[] }[]): Set<string> {
+  const names = new Set<string>();
+  const add = (triggers: readonly { rules: readonly { testQuestionName: string | null }[] }[]) => {
+    for (const trigger of triggers) for (const rule of trigger.rules) if (rule.testQuestionName !== null) names.add(upper(rule.testQuestionName));
+  };
+  for (const page of pages) {
+    add(page.triggers);
+    for (const question of page.questions) add(question.triggers);
+  }
+  return names;
+}
+
+// The name that a gate rule tests for a destination: the question name, or "<table>_<column>" for a cell. Null for a
+// client or a cover destination.
+function gateNameOf(destination: Destination): string | null {
+  if (destination.kind === "question" || destination.kind === "part") return upper(destination.name);
+  if (destination.kind === "cell") return upper(`${destination.table}_${destination.column}`);
+  return null;
+}
+
+// The dispositions of one fact from the claims of every unit, by the order of the states. gates are the gate names of
+// the job (gateNames).
+function chooseClaims(claims: readonly Claim[], reports: JoinReport[], gates: ReadonlySet<string>): Disposition[] {
   let rest = claims;
   if (rest.some((claim) => claim.disposition.state === "replaced")) {
     rest = rest.filter((claim) => claim.disposition.state !== "mapped" && claim.disposition.state !== "needs clarification");
@@ -245,9 +269,14 @@ function chooseClaims(claims: readonly Claim[], reports: JoinReport[]): Disposit
   let kept: Claim[] = [];
   for (const claim of top) if (!kept.some((other) => same(other.disposition, claim.disposition))) kept.push(claim);
   // A clarification with no destination gives way to a mapping of another unit, and the join reports it (review O2).
+  // A clarification of a gate gives way to a mapping of the fact from any unit, also the same unit, and the join reports
+  // it (review R2). Rule 11 of the prompt lets a fact give a gate clarification. Two dispositions of one fact would
+  // block Confirm with no decision. Code still asks the person for the gate.
   if (kept.some((claim) => claim.disposition.state === "mapped")) {
     kept = kept.filter((claim) => {
-      const aside = claim.disposition.state === "needs clarification" && claim.disposition.destination === undefined;
+      const disposition = claim.disposition;
+      const gateName = disposition.state === "needs clarification" && disposition.destination !== undefined ? gateNameOf(disposition.destination) : null;
+      const aside = disposition.state === "needs clarification" && (disposition.destination === undefined || (gateName !== null && gates.has(gateName)));
       if (aside) reports.push({ kind: "clarification-set-aside", unitId: claim.unitId, factId: claim.disposition.factId });
       return !aside;
     });
@@ -269,6 +298,7 @@ export function joinUnits(
 ): { mapping: Mapping; coverage: PageCoverage[]; reports: JoinReport[] } {
   const ids = new Set(facts.map((fact) => fact.id));
   const jobPages = slice.units.flatMap((unit) => unit.context.pages);
+  const gates = gateNames(jobPages);
   const reports: JoinReport[] = [];
   const claims = new Map<string, Claim[]>(facts.map((fact) => [fact.id, []]));
   for (const result of results) {
@@ -295,7 +325,7 @@ export function joinUnits(
   }
   const dispositions = facts.flatMap((fact): Disposition[] => {
     const own = claims.get(fact.id) ?? [];
-    return own.length === 0 ? [{ factId: fact.id, state: "not mapped", reason: NO_UNIT_TOOK }] : chooseClaims(own, reports);
+    return own.length === 0 ? [{ factId: fact.id, state: "not mapped", reason: NO_UNIT_TOOK }] : chooseClaims(own, reports, gates);
   });
   const outcomes = new Map(results.map((result) => [result.unitId, result.outcome] as const));
   return { mapping: { facts: [...facts], dispositions }, coverage: coverageOf(slice.coverage, outcomes, neverShownPages), reports };

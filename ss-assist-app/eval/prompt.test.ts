@@ -267,5 +267,6 @@ describe("e3PromptHash", () => {
     expect(hash).not.toBe("48dcc5d2419a8c974ef4334b5884943d8aa00d70ace0517fc928647089ec0d30");
     // Review R2, O1, and O2 change rule 11 and rule 15, and the cell field changes rule 8 and the TASK text.
     expect(hash).not.toBe("4b6a500f289e570ca467c41c9575e8a05d9ce5e87a3c52aa4fefc7109d1a7018");
+    expect(hash).toBe("424798eaceafe1a971b80143c5d47e73c1f13c30e0d15819a54c8bd95c95357b");
   });
 });
