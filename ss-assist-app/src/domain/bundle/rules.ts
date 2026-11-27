@@ -30,9 +30,17 @@ import type { BundleRecord, SourceIdSlot } from "./types";
 // - In any test value or parameter value: the tokens DOCUMENTTEMPLATE_ID_<n>, DATALOOKUP_ID_<n>, and RISKGROUP_ID_<n>,
 //   as in the question set (tokenSlots in question-set.ts). Core builds RISKGROUP_ID_<n> commission question names
 //   (QuestionSetsApi/DAL/QuestionSetsData.cs:498-500).
-// - The RiskGroup parameter of a commission action, as the whole text in digits: a risk-group id. Core keys the
-//   commission questions by risk-group id (QuestionSetsApi/DAL/QuestionSetsData.cs:777, :813), and the slice 3 rule test
-//   reads RiskGroup as that id (src/domain/rule-test/actions.ts). No Core code reads the parameter. Nic confirms it.
+// - In any test value or parameter value: Commission_<n> and CommissionFromInsurer_<n>, the commission question names
+//   that Core builds from a risk-group id (QuestionSetsApi/DAL/QuestionSetsData.cs:777, :813).
+// - The RiskGroup parameter of a commission action, as the whole text in digits: a risk-group id. This is a reading,
+//   not a Core contract. Core keys the commission questions by risk-group id (QuestionSetsData.cs:777, :813), and the
+//   slice 3 rule test reads RiskGroup as that id (src/domain/rule-test/actions.ts). No Core code reads the parameter.
+//   The plan lists it as an open question.
+//
+// A rule that import could not map does not go in the bundle. The caller lists it as unmoved with the reason:
+// - "lookup-test-value": an In_File or Not_In_File test value that is neither digits only nor holds DATALOOKUP_ID_<n>.
+// - "type-without-name": a condition or an action with no type name. Import maps a type by name, and the commission
+//   reading of RiskGroup needs the action type name.
 // No other number is an id. A number that only looks like an id, such as "13,3" in a test value or an AuthLevel, gets
 // no slot.
 //
@@ -59,16 +67,14 @@ function isDeleted(child: unknown): boolean {
   return (typeof by === "number" && by > 0) || (child.deletedDate !== undefined && child.deletedDate !== null);
 }
 
-// The children of a list that are not deleted, and the count of deleted ones.
-function live(list: unknown): { kept: unknown; deleted: number } {
-  if (!Array.isArray(list)) return { kept: list, deleted: 0 };
-  const kept = list.filter((child) => !isDeleted(child));
-  return { kept, deleted: list.length - kept.length };
+// The children of a list that are not deleted.
+function live(list: unknown): unknown {
+  return Array.isArray(list) ? list.filter((child) => !isDeleted(child)) : list;
 }
 
-export type RuleRecordResult =
-  | { ok: true; record: BundleRecord; rule: Rule; deleted: { conditions: number; actions: number } }
-  | { ok: false };
+export type RuleRecordFailure = "unreadable" | "lookup-test-value" | "type-without-name";
+
+export type RuleRecordResult = { ok: true; record: BundleRecord; rule: Rule } | { ok: false; reason: RuleRecordFailure };
 
 function parameterBodies(parameters: readonly RuleParameter[]): Json[] {
   return parameters.map(({ name, value }) => ({ name, value }));
@@ -89,17 +95,22 @@ function parameterSlots(path: string, parameters: readonly RuleParameter[], comm
 }
 
 // The record of one rule from GET /rules/{id}, with no deleted condition or action. A rule that does not have the
-// shape of a rule gives { ok: false }.
+// shape of a rule, or that import could not map, gives { ok: false } with the reason.
 export function ruleRecord(raw: unknown): RuleRecordResult {
-  if (!isObject(raw)) return { ok: false };
-  const conditions = live(raw.conditions);
-  const actions = live(raw.actions);
+  if (!isObject(raw)) return { ok: false, reason: "unreadable" };
   const filtered: Json = { ...raw };
-  if (Object.hasOwn(raw, "conditions")) filtered.conditions = conditions.kept;
-  if (Object.hasOwn(raw, "actions")) filtered.actions = actions.kept;
+  if (Object.hasOwn(raw, "conditions")) filtered.conditions = live(raw.conditions);
+  if (Object.hasOwn(raw, "actions")) filtered.actions = live(raw.actions);
   const parsed = parseRules([filtered]);
   const rule = parsed.rules[0];
-  if (rule === undefined || parsed.problems.length > 0) return { ok: false };
+  if (rule === undefined || parsed.problems.length > 0) return { ok: false, reason: "unreadable" };
+  if (rule.conditions.some((condition) => condition.conditionTypeName === null) || rule.actions.some((action) => action.actionTypeName === null)) {
+    return { ok: false, reason: "type-without-name" };
+  }
+  const lookupTest = (testValue: string | null) => testValue !== null && (DIGITS.test(testValue) || tokenSlots("", testValue).some((slot) => slot.idKind === "lookup"));
+  if (rule.conditions.some((condition) => condition.operator.known && LOOKUP_OPERATORS.has(condition.operator.name) && !lookupTest(condition.testValue))) {
+    return { ok: false, reason: "lookup-test-value" };
+  }
 
   const slots: SourceIdSlot[] = [
     { path: "ruleId", idKind: "rule", sourceId: rule.ruleId },
@@ -112,12 +123,7 @@ export function ruleRecord(raw: unknown): RuleRecordResult {
     const operator = condition.operator.known ? condition.operator.name : condition.operator.text;
     slots.push(
       { path: `${path}.conditionId`, idKind: "condition", sourceId: condition.conditionId },
-      {
-        path: `${path}.conditionTypeId`,
-        idKind: "condition-type",
-        sourceId: condition.conditionTypeId,
-        ...(condition.conditionTypeName === null ? {} : { name: condition.conditionTypeName }),
-      },
+      { path: `${path}.conditionTypeId`, idKind: "condition-type", sourceId: condition.conditionTypeId, name: condition.conditionTypeName ?? "" },
     );
     const testValue = condition.testValue;
     if (testValue !== null) {
@@ -133,12 +139,7 @@ export function ruleRecord(raw: unknown): RuleRecordResult {
     const path = `actions.${index}`;
     slots.push(
       { path: `${path}.actionId`, idKind: "action", sourceId: action.actionId },
-      {
-        path: `${path}.actionTypeId`,
-        idKind: "action-type",
-        sourceId: action.actionTypeId,
-        ...(action.actionTypeName === null ? {} : { name: action.actionTypeName }),
-      },
+      { path: `${path}.actionTypeId`, idKind: "action-type", sourceId: action.actionTypeId, name: action.actionTypeName ?? "" },
     );
     slots.push(...parameterSlots(path, action.parameters, COMMISSION_ACTIONS.has(action.actionTypeName ?? "")));
     return { actionTypeId: action.actionTypeId, parameters: parameterBodies(action.parameters) };
@@ -158,7 +159,6 @@ export function ruleRecord(raw: unknown): RuleRecordResult {
     ok: true,
     record: { unit: { kind: "rule", sourceId: rule.ruleId }, sourceIds: slots, body },
     rule,
-    deleted: { conditions: conditions.deleted, actions: actions.deleted },
   };
 }
 

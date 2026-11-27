@@ -40,7 +40,10 @@ export type { LookupRead };
 // the question set only.
 //
 // References: every item that a held unit names, by kind and source id, with its name and whether the bundle holds it.
-// An endorsement identifier or a document name that names no item of the source has the source id 0 and the name.
+// An endorsement identifier or a document name with no source item in the match is a reference by name: its source id
+// is null, byName is true, and `reason` says why. In a cut by insurer, a rule under any insurer takes in the
+// endorsements of the chosen insurers and of insurer 0 only. An endorsement of another insurer that it names is listed
+// as not held, with the reason.
 // Condition and action types are never held. Import maps them by name. Templates are not held until Task 13.
 //
 // Batches, in the order of import: lookups, endorsements, the question set, then rules. A batch depends on each earlier
@@ -54,6 +57,25 @@ export const RULES_BATCH = "rules-1.json";
 export const RULE_UNMOVED_TEXT = {
   notFound: "SchemeServe did not find the rule when Assist read it by id. Someone may have deleted it after Assist read the list.",
   unreadable: "SchemeServe sent the rule in a form that Assist does not expect.",
+  lookupTestValue:
+    "The rule has an In_File or Not_In_File condition whose test value is not a lookup id and holds no DATALOOKUP_ID_ token. Assist cannot map the lookup on the target.",
+  typeWithoutName: "The rule has a condition or an action type with no name. Import maps each type by name, so Assist cannot map it.",
+} as const;
+
+// Why the bundle does not hold an item that a rule names. Fixed text, never record text.
+export const REFERENCE_REASON = {
+  noEndorsement: "No endorsement of the source library has this identifier.",
+  otherInsurer: "An endorsement with this identifier exists only under another insurer, so the rule does not use it.",
+  outsideCut:
+    "The endorsement is of an insurer outside the cut. A rule under any insurer can use it on a case of that insurer, so import must find it on the target.",
+  noTemplate: "No document template of the scheme has this name.",
+  templatesUnread: "Assist could not read the template list, so it did not check this name.",
+} as const;
+
+const RULE_FAILURE_TEXT = {
+  unreadable: RULE_UNMOVED_TEXT.unreadable,
+  "lookup-test-value": RULE_UNMOVED_TEXT.lookupTestValue,
+  "type-without-name": RULE_UNMOVED_TEXT.typeWithoutName,
 } as const;
 
 // One rule of the list: its id and insurer from GET /rules?Schemes={id}, and its single read from GET /rules/{id}.
@@ -163,18 +185,36 @@ function endorsementsNamed(rule: Rule, identifier: string, library: readonly Lib
 }
 
 // The references of one rule by name: endorsements by identifier, and templates by document name.
-type NamedReference = { kind: "endorsement" | "template"; sourceId: SourceId; name: string };
+// sourceId is null when no source item is in the match. `reason` says why the bundle cannot hold the item.
+// `pull` is true for an endorsement that the cut takes in because the rule names it.
+type NamedReference = { kind: "endorsement" | "template"; sourceId: SourceId | null; name: string; reason?: string; pull?: true };
 
-function namedReferences(rule: Rule, library: readonly LibraryItem[], templates: readonly TemplateName[]): NamedReference[] {
+function namedReferences(
+  rule: Rule,
+  library: readonly LibraryItem[],
+  templates: readonly TemplateName[] | undefined,
+  inCut: (insurerId: number) => boolean,
+): NamedReference[] {
   const references: NamedReference[] = [];
   for (const identifier of endorsementIdentifiers(rule)) {
     const found = endorsementsNamed(rule, identifier, library);
-    if (found.length === 0) references.push({ kind: "endorsement", sourceId: 0, name: identifier });
-    for (const item of found) references.push({ kind: "endorsement", sourceId: item.id, name: identifier });
+    if (found.length === 0) {
+      const elsewhere = library.some((item) => item.identifier === identifier);
+      references.push({ kind: "endorsement", sourceId: null, name: identifier, reason: elsewhere ? REFERENCE_REASON.otherInsurer : REFERENCE_REASON.noEndorsement });
+    }
+    // In a cut by insurer, a rule under any insurer does not take in the endorsement of an insurer outside the cut.
+    for (const item of found) {
+      if (inCut(item.insurerId)) references.push({ kind: "endorsement", sourceId: item.id, name: identifier, pull: true });
+      else references.push({ kind: "endorsement", sourceId: item.id, name: identifier, reason: REFERENCE_REASON.outsideCut });
+    }
   }
   for (const name of documentNames(rule)) {
+    if (templates === undefined) {
+      references.push({ kind: "template", sourceId: null, name, reason: REFERENCE_REASON.templatesUnread });
+      continue;
+    }
     const found = templates.filter((template) => template.name === name);
-    if (found.length === 0) references.push({ kind: "template", sourceId: 0, name });
+    if (found.length === 0) references.push({ kind: "template", sourceId: null, name, reason: REFERENCE_REASON.noTemplate });
     for (const template of found) references.push({ kind: "template", sourceId: template.documentTemplateId, name });
   }
   return references;
@@ -190,6 +230,8 @@ export async function buildSchemeBundle(input: SchemeBundleInput): Promise<Schem
   const chosenInsurers = new Set(input.insurers ?? []);
   const insurerIn = (id: number) => chosenInsurers.size === 0 || id === 0 || chosenInsurers.has(id);
   const templates = input.templates ?? [];
+  // Within a cut by insurer, the insurers whose endorsements a rule under any insurer can take in.
+  const endorsementInCut = (id: number) => chosenInsurers.size === 0 || id === 0 || chosenInsurers.has(id);
 
   // The question set.
   let setRecords: BundleRecord[] = [];
@@ -227,19 +269,19 @@ export async function buildSchemeBundle(input: SchemeBundleInput): Promise<Schem
       }
       const built = ruleRecord(read.raw);
       if (!built.ok) {
-        unmoved.push({ kind: "rule", sourceId: read.ruleId, reason: RULE_UNMOVED_TEXT.unreadable });
+        unmoved.push({ kind: "rule", sourceId: read.ruleId, reason: RULE_FAILURE_TEXT[built.reason] });
         continue;
       }
       // The single read gives the insurer of the record. A rule that moved to another insurer after the list read
       // follows the cut by its single read.
       if (!insurerIn(built.rule.insurerId)) continue;
-      heldRules.push({ record: built.record, rule: built.rule, named: namedReferences(built.rule, library, templates) });
+      heldRules.push({ record: built.record, rule: built.rule, named: namedReferences(built.rule, library, input.templates, endorsementInCut) });
     }
   }
   const ruleRecords = heldRules.map(({ record }) => record);
 
   // Endorsements: the candidates, then the held ones less each exclusion.
-  const namedEndorsements = new Set(heldRules.flatMap(({ named }) => named.filter((item) => item.kind === "endorsement").map((item) => item.sourceId)));
+  const namedEndorsements = new Set(heldRules.flatMap(({ named }) => named.filter((item) => item.kind === "endorsement" && item.pull).map((item) => item.sourceId)));
   const endorsementCandidates = want("endorsements")
     ? library.filter((item) => (chosenInsurers.size === 0 || chosenInsurers.has(item.insurerId)) || namedEndorsements.has(item.id))
     : [];
@@ -271,7 +313,7 @@ export async function buildSchemeBundle(input: SchemeBundleInput): Promise<Schem
   const references: Reference[] = [];
   const seen = new Set<string>();
   const add = (reference: Reference) => {
-    const key = reference.sourceId === 0 ? JSON.stringify([reference.kind, 0, reference.name]) : idKey(reference.kind, reference.sourceId);
+    const key = reference.sourceId === null ? JSON.stringify([reference.kind, null, reference.name]) : idKey(reference.kind, reference.sourceId);
     if (seen.has(key)) return;
     seen.add(key);
     references.push(reference);
@@ -296,7 +338,7 @@ export async function buildSchemeBundle(input: SchemeBundleInput): Promise<Schem
   // The question set first, as questionSetReferences gives, with the names and held lookups of this export.
   if (setRecords.length > 0) {
     for (const reference of questionSetReferences(setRecords, input.scheme, leftOut)) {
-      if (reference.kind === "lookup" || reference.kind === "template") add(ofSlot(reference.kind, reference.sourceId));
+      if ((reference.kind === "lookup" || reference.kind === "template") && reference.sourceId !== null) add(ofSlot(reference.kind, reference.sourceId));
       else add(reference);
     }
   }
@@ -310,8 +352,11 @@ export async function buildSchemeBundle(input: SchemeBundleInput): Promise<Schem
   }
   for (const { named } of heldRules) {
     for (const item of named) {
-      if (item.sourceId === 0) add({ kind: item.kind, sourceId: 0, name: item.name, held: false });
-      else add({ ...ofSlot(item.kind, item.sourceId), name: item.name });
+      if (item.sourceId === null) add({ kind: item.kind, sourceId: null, byName: true, name: item.name, held: false, ...(item.reason === undefined ? {} : { reason: item.reason }) });
+      else {
+        const reference = { ...ofSlot(item.kind, item.sourceId), name: item.name };
+        add(reference.held || item.reason === undefined ? reference : { ...reference, reason: item.reason });
+      }
     }
   }
 
@@ -329,7 +374,7 @@ export async function buildSchemeBundle(input: SchemeBundleInput): Promise<Schem
   if (ruleRecords.length > 0) {
     const dependsOn: string[] = [];
     if (has(LOOKUPS_BATCH) && namesHeld(ruleRecords, "lookup", heldLookups)) dependsOn.push(LOOKUPS_BATCH);
-    const namesEndorsement = heldRules.some(({ named }) => named.some((item) => item.kind === "endorsement" && heldEndorsements.has(idKey("endorsement", item.sourceId))));
+    const namesEndorsement = heldRules.some(({ named }) => named.some((item) => item.kind === "endorsement" && item.sourceId !== null && heldEndorsements.has(idKey("endorsement", item.sourceId))));
     if (has(ENDORSEMENTS_BATCH) && namesEndorsement) dependsOn.push(ENDORSEMENTS_BATCH);
     if (has(QUESTION_SET_BATCH) && namesHeld(ruleRecords, "risk-group", heldRiskGroups)) dependsOn.push(QUESTION_SET_BATCH);
     batches.push({ file: RULES_BATCH, dependsOn, records: ruleRecords });

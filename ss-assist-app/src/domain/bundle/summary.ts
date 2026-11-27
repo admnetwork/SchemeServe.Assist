@@ -14,7 +14,7 @@ export const SUMMARY_TEXT = {
   noName: "(no name read)",
   deletedParameters:
     "Assist left out each deleted condition and action of a rule. SchemeServe gives no marker for a deleted parameter (Core request R9), so a rule in this bundle can keep one.",
-  noSource: "A source id of 0 means that no item of the source has the name. The rule names it, and import must find it on the target.",
+  byName: "\"by name\" means that a rule names the item by name, and the bundle has no source id for it. Import must find it on the target by name.",
 } as const;
 
 const KIND_TEXT: Readonly<Record<BundleKind, string>> = {
@@ -110,12 +110,20 @@ export function bundleSummary(manifest: Manifest): string {
   if (cut.kinds.includes("rules")) lines.push("", SUMMARY_TEXT.deletedParameters);
 
   lines.push("", "## References", "");
-  if (references.some((reference) => reference.sourceId === 0)) lines.push(SUMMARY_TEXT.noSource, "");
+  if (references.some((reference) => reference.byName === true)) lines.push(SUMMARY_TEXT.byName, "");
   if (references.length === 0) lines.push(SUMMARY_TEXT.noReferences);
   else {
     lines.push("| Kind | Source id | Name | In the bundle |", "|---|---|---|---|");
     for (const { kind, sourceId, name, held } of references) {
-      lines.push(`| ${REFERENCE_TEXT[kind]} | ${idText(sourceId)} | ${name === "" ? SUMMARY_TEXT.noName : escapeMarkdown(name)} | ${held ? "Yes" : "No"} |`);
+      const id = sourceId === null ? "by name" : idText(sourceId);
+      lines.push(`| ${REFERENCE_TEXT[kind]} | ${id} | ${name === "" ? SUMMARY_TEXT.noName : escapeMarkdown(name)} | ${held ? "Yes" : "No"} |`);
+    }
+    // The reasons follow the table, so that the table keeps four columns.
+    const reasons = references.filter((reference) => reference.reason !== undefined);
+    if (reasons.length > 0) lines.push("", "Reasons:", "");
+    for (const { kind, sourceId, name, reason } of reasons) {
+      const id = sourceId === null ? "" : ` ${idText(sourceId)}`;
+      lines.push(`- ${REFERENCE_TEXT[kind]}${id} (${name === "" ? SUMMARY_TEXT.noName : escapeMarkdown(name)}): ${reason}`);
     }
   }
 

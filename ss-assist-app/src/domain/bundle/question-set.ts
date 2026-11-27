@@ -42,6 +42,7 @@ import type {
 //   DATALOOKUP_ID_ (SER:694-704, :807-817).
 // - privacyDocumentTemplateId, termsConditionsTemplateId, and downloadDocumentTemplateId that hold only digits: a
 //   template id. The read copies these fields without change (SER:634-635, :668-671).
+// - In any text: Commission_<n> and CommissionFromInsurer_<n> are risk groups (see TOKENS).
 // - In any text: DOCUMENTTEMPLATE_ID_<n> is a template. Core code does not build this form. The spec names it
 //   ("The bundle", and the plan's "Id switching" table), the experiment's docs/scheme-copy.md uses it, and the
 //   template fields of a Core test file hold it (SchemeServe.QuestionSetsApi.Tests/QuestionSetTranslationTests.cs:116).
@@ -77,10 +78,16 @@ const TEMPLATE_FIELDS: ReadonlySet<string> = new Set(["privacyDocumentTemplateId
 export const DIGITS = /^[0-9]+$/;
 
 // The tokens that name an id inside text. Each pattern must have the global flag and one group for the digits.
+// Commission_<n> and CommissionFromInsurer_<n> are the commission question names that Core builds from a risk-group id
+// (QSA/DAL/QuestionSetsData.cs:777, :813). A rule names them in QuestionName and in formulas, such as
+// CommissionFromInsurer_<n>_Rate (src/domain/rule-test/actions.ts). The left boundary refuses a letter or a digit just
+// before "Commission", so a name such as the reserved TotalCommission_1 is not claimed. The match is case-sensitive,
+// as Core builds the names.
 const TOKENS: readonly { idKind: IdKind; pattern: RegExp }[] = [
   { idKind: "template", pattern: /DOCUMENTTEMPLATE_ID_([0-9]+)/g },
   { idKind: "lookup", pattern: /DATALOOKUP_ID_([0-9]+)/gi },
   { idKind: "risk-group", pattern: /RISKGROUP_ID_([0-9]+)/g },
+  { idKind: "risk-group", pattern: /(?<![A-Za-z0-9])Commission(?:FromInsurer)?_([0-9]+)/g },
 ];
 
 // The slots of one string at path. key is the field name of the string, or undefined for an array item.

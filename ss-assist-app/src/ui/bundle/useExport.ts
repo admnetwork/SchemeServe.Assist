@@ -249,11 +249,13 @@ export function useExport({ session, fetch, onSessionEnded, download = downloadF
 
       // The names of the templates of the scheme, for the references. Core gives 403 for the whole list when the user
       // may not read one template (DocumentTemplateController.cs:58-65). A failed read does not stop the export: each
-      // template reference then has no name, and summary.md says "(no name read)".
+      // template reference then has no name, and a document name in a rule is listed with the reason that Assist did
+      // not check it. A list whose items differ from the reported count counts as not read.
       const templateList = await getDocumentTemplates(api, id, isCurrent);
       if (!templateList.ok && templateList.kind === "dropped") return { kind: "dropped" };
       if (!templateList.ok && ended(templateList.kind)) return { kind: "session-ended" };
-      const templates: TemplateName[] = templateList.ok ? templateList.data.items : [];
+      const templates: TemplateName[] | undefined =
+        templateList.ok && templateList.data.items.length === templateList.data.reported ? templateList.data.items : undefined;
       if (!isCurrent()) return { kind: "dropped" };
 
       const sources: Source[] = [
@@ -262,7 +264,7 @@ export function useExport({ session, fetch, onSessionEnded, download = downloadF
         { id: "export-insurers", name: "Insurers of the scheme", environment, path: `/insurers?schemes=${id}`, readAt, size: { insurers: insurers.data.length } },
         { id: "export-lookup-names", name: "Lookups of the account", environment, path: "/datalookups", readAt, size: { lookups: lookupList.data.length } },
       ];
-      if (templateList.ok) {
+      if (templates !== undefined) {
         sources.push({ id: "export-templates", name: "Document templates", environment, path: documentTemplatesPath(id), readAt, size: { templates: templates.length } });
       }
 

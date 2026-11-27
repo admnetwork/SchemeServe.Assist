@@ -1,5 +1,15 @@
-import type { BundleProblem, BundleRecord, SourceIdSlot } from "./types";
+import type { BundleProblem, BundleRecord, IdKind, SourceIdSlot, UnitKey } from "./types";
 import { unitKeyOf } from "./types";
+
+// The ids that Core sets on create. A body leaves these fields out, and import finds the target id after the write.
+export const CORE_SET_IDS: ReadonlySet<IdKind> = new Set<IdKind>(["question-set", "page", "question", "risk-group", "rule", "condition", "action", "parameter"]);
+
+// True when the slot names the id of the unit itself, such as the dataLookupId of a lookup. The question-set unit
+// takes the scheme id as its source id, so its schemeId slot is its own id too.
+function isOwnId(unit: UnitKey, slot: SourceIdSlot): boolean {
+  if (slot.sourceId !== unit.sourceId) return false;
+  return slot.idKind === unit.kind || (unit.kind === "question-set" && slot.idKind === "scheme");
+}
 
 function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -17,12 +27,14 @@ export function valueAt(body: unknown, path: string): unknown {
 }
 
 // A slot inside text must name a string in the body that holds `match` at offset `at`.
-// A slot with no `match` names the whole value at `path`. The body must hold the source id there, with the same type,
-// or hold no value there. A slot of an id that Core sets on create names a field that the body no longer holds.
-export function slotFits(body: unknown, slot: SourceIdSlot): boolean {
+// A slot with no `match` names the whole value at `path`. The body must hold the source id there, with the same type.
+// It may hold no value there only for an id that Core sets on create, or for the id of the unit itself: such a slot
+// names a field that the body no longer holds. An insurer, a scheme, or a type id must be in the body.
+export function slotFits(body: unknown, slot: SourceIdSlot, unit?: UnitKey): boolean {
   if (slot.match === undefined || slot.at === undefined) {
     const value = valueAt(body, slot.path);
-    return value === undefined || value === slot.sourceId;
+    if (value === undefined) return CORE_SET_IDS.has(slot.idKind) || (unit !== undefined && isOwnId(unit, slot));
+    return value === slot.sourceId;
   }
   const text = valueAt(body, slot.path);
   return typeof text === "string" && text.slice(slot.at, slot.at + slot.match.length) === slot.match;
@@ -50,7 +62,7 @@ function overlapPaths(sourceIds: readonly SourceIdSlot[]): string[] {
 export function slotProblems(file: string, records: readonly BundleRecord[]): BundleProblem[] {
   return records.flatMap(({ unit, sourceIds, body }) => [
     ...sourceIds
-      .filter((slot) => !slotFits(body, slot))
+      .filter((slot) => !slotFits(body, slot, unit))
       .map((slot): BundleProblem => ({ kind: "slot-mismatch", file, unit: unitKeyOf(unit), path: slot.path })),
     ...overlapPaths(sourceIds).map((path): BundleProblem => ({ kind: "slot-overlap", file, unit: unitKeyOf(unit), path })),
   ]);

@@ -53,7 +53,7 @@ function input(fields: Partial<BuildManifestInput> = {}): BuildManifestInput {
               { path: "conditions.0.conditionTypeId", idKind: "condition-type", sourceId: 12, name: "Equals" },
               { path: "actions.0.parameters.0.value", idKind: "template", sourceId: 31, match: "DOCUMENTTEMPLATE_ID_31", at: 0 },
             ],
-            body: { description: "Synth rule", actions: [{ parameters: [{ value: "DOCUMENTTEMPLATE_ID_31" }] }] },
+            body: { description: "Synth rule", insurerId: 7, conditions: [{ conditionTypeId: 12 }], actions: [{ parameters: [{ value: "DOCUMENTTEMPLATE_ID_31" }] }] },
           }),
         ],
       },
@@ -145,7 +145,7 @@ describe("buildManifest", () => {
             { path: "conditions.0.conditionTypeId", idKind: "condition-type", sourceId: 12, name: "Equals" },
             { path: "actions.0.parameters.0.value", idKind: "template", sourceId: 31, match: "DOCUMENTTEMPLATE_ID_31", at: 0 },
           ],
-          body: { description: "Synth rule", actions: [{ parameters: [{ value: "DOCUMENTTEMPLATE_ID_31" }] }] },
+          body: { description: "Synth rule", insurerId: 7, conditions: [{ conditionTypeId: 12 }], actions: [{ parameters: [{ value: "DOCUMENTTEMPLATE_ID_31" }] }] },
         },
       ],
     });
@@ -272,7 +272,7 @@ describe("buildManifest", () => {
             file: "a.json",
             dependsOn: [],
             records: [
-              { unit: { kind: "rule", sourceId: 1, ...extra }, sourceIds: [{ path: "insurerId", idKind: "insurer", sourceId: 7, ...extra }], body: {} },
+              { unit: { kind: "rule", sourceId: 1, ...extra }, sourceIds: [{ path: "insurerId", idKind: "insurer", sourceId: 7, ...extra }], body: { insurerId: 7 } },
             ],
           },
         ],

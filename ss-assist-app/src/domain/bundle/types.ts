@@ -65,7 +65,8 @@ export type IdKind = (typeof ID_KINDS)[number];
 // Import replaces only the text at that offset. It refuses the slot if the text there differs from `match`.
 // checkBundle and buildManifest refuse the same slot, and two text slots on one path whose ranges overlap.
 // When `match` and `at` are absent, the whole value at `path` is the id. The body must then hold the source id at
-// `path`, or hold no value there.
+// `path`. It may hold no value there only for an id that Core sets on create (CORE_SET_IDS in slots.ts) or for the id
+// of the unit itself.
 // A slot of an id that Core sets on create, such as a risk-group id, names a field that the body no longer holds.
 // Import never sends it, and finds the target id after the write, by name.
 export type SourceIdSlot = {
@@ -136,7 +137,12 @@ export const REFERENCE_KINDS = ["insurer", "lookup", "template", "endorsement", 
 export type ReferenceKind = (typeof REFERENCE_KINDS)[number];
 
 // An item that a unit refers to. `held` is true when the bundle holds the item.
-export type Reference = { kind: ReferenceKind; sourceId: SourceId; name: string; held: boolean };
+// A unit can name an item by name only, such as an endorsement identifier or a document name in a rule. When no source
+// item of that name is in the match, `sourceId` is null and `byName` is true. A source id of 0 is never such a mark,
+// because insurer 0 means any insurer.
+// `reason` is fixed text from code, never record text. It says why the bundle does not hold the item, when that is not
+// clear from the kind.
+export type Reference = { kind: ReferenceKind; sourceId: SourceId | null; byName?: true; name: string; held: boolean; reason?: string };
 
 // A part of a unit that the export can leave out while the unit goes: a trigger or a validator that lost its target.
 export const UNMOVED_ITEMS = ["page-trigger", "question-trigger", "validator"] as const;
