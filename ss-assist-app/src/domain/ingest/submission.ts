@@ -2,10 +2,29 @@ import type { EnvironmentName } from "../environments";
 import type { Source } from "../proposal";
 
 // A broker submission as Assist reads it in the browser. Phase 1 of slice 5 takes a .txt or .md file, or pasted text.
-// PDF and DOCX come in phase 6. The text stays in React state only. It never goes into a Source, a log line, or
+// Phase 6 (Task 18) also takes a .pdf or .docx file, which the Worker converts to text. The text stays in React state only. It never goes into a Source, a log line, or
 // browser storage. A Source of a submission holds its name and its count of characters only.
 
-export type SubmissionKind = "text" | "markdown" | "pasted";
+export type SubmissionKind = "text" | "markdown" | "pasted" | ConvertKind;
+
+// A kind of file that the Worker converts to text with env.AI.toMarkdown().
+export type ConvertKind = "pdf" | "docx";
+
+// The media type of each kind that the Worker converts. Source, read on 2026-11-27:
+// https://developers.cloudflare.com/workers-ai/features/markdown-conversion/supported-formats/
+export const CONVERT_MIME: Record<ConvertKind, string> = {
+  pdf: "application/pdf",
+  docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+};
+
+// The body limit of one file to convert: 10 MiB. The platform limits are higher. A Worker request body can have
+// 100 MB on the Free and Pro plans, and an isolate has 128 MB of memory, which must hold the body and the text.
+// Source, read on 2026-11-27: https://developers.cloudflare.com/workers/platform/limits/ ("Request body size" and
+// "Memory"). 10 MiB keeps the body well under the memory limit. A text submission at the character limit needs at
+// most 800,000 bytes, so 10 MiB leaves room for the layout and the images of a PDF or a DOCX.
+export const CONVERT_MAX_BYTES = 10 * 1024 * 1024;
+
+const CONVERT_LABEL: Record<ConvertKind, string> = { pdf: "PDF", docx: "DOCX" };
 
 export type Submission = { name: string; kind: SubmissionKind; text: string; characters: number };
 
@@ -31,13 +50,21 @@ export function submissionKind(name: string): Exclude<SubmissionKind, "pasted"> 
   return null;
 }
 
+// The kind of a file that the Worker converts, by its extension, or null.
+export function convertKind(name: string): ConvertKind | null {
+  const lower = name.toLowerCase();
+  if (lower.endsWith(".pdf")) return "pdf";
+  if (lower.endsWith(".docx")) return "docx";
+  return null;
+}
+
 // True when a file has more bytes than a text at the limit can have. Assist then does not read the file.
 export function tooLargeToRead(bytes: number): boolean {
   return bytes > SUBMISSION_MAX_CHARACTERS * MAX_BYTES_PER_CHARACTER;
 }
 
 // The count of characters as a person counts them: a character outside the basic plane counts once.
-function characterCount(text: string): number {
+export function characterCount(text: string): number {
   let count = 0;
   for (const _ of text) count += 1;
   return count;
@@ -57,6 +84,12 @@ export function readSubmission(name: string, text: string): SubmissionResult {
   return checked(name, kind, text);
 }
 
+// The submission of the converted text of a PDF or a DOCX. The name is the original file name. It stays in the browser.
+// A text over the limit is refused, never cut.
+export function convertedSubmission(name: string, kind: ConvertKind, text: string): SubmissionResult {
+  return checked(name, kind, text);
+}
+
 // The submission of pasted text.
 export function pastedSubmission(text: string): SubmissionResult {
   return checked(PASTED_NAME, "pasted", text);
@@ -64,14 +97,21 @@ export function pastedSubmission(text: string): SubmissionResult {
 
 export const SUBMISSION_SOURCE_ID = "submission";
 
+function sourcePath(kind: SubmissionKind): string {
+  if (kind === "pasted") return "(pasted text)";
+  if (kind === "pdf" || kind === "docx") return `(local file, converted from ${CONVERT_LABEL[kind]})`;
+  return "(local file)";
+}
+
 // The Source of a submission for part 1 Context: its name and its count of characters. Never its text.
 export function submissionSource(submission: Submission, environment: EnvironmentName, readAt: string): Source {
   return {
     id: SUBMISSION_SOURCE_ID,
     name: submission.name,
     environment,
-    path: submission.kind === "pasted" ? "(pasted text)" : "(local file)",
+    path: sourcePath(submission.kind),
     readAt,
     size: { characters: submission.characters },
+    ...(submission.kind === "pdf" || submission.kind === "docx" ? { note: `Converted from ${CONVERT_LABEL[submission.kind]}` } : {}),
   };
 }

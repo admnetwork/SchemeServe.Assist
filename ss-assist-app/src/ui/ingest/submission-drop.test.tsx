@@ -40,7 +40,7 @@ describe("SubmissionDrop with PDF and DOCX", () => {
   });
 
   it("converts a DOCX", async () => {
-    const convert = vi.fn(async (): Promise<ConvertResult> => ({ ok: true, text: SYNTHETIC_LINE }));
+    const convert = vi.fn(async (_file: File, _kind: "pdf" | "docx"): Promise<ConvertResult> => ({ ok: true, text: SYNTHETIC_LINE }));
     const { onSubmission, choose } = setup(convert);
     choose(new File([syntheticDocx()], "broker.docx"));
     await waitFor(() => expect(onSubmission).toHaveBeenCalledTimes(1));

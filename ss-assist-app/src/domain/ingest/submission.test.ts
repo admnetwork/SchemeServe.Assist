@@ -142,5 +142,7 @@ describe("submissionSource of a converted file", () => {
     if (!pdf.ok || !docx.ok) throw new Error("The text must read.");
     expect(submissionSource(pdf.submission, "dev", "2026-11-27T10:00:00.000Z").path).toBe("(local file, converted from PDF)");
     expect(submissionSource(docx.submission, "dev", "2026-11-27T10:00:00.000Z").path).toBe("(local file, converted from DOCX)");
+    expect(submissionSource(pdf.submission, "dev", "2026-11-27T10:00:00.000Z").note).toBe("Converted from PDF");
+    expect(submissionSource(docx.submission, "dev", "2026-11-27T10:00:00.000Z").note).toBe("Converted from DOCX");
   });
 });

@@ -110,8 +110,16 @@ export class ModelError extends Error {
   }
 }
 
-// The one method of the Workers AI binding that the adapter uses.
-export type AiBinding = { run(model: string, inputs: Record<string, unknown>): Promise<unknown> };
+// The methods of the Workers AI binding that the Worker uses. The adapter uses run. The convert route
+// (routes/convert.ts) uses toMarkdown, which is a file conversion and not a model call. toMarkdown is optional, so that
+// a test double of run alone still fits. Its shape is the one-file overload of Ai.toMarkdown in
+// @cloudflare/workers-types 5.20261110.1.
+export type MarkdownDocument = { name: string; blob: Blob };
+
+export type AiBinding = {
+  run(model: string, inputs: Record<string, unknown>): Promise<unknown>;
+  toMarkdown?(document: MarkdownDocument, options?: { conversionOptions?: Record<string, unknown> }): Promise<unknown>;
+};
 
 export type ModelEnv = { AI?: AiBinding; AI_MODEL?: string };
 

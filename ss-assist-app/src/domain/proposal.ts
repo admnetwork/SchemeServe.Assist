@@ -14,6 +14,8 @@ export type Source = {
   size: Record<string, number>;
   // The field names that the read returned. Names only, never values.
   fields?: string[];
+  // A fixed note for the source row, such as "Converted from PDF". Never data from the source.
+  note?: string;
 };
 
 // The coverage of one unit of a sliced job.

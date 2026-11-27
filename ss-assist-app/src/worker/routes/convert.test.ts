@@ -15,12 +15,12 @@ function post(body: BodyInit | null, type: string | null, headers: Record<string
   return new Request(URL_CONVERT, { method: "POST", body, headers: all });
 }
 
-function bytesOf(size: number): Uint8Array {
+function bytesOf(size: number): Uint8Array<ArrayBuffer> {
   return new Uint8Array(size).fill(0x20);
 }
 
 // A stream of the given size with no Content-Length, in chunks of 1 MiB.
-function streamOf(size: number): ReadableStream<Uint8Array> {
+function streamOf(size: number): ReadableStream<Uint8Array<ArrayBuffer>> {
   let left = size;
   return new ReadableStream({
     pull(controller) {
@@ -117,7 +117,8 @@ describe("convert route", () => {
 
   it("gives 413 for a Content-Length over the limit, with no read and no call", async () => {
     const ai = new FakeMarkdown([]);
-    const request = post(streamOf(CONVERT_MAX_BYTES + 1), CONVERT_MIME.pdf, { "content-length": String(CONVERT_MAX_BYTES + 1) });
+    // The header alone decides. The small body proves that the route does not read it.
+    const request = post(syntheticPdf(), CONVERT_MIME.pdf, { "content-length": String(CONVERT_MAX_BYTES + 1) });
     const result = await convert(request, { AI: ai });
     expect(result).toEqual({ status: 413, body: { error: "too_large", message: CONVERT_TEXT.tooLarge } });
     expect(ai.calls).toHaveLength(0);

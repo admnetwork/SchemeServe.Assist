@@ -34,6 +34,8 @@ import { isLongList } from "../../domain/ingest/long-lists";
 import { namedLookupIds } from "../../domain/ingest/mapping-context";
 import { withoutNeverShown } from "../../domain/ingest/never-show";
 import { setBehaviour } from "../../domain/ingest/set-behaviour";
+import { convertFile, type ConvertResult } from "./convert-file";
+import type { ConvertKind } from "../../domain/ingest/submission";
 import { CLEF_REFUSED_TEXT, clefBody, MAPPING_TEXT, runClef, runMapping, type MappingProgress, type MappingResult } from "./mapping-run";
 
 // The manual form of slice 5 Tasks 3 and 4. Phase 1 takes new business only.
@@ -561,6 +563,9 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
     [fetch, readLookup, isCurrent],
   );
 
+  // Converts a PDF or a DOCX to text through the Worker (slice 5 Task 18). The drop then starts on the text.
+  const convert = useCallback((file: File, kind: ConvertKind): Promise<ConvertResult> => convertFile(fetch, file, kind), [fetch]);
+
   // Load: :initialise for new business, then the question set that it names. Then the model job, when the mode asks
   // for it. Then the first check with the defaults.
   const start = useCallback(
@@ -775,6 +780,7 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
     acceptAllClef,
     startSample,
     startByHand,
+    convert,
     quote,
   };
 }

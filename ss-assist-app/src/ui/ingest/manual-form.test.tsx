@@ -268,14 +268,20 @@ describe("the submission drop", () => {
     expect(proposalPanel().queryByText(/Nothing is written in this phase/)).toBeNull();
   });
 
-  it("refuses a PDF in this phase and sends nothing", async () => {
-    const api = await start();
+  // Slice 5 Task 18: a PDF goes to the Worker for conversion, with no file name. The converted text is the source.
+  it("converts a PDF through the Worker, and the source row says that the file was converted", async () => {
+    const api = await start(routes({ "/apps/assist/api/convert": () => json(200, { text: SUBMISSION_TEXT }) }));
     await openScheme();
     await openDrop();
-    const before = api.calls.length;
-    chooseFile(new File(["%PDF"], "broker.pdf", { type: "application/pdf" }));
-    await proposalPanel().findByText("Assist cannot read this kind of file. Use a .txt or .md file, or paste the text.");
-    expect(api.calls.length).toBe(before);
+    chooseFile(new File(["%PDF-1.4 synthetic"], "broker.pdf", { type: "application/pdf" }));
+    await contextPanel().findByText("broker.pdf");
+    expect(contextPanel().getByText("Converted from PDF")).toBeTruthy();
+    expect(contextPanel().getByText(`${SUBMISSION_TEXT.length} characters`)).toBeTruthy();
+    const converts = api.calls.filter((call) => call.url === "/apps/assist/api/convert");
+    expect(converts).toHaveLength(1);
+    expect(converts[0].init.body).not.toBeInstanceOf(File);
+    expect(JSON.stringify(new Headers(converts[0].init.headers).get("content-type"))).toBe('"application/pdf"');
+    await (await checkStatus()).findByText("Invalid: 3 questions");
   });
 
   it("refuses two files at once", async () => {

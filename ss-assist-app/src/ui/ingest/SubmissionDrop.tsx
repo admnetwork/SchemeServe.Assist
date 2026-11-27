@@ -1,19 +1,29 @@
 import { useId, useRef, useState, type DragEvent } from "react";
 import {
+  CONVERT_MAX_BYTES,
+  CONVERT_MIME,
+  convertedSubmission,
+  convertKind,
   pastedSubmission,
   readSubmission,
   SUBMISSION_MAX_CHARACTERS,
   submissionKind,
   tooLargeToRead,
   type Submission,
+  type ConvertKind,
   type SubmissionRefusal,
 } from "../../domain/ingest/submission";
+import type { ConvertRefusal, ConvertResult } from "./convert-file";
 
 // The submission drop, artboard S01, with the build rules of design/README.md: the character limit, .txt and .md only
 // in phase 1, one submission at a time, and both conditions of a renewal. Phase 1 takes new business only.
 // The text goes to onSubmission and stays in React state. Nothing here logs or stores it.
 // Slice 5 Task 11: by default the submission goes to the model, which maps it for the facts review. The person can pick
 // the manual form instead, with no model call.
+// Slice 5 Task 18: a .pdf or .docx file goes to convert, which posts its bytes to the Worker with no file name. The
+// converted text becomes the submission under the original name, which stays in the browser.
+
+const TEXT_ACCEPT = ".txt,.md,text/plain,text/markdown";
 
 const LIMIT = SUBMISSION_MAX_CHARACTERS.toLocaleString("en-GB");
 
@@ -25,7 +35,8 @@ export const DROP_TEXT = {
   byModel: "Map it with the model",
   byHand: "Answer the required questions by hand",
   byHandNote: "By hand, no model reads the submission. Assist shows each required question that has no answer.",
-  kinds: `Text or Markdown, .txt or .md. One file, up to ${LIMIT} characters. PDF and DOCX come in a later phase.`,
+  kinds: `Text or Markdown, .txt or .md, or a PDF or DOCX file, which the Worker converts to text. One file, up to ${LIMIT} characters.`,
+  converting: "Converting the file to text.",
   purpose: "What the submission is for",
   newBusiness: "New business",
   adjustment: "Adjustment: open an On Cover case first",
@@ -38,9 +49,18 @@ export const DROP_TEXT = {
 } as const;
 
 const REFUSAL: Record<SubmissionRefusal, string> = {
-  kind: "Assist cannot read this kind of file. Use a .txt or .md file, or paste the text.",
+  kind: "Assist cannot read this kind of file. Use a .txt, .md, .pdf, or .docx file, or paste the text.",
   empty: "The submission has no text.",
   "too-long": `The submission has more than ${LIMIT} characters.`,
+};
+
+export const CONVERT_REFUSAL: Record<ConvertRefusal, string> = {
+  kind: "Assist converts a PDF or a DOCX file only.",
+  "too-large": `The file is larger than ${CONVERT_MAX_BYTES / (1024 * 1024)} MB.`,
+  "not-convertible": "Assist could not get text from the file. A file of scanned pages has no text. Paste the text instead.",
+  "too-long": `The converted text has more than ${LIMIT} characters.`,
+  failed: "The file conversion failed. Try again, or paste the text.",
+  "session-ended": "Your session ended. Sign in again, then try again.",
 };
 
 // Blob.text() where the browser has it, else FileReader.
@@ -63,9 +83,12 @@ export type SubmissionDropProps = {
   // Opens the facts review on the sample mapping (slice 5 Task 10), with no model call.
   // Not on live: each check on live saves a copy, and the sample is made-up data.
   onSample?: () => void;
+  // Converts a PDF or a DOCX to text through the Worker. With no convert, the drop refuses a PDF or a DOCX.
+  convert?: (file: File, kind: ConvertKind) => Promise<ConvertResult>;
 };
 
-export function SubmissionDrop({ schemeName, onSubmission, onSample }: SubmissionDropProps) {
+export function SubmissionDrop({ schemeName, onSubmission, onSample, convert }: SubmissionDropProps) {
+  const [converting, setConverting] = useState(false);
   const [over, setOver] = useState(false);
   const [refusal, setRefusal] = useState<string | null>(null);
   const [pasting, setPasting] = useState(false);
@@ -78,9 +101,11 @@ export function SubmissionDrop({ schemeName, onSubmission, onSample }: Submissio
 
   async function takeFiles(files: FileList | readonly File[] | null) {
     const list = files ? Array.from(files) : [];
-    if (list.length === 0) return;
+    if (list.length === 0 || converting) return;
     if (list.length > 1) return setRefusal(DROP_TEXT.oneAtATime);
     const file = list[0];
+    const toConvert = convertKind(file.name);
+    if (toConvert !== null && convert) return convertAndTake(file, toConvert, convert);
     if (submissionKind(file.name) === null) return setRefusal(REFUSAL.kind);
     if (tooLargeToRead(file.size)) return setRefusal(REFUSAL["too-long"]);
     let text: string;
@@ -93,6 +118,24 @@ export function SubmissionDrop({ schemeName, onSubmission, onSample }: Submissio
     if (!result.ok) return setRefusal(REFUSAL[result.reason]);
     setRefusal(null);
     onSubmission(result.submission, mode);
+  }
+
+  async function convertAndTake(file: File, kind: ConvertKind, run: NonNullable<SubmissionDropProps["convert"]>) {
+    if (file.size > CONVERT_MAX_BYTES) return setRefusal(CONVERT_REFUSAL["too-large"]);
+    setRefusal(null);
+    setConverting(true);
+    let result: ConvertResult;
+    try {
+      result = await run(file, kind);
+    } catch {
+      result = { ok: false, reason: "failed" };
+    } finally {
+      setConverting(false);
+    }
+    if (!result.ok) return setRefusal(CONVERT_REFUSAL[result.reason]);
+    const read = convertedSubmission(file.name, kind, result.text);
+    if (!read.ok) return setRefusal(REFUSAL[read.reason]);
+    onSubmission(read.submission, mode);
   }
 
   function usePasted() {
@@ -150,7 +193,7 @@ export function SubmissionDrop({ schemeName, onSubmission, onSample }: Submissio
           id={inputId}
           ref={input}
           type="file"
-          accept=".txt,.md,text/plain,text/markdown"
+          accept={convert ? `${TEXT_ACCEPT},.pdf,.docx,${CONVERT_MIME.pdf},${CONVERT_MIME.docx}` : TEXT_ACCEPT}
           hidden
           onChange={(event) => {
             const files = event.target.files;
@@ -160,6 +203,11 @@ export function SubmissionDrop({ schemeName, onSubmission, onSample }: Submissio
           }}
         />
         <p className="submission-drop__small">{DROP_TEXT.kinds}</p>
+        {converting && (
+          <p className="submission-drop__small" aria-live="polite">
+            {DROP_TEXT.converting}
+          </p>
+        )}
         {refusal && (
           <p className="error" role="alert">
             {refusal}

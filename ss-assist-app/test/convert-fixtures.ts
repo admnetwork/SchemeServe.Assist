@@ -6,7 +6,7 @@ import { strToU8, zipSync } from "fflate";
 export const SYNTHETIC_LINE = "Synthetic proposal for property owners insurance. Buildings sum insured: 100,000.";
 
 // A one-page PDF 1.4 with one text line. The xref offsets are not exact, because no reader in the tests parses it.
-export function syntheticPdf(): Uint8Array {
+export function syntheticPdf(): Uint8Array<ArrayBuffer> {
   const stream = `BT /F1 12 Tf 72 720 Td (${SYNTHETIC_LINE}) Tj ET`;
   const text = [
     "%PDF-1.4",
@@ -20,12 +20,12 @@ export function syntheticPdf(): Uint8Array {
     "trailer << /Root 1 0 R >>",
     "%%EOF",
   ].join("\n");
-  return strToU8(text);
+  return new Uint8Array(strToU8(text));
 }
 
 // A DOCX: a zip with the content types, the package relation, and one document part with one paragraph.
-export function syntheticDocx(): Uint8Array {
-  return zipSync({
+export function syntheticDocx(): Uint8Array<ArrayBuffer> {
+  return new Uint8Array(zipSync({
     "[Content_Types].xml": strToU8(
       '<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">' +
         '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>' +
@@ -40,7 +40,7 @@ export function syntheticDocx(): Uint8Array {
       '<?xml version="1.0" encoding="UTF-8"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">' +
         `<w:body><w:p><w:r><w:t>${SYNTHETIC_LINE}</w:t></w:r></w:p></w:body></w:document>`,
     ),
-  });
+  }));
 }
 
 // A fake of the toMarkdown method of the Workers AI binding. Each call takes the next scripted step and records the

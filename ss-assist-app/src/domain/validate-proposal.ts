@@ -98,7 +98,8 @@ function isSource(source: Record<string, unknown>): boolean {
     isString(source.readAt) &&
     isObject(source.size) &&
     Object.values(source.size).every(isFiniteNumber) &&
-    optional(source.fields, isStringList)
+    optional(source.fields, isStringList) &&
+    optional(source.note, isString)
   );
 }
 
