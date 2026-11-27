@@ -1,0 +1,73 @@
+import { describe, expect, it } from "vitest";
+import { bundleSummary, SUMMARY_TEXT } from "./summary";
+import type { Manifest } from "./types";
+
+// summary.md: the cut, the counts, the references, and the unmoved list in words.
+// Plan: docs/specs/doing/slice-7-scheme-export-import-plan.md, Task 3. Synthetic data only.
+
+function manifest(fields: Partial<Manifest> = {}): Manifest {
+  return {
+    format: { name: "schemeserve-assist-bundle", version: 1 },
+    bundleId: "b-summary-1",
+    source: { environment: "live", schemeId: 101, schemeName: "Synth Shop", questionSetVersion: "published", readAt: "2026-11-27T10:00:00.000Z" },
+    scheme: { primaryCategory: { sourceId: 4, name: "" }, insurers: [] },
+    cut: { kinds: ["question-set"], riskGroups: [{ sourceId: 12, name: "Contents" }], insurers: [] },
+    units: [
+      { kind: "question-set", sourceId: 101, batch: "question-set-1.json" },
+      { kind: "page", sourceId: "Page1", batch: "question-set-1.json" },
+      { kind: "page", sourceId: "PageContents", batch: "question-set-1.json" },
+    ],
+    batches: [{ file: "question-set-1.json", kinds: ["question-set"], unitCount: 3, bytes: 2048, sha256: "ab", dependsOn: [] }],
+    references: [
+      { kind: "risk-group", sourceId: 12, name: "Contents", held: true },
+      { kind: "risk-group", sourceId: 13, name: "Buildings", held: false },
+      { kind: "lookup", sourceId: 321, name: "", held: false },
+    ],
+    unmoved: [{ kind: "page", sourceId: 4, reason: "The page has no page id, so the bundle cannot name it." }],
+    ...fields,
+  };
+}
+
+describe("bundleSummary", () => {
+  it("names the source, the cut, and the counts", () => {
+    const text = bundleSummary(manifest());
+    expect(text).toContain("# Bundle of Synth Shop");
+    expect(text).toContain("Source: live, scheme 101, published question set, read at 2026-11-27T10:00:00.000Z.");
+    expect(text).toContain("- Risk groups: Contents. Main and every main page always go with the cut.");
+    expect(text).toContain("- 3 units in 1 batch, 2048 bytes.");
+    expect(text).toContain("- 1 question-set settings unit, 2 pages.");
+    expect(text).toContain("- question-set-1.json: 3 units, 2048 bytes. It depends on no other batch.");
+  });
+
+  it("says that the cut holds every risk group when the person chose none", () => {
+    expect(bundleSummary(manifest({ cut: { kinds: ["question-set"], riskGroups: [], insurers: [] } }))).toContain("- Risk groups: all.");
+  });
+
+  it("says that a bundle may hold staff names from scheme configuration", () => {
+    expect(bundleSummary(manifest())).toContain(SUMMARY_TEXT.names);
+    expect(SUMMARY_TEXT.names).toMatch(/staff names/);
+  });
+
+  it("lists each reference, and whether the bundle holds it", () => {
+    const text = bundleSummary(manifest());
+    expect(text).toContain("| Risk group | 12 | Contents | Yes |");
+    expect(text).toContain("| Risk group | 13 | Buildings | No |");
+    expect(text).toContain("| Lookup | 321 | (no name read) | No |");
+  });
+
+  it("lists each unmoved item with its reason", () => {
+    expect(bundleSummary(manifest())).toContain("- Page 4: The page has no page id, so the bundle cannot name it.");
+    expect(bundleSummary(manifest({ unmoved: [] }))).toContain("Every unit of the cut is in the bundle.");
+  });
+
+  it("escapes Markdown characters in names from the record", () => {
+    const text = bundleSummary(
+      manifest({
+        source: { ...manifest().source, schemeName: "Shop *A* | <B>" },
+        references: [{ kind: "risk-group", sourceId: 13, name: "Out|door_s", held: false }],
+      }),
+    );
+    expect(text).toContain("# Bundle of Shop \\*A\\* \\| \\<B\\>");
+    expect(text).toContain("| Risk group | 13 | Out\\|door\\_s | No |");
+  });
+});
