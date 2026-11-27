@@ -97,7 +97,7 @@ async function start(api = routes()) {
   fireEvent.change(screen.getByLabelText("Scheme name or id"), { target: { value: "Synthetic" } });
   fireEvent.click(screen.getByRole("button", { name: "Find" }));
   fireEvent.click(await screen.findByRole("button", { name: `Open ${SCHEME_NAME}, id ${SCHEME_ID}` }));
-  await screen.findByText("Proposal 1 is ready.");
+  await screen.findByRole("heading", { name: `Proposal 1: Open ${SCHEME_NAME}` });
   return api;
 }
 
