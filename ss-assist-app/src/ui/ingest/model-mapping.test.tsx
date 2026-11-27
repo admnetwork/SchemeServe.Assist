@@ -2,7 +2,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { deferred, fakeAccessToken, fakeFetch, json, type FetchHandler } from "../../../test/fake-fetch";
-import { page, q } from "../../../test/property-owners-set";
+import { page, q, rule, show, yesNo } from "../../../test/property-owners-set";
 import { sampleReviewDefaults, sampleReviewSet } from "../../../test/sample-review-set";
 import { SEARCH_SIZE } from "../../client/schemes";
 import { SAMPLE_MAPPING, SAMPLE_SUBMISSION_TEXT } from "../../domain/ingest/sample-review";
@@ -28,18 +28,30 @@ const GLM = "@cf/zai-org/glm-5.3";
 const CLEF = "@cf/cloudflare/clef";
 const FILE_NAME = "synthetic-submission.md";
 const TRADE_LINE = "Trade: synthetic widget polishing";
-const SUBMISSION_TEXT = `${SAMPLE_SUBMISSION_TEXT}${TRADE_LINE}\n`;
+const SHOP_LINE = "Shop trade: synthetic glass blowing";
+const SUBMISSION_TEXT = `${SAMPLE_SUBMISSION_TEXT}${TRADE_LINE}\n${SHOP_LINE}\n`;
 
 // The sample set, and a last page of 41 extra questions with a long list. A page with more than 40 questions is a unit
 // of its own, so the job has two units: the three sample pages, then the extra page.
-function questionSet() {
+// With late, the extra page also has a required gate, a kind that the gate shows with the default "Shop", and a shop
+// trade that the kind "Shop" shows. The shop trade comes into play only after the person answers the gate Yes.
+function questionSet(late = false) {
   const set = sampleReviewSet();
   const trades = Array.from({ length: 256 }, (_, index) => ({ key: `Trade ${index + 1}`, value: `Trade ${index + 1}` }));
   const extra = [
     q("TradeCode", "DropDown", { text: "Main trade", options: trades }),
     ...Array.from({ length: 40 }, (_, index) => q(`Extra_${index + 1}`, "Text", { text: `Extra question ${index + 1}` })),
   ];
-  set.questionPages.push(page("Extra", extra, [], { pageTitle: "Extra details" }));
+  const triggers = [];
+  if (late) {
+    extra.push(
+      q("Shop_Gate", "Radio", { required: true, text: "Is any part a shop?", options: yesNo() }),
+      q("Shop_Kind", "DropDown", { text: "Kind of property", defaultValue: "Shop", options: [{ key: "Flat", value: "Flat" }, { key: "Shop", value: "Shop" }] }),
+      q("Shop_Trade", "DropDown", { text: "Trade of the shop", options: [{ key: "Bakery", value: "Bakery" }, { key: "Florist", value: "Florist" }] }),
+    );
+    triggers.push(show("Shop_Kind", rule("Shop_Gate", "EQUAL", "String", "Yes")), show("Shop_Trade", rule("Shop_Kind", "EQUAL", "String", "Shop")));
+  }
+  set.questionPages.push(page("Extra", extra, triggers, { pageTitle: "Extra details" }));
   return { ...set, schemeId: SCHEME_ID, questionSetId: QUESTION_SET_ID };
 }
 
@@ -84,6 +96,8 @@ const CLEF_CHOICES: Record<string, { option: string; score: number }> = {
 };
 
 type ActOptions = {
+  // The set with the late shop questions (questionSet).
+  late?: boolean;
   extract?: () => Response | Promise<Response>;
   // The reply of the unit whose first page is pageId.
   unit?: (pageId: string, body: ActBody) => Response | Promise<Response> | undefined;
@@ -133,11 +147,11 @@ function routes(options: ActOptions = {}) {
     [`${DEV}/users/self`]: () => json(200, { firstname: "Test", surname: "Person" }),
     [`${DEV}/schemes/`]: () => json(200, { skip: 0, size: SEARCH_SIZE, sortBy: null, sortDirection: "ASC", totalItemCount: 1, items: [scheme()] }),
     [`${DEV}/schemes/${SCHEME_ID}`]: () => json(200, scheme()),
-    [`${DEV}/questionsets/scheme/${SCHEME_ID}/saved`]: () => json(200, questionSet()),
-    [`${DEV}/questionsets/scheme/${SCHEME_ID}/published`]: () => json(200, questionSet()),
-    [`${DEV}/questionsets/${QUESTION_SET_ID}`]: () => json(200, questionSet()),
+    [`${DEV}/questionsets/scheme/${SCHEME_ID}/saved`]: () => json(200, questionSet(options.late)),
+    [`${DEV}/questionsets/scheme/${SCHEME_ID}/published`]: () => json(200, questionSet(options.late)),
+    [`${DEV}/questionsets/${QUESTION_SET_ID}`]: () => json(200, questionSet(options.late)),
     [`${DEV}${INITIALISE_PATH}`]: () =>
-      json(200, { requestId: REQUEST_ID, schemeId: SCHEME_ID, questionSetId: QUESTION_SET_ID, answers: sampleReviewDefaults(), quoteType: "First Premium", quoteStage: "Quote" }),
+      json(200, { requestId: REQUEST_ID, schemeId: SCHEME_ID, questionSetId: QUESTION_SET_ID, answers: [...sampleReviewDefaults(), ...(options.late ? [{ questionName: "Shop_Kind", value: "Shop" }] : [])], quoteType: "First Premium", quoteStage: "Quote" }),
     [`${DEV}${CHECK_PATH}`]: (_url, init) => json(200, checkReply(JSON.parse(String(init.body)) as Body)),
   };
   return fakeFetch((url, init) => {
@@ -286,7 +300,7 @@ describe("the model in the UI", () => {
     await openReview(routes({ unit: (pageId) => (pageId === "Extra" ? json(502, { error: "timeout", message: "x" }) : undefined) }));
     expect(coverage().getByText("Extra details: not covered")).toBeTruthy();
     expect(coverage().getByText("Proposer details: covered")).toBeTruthy();
-    expect(proposalPanel().getByText("1 page is not covered, because a model call failed. Answer its questions in the decisions, or remove the submission and drop it again.")).toBeTruthy();
+    expect(proposalPanel().getByText("1 page is not covered, because a model call failed. Answer its required questions in the decisions, or remove the submission and drop it again.")).toBeTruthy();
     // The rest of the review stands.
     expect(row("D1 PolicyholderType").getByText("Clef 91%")).toBeTruthy();
     expect(within(methods().getByText("Unit 2: Extra details").closest("li")!).getByText("The model call failed. Its pages are not covered.")).toBeTruthy();
@@ -356,10 +370,75 @@ describe("the model in the UI", () => {
     // No browser storage, no log line, no Source.
     for (const [key] of setItem.mock.calls) expect(key).toBe(PANEL_SIZES_KEY);
     const lines = logged.map((item) => (item instanceof Error ? item.message : String(item))).join("\n");
-    expect(lines).not.toContain("Larchmont");
+    // No fact value, no quote, and no line of the submission reaches a log line.
+    for (const fact of FACTS) {
+      expect(lines).not.toContain(fact.value);
+      expect(lines).not.toContain(fact.quote);
+    }
+    expect(lines).not.toContain(TRADE_LINE);
     const sources = within(contextPanel().getByRole("list", { name: "Sources" }));
     expect(sources.queryByText(/Larchmont/)).toBeNull();
     expect(sources.getByText(FILE_NAME)).toBeTruthy();
+  });
+
+
+  it("runs Clef once for a misfit that appears after the review opens", async () => {
+    const shopFact = { id: "fact-16", topic: "submission", label: "Shop trade", value: "synthetic glass blowing", source: "submission", quote: SHOP_LINE };
+    const shop: Disposition = { factId: "fact-16", state: "mapped", destination: { kind: "question", name: "Shop_Trade" }, value: "synthetic glass blowing" };
+    const api = await openReview(
+      routes({
+        late: true,
+        extract: () => json(200, { facts: [...FACTS, shopFact], dropped: [], model: GLM, durationMs: 12000, issues: [] }),
+        unit: (pageId) => (pageId === "Extra" ? unitReply(["Extra"], [...EXTRA_DISPOSITIONS, shop], 30500) : undefined),
+        clef: (body) => (body.question === "Trade of the shop" ? json(200, { option: "Florist", score: 0.88, probabilities: [], model: CLEF, durationMs: 700 }) : undefined),
+      }),
+    );
+    // The shop trade is not in play when the review opens, so it has no decision and no Clef call.
+    expect(actBodies(api, "choose-option")).toHaveLength(3);
+    expect(proposalPanel().queryByRole("group", { name: /^D\d+ Shop_Trade$/ })).toBeNull();
+    fireEvent.click(within(proposalPanel().getByRole("group", { name: /^D\d+ Shop_Gate$/ })).getByRole("button", { name: "Yes" }));
+    const late = await proposalPanel().findByRole("group", { name: /^D\d+ Shop_Trade$/ });
+    expect(await within(late).findByText("Clef 88%", undefined, { timeout: 3000 })).toBeTruthy();
+    await settle(50);
+    const asked = actBodies(api, "choose-option").filter((body) => body.question === "Trade of the shop");
+    expect(asked).toHaveLength(1);
+    expect(asked[0]).toMatchObject({ kind: "misfit", value: "synthetic glass blowing", options: ["Bakery", "Florist"] });
+    expect(actBodies(api, "choose-option")).toHaveLength(4);
+  });
+
+  it("aborts the calls in flight when the person removes the submission", async () => {
+    const held = deferred<Response>();
+    const api = routes({ unit: (pageId) => (pageId === "Extra" ? held.promise : undefined) });
+    await drop(api);
+    await waitFor(() => expect(actBodies(api, "map-submission")).toHaveLength(2));
+    const call = api.calls.filter((item) => item.url === ACT_URL).at(-1)!;
+    expect(call.init.signal?.aborted).toBe(false);
+    fireEvent.click(proposalPanel().getByRole("button", { name: "Remove the submission" }));
+    expect(call.init.signal?.aborted).toBe(true);
+    held.resolve(unitReply(["Extra"], EXTRA_DISPOSITIONS, 1000));
+    await settle(50);
+    expect(actBodies(api, "choose-option")).toHaveLength(0);
+    expect(proposalPanel().queryByRole("group", { name: "Summary" })).toBeNull();
+  });
+
+  it("an extract with no facts sends no unit call, and offers the manual form", async () => {
+    const api = await drop(routes({ extract: () => json(200, { facts: [], dropped: [], model: GLM, durationMs: 4000, issues: [] }) }));
+    expect(
+      await proposalPanel().findByText(
+        "The model found no facts in the submission, so the review did not open. Remove the submission and drop it again, or answer the required questions by hand.",
+      ),
+    ).toBeTruthy();
+    expect(actBodies(api, "map-submission")).toHaveLength(0);
+    expect(proposalPanel().getByRole("button", { name: "Answer the required questions by hand" })).toBeTruthy();
+  });
+
+  it("gives a fixed reason when code refuses the option of Clef", async () => {
+    await openReview(
+      routes({ clef: (body) => (body.question === "Property owners liability limit" ? json(200, { option: "Not an option", score: 0.97, probabilities: [], model: CLEF, durationMs: 600 }) : undefined) }),
+    );
+    const d2 = row("D2 POL_Required");
+    expect(d2.getByText("Clef gave an option that is not in the list, so Assist shows no proposal.")).toBeTruthy();
+    expect(d2.queryByText(/^Clef \d+%$/)).toBeNull();
   });
 
   it("keeps the sample on a non-live environment, with no model call", async () => {
