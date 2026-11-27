@@ -296,6 +296,104 @@ export function buildAdjustmentProposal(input: AdjustmentInput, session: QuoteSe
   };
 }
 
+// The renewal proposal of slice 5 Task 17. Step 1 makes the renewal of the open case with only the answers that change.
+// Before comes from the latest record of the case, and after from the draft. Core starts the renewal on the renewal
+// date of the case (QA/BLL/CaseRecordCreationService.cs:421), so the step has no date.
+
+// The fields of RenewalRequestWithAnswers that Assist sends (QA/Models/CaseRecordCreation/RenewalRequest.cs:6-14).
+export type RenewalRequest = { caseId: number; answers: readonly QuoteAnswer[] };
+
+export type RenewalInput = {
+  caseId: number;
+  // The latest record of the case. The renewal starts from it (CaseRecordCreationService.cs:2685-2691).
+  caseRecordId: number;
+  // The answers that change, from adjustmentDelta. A renewal with no change renews the case on its answers.
+  changes: readonly AdjustmentChange[];
+  // The names of the questions of control type InceptionDate. An answer sent for such a question sets the start of
+  // the renewal in place of the renewal date (CaseRecordCreationService.cs:510-514).
+  inceptionQuestions?: readonly string[];
+  checkedAt: string;
+  openDecisions: number;
+  attach?: AttachChoice;
+};
+
+export const RENEWAL_PROPOSAL_TEXT = {
+  title: "Renewal from a submission",
+  inceptionTitle: "The changes set the start of the renewal",
+  inceptionReason: (name: string, value: string) =>
+    `The changes set ${name}, the inception date question, to ${value}. The platform then starts the renewal on that date, not on the renewal date of the case.`,
+  liveReason: "Assist does not make a renewal on live.",
+  attachTarget: "the new case record of the renewal",
+} as const;
+
+// The request of the write: the case id and only the changes.
+export function renewalRequestOf(input: RenewalInput): RenewalRequest {
+  return { caseId: input.caseId, answers: input.changes.map((change) => ({ questionName: change.questionName, value: change.after })) };
+}
+
+// Build the renewal proposal. It sends nothing. On live it has no step.
+export function buildRenewalProposal(input: RenewalInput, session: QuoteSession): Proposal {
+  const { environment } = session;
+  const accountId = String(session.accountId);
+  const issues: Issue[] = [];
+  let steps: Step[] = [];
+  if (input.openDecisions > 0) {
+    issues.push({ id: "quote:open-decisions", title: QUOTE_PROPOSAL_TEXT.openTitle, reason: QUOTE_PROPOSAL_TEXT.openReason(input.openDecisions), blocking: true });
+  }
+  const inception = new Set((input.inceptionQuestions ?? []).map((name) => name.toLowerCase()));
+  const start = input.changes.find((change) => inception.has(change.questionName.toLowerCase()));
+  if (start !== undefined) {
+    issues.push({ id: "renew:inception-date", title: RENEWAL_PROPOSAL_TEXT.inceptionTitle, reason: RENEWAL_PROPOSAL_TEXT.inceptionReason(start.questionName, start.after), blocking: false });
+  }
+  if (environment === "live") {
+    issues.push({ id: "quote:live", title: QUOTE_PROPOSAL_TEXT.liveTitle, reason: RENEWAL_PROPOSAL_TEXT.liveReason, blocking: false });
+  } else {
+    const destination = { environment, base: ENVIRONMENTS[environment].base, accountId };
+    const before: Record<string, { value: string | null }> = {};
+    const after: Record<string, AfterAnswer> = {};
+    for (const change of input.changes) {
+      before[change.questionName] = { value: change.before };
+      after[change.questionName] = { value: change.after, source: change.source };
+    }
+    steps = [
+      {
+        n: 1,
+        operation: "quote.renew",
+        target: `case ${input.caseId}`,
+        destination,
+        before: { caseRecordId: input.caseRecordId, answers: before },
+        after: { answers: after, changeCount: input.changes.length },
+        checks: [{ name: "Validation check", passed: true }],
+        included: true,
+      },
+    ];
+    if (input.attach !== undefined) {
+      steps.push({
+        n: 2,
+        operation: "case.attach-file",
+        target: RENEWAL_PROPOSAL_TEXT.attachTarget,
+        destination,
+        before: null,
+        after: { ...input.attach },
+        checks: [],
+        included: true,
+        dependsOn: [1],
+      });
+    }
+  }
+  const key = JSON.stringify([input.caseRecordId, input.changes, input.checkedAt, input.attach ?? null]);
+  return {
+    id: `quote-renew:${input.caseId}:${hash(key)}`,
+    title: RENEWAL_PROPOSAL_TEXT.title,
+    environment,
+    accountId,
+    context: { sources: [], notRead: [] },
+    action: { method: { kind: "code" }, coverage: [], evidence: [], questions: [], issues },
+    change: { steps },
+    result: null,
+  };
+}
+
 // The name of the question that owns an answer name, with its row suffix, or null when the name is not a question of
 // the scope. A part of a composite question, such as "Contact_Surname", belongs to "Contact". A part of a cell goes
 // before the row (CRCS:1403-1412).

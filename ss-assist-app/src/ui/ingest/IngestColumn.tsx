@@ -6,8 +6,8 @@ import { LoopStrip, Part, type Stage } from "../Proposal";
 import { plural } from "../text";
 import { DecisionRow } from "./DecisionRow";
 import { FactsReview, reviewDecisionId } from "./FactsReview";
-import { SubmissionDrop } from "./SubmissionDrop";
-import type { CheckState, Ingest } from "./useIngest";
+import { SubmissionDrop, type Purpose } from "./SubmissionDrop";
+import type { AdjustTarget, CheckState, Ingest } from "./useIngest";
 import type { MappingProgress } from "./mapping-run";
 import { MappingRunDetails, MappingRunNotes } from "./MappingRunView";
 import { QuoteChange, QuoteResultPart } from "./QuoteProposal";
@@ -189,7 +189,16 @@ export type IngestColumnProps = {
   quote?: QuoteWrite;
   // The adjustment purpose of the drop (slice 5 Task 16). Without it, the adjustment is off.
   adjustment?: AdjustmentOffer;
+  // The renewal purpose of the drop (slice 5 Task 17). Without it, the renewal is off.
+  renewal?: AdjustmentOffer;
 };
+
+// The case of the purpose: the target of an offered adjustment or renewal, or null for new business.
+function caseTarget(purpose: Purpose, adjustment: AdjustmentOffer | undefined, renewal: AdjustmentOffer | undefined): AdjustTarget | null {
+  if (purpose === "adjustment" && adjustment?.offered) return adjustment.target;
+  if (purpose === "renewal" && renewal?.offered) return renewal.target;
+  return null;
+}
 
 // The Apply stage of the loop strip.
 function applyStatus(live: boolean, quote: QuoteWrite | undefined): string {
@@ -200,7 +209,7 @@ function applyStatus(live: boolean, quote: QuoteWrite | undefined): string {
   return quote.proposal === null ? "waiting for a Valid check" : "waiting for Confirm";
 }
 
-export function IngestColumn({ ingest, schemeName, environment, quote, adjustment }: IngestColumnProps) {
+export function IngestColumn({ ingest, schemeName, environment, quote, adjustment, renewal }: IngestColumnProps) {
   const { state, rows, values, lookups, check, review } = ingest;
   const open = review !== null ? review.counts.needYou : rows.filter((row) => row.open).length;
   const targets: DecisionTarget[] =
@@ -245,10 +254,9 @@ export function IngestColumn({ ingest, schemeName, environment, quote, adjustmen
       {state.kind === "empty" ? (
         <SubmissionDrop
           schemeName={schemeName}
-          onSubmission={(submission, mode, purpose) =>
-            void ingest.start(submission, mode, purpose === "adjustment" && adjustment?.offered ? adjustment.target : null)
-          }
+          onSubmission={(submission, mode, purpose) => void ingest.start(submission, mode, caseTarget(purpose, adjustment, renewal))}
           adjustment={adjustment === undefined ? undefined : offerView(adjustment)}
+          renewal={renewal === undefined ? undefined : offerView(renewal)}
           onSample={live ? undefined : ingest.startSample}
           convert={ingest.convert}
         />

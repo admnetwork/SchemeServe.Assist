@@ -47,8 +47,8 @@ const SUBMISSION_TEXT = `${FROM}.\n${FLATS}.\n${SUM}.\n${ALARM}.\n`;
 
 const CONDITIONS = "A renewal needs a renewable scheme and an On Cover case.";
 
-// renewable is the scheme's Renewable flag (SchemesApi/Models/Schemes/Scheme.cs:75). Undefined leaves it out.
-function scheme(renewable: boolean | undefined) {
+// renewable is the scheme's Renewable flag (SchemesApi/Models/Schemes/Scheme.cs:75). Null leaves it out.
+function scheme(renewable: boolean | null) {
   const record: Record<string, unknown> = {
     schemeId: SCHEME_ID,
     name: SCHEME_NAME,
@@ -59,7 +59,7 @@ function scheme(renewable: boolean | undefined) {
     insurers: [],
     viaAgent: false,
   };
-  if (renewable !== undefined) record.renewable = renewable;
+  if (renewable !== null) record.renewable = renewable;
   return record;
 }
 
@@ -251,7 +251,7 @@ const actHandler: FetchHandler = (_url, init) => {
   return json(400, { error: "bad_request", message: "x" });
 };
 
-type Options = { status?: string; environment?: "dev" | "live"; renewal?: FetchHandler; renewable?: boolean };
+type Options = { status?: string; environment?: "dev" | "live"; renewal?: FetchHandler; renewable?: boolean | null };
 
 function routes({ status = "On Cover", environment = "dev", renewal, renewable = true }: Options = {}) {
   const base = environment === "live" ? LIVE : DEV;
@@ -440,7 +440,7 @@ describe("the renewal purpose", () => {
   });
 
   it("is not offered when the scheme record has no renewable flag", async () => {
-    await start(routes({ renewable: undefined }));
+    await start(routes({ renewable: null }));
     await openScheme();
     await openCase();
     await showDrop();

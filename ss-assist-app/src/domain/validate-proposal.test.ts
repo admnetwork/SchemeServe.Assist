@@ -457,7 +457,7 @@ describe("validateProposal, scheme-edit steps", () => {
   it("names every operation when it refuses an unknown operation", () => {
     const p = withSteps([makeStep({ operation: "replace" as Step["operation"], before: null })]);
     expect(validateProposal(p)[0].reason).toBe(
-      "The operation replace is not create, update, delete, question-set.save, question-set.publish, scheme.add-insurer, case.set-status, quote.create, quote.adjust, or case.attach-file.",
+      "The operation replace is not create, update, delete, question-set.save, question-set.publish, scheme.add-insurer, case.set-status, quote.create, quote.adjust, quote.renew, or case.attach-file.",
     );
   });
 });

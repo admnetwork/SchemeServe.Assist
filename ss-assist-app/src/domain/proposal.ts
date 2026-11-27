@@ -79,6 +79,7 @@ export type Method =
 // quote.create makes a new business quote, so a new case. Spec: docs/specs/doing/slice-5-ingestion-and-quotes.md.
 // case.attach-file puts a file on the case record that a quote step makes (slice 5 Task 15).
 // quote.adjust makes an adjustment of an open case, so a new case record (slice 5 Task 16).
+// quote.renew makes a renewal of an open case, so a new case record (slice 5 Task 17).
 export type Operation =
   | "create"
   | "update"
@@ -89,6 +90,7 @@ export type Operation =
   | "case.set-status"
   | "quote.create"
   | "quote.adjust"
+  | "quote.renew"
   | "case.attach-file";
 
 export type Destination = {

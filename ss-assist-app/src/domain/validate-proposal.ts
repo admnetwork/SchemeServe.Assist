@@ -14,6 +14,7 @@ const OPERATIONS: ReadonlySet<string> = new Set<Operation>([
   "case.set-status",
   "quote.create",
   "quote.adjust",
+  "quote.renew",
   "case.attach-file",
 ]);
 
@@ -27,9 +28,9 @@ export const DUPLICATE_ISSUE_ID = "scheme-edit:duplicate";
 
 // These operations change an existing record, so the step must hold the record's values before the change.
 // A create makes a new record, so it has no before values. scheme.add-insurer changes the scheme's insurer list.
-// case.set-status changes the status of a case record. quote.adjust changes answers of a case, so its step holds the
-// record's values of the answers that change.
-const CHANGES_EXISTING: ReadonlySet<string> = new Set<Operation>(["update", "delete", "scheme.add-insurer", "case.set-status", "quote.adjust"]);
+// case.set-status changes the status of a case record. quote.adjust and quote.renew change answers of a case, so each
+// step holds the record's values of the answers that change.
+const CHANGES_EXISTING: ReadonlySet<string> = new Set<Operation>(["update", "delete", "scheme.add-insurer", "case.set-status", "quote.adjust", "quote.renew"]);
 
 function blocking(id: string, title: string, reason: string): Issue {
   return { id, title, reason, blocking: true };
@@ -293,8 +294,9 @@ export function validateProposal(p: Proposal): Issue[] {
   }
 
   // An attach step puts a file on the record that a quote step makes, so it must depend on a quote step. An adjustment
-  // makes a new record too.
-  const quoteSteps = new Set(steps.filter((step) => step.operation === "quote.create" || step.operation === "quote.adjust").map((step) => step.n));
+  // and a renewal make a new record too.
+  const QUOTE_OPERATIONS: ReadonlySet<string> = new Set<Operation>(["quote.create", "quote.adjust", "quote.renew"]);
+  const quoteSteps = new Set(steps.filter((step) => QUOTE_OPERATIONS.has(step.operation)).map((step) => step.n));
   for (const step of steps) {
     if (step.operation === "case.attach-file" && !(step.dependsOn ?? []).some((n) => n !== step.n && quoteSteps.has(n))) {
       add(

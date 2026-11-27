@@ -322,7 +322,7 @@ describe("compareQuote, the refusal of a renewal", () => {
   });
 
   it("gives failed for a 200 with errors, and unknown for a 5xx", () => {
-    const invalid = compareQuote({ ok: true, status: 200, data: { caseRecord: null, validationErrors: [{ questionName: "FlatCount", errorMessage: "This question is required" }] } }, null, [], TODAY, RENEWAL_TEXT);
+    const invalid = compareQuote({ ok: true, data: { caseRecord: null, validationErrors: [{ questionName: "FlatCount", errorMessage: "This question is required" }] } }, null, [], TODAY, RENEWAL_TEXT);
     expect(invalid.kind).toBe("failed");
     expect(invalid.kind === "failed" && invalid.reason).toBe(RENEWAL_TEXT.invalid);
     expect(compareQuote({ ok: false, kind: "http", status: 500 }, null, [], TODAY, RENEWAL_TEXT)).toEqual({ kind: "unknown", reason: RENEWAL_TEXT.serverError(500) });

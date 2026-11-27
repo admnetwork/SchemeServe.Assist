@@ -1,9 +1,9 @@
 import type { ApiClient } from "../../client/api";
 import { getAnswers, getReferrals } from "../../client/cases";
-import { createAdjustment, createQuote, type CreateQuoteResult, type NewAdjustment, type NewQuote } from "../../client/quote";
+import { createAdjustment, createQuote, createRenewal, type CreateQuoteResult, type NewAdjustment, type NewQuote, type NewRenewal } from "../../client/quote";
 import { referralReasons } from "../../domain/case/referrals";
 import type { ReadBackRow } from "../../domain/proposal";
-import { ADJUSTMENT_TEXT, compareQuote, type QuoteReadBack, type QuoteResult, type QuoteSendReply } from "../../domain/quote/quote-read-back";
+import { ADJUSTMENT_TEXT, compareQuote, QUOTE_TEXT, RENEWAL_TEXT, type QuoteReadBack, type QuoteResult, type QuoteSendReply } from "../../domain/quote/quote-read-back";
 import type { QuoteAnswer } from "../../domain/quote/quote-answers";
 import type { StatusRunDetail } from "../case/status-step";
 import type { StepOutcome } from "../useConfirm";
@@ -16,6 +16,7 @@ import type { StepOutcome } from "../useConfirm";
 //    answers only: a default that a rule writes comes back changed, so it is not a difference.
 // Slice 5 Task 16: the same step makes an adjustment with POST /quote/adjustment (createAdjustment). The read-back then
 // compares only the answers that change.
+// Slice 5 Task 17: the same step makes a renewal with POST /quote/renewal (createRenewal), as for an adjustment.
 // The values stay in memory. Nothing here writes to browser storage or a log.
 
 export const QUOTE_STEP_TEXT = {
@@ -37,8 +38,24 @@ export type QuoteRunDetail = {
   referrals?: NonNullable<StatusRunDetail["referrals"]>;
 };
 
-// The write of the step: a new business quote, or an adjustment of an open case.
-export type QuoteWriteRequest = { kind: "quote"; request: NewQuote } | { kind: "adjustment"; request: NewAdjustment };
+// The write of the step: a new business quote, or an adjustment or a renewal of an open case.
+export type QuoteWriteRequest =
+  | { kind: "quote"; request: NewQuote }
+  | { kind: "adjustment"; request: NewAdjustment }
+  | { kind: "renewal"; request: NewRenewal };
+
+function send(api: ApiClient, write: QuoteWriteRequest): Promise<CreateQuoteResult> {
+  switch (write.kind) {
+    case "adjustment":
+      return createAdjustment(api, write.request);
+    case "renewal":
+      return createRenewal(api, write.request);
+    case "quote":
+      return createQuote(api, write.request);
+  }
+}
+
+const RESULT_TEXT = { quote: QUOTE_TEXT, adjustment: ADJUSTMENT_TEXT, renewal: RENEWAL_TEXT } as const;
 
 export type QuoteStepInput = {
   api: ApiClient;
@@ -110,16 +127,15 @@ function outcomeOf(result: QuoteResult, compared: number, what: string): StepOut
 export async function quoteStep({ api, write, sent, today, onDetail }: QuoteStepInput): Promise<StepOutcome> {
   let reply: QuoteSendReply;
   try {
-    reply = replyOf(write.kind === "adjustment" ? await createAdjustment(api, write.request) : await createQuote(api, write.request));
+    reply = replyOf(await send(api, write));
   } catch {
     reply = { ok: false, kind: "thrown" };
   }
   const record = reply.ok && reply.data.validationErrors.length === 0 ? reply.data.caseRecord : null;
   const readBack = record === null ? null : await readAnswers(api, record.caseRecordId);
-  const adjustment = write.kind === "adjustment";
-  const result = adjustment ? compareQuote(reply, readBack, sent, today, ADJUSTMENT_TEXT) : compareQuote(reply, readBack, sent, today);
+  const result = compareQuote(reply, readBack, sent, today, RESULT_TEXT[write.kind]);
   const detail: QuoteRunDetail = { result, compared: sent.length };
   if (result.kind === "held") detail.referrals = await readReferrals(api, result.record.caseRecordId, result.record.referred);
   onDetail(detail);
-  return outcomeOf(result, sent.length, adjustment ? "change" : "draft");
+  return outcomeOf(result, sent.length, write.kind === "quote" ? "draft" : "change");
 }

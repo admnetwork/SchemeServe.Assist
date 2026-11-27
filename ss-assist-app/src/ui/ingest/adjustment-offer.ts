@@ -26,7 +26,7 @@ export function adjustmentOffer(openCase: OpenCase | undefined, schemeId: number
   if (status === null) return { offered: false, reason: ADJUSTMENT_OFFER_TEXT.noStatus(caseId) };
   if (status !== "On Cover") return { offered: false, reason: ADJUSTMENT_OFFER_TEXT.notOnCover(caseId, status) };
   if (!openCase.answers.ok) return { offered: false, reason: ADJUSTMENT_OFFER_TEXT.noAnswers(caseId) };
-  const target: AdjustTarget = { caseId, caseRecordId: record.caseRecordId, answers: openCase.answers.answers, inceptionDate: recordText(record, "InceptionDate") };
+  const target: AdjustTarget = { purpose: "adjustment", caseId, caseRecordId: record.caseRecordId, answers: openCase.answers.answers, inceptionDate: recordText(record, "InceptionDate") };
   return { offered: true, text: ADJUSTMENT_OFFER_TEXT.offered(caseId, record.caseRecordId), target };
 }
 

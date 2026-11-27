@@ -11,10 +11,13 @@ import {
   adjustmentRequestOf,
   buildAdjustmentProposal,
   buildQuoteProposal,
+  buildRenewalProposal,
   draftAnswersSent,
   quoteRequestOf,
+  renewalRequestOf,
   type AdjustmentInput,
   type NewBusinessInput,
+  type RenewalInput,
 } from "../../domain/quote/quote-proposal";
 import { useClientSearch } from "../case/useClientSearch";
 import { failureReason } from "../text";
@@ -36,6 +39,9 @@ import type { Ingest } from "./useIngest";
 // and the effective date. The date control starts at the date of a fact, when there is one. The person can change it
 // until Confirm. There is no client or agent pick: Core keeps those of the case (CaseRecordCreationService.cs:394-396).
 // Step 2 attaches the submission to the new record of the adjustment, as design/README.md says for artboard S10.
+// Slice 5 Task 17: for a renewal, step 1 makes the renewal of the open case with only the answers that change, and no
+// date. Core starts the renewal on the renewal date of the case (CaseRecordCreationService.cs:421). There is no pick.
+// Step 2 attaches the submission to the new record of the renewal.
 
 export const QUOTE_WRITE_TEXT = {
   agentsFailed: "Assist could not read the agents.",
@@ -54,8 +60,29 @@ export type AgentSearch =
   | { kind: "failed"; text: string }
   | { kind: "listed"; agents: AgentRow[]; more: boolean };
 
-// The input of the proposal: new business, or an adjustment of the open case.
-export type WriteInput = { kind: "quote"; input: NewBusinessInput } | { kind: "adjustment"; input: AdjustmentInput };
+// The input of the proposal: new business, or an adjustment or a renewal of the open case.
+export type WriteInput =
+  | { kind: "quote"; input: NewBusinessInput }
+  | { kind: "adjustment"; input: AdjustmentInput }
+  | { kind: "renewal"; input: RenewalInput };
+
+// What the proposal makes: a new business quote, an adjustment, or a renewal.
+export type WritePurpose = "new-business" | "adjustment" | "renewal";
+
+function purposeOf(kind: WriteInput["kind"]): WritePurpose {
+  return kind === "quote" ? "new-business" : kind;
+}
+
+function build(input: WriteInput, session: Session["identity"]) {
+  switch (input.kind) {
+    case "adjustment":
+      return buildAdjustmentProposal(input.input, session);
+    case "renewal":
+      return buildRenewalProposal(input.input, session);
+    case "quote":
+      return buildQuoteProposal(input.input, session);
+  }
+}
 
 // The proposal that the person confirmed, with the input that its steps send and the choice of step 2.
 type Confirmed = { proposal: Proposal; input: WriteInput; attachIncluded: boolean };
@@ -75,6 +102,8 @@ const ATTACH_LINE: Readonly<Partial<Record<StepState, string>>> = {
   "outcome unknown": QUOTE_WRITE_TEXT.attachUnknown,
   "not run": QUOTE_WRITE_TEXT.attachNotRun,
 };
+
+const OPERATION_OF = { quote: "quote.create", adjustment: "quote.adjust", renewal: "quote.renew" } as const;
 
 const STATE_WORD = { done: "Done", held: "Held", failed: "Failed", "not run": "Not run", "outcome unknown": "Outcome unknown" } as const;
 
@@ -179,6 +208,12 @@ export function useQuoteWrite({ session, fetch, onSessionEnded, loop, confirmer,
   const input: WriteInput | null = useMemo(() => {
     if (quote === null || check.kind !== "valid") return null;
     const attach = file === null ? undefined : { fileName: file.name, bytes: file.content.size, visibleToAgentsAndClients: visible };
+    if (quote.adjustment?.purpose === "renewal") {
+      const { caseId, caseRecordId, changes, inceptionQuestions } = quote.adjustment;
+      const value: RenewalInput = { caseId, caseRecordId, changes, inceptionQuestions, checkedAt: check.at, openDecisions: quote.openDecisions };
+      if (attach !== undefined) value.attach = attach;
+      return { kind: "renewal", input: value };
+    }
     if (quote.adjustment !== undefined) {
       const { caseId, caseRecordId, changes, inceptionQuestions } = quote.adjustment;
       const value: AdjustmentInput = { caseId, caseRecordId, changes, effectiveDate, inceptionQuestions, checkedAt: check.at, openDecisions: quote.openDecisions };
@@ -202,7 +237,7 @@ export function useQuoteWrite({ session, fetch, onSessionEnded, loop, confirmer,
 
   const built = useMemo(() => {
     if (input === null || !writable) return null;
-    return input.kind === "adjustment" ? buildAdjustmentProposal(input.input, session.identity) : buildQuoteProposal(input.input, session.identity);
+    return build(input, session.identity);
   }, [input, writable, session.identity]);
   const proposal = confirmed?.proposal ?? built;
 
@@ -212,11 +247,15 @@ export function useQuoteWrite({ session, fetch, onSessionEnded, loop, confirmer,
     const id = built.id;
     // The record id from the result of step 1. Step 2 runs only when step 1 is "done", so it has one then.
     let caseRecordId: number | undefined;
-    // The write of step 1. The read-back of an adjustment compares the changes, the only answers that it sends.
+    // The write of step 1. The read-back of an adjustment or a renewal compares the changes, the only answers that it
+    // sends.
     let write: QuoteWriteRequest;
     let sent: readonly QuoteAnswer[];
     if (input.kind === "adjustment") {
       write = { kind: "adjustment", request: adjustmentRequestOf(input.input) };
+      sent = write.request.answers;
+    } else if (input.kind === "renewal") {
+      write = { kind: "renewal", request: renewalRequestOf(input.input) };
       sent = write.request.answers;
     } else {
       write = { kind: "quote", request: quoteRequestOf(input.input) };
@@ -224,7 +263,7 @@ export function useQuoteWrite({ session, fetch, onSessionEnded, loop, confirmer,
     }
     const runs: StepFn[] = [
       {
-        operation: input.kind === "adjustment" ? "quote.adjust" : "quote.create",
+        operation: OPERATION_OF[input.kind],
         run: () =>
           quoteStep({
             api,
@@ -265,14 +304,17 @@ export function useQuoteWrite({ session, fetch, onSessionEnded, loop, confirmer,
   }, [confirmed, built, input, confirmer, api, loop, file, attachIncluded]);
 
   const progress = proposal ? confirmer.runs.get(proposal.id) : undefined;
+  const purpose: WritePurpose = confirmed !== null ? purposeOf(confirmed.input.kind) : (adjustment?.purpose ?? "new-business");
   const detail = proposal ? details.get(proposal.id) : undefined;
 
   return {
     writable,
     proposal,
     input: confirmed?.input ?? input,
-    // An adjustment of the open case. Then the effective date control shows, and the picks do not.
-    adjustment: confirmed !== null ? confirmed.input.kind === "adjustment" : adjustment !== undefined,
+    // What the proposal makes. For an adjustment or a renewal of the open case, the picks do not show.
+    purpose,
+    // An adjustment of the open case. Then the effective date control shows.
+    adjustment: purpose === "adjustment",
     effectiveDate: confirmed?.input.kind === "adjustment" ? confirmed.input.input.effectiveDate : effectiveDate,
     // True when the date came from a fact and the person did not change it.
     effectiveFromFact: dateSet === null && adjustment?.effectiveFact != null,
