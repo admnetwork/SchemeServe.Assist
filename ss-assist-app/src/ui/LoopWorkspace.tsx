@@ -15,7 +15,7 @@ import { StatusResult } from "./case/StatusResult";
 import { confirmTail, STATUS_TEXT } from "./case/status-step";
 import { useStatusChange } from "./case/useStatusChange";
 import { useCaseRequest } from "./case/useCaseRequest";
-import { proposeReply } from "./case/case-request-text";
+import { CASE_REQUEST_TEXT, proposeReply } from "./case/case-request-text";
 import { NO_FILTERS } from "./case/useCaseList";
 import type { OpenCase } from "./case/useOpenCase";
 import type { TargetStatus } from "../domain/case/statuses";
@@ -208,11 +208,16 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onProposalCount,
   // The find panel: a picked row or the Case id tab. A case on another scheme, or with no scheme open, opens its scheme too,
   // with the Published question set. Then the case view takes the proposal column again.
   // A request in words passes the method of its model, for the badge of the reply. With quiet, the open says nothing
-  // when it ends, and the caller says what it did. It gives the open case, or undefined.
-  async function openCaseById(caseId: number, options: { method?: Method; quiet?: boolean } = {}): Promise<OpenCase | undefined> {
+  // when it ends, and the caller says what it did. It gives the open case, the reason of a failed open (quiet only), or
+  // undefined.
+  async function openCaseById(
+    caseId: number,
+    options: { method?: Method; quiet?: boolean } = {},
+  ): Promise<OpenCase | { failed: string } | undefined> {
     loop.showCase();
     const result = await cases.open(caseId, { openSchemeId: scheme.subject?.schemeId, otherScheme: "open" });
     if (result.kind === "failed") {
+      if (options.quiet) return { failed: result.text };
       loop.say("assist", result.text, undefined, options.method);
       return undefined;
     }
@@ -247,6 +252,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onProposalCount,
     const openCase = via?.openCase ?? cases.openCase;
     const id = statusChange.pick(target, via);
     if (id !== undefined && openCase) consequences.start(id, openCase, target, { rulesData: rules.data, schemeRef: caseSchemeRef });
+    return id;
   }
   // A request in words on cases, while the find panel, the case view, or a status proposal shows (Task 16).
   // Each kind sets the same controls as the person would, so each control stays editable after it.
@@ -261,6 +267,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onProposalCount,
       caseId: cases.openCase?.caseId ?? null,
     }),
     openProposal: statusChange.openProposal,
+    viewKey: () => `${loop.view.kind}|${scheme.subject?.schemeId ?? ""}|${cases.openCase?.caseId ?? ""}`,
     handlers: {
       list: (request, reply, method) => {
         caseList.setFilter({
@@ -287,16 +294,22 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onProposalCount,
       },
       propose: async (request, method) => {
         const caseId = request.caseId;
-        if (caseId === undefined) return;
+        // useCaseRequest gives the open case id to a request with none. The check refused a request with no case.
+        if (caseId === undefined) return loop.say("assist", CASE_REQUEST_TEXT.noProposal, undefined, method);
         const open = cases.openCase;
         const opened = open?.caseId === caseId ? undefined : await openCaseById(caseId, { method, quiet: true });
+        if (opened && "failed" in opened) return loop.say("assist", `${opened.failed} ${CASE_REQUEST_TEXT.noProposal}`, undefined, method);
         const openCase = opened ?? open;
-        if (!openCase || openCase.caseId !== caseId) return;
-        pickStatus(request.status, {
+        // Another open replaced this one, or the open stopped.
+        if (!openCase || openCase.caseId !== caseId) {
+          return loop.say("assist", `Case ${caseId} did not open. ${CASE_REQUEST_TEXT.noProposal} Send the request again.`, undefined, method);
+        }
+        const id = pickStatus(request.status, {
           openCase,
           method,
           reply: ({ referred, ready }) => proposeReply({ caseId, status: request.status, opened: opened !== undefined, referred, ready }),
         });
+        if (id === undefined) loop.say("assist", `${CASE_REQUEST_TEXT.noProposal} Nothing changed.`, undefined, method);
       },
     },
   });

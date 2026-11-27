@@ -12,7 +12,7 @@ import {
 import type { CaseRequestModelContext } from "../../domain/case/case-request-context";
 import type { Method } from "../../domain/proposal";
 import { ACT_ROUTE, type Loop } from "../useLoop";
-import { CASE_REQUEST_TEXT, isTypedConfirm, listReply, notRunReply } from "./case-request-text";
+import { CASE_REQUEST_TEXT, isTypedConfirm, listReply, modelReasonReply, refusedReply } from "./case-request-text";
 
 // A request in words on cases. Spec: docs/specs/doing/slice-4-case-status.md, "Requests in words". Plan Task 16.
 // Act sends the request text and the curated context to the Worker. GLM 5.3 gives one CaseRequest in the same call,
@@ -119,10 +119,13 @@ type CaseRequestOptions = {
   context: () => CaseRequestContext;
   // The id of the last status proposal of this session that can still be confirmed, or undefined.
   openProposal: () => string | undefined;
+  // The view kind, the open scheme id, and the open case id, as one key. A reply that arrives after the key changed
+  // is not run, because the person moved on while the model read the request.
+  viewKey: () => string;
   handlers: CaseRequestHandlers;
 };
 
-export function useCaseRequest({ session, fetch, loop, context, openProposal, handlers }: CaseRequestOptions) {
+export function useCaseRequest({ session, fetch, loop, context, openProposal, viewKey, handlers }: CaseRequestOptions) {
   const [busy, setBusy] = useState(false);
   const running = useRef(false);
   const mounted = useRef(false);
@@ -130,6 +133,8 @@ export function useCaseRequest({ session, fetch, loop, context, openProposal, ha
   contextRef.current = context;
   const proposalRef = useRef(openProposal);
   proposalRef.current = openProposal;
+  const viewKeyRef = useRef(viewKey);
+  viewKeyRef.current = viewKey;
   const handlersRef = useRef(handlers);
   handlersRef.current = handlers;
   const { say, setDraft } = loop;
@@ -153,8 +158,10 @@ export function useCaseRequest({ session, fetch, loop, context, openProposal, ha
         return run.open(request.caseId, method);
       case "propose-status":
         return run.propose(request, method);
-      case "none":
-        return say("assist", notRunReply(request.reason, "model"), undefined, method);
+      case "none": {
+        const reply = modelReasonReply(request.reason);
+        return say("assist", reply.text, undefined, method, reply.quote ?? undefined);
+      }
     }
   }, [say]);
 
@@ -180,6 +187,7 @@ export function useCaseRequest({ session, fetch, loop, context, openProposal, ha
       const identity = session.identity;
       const sameSession = () => mounted.current && session.current() === identity;
       const checkContext = contextRef.current();
+      const keyAtSend = viewKeyRef.current();
       const modelContext: CaseRequestModelContext = { today: localToday(), schemeId: checkContext.schemeId, caseId: checkContext.caseId };
       let outcome: Outcome;
       try {
@@ -192,6 +200,10 @@ export function useCaseRequest({ session, fetch, loop, context, openProposal, ha
         say("assist", outcome.reason);
         return done();
       }
+      if (viewKeyRef.current() !== keyAtSend) {
+        say("assist", CASE_REQUEST_TEXT.viewChanged);
+        return done();
+      }
       const { request, method } = outcome.reply;
       if (request === null) {
         say("assist", CASE_REQUEST_TEXT.noRequest, undefined, method);
@@ -201,7 +213,7 @@ export function useCaseRequest({ session, fetch, loop, context, openProposal, ha
       // at the send, so the proposal never goes to a case that the person opened during the call.
       const checked = checkCaseRequest(request, checkContext);
       if (!checked.ok) {
-        say("assist", notRunReply(checked.request.reason, "check"), undefined, method);
+        say("assist", refusedReply(checked.request.reason), undefined, method);
         return done();
       }
       const ready =

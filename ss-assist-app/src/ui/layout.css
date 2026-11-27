@@ -277,6 +277,15 @@
   color: var(--text-strong);
 }
 
+/* Words of the model in a reply, apart from the text of Assist. */
+.message-bubble__model-words {
+  margin: 6px 0 0;
+  padding: 6px 10px;
+  border-left: 3px solid var(--border);
+  color: var(--muted);
+  font-style: italic;
+}
+
 .message-bubble__text {
   margin: 0;
   padding: 10px 12px;

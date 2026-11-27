@@ -1,7 +1,7 @@
 // The replies of a request in words on cases. Spec: docs/specs/doing/slice-4-case-status.md, "Requests in words".
 // Plan Task 16. Each reply comes from a fixed template for its kind, in the words of artboard C08. Code fills it with
 // labels, dates, and ids that code checked. A reply never holds the search text or a client name.
-// The one exception is none: its template marks the reason of the model as the model's own text.
+// The one exception is none: the reason of the model shows in its own element, marked as the model's words.
 import type { ListSchemeCasesRequest } from "../../domain/case/case-request";
 import { isTargetStatus, statusPickerLabel, type CaseDateType } from "../../domain/case/statuses";
 import { findDateText } from "./find-format";
@@ -21,6 +21,10 @@ export const CASE_REQUEST_TEXT = {
   failed: "The Assist server did not return a case action.",
   unexpected: "Assist stopped because of an unexpected error.",
   otherSession: "The session changed during the request. Send the request again.",
+  viewChanged: "The view changed while the model read the request, so I did not run it. Send it again.",
+  noProposal: "I built no proposal.",
+  modelReason: "I did not run the request. Nothing changed. The model gave this reason, in its own words:",
+  noModelReason: "I did not run the request. Nothing changed. The model gave no reason that Assist can show.",
   search:
     "I searched the clients by the name in your request. The Client name tab shows the clients that match. Pick a client to see its case records.",
   // Artboard C08.
@@ -68,11 +72,25 @@ export function proposeReply(input: { caseId: number; status: string; opened: bo
   return words.join(" ");
 }
 
-// The reply to a request that Assist did not run. A reason from the check is fixed text. A reason from the model is
-// marked as the model's own words.
-export function notRunReply(reason: string, from: "model" | "check"): string {
-  if (from === "check") return `I did not run the request. ${reason} Nothing changed.`;
-  return `I did not run the request. The model gave this reason, in its own words: “${reason}” Nothing changed.`;
+// The reply to a request that the check refused. The reason is fixed text.
+export function refusedReply(reason: string): string {
+  return `I did not run the request. ${reason} Nothing changed.`;
+}
+
+// Quote marks, and control characters such as a new line. The words of the model lose them, so they cannot look like
+// the end of the quote or a line of Assist.
+const QUOTE_AND_CONTROL = /[\u201C\u201D"\p{Cc}]/gu;
+
+// The words of the model as one line with no quote mark, or "" when nothing is left.
+export function modelWords(reason: string): string {
+  return reason.replace(QUOTE_AND_CONTROL, " ").replace(/\s+/g, " ").replace(/\s+([.,!?;:])/g, "$1").trim();
+}
+
+// The reply to a none request. text is fixed. quote is the reason of the model, which the conversation shows in its own
+// element, marked as the model's words. It is null when nothing of the reason is left.
+export function modelReasonReply(reason: string): { text: string; quote: string | null } {
+  const quote = modelWords(reason);
+  return quote === "" ? { text: CASE_REQUEST_TEXT.noModelReason, quote: null } : { text: CASE_REQUEST_TEXT.modelReason, quote };
 }
 
 // A typed confirmation word. It never confirms. With a status proposal in the session, it gets the reply of C08 and

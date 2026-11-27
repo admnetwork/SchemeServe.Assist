@@ -39,6 +39,9 @@ export type Message = {
   proposalId?: string;
   // An Assist reply to a request that a model read. The conversation shows the model badge with it.
   method?: Method;
+  // Words of the model in a reply, such as the reason of a request that Assist did not run. The conversation shows them
+  // in their own element, marked as the model's words, never inside the text of Assist.
+  quote?: string;
 };
 
 // The sources are the summaries that the browser read. Part 1 shows them, not the copy in the Worker reply.
@@ -235,9 +238,12 @@ export function useLoop({ session, fetch, onSessionEnded }: LoopOptions) {
     };
   }, []);
 
-  const say = useCallback((speaker: Message["speaker"], text: string, proposalId?: string, method?: Method) => {
+  const say = useCallback((speaker: Message["speaker"], text: string, proposalId?: string, method?: Method, quote?: string) => {
     const id = nextMessage.current++;
-    setMessages((current) => [...current, method ? { id, speaker, text, proposalId, method } : { id, speaker, text, proposalId }]);
+    const message: Message = { id, speaker, text, proposalId };
+    if (method) message.method = method;
+    if (quote !== undefined) message.quote = quote;
+    setMessages((current) => [...current, message]);
   }, []);
 
   const send = useCallback(

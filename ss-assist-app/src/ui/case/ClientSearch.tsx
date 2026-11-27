@@ -38,7 +38,8 @@ export function ClientSearch({ state, openSchemeId, onSearch, onPick, onOpenCase
   const [text, setText] = useState(search.kind === "none" || search.kind === "blank" ? "" : search.query);
   const id = useId();
   // A request in words runs the search with its own text (Task 16). The box then shows that text, as if typed, and
-  // stays editable. A search from the box sets the same text, trimmed.
+  // stays editable. The text of the request replaces any text in the box that the person did not send.
+  // A search from the box sets the same text, trimmed.
   const readingQuery = search.kind === "reading" ? search.query : null;
   useEffect(() => {
     if (readingQuery !== null) setText(readingQuery);
