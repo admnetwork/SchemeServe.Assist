@@ -218,9 +218,11 @@ The build follows the rules in `docs/rewrite-brief.md` in these places.
 | `S10` | The attach lands on the case. | The attach takes the record id of the new record from step 1. |
 | `S11` | "Mapped 5 facts", and "Question set not sent to the model". | The two contradict. Say that the mapping did not run. |
 | `S13a`, `S13b` | "Read only on live", while the check runs. | The check is a POST that saves a copy of the request on the platform. Say so. |
+| The conversation | A reply in the conversation links to its proposal. | A reply has no proposal link, and a ready proposal gets no "Proposal N is ready." line. History in the top bar lists the proposals of the session and selects one. Nic decided this on 2026-11-27. |
 | `canvas.json` | The check "writes nothing ... no cost to running it". | It saves request and response copies each time. See the slice 5 spec for how often it runs on live. |
 
-Not drawn, so the first spec that needs each must decide it: History opened, Publish enabled and its result, a stopped build and its resume.
+Not drawn, so the first spec that needs each must decide it: Publish enabled and its result, a stopped build and its resume.
+History opened is not drawn. The build shows a list under the button, with the number and the title of each proposal.
 
 ## Sample data
 
