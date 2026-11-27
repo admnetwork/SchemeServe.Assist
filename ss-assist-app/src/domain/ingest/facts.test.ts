@@ -113,6 +113,12 @@ describe("parseMapping", () => {
   });
 });
 
+it("names no fact id in an error", () => {
+  const result = parseMapping(mapping([fact({ id: "fact-alpha" }), fact({ id: "fact-alpha" })], []));
+  expect(result.ok).toBe(false);
+  if (!result.ok) for (const error of result.errors) expect(error).not.toContain("fact-alpha");
+});
+
 describe("foldWhiteSpace", () => {
   it("folds each run of white space to one space and trims the ends", () => {
     expect(foldWhiteSpace("  The client\n is an \t individual. ")).toBe("The client is an individual.");
