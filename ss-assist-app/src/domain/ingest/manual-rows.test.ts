@@ -100,7 +100,8 @@ describe("manualRows", () => {
   });
 
   it("matches an answer name with no regard to case, as Core does", () => {
-    const rows = manualRows(generalSet(), answers({ ...DEFAULTS, yearbuilt: "1990" }), draft(), "FirstPremium", { now: NOW });
+    const { YearBuilt: _, ...others } = DEFAULTS;
+    const rows = manualRows(generalSet(), answers({ ...others, yearbuilt: "1990" }), draft(), "FirstPremium", { now: NOW });
     expect(names(rows)).not.toContain("YearBuilt");
   });
 
