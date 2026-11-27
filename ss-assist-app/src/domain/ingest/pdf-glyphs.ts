@@ -46,8 +46,7 @@ const BOX_LIKE_RANGES: readonly [number, number][] = [
   [0x2b1b, 0x2b1c],
 ];
 
-// Squares that Word and other tools use as list bullets: U+25AA and U+25A0. They are text, unless they stand in a
-// column of tick boxes, where pdf-layout.ts treats them as unknown boxes.
+// Squares that Word and other tools use as list bullets: U+25AA and U+25A0. The transcript keeps them as text.
 const BULLETS: ReadonlySet<number> = new Set([0x25aa, 0x25a0]);
 
 // The private use area. pdf.js gives a code point here for a symbol font with no Unicode map.

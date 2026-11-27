@@ -82,6 +82,8 @@ function textItemsOf(page: PdfPage, items: readonly RawTextItem[]): PdfTextItem[
     width: item.width,
     height: item.height,
     font: fontName(page, item.fontName),
+    // The full matrix, so that the layout can find rotated or skewed text.
+    transform: [0, 1, 2, 3, 4, 5].map((index) => numberAt(item.transform, index)),
   }));
 }
 

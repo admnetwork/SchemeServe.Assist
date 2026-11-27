@@ -74,7 +74,7 @@ User stories, phase 5, renewal:
 
 User stories, phase 6, PDF and DOCX:
 
-17. I drop a PDF or a DOCX. The Worker converts it to text for one request and stores nothing. The text becomes the source, and phases 1 to 5 run on it as before.
+17. I drop a PDF or a DOCX. The browser reads a PDF with pdf.js, and the Worker converts a DOCX to text for one request and stores nothing. The text becomes the source, and phases 1 to 5 run on it as before. See "PDF transcript" under the decisions.
 
 Out of scope: the "Get quote" link after Publish (moves to a later slice), a client create by `POST /clients`, a change to the client record, agent sign-in, a cancellation, a payment, a status change after the quote (slice 4 already offers it), OCR of image-only pages, voice input, and synthetic submission generation.
 
@@ -171,6 +171,21 @@ At 0.80, Clef preselects 2 more items than at 0.85, and 1 of the 17 is wrong. Th
 Nic decided on 2026-11-27, after the E3 runs at the effort `high` and `low`: the `extract-facts` and `map-submission` tasks run at the reasoning effort `high` on GLM 5.3. The act route sends `effort: "high"` on these two tasks only, through the one model adapter. Every other task sends no effort, so the model default `max` applies. A body cannot set the effort, and the route gives 400 for `effort` or `reasoning_effort` in a body.
 
 At `max`, 7 of 24 units exceeded the Workers AI time limit of about 235 s. At `high`, E3 high run 3 found 301 of 322 destinations, with every value right and no time-out, and a p95 of 114 s. At `low`, E3 found 246 of 326 destinations. This is an exception to model analysis GLM 5.3 rule 1. E3 must run with `--effort high` to match the act route. [Model Results](../../model-results.md#e3-at-the-effort-high-and-low-2026-11-27) holds the full tables.
+
+### PDF transcript
+
+Nic decided on 2026-11-27 (T18b) that the browser reads a PDF with pdf.js, not the Worker with `env.AI.toMarkdown()`. `toMarkdown` gave one glyph for a ticked and an empty box, ran labels and values together, and merged table cells. The PDF never goes to the Worker. The Worker convert route stays for DOCX only. `pdfjs-dist` 6.5.438 is pinned, and Vite emits its worker script as an asset of the app, from the app's own origin.
+
+Nic decided on 2026-11-27, after two reviews of code layout rules, that the text of a PDF is a faithful transcript. The reviews found layouts where rules that guessed labels, column headers, pairs, and tables gave a wrong tick or a wrong pair with no warning. So code makes no such claim. The model reads the transcript.
+
+- Each page starts with a "Page N" marker line. The lines follow in reading order: the items within 0.3 text heights of one baseline, in x order.
+- Inside a line, a gap wider than one text height gives " | ". A smaller gap gives one space. A line that starts more than two text heights right of the leftmost item of the page starts with "| ".
+- Each tick box glyph is `[x]` or `[ ]` where it stands, from a maintained glyph map (`src/domain/ingest/pdf-glyphs.ts`). A box is attached to nothing. A Yes and No column table comes out as its own lines, such as `Statement | Yes | No` and `Any losses in the last 5 years | [ ] | [x]`. An inline row comes out as `Intruder alarm | [x] Yes [ ] No`.
+- Bold text is plain text.
+- A page is not read only when it has no text layer, a box-like glyph that the map does not know, or rotated or skewed text. The source row and a note before the decisions name each page not read. The list of pages not read is the input of the vision fallback (T18c).
+- The limits stay: 10 MiB for each file and 200,000 characters of text. Text over the limit is refused, never cut.
+
+E3 case s7 is the transcript of a synthetic PDF page with a Yes and No column table and inline rows. It measures whether the model reads the ticks.
 
 ## What the experiment's last run shows
 
@@ -320,7 +335,7 @@ E3: scheme 71616 asks the years owned as a Number column, `MP_YearPurchased`, an
 
 ## Tech stack
 
-No change. TypeScript, React with Vite, Cloudflare Workers, vitest. Workers AI through `env.AI` and the one adapter. GLM 5.3 for the mapping. `env.AI.toMarkdown()` for PDF and DOCX in phase 6. No new dependency.
+No change. TypeScript, React with Vite, Cloudflare Workers, vitest. Workers AI through `env.AI` and the one adapter. GLM 5.3 for the mapping. `env.AI.toMarkdown()` for DOCX in phase 6. `pdfjs-dist` 6.5.438 in the browser for a PDF (Nic, 2026-11-27, T18b). No other new dependency.
 
 ## Commands
 
@@ -362,7 +377,7 @@ ss-assist-app/src/
     agents.ts            # listAgents
     allowlist.ts         # gains the new POST routes
   worker/routes/act.ts   # gains the map-submission task
-  worker/routes/convert.ts  # phase 6: PDF and DOCX to text
+  worker/routes/convert.ts  # phase 6: DOCX to text. A PDF is read in the browser (ui/ingest/pdf-text.ts).
   worker/prompts/map-submission.ts
   ../eval/e3/            # submissions, expected mappings, score.ts
   ui/ingest/
@@ -507,7 +522,7 @@ Never:
 | The mapping quality is too low, as in the experiment. | High | E3 gates the UI. Code fills the conversions it can prove. The person edits a value before Confirm. |
 | A quote on labs or beta emails a real broker or client. | High | The Confirm box says so. Phase 2 is tested on dev first. |
 | A rating error throws after the record is saved. | Medium | An error after the send shows "outcome unknown". Assist reads the case records of the client to find a new record. |
-| `toMarkdown` gives poor text for real PDFs. | Medium | Phase 6 comes last. Nic tests it on a synthetic file first. |
+| `toMarkdown` gives poor text for real PDFs. | Medium | Done: pdf.js in the browser gives a transcript with each tick in place (T18b, 2026-11-27). Pages it cannot read go to the vision fallback (T18c). |
 | The upload returns 202, then never becomes ready. | Low | The retry has a limit. The step shows "outcome unknown" with the upload ids. |
 | A picked client is changed by the answers. | Medium | The proposal says that Core updates the client from the answers. |
 
