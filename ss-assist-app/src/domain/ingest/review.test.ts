@@ -2,7 +2,9 @@ import { describe, expect, it } from "vitest";
 import { sampleReviewDefaults, sampleReviewSet } from "../../../test/sample-review-set";
 import { SAMPLE_CLEF, SAMPLE_MAPPING, SAMPLE_SUBMISSION_TEXT } from "./sample-review";
 import { quoteAnswers, type QuoteDraft } from "../quote/quote-answers";
+import { page, q, setOf } from "../../../test/property-owners-set";
 import { checkMapping } from "./check-mapping";
+import type { Mapping } from "./facts";
 import { resolveDecisions } from "./resolve";
 import { buildReview, closedIn, findQuote, keepDecisions, optionLabels } from "./review";
 
@@ -161,5 +163,49 @@ describe("optionLabels", () => {
     const labels = optionLabels(sampleReviewSet());
     expect(labels.get("POL_REQUIRED")?.get("5000000")).toBe("£5,000,000");
     expect(labels.get("TERRORISM")).toBeUndefined();
+  });
+});
+
+// T9e (Nic, 2026-11-27): one fact can answer two questions. The review shows each part on its own row, with its
+// question, its value, and its conversion. All values are synthetic.
+describe("buildReview: a split fact", () => {
+  const TEXT = "Synthetic.\nDay one uplift on buildings and contents | 30% & 15%";
+  const QUOTE = "Day one uplift on buildings and contents | 30% & 15%";
+  const set = () =>
+    setOf([
+      page("Page1", [
+        q("Bld_Uplift", "DropDown", { text: "Buildings day one uplift", options: ["15", "20", "35"].map((value) => ({ key: value, value })) }),
+        q("Cnt_Uplift", "DropDown", { text: "Contents day one uplift", options: ["15", "20", "35"].map((value) => ({ key: value, value })) }),
+      ]),
+    ]);
+  const build = (buildings: string) => {
+    const mapping: Mapping = {
+      facts: [{ id: "f1", topic: "submission", label: "Uplift", value: "30% & 15%", source: "submission", quote: QUOTE }],
+      dispositions: [
+        { factId: "f1", state: "mapped", destination: { kind: "question", name: "Bld_Uplift" }, value: buildings, conversion: 'Part "30%" of the fact.' },
+        { factId: "f1", state: "mapped", destination: { kind: "question", name: "Cnt_Uplift" }, value: "15", conversion: 'Part "15%" of the fact.' },
+      ],
+    };
+    const checked = checkMapping(mapping, TEXT, set(), "FirstPremium", { now: NOW });
+    const decisions = resolveDecisions(checked, set(), "FirstPremium", {});
+    return { model: buildReview({ checked, set: set(), quoteType: "FirstPremium", submission: TEXT, decisions }), decisions };
+  };
+
+  it("shows one row for each part of the split, on the page of its question", () => {
+    const { model, decisions } = build("35");
+    expect(decisions).toEqual([]);
+    expect(model.pages.flatMap((group) => group.facts).map((fact) => [fact.id, fact.formName, fact.value, fact.conversion])).toEqual([
+      ["f1", "Bld_Uplift", "35", 'Part "30%" of the fact.'],
+      ["f1", "Cnt_Uplift", "15", 'Part "15%" of the fact.'],
+    ]);
+    expect(model.counts.mapped).toBe(2);
+    expect(model.withIssue).toEqual([]);
+  });
+
+  it("shows the part that maps while the other part waits in a decision", () => {
+    const { model, decisions } = build("30%");
+    expect(decisions.map((decision) => [decision.kind, decision.name])).toEqual([["misfit", "Bld_Uplift"]]);
+    expect(model.pages.flatMap((group) => group.facts).map((fact) => [fact.formName, fact.value])).toEqual([["Cnt_Uplift", "15"]]);
+    expect(model.withIssue).toEqual([]);
   });
 });
