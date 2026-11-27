@@ -188,7 +188,10 @@ export function DecisionRow({ id, number, row, values, lookup, onAnswer }: Decis
               label={part.label === null ? label : `${label}, ${part.label}`}
               value={values[part.name] ?? ""}
               lookup={lookup}
-              onAnswer={onAnswer}
+              onAnswer={(name, value) => {
+                onAnswer(name, value);
+                for (const copy of part.copies ?? []) onAnswer(copy, value);
+              }}
             />
           );
           if (part.label === null) return control;

@@ -26,7 +26,8 @@ export type RowControl =
 // One answer name of a row. part is the composite part, such as "Postcode", or null for a plain question. label is the
 // visible label of a composite part, or null. required is true when Core's required rule tests the part. control is
 // the control of this part. A plain question has the row's.
-export type RowPart = { name: string; part: string | null; label: string | null; required: boolean; control: RowControl };
+// copies names the other answer names that get the same value: the email confirmation, which the person does not type.
+export type RowPart = { name: string; part: string | null; label: string | null; required: boolean; control: RowControl; copies?: string[] };
 
 // The visible label of each composite part.
 const PART_LABELS: Readonly<Record<string, string>> = {
@@ -131,8 +132,13 @@ const YES_NO = ["Yes", "No"];
 // SchemeServe.QuoteApi/Models/SchemeServeObjects/QuestionControlTypes.cs: Address QCT:193-204, Client.Address
 // QCT:222-233, AddressNoPostCode QCT:236-246, Client.AddressNoPostCode QCT:248-257, Client.ContactName QCT:260-269,
 // Standard.ContactName QCT:272-281. Another composite type shows the parts that the required rule tests only.
+// An email composite shows the Email part, and Password for Client.EmailAndPassword. ConfirmEmail is a copy of Email.
 function templateParts(type: ControlType | null): readonly string[] {
   switch (type) {
+    case "Client.Email":
+      return ["Email"];
+    case "Client.EmailAndPassword":
+      return ["Email", "Password"];
     case "Address":
     case "Client.Address":
       return ["AddressLine1", "AddressLine2", "TownCity", "County", "Postcode"];
@@ -232,7 +238,7 @@ export function manualRows(
     const suffix = question.row ?? "";
     const tested = requiredParts(type, question.parent !== null);
     const template = templateParts(type);
-    const composite = tested.length > 0 && template.length > 0 ? template : tested;
+    const composite = template.length > 0 ? template : tested;
     const behaviour = behaviours.get(question.formName);
     const control = controlOf(type, behaviour);
     const parts: RowPart[] =
@@ -243,6 +249,8 @@ export function manualRows(
             label: PART_LABELS[part] ?? part,
             required: question.required && tested.includes(part),
             control: partControl(part, control),
+            // Core compares <name>_Email with <name>_ConfirmEmail, in a multi-page too (ValidationData.cs:466-488).
+            ...(part === "Email" ? { copies: [`${question.formName}_ConfirmEmail${suffix}`] } : {}),
           }))
         : [{ name: question.name, part: null, label: null, required: question.required, control }];
     const keys = [question.name, ...parts.map((part) => part.name)].map((name) => name.toLowerCase());
