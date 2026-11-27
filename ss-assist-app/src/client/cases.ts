@@ -193,11 +193,13 @@ export async function getReferrals(api: ApiClient, caseRecordId: number): Promis
 
 // The case records of one scheme, one page at a time, for the find panel.
 // GET /cases/caserecords/?Schemes={id} with the filters of CA/Models/CaseRecordsSearch.cs:45-58.
-// - Statuses and Types take the text that Core writes, such as "On Cover" (CaseRecordsSearch.cs:11-41).
+// - Statuses and Types are lists (CaseRecordsSearch.cs:47-48) of the text that Core writes, such as "On Cover"
+//   (CaseRecordsSearch.cs:11-41). Each value goes as its own repeated key. Core reads each key and splits each value at
+//   commas (BaseApi/Middleware/CommaSeparatedListModelBinder.cs:54-69).
 // - DateType names the date that StartDate and EndDate compare (CA/DAL/CaseRecordsDb.cs:312-319). With no DateType,
 //   Core uses CreatedDate. The read sends DateType only with a date.
 // - StartDate is compared with >= (CaseRecordsDb.cs:321-325). EndDate is compared with <= the end of that day: Core takes
-//   the date part and adds 23:59:59 (CaseRecordsDb.cs:327-332). So the date alone includes the whole day.
+//   the date part and adds 23:59:59 (CaseRecordsDb.cs:327-332). So the date alone includes the day to 23:59:59.
 // No SortBy and no SortDirection: a SortBy on this route makes SchemeServe return 500 (see getLatestCaseRecord).
 // With no SortBy, the order is the case record id, newest first (spec R10).
 
@@ -208,11 +210,12 @@ export type CaseListStatus = TargetStatus | ReadOnlyStatus;
 // One page of the list. PageOptions.MAX_SIZE is 100 (Core.Data/DataStructures/PageOptions.cs:25).
 export const CASE_LIST_PAGE_SIZE = 100;
 
-// The filter of the list. from and to are dates as YYYY-MM-DD. None of the values is case data.
+// The filter of the list. An empty or absent list is no filter. from and to are dates as YYYY-MM-DD.
+// None of the values is case data.
 export type CaseListFilter = {
   schemeId: number;
-  status?: CaseListStatus;
-  type?: CaseType;
+  statuses?: readonly CaseListStatus[];
+  types?: readonly CaseType[];
   dateType?: CaseDateType;
   from?: string;
   to?: string;
@@ -231,17 +234,27 @@ function isDate(text: string): boolean {
   return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === text;
 }
 
+// Known values, each once.
+function isValueList(values: readonly string[], known: ReadonlySet<string>): boolean {
+  return values.every((value) => known.has(value)) && new Set(values).size === values.length;
+}
+
+// True when both dates are given and the From date is after the To date. Such a filter matches nothing.
+export function isDateRangeReversed(from: string | undefined, to: string | undefined): boolean {
+  return from !== undefined && to !== undefined && from !== "" && to !== "" && from > to;
+}
+
 // The path of one page, or null when the filter or the skip is not valid. Then no call goes.
 export function caseListPath(filter: CaseListFilter, skip: number): string | null {
   if (!isId(filter.schemeId) || !Number.isInteger(skip) || skip < 0) return null;
-  const { status, type, dateType = "CreatedDate", from, to } = filter;
-  if (status !== undefined && !listStatuses.has(status)) return null;
-  if (type !== undefined && !listTypes.has(type)) return null;
+  const { statuses = [], types = [], dateType = "CreatedDate", from, to } = filter;
+  if (!isValueList(statuses, listStatuses) || !isValueList(types, listTypes)) return null;
   if (!dateTypes.has(dateType)) return null;
   if ((from !== undefined && !isDate(from)) || (to !== undefined && !isDate(to))) return null;
+  if (isDateRangeReversed(from, to)) return null;
   const pairs: [string, string][] = [["Schemes", String(filter.schemeId)]];
-  if (status !== undefined) pairs.push(["Statuses", status]);
-  if (type !== undefined) pairs.push(["Types", type]);
+  for (const status of statuses) pairs.push(["Statuses", status]);
+  for (const type of types) pairs.push(["Types", type]);
   if (from !== undefined || to !== undefined) pairs.push(["DateType", dateType]);
   if (from !== undefined) pairs.push(["StartDate", from]);
   if (to !== undefined) pairs.push(["EndDate", to]);
