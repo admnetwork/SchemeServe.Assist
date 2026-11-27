@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { checkBundle } from "./check";
 import { sha256Hex } from "./hash";
 import { buildManifest, MANIFEST_FILE } from "./manifest";
-import { BUNDLE_FORMAT, type BatchFile, type Manifest } from "./types";
+import { BUNDLE_FORMAT, KIND_OF_UNIT, type BatchFile, type BundleRecord, type Manifest } from "./types";
 
 // Synthetic bundle. No value comes from inputs/.
 const encode = (value: unknown) => new TextEncoder().encode(JSON.stringify(value));
@@ -70,7 +70,9 @@ async function withBatch(files: Map<string, Uint8Array>, batch: BatchFile): Prom
   return withManifest(next, (manifest) => ({
     ...manifest,
     batches: manifest.batches.map((entry) =>
-      entry.file === batch.file ? { ...entry, bytes: bytes.byteLength, sha256, unitCount: batch.records.length } : entry,
+      entry.file === batch.file
+        ? { ...entry, bytes: bytes.byteLength, sha256, unitCount: batch.records.length, kinds: [...new Set(batch.records.map(({ unit }) => KIND_OF_UNIT[unit.kind]))] }
+        : entry,
     ),
   }));
 }
@@ -291,5 +293,77 @@ describe("checkBundle", () => {
       { kind: "missing-file", file: "question-set-1.json" },
       { kind: "changed-hash", file: "rules-1.json" },
     ]);
+  });
+
+  it.each([
+    ["a unit count", (batch: Manifest["batches"][number]) => ({ ...batch, unitCount: batch.unitCount + 1 })],
+    ["a kind", (batch: Manifest["batches"][number]) => ({ ...batch, kinds: ["question-set"] })],
+    ["no kind", (batch: Manifest["batches"][number]) => ({ ...batch, kinds: [] })],
+  ])("refuses a batch whose manifest entry has %s that the batch file does not have", async (_label, change) => {
+    const files = withManifest(await wholeBundle(), (manifest) => ({
+      ...manifest,
+      batches: manifest.batches.map((batch) => (batch.file === "rules-1.json" ? change(batch) : batch)),
+    }));
+    expect((await checkBundle(files)).problems).toEqual([{ kind: "batch-mismatch", file: "rules-1.json" }]);
+  });
+
+  it("refuses a manifest with batch limits that are not whole positive numbers", async () => {
+    const files = withManifest(await wholeBundle(), (manifest) => ({ ...manifest, limits: { maxRules: 0, maxBytes: 10, maxLookupRows: 5 } }));
+    expect(await checkBundle(files)).toEqual({ problems: [{ kind: "malformed-manifest" }], manifest: undefined });
+  });
+});
+
+// The parts of one unit, such as the row batches of a large lookup, are a set: parts 0 to n-1, each once, with the same
+// part count n, and no part-less unit of the same kind and source id. buildManifest and checkBundle share the check.
+describe("the parts of a unit", () => {
+  const part = (index: number | undefined, parts: number | undefined): BundleRecord => ({
+    unit: { kind: "lookup", sourceId: 3301, ...(index === undefined ? {} : { part: index }), ...(parts === undefined ? {} : { parts }) },
+    sourceIds: [],
+    body: { rows: [] },
+  });
+
+  async function partsBundle(records: BundleRecord[]) {
+    return buildManifest({
+      bundleId: "b-parts",
+      source: { environment: "live", schemeId: 501, schemeName: "Synth Home", questionSetVersion: "saved", readAt: "2026-11-27T10:00:00Z" },
+      scheme: { primaryCategory: { sourceId: 4, name: "" }, insurers: [] },
+      cut: { kinds: ["lookups"], riskGroups: [], insurers: [] },
+      batches: records.map((record, index) => ({ file: `lookups-${index + 1}.json`, dependsOn: [], records: [record] })),
+      references: [],
+      unmoved: [],
+    });
+  }
+
+  const problem = { kind: "unit-parts", unit: { kind: "lookup", sourceId: 3301 } };
+
+  it("accepts parts 0 to n-1 with the part count, and records the count in the manifest", async () => {
+    const result = await partsBundle([part(0, 2), part(1, 2)]);
+    if (!result.ok) throw new Error(`expected a manifest, got ${JSON.stringify(result.problems)}`);
+    expect(result.manifest.units).toEqual([
+      { kind: "lookup", sourceId: 3301, part: 0, parts: 2, batch: "lookups-1.json" },
+      { kind: "lookup", sourceId: 3301, part: 1, parts: 2, batch: "lookups-2.json" },
+    ]);
+    expect((await checkBundle(result.files)).problems).toEqual([]);
+  });
+
+  it.each([
+    ["a missing part", [part(0, 3), part(2, 3)]],
+    ["a part past the count", [part(0, 2), part(2, 2)]],
+    ["parts that do not agree on the count", [part(0, 2), part(1, 3)]],
+    ["a part with no count", [part(0, 2), part(1, undefined)]],
+    ["the same unit with and without a part", [part(0, 1), part(undefined, undefined)]],
+    ["a count with no part", [part(undefined, 2)]],
+  ])("buildManifest refuses %s", async (_label, records) => {
+    expect(await partsBundle(records)).toEqual({ ok: false, problems: [problem] });
+  });
+
+  it.each([
+    ["a missing part", (units: Manifest["units"]) => units.map((unit) => ({ ...unit, parts: 3 }))],
+    ["the same unit with and without a part", (units: Manifest["units"]) => [...units, { kind: "lookup" as const, sourceId: 3301, batch: "lookups-2.json" }]],
+  ])("checkBundle refuses %s", async (_label, change) => {
+    const result = await partsBundle([part(0, 2), part(1, 2)]);
+    if (!result.ok) throw new Error("expected a manifest");
+    const files = withManifest(new Map(result.files), (manifest) => ({ ...manifest, units: change(manifest.units) }));
+    expect((await checkBundle(files)).problems).toContainEqual(problem);
   });
 });

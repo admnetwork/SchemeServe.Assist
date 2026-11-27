@@ -308,4 +308,11 @@ describe("buildManifest", () => {
     );
     expect(result).toEqual({ ok: false, problems: [problem] });
   });
+
+  it("records the batch limits of the export in the manifest", async () => {
+    const limits = { maxRules: 3, maxBytes: 4096, maxLookupRows: 10 };
+    const result = await buildManifest(input({ limits }));
+    if (!result.ok) throw new Error("expected a manifest");
+    expect(result.manifest.limits).toEqual(limits);
+  });
 });

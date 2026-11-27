@@ -319,6 +319,34 @@ describe("readDataLookup", () => {
     expect(fake.calls).toHaveLength(1);
   });
 
+  // Core pages the rows with OFFSET on an order by the OrderBy column, or else by RowNumber, an alias of
+  // ROW_NUMBER() OVER(ORDER BY (SELECT 0)). Neither order is stable between pages. The first column is the primary key
+  // of the lookup table, so each row of a read over more than one page must have its own first value.
+  // DataLookupsApi/DAL/DataLookupDb.cs:138-149, :166-174, DAL/DataLookupData.cs:56-57, DAL/DataLookupDb.cs:510-515.
+  it("gives unstable-order when a row comes twice over two pages", async () => {
+    const { api } = client((url) => {
+      const skip = Number(new URL(url).searchParams.get("Skip"));
+      // The second page starts one row early, as an unstable order can do, so row R1 comes twice and R2 never.
+      const page = skip === 0 ? rows(0, 2) : [rows(1, 1)[0], ...rows(3, 1)];
+      return json(200, lookupPage(38, page, 4));
+    });
+    expect(await readDataLookup(api, 38, () => true, 2)).toMatchObject({ ok: false, kind: "unstable-order" });
+  });
+
+  it("gives unstable-order when a row of a read over more than one page has no first value", async () => {
+    const { api } = client((url) => {
+      const skip = Number(new URL(url).searchParams.get("Skip"));
+      const page = rows(skip, 2).map((row, index) => (skip === 2 && index === 0 ? { ...row, items: [null, null] } : row));
+      return json(200, lookupPage(39, page, 4));
+    });
+    expect(await readDataLookup(api, 39, () => true, 2)).toMatchObject({ ok: false, kind: "unstable-order" });
+  });
+
+  it("does not check the first values of a read in one page, because one query gives each row once", async () => {
+    const { api } = client(() => json(200, lookupPage(40, [...rows(0, 1), ...rows(0, 1)], 2)));
+    expect((await readDataLookup(api, 40, () => true, 2)).ok).toBe(true);
+  });
+
   it("gives incomplete when the row count changes between pages", async () => {
     let call = 0;
     const { api } = client((url) => {
