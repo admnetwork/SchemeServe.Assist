@@ -22,6 +22,8 @@ import type { ConvertRefusal, ConvertResult } from "./convert-file";
 // the manual form instead, with no model call.
 // Slice 5 Task 18: a .pdf or .docx file goes to convert, which posts its bytes to the Worker with no file name. The
 // converted text becomes the submission under the original name, which stays in the browser.
+// Slice 5 Task 16: with an On Cover case of the open scheme open, the purpose "Adjustment" is offered. Otherwise it is
+// off, and the reason shows.
 
 const TEXT_ACCEPT = ".txt,.md,text/plain,text/markdown";
 
@@ -39,9 +41,9 @@ export const DROP_TEXT = {
   converting: "Converting the file to text.",
   purpose: "What the submission is for",
   newBusiness: "New business",
-  adjustment: "Adjustment: open an On Cover case first",
+  adjustment: "Adjustment",
   renewal: "Renewal: open an On Cover case on a renewable scheme first",
-  purposeNote: "This phase takes new business only. A submission makes a new business quote, with no case open.",
+  purposeNote: "New business makes a new case. An adjustment changes the open On Cover case, with a new record.",
   oneAtATime: "Drop one submission at a time.",
   unreadable: "Assist could not read the file.",
   sample: "Use the sample submission",
@@ -78,9 +80,17 @@ function fileText(file: File): Promise<string> {
 // How the submission goes on: to the model mapping, or to the manual form with no model call.
 export type ReadMode = "model" | "manual";
 
+// What the submission is for.
+export type Purpose = "new-business" | "adjustment";
+
+// Whether the adjustment is offered: the text that names the case, or the reason that it is off.
+export type AdjustmentOfferView = { offered: true; text: string } | { offered: false; reason: string };
+
 export type SubmissionDropProps = {
   schemeName: string;
-  onSubmission: (submission: Submission, mode: ReadMode) => void;
+  onSubmission: (submission: Submission, mode: ReadMode, purpose: Purpose) => void;
+  // The adjustment purpose. Without it, the adjustment is off with no reason.
+  adjustment?: AdjustmentOfferView;
   // Opens the facts review on the sample mapping (slice 5 Task 10), with no model call.
   // Not on live: each check on live saves a copy, and the sample is made-up data.
   onSample?: () => void;
@@ -88,13 +98,18 @@ export type SubmissionDropProps = {
   convert?: (file: File, kind: ConvertKind) => Promise<ConvertResult>;
 };
 
-export function SubmissionDrop({ schemeName, onSubmission, onSample, convert }: SubmissionDropProps) {
+export function SubmissionDrop({ schemeName, onSubmission, onSample, convert, adjustment }: SubmissionDropProps) {
   const [converting, setConverting] = useState(false);
   const [over, setOver] = useState(false);
   const [refusal, setRefusal] = useState<string | null>(null);
   const [pasting, setPasting] = useState(false);
   const [pasted, setPasted] = useState("");
   const [mode, setMode] = useState<ReadMode>("model");
+  const [chosen, setChosen] = useState<Purpose>("new-business");
+  const adjustOffered = adjustment?.offered === true;
+  // An adjustment that is no longer offered falls back to new business.
+  const purpose: Purpose = chosen === "adjustment" && adjustOffered ? "adjustment" : "new-business";
+  const adjustNoteId = useId();
   const modeName = useId();
   const input = useRef<HTMLInputElement>(null);
   const inputId = useId();
@@ -129,7 +144,7 @@ export function SubmissionDrop({ schemeName, onSubmission, onSample, convert }: 
     const result = readSubmission(file.name, text);
     if (!result.ok) return setRefusal(REFUSAL[result.reason]);
     setRefusal(null);
-    onSubmission(result.submission, mode);
+    onSubmission(result.submission, mode, purpose);
   }
 
   async function convertAndTake(file: File, kind: ConvertKind, run: NonNullable<SubmissionDropProps["convert"]>) {
@@ -151,7 +166,7 @@ export function SubmissionDrop({ schemeName, onSubmission, onSample, convert }: 
     const read = convertedSubmission(file.name, kind, result.text);
     if (!read.ok) return setRefusal(REFUSAL[read.reason]);
     // The attach uploads the original file of a converted drop, not the converted text (Nic, 2026-11-27).
-    onSubmission({ ...read.submission, original: file }, mode);
+    onSubmission({ ...read.submission, original: file }, mode, purpose);
   }
 
   function usePasted() {
@@ -160,7 +175,7 @@ export function SubmissionDrop({ schemeName, onSubmission, onSample, convert }: 
     if (!result.ok) return setRefusal(REFUSAL[result.reason]);
     setRefusal(null);
     setPasted("");
-    onSubmission(result.submission, mode);
+    onSubmission(result.submission, mode, purpose);
   }
 
   function onDrop(event: DragEvent<HTMLDivElement>) {
@@ -264,16 +279,34 @@ export function SubmissionDrop({ schemeName, onSubmission, onSample, convert }: 
       </fieldset>
       <h3 className="submission-drop__heading">{DROP_TEXT.purpose}</h3>
       <div className="submission-drop__purposes">
-        <button type="button" className="small-button submission-drop__purpose" aria-pressed="true">
+        <button
+          type="button"
+          className="small-button submission-drop__purpose"
+          aria-pressed={purpose === "new-business"}
+          onClick={() => setChosen("new-business")}
+        >
           {DROP_TEXT.newBusiness}
         </button>
-        <button type="button" className="small-button submission-drop__purpose" disabled aria-disabled="true">
+        <button
+          type="button"
+          className="small-button submission-drop__purpose"
+          aria-pressed={purpose === "adjustment"}
+          disabled={!adjustOffered}
+          aria-disabled={!adjustOffered}
+          aria-describedby={adjustment === undefined ? undefined : adjustNoteId}
+          onClick={() => setChosen("adjustment")}
+        >
           {DROP_TEXT.adjustment}
         </button>
         <button type="button" className="small-button submission-drop__purpose" disabled aria-disabled="true">
           {DROP_TEXT.renewal}
         </button>
       </div>
+      {adjustment !== undefined && (
+        <p id={adjustNoteId} className="submission-drop__small">
+          {adjustment.offered ? adjustment.text : adjustment.reason}
+        </p>
+      )}
       <p className="submission-drop__text">{DROP_TEXT.purposeNote}</p>
     </div>
   );

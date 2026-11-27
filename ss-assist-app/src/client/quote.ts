@@ -7,7 +7,7 @@ import type { ApiClient, ApiResult, HttpTextFailure } from "./api";
 import { coreMessage } from "./core-message";
 import { isId } from "./schemes";
 
-// The quote calls. setStatus and createQuote are writes. initialise is a read, and validateAll is a check.
+// The quote calls. setStatus, createQuote, and createAdjustment are writes. initialise is a read, and validateAll is a check.
 
 // The write call for a case status. It is an entry in WRITE_ROUTES in allowlist.ts.
 // POST /quote/{caseRecordId}:setstatus (QA/Controllers/QuoteController.cs:198-205, prefix from
@@ -126,6 +126,30 @@ export async function createQuote(api: ApiClient, quote: NewQuote): Promise<Crea
   if (inceptionDate !== undefined) body.inceptionDate = inceptionDate;
   if (expiryDate !== undefined) body.expiryDate = expiryDate;
   const result = await api.post("/quote/", body, { errorText: true });
+  if (!result.ok) return result.kind === "http" && "body" in result ? withMessage(result) : result;
+  const reply = parseQuoteReply(result.data);
+  return reply === null ? { ok: false, kind: "bad-json", status: result.status } : { ok: true, status: result.status, data: reply };
+}
+
+// An adjustment of an open case (slice 5 Task 16). caseId and the answers that change always go in the body.
+// inceptionDate is the effective date as yyyy-MM-dd, and goes in only when set. Assist sends no expiryDate, so Core keeps
+// the expiry of the case (QA/BLL/CaseRecordCreationService.cs:413).
+export type NewAdjustment = { caseId: number; answers: readonly QuoteAnswer[]; inceptionDate?: string };
+
+// The write call for an adjustment. POST /quote/adjustment (QA/Controllers/QuoteController.cs:61-68). It is an entry in
+// WRITE_ROUTES in allowlist.ts, so canWrite refuses it on live and on a read-only session. The body is an
+// AdjustmentRequestWithAnswers (QA/Models/CaseRecordCreation/AdjustmentRequest.cs:8-18). Assist uses this route, not
+// POST /quote/{requestId}/adjustment, because that route adds to an answer list that is never created (R13).
+// Core takes each answer that is not sent from the latest record, then from the default (CaseRecordCreationService.cs:
+// 486-507). The reply is a CaseResponse, as for createQuote. The client sends the write once, and never again after a
+// failure. A 2xx reply that does not parse is bad-json with its status.
+export async function createAdjustment(api: ApiClient, adjustment: NewAdjustment): Promise<CreateQuoteResult> {
+  const { caseId, answers, inceptionDate } = adjustment;
+  if (!isId(caseId)) return { ok: false, kind: "bad-path" };
+  if (inceptionDate !== undefined && !isDate(inceptionDate)) return { ok: false, kind: "bad-path" };
+  const body: Record<string, unknown> = { caseId, answers };
+  if (inceptionDate !== undefined) body.inceptionDate = inceptionDate;
+  const result = await api.post("/quote/adjustment", body, { errorText: true });
   if (!result.ok) return result.kind === "http" && "body" in result ? withMessage(result) : result;
   const reply = parseQuoteReply(result.data);
   return reply === null ? { ok: false, kind: "bad-json", status: result.status } : { ok: true, status: result.status, data: reply };

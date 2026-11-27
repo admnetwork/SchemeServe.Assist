@@ -13,10 +13,11 @@ const OPERATIONS: ReadonlySet<string> = new Set<Operation>([
   "scheme.add-insurer",
   "case.set-status",
   "quote.create",
+  "quote.adjust",
   "case.attach-file",
 ]);
 
-// "create, update, ..., or quote.create", for the reason of an unknown operation.
+// "create, update, ..., or case.attach-file", for the reason of an unknown operation.
 const OPERATION_NAMES = [...OPERATIONS];
 const OPERATION_WORDS = `${OPERATION_NAMES.slice(0, -1).join(", ")}, or ${OPERATION_NAMES[OPERATION_NAMES.length - 1]}`;
 
@@ -26,8 +27,9 @@ export const DUPLICATE_ISSUE_ID = "scheme-edit:duplicate";
 
 // These operations change an existing record, so the step must hold the record's values before the change.
 // A create makes a new record, so it has no before values. scheme.add-insurer changes the scheme's insurer list.
-// case.set-status changes the status of a case record.
-const CHANGES_EXISTING: ReadonlySet<string> = new Set<Operation>(["update", "delete", "scheme.add-insurer", "case.set-status"]);
+// case.set-status changes the status of a case record. quote.adjust changes answers of a case, so its step holds the
+// record's values of the answers that change.
+const CHANGES_EXISTING: ReadonlySet<string> = new Set<Operation>(["update", "delete", "scheme.add-insurer", "case.set-status", "quote.adjust"]);
 
 function blocking(id: string, title: string, reason: string): Issue {
   return { id, title, reason, blocking: true };
@@ -290,8 +292,9 @@ export function validateProposal(p: Proposal): Issue[] {
     }
   }
 
-  // An attach step puts a file on the record that a quote step makes, so it must depend on a quote step.
-  const quoteSteps = new Set(steps.filter((step) => step.operation === "quote.create").map((step) => step.n));
+  // An attach step puts a file on the record that a quote step makes, so it must depend on a quote step. An adjustment
+  // makes a new record too.
+  const quoteSteps = new Set(steps.filter((step) => step.operation === "quote.create" || step.operation === "quote.adjust").map((step) => step.n));
   for (const step of steps) {
     if (step.operation === "case.attach-file" && !(step.dependsOn ?? []).some((n) => n !== step.n && quoteSteps.has(n))) {
       add(

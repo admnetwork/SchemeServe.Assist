@@ -13,6 +13,7 @@ import { MappingRunDetails, MappingRunNotes } from "./MappingRunView";
 import { QuoteChange, QuoteResultPart } from "./QuoteProposal";
 import type { QuoteWrite } from "./useQuoteWrite";
 import type { ManualRow } from "../../domain/ingest/manual-rows";
+import { offerView, type AdjustmentOffer } from "./adjustment-offer";
 
 // The proposal column of a submission, artboard S01 before the drop. After it: the progress of the model job, then the
 // facts review (slice 5 Tasks 10 and 11), or the manual form (Tasks 3 and 4). With the check Valid, part 3 shows the new
@@ -186,6 +187,8 @@ export type IngestColumnProps = {
   environment: EnvironmentName;
   // The new business write. Without it, part 3 says that nothing is written.
   quote?: QuoteWrite;
+  // The adjustment purpose of the drop (slice 5 Task 16). Without it, the adjustment is off.
+  adjustment?: AdjustmentOffer;
 };
 
 // The Apply stage of the loop strip.
@@ -197,7 +200,7 @@ function applyStatus(live: boolean, quote: QuoteWrite | undefined): string {
   return quote.proposal === null ? "waiting for a Valid check" : "waiting for Confirm";
 }
 
-export function IngestColumn({ ingest, schemeName, environment, quote }: IngestColumnProps) {
+export function IngestColumn({ ingest, schemeName, environment, quote, adjustment }: IngestColumnProps) {
   const { state, rows, values, lookups, check, review } = ingest;
   const open = review !== null ? review.counts.needYou : rows.filter((row) => row.open).length;
   const targets: DecisionTarget[] =
@@ -242,7 +245,10 @@ export function IngestColumn({ ingest, schemeName, environment, quote }: IngestC
       {state.kind === "empty" ? (
         <SubmissionDrop
           schemeName={schemeName}
-          onSubmission={(submission, mode) => void ingest.start(submission, mode)}
+          onSubmission={(submission, mode, purpose) =>
+            void ingest.start(submission, mode, purpose === "adjustment" && adjustment?.offered ? adjustment.target : null)
+          }
+          adjustment={adjustment === undefined ? undefined : offerView(adjustment)}
           onSample={live ? undefined : ingest.startSample}
           convert={ingest.convert}
         />

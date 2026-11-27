@@ -169,6 +169,34 @@ function newRecord(change: { referred?: boolean } = {}) {
   };
 }
 
+// The reply of POST /documents/, in the shape of dev request 13 (DocumentsApi/Models/Document.cs:84-130).
+function documentReply() {
+  return {
+    documentId: 830001,
+    body: "",
+    fileUrl: "https://synthetic-storage.invalid/archive/830001.md?sig=SYNTHETIC",
+    type: "File",
+    emailed: false,
+    visibleToSubAccount: true,
+    fileName: FILE_NAME,
+    documentTemplateId: 0,
+    claimId: null,
+    attachmentSortOrder: 0,
+    history: 0,
+    fileExtension: "md",
+    fileLocationAccountId: null,
+    fileSizeInBytes: SUBMISSION_TEXT.length,
+    caseId: CASE_ID,
+    caseRecordId: NEW_RECORD_ID,
+    generatedAtStatus: null,
+    accountId: 7,
+    masterAccountId: 7,
+    clientId: CLIENT_ID,
+    schemeId: SCHEME_ID,
+    storagePath: "synthetic/archive/830001.md",
+  };
+}
+
 type Answer = { questionName: string; value: string };
 type Body = { answers: Answer[] };
 
@@ -245,8 +273,7 @@ function routes({ status = "On Cover", environment = "dev", adjust, withDate = t
     },
     [`${base}/cases/caserecords/${NEW_RECORD_ID}/referrals`]: () => json(200, []),
     [`${base}/fileuploads/upload`]: () => json(202, { correlationId: "5d1c9a2e-7b3f-4e8a-9c0d-1f2e3a4b5c6d", messageId: "8e2f4a6c-1d3b-4f5e-a7c9-0b1d2e3f4a5b" }),
-    [`${base}/documents/`]: () =>
-      json(200, { documentId: 830001, fileName: FILE_NAME, fileExtension: "md", caseId: CASE_ID, caseRecordId: NEW_RECORD_ID, fileUrl: "https://synthetic.invalid/x?sig=y" }),
+    [`${base}/documents/`]: () => json(200, documentReply()),
   };
   return fakeFetch((url, init) => {
     const parsed = new URL(url, "https://assist.invalid");
