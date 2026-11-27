@@ -310,7 +310,7 @@ describe("the status picker", () => {
     await caseOnScheme(api);
     await pick("User Saved");
     expect(part("Change").getByText(/^Writes 1 change to/).textContent).toBe(
-      "Writes 1 change to DEV. Then the platform runs the rules at the new status. Documents and emails go out unless the record is referred or declined. Documents and emails go to the scheme's own recipients.",
+      "Writes 1 change to DEV. Then the platform runs the rules at the new status. Documents and emails may not go out while the record is referred or declined, except emails marked (Even if Referred). Documents and emails go to the scheme's own recipients.",
     );
   });
 
@@ -319,7 +319,7 @@ describe("the status picker", () => {
     await caseOnScheme(api, env);
     await pick("On Cover");
     expect(part("Change").getByText(/^Writes 1 change to/).textContent).toBe(
-      `Writes 1 change to ${env.toUpperCase()}. Then the platform runs the rules at the new status. Documents and emails go out unless the record is referred or declined. On ${env} these emails are real: they go to the scheme's own recipients, not to a test inbox.`,
+      `Writes 1 change to ${env.toUpperCase()}. Then the platform runs the rules at the new status. Documents and emails may not go out while the record is referred or declined, except emails marked (Even if Referred). On ${env} these emails are real: they go to the scheme's own recipients, not to a test inbox.`,
     );
     expect(confirmButton().textContent).toBe(`Confirm 1 change on ${env}`);
   });
