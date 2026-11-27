@@ -114,6 +114,8 @@ Task 13 template export ──> Task 14 template import ──> Task 15 docs
 
 #### Task 1: The bundle format
 
+Status: done. Branch `feat/slice-7-bundle-format` at `ddfc813`, merged to `main` on 2026-11-27.
+
 **Description:** Types and pure functions for the bundle: the manifest, units, batches, references, the unmoved list, SHA-256 hashes by `crypto.subtle`, and the whole-bundle check. The check refuses an unknown format version, a missing file, a changed hash, and a unit with no batch or two batches.
 
 **Acceptance criteria:**
