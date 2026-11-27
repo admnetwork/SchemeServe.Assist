@@ -274,7 +274,8 @@ describe("DecisionRow with Clef in a drop-down", () => {
     expect(select.className).toContain("decision-row__select--clef");
     const option = within(select).getByRole("option", { name: "A5, Clef 90%" });
     expect(option).toBeTruthy();
-    expect(screen.getByText("Clef 90%").className).toContain("clef-mark");
+    // The shown option carries the mark, so no second mark shows beside the drop-down (S04 shows it once).
+    expect(screen.queryByText("Clef 90%")).toBeNull();
   });
 
   it("gives no dashed outline below the threshold, and none after the person answers", () => {

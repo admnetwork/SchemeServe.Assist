@@ -392,6 +392,7 @@ describe("the facts review with Clef in a drop-down", () => {
     expect(policyholder.selectedOptions[0].textContent).toBe("Micro Enterprise customer, Clef 91%");
     expect(policyholder.className).toContain("decision-row__select--clef");
     expect(d1.getByText("Clef chose. Not accepted yet.")).toBeTruthy();
+    expect(d1.queryByText("Clef 91%")).toBeNull();
     // Below the threshold the drop-down shows Choose an option, with the Clef mark beside it.
     const pol = select("D2 POL_Required", "Property owners liability limit");
     expect(pol.value).toBe("");
@@ -438,5 +439,17 @@ describe("the facts review with Clef in a drop-down", () => {
     fireEvent.click(proposalPanel().getByRole("button", { name: "Accept the 2 choices Clef made" }));
     expect(row("D1 PolicyholderType").getByText("Accepted")).toBeTruthy();
     expect(select("D1 PolicyholderType", "Policyholder type").value).toBe("Micro Enterprise customer");
+  });
+
+  it("the body of the check and the proposal does not hold a preselected Clef option", async () => {
+    // The check and the write send one body (useIngest.ts). The first check goes out with Clef's option preselected.
+    const api = await openSample(routes({ longLists: true }));
+    expect(checkBodies(api)).toHaveLength(1);
+    expect(checkBodies(api)[0].answers).not.toContainEqual({ questionName: "PolicyholderType", value: "Micro Enterprise customer" });
+    // After the accept, the body holds it.
+    fireEvent.click(row("D1 PolicyholderType").getByRole("button", { name: "Accept Clef's choice Micro Enterprise customer" }));
+    fireEvent.click(await proposalPanel().findByRole("button", { name: "Check now anyway" }));
+    await waitFor(() => expect(checkBodies(api)).toHaveLength(2));
+    expect(checkBodies(api)[1].answers).toContainEqual({ questionName: "PolicyholderType", value: "Micro Enterprise customer" });
   });
 });
