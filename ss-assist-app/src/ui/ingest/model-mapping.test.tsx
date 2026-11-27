@@ -1,0 +1,378 @@
+// @vitest-environment jsdom
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { deferred, fakeAccessToken, fakeFetch, json, type FetchHandler } from "../../../test/fake-fetch";
+import { page, q } from "../../../test/property-owners-set";
+import { sampleReviewDefaults, sampleReviewSet } from "../../../test/sample-review-set";
+import { SEARCH_SIZE } from "../../client/schemes";
+import { SAMPLE_MAPPING, SAMPLE_SUBMISSION_TEXT } from "../../domain/ingest/sample-review";
+import type { Disposition } from "../../domain/ingest/facts";
+import { App } from "../App";
+import { PANEL_SIZES_KEY } from "../Workspace";
+
+// Slice 5 Task 11: the model in the UI. A dropped file goes to /api/act: extract-facts once, then map-submission for
+// each unit, then choose-option for each misfit and gate that wants Clef. The review opens only when every unit is done
+// or failed. The fake fetch stands in for the act route. Synthetic data only. No value comes from inputs/.
+
+const SESSION_URL = "/apps/assist/api/session";
+const ACT_URL = "/apps/assist/api/act";
+const DEV = "https://api.dev.schemeserve.com";
+const PAGE = { cookie: `ss_access=${fakeAccessToken()}`, hostname: "acme.dev.schemeserve.com" };
+const SCHEME_ID = 71616;
+const SCHEME_NAME = "Synthetic property owners";
+const QUESTION_SET_ID = 9;
+const REQUEST_ID = "0b7c2f4e-1a2d-4c3b-9e8f-5a6b7c8d9e01";
+const INITIALISE_PATH = `/quote/schemes/${SCHEME_ID}:initialise`;
+const CHECK_PATH = `/quote/${REQUEST_ID}:validate-all`;
+const GLM = "@cf/zai-org/glm-5.3";
+const CLEF = "@cf/cloudflare/clef";
+const FILE_NAME = "synthetic-submission.md";
+const TRADE_LINE = "Trade: synthetic widget polishing";
+const SUBMISSION_TEXT = `${SAMPLE_SUBMISSION_TEXT}${TRADE_LINE}\n`;
+
+// The sample set, and a last page of 41 extra questions with a long list. A page with more than 40 questions is a unit
+// of its own, so the job has two units: the three sample pages, then the extra page.
+function questionSet() {
+  const set = sampleReviewSet();
+  const trades = Array.from({ length: 256 }, (_, index) => ({ key: `Trade ${index + 1}`, value: `Trade ${index + 1}` }));
+  const extra = [
+    q("TradeCode", "DropDown", { text: "Main trade", options: trades }),
+    ...Array.from({ length: 40 }, (_, index) => q(`Extra_${index + 1}`, "Text", { text: `Extra question ${index + 1}` })),
+  ];
+  set.questionPages.push(page("Extra", extra, [], { pageTitle: "Extra details" }));
+  return { ...set, schemeId: SCHEME_ID, questionSetId: QUESTION_SET_ID };
+}
+
+function scheme() {
+  return { schemeId: SCHEME_ID, name: SCHEME_NAME, description: "Test only", lcid: 2057, currencyCode: "GBP", masterAccountId: 7, insurers: [] };
+}
+
+type Body = { answers: { questionName: string; value: string }[] };
+
+function checkReply(body: Body) {
+  const values = new Map(body.answers.map((answer) => [answer.questionName, answer.value]));
+  const questions: Record<string, unknown> = {
+    YearBuilt: (values.get("YearBuilt") ?? "") === "" ? { isVisible: true, isValid: false, validationError: "This question is required" } : { isVisible: true, isValid: true },
+  };
+  const valid = Object.values(questions).every((entry) => (entry as { isValid: boolean }).isValid);
+  return { requestId: REQUEST_ID, schemeId: SCHEME_ID, questionSetId: QUESTION_SET_ID, status: valid ? "Valid" : "Invalid", pages: {}, questions };
+}
+
+// The facts of the sample with the ids that the act route gives, and one more fact for the long list.
+const FACT_ID = (id: string) => `fact-${id.slice(1)}`;
+const FACTS = [
+  ...SAMPLE_MAPPING.facts.map((fact) => ({ id: FACT_ID(fact.id), topic: "submission", label: fact.label, value: fact.value, source: "submission", quote: fact.quote })),
+  { id: "fact-15", topic: "submission", label: "Trade", value: "synthetic widget polishing", source: "submission", quote: TRADE_LINE },
+];
+
+function sampleDispositions(): Disposition[] {
+  return SAMPLE_MAPPING.dispositions.map((disposition) => {
+    const renamed = { ...disposition, factId: FACT_ID(disposition.factId) } as Disposition;
+    return renamed.state === "replaced" ? { ...renamed, replacedBy: FACT_ID(renamed.replacedBy) } : renamed;
+  });
+}
+
+const EXTRA_DISPOSITIONS: Disposition[] = [{ factId: "fact-15", state: "mapped", destination: { kind: "question", name: "TradeCode" }, value: "synthetic widget polishing" }];
+
+type ActBody = Record<string, unknown> & { task: string };
+
+// Clef's fixed choices, by question text.
+const CLEF_CHOICES: Record<string, { option: string; score: number }> = {
+  "Policyholder type": { option: "Micro Enterprise customer", score: 0.91 },
+  "Property owners liability limit": { option: "5000000", score: 0.62 },
+  "Do you require legal expenses cover?": { option: "Yes", score: 0.93 },
+};
+
+type ActOptions = {
+  extract?: () => Response | Promise<Response>;
+  // The reply of the unit whose first page is pageId.
+  unit?: (pageId: string, body: ActBody) => Response | Promise<Response> | undefined;
+  clef?: (body: ActBody) => Response | Promise<Response> | undefined;
+};
+
+function extractReply() {
+  return json(200, { facts: FACTS, dropped: [{ index: 3, reason: "quote-not-found" }], model: GLM, durationMs: 12000, issues: [] });
+}
+
+function unitReply(pageIds: string[], dispositions: Disposition[] | null, durationMs: number) {
+  return json(200, {
+    dispositions,
+    dropped: [],
+    pageIds,
+    model: GLM,
+    durationMs,
+    issues: dispositions === null ? [{ id: "act:unreadable-mapping", severity: "blocking", title: "x", reason: "y" }] : [],
+  });
+}
+
+function actHandler(options: ActOptions): FetchHandler {
+  return (_url, init) => {
+    const body = JSON.parse(String(init.body)) as ActBody;
+    if (body.task === "extract-facts") return options.extract?.() ?? extractReply();
+    if (body.task === "map-submission") {
+      const pageIds = (body.context as { pages: { pageId: string }[] }).pages.map((item) => item.pageId);
+      const own = options.unit?.(pageIds[0]!, body);
+      if (own !== undefined) return own;
+      return pageIds[0] === "Extra" ? unitReply(pageIds, EXTRA_DISPOSITIONS, 30500) : unitReply(pageIds, sampleDispositions(), 41000);
+    }
+    if (body.task === "choose-option") {
+      const own = options.clef?.(body);
+      if (own !== undefined) return own;
+      const choice = CLEF_CHOICES[String(body.question)];
+      if (choice === undefined) return json(502, { error: "bad-reply", message: "x" });
+      return json(200, { ...choice, probabilities: [], model: CLEF, durationMs: 800 });
+    }
+    return json(400, { error: "bad_request", message: "x" });
+  };
+}
+
+function routes(options: ActOptions = {}) {
+  const table: Record<string, FetchHandler> = {
+    [SESSION_URL]: () => json(200, { environment: "dev", accessGroup: "Administrators", userId: 42 }),
+    [ACT_URL]: actHandler(options),
+    [`${DEV}/users/self`]: () => json(200, { firstname: "Test", surname: "Person" }),
+    [`${DEV}/schemes/`]: () => json(200, { skip: 0, size: SEARCH_SIZE, sortBy: null, sortDirection: "ASC", totalItemCount: 1, items: [scheme()] }),
+    [`${DEV}/schemes/${SCHEME_ID}`]: () => json(200, scheme()),
+    [`${DEV}/questionsets/scheme/${SCHEME_ID}/saved`]: () => json(200, questionSet()),
+    [`${DEV}/questionsets/scheme/${SCHEME_ID}/published`]: () => json(200, questionSet()),
+    [`${DEV}/questionsets/${QUESTION_SET_ID}`]: () => json(200, questionSet()),
+    [`${DEV}${INITIALISE_PATH}`]: () =>
+      json(200, { requestId: REQUEST_ID, schemeId: SCHEME_ID, questionSetId: QUESTION_SET_ID, answers: sampleReviewDefaults(), quoteType: "First Premium", quoteStage: "Quote" }),
+    [`${DEV}${CHECK_PATH}`]: (_url, init) => json(200, checkReply(JSON.parse(String(init.body)) as Body)),
+  };
+  return fakeFetch((url, init) => {
+    const parsed = new URL(url, "https://assist.invalid");
+    const key = url.startsWith("/") ? parsed.pathname : parsed.origin + parsed.pathname;
+    const handler = table[key];
+    return handler ? handler(url, init) : json(404, { error: "not_found" });
+  });
+}
+
+function proposalPanel() {
+  return within(screen.getByRole("region", { name: "Proposal" }));
+}
+
+function contextPanel() {
+  return within(screen.getByRole("region", { name: "Context" }));
+}
+
+function conversation() {
+  return within(screen.getByRole("region", { name: "Conversation" }));
+}
+
+function row(name: string) {
+  return within(proposalPanel().getByRole("group", { name }));
+}
+
+function decisionNames(): string[] {
+  return proposalPanel()
+    .getAllByRole("group", { name: /^D\d+ / })
+    .map((item) => item.getAttribute("aria-label") ?? "");
+}
+
+function actBodies(api: ReturnType<typeof routes>, task?: string): ActBody[] {
+  return api.calls
+    .filter((call) => call.url === ACT_URL)
+    .map((call) => JSON.parse(String(call.init.body)) as ActBody)
+    .filter((body) => task === undefined || body.task === task);
+}
+
+function coverage() {
+  return within(proposalPanel().getByRole("list", { name: "Coverage" }));
+}
+
+function methods() {
+  return within(proposalPanel().getByRole("list", { name: "Model calls" }));
+}
+
+async function settle(ms = 20) {
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, ms));
+  });
+}
+
+// Opens the scheme and the drop, and drops the submission file. The drop goes to the model by default.
+async function drop(api: ReturnType<typeof routes>) {
+  render(<App fetch={api.fetch} page={PAGE} />);
+  await screen.findByText("Test Person");
+  fireEvent.click(screen.getByRole("button", { name: "Open or find" }));
+  fireEvent.change(screen.getByLabelText("Scheme name or id"), { target: { value: "Synthetic" } });
+  fireEvent.click(screen.getByRole("button", { name: "Find" }));
+  fireEvent.click(await screen.findByRole("button", { name: `Open ${SCHEME_NAME}, id ${SCHEME_ID}` }));
+  await proposalPanel().findByRole("heading", { name: `Proposal 1: Open ${SCHEME_NAME}` });
+  fireEvent.click(screen.getByRole("button", { name: "Add a submission" }));
+  const input = await proposalPanel().findByLabelText("Submission file");
+  fireEvent.change(input, { target: { files: [new File([SUBMISSION_TEXT], FILE_NAME, { type: "text/markdown" })] } });
+  return api;
+}
+
+async function openReview(api = routes()) {
+  await drop(api);
+  await proposalPanel().findByRole("group", { name: "Summary" }, { timeout: 3000 });
+  return api;
+}
+
+let setItem: ReturnType<typeof vi.spyOn>;
+
+beforeEach(() => {
+  localStorage.clear();
+  sessionStorage.clear();
+  setItem = vi.spyOn(Storage.prototype, "setItem");
+});
+
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+  localStorage.clear();
+  sessionStorage.clear();
+});
+
+describe("the model in the UI", () => {
+  it("a full review: extract once, one call for each unit, Clef for each misfit and gate, then the review", async () => {
+    const api = await openReview();
+    expect(actBodies(api, "extract-facts")).toHaveLength(1);
+    const units = actBodies(api, "map-submission");
+    expect(units.map((body) => (body.context as { pages: { pageId: string }[] }).pages.map((item) => item.pageId))).toEqual([
+      ["Proposer", "Cover", "Claims"],
+      ["Extra"],
+    ]);
+    // Each unit gets the facts with the ids of the extract step.
+    for (const body of units) expect((body.facts as { id: string }[]).map((fact) => fact.id)).toEqual(FACTS.map((fact) => fact.id));
+    // Clef runs for the two misfits and the gate. The long list gets no Clef call.
+    expect(actBodies(api, "choose-option").map((body) => body.question).sort()).toEqual(Object.keys(CLEF_CHOICES).sort());
+
+    expect(decisionNames()).toEqual(["D1 PolicyholderType", "D2 POL_Required", "D3 Target_Premium", "D4 Legal_Expenses_Required", "D5 TradeCode", "D6 YearBuilt"]);
+    expect(row("D1 PolicyholderType").getByText("Clef 91%")).toBeTruthy();
+    expect(row("D1 PolicyholderType").getByText("Clef chose. Not accepted yet.")).toBeTruthy();
+    expect(row("D2 POL_Required").getByText("Clef 62%")).toBeTruthy();
+    expect(row("D4 Legal_Expenses_Required").getByText("Clef 93%")).toBeTruthy();
+    // A long list gets no Clef call, and the row says why in fixed text.
+    expect(row("D5 TradeCode").getByText("The list has more than 255 options, so Clef gives no proposal. Choose the option.")).toBeTruthy();
+
+    // Every page is covered.
+    expect(coverage().getByText("Proposer details: covered")).toBeTruthy();
+    expect(coverage().getByText("Extra details: covered")).toBeTruthy();
+    // The extract step reports the fact that it dropped.
+    expect(proposalPanel().getByText("The model gave 1 fact whose quote is not in the submission. Assist dropped it.")).toBeTruthy();
+  });
+
+  it("the method badges show the model ids and the durations of extract, each unit, and Clef", async () => {
+    await openReview();
+    const list = methods();
+    expect(list.getAllByText(GLM)).toHaveLength(3);
+    expect(list.getAllByText(CLEF)).toHaveLength(3);
+    expect(list.getByText("read the facts in 12 s")).toBeTruthy();
+    expect(list.getByText("mapped unit 1 in 41 s")).toBeTruthy();
+    expect(list.getByText("mapped unit 2 in 30.500 s")).toBeTruthy();
+    expect(list.getAllByText("chose an option in 0.800 s")).toHaveLength(3);
+    expect(list.getByText("Unit 1: Proposer details, Cover, Premium and claims")).toBeTruthy();
+    expect(list.getByText("Unit 2: Extra details")).toBeTruthy();
+  });
+
+  it("opens the review only when every unit is done", async () => {
+    const held = deferred<Response>();
+    const api = routes({ unit: (pageId) => (pageId === "Extra" ? held.promise : undefined) });
+    await drop(api);
+    await waitFor(() => expect(actBodies(api, "map-submission")).toHaveLength(2));
+    await settle(50);
+    expect(proposalPanel().queryByRole("group", { name: "Summary" })).toBeNull();
+    expect(proposalPanel().getByText("Mapping the facts: 1 of 2 units done.")).toBeTruthy();
+    expect(actBodies(api, "choose-option")).toHaveLength(0);
+    held.resolve(unitReply(["Extra"], EXTRA_DISPOSITIONS, 1000));
+    await proposalPanel().findByRole("group", { name: "Summary" }, { timeout: 3000 });
+  });
+
+  it("a unit that fails: its pages show as not covered, and the review opens for the rest", async () => {
+    await openReview(routes({ unit: (pageId) => (pageId === "Extra" ? json(502, { error: "timeout", message: "x" }) : undefined) }));
+    expect(coverage().getByText("Extra details: not covered")).toBeTruthy();
+    expect(coverage().getByText("Proposer details: covered")).toBeTruthy();
+    expect(proposalPanel().getByText("1 page is not covered, because a model call failed. Answer its questions in the decisions, or remove the submission and drop it again.")).toBeTruthy();
+    // The rest of the review stands.
+    expect(row("D1 PolicyholderType").getByText("Clef 91%")).toBeTruthy();
+    expect(within(methods().getByText("Unit 2: Extra details").closest("li")!).getByText("The model call failed. Its pages are not covered.")).toBeTruthy();
+  });
+
+  it("a reply that does not parse: the pages of the unit are not covered, and the review opens", async () => {
+    await openReview(routes({ unit: (pageId, body) => (pageId === "Proposer" ? unitReply((body.context as { pages: { pageId: string }[] }).pages.map((item) => item.pageId), null, 9000) : undefined) }));
+    for (const title of ["Proposer details", "Cover", "Premium and claims"]) expect(coverage().getByText(`${title}: not covered`)).toBeTruthy();
+    expect(coverage().getByText("Extra details: covered")).toBeTruthy();
+    expect(within(proposalPanel().getByRole("group", { name: "Summary" })).getByRole("button", { name: "0 mapped" })).toBeTruthy();
+    // The unit has a model reply, so its badge shows, with the reason.
+    const unit = within(methods().getByText("Unit 1: Proposer details, Cover, Premium and claims").closest("li")!);
+    expect(unit.getByText("mapped unit 1 in 9 s")).toBeTruthy();
+    expect(unit.getByText("The model did not give a mapping that Assist can read. Its pages are not covered.")).toBeTruthy();
+  });
+
+  it("the extract step fails: the review does not open, and a fixed message shows", async () => {
+    const api = await drop(routes({ extract: () => json(502, { error: "timeout", message: "Synthetic platform text" }) }));
+    expect(await proposalPanel().findByText("The model did not read the facts of the submission, so the review did not open. Remove the submission and drop it again, or answer the required questions by hand.")).toBeTruthy();
+    expect(proposalPanel().queryByRole("group", { name: "Summary" })).toBeNull();
+    expect(proposalPanel().queryByText("Synthetic platform text")).toBeNull();
+    expect(actBodies(api, "map-submission")).toHaveLength(0);
+    // The manual form stays open to the person.
+    fireEvent.click(proposalPanel().getByRole("button", { name: "Answer the required questions by hand" }));
+    await proposalPanel().findByRole("group", { name: "D1 YearBuilt" }, { timeout: 3000 });
+    expect(actBodies(api)).toHaveLength(1);
+  });
+
+  it("an extract reply that does not parse gives the same fixed message", async () => {
+    await drop(routes({ extract: () => json(200, { facts: null, dropped: [], model: GLM, durationMs: 5000, issues: [] }) }));
+    expect(await proposalPanel().findByText(/^The model did not read the facts of the submission/)).toBeTruthy();
+    expect(proposalPanel().queryByRole("group", { name: "Summary" })).toBeNull();
+  });
+
+  it("a typed yes never confirms: it changes no decision and sends nothing", async () => {
+    const api = await openReview();
+    const before = api.calls.length;
+    fireEvent.change(screen.getByLabelText("Message to Assist"), { target: { value: "yes" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    expect(await conversation().findByText("A typed yes does not confirm and does not accept a choice of Clef. Use the controls of each decision.")).toBeTruthy();
+    await settle();
+    expect(api.calls.length).toBe(before);
+    expect(row("D1 PolicyholderType").getByText("Clef chose. Not accepted yet.")).toBeTruthy();
+  });
+
+  it("sends the submission and the context to the Worker in the act requests only, and to no storage, log line, or Source", async () => {
+    const logged: unknown[] = [];
+    for (const method of ["log", "info", "warn", "error", "debug"] as const) {
+      vi.spyOn(console, method).mockImplementation((...args: unknown[]) => {
+        logged.push(...args);
+      });
+    }
+    const api = await openReview();
+    fireEvent.click(proposalPanel().getByRole("button", { name: "Accept the 2 choices Clef made" }));
+    await settle();
+    // Each act body holds exactly the fields of its task.
+    for (const body of actBodies(api, "extract-facts")) expect(Object.keys(body).sort()).toEqual(["submission", "task"]);
+    for (const body of actBodies(api, "map-submission")) expect(Object.keys(body).sort()).toEqual(["context", "facts", "submission", "task"]);
+    for (const body of actBodies(api, "choose-option")) {
+      expect(Object.keys(body).sort()).toEqual(body.kind === "misfit" ? ["kind", "options", "question", "task", "value"] : ["evidence", "kind", "options", "question", "task"]);
+    }
+    // The submission goes in the extract and unit bodies only. No SchemeServe call holds it.
+    const holders = api.calls.filter((call) => String(call.init.body ?? "").includes("Larchmont Lettings"));
+    expect(holders.every((call) => call.url === ACT_URL)).toBe(true);
+    expect(holders.map((call) => (JSON.parse(String(call.init.body)) as ActBody).task)).toEqual(["extract-facts", "map-submission", "map-submission"]);
+    // No browser storage, no log line, no Source.
+    for (const [key] of setItem.mock.calls) expect(key).toBe(PANEL_SIZES_KEY);
+    const lines = logged.map((item) => (item instanceof Error ? item.message : String(item))).join("\n");
+    expect(lines).not.toContain("Larchmont");
+    const sources = within(contextPanel().getByRole("list", { name: "Sources" }));
+    expect(sources.queryByText(/Larchmont/)).toBeNull();
+    expect(sources.getByText(FILE_NAME)).toBeTruthy();
+  });
+
+  it("keeps the sample on a non-live environment, with no model call", async () => {
+    const api = routes();
+    render(<App fetch={api.fetch} page={PAGE} />);
+    await screen.findByText("Test Person");
+    fireEvent.click(screen.getByRole("button", { name: "Open or find" }));
+    fireEvent.change(screen.getByLabelText("Scheme name or id"), { target: { value: "Synthetic" } });
+    fireEvent.click(screen.getByRole("button", { name: "Find" }));
+    fireEvent.click(await screen.findByRole("button", { name: `Open ${SCHEME_NAME}, id ${SCHEME_ID}` }));
+    await proposalPanel().findByRole("heading", { name: `Proposal 1: Open ${SCHEME_NAME}` });
+    fireEvent.click(screen.getByRole("button", { name: "Add a submission" }));
+    fireEvent.click(await proposalPanel().findByRole("button", { name: "Use the sample submission" }));
+    await proposalPanel().findByRole("group", { name: "Summary" }, { timeout: 3000 });
+    expect(actBodies(api)).toHaveLength(0);
+  });
+});

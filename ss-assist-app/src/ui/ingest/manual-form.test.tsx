@@ -169,7 +169,9 @@ async function openDrop() {
   await proposalPanel().findByRole("heading", { name: "Quote from a submission: no proposal open" });
 }
 
+// The manual form: the person picks "by hand" before the drop, so the submission goes to no model (slice 5 Task 11).
 function chooseFile(file: File) {
+  fireEvent.click(proposalPanel().getByLabelText("Answer the required questions by hand"));
   fireEvent.change(proposalPanel().getByLabelText("Submission file"), { target: { files: [file] } });
 }
 
