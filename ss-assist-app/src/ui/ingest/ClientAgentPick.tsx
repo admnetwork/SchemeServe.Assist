@@ -1,0 +1,204 @@
+import { useId, useState, type FormEvent } from "react";
+import type { AgentRow } from "../../client/agents";
+import type { ClientRow } from "../../domain/case/clients";
+import { CLIENT_SEARCH_TEXT, clientName, type ClientSearchResult } from "../case/useClientSearch";
+import { QUOTE_WRITE_TEXT, type AgentSearch } from "./useQuoteWrite";
+
+// "Who the quote is for", artboard S06: the client and the agent of a new business quote. Spec A2 and A3.
+// A client pick uses the slice 4 client search. With no client, Core creates the client from the Client.* answers
+// (CaseRecordCreationService.cs:643, :1121-1227). With a client, Core updates that client from the answers (:636).
+// The agent picker shows on every scheme, and it is optional (GET /agents). With no agent, Core uses the caller's
+// account (:381). A master user may name any permitted agent. Others may name only their own account (:143-153).
+
+export const PICK_TEXT = {
+  title: "Who the quote is for",
+  client: "Client",
+  agent: "Agent",
+  noClient: "None picked. The platform creates the client from the answers.",
+  pickedClient: "The platform updates this client from the answers.",
+  viaAgent: "This scheme sells through agents.",
+  noAgent: "None picked. The platform uses your account as the agent.",
+  pickedAgent: "The platform refuses an agent that your account may not name.",
+  findClient: "Find a client",
+  findAgent: "Find an agent",
+  clientName: "Client name",
+  agentName: "Agent name",
+  searchClients: "Search clients",
+  searchAgents: "Search agents",
+  removeClient: "Remove the client",
+  removeAgent: "Remove the agent",
+  reading: "Reading.",
+  noMatch: "No match.",
+  badClient: "Marked as a bad client",
+  badBroker: "Marked as a bad broker",
+} as const;
+
+function agentLabel(agent: AgentRow): string {
+  return `${agent.name.trim() || "Agent"}, agent ${agent.agentId}`;
+}
+
+function clientLabel(client: ClientRow): string {
+  return `${clientName(client)}, client ${client.clientId}`;
+}
+
+// A search box with its own label and button. Blank text is allowed only where the caller says so.
+function SearchForm({ label, button, onSearch }: { label: string; button: string; onSearch: (text: string) => void }) {
+  const id = useId();
+  const [text, setText] = useState("");
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    onSearch(text);
+  };
+  return (
+    <form className="quote-pick__search" onSubmit={submit}>
+      <label htmlFor={id} className="quote-pick__label">
+        {label}
+      </label>
+      <input id={id} type="search" value={text} onChange={(event) => setText(event.target.value)} />
+      <button type="submit" className="small-button">
+        {button}
+      </button>
+    </form>
+  );
+}
+
+function ClientResults({ search, onPick }: { search: ClientSearchResult; onPick: (client: ClientRow) => void }) {
+  if (search.kind === "blank") return <p className="proposal-part__text">{CLIENT_SEARCH_TEXT.blank}</p>;
+  if (search.kind === "reading") return <p className="proposal-part__text">{PICK_TEXT.reading}</p>;
+  if (search.kind === "failed") return <p className="error">{search.text}</p>;
+  if (search.kind !== "listed") return null;
+  if (search.clients.length === 0) return <p className="proposal-part__text">{PICK_TEXT.noMatch}</p>;
+  return (
+    <>
+      <ul className="quote-pick__list">
+        {search.clients.map((client) => (
+          <li key={client.clientId}>
+            <button type="button" className="small-button" aria-label={`Pick ${clientLabel(client)}`} onClick={() => onPick(client)}>
+              {clientLabel(client)}
+            </button>
+            {client.badClient && <span className="quote-pick__flag">{PICK_TEXT.badClient}</span>}
+          </li>
+        ))}
+      </ul>
+      {search.more && <p className="proposal-part__text">{CLIENT_SEARCH_TEXT.more}</p>}
+    </>
+  );
+}
+
+function AgentResults({ search, onPick }: { search: AgentSearch; onPick: (agent: AgentRow) => void }) {
+  if (search.kind === "reading") return <p className="proposal-part__text">{PICK_TEXT.reading}</p>;
+  if (search.kind === "failed") return <p className="error">{search.text}</p>;
+  if (search.kind !== "listed") return null;
+  if (search.agents.length === 0) return <p className="proposal-part__text">{PICK_TEXT.noMatch}</p>;
+  return (
+    <>
+      <ul className="quote-pick__list">
+        {search.agents.map((agent) => (
+          <li key={agent.agentId}>
+            <button type="button" className="small-button" aria-label={`Pick ${agentLabel(agent)}`} onClick={() => onPick(agent)}>
+              {agentLabel(agent)}
+            </button>
+            {agent.badBroker && <span className="quote-pick__flag">{PICK_TEXT.badBroker}</span>}
+          </li>
+        ))}
+      </ul>
+      {search.more && <p className="proposal-part__text">{QUOTE_WRITE_TEXT.more}</p>}
+    </>
+  );
+}
+
+export type ClientAgentPickProps = {
+  // True after Confirm. The picks then show as they were sent, with no control.
+  locked: boolean;
+  viaAgent: boolean | null;
+  client: ClientRow | null;
+  clientSearch: ClientSearchResult;
+  onClientSearch: (text: string) => void;
+  onClientPick: (client: ClientRow) => void;
+  onClientClear: () => void;
+  agent: AgentRow | null;
+  agentSearch: AgentSearch;
+  onAgentSearch: (text: string) => void;
+  onAgentPick: (agent: AgentRow) => void;
+  onAgentClear: () => void;
+};
+
+export function ClientAgentPick(props: ClientAgentPickProps) {
+  const { locked, viaAgent, client, agent } = props;
+  const [findClient, setFindClient] = useState(false);
+  const [findAgent, setFindAgent] = useState(false);
+  const pickClient = (picked: ClientRow) => {
+    props.onClientPick(picked);
+    setFindClient(false);
+  };
+  const pickAgent = (picked: AgentRow) => {
+    props.onAgentPick(picked);
+    setFindAgent(false);
+  };
+  return (
+    <div role="group" aria-label={PICK_TEXT.title} className="quote-pick">
+      <h3 className="manual-form__heading">{PICK_TEXT.title}</h3>
+      <div role="group" aria-label={PICK_TEXT.client} className="quote-pick__row">
+        <p className="quote-pick__name">{PICK_TEXT.client}</p>
+        {client === null ? (
+          <p className="proposal-part__text">{PICK_TEXT.noClient}</p>
+        ) : (
+          <>
+            <p className="proposal-part__strong">{clientLabel(client)}</p>
+            <p className="proposal-part__text">{PICK_TEXT.pickedClient}</p>
+          </>
+        )}
+        {!locked && (
+          <div className="quote-pick__actions">
+            {client !== null && (
+              <button type="button" className="small-button" onClick={props.onClientClear}>
+                {PICK_TEXT.removeClient}
+              </button>
+            )}
+            {!findClient ? (
+              <button type="button" className="small-button" onClick={() => setFindClient(true)}>
+                {PICK_TEXT.findClient}
+              </button>
+            ) : (
+              <>
+                <SearchForm label={PICK_TEXT.clientName} button={PICK_TEXT.searchClients} onSearch={props.onClientSearch} />
+                <ClientResults search={props.clientSearch} onPick={pickClient} />
+              </>
+            )}
+          </div>
+        )}
+      </div>
+      <div role="group" aria-label={PICK_TEXT.agent} className="quote-pick__row">
+        <p className="quote-pick__name">{PICK_TEXT.agent}</p>
+        {viaAgent === true && <p className="proposal-part__text">{PICK_TEXT.viaAgent}</p>}
+        {agent === null ? (
+          <p className="proposal-part__text">{PICK_TEXT.noAgent}</p>
+        ) : (
+          <>
+            <p className="proposal-part__strong">{agentLabel(agent)}</p>
+            <p className="proposal-part__text">{PICK_TEXT.pickedAgent}</p>
+          </>
+        )}
+        {!locked && (
+          <div className="quote-pick__actions">
+            {agent !== null && (
+              <button type="button" className="small-button" onClick={props.onAgentClear}>
+                {PICK_TEXT.removeAgent}
+              </button>
+            )}
+            {!findAgent ? (
+              <button type="button" className="small-button" onClick={() => setFindAgent(true)}>
+                {PICK_TEXT.findAgent}
+              </button>
+            ) : (
+              <>
+                <SearchForm label={PICK_TEXT.agentName} button={PICK_TEXT.searchAgents} onSearch={props.onAgentSearch} />
+                <AgentResults search={props.agentSearch} onPick={pickAgent} />
+              </>
+            )}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

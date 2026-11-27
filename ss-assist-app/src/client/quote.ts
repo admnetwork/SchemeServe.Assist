@@ -83,8 +83,26 @@ export async function validateAll(api: ApiClient, target: CheckTarget, answers: 
 
 // A new business quote. schemeId and answers always go in the body. clientId and agentId go in only when the person
 // picked each one. With no clientId, Core makes the client from the answers. With no agentId, the agent is the
-// caller's account (dev, request 8a of 2026-11-27).
-export type NewQuote = { schemeId: number; answers: readonly QuoteAnswer[]; clientId?: number; agentId?: number };
+// caller's account (dev, request 8a of 2026-11-27). inceptionDate and expiryDate are the cover dates that no question
+// of the set asks, as yyyy-MM-dd. They go in NewQuoteRequest's own fields InceptionDate and ExpiryDate
+// (QA/Models/CaseRecordCreation/NewQuoteRequest.cs:16-17). Core reads them at CaseRecordCreationService.cs:384-386.
+export type NewQuote = {
+  schemeId: number;
+  answers: readonly QuoteAnswer[];
+  clientId?: number;
+  agentId?: number;
+  inceptionDate?: string;
+  expiryDate?: string;
+};
+
+// A real calendar date as yyyy-MM-dd.
+function isDate(value: string): boolean {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  if (match === null) return false;
+  const [year, month, day] = match.slice(1).map(Number);
+  const date = new Date(Date.UTC(year, month - 1, day));
+  return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
+}
 
 export type CreateQuoteResult = ApiResult<QuoteReply> | RefusedWithMessage;
 
@@ -96,13 +114,17 @@ export type CreateQuoteResult = ApiResult<QuoteReply> | RefusedWithMessage;
 // A 200 can hold validation errors and no record (CaseRecordCreationService.cs:602-605). compareQuote reads that.
 // A 2xx reply that does not parse is bad-json with its status.
 export async function createQuote(api: ApiClient, quote: NewQuote): Promise<CreateQuoteResult> {
-  const { schemeId, answers, clientId, agentId } = quote;
+  const { schemeId, answers, clientId, agentId, inceptionDate, expiryDate } = quote;
   if (!isId(schemeId)) return { ok: false, kind: "bad-path" };
   if (clientId !== undefined && !isId(clientId)) return { ok: false, kind: "bad-path" };
   if (agentId !== undefined && !isId(agentId)) return { ok: false, kind: "bad-path" };
+  if (inceptionDate !== undefined && !isDate(inceptionDate)) return { ok: false, kind: "bad-path" };
+  if (expiryDate !== undefined && !isDate(expiryDate)) return { ok: false, kind: "bad-path" };
   const body: Record<string, unknown> = { schemeId, answers };
   if (clientId !== undefined) body.clientId = clientId;
   if (agentId !== undefined) body.agentId = agentId;
+  if (inceptionDate !== undefined) body.inceptionDate = inceptionDate;
+  if (expiryDate !== undefined) body.expiryDate = expiryDate;
   const result = await api.post("/quote/", body, { errorText: true });
   if (!result.ok) return result.kind === "http" && "body" in result ? withMessage(result) : result;
   const reply = parseQuoteReply(result.data);

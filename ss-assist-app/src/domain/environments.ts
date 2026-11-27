@@ -10,6 +10,11 @@ export const ENVIRONMENTS: Readonly<Record<EnvironmentName, Environment>> = {
   live: { name: "live", base: "https://api.schemeserve.com" },
 };
 
+// The environments where the emails that the platform sends go to real people. Core does not read sendAllEmailsTo, so
+// emails go to the scheme's own recipients (QA/BLL/CaseRecordCreationService.cs:2449-2496, R11). Dev has no warning.
+// Live is read-only. The email warning of the Confirm box and the status warning "Real emails" both read this set.
+export const REAL_EMAIL_ENVIRONMENTS: ReadonlySet<EnvironmentName> = new Set<EnvironmentName>(["labs", "beta"]);
+
 // Exact match only. A trailing slash, another scheme, or another case is not a known base.
 export function isKnownBase(base: string): boolean {
   return Object.values(ENVIRONMENTS).some((environment) => environment.base === base);

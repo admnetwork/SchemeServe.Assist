@@ -40,7 +40,7 @@ function StatusFields({ status, referred }: { status: string; referred: boolean 
 }
 
 // The reasons of a held record: the readable reasons, or the authority-level words, and the items Assist cannot show.
-function HeldReasons({ referrals }: { referrals: NonNullable<StatusRunDetail["referrals"]> }) {
+export function HeldReasons({ referrals }: { referrals: NonNullable<StatusRunDetail["referrals"]> }) {
   const reasons = referrals.ok ? referrals.reasons : null;
   const notShown = referrals.ok ? referralsNotShown(referrals.parsed) : null;
   return (

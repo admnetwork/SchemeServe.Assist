@@ -347,8 +347,8 @@ describe("the manual form", () => {
     expect(second).toContainEqual({ questionName: "PropertyType", value: "Residential - Flat" });
     expect(second).toContainEqual({ questionName: "BrokerName", value: DEFAULT_BROKER });
     expect(callsTo(api, LOOKUP_PATH)).toHaveLength(1);
-    // No Confirm in this phase, and no write.
-    expect(proposalPanel().queryByRole("button", { name: /^Confirm/ })).toBeNull();
+    // With the check Valid, the new business proposal shows its Confirm (slice 5 Task 14). Nothing is written without it.
+    expect(await proposalPanel().findByRole("button", { name: "Confirm 1 change on dev" })).toBeTruthy();
     expectOnlyReadsAndTheCheck(api);
   });
 

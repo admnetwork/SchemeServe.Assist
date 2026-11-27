@@ -263,6 +263,11 @@ function result() {
   return within(proposalPanel().getByRole("group", { name: "Quote result" }));
 }
 
+// Waits for the result of the run, then for its text.
+async function resultShows(text: string) {
+  await within(await proposalPanel().findByRole("group", { name: "Quote result" })).findByText(text);
+}
+
 async function settle() {
   await act(async () => {
     await new Promise((resolve) => setTimeout(resolve, 20));
@@ -314,7 +319,7 @@ describe("the new business proposal", () => {
   it("Confirm, then done with the read-back of the draft answers only", async () => {
     const api = await toValid();
     fireEvent.click(confirmButton()!);
-    await result().findByText("Done");
+    await resultShows("Done");
     const body = quoteBody(api);
     expect(body.schemeId).toBe(SCHEME_ID);
     expect(Object.keys(body)).toEqual(["schemeId", "answers"]);
@@ -349,7 +354,7 @@ describe("the new business proposal", () => {
     });
     await toValid(custom as Api);
     fireEvent.click(confirmButton()!);
-    await result().findByText("Done");
+    await resultShows("Done");
     const table = within(await proposalPanel().findByRole("table", { name: "Read-back differences" }));
     const cells = within(table.getByRole("row", { name: /PolicyholderType/ }));
     expect(cells.getByText("Company")).toBeTruthy();
@@ -359,7 +364,7 @@ describe("the new business proposal", () => {
   it("Confirm, then held with the referrals, and no premium", async () => {
     await toValid(routes({ quote: () => json(200, { caseRecord: caseRecord({ referred: true, totalPremium: 0 }) }) }));
     fireEvent.click(confirmButton()!);
-    await result().findByText("Held");
+    await resultShows("Held");
     expect(result().getByText("Synthetic sum insured over the limit")).toBeTruthy();
     expect(result().getByText("Synthetic property near water")).toBeTruthy();
     expect(result().getByText("Total premium not shown while the record is referred.")).toBeTruthy();
@@ -373,7 +378,7 @@ describe("the new business proposal", () => {
     ];
     const api = await toValid(routes({ quote: () => json(200, { validationErrors: errors }) }));
     fireEvent.click(confirmButton()!);
-    await result().findByText("Failed");
+    await resultShows("Failed");
     const list = within(result().getByRole("list", { name: "Errors from the platform" }));
     expect(list.getByText("PolicyholderType: Synthetic message one")).toBeTruthy();
     expect(list.getByText("PropertyType: Synthetic message two")).toBeTruthy();
@@ -384,7 +389,7 @@ describe("the new business proposal", () => {
   it("shows outcome unknown for a 500, and says that a case may exist", async () => {
     await toValid(routes({ quote: () => json(500, {}) }));
     fireEvent.click(confirmButton()!);
-    await result().findByText("Outcome unknown");
+    await resultShows("Outcome unknown");
     expect(result().getByText(/SchemeServe may have made the quote\./)).toBeTruthy();
   });
 });
@@ -399,7 +404,7 @@ describe("the client and agent picks", () => {
     fireEvent.click(await who.findByRole("button", { name: `Pick Synthetic Trading Ltd, client ${CLIENT_ID}` }));
     await who.findByText("The platform updates this client from the answers.");
     fireEvent.click(confirmButton()!);
-    await result().findByText("Done");
+    await resultShows("Done");
     const body = quoteBody(api);
     expect(body.clientId).toBe(CLIENT_ID);
     expect("agentId" in body).toBe(false);
@@ -413,7 +418,7 @@ describe("the client and agent picks", () => {
     fireEvent.click(await who.findByRole("button", { name: `Pick Synthetic Agent, agent ${AGENT_ID}` }));
     await who.findByText(`Synthetic Agent, agent ${AGENT_ID}`);
     fireEvent.click(confirmButton()!);
-    await result().findByText("Done");
+    await resultShows("Done");
     const body = quoteBody(api);
     expect(body.agentId).toBe(AGENT_ID);
     expect("clientId" in body).toBe(false);
@@ -429,7 +434,7 @@ describe("the client and agent picks", () => {
     fireEvent.click(await who.findByRole("button", { name: "Remove the client" }));
     await who.findByText("None picked. The platform creates the client from the answers.");
     fireEvent.click(confirmButton()!);
-    await result().findByText("Done");
+    await resultShows("Done");
     expect("clientId" in quoteBody(api)).toBe(false);
   });
 });
@@ -444,7 +449,7 @@ describe("the proposal and the check", () => {
     await (await checkStatus()).findByText("Valid");
     await waitFor(() => expect(confirmButton()).toBeTruthy());
     fireEvent.click(confirmButton()!);
-    await result().findByText("Done");
+    await resultShows("Done");
     expect(quoteBody(api).answers.find((answer) => answer.questionName === "PolicyholderType")?.value).toBe("Individual");
   });
 
@@ -464,7 +469,7 @@ describe("the proposal and the check", () => {
     await (await checkStatus()).findByText("Valid", {}, { timeout: 3000 });
     await waitFor(() => expect(confirmButton()).toBeTruthy());
     fireEvent.click(confirmButton()!);
-    await result().findByText("Done");
+    await resultShows("Done");
     const sent = quoteBody(api).answers.find((answer) => answer.questionName === "RolloverDetail");
     expect(sent?.value).not.toBe(DETAIL_ANSWER);
   });
