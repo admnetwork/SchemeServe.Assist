@@ -300,10 +300,11 @@ describe("consequencesOf", () => {
       expect(next.counts).toEqual({ mayRun: 0, unanswered: 1 });
     });
 
-    it("gives no counts when the On Save Questions test is refused", () => {
+    it("gives no counts when the On Save Questions test is refused, and names the group in the reason", () => {
       const list = [rule(301, { actions: [document()] }), rule(363, { caseRecordStatus: "On Save Questions", insurerId: 41, actions: [email()] })];
       const result = consequencesOf(list, read(), { ...INPUTS, insurerId: null, insurerName: null });
-      expect(result.refused).toBe(NO_INSURER_REASON);
+      expect(result.refused).toBe(CONSEQUENCES_TEXT.onSaveNoInsurer);
+      expect(result.refused).toMatch(/^A rule under On Save Questions is under a named insurer/);
       expect(result.lines).toEqual([]);
       expect(result.counts).toBeNull();
     });
@@ -313,6 +314,9 @@ describe("consequencesOf", () => {
       expect(ON_SAVE_QUESTIONS_ON_STATUS_CHANGE.basis).toBe("assumption");
       expect(ON_SAVE_QUESTIONS_ON_STATUS_CHANGE.reading).toMatch(/\[Record\.Status\] reads the target status/);
       expect(ON_SAVE_QUESTIONS_ON_STATUS_CHANGE.source).toMatch(/Nic stated on 2026-11-27/);
+      expect(ON_SAVE_QUESTIONS_ON_STATUS_CHANGE.reading).toMatch(
+        /The stored forms of On Save Questions run in text order\. The order of the platform across the stored forms is not known\./,
+      );
     });
   });
 
