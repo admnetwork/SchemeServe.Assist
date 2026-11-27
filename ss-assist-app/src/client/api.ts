@@ -82,6 +82,20 @@ export type ApiClient = {
 
 type Method = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
 
+// A raw file as the body of a call, for POST /fileuploads/upload. Core reads the file from the request body and its
+// name from the file-name header (FileUploadsApi/Controllers/FileUploadsController.cs:37-61). Only documents.ts sends
+// one. The client sends the content as application/octet-stream, as dev request 12 does.
+export class RawFile {
+  constructor(
+    readonly name: string,
+    readonly content: Blob,
+  ) {}
+}
+
+// A header value that fetch and Core both take: printable ASCII only. fetch throws on a character above U+00FF, and that
+// throw would look like a network failure after the send.
+const HEADER_SAFE = /^[\x20-\x7e]+$/;
+
 // The time limit of a write. A read has none. A save that never answers would keep the result "running" for ever.
 export const WRITE_TIMEOUT_MS = 120_000;
 
@@ -163,6 +177,7 @@ export function createApiClient(session: Session, options: { fetch?: FetchLike }
     const url = urlFor(identity.base, route);
     if (url === undefined) return { ok: false, kind: "bad-path" };
     if (!canSend(identity, method, route)) return { ok: false, kind: "read-only" };
+    if (body instanceof RawFile && !HEADER_SAFE.test(body.name)) return { ok: false, kind: "bad-path" };
 
     const errorBody: ErrorRead = callOptions.errorText === true ? "any" : callOptions.errorBody === true ? "bad-request" : "none";
     const first = await attempt<T>(identity, method, url, body, errorBody);
@@ -198,7 +213,11 @@ export function createApiClient(session: Session, options: { fetch?: FetchLike }
     const headers: Record<string, string> = { accept: "application/json", authorization: `Bearer ${token}` };
     const init: RequestInit = { method, headers, redirect: "error", cache: "no-store" };
     if (method !== "GET") init.signal = AbortSignal.timeout(WRITE_TIMEOUT_MS);
-    if (body !== undefined) {
+    if (body instanceof RawFile) {
+      headers["content-type"] = "application/octet-stream";
+      headers["file-name"] = body.name;
+      init.body = body.content;
+    } else if (body !== undefined) {
       headers["content-type"] = "application/json";
       init.body = JSON.stringify(body);
     }

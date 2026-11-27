@@ -1,5 +1,5 @@
 import type { EnvironmentName } from "../../domain/environments";
-import type { Proposal, Step } from "../../domain/proposal";
+import type { Proposal, Step, StepResult } from "../../domain/proposal";
 import type { AfterAnswer, BeforeAnswer } from "../../domain/quote/quote-proposal";
 import { validateProposal } from "../../domain/validate-proposal";
 import { HeldReasons } from "../case/StatusResult";
@@ -15,6 +15,8 @@ import { ClientAgentPick } from "./ClientAgentPick";
 import type { QuoteWrite } from "./useQuoteWrite";
 
 // Parts 3 and 4 of a submission for new business, artboards S06 (the proposal), S08 (done), and S09 (held and failed).
+// Step 2 attaches the submission to the new case (slice 5 Task 15). It has an include box and a visible box, and both
+// lock after Confirm. Its result shows apart from the quote result, as artboard S08 shows.
 // The proposal shows only with the check Valid for the current body. Before and after come from the record values of
 // the step: the default from :initialise and the value of the draft. Text from Core shows as plain text only.
 
@@ -32,8 +34,17 @@ export const QUOTE_PROPOSAL_VIEW_TEXT = {
   coverDates: "Cover dates sent in the request:",
   inception: "inception",
   expiry: "expiry",
-  confirmText: (environment: EnvironmentName) =>
-    `Creates 1 new business quote on ${environment}. Then the platform runs the rules of the scheme, and may refer or decline the quote.`,
+  confirmText: (environment: EnvironmentName, attach: boolean) =>
+    `Creates 1 new business quote on ${environment}${attach ? ", then attaches 1 file to it" : ""}. Then the platform runs the rules of the scheme, and may refer or decline the quote.`,
+  attachSummary: "The submission, to the new case",
+  newRecord: "The new case record from step 1",
+  noFile: "Before: no file on the case.",
+  file: "File",
+  size: "Size",
+  dependsOn: (n: number) => `Depends on step ${n}`,
+  visible: "Visible to agents and clients",
+  include: (n: number) => `Include step ${n}`,
+  attachResult: "Attach result",
   result: "Quote result",
   notRun: "Not run",
   running: "Assist is making the quote.",
@@ -70,7 +81,20 @@ function valuesOf(step: Step): StepValues {
   return values;
 }
 
-function QuoteStepRow({ step, state }: { step: Step; state: { label: string; kind: string } }) {
+type StateLabel = { label: string; kind: string };
+
+// "Included" or "Left out" before Confirm, and the result of the step after it.
+function stateOf(result: StepResult | undefined, included: boolean): StateLabel {
+  if (result) return { label: RESULT_LABEL[result.state], kind: result.state.replace(" ", "-") };
+  return included ? { label: "Included", kind: "included" } : { label: "Left out", kind: "left-out" };
+}
+
+// A size in bytes, or in KB from 1 KB, rounded up.
+function sizeText(bytes: number): string {
+  return bytes < 1024 ? `${plural(bytes, "byte", "bytes")}` : `${Math.ceil(bytes / 1024)} KB`;
+}
+
+function QuoteStepRow({ step, state }: { step: Step; state: StateLabel }) {
   const { before, after, answerCount, inceptionDate, expiryDate } = valuesOf(step);
   const names = Object.keys(after);
   return (
@@ -194,6 +218,71 @@ function QuoteResultView({ write }: { write: QuoteWrite }) {
   );
 }
 
+function AttachStepRow({ step, state, write }: { step: Step; state: StateLabel; write: QuoteWrite }) {
+  const fileName = typeof step.after?.fileName === "string" ? step.after.fileName : "";
+  const bytes = typeof step.after?.bytes === "number" ? step.after.bytes : 0;
+  const locked = write.confirmed;
+  const included = write.attachIncluded;
+  return (
+    <li className={included ? "step-row" : "step-row step-row--left-out"} aria-label={`Step ${step.n}: Attach the file`}>
+      <div className="step-row__head">
+        <span className="step-row__n">{step.n}</span>
+        <span className="step-row__label">Attach the file</span>
+        <span className="step-row__state">
+          <label className="step-row__include">
+            <input
+              type="checkbox"
+              aria-label={QUOTE_PROPOSAL_VIEW_TEXT.include(step.n)}
+              checked={included}
+              disabled={locked}
+              onChange={(event) => write.setAttachIncluded(event.target.checked)}
+            />
+            <span aria-hidden="true">Include</span>
+          </label>
+          <span className={`state-label state-label--${state.kind}`}>{state.label}</span>
+        </span>
+      </div>
+      <p className="proposal-part__text">{QUOTE_PROPOSAL_VIEW_TEXT.attachSummary}</p>
+      <div className="step-row__lands">
+        <span className="step-row__lands-label">{QUOTE_PROPOSAL_VIEW_TEXT.landsOn}</span>
+        <EnvTag environment={step.destination.environment} />
+        <span>{QUOTE_PROPOSAL_VIEW_TEXT.newRecord}</span>
+      </div>
+      <p className="proposal-part__text">{QUOTE_PROPOSAL_VIEW_TEXT.noFile}</p>
+      <dl className="step-row__groups">
+        <dt>{QUOTE_PROPOSAL_VIEW_TEXT.file}</dt>
+        <dd>{fileName}</dd>
+        <dt>{QUOTE_PROPOSAL_VIEW_TEXT.size}</dt>
+        <dd>{sizeText(bytes)}</dd>
+      </dl>
+      {step.dependsOn && step.dependsOn.length > 0 && <p className="step-row__depends">{QUOTE_PROPOSAL_VIEW_TEXT.dependsOn(step.dependsOn[0]!)}</p>}
+      <label className="step-row__include">
+        <input type="checkbox" checked={write.visible} disabled={locked} onChange={(event) => write.setVisible(event.target.checked)} />{" "}
+        {QUOTE_PROPOSAL_VIEW_TEXT.visible}
+      </label>
+    </li>
+  );
+}
+
+// The result of step 2, apart from the quote result. The text is Assist's own, from attach-step.ts.
+function AttachResultView({ write }: { write: QuoteWrite }) {
+  const { progress } = write;
+  if (progress?.kind !== "finished") return null;
+  const step = progress.run.result.steps.find((result) => result.n === 2);
+  if (step === undefined) return null;
+  const lines = step.message ? step.message.split("\n") : [];
+  return (
+    <div role="group" aria-label={QUOTE_PROPOSAL_VIEW_TEXT.attachResult} className="quote-result">
+      <p className={`step-result__state step-result__state--${step.state.replace(" ", "-")}`}>{RESULT_LABEL[step.state]}</p>
+      {lines.map((line, index) => (
+        <p key={index} className="proposal-part__text">
+          {line}
+        </p>
+      ))}
+    </div>
+  );
+}
+
 // The Confirm box state, as ProposalView works it out: validate first, then the run, then the wait.
 function confirmState(proposal: Proposal, write: QuoteWrite): ConfirmState {
   if (write.progress !== undefined) return { kind: "confirmed" };
@@ -209,9 +298,10 @@ function confirmState(proposal: Proposal, write: QuoteWrite): ConfirmState {
 export function QuoteChange({ write }: { write: QuoteWrite }) {
   const { proposal } = write;
   const step = proposal?.change.steps[0];
-  const result = write.progress?.kind === "finished" ? write.progress.run.result.steps[0] : undefined;
-  const state = result ? { label: RESULT_LABEL[result.state], kind: result.state.replace(" ", "-") } : { label: "Included", kind: "included" };
+  const attach = proposal?.change.steps.find((entry) => entry.operation === "case.attach-file");
+  const results = write.progress?.kind === "finished" ? write.progress.run.result.steps : [];
   const issues = proposal ? validateProposal(proposal) : [];
+  const attachRuns = attach !== undefined && write.attachIncluded;
   return (
     <>
       <ClientAgentPick
@@ -241,13 +331,14 @@ export function QuoteChange({ write }: { write: QuoteWrite }) {
             </ul>
           )}
           <ol className="step-list" aria-label="Changes">
-            <QuoteStepRow step={step} state={state} />
+            <QuoteStepRow step={step} state={stateOf(results.find((result) => result.n === step.n), true)} />
+            {attach !== undefined && <AttachStepRow step={attach} state={stateOf(results.find((result) => result.n === attach.n), write.attachIncluded)} write={write} />}
           </ol>
           <ConfirmBox
-            count={1}
+            count={attachRuns ? 2 : 1}
             environment={proposal.environment}
             state={confirmState(proposal, write)}
-            text={QUOTE_PROPOSAL_VIEW_TEXT.confirmText(proposal.environment)}
+            text={QUOTE_PROPOSAL_VIEW_TEXT.confirmText(proposal.environment, attachRuns)}
             emails={EMAIL_OPERATIONS.has("quote.create")}
           />
         </>
@@ -260,6 +351,7 @@ export function QuoteResultPart({ write }: { write: QuoteWrite }) {
   return (
     <Part n={4} title="Result" subtitle="what happened">
       <QuoteResultView write={write} />
+      <AttachResultView write={write} />
     </Part>
   );
 }

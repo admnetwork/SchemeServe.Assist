@@ -362,8 +362,9 @@ describe("the manual form", () => {
     expect(second).toContainEqual({ questionName: "PropertyType", value: "Residential - Flat" });
     expect(second).toContainEqual({ questionName: "BrokerName", value: DEFAULT_BROKER });
     expect(callsTo(api, LOOKUP_PATH)).toHaveLength(1);
-    // With the check Valid, the new business proposal shows its Confirm (slice 5 Task 14). Nothing is written without it.
-    expect(await proposalPanel().findByRole("button", { name: "Confirm 1 change on dev" })).toBeTruthy();
+    // With the check Valid, the new business proposal shows its Confirm (slice 5 Task 14), for the quote and the attach
+    // (Task 15). Nothing is written without it.
+    expect(await proposalPanel().findByRole("button", { name: "Confirm 2 changes on dev" })).toBeTruthy();
     expectOnlyReadsAndTheCheck(api);
   });
 
