@@ -10,7 +10,7 @@ const AUTH_ROUTES = new Set(["/auth/token", "/auth/refresh"]);
 // schemes.ts imports it, so that a scheme id has one upper limit.
 export const MAX_ID = 2_147_483_647;
 
-// The only routes that get a call other than GET, apart from the auth routes.
+// The write routes. Apart from the auth routes, only these and CHECK_ROUTES get a call other than GET.
 // A captured id is a whole number from 1, with no leading zero. A route has no query.
 // Save: QSA/Controllers/QuestionSetsController.cs:164-184. Publish: QuestionSetsController.cs:192-221.
 // Edit lock take: POST /interfaceaccess/access (SchemeServe.InterfaceAccessApi/Controllers/InterfaceAccessController.cs:12,
@@ -29,6 +29,22 @@ export const WRITE_ROUTES: readonly Readonly<{ method: "POST"; pattern: RegExp; 
   Object.freeze({ method: "POST", pattern: /^\/interfaceaccess\/access\/(?:[A-Za-z0-9+]{1,256}={0,2}):release$/, id: false }),
   Object.freeze({ method: "POST", pattern: /^\/quote\/([1-9][0-9]{0,9}):setstatus$/, id: true }),
 ]);
+
+// The check routes. A check is not a business write, so it is allowed on every environment, live included.
+// Validation check: POST /quote/{requestId}:validate-all (QA/Controllers/ValidationController.cs:117-127, prefix from
+// SchemeServe.Libs/SchemeServe.Core.Common/RoutePrefixes.cs:62). It saves a copy of the request and the response on the
+// platform (QA/BLL/ValidationService.cs:113-135), and writes no case. The request id is a Guid in the "D" form.
+// Only quote.ts sends it.
+export const CHECK_ROUTES: readonly Readonly<{ method: "POST"; pattern: RegExp }>[] = Object.freeze([
+  Object.freeze({
+    method: "POST",
+    pattern: /^\/quote\/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}:validate-all$/,
+  }),
+]);
+
+function isCheckRoute(method: string, path: string): boolean {
+  return CHECK_ROUTES.some((route) => route.method === method && route.pattern.test(path));
+}
 
 function isWriteRoute(method: string, path: string): boolean {
   return WRITE_ROUTES.some((route) => {
@@ -51,6 +67,17 @@ export function canWrite(session: WriteScope): boolean {
   );
 }
 
+// A check needs the same binding of base and environment as a write. It allows every environment, live included.
+// It does not read readOnly. Every live session is read-only (session.ts, openSession), and the check is not a
+// business write. Nic decided this on 2026-11-27 (slice 5 Task 1, option A).
+export function canCheck(session: WriteScope): boolean {
+  return (
+    isKnownBase(session.base) &&
+    Object.hasOwn(ENVIRONMENTS, session.environment) &&
+    ENVIRONMENTS[session.environment].base === session.base
+  );
+}
+
 // The obsolete route GET questionsets/scheme/{id}/{fileName} can save a set. For the default file, Core saves a new
 // set when the file is missing (QSA/Controllers/QuestionSetsController.cs:139-155, QSA/DAL/QuestionSetsData.cs:345-356).
 // So a GET under questionsets/scheme/{id}/ may name only "saved" or "published". Core routes ignore case.
@@ -67,10 +94,12 @@ function isDeniedRead(path: string): boolean {
 
 // A call goes only to a known base. POST to an exact auth route needs nothing more.
 // A GET goes out unless isDeniedRead refuses it.
+// A call to CHECK_ROUTES needs canCheck.
 // Any other call that is not GET must match WRITE_ROUTES and also needs canWrite.
 export function canSend(session: WriteScope, method: string, path: string): boolean {
   if (!isKnownBase(session.base)) return false;
   if (method === "GET") return !isDeniedRead(path);
   if (method === "POST" && AUTH_ROUTES.has(path)) return true;
+  if (isCheckRoute(method, path)) return canCheck(session);
   return isWriteRoute(method, path) && canWrite(session);
 }

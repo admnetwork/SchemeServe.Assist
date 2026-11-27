@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest";
 import replyRaw from "../../test/fixtures/case/setstatus-reply.json?raw";
+import initialiseRaw from "../../test/fixtures/quote/initialise.json?raw";
+import invalidRaw from "../../test/fixtures/quote/validate-invalid.json?raw";
 import { fakeFetch, header, json, type FetchHandler } from "../../test/fake-fetch";
 import { TARGET_STATUSES } from "../domain/case/statuses";
 import { NOT_SENT_KINDS } from "../domain/case/status-read-back";
 import { createApiClient, NOT_SENT_FAILURES } from "./api";
-import { setStatus } from "./quote";
+import { initialise, setStatus, validateAll } from "./quote";
 import { openSession, StaleSessionError, type Session } from "./session";
 import { bindToken } from "./token-access";
 
@@ -140,5 +142,132 @@ describe("setStatus", () => {
 describe("NOT_SENT_KINDS", () => {
   it("holds each kind of NOT_SENT_FAILURES, and bad-status", () => {
     expect([...NOT_SENT_KINDS].sort()).toEqual([...NOT_SENT_FAILURES, "bad-status"].sort());
+  });
+});
+
+const REQUEST_ID = "0b7c2f4e-1a2d-4c3b-9e8f-5a6b7c8d9e01";
+
+function initialiseReply(): Record<string, unknown> {
+  return JSON.parse(initialiseRaw) as Record<string, unknown>;
+}
+
+// GET /quote/schemes/{id}:initialise (QA/Controllers/ValidationController.cs:30-54).
+describe("initialise", () => {
+  it.each<["FirstPremium" | "Adjustment" | "Renewal"]>([["FirstPremium"], ["Adjustment"], ["Renewal"]])(
+    "sends one GET with the quote type %s and the stage Quote",
+    async (quoteType) => {
+      const { api, fake } = client(() => json(200, initialiseReply()));
+      await initialise(api, 900001, quoteType);
+      expect(fake.calls).toHaveLength(1);
+      expect(fake.calls[0]!.url).toBe(`${DEV}/quote/schemes/900001:initialise?quoteStage=Quote&quoteType=${quoteType}`);
+      expect(fake.calls[0]!.init.method).toBe("GET");
+    },
+  );
+
+  it("gives the parsed defaults on 200", async () => {
+    const { api } = client(() => json(200, initialiseReply()));
+    const result = await initialise(api, 900001, "FirstPremium");
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.data.requestId).toBe(REQUEST_ID);
+    expect(result.data.questionSetId).toBe(900002);
+    expect(result.data.answers).toHaveLength(14);
+  });
+
+  it("runs on live", async () => {
+    const { api, fake } = client(() => json(200, initialiseReply()), "live");
+    expect((await initialise(api, 900001, "FirstPremium")).ok).toBe(true);
+    expect(fake.calls).toHaveLength(1);
+  });
+
+  it("gives bad-json for a reply that does not parse", async () => {
+    const { api } = client(() => json(200, { ...initialiseReply(), requestId: "x" }));
+    expect(await initialise(api, 900001, "FirstPremium")).toEqual({ ok: false, kind: "bad-json", status: 200 });
+  });
+
+  it("gives bad-json for a reply of another scheme", async () => {
+    const { api } = client(() => json(200, { ...initialiseReply(), schemeId: 900009 }));
+    expect(await initialise(api, 900001, "FirstPremium")).toEqual({ ok: false, kind: "bad-json", status: 200 });
+  });
+
+  it("gives an http failure for 404", async () => {
+    const { api } = client(() => json(404, {}));
+    expect(await initialise(api, 900001, "FirstPremium")).toEqual({ ok: false, kind: "http", status: 404 });
+  });
+
+  it.each<[string, unknown, unknown]>([
+    ["a scheme id of zero", 0, "FirstPremium"],
+    ["a scheme id that is text", "900001", "FirstPremium"],
+    ["an unknown quote type", 900001, "First Premium"],
+    ["the quote type All", 900001, "All"],
+  ])("refuses %s and sends nothing", async (_name, schemeId, quoteType) => {
+    const { api, fake } = client(() => json(200, initialiseReply()));
+    expect(await initialise(api, schemeId as number, quoteType as "FirstPremium")).toEqual({ ok: false, kind: "bad-path" });
+    expect(fake.calls).toHaveLength(0);
+  });
+});
+
+// POST /quote/{requestId}:validate-all (QA/Controllers/ValidationController.cs:117-127). The body is a QuoteRequest
+// (QA/Models/Validation/QuoteRequest.cs:19-27).
+describe("validateAll", () => {
+  const check = { requestId: REQUEST_ID, schemeId: 900001, questionSetId: 900002, quoteType: "FirstPremium" } as const;
+  const answers = [{ questionName: "AnyClaims", value: "No" }];
+
+  it("sends one POST with the ids, the quote type, the stage, and the answers", async () => {
+    const { api, fake } = client(() => json(200, JSON.parse(invalidRaw)));
+    await validateAll(api, check, answers);
+    expect(fake.calls).toHaveLength(1);
+    const [call] = fake.calls;
+    expect(call!.url).toBe(`${DEV}/quote/${REQUEST_ID}:validate-all`);
+    expect(call!.init.method).toBe("POST");
+    expect(header(call!.init, "authorization")).toBe("Bearer t-1");
+    expect(JSON.parse(String(call!.init.body))).toEqual({
+      schemeId: 900001,
+      questionSetId: 900002,
+      quoteType: "FirstPremium",
+      quoteStage: "Quote",
+      answers,
+    });
+  });
+
+  it("gives the read check on 200", async () => {
+    const { api } = client(() => json(200, JSON.parse(invalidRaw)));
+    const result = await validateAll(api, check, answers);
+    expect(result.ok && result.data.status).toBe("Invalid");
+    expect(result.ok && result.data.status === "Invalid" && result.data.questions).toHaveLength(19);
+  });
+
+  it("sends the check on live", async () => {
+    const { api, fake } = client(() => json(200, JSON.parse(invalidRaw)), "live");
+    expect((await validateAll(api, check, answers)).ok).toBe(true);
+    expect(fake.calls).toHaveLength(1);
+  });
+
+  it("sends the check on a read-only dev session", async () => {
+    const { api, fake } = client(() => json(200, JSON.parse(invalidRaw)), "dev", true);
+    expect((await validateAll(api, check, answers)).ok).toBe(true);
+    expect(fake.calls).toHaveLength(1);
+  });
+
+  it("gives bad-json for a reply that does not parse", async () => {
+    const { api } = client(() => json(200, { status: "Quoted" }));
+    expect(await validateAll(api, check, answers)).toEqual({ ok: false, kind: "bad-json", status: 200 });
+  });
+
+  it("gives an http failure for 404, the reply to a request id that does not exist", async () => {
+    const { api, fake } = client(() => json(404, {}));
+    expect(await validateAll(api, check, answers)).toEqual({ ok: false, kind: "http", status: 404 });
+    expect(fake.calls).toHaveLength(1);
+  });
+
+  it.each<[string, Record<string, unknown>]>([
+    ["a request id that is not a GUID", { requestId: "../schemes/1" }],
+    ["a scheme id of zero", { schemeId: 0 }],
+    ["a question set id that is text", { questionSetId: "900002" }],
+    ["an unknown quote type", { quoteType: "First Premium" }],
+  ])("refuses %s and sends nothing", async (_name, change) => {
+    const { api, fake } = client(() => json(200, JSON.parse(invalidRaw)));
+    expect(await validateAll(api, { ...check, ...change } as typeof check, answers)).toEqual({ ok: false, kind: "bad-path" });
+    expect(fake.calls).toHaveLength(0);
   });
 });

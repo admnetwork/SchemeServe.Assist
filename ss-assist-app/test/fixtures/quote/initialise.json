@@ -1,0 +1,23 @@
+{
+  "requestId": "0b7c2f4e-1a2d-4c3b-9e8f-5a6b7c8d9e01",
+  "schemeId": 900001,
+  "questionSetId": 900002,
+  "answers": [
+    { "questionName": "PolicyRef_Prefix", "value": "TST/AB" },
+    { "questionName": "CoverStartDate", "value": "Today" },
+    { "questionName": "AnyClaims", "value": "No" },
+    { "questionName": "WageBill", "value": "0" },
+    { "questionName": "UnitType", "value": "- select -" },
+    { "questionName": "CoverLimit", "value": "-select-" },
+    { "questionName": "BrokerName", "value": "Example Broker" },
+    { "questionName": "TP_Alarm_Row0", "value": "No" },
+    { "questionName": "TP_RoofType_Row0", "value": "Slate" },
+    { "questionName": "TP_Grade_Row0", "value": "- Select -" },
+    { "questionName": "TP_Excess_Row0", "value": "250" },
+    { "questionName": "TP_RISKGROUP_ID_500001_Total_Row0", "value": "0" },
+    { "questionName": "GrossTotal", "value": "0" },
+    { "questionName": "BuildingsLoad", "value": "0" }
+  ],
+  "quoteType": "First Premium",
+  "quoteStage": "Quote"
+}
