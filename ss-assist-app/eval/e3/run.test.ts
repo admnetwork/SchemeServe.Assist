@@ -536,11 +536,17 @@ describe("runCommand, the eval:e3 command offline", () => {
 
   // Review R2: a unit whose reply does not parse fails alone. The scorer joins the units that are done, lists the failed
   // unit with its pages and its error kind, and counts the expected items on its pages as not covered, not as wrong.
-  it("scores the units that are done, and counts the items on the pages of a failed unit as not covered", async () => {
+  // Task 9g (E3 run 4): a reply cut at the part marker of a split was valid JSON, and its later facts got a silent "not
+  // mapped". A conversion that is a bare "Part" fails the unit in the same way.
+  const cutAtPart = { dispositions: [{ factId: "fact-1", state: "mapped", destination: { kind: "question", name: "Q1" }, value: "3", conversion: "Part " }] };
+  it.each([
+    ["does not parse", { dispositions: "x" }],
+    ["stops at the part marker of a split", cutAtPart],
+  ])("scores the units that are done, and counts the items on the pages of a failed unit as not covered: a reply that %s", async (_name, failedReply) => {
     const c = cases.cases[0]!;
     const units = plan.glm.filter((item) => item.caseId === c.id);
     const failed = units.find((item) => item.pageIds.includes("Page2"))!;
-    const { io, files } = harness((caseId, method) => (caseId === failed.id ? { reply: choicesReply(JSON.stringify({ dispositions: "x" })) } : expectedStep(caseId, method)));
+    const { io, files } = harness((caseId, method) => (caseId === failed.id ? { reply: choicesReply(JSON.stringify(failedReply)) } : expectedStep(caseId, method)));
     await runCommand(parseRunArgs([...ARGS, "--methods", "response_format:strict-on"]), "/out", io);
     const summary = JSON.parse(files.get("/out/e3-summary.json") ?? "{}") as E3Summary;
     const glm = summary.configurations[0] as unknown as { complete: boolean; totals: Record<string, any>; scores: Record<string, any>[] };

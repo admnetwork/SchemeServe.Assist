@@ -101,4 +101,24 @@ describe("parseUnitReply", () => {
   ])("refuses %s", (_name, value) => {
     expect(parseUnitReply(value).ok).toBe(false);
   });
+
+  // Task 9g (E3 run 4, 2026-11-27): a raw double quote after "Part " ended the JSON string, and the reply stopped there.
+  // The reply was valid JSON, so each later fact of the unit got a silent "not mapped". A conversion that is a bare
+  // "Part" shows a reply cut at the part marker, so the unit fails and its pages show as not covered.
+  const cut = (conversion: string) => ({
+    dispositions: [
+      { factId: "fact-1", state: "mapped", destination: { kind: "question", name: "Start_Date" }, value: "2026-06-01", conversion: "Date as yyyy-MM-dd." },
+      { factId: "fact-2", state: "mapped", destination: { kind: "question", name: "Bld_Years" }, value: "3", conversion },
+    ],
+  });
+
+  it.each([["Part "], ["Part"], ["  Part\n"], ["part"]])("refuses a reply whose conversion is a bare part marker, %j", (conversion) => {
+    const read = parseUnitReply(cut(conversion));
+    expect(read.ok).toBe(false);
+    if (!read.ok) expect(read.errors).toEqual(["dispositions[1] is not a valid disposition."]);
+  });
+
+  it("reads a conversion that names its part in guillemets", () => {
+    expect(parseUnitReply(cut("Part «3» of the fact, for buildings.")).ok).toBe(true);
+  });
 });

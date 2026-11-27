@@ -141,6 +141,8 @@ describe("POST /apps/assist/api/act, task map-submission", () => {
     ["an unknown state", { dispositions: [{ factId: "fact-1", state: "guessed", reason: "x" }] }],
     ["the state not mapped, which code gives", { dispositions: [{ factId: "fact-1", state: "not mapped", reason: "x" }] }],
     ["no dispositions", {}],
+    // Task 9g: a reply cut at the part marker of a split.
+    ["a conversion cut at the part marker", { dispositions: [{ factId: "fact-1", state: "mapped", destination: { kind: "question", name: "Bld_Years" }, value: "3", conversion: "Part " }] }],
   ])("returns no dispositions and one blocking issue for a reply with %s, which does not parse", async (_name, value) => {
     const { env } = makeEnv([mappingReply(value)]);
     const response = await worker.fetch(post(DEV, mapBody()), env);

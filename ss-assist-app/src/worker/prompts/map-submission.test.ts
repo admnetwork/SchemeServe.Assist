@@ -103,7 +103,8 @@ describe("the map-submission prompt", () => {
       '"X / Y" for two named covers',
       'give one "mapped" disposition for each question, all with the same fact id',
       "Each value is the part of the fact for that question",
-      'Part "<the part>" of the fact',
+      // Task 9g: guillemets, because a raw double quote ends the JSON string of the conversion.
+      "Part «<the part>» of the fact",
       "copied exactly from the fact value",
       "Code checks that each part is in the fact value",
       "give the part as the fact writes it",
@@ -115,6 +116,14 @@ describe("the map-submission prompt", () => {
     ]) {
       expect(fixed).toContain(words);
     }
+  });
+
+  // Task 9g (E3 run 4): Part "<the part>" made the model write a raw double quote in a JSON string, and the reply stopped
+  // at "Part ". The part marker of the prompt holds no double quote.
+  it("asks for a part marker that needs no escape in JSON", () => {
+    const fixed = mapSubmissionFixedPart();
+    expect(fixed).not.toMatch(/Part ["“”]/u);
+    expect(fixed).not.toContain('<the part>"');
   });
 
   // T9f (Nic, 2026-11-27): a labs submission gave a date of birth for an age question with options. The model never

@@ -324,6 +324,20 @@ describe("the model in the UI", () => {
     expect(unit.getByText("The model call failed after 9 s: reply not readable. Its pages are not covered.")).toBeTruthy();
   });
 
+  // Task 9g (E3 run 4): a reply cut at the part marker of a split was valid JSON. Each later fact of the unit then got a
+  // silent "not mapped". The browser reads the dispositions again, so a bare "Part" fails the unit.
+  it("a reply cut at the part marker of a split: the pages of the unit are not covered, and no fact gets a silent not mapped", async () => {
+    const cut: Disposition = { factId: "fact-1", state: "mapped", destination: { kind: "question", name: "YearBuilt" }, value: "3", conversion: "Part " };
+    await openReview(
+      routes({ unit: (pageId, body) => (pageId === "Proposer" ? unitReply((body.context as { pages: { pageId: string }[] }).pages.map((item) => item.pageId), [...sampleDispositions(), cut], 9000) : undefined) }),
+    );
+    for (const title of ["Proposer details", "Cover", "Premium and claims"]) expect(coverage().getByText(`${title}: not covered`)).toBeTruthy();
+    expect(coverage().getByText("Extra details: covered")).toBeTruthy();
+    expect(within(proposalPanel().getByRole("group", { name: "Summary" })).getByRole("button", { name: "0 mapped" })).toBeTruthy();
+    const unit = within(methods().getByText("Unit 1: Proposer details, Cover, Premium and claims").closest("li")!);
+    expect(unit.getByText("The model call failed after 9 s: reply not readable. Its pages are not covered.")).toBeTruthy();
+  });
+
   it("the extract step fails: the review does not open, and a fixed message shows", async () => {
     const api = await drop(routes({ extract: () => json(502, { error: "timeout", message: "Synthetic platform text" }) }));
     expect(await proposalPanel().findByText("The model did not read the facts of the submission, so the review did not open. Remove the submission and drop it again, or answer the required questions by hand.")).toBeTruthy();
