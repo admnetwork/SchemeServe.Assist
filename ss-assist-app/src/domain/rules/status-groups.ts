@@ -9,15 +9,26 @@ export const STATUS_ORDER: readonly string[] = ["Quotation", "Pending", "On Cove
 
 // The statuses of the admin status list of a rule that are not case statuses. Core stores the status of a rule as
 // text, so a rule at either status comes back with that text. Each gets its own status group, after the statuses of
-// STATUS_ORDER (reading RULE_ONLY_STATUS_GROUPS). The rule test does not offer them (reading RULE_ONLY_STATUS_NOT_TESTED).
+// STATUS_ORDER (reading RULE_ONLY_STATUS_GROUPS). The rule test offers On Save Questions (reading
+// ON_SAVE_QUESTIONS_TESTED) and does not offer Referral (reading REFERRAL_NOT_TESTED).
 export const RULE_ONLY_STATUSES: readonly string[] = ["Referral", "On Save Questions"];
 
-// The comparison ignores case and the spaces at the ends, so that the rule test offers no form of a rule-only status.
-// The view grouping keeps the exact text (reading EXACT_CASE_SELECTORS).
-const ruleOnlyKeys: ReadonlySet<string> = new Set(RULE_ONLY_STATUSES.map((status) => status.toLowerCase()));
+// The comparisons ignore case and the spaces at the ends, so that each stored form of a rule-only status gets the
+// same choice. The view grouping keeps the exact text (reading EXACT_CASE_SELECTORS).
+const key = (status: string) => status.trim().toLowerCase();
+const ruleOnlyKeys: ReadonlySet<string> = new Set(RULE_ONLY_STATUSES.map(key));
 
 export function isRuleOnlyStatus(status: string): boolean {
-  return ruleOnlyKeys.has(status.trim().toLowerCase());
+  return ruleOnlyKeys.has(key(status));
+}
+
+// Referral as a rule status. The case status that the rules apply is "Referred".
+export function isReferralRuleStatus(status: string): boolean {
+  return key(status) === "referral";
+}
+
+export function isOnSaveQuestionsStatus(status: string): boolean {
+  return key(status) === "on save questions";
 }
 
 export type ScopeGroupRules = {

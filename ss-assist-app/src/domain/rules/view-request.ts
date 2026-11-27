@@ -3,7 +3,7 @@
 // Spec: docs/specs/done/slice-3-rules-view.md, "Requests in words".
 import type { ParseIssue } from "../question-set/parse";
 import { GROUP_BY_VALUES, SHOW_VALUES, type GroupBy, type RulesViewState, type Show } from "./filter";
-import { isRuleOnlyStatus } from "./status-groups";
+import { isReferralRuleStatus } from "./status-groups";
 
 export type SearchRequest = { kind: "search"; text: string };
 
@@ -255,7 +255,7 @@ const REFUSAL = {
   sameInsurer: "The request names the same insurer on both sides.",
   recordType: "The request names a record type that no rule of this scheme uses.",
   status: "The request names a status that no rule of this scheme uses.",
-  ruleOnlyStatus: "The request names a rule status that is not a case status. The rule test does not test it.",
+  referral: "The request names Referral. Referral is a status that the rules apply. A change to it does not run the rules.",
   rule: "The request names a rule that is not on this scheme.",
   scheme: "The request names a scheme that Assist cannot open.",
   sameScheme: "The request names the open scheme as the other scheme.",
@@ -288,8 +288,8 @@ function refusal(request: ViewRequest, context: ViewRequestContext): string | nu
       return named(request.from) ?? named(request.to) ?? (request.from === request.to ? REFUSAL.sameInsurer : null);
     case "test":
       if (!statusOk(request.status)) return REFUSAL.status;
-      // Reading RULE_ONLY_STATUS_NOT_TESTED.
-      if (request.status !== undefined && isRuleOnlyStatus(request.status)) return REFUSAL.ruleOnlyStatus;
+      // Reading REFERRAL_NOT_TESTED. A test at On Save Questions is accepted (reading ON_SAVE_QUESTIONS_TESTED).
+      if (request.status !== undefined && isReferralRuleStatus(request.status)) return REFUSAL.referral;
       if (request.insurer !== undefined && named(request.insurer) !== null) return named(request.insurer);
       if (request.includeRuleId !== undefined && !context.ruleIds.includes(request.includeRuleId)) return REFUSAL.rule;
       return null;
