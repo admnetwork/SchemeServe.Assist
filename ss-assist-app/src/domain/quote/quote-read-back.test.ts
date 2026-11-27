@@ -110,18 +110,25 @@ describe("compareQuote", () => {
     expect(result).toEqual({ kind: "failed", reason: QUOTE_TEXT.invalid, errors: parsed.validationErrors });
   });
 
-  it("gives failed for a 200 with validation errors even when a record is there", () => {
+  // Core cannot send both (CaseRecordCreationService.cs:604). A record means that a case may exist, so it is not failed.
+  it("gives unknown for a 200 with validation errors and a record", () => {
     const parsed = parseQuoteReply(JSON.parse(invalidRaw))!;
     const result = compareQuote(sent200({ ...reply(), validationErrors: parsed.validationErrors }), READ, [], TODAY);
-    expect(result.kind).toBe("failed");
+    expect(result).toEqual({ kind: "unknown", reason: QUOTE_TEXT.errorsWithRecord });
   });
 
-  it("gives failed for a 200 with no record and no errors", () => {
+  // A 2xx with no record and no errors is unknown, as a 2xx that does not parse is. A case may exist.
+  it("gives unknown for a 200 with no record and no errors", () => {
     expect(compareQuote(sent200({ caseRecord: null, validationErrors: [] }), null, [], TODAY)).toEqual({
-      kind: "failed",
+      kind: "unknown",
       reason: QUOTE_TEXT.noRecord,
-      errors: [],
     });
+    expect(compareQuote(sent200(parseQuoteReply({})!), null, [], TODAY)).toEqual({ kind: "unknown", reason: QUOTE_TEXT.noRecord });
+  });
+
+  // A 4xx can come after Core made or changed the client (CaseRecordCreationService.cs:630-643).
+  it("says in the refusal text that the client may have been made or changed", () => {
+    expect(QUOTE_TEXT.refused(400)).toContain("SchemeServe may have created or updated the client.");
   });
 
   it.each(["signed-out", "unknown-base", "bad-path", "auth-route", "read-only", "no-token"])(

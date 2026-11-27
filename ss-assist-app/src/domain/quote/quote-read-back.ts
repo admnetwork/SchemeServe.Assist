@@ -60,8 +60,10 @@ const SEARCH = "Search the cases of the scheme before you send the quote again."
 export const QUOTE_TEXT = {
   notSent: "Assist did not send the quote. SchemeServe did not make a case.",
   invalid: "SchemeServe did not make the quote. It found errors in the answers.",
-  noRecord: "SchemeServe answered with no record and no errors. Assist treats the quote as not made.",
-  refused: (status: number) => `SchemeServe refused the quote. The reply status was ${status}.`,
+  noRecord: `SchemeServe answered with no record and no errors. SchemeServe may have made the quote. ${SEARCH}`,
+  errorsWithRecord: `SchemeServe sent a record and errors in the same reply. A case may exist. ${SEARCH}`,
+  refused: (status: number) =>
+    `SchemeServe refused the quote. The reply status was ${status}. SchemeServe may have created or updated the client.`,
   serverError: (status: number) =>
     `SchemeServe reported an error. The reply status was ${status}. SchemeServe may have made the quote. ${SEARCH}`,
   unreadable: `SchemeServe answered, but Assist could not read the reply. SchemeServe may have made the quote. ${SEARCH}`,
@@ -119,12 +121,14 @@ export function compareAnswers(sent: readonly QuoteAnswer[], stored: readonly Ca
 }
 
 // 1. A call that the client did not send is failed.
-// 2. A 200 with validation errors is failed with each error. A 200 is not success: Core returns the errors with a
-//    200 and no record (QA/BLL/CaseRecordCreationService.cs:602-605).
-// 3. A 200 with no record and no errors is failed.
+// 2. A 200 with validation errors and no record is failed with each error. A 200 is not success: Core returns
+//    the errors with a 200 and no record (QA/BLL/CaseRecordCreationService.cs:602-605).
+// 3. A 2xx with a record and validation errors, or with neither, is unknown. A case may exist. Core cannot send a
+//    record with errors (CaseRecordCreationService.cs:604).
 // 4. A record that is referred or Declined is held. A referred quote shows the figures as 0, and a decline shows
 //    only as RecordStatus Declined (CaseRecordCreationService.cs:2432-2446). Any other record is done.
-// 5. A 4xx is failed, with Core's message when the body had one.
+// 5. A 4xx is failed, with Core's message when the body had one. A 4xx can come after Core made or changed the
+//    client (CaseRecordCreationService.cs:630-643), so the text says so.
 // 6. A 5xx, a 2xx that does not parse, a time-out, or any other failure is unknown. Core may have made the case, and
 //    Assist has no record id to read, as compareStatus does for a 5xx. Failed could lead to a second case.
 // For done and held, the read-back compares each sent answer with the stored answer (compareAnswers).
@@ -146,8 +150,9 @@ export function compareQuote(
     return { kind: "unknown", reason: QUOTE_TEXT.unclear };
   }
   const { caseRecord, validationErrors } = reply.data;
+  if (caseRecord !== null && validationErrors.length > 0) return { kind: "unknown", reason: QUOTE_TEXT.errorsWithRecord };
   if (validationErrors.length > 0) return { kind: "failed", reason: QUOTE_TEXT.invalid, errors: validationErrors };
-  if (caseRecord === null) return { kind: "failed", reason: QUOTE_TEXT.noRecord, errors: [] };
+  if (caseRecord === null) return { kind: "unknown", reason: QUOTE_TEXT.noRecord };
   const kind = caseRecord.referred || caseRecord.recordStatus === "Declined" ? "held" : "done";
   const differences = readBack !== null && readBack.ok ? compareAnswers(sent, readBack.answers, today) : null;
   return { kind, record: caseRecord, differences };

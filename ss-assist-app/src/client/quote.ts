@@ -3,7 +3,7 @@ import { isTargetStatus } from "../domain/case/statuses";
 import { readDryRun, type DryRun } from "../domain/quote/dry-run";
 import { parseInitialise, REQUEST_ID, type Initialise, type QuoteAnswer } from "../domain/quote/quote-answers";
 import { parseQuoteReply, type QuoteReply } from "../domain/quote/quote-read-back";
-import type { ApiClient, ApiResult } from "./api";
+import type { ApiClient, ApiResult, HttpTextFailure } from "./api";
 import { coreMessage } from "./core-message";
 import { isId } from "./schemes";
 
@@ -37,7 +37,7 @@ export async function setStatus(api: ApiClient, caseRecordId: number, label: str
 
 // An error status with Core's message when the body had one. Only the message leaves this file. The rest of the body,
 // such as a stack trace, is dropped here.
-function withMessage(result: { ok: false; kind: "http"; status: number; body: string | undefined }): RefusedWithMessage | ApiResult<never> {
+function withMessage(result: HttpTextFailure): RefusedWithMessage | ApiResult<never> {
   const message = coreMessage(result.body);
   return message === null ? { ok: false, kind: "http", status: result.status } : { ok: false, kind: "http", status: result.status, message };
 }
