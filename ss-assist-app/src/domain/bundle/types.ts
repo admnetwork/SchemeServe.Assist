@@ -136,8 +136,13 @@ export type ReferenceKind = (typeof REFERENCE_KINDS)[number];
 // An item that a unit refers to. `held` is true when the bundle holds the item.
 export type Reference = { kind: ReferenceKind; sourceId: SourceId; name: string; held: boolean };
 
+// A part of a unit that the export can leave out while the unit goes: a trigger or a validator that lost its target.
+export const UNMOVED_ITEMS = ["page-trigger", "question-trigger", "validator"] as const;
+export type UnmovedItem = (typeof UNMOVED_ITEMS)[number];
+
 // An item of the cut that the export left out. `reason` is fixed text from code, never record text.
-export type Unmoved = { kind: UnitKind; sourceId: SourceId; name?: string; reason: string };
+// With no `item`, the whole unit is left out. With `item`, the unit goes, less that part, and `name` names its target.
+export type Unmoved = { kind: UnitKind; sourceId: SourceId; item?: UnmovedItem; name?: string; reason: string };
 
 export type Manifest = {
   format: BundleFormat;

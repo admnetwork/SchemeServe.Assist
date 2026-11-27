@@ -11,7 +11,8 @@ import { App } from "../App";
 
 // Slice 7 Task 2: export a whole question set as a zip. With a scheme open, even on live, Export reads the chosen
 // version and gives one zip with manifest.json and one question-set batch. A read failure shows the issue and gives no
-// file. Synthetic data only. No value comes from inputs/.
+// file. Slice 7 Task 3: a cut by risk group, the separate-files shape, summary.md, and the recommended shape.
+// Synthetic data only. No value comes from inputs/.
 
 const SESSION_URL = "/apps/assist/api/session";
 const LIVE = "https://api.schemeserve.com";
@@ -20,8 +21,25 @@ const SCHEME_ID = 55;
 const SCHEME_NAME = "Synthetic shop";
 const ZIP_NAME = `assist-bundle-live-scheme-${SCHEME_ID}-published.zip`;
 
-function validSet(): Record<string, unknown> {
-  return { ...(JSON.parse(validRaw) as Record<string, unknown>), schemeId: SCHEME_ID };
+type Json = Record<string, unknown>;
+
+function validSet(): Json {
+  return { ...(JSON.parse(validRaw) as Json), schemeId: SCHEME_ID };
+}
+
+// The valid set with a third risk group, Buildings, and a page whose only question is of Buildings.
+function setWithBuildings(): Json {
+  const set = validSet();
+  const pages = set.questionPages as Json[];
+  const buildings = JSON.parse(JSON.stringify((pages[0].questions as Json[])[0])) as Json;
+  buildings.formName = "BuildingsSum";
+  buildings.text = "Buildings sum";
+  buildings.riskGroup = "Buildings";
+  pages.push({ ...pages[0], questionPageId: "PageBuildings", pageTitle: "Buildings", stubTitle: "Buildings", questions: [buildings], validators: [], questionTriggers: [] });
+  (set.riskGroups as Json[]).push({ ...(set.riskGroups as Json[])[1], id: 13, name: "Buildings", position: 2, defaultInsurer: 0 });
+  // A page trigger that loses its target in a cut by Contents.
+  (set.pageTriggers as Json[]).push({ ...(set.pageTriggers as Json[])[0], pageName: "PageBuildings" });
+  return set;
 }
 
 function scheme() {
@@ -110,21 +128,30 @@ async function openExport() {
   await proposalPanel().findByRole("heading", { name: `Export ${SCHEME_NAME}` });
 }
 
+// Read the chosen version and wait for the plan.
+async function readSet() {
+  fireEvent.click(proposalPanel().getByRole("button", { name: "Read" }));
+  await proposalPanel().findByRole("button", { name: "Download" });
+}
+
 async function bytesOf(blob: Blob): Promise<Uint8Array> {
   return new Uint8Array(await blob.arrayBuffer());
 }
 
 describe("Export a question set", () => {
-  it("gives one zip with manifest.json and one question-set batch, on live", async () => {
+  it("reads the set, recommends the zip, and gives one zip with manifest.json, the batch, and summary.md, on live", async () => {
     const api = await start();
     await openExport();
     fireEvent.click(proposalPanel().getByRole("radio", { name: "Published" }));
-    fireEvent.click(proposalPanel().getByRole("button", { name: "Download zip" }));
-    await proposalPanel().findByText(`Assist made ${ZIP_NAME}. It holds the manifest and 1 batch with 4 units.`);
+    await readSet();
+    expect(proposalPanel().getByRole("radio", { name: "Zip (recommended)" })).toHaveProperty("checked", true);
+    expect(proposalPanel().getByRole("checkbox", { name: "Add summary.md" })).toHaveProperty("checked", true);
+    fireEvent.click(proposalPanel().getByRole("button", { name: "Download" }));
+    await proposalPanel().findByText(`Assist made ${ZIP_NAME}. It holds the manifest, summary.md, and 1 batch with 4 units.`);
 
     expect(downloads.map((item) => item.name)).toEqual([ZIP_NAME]);
     const files = unzipSync(await bytesOf(downloads[0].blob));
-    expect(Object.keys(files)).toEqual(["manifest.json", "question-set-1.json"]);
+    expect(Object.keys(files)).toEqual(["manifest.json", "question-set-1.json", "summary.md"]);
     const manifest = JSON.parse(new TextDecoder().decode(files["manifest.json"])) as Manifest;
     expect(manifest.source).toMatchObject({ environment: "live", schemeId: SCHEME_ID, schemeName: SCHEME_NAME, questionSetVersion: "published" });
     expect(manifest.scheme).toEqual({
@@ -135,18 +162,66 @@ describe("Export a question set", () => {
     });
     expect(manifest.batches.map((batch) => batch.file)).toEqual(["question-set-1.json"]);
     expect((await checkBundle(new Map(Object.entries(files)))).problems).toEqual([]);
+    expect(new TextDecoder().decode(files["summary.md"])).toContain("staff names");
 
     // Export only reads.
     expect(api.calls.filter((call) => (call.init.method ?? "GET") !== "GET")).toEqual([]);
     expect(api.calls.some((call) => call.url.startsWith(`${LIVE}/questionsets/scheme/${SCHEME_ID}/published`))).toBe(true);
   });
 
+  it("holds only the chosen risk groups' pages, plus every main page, and records the choice in the manifest", async () => {
+    await start(routes({ [`${LIVE}/questionsets/scheme/${SCHEME_ID}/saved`]: () => json(200, setWithBuildings()) }));
+    await openExport();
+    await readSet();
+    await proposalPanel().findByText("The cut holds 5 units in 1 batch.");
+    fireEvent.click(proposalPanel().getByRole("checkbox", { name: "Contents" }));
+    await proposalPanel().findByText("The cut holds 4 units in 1 batch.");
+    proposalPanel().getByText("1 item of the cut did not go in the bundle. The manifest and summary.md list each one with the reason.");
+    fireEvent.click(proposalPanel().getByRole("button", { name: "Download" }));
+    await proposalPanel().findByText(/^Assist made /);
+
+    const files = unzipSync(await bytesOf(downloads[0].blob));
+    const manifest = JSON.parse(new TextDecoder().decode(files["manifest.json"])) as Manifest;
+    expect(manifest.cut.riskGroups).toEqual([{ sourceId: 12, name: "Contents" }]);
+    expect(manifest.units.map((unit) => unit.sourceId)).toEqual([SCHEME_ID, "Page1", "PageCalculation", "PageUnderwriting"]);
+    expect((await checkBundle(new Map(Object.entries(files)))).problems).toEqual([]);
+  });
+
+  it("gives separate JSON files when the person changes the shape, and the files pass the whole-bundle check", async () => {
+    await start();
+    await openExport();
+    await readSet();
+    fireEvent.click(proposalPanel().getByRole("radio", { name: "Separate JSON files" }));
+    proposalPanel().getByText(
+      "Save each export in its own folder. The browser renames a second manifest.json, and it can ask you to allow more than one download.",
+    );
+    fireEvent.click(proposalPanel().getByRole("checkbox", { name: "Add summary.md" }));
+    fireEvent.click(proposalPanel().getByRole("button", { name: "Download" }));
+    await proposalPanel().findByText("Assist gave 2 files: manifest.json, question-set-1.json.");
+
+    expect(downloads.map((item) => item.name)).toEqual(["manifest.json", "question-set-1.json"]);
+    const loaded = new Map<string, Uint8Array>();
+    for (const item of downloads) loaded.set(item.name, await bytesOf(item.blob));
+    expect((await checkBundle(loaded)).problems).toEqual([]);
+  });
+
+  it("gives summary.md as its own file with the separate files", async () => {
+    await start();
+    await openExport();
+    await readSet();
+    fireEvent.click(proposalPanel().getByRole("radio", { name: "Separate JSON files" }));
+    fireEvent.click(proposalPanel().getByRole("button", { name: "Download" }));
+    await proposalPanel().findByText("Assist gave 3 files: manifest.json, question-set-1.json, summary.md.");
+    expect(downloads.map((item) => item.name)).toEqual(["manifest.json", "question-set-1.json", "summary.md"]);
+  });
+
   it("shows the issue and gives no file when a read fails", async () => {
     await start(routes({ [`${LIVE}/questionsets/scheme/${SCHEME_ID}/published`]: () => json(500, { error: "synthetic" }) }));
     await openExport();
     fireEvent.click(proposalPanel().getByRole("radio", { name: "Published" }));
-    fireEvent.click(proposalPanel().getByRole("button", { name: "Download zip" }));
+    fireEvent.click(proposalPanel().getByRole("button", { name: "Read" }));
     await proposalPanel().findByText("Assist could not read the question set from SchemeServe. SchemeServe returned status 500.");
+    expect(proposalPanel().queryByRole("button", { name: "Download" })).toBeNull();
     expect(downloads).toEqual([]);
     expect(URL.createObjectURL).not.toHaveBeenCalled();
   });
@@ -155,7 +230,7 @@ describe("Export a question set", () => {
     // A failed insurer read does not stop the open (useOpenScheme), but it stops the export.
     await start(routes({ [`${LIVE}/insurers/`]: () => json(503, { error: "synthetic" }) }));
     await openExport();
-    fireEvent.click(proposalPanel().getByRole("button", { name: "Download zip" }));
+    fireEvent.click(proposalPanel().getByRole("button", { name: "Read" }));
     await proposalPanel().findByText("Assist could not read the insurers of the scheme from SchemeServe. SchemeServe returned status 503.");
     expect(downloads).toEqual([]);
   });

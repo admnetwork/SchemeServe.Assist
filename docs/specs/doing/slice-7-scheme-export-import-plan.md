@@ -153,7 +153,7 @@ Status: done. Branch `feat/slice-7-question-set-export` at `1f0b4eb`, merged to 
 **Verification:**
 - [ ] Tests pass: `pnpm test`
 - [ ] Build succeeds: `pnpm build`
-- [ ] Manual check: Nic exports a scheme on live and opens the zip.
+- [ ] Manual check: Nic exports a scheme on live and opens the zip. Since Task 3, the panel needs Read before Download.
 
 **Dependencies:** Task 1
 
@@ -166,6 +166,8 @@ Status: done. Branch `feat/slice-7-question-set-export` at `1f0b4eb`, merged to 
 **Estimated scope:** Medium
 
 #### Task 3: Cut by risk group, and the other shapes
+
+Status: done. Branch `feat/slice-7-cut-and-shapes` at `a951625`, merged to `main` on 2026-11-27. Nic's manual check on live is still open.
 
 **Description:** The person picks risk groups. The cut holds those risk groups and all main pages. The panel offers the zip, separate JSON files, and `summary.md` with either. It recommends a shape from the total size. The summary says that a bundle may hold staff names from scheme configuration.
 
@@ -521,5 +523,19 @@ Status: done. Branch `feat/slice-7-question-set-export` at `1f0b4eb`, merged to 
 Nic's answers of 2026-11-27:
 
 1. The batch limits start at 500 rules or 20 MB a batch, until Nic's measure at Checkpoint 2.
+   The zip shape limit starts at 50 MB of manifest and batch bytes, also until that measure. Up to the limit, Assist recommends the zip. Above it, Assist recommends separate files (`ZIP_MAX_BYTES` in `src/domain/bundle/shape.ts`).
 2. A Claude Design brief for the export and import panels follows Checkpoint 2.
 3. Every task keeps id switching between environments in mind. See [Id switching](#id-switching-for-every-task).
+
+## Open questions
+
+1. **A main page that refers to a left-out risk group.** Nic decides at Checkpoint 2.
+   - A cut by risk group keeps every main page whole (Task 3). A main page can hold a question whose `riskGroup` names a left-out risk group. It can also hold a `RISKGROUP_ID_<n>_` name with a slot for a left-out risk group.
+   - The save creates risk groups only from the `riskGroups` list of the set (`SchemeServe.QuestionSetsApi/DAL/QuestionSetsData.cs:476-500`). So the target has no risk group for these references.
+   - By plan rule 2, an id with no mapping blocks the units that need it. These ids then block the main page and the question-set save.
+   - Option A: export removes those questions from the main page and lists each one in `unmoved`.
+   - Option B: import offers to leave those questions out, and lists each one in the result.
+   - Task 3 does neither. The bundle lists each such risk group in `references` as not held.
+2. **A trigger whose rule tests a question on a left-out page.** Nic decides at Checkpoint 2, or Task 11 checks it on read-back.
+   - The cut removes a trigger whose target page or target question is left out (Task 3, `dropLostLinks`). It keeps a trigger whose rule tests a question on a left-out page, because Core's read keeps it too.
+   - After import, the target can hold a trigger that tests a missing question.

@@ -24,7 +24,7 @@ describe("useExport", () => {
     const download = vi.fn();
     const { result } = renderHook(() => useExport({ session: liveSession(), fetch: api.fetch, onSessionEnded, download }));
     await act(async () => {
-      await result.current.start(55, "saved");
+      await result.current.read(55, "saved");
     });
     expect(onSessionEnded).toHaveBeenCalledTimes(1);
     expect(result.current.stateFor(55)).toEqual({ status: "failed", reason: EXPORT_TEXT.sessionEnded });
