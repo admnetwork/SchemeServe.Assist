@@ -26,4 +26,10 @@ describe("the extract-facts prompt", () => {
     const fixed = extractFactsFixedPart();
     for (const words of ["exact text of the submission", "as the submission gives it", "Do not give an id", "no question set"]) expect(fixed).toContain(words);
   });
+
+  // Task 9j: in a PDF transcript a label can stand between the lines of its value. The quote then comes in pieces.
+  it("states the rule for a value whose label stands between its lines", () => {
+    const fixed = extractFactsFixedPart();
+    for (const words of ["its label can stand between those lines", "quoteMore", "in the order of the submission"]) expect(fixed).toContain(words);
+  });
 });

@@ -53,7 +53,8 @@ describe("factsFromExtraction", () => {
       { id: "fact-2", topic: "submission", label: "thatch", value: "thatch", source: "submission", quote: "Roof:   thatch" },
     ]);
     // The report names the place of the fact in the reply. It holds no text of the fact.
-    expect(result.dropped).toEqual([{ index: 1, reason: "quote-not-found" }]);
+    // The report names the place of the fact in the reply, and gives its quote and its value for the note (Task 9j).
+    expect(result.dropped).toEqual([{ index: 1, reason: "quote-not-found", quote: "Claims: none in five years", value: "none" }]);
   });
 });
 
@@ -75,7 +76,70 @@ describe("factsFromExtraction: a definition list", () => {
       LIST,
     );
     expect(result.facts.map((fact) => fact.id)).toEqual(["fact-1", "fact-2", "fact-3", "fact-4", "fact-5"]);
-    expect(result.dropped).toEqual([{ index: 3, reason: "quote-not-found" }]);
+    expect(result.dropped).toEqual([{ index: 3, reason: "quote-not-found", quote: "Broker firm: Synthetic Broker Ltd", value: "Synthetic Broker Ltd" }]);
+  });
+});
+
+// Task 9j (Nic, 2026-11-28): a label can stand between the lines of its value. The model then gives the quote in
+// pieces: quote is the first piece, and quoteMore holds the next pieces. A synthetic address only.
+describe("parseExtraction and factsFromExtraction: a quote in pieces", () => {
+  const LAYOUT = "Trade      Synthetic Tea Room\n           12\n           Mill Lane\nPremises address\n           Northtown\n           NT1 2AB\n";
+
+  it("reads the next pieces of a quote, and reads quoteMore of null or an empty list as absent", () => {
+    const read = parseExtraction({
+      facts: [
+        { quote: "12 Mill Lane", quoteMore: ["Northtown NT1 2AB"], value: "12 Mill Lane, Northtown, NT1 2AB", label: "Premises address" },
+        { quote: "Synthetic Tea Room", quoteMore: null, value: "Synthetic Tea Room", label: null },
+        { quote: "Northtown", quoteMore: [], value: "Northtown" },
+      ],
+    });
+    expect(read).toEqual({
+      ok: true,
+      facts: [
+        { quote: "12 Mill Lane", quoteMore: ["Northtown NT1 2AB"], value: "12 Mill Lane, Northtown, NT1 2AB", label: "Premises address" },
+        { quote: "Synthetic Tea Room", value: "Synthetic Tea Room" },
+        { quote: "Northtown", value: "Northtown" },
+      ],
+    });
+  });
+
+  it.each([
+    ["quoteMore as text", { quote: "x", quoteMore: "y", value: "x" }],
+    ["quoteMore with an empty piece", { quote: "x", quoteMore: [" "], value: "x" }],
+    ["quoteMore with a piece that is not text", { quote: "x", quoteMore: [3], value: "x" }],
+  ])("refuses %s", (_name, item) => {
+    expect(parseExtraction({ facts: [item] }).ok).toBe(false);
+  });
+
+  it("keeps a fact whose pieces are in the submission, and gives the pieces and their joined quote", () => {
+    const result = factsFromExtraction(
+      [
+        { quote: "12\nMill Lane", quoteMore: ["Northtown\nNT1 2AB"], value: "12 Mill Lane, Northtown, NT1 2AB", label: "Premises address" },
+        { quote: "12 Mill Lane", quoteMore: ["Southtown NT1 2AB"], value: "12 Mill Lane, Southtown, NT1 2AB", label: "Premises address" },
+      ],
+      LAYOUT,
+    );
+    expect(result.facts).toEqual([
+      {
+        id: "fact-1",
+        topic: "submission",
+        label: "Premises address",
+        value: "12 Mill Lane, Northtown, NT1 2AB",
+        source: "submission",
+        quote: "12\nMill Lane … Northtown\nNT1 2AB",
+        quoteParts: ["12\nMill Lane", "Northtown\nNT1 2AB"],
+      },
+    ]);
+    expect(result.dropped).toEqual([
+      {
+        index: 1,
+        reason: "quote-not-found",
+        quote: "12 Mill Lane … Southtown NT1 2AB",
+        quoteParts: ["12 Mill Lane", "Southtown NT1 2AB"],
+        value: "12 Mill Lane, Southtown, NT1 2AB",
+        label: "Premises address",
+      },
+    ]);
   });
 });
 

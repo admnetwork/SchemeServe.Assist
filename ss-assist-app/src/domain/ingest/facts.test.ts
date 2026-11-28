@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { foldQuote, foldWhiteSpace, isDestination, parseMapping, quoteMatcher } from "./facts";
+import { foldQuote, foldWhiteSpace, isDestination, parseMapping, QUOTE_WINDOW_LINES, quoteMatcher, quotePieces } from "./facts";
 
 // Synthetic values only. No value comes from inputs/.
 
@@ -215,6 +215,76 @@ describe("quoteMatcher", () => {
     expect(quoteMatcher("Listed?\n:No")("Listed?: No")).toBe(false);
     // A marker at the start of the text does not change.
     expect(quoteMatcher("\n: No")("?: No")).toBe(false);
+  });
+});
+
+// Task 9j (Nic, 2026-11-28): in a PDF transcript in layout mode, a label can stand between the lines of its value. A
+// fact then quotes the value in pieces. Code keeps the fact only when each piece is in the text, in order, and all
+// pieces are near each other. A synthetic address only.
+describe("quoteMatcher: a quote in pieces", () => {
+  const LAYOUT = [
+    "Trade              Synthetic Tea Room",
+    "                   12",
+    "                   Mill Lane",
+    "                   Upper Ashby",
+    "Premises address",
+    "                   Northtown",
+    "                   Westshire",
+    "                   NT1 2AB",
+    "Year built         1990",
+  ].join("\n");
+
+  it("accepts pieces that are in the text, in order, and near each other", () => {
+    const found = quoteMatcher(LAYOUT);
+    expect(found(["12\n                   Mill Lane\n                   Upper Ashby", "Northtown\n Westshire\n NT1 2AB"])).toBe(true);
+    expect(found(["12 Mill Lane Upper Ashby", "Northtown Westshire NT1 2AB"])).toBe(true);
+    expect(found(["12 Mill Lane", "Upper Ashby", "Northtown", "NT1 2AB"])).toBe(true);
+  });
+
+  it("treats one piece as one quote, as before", () => {
+    const found = quoteMatcher(LAYOUT);
+    expect(found(["Upper Ashby Premises address Northtown"])).toBe(true);
+    expect(found(["Mill Lane"])).toBe(found("Mill Lane"));
+    expect(found(["12 Mill Lane Upper Ashby Northtown"])).toBe(false);
+  });
+
+  it("refuses pieces out of order", () => {
+    expect(quoteMatcher(LAYOUT)(["Northtown Westshire NT1 2AB", "12 Mill Lane Upper Ashby"])).toBe(false);
+  });
+
+  it("refuses a piece that is not in the text, or an empty piece, or no piece", () => {
+    const found = quoteMatcher(LAYOUT);
+    expect(found(["12 Mill Lane Upper Ashby", "Southtown Westshire NT1 2AB"])).toBe(false);
+    expect(found(["12 Mill Lane Upper Ashby", "  "])).toBe(false);
+    expect(found([])).toBe(false);
+  });
+
+  it(`refuses pieces that need more than ${QUOTE_WINDOW_LINES} lines, from the start of the first to the end of the last`, () => {
+    const lines = (gap: number) => ["12 Mill Lane", ...Array.from({ length: gap }, (_, index) => `Filler ${index + 1}`), "NT1 2AB"].join("\n");
+    // The first piece on line 1 and the last piece on the last line of the window.
+    expect(quoteMatcher(lines(QUOTE_WINDOW_LINES - 2))(["12 Mill Lane", "NT1 2AB"])).toBe(true);
+    expect(quoteMatcher(lines(QUOTE_WINDOW_LINES - 1))(["12 Mill Lane", "NT1 2AB"])).toBe(false);
+  });
+
+  it("uses a later place of the first piece when an earlier place is too far from the next piece", () => {
+    const text = ["12 Mill Lane", ...Array.from({ length: 20 }, (_, index) => `Filler ${index + 1}`), "12 Mill Lane", "Label", "NT1 2AB"].join("\n");
+    expect(quoteMatcher(text)(["12 Mill Lane", "NT1 2AB"])).toBe(true);
+  });
+
+  it("gives the pieces of a fact, or its quote as one piece", () => {
+    expect(quotePieces({ quote: "a … b", quoteParts: ["a", "b"] })).toEqual(["a", "b"]);
+    expect(quotePieces({ quote: "Mill Lane" })).toEqual(["Mill Lane"]);
+  });
+});
+
+describe("parseMapping: a fact with quote pieces", () => {
+  it("reads the quote pieces of a fact", () => {
+    const result = parseMapping(mapping([fact({ quote: "12 Mill Lane … NT1 2AB", quoteParts: ["12 Mill Lane", "NT1 2AB"] })], [mapped()]));
+    expect(result.ok && result.mapping.facts[0]).toEqual({ ...fact({ quote: "12 Mill Lane … NT1 2AB" }), quoteParts: ["12 Mill Lane", "NT1 2AB"] });
+  });
+
+  it("refuses quote pieces that are not a list of text", () => {
+    for (const quoteParts of ["12 Mill Lane", [], [" "], [3]]) expect(parseMapping(mapping([fact({ quoteParts })], [mapped()])).ok, JSON.stringify(quoteParts)).toBe(false);
   });
 });
 

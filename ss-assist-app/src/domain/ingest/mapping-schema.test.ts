@@ -150,6 +150,15 @@ describe("EXTRACTION_SCHEMA", () => {
     expect(matches(EXTRACTION_SCHEMA, { facts: [{ quote: "", value: "x" }] })).toBe(false);
     expect(matches(EXTRACTION_SCHEMA, { facts: [], dispositions: [] })).toBe(false);
   });
+
+  // Task 9j: a fact can give the next pieces of its quote. The field is optional, so strict mode can give it as null.
+  it("accepts the next pieces of a quote as an optional list of text", () => {
+    expect(matches(EXTRACTION_SCHEMA, { facts: [{ quote: "12 Mill Lane", quoteMore: ["Northtown NT1 2AB"], value: "12 Mill Lane, Northtown, NT1 2AB" }] })).toBe(true);
+    expect(matches(EXTRACTION_SCHEMA, { facts: [{ quote: "12 Mill Lane", quoteMore: [""], value: "x" }] })).toBe(false);
+    expect(matches(EXTRACTION_SCHEMA, { facts: [{ quote: "12 Mill Lane", quoteMore: "Northtown", value: "x" }] })).toBe(false);
+    const fact = (EXTRACTION_SCHEMA.properties as Record<string, { items: { required: string[] } }>).facts.items;
+    expect(fact.required).toEqual(["quote", "value"]);
+  });
 });
 
 // T9f (Nic, 2026-11-27): a clarification can name a calculation that code makes. The schema stays strict, and the

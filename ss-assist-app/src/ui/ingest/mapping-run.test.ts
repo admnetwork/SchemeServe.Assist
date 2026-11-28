@@ -4,7 +4,7 @@ import { page, q, rule, setOf, show, yesNo } from "../../../test/property-owners
 import { checkMapping } from "../../domain/ingest/check-mapping";
 import type { Fact, Mapping } from "../../domain/ingest/facts";
 import { resolveDecisions } from "../../domain/ingest/resolve";
-import { clefBody, MODEL_WINDOW_TOKENS } from "./mapping-run";
+import { clefBody, MODEL_WINDOW_TOKENS, readExtract } from "./mapping-run";
 
 describe("the model window of the browser slicer", () => {
   it("is the window that the act route checks", () => {
@@ -72,5 +72,29 @@ describe("clefBody", () => {
     const checked = checkMapping(mapping, SUBMISSION, set(), "FirstPremium", { now: new Date("2026-11-27T10:00:00Z") });
     const misfit = resolveDecisions(checked, set(), "FirstPremium", {}).find((decision) => decision.kind === "misfit")!;
     expect(clefBody(misfit, new Map())).toBeNull();
+  });
+});
+
+// Task 9j (Nic, 2026-11-28): the browser checks each quote again, also a quote in pieces. A fact that the route or the
+// browser dropped goes to the note with its quote and its value. The count stays. A synthetic address only.
+describe("readExtract", () => {
+  const SUBMISSION = "Trade      Synthetic Tea Room\n           12\n           Mill Lane\nPremises address\n           Northtown\n           NT1 2AB\n";
+  const kept = { id: "fact-1", label: "Premises address", value: "12 Mill Lane, Northtown, NT1 2AB", quote: "12 Mill Lane … Northtown NT1 2AB", quoteParts: ["12 Mill Lane", "Northtown NT1 2AB"] };
+  const reversed = { id: "fact-2", label: "Premises address", value: "Northtown", quote: "Northtown … 12 Mill Lane", quoteParts: ["Northtown", "12 Mill Lane"] };
+  const routeDrop = { index: 1, reason: "quote-not-found", quote: "Trade: tea room", value: "tea room", label: "Trade" };
+
+  it("keeps a fact whose pieces are in the submission, and lists each dropped fact with its quote and value", () => {
+    const read = readExtract({ facts: [kept, reversed], dropped: [routeDrop, { index: 4, reason: "quote-not-found" }], model: "@cf/zai-org/glm-5.3", durationMs: 1000 }, SUBMISSION);
+    expect(read?.facts).toEqual([{ ...kept, topic: "submission", source: "submission" }]);
+    // Two drops of the route and one drop of the browser. A route drop with no quote counts, but has no line in the list.
+    expect(read?.dropped).toBe(3);
+    expect(read?.droppedFacts).toEqual([
+      { quote: "Trade: tea room", value: "tea room", label: "Trade" },
+      { quote: "Northtown … 12 Mill Lane", value: "Northtown", label: "Premises address" },
+    ]);
+  });
+
+  it("refuses quote pieces that are not a list of text", () => {
+    expect(readExtract({ facts: [{ ...kept, quoteParts: "12 Mill Lane" }], dropped: [], model: "@cf/zai-org/glm-5.3", durationMs: 1000 }, SUBMISSION)).toBeNull();
   });
 });
