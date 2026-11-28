@@ -87,7 +87,7 @@ describe("UNIT_SCHEMA", () => {
     expect(matches(UNIT_SCHEMA, withValue([{ part: "Postcode" }]))).toBe(false);
     expect(matches(UNIT_SCHEMA, withValue([{ part: "NotASuffix", value: "x" }]))).toBe(false);
     // Every object of the schema requires each of its fields, except the optional fields that the parsers read as absent.
-    const optional = new Set(["part", "conversion", "destination", "label"]);
+    const optional = new Set(["part", "conversion", "destination", "label", "quoteMore"]);
     const visit = (node: unknown): void => {
       if (Array.isArray(node)) return node.forEach(visit);
       if (typeof node !== "object" || node === null) return;

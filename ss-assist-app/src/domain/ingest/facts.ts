@@ -4,7 +4,9 @@ import { isDerivation, type Derivation } from "./derived";
 // Spec: docs/specs/doing/slice-5-ingestion-and-quotes.md, "The evidence contract". The design comes from the
 // experiment (ss-intent-assistant/src/case/mapping.ts). The code is new.
 
-// One fact of the submission. The quote is the text that the fact comes from.
+// One fact of the submission. The quote is the text that the fact comes from. A fact can quote its value in pieces
+// (Task 9j): quoteParts then holds the pieces, and quote holds the pieces joined with QUOTE_PIECE_SEPARATOR, for the
+// display and for the map-submission prompt. Code checks and marks the pieces, never the joined quote.
 export type Fact = {
   id: string;
   topic: string;
@@ -12,6 +14,7 @@ export type Fact = {
   value: string;
   source: "submission";
   quote: string;
+  quoteParts?: string[];
 };
 
 // The Client.* control types that Core reads to build the client (QA/BLL/CaseRecordCreationService.cs:1137-1194),
@@ -132,16 +135,84 @@ export function foldQuote(text: string, fold: QuoteFold = "new"): string {
   return foldQuoteText(text, fold).folded;
 }
 
-// The quote check of the extract step, checkMapping, and the E3 scorer. A quote is in the submission when it matches
-// under one of the folds: the quote and the submission get the same fold. The old fold accepts "Term : definition"
-// and "Term? : definition" (review R1). The new fold accepts "Term: definition" and "Term? definition". The colon fold
-// accepts "Term?: definition" (E3 run 6, Nic, 2026-11-28). An empty quote never matches.
-export function quoteMatcher(submission: string): (quote: string) => boolean {
-  const folded = QUOTE_FOLDS.map((fold) => [fold, foldQuote(submission, fold)] as const);
-  return (quote) => {
-    if (foldWhiteSpace(quote) === "") return false;
-    return folded.some(([fold, text]) => text.includes(foldQuote(quote, fold)));
+// The text between the pieces of a quote when code joins them.
+export const QUOTE_PIECE_SEPARATOR = " … ";
+
+// The most lines that the pieces of one quote can take, from the line of the start of the first piece to the line of
+// the end of the last piece (Task 9j, Nic, 2026-11-28). In a PDF transcript in layout mode, a label can stand between
+// the lines of its value, such as an address of five lines with its label after the second line. The window holds such
+// a value with some room. A wider window lets the model join text from two places of the submission into one fact.
+export const QUOTE_WINDOW_LINES = 8;
+
+// The pieces of the quote of a fact: quoteParts, or the quote as one piece.
+export function quotePieces(fact: { quote: string; quoteParts?: readonly string[] }): readonly string[] {
+  return fact.quoteParts !== undefined && fact.quoteParts.length > 0 ? fact.quoteParts : [fact.quote];
+}
+
+// The quote and the quote pieces of a fact from a list of pieces. One piece gives no quoteParts.
+export function quoteOfPieces(pieces: readonly string[]): { quote: string; quoteParts?: string[] } {
+  return pieces.length > 1 ? { quote: pieces.join(QUOTE_PIECE_SEPARATOR), quoteParts: [...pieces] } : { quote: pieces[0] ?? "" };
+}
+
+// Where a quote piece is in the text: the offsets in the text and the line of its start, from 1.
+export type PieceSpan = { start: number; end: number; line: number };
+
+// The finder of quotes in the text. It gives the span of each piece of a quote, or null when the quote is not in the
+// text. A quote is in the text when it matches under one of the folds: the quote and the text get the same fold, and
+// all pieces use one fold. The old fold accepts "Term : definition" and "Term? : definition" (review R1). The new
+// fold accepts "Term: definition" and "Term? definition". The colon fold accepts "Term?: definition" (E3 run 6, Nic,
+// 2026-11-28). An empty quote or an empty piece never matches.
+// One piece matches at any place in the text, as before Task 9j. Two or more pieces match only in the order of the
+// list, each piece after the end of the one before it, and all within QUOTE_WINDOW_LINES.
+export function quoteFinder(text: string): (quote: string | readonly string[]) => PieceSpan[] | null {
+  const folds = QUOTE_FOLDS.map((fold) => ({ fold, ...foldQuoteText(text, fold) }));
+  // The offset of the start of each line, from line 1.
+  const lineStarts = [0];
+  for (let index = 0; index < text.length; index += 1) if (text[index] === "\n") lineStarts.push(index + 1);
+  const lineOf = (offset: number): number => {
+    let low = 0;
+    let high = lineStarts.length - 1;
+    while (low < high) {
+      const middle = (low + high + 1) >> 1;
+      if (lineStarts[middle]! <= offset) low = middle;
+      else high = middle - 1;
+    }
+    return low + 1;
   };
+  return (quote) => {
+    const pieces = typeof quote === "string" ? [quote] : quote;
+    if (pieces.length === 0 || pieces.some((piece) => foldWhiteSpace(piece) === "")) return null;
+    for (const { fold, folded, offsets } of folds) {
+      const wanted = pieces.map((piece) => foldQuote(piece, fold));
+      const span = (at: number, piece: string): PieceSpan => {
+        const start = offsets[at]!;
+        return { start, end: offsets[at + piece.length - 1]! + 1, line: lineOf(start) };
+      };
+      // Each place of the first piece. For each place, each next piece takes its first place after the piece before
+      // it. That gives the smallest end for that start, so no other choice can fit the window when this one does not.
+      for (let at = folded.indexOf(wanted[0]!); at !== -1; at = folded.indexOf(wanted[0]!, at + 1)) {
+        const spans = [span(at, wanted[0]!)];
+        let from = at + wanted[0]!.length;
+        for (const piece of wanted.slice(1)) {
+          const next = folded.indexOf(piece, from);
+          if (next === -1) break;
+          spans.push(span(next, piece));
+          from = next + piece.length;
+        }
+        // A missing piece after this place is also missing after each later place.
+        if (spans.length < wanted.length) break;
+        if (spans.length === 1 || lineOf(spans[spans.length - 1]!.end - 1) - spans[0]!.line < QUOTE_WINDOW_LINES) return spans;
+      }
+    }
+    return null;
+  };
+}
+
+// The quote check of the extract step, checkMapping, and the E3 scorer: true when quoteFinder finds the quote, or each
+// of its pieces, in the submission.
+export function quoteMatcher(submission: string): (quote: string | readonly string[]) => boolean {
+  const find = quoteFinder(submission);
+  return (quote) => find(quote) !== null;
 }
 
 type Fields = Record<string, unknown>;
@@ -242,11 +313,19 @@ function readValue(value: unknown): MappedValue | null {
 
 const FACT_KEYS = ["id", "topic", "label", "value", "source", "quote"] as const;
 
+// The quote pieces of a fact: a list of one or more texts, or null when the value is not such a list.
+export function readQuoteParts(value: unknown): string[] | null {
+  return Array.isArray(value) && value.length > 0 && value.every(isText) ? [...value] : null;
+}
+
 function readFact(value: unknown): Fact | null {
-  if (!isObject(value) || !hasExactKeys(value, FACT_KEYS)) return null;
+  if (!isObject(value) || !hasExactKeys(value, FACT_KEYS, ["quoteParts"])) return null;
   const { id, topic, label, source, quote } = value;
   if (!isIdentifier(id) || !isText(topic) || !isText(label) || typeof value.value !== "string" || source !== "submission" || !isText(quote)) return null;
-  return { id, topic, label, value: value.value, source, quote };
+  const fact: Fact = { id, topic, label, value: value.value, source, quote };
+  if (value.quoteParts === null || value.quoteParts === undefined) return fact;
+  const quoteParts = readQuoteParts(value.quoteParts);
+  return quoteParts === null ? null : { ...fact, quoteParts };
 }
 
 export function readDisposition(value: unknown): Disposition | null {

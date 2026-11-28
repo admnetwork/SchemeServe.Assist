@@ -1,9 +1,11 @@
 import { formatDuration, MethodBadge } from "../parts/MethodBadge";
 import { plural } from "../text";
-import type { MappingCall, MappingResult, UnitFailure, UnitFailureKind } from "./mapping-run";
+import type { DroppedFact, MappingCall, MappingResult, UnitFailure, UnitFailureKind } from "./mapping-run";
 
 // The model job of a review (slice 5 Task 11): the notes before the review, and the coverage and the model calls after
-// it. Every text is fixed, with names and counts only. No model text and no submission value shows here.
+// it. Every text is fixed, with names and counts only. The one exception is the list of dropped facts in the notes
+// (Task 9j, Nic, 2026-11-28): it shows the quote, the value, and the label of each dropped fact, so that the person
+// sees what code dropped. The list is information only. The person cannot accept a dropped fact.
 
 export const RUN_TEXT = {
   heading: "How the model mapped the submission",
@@ -11,6 +13,9 @@ export const RUN_TEXT = {
   calls: "Model calls",
   extract: "Facts",
   retry: "Try this unit again",
+  droppedList: "Dropped facts",
+  droppedValue: "Value",
+  droppedQuote: "Quote",
 } as const;
 
 // The fixed reason of each failure kind. "failed" has no reason beyond the failure.
@@ -45,11 +50,26 @@ function droppedText(count: number): string {
     : `The model gave ${count} facts whose quotes are not in the submission. Assist dropped them.`;
 }
 
-// The notes that show before the review: pages not covered, and facts that code dropped.
+// One dropped fact: its label when the model gave one, its value, and its quote. The quote of a fact with pieces is
+// the pieces joined. It has no control.
+function DroppedItem({ fact }: { fact: DroppedFact }) {
+  return (
+    <li className="mapping-run__dropped">
+      {fact.label !== undefined && fact.label.trim() !== "" && <span className="decision-row__locator">{fact.label}</span>}{" "}
+      {`${RUN_TEXT.droppedValue}: `}
+      <span>{fact.value}</span>
+      {`. ${RUN_TEXT.droppedQuote}: `}
+      <q>{fact.quote}</q>
+    </li>
+  );
+}
+
+// The notes that show before the review: pages not covered, and facts that code dropped, each with its quote and value.
 export function MappingRunNotes({ run }: { run: MappingResult }) {
   const notCovered = run.coverage.filter((entry) => entry.state === "not covered").length;
   const extract = run.calls.find((call) => call.kind === "extract");
   const dropped = extract?.kind === "extract" ? extract.dropped : 0;
+  const droppedFacts = extract?.kind === "extract" ? extract.droppedFacts : [];
   if (notCovered === 0 && dropped === 0) return null;
   return (
     <div className="mapping-run__notes">
@@ -59,6 +79,13 @@ export function MappingRunNotes({ run }: { run: MappingResult }) {
         </p>
       )}
       {dropped > 0 && <p className="proposal-part__text">{droppedText(dropped)}</p>}
+      {droppedFacts.length > 0 && (
+        <ul className="mapping-run__dropped-list" aria-label={RUN_TEXT.droppedList}>
+          {droppedFacts.map((fact, index) => (
+            <DroppedItem key={index} fact={fact} />
+          ))}
+        </ul>
+      )}
     </div>
   );
 }

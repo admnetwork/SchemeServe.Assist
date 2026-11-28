@@ -553,6 +553,19 @@
   gap: 6px;
 }
 
+/* Task 9j: the dropped facts, information only. */
+.mapping-run__dropped-list {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.mapping-run__dropped {
+  overflow-wrap: anywhere;
+}
+
 .mapping-run__heading {
   margin: 4px 0 0;
   font-size: 0.875rem;

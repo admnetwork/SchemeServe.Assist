@@ -1,4 +1,4 @@
-import { foldWhiteSpace, parseMapping, quoteMatcher, type ClientType, type CoverField, type Destination, type Disposition, type Mapping, type MappedValue } from "../../src/domain/ingest/facts";
+import { foldWhiteSpace, parseMapping, quoteMatcher, quotePieces, type ClientType, type CoverField, type Destination, type Disposition, type Mapping, type MappedValue } from "../../src/domain/ingest/facts";
 import type { Derivation } from "../../src/domain/ingest/derived";
 import { upper } from "../../src/domain/ingest/rule-match";
 import type { ModelErrorKind } from "../../src/worker/model";
@@ -261,11 +261,12 @@ function expectedKeys(c: E3Case, aliases: SchemeAliases): Set<string> {
   return new Set(destinations.map((destination) => destinationKey(destination, aliases)));
 }
 
-// The dispositions that checkMapping keeps: each of a fact whose quote quoteMatcher finds in the submission.
+// The dispositions that checkMapping keeps: each of a fact whose quote, or each of its quote pieces, quoteMatcher finds
+// in the submission.
 // A disposition of a fact that does not exist is dropped too. The scorer never compares the quote span.
 function keptDispositions(mapping: Mapping, submission: string): { dispositions: Disposition[]; failed: number } {
   const inSubmission = quoteMatcher(submission);
-  const found = new Set(mapping.facts.filter((fact) => inSubmission(fact.quote)).map((fact) => fact.id));
+  const found = new Set(mapping.facts.filter((fact) => inSubmission(quotePieces(fact))).map((fact) => fact.id));
   return { dispositions: mapping.dispositions.filter((d) => found.has(d.factId)), failed: mapping.facts.length - found.size };
 }
 

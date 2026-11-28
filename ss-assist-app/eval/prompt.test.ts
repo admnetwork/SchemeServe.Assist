@@ -282,6 +282,10 @@ describe("e3PromptHash", () => {
     // Task 9h: the hash also takes the form of the response_format schema of a unit call, which lists the fact ids of
     // the unit in an enum. E3 run 5 used fact ids as free text. The hash below is the hash before task 9h.
     expect(hash).not.toBe("eaee5ababfd2ddca0bfdc8f4215f0cc65725d8fa2960c503b143f10ab08a5015");
-    expect(hash).toBe("1b968def67d3a9c687dab1cdd7c9f0afaac2073432be25827f06f9bc1c2e3580");
+    expect(hash).not.toBe("1b968def67d3a9c687dab1cdd7c9f0afaac2073432be25827f06f9bc1c2e3580");
+    // Task 9j: rule 3 of the extract-facts prompt and the optional quoteMore field of the extraction schema. A fact can
+    // quote a value in pieces when its label stands between the lines of the value. The hash above is the hash before
+    // task 9j.
+    expect(hash).toBe("eec5589605d8859bae9a5d87b58d7ce8e95d57ca8062b9affa7e113833e8b344");
   });
 });

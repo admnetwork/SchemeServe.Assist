@@ -11,7 +11,7 @@ import { isPlaceholder, lookupOptions } from "../../domain/ingest/set-behaviour"
 import { manualRows, type ManualRow, type RowPart } from "../../domain/ingest/manual-rows";
 import { acceptClef, acceptDerived, CLEF_THRESHOLD, resolveDecisions, type ClefProposal, type Decision } from "../../domain/ingest/resolve";
 import type { DeriveRefusal } from "../../domain/ingest/derived";
-import { buildReview, findQuote, keepDecisions, optionLabels, type DecisionRegistry, type QuoteSpan, type ReviewModel } from "../../domain/ingest/review";
+import { buildReview, factLocation, keepDecisions, optionLabels, type DecisionRegistry, type QuoteSpan, type ReviewModel } from "../../domain/ingest/review";
 import { submissionSource, type Submission } from "../../domain/ingest/submission";
 import type { Source } from "../../domain/proposal";
 import { parseQuestionSet } from "../../domain/question-set/parse";
@@ -42,7 +42,7 @@ import { setBehaviour } from "../../domain/ingest/set-behaviour";
 import { convertFile, type ConvertResult } from "./convert-file";
 import type { ConvertKind } from "../../domain/ingest/submission";
 import { unreadBlock } from "../../domain/ingest/pdf-layout";
-import { visionMarkOf, type VisionPage } from "../../domain/ingest/page-vision";
+import type { VisionPage } from "../../domain/ingest/page-vision";
 import { openPageImages } from "./page-render";
 import { readUnreadPages, wantsVision, type PageRead } from "./page-vision-run";
 import { CLEF_REFUSED_TEXT, clefBody, MAPPING_TEXT, retryUnit, runClef, runMapping, withUnit, type MappingProgress, type MappingResult } from "./mapping-run";
@@ -228,7 +228,7 @@ export function decisionView(
   decision: Decision,
   context: {
     text: string;
-    facts: ReadonlyMap<string, { quote: string }>;
+    facts: ReadonlyMap<string, { quote: string; quoteParts?: readonly string[] }>;
     labels: ReadonlyMap<string, ReadonlyMap<string, string>>;
     invalid: ReadonlyMap<string, string>;
     clefFailed: ReadonlySet<string>;
@@ -239,14 +239,13 @@ export function decisionView(
   const quotes = decision.factIds.flatMap((factId) => {
     const fact = context.facts.get(factId);
     if (fact === undefined) return [];
-    const span = findQuote(context.text, fact.quote);
-    const vision = visionMarkOf(context.visionPages, span);
+    const { quote: span, excerpt, vision } = factLocation(context.text, fact, context.visionPages);
     return [
       {
         factId,
-        text: span === null ? fact.quote : context.text.slice(span.start, span.end),
+        text: excerpt,
         locator: span === null ? null : `line ${span.line}`,
-        ...(vision === null ? {} : { vision }),
+        ...(vision === undefined ? {} : { vision }),
       },
     ];
   });
@@ -504,13 +503,12 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
     () => (loaded && mapped ? buildReview({ checked: mapped, set: loaded.set, quoteType, submission: submissionText, decisions, visionPages }) : null),
     [loaded, mapped, quoteType, submissionText, decisions, visionPages],
   );
-  // The marks in the submission: the spans that code found for the selected facts.
+  // The marks in the submission: the spans that code found for the selected facts, one for each quote piece.
   const marks: QuoteSpan[] = useMemo(
     () =>
       selected.flatMap((id) => {
         const fact = facts.get(id);
-        const span = fact === undefined ? null : findQuote(submissionText, fact.quote);
-        return span === null ? [] : [span];
+        return fact === undefined ? [] : factLocation(submissionText, fact).marks;
       }),
     [selected, facts, submissionText],
   );

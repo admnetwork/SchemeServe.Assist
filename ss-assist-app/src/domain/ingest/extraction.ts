@@ -1,15 +1,17 @@
-import { hasExactKeys, quoteMatcher, isObject, readDisposition, type Disposition, type Fact } from "./facts";
+import { hasExactKeys, quoteMatcher, isObject, quoteOfPieces, readDisposition, readQuoteParts, type Disposition, type Fact } from "./facts";
 
 // Extract once (Nic, 2026-11-27, slice 5 Task 9b). The mapping of a submission has two steps:
 // 1. The extract-facts task: the model gets the submission alone, with no question set, and gives the list of facts.
 //    Each fact has a quote, a value, and an optional short label. Code gives each fact its id, and drops a fact whose
-//    quote is not in the submission.
+//    quote is not in the submission. When a label stands between the lines of a value, the quote comes in pieces:
+//    quote is the first piece, and the optional quoteMore holds the next pieces (Task 9j).
 // 2. The map-submission task, once for each unit: the model gets the whole submission, the fixed list of facts with
 //    their ids, and the pages of the unit. It gives dispositions only for the facts that the pages of the unit take.
 // joinUnits (units.ts) merges the dispositions of the units by fact id.
 
-// One fact as the model gives it. The model gives no id.
-export type ExtractedFact = { quote: string; value: string; label?: string };
+// One fact as the model gives it. The model gives no id. quoteMore holds the next pieces of the quote, when it has more
+// than one piece.
+export type ExtractedFact = { quote: string; quoteMore?: string[]; value: string; label?: string };
 
 export type ParseExtractionResult = { ok: true; facts: ExtractedFact[] } | { ok: false; errors: string[] };
 
@@ -17,15 +19,16 @@ function isText(value: unknown): value is string {
   return typeof value === "string" && value.trim() !== "";
 }
 
-// Read the reply of the extract-facts task. It is strict: { facts: [{ quote, value, label? }] } and no other field. A
-// label of null is absent, because strict mode gives an optional field as null. It never throws.
+// Read the reply of the extract-facts task. It is strict: { facts: [{ quote, quoteMore?, value, label? }] } and no
+// other field. A label or a quoteMore of null is absent, because strict mode gives an optional field as null. An empty
+// quoteMore is absent too. It never throws.
 export function parseExtraction(json: unknown): ParseExtractionResult {
   try {
     if (!isObject(json) || !hasExactKeys(json, ["facts"]) || !Array.isArray(json.facts)) return { ok: false, errors: ["The reply must have a list of facts, and no other field."] };
     const errors: string[] = [];
     const facts: ExtractedFact[] = [];
     json.facts.forEach((item: unknown, index: number) => {
-      if (!isObject(item) || !hasExactKeys(item, ["quote", "value"], ["label"]) || !isText(item.quote) || typeof item.value !== "string") {
+      if (!isObject(item) || !hasExactKeys(item, ["quote", "value"], ["label", "quoteMore"]) || !isText(item.quote) || typeof item.value !== "string") {
         errors.push(`facts[${index}] is not a valid fact.`);
         return;
       }
@@ -34,7 +37,13 @@ export function parseExtraction(json: unknown): ParseExtractionResult {
         errors.push(`facts[${index}] has a label that is not text.`);
         return;
       }
-      facts.push(isText(label) ? { quote: item.quote, value: item.value, label } : { quote: item.quote, value: item.value });
+      const more = item.quoteMore;
+      const quoteMore = more === null || more === undefined || (Array.isArray(more) && more.length === 0) ? [] : readQuoteParts(more);
+      if (quoteMore === null) {
+        errors.push(`facts[${index}] has quote pieces that are not text.`);
+        return;
+      }
+      facts.push({ quote: item.quote, ...(quoteMore.length > 0 ? { quoteMore } : {}), value: item.value, ...(isText(label) ? { label } : {}) });
     });
     return errors.length > 0 ? { ok: false, errors } : { ok: true, facts };
   } catch {
@@ -42,24 +51,27 @@ export function parseExtraction(json: unknown): ParseExtractionResult {
   }
 }
 
-// A fact that code dropped. index is its place in the reply, from 0. The report holds no text of the fact.
-export type ExtractDrop = { index: number; reason: "quote-not-found" };
+// A fact that code dropped. index is its place in the reply, from 0. The quote, the quote pieces, the value, and the
+// label let the person see what code dropped (Task 9j, Nic, 2026-11-28). The UI shows them as information only.
+export type ExtractDrop = { index: number; reason: "quote-not-found"; quote: string; quoteParts?: string[]; value: string; label?: string };
 
 // The facts of the extraction with the ids that code gives: "fact-<n>" in reply order, from 1, after the drops. Code
-// keeps a fact only when quoteMatcher finds its quote in the submission (the evidence contract). With no
-// label, the label is the value, or "Fact <n>" for an empty value.
+// keeps a fact only when quoteMatcher finds its quote, or each of its pieces, in the submission (the evidence
+// contract). With no label, the label is the value, or "Fact <n>" for an empty value.
 export function factsFromExtraction(extracted: readonly ExtractedFact[], submission: string): { facts: Fact[]; dropped: ExtractDrop[] } {
   const found = quoteMatcher(submission);
   const facts: Fact[] = [];
   const dropped: ExtractDrop[] = [];
   extracted.forEach((item, index) => {
-    if (!found(item.quote)) {
-      dropped.push({ index, reason: "quote-not-found" });
+    const pieces = [item.quote, ...(item.quoteMore ?? [])];
+    const quote = quoteOfPieces(pieces);
+    if (!found(pieces)) {
+      dropped.push({ index, reason: "quote-not-found", ...quote, value: item.value, ...(item.label === undefined ? {} : { label: item.label }) });
       return;
     }
     const id = `fact-${facts.length + 1}`;
     const label = item.label ?? (item.value.trim() !== "" ? item.value : `Fact ${facts.length + 1}`);
-    facts.push({ id, topic: "submission", label, value: item.value, source: "submission", quote: item.quote });
+    facts.push({ id, topic: "submission", label, value: item.value, source: "submission", ...quote });
   });
   return { facts, dropped };
 }

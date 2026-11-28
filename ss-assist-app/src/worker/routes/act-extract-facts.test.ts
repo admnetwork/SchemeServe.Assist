@@ -75,7 +75,8 @@ describe("POST /apps/assist/api/act, task extract-facts", () => {
       { id: "fact-1", topic: "submission", label: "Start date", value: "1 June 2026", source: "submission", quote: "Cover starts on 1 June 2026" },
       { id: "fact-2", topic: "submission", label: "detached house", value: "detached house", source: "submission", quote: "a detached house" },
     ]);
-    expect(result.dropped).toEqual([{ index: 1, reason: "quote-not-found" }]);
+    // Task 9j: the drop gives the quote and the value, so that the UI can list what code dropped.
+    expect(result.dropped).toEqual([{ index: 1, reason: "quote-not-found", quote: "A quote that the submission does not hold", value: "x" }]);
     expect(result).toMatchObject({ model: MODEL, durationMs: expect.any(Number), issues: [] });
     expect(ai.calls).toHaveLength(1);
   });
