@@ -139,7 +139,7 @@ What the run does:
 
 ## Run the vision test
 
-Slice 5 Task 18c (review R2 of 2026-11-28). The vision test measures the `read-page` request of the act route on the real vision model, `@cf/meta/llama-4-scout-17b-16e-instruct`. The request has the messages, the schema `{ lines: string[] }` in the bare `json_schema` form, and `max_tokens` at the room left in the window. The manager ran this request form live on 2026-11-28, three times on the synthetic page. The platform accepted it each time, and the model read 9 of 9 boxes with the right state.
+Slice 5 Task 18c (review R2 of 2026-11-28). The vision test measures the `read-page` request of the act route on the real vision model, `@cf/meta/llama-4-scout-17b-16e-instruct`. The request has the messages, the schema `{ lines: string[] }` in the bare `json_schema` form, and `max_tokens` at the room left in the window. The agent ran the live test 6 times on 2026-11-28 (runs v1 to v6). The platform accepted the request form each time, and each run gave the page "read".
 
 ### The synthetic page
 
@@ -164,8 +164,10 @@ What the run does:
 - The runner reads the PDF with the browser layout code (`readPdfPages` and `layoutPdf`, with the legacy build of pdf.js in Node). It finds the pages not read, with the option words and the box states of each (`pageOptions`).
 - For each page not read, one at a time, it sends the JPEG as a data URI and the option words to `POST /read-page` of the eval Worker, with the page id `vision~page-<n>`. It never sends the file name. The states stay in the runner, as they stay in the browser.
 - The eval Worker reads the body with the checks of the act route, and sends the request of the act route (`readPageRequest`) through the one model adapter.
-- The runner judges each reply with `judgePage`, the check of the browser. The marked option words of the reply, line by line, must be the option words of the text layer in reading order, each with its state. The status is `read`, `unchecked` with its reason, or `not-read` with `missing` (option words that the reply lacks), `extra` (marks more than the text layer has), `wrong` (another state), and `order` (another order). A call with no reply to judge is `error`: `no-image`, `unreadable`, `timed-out` (no reply in 240 s, the limit of the browser), or the error kind of the model call, such as `bad-reply` or `bad-request`.
+- The runner judges each reply with `judgePage`, the check of the browser. The marked option words of the reply, line by line, must be the option words of the text layer in reading order, each with its state. The status is `read`, `unchecked` with its reason, or `not-read` with `missing` (option words that the reply lacks), `extra` (a mark beside an option word more than the text layer has, a box-like character other than `[x]` and `[ ]`, and on a complete page a mark that pairs with no option word or a mark more than the page has boxes), `wrong` (another state), and `order` (another order). A call with no reply to judge is `error`: `no-image`, `unreadable`, `timed-out` (no reply in 240 s, the limit of the browser), or the error kind of the model call, such as `bad-reply` or `bad-request`.
 - Code sees only the boxes that are glyphs of the text layer. A box that the PDF draws as a shape is not checked.
+- The check covers the word, the state, and the order of each tick box. It does not check the question labels or the free text of the page.
+- The eval Worker gives 413 `too_large_for_model` when the request leaves no room for the output, as the act route does.
 - `vision.jsonl` holds one line for each page: the page, the reason of the layout, the count of option words, `complete`, the status, the model, the duration, the tokens, and the lines that the model read. `vision-summary.json` holds the counts, the errors, the median and the longest duration, and the tokens.
 - The lines hold the text of the page. For a real PDF, keep the output in `inputs/`. Never commit a results file.
 

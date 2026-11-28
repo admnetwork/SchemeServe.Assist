@@ -40,6 +40,8 @@ const ROW_BAND = 1;
 const BESIDE = 3;
 // An item touches a box at an overlap under this many text heights.
 const TOUCH = 0.15;
+// Two gaps under this many points apart are a tie.
+const TIE = 0.01;
 
 // A word of an option: the first run of letters and digits.
 const WORD = /[\p{L}\p{N}]+/gu;
@@ -86,9 +88,15 @@ function optionItem(box: PdfTextItem, texts: readonly PdfTextItem[], taken: Read
     if (gapAfter >= -TOUCH * size) after.push({ item: other, gap: Math.max(0, gapAfter), side: "after" });
     else if (gapBefore >= -TOUCH * size) before.push({ item: other, gap: Math.max(0, gapBefore), side: "before" });
   }
-  const nearest = (list: Gap[]) => list.sort((a, b) => a.gap - b.gap)[0];
+  // The nearest item, or "tie" when a second item is as near. A tie gives the box no word, so the page is not complete
+  // (review O2 of 2026-11-28).
+  const nearest = (list: Gap[]): Gap | "tie" | undefined => {
+    const [first, second] = list.sort((a, b) => a.gap - b.gap);
+    return first !== undefined && second !== undefined && second.gap - first.gap < TIE ? "tie" : first;
+  };
   const beside = nearest([...after, ...before].filter((entry) => entry.gap <= BESIDE * Math.max(height, heightOf(entry.item))));
-  return beside ?? nearest(before) ?? nearest(after) ?? null;
+  const found = beside ?? nearest(before) ?? nearest(after);
+  return found === undefined || found === "tie" ? null : found;
 }
 
 // The state of a box glyph, or null when the glyph map does not know it.
@@ -166,21 +174,33 @@ function collect(page: PdfPageText): { words: Placed[]; boxes: number } {
   return { words: readingOrder(words), boxes: count };
 }
 
-// The result of the check. missing: the count of option words that the reply lacks. extra: the count of marked option
-// words more than the text layer has. wrong: the count of option words in the right place with another state. order:
+// The result of the check. missing: the count of option words that the reply lacks. extra: the count of marks that the
+// text layer does not have: a mark beside an option word more than the text layer has, a box-like character other than
+// "[x]" and "[ ]", and on a complete page a mark that pairs with no option word, or a mark more than the page has boxes
+// (third review of 2026-11-28). wrong: the count of option words in the right place with another state. order:
 // true when the reply gives the same option words in another order. wrong counts only when the words of the reply are
 // those of the text layer in the same order.
 export type ReplyCheck = { ok: true } | { ok: false; missing: number; wrong: number; extra: number; order: boolean };
 
 const TOKEN = /\[[x ]\]|[\p{L}\p{N}]+/gu;
+const MARKS = /\[[x ]\]/g;
+// Box-like characters other than the two marks: the white and black squares, the ballot boxes, the check marks, and
+// the crosses. A reply that holds one gives a box state that code cannot read.
+const BOX_LIKE = /[\u25a0-\u25a3\u25aa\u25ab\u25fb-\u25fe\u2610-\u2612\u2713-\u2718\u274c-\u274e\u2b1b\u2b1c]/gu;
 
 type Pair = { word: string; state: TickState };
+
+// The lines of a reply as the transcript writes them: each line break starts a new line, control characters other than
+// the tab are removed, and "[X]" is "[x]". The check and the transcript read the same lines (review R2 of 2026-11-28).
+export function normalizeReplyLines(lines: readonly string[]): string[] {
+  return lines.flatMap((line) => foldMarks(line).replace(/\r\n?/g, "\n").split("\n")).map((line) => line.replace(CONTROL, ""));
+}
 
 // The marked option words of one line, in line order. A mark pairs with the token next to it when that token is an
 // option word. On each line, the marks all pair with the word after them, as in "[x] Yes [ ] No", or all with the word
 // before them, as in "Yes [x] No [ ]" or a Yes column. Code takes the side that pairs more marks, and the word after on
 // a tie. A word that is not next to a mark, such as "No" in "No. of claims", is not paired.
-function pairsOf(line: string, words: ReadonlySet<string>): Pair[] {
+function pairsOf(line: string, words: ReadonlySet<string>): { pairs: Pair[]; unpaired: number } {
   const tokens = [...line.matchAll(TOKEN)].map((match) => match[0]);
   const pairsOn = (step: 1 | -1): Pair[] => {
     const pairs: { at: number; pair: Pair }[] = [];
@@ -193,18 +213,29 @@ function pairsOf(line: string, words: ReadonlySet<string>): Pair[] {
   };
   const after = pairsOn(1);
   const before = pairsOn(-1);
-  return before.length > after.length ? before : after;
+  const pairs = before.length > after.length ? before : after;
+  const marks = tokens.filter((token) => token === "[x]" || token === "[ ]").length;
+  return { pairs, unpaired: marks - pairs.length };
 }
 
 // The check of a reply against the option words of the page, in reading order (review R-A of 2026-11-28). The marked
 // option words of the reply, line by line, must be the option words of the text layer, in the same order, each with the
 // state of the text layer where code knows it. The result names no word, so that no text of the page goes into a
 // reason.
-export function checkPageReply(lines: readonly string[], options: readonly OptionWord[]): ReplyCheck {
+// complete: each box of the page has an option word and a known state (pageOptions). Only then does a mark that pairs
+// with no option word count as extra, because a box with no word cannot pair.
+export function checkPageReply(lines: readonly string[], options: readonly OptionWord[], complete = false): ReplyCheck {
   const words = new Set(options.map((option) => option.word));
-  const given = lines.flatMap((line) => pairsOf(foldMarks(line), words));
+  const normal = normalizeReplyLines(lines);
+  const read = normal.map((line) => pairsOf(line, words));
+  const given = read.flatMap((line) => line.pairs);
   let missing = 0;
-  let extra = 0;
+  let extra = normal.reduce((sum, line) => sum + [...line.matchAll(BOX_LIKE)].length, 0);
+  if (complete) {
+    const marks = normal.reduce((sum, line) => sum + [...line.matchAll(MARKS)].length, 0);
+    const unpaired = read.reduce((sum, line) => sum + line.unpaired, 0);
+    extra += Math.max(unpaired, marks - options.length);
+  }
   for (const word of words) {
     const wanted = options.filter((option) => option.word === word).length;
     const got = given.filter((pair) => pair.word === word).length;
@@ -233,7 +264,7 @@ export type PageJudgement =
 export function judgePage(reason: UnreadReason, lines: readonly string[], options: readonly OptionWord[], complete: boolean): PageJudgement {
   // A page with no text layer has no option words, and no check (Nic's decision 2).
   if (reason === "no-text") return { status: "unchecked", unchecked: "no-text" };
-  const check = checkPageReply(lines, options);
+  const check = checkPageReply(lines, options, complete);
   if (!check.ok) return { status: "not-read", missing: check.missing, wrong: check.wrong, extra: check.extra, order: check.order };
   if (complete) return { status: "read" };
   return { status: "unchecked", unchecked: options.length === 0 ? "no-option" : "partial" };
@@ -264,8 +295,7 @@ export function visionHeader(page: number, checked: boolean): string {
 const CONTROL = /[\u0000-\u0008\u000b-\u001f\u007f]/g;
 
 function blockOf(read: VisionRead): string {
-  const lines = read.lines.flatMap((line) => foldMarks(line).replace(/\r\n?/g, "\n").split("\n")).map((line) => line.replace(CONTROL, ""));
-  return [visionHeader(read.unread.page, read.checked), ...lines].join("\n");
+  return [visionHeader(read.unread.page, read.checked), ...normalizeReplyLines(read.lines)].join("\n");
 }
 
 function count(text: string): number {
