@@ -48,7 +48,7 @@ describe("optionWords", () => {
   });
 
   it("counts a box glyph that the map does not know", () => {
-    expect(optionWords({ page: 1, items: [item("", 40, 700, WD, 10, 8), item("None", 52, 700)] })).toEqual(["None"]);
+    expect(optionWords({ page: 1, items: [item("\uF0A7", 40, 700, WD, 10, 8), item("None", 52, 700)] })).toEqual(["None"]);
   });
 
   it("gives no word for a box under a column header, far from any word on its line", () => {
