@@ -457,7 +457,15 @@ E3 run 6 also confirmed Task 9h. Workers AI accepted the enum schema in strict m
 
 **Left for later (review O1 to O3).** `findQuote` folds the whole text again for each fact. A quote that mixes two forms is refused. The span test covers LF only, although a probe showed that CRLF works.
 
-#### Task 18c: Vision model for PDF pages that are not read (next)
+#### Task 18c: Vision model for PDF pages that are not read
+
+Status: in progress. Branch `feat/slice-5-vision-pages` in the worktree `s5-t18c`, from 2026-11-28.
+
+**Decisions of Nic, 2026-11-28:**
+1. Only the pages that the transcript marks "not read" go to the vision model, as decided on 2026-11-27.
+2. A page with the reason `no-text`, such as a scan, also goes to the vision model. Code cannot check its reply against a text layer, so the source row and the review say that code could not check the page.
+3. The transcript holds the vision text of a page under a page header that says the vision model read it. Each fact whose quote is on such a page shows a "read from an image" marker in the review.
+4. The vision calls start when the PDF is dropped, with no click, at most 2 pages at a time. The note of the pages not read shows the progress of each page.
 
 **Description:** Nic asked for this task on 2026-11-27, after a labs test of a real broker presentation. Send each PDF page that the transcript marks "not read" to a Workers AI vision model, through the one model adapter. The browser renders the page to an image. The model gives the text of the page, with a state for each tick box.
 
