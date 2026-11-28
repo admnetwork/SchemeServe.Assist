@@ -547,6 +547,30 @@ The enum schema of Task 9h adds no clear cost. Runs 6 and 7 used the same schema
 
 Clef gave 18 or 19 of 26 right in each run, with 8 of 8 gates. Clef-flash gave 16 or 17 of 26. The E3 checkpoint, at which Nic picks the Clef threshold, is still open.
 
+## Vision read of a page not read: 2026-11-28
+
+Task 18c sends a PDF page that the browser transcript cannot read to `@cf/meta/llama-4-scout-17b-16e-instruct`, as a JPEG of the page. Code checks the reply against the text layer: the word, the state, and the order of each tick box, with no stray mark. The runs used the synthetic page `ss-assist-app/eval/e3/vision/vision-form.pdf`. The layout gives it the reason `box-own-line`, and it has 9 boxes in 3 tick lists, 2 of them with "None".
+
+| Item | Value |
+|---|---|
+| Request | `response_format` with a bare `json_schema`, and `max_tokens` set to the room left in the window, about 113,000 |
+| Image | JPEG, quality 90, long side 1600 pixels, made with `pdftoppm` |
+| Hash | `3801efa3233156ca3dbf6baa762a57169f437d681cb2552bfb79d894fad845e2` |
+| Raw results | `inputs/eval-runs/2026-11-28-vision-v1/` to `v15/` |
+| Runs | 15, after each change to the code check. The request did not change. |
+
+| Result | Value |
+|---|---|
+| Pages read and checked | 15 of 15 |
+| Duration | median 5.6 s, shortest 3.7 s, longest 18.3 s |
+| Tokens | 2,663 in, 122 to 138 out |
+
+The platform accepted the request form in each run. The model gave each of the 9 boxes with the correct word and state, in order, including both "None" options. The spike of 2026-11-27 dropped "None" from both lists. That spike used another prompt and no option words.
+
+Runs 13 to 15 took 15 to 18 s, against 4 to 9 s before, with the same request. The cause is not known.
+
+The check compares the `[x]` and `[ ]` marks only. Invented free text with no mark is not detected. A box drawn as a shape is not seen. One synthetic page does not measure a real broker presentation.
+
 ## Choices
 
 | Task | Choice | Evidence |

@@ -459,7 +459,13 @@ E3 run 6 also confirmed Task 9h. Workers AI accepted the enum schema in strict m
 
 #### Task 18c: Vision model for PDF pages that are not read
 
-Status: in progress. Branch `feat/slice-5-vision-pages` in the worktree `s5-t18c`, from 2026-11-28.
+Status: done. Branch `feat/slice-5-vision-pages`, merged to `main` on 2026-11-28. Nic still checks the note texts and the marks in the UI with a real PDF.
+
+**More decisions of Nic, 2026-11-28, during the build:** a full scan goes to the vision model. The drop text says that an image of each page that Assist cannot read goes to the vision model. The marks show on every quote from a vision page. A vision page that code could not check against a known state of each box shows "Not checked". The check allows the short groups and symbols of normal form text: a currency sign or `%`, 1 to 3 ASCII digits, or 1 or 2 ASCII letters other than x and v in brackets, and `°`, `©`, `®`, and the fraction slash.
+
+**Reviews.** Five reviews of the reply check found ways to get a false "read". Each was fixed: a count in place of the order, extra and stray marks, label words, line splits, and mark forms. The last fix is an allowlist. The fifth review found no Required point.
+
+**Left for later (fifth review).** A group of more than 3 characters inside, such as `[ x  ]` or `(tick)`, is not counted. The exempt groups `(o)`, `(y)`, and `[ok]` can show a selection. Bracket pairs other than `[]` and `()`, such as `{x}` or `【x】`, are not counted. Each of these gives a false "read" only with an extra mark beside the canonical marks of every text-layer box.
 
 **Decisions of Nic, 2026-11-28:**
 1. Only the pages that the transcript marks "not read" go to the vision model, as decided on 2026-11-27.
@@ -480,9 +486,9 @@ So the text layer must check each reply. The option words of a page are in the t
 Decide first, from the labs presentation and E3: vision for not-read pages only, as decided on 2026-11-27, or vision for every page. Some common inline "[ ] Yes [x] No" rows now give `column-shift`, so their pages need this task.
 
 **Acceptance criteria:**
-- [ ] With a fake binding: a page that reads, a reply that misses an option, a reply that does not parse, and a model error.
-- [ ] The page image goes to the Worker for one request only. Nothing is logged or stored.
-- [ ] E3 has a synthetic not-read page, and the vision result for it is recorded in `docs/model-results.md`.
+- [x] With a fake binding: a page that reads, a reply that misses an option, a reply that does not parse, and a model error.
+- [x] The page image goes to the Worker for one request only. Nothing is logged or stored.
+- [x] E3 has a synthetic not-read page, and the vision result for it is recorded in `docs/model-results.md`.
 
 **Dependencies:** Task 18b.
 **Estimated scope:** Large.
@@ -546,7 +552,7 @@ Status: done. Branch `fix/slice-5-part-marker`, merged to `main` on 2026-11-27. 
 
 - 2026-11-27: Tasks 1 to 8, 10, and 12 are merged. Task 12 came before Phase 4, because it needs no UI. Each ticked criterion has a test. Manual checks and checkpoints stay open until Nic runs them.
 - Task 7: Nic still checks each file for real details. No test counts the residential and commercial submissions, so that criterion stays open.
-- Tasks 9, 9b, 9d, 9g, 9h, and 9i are merged. Tasks 11, 13 to 17, 18c, and 19 have not started. The E3 checkpoint gates Task 11.
+- Tasks 9, 9b, 9d, 9g, 9h, 9i, and 18c are merged. Tasks 11, 13 to 17, and 19 have not started. The E3 checkpoint gates Task 11.
 - Not in a task: `feat/slice-5-route-submission`, merged in `7757beb`, sends a typed request that is not a scheme edit, such as a submission, to the drop. `fix/slice-5-resolve-rowpart`, merged in `4d9f0e3`, fixes the parts of a composite decision for Task 10.
 - Not in a task: `fix/conversation-and-context-names`, merged in `bd342fa`. The conversation has no "Proposal N is ready." line and no proposal link. History in the top bar selects a proposal. Context names each data lookup by its name, and the question set as "Question set, new business".
 
