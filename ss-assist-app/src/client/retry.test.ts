@@ -6,7 +6,7 @@ import { openSession, StaleSessionError, type Session } from "./session";
 import { bindToken } from "./token-access";
 
 // SchemeServe returns 429 on a burst of reads. pacedReads makes one queue for a session API. It sends its GETs one at
-// a time, with a pause between them. After a 429 it waits and sends the same GET again. It never sends a write again.
+// a time, with a pause between them. After a 429, a network failure, or a 502, 503, or 504, it waits and sends the same GET again. It never sends a write again.
 // The design and the values come from the experiment: ss-intent-assistant/public/client.js:88-100 and :273-326,
 // docs/build-loop.md:471-474. Synthetic data only.
 
@@ -113,7 +113,7 @@ describe("pacedReads", () => {
     await vi.advanceTimersByTimeAsync(1);
     expect(await pending).toEqual({ ok: true, status: 200, data: { id: 1 } });
     expect(fake.calls.map((call) => call.url)).toEqual(["https://api.dev.schemeserve.com/rules/1", "https://api.dev.schemeserve.com/rules/1"]);
-    expect(onWait).toHaveBeenCalledWith(5000, 1);
+    expect(onWait).toHaveBeenCalledWith(5000, 1, "rate-limit");
   });
 
   it("doubles the pause between later reads after each 429, up to 10 seconds", async () => {
@@ -134,7 +134,7 @@ describe("pacedReads", () => {
     const a = one.get("/rules/1");
     await vi.runAllTimersAsync();
     expect((await a).ok).toBe(true);
-    expect(onLonger).toHaveBeenCalledWith(8000, 1);
+    expect(onLonger).toHaveBeenCalledWith(8000, 1, "rate-limit");
 
     const shorter = answers(() => tooMany("2"));
     const onShorter = vi.fn();
@@ -142,7 +142,7 @@ describe("pacedReads", () => {
     const b = two.get("/rules/1");
     await vi.runAllTimersAsync();
     expect((await b).ok).toBe(true);
-    expect(onShorter).toHaveBeenCalledWith(5000, 1);
+    expect(onShorter).toHaveBeenCalledWith(5000, 1, "rate-limit");
   });
 
   it("reads an HTTP date in the Retry-After header", async () => {
@@ -152,7 +152,7 @@ describe("pacedReads", () => {
     const pending = reads.get("/rules/1");
     await vi.runAllTimersAsync();
     expect((await pending).ok).toBe(true);
-    expect(onWait).toHaveBeenCalledWith(7000, 1);
+    expect(onWait).toHaveBeenCalledWith(7000, 1, "rate-limit");
   });
 
   it("retries 6 times at most, with waits of 5 seconds that double up to 60 seconds, then gives the 429", async () => {
@@ -165,12 +165,12 @@ describe("pacedReads", () => {
     expect(READ_RETRIES).toBe(6);
     expect(fake.calls).toHaveLength(READ_RETRIES + 1);
     expect(onWait.mock.calls).toEqual([
-      [5000, 1],
-      [10_000, 2],
-      [20_000, 3],
-      [40_000, 4],
-      [60_000, 5],
-      [60_000, 6],
+      [5000, 1, "rate-limit"],
+      [10_000, 2, "rate-limit"],
+      [20_000, 3, "rate-limit"],
+      [40_000, 4, "rate-limit"],
+      [60_000, 5, "rate-limit"],
+      [60_000, 6, "rate-limit"],
     ]);
   });
 
@@ -195,14 +195,69 @@ describe("pacedReads", () => {
     expect(fake.calls).toHaveLength(0);
   });
 
-  it("does not retry a 5xx or a network failure", async () => {
-    const server = answers(() => json(503, { error: "synthetic" }));
-    expect(await runReads(client(server.fetch), { isCurrent: () => true }).get("/rules/1")).toEqual({ ok: false, kind: "http", status: 503 });
-    expect(server.calls).toHaveLength(1);
+  it("waits 5 seconds after a network failure, such as a failed preflight, sends the same GET again, and gives the 200", async () => {
+    let sent = 0;
+    const times: number[] = [];
+    const fake = fakeFetch(() => {
+      times.push(Date.now());
+      sent += 1;
+      return sent === 1 ? Promise.reject(new TypeError("synthetic")) : json(200, { id: 1 });
+    });
+    const onWait = vi.fn();
+    const reads = runReads(client(fake.fetch), { isCurrent: () => true, onWait });
+    const first = reads.get("/datalookups/3?Skip=250000");
+    const second = reads.get("/datalookups/4");
+    await vi.runAllTimersAsync();
+    expect(await first).toEqual({ ok: true, status: 200, data: { id: 1 } });
+    expect((await second).ok).toBe(true);
+    expect(onWait.mock.calls).toEqual([[5000, 1, "unavailable"]]);
+    // A failure that is not a 429 does not double the pause: the next read follows after 1 second.
+    expect(times).toEqual([START, START + 5000, START + 6000]);
+  });
 
-    const network = fakeFetch(() => Promise.reject(new TypeError("synthetic")));
-    expect(await runReads(client(network.fetch), { isCurrent: () => true }).get("/rules/1")).toEqual({ ok: false, kind: "network" });
-    expect(network.calls).toHaveLength(1);
+  it("retries a 502, 503, or 504, and gives the 200", async () => {
+    for (const status of [502, 503, 504]) {
+      const fake = answers(() => json(status, { error: "synthetic" }));
+      const onWait = vi.fn();
+      const pending = runReads(client(fake.fetch), { isCurrent: () => true, onWait }).get("/rules/1");
+      await vi.runAllTimersAsync();
+      expect((await pending).ok).toBe(true);
+      expect(fake.calls).toHaveLength(2);
+      expect(onWait).toHaveBeenCalledWith(5000, 1, "unavailable");
+    }
+  });
+
+  it("does not retry a 500 or a 404", async () => {
+    for (const status of [500, 404]) {
+      const fake = answers(() => json(status, { error: "synthetic" }));
+      expect(await runReads(client(fake.fetch), { isCurrent: () => true }).get("/rules/1")).toEqual({ ok: false, kind: "http", status });
+      expect(fake.calls).toHaveLength(1);
+    }
+  });
+
+  it("retries a network failure 6 times at most, then gives the failure", async () => {
+    const fake = fakeFetch(() => Promise.reject(new TypeError("synthetic")));
+    const onWait = vi.fn();
+    const pending = runReads(client(fake.fetch), { isCurrent: () => true, onWait }).get("/rules/1");
+    await vi.runAllTimersAsync();
+    expect(await pending).toEqual({ ok: false, kind: "network" });
+    expect(fake.calls).toHaveLength(READ_RETRIES + 1);
+    expect(onWait.mock.calls.map(([ms]) => ms)).toEqual([5000, 10_000, 20_000, 40_000, 60_000, 60_000]);
+  });
+
+  it("never sends a write again after a network failure or a 503", async () => {
+    for (const fail of [() => Promise.reject(new TypeError("synthetic")), () => json(503, { error: "synthetic" })]) {
+      const fake = fakeFetch((url, init) => (init.method === "GET" ? json(200, {}) : fail()));
+      const onWait = vi.fn();
+      const reads = runReads(client(fake.fetch), { isCurrent: () => true, onWait });
+      await reads.get("/rules/1");
+      const result = await reads.post("/questionsets/scheme/12/", { name: "A" });
+      expect(result.ok).toBe(false);
+      expect(fake.calls).toHaveLength(2);
+      await vi.runAllTimersAsync();
+      expect(fake.calls).toHaveLength(2);
+      expect(onWait).not.toHaveBeenCalled();
+    }
   });
 
   it("never queues or sends a write again after a 429", async () => {
