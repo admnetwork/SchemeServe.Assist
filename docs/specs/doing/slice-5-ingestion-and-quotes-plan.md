@@ -420,7 +420,7 @@ Status: merged on 2026-11-27 (`dc74eaa`). The browser reads a PDF with pdf.js an
 
 #### Task 9h: Fact ids as an enum in the unit schema
 
-Status: done. Branch `fix/slice-5-fact-id-enum`, merged to `main` on 2026-11-28. The E3 rerun stays open.
+Status: done. Branch `fix/slice-5-fact-id-enum`, merged to `main` on 2026-11-28. E3 runs 6 and 7 confirmed it.
 
 **Description:** Found on 2026-11-27 in E3 run 5 (`inputs/eval-runs/2026-11-27-e3-dev-high-v5`). In s2, unit 1, the model wrote each fact id as a bare number, such as `"1"` for `"fact-1"`. The act route dropped 12 dispositions as `unknown-fact`. The browser did not show the drops, so each of those facts got a silent "not mapped". Nic chose the fix on 2026-11-27.
 
@@ -435,13 +435,13 @@ E3 run 5 also confirmed Task 9g. No conversion was a bare "Part", 57 conversions
 - [x] The schema of a call lists exactly the fact ids of the unit, for `factId` and `replacedBy`.
 - [x] A reply that names an unknown fact id gives a failed unit with its pages not covered, in the act route body, the browser, and the E3 runner.
 - [x] The act route body holds no id from the model.
-- [ ] E3 at the effort high runs with the enum schema, and records the fact count and the p95 of the unit calls (review O1).
+- [x] E3 at the effort high runs with the enum schema, and records the fact count and the p95 of the unit calls (review O1).
 
 **Left for later (review O2, O3).** A zero-fact case in E3 has no flag in the summary. The browser shows an unknown-id unit as "reply not readable", the same text as a reply that does not parse.
 
 #### Task 9i: The quote check accepts "Term?: definition"
 
-Status: done. Branch `fix/slice-5-quote-fold`, merged to `main` on 2026-11-28. The E3 rerun stays open.
+Status: done. Branch `fix/slice-5-quote-fold`, merged to `main` on 2026-11-28. E3 run 7 confirmed it: 327 of 334 destinations, and 1 quote dropped in all.
 
 **Description:** Found on 2026-11-28 in E3 run 6 (`inputs/eval-runs/2026-11-28-e3-dev-high-v6`). In s5 the extract call quoted 21 definition-list pairs as "Listed?: No", where the text has "Listed?" on one line and ": No" on the next. No fold of the quote check accepted that form, so code dropped those facts, and 15 expected facts were lost. The UI said that Assist dropped them. Nic chose the fix on 2026-11-28.
 
@@ -453,7 +453,7 @@ E3 run 6 also confirmed Task 9h. Workers AI accepted the enum schema in strict m
 - [x] "Listed?: No" matches "Listed?" and ": No" on the next line. The earlier forms still match.
 - [x] A quote that the text does not prove is refused, such as "Listed?: Yes", or "Listed?: No" against "Listed? No".
 - [x] `findQuote` gives the span of the pair in the text.
-- [ ] E3 at the effort high gives no `quote-not-found` drop for a definition-list pair.
+- [x] E3 at the effort high gives no `quote-not-found` drop for a definition-list pair.
 
 **Left for later (review O1 to O3).** `findQuote` folds the whole text again for each fact. A quote that mixes two forms is refused. The span test covers LF only, although a probe showed that CRLF works.
 
@@ -481,7 +481,7 @@ Decide first, from the labs presentation and E3: vision for not-read pages only,
 
 #### Task 9g: The part marker of a split breaks the JSON reply
 
-Status: done. Branch `fix/slice-5-part-marker`, merged to `main` on 2026-11-27. The E3 rerun stays open.
+Status: done. Branch `fix/slice-5-part-marker`, merged to `main` on 2026-11-27. E3 run 5 confirmed it.
 
 **Description:** Found on 2026-11-27 in E3 run 4 (`inputs/eval-runs/2026-11-27-e3-dev-high-v4`). Rule 17 of the map-submission prompt (`src/worker/prompts/map-submission.ts:54`) asks for each conversion to start with `Part "<the part>" of the fact`. In a strict JSON reply, a raw `"` ends the string. Two unit replies (s1 and s3, Page6) stopped at a conversion that read only `Part `. Each later fact of the unit then got a silent "not mapped": 12 facts in s1 and 21 in s3. In s2 and s4, 15 conversions lost the named part, so their split check could not pass.
 
@@ -495,7 +495,7 @@ Status: done. Branch `fix/slice-5-part-marker`, merged to `main` on 2026-11-27. 
 **Acceptance criteria:**
 - [x] A test with a reply cut at `Part ` gives a failed unit.
 - [x] The prompt has no raw double quote in the part marker.
-- [ ] E3 at the effort high gives no silent "not mapped" block in s1 and s3.
+- [x] E3 at the effort high gives no silent "not mapped" block in s1 and s3.
 
 **Known limit (review O1).** The refusal catches only a conversion that is the bare word "Part". A raw double quote elsewhere in a reply, such as in a reason, can still cut a valid reply. Code cannot detect that in general. Each E3 run checks for a unit whose reply ends early.
 
