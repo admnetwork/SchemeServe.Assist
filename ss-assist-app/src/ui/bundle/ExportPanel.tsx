@@ -22,7 +22,21 @@ export const EXPORT_PANEL_TEXT = {
   lead: "Assist reads this scheme and gives a bundle: a manifest and one or more batches for each kind. You can cut the bundle by risk group and by insurer.",
   readOnly: "Export only reads. It writes nothing to SchemeServe.",
   names: "Scheme configuration can hold staff names, such as a user list. Keep the files safe.",
-  version: "Version",
+  version: "Version of the question set",
+  readTitle: "Read",
+  readOff: "Read and the kinds are off during the read.",
+  pending: "The cut and the plan show when the read is complete.",
+  cutTitle: "Cut",
+  cutSubtitle: "what goes in the bundle",
+  bundleTitle: "Bundle",
+  bundleSubtitle: "the files Assist gives",
+  planTitle: "The plan",
+  mainAlways: "always in the cut",
+  batchFile: "Batch file",
+  batchUnits: "Units",
+  batchSize: "Size",
+  batchDepends: "It depends on",
+  deletedParametersTitle: "Deleted parameters.",
   read: "Read",
   reading: "Assist is reading the scheme, the question set, the insurers, and the chosen kinds.",
   kinds: "Kinds",
@@ -163,6 +177,39 @@ function referencesText(plan: ExportPlan): string {
   return `The cut refers to ${plural(total, "item", "items")}. The bundle holds ${held} of them. The manifest lists each reference.`;
 }
 
+// The first batches that the table shows before "Show the other batch files".
+export const FIRST_BATCHES = 10;
+
+function percent({ done, total }: { done: number; total: number }): number {
+  return Math.min(100, Math.floor((done / total) * 100));
+}
+
+function overText(batch: PlanBatch): string {
+  return batch.kinds.includes("question-set") ? EXPORT_PANEL_TEXT.overSet : EXPORT_PANEL_TEXT.overUnit;
+}
+
+// The counts of the read, from the sources of the plan.
+function readCompleteText(plan: ExportPlan): string {
+  const sizeOf = (id: string, key: string): number | undefined => {
+    const value = plan.sources.find((source) => source.id === id)?.size[key];
+    return typeof value === "number" ? value : undefined;
+  };
+  const parts: string[] = [];
+  const rules = sizeOf("export-rules", "rules");
+  const lookups = sizeOf("export-lookups", "lookups");
+  const endorsements = sizeOf("export-endorsements", "endorsements");
+  if (rules !== undefined) parts.push(plural(rules, "rule", "rules"));
+  if (lookups !== undefined) parts.push(plural(lookups, "lookup", "lookups"));
+  if (endorsements !== undefined) parts.push(plural(endorsements, "endorsement", "endorsements"));
+  if (plan.kinds.includes("question-set")) parts.push("1 question set");
+  return parts.length === 0 ? "Read complete." : `Read complete: ${parts.join(", ")}.`;
+}
+
+function endorsementsText(items: readonly ExclusionChoice[]): string {
+  const cleared = items.filter((item) => item.excluded).length;
+  return `${plural(items.length, "endorsement", "endorsements")}, ${cleared} cleared`;
+}
+
 function sameKinds(a: readonly BundleKind[], b: readonly BundleKind[]): boolean {
   return a.length === b.length && a.every((kind) => b.includes(kind));
 }
@@ -180,6 +227,11 @@ export function ExportPanel({ name, version, state, off, onRead, onChoose, onDow
   const insurersId = useId();
   const itemsId = useId();
   const historicId = useId();
+  const readTitleId = useId();
+  const cutTitleId = useId();
+  const bundleTitleId = useId();
+  // The batch table shows the first batches until the person asks for the rest.
+  const [showAllBatches, setShowAllBatches] = useState(false);
   const riskGroupsId = useId();
   const shapeId = useId();
   const versionName = useId();
@@ -215,11 +267,6 @@ export function ExportPanel({ name, version, state, off, onRead, onChoose, onDow
     heading.current?.focus();
   }, []);
 
-  let status = "";
-  if (state.status === "reading") status = state.progress ?? EXPORT_PANEL_TEXT.reading;
-  else if (state.status === "failed") status = state.reason;
-  else if (plan?.building) status = EXPORT_PANEL_TEXT.building;
-  else if (plan?.done) status = doneText(plan.done, plan.plan);
 
   // The cut of the plan, with one change.
   const cutOf = (current: ExportPlan, change: Partial<ExportCut>): ExportCut => ({
@@ -298,215 +345,347 @@ export function ExportPanel({ name, version, state, off, onRead, onChoose, onDow
 
   const showInsurers = plan !== undefined && (plan.plan.kinds.includes("rules") || plan.plan.kinds.includes("endorsements")) && plan.plan.insurerChoices.length > 0;
 
+  const reading = state.status === "reading" ? state : undefined;
+  const lookups = plan?.plan.exclusions.filter((item) => item.kind === "lookup") ?? [];
+  const endorsements = plan?.plan.exclusions.filter((item) => item.kind === "endorsement") ?? [];
+  const shownBatches = plan === undefined ? [] : showAllBatches ? plan.plan.batchList : plan.plan.batchList.slice(0, FIRST_BATCHES);
+  const hiddenBatches = plan === undefined ? 0 : plan.plan.batchList.length - shownBatches.length;
+
+  const itemBox = (item: ExclusionChoice) => (
+    <label key={`${item.kind}-${String(item.sourceId)}`} className="export-grid__item">
+      <input type="checkbox" checked={!item.excluded} disabled={busy || building} onChange={(event) => toggleItem(item, event.target.checked)} />
+      <span>{itemLabel(item)}</span>
+    </label>
+  );
+
   return (
-    <article className="proposal compare">
+    <article className="proposal compare export-panel">
       <header className="proposal__header">
         <h1 ref={heading} className="proposal__title" tabIndex={-1}>
           Export {name}
         </h1>
       </header>
       <p className="compare__lead">{EXPORT_PANEL_TEXT.lead}</p>
-      <p className="compare__note">{EXPORT_PANEL_TEXT.readOnly}</p>
-      <p className="compare__note">{EXPORT_PANEL_TEXT.names}</p>
-      <div className="compare__choices">
-        <fieldset className="find-scheme__versions" aria-labelledby={versionId}>
-          <legend id={versionId}>{EXPORT_PANEL_TEXT.version}</legend>
-          {VERSIONS.map((choice) => (
-            <label key={choice.value} className="find-scheme__version">
-              <input
-                type="radio"
-                name={versionName}
-                value={choice.value}
-                checked={chosen === choice.value}
-                onChange={() => setChosen(choice.value)}
-              />
-              {choice.label}
-            </label>
-          ))}
+      <p className="export-panel__flag">{EXPORT_PANEL_TEXT.readOnly}</p>
+      <p className="export-panel__flag export-panel__flag--warning">{EXPORT_PANEL_TEXT.names}</p>
+
+      <section className="export-card" aria-labelledby={readTitleId}>
+        <h2 id={readTitleId} className="export-card__title">
+          {EXPORT_PANEL_TEXT.readTitle}
+        </h2>
+        <fieldset className="export-card__field" aria-labelledby={versionId}>
+          <legend id={versionId} className="export-card__label">
+            {EXPORT_PANEL_TEXT.version}
+          </legend>
+          <div className="export-row">
+            {VERSIONS.map((choice) => (
+              <label key={choice.value} className="export-grid__item">
+                <input
+                  type="radio"
+                  name={versionName}
+                  value={choice.value}
+                  checked={chosen === choice.value}
+                  disabled={busy}
+                  onChange={() => setChosen(choice.value)}
+                />
+                <span>{choice.label}</span>
+              </label>
+            ))}
+          </div>
         </fieldset>
-        <fieldset className="find-scheme__versions" aria-labelledby={kindsId}>
-          <legend id={kindsId}>{EXPORT_PANEL_TEXT.kinds}</legend>
-          {EXPORT_KINDS.map((kind) => (
-            <label key={kind} className="find-scheme__version">
-              <input type="checkbox" checked={kinds.includes(kind)} disabled={busy} onChange={(event) => toggleKind(kind, event.target.checked)} />
-              {KIND_LABELS[kind]}
-            </label>
-          ))}
+        <fieldset className="export-card__field" aria-labelledby={kindsId}>
+          <legend id={kindsId} className="export-card__label">
+            {EXPORT_PANEL_TEXT.kinds}
+          </legend>
+          <div className="export-row">
+            {EXPORT_KINDS.map((kind) => (
+              <label key={kind} className="export-grid__item">
+                <input type="checkbox" checked={kinds.includes(kind)} disabled={busy} onChange={(event) => toggleKind(kind, event.target.checked)} />
+                <span>{KIND_LABELS[kind]}</span>
+              </label>
+            ))}
+          </div>
           <p className="compare__note">{EXPORT_PANEL_TEXT.kindsNote}</p>
         </fieldset>
-        <button
-          type="button"
-          className="small-button"
-          disabled={busy || kinds.length === 0}
-          aria-disabled={busy || kinds.length === 0}
-          onClick={() => {
-            if (!busy && kinds.length > 0) onRead(chosen, kinds);
-          }}
-        >
-          {EXPORT_PANEL_TEXT.read}
-        </button>
-      </div>
+        <div className="export-row">
+          <button
+            type="button"
+            className="small-button"
+            disabled={busy || kinds.length === 0}
+            aria-disabled={busy || kinds.length === 0}
+            onClick={() => {
+              if (!busy && kinds.length > 0) onRead(chosen, kinds);
+            }}
+          >
+            {EXPORT_PANEL_TEXT.read}
+          </button>
+          {reading && <span className="compare__note">{EXPORT_PANEL_TEXT.readOff}</span>}
+        </div>
+        {reading && (
+          <div className="export-progress">
+            <p className="export-progress__line">
+              <span role="status">{reading.progress ?? EXPORT_PANEL_TEXT.reading}</span>
+              {reading.count && reading.count.total > 0 && <span>{`${percent(reading.count)}%`}</span>}
+            </p>
+            {reading.count && reading.count.total > 0 && (
+              <div className="export-progress__bar" aria-hidden="true">
+                <div className="export-progress__fill" style={{ width: `${percent(reading.count)}%` }} />
+              </div>
+            )}
+            {reading.wait && <p className="banner banner--unknown-outcome">{reading.wait}</p>}
+          </div>
+        )}
+        {state.status === "failed" && (
+          <p role="status" className="banner banner--stop">
+            {state.reason}
+          </p>
+        )}
+        {plan && !building && <p className="banner banner--all-done">{readCompleteText(plan.plan)}</p>}
+        {debug && state.status === "failed" && state.debug !== undefined && <p className="compare__note mono">{state.debug}</p>}
+      </section>
+
+      {reading && <p className="export-panel__pending">{EXPORT_PANEL_TEXT.pending}</p>}
+
       {plan && (
-        <>
+        <section className="export-card" aria-labelledby={cutTitleId}>
+          <h2 id={cutTitleId} className="export-card__title">
+            {EXPORT_PANEL_TEXT.cutTitle} <span className="export-card__subtitle">{EXPORT_PANEL_TEXT.cutSubtitle}</span>
+          </h2>
           {!plan.plan.kinds.includes("question-set") ? null : plan.plan.choices.length === 0 ? (
             <p className="compare__note">{EXPORT_PANEL_TEXT.noChoices}</p>
           ) : (
-            <fieldset className="find-scheme__versions" aria-labelledby={riskGroupsId}>
-              <legend id={riskGroupsId}>{EXPORT_PANEL_TEXT.riskGroups}</legend>
-              {plan.plan.choices.map((choice) => (
-                <label key={choice.name} className="find-scheme__version">
-                  <input
-                    type="checkbox"
-                    checked={plan.plan.chosen.includes(choice.name)}
-                    disabled={busy || building}
-                    onChange={(event) => toggle(choice.name, event.target.checked)}
-                  />
-                  {choice.name}
+            <fieldset className="export-card__field" aria-labelledby={riskGroupsId}>
+              <legend id={riskGroupsId} className="export-card__label">
+                {EXPORT_PANEL_TEXT.riskGroups}
+              </legend>
+              <div className="export-grid">
+                <label className="export-grid__item">
+                  <input type="checkbox" checked disabled />
+                  <span>
+                    Main <span className="compare__note">{EXPORT_PANEL_TEXT.mainAlways}</span>
+                  </span>
                 </label>
-              ))}
-              <p className="compare__note">{EXPORT_PANEL_TEXT.riskGroupsNote}</p>
-              {plan.plan.kinds.includes("rules") && <p className="compare__note">{EXPORT_PANEL_TEXT.riskGroupsRules}</p>}
+                {plan.plan.choices.map((choice) => (
+                  <label key={choice.name} className="export-grid__item">
+                    <input
+                      type="checkbox"
+                      checked={plan.plan.chosen.includes(choice.name)}
+                      disabled={busy || building}
+                      onChange={(event) => toggle(choice.name, event.target.checked)}
+                    />
+                    <span>{choice.name}</span>
+                  </label>
+                ))}
+              </div>
+              <p className="compare__note">
+                {EXPORT_PANEL_TEXT.riskGroupsNote}
+                {plan.plan.kinds.includes("rules") ? ` ${EXPORT_PANEL_TEXT.riskGroupsRules}` : ""}
+              </p>
             </fieldset>
           )}
           {showInsurers && (
-            <fieldset className="find-scheme__versions" aria-labelledby={insurersId}>
-              <legend id={insurersId}>{EXPORT_PANEL_TEXT.insurers}</legend>
-              {plan.plan.insurerChoices.map((choice) => (
-                <label key={String(choice.sourceId)} className="find-scheme__version">
-                  <input
-                    type="checkbox"
-                    checked={typeof choice.sourceId === "number" && plan.plan.chosenInsurers.includes(choice.sourceId)}
-                    disabled={busy || building || typeof choice.sourceId !== "number"}
-                    onChange={(event) => {
-                      if (typeof choice.sourceId === "number") toggleInsurer(choice.sourceId, event.target.checked);
-                    }}
-                  />
-                  {choice.name || `Insurer ${String(choice.sourceId)}`}
-                </label>
-              ))}
+            <fieldset className="export-card__field" aria-labelledby={insurersId}>
+              <legend id={insurersId} className="export-card__label">
+                {EXPORT_PANEL_TEXT.insurers}
+              </legend>
+              <div className="export-grid">
+                {plan.plan.insurerChoices.map((choice) => (
+                  <label key={String(choice.sourceId)} className="export-grid__item">
+                    <input
+                      type="checkbox"
+                      checked={typeof choice.sourceId === "number" && plan.plan.chosenInsurers.includes(choice.sourceId)}
+                      disabled={busy || building || typeof choice.sourceId !== "number"}
+                      onChange={(event) => {
+                        if (typeof choice.sourceId === "number") toggleInsurer(choice.sourceId, event.target.checked);
+                      }}
+                    />
+                    <span>{choice.name || `Insurer ${String(choice.sourceId)}`}</span>
+                  </label>
+                ))}
+              </div>
               <p className="compare__note">{EXPORT_PANEL_TEXT.insurersNote}</p>
             </fieldset>
           )}
           {plan.plan.historic.length > 0 && (
-            <fieldset className="find-scheme__versions" aria-labelledby={historicId}>
-              <legend id={historicId}>{EXPORT_PANEL_TEXT.historic}</legend>
-              {HISTORIC_SIGNALS.map((signal) => {
-                const items = plan.plan.historic.filter((item) => item.signal === signal);
-                if (items.length === 0) return null;
-                const groupOut = plan.plan.historicCut.leftOut.includes(signal);
-                return (
-                  <div key={signal}>
-                    <label className="find-scheme__version">
-                      <input type="checkbox" checked={groupOut} disabled={busy || building} onChange={(event) => toggleHistoric(signal, event.target.checked)} />
-                      {`Leave out ${plural(items.length, ...HISTORIC_LABELS[signal])}`}
-                    </label>
-                    {signal === "missing-question" && <p className="compare__note">{EXPORT_PANEL_TEXT.historicMissingQuestion}</p>}
-                    {groupOut && (
-                      <details>
-                        <summary>{`${plural(items.filter((item) => !item.leftOut).length, "item", "items")} put back`}</summary>
-                        {items.map((item) => (
-                          <label key={`${item.kind}-${String(item.sourceId)}`} className="find-scheme__version">
-                            <input type="checkbox" checked={!item.leftOut} disabled={busy || building} onChange={(event) => toggleHistoricItem(item, event.target.checked)} />
-                            {historicItemLabel(item)}
-                          </label>
-                        ))}
-                      </details>
-                    )}
-                  </div>
-                );
-              })}
+            <fieldset className="export-card__field" aria-labelledby={historicId}>
+              <legend id={historicId} className="export-card__label">
+                {EXPORT_PANEL_TEXT.historic}
+              </legend>
+              <div className="export-list">
+                {HISTORIC_SIGNALS.map((signal) => {
+                  const items = plan.plan.historic.filter((item) => item.signal === signal);
+                  if (items.length === 0) return null;
+                  const groupOut = plan.plan.historicCut.leftOut.includes(signal);
+                  return (
+                    <div key={signal} className="export-list__group">
+                      <label className="export-grid__item">
+                        <input type="checkbox" checked={groupOut} disabled={busy || building} onChange={(event) => toggleHistoric(signal, event.target.checked)} />
+                        <span>{`Leave out ${plural(items.length, ...HISTORIC_LABELS[signal])}`}</span>
+                      </label>
+                      {signal === "missing-question" && <p className="compare__note">{EXPORT_PANEL_TEXT.historicMissingQuestion}</p>}
+                      {groupOut && (
+                        <details className="export-list__details">
+                          <summary>{`${plural(items.filter((item) => !item.leftOut).length, "item", "items")} put back`}</summary>
+                          <div className="export-grid">
+                            {items.map((item) => (
+                              <label key={`${item.kind}-${String(item.sourceId)}`} className="export-grid__item">
+                                <input type="checkbox" checked={!item.leftOut} disabled={busy || building} onChange={(event) => toggleHistoricItem(item, event.target.checked)} />
+                                <span>{historicItemLabel(item)}</span>
+                              </label>
+                            ))}
+                          </div>
+                        </details>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
               <p className="compare__note">{EXPORT_PANEL_TEXT.historicNote}</p>
             </fieldset>
           )}
           {plan.plan.exclusions.length > 0 && (
-            <fieldset className="find-scheme__versions" aria-labelledby={itemsId}>
-              <legend id={itemsId}>{EXPORT_PANEL_TEXT.items}</legend>
-              {plan.plan.exclusions.map((item) => (
-                <label key={`${item.kind}-${String(item.sourceId)}`} className="find-scheme__version">
-                  <input type="checkbox" checked={!item.excluded} disabled={busy || building} onChange={(event) => toggleItem(item, event.target.checked)} />
-                  {itemLabel(item)}
-                </label>
-              ))}
+            <fieldset className="export-card__field" aria-labelledby={itemsId}>
+              <legend id={itemsId} className="export-card__label">
+                {EXPORT_PANEL_TEXT.items}
+              </legend>
+              {lookups.length > 0 && <div className="export-grid export-grid--wide">{lookups.map(itemBox)}</div>}
+              {endorsements.length > 0 && (
+                <details className="export-list__details">
+                  <summary>{endorsementsText(endorsements)}</summary>
+                  <div className="export-grid">{endorsements.map(itemBox)}</div>
+                </details>
+              )}
               <p className="compare__note">{EXPORT_PANEL_TEXT.itemsNote}</p>
             </fieldset>
           )}
-          {plan.plan.kinds.includes("rules") && <p className="compare__note">{EXPORT_PANEL_TEXT.deletedParameters}</p>}
-          <fieldset className="find-scheme__versions" aria-labelledby={limitsId}>
-            <legend id={limitsId}>{EXPORT_PANEL_TEXT.limits}</legend>
-            <label className="find-scheme__version">
-              {EXPORT_PANEL_TEXT.rulesLimit}
-              <input type="number" min={1} step={1} value={rulesText} disabled={busy || building} onChange={(event) => setRulesText(event.target.value)} />
-            </label>
-            <label className="find-scheme__version">
-              {EXPORT_PANEL_TEXT.bytesLimit}
-              <input
-                type="number"
-                min={SMALLEST_MEGABYTES}
-                step="any"
-                value={megabytesText}
-                disabled={busy || building}
-                onChange={(event) => setMegabytesText(event.target.value)}
-              />
-            </label>
-            <button type="button" className="small-button" disabled={busy || building} aria-disabled={busy || building} onClick={applyLimits}>
-              {EXPORT_PANEL_TEXT.applyLimits}
-            </button>
-            <p className="compare__note">{EXPORT_PANEL_TEXT.limitsNote}</p>
-            {badLimits && <p className="compare__note">{EXPORT_PANEL_TEXT.badLimits}</p>}
-          </fieldset>
-          {!building && <p className="compare__note">{planText(plan.plan)}</p>}
-          {!building && plan.plan.batches > MANY_BATCHES && (
-            <p className="compare__note">{`The plan gives ${plan.plan.batches} batch files. ${EXPORT_PANEL_TEXT.manyBatches}`}</p>
+          {plan.plan.kinds.includes("rules") && (
+            <p className="compare__note">
+              <strong>{EXPORT_PANEL_TEXT.deletedParametersTitle}</strong> {EXPORT_PANEL_TEXT.deletedParameters}
+            </p>
           )}
-          {!building && (
-            <ul className="compare__note" aria-label={EXPORT_PANEL_TEXT.batches}>
-              {plan.plan.batchList.map((batch) => (
-                <li key={batch.file}>{batchText(batch)}</li>
-              ))}
-            </ul>
-          )}
-          {!building && plan.plan.references.total > 0 && <p className="compare__note">{referencesText(plan.plan)}</p>}
-          {!building && <p className="compare__note">{recommendText(plan.plan)}</p>}
-          <div className="compare__choices">
-            <fieldset className="find-scheme__versions" aria-labelledby={shapeId}>
-              <legend id={shapeId}>{EXPORT_PANEL_TEXT.shape}</legend>
-              {SHAPES.map((choice) => (
-                <label key={choice.value} className="find-scheme__version">
-                  <input
-                    type="radio"
-                    name={shapeName}
-                    value={choice.value}
-                    checked={shown === choice.value}
-                    onChange={() => setShape(choice.value)}
-                  />
-                  {choice.value === plan.plan.recommended ? `${choice.label} (recommended)` : choice.label}
-                </label>
-              ))}
-              <label className="find-scheme__version">
-                <input type="checkbox" checked={summary} onChange={(event) => setSummary(event.target.checked)} />
-                {EXPORT_PANEL_TEXT.summary}
+          <fieldset className="export-card__field" aria-labelledby={limitsId}>
+            <legend id={limitsId} className="export-card__label">
+              {EXPORT_PANEL_TEXT.limits}
+            </legend>
+            <div className="export-row export-row--end">
+              <label className="export-limit">
+                <span>{EXPORT_PANEL_TEXT.rulesLimit}</span>
+                <input type="number" min={1} step={1} value={rulesText} disabled={busy || building} onChange={(event) => setRulesText(event.target.value)} />
               </label>
-            </fieldset>
-            {shown === "files" && <p className="compare__note">{EXPORT_PANEL_TEXT.files}</p>}
-            <button
-              type="button"
-              className="small-button"
-              disabled={busy || building}
-              aria-disabled={busy || building}
-              onClick={() => {
-                if (!busy && !building && shown) onDownload(shown, summary);
-              }}
-            >
-              {EXPORT_PANEL_TEXT.download}
-            </button>
-          </div>
-        </>
+              <label className="export-limit">
+                <span>{EXPORT_PANEL_TEXT.bytesLimit}</span>
+                <input
+                  type="number"
+                  min={SMALLEST_MEGABYTES}
+                  step="any"
+                  value={megabytesText}
+                  disabled={busy || building}
+                  onChange={(event) => setMegabytesText(event.target.value)}
+                />
+              </label>
+              <button type="button" className="small-button" disabled={busy || building} aria-disabled={busy || building} onClick={applyLimits}>
+                {EXPORT_PANEL_TEXT.applyLimits}
+              </button>
+            </div>
+            <p className="compare__note">{EXPORT_PANEL_TEXT.limitsNote}</p>
+            {badLimits && <p className="banner banner--stop">{EXPORT_PANEL_TEXT.badLimits}</p>}
+          </fieldset>
+        </section>
       )}
-      <p role="status" className={state.status === "failed" ? "compare__status compare__status--failed" : "compare__status"}>
-        {status}
-      </p>
-      {plan && !building && plan.plan.unmoved > 0 && <p className="compare__note">{unmovedText(plan.plan.unmoved, summary)}</p>}
-      {debug && state.status === "failed" && state.debug !== undefined && <p className="compare__note mono">{state.debug}</p>}
+
+      {plan && (
+        <section className="export-card" aria-labelledby={bundleTitleId}>
+          <h2 id={bundleTitleId} className="export-card__title">
+            {EXPORT_PANEL_TEXT.bundleTitle} <span className="export-card__subtitle">{EXPORT_PANEL_TEXT.bundleSubtitle}</span>
+          </h2>
+          {building ? (
+            <p role="status" className="compare__note">
+              {EXPORT_PANEL_TEXT.building}
+            </p>
+          ) : (
+            <>
+              <h3 className="export-card__label">{EXPORT_PANEL_TEXT.planTitle}</h3>
+              <p className="compare__note">{planText(plan.plan)}</p>
+              {plan.plan.batches > MANY_BATCHES && (
+                <p className="banner banner--unknown-outcome">{`The plan gives ${plan.plan.batches} batch files. ${EXPORT_PANEL_TEXT.manyBatches}`}</p>
+              )}
+              <div className="export-table">
+                <table aria-label={EXPORT_PANEL_TEXT.batches}>
+                  <thead>
+                    <tr>
+                      <th scope="col">{EXPORT_PANEL_TEXT.batchFile}</th>
+                      <th scope="col" className="export-table__number">
+                        {EXPORT_PANEL_TEXT.batchUnits}
+                      </th>
+                      <th scope="col" className="export-table__number">
+                        {EXPORT_PANEL_TEXT.batchSize}
+                      </th>
+                      <th scope="col">{EXPORT_PANEL_TEXT.batchDepends}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {shownBatches.map((batch) => (
+                      <tr key={batch.file} aria-label={batchText(batch)}>
+                        <td>
+                          <span className="mono">{batch.file}</span>
+                          {batch.overLimit && <span className="export-table__warning">{overText(batch)}</span>}
+                        </td>
+                        <td className="export-table__number mono">{batch.unitCount}</td>
+                        <td className="export-table__number mono">{sizeText(batch.bytes)}</td>
+                        <td className="mono">{batch.dependsOn.length === 0 ? "-" : batch.dependsOn.join(", ")}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              {hiddenBatches > 0 && (
+                <button type="button" className="small-button" onClick={() => setShowAllBatches(true)}>
+                  {`Show the other ${plural(hiddenBatches, "batch file", "batch files")}`}
+                </button>
+              )}
+              {plan.plan.references.total > 0 && <p className="compare__note">{referencesText(plan.plan)}</p>}
+              {plan.plan.unmoved > 0 && <p className="banner banner--unknown-outcome">{unmovedText(plan.plan.unmoved, summary)}</p>}
+              <fieldset className="export-card__field" aria-labelledby={shapeId}>
+                <legend id={shapeId} className="export-card__label">
+                  {EXPORT_PANEL_TEXT.shape}
+                </legend>
+                <div className="export-row">
+                  {SHAPES.map((choice) => (
+                    <label key={choice.value} className="export-grid__item">
+                      <input type="radio" name={shapeName} value={choice.value} checked={shown === choice.value} onChange={() => setShape(choice.value)} />
+                      <span>{choice.value === plan.plan.recommended ? `${choice.label} (recommended)` : choice.label}</span>
+                    </label>
+                  ))}
+                </div>
+                <p className="compare__note">{recommendText(plan.plan)}</p>
+                {shown === "files" && <p className="compare__note">{EXPORT_PANEL_TEXT.files}</p>}
+                <label className="export-grid__item">
+                  <input type="checkbox" checked={summary} onChange={(event) => setSummary(event.target.checked)} />
+                  <span>{EXPORT_PANEL_TEXT.summary}</span>
+                </label>
+              </fieldset>
+              <div className="export-row">
+                <button
+                  type="button"
+                  className="small-button"
+                  disabled={busy || building}
+                  aria-disabled={busy || building}
+                  onClick={() => {
+                    if (!busy && !building && shown) onDownload(shown, summary);
+                  }}
+                >
+                  {EXPORT_PANEL_TEXT.download}
+                </button>
+              </div>
+              {plan.done && (
+                <p role="status" className="banner banner--all-done">
+                  {doneText(plan.done, plan.plan)}
+                </p>
+              )}
+            </>
+          )}
+        </section>
+      )}
     </article>
   );
 }

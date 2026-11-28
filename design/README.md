@@ -173,6 +173,11 @@ The build follows the rules in `docs/rewrite-brief.md` in these places.
 
 | Artboard | Shows | Build |
 |---|---|---|
+| `E03` | All endorsements as check boxes in the Cut card. | Real schemes have more than 1,000 endorsements. The endorsements are in a closed list under the lookups, with a count of the cleared ones. The lookups show their row count and size, largest first (slice 7 Task 5b). |
+| `E03`, `E04` | Every batch in the plan table. | The table shows the first 10 batches and a control for the rest. A real scheme gave 20 batches. |
+| `E03` | No historic items. | The Cut card has a "Historic items" group, from slice 7 Task 5a, which came after the handoff. |
+| `E06` | `summary.md` open beside the panel in a text editor. | The browser saves the file. Assist does not show it. |
+| `E02` | A Stop control, a time estimate, and a notice when the read ends out of view. | The designer named these as not asked for. They are not built. |
 | `A05` | Rules removed, and existing rules changed in place. | The API cannot delete a rule or save its filing fields. Show create, and edits to condition and action rows only. A new rule can take a priority at create. |
 | `A05` | Selectors named A to D. | The real selectors: insurer, record type, status. |
 | `A06`, `A07` | A premium from a dry run "on the platform" before the quote exists. | The platform returns no premium before create. Show valid or not valid, and "Premium after create". |

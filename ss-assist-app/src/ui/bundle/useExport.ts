@@ -143,10 +143,17 @@ export type ExportPlan = {
 // The files that the last download gave.
 export type ExportDone = { shape: BundleShape; files: string[]; summary: boolean };
 
+// The count of one kind of read: the rules, then the lookups.
+export type ReadCount = { done: number; total: number };
+
+// The progress of a read: the count text, its counts, and the text of a wait before a retry.
+type ReadProgress = { progress: string; count?: ReadCount; wait?: string };
+
 export type ExportState =
   | { status: "idle" }
-  // progress is fixed text with counts only, such as the count of rules read.
-  | { status: "reading"; progress?: string }
+  // progress is fixed text with counts only, such as the count of rules read. count gives the same counts for the
+  // progress bar. wait is the text of a wait before a retry, until the next count.
+  | { status: "reading"; progress?: string; count?: ReadCount; wait?: string }
   // The reason is fixed text, with the status of a failed read or the name of an unexpected error. debug holds
   // problem kinds only, never values, except after an unexpected error: then it holds the name and the message of
   // the error, which can hold record text. The panel shows debug only when Debug is on.
@@ -282,17 +289,23 @@ export function useExport({ session, fetch, onSessionEnded, download = downloadF
   }, []);
 
   const run = useCallback(
-    async (id: number, version: QuestionSetVersion, kinds: readonly BundleKind[], isCurrent: () => boolean, showProgress: (text: string) => void): Promise<Outcome> => {
-      // The last count text. A wait adds its text to it.
-      let counted = "";
-      const progress = (text: string) => {
-        counted = text;
-        showProgress(text);
+    async (
+      id: number,
+      version: QuestionSetVersion,
+      kinds: readonly BundleKind[],
+      isCurrent: () => boolean,
+      showProgress: (progress: ReadProgress) => void,
+    ): Promise<Outcome> => {
+      // The last count. A wait shows beside it.
+      let last: ReadProgress = { progress: "" };
+      const progress = (text: string, count?: ReadCount) => {
+        last = count === undefined ? { progress: text } : { progress: text, count };
+        showProgress(last);
       };
       // Every read of the export goes through this one queue. The export sends no write.
       const api = queue.reads({
         isCurrent,
-        onWait: (ms, retry, reason) => showProgress(counted === "" ? slowDownText(ms, retry, reason) : `${counted} ${slowDownText(ms, retry, reason)}`),
+        onWait: (ms, retry, reason) => showProgress({ ...last, wait: slowDownText(ms, retry, reason) }),
       });
       const identity = session.identity;
       const environment = identity.environment;
@@ -361,7 +374,7 @@ export function useExport({ session, fetch, onSessionEnded, download = downloadF
         if (entries === undefined) return { kind: "failed", reason: EXPORT_TEXT.rulesShape };
         for (const [index, entry] of entries.entries()) {
           if (!isCurrent()) return { kind: "dropped" };
-          progress(`Assist read ${index} of ${entries.length} rules.`);
+          progress(`Assist read ${index} of ${entries.length} rules.`, { done: index, total: entries.length });
           const result = await getRule(api, entry.ruleId);
           if (result.ok) rules.push({ ...entry, raw: result.data });
           else if (result.kind === "http" && result.status === 404) rules.push({ ...entry, raw: undefined });
@@ -393,7 +406,7 @@ export function useExport({ session, fetch, onSessionEnded, download = downloadF
         const ids = lookupIdsToRead(kinds.includes("question-set") ? set.data : undefined, rules);
         for (const [index, lookupId] of ids.entries()) {
           if (!isCurrent()) return { kind: "dropped" };
-          progress(`Assist read ${index} of ${ids.length} lookups.`);
+          progress(`Assist read ${index} of ${ids.length} lookups.`, { done: index, total: ids.length });
           const result = await readDataLookup(api, lookupId, isCurrent);
           if (result.ok) lookups.set(lookupId, result.data);
           else if (result.kind === "stopped") return { kind: "dropped" };
@@ -445,8 +458,8 @@ export function useExport({ session, fetch, onSessionEnded, download = downloadF
       setSchemeId(id);
       lastRead.current = undefined;
       setState({ status: "reading" });
-      const progress = (text: string) => {
-        if (current()) setState({ status: "reading", progress: text });
+      const progress = (shown: ReadProgress) => {
+        if (current()) setState({ status: "reading", ...(shown.progress === "" ? {} : { progress: shown.progress }), ...(shown.count ? { count: shown.count } : {}), ...(shown.wait ? { wait: shown.wait } : {}) });
       };
       let outcome: Outcome;
       try {

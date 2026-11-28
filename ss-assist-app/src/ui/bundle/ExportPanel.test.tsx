@@ -3,7 +3,8 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_BATCH_LIMITS } from "../../domain/bundle/batch";
 import { DEFAULT_HISTORIC_CUT, type HistoricItem } from "../../domain/bundle/historic";
-import { EXPORT_PANEL_TEXT, ExportPanel, itemLabel, MANY_BATCHES } from "./ExportPanel";
+import { EXPORT_PANEL_TEXT, ExportPanel, FIRST_BATCHES, itemLabel, MANY_BATCHES } from "./ExportPanel";
+import type { ExportState } from "./useExport";
 import type { ExportPlan } from "./useExport";
 
 // Slice 7 Task 5: the panel warns when the plan gives many batch files. Synthetic data only.
@@ -122,5 +123,44 @@ describe("itemLabel", () => {
       "Lookup Flood data, 1250000 rows, 71.0 MB",
     );
     expect(itemLabel({ kind: "endorsement", sourceId: 2201, name: "END5", excluded: false })).toBe("Endorsement END5");
+  });
+});
+
+describe("ExportPanel cards", () => {
+  function showState(state: ExportState) {
+    render(<ExportPanel name="Synthetic shop" version="saved" state={state} off={false} onRead={() => {}} onChoose={() => {}} onDownload={() => {}} />);
+  }
+
+  it("shows the count, the percent, and the wait during the read, and says when the cut shows", () => {
+    showState({ status: "reading", progress: "Assist read 412 of 1063 rules.", count: { done: 412, total: 1063 }, wait: "Synthetic wait text." });
+    screen.getByRole("status");
+    screen.getByText("Assist read 412 of 1063 rules.");
+    screen.getByText("38%");
+    screen.getByText("Synthetic wait text.");
+    screen.getByText(EXPORT_PANEL_TEXT.pending);
+    screen.getByText(EXPORT_PANEL_TEXT.readOff);
+    expect(screen.queryByRole("heading", { name: /^Cut/ })).toBeNull();
+  });
+
+  it("shows the read, cut, and bundle cards for a plan, with the first batches and a control for the rest", () => {
+    showState({
+      status: "ready",
+      plan: { ...plan(FIRST_BATCHES + 3), sources: [{ id: "export-rules", name: "Rules", environment: "labs", path: "/rules", readAt: "2026-11-28T10:00:00Z", size: { rules: 12 } }] },
+      building: false,
+    });
+    screen.getByRole("heading", { name: "Read" });
+    screen.getByRole("heading", { name: "Cut what goes in the bundle" });
+    screen.getByRole("heading", { name: "Bundle the files Assist gives" });
+    screen.getByText("Read complete: 12 rules, 1 question set.");
+    const table = screen.getByRole("table", { name: EXPORT_PANEL_TEXT.batches });
+    // The header row and the first batches.
+    expect(table.querySelectorAll("tbody tr")).toHaveLength(FIRST_BATCHES);
+    fireEvent.click(screen.getByRole("button", { name: "Show the other 3 batch files" }));
+    expect(table.querySelectorAll("tbody tr")).toHaveLength(FIRST_BATCHES + 3);
+  });
+
+  it("shows a failed read in the read card", () => {
+    showState({ status: "failed", reason: "Synthetic failure." });
+    expect(screen.getByRole("status").textContent).toBe("Synthetic failure.");
   });
 });

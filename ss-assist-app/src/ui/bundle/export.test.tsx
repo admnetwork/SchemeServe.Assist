@@ -386,8 +386,13 @@ describe("Export rules, endorsements, and lookups", () => {
   });
 
   // Slice 7 Task 5: batches. The person sets the batch limits, and the panel shows each batch, its size, and the total.
+  // Task 5c: the batches are rows of a table. Each row has the full text of its batch as its name.
   function batchList() {
-    return within(proposalPanel().getByRole("list", { name: "Batches" }));
+    const table = within(proposalPanel().getByRole("table", { name: "Batches" }));
+    return {
+      getByText: (name: RegExp) => table.getByRole("row", { name }),
+      getAllByText: (name: RegExp) => table.getAllByRole("row", { name }),
+    };
   }
 
   it("shows each batch with its size and dependencies, applies new limits, and gives each batch as its own file", async () => {
@@ -431,7 +436,9 @@ describe("Export rules, endorsements, and lookups", () => {
     await proposalPanel().findByText("The cut holds 10 units in 4 batches.");
     fireEvent.change(proposalPanel().getByRole("spinbutton", { name: "Megabytes in a batch" }), { target: { value: "0.001" } });
     fireEvent.click(proposalPanel().getByRole("button", { name: "Apply limits" }));
-    await proposalPanel().findByText(/^question-set-1\.json: 4 units, .* It is over the size limit\. The question set does not split, because SchemeServe saves the whole set at once\.$/);
+    await waitFor(() =>
+      batchList().getByText(/^question-set-1\.json: 4 units, .* It is over the size limit\. The question set does not split, because SchemeServe saves the whole set at once\.$/),
+    );
     batchList().getAllByText(/^rules-\d\.json: 1 unit, .* It is over the size limit, because one unit alone is larger than the limit\.$/);
   });
 
