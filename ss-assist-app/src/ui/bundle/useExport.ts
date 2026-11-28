@@ -4,7 +4,7 @@ import type { FetchLike } from "../../client/auth";
 import { listDataLookups, readDataLookup } from "../../client/data-lookups";
 import { listSchemeInsurerRecords, type InsurerRecord } from "../../client/insurers";
 import { documentTemplatesPath, endorsementLibraryPath, getDocumentTemplates, getEndorsementRecords } from "../../client/library";
-import { pacedReads, READ_RETRIES, ReadStoppedError } from "../../client/retry";
+import { pacedReads, READ_RETRIES, ReadStoppedError, type RetryReason } from "../../client/retry";
 import { getRule, getRules, rulesPath } from "../../client/rules";
 import { getQuestionSet, getScheme, isId, type QuestionSetVersion } from "../../client/schemes";
 import { StaleSessionError, type Session } from "../../client/session";
@@ -88,9 +88,10 @@ function unexpectedFailure(error: unknown): { reason: string; debug?: string } {
 export const EXPORT_KINDS: readonly BundleKind[] = ["question-set", "rules", "endorsements", "lookups"];
 
 // The progress text of a wait after a 429, with the number of the retry from 1.
-export function slowDownText(ms: number, retry: number): string {
+export function slowDownText(ms: number, retry: number, reason: RetryReason): string {
   const seconds = Math.ceil(ms / 1000);
-  return `SchemeServe asked Assist to send fewer reads. Assist waits ${seconds} ${seconds === 1 ? "second" : "seconds"}, then reads again. This is retry ${retry} of ${READ_RETRIES}.`;
+  const cause = reason === "rate-limit" ? "SchemeServe asked Assist to send fewer reads." : "Assist could not get an answer from SchemeServe.";
+  return `${cause} Assist waits ${seconds} ${seconds === 1 ? "second" : "seconds"}, then reads again. This is retry ${retry} of ${READ_RETRIES}.`;
 }
 
 // The cut that the person chose after the read: risk groups by name, insurers by id, excluded items, and the batch
@@ -279,7 +280,7 @@ export function useExport({ session, fetch, onSessionEnded, download = downloadF
       // Every read of the export goes through this one queue. The export sends no write.
       const api = queue.reads({
         isCurrent,
-        onWait: (ms, retry) => showProgress(counted === "" ? slowDownText(ms, retry) : `${counted} ${slowDownText(ms, retry)}`),
+        onWait: (ms, retry, reason) => showProgress(counted === "" ? slowDownText(ms, retry, reason) : `${counted} ${slowDownText(ms, retry, reason)}`),
       });
       const identity = session.identity;
       const environment = identity.environment;

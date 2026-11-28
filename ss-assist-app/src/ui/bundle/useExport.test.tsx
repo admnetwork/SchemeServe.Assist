@@ -5,7 +5,7 @@ import validRaw from "../../../test/fixtures/question-sets/valid.json?raw";
 import { deferred, fakeAccessToken, fakeFetch, json, type FetchHandler } from "../../../test/fake-fetch";
 import { openCookieSession } from "../../client/cookie-session";
 import type { BundleKind } from "../../domain/bundle/types";
-import { EXPORT_TEXT, NO_CUT, unexpectedReason, useExport } from "./useExport";
+import { EXPORT_TEXT, NO_CUT, slowDownText, unexpectedReason, useExport } from "./useExport";
 
 // Slice 7 Task 2: the end states of an export. Synthetic data only.
 
@@ -267,6 +267,41 @@ describe("useExport and 429", () => {
       expect(state.plan.unmoved).toBe(1);
       expect(state.plan.sources.find((source) => source.id === "export-lookups")?.size).toEqual({ lookups: 1, rows: 0 });
     }
+  });
+
+  it("reads a lookup page again after a network failure, such as a 502 on the preflight, and reaches the plan", async () => {
+    vi.useFakeTimers();
+    let sent = 0;
+    const lookupPage = () => {
+      sent += 1;
+      if (sent === 1) return Promise.reject(new TypeError("synthetic"));
+      return json(200, {
+        dataLookupId: 3302,
+        displayName: "Postcodes",
+        organiseDirectory: null,
+        columns: [{ position: 0, name: "Code", dataType: "NVarChar" }],
+        rows: [{ rowNumber: 1, items: ["ZZ1"] }],
+        rowCount: 1,
+      });
+    };
+    const api = routes({}, {}, { [`${LIVE}/datalookups/3302`]: lookupPage });
+    const { result } = renderExport(api.fake.fetch);
+    await act(async () => {
+      const pending = result.current.read(SCHEME_ID, "saved", KINDS);
+      await vi.runAllTimersAsync();
+      await pending;
+    });
+    expect(result.current.stateFor(SCHEME_ID).status).toBe("ready");
+    expect(sent).toBe(2);
+  });
+
+  it("gives the wait text for each reason", () => {
+    expect(slowDownText(8000, 1, "rate-limit")).toBe(
+      "SchemeServe asked Assist to send fewer reads. Assist waits 8 seconds, then reads again. This is retry 1 of 6.",
+    );
+    expect(slowDownText(5000, 2, "unavailable")).toBe(
+      "Assist could not get an answer from SchemeServe. Assist waits 5 seconds, then reads again. This is retry 2 of 6.",
+    );
   });
 
   it("names the lookup id when a lookup read fails with another status", async () => {

@@ -85,7 +85,7 @@ Found in use, 2026-11-27:
 - **SchemeServe returns 429 on a burst of rule reads.** Nic's export on labs of a scheme with 1,063 rules, with all four kinds chosen, failed with "SchemeServe returned status 429." The export read four rules at a time, and any failure other than 404 stopped it.
 - **The export now waits and retries reads only.** Every read of one export goes through one queue, `pacedReads` in `src/client/retry.ts`. Writes do not use it, and a write is never sent again. The values are the design of the experiment, which read 1,555 rules on dev with no 429 (`ss-intent-assistant/public/client.js:88-100` and `:273-326`, `docs/build-loop.md:471-474`):
   - One read at a time, with a pause of 1 second after each answer.
-  - Only an explicit 429 gets a retry. A network failure or a 5xx does not.
+  - Only an explicit 429 gets a retry. A network failure or a 5xx does not. Changed on 2026-11-28: see "Found in use, 2026-11-28".
   - At most 6 retries of one read. The wait for retry n (from 0) is the largest of the pause, min(60 s, 5 s * 2^n), and `Retry-After` (seconds or an HTTP date). So `Retry-After` can only make the wait longer.
   - Each 429 doubles the pause between later reads: min(10 s, max(1 s, pause * 2)).
   - The queue checks that the run is current before and after each send, and during each wait. A failure never repeats the whole read. After the last retry, the export fails with the existing text.
@@ -100,6 +100,8 @@ Found in use, 2026-11-28:
 - **A lookup read can give 403.** Nic's export on labs of a scheme with 1,594 rules stopped at `GET /datalookups/874` with status 403. Core finds the lookup first, so a missing lookup gives 404. Core then gives 403 when the lookup belongs to another master account and is not shared to the user's master account (`DataLookupsApi/Controllers/DataLookupsController.cs:122-127`, `SchemeServe.Core.Auth/Authorisation/CrudOperationAuthHandler.cs:43-47`). The question set or a rule of the scheme names that lookup. Nobody has checked the account of lookup 874 yet.
 - **The export now goes on after a 403 on a lookup.** The read gives `forbidden`. The bundle lists the lookup in `unmoved` with the reason, and lists its reference as not held, as for `unstable-order`. Any other failed lookup read still stops the export, and its text now names the lookup id.
 - **A 401 during a long read is not a failure.** The token expired during the same export. The API client refreshed it and sent the GET again (`src/client/api.ts`).
+- **A transient 502 on a preflight stopped the export.** The next export on labs stopped at the second page of lookup 3237 (`Skip=250000`). Its CORS preflight got 502 after 70 ms, so the browser blocked the GET and gave a network failure. The same preflight passed minutes later, from the console.
+- **So the queue now retries a GET after a network failure, or after a 502, 503, or 504.** The retry reason is `unavailable`. It uses the same waits and the same limit of 6 retries as a 429. Only a 429 doubles the pause between reads. A 500 and a 404 get no retry. A write is still never sent again. The progress text says "Assist could not get an answer from SchemeServe." before the wait.
 
 ## Architecture decisions
 
