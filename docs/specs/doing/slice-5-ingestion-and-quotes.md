@@ -282,7 +282,9 @@ The design comes from the experiment (`ss-intent-assistant/src/case/mapping.ts`)
 A **fact** has an id, a topic, a label, a value, a source (`submission`), and a quote.
 Code keeps a fact only when its quote, with white space folded, is in the submission text.
 The fold also accepts a term and its definition of a markdown definition list as "Term: definition", or as "Term? definition" after a question mark (`foldQuote` in `facts.ts`). The real E3 run of 2026-11-27 showed this form.
-A quote matches when it is in the submission under the old fold (white space only) or under the new fold (`quoteMatcher`). So "Term : definition" and "Term? : definition" also match (review R1 of 2026-11-27).
+The colon fold also accepts "Term?: definition" after a question mark. E3 run 6 of 2026-11-28 showed this form, and Nic chose to accept it.
+A quote matches when it is in the submission under the old fold (white space only), the new fold, or the colon fold (`quoteMatcher`). So "Term : definition" and "Term? : definition" also match (review R1 of 2026-11-27).
+The quote and the submission always get the same fold. A colon that the submission does not have does not match, apart from the definition-list marker after a line break. `findQuote` uses the same folds to mark the span in the review.
 
 A **disposition** links a fact to its outcome:
 
