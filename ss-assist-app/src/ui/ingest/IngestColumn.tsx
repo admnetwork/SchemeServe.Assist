@@ -264,7 +264,7 @@ export function IngestColumn({ ingest, schemeName, environment, quote, adjustmen
       ) : (
         <>
           <Part n={2} title="Action" subtitle={review !== null ? "facts, decisions and the validation check" : "required questions and the validation check"}>
-            {"submission" in state && <UnreadPagesNote pages={state.submission.unreadPages} />}
+            {"submission" in state && <UnreadPagesNote pages={state.submission.unreadPages} reads={ingest.pageReads} />}
             {state.kind === "loading" && (
               <p className="proposal-part__text" aria-live="polite">
                 {INGEST_COLUMN_TEXT.reading}

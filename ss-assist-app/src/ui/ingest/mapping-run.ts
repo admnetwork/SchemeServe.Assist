@@ -119,9 +119,9 @@ function isModel(value: unknown): value is string {
 
 // One act call. The body goes out once, with no token. The reply holds the status, and the JSON body or undefined.
 // Null when the call gave no response.
-type ActReply = { status: number; body: unknown };
+export type ActReply = { status: number; body: unknown };
 
-async function sendAct(send: FetchLike, body: Record<string, unknown>, signal: AbortSignal): Promise<ActReply | null> {
+export async function sendAct(send: FetchLike, body: Record<string, unknown>, signal: AbortSignal): Promise<ActReply | null> {
   if (signal.aborted) return null;
   try {
     const response = await send(ACT_ROUTE, {
@@ -250,7 +250,7 @@ export async function retryUnit(input: { send: FetchLike; signal: AbortSignal; r
 }
 
 // Run fn on each item, at most limit at one time.
-async function inPool<T>(items: readonly T[], limit: number, fn: (item: T) => Promise<void>): Promise<void> {
+export async function inPool<T>(items: readonly T[], limit: number, fn: (item: T) => Promise<void>): Promise<void> {
   let next = 0;
   const worker = async () => {
     while (next < items.length) {

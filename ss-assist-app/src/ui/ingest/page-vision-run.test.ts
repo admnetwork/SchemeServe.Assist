@@ -102,7 +102,7 @@ describe("readUnreadPages", () => {
     ]);
     expect(merged.unreadPages?.map((page) => page.page)).toEqual([4, 5, 6]);
     expect(merged.original).toBeDefined();
-    expect((pdf as { closed: boolean }).closed).toBe(true);
+    expect((pdf as unknown as { closed: boolean }).closed).toBe(true);
   });
 
   it("sends one request for each page, with the image and the option words only, and no file name or page number", async () => {
@@ -186,7 +186,9 @@ describe("readUnreadPages", () => {
     const long = `${FIRST}${"x".repeat(SUBMISSION_MAX_CHARACTERS - TEXT.length - 5)}`;
     const text = [long, ...PAGES.map(unreadBlock)].join("\n\n");
     const result = await run({ text: submission(text) }).promise;
-    expect(result!.reads.find((read) => read.page === 3)).toMatchObject({ status: "not-read", failure: "too-long" });
+    // The text of page 2 is longer than its block. The text of page 3 is shorter, so it fits.
+    expect(result!.reads.find((read) => read.page === 2)).toMatchObject({ status: "not-read", failure: "too-long" });
+    expect(result!.reads.find((read) => read.page === 3)).toMatchObject({ status: "read" });
     expect([...result!.submission.text].length).toBeLessThanOrEqual(SUBMISSION_MAX_CHARACTERS);
   });
 

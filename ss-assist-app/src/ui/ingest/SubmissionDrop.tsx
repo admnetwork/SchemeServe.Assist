@@ -13,6 +13,7 @@ import {
   type ConvertKind,
   type SubmissionRefusal,
 } from "../../domain/ingest/submission";
+import { unreadBlock } from "../../domain/ingest/pdf-layout";
 import type { ConvertRefusal, ConvertResult } from "./convert-file";
 
 // The submission drop, artboard S01, with the build rules of design/README.md: the character limit, .txt and .md only
@@ -23,6 +24,9 @@ import type { ConvertRefusal, ConvertResult } from "./convert-file";
 // Slice 5 Task 18: a .pdf or .docx file goes to convert. The browser reads a PDF with pdf.js (Task 18b). The Worker
 // converts a DOCX, with no file name. The converted text becomes the submission under the original name, which stays
 // in the browser. The pages of a PDF that Assist could not read go with the submission.
+// Slice 5 Task 18c (Nic's decision 2 of 2026-11-28): a PDF with no page read, such as a scan, goes on when the model
+// maps the submission. Its text is the block of each page not read, and the vision model reads the pages. By hand, the
+// drop refuses it, as before.
 // Slice 5 Task 16: with an On Cover case of the open scheme open, the purpose "Adjustment" is offered. Otherwise it is
 // off, and the reason shows.
 // Slice 5 Task 17: with such a case open on a renewable scheme, the purpose "Renewal" is offered. Otherwise it is off,
@@ -40,7 +44,7 @@ export const DROP_TEXT = {
   byModel: "Map it with the model",
   byHand: "Answer the required questions by hand",
   byHandNote: "By hand, no model reads the submission. Assist shows each required question that has no answer.",
-  kinds: `Text or Markdown, .txt or .md, or a PDF or DOCX file, which Assist converts to text. A PDF does not leave the browser. One file, up to ${LIMIT} characters.`,
+  kinds: `Text or Markdown, .txt or .md, or a PDF or DOCX file, which Assist converts to text. A PDF does not leave the browser. An image of each page that Assist cannot read goes to the vision model, for one request, when the model maps the submission. One file, up to ${LIMIT} characters.`,
   converting: "Converting the file to text.",
   purpose: "What the submission is for",
   newBusiness: "New business",
@@ -172,6 +176,10 @@ export function SubmissionDrop({ schemeName, onSubmission, onSample, convert, ad
     if (own !== generation.current) return;
     busy.current = false;
     setConverting(false);
+    if (!result.ok && result.reason === "not-convertible" && kind === "pdf" && mode === "model" && (result.unread?.length ?? 0) > 0) {
+      const unread = result.unread ?? [];
+      result = { ok: true, text: unread.map(unreadBlock).join("\n\n"), unread };
+    }
     if (!result.ok) return setRefusal(CONVERT_REFUSAL[result.reason]);
     const read = convertedSubmission(file.name, kind, result.text);
     if (!read.ok) return setRefusal(REFUSAL[read.reason]);

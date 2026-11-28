@@ -41,6 +41,9 @@ import { withoutNeverShown } from "../../domain/ingest/never-show";
 import { setBehaviour } from "../../domain/ingest/set-behaviour";
 import { convertFile, type ConvertResult } from "./convert-file";
 import type { ConvertKind } from "../../domain/ingest/submission";
+import { unreadBlock } from "../../domain/ingest/pdf-layout";
+import { openPageImages } from "./page-render";
+import { readUnreadPages, wantsVision, type PageRead } from "./page-vision-run";
 import { CLEF_REFUSED_TEXT, clefBody, MAPPING_TEXT, retryUnit, runClef, runMapping, withUnit, type MappingProgress, type MappingResult } from "./mapping-run";
 
 // The manual form of slice 5 Tasks 3 and 4. Phase 1 takes new business only.
@@ -52,6 +55,10 @@ import { CLEF_REFUSED_TEXT, clefBody, MAPPING_TEXT, retryUnit, runClef, runMappi
 // blocking issue that the person can settle is a decision. Task 11: a dropped submission goes to the model by default
 // (mapping-run.ts). The review opens only when every unit is done or failed. The person can pick the manual form
 // before the drop, or after the extract step fails. The sample mapping stays, with no model call, off live.
+// Task 18c (Nic's decisions of 2026-11-28): when the model maps a PDF with pages not read, the vision calls start at the
+// drop, beside the load. The mapping starts only after each vision call is done or failed, on the text with the pages
+// that the vision model read. pageReads holds the progress of each page for the note of the pages not read. By hand, no
+// page goes to the vision model.
 // The submission, the defaults, and the answers stay in React state only. A Source holds names, ids, and counts only.
 // Nothing here writes to browser storage or to a log.
 
@@ -65,7 +72,14 @@ export const INGEST_TEXT = {
   checkFailed: "Assist did not run the check.",
   readOnly: "This session is read only.",
   unexpected: "Assist stopped because of an unexpected error.",
+  noPageRead: "The vision model read no page of the PDF, so the submission has no text to map. Paste the text, or answer the required questions by hand.",
 } as const;
+
+// True when the text of the submission is only the blocks of its pages not read: a PDF with no page read.
+function noPageRead(submission: Submission): boolean {
+  const pages = submission.unreadPages ?? [];
+  return pages.length > 0 && submission.text === pages.map(unreadBlock).join("\n\n");
+}
 
 // The open case that an adjustment changes (slice 5 Task 16): the case, its latest record, and the answers of that
 // record as the open of the case read them. They stay in memory only.
@@ -311,6 +325,8 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
   const [lookups, setLookups] = useState<ReadonlyMap<number, LookupState>>(() => new Map());
   const [sources, setSources] = useState<Source[]>([]);
   const [notRead, setNotRead] = useState<string[]>([]);
+  // The progress of each page of a PDF that goes to the vision model (Task 18c).
+  const [pageReads, setPageReads] = useState<PageRead[]>([]);
   // The facts selected in the review. Their quotes are marked in the submission in Context.
   const [selected, setSelected] = useState<string[]>([]);
   // The decisions seen since the review opened, with their numbers. An effect saves it after a commit, so a render
@@ -361,6 +377,7 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
     setLookups(new Map());
     setSources([]);
     setNotRead([]);
+    setPageReads([]);
     setSelected([]);
     setRegistry(new Map());
     setRetrying(new Set());
@@ -699,7 +716,24 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
       const readAt = new Date().toISOString();
       setSources([submissionSource(submission, environment, readAt)]);
       setState({ kind: "loading", submission });
+      // The vision calls start now, beside the load, with no click (Nic's decision 4).
+      const vision =
+        mode === "model" && wantsVision(submission)
+          ? readUnreadPages({
+              send: fetch,
+              submission,
+              open: (file) => openPageImages(file),
+              signal: controller.signal,
+              current: () => isCurrent(own),
+              onProgress: (reads) => {
+                if (isCurrent(own)) setPageReads(reads);
+              },
+              onSessionEnded: () => endedRef.current(),
+            }).catch(() => null)
+          : null;
       const fail = (text: string) => {
+        // A failed load stops the vision calls. Nothing maps the text.
+        controller.abort();
         setState({ kind: "failed", submission, text });
         setNotRead([text]);
       };
@@ -759,7 +793,23 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
               ]),
         ]);
         const target: Loaded = { initialise: defaults.data, set: parsed.set, ratingFigures: ratingFigureNames(parsed.set), quoteType, adjust };
-        if (mode === "model") return await mapWithModel(own, submission, target, controller.signal);
+        if (mode === "model") {
+          let mapped = submission;
+          if (vision !== null) {
+            const result = await vision;
+            if (result === null || !isCurrent(own)) return;
+            mapped = result.submission;
+            setPageReads(result.reads);
+            setSources((current) => [submissionSource(mapped, environment, readAt), ...current.slice(1)]);
+            if ((mapped.visionPages ?? []).length === 0 && noPageRead(mapped)) {
+              setState({ kind: "failed", submission: mapped, text: INGEST_TEXT.noPageRead, byHand: true });
+              setNotRead([INGEST_TEXT.noPageRead]);
+              return;
+            }
+            setState({ kind: "loading", submission: mapped });
+          }
+          return await mapWithModel(own, mapped, target, controller.signal);
+        }
         // The effect of the check by itself sends the first check.
         setState({ kind: "ready", submission, loaded: target, review: mode === "manual" ? null : mode });
       } catch (error) {
@@ -767,7 +817,7 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
         fail(INGEST_TEXT.unexpected);
       }
     },
-    [api, schemeId, environment, clear, isCurrent, mapWithModel],
+    [api, fetch, schemeId, environment, clear, isCurrent, mapWithModel],
   );
 
   // A misfit or a gate that appears after the review opened, for example after an answer brings a question into play,
@@ -958,6 +1008,7 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
     messageAt,
     sources,
     notRead,
+    pageReads,
     start,
     clear,
     answer,
