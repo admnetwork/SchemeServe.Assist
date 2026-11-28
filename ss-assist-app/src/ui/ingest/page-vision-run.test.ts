@@ -219,7 +219,7 @@ describe("readUnreadPages", () => {
   // Nic's decision of 2026-11-28: a page is "read" only when code checked each box. Else it is "unchecked".
   it.each([
     ["partial", { image: imageOf(3), options: [{ word: "None", state: null }], complete: false }, ["Alarm [ ] None"]],
-    ["no-box", { image: imageOf(3), options: [], complete: false }, ["Some text"]],
+    ["no-option", { image: imageOf(3), options: [], complete: false }, ["Some text"]],
   ] as const)("marks a page with a text layer that code could not check in full as unchecked: %s", async (reason, rendered, lines) => {
     const api = fakeFetch(() => json(200, { lines, model: "vision", durationMs: 1, issues: [] }));
     const result = await run({ api, pdf: images(() => ({ ...rendered, options: [...rendered.options] })), text: submission([FIRST, unreadBlock(PAGES[1]!)].join("\n\n"), [PAGES[1]!]) }).promise;

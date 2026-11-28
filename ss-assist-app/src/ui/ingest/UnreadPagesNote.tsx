@@ -1,5 +1,5 @@
 import type { UnreadPage } from "../../domain/ingest/pdf-layout";
-import type { PageRead, VisionFailure } from "./page-vision-run";
+import { VISION_CALL_LIMIT_MS, type PageRead, type UncheckedReason, type VisionFailure } from "./page-vision-run";
 
 // The note of the pages of a PDF that Assist could not read (slice 5 Task 18b), before the decisions. The text has no
 // facts from those pages, so they are not covered, as a page of a failed model call is not covered. Each line has the
@@ -16,7 +16,8 @@ export const UNREAD_PAGES_TEXT = {
       : `Assist could not read ${count} pages of the PDF, so their facts are not covered. Answer their questions in the decisions, or paste their text.`,
 } as const;
 
-const FAILURE_TEXT: Readonly<Record<Exclude<VisionFailure, "missing-options">, string>> = {
+const FAILURE_TEXT: Readonly<Record<Exclude<VisionFailure, "box-check">, string>> = {
+  "timed-out": `The vision model gave no reply in ${VISION_CALL_LIMIT_MS / 1000} s.`,
   render: "Assist could not make an image of the page.",
   "image-too-large": "The image of the page is too large to send.",
   failed: "The model call failed.",
@@ -27,11 +28,19 @@ const FAILURE_TEXT: Readonly<Record<Exclude<VisionFailure, "missing-options">, s
   forbidden: "Assist is not allowed to send the page.",
 };
 
+function words(count: number): string {
+  return `${count} option ${count === 1 ? "word" : "words"}`;
+}
+
+// The text of a failed box check, from its counts.
+function boxCheckText(missing: number, wrong: number): string {
+  if (wrong === 0) return `The reply has no box mark for ${words(missing)} of the text layer.`;
+  if (missing === 0) return `The reply gives another box state than the text layer for ${words(wrong)}.`;
+  return `The reply has no box mark for ${words(missing)}, and gives another box state than the text layer for ${words(wrong)}.`;
+}
+
 function failureText(read: PageRead): string {
-  if (read.failure === "missing-options") {
-    const count = read.missing ?? 1;
-    return `The reply has no box state for ${count} option ${count === 1 ? "word" : "words"} of the text layer.`;
-  }
+  if (read.failure === "box-check") return boxCheckText(read.missing ?? 0, read.wrong ?? 0);
   return FAILURE_TEXT[read.failure ?? "failed"];
 }
 
@@ -48,10 +57,16 @@ export const VISION_NOTE_TEXT = {
     const lead = UNREAD_PAGES_TEXT.lead(notRead);
     return read === 0 ? lead : `${lead} ${vision}`;
   },
-  waiting: "Waiting for the vision model.",
+  waiting: "The page waits for the vision model.",
   inProgress: "The vision model reads an image of the page.",
-  read: "read by the vision model from an image. Assist checked it against the option words of the text layer.",
-  unchecked: "read by the vision model from an image. Assist could not check it, because the page has no text layer.",
+  // Nic's decision of 2026-11-28: each text says exactly what code checked.
+  read: "read by the vision model from an image. Assist checked the state of each tick box against the text layer.",
+  unchecked: {
+    "no-text": "read by the vision model from an image. Assist could not check it, because the page has no text layer.",
+    "no-option": "read by the vision model from an image. Assist could not check it, because the text layer gives no tick box with an option word.",
+    partial:
+      "read by the vision model from an image. Assist checked the option words that it found, but not every tick box, because the text layer does not give the state or the option of each box.",
+  } satisfies Record<UncheckedReason, string>,
   notRead: (reason: string) => `The vision model did not read it: ${lowerFirst(reason)}`,
 } as const;
 
@@ -64,7 +79,7 @@ function lineOf(read: PageRead): string {
     case "read":
       return `Page ${read.page}: ${VISION_NOTE_TEXT.read}`;
     case "unchecked":
-      return `Page ${read.page}: ${VISION_NOTE_TEXT.unchecked}`;
+      return `Page ${read.page}: ${VISION_NOTE_TEXT.unchecked[read.unchecked ?? "no-text"]}`;
     case "not-read":
       return `Page ${read.page}: ${read.detail} ${VISION_NOTE_TEXT.notRead(failureText(read))}`;
   }

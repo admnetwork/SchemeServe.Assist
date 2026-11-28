@@ -1,4 +1,4 @@
-import { boxGlyph } from "./pdf-glyphs";
+import { boxGlyph, type TickState } from "./pdf-glyphs";
 import { unreadBlock, type PdfPageText, type PdfTextItem, type UnreadPage } from "./pdf-layout";
 
 // The vision fallback for the pages of a PDF that the transcript marks "not read" (slice 5 Task 18c, Nic 2026-11-28).
@@ -8,11 +8,15 @@ import { unreadBlock, type PdfPageText, type PdfTextItem, type UnreadPage } from
 // - The option words of a page come from the text layer. They are there even when the layout cannot place the boxes on
 //   a line (pdf-layout.ts). Each tick box takes the text item of its option on its row: the item right beside it, else
 //   the nearest item on its left, else the nearest on its right. Each item serves one box only, so the second box of a
-//   Yes and No table row takes no word. The option word is the first word of the item.
-// - The reply must give the option word on a line with a box state, "[x]" or "[ ]", as often as the text layer holds
-//   it. A box of a Yes column can stand far from its option, so the line counts, not the distance. A reply that misses
-//   an option word leaves the page not read.
-// - A page with no text layer, such as a scan, has no option words and no check. It is read, and marked unchecked.
+//   Yes and No table row takes no word. The option word is the first word of the item. The state of the word is the
+//   state of its box in the glyph map, or null for a box glyph that the map does not know.
+// - The reply must give each option word with a box mark beside it, as often as the text layer holds it, and with the
+//   state of the text layer where code knows it (review R1 of 2026-11-28). A box of a Yes column can stand far from its
+//   option, so code pairs the words and the marks of a line in order, and each mark serves one word. A reply that misses
+//   an option word, or gives another state, leaves the page not read.
+// - Nic's decision of 2026-11-28: a page is "checked" only when each box of the page has an option word and a known
+//   state, and the reply matches each one. Any other page that the vision model read is "not checked", as a page with no
+//   text layer is.
 // The text of each page read goes into the transcript at the place of the page, under a header that says the vision
 // model read it. The spans of those pages let the review mark each fact whose quote is on such a page.
 // Nothing here logs or stores a value.
@@ -78,11 +82,36 @@ function optionItem(box: PdfTextItem, texts: readonly PdfTextItem[], taken: Read
   return (beside ?? nearest(before) ?? nearest(after))?.item ?? null;
 }
 
-// The option words of a page, one for each tick box that has an option on its row. A box in an item with text takes
-// the word after it in the item, else the word before it. A box that is an item of its own takes the first word of the
-// item of its option (optionItem). The boxes of a row go from left to right, so the first box takes an item first.
-export function optionWords(page: PdfPageText): string[] {
-  const words: { word: string; y: number; x: number }[] = [];
+// The state of a box glyph, or null when the glyph map does not know it.
+function stateOf(font: string, char: string): TickState | null {
+  const glyph = boxGlyph(font, char);
+  return glyph === "ticked" || glyph === "empty" ? glyph : null;
+}
+
+// An option word of a page, with the state of its box, or null when code does not know the state.
+export type OptionWord = { word: string; state: TickState | null };
+
+// The option words of a page, and whether they are complete: the page has a box, and each box has an option word and a
+// known state. Only a complete page can be "checked".
+export type PageOptions = { options: OptionWord[]; complete: boolean };
+
+export function pageOptions(page: PdfPageText): PageOptions {
+  const { words, boxes } = collect(page);
+  const options = words.map(({ word, state }) => ({ word, state }));
+  return { options, complete: boxes > 0 && options.length === boxes && options.every((option) => option.state !== null) };
+}
+
+// The option words of a page, one for each tick box that has an option on its row.
+export function optionWords(page: PdfPageText): OptionWord[] {
+  return pageOptions(page).options;
+}
+
+// A box in an item with text takes the word after it in the item, else the word before it. A box that is an item of
+// its own takes the first word of the item of its option (optionItem). The boxes of a row go from left to right, so the
+// first box takes an item first. boxes is the count of boxes of the page.
+function collect(page: PdfPageText): { words: (OptionWord & { y: number; x: number })[]; boxes: number } {
+  const words: (OptionWord & { y: number; x: number })[] = [];
+  let count = 0;
   const texts = page.items.filter((item) => firstWord(textOf(item)) !== null && ![...item.text.trim()].every((char) => isBox(item.font, char)));
   const boxes = page.items.filter((item) => item.text.trim() !== "" && [...item.text.trim()].every((char) => isBox(item.font, char)));
   // Mixed items: a box and its word in one item.
@@ -90,50 +119,96 @@ export function optionWords(page: PdfPageText): string[] {
     const chars = [...item.text];
     chars.forEach((char, index) => {
       if (!isBox(item.font, char)) return;
+      count += 1;
       const rest = chars.slice(index + 1);
       const next = rest.findIndex((other) => isBox(item.font, other));
       const word = firstWord((next === -1 ? rest : rest.slice(0, next)).join("")) ?? lastWord(chars.slice(0, index).join(""));
-      if (word !== null) words.push({ word, y: item.y, x: item.x + index });
+      if (word !== null) words.push({ word, state: stateOf(item.font, char), y: item.y, x: item.x + index });
     });
   }
   const taken = new Set<PdfTextItem>(texts.filter((item) => [...item.text].some((char) => isBox(item.font, char))));
   const ordered = [...boxes].sort((a, b) => b.y - a.y || a.x - b.x);
   for (const box of ordered) {
+    // A box item counts as one box. Its state is known only when each of its glyphs has the same known state.
+    count += 1;
+    const states = [...box.text.trim()].map((char) => stateOf(box.font, char));
+    const state = states.every((item) => item !== null && item === states[0]) ? (states[0] ?? null) : null;
     const item = optionItem(box, texts, taken);
     if (item === null) continue;
     taken.add(item);
     const word = firstWord(textOf(item));
-    if (word !== null) words.push({ word, y: box.y, x: box.x });
+    if (word !== null) words.push({ word, state, y: box.y, x: box.x });
   }
-  return words.sort((a, b) => b.y - a.y || a.x - b.x).map((entry) => entry.word);
+  return { words: words.sort((a, b) => b.y - a.y || a.x - b.x), boxes: count };
 }
 
-export type ReplyCheck = { ok: true } | { ok: false; missing: number };
+// missing: the count of option words that the reply gives with no mark beside them. wrong: the count of option words
+// that the reply gives with another state than the text layer.
+export type ReplyCheck = { ok: true } | { ok: false; missing: number; wrong: number };
 
 function escape(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-const BOX_MARK = /\[[x ]\]/u;
+const MARK = /\[([x ])\]/gu;
 
-// The count of times that a word stands as a whole word on a line of the reply that has a box state.
-function boxedCount(lines: readonly string[], word: string): number {
-  const pattern = new RegExp(`(?<![\\p{L}\\p{N}])${escape(word)}(?![\\p{L}\\p{N}])`, "gu");
-  let count = 0;
-  for (const line of lines) if (BOX_MARK.test(line)) count += [...line.matchAll(pattern)].length;
-  return count;
+type Token = { at: number; end: number } & ({ kind: "mark"; state: TickState } | { kind: "word"; word: string });
+
+// The pairs of the option words and the marks of one line. The words and the marks go in line order. When the first
+// token of the line is a mark, each word takes the nearest mark before it, as in "[x] Yes [ ] No". Else each word takes
+// the nearest mark after it, as in "Yes [x] No [ ]" or a Yes column. Each mark serves one word. A word with no free mark
+// gets the state null.
+function pairsOf(line: string, words: ReadonlySet<string>): { word: string; state: TickState | null }[] {
+  const tokens: Token[] = [];
+  for (const match of line.matchAll(MARK)) tokens.push({ kind: "mark", state: match[1] === "x" ? "ticked" : "empty", at: match.index, end: match.index + match[0].length });
+  for (const word of words) {
+    const pattern = new RegExp(`(?<![\\p{L}\\p{N}])${escape(word)}(?![\\p{L}\\p{N}])`, "gu");
+    for (const match of line.matchAll(pattern)) tokens.push({ kind: "word", word, at: match.index, end: match.index + match[0].length });
+  }
+  tokens.sort((a, b) => a.at - b.at);
+  const marksFirst = tokens[0]?.kind === "mark";
+  const used = new Set<Token>();
+  const pairs: { word: string; state: TickState | null }[] = [];
+  tokens.forEach((token, index) => {
+    if (token.kind !== "word") return;
+    const side = marksFirst ? tokens.slice(0, index).reverse() : tokens.slice(index + 1);
+    const mark = side.find((other) => other.kind === "mark");
+    if (mark === undefined || mark.kind !== "mark" || used.has(mark)) return pairs.push({ word: token.word, state: null });
+    used.add(mark);
+    pairs.push({ word: token.word, state: mark.state });
+  });
+  return pairs;
 }
 
-// The check of a reply against the option words of the page. Each option word must stand on a line with a box state,
-// "[x]" or "[ ]", as often as the text layer holds it. missing is the count of option words with no box state. The result
-// names no word, so that no text of the page goes into a reason.
-export function checkPageReply(lines: readonly string[], options: readonly string[]): ReplyCheck {
-  const wanted = new Map<string, number>();
-  for (const word of options) wanted.set(word, (wanted.get(word) ?? 0) + 1);
-  const folded = lines.map(foldMarks);
+// The check of a reply against the option words of the page. Each option word must stand with a mark beside it, as
+// often as the text layer holds it, and with the state of the text layer where code knows it. The result names no
+// word, so that no text of the page goes into a reason.
+export function checkPageReply(lines: readonly string[], options: readonly OptionWord[]): ReplyCheck {
+  const words = new Set(options.map((option) => option.word));
+  const found = lines.flatMap((line) => pairsOf(foldMarks(line), words)).filter((pair) => pair.state !== null);
   let missing = 0;
-  for (const [word, count] of wanted) missing += Math.max(0, count - boxedCount(folded, word));
-  return missing === 0 ? { ok: true } : { ok: false, missing };
+  let wrong = 0;
+  for (const word of words) {
+    const wanted = options.filter((option) => option.word === word);
+    const given = found.filter((pair) => pair.word === word).map((pair) => pair.state);
+    // The words with a known state take a mark of the same state first. A word with no known state takes any mark.
+    const left = [...given];
+    const take = (state: TickState | null) => {
+      const at = state === null ? 0 : left.indexOf(state);
+      if (at === -1 || left.length === 0) return false;
+      left.splice(at, 1);
+      return true;
+    };
+    const unmatched = wanted.filter((option) => option.state !== null && !take(option.state));
+    const unknown = wanted.filter((option) => option.state === null);
+    const unknownMissing = unknown.filter(() => !take(null)).length;
+    // An option word with a known state and no mark of that state: wrong when the reply gives the word with another
+    // mark, else missing.
+    const swapped = Math.min(unmatched.length, left.length);
+    wrong += swapped;
+    missing += unmatched.length - swapped + unknownMissing;
+  }
+  return missing === 0 && wrong === 0 ? { ok: true } : { ok: false, missing, wrong };
 }
 
 // "[X]" as "[x]". Only the case of the mark changes.
@@ -142,7 +217,7 @@ function foldMarks(line: string): string {
 }
 
 // A page that the vision model read: the page not read, the lines of the reply, and whether code checked them against
-// the text layer. checked is false for a page with no text layer.
+// the text layer. checked is true only for a complete page (pageOptions) whose reply passed the check.
 export type VisionRead = { unread: UnreadPage; lines: readonly string[]; checked: boolean };
 
 // The place of a page that the vision model read, in the merged text: from its header to the end of its last line.
@@ -154,7 +229,7 @@ export type VisionMerge = { text: string; pages: VisionPage[]; tooLong: number[]
 export function visionHeader(page: number, checked: boolean): string {
   return checked
     ? `Page ${page} (read by the vision model from an image of the page)`
-    : `Page ${page} (read by the vision model from an image of the page. Assist could not check it against a text layer.)`;
+    : `Page ${page} (read by the vision model from an image of the page. Assist could not check each tick box against a text layer.)`;
 }
 
 // Control characters other than the tab are removed. A line break in a line of the reply starts a new line.
@@ -218,10 +293,12 @@ export function mergeVisionPages(text: string, reads: readonly VisionRead[], max
 // The mark of a fact whose quote is on a page that the vision model read: the page, and whether code checked it.
 export type VisionMark = { page: number; checked: boolean };
 
-// The mark of a quote: the page that the vision model read and that holds the start of the quote, or null.
-// The quote is a QuoteSpan of review.ts, which imports this module.
+// The mark of a quote: the first page that the vision model read and that the quote overlaps, or null (review O1). The
+// mark is not checked when any page that the quote overlaps is not checked. The quote is a QuoteSpan of review.ts,
+// which imports this module.
 export function visionMarkOf(pages: readonly VisionPage[] | undefined, quote: { start: number; end: number; line: number } | null): VisionMark | null {
   if (pages === undefined || quote === null) return null;
-  const page = pages.find((entry) => quote.start >= entry.start && quote.start < entry.end);
-  return page === undefined ? null : { page: page.page, checked: page.checked };
+  const overlapped = pages.filter((entry) => quote.start < entry.end && quote.end > entry.start).sort((a, b) => a.start - b.start);
+  const first = overlapped[0];
+  return first === undefined ? null : { page: first.page, checked: overlapped.every((entry) => entry.checked) };
 }

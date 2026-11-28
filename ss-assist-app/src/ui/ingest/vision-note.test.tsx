@@ -66,7 +66,7 @@ describe("UnreadPagesNote with the vision model", () => {
 
   // Nic's decision of 2026-11-28: the note says exactly what code checked.
   it.each([
-    ["no-box", "Page 3: read by the vision model from an image. Assist could not check it, because the text layer has no tick box."],
+    ["no-option", "Page 3: read by the vision model from an image. Assist could not check it, because the text layer gives no tick box with an option word."],
     [
       "partial",
       "Page 3: read by the vision model from an image. Assist checked the option words that it found, but not every tick box, because the text layer does not give the state or the option of each box.",

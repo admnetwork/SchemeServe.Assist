@@ -1,4 +1,4 @@
-import { optionWords } from "../../domain/ingest/page-vision";
+import { pageOptions, type OptionWord } from "../../domain/ingest/page-vision";
 import { loadPdfJs } from "./pdf-js";
 import { readPageText, type PdfPage } from "./pdf-text";
 
@@ -23,8 +23,9 @@ import { readPageText, type PdfPage } from "./pdf-text";
 export const RENDER_LONG_SIDE = 1600;
 export const JPEG_QUALITY = 0.9;
 
-// The image of one page and the option words of its text layer.
-export type RenderedPage = { image: string; options: string[] };
+// The image of one page, the option words of its text layer with the state of each box, and whether they are complete:
+// each box of the page has an option word and a known state (pageOptions).
+export type RenderedPage = { image: string; options: OptionWord[]; complete: boolean };
 
 export type PageImages = {
   // Null when the file has no such page, or the browser cannot make its image.
@@ -103,7 +104,7 @@ export async function openPageImages(file: Blob, load: () => Promise<unknown> = 
         const base = page.getViewport({ scale: 1 });
         const image = await draw(page, RENDER_LONG_SIDE / Math.max(base.width, base.height));
         page.cleanup();
-        return image === null ? null : { image, options: optionWords(text) };
+        return image === null ? null : { image, ...pageOptions(text) };
       } catch {
         return null;
       }

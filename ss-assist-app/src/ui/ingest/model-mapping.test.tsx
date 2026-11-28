@@ -888,7 +888,7 @@ describe("the vision model for the pages not read", () => {
     await proposalPanel().findByRole("heading", { name: `Proposal 1: Open ${SCHEME_NAME}` });
     fireEvent.click(screen.getByRole("button", { name: "Add a submission" }));
     const input = await proposalPanel().findByLabelText("Submission file");
-    fireEvent.change(input, { target: { files: [new File([smallFormPdf({ rotate: 90 })], "synthetic-scan.pdf", { type: "application/pdf" })] } });
+    fireEvent.change(input, { target: { files: [new File([smallFormPdf({ turned: true })], "synthetic-scan.pdf", { type: "application/pdf" })] } });
     await proposalPanel().findByText(INGEST_TEXT.noPageRead, {}, { timeout: 3000 });
     expect(actBodies(api, "read-page")).toHaveLength(1);
     expect(actBodies(api, "extract-facts")).toHaveLength(0);

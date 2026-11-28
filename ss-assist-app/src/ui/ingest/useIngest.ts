@@ -741,7 +741,8 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
                 if (isCurrent(own)) setPageReads(reads);
               },
               onSessionEnded: () => endedRef.current(),
-            }).catch(() => null)
+              // An error of the job is not shown and not logged. The load then stops with a fixed text (review O2).
+            }).catch(() => "error" as const)
           : null;
       const fail = (text: string) => {
         // A failed load stops the vision calls. Nothing maps the text.
@@ -809,7 +810,9 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
           let mapped = submission;
           if (vision !== null) {
             const result = await vision;
-            if (result === null || !isCurrent(own)) return;
+            if (!isCurrent(own)) return;
+            if (result === "error") return fail(INGEST_TEXT.unexpected);
+            if (result === null) return;
             mapped = result.submission;
             setPageReads(result.reads);
             setSources((current) => [submissionSource(mapped, environment, readAt), ...current.slice(1)]);
