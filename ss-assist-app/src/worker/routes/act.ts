@@ -63,7 +63,7 @@ import { EXTRACT_FACTS_OUTPUT_NAME, extractFactsMessages } from "../prompts/extr
 import { MAP_SUBMISSION_OUTPUT_NAME, mapSubmissionMessages } from "../prompts/map-submission";
 import { chooseOptionDecision, optionAnswerId, optionOfAnswerId, readChooseOptionInput } from "../prompts/choose-option";
 import { PAGE_IMAGE_MAX_CHARS } from "../../domain/ingest/page-vision";
-import { READ_PAGE_SCHEMA, readPageMessages, VISION_IMAGE_TOKENS, VISION_MODEL, VISION_WINDOW_TOKENS } from "../prompts/read-page";
+import { readPageInput, readPageLines, readPageRequest } from "../prompts/read-page";
 
 export type ActResult = { status: number; body: unknown };
 
@@ -142,12 +142,6 @@ export const MAX_SUBMISSION_CHARS = 200_000;
 // far under it. The limit and the option words stay under MAX_BODY_BYTES, so a body at the limits never gets 413. A
 // test ties the limits together.
 export const MAX_PAGE_IMAGE_CHARS = PAGE_IMAGE_MAX_CHARS;
-const MAX_OPTION_WORDS = 1000;
-const MAX_OPTION_CHARS = 80;
-// A PNG or JPEG data URI. The base64 alphabet only, with up to two "=" at the end.
-const IMAGE_URI = /^data:image\/(png|jpeg);base64,([A-Za-z0-9+/]+={0,2})$/;
-// The first bytes of each image type, as base64 decodes them.
-const IMAGE_MAGIC: Readonly<Record<"png" | "jpeg", readonly number[]>> = { png: [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a], jpeg: [0xff, 0xd8, 0xff] };
 const MAX_SOURCES = 50;
 const MAX_FIELDS = 1000;
 const MAX_SIZE_KEYS = 50;
@@ -414,7 +408,7 @@ async function readLimited(request: Request): Promise<string | null> {
 }
 
 // A high estimate of the tokens of the full prompt: the UTF-8 bytes of each message, divided by 3.
-function estimatedTokens(messages: readonly Pick<ChatMessage, "content">[]): number {
+function estimatedTokens(messages: readonly ChatMessage[]): number {
   const encoder = new TextEncoder();
   const bytes = messages.reduce((total, message) => total + encoder.encode(message.content).length, 0);
   return Math.ceil(bytes / BYTES_PER_TOKEN);
@@ -706,68 +700,18 @@ async function chooseOption(body: Record<string, unknown>, decider: Decider): Pr
   return { status: 200, body: result };
 }
 
-// True when the base64 text starts with the bytes of the image type.
-function hasMagic(data: string, kind: "png" | "jpeg"): boolean {
-  let bytes: string;
-  try {
-    bytes = atob(data.slice(0, 12));
-  } catch {
-    return false;
-  }
-  return IMAGE_MAGIC[kind].every((byte, index) => bytes.charCodeAt(index) === byte);
-}
-
-// The image of a read-page body, or the text of a 400.
-function readImage(value: unknown): string | { message: string } {
-  if (typeof value !== "string") return { message: "image must be a PNG or JPEG data URI." };
-  if (value.length > MAX_PAGE_IMAGE_CHARS) return { message: `image can hold no more than ${MAX_PAGE_IMAGE_CHARS} characters.` };
-  const match = IMAGE_URI.exec(value);
-  if (match === null || match[2]!.length % 4 !== 0) return { message: "image must be a PNG or JPEG data URI." };
-  if (!hasMagic(match[2]!, match[1] as "png" | "jpeg")) return { message: "image must hold the bytes of its type." };
-  return value;
-}
-
-// The option words of a read-page body: a list of words from the text layer of the page, or the text of a 400.
-function readOptions(value: unknown): string[] | { message: string } {
-  if (!Array.isArray(value) || value.length > MAX_OPTION_WORDS) return { message: `options must be a list of no more than ${MAX_OPTION_WORDS} words.` };
-  for (const word of value) {
-    if (typeof word !== "string" || word === "" || word.length > MAX_OPTION_CHARS || CONTROL.test(word))
-      return { message: `Each option must be a word of no more than ${MAX_OPTION_CHARS} characters.` };
-  }
-  return [...value] as string[];
-}
-
-// The lines of a read-page reply, read strictly: an object with exactly lines, a list of text. Null for any other value.
-function readLines(value: unknown): string[] | null {
-  if (!isObject(value) || Object.keys(value).length !== 1 || !Array.isArray(value.lines)) return null;
-  return value.lines.every((line): line is string => typeof line === "string") ? [...value.lines] : null;
-}
-
 // The read-page task. The body holds exactly task, image, and options. The image goes to the model for this one call.
 // The route keeps no copy and logs no field. max_tokens is the room left in the window of the vision model, because its
 // default is 256 tokens: a high estimate of the text tokens and the image reserve are taken from the window.
 async function readPage(body: Record<string, unknown>, model: Model): Promise<ActResult> {
-  if (Object.keys(body).some((key) => key !== "task" && key !== "image" && key !== "options"))
-    return bad("The read-page body can hold only task, image, and options.");
-  const image = readImage(body.image);
-  if (typeof image !== "string") return bad(image.message);
-  const options = readOptions(body.options);
-  if (!Array.isArray(options)) return bad(options.message);
-
-  const messages = readPageMessages(image, options);
-  const [system, user] = messages;
-  const text = user.content.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("\n");
-  const room = VISION_WINDOW_TOKENS - VISION_IMAGE_TOKENS - estimatedTokens([system, { content: text }]);
-  if (room <= 0) return error(413, "too_large_for_model", "The option words of the page are too large for one model call.");
-  const reply = await runModel(model, {
-    task: "read-page",
-    model: VISION_MODEL,
-    messages,
-    output: { method: "json_schema", schema: READ_PAGE_SCHEMA },
-    maxTokens: room,
-  });
+  const input = readPageInput(body, ["task"]);
+  if (typeof input === "string") return bad(input);
+  // The same request as the read-page method of the eval Worker (eval/worker.ts).
+  const request = readPageRequest(input.image, input.options);
+  if ((request.maxTokens ?? 0) <= 0) return error(413, "too_large_for_model", "The option words of the page are too large for one model call.");
+  const reply = await runModel(model, request);
   if ("status" in reply) return reply;
-  const lines = readLines(reply.value);
+  const lines = readPageLines(reply.value);
   const result: ReadPageReply =
     lines === null
       ? { lines: null, model: reply.model, durationMs: reply.durationMs, issues: [UNREADABLE_PAGE] }

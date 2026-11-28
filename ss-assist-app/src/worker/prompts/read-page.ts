@@ -7,7 +7,8 @@
 // The prompt sets no token cap and no reasoning setting. The act route sets max_tokens to the room left in the window,
 // because the default of the model is 256 tokens (src/worker/model.ts).
 
-import type { ChatMessage, ImageMessage, JsonSchema } from "../model";
+import { PAGE_IMAGE_MAX_CHARS } from "../../domain/ingest/page-vision";
+import type { ChatMessage, ImageMessage, JsonSchema, ModelRequest } from "../model";
 
 export const VISION_MODEL = "@cf/meta/llama-4-scout-17b-16e-instruct";
 
@@ -69,4 +70,75 @@ export function readPageMessages(image: string, options: readonly string[]): [Ch
       ],
     },
   ];
+}
+
+// The estimate of the tokens of a text: its UTF-8 bytes divided by 3, as the act route estimates a prompt. A token of
+// English text is often longer than 3 bytes, so the estimate is usually high.
+const BYTES_PER_TOKEN = 3;
+
+// The model request of one page: the messages, the vision model, the bare json_schema, and max_tokens at the room left
+// in the window. The default max_tokens of the model is 256 tokens, so the request sets it: the window less the image
+// reserve and a high estimate of the text tokens. The act route and the eval Worker send this request, so that a live
+// run of the eval Worker measures what the act route sends.
+export function readPageRequest(image: string, options: readonly string[]): ModelRequest & { maxTokens: number } {
+  const messages = readPageMessages(image, options);
+  const [system, user] = messages;
+  const text = [system.content, ...user.content.flatMap((part) => (part.type === "text" ? [part.text] : []))].join("\n");
+  const tokens = Math.ceil(new TextEncoder().encode(text).length / BYTES_PER_TOKEN);
+  return {
+    task: "read-page",
+    model: VISION_MODEL,
+    messages,
+    output: { method: "json_schema", schema: READ_PAGE_SCHEMA },
+    maxTokens: VISION_WINDOW_TOKENS - VISION_IMAGE_TOKENS - tokens,
+  };
+}
+
+const MAX_OPTION_WORDS = 1000;
+const MAX_OPTION_CHARS = 80;
+// A PNG or JPEG data URI. The base64 alphabet only, with up to two "=" at the end.
+const IMAGE_URI = /^data:image\/(png|jpeg);base64,([A-Za-z0-9+/]+={0,2})$/;
+// The first bytes of each image type, as base64 decodes them.
+const IMAGE_MAGIC: Readonly<Record<"png" | "jpeg", readonly number[]>> = { png: [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a], jpeg: [0xff, 0xd8, 0xff] };
+const CONTROL = /[\u0000-\u001f\u007f]/;
+
+// True when the base64 text starts with the bytes of the image type.
+function hasMagic(data: string, kind: "png" | "jpeg"): boolean {
+  let bytes: string;
+  try {
+    bytes = atob(data.slice(0, 12));
+  } catch {
+    return false;
+  }
+  return IMAGE_MAGIC[kind].every((byte, index) => bytes.charCodeAt(index) === byte);
+}
+
+function isObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+// The image and the option words of a read-page body, or the text of a 400. The body holds image, options, and the
+// keys of extra only. The image is a PNG or JPEG data URI of at most PAGE_IMAGE_MAX_CHARS characters, with the bytes of
+// its type. The options are at most 1000 words of at most 80 characters, with no control character.
+export function readPageInput(body: Record<string, unknown>, extra: readonly string[]): { image: string; options: string[] } | string {
+  const keys = ["image", "options", ...extra];
+  if (Object.keys(body).some((key) => !keys.includes(key))) return `The read-page body can hold only ${keys.join(", ")}.`;
+  const { image, options } = body;
+  if (typeof image !== "string") return "image must be a PNG or JPEG data URI.";
+  if (image.length > PAGE_IMAGE_MAX_CHARS) return `image can hold no more than ${PAGE_IMAGE_MAX_CHARS} characters.`;
+  const match = IMAGE_URI.exec(image);
+  if (match === null || match[2]!.length % 4 !== 0) return "image must be a PNG or JPEG data URI.";
+  if (!hasMagic(match[2]!, match[1] as "png" | "jpeg")) return "image must hold the bytes of its type.";
+  if (!Array.isArray(options) || options.length > MAX_OPTION_WORDS) return `options must be a list of no more than ${MAX_OPTION_WORDS} words.`;
+  for (const word of options) {
+    if (typeof word !== "string" || word === "" || word.length > MAX_OPTION_CHARS || CONTROL.test(word))
+      return `Each option must be a word of no more than ${MAX_OPTION_CHARS} characters.`;
+  }
+  return { image, options: [...options] as string[] };
+}
+
+// The lines of a read-page reply, read strictly: an object with exactly lines, a list of text. Null for any other value.
+export function readPageLines(value: unknown): string[] | null {
+  if (!isObject(value) || Object.keys(value).length !== 1 || !Array.isArray(value.lines)) return null;
+  return value.lines.every((line): line is string => typeof line === "string") ? [...value.lines] : null;
 }

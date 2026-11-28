@@ -18,6 +18,10 @@
 // A GLM body of /e3 can also hold effort: max, high, or low. The Worker passes it to the adapter as the reasoning effort
 // (T9c, Nic, 2026-11-27). With no effort, the adapter sends none and the model default max applies. A Clef body
 // takes no effort. Each /e3 result records the effort, or null when the call sent none. No other route takes an effort.
+// POST /read-page takes { caseId, image, options } for one PDF page that the layout could not read, with caseId
+// "<name>~page-<n>" (slice 5 Task 18c, review R2 of 2026-11-28). The Worker reads the body with the checks of the
+// read-page act task, and sends the same request: the messages, the schema, the vision model, and max_tokens
+// (readPageRequest). The value is the parsed reply. The vision runner (eval/vision-runner.ts) checks the lines.
 // The runner sends the E3 context and submission, because the question set of E3 is in inputs/, which git ignores.
 // It reads only the bundled JSON. It never calls SchemeServe. It holds no case or client data. It logs nothing.
 
@@ -64,6 +68,7 @@ import e3CasesJson from "./e3/cases.json";
 import { clefItems, type E3Cases } from "./e3/score";
 import { E3_EXTRACT_OUTPUT_NAME, E3_OUTPUT_NAME, e3ClefDecision, e3ExtractMessages, e3Messages, e3PromptHash } from "./prompt";
 import type { Fact } from "../src/domain/ingest/facts";
+import { READ_PAGE_SCHEMA, readPageInput, readPageRequest, VISION_MODEL } from "../src/worker/prompts/read-page";
 
 export type EvalEnv = ModelEnv;
 
@@ -313,6 +318,43 @@ async function callE3(env: EvalEnv, body: unknown): Promise<Response> {
   }
 }
 
+// The id of one page of a vision run: a name of letters, digits, dots, hyphens, and underscores, then "~page-<n>".
+const PAGE_CASE = /^[A-Za-z0-9._-]{1,80}~page-[1-9]\d*$/;
+
+// The hash of the fixed part of the read-page prompt: the system message and the schema.
+async function readPagePromptHash(): Promise<string> {
+  const [system] = readPageRequest("data:image/png;base64,", []).messages;
+  const bytes = new TextEncoder().encode(`${typeof system?.content === "string" ? system.content : ""}\n${JSON.stringify(READ_PAGE_SCHEMA)}`);
+  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+// The read-page call of one page, with the request of the act route.
+async function callReadPage(env: EvalEnv, body: unknown): Promise<Response> {
+  const refuse = (message: string) => json({ error: "bad_request", message }, 400);
+  if (!isObject(body) || typeof body.caseId !== "string" || !PAGE_CASE.test(body.caseId)) return refuse('caseId must be "<name>~page-<n>".');
+  const input = readPageInput(body, ["caseId"]);
+  if (typeof input === "string") return refuse(input);
+  const base = { caseId: body.caseId, method: "json_schema" as const, strict: null, promptHash: await readPagePromptHash() };
+  const started = Date.now();
+  try {
+    const reply = await workersAiModel(env).run(readPageRequest(input.image, input.options));
+    const result: E1CallResult = {
+      ...base,
+      model: reply.model,
+      durationMs: reply.durationMs,
+      ...(reply.promptTokens === undefined ? {} : { promptTokens: reply.promptTokens }),
+      ...(reply.completionTokens === undefined ? {} : { completionTokens: reply.completionTokens }),
+      value: reply.value,
+    };
+    return json(result, 200);
+  } catch (caught) {
+    const kind = caught instanceof ModelError ? caught.kind : "failed";
+    const result: E1CallResult = { ...base, model: VISION_MODEL, durationMs: Math.max(0, Date.now() - started), error: kind };
+    return json(result, kind === "rate-limited" ? 429 : 502);
+  }
+}
+
 async function callModel(env: EvalEnv, evalSet: EvalSet, { c, method, strict }: CallRequest): Promise<Response> {
   const base = { caseId: c.id, method, strict, promptHash: await evalSet.promptHash() };
   if (method === "clef") {
@@ -343,6 +385,16 @@ async function callModel(env: EvalEnv, evalSet: EvalSet, { c, method, strict }: 
 export default {
   async fetch(request: Request, env: EvalEnv): Promise<Response> {
     const url = new URL(request.url);
+    if (url.pathname === "/read-page") {
+      if (request.method !== "POST") return json({ error: "method_not_allowed" }, 405);
+      let pageBody: unknown;
+      try {
+        pageBody = JSON.parse(await request.text());
+      } catch {
+        return json({ error: "bad_request", message: "The body must be JSON." }, 400);
+      }
+      return callReadPage(env, pageBody);
+    }
     if (url.pathname === "/e3") {
       if (request.method !== "POST") return json({ error: "method_not_allowed" }, 405);
       let e3Body: unknown;
