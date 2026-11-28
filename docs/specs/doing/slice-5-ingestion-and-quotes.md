@@ -119,7 +119,7 @@ Nic decided on 2026-11-27, after the first real E3 run failed. That run sent one
 
 Nic decided on 2026-11-27, after the review of Task 9b. This replaces the match of facts by their quote and value.
 
-1. **Extract.** A new model task, `extract-facts`, gets the submission alone, with no question set. It gives the list of facts: a quote, a value, and an optional short label. It uses `response_format` with strict on. Code gives each fact its id, `fact-1` and on. Code drops a fact whose quote, with white space folded, is not in the submission, and reports the place of each dropped fact.
+1. **Extract.** A new model task, `extract-facts`, gets the submission alone, with no question set. It gives the list of facts: a quote, a value, and an optional short label. It uses `response_format` with strict on. Code gives each fact its id, `fact-1` and on. Code drops a fact whose quote, with white space folded, is not in the submission, and reports the place, the quote, and the value of each dropped fact (Task 9j).
 2. **Map.** Each unit gets the fixed list of facts with their ids, the whole submission, and its own pages, in that order. The facts and the submission are the same for each unit of a job, so they come first and cached input applies to them (model analysis, rule 4). `sliceForModel` counts the fact list in each unit, as the act route does. It gives dispositions only for the facts that its pages take. It gives no `not mapped`. Code drops a disposition with a fact id that code did not give, a replacement that names such an id, or a destination outside the pages of the unit. Code reports each drop. A client destination belongs to the unit that holds the question of its Client type. A cover date belongs to the unit that holds the date question. When no page asks the date, the first unit takes the cover date.
 3. **Join.** `joinUnits` merges the dispositions by fact id. A fact that no unit takes gets `not mapped` from code. The order of the states stays:
    1. `mapped` and `needs clarification` come first.
@@ -304,6 +304,12 @@ The fold also accepts a term and its definition of a markdown definition list as
 The colon fold also accepts "Term?: definition" after a question mark. E3 run 6 of 2026-11-28 showed this form, and Nic chose to accept it.
 A quote matches when it is in the submission under the old fold (white space only), the new fold, or the colon fold (`quoteMatcher`). So "Term : definition" and "Term? : definition" also match (review R1 of 2026-11-27).
 The quote and the submission always get the same fold. A colon that the submission does not have does not match, apart from a definition-list marker in the quote, after a line break. `findQuote` uses the same folds to mark the span in the review.
+
+A fact can quote its value in pieces (Task 9j, Nic, 2026-11-28). In a PDF transcript in layout mode, a label can stand between the lines of its value, such as an address with its label after the second line.
+The model then gives the first piece as `quote` and the next pieces as `quoteMore`. Code keeps the fact only when each piece is in the submission under one fold, the pieces occur in the order of the list, and all pieces are within `QUOTE_WINDOW_LINES` (8) lines, from the start of the first piece to the end of the last.
+A quote of one piece matches as before, at any place in the submission.
+The fact keeps the pieces in `quoteParts`, and `quote` holds the pieces joined with " … " for the display and for the map-submission prompt. Code checks and marks each piece, never the joined quote.
+The note of dropped facts gives the count and lists each dropped fact with its quote and its value. The list is information only. The person cannot accept a dropped fact.
 
 A **disposition** links a fact to its outcome:
 

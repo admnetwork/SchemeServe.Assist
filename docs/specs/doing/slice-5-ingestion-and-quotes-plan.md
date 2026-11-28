@@ -457,6 +457,34 @@ E3 run 6 also confirmed Task 9h. Workers AI accepted the enum schema in strict m
 
 **Left for later (review O1 to O3).** `findQuote` folds the whole text again for each fact. A quote that mixes two forms is refused. The span test covers LF only, although a probe showed that CRLF works.
 
+#### Task 9j: A fact can quote pieces of a value split by its label
+
+Status: done. Branch `fix/slice-5-quote-pieces`. E3 has not run with the new prompt hash.
+
+**Description:** Found on 2026-11-28 in a real run on labs. The PDF transcript of a broker submission, in layout mode (`pdf-layout.ts`), had the label "Premises address" in the middle of its multi-line value: the first lines of the address came before the label, and the town, the county, and the postcode came after it. The extract call gave 9 facts whose quote is not in the submission, and code dropped them. The UI showed only a count. The risk address was lost, so the Risk Address question showed "No fact in the submission". Nic chose the fix on 2026-11-28.
+
+**Fix:**
+- The extraction schema gets the optional field `quoteMore`: the next pieces of the quote. Rule 3 of the extract-facts prompt tells the model to give the quote in pieces when a label stands between the lines of a value, each piece exact text, in the order of the submission.
+- `quoteFinder` in `facts.ts` keeps a quote in pieces only when each piece is in the submission under one fold of `QUOTE_FOLDS`, the pieces occur in order, and all pieces are within `QUOTE_WINDOW_LINES` (8) lines. `quoteMatcher` uses it. One piece matches as before.
+- A `Fact` keeps `quote` as the pieces joined with " … ", and the optional `quoteParts`. `checkMapping`, the E3 scorer, the check of the browser (`readExtract`), the excerpt and the vision mark of the review (`factLocation`), and the marks in the submission use the pieces.
+- `ExtractDrop` carries the quote, the quote pieces, the value, and the label. The note of dropped facts keeps the count sentence and lists each dropped fact with its quote and its value.
+
+**Acceptance criteria:**
+- [x] A quote in pieces matches when the pieces are in the text, in order, and within 8 lines. One piece matches as before.
+- [x] Pieces out of order, pieces more than 8 lines apart, an empty piece, or a piece that is not in the text are refused.
+- [x] `parseExtraction` reads `quoteMore`, and reads null or an empty list as absent. `parseMapping` reads `quoteParts`.
+- [x] The review marks each piece in the submission. The excerpt joins the text of the pieces.
+- [x] The note of dropped facts lists each dropped fact with its quote and its value. The list has no control. The count stays the same.
+- [x] The E3 prompt hash test has the new hash.
+- [ ] E3 runs again with the new hash. A real PDF with a label in the middle of its value keeps the address.
+
+**Decisions:**
+- The data shape changes as little as possible. The model field `quote` stays the first piece, so a reply with no `quoteMore` is the same as before. The joined `quote` of a `Fact` keeps the map-submission body and prompt in the same form.
+- The window is 8 lines from the line of the start of the first piece to the line of the end of the last piece. An address of five lines with its label holds with some room. A wider window lets the model join text from two places of the submission into one fact.
+- All pieces of one quote use the same fold. For each place of the first piece, each next piece takes its first place after the piece before it. That gives the smallest end for that start.
+- The vision mark of a fact is the mark of its first piece on a page that the vision model read. A page that holds only the label between the pieces gives no mark.
+- The note shows model text: the quote, the value, and the label of each dropped fact. It stays in browser memory only. The person cannot accept a dropped fact.
+
 #### Task 18c: Vision model for PDF pages that are not read
 
 Status: done. Branch `feat/slice-5-vision-pages`, merged to `main` on 2026-11-28. Nic still checks the note texts and the marks in the UI with a real PDF.
