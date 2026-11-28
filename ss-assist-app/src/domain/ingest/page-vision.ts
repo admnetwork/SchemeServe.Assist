@@ -21,6 +21,8 @@ import { unreadBlock, type PdfPageText, type PdfTextItem, type UnreadPage, type 
 // - Limit (review O-a of 2026-11-28): code sees only the boxes that are glyphs of the text layer. A box that the PDF
 //   draws as a shape is not in the text layer, so code does not check it, and a page with such a box can still be
 //   "checked".
+// - Limit (review O-1 of 2026-11-28): the check compares the "[x]" and "[ ]" marks only. Free text with no mark that the
+//   model invents, such as "Smoker: Yes" or a lone "X", is not detected.
 // The text of each page read goes into the transcript at the place of the page, under a header that says the vision
 // model read it. The spans of those pages let the review mark each fact whose quote is on such a page.
 // Nothing here logs or stores a value.
@@ -184,16 +186,38 @@ export type ReplyCheck = { ok: true } | { ok: false; missing: number; wrong: num
 
 const TOKEN = /\[[x ]\]|[\p{L}\p{N}]+/gu;
 const MARKS = /\[[x ]\]/g;
-// Box-like characters other than the two marks: the white and black squares, the ballot boxes, the check marks, and
-// the crosses. A reply that holds one gives a box state that code cannot read.
-const BOX_LIKE = /[\u25a0-\u25a3\u25aa\u25ab\u25fb-\u25fe\u2610-\u2612\u2713-\u2718\u274c-\u274e\u2b1b\u2b1c]/gu;
+// The allowlist of reply marks (fourth review of 2026-11-28). A page can be "read" only when every mark-like text of the
+// reply is a canonical "[x]" or "[ ]" that the check paired and compared. On any page, each of these counts as extra:
+// - a combining mark after a bracket, a parenthesis, an "x", or a space, such as a strike through "[x]";
+// - a bracket or parenthesis group of at most 3 characters inside that is not exactly "[x]" or "[ ]", such as "(x)",
+//   "[ x ]", "[v]", or "[]";
+// - a symbol of the Unicode class So, such as a ballot box, a check mark, an emoji, or a black or white circle, and a
+//   math symbol of the class Sm other than the signs of normal text "+ < = > ± ~ | −", such as "√" or "⊠".
+// So a square bullet "■" or a degree sign "°" also makes a page not read. That is a safe failure: the page then shows as
+// not read, and the person answers its questions.
+const COMBINING_AFTER_MARK = /(?<=[[\]()x ])\p{M}/gu;
+const SMALL_GROUP = /[[(][^[\]()]{0,3}[\])]/gu;
+const SYMBOL = /\p{So}|(?![+<=>±~|−])\p{Sm}/gu;
+
+// The count of mark-like texts of a normalized line that are not a canonical mark.
+function strayMarks(line: string): number {
+  const groups = [...line.matchAll(SMALL_GROUP)].filter((match) => match[0] !== "[x]" && match[0] !== "[ ]").length;
+  return [...line.matchAll(COMBINING_AFTER_MARK)].length + groups + [...line.matchAll(SYMBOL)].length;
+}
 
 type Pair = { word: string; state: TickState };
 
-// The lines of a reply as the transcript writes them: each line break starts a new line, control characters other than
-// the tab are removed, and "[X]" is "[x]". The check and the transcript read the same lines (review R2 of 2026-11-28).
+// The lines of a reply as the transcript writes them (reviews of 2026-11-28). The check and the transcript read the
+// same lines:
+// 1. Each line break starts a new line: CR LF, CR, LF, NEL (U+0085), and the line and paragraph separators.
+// 2. NFKC folds each compatibility form, such as full-width brackets, to its plain form.
+// 3. Each format character (\p{Cf}), such as a zero-width space, and each control character other than the tab are
+//    removed.
+// 4. "[X]" is "[x]".
 export function normalizeReplyLines(lines: readonly string[]): string[] {
-  return lines.flatMap((line) => foldMarks(line).replace(/\r\n?/g, "\n").split("\n")).map((line) => line.replace(CONTROL, ""));
+  return lines
+    .flatMap((line) => line.split(/\r\n?|[\n\u0085\u2028\u2029]/))
+    .map((line) => foldMarks(line.normalize("NFKC").replace(/\p{Cf}/gu, "").replace(CONTROL, "")));
 }
 
 // The marked option words of one line, in line order. A mark pairs with the token next to it when that token is an
@@ -230,7 +254,7 @@ export function checkPageReply(lines: readonly string[], options: readonly Optio
   const read = normal.map((line) => pairsOf(line, words));
   const given = read.flatMap((line) => line.pairs);
   let missing = 0;
-  let extra = normal.reduce((sum, line) => sum + [...line.matchAll(BOX_LIKE)].length, 0);
+  let extra = normal.reduce((sum, line) => sum + strayMarks(line), 0);
   if (complete) {
     const marks = normal.reduce((sum, line) => sum + [...line.matchAll(MARKS)].length, 0);
     const unpaired = read.reduce((sum, line) => sum + line.unpaired, 0);
@@ -292,7 +316,7 @@ export function visionHeader(page: number, checked: boolean): string {
 }
 
 // Control characters other than the tab are removed. A line break in a line of the reply starts a new line.
-const CONTROL = /[\u0000-\u0008\u000b-\u001f\u007f]/g;
+const CONTROL = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g;
 
 function blockOf(read: VisionRead): string {
   return [visionHeader(read.unread.page, read.checked), ...normalizeReplyLines(read.lines)].join("\n");
