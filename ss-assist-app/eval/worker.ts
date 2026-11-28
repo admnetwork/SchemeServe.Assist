@@ -336,9 +336,12 @@ async function callReadPage(env: EvalEnv, body: unknown): Promise<Response> {
   const input = readPageInput(body, ["caseId"]);
   if (typeof input === "string") return refuse(input);
   const base = { caseId: body.caseId, method: "json_schema" as const, strict: null, promptHash: await readPagePromptHash() };
+  // The guard of the act route: a request with no room for the output gets 413.
+  const request = readPageRequest(input.image, input.options);
+  if (request.maxTokens <= 0) return json({ error: "too_large_for_model", message: "The option words of the page are too large for one model call." }, 413);
   const started = Date.now();
   try {
-    const reply = await workersAiModel(env).run(readPageRequest(input.image, input.options));
+    const reply = await workersAiModel(env).run(request);
     const result: E1CallResult = {
       ...base,
       model: reply.model,

@@ -10,7 +10,7 @@
 // The lines and the summary hold the text that the model read. Write them to inputs/, which git ignores. The runner
 // sends the page id "vision~page-<n>" and never the file name. It never calls SchemeServe.
 
-import { judgePage, pageOptions } from "../src/domain/ingest/page-vision";
+import { judgePage, pageOptions, VISION_CALL_LIMIT_MS } from "../src/domain/ingest/page-vision";
 import { layoutPdf, type UnreadReason } from "../src/domain/ingest/pdf-layout";
 import { readPdfPages, type PdfJsLib } from "../src/ui/ingest/pdf-text";
 import { readPageLines, VISION_MODEL } from "../src/worker/prompts/read-page";
@@ -22,8 +22,8 @@ export const VISION_SUMMARY_FILE = "vision-summary.json";
 export type VisionArgs = { pdf: string; images: string; baseUrl: string; outDir?: string };
 
 // The status of a page: read, unchecked, or not-read, as the browser judges it (judgePage), or error when the call gave
-// no reply to judge. error is no-image (no JPEG for the page), unreadable (a reply that does not parse), or the error
-// kind of the model call.
+// no reply to judge. error is no-image (no JPEG for the page), unreadable (a reply that does not parse), timed-out (no
+// reply in VISION_CALL_LIMIT_MS, the limit of the browser), or the error kind of the model call.
 export type VisionLine = {
   caseId: string;
   page: number;
@@ -35,6 +35,8 @@ export type VisionLine = {
   unchecked?: string;
   missing?: number;
   wrong?: number;
+  extra?: number;
+  order?: boolean;
   error?: string;
   model?: string;
   promptHash?: string;
@@ -66,6 +68,8 @@ export type VisionDeps = {
   write: (path: string, text: string) => void;
   append: (path: string, text: string) => void;
   progress: (text: string) => void;
+  // The time limit of one page call. The default is VISION_CALL_LIMIT_MS, the limit of the browser. Tests set less.
+  limitMs?: number;
 };
 
 const USAGE = "Use: pnpm eval:vision --pdf <file.pdf> --images <folder> [--base <url>] [--out <folder>].";
@@ -146,12 +150,26 @@ export async function runVision(args: VisionArgs, outDir: string, deps: VisionDe
     else {
       const body = { caseId, image: `data:image/jpeg;base64,${base64Of(jpeg)}`, options: options.map((option) => option.word) };
       let record: Record<string, unknown> = {};
+      // The time limit of the browser: a call past VISION_CALL_LIMIT_MS is timed-out (review O-c of 2026-11-28).
+      const controller = new AbortController();
+      let late = false;
+      const timer = setTimeout(() => {
+        late = true;
+        controller.abort();
+      }, deps.limitMs ?? VISION_CALL_LIMIT_MS);
       try {
-        const response = await deps.fetch(`${args.baseUrl}/read-page`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+        const response = await deps.fetch(`${args.baseUrl}/read-page`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(body),
+          signal: controller.signal,
+        });
         const parsed: unknown = await response.json();
         if (isObject(parsed)) record = parsed;
       } catch {
-        record = { error: "failed" };
+        record = { error: late ? "timed-out" : "failed" };
+      } finally {
+        clearTimeout(timer);
       }
       const call = {
         ...(typeof record.model === "string" ? { model: record.model } : {}),
@@ -167,7 +185,7 @@ export async function runVision(args: VisionArgs, outDir: string, deps: VisionDe
         const judgement = judgePage(page.reason, lines, options, complete);
         line =
           judgement.status === "not-read"
-            ? { ...base, ...call, status: "not-read", missing: judgement.missing, wrong: judgement.wrong, lines }
+            ? { ...base, ...call, status: "not-read", missing: judgement.missing, wrong: judgement.wrong, extra: judgement.extra, order: judgement.order, lines }
             : judgement.status === "unchecked"
               ? { ...base, ...call, status: "unchecked", unchecked: judgement.unchecked, lines }
               : { ...base, ...call, status: "read", lines };

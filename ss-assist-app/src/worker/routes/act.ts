@@ -708,7 +708,7 @@ async function readPage(body: Record<string, unknown>, model: Model): Promise<Ac
   if (typeof input === "string") return bad(input);
   // The same request as the read-page method of the eval Worker (eval/worker.ts).
   const request = readPageRequest(input.image, input.options);
-  if ((request.maxTokens ?? 0) <= 0) return error(413, "too_large_for_model", "The option words of the page are too large for one model call.");
+  if (request.maxTokens <= 0) return error(413, "too_large_for_model", "The option words of the page are too large for one model call.");
   const reply = await runModel(model, request);
   if ("status" in reply) return reply;
   const lines = readPageLines(reply.value);

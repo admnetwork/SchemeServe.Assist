@@ -8,15 +8,19 @@ import { unreadBlock, type PdfPageText, type PdfTextItem, type UnreadPage, type 
 // - The option words of a page come from the text layer. They are there even when the layout cannot place the boxes on
 //   a line (pdf-layout.ts). Each tick box takes the text item of its option on its row: the item right beside it, else
 //   the nearest item on its left, else the nearest on its right. Each item serves one box only, so the second box of a
-//   Yes and No table row takes no word. The option word is the first word of the item. The state of the word is the
-//   state of its box in the glyph map, or null for a box glyph that the map does not know.
-// - The reply must give each option word with a box mark beside it, as often as the text layer holds it, and with the
-//   state of the text layer where code knows it (review R1 of 2026-11-28). A box of a Yes column can stand far from its
-//   option, so code pairs the words and the marks of a line in order, and each mark serves one word. A reply that misses
-//   an option word, or gives another state, leaves the page not read.
+//   Yes and No table row takes no word. The option word is the word of the item next to the box: its first word when the
+//   item is right of the box, else its last word. The state of the word is the state of its box in the glyph map, or
+//   null for a box glyph that the map does not know.
+// - The reply must give the same option words with the same states in the same reading order (review R-A of
+//   2026-11-28). Code pairs each mark of the reply with the option word next to it, with no other word between. Each
+//   mark serves one word. A reply that misses an option word, has an extra mark, gives another state, or gives the words
+//   in another order leaves the page not read. A page of two columns can come back not read. That is a safe failure.
 // - Nic's decision of 2026-11-28: a page is "checked" only when each box of the page has an option word and a known
 //   state, and the reply matches each one. Any other page that the vision model read is "not checked", as a page with no
 //   text layer is.
+// - Limit (review O-a of 2026-11-28): code sees only the boxes that are glyphs of the text layer. A box that the PDF
+//   draws as a shape is not in the text layer, so code does not check it, and a page with such a box can still be
+//   "checked".
 // The text of each page read goes into the transcript at the place of the page, under a header that says the vision
 // model read it. The spans of those pages let the review mark each fact whose quote is on such a page.
 // Nothing here logs or stores a value.
@@ -24,6 +28,10 @@ import { unreadBlock, type PdfPageText, type PdfTextItem, type UnreadPage, type 
 // The limit of the image of one page, in characters of its data URI: 6 MiB, so about 4.5 MiB of image. The act route
 // refuses a larger image. The browser renders a page at 1600 pixels on its long side as a JPEG, far under it.
 export const PAGE_IMAGE_MAX_CHARS = 6 * 1024 * 1024;
+
+// The time limit of one page call: 240 s, just above the limit of about 235 s of a Workers AI call
+// (docs/model-results.md). The browser and the vision runner of eval/ stop a call past it (reviews O3 and O-c).
+export const VISION_CALL_LIMIT_MS = 240_000;
 
 // A box and a text item are on one row when their centres are within this many text heights. It is wider than the
 // band of the layout (0.5), so that a box on a line of its own still finds its option.
@@ -59,10 +67,11 @@ function textOf(item: PdfTextItem): string {
   return [...item.text].filter((char) => !isBox(item.font, char)).join("");
 }
 
-type Gap = { item: PdfTextItem; gap: number };
+type Gap = { item: PdfTextItem; gap: number; side: "after" | "before" };
 
-// The item of the option of a box that is an item of its own, among the text items of its row that no other box took.
-function optionItem(box: PdfTextItem, texts: readonly PdfTextItem[], taken: ReadonlySet<PdfTextItem>): PdfTextItem | null {
+// The item of the option of a box that is an item of its own, among the text items of its row that no other box took,
+// and the side of the box that it stands on.
+function optionItem(box: PdfTextItem, texts: readonly PdfTextItem[], taken: ReadonlySet<PdfTextItem>): Gap | null {
   const height = heightOf(box);
   const centre = box.y + height / 2;
   const right = box.x + box.width;
@@ -74,12 +83,12 @@ function optionItem(box: PdfTextItem, texts: readonly PdfTextItem[], taken: Read
     if (Math.abs(other.y + heightOf(other) / 2 - centre) > ROW_BAND * size) continue;
     const gapAfter = other.x - right;
     const gapBefore = box.x - (other.x + other.width);
-    if (gapAfter >= -TOUCH * size) after.push({ item: other, gap: Math.max(0, gapAfter) });
-    else if (gapBefore >= -TOUCH * size) before.push({ item: other, gap: Math.max(0, gapBefore) });
+    if (gapAfter >= -TOUCH * size) after.push({ item: other, gap: Math.max(0, gapAfter), side: "after" });
+    else if (gapBefore >= -TOUCH * size) before.push({ item: other, gap: Math.max(0, gapBefore), side: "before" });
   }
   const nearest = (list: Gap[]) => list.sort((a, b) => a.gap - b.gap)[0];
   const beside = nearest([...after, ...before].filter((entry) => entry.gap <= BESIDE * Math.max(height, heightOf(entry.item))));
-  return (beside ?? nearest(before) ?? nearest(after))?.item ?? null;
+  return beside ?? nearest(before) ?? nearest(after) ?? null;
 }
 
 // The state of a box glyph, or null when the glyph map does not know it.
@@ -106,11 +115,25 @@ export function optionWords(page: PdfPageText): OptionWord[] {
   return pageOptions(page).options;
 }
 
+type Placed = OptionWord & { y: number; x: number; h: number };
+
+// The words in reading order: rows from the top, each row from left to right. A word joins the row of the word before
+// it when its baseline is within half a text height of the first word of the row.
+function readingOrder(words: readonly Placed[]): Placed[] {
+  const rows: Placed[][] = [];
+  for (const word of [...words].sort((a, b) => b.y - a.y)) {
+    const row = rows[rows.length - 1];
+    if (row !== undefined && Math.abs(row[0]!.y - word.y) <= 0.5 * Math.max(row[0]!.h, word.h)) row.push(word);
+    else rows.push([word]);
+  }
+  return rows.flatMap((row) => row.sort((a, b) => a.x - b.x));
+}
+
 // A box in an item with text takes the word after it in the item, else the word before it. A box that is an item of
-// its own takes the first word of the item of its option (optionItem). The boxes of a row go from left to right, so the
-// first box takes an item first. boxes is the count of boxes of the page.
-function collect(page: PdfPageText): { words: (OptionWord & { y: number; x: number })[]; boxes: number } {
-  const words: (OptionWord & { y: number; x: number })[] = [];
+// its own takes the word of the item of its option that is next to it (optionItem). The boxes of a row go from left to
+// right, so the first box takes an item first. boxes is the count of boxes of the page.
+function collect(page: PdfPageText): { words: Placed[]; boxes: number } {
+  const words: Placed[] = [];
   let count = 0;
   const texts = page.items.filter((item) => firstWord(textOf(item)) !== null && ![...item.text.trim()].every((char) => isBox(item.font, char)));
   const boxes = page.items.filter((item) => item.text.trim() !== "" && [...item.text.trim()].every((char) => isBox(item.font, char)));
@@ -123,7 +146,7 @@ function collect(page: PdfPageText): { words: (OptionWord & { y: number; x: numb
       const rest = chars.slice(index + 1);
       const next = rest.findIndex((other) => isBox(item.font, other));
       const word = firstWord((next === -1 ? rest : rest.slice(0, next)).join("")) ?? lastWord(chars.slice(0, index).join(""));
-      if (word !== null) words.push({ word, state: stateOf(item.font, char), y: item.y, x: item.x + index });
+      if (word !== null) words.push({ word, state: stateOf(item.font, char), y: item.y, x: item.x + index, h: heightOf(item) });
     });
   }
   const taken = new Set<PdfTextItem>(texts.filter((item) => [...item.text].some((char) => isBox(item.font, char))));
@@ -133,82 +156,65 @@ function collect(page: PdfPageText): { words: (OptionWord & { y: number; x: numb
     count += 1;
     const states = [...box.text.trim()].map((char) => stateOf(box.font, char));
     const state = states.every((item) => item !== null && item === states[0]) ? (states[0] ?? null) : null;
-    const item = optionItem(box, texts, taken);
-    if (item === null) continue;
-    taken.add(item);
-    const word = firstWord(textOf(item));
-    if (word !== null) words.push({ word, state, y: box.y, x: box.x });
+    const found = optionItem(box, texts, taken);
+    if (found === null) continue;
+    taken.add(found.item);
+    const text = textOf(found.item);
+    const word = found.side === "after" ? firstWord(text) : lastWord(text);
+    if (word !== null) words.push({ word, state, y: box.y, x: box.x, h: heightOf(box) });
   }
-  return { words: words.sort((a, b) => b.y - a.y || a.x - b.x), boxes: count };
+  return { words: readingOrder(words), boxes: count };
 }
 
-// missing: the count of option words that the reply gives with no mark beside them. wrong: the count of option words
-// that the reply gives with another state than the text layer.
-export type ReplyCheck = { ok: true } | { ok: false; missing: number; wrong: number };
+// The result of the check. missing: the count of option words that the reply lacks. extra: the count of marked option
+// words more than the text layer has. wrong: the count of option words in the right place with another state. order:
+// true when the reply gives the same option words in another order. wrong counts only when the words of the reply are
+// those of the text layer in the same order.
+export type ReplyCheck = { ok: true } | { ok: false; missing: number; wrong: number; extra: number; order: boolean };
 
-function escape(text: string): string {
-  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const TOKEN = /\[[x ]\]|[\p{L}\p{N}]+/gu;
+
+type Pair = { word: string; state: TickState };
+
+// The marked option words of one line, in line order. A mark pairs with the token next to it when that token is an
+// option word. On each line, the marks all pair with the word after them, as in "[x] Yes [ ] No", or all with the word
+// before them, as in "Yes [x] No [ ]" or a Yes column. Code takes the side that pairs more marks, and the word after on
+// a tie. A word that is not next to a mark, such as "No" in "No. of claims", is not paired.
+function pairsOf(line: string, words: ReadonlySet<string>): Pair[] {
+  const tokens = [...line.matchAll(TOKEN)].map((match) => match[0]);
+  const pairsOn = (step: 1 | -1): Pair[] => {
+    const pairs: { at: number; pair: Pair }[] = [];
+    tokens.forEach((token, index) => {
+      if (token !== "[x]" && token !== "[ ]") return;
+      const next = tokens[index + step];
+      if (next !== undefined && words.has(next)) pairs.push({ at: Math.min(index, index + step), pair: { word: next, state: token === "[x]" ? "ticked" : "empty" } });
+    });
+    return pairs.sort((a, b) => a.at - b.at).map((entry) => entry.pair);
+  };
+  const after = pairsOn(1);
+  const before = pairsOn(-1);
+  return before.length > after.length ? before : after;
 }
 
-const MARK = /\[([x ])\]/gu;
-
-type Token = { at: number; end: number } & ({ kind: "mark"; state: TickState } | { kind: "word"; word: string });
-
-// The pairs of the option words and the marks of one line. The words and the marks go in line order. When the first
-// token of the line is a mark, each word takes the nearest mark before it, as in "[x] Yes [ ] No". Else each word takes
-// the nearest mark after it, as in "Yes [x] No [ ]" or a Yes column. Each mark serves one word. A word with no free mark
-// gets the state null.
-function pairsOf(line: string, words: ReadonlySet<string>): { word: string; state: TickState | null }[] {
-  const tokens: Token[] = [];
-  for (const match of line.matchAll(MARK)) tokens.push({ kind: "mark", state: match[1] === "x" ? "ticked" : "empty", at: match.index, end: match.index + match[0].length });
-  for (const word of words) {
-    const pattern = new RegExp(`(?<![\\p{L}\\p{N}])${escape(word)}(?![\\p{L}\\p{N}])`, "gu");
-    for (const match of line.matchAll(pattern)) tokens.push({ kind: "word", word, at: match.index, end: match.index + match[0].length });
-  }
-  tokens.sort((a, b) => a.at - b.at);
-  const marksFirst = tokens[0]?.kind === "mark";
-  const used = new Set<Token>();
-  const pairs: { word: string; state: TickState | null }[] = [];
-  tokens.forEach((token, index) => {
-    if (token.kind !== "word") return;
-    const side = marksFirst ? tokens.slice(0, index).reverse() : tokens.slice(index + 1);
-    const mark = side.find((other) => other.kind === "mark");
-    if (mark === undefined || mark.kind !== "mark" || used.has(mark)) return pairs.push({ word: token.word, state: null });
-    used.add(mark);
-    pairs.push({ word: token.word, state: mark.state });
-  });
-  return pairs;
-}
-
-// The check of a reply against the option words of the page. Each option word must stand with a mark beside it, as
-// often as the text layer holds it, and with the state of the text layer where code knows it. The result names no
-// word, so that no text of the page goes into a reason.
+// The check of a reply against the option words of the page, in reading order (review R-A of 2026-11-28). The marked
+// option words of the reply, line by line, must be the option words of the text layer, in the same order, each with the
+// state of the text layer where code knows it. The result names no word, so that no text of the page goes into a
+// reason.
 export function checkPageReply(lines: readonly string[], options: readonly OptionWord[]): ReplyCheck {
   const words = new Set(options.map((option) => option.word));
-  const found = lines.flatMap((line) => pairsOf(foldMarks(line), words)).filter((pair) => pair.state !== null);
+  const given = lines.flatMap((line) => pairsOf(foldMarks(line), words));
   let missing = 0;
-  let wrong = 0;
+  let extra = 0;
   for (const word of words) {
-    const wanted = options.filter((option) => option.word === word);
-    const given = found.filter((pair) => pair.word === word).map((pair) => pair.state);
-    // The words with a known state take a mark of the same state first. A word with no known state takes any mark.
-    const left = [...given];
-    const take = (state: TickState | null) => {
-      const at = state === null ? 0 : left.indexOf(state);
-      if (at === -1 || left.length === 0) return false;
-      left.splice(at, 1);
-      return true;
-    };
-    const unmatched = wanted.filter((option) => option.state !== null && !take(option.state));
-    const unknown = wanted.filter((option) => option.state === null);
-    const unknownMissing = unknown.filter(() => !take(null)).length;
-    // An option word with a known state and no mark of that state: wrong when the reply gives the word with another
-    // mark, else missing.
-    const swapped = Math.min(unmatched.length, left.length);
-    wrong += swapped;
-    missing += unmatched.length - swapped + unknownMissing;
+    const wanted = options.filter((option) => option.word === word).length;
+    const got = given.filter((pair) => pair.word === word).length;
+    missing += Math.max(0, wanted - got);
+    extra += Math.max(0, got - wanted);
   }
-  return missing === 0 && wrong === 0 ? { ok: true } : { ok: false, missing, wrong };
+  const sameWords = given.length === options.length && given.every((pair, index) => pair.word === options[index]!.word);
+  const wrong = sameWords ? given.filter((pair, index) => options[index]!.state !== null && options[index]!.state !== pair.state).length : 0;
+  const order = !sameWords && missing === 0 && extra === 0;
+  return missing === 0 && extra === 0 && wrong === 0 && !order ? { ok: true } : { ok: false, missing, wrong, extra, order };
 }
 
 // Why a page that the vision model read is "unchecked": it has no text layer, its text layer gives no tick box with an
@@ -217,7 +223,10 @@ export type UncheckedReason = "no-text" | "no-option" | "partial";
 
 // The judgement of one reply. read: code checked each box of the page, and the reply matched each one (Nic's decision
 // of 2026-11-28). unchecked: the reply passed the checks that code could make. not-read: the reply failed the check.
-export type PageJudgement = { status: "read" } | { status: "unchecked"; unchecked: UncheckedReason } | { status: "not-read"; missing: number; wrong: number };
+export type PageJudgement =
+  | { status: "read" }
+  | { status: "unchecked"; unchecked: UncheckedReason }
+  | { status: "not-read"; missing: number; wrong: number; extra: number; order: boolean };
 
 // The judgement of the reply of one page not read, with the reason of the layout, the option words of its text layer,
 // and whether they are complete (pageOptions). The browser and the vision runner of eval/ use it.
@@ -225,7 +234,7 @@ export function judgePage(reason: UnreadReason, lines: readonly string[], option
   // A page with no text layer has no option words, and no check (Nic's decision 2).
   if (reason === "no-text") return { status: "unchecked", unchecked: "no-text" };
   const check = checkPageReply(lines, options);
-  if (!check.ok) return { status: "not-read", missing: check.missing, wrong: check.wrong };
+  if (!check.ok) return { status: "not-read", missing: check.missing, wrong: check.wrong, extra: check.extra, order: check.order };
   if (complete) return { status: "read" };
   return { status: "unchecked", unchecked: options.length === 0 ? "no-option" : "partial" };
 }

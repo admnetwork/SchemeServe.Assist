@@ -32,15 +32,25 @@ function words(count: number): string {
   return `${count} option ${count === 1 ? "word" : "words"}`;
 }
 
-// The text of a failed box check, from its counts.
-function boxCheckText(missing: number, wrong: number): string {
-  if (wrong === 0) return `The reply has no box mark for ${words(missing)} of the text layer.`;
-  if (missing === 0) return `The reply gives another box state than the text layer for ${words(wrong)}.`;
-  return `The reply has no box mark for ${words(missing)}, and gives another box state than the text layer for ${words(wrong)}.`;
+// The text of a failed box check, from its counts and order.
+function boxCheckText(read: PageRead): string {
+  const missing = read.missing ?? 0;
+  const wrong = read.wrong ?? 0;
+  const extra = read.extra ?? 0;
+  if (read.order === true) return "The reply gives the option words in another order than the text layer.";
+  if (extra > 0 && missing === 0 && wrong === 0) return `The reply has a box mark for ${words(extra)} more than the text layer.`;
+  if (wrong === 0 && extra === 0) return `The reply has no box mark for ${words(missing)} of the text layer.`;
+  if (missing === 0 && extra === 0) return `The reply gives another box state than the text layer for ${words(wrong)}.`;
+  const parts = [
+    ...(missing > 0 ? [`has no box mark for ${words(missing)}`] : []),
+    ...(extra > 0 ? [`has a box mark for ${words(extra)} more than the text layer`] : []),
+    ...(wrong > 0 ? [`gives another box state than the text layer for ${words(wrong)}`] : []),
+  ];
+  return `The reply ${parts.join(", and ")}.`;
 }
 
 function failureText(read: PageRead): string {
-  if (read.failure === "box-check") return boxCheckText(read.missing ?? 0, read.wrong ?? 0);
+  if (read.failure === "box-check") return boxCheckText(read);
   return FAILURE_TEXT[read.failure ?? "failed"];
 }
 
@@ -60,7 +70,8 @@ export const VISION_NOTE_TEXT = {
   waiting: "The page waits for the vision model.",
   inProgress: "The vision model reads an image of the page.",
   // Nic's decision of 2026-11-28: each text says exactly what code checked.
-  read: "read by the vision model from an image. Assist checked the state of each tick box against the text layer.",
+  // Code checks only the boxes that are glyphs of the text layer (review O-a of 2026-11-28).
+  read: "read by the vision model from an image. Assist checked the word, the state, and the order of each tick box of the text layer. It cannot see a box drawn as a shape.",
   unchecked: {
     "no-text": "read by the vision model from an image. Assist could not check it, because the page has no text layer.",
     "no-option": "read by the vision model from an image. Assist could not check it, because the text layer gives no tick box with an option word.",

@@ -1,5 +1,5 @@
 import type { FetchLike } from "../../client/auth";
-import { judgePage, mergeVisionPages, PAGE_IMAGE_MAX_CHARS, type UncheckedReason, type VisionRead } from "../../domain/ingest/page-vision";
+import { judgePage, mergeVisionPages, PAGE_IMAGE_MAX_CHARS, VISION_CALL_LIMIT_MS, type UncheckedReason, type VisionRead } from "../../domain/ingest/page-vision";
 import type { UnreadPage } from "../../domain/ingest/pdf-layout";
 import { characterCount, SUBMISSION_MAX_CHARACTERS, type Submission } from "../../domain/ingest/submission";
 import { inPool, sendAct } from "./mapping-run";
@@ -21,9 +21,8 @@ import type { OpenPageImages } from "./page-render";
 
 export const VISION_PARALLEL_LIMIT = 2;
 
-// The time limit of one page call in the browser: 240 s, just above the limit of about 235 s of a Workers AI call
-// (docs/model-results.md). A page call past it stays not read (review O3).
-export const VISION_CALL_LIMIT_MS = 240_000;
+// The time limit of one page call (VISION_CALL_LIMIT_MS of page-vision.ts). A page call past it stays not read.
+export { VISION_CALL_LIMIT_MS };
 
 // The progress of one page. unchecked: read, with no text layer to check against.
 export type PageReadStatus = "waiting" | "reading" | "read" | "unchecked" | "not-read";
@@ -44,8 +43,8 @@ export type VisionFailure =
 
 export type { UncheckedReason };
 
-// One page of the job. detail is the fixed reason of the transcript. For the failure box-check, missing is the count of
-// option words with no box mark, and wrong the count with another state than the text layer.
+// One page of the job. detail is the fixed reason of the transcript. For the failure box-check, the counts and order come
+// from the check (ReplyCheck of page-vision.ts): missing, extra, wrong, and order.
 export type PageRead = {
   page: number;
   detail: string;
@@ -53,6 +52,8 @@ export type PageRead = {
   failure: VisionFailure | null;
   missing?: number;
   wrong?: number;
+  extra?: number;
+  order?: boolean;
   unchecked?: UncheckedReason;
 };
 
@@ -162,7 +163,10 @@ export async function readUnreadPages(input: VisionInput): Promise<VisionResult 
         if (lines === null) return set(index, { status: "not-read", failure: "unreadable" });
         // The same judgement as the vision runner of eval/ (judgePage).
         const judgement = judgePage(page.reason, lines, rendered.options, rendered.complete);
-        if (judgement.status === "not-read") return set(index, { status: "not-read", failure: "box-check", missing: judgement.missing, wrong: judgement.wrong });
+        if (judgement.status === "not-read") {
+          const { missing, wrong, extra, order } = judgement;
+          return set(index, { status: "not-read", failure: "box-check", missing, wrong, extra, order });
+        }
         done.push({ unread: page, lines, checked: judgement.status === "read" });
         set(index, judgement.status === "read" ? { status: "read" } : { status: "unchecked", unchecked: judgement.unchecked });
       },

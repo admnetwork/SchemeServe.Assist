@@ -1,7 +1,8 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { FakeAi, choicesReply, platformError, withUsage, type FakeAiStep } from "../test/fake-ai";
 import type { PdfJsLib } from "../src/ui/ingest/pdf-text";
 import { VISION_MODEL } from "../src/worker/prompts/read-page";
+import { VISION_CALL_LIMIT_MS } from "../src/domain/ingest/page-vision";
 import { parseVisionArgs, runVision, VISION_LINES_FILE, VISION_SUMMARY_FILE, type VisionDeps, type VisionLine, type VisionSummary } from "./vision-runner";
 import worker from "./worker";
 import { base64Of, bytesOfDataUri } from "../test/data-uri";
@@ -138,22 +139,18 @@ describe("runVision", () => {
     await expect(runVision(ARGS, "/out", deps)).rejects.toThrow("Assist could not read the PDF file.");
   });
 
-  // Review O-c of 2026-11-28: the runner applies the 240 s limit of the browser to each page call.
-  it("marks a page call past 240 s as timed-out", async () => {
-    vi.useFakeTimers();
-    try {
-      const { deps, written } = setup([]);
-      deps.fetch = (_url, init) =>
-        new Promise<Response>((_resolve, reject) => {
-          init.signal?.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")));
-        });
-      const run = runVision(ARGS, "/out", deps);
-      await vi.advanceTimersByTimeAsync(241_000);
-      const summary = await run;
-      expect(lines(written)[0]).toMatchObject({ status: "error", error: "timed-out" });
-      expect(summary.errors).toEqual({ "timed-out": 1 });
-    } finally {
-      vi.useRealTimers();
-    }
+  // Review O-c of 2026-11-28: the runner applies the 240 s limit of the browser to each page call. The test gives a
+  // limit of 20 ms, because pdf.js reads the PDF with the timers that fake timers would stop.
+  it("marks a page call past the time limit as timed-out, with the limit of the browser by default", async () => {
+    expect(VISION_CALL_LIMIT_MS).toBe(240_000);
+    const { deps, written } = setup([]);
+    deps.fetch = (_url, init) =>
+      new Promise<Response>((_resolve, reject) => {
+        init.signal?.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")));
+      });
+    deps.limitMs = 20;
+    const summary = await runVision(ARGS, "/out", deps);
+    expect(lines(written)[0]).toMatchObject({ status: "error", error: "timed-out" });
+    expect(summary.errors).toEqual({ "timed-out": 1 });
   });
 });
