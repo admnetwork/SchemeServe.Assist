@@ -500,6 +500,53 @@ The reasons:
 
 E3 must run with `--effort high` to match the act route. A run with no `--effort` measures the model default `max`.
 
+## E3 runs 4 to 7, the silent drops: 2026-11-27 and 2026-11-28
+
+These runs are at the effort `high`, as the act route sends it. Each one found a fault that the next task fixed. Runs 5 to 7 have 7 cases: s7 is the transcript of a synthetic PDF page.
+
+| Run | Hash | Raw results | Changes before the run |
+|---|---|---|---|
+| 4 | `489c124e21da0d41269bf6aaffda0e53ae6327366823a134924282ff896617a2` | `inputs/eval-runs/2026-11-27-e3-dev-high-v4/` | The split rule (T9e) and the derived values (T9f) |
+| 5 | `a09da182b86c2f73481e169bf6ced5f13ed261743508ac418666c0353662d81d` | `inputs/eval-runs/2026-11-27-e3-dev-high-v5/` | Task 9g: the part of a split in `«…»`, and a reply cut at "Part" fails |
+| 6 | `0c267c2ce7463aa5ba0c61869c06e15c0f6a7b4b1a6e04ceaeb9cc973a74c683` | `inputs/eval-runs/2026-11-28-e3-dev-high-v6/` | Task 9h: the fact ids of a unit as an enum in the strict schema |
+| 7 | `0c267c2ce7463aa5ba0c61869c06e15c0f6a7b4b1a6e04ceaeb9cc973a74c683` | `inputs/eval-runs/2026-11-28-e3-dev-high-v7/` | Task 9i: the colon fold of the quote check. The fold is code after the reply, so the hash does not change. |
+
+### Mapping
+
+| Run | Destinations | Values right | Misfits clarified | Guessed | Missed | Gates | Quotes passed | Unknown fact |
+|---|---|---|---|---|---|---|---|---|
+| 4 | 282/325 | 282/282 | 13/18 | 2 | 3 | 7/8 | 446/446 | 0 |
+| 5 | 316/334 | 315/316 | 17/18 | 1 | 0 | 7/8 | 470/472 | 12 |
+| 6 | 310/334 | 308/310 | 17/18 | 1 | 0 | 6/8 | 444/466 | 0 |
+| 7 | 327/334 | 326/327 | 17/18 | 1 | 0 | 7/8 | 465/466 | 0 |
+
+No run had a failed unit or an item that was not covered. Each run had 1 outside-pages drop.
+
+The faults:
+
+1. **Run 4.** Rule 17 asked for `Part "<the part>"`. A raw `"` ends a JSON string. Two unit replies stopped at a conversion of only `Part `, and were still valid JSON. Each later fact of the unit got a silent "not mapped": 12 in s1 and 21 in s3. Task 9g fixed it. Run 5 had no bare "Part", and 57 conversions used `«…»`.
+2. **Run 5.** In s2 one unit wrote each fact id as a bare number, such as `"1"`. The act route dropped 12 dispositions, and the browser did not show the drops. Task 9h fixed it. Workers AI accepted the enum schema in strict mode in runs 6 and 7.
+3. **Run 6.** In s5 the extract call quoted 21 definition-list pairs as `Listed?: No`. No fold accepted that form, so code dropped the facts, and 15 expected facts were lost. The UI showed the drop count. Task 9i fixed it. Run 7 dropped 1 quote in all.
+
+Runs 5 and 6 show that the extract call and the units vary from run to run at the same prompt. A fault that one run shows can be absent from the next run.
+
+### Duration and tokens
+
+The figures cover the GLM 5.3 calls: the extract call and the units of each case.
+
+| Run | Calls | Mean | p95 | Longest | Tokens in | Tokens out | Time-outs |
+|---|---|---|---|---|---|---|---|
+| 4 | 30 | 37.5 s | 95.5 s | 163.6 s | 266,053 | 176,709 | 0 |
+| 5 | 35 | 31.2 s | 110.0 s | 129.9 s | 298,031 | 202,432 | 0 |
+| 6 | 35 | 35.1 s | 122.8 s | 174.9 s | 295,971 | 198,168 | 0 |
+| 7 | 35 | 34.9 s | 105.8 s | 118.6 s | 297,807 | 183,836 | 0 |
+
+The enum schema of Task 9h adds no clear cost. Runs 6 and 7 used the same schema, and their p95 differs by 17 s. The extract calls gave 9 to 86 facts for each case.
+
+### Clef
+
+Clef gave 18 or 19 of 26 right in each run, with 8 of 8 gates. Clef-flash gave 16 or 17 of 26. The E3 checkpoint, at which Nic picks the Clef threshold, is still open.
+
 ## Choices
 
 | Task | Choice | Evidence |
