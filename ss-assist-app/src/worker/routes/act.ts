@@ -27,7 +27,12 @@
 // - task "choose-option": the route calls Clef once to propose one option for a value that fits no option, or the
 //   answer of one gate, and returns the list's own option with its probability. The body holds one fact value and one
 //   option list, or one gate with its evidence. The browser applies the threshold (resolve.ts). Spec: A4.
-// It logs no request body, no field of the context, no model text, and no token. It stores nothing.
+// - task "read-page": the route calls the vision model once for the text of one PDF page that code could not read
+//   (slice 5 Task 18c, Nic's decisions of 2026-11-28). The body holds the image of the page as a PNG or JPEG data URI,
+//   and the option words of its text layer. The browser checks the reply against the option words
+//   (src/domain/ingest/page-vision.ts). The task is part of the act route, because it is one model call with a JSON
+//   body: it uses the same origin check, body limit, error statuses, and model adapter as the other tasks.
+// It logs no request body, no field of the context, no image, no model text, and no token. It stores nothing.
 
 import { isEnvironmentName } from "../../domain/environments";
 import type { EnvironmentName } from "../../domain/environments";
@@ -57,6 +62,7 @@ import { UNIT_OUTPUT_RESERVE_TOKENS, unknownIdDrops, type UnknownIdDrop } from "
 import { EXTRACT_FACTS_OUTPUT_NAME, extractFactsMessages } from "../prompts/extract-facts";
 import { MAP_SUBMISSION_OUTPUT_NAME, mapSubmissionMessages } from "../prompts/map-submission";
 import { chooseOptionDecision, optionAnswerId, optionOfAnswerId, readChooseOptionInput } from "../prompts/choose-option";
+import { READ_PAGE_SCHEMA, readPageMessages, VISION_IMAGE_TOKENS, VISION_MODEL, VISION_WINDOW_TOKENS } from "../prompts/read-page";
 
 export type ActResult = { status: number; body: unknown };
 
@@ -110,6 +116,10 @@ export type ChooseOptionReply = {
   durationMs: number;
 };
 
+// The reply of the read-page task. lines holds the lines of the page, as the vision model gave them. It is null when
+// the reply is not one list of lines, and issues then holds one blocking issue. The browser checks the lines.
+export type ReadPageReply = { lines: string[] | null; model: string; durationMs: number; issues: Issue[] };
+
 // One body limit for every task. Slice 0 sized 256 KiB for the echo body, which holds no scheme data.
 // The curated context of a large question set can be larger. Nic chose one limit of 10 MiB for all tasks on
 // 2026-11-25. A larger body gets 413, and nothing is cut.
@@ -126,6 +136,17 @@ const MAX_MESSAGE_CHARS = 20_000;
 // (SUBMISSION_MAX_CHARACTERS in src/domain/ingest/submission.ts), and stay under the model window. A test ties the
 // limits together.
 export const MAX_SUBMISSION_CHARS = 200_000;
+// The limit of the image of the read-page task, in characters of its data URI: 6 MiB, so about 4.5 MiB of image. The
+// browser renders a page at 1600 pixels on its long side as a JPEG (src/ui/ingest/page-render.ts), which is far under
+// it. The limit and the option words stay under MAX_BODY_BYTES, so a body at the limits never gets 413. A test ties
+// the limits together.
+export const MAX_PAGE_IMAGE_CHARS = 6 * 1024 * 1024;
+const MAX_OPTION_WORDS = 1000;
+const MAX_OPTION_CHARS = 80;
+// A PNG or JPEG data URI. The base64 alphabet only, with up to two "=" at the end.
+const IMAGE_URI = /^data:image\/(png|jpeg);base64,([A-Za-z0-9+/]+={0,2})$/;
+// The first bytes of each image type, as base64 decodes them.
+const IMAGE_MAGIC: Readonly<Record<"png" | "jpeg", readonly number[]>> = { png: [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a], jpeg: [0xff, 0xd8, 0xff] };
 const MAX_SOURCES = 50;
 const MAX_FIELDS = 1000;
 const MAX_SIZE_KEYS = 50;
@@ -184,6 +205,13 @@ const UNKNOWN_FACT_ID: Issue = {
   id: "act:unknown-fact-id",
   title: "The model named a fact that Assist did not give",
   reason: "The reply of the model names a fact id or a replacement that is not one of the given facts. Nothing changes. The pages of this unit are not covered. Run the mapping again.",
+  blocking: true,
+};
+
+const UNREADABLE_PAGE: Issue = {
+  id: "act:unreadable-page",
+  title: "The vision model did not give the lines of the page",
+  reason: "The reply of the vision model is not one list of lines in the expected form. The page stays not read.",
   blocking: true,
 };
 
@@ -314,7 +342,8 @@ export async function act(
     if (body.task === "extract-facts") return extractFacts(body, model);
     if (body.task === "map-submission") return mapSubmission(body, model);
     if (body.task === "choose-option") return chooseOption(body, decider);
-    return bad("task must be scheme-edit, rules-request, case-request, case-status, extract-facts, map-submission, or choose-option, or absent for the echo task.");
+    if (body.task === "read-page") return readPage(body, model);
+    return bad("task must be scheme-edit, rules-request, case-request, case-status, extract-facts, map-submission, choose-option, or read-page, or absent for the echo task.");
   }
   if (Object.keys(body).some((key) => key !== "message" && key !== "sources" && key !== "environment"))
     return bad("The request body can hold only message, sources, and environment.");
@@ -384,7 +413,7 @@ async function readLimited(request: Request): Promise<string | null> {
 }
 
 // A high estimate of the tokens of the full prompt: the UTF-8 bytes of each message, divided by 3.
-function estimatedTokens(messages: readonly ChatMessage[]): number {
+function estimatedTokens(messages: readonly Pick<ChatMessage, "content">[]): number {
   const encoder = new TextEncoder();
   const bytes = messages.reduce((total, message) => total + encoder.encode(message.content).length, 0);
   return Math.ceil(bytes / BYTES_PER_TOKEN);
@@ -673,5 +702,74 @@ async function chooseOption(body: Record<string, unknown>, decider: Decider): Pr
   if (option === undefined) return error(502, "bad-reply", new ModelError("bad-reply").message);
   const probabilities = input.options.map((item, index) => ({ option: item, probability: reply.probabilities[optionAnswerId(index)] ?? 0 }));
   const result: ChooseOptionReply = { option, score: reply.probabilities[reply.choice] ?? 0, probabilities, model: reply.model, durationMs: reply.durationMs };
+  return { status: 200, body: result };
+}
+
+// True when the base64 text starts with the bytes of the image type.
+function hasMagic(data: string, kind: "png" | "jpeg"): boolean {
+  let bytes: string;
+  try {
+    bytes = atob(data.slice(0, 12));
+  } catch {
+    return false;
+  }
+  return IMAGE_MAGIC[kind].every((byte, index) => bytes.charCodeAt(index) === byte);
+}
+
+// The image of a read-page body, or the text of a 400.
+function readImage(value: unknown): string | { message: string } {
+  if (typeof value !== "string") return { message: "image must be a PNG or JPEG data URI." };
+  if (value.length > MAX_PAGE_IMAGE_CHARS) return { message: `image can hold no more than ${MAX_PAGE_IMAGE_CHARS} characters.` };
+  const match = IMAGE_URI.exec(value);
+  if (match === null || match[2]!.length % 4 !== 0) return { message: "image must be a PNG or JPEG data URI." };
+  if (!hasMagic(match[2]!, match[1] as "png" | "jpeg")) return { message: "image must hold the bytes of its type." };
+  return value;
+}
+
+// The option words of a read-page body: a list of words from the text layer of the page, or the text of a 400.
+function readOptions(value: unknown): string[] | { message: string } {
+  if (!Array.isArray(value) || value.length > MAX_OPTION_WORDS) return { message: `options must be a list of no more than ${MAX_OPTION_WORDS} words.` };
+  for (const word of value) {
+    if (typeof word !== "string" || word === "" || word.length > MAX_OPTION_CHARS || CONTROL.test(word))
+      return { message: `Each option must be a word of no more than ${MAX_OPTION_CHARS} characters.` };
+  }
+  return [...value] as string[];
+}
+
+// The lines of a read-page reply, read strictly: an object with exactly lines, a list of text. Null for any other value.
+function readLines(value: unknown): string[] | null {
+  if (!isObject(value) || Object.keys(value).length !== 1 || !Array.isArray(value.lines)) return null;
+  return value.lines.every((line): line is string => typeof line === "string") ? [...value.lines] : null;
+}
+
+// The read-page task. The body holds exactly task, image, and options. The image goes to the model for this one call.
+// The route keeps no copy and logs no field. max_tokens is the room left in the window of the vision model, because its
+// default is 256 tokens: a high estimate of the text tokens and the image reserve are taken from the window.
+async function readPage(body: Record<string, unknown>, model: Model): Promise<ActResult> {
+  if (Object.keys(body).some((key) => key !== "task" && key !== "image" && key !== "options"))
+    return bad("The read-page body can hold only task, image, and options.");
+  const image = readImage(body.image);
+  if (typeof image !== "string") return bad(image.message);
+  const options = readOptions(body.options);
+  if (!Array.isArray(options)) return bad(options.message);
+
+  const messages = readPageMessages(image, options);
+  const [system, user] = messages;
+  const text = user.content.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("\n");
+  const room = VISION_WINDOW_TOKENS - VISION_IMAGE_TOKENS - estimatedTokens([system, { content: text }]);
+  if (room <= 0) return error(413, "too_large_for_model", "The option words of the page are too large for one model call.");
+  const reply = await runModel(model, {
+    task: "read-page",
+    model: VISION_MODEL,
+    messages,
+    output: { method: "json_schema", schema: READ_PAGE_SCHEMA },
+    maxTokens: room,
+  });
+  if ("status" in reply) return reply;
+  const lines = readLines(reply.value);
+  const result: ReadPageReply =
+    lines === null
+      ? { lines: null, model: reply.model, durationMs: reply.durationMs, issues: [UNREADABLE_PAGE] }
+      : { lines, model: reply.model, durationMs: reply.durationMs, issues: [] };
   return { status: 200, body: result };
 }
