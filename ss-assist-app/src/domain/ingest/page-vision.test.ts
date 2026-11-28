@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { layoutPdf, type PdfTextItem } from "./pdf-layout";
-import { checkPageReply, mergeVisionPages, optionWords, pageOptions, visionHeader, visionMarkOf, type VisionRead } from "./page-vision";
+import { checkPageReply, judgePage, mergeVisionPages, optionWords, pageOptions, visionHeader, visionMarkOf, type VisionRead } from "./page-vision";
 
 // Slice 5 Task 18c: the vision fallback for the pages that the transcript marks "not read" (Nic, 2026-11-28).
 // The option words of a page come from its text layer. The reply of the vision model must give a box state next to
@@ -235,5 +235,25 @@ describe("visionMarkOf", () => {
     expect(visionMarkOf(pages, { start: 40, end: 42, line: 5 })).toBeNull();
     expect(visionMarkOf(pages, null)).toBeNull();
     expect(visionMarkOf(undefined, { start: 12, end: 20, line: 3 })).toBeNull();
+  });
+});
+
+// The judgement of one reply, as the browser and the vision runner of eval/ make it (review R2 of 2026-11-28).
+describe("judgePage", () => {
+  const options = [w("None", "empty"), w("CCTV", "ticked")];
+
+  it("reads and checks a complete page whose reply matches each box", () => {
+    expect(judgePage("box-own-line", ["[ ] None [x] CCTV"], options, true)).toEqual({ status: "read" });
+  });
+
+  it("leaves a page not read when the reply misses a word or flips a state", () => {
+    expect(judgePage("box-own-line", ["[x] CCTV"], options, true)).toEqual({ status: "not-read", missing: 1, wrong: 0 });
+    expect(judgePage("box-own-line", ["[x] None [ ] CCTV"], options, true)).toEqual({ status: "not-read", missing: 0, wrong: 2 });
+  });
+
+  it("marks a page unchecked with its reason", () => {
+    expect(judgePage("no-text", ["Scanned text"], [], false)).toEqual({ status: "unchecked", unchecked: "no-text" });
+    expect(judgePage("column-shift", ["Some text"], [], false)).toEqual({ status: "unchecked", unchecked: "no-option" });
+    expect(judgePage("unknown-glyph", ["[x] None"], [w("None", null)], false)).toEqual({ status: "unchecked", unchecked: "partial" });
   });
 });
