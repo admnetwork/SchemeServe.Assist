@@ -31,5 +31,5 @@ Rules:
 - Never commit these files.
 - Do not copy personal data, client names, or policy identifiers into docs, tests, fixtures, prompts, or commit messages.
 - Write derived knowledge in `docs/`, in our own words.
-- An agent session does not call the SchemeServe APIs or the database to add material. Nic runs the call and saves the result here.
+- An agent session does not call the SchemeServe APIs or the database to add material, except through `ss-query run` (see `CLAUDE.md`). Nic runs the call, or approves the ss-query run, and the result lands here.
 - A test fixture built from this material must be synthetic, or Nic must approve it by name.

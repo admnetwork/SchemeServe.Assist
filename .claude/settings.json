@@ -26,5 +26,20 @@
         ]
       }
     ]
+  },
+  "permissions": {
+    "deny": [
+      "Read(~/.local/share/ss-query/**)",
+      "Edit(~/.local/share/ss-query/**)",
+      "Write(~/.local/share/ss-query/**)",
+      "Bash(*/.local/share/ss-query*)",
+      "Bash(*ss-query/quarantine*)",
+      "Bash(*kwallet-query*)",
+      "Bash(*qdbus*kwallet*)",
+      "Bash(*ss-query approve*)",
+      "Bash(*ss_query.py approve*)",
+      "Bash(*ss-query token*)",
+      "Bash(*SS_QUERY_HOME*)"
+    ]
   }
 }
