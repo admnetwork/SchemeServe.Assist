@@ -465,13 +465,15 @@ Status: done. Branch `fix/slice-5-quote-pieces`. E3 has not run with the new pro
 
 **Fix:**
 - The extraction schema gets the optional field `quoteMore`: the next pieces of the quote. Rule 3 of the extract-facts prompt tells the model to give the quote in pieces when a label stands between the lines of a value, each piece exact text, in the order of the submission.
-- `quoteFinder` in `facts.ts` keeps a quote in pieces only when each piece is in the submission under one fold of `QUOTE_FOLDS`, the pieces occur in order, and all pieces are within `QUOTE_WINDOW_LINES` (8) lines. `quoteMatcher` uses it. One piece matches as before.
+- `quoteFinder` in `facts.ts` keeps a quote in pieces only when each piece is in the submission under one fold of `QUOTE_FOLDS`, the pieces occur in order, each next piece starts on a later line than the line where the piece before it ends, and all pieces are within `QUOTE_WINDOW_LINES` (8) lines. `quoteMatcher` uses it. One piece matches as before.
 - A `Fact` keeps `quote` as the pieces joined with " … ", and the optional `quoteParts`. `checkMapping`, the E3 scorer, the check of the browser (`readExtract`), the excerpt and the vision mark of the review (`factLocation`), and the marks in the submission use the pieces.
 - `ExtractDrop` carries the quote, the quote pieces, the value, and the label. The note of dropped facts keeps the count sentence and lists each dropped fact with its quote and its value.
 
 **Acceptance criteria:**
 - [x] A quote in pieces matches when the pieces are in the text, in order, and within 8 lines. One piece matches as before.
-- [x] Pieces out of order, pieces more than 8 lines apart, an empty piece, or a piece that is not in the text are refused.
+- [x] Pieces out of order, pieces more than 8 lines apart, pieces that join text of one line, an empty piece, or a piece that is not in the text are refused.
+- [x] `parseMapping` and `readExtract` refuse a fact with one piece, or with a quote that is not the pieces joined.
+- [x] A text of 200,010 lines with 200,000 places of the first piece and no fit takes less than 300 ms. Before the review fix it took about 2 s.
 - [x] `parseExtraction` reads `quoteMore`, and reads null or an empty list as absent. `parseMapping` reads `quoteParts`.
 - [x] The review marks each piece in the submission. The excerpt joins the text of the pieces.
 - [x] The note of dropped facts lists each dropped fact with its quote and its value. The list has no control. The count stays the same.
@@ -484,6 +486,13 @@ Status: done. Branch `fix/slice-5-quote-pieces`. E3 has not run with the new pro
 - All pieces of one quote use the same fold. For each place of the first piece, each next piece takes its first place after the piece before it. That gives the smallest end for that start.
 - The vision mark of a fact is the mark of its first piece on a page that the vision model read. A page that holds only the label between the pieces gives no mark.
 - The note shows model text: the quote, the value, and the label of each dropped fact. It stays in browser memory only. The person cannot accept a dropped fact.
+
+**Review fixes (2026-11-28):**
+- R1: when code reads a fact again (`readFactQuote`, used by `parseMapping` and `readExtract`), a fact with `quoteParts` must have two or more pieces, and its quote must be exactly the pieces joined with " … ". Before the fix, a fact with the pieces ["Smith"] and an unrelated quote passed, and that quote went to the review, to Clef, and to a calculation.
+- O1: each next piece starts on a later line than the line where the piece before it ends. The reason for pieces is a label between the lines of a value. Before the fix, ["Any convictions?", "Yes"] matched "Any convictions? No. Any claims? Yes".
+- O2: the search of each next piece reuses its last result while that place is still at or after the new search start, and a piece past the window of the current start moves to the next place of the first piece. Each part of the text is then searched about once for each piece. Code still finds each fit that the window allows.
+- O3: `submissionFinder` keeps the finder of the last submission text, so the review and the marks fold the text once, not once for each fact.
+- N1: the note shows the label of a fact that the browser dropped only when the model gave it. A label that code gave, the value or "Fact <n>", is left out.
 
 #### Task 18c: Vision model for PDF pages that are not read
 

@@ -306,9 +306,10 @@ A quote matches when it is in the submission under the old fold (white space onl
 The quote and the submission always get the same fold. A colon that the submission does not have does not match, apart from a definition-list marker in the quote, after a line break. `findQuote` uses the same folds to mark the span in the review.
 
 A fact can quote its value in pieces (Task 9j, Nic, 2026-11-28). In a PDF transcript in layout mode, a label can stand between the lines of its value, such as an address with its label after the second line.
-The model then gives the first piece as `quote` and the next pieces as `quoteMore`. Code keeps the fact only when each piece is in the submission under one fold, the pieces occur in the order of the list, and all pieces are within `QUOTE_WINDOW_LINES` (8) lines, from the start of the first piece to the end of the last.
+The model then gives the first piece as `quote` and the next pieces as `quoteMore`. Code keeps the fact only when each piece is in the submission under one fold, the pieces occur in the order of the list, each next piece starts on a later line than the line where the piece before it ends, and all pieces are within `QUOTE_WINDOW_LINES` (8) lines, from the start of the first piece to the end of the last.
 A quote of one piece matches as before, at any place in the submission.
 The fact keeps the pieces in `quoteParts`, and `quote` holds the pieces joined with " … " for the display and for the map-submission prompt. Code checks and marks each piece, never the joined quote.
+When code reads a fact again, a fact with `quoteParts` must have two or more pieces, and its `quote` must be exactly the pieces joined with " … ". Any other form refuses the fact list.
 The note of dropped facts gives the count and lists each dropped fact with its quote and its value. The list is information only. The person cannot accept a dropped fact.
 
 A **disposition** links a fact to its outcome:
