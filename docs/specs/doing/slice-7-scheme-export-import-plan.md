@@ -318,6 +318,8 @@ Status: done. Branch `feat/slice-7-batches` at `97019df`, merged to `main` on 20
 
 #### Task 5a: Historic items
 
+Status: done. Branch `feat/slice-7-historic`, merged to `main` on 2026-11-28. Nic's manual check on labs is still open. Core's source cannot confirm assumption 8, so the missing-question group is kept by default. The panel section is interim, and Task 5c rebuilds it.
+
 **Description:** After Read, code finds historic items with the signals in the spec under "Historic items". The plan shows a count for each signal. Each group is left out by default, except the missing-question signal until assumption 8 is confirmed. The person can put a group back, or one item. Each item left out goes in `unmoved` with the signal as its reason.
 
 **Acceptance criteria:**

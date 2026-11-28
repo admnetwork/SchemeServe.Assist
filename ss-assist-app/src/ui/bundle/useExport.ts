@@ -23,6 +23,7 @@ import {
   type SchemeBundleResult,
   type TemplateName,
 } from "../../domain/bundle/scheme";
+import { DEFAULT_HISTORIC_CUT, historicLeftOut, type HistoricCut, type HistoricItem } from "../../domain/bundle/historic";
 import { BundleChangedError, bundleDownloads, recommendShape, type BundleShape } from "../../domain/bundle/shape";
 import { bundleSummary } from "../../domain/bundle/summary";
 import { MANIFEST_FILE, type BundleInsurer, type BundleKind, type BundleProblem, type CutItem, type ManifestBatch } from "../../domain/bundle/types";
@@ -96,9 +97,14 @@ export function slowDownText(ms: number, retry: number, reason: RetryReason): st
 
 // The cut that the person chose after the read: risk groups by name, insurers by id, excluded items, and the batch
 // limits.
-export type ExportCut = { riskGroups: string[]; insurers: number[]; excluded: ExcludedItem[]; limits: BatchLimits };
+// The historic groups left out, and the items put back (historic.ts). Slice 7 Task 5a.
+export type ExportCut = { riskGroups: string[]; insurers: number[]; excluded: ExcludedItem[]; historic: HistoricCut; limits: BatchLimits };
 
-export const NO_CUT: ExportCut = { riskGroups: [], insurers: [], excluded: [], limits: DEFAULT_BATCH_LIMITS };
+export const NO_CUT: ExportCut = { riskGroups: [], insurers: [], excluded: [], historic: DEFAULT_HISTORIC_CUT, limits: DEFAULT_BATCH_LIMITS };
+
+function copyHistoric(cut: HistoricCut): HistoricCut {
+  return { leftOut: [...cut.leftOut], kept: cut.kept.map((item) => ({ ...item })) };
+}
 
 // One batch of the plan, as the manifest lists it, with a mark when it is over a limit.
 export type PlanBatch = Pick<ManifestBatch, "file" | "kinds" | "unitCount" | "bytes" | "dependsOn"> & { overLimit: boolean };
@@ -117,6 +123,9 @@ export type ExportPlan = {
   chosenInsurers: number[];
   // The lookups and endorsements that the person can exclude, with the choice.
   exclusions: ExclusionChoice[];
+  // Each item with a historic signal, and the historic choice of the cut.
+  historic: HistoricItem[];
+  historicCut: HistoricCut;
   // The count of references of the held units, and how many of them the bundle holds.
   references: { total: number; held: number };
   units: number;
@@ -182,7 +191,7 @@ type ExportRead = {
   id: number;
   version: QuestionSetVersion;
   environment: string;
-  input: Omit<SchemeBundleInput, "bundleId" | "riskGroups" | "insurers" | "excluded">;
+  input: Omit<SchemeBundleInput, "bundleId" | "riskGroups" | "insurers" | "excluded" | "historic">;
   sources: Source[];
   built: BuiltBundle;
   cut: ExportCut;
@@ -203,6 +212,7 @@ async function build(input: ExportRead["input"], cut: ExportCut): Promise<Built>
     riskGroups: cut.riskGroups,
     insurers: cut.insurers,
     excluded: cut.excluded,
+    historic: cut.historic,
     limits: cut.limits,
   });
   if (built.ok) return { kind: "built", built };
@@ -214,7 +224,7 @@ async function build(input: ExportRead["input"], cut: ExportCut): Promise<Built>
 }
 
 function planOf(read: ExportRead): ExportPlan {
-  const { manifest, files, choices } = read.built;
+  const { manifest, files, choices, historic } = read.built;
   // The size from the manifest, so that no batch file is made again here.
   const bytes = (files.get(MANIFEST_FILE)?.byteLength ?? 0) + manifest.batches.reduce((sum, batch) => sum + batch.bytes, 0);
   return {
@@ -225,6 +235,8 @@ function planOf(read: ExportRead): ExportPlan {
     insurerChoices: read.input.scheme.insurers.map(({ sourceId, name }) => ({ sourceId, name })),
     chosenInsurers: [...read.cut.insurers],
     exclusions: choices,
+    historic,
+    historicCut: copyHistoric(read.cut.historic),
     references: { total: manifest.references.length, held: manifest.references.filter((reference) => reference.held).length },
     units: manifest.units.length,
     batches: manifest.batches.length,
@@ -482,6 +494,8 @@ export function useExport({ session, fetch, onSessionEnded, download = downloadF
                   ...item,
                   excluded: cut.excluded.some((other) => other.kind === item.kind && other.sourceId === item.sourceId),
                 })),
+                historic: previous.plan.historic.map((item) => ({ ...item, leftOut: historicLeftOut(cut.historic)(item.kind, item.sourceId, item.signal) })),
+                historicCut: copyHistoric(cut.historic),
               },
               building: true,
             }
@@ -500,7 +514,7 @@ export function useExport({ session, fetch, onSessionEnded, download = downloadF
         return;
       }
       last.built = built.built;
-      last.cut = { riskGroups: [...cut.riskGroups], insurers: [...cut.insurers], excluded: [...cut.excluded], limits: { ...cut.limits } };
+      last.cut = { riskGroups: [...cut.riskGroups], insurers: [...cut.insurers], excluded: [...cut.excluded], historic: copyHistoric(cut.historic), limits: { ...cut.limits } };
       lastLimits.current = last.cut.limits;
       setState({ status: "ready", plan: planOf(last), building: false });
     },

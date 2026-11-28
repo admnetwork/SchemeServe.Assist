@@ -1,7 +1,9 @@
+import { formNames } from "../question-set/names";
 import { parseQuestionSet } from "../question-set/parse";
 import type { Rule } from "../rules/types";
 import { BatchOrderError, DEFAULT_BATCH_LIMITS, isBatchLimits, planBatches } from "./batch";
 import { cutQuestionSet } from "./cut";
+import { HISTORIC_TEXT, historicLeftOut, ruleSignal, type HistoricCut, type HistoricItem } from "./historic";
 import { endorsementRecord, lookupRecord, type LookupRead } from "./library";
 import { buildManifest, type BuildManifestResult } from "./manifest";
 import { questionSetRecords, questionSetReferences, riskGroupIdsOf } from "./question-set";
@@ -140,12 +142,14 @@ export type SchemeBundleInput = {
   lookupNames?: ReadonlyMap<number, string>;
   templates?: readonly TemplateName[];
   excluded?: readonly ExcludedItem[];
+  // The historic groups that the cut leaves out, and the items put back. None leaves nothing out.
+  historic?: HistoricCut;
   // The batch limits. None means DEFAULT_BATCH_LIMITS.
   limits?: BatchLimits;
 };
 
 export type SchemeBundleResult =
-  | (Extract<BuildManifestResult, { ok: true }> & { choices: ExclusionChoice[] })
+  | (Extract<BuildManifestResult, { ok: true }> & { choices: ExclusionChoice[]; historic: HistoricItem[] })
   | { ok: false; reason: "set-unreadable" | "no-risk-groups" | "unknown-risk-group" | "bundle-problems" | "bad-limits"; problems: BundleProblem[] };
 
 type Json = Record<string, unknown>;
@@ -268,6 +272,13 @@ export async function buildSchemeBundle(input: SchemeBundleInput): Promise<Schem
   const sourceRiskGroupIds = riskGroupIdsOf(input.set);
   // Within a cut by insurer, the insurers whose endorsements a rule under any insurer can take in.
   const endorsementInCut = (id: number) => chosenInsurers.size === 0 || id === 0 || chosenInsurers.has(id);
+  // Historic items. The question names come from the whole set that the export read. With no readable set, the
+  // missing-question signal is not checked.
+  const schemeInsurers = new Set<SourceId>(input.scheme.insurers.map(({ sourceId }) => sourceId));
+  const parsedSet = parseQuestionSet(input.set);
+  const questionNames = parsedSet.ok ? formNames(parsedSet.set) : undefined;
+  const historicOut = historicLeftOut(input.historic ?? { leftOut: [], kept: [] });
+  const historic: HistoricItem[] = [];
 
   // The question set.
   let setRecords: BundleRecord[] = [];
@@ -311,6 +322,13 @@ export async function buildSchemeBundle(input: SchemeBundleInput): Promise<Schem
       // The single read gives the insurer of the record. A rule that moved to another insurer after the list read
       // follows the cut by its single read.
       if (!insurerIn(built.rule.insurerId)) continue;
+      const signal = ruleSignal(built.rule, schemeInsurers, questionNames);
+      const ruleOut = historicOut("rule", read.ruleId, signal);
+      if (signal !== undefined) historic.push({ kind: "rule", sourceId: read.ruleId, signal, name: "", leftOut: ruleOut });
+      if (signal !== undefined && ruleOut) {
+        unmoved.push({ kind: "rule", sourceId: read.ruleId, reason: HISTORIC_TEXT[signal] });
+        continue;
+      }
       heldRules.push({ record: built.record, rule: built.rule, named: namedReferences(built.rule, library, input.templates, endorsementInCut) });
     }
   }
@@ -318,9 +336,17 @@ export async function buildSchemeBundle(input: SchemeBundleInput): Promise<Schem
 
   // Endorsements: the candidates, then the held ones less each exclusion.
   const namedEndorsements = new Set(heldRules.flatMap(({ named }) => named.filter((item) => item.kind === "endorsement" && item.pull).map((item) => item.sourceId)));
-  const endorsementCandidates = want("endorsements")
+  const inCutEndorsements = want("endorsements")
     ? library.filter((item) => (chosenInsurers.size === 0 || chosenInsurers.has(item.insurerId)) || namedEndorsements.has(item.id))
     : [];
+  // An endorsement under an insurer that is not on the scheme, and that no held rule names, is historic.
+  const endorsementCandidates = inCutEndorsements.filter((item) => {
+    if (item.insurerId === 0 || schemeInsurers.has(item.insurerId) || namedEndorsements.has(item.id)) return true;
+    const leftOut = historicOut("endorsement", item.id, "other-insurer-endorsement");
+    historic.push({ kind: "endorsement", sourceId: item.id, signal: "other-insurer-endorsement", name: item.identifier ?? "", leftOut });
+    if (leftOut) unmoved.push({ kind: "endorsement", sourceId: item.id, reason: HISTORIC_TEXT["other-insurer-endorsement"] });
+    return !leftOut;
+  });
   const heldEndorsementItems = endorsementCandidates.filter((item) => !excluded.has(idKey("endorsement", item.id)));
   const endorsementRecords = heldEndorsementItems.map((item) => endorsementRecord(item.raw)).filter((record): record is BundleRecord => record !== undefined);
   const heldEndorsements = new Set(endorsementRecords.map(({ unit }) => idKey("endorsement", unit.sourceId)));
@@ -461,5 +487,5 @@ export async function buildSchemeBundle(input: SchemeBundleInput): Promise<Schem
       excluded: excluded.has(idKey("endorsement", item.id)),
     })),
   ];
-  return { ...result, choices };
+  return { ...result, choices, historic };
 }

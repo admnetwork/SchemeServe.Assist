@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import type { QuestionSetVersion } from "../../client/schemes";
 import { DEFAULT_BATCH_LIMITS, MIN_BATCH_BYTES } from "../../domain/bundle/batch";
+import { HISTORIC_SIGNALS, type HistoricItem, type HistoricSignal } from "../../domain/bundle/historic";
 import type { ExclusionChoice } from "../../domain/bundle/scheme";
 import { SUMMARY_FILE, ZIP_MAX_BYTES, type BundleShape } from "../../domain/bundle/shape";
 import type { BundleKind } from "../../domain/bundle/types";
@@ -14,7 +15,8 @@ import { EXPORT_KINDS, type ExportCut, type ExportDone, type ExportPlan, type Ex
 // chosen first. Download gives the files of the chosen shape. The person can change the batch limits, and the plan
 // shows each batch with its size and the batches that it depends on.
 // Export only reads, so the panel shows on every environment.
-// No design artboard yet: the panel uses the parts of the compare view.
+// Task 5a adds the historic groups. No design artboard yet: the panel uses the parts of the compare view. Task 5c
+// rebuilds it to artboards E01 to E06.
 
 export const EXPORT_PANEL_TEXT = {
   lead: "Assist reads this scheme and gives a bundle: a manifest and one or more batches for each kind. You can cut the bundle by risk group and by insurer.",
@@ -30,6 +32,11 @@ export const EXPORT_PANEL_TEXT = {
   riskGroupsRules: "The risk-group choice cuts the question set only.",
   insurers: "Insurers",
   insurersNote: "Choose no insurer to export the rules and endorsements of every insurer. Every rule under any insurer always goes with the cut.",
+  historic: "Historic items",
+  historicNote:
+    "Assist found these items from fields of the records. A checked group is left out of the bundle, and the manifest and summary.md list each item with the reason. Open a group to put one item back.",
+  historicMissingQuestion:
+    "SchemeServe's source cannot show that such a rule never fires, so Assist keeps these rules unless you leave them out.",
   items: "Lookups and endorsements",
   itemsNote: "Clear an item to leave it out of the bundle. The manifest then lists it as not held.",
   deletedParameters: "Assist leaves out each deleted condition and action of a rule. SchemeServe gives no marker for a deleted parameter, so a rule can keep one.",
@@ -65,6 +72,21 @@ const KIND_LABELS: Readonly<Record<BundleKind, string>> = {
 };
 
 const ITEM_LABELS: Readonly<Record<ExclusionChoice["kind"], string>> = { lookup: "Lookup", endorsement: "Endorsement" };
+
+// The label of each historic group, with its count.
+const HISTORIC_LABELS: Readonly<Record<HistoricSignal, [string, string]>> = {
+  "other-insurer": ["rule under an insurer that is not on the scheme", "rules under insurers that are not on the scheme"],
+  disabled: ["disabled rule", "disabled rules"],
+  "missing-question": ["rule that names a question not in the question set", "rules that name a question not in the question set"],
+  "other-insurer-endorsement": [
+    "endorsement under an insurer that is not on the scheme, that no rule of the bundle names",
+    "endorsements under insurers that are not on the scheme, that no rule of the bundle names",
+  ],
+};
+
+function historicItemLabel(item: HistoricItem): string {
+  return item.kind === "rule" ? `Rule ${String(item.sourceId)}` : `Endorsement ${item.name || String(item.sourceId)}`;
+}
 
 const SHAPES: readonly { value: BundleShape; label: string }[] = [
   { value: "zip", label: "Zip" },
@@ -149,6 +171,7 @@ export function ExportPanel({ name, version, state, off, onRead, onChoose, onDow
   const kindsId = useId();
   const insurersId = useId();
   const itemsId = useId();
+  const historicId = useId();
   const riskGroupsId = useId();
   const shapeId = useId();
   const versionName = useId();
@@ -196,8 +219,25 @@ export function ExportPanel({ name, version, state, off, onRead, onChoose, onDow
     riskGroups: current.chosen,
     insurers: current.chosenInsurers,
     excluded: current.exclusions.filter((item) => item.excluded).map(({ kind, sourceId }) => ({ kind, sourceId })),
+    historic: current.historicCut,
     ...change,
   });
+
+  // Leave out a whole historic group, or hold it.
+  const toggleHistoric = (signal: HistoricSignal, leaveOut: boolean) => {
+    if (!plan || busy || building) return;
+    const { leftOut, kept } = plan.plan.historicCut;
+    const next = HISTORIC_SIGNALS.filter((item) => (item === signal ? leaveOut : leftOut.includes(item)));
+    onChoose(cutOf(plan.plan, { historic: { leftOut: next, kept } }));
+  };
+
+  // Put one item of a left-out group back, or leave it out again.
+  const toggleHistoricItem = (item: HistoricItem, hold: boolean) => {
+    if (!plan || busy || building) return;
+    const { leftOut, kept } = plan.plan.historicCut;
+    const others = kept.filter((other) => other.kind !== item.kind || other.sourceId !== item.sourceId);
+    onChoose(cutOf(plan.plan, { historic: { leftOut, kept: hold ? [...others, { kind: item.kind, sourceId: item.sourceId }] : others } }));
+  };
 
   const toggle = (riskGroup: string, on: boolean) => {
     if (!plan || busy || building) return;
@@ -337,6 +377,37 @@ export function ExportPanel({ name, version, state, off, onRead, onChoose, onDow
                 </label>
               ))}
               <p className="compare__note">{EXPORT_PANEL_TEXT.insurersNote}</p>
+            </fieldset>
+          )}
+          {plan.plan.historic.length > 0 && (
+            <fieldset className="find-scheme__versions" aria-labelledby={historicId}>
+              <legend id={historicId}>{EXPORT_PANEL_TEXT.historic}</legend>
+              {HISTORIC_SIGNALS.map((signal) => {
+                const items = plan.plan.historic.filter((item) => item.signal === signal);
+                if (items.length === 0) return null;
+                const groupOut = plan.plan.historicCut.leftOut.includes(signal);
+                return (
+                  <div key={signal}>
+                    <label className="find-scheme__version">
+                      <input type="checkbox" checked={groupOut} disabled={busy || building} onChange={(event) => toggleHistoric(signal, event.target.checked)} />
+                      {`Leave out ${plural(items.length, ...HISTORIC_LABELS[signal])}`}
+                    </label>
+                    {signal === "missing-question" && <p className="compare__note">{EXPORT_PANEL_TEXT.historicMissingQuestion}</p>}
+                    {groupOut && (
+                      <details>
+                        <summary>{`${plural(items.filter((item) => !item.leftOut).length, "item", "items")} put back`}</summary>
+                        {items.map((item) => (
+                          <label key={`${item.kind}-${String(item.sourceId)}`} className="find-scheme__version">
+                            <input type="checkbox" checked={!item.leftOut} disabled={busy || building} onChange={(event) => toggleHistoricItem(item, event.target.checked)} />
+                            {historicItemLabel(item)}
+                          </label>
+                        ))}
+                      </details>
+                    )}
+                  </div>
+                );
+              })}
+              <p className="compare__note">{EXPORT_PANEL_TEXT.historicNote}</p>
             </fieldset>
           )}
           {plan.plan.exclusions.length > 0 && (

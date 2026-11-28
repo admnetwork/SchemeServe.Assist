@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { bundleSummary, SUMMARY_TEXT } from "./summary";
 import type { Manifest } from "./types";
+import { HISTORIC_TEXT } from "./historic";
 
 // summary.md: the cut, the counts, the references, and the unmoved list in words.
 // Plan: docs/specs/doing/slice-7-scheme-export-import-plan.md, Task 3. Synthetic data only.
@@ -99,5 +100,24 @@ describe("bundleSummary counts of split lookups", () => {
     );
     expect(text).toContain("- 2 lookups.");
     expect(text).toContain("- Lookup 3301 is in 3 parts.");
+  });
+});
+
+describe("bundleSummary counts of historic items", () => {
+  it("gives the count of each historic group that the bundle left out", () => {
+    const text = bundleSummary(
+      manifest({
+        unmoved: [
+          { kind: "rule", sourceId: 4003, reason: HISTORIC_TEXT["other-insurer"] },
+          { kind: "rule", sourceId: 4006, reason: HISTORIC_TEXT["other-insurer"] },
+          { kind: "rule", sourceId: 4005, reason: HISTORIC_TEXT.disabled },
+          { kind: "endorsement", sourceId: 2203, reason: HISTORIC_TEXT["other-insurer-endorsement"] },
+        ],
+      }),
+    );
+    expect(text).toContain(`- 2 items left out. ${HISTORIC_TEXT["other-insurer"]}`);
+    expect(text).toContain(`- 1 item left out. ${HISTORIC_TEXT.disabled}`);
+    expect(text).toContain(`- 1 item left out. ${HISTORIC_TEXT["other-insurer-endorsement"]}`);
+    expect(text).not.toContain(HISTORIC_TEXT["missing-question"]);
   });
 });
