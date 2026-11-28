@@ -306,7 +306,7 @@ describe("useExport and 429", () => {
 
   it("names the lookup id when a lookup read fails with another status", async () => {
     vi.useFakeTimers();
-    const api = routes({}, {}, { [`${LIVE}/datalookups/3302`]: () => json(500, {}) });
+    const api = routes({}, {}, { [`${LIVE}/datalookups/3302`]: () => json(400, {}) });
     const { result } = renderExport(api.fake.fetch);
     await act(async () => {
       const pending = result.current.read(SCHEME_ID, "saved", KINDS);

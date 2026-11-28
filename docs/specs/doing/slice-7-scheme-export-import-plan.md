@@ -107,6 +107,8 @@ Found in use, 2026-11-28:
 - **Over half the rules are historic.** 869 of 1,555 rules are under 14 insurers that are not on the scheme, which has one insurer. 40 rules are disabled. 51 rules name a question that is not in the published set. 873 rules have at least one of these signals. 783 of 1,127 endorsements are under two insurers that are not on the scheme. Nic asked for the export to find and trim historic items. Task 5a does it.
 - **The size is live data, not historic data.** Six lookups (AmbientalFloodData1 and 2, AqueousAcceptSubs1 to 4) hold most of the 298.1 MB of lookup rows. Enabled rules under any insurer use them. Task 5b lets the person export such a lookup as a reference only.
 - **The export panel does not match the E artboards.** Tasks 1 to 5 were built before the design handoff. Task 5c rebuilds the panel to E01 to E06.
+- **A 500 on a lookup page can be transient.** The export of scheme 2313 on labs stopped at `GET /datalookups/2634?Skip=0&Size=250000` with 500. The same lookup read correctly in the export of scheme 15272 earlier that day, and in the next export of 2313. So the queue now retries a 500 as `unavailable` too. A 400, 403, or 404 gets no retry.
+- **The historic trim on scheme 2313 (Saved version, 1,594 rules):** 555 rules under insurers that are not on the scheme, 9 disabled rules, and 7 rules that name a question not in the set. 2,226 units in 20 batches. The 33 lookups are the same as those of scheme 15272.
 
 ## Architecture decisions
 
