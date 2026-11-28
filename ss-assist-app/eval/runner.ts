@@ -548,7 +548,7 @@ export type RunArgs = {
 const LOOPBACK = new Set(["localhost", "127.0.0.1", "[::1]"]);
 
 // The eval Worker runs on this machine. The runner sends no request to another host.
-function readBase(value: string): string {
+export function readBase(value: string): string {
   let url: URL;
   try {
     url = new URL(value);

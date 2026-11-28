@@ -1,10 +1,11 @@
-import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { FakeAi, choicesReply, platformError, withUsage, type FakeAiStep } from "../test/fake-ai";
 import type { PdfJsLib } from "../src/ui/ingest/pdf-text";
 import { VISION_MODEL } from "../src/worker/prompts/read-page";
 import { parseVisionArgs, runVision, VISION_LINES_FILE, VISION_SUMMARY_FILE, type VisionDeps, type VisionLine, type VisionSummary } from "./vision-runner";
 import worker from "./worker";
+import { base64Of, bytesOfDataUri } from "../test/data-uri";
+import pdfUri from "./e3/vision/vision-form.pdf?inline";
 
 // Slice 5 Task 18c, review R2 of 2026-11-28: the vision runner reads a PDF with the browser layout code, sends each page
 // not read to the eval Worker with its JPEG, runs the reply check of the browser, and writes one line for each page and
@@ -13,7 +14,7 @@ import worker from "./worker";
 const legacy = () => import("pdfjs-dist/legacy/build/pdf.mjs") as Promise<PdfJsLib>;
 const PDF_PATH = "/pdfs/vision-form.pdf";
 const IMAGES = "/images";
-const PDF = new Uint8Array(readFileSync(new URL("./e3/vision/vision-form.pdf", import.meta.url)));
+const PDF = bytesOfDataUri(pdfUri);
 const JPEG = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0, 16, 74, 70, 73, 70]);
 const GOOD = [
   "Section C: Risk features of the premises",
@@ -79,7 +80,7 @@ describe("runVision", () => {
     expect(sent).toEqual([
       {
         caseId: "vision~page-1",
-        image: `data:image/jpeg;base64,${Buffer.from(JPEG).toString("base64")}`,
+        image: `data:image/jpeg;base64,${base64Of(JPEG)}`,
         options: ["Window", "Intruder", "Smoke", "None", "Paint", "Gas", "None", "Yes", "No"],
       },
     ]);

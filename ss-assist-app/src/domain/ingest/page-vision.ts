@@ -1,5 +1,5 @@
 import { boxGlyph, type TickState } from "./pdf-glyphs";
-import { unreadBlock, type PdfPageText, type PdfTextItem, type UnreadPage } from "./pdf-layout";
+import { unreadBlock, type PdfPageText, type PdfTextItem, type UnreadPage, type UnreadReason } from "./pdf-layout";
 
 // The vision fallback for the pages of a PDF that the transcript marks "not read" (slice 5 Task 18c, Nic 2026-11-28).
 // The browser sends an image of each such page to a vision model, which gives the text of the page with each tick box
@@ -209,6 +209,25 @@ export function checkPageReply(lines: readonly string[], options: readonly Optio
     missing += unmatched.length - swapped + unknownMissing;
   }
   return missing === 0 && wrong === 0 ? { ok: true } : { ok: false, missing, wrong };
+}
+
+// Why a page that the vision model read is "unchecked": it has no text layer, its text layer gives no tick box with an
+// option word, or code checked only part of it, because a box has no known state or no option word.
+export type UncheckedReason = "no-text" | "no-option" | "partial";
+
+// The judgement of one reply. read: code checked each box of the page, and the reply matched each one (Nic's decision
+// of 2026-11-28). unchecked: the reply passed the checks that code could make. not-read: the reply failed the check.
+export type PageJudgement = { status: "read" } | { status: "unchecked"; unchecked: UncheckedReason } | { status: "not-read"; missing: number; wrong: number };
+
+// The judgement of the reply of one page not read, with the reason of the layout, the option words of its text layer,
+// and whether they are complete (pageOptions). The browser and the vision runner of eval/ use it.
+export function judgePage(reason: UnreadReason, lines: readonly string[], options: readonly OptionWord[], complete: boolean): PageJudgement {
+  // A page with no text layer has no option words, and no check (Nic's decision 2).
+  if (reason === "no-text") return { status: "unchecked", unchecked: "no-text" };
+  const check = checkPageReply(lines, options);
+  if (!check.ok) return { status: "not-read", missing: check.missing, wrong: check.wrong };
+  if (complete) return { status: "read" };
+  return { status: "unchecked", unchecked: options.length === 0 ? "no-option" : "partial" };
 }
 
 // "[X]" as "[x]". Only the case of the mark changes.

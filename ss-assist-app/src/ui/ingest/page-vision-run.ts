@@ -1,5 +1,5 @@
 import type { FetchLike } from "../../client/auth";
-import { checkPageReply, mergeVisionPages, PAGE_IMAGE_MAX_CHARS, type VisionRead } from "../../domain/ingest/page-vision";
+import { judgePage, mergeVisionPages, PAGE_IMAGE_MAX_CHARS, type UncheckedReason, type VisionRead } from "../../domain/ingest/page-vision";
 import type { UnreadPage } from "../../domain/ingest/pdf-layout";
 import { characterCount, SUBMISSION_MAX_CHARACTERS, type Submission } from "../../domain/ingest/submission";
 import { inPool, sendAct } from "./mapping-run";
@@ -42,9 +42,7 @@ export type VisionFailure =
   | "session-ended"
   | "forbidden";
 
-// Why a page that the vision model read is "unchecked": it has no text layer, its text layer gives no tick box with an
-// option word, or code checked only part of it, because a box has no known state or no option word.
-export type UncheckedReason = "no-text" | "no-option" | "partial";
+export type { UncheckedReason };
 
 // One page of the job. detail is the fixed reason of the transcript. For the failure box-check, missing is the count of
 // option words with no box mark, and wrong the count with another state than the text layer.
@@ -162,15 +160,11 @@ export async function readUnreadPages(input: VisionInput): Promise<VisionResult 
         }
         const lines = linesOf(reply.body);
         if (lines === null) return set(index, { status: "not-read", failure: "unreadable" });
-        // A page with no text layer has no option words, and no check (Nic's decision 2).
-        if (page.reason !== "no-text") {
-          const check = checkPageReply(lines, rendered.options);
-          if (!check.ok) return set(index, { status: "not-read", failure: "box-check", missing: check.missing, wrong: check.wrong });
-        }
-        const unchecked: UncheckedReason | null =
-          page.reason === "no-text" ? "no-text" : rendered.complete ? null : rendered.options.length === 0 ? "no-option" : "partial";
-        done.push({ unread: page, lines, checked: unchecked === null });
-        set(index, unchecked === null ? { status: "read" } : { status: "unchecked", unchecked });
+        // The same judgement as the vision runner of eval/ (judgePage).
+        const judgement = judgePage(page.reason, lines, rendered.options, rendered.complete);
+        if (judgement.status === "not-read") return set(index, { status: "not-read", failure: "box-check", missing: judgement.missing, wrong: judgement.wrong });
+        done.push({ unread: page, lines, checked: judgement.status === "read" });
+        set(index, judgement.status === "read" ? { status: "read" } : { status: "unchecked", unchecked: judgement.unchecked });
       },
     );
   } finally {
