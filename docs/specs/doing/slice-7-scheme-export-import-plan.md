@@ -374,6 +374,8 @@ Status: done. Branch `feat/slice-7-reference-lookups`, merged to `main` on 2026-
 
 #### Task 5c: Export panel to the artboards
 
+Status: done. Branch `feat/slice-7-export-panel`, merged to `main` on 2026-11-28. Nic's manual check on labs is still open. A static render with 1,135 endorsements and 33 lookups did not scroll sideways at 500 or 1,100 pixels, and the dark theme follows the tokens. `design/README.md` lists where the build differs from E02 to E06.
+
 **Description:** Rebuild the export panel to artboards E01 to E06, with E18a for narrow width and E19a for the dark theme. Three cards in the order of the work: Read, Cut, Bundle. Check boxes in two or three columns. The batch plan is a table that scrolls sideways in its own box. The long read shows a progress bar and a status line. The Cut card holds the historic groups of Task 5a and the lookup list of Task 5b. The reads, the cut, the batches, and the bundle do not change.
 
 **Acceptance criteria:**

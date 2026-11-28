@@ -178,7 +178,9 @@ describe("useExport and 429", () => {
     expect(api.callsTo(`${LIVE}/rules/4002`)).toBe(1);
     expect(result.current.stateFor(SCHEME_ID)).toEqual({
       status: "reading",
-      progress: `Assist read 1 of ${RULE_IDS.length} rules. SchemeServe asked Assist to send fewer reads. Assist waits 8 seconds, then reads again. This is retry 1 of 6.`,
+      progress: `Assist read 1 of ${RULE_IDS.length} rules.`,
+      count: { done: 1, total: RULE_IDS.length },
+      wait: "SchemeServe asked Assist to send fewer reads. Assist waits 8 seconds, then reads again. This is retry 1 of 6.",
     });
     await act(async () => {
       await vi.advanceTimersByTimeAsync(7800);

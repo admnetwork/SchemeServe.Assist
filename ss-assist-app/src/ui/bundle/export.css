@@ -1,0 +1,229 @@
+/* The export panel, slice 7 Task 5c. Artboards E01 to E06, E18a (narrow), and E19a (dark).
+   Three cards in the order of the work: Read, Cut, Bundle. Colours come from the tokens only, so the dark theme
+   follows the token set. Nothing in the panel may make the page scroll sideways: long names wrap, and the batch table
+   scrolls in its own box. */
+
+.export-panel {
+  min-width: 0;
+}
+
+.export-panel__flag {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-strong);
+}
+
+.export-panel__flag--warning {
+  color: var(--warning-text);
+}
+
+.export-panel__pending {
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px dashed var(--border);
+  border-radius: 6px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.export-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  padding: 14px 16px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+}
+
+.export-card__title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--text-strong);
+}
+
+.export-card__subtitle {
+  margin-left: 4px;
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--muted);
+}
+
+.export-card__field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.export-card__label {
+  margin: 0;
+  padding: 0;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text-strong);
+}
+
+.export-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 18px;
+}
+
+.export-row--end {
+  align-items: flex-end;
+}
+
+/* Check boxes in two or three columns, as many as the width holds. */
+.export-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: 6px 18px;
+  min-width: 0;
+}
+
+.export-grid--wide {
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+}
+
+.export-grid__item {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  min-width: 0;
+  color: var(--text);
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+
+.export-grid__item input {
+  flex: none;
+  margin: 2px 0 0;
+}
+
+.export-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.export-list__group {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.export-list__details {
+  margin-left: 22px;
+}
+
+.export-list__details > summary {
+  margin-bottom: 6px;
+  color: var(--accent);
+  cursor: pointer;
+}
+
+.export-limit {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.export-limit input {
+  width: 120px;
+  padding: 5px 8px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--surface-input);
+  color: var(--text);
+  font-family: var(--font-mono);
+}
+
+.export-progress {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.export-progress__line {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0;
+  font-weight: 700;
+  color: var(--text-strong);
+}
+
+.export-progress__bar {
+  height: 6px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: var(--border-soft);
+}
+
+.export-progress__fill {
+  height: 100%;
+  background: var(--accent);
+}
+
+/* The batch plan: a table that scrolls sideways in its own box. */
+.export-table {
+  max-width: 100%;
+  overflow-x: auto;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
+.export-table table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+
+.export-table th {
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--border);
+  font-weight: 700;
+  text-align: left;
+  white-space: nowrap;
+  color: var(--muted);
+}
+
+.export-table td {
+  padding: 6px 8px;
+  border-top: 1px solid var(--border-soft);
+  vertical-align: top;
+  color: var(--text);
+}
+
+.export-table td:first-child {
+  white-space: nowrap;
+}
+
+.export-table td:last-child {
+  min-width: 180px;
+}
+
+.export-table__number {
+  text-align: right;
+  white-space: nowrap;
+}
+
+.export-table__warning {
+  display: block;
+  max-width: 360px;
+  margin-top: 2px;
+  font-family: var(--font-sans);
+  font-weight: 600;
+  white-space: normal;
+  color: var(--warning-text);
+}
