@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { FakeAi, choicesReply, platformError, withUsage, type FakeAiStep } from "../test/fake-ai";
 import type { PdfJsLib } from "../src/ui/ingest/pdf-text";
 import { VISION_MODEL } from "../src/worker/prompts/read-page";
@@ -136,5 +136,24 @@ describe("runVision", () => {
   it("stops with a fixed text when the PDF cannot be read", async () => {
     const { deps } = setup([], {});
     await expect(runVision(ARGS, "/out", deps)).rejects.toThrow("Assist could not read the PDF file.");
+  });
+
+  // Review O-c of 2026-11-28: the runner applies the 240 s limit of the browser to each page call.
+  it("marks a page call past 240 s as timed-out", async () => {
+    vi.useFakeTimers();
+    try {
+      const { deps, written } = setup([]);
+      deps.fetch = (_url, init) =>
+        new Promise<Response>((_resolve, reject) => {
+          init.signal?.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")));
+        });
+      const run = runVision(ARGS, "/out", deps);
+      await vi.advanceTimersByTimeAsync(241_000);
+      const summary = await run;
+      expect(lines(written)[0]).toMatchObject({ status: "error", error: "timed-out" });
+      expect(summary.errors).toEqual({ "timed-out": 1 });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

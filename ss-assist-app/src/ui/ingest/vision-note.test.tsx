@@ -52,7 +52,7 @@ describe("UnreadPagesNote with the vision model", () => {
     );
     expect(lines()).toEqual([
       "Page 2: read by the vision model from an image. Assist could not check it, because the page has no text layer.",
-      "Page 3: read by the vision model from an image. Assist checked the state of each tick box against the text layer.",
+      "Page 3: read by the vision model from an image. Assist checked the word, the state, and the order of each tick box of the text layer. It cannot see a box drawn as a shape.",
       "Page 4: The page has a tick box on a line with no text. The vision model did not read it: the reply has no box mark for 1 option word of the text layer.",
     ]);
     expect(screen.getByRole("alert").textContent).toBe(VISION_NOTE_TEXT.done(1, 2));
@@ -79,6 +79,8 @@ describe("UnreadPagesNote with the vision model", () => {
   it.each([
     [{ missing: 0, wrong: 2 }, "the reply gives another box state than the text layer for 2 option words."],
     [{ missing: 1, wrong: 1 }, "the reply has no box mark for 1 option word, and gives another box state than the text layer for 1 option word."],
+    [{ missing: 0, wrong: 0, extra: 1 }, "the reply has a box mark for 1 option word more than the text layer."],
+    [{ missing: 0, wrong: 0, order: true }, "the reply gives the option words in another order than the text layer."],
   ])("gives the counts of a failed box check", (counts, text) => {
     render(<UnreadPagesNote pages={[OWN_LINE]} reads={[read(OWN_LINE, "not-read", "box-check", counts)]} />);
     expect(lines()).toEqual([`Page 4: ${OWN_LINE.detail} The vision model did not read it: ${text}`]);

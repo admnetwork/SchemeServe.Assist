@@ -59,7 +59,7 @@ describe("optionWords", () => {
     expect(optionWords({ page: 1, items })).toEqual([w("None", "empty"), w("CCTV", "ticked")]);
   });
 
-  it("gives one word for a row of a Yes and No column table, with the state of its first box", () => {
+  it("gives one word for a row of a Yes and No column table, the last word of the label, with the state of its first box", () => {
     const items = [
       item("Yes", 300, 720),
       item("No", 330, 720),
@@ -67,7 +67,8 @@ describe("optionWords", () => {
       item(EMPTY, 302, 700, D, 10, 8),
       item(TICKED, 332, 700, D, 10, 8),
     ];
-    expect(optionWords({ page: 1, items })).toEqual([w("Any", "empty")]);
+    // The label stands left of its box, so its option word is its last word, the word next to the box in a reply.
+    expect(optionWords({ page: 1, items })).toEqual([w("years", "empty")]);
   });
 
   it("gives each box of an inline row its own word, when the second box is nearer the first word", () => {
@@ -110,11 +111,11 @@ describe("checkPageReply", () => {
   });
 
   it("refuses a flipped tick", () => {
-    expect(checkPageReply(["Alarm type [ ] Monitored [x] Bells only [ ] None"], options)).toEqual({ ok: false, missing: 0, wrong: 2 });
+    expect(checkPageReply(["Alarm type [ ] Monitored [x] Bells only [ ] None"], options)).toEqual({ ok: false, missing: 0, wrong: 2, extra: 0, order: false });
   });
 
   it("refuses one mark for two option words", () => {
-    expect(checkPageReply(["[x] Yes No"], [w("Yes", "ticked"), w("No", "empty")])).toEqual({ ok: false, missing: 1, wrong: 0 });
+    expect(checkPageReply(["[x] Yes No"], [w("Yes", "ticked"), w("No", "empty")])).toEqual({ ok: false, missing: 1, wrong: 0, extra: 0, order: false });
   });
 
   it("passes a box after the word", () => {
@@ -122,11 +123,11 @@ describe("checkPageReply", () => {
   });
 
   it("refuses a reply that drops None, as the spike of 2026-11-27 did", () => {
-    expect(checkPageReply(["Alarm type [x] Monitored [ ] Bells only"], options)).toEqual({ ok: false, missing: 1, wrong: 0 });
+    expect(checkPageReply(["Alarm type [x] Monitored [ ] Bells only"], options)).toEqual({ ok: false, missing: 1, wrong: 0, extra: 0, order: false });
   });
 
   it("refuses an option word on a line with no box", () => {
-    expect(checkPageReply(["Alarm type [x] Monitored [ ] Bells only", "None"], options)).toEqual({ ok: false, missing: 1, wrong: 0 });
+    expect(checkPageReply(["Alarm type [x] Monitored [ ] Bells only", "None"], options)).toEqual({ ok: false, missing: 1, wrong: 0, extra: 0, order: false });
   });
 
   it("passes an option word on a line with a box far from it, as in a Yes column", () => {
@@ -136,21 +137,48 @@ describe("checkPageReply", () => {
   it("counts each option word and state as often as the text layer holds it", () => {
     const two = [w("Yes", "ticked"), w("No", "empty"), w("Yes", "empty"), w("No", "ticked")];
     expect(checkPageReply(["Alarm [x] Yes [ ] No", "Locks [ ] Yes [x] No"], two)).toEqual({ ok: true });
-    expect(checkPageReply(["Alarm [x] Yes [ ] No", "Locks Yes No"], two)).toEqual({ ok: false, missing: 2, wrong: 0 });
+    expect(checkPageReply(["Alarm [x] Yes [ ] No", "Locks Yes No"], two)).toEqual({ ok: false, missing: 2, wrong: 0, extra: 0, order: false });
   });
 
   it("matches a whole word only", () => {
-    expect(checkPageReply(["[x] Nonesuch"], [w("None", "ticked")])).toEqual({ ok: false, missing: 1, wrong: 0 });
+    expect(checkPageReply(["[x] Nonesuch"], [w("None", "ticked")])).toEqual({ ok: false, missing: 1, wrong: 0, extra: 0, order: false });
   });
 
   it("checks only the word of a box whose state code does not know", () => {
     expect(checkPageReply(["[x] None"], [w("None", null)])).toEqual({ ok: true });
     expect(checkPageReply(["[ ] None"], [w("None", null)])).toEqual({ ok: true });
-    expect(checkPageReply(["None"], [w("None", null)])).toEqual({ ok: false, missing: 1, wrong: 0 });
+    expect(checkPageReply(["None"], [w("None", null)])).toEqual({ ok: false, missing: 1, wrong: 0, extra: 0, order: false });
   });
 
   it("passes a page with no option word", () => {
     expect(checkPageReply(["Some text"], [])).toEqual({ ok: true });
+  });
+
+  // Review R-A of 2026-11-28: the check compares the words and the states in reading order.
+  it("refuses the ticks of two lists that change places when a word repeats", () => {
+    const four = [w("Yes", "ticked"), w("No", "empty"), w("Yes", "empty"), w("No", "ticked")];
+    expect(checkPageReply(["Q1 [ ] Yes [x] No", "Q2 [x] Yes [ ] No"], four)).toEqual({ ok: false, missing: 0, wrong: 4, extra: 0, order: false });
+    const nones = [w("Window", "ticked"), w("None", "ticked"), w("Paint", "empty"), w("None", "empty")];
+    expect(checkPageReply(["[x] Window [ ] None", "[ ] Paint [x] None"], nones)).toEqual({ ok: false, missing: 0, wrong: 2, extra: 0, order: false });
+  });
+
+  it("refuses an extra mark beside an option word", () => {
+    expect(checkPageReply(["[x] Yes [ ] No", "[x] No"], [w("Yes", "ticked"), w("No", "empty")])).toEqual({ ok: false, missing: 0, wrong: 0, extra: 1, order: false });
+  });
+
+  it("ignores an option word in label text that is not next to a mark", () => {
+    const options = [w("Yes", "ticked"), w("No", "empty")];
+    expect(checkPageReply(["No. of claims: [x] Yes [ ] No"], options)).toEqual({ ok: true });
+    expect(checkPageReply(["No. of claims: [ ] Yes [x] No"], options)).toEqual({ ok: false, missing: 0, wrong: 2, extra: 0, order: false });
+  });
+
+  it("refuses the option words in another order than the text layer", () => {
+    expect(checkPageReply(["[ ] No [x] Yes"], [w("Yes", "ticked"), w("No", "empty")])).toEqual({ ok: false, missing: 0, wrong: 0, extra: 0, order: true });
+  });
+
+  it("pairs a mark only with the option word next to it", () => {
+    expect(checkPageReply(["None of the above apply [ ]"], [w("None", "empty")])).toEqual({ ok: false, missing: 1, wrong: 0, extra: 0, order: false });
+    expect(checkPageReply(["None of the above apply [ ]"], [w("apply", "empty")])).toEqual({ ok: true });
   });
 });
 
@@ -247,8 +275,8 @@ describe("judgePage", () => {
   });
 
   it("leaves a page not read when the reply misses a word or flips a state", () => {
-    expect(judgePage("box-own-line", ["[x] CCTV"], options, true)).toEqual({ status: "not-read", missing: 1, wrong: 0 });
-    expect(judgePage("box-own-line", ["[x] None [ ] CCTV"], options, true)).toEqual({ status: "not-read", missing: 0, wrong: 2 });
+    expect(judgePage("box-own-line", ["[x] CCTV"], options, true)).toEqual({ status: "not-read", missing: 1, wrong: 0, extra: 0, order: false });
+    expect(judgePage("box-own-line", ["[x] None [ ] CCTV"], options, true)).toEqual({ status: "not-read", missing: 0, wrong: 2, extra: 0, order: false });
   });
 
   it("marks a page unchecked with its reason", () => {
