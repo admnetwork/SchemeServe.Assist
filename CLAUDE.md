@@ -121,7 +121,8 @@ Model rules:
 
 Agent session rules:
 
-- Do not call the SchemeServe APIs from an agent session. Nic runs the call and saves the result in `inputs/`.
+- Do not call the SchemeServe APIs from an agent session, with one exception: `ss-query run` in `../ss-query` (GET only, output kept in a quarantine). Nic approves each run with `ss-query approve` before an agent reads its output. Never run `ss-query approve` or `ss-query token`, and never read the quarantine. Otherwise Nic runs the call and saves the result in `inputs/`.
+- Use ss-query only for data that Nic approved for agent use: the cases tagged Heron and the other cases he names.
 - For database questions, draft a read-only query and state what it must prove. Nic runs it.
 - Answer API contract questions from `../SchemeServe.Core`. Cite the file and line.
 - Do not edit a sibling repository unless the task is a deployment copy that Nic requested.
