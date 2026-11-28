@@ -1,4 +1,5 @@
 import { batchOverLimit } from "./batch";
+import { HISTORIC_SIGNALS, HISTORIC_TEXT } from "./historic";
 import type { BundleKind, CutItem, Manifest, ReferenceKind, SourceId, UnitKind, UnmovedItem } from "./types";
 
 // summary.md: the cut, the counts, the references, and the unmoved list in words, for a person who reviews a bundle
@@ -114,6 +115,11 @@ export function bundleSummary(manifest: Manifest): string {
   }
   if (counts.size > 0) lines.push(`- ${[...counts].map(([kind, count]) => plural(count, UNIT_TEXT[kind])).join(", ")}.`);
   for (const { sourceId, parts: count } of parts.values()) lines.push(`- Lookup ${idText(sourceId)} is in ${plural(count, ["part", "parts"])}.`);
+  // The count of each historic group that the bundle left out. Each item has one reason (historic.ts).
+  for (const signal of HISTORIC_SIGNALS) {
+    const count = unmoved.filter((item) => item.reason === HISTORIC_TEXT[signal]).length;
+    if (count > 0) lines.push(`- ${plural(count, ["item", "items"])} left out. ${HISTORIC_TEXT[signal]}`);
+  }
   const { limits } = manifest;
   if (limits) {
     lines.push(

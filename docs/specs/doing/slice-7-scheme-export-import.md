@@ -122,7 +122,7 @@ This slice changes three rows of the brief. Nic approved the change on 2026-11-2
 5. An insurer that is not on the target gets one of two choices: create it from the source record, or pick an existing target insurer. An insurer with no choice blocks the parts that need it.
 6. A rule under any insurer needs R3 on the target environment. Where R3 is absent, the rule does not move, and the result says why.
 7. The import map in browser storage holds ids and names only. That matches the rule for job and ledger state.
-8. A rule whose condition names a question that is not in the exported question set cannot fire on the target. Confirm this from Core's rule engine before Task 5a builds that signal. Until then, that signal is shown but not left out by default.
+8. A rule whose condition names a question that is not in the question set cannot fire on the target. Core's source cannot confirm it: the scheme rule engine is in the legacy library, which has no source in Core (contract question 41, `docs/specs/done/slice-3-rules-view.md`). `QuoteApi/BLL/RuleEvaluationService.cs` evaluates question-set validators and triggers only. So that signal is counted and kept by default. The person can leave the group out.
 
 ## Facts from Core
 
@@ -228,7 +228,7 @@ A scheme collects configuration that no longer applies. Code finds it after Read
 |---|---|---|---|
 | The rule's insurer is not 0 and is not an insurer of the scheme. | Rule | Left out | The rule cannot run on this scheme. Import has no insurer to map it to. |
 | The rule is disabled. | Rule | Left out | The rule does not run. |
-| A condition or action names a question that is not in the exported question set. | Rule | Shown, kept | See assumption 8. |
+| A condition or action names a question, in a `QuestionName` parameter, that is not in the question set that the export read. A deleted condition or action does not count. | Rule | Shown, kept | See assumption 8. |
 | The endorsement's insurer is not an insurer of the scheme, and no kept rule names it. | Endorsement | Left out | Only rules of other insurers can use it. |
 
 Rules:

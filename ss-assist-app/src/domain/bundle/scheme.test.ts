@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import validRaw from "../../../test/fixtures/question-sets/valid.json?raw";
 import { DEFAULT_BATCH_LIMITS } from "./batch";
+import { DEFAULT_HISTORIC_CUT, HISTORIC_TEXT } from "./historic";
 import { checkBundle } from "./check";
 import { QUESTION_SET_BATCH } from "./question-set";
 import { bundleSummary } from "./summary";
@@ -486,6 +487,57 @@ describe("buildSchemeBundle batches", () => {
     expect(manifest.unmoved).toContainEqual({ kind: "lookup", sourceId: 3302, reason: LOOKUP_UNMOVED_TEXT.notFound });
     expect(reference(manifest, "lookup", 3302)).toEqual({ kind: "lookup", sourceId: 3302, name: "Postcodes", held: false, reason: LOOKUP_UNMOVED_TEXT.notFound });
     expect(LOOKUP_UNMOVED_TEXT.notFound).toBe("SchemeServe did not find this lookup (404). It may have been deleted.");
+  });
+});
+
+describe("buildSchemeBundle and historic items", () => {
+  // The scheme has insurer 5 only. Rule 4003 and endorsements 2202 and 2203 are under insurer 6.
+  const ONE_INSURER: Partial<SchemeBundleInput> = {
+    scheme: { ...input().scheme, insurers: [input().scheme.insurers[0]] },
+  };
+
+  it("leaves nothing out with no historic cut, and still lists each item with a signal", async () => {
+    const result = await build(ONE_INSURER);
+    expect(unitIds(result.manifest, "rule")).toEqual([4001, 4002, 4003, 4005]);
+    expect(result.historic).toContainEqual({ kind: "rule", sourceId: 4003, signal: "other-insurer", name: "", leftOut: false });
+  });
+
+  it("leaves out a rule under an insurer that is not on the scheme, and an endorsement that only such rules could use", async () => {
+    const result = await build({ ...ONE_INSURER, historic: DEFAULT_HISTORIC_CUT });
+    const { manifest } = result;
+    expect(unitIds(manifest, "rule")).toEqual([4001, 4002, 4005]);
+    expect(manifest.unmoved).toContainEqual({ kind: "rule", sourceId: 4003, reason: HISTORIC_TEXT["other-insurer"] });
+    // Rule 4002, under any insurer, names END6, so 2202 stays. No kept rule uses OTHER6.
+    expect(unitIds(manifest, "endorsement")).toEqual([2201, 2202, 2204]);
+    expect(manifest.unmoved).toContainEqual({ kind: "endorsement", sourceId: 2203, reason: HISTORIC_TEXT["other-insurer-endorsement"] });
+    expect(result.historic).toContainEqual({ kind: "endorsement", sourceId: 2203, signal: "other-insurer-endorsement", name: "OTHER6", leftOut: true });
+    expect(result.choices.some((item) => item.kind === "endorsement" && item.sourceId === 2203)).toBe(false);
+  });
+
+  it("holds an item that the person put back", async () => {
+    const { manifest } = await build({ ...ONE_INSURER, historic: { ...DEFAULT_HISTORIC_CUT, kept: [{ kind: "rule", sourceId: 4003 }] } });
+    expect(unitIds(manifest, "rule")).toEqual([4001, 4002, 4003, 4005]);
+    expect(manifest.unmoved.some((item) => item.kind === "rule" && item.sourceId === 4003)).toBe(false);
+  });
+
+  it("leaves out a disabled rule by default, and holds it when the person puts the group back", async () => {
+    const disabled = rules().map((read) => (read.ruleId === 4005 ? { ...read, raw: { ...(read.raw as Json), enabled: false } } : read));
+    const out = await build({ rules: disabled, historic: DEFAULT_HISTORIC_CUT });
+    expect(unitIds(out.manifest, "rule")).toEqual([4001, 4002, 4003]);
+    expect(out.manifest.unmoved).toContainEqual({ kind: "rule", sourceId: 4005, reason: HISTORIC_TEXT.disabled });
+    // Template 8402 is named only by rule 4005, so it is no longer a reference.
+    expect(reference(out.manifest, "template", 8402)).toBeUndefined();
+    const back = await build({ rules: disabled, historic: { leftOut: ["other-insurer", "other-insurer-endorsement"], kept: [] } });
+    expect(unitIds(back.manifest, "rule")).toEqual([4001, 4002, 4003, 4005]);
+    expect(back.historic).toContainEqual({ kind: "rule", sourceId: 4005, signal: "disabled", name: "", leftOut: false });
+  });
+
+  it("counts a rule that names a question not in the set, and keeps it by default", async () => {
+    const result = await build({ historic: DEFAULT_HISTORIC_CUT });
+    // Rule 4001 tests "Postcode", which the set does not have. The Postcode condition of rule 4002 is deleted, so it
+    // does not count.
+    expect(result.historic.filter((item) => item.signal === "missing-question").map((item) => item.sourceId)).toEqual([4001]);
+    expect(unitIds(result.manifest, "rule")).toEqual([4001, 4002, 4003, 4005]);
   });
 });
 
