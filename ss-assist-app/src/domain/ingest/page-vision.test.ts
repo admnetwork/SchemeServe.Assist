@@ -197,6 +197,60 @@ describe("checkPageReply", () => {
     expect(checkPageReply([`[x] Yes [ ] No ${char}`], [w("Yes", "ticked"), w("No", "empty")])).toMatchObject({ ok: false, extra: 1 });
   });
 
+  // Fourth review of 2026-11-28 (R-1): an allowlist. A page is read only when every mark-like text of the reply is a
+  // canonical "[x]" or "[ ]" that the check paired and compared. Each probe stands on an extra line beside text with no
+  // box, on a complete page.
+  it.each([
+    "[*]",
+    "[v]",
+    "(x)",
+    "( )",
+    "[ x ]",
+    "[x ]",
+    "[]",
+    "\uff3b\uff58\uff3d",
+    "[\u0445]",
+    "[\u00d7]",
+    "[x\u200b]",
+    "[\u200bx]",
+    "[\ufeff ]",
+    "[x\u2060]",
+    "[x\u0336]",
+    "\u2705",
+    "\u25cf Male \u25cb Female",
+    "(\u2022) Male ( ) Female",
+    "\ud83d\uddf9",
+    "\u22a0",
+    "\u221a",
+  ])("refuses the mark %j that is not a canonical mark", (probe) => {
+    const lines = ["[x] Yes [ ] No", `Smoker ${probe}`];
+    expect(checkPageReply(lines, [w("Yes", "ticked"), w("No", "empty")], true)).toMatchObject({ ok: false });
+    expect(judgePage("box-own-line", lines, [w("Yes", "ticked"), w("No", "empty")], true)).toMatchObject({ status: "not-read" });
+  });
+
+  it("does not count the signs of normal text", () => {
+    const lines = ["Paid \u00a33,180 at 5% & 10/12 - due 2026-11-28, total + fees = 1 < 2 > 0 \u00b1 ~ | \u2212", "[x] Yes [ ] No"];
+    expect(checkPageReply(lines, [w("Yes", "ticked"), w("No", "empty")], true)).toEqual({ ok: true });
+  });
+
+  // Fourth review (R-2): every line break that the transcript can hold splits the reply.
+  it.each([
+    ["U+2029", "Yes [x]\u2029No [ ]"],
+    ["U+0085", "Yes [x]\u0085No [ ]"],
+    ["U+2028", "Yes [x]\u2028No [ ]"],
+  ])("splits a reply line at %s", (_name, line) => {
+    expect(normalizeReplyLines([line])).toEqual(["Yes [x]", "No [ ]"]);
+    expect(checkPageReply([line], [w("Yes", "ticked"), w("No", "empty")], true)).toEqual({ ok: true });
+  });
+
+  it("checks a plain reply line with two pairs", () => {
+    expect(checkPageReply(["Yes [x] No [ ]"], [w("Yes", "ticked"), w("No", "empty")], true)).toEqual({ ok: true });
+  });
+
+  it("removes the controls of the C1 range", () => {
+    expect(normalizeReplyLines(["a\u0080b\u009fc"])).toEqual(["abc"]);
+  });
+
   // Review R2 of the third review: the check reads the lines as the transcript writes them.
   it("splits a reply line at each line break before it checks it, as the transcript does", () => {
     expect(checkPageReply(["Smoker\n[x] Pets\n[ ]"], [w("Smoker", "ticked"), w("Pets", "empty")], true)).toMatchObject({ ok: false });
