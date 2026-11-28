@@ -129,6 +129,15 @@ describe("checkMapping: the quote", () => {
     expect(result.answers).toEqual([]);
     expect(result.issues).toEqual([expect.objectContaining({ kind: "quote-not-found", factId: f.id, blocking: false })]);
   });
+
+  // Task 9j: a fact can quote a value in pieces. checkMapping checks the pieces, not the joined quote.
+  it("keeps a fact whose quote pieces are in the text, and drops one whose pieces are out of order", () => {
+    const f: Fact = { ...fact("Business", "Business type: … Buildings sum insured"), quoteParts: ["Business type:", "Buildings sum insured"] };
+    const g: Fact = { ...fact("Business", "Buildings sum insured … Business type:"), quoteParts: ["Buildings sum insured", "Business type:"] };
+    const result = check([f, g], []);
+    expect(result.facts).toEqual([f]);
+    expect(only(result.issues, "quote-not-found")).toEqual([expect.objectContaining({ factId: g.id })]);
+  });
 });
 
 describe("checkMapping: one disposition for each fact", () => {

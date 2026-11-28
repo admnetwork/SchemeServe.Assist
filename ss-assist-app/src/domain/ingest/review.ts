@@ -1,7 +1,7 @@
 import type { QuestionSet } from "../question-set/types";
 import type { QuoteDraft } from "../quote/quote-answers";
 import type { CheckedMapping } from "./check-mapping";
-import { foldQuote, foldQuoteText, foldWhiteSpace, QUOTE_FOLDS, type Destination, type QuoteFold, type Disposition, type Fact, type MappedValue } from "./facts";
+import { QUOTE_PIECE_SEPARATOR, quotePieces, submissionFinder, type Destination, type Disposition, type Fact, type MappedValue, type PieceSpan } from "./facts";
 import type { RowPart } from "./manual-rows";
 import { visionMarkOf, type VisionMark, type VisionPage } from "./page-vision";
 import { closedOf, type Closed, type Decision } from "./resolve";
@@ -15,33 +15,47 @@ import { optionLabels, setBehaviour, type QuestionBehaviour, type QuoteType } fr
 // Code finds each quote in the submission. The marks in the submission come from these spans, never from model text.
 
 // Where a quote is in the submission: the offsets in the text and the line of its start, from 1.
-export type QuoteSpan = { start: number; end: number; line: number };
+export type QuoteSpan = PieceSpan;
 
 function fold(name: string): string {
   return upper(name);
 }
 
-// The span of the quote in the text, as quoteMatcher finds it (facts.ts): under each fold in the order of QUOTE_FOLDS.
-// Null when the quote is empty or not in the text.
-export function findQuote(text: string, quote: string): QuoteSpan | null {
-  if (foldWhiteSpace(quote) === "") return null;
-  for (const fold of QUOTE_FOLDS) {
-    const span = spanOf(text, foldQuote(quote, fold), fold);
-    if (span !== null) return span;
-  }
-  return null;
+// The span of each piece of the quote in the text, as quoteMatcher finds them (facts.ts): under each fold in the order
+// of QUOTE_FOLDS. A quote of one text is one piece. Null when the quote is empty or not in the text.
+export function findQuoteParts(text: string, quote: string | readonly string[]): QuoteSpan[] | null {
+  return submissionFinder(text)(quote);
 }
 
-function spanOf(text: string, wanted: string, fold: QuoteFold): QuoteSpan | null {
-  // The folded text, and the offset in the text of each folded character.
-  const { folded, offsets } = foldQuoteText(text, fold);
-  const at = folded.indexOf(wanted);
-  if (at === -1) return null;
-  const start = offsets[at];
-  const end = offsets[at + wanted.length - 1] + 1;
-  let line = 1;
-  for (let index = 0; index < start; index += 1) if (text[index] === "\n") line += 1;
-  return { start, end, line };
+// The span of the quote in the text: from the start of its first piece to the end of its last piece, with the line of
+// the start. Null when the quote is empty or not in the text.
+export function findQuote(text: string, quote: string | readonly string[]): QuoteSpan | null {
+  const spans = findQuoteParts(text, quote);
+  if (spans === null) return null;
+  const first = spans[0]!;
+  return { start: first.start, end: spans[spans.length - 1]!.end, line: first.line };
+}
+
+// Where the quote of a fact is in the text (Task 9j): the span of the whole quote, the span of each piece to mark, the
+// text of the pieces as code found them, joined with QUOTE_PIECE_SEPARATOR, and the vision mark. The vision mark is the
+// mark of the first piece on a page that the vision model read. When code does not find the quote, the excerpt is the
+// quote of the fact, and nothing is marked.
+export function factLocation(
+  text: string,
+  fact: { quote: string; quoteParts?: readonly string[] },
+  visionPages?: readonly VisionPage[],
+): { quote: QuoteSpan | null; marks: QuoteSpan[]; excerpt: string; vision?: VisionMark } {
+  const marks = findQuoteParts(text, quotePieces(fact));
+  if (marks === null) return { quote: null, marks: [], excerpt: fact.quote };
+  const first = marks[0]!;
+  const quote = { start: first.start, end: marks[marks.length - 1]!.end, line: first.line };
+  const excerpt = marks.map((span) => text.slice(span.start, span.end)).join(QUOTE_PIECE_SEPARATOR);
+  let vision: VisionMark | null = null;
+  for (const span of marks) {
+    vision = visionMarkOf(visionPages, span);
+    if (vision !== null) break;
+  }
+  return { quote, marks, excerpt, ...(vision === null ? {} : { vision }) };
 }
 
 // The closed state of a decision from the draft, as resolve.ts gives it: each required part, or with none required
@@ -193,9 +207,8 @@ export function buildReview({ checked, set, quoteType, submission, decisions, vi
   for (const disposition of checked.dispositions) dispositions.set(disposition.factId, [...(dispositions.get(disposition.factId) ?? []), disposition]);
 
   const where = (fact: Fact) => {
-    const quote = findQuote(submission, fact.quote);
-    const vision = visionMarkOf(visionPages, quote);
-    return { quote, excerpt: quote === null ? fact.quote : submission.slice(quote.start, quote.end), ...(vision === null ? {} : { vision }) };
+    const { quote, excerpt, vision } = factLocation(submission, fact, visionPages);
+    return { quote, excerpt, ...(vision === undefined ? {} : { vision }) };
   };
 
   const groups = new Map<string, PageGroup>();

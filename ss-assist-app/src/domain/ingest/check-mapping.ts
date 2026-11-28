@@ -2,7 +2,7 @@ import { compositeSuffixes, parseControlType, type ControlType } from "../questi
 import type { QuestionSet } from "../question-set/types";
 import { isSplitValue, provenSplit, splitPart } from "./conversions";
 import type { Derivation } from "./derived";
-import { foldWhiteSpace, quoteMatcher, type CoverField, type Destination, type Disposition, type Fact, type Mapping, type MappedValue } from "./facts";
+import { foldWhiteSpace, quoteMatcher, quotePieces, type CoverField, type Destination, type Disposition, type Fact, type Mapping, type MappedValue } from "./facts";
 import { foldedAnswers, questionsInPlay, type InPlayQuestion } from "./in-play";
 import { foldOption } from "./long-lists";
 import { upper } from "./rule-match";
@@ -560,11 +560,11 @@ export function checkMapping(mapping: Mapping, submission: string, set: Question
   const issues: Draft[] = [];
   const found = quoteMatcher(submission);
 
-  // A fact is kept only when quoteMatcher finds its quote in the submission.
+  // A fact is kept only when quoteMatcher finds its quote, or each of its quote pieces, in the submission.
   const facts: Fact[] = [];
   const dropped = new Set<string>();
   for (const fact of mapping.facts) {
-    if (found(fact.quote)) facts.push(fact);
+    if (found(quotePieces(fact))) facts.push(fact);
     else {
       dropped.add(fact.id);
       issues.push({ kind: "quote-not-found", factId: fact.id, blocking: false });

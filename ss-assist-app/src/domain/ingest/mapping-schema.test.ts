@@ -87,7 +87,7 @@ describe("UNIT_SCHEMA", () => {
     expect(matches(UNIT_SCHEMA, withValue([{ part: "Postcode" }]))).toBe(false);
     expect(matches(UNIT_SCHEMA, withValue([{ part: "NotASuffix", value: "x" }]))).toBe(false);
     // Every object of the schema requires each of its fields, except the optional fields that the parsers read as absent.
-    const optional = new Set(["part", "conversion", "destination", "label"]);
+    const optional = new Set(["part", "conversion", "destination", "label", "quoteMore"]);
     const visit = (node: unknown): void => {
       if (Array.isArray(node)) return node.forEach(visit);
       if (typeof node !== "object" || node === null) return;
@@ -149,6 +149,15 @@ describe("EXTRACTION_SCHEMA", () => {
     expect(matches(EXTRACTION_SCHEMA, { facts: [{ id: "fact-1", quote: "x", value: "x" }] })).toBe(false);
     expect(matches(EXTRACTION_SCHEMA, { facts: [{ quote: "", value: "x" }] })).toBe(false);
     expect(matches(EXTRACTION_SCHEMA, { facts: [], dispositions: [] })).toBe(false);
+  });
+
+  // Task 9j: a fact can give the next pieces of its quote. The field is optional, so strict mode can give it as null.
+  it("accepts the next pieces of a quote as an optional list of text", () => {
+    expect(matches(EXTRACTION_SCHEMA, { facts: [{ quote: "12 Mill Lane", quoteMore: ["Northtown NT1 2AB"], value: "12 Mill Lane, Northtown, NT1 2AB" }] })).toBe(true);
+    expect(matches(EXTRACTION_SCHEMA, { facts: [{ quote: "12 Mill Lane", quoteMore: [""], value: "x" }] })).toBe(false);
+    expect(matches(EXTRACTION_SCHEMA, { facts: [{ quote: "12 Mill Lane", quoteMore: "Northtown", value: "x" }] })).toBe(false);
+    const fact = (EXTRACTION_SCHEMA.properties as Record<string, { items: { required: string[] } }>).facts.items;
+    expect(fact.required).toEqual(["quote", "value"]);
   });
 });
 

@@ -6,7 +6,7 @@ import { page, q, rule, setOf, show, yesNo } from "../../../test/property-owners
 import { checkMapping } from "./check-mapping";
 import type { Mapping } from "./facts";
 import { resolveDecisions } from "./resolve";
-import { buildReview, closedIn, findQuote, keepDecisions, optionLabels } from "./review";
+import { buildReview, closedIn, factLocation, findQuote, findQuoteParts, keepDecisions, optionLabels } from "./review";
 
 // Slice 5 Task 10: the model of the facts review. Synthetic data only.
 
@@ -70,6 +70,48 @@ describe("findQuote", () => {
   it("gives null for a quote that is not in the text, and for an empty quote", () => {
     expect(findQuote("abc", "abd")).toBeNull();
     expect(findQuote("abc", "   ")).toBeNull();
+  });
+});
+
+// Task 9j (Nic, 2026-11-28): a fact can quote a value in pieces, when a label stands between the lines of the value.
+// Code marks each piece in the submission. A synthetic address only.
+describe("findQuote and findQuoteParts: a quote in pieces", () => {
+  const TEXT = "Trade      Synthetic Tea Room\n           12\n           Mill Lane\nPremises address\n           Northtown\n           NT1 2AB\n";
+  const PIECES = ["12 Mill Lane", "Northtown NT1 2AB"];
+
+  it("gives the span of each piece, with its line", () => {
+    const spans = findQuoteParts(TEXT, PIECES);
+    expect(spans?.map((span) => [TEXT.slice(span.start, span.end), span.line])).toEqual([
+      ["12\n           Mill Lane", 2],
+      ["Northtown\n           NT1 2AB", 5],
+    ]);
+    expect(findQuoteParts(TEXT, ["Northtown", "12 Mill Lane"])).toBeNull();
+  });
+
+  it("marks nothing for pieces on one line", () => {
+    expect(findQuoteParts("Any convictions? No. Any claims? Yes", ["Any convictions?", "Yes"])).toBeNull();
+  });
+
+  it("gives one span from the start of the first piece to the end of the last piece", () => {
+    const span = findQuote(TEXT, PIECES);
+    expect(span).not.toBeNull();
+    expect(TEXT.slice(span!.start, span!.end)).toBe("12\n           Mill Lane\nPremises address\n           Northtown\n           NT1 2AB");
+    expect(span!.line).toBe(2);
+  });
+
+  it("locates a fact: the marks of its pieces, the excerpt of the pieces, and the vision mark of any piece", () => {
+    const fact = { quote: "12 Mill Lane … Northtown NT1 2AB", quoteParts: PIECES };
+    const second = TEXT.indexOf("Northtown");
+    const located = factLocation(TEXT, fact, [{ page: 2, start: second, end: TEXT.length, checked: true }]);
+    expect(located.marks.map((span) => TEXT.slice(span.start, span.end))).toEqual(["12\n           Mill Lane", "Northtown\n           NT1 2AB"]);
+    expect(located.excerpt).toBe("12\n           Mill Lane … Northtown\n           NT1 2AB");
+    expect(located.quote?.line).toBe(2);
+    expect(located.vision).toEqual({ page: 2, checked: true });
+    // A vision page between the pieces, on the label only, gives no mark.
+    expect(factLocation(TEXT, fact, [{ page: 3, start: TEXT.indexOf("Premises"), end: TEXT.indexOf("Premises") + 16, checked: true }])).not.toHaveProperty("vision");
+    // A fact with pieces that are not in the text keeps its quote as the excerpt, and has no mark.
+    const lost = factLocation(TEXT, { quote: "12 Mill Lane … Southtown", quoteParts: ["12 Mill Lane", "Southtown"] });
+    expect(lost).toEqual({ quote: null, marks: [], excerpt: "12 Mill Lane … Southtown" });
   });
 });
 

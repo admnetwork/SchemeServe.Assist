@@ -8,8 +8,8 @@ import { CLIENT_TYPES, COVER_FIELDS } from "./facts";
 //
 // - Each object allows no extra field, as parseExtraction and parseUnitReply require.
 // - An optional field is not in required: the part of a cell or a client destination, the conversion of a mapped
-//   value, the destination and the calculation of a clarification, and the label of a fact. The parsers read an optional field of null as
-//   absent.
+//   value, the destination and the calculation of a clarification, and the label and the next quote pieces of a fact.
+//   The parsers read an optional field of null as absent.
 // - A value with parts is a list of { part, value }. part is a suffix of the composite types (COMPOSITE_SUFFIXES).
 //   Both fields are required. parseMapping refuses a repeated part. checkMapping checks the parts of each type.
 // - The limits that the keywords cannot state stay in parseMapping and checkMapping: a fact id as an identifier, a
@@ -107,7 +107,8 @@ export function unitSchema(factIds: readonly string[]): Record<string, unknown> 
 }
 
 // The reply of the extract-facts task: the facts of the submission, with no id and no question (Nic, 2026-11-27).
-// label is optional.
+// label is optional. quoteMore is optional: the next pieces of a quote, when a label stands between the lines of the
+// value (Task 9j).
 export const EXTRACTION_SCHEMA = object(
   {
     facts: {
@@ -115,6 +116,11 @@ export const EXTRACTION_SCHEMA = object(
       items: object(
         {
           quote: { type: "string", minLength: 1, description: "The exact text of the submission that gives the fact." },
+          quoteMore: {
+            type: "array",
+            items: text,
+            description: "Only when the label of the value stands between the lines of the value: the next pieces of the quote, each the exact text of the submission, in the order of the submission.",
+          },
           value: { type: "string", description: "The fact as the submission gives it." },
           label: { type: "string", minLength: 1, description: "A short name of the fact, such as Start date." },
         },

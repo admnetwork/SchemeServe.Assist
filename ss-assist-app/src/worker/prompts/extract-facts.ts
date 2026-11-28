@@ -22,13 +22,14 @@ const RULES = [
   "Rules:",
   "1. Give each fact of the submission that can affect the quote: the proposer and the client, the cover dates, the risk, the sums insured, the claims, and the answers to declarations. Give one fact for each value.",
   "2. The quote of a fact is a copy of the exact text of the submission that gives the fact. Do not change a word, a number, or a sign. Keep the quote short.",
-  "3. The value of a fact is the value as the submission gives it. Do not convert it.",
-  "4. The label is optional. When you give it, keep it short, such as Start date.",
-  "5. When the submission gives one value twice, for example a corrected date, give each one as a fact.",
-  "6. Give each item of a list in the submission as its own fact.",
-  "7. Do not give an id. Code gives each fact its id.",
-  "8. Do not invent a fact. Each fact comes from the submission.",
-  "9. Reply with the JSON object only. Do not add text before or after it.",
+  "3. A value can run over several lines, and its label can stand between those lines. Then give the quote in pieces: quote is the first piece, and quoteMore holds the next pieces. Each piece is exact text of the submission, in the order of the submission. Do not quote the label between the pieces.",
+  "4. The value of a fact is the value as the submission gives it. Do not convert it.",
+  "5. The label is optional. When you give it, keep it short, such as Start date.",
+  "6. When the submission gives one value twice, for example a corrected date, give each one as a fact.",
+  "7. Give each item of a list in the submission as its own fact.",
+  "8. Do not give an id. Code gives each fact its id.",
+  "9. Do not invent a fact. Each fact comes from the submission.",
+  "10. Reply with the JSON object only. Do not add text before or after it.",
 ].join("\n");
 
 // The fixed part of the prompt: the system message.

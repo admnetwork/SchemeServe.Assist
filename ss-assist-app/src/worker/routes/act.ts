@@ -94,7 +94,8 @@ export type CaseStatusReply = {
 
 // The reply of the extract-facts task. facts is null when the model reply is not one list of facts that
 // parseExtraction reads, and issues then holds one blocking issue. Each fact id is made by code. dropped names the place
-// of each fact whose quote is not in the submission.
+// of each fact whose quote is not in the submission, with its quote, its value, and its label, for the note of the UI
+// (Task 9j). The Worker stores none of them.
 export type ExtractFactsReply = { facts: Fact[] | null; dropped: ExtractDrop[]; model: string; durationMs: number; issues: Issue[] };
 
 // A disposition of the reply that names an id that code did not give: its place in the reply, from 0, and why. The

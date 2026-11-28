@@ -143,7 +143,7 @@ type ActOptions = {
 };
 
 function extractReply() {
-  return json(200, { facts: FACTS, dropped: [{ index: 3, reason: "quote-not-found" }], model: GLM, durationMs: 12000, issues: [] });
+  return json(200, { facts: FACTS, dropped: [{ index: 3, reason: "quote-not-found", quote: "Roof: synthetic slate", value: "synthetic slate", label: "Roof" }], model: GLM, durationMs: 12000, issues: [] });
 }
 
 function unitReply(pageIds: string[], dispositions: Disposition[] | null, durationMs: number) {
@@ -310,6 +310,11 @@ describe("the model in the UI", () => {
     expect(coverage().getByText("Extra details: covered")).toBeTruthy();
     // The extract step reports the fact that it dropped.
     expect(proposalPanel().getByText("The model gave 1 fact whose quote is not in the submission. Assist dropped it.")).toBeTruthy();
+    // Task 9j: the note lists the dropped fact with its quote and its value, for information only. It has no button.
+    const lost = within(proposalPanel().getByRole("list", { name: "Dropped facts" }));
+    expect(lost.getByText("Roof: synthetic slate")).toBeTruthy();
+    expect(lost.getByText("synthetic slate")).toBeTruthy();
+    expect(lost.queryAllByRole("button")).toEqual([]);
   });
 
   it("the method badges show the model ids and the durations of extract, each unit, and Clef", async () => {
