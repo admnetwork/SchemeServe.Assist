@@ -1,7 +1,7 @@
 import type { QuestionSet } from "../question-set/types";
 import type { QuoteDraft } from "../quote/quote-answers";
 import type { CheckedMapping } from "./check-mapping";
-import { QUOTE_PIECE_SEPARATOR, quoteFinder, quotePieces, type Destination, type Disposition, type Fact, type MappedValue, type PieceSpan } from "./facts";
+import { QUOTE_PIECE_SEPARATOR, quotePieces, submissionFinder, type Destination, type Disposition, type Fact, type MappedValue, type PieceSpan } from "./facts";
 import type { RowPart } from "./manual-rows";
 import { visionMarkOf, type VisionMark, type VisionPage } from "./page-vision";
 import { closedOf, type Closed, type Decision } from "./resolve";
@@ -24,7 +24,7 @@ function fold(name: string): string {
 // The span of each piece of the quote in the text, as quoteMatcher finds them (facts.ts): under each fold in the order
 // of QUOTE_FOLDS. A quote of one text is one piece. Null when the quote is empty or not in the text.
 export function findQuoteParts(text: string, quote: string | readonly string[]): QuoteSpan[] | null {
-  return quoteFinder(text)(quote);
+  return submissionFinder(text)(quote);
 }
 
 // The span of the quote in the text: from the start of its first piece to the end of its last piece, with the line of

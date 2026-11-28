@@ -163,7 +163,8 @@ export type PieceSpan = { start: number; end: number; line: number };
 // fold accepts "Term: definition" and "Term? definition". The colon fold accepts "Term?: definition" (E3 run 6, Nic,
 // 2026-11-28). An empty quote or an empty piece never matches.
 // One piece matches at any place in the text, as before Task 9j. Two or more pieces match only in the order of the
-// list, each piece after the end of the one before it, and all within QUOTE_WINDOW_LINES.
+// list, and all within QUOTE_WINDOW_LINES. Each next piece starts on a later line than the line where the piece before
+// it ends (review O1): pieces are for a label that stands between the lines of a value.
 export function quoteFinder(text: string): (quote: string | readonly string[]) => PieceSpan[] | null {
   const folds = QUOTE_FOLDS.map((fold) => ({ fold, ...foldQuoteText(text, fold) }));
   // The offset of the start of each line, from line 1.
@@ -179,6 +180,17 @@ export function quoteFinder(text: string): (quote: string | readonly string[]) =
     }
     return low + 1;
   };
+  // The first index of the folded text whose character is at or after the offset in the text.
+  const foldedAt = (offsets: readonly number[], offset: number): number => {
+    let low = 0;
+    let high = offsets.length;
+    while (low < high) {
+      const middle = (low + high) >> 1;
+      if (offsets[middle]! < offset) low = middle + 1;
+      else high = middle;
+    }
+    return low;
+  };
   return (quote) => {
     const pieces = typeof quote === "string" ? [quote] : quote;
     if (pieces.length === 0 || pieces.some((piece) => foldWhiteSpace(piece) === "")) return null;
@@ -188,24 +200,53 @@ export function quoteFinder(text: string): (quote: string | readonly string[]) =
         const start = offsets[at]!;
         return { start, end: offsets[at + piece.length - 1]! + 1, line: lineOf(start) };
       };
-      // Each place of the first piece. For each place, each next piece takes its first place after the piece before
-      // it. That gives the smallest end for that start, so no other choice can fit the window when this one does not.
-      for (let at = folded.indexOf(wanted[0]!); at !== -1; at = folded.indexOf(wanted[0]!, at + 1)) {
+      // The first place of each next piece at or after the last search start, from the last search (review O2). The
+      // search start of a piece never goes back when the first piece moves on, so a place that is at or after the new
+      // start is still the first place. Then the text is searched again only after that place, and each part of the
+      // text is searched about once for each piece.
+      const known = wanted.map(() => ({ from: -1, at: -1 }));
+      const firstAt = (index: number, from: number): number => {
+        const entry = known[index]!;
+        if (entry.from === -1 || from < entry.from || (entry.at !== -1 && entry.at < from)) entry.at = folded.indexOf(wanted[index]!, from);
+        entry.from = from;
+        return entry.at;
+      };
+      // Each place of the first piece. For each place, each next piece takes its first place on a line after the piece
+      // before it. That gives the smallest end for that start, so no other choice can fit the window when this one
+      // does not.
+      search: for (let at = folded.indexOf(wanted[0]!); at !== -1; at = folded.indexOf(wanted[0]!, at + 1)) {
         const spans = [span(at, wanted[0]!)];
-        let from = at + wanted[0]!.length;
-        for (const piece of wanted.slice(1)) {
-          const next = folded.indexOf(piece, from);
-          if (next === -1) break;
-          spans.push(span(next, piece));
-          from = next + piece.length;
+        if (wanted.length === 1) return spans;
+        // The last line that the window of this start holds.
+        const lastLine = spans[0]!.line + QUOTE_WINDOW_LINES - 1;
+        let end = at + wanted[0]!.length;
+        for (let index = 1; index < wanted.length; index += 1) {
+          // The next piece starts on the line after the end of the piece before it, or later.
+          const endLine = lineOf(spans[index - 1]!.end - 1);
+          const from = endLine < lineStarts.length ? Math.max(end, foldedAt(offsets, lineStarts[endLine]!)) : folded.length;
+          const next = firstAt(index, from);
+          // A missing piece after this place is also missing after each later place.
+          if (next === -1) break search;
+          const found = span(next, wanted[index]!);
+          // A piece past the window of this start: try the next place of the first piece.
+          if (lineOf(found.end - 1) > lastLine) continue search;
+          spans.push(found);
+          end = next + wanted[index]!.length;
         }
-        // A missing piece after this place is also missing after each later place.
-        if (spans.length < wanted.length) break;
-        if (spans.length === 1 || lineOf(spans[spans.length - 1]!.end - 1) - spans[0]!.line < QUOTE_WINDOW_LINES) return spans;
+        return spans;
       }
     }
     return null;
   };
+}
+
+// The finder of the last submission text, for the review and the marks (review O3). Each call with the same text gives
+// the same finder, so the text is folded once, not once for each fact.
+let lastFinder: { text: string; find: (quote: string | readonly string[]) => PieceSpan[] | null } | null = null;
+
+export function submissionFinder(text: string): (quote: string | readonly string[]) => PieceSpan[] | null {
+  if (lastFinder === null || lastFinder.text !== text) lastFinder = { text, find: quoteFinder(text) };
+  return lastFinder.find;
 }
 
 // The quote check of the extract step, checkMapping, and the E3 scorer: true when quoteFinder finds the quote, or each
@@ -313,19 +354,28 @@ function readValue(value: unknown): MappedValue | null {
 
 const FACT_KEYS = ["id", "topic", "label", "value", "source", "quote"] as const;
 
-// The quote pieces of a fact: a list of one or more texts, or null when the value is not such a list.
+// A list of one or more texts, or null when the value is not such a list.
 export function readQuoteParts(value: unknown): string[] | null {
   return Array.isArray(value) && value.length > 0 && value.every(isText) ? [...value] : null;
 }
 
+// The quote and the quote pieces of a fact as code reads them again. With no pieces, the quote alone. With pieces, two
+// or more texts, and the quote must be the pieces joined with QUOTE_PIECE_SEPARATOR (review R1): code checks the
+// pieces, but the quote goes to the review, to Clef, and to a calculation. Null for any other form.
+export function readFactQuote(quote: unknown, quoteParts: unknown): { quote: string; quoteParts?: string[] } | null {
+  if (!isText(quote)) return null;
+  if (quoteParts === null || quoteParts === undefined) return { quote };
+  const parts = readQuoteParts(quoteParts);
+  if (parts === null || parts.length < 2 || quote !== parts.join(QUOTE_PIECE_SEPARATOR)) return null;
+  return { quote, quoteParts: parts };
+}
+
 function readFact(value: unknown): Fact | null {
   if (!isObject(value) || !hasExactKeys(value, FACT_KEYS, ["quoteParts"])) return null;
-  const { id, topic, label, source, quote } = value;
-  if (!isIdentifier(id) || !isText(topic) || !isText(label) || typeof value.value !== "string" || source !== "submission" || !isText(quote)) return null;
-  const fact: Fact = { id, topic, label, value: value.value, source, quote };
-  if (value.quoteParts === null || value.quoteParts === undefined) return fact;
-  const quoteParts = readQuoteParts(value.quoteParts);
-  return quoteParts === null ? null : { ...fact, quoteParts };
+  const { id, topic, label, source } = value;
+  if (!isIdentifier(id) || !isText(topic) || !isText(label) || typeof value.value !== "string" || source !== "submission") return null;
+  const quote = readFactQuote(value.quote, value.quoteParts);
+  return quote === null ? null : { id, topic, label, value: value.value, source, ...quote };
 }
 
 export function readDisposition(value: unknown): Disposition | null {

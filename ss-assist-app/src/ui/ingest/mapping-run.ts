@@ -1,7 +1,7 @@
 import type { FetchLike } from "../../client/auth";
 import { checkMapping } from "../../domain/ingest/check-mapping";
 import { parseUnitReply } from "../../domain/ingest/extraction";
-import { quoteMatcher, quotePieces, readQuoteParts, type Disposition, type Fact, type Mapping } from "../../domain/ingest/facts";
+import { quoteMatcher, quotePieces, readFactQuote, type Disposition, type Fact, type Mapping } from "../../domain/ingest/facts";
 import { curatedContext } from "../../domain/ingest/mapping-context";
 import { resolveDecisions, wantsClef, type ClefProposal, type ClefRefusal, type Decision } from "../../domain/ingest/resolve";
 import { isPlaceholder, setBehaviour, type QuoteType } from "../../domain/ingest/set-behaviour";
@@ -196,13 +196,17 @@ export function readExtract(body: unknown, submission: string): { facts: Fact[];
     const { id, label, value, quote } = item;
     if (typeof id !== "string" || !FACT_ID.test(id) || ids.has(id)) return null;
     if (typeof label !== "string" || typeof value !== "string" || typeof quote !== "string") return null;
-    const quoteParts = item.quoteParts === undefined ? undefined : readQuoteParts(item.quoteParts);
-    if (quoteParts === null) return null;
+    // Review R1: with pieces, the quote must be the pieces joined, and there are two or more pieces.
+    const read = readFactQuote(quote, item.quoteParts);
+    if (read === null) return null;
     ids.add(id);
-    const fact: Fact = { id, topic: "submission", label, value, source: "submission", quote, ...(quoteParts === undefined ? {} : { quoteParts }) };
+    const fact: Fact = { id, topic: "submission", label, value, source: "submission", ...read };
     if (!found(quotePieces(fact))) {
       dropped += 1;
-      droppedFacts.push({ quote, value, label });
+      // Review N1: with no label from the model, code gave the value or "Fact <n>" as the label (factsFromExtraction).
+      // The note shows only a label of the model, so the value does not show twice.
+      const codeLabel = label === value || /^Fact [1-9]\d*$/u.test(label);
+      droppedFacts.push(codeLabel ? { quote, value } : { quote, value, label });
       continue;
     }
     facts.push(fact);
