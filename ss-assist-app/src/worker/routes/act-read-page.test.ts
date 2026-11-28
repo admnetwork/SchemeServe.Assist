@@ -168,7 +168,10 @@ describe("POST /apps/assist/api/act, task read-page", () => {
   });
 
   it("keeps the image limit under the body limit", () => {
-    expect(MAX_PAGE_IMAGE_CHARS + 1000 * 82).toBeLessThan(MAX_BODY_BYTES);
+    // The UTF-8 worst case of the option words: 1000 words of 80 UTF-16 units, at most 3 bytes for each unit (a pair of
+    // surrogates is 2 units and 4 bytes), each with 2 quotes and a comma. The rest of the body is under 100 bytes.
+    const words = 1000 * (80 * 3 + 3);
+    expect(MAX_PAGE_IMAGE_CHARS + words + 100).toBeLessThan(MAX_BODY_BYTES);
   });
 
   it("works in local dev mode", async () => {

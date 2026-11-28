@@ -5,7 +5,7 @@ import { unreadBlock, type UnreadPage } from "../../domain/ingest/pdf-layout";
 import { SUBMISSION_MAX_CHARACTERS, type Submission } from "../../domain/ingest/submission";
 import { ACT_ROUTE } from "../useLoop";
 import type { PageImages, RenderedPage } from "./page-render";
-import { readUnreadPages, VISION_PARALLEL_LIMIT, type PageRead } from "./page-vision-run";
+import { readUnreadPages, VISION_CALL_LIMIT_MS, VISION_PARALLEL_LIMIT, type PageRead } from "./page-vision-run";
 
 // Slice 5 Task 18c (Nic's decisions of 2026-11-28): the browser sends an image of each page not read to the read-page
 // task, at most 2 at a time, one request for each page. Code checks each reply against the option words of the page.
@@ -28,9 +28,16 @@ function submission(text = TEXT, pages = PAGES): Submission {
 // The image of each page names the page, so that the fake route knows which page it reads.
 const imageOf = (page: number) => `data:image/jpeg;base64,${btoa(`page-${page}`)}`;
 const pageOf = (image: string) => Number(atob(image.slice("data:image/jpeg;base64,".length)).slice("page-".length));
-const OPTIONS = ["None", "CCTV"];
+// The option words of each page with a text layer, with the state of each box. complete: each box has a word and a state.
+const OPTIONS = [
+  { word: "None", state: "empty" as const },
+  { word: "CCTV", state: "ticked" as const },
+];
+const WORDS = OPTIONS.map((option) => option.word);
 
-function images(read: (page: number) => RenderedPage | null = (page) => ({ image: imageOf(page), options: page === 2 ? [] : OPTIONS })): PageImages & { closed: boolean } {
+function images(
+  read: (page: number) => RenderedPage | null = (page) => ({ image: imageOf(page), options: page === 2 ? [] : OPTIONS, complete: page !== 2 }),
+): PageImages & { closed: boolean } {
   const state = {
     closed: false,
     read: async (page: number) => read(page),
@@ -86,11 +93,12 @@ describe("readUnreadPages", () => {
     expect(statuses(result!.reads)).toEqual([
       [2, "unchecked", null],
       [3, "read", null],
-      [4, "not-read", "missing-options"],
+      [4, "not-read", "box-check"],
       [5, "not-read", "unreadable"],
       [6, "not-read", "failed"],
     ]);
-    expect(result!.reads[2]!.missing).toBe(1);
+    expect(result!.reads[0]!.unchecked).toBe("no-text");
+    expect(result!.reads[2]).toMatchObject({ missing: 1, wrong: 0 });
     const merged = result!.submission;
     expect(merged.text).toBe(
       [FIRST, `${visionHeader(2, false)}\nScanned line\n[x] Yes [ ] No`, `${visionHeader(3, true)}\n${GOOD[0]}`, ...PAGES.slice(2).map(unreadBlock)].join("\n\n"),
@@ -120,7 +128,8 @@ describe("readUnreadPages", () => {
     }
     expect(api.calls.map((call) => pageOf(String(JSON.parse(String(call.init.body)).image)))).toEqual([2, 3, 4, 5, 6]);
     expect(JSON.parse(String(api.calls[0]!.init.body)).options).toEqual([]);
-    expect(JSON.parse(String(api.calls[1]!.init.body)).options).toEqual(OPTIONS);
+    // The body holds the words only. The states stay in the browser, so the model cannot copy them.
+    expect(JSON.parse(String(api.calls[1]!.init.body)).options).toEqual(WORDS);
   });
 
   it("sends at most 2 pages at a time, and shows the progress of each page", async () => {
@@ -143,14 +152,14 @@ describe("readUnreadPages", () => {
     expect(statuses(seen[seen.length - 1]!)).toEqual([
       [2, "unchecked", null],
       [3, "read", null],
-      [4, "not-read", "missing-options"],
+      [4, "not-read", "box-check"],
       [5, "not-read", "unreadable"],
       [6, "not-read", "failed"],
     ]);
   });
 
   it("leaves a page not read, with no request, when the browser cannot make its image or the image is too large", async () => {
-    const pdf = images((page) => (page === 3 ? null : page === 4 ? { image: `data:image/jpeg;base64,${"A".repeat(7 * 1024 * 1024)}`, options: [] } : { image: imageOf(page), options: page === 2 ? [] : OPTIONS }));
+    const pdf = images((page) => (page === 3 ? null : page === 4 ? { image: `data:image/jpeg;base64,${"A".repeat(7 * 1024 * 1024)}`, options: [], complete: false } : { image: imageOf(page), options: page === 2 ? [] : OPTIONS, complete: page !== 2 }));
     const { api, promise } = run({ pdf });
     const result = await promise;
     expect(statuses(result!.reads).slice(1, 3)).toEqual([
@@ -168,11 +177,11 @@ describe("readUnreadPages", () => {
     expect(api.calls).toEqual([]);
   });
 
-  it("ends the session on a 401", async () => {
+  it("ends the session once on a 401, though two pages get one", async () => {
     const onSessionEnded = vi.fn();
     const api = fakeFetch(() => json(401, { error: "unauthenticated" }));
     const result = await run({ api, onSessionEnded }).promise;
-    expect(onSessionEnded).toHaveBeenCalled();
+    expect(onSessionEnded).toHaveBeenCalledTimes(1);
     expect(result!.reads[0]).toMatchObject({ status: "not-read", failure: "session-ended" });
   });
 
@@ -198,5 +207,45 @@ describe("readUnreadPages", () => {
     const { api, promise } = run({ signal: controller.signal });
     expect(await promise).toBeNull();
     expect(api.calls).toEqual([]);
+  });
+
+  // Review R1 of 2026-11-28: the reply must give the state of the text layer beside each option word.
+  it("leaves a page not read when the reply flips a tick", async () => {
+    const api = fakeFetch(() => json(200, { lines: ["Alarm [x] None [ ] CCTV"], model: "vision", durationMs: 1, issues: [] }));
+    const result = await run({ api, text: submission([FIRST, unreadBlock(PAGES[1]!)].join("\n\n"), [PAGES[1]!]) }).promise;
+    expect(result!.reads[0]).toMatchObject({ status: "not-read", failure: "box-check", missing: 0, wrong: 2 });
+  });
+
+  // Nic's decision of 2026-11-28: a page is "read" only when code checked each box. Else it is "unchecked".
+  it.each([
+    ["partial", { image: imageOf(3), options: [{ word: "None", state: null }], complete: false }, ["Alarm [ ] None"]],
+    ["no-box", { image: imageOf(3), options: [], complete: false }, ["Some text"]],
+  ] as const)("marks a page with a text layer that code could not check in full as unchecked: %s", async (reason, rendered, lines) => {
+    const api = fakeFetch(() => json(200, { lines, model: "vision", durationMs: 1, issues: [] }));
+    const result = await run({ api, pdf: images(() => ({ ...rendered, options: [...rendered.options] })), text: submission([FIRST, unreadBlock(PAGES[1]!)].join("\n\n"), [PAGES[1]!]) }).promise;
+    expect(result!.reads[0]).toMatchObject({ status: "unchecked", failure: null, unchecked: reason });
+    expect(result!.submission.visionPages?.[0]?.checked).toBe(false);
+  });
+
+  // Review O3: a page call past 240 s stays not read, with a fixed reason.
+  it("stops a page call after 240 s and leaves the page not read", async () => {
+    vi.useFakeTimers();
+    try {
+      expect(VISION_CALL_LIMIT_MS).toBe(240_000);
+      const api = fakeFetch(
+        (_url, init) =>
+          new Promise<Response>((_resolve, reject) => {
+            init.signal?.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")));
+          }),
+      );
+      const { promise } = run({ api, text: submission([FIRST, unreadBlock(PAGES[1]!)].join("\n\n"), [PAGES[1]!]) });
+      await vi.advanceTimersByTimeAsync(239_000);
+      expect(api.calls).toHaveLength(1);
+      await vi.advanceTimersByTimeAsync(2_000);
+      const result = await promise;
+      expect(result!.reads[0]).toMatchObject({ status: "not-read", failure: "timed-out" });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

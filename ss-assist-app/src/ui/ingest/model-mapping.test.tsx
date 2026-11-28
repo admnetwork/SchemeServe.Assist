@@ -10,19 +10,36 @@ import type { Disposition } from "../../domain/ingest/facts";
 import { SESSION_ENDED_MESSAGE } from "../../client/cookie-session";
 import { App } from "../App";
 import { PANEL_SIZES_KEY } from "../Workspace";
-import { FIXTURE, presentationPdf } from "../../../test/pdf-fixture";
+import { FIXTURE, presentationPdf, smallFormPdf } from "../../../test/pdf-fixture";
+import { INGEST_TEXT } from "./useIngest";
 import { visionHeader } from "../../domain/ingest/page-vision";
 
-// The tests run the legacy build of pdf.js in Node (slice 5 Task 18b). Node has no canvas, so the images of the pages
-// come from a fake (slice 5 Task 18c). The image of each page names the page, so that the fake route knows the page.
+// The tests run the legacy build of pdf.js in Node (slice 5 Task 18b). Node has no canvas, so a fake draw makes the
+// image of each page (slice 5 Task 18c). The image names the page, so that the fake route knows the page. The option
+// words come from the real text layer. With readThrows set, the read of a page throws (review O2).
+const vision = vi.hoisted(() => ({ readThrows: false }));
 vi.mock("./pdf-js", () => ({ loadPdfJs: () => import("pdfjs-dist/legacy/build/pdf.mjs") }));
-vi.mock("./page-render", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("./page-render")>()),
-  openPageImages: async () => ({
-    read: async (page: number) => ({ image: `data:image/jpeg;base64,${btoa(`page-${page}`)}`, options: page === 5 ? ["Yes"] : [] }),
-    close: async () => {},
-  }),
-}));
+vi.mock("./page-render", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./page-render")>();
+  return {
+    ...actual,
+    openPageImages: async (file: Blob) => {
+      const images = await actual.openPageImages(
+        file,
+        () => import("pdfjs-dist/legacy/build/pdf.mjs"),
+        async (page) => `data:image/jpeg;base64,${btoa(`page-${(page as unknown as { pageNumber: number }).pageNumber}`)}`,
+      );
+      if (images === null) return null;
+      return {
+        read: async (page: number) => {
+          if (vision.readThrows) throw new Error("synthetic");
+          return images.read(page);
+        },
+        close: images.close,
+      };
+    },
+  };
+});
 
 // Slice 5 Task 11: the model in the UI. A dropped file goes to /api/act: extract-facts once, then map-submission for
 // each unit, then choose-option for each misfit and gate that wants Clef. The review opens only when every unit is done
@@ -787,7 +804,12 @@ describe("the vision model for the pages not read", () => {
     await waitFor(() => expect(notePages()[0]).toContain("The vision model reads an image of the page."));
     expect(notePages()[1]).toContain("The vision model reads an image of the page.");
     five.resolve(visionReply(PAGE_FIVE_LINES));
-    await waitFor(() => expect(notePages()[1]).toBe("Page 5: read by the vision model from an image. Assist checked it against the option words of the text layer."));
+    // Code does not know the state of the box of page 5, so it checks the word only, and the page is not checked.
+    await waitFor(() =>
+      expect(notePages()[1]).toBe(
+        "Page 5: read by the vision model from an image. Assist checked the option words that it found, but not every tick box, because the text layer does not give the state or the option of each box.",
+      ),
+    );
     await settle(30);
     expect(actBodies(api, "extract-facts")).toHaveLength(0);
     four.resolve(visionReply(SCAN_LINES));
@@ -795,11 +817,11 @@ describe("the vision model for the pages not read", () => {
     expect(notePages()[0]).toBe("Page 4: read by the vision model from an image. Assist could not check it, because the page has no text layer.");
     const [extract] = actBodies(api, "extract-facts");
     expect(String(extract!.submission)).toContain(`${visionHeader(4, false)}\n${SCAN_LINES.join("\n")}`);
-    expect(String(extract!.submission)).toContain(`${visionHeader(5, true)}\n${PAGE_FIVE_LINES.join("\n")}`);
+    expect(String(extract!.submission)).toContain(`${visionHeader(5, false)}\n${PAGE_FIVE_LINES.join("\n")}`);
     // Each page went to the Worker once. The body holds the image and the option words only.
     for (const body of actBodies(api, "read-page")) expect(Object.keys(body).sort()).toEqual(["image", "options", "task"]);
     expect(actBodies(api, "read-page").map((body) => body.options)).toEqual([[], ["Yes"]]);
-    expect(contextPanel().getByText(/Read by the vision model from an image: 4, 5\. Not checked against a text layer: 4\./)).toBeTruthy();
+    expect(contextPanel().getByText(/Read by the vision model from an image: 4, 5\. Not checked against a text layer: 4, 5\./)).toBeTruthy();
   });
 
   it("marks a fact on a page that the vision model read, with not checked for a page with no text layer, and no fact on a page that code read", async () => {
@@ -818,7 +840,7 @@ describe("the vision model for the pages not read", () => {
     await proposalPanel().findByRole("group", { name: "Summary" }, { timeout: 3000 });
     expect(notePages()).toEqual([
       "Page 4: The page has no text layer. The vision model did not read it: the model call failed.",
-      "Page 5: The page has a box glyph that Assist does not know: U+F071 in Wingdings-Regular. The vision model did not read it: the reply has no box state for 1 option word of the text layer.",
+      "Page 5: The page has a box glyph that Assist does not know: U+F071 in Wingdings-Regular. The vision model did not read it: the reply has no box mark for 1 option word of the text layer.",
     ]);
     const [extract] = actBodies(api, "extract-facts");
     expect(String(extract!.submission)).not.toContain("read by the vision model");
@@ -839,5 +861,49 @@ describe("the vision model for the pages not read", () => {
     await proposalPanel().findByRole("list", { name: "Pages not read" });
     await settle(50);
     expect(actBodies(api, "read-page")).toHaveLength(0);
+  });
+
+  // Review O4: Remove during a vision call stops the job. No mapping starts after the late reply.
+  it("Remove during a vision call: the late reply starts no mapping", async () => {
+    const held = deferred<Response>();
+    const api = await dropPdf(pdfRoutes(() => held.promise));
+    await waitFor(() => expect(actBodies(api, "read-page")).toHaveLength(2));
+    fireEvent.click(proposalPanel().getByRole("button", { name: "Remove the submission" }));
+    await proposalPanel().findByRole("heading", { name: "Quote from a submission: no proposal open" });
+    held.resolve(visionReply(SCAN_LINES));
+    await settle(50);
+    expect(actBodies(api, "extract-facts")).toHaveLength(0);
+    expect(proposalPanel().queryByRole("list", { name: "Pages not read" })).toBeNull();
+  });
+
+  // Review O4: a PDF with no page read, where the vision model reads no page, starts no mapping.
+  it("a PDF with no page read and no page that the vision model read: no mapping, and the person can answer by hand", async () => {
+    const api = routes({ readPage: () => json(502, { error: "unavailable", message: "x" }) });
+    render(<App fetch={api.fetch} page={PAGE} />);
+    await screen.findByText("Test Person");
+    fireEvent.click(screen.getByRole("button", { name: "Open or find" }));
+    fireEvent.change(screen.getByLabelText("Scheme name or id"), { target: { value: "Synthetic" } });
+    fireEvent.click(screen.getByRole("button", { name: "Find" }));
+    fireEvent.click(await screen.findByRole("button", { name: `Open ${SCHEME_NAME}, id ${SCHEME_ID}` }));
+    await proposalPanel().findByRole("heading", { name: `Proposal 1: Open ${SCHEME_NAME}` });
+    fireEvent.click(screen.getByRole("button", { name: "Add a submission" }));
+    const input = await proposalPanel().findByLabelText("Submission file");
+    fireEvent.change(input, { target: { files: [new File([smallFormPdf({ rotate: 90 })], "synthetic-scan.pdf", { type: "application/pdf" })] } });
+    await proposalPanel().findByText(INGEST_TEXT.noPageRead, {}, { timeout: 3000 });
+    expect(actBodies(api, "read-page")).toHaveLength(1);
+    expect(actBodies(api, "extract-facts")).toHaveLength(0);
+    expect(proposalPanel().getByRole("button", { name: "Answer the required questions by hand" })).toBeTruthy();
+  });
+
+  // Review O2: an error in the vision job while it is current stops the load with a fixed text.
+  it("an unexpected error in the vision job stops the load with a fixed text", async () => {
+    vision.readThrows = true;
+    try {
+      const api = await dropPdf(pdfRoutes(() => visionReply(SCAN_LINES)));
+      await proposalPanel().findByText(INGEST_TEXT.unexpected, {}, { timeout: 3000 });
+      expect(actBodies(api, "extract-facts")).toHaveLength(0);
+    } finally {
+      vision.readThrows = false;
+    }
   });
 });

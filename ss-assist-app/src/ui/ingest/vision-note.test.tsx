@@ -19,12 +19,12 @@ const NO_TEXT: UnreadPage = { page: 2, reason: "no-text", detail: "The page has 
 const SHIFT: UnreadPage = { page: 3, reason: "column-shift", detail: "The page has a tick box or a column header that the layout would move to another column." };
 const OWN_LINE: UnreadPage = { page: 4, reason: "box-own-line", detail: "The page has a tick box on a line with no text." };
 
-const read = (page: UnreadPage, status: PageRead["status"], failure: PageRead["failure"] = null, missing?: number): PageRead => ({
+const read = (page: UnreadPage, status: PageRead["status"], failure: PageRead["failure"] = null, extra: Partial<PageRead> = {}): PageRead => ({
   page: page.page,
   detail: page.detail,
   status,
   failure,
-  ...(missing === undefined ? {} : { missing }),
+  ...extra,
 });
 
 function lines(): string[] {
@@ -38,28 +38,54 @@ describe("UnreadPagesNote with the vision model", () => {
     render(<UnreadPagesNote pages={[NO_TEXT, SHIFT]} reads={[read(NO_TEXT, "reading"), read(SHIFT, "waiting")]} />);
     expect(lines()).toEqual([
       "Page 2: The page has no text layer. The vision model reads an image of the page.",
-      "Page 3: The page has a tick box or a column header that the layout would move to another column. Waiting for the vision model.",
+      "Page 3: The page has a tick box or a column header that the layout would move to another column. The page waits for the vision model.",
     ]);
     expect(screen.getByText(VISION_NOTE_TEXT.reading(2))).toBeTruthy();
   });
 
   it("shows a page read, a page read and not checked, and a page still not read with the reason", () => {
-    render(<UnreadPagesNote pages={[OWN_LINE]} reads={[read(NO_TEXT, "unchecked"), read(SHIFT, "read"), read(OWN_LINE, "not-read", "missing-options", 1)]} />);
+    render(
+      <UnreadPagesNote
+        pages={[OWN_LINE]}
+        reads={[read(NO_TEXT, "unchecked", null, { unchecked: "no-text" }), read(SHIFT, "read"), read(OWN_LINE, "not-read", "box-check", { missing: 1, wrong: 0 })]}
+      />,
+    );
     expect(lines()).toEqual([
       "Page 2: read by the vision model from an image. Assist could not check it, because the page has no text layer.",
-      "Page 3: read by the vision model from an image. Assist checked it against the option words of the text layer.",
-      "Page 4: The page has a tick box on a line with no text. The vision model did not read it: the reply has no box state for 1 option word of the text layer.",
+      "Page 3: read by the vision model from an image. Assist checked the state of each tick box against the text layer.",
+      "Page 4: The page has a tick box on a line with no text. The vision model did not read it: the reply has no box mark for 1 option word of the text layer.",
     ]);
     expect(screen.getByRole("alert").textContent).toBe(VISION_NOTE_TEXT.done(1, 2));
   });
 
   it("says that the vision model read every page", () => {
-    render(<UnreadPagesNote pages={[]} reads={[read(NO_TEXT, "unchecked"), read(SHIFT, "read")]} />);
+    render(<UnreadPagesNote pages={[]} reads={[read(NO_TEXT, "unchecked", null, { unchecked: "no-text" }), read(SHIFT, "read")]} />);
     expect(screen.getByText(VISION_NOTE_TEXT.done(0, 2))).toBeTruthy();
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
+  // Nic's decision of 2026-11-28: the note says exactly what code checked.
   it.each([
+    ["no-box", "Page 3: read by the vision model from an image. Assist could not check it, because the text layer has no tick box."],
+    [
+      "partial",
+      "Page 3: read by the vision model from an image. Assist checked the option words that it found, but not every tick box, because the text layer does not give the state or the option of each box.",
+    ],
+  ] as const)("says what code checked on a page with a text layer that it could not check in full: %s", (unchecked, text) => {
+    render(<UnreadPagesNote pages={[]} reads={[read(SHIFT, "unchecked", null, { unchecked })]} />);
+    expect(lines()).toEqual([text]);
+  });
+
+  it.each([
+    [{ missing: 0, wrong: 2 }, "the reply gives another box state than the text layer for 2 option words."],
+    [{ missing: 1, wrong: 1 }, "the reply has no box mark for 1 option word, and gives another box state than the text layer for 1 option word."],
+  ])("gives the counts of a failed box check", (counts, text) => {
+    render(<UnreadPagesNote pages={[OWN_LINE]} reads={[read(OWN_LINE, "not-read", "box-check", counts)]} />);
+    expect(lines()).toEqual([`Page 4: ${OWN_LINE.detail} The vision model did not read it: ${text}`]);
+  });
+
+  it.each([
+    ["timed-out", "The vision model gave no reply in 240 s."],
     ["render", "Assist could not make an image of the page."],
     ["image-too-large", "The image of the page is too large to send."],
     ["failed", "The model call failed."],

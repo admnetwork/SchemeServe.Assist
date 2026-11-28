@@ -26,12 +26,17 @@ describe("openPageImages", () => {
     const { draw, scales } = drawing();
     const images = await openPageImages(new Blob([presentationPdf()]), legacy, draw);
     expect(images).not.toBeNull();
-    // Page 5 has an unknown box beside the option "Yes", far right of it, in a Yes column.
-    expect(await images!.read(5)).toEqual({ image: IMAGE, options: ["Yes"] });
+    // Page 5 has an unknown box beside the option "Yes", far right of it, in a Yes column. Code does not know its state,
+    // so the page is not complete.
+    expect(await images!.read(5)).toEqual({ image: IMAGE, options: [{ word: "Yes", state: null }], complete: false });
     // Page 4 has no text layer, so no option word.
-    expect(await images!.read(4)).toEqual({ image: IMAGE, options: [] });
+    expect(await images!.read(4)).toEqual({ image: IMAGE, options: [], complete: false });
+    // Page 2 has known boxes, each with its option word and state.
+    const two = await images!.read(2);
+    expect(two?.options.length).toBeGreaterThan(0);
+    expect(two?.options.every((option) => option.state !== null)).toBe(true);
     // The long side of an A4 page (842 points) gets 1600 pixels.
-    expect(scales).toEqual([RENDER_LONG_SIDE / 842, RENDER_LONG_SIDE / 842]);
+    expect(scales).toEqual([RENDER_LONG_SIDE / 842, RENDER_LONG_SIDE / 842, RENDER_LONG_SIDE / 842]);
     await images!.close();
   });
 
