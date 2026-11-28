@@ -102,6 +102,11 @@ Found in use, 2026-11-28:
 - **A 401 during a long read is not a failure.** The token expired during the same export. The API client refreshed it and sent the GET again (`src/client/api.ts`).
 - **A transient 502 on a preflight stopped the export.** The next export on labs stopped at the second page of lookup 3237 (`Skip=250000`). Its CORS preflight got 502 after 70 ms, so the browser blocked the GET and gave a network failure. The same preflight passed minutes later, from the console.
 - **So the queue now retries a GET after a network failure, or after a 502, 503, or 504.** The retry reason is `unavailable`. It uses the same waits and the same limit of 6 retries as a 429. Only a 429 doubles the pause between reads. A 500 and a 404 get no retry. A write is still never sent again. The progress text says "Assist could not get an answer from SchemeServe." before the wait.
+- **The first full export: scheme 15272 on labs, published version, all kinds.** 23 files: `manifest.json`, 21 batch files, and `summary.md`. Every batch file matched its size and SHA-256 in the manifest. The values are in the spec under "Measures". The files are in `inputs/exports/`, which git ignores.
+- **Lookup 874 (403) was the only unmoved item.** Lookup 490 gave 404 and showed as a reference with no reason. It now goes in `unmoved` with the reason "SchemeServe did not find this lookup (404). It may have been deleted."
+- **Over half the rules are historic.** 869 of 1,555 rules are under 14 insurers that are not on the scheme, which has one insurer. 40 rules are disabled. 51 rules name a question that is not in the published set. 873 rules have at least one of these signals. 783 of 1,127 endorsements are under two insurers that are not on the scheme. Nic asked for the export to find and trim historic items. Task 5a does it.
+- **The size is live data, not historic data.** Six lookups (AmbientalFloodData1 and 2, AqueousAcceptSubs1 to 4) hold most of the 298.1 MB of lookup rows. Enabled rules under any insurer use them. Task 5b lets the person export such a lookup as a reference only.
+- **The export panel does not match the E artboards.** Tasks 1 to 5 were built before the design handoff. Task 5c rebuilds the panel to E01 to E06.
 
 ## Architecture decisions
 
@@ -148,6 +153,9 @@ The type tables are a risk. Core has no route that lists condition and action ty
 Task 1 bundle format ──> Task 2 question-set export ──> Task 3 risk-group cut + shapes
                                                             │
                          Task 4 rules/endorsements/lookups export ──> Task 5 batches
+                                                                          │
+                         Task 5a historic items ──┬──> Task 5c export panel to artboards
+                         Task 5b reference-only ──┘
                                                             │
 Task 6 load + whole-bundle check ──> Task 7 mapping review ──> Task 8 import proposal
                                                             │
@@ -303,9 +311,83 @@ Status: done. Branch `feat/slice-7-batches` at `97019df`, merged to `main` on 20
 
 ### Checkpoint 2: Export complete
 - [ ] Tests pass and the build is clean.
-- [ ] Nic's export of the largest scheme sets the batch and zip limits. The spec and this plan record them.
-- [ ] Write the Claude Design brief for the export and import panels in `design/`.
+- [ ] Nic's export of the largest scheme sets the batch and zip limits. The spec and this plan record them. The labs export of scheme 15272 on 2026-11-28 is recorded. Nic still sets the limits.
+- [x] Write the Claude Design brief for the export and import panels in `design/`. Nic accepted the handoff on 2026-11-27.
+- [ ] Tasks 5a, 5b, and 5c are done.
 - [ ] Review with Nic before the import work.
+
+#### Task 5a: Historic items
+
+**Description:** After Read, code finds historic items with the signals in the spec under "Historic items". The plan shows a count for each signal. Each group is left out by default, except the missing-question signal until assumption 8 is confirmed. The person can put a group back, or one item. Each item left out goes in `unmoved` with the signal as its reason.
+
+**Acceptance criteria:**
+- [ ] A rule under an insurer that is not 0 and not on the scheme is left out by default, with its reason.
+- [ ] A disabled rule is left out by default, with its reason.
+- [ ] A rule that names a question not in the exported set is counted and kept, until Nic confirms assumption 8.
+- [ ] An endorsement of an insurer that is not on the scheme, and that no kept rule names, is left out by default.
+- [ ] A lookup, endorsement, or template that only left-out rules name is not in the bundle.
+- [ ] The person can put back a group or one item, and the plan, the manifest, and `summary.md` agree.
+- [ ] Each item has one reason. A rule with two signals takes the reason of the first row in the spec's table.
+
+**Verification:**
+- [ ] Tests pass: `pnpm test`
+- [ ] Build succeeds: `pnpm build`
+- [ ] Manual check: Nic exports scheme 15272 on labs. The plan shows about 873 historic rules, and the bundle holds about 686 rules.
+
+**Dependencies:** Task 5
+
+**Files likely touched:**
+- `src/domain/bundle/historic.ts`, `src/domain/bundle/historic.test.ts`
+- `src/domain/bundle/scheme.ts`, `src/domain/bundle/summary.ts`
+- `src/ui/bundle/useExport.ts`, `src/ui/bundle/ExportPanel.tsx`
+
+**Estimated scope:** Medium
+
+#### Task 5b: Reference-only lookups
+
+**Description:** The plan lists the lookups of the cut by size, largest first. For each lookup, the person can choose "Reference only". The bundle then holds the lookup's name and columns with no rows, and its references are not held. Import must find a target lookup with the same name and the same columns, or block the units that need it. This extends the existing exclusion of a lookup, which keeps no columns.
+
+**Acceptance criteria:**
+- [ ] The lookup list shows the row count and the size of each lookup, largest first.
+- [ ] A reference-only lookup has its name and columns in the manifest, and no rows in any batch.
+- [ ] `checkBundle` accepts a reference-only lookup, and the batch plan has no part for it.
+- [ ] `summary.md` lists each reference-only lookup with its row count at export.
+
+**Verification:**
+- [ ] Tests pass: `pnpm test`
+- [ ] Build succeeds: `pnpm build`
+- [ ] Manual check: Nic exports scheme 15272 with the six largest lookups as references only. The bundle is under 30 MB.
+
+**Dependencies:** Task 5
+
+**Files likely touched:**
+- `src/domain/bundle/types.ts`, `src/domain/bundle/scheme.ts`, `src/domain/bundle/check.ts`
+- `src/ui/bundle/ExportPanel.tsx`
+
+**Estimated scope:** Small
+
+#### Task 5c: Export panel to the artboards
+
+**Description:** Rebuild the export panel to artboards E01 to E06, with E18a for narrow width and E19a for the dark theme. Three cards in the order of the work: Read, Cut, Bundle. Check boxes in two or three columns. The batch plan is a table that scrolls sideways in its own box. The long read shows a progress bar and a status line. The Cut card holds the historic groups of Task 5a and the lookup list of Task 5b. The reads, the cut, the batches, and the bundle do not change.
+
+**Acceptance criteria:**
+- [ ] Each state of E01 to E06 shows in the build, apart from the differences that `design/README.md` lists.
+- [ ] With 1,127 endorsements and 33 lookups, the panel does not scroll sideways at 1100 pixels or wider.
+- [ ] Below 1000 pixels the layout follows E18a. The dark theme follows E19a with the existing colour tokens.
+- [ ] The existing export tests pass with no change to their reads or files.
+
+**Verification:**
+- [ ] Tests pass: `pnpm test`
+- [ ] Build succeeds: `pnpm build`
+- [ ] Manual check: Nic exports scheme 15272 on labs and compares the panel with E03 and E04.
+
+**Dependencies:** Tasks 5a and 5b
+
+**Files likely touched:**
+- `src/ui/bundle/ExportPanel.tsx`, `src/ui/bundle/ExportPanel.test.tsx`
+- `src/ui/parts.css`, `src/ui/layout.css`
+
+**Estimated scope:** Medium
 
 ### Phase 3: Import as a proposal
 
