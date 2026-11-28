@@ -10,6 +10,19 @@ import type { Disposition } from "../../domain/ingest/facts";
 import { SESSION_ENDED_MESSAGE } from "../../client/cookie-session";
 import { App } from "../App";
 import { PANEL_SIZES_KEY } from "../Workspace";
+import { FIXTURE, presentationPdf } from "../../../test/pdf-fixture";
+import { visionHeader } from "../../domain/ingest/page-vision";
+
+// The tests run the legacy build of pdf.js in Node (slice 5 Task 18b). Node has no canvas, so the images of the pages
+// come from a fake (slice 5 Task 18c). The image of each page names the page, so that the fake route knows the page.
+vi.mock("./pdf-js", () => ({ loadPdfJs: () => import("pdfjs-dist/legacy/build/pdf.mjs") }));
+vi.mock("./page-render", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./page-render")>()),
+  openPageImages: async () => ({
+    read: async (page: number) => ({ image: `data:image/jpeg;base64,${btoa(`page-${page}`)}`, options: page === 5 ? ["Yes"] : [] }),
+    close: async () => {},
+  }),
+}));
 
 // Slice 5 Task 11: the model in the UI. A dropped file goes to /api/act: extract-facts once, then map-submission for
 // each unit, then choose-option for each misfit and gate that wants Clef. The review opens only when every unit is done
@@ -108,6 +121,8 @@ type ActOptions = {
   // The reply of the unit whose first page is pageId.
   unit?: (pageId: string, body: ActBody) => Response | Promise<Response> | undefined;
   clef?: (body: ActBody) => Response | Promise<Response> | undefined;
+  // The reply of the read-page task for a page (Task 18c).
+  readPage?: (page: number) => Response | Promise<Response>;
 };
 
 function extractReply() {
@@ -134,6 +149,10 @@ function actHandler(options: ActOptions): FetchHandler {
       const own = options.unit?.(pageIds[0]!, body);
       if (own !== undefined) return own;
       return pageIds[0] === "Extra" ? unitReply(pageIds, EXTRA_DISPOSITIONS, 30500) : unitReply(pageIds, sampleDispositions(), 41000);
+    }
+    if (body.task === "read-page") {
+      const page = Number(atob(String(body.image).slice("data:image/jpeg;base64,".length)).slice("page-".length));
+      return options.readPage?.(page) ?? json(502, { error: "unavailable", message: "x" });
     }
     if (body.task === "choose-option") {
       const own = options.clef?.(body);
@@ -709,5 +728,105 @@ describe("a derived value in the body", () => {
     fireEvent.click(await proposalPanel().findByRole("button", { name: "Check now anyway" }));
     await waitFor(() => expect(checkBodies(api).length).toBeGreaterThan(before));
     expect(checkBodies(api).at(-1)!.answers).toContainEqual({ questionName: "YearBuilt", value: "1990" });
+  });
+});
+
+// Slice 5 Task 18c (Nic's decisions of 2026-11-28): the pages of a PDF that code could not read go to the vision model
+// when the PDF is dropped, at most 2 at a time. The mapping starts when each page is done or failed. The synthetic
+// presentation has page 4 with no text layer and page 5 with an unknown box beside the option "Yes".
+describe("the vision model for the pages not read", () => {
+  const SCAN_LINES = ["Synthetic scanned page", "Year built: 1990"];
+  const PAGE_FIVE_LINES = ["Extra questions", "Any other cover required? Yes [x]"];
+
+  function visionReply(lines: string[]) {
+    return json(200, { lines, model: "@cf/meta/llama-4-scout-17b-16e-instruct", durationMs: 41000, issues: [] });
+  }
+
+  async function dropPdf(api: ReturnType<typeof routes>) {
+    render(<App fetch={api.fetch} page={PAGE} />);
+    await screen.findByText("Test Person");
+    fireEvent.click(screen.getByRole("button", { name: "Open or find" }));
+    fireEvent.change(screen.getByLabelText("Scheme name or id"), { target: { value: "Synthetic" } });
+    fireEvent.click(screen.getByRole("button", { name: "Find" }));
+    fireEvent.click(await screen.findByRole("button", { name: `Open ${SCHEME_NAME}, id ${SCHEME_ID}` }));
+    await proposalPanel().findByRole("heading", { name: `Proposal 1: Open ${SCHEME_NAME}` });
+    fireEvent.click(screen.getByRole("button", { name: "Add a submission" }));
+    const input = await proposalPanel().findByLabelText("Submission file");
+    fireEvent.change(input, { target: { files: [new File([presentationPdf()], "synthetic-broker.pdf", { type: "application/pdf" })] } });
+    return api;
+  }
+
+  const PDF_FACTS = [
+    { id: "fact-1", topic: "submission", label: "Contact ref", value: FIXTURE.contactRef, source: "submission", quote: FIXTURE.contactRef },
+    { id: "fact-2", topic: "submission", label: "Year built", value: "1990", source: "submission", quote: "Year built: 1990" },
+  ];
+  const PDF_DISPOSITIONS: Disposition[] = [
+    { factId: "fact-1", state: "mapped", destination: { kind: "question", name: "PersonPosition" }, value: FIXTURE.contactRef },
+    { factId: "fact-2", state: "mapped", destination: { kind: "question", name: "YearBuilt" }, value: "1990" },
+  ];
+
+  function pdfRoutes(readPage: (page: number) => Response | Promise<Response>) {
+    return routes({
+      readPage,
+      extract: () => json(200, { facts: PDF_FACTS, dropped: [], model: GLM, durationMs: 12000, issues: [] }),
+      unit: (pageId, body) => unitReply((body.context as { pages: { pageId: string }[] }).pages.map((item) => item.pageId), pageId === "Extra" ? [] : PDF_DISPOSITIONS, 9000),
+    });
+  }
+
+  function notePages(): string[] {
+    return within(proposalPanel().getByRole("list", { name: "Pages not read" }))
+      .getAllByRole("listitem")
+      .map((item) => item.textContent ?? "");
+  }
+
+  it("reads both pages at once, shows the progress, and starts the mapping only when both are done, on the full text", async () => {
+    const four = deferred<Response>();
+    const five = deferred<Response>();
+    const api = await dropPdf(pdfRoutes((page) => (page === 4 ? four.promise : five.promise)));
+    await waitFor(() => expect(actBodies(api, "read-page")).toHaveLength(2));
+    await waitFor(() => expect(notePages()[0]).toContain("The vision model reads an image of the page."));
+    expect(notePages()[1]).toContain("The vision model reads an image of the page.");
+    five.resolve(visionReply(PAGE_FIVE_LINES));
+    await waitFor(() => expect(notePages()[1]).toBe("Page 5: read by the vision model from an image. Assist checked it against the option words of the text layer."));
+    await settle(30);
+    expect(actBodies(api, "extract-facts")).toHaveLength(0);
+    four.resolve(visionReply(SCAN_LINES));
+    await proposalPanel().findByRole("group", { name: "Summary" }, { timeout: 3000 });
+    expect(notePages()[0]).toBe("Page 4: read by the vision model from an image. Assist could not check it, because the page has no text layer.");
+    const [extract] = actBodies(api, "extract-facts");
+    expect(String(extract!.submission)).toContain(`${visionHeader(4, false)}\n${SCAN_LINES.join("\n")}`);
+    expect(String(extract!.submission)).toContain(`${visionHeader(5, true)}\n${PAGE_FIVE_LINES.join("\n")}`);
+    // Each page went to the Worker once. The body holds the image and the option words only.
+    for (const body of actBodies(api, "read-page")) expect(Object.keys(body).sort()).toEqual(["image", "options", "task"]);
+    expect(actBodies(api, "read-page").map((body) => body.options)).toEqual([[], ["Yes"]]);
+    expect(contextPanel().getByText(/Read by the vision model from an image: 4, 5\. Not checked against a text layer: 4\./)).toBeTruthy();
+  });
+
+  it("a reply that misses an option and a model error leave the pages not read, and the mapping runs on the rest", async () => {
+    const api = await dropPdf(pdfRoutes((page) => (page === 5 ? visionReply(["Extra questions", "Any other cover required? [x]"]) : json(502, { error: "unavailable", message: "x" }))));
+    await proposalPanel().findByRole("group", { name: "Summary" }, { timeout: 3000 });
+    expect(notePages()).toEqual([
+      "Page 4: The page has no text layer. The vision model did not read it: the model call failed.",
+      "Page 5: The page has a box glyph that Assist does not know: U+F071 in Wingdings-Regular. The vision model did not read it: the reply has no box state for 1 option word of the text layer.",
+    ]);
+    const [extract] = actBodies(api, "extract-facts");
+    expect(String(extract!.submission)).not.toContain("read by the vision model");
+  });
+
+  it("sends no page to the vision model when the person answers by hand", async () => {
+    const api = routes();
+    render(<App fetch={api.fetch} page={PAGE} />);
+    await screen.findByText("Test Person");
+    fireEvent.click(screen.getByRole("button", { name: "Open or find" }));
+    fireEvent.change(screen.getByLabelText("Scheme name or id"), { target: { value: "Synthetic" } });
+    fireEvent.click(screen.getByRole("button", { name: "Find" }));
+    fireEvent.click(await screen.findByRole("button", { name: `Open ${SCHEME_NAME}, id ${SCHEME_ID}` }));
+    await proposalPanel().findByRole("heading", { name: `Proposal 1: Open ${SCHEME_NAME}` });
+    fireEvent.click(screen.getByRole("button", { name: "Add a submission" }));
+    fireEvent.click(await proposalPanel().findByLabelText("Answer the required questions by hand"));
+    fireEvent.change(proposalPanel().getByLabelText("Submission file"), { target: { files: [new File([presentationPdf()], "synthetic-broker.pdf", { type: "application/pdf" })] } });
+    await proposalPanel().findByRole("list", { name: "Pages not read" });
+    await settle(50);
+    expect(actBodies(api, "read-page")).toHaveLength(0);
   });
 });
