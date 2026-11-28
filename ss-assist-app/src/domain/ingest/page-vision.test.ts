@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { layoutPdf, type PdfTextItem } from "./pdf-layout";
-import { checkPageReply, mergeVisionPages, optionWords, visionHeader, visionMarkOf, type VisionRead } from "./page-vision";
+import { checkPageReply, mergeVisionPages, optionWords, pageOptions, visionHeader, visionMarkOf, type VisionRead } from "./page-vision";
 
 // Slice 5 Task 18c: the vision fallback for the pages that the transcript marks "not read" (Nic, 2026-11-28).
 // The option words of a page come from its text layer. The reply of the vision model must give a box state next to
@@ -19,8 +19,11 @@ const WD = "Wingdings-Regular";
 const TICKED = "☒";
 const EMPTY = "☐";
 
+// The option word of a box, with the state that the text layer gives, or null when the glyph map does not know it.
+const w = (word: string, state: "ticked" | "empty" | null) => ({ word, state });
+
 describe("optionWords", () => {
-  it("gives the word after each box of an inline tick list, None included", () => {
+  it("gives the word after each box of an inline tick list, None included, with the state of each box", () => {
     const items = [
       item("Alarm type", 40, 700),
       item(TICKED, 150, 700, D, 10, 8),
@@ -30,33 +33,33 @@ describe("optionWords", () => {
       item(EMPTY, 300, 700, D, 10, 8),
       item("None", 310, 700),
     ];
-    expect(optionWords({ page: 1, items })).toEqual(["Monitored", "Bells", "None"]);
+    expect(optionWords({ page: 1, items })).toEqual([w("Monitored", "ticked"), w("Bells", "empty"), w("None", "empty")]);
   });
 
   it("gives the word before a box that stands after its label", () => {
     const items = [item("Yes", 200, 700), item(TICKED, 218, 700, D, 10, 8), item("No", 260, 700), item(EMPTY, 273, 700, D, 10, 8)];
-    expect(optionWords({ page: 1, items })).toEqual(["Yes", "No"]);
+    expect(optionWords({ page: 1, items })).toEqual([w("Yes", "ticked"), w("No", "empty")]);
   });
 
   it("reads a box and its word in one item", () => {
-    expect(optionWords({ page: 1, items: [item(`${EMPTY} None of these`, 40, 700, D)] })).toEqual(["None"]);
+    expect(optionWords({ page: 1, items: [item(`${EMPTY} None of these`, 40, 700, D)] })).toEqual([w("None", "empty")]);
   });
 
   it("takes a box a little off the line of its word, as on a page with a box on its own line", () => {
     const items = [item(EMPTY, 40, 707, D, 10, 8), item("None", 52, 700)];
-    expect(optionWords({ page: 1, items })).toEqual(["None"]);
+    expect(optionWords({ page: 1, items })).toEqual([w("None", "empty")]);
   });
 
-  it("counts a box glyph that the map does not know", () => {
-    expect(optionWords({ page: 1, items: [item("\uF0A7", 40, 700, WD, 10, 8), item("None", 52, 700)] })).toEqual(["None"]);
+  it("gives no state for a box glyph that the map does not know", () => {
+    expect(optionWords({ page: 1, items: [item("\uF0A7", 40, 700, WD, 10, 8), item("None", 52, 700)] })).toEqual([w("None", null)]);
   });
 
   it("gives the word of the option of a box in a Yes column far right of it, as in the real presentation", () => {
     const items = [item("Yes", 520, 470), item("None", 199, 452), item(EMPTY, 522, 451.7, D, 12, 9), item("CCTV", 199, 432), item(TICKED, 522, 431.7, D, 12, 9)];
-    expect(optionWords({ page: 1, items })).toEqual(["None", "CCTV"]);
+    expect(optionWords({ page: 1, items })).toEqual([w("None", "empty"), w("CCTV", "ticked")]);
   });
 
-  it("gives one word for a row of a Yes and No column table, so that the second box does not count its label twice", () => {
+  it("gives one word for a row of a Yes and No column table, with the state of its first box", () => {
     const items = [
       item("Yes", 300, 720),
       item("No", 330, 720),
@@ -64,12 +67,12 @@ describe("optionWords", () => {
       item(EMPTY, 302, 700, D, 10, 8),
       item(TICKED, 332, 700, D, 10, 8),
     ];
-    expect(optionWords({ page: 1, items })).toEqual(["Any"]);
+    expect(optionWords({ page: 1, items })).toEqual([w("Any", "empty")]);
   });
 
   it("gives each box of an inline row its own word, when the second box is nearer the first word", () => {
     const items = [item("Smoke alarms fitted", 40, 700), item(TICKED, 200, 700, D, 10, 8), item("Yes", 220, 700, "Calibri", 10, 15), item(EMPTY, 242, 700, D, 10, 8), item("No", 262, 700)];
-    expect(optionWords({ page: 1, items })).toEqual(["Yes", "No"]);
+    expect(optionWords({ page: 1, items })).toEqual([w("Yes", "ticked"), w("No", "empty")]);
   });
 
   it("gives no word for a page with no box", () => {
@@ -77,37 +80,73 @@ describe("optionWords", () => {
   });
 });
 
-describe("checkPageReply", () => {
-  const options = ["Monitored", "Bells", "None"];
+// Nic's decision of 2026-11-28: a page is "checked" only when each box of the page has a known state and an option word.
+describe("pageOptions", () => {
+  it("is complete when each box has an option word and a known state", () => {
+    const items = [item(TICKED, 150, 700, D, 10, 8), item("Monitored", 160, 700), item(EMPTY, 300, 700, D, 10, 8), item("None", 310, 700)];
+    expect(pageOptions({ page: 1, items })).toEqual({ options: [w("Monitored", "ticked"), w("None", "empty")], complete: true });
+  });
 
-  it("passes a reply with a box next to every option word", () => {
+  it("is not complete with a box that the glyph map does not know", () => {
+    expect(pageOptions({ page: 1, items: [item("\uF0A7", 40, 700, WD, 10, 8), item("None", 52, 700)] }).complete).toBe(false);
+  });
+
+  it("is not complete with a box that has no option word, such as the second box of a Yes and No table row", () => {
+    const items = [item("Any losses", 40, 700), item(EMPTY, 302, 700, D, 10, 8), item(TICKED, 332, 700, D, 10, 8)];
+    expect(pageOptions({ page: 1, items }).complete).toBe(false);
+  });
+
+  it("is not complete with no box, and with no text layer", () => {
+    expect(pageOptions({ page: 1, items: [item("Name", 40, 700)] }).complete).toBe(false);
+    expect(pageOptions({ page: 1, items: [] })).toEqual({ options: [], complete: false });
+  });
+});
+
+describe("checkPageReply", () => {
+  const options = [w("Monitored", "ticked"), w("Bells", "empty"), w("None", "empty")];
+
+  it("passes a reply with the state of the text layer beside every option word", () => {
     expect(checkPageReply(["Alarm type [x] Monitored [ ] Bells only [ ] None"], options)).toEqual({ ok: true });
   });
 
+  it("refuses a flipped tick", () => {
+    expect(checkPageReply(["Alarm type [ ] Monitored [x] Bells only [ ] None"], options)).toEqual({ ok: false, missing: 0, wrong: 2 });
+  });
+
+  it("refuses one mark for two option words", () => {
+    expect(checkPageReply(["[x] Yes No"], [w("Yes", "ticked"), w("No", "empty")])).toEqual({ ok: false, missing: 1, wrong: 0 });
+  });
+
   it("passes a box after the word", () => {
-    expect(checkPageReply(["Yes [x]   No [ ]"], ["Yes", "No"])).toEqual({ ok: true });
+    expect(checkPageReply(["Yes [x]   No [ ]"], [w("Yes", "ticked"), w("No", "empty")])).toEqual({ ok: true });
   });
 
   it("refuses a reply that drops None, as the spike of 2026-11-27 did", () => {
-    expect(checkPageReply(["Alarm type [x] Monitored [ ] Bells only"], options)).toEqual({ ok: false, missing: 1 });
+    expect(checkPageReply(["Alarm type [x] Monitored [ ] Bells only"], options)).toEqual({ ok: false, missing: 1, wrong: 0 });
   });
 
   it("refuses an option word on a line with no box", () => {
-    expect(checkPageReply(["Alarm type [x] Monitored [ ] Bells only", "None"], options)).toEqual({ ok: false, missing: 1 });
+    expect(checkPageReply(["Alarm type [x] Monitored [ ] Bells only", "None"], options)).toEqual({ ok: false, missing: 1, wrong: 0 });
   });
 
   it("passes an option word on a line with a box far from it, as in a Yes column", () => {
-    expect(checkPageReply(["None                                   [ ]", "CCTV                                   [x]"], ["None", "CCTV"])).toEqual({ ok: true });
+    expect(checkPageReply(["None                                   [ ]", "CCTV                                   [x]"], [w("None", "empty"), w("CCTV", "ticked")])).toEqual({ ok: true });
   });
 
-  it("counts each option word as often as the text layer holds it", () => {
-    const two = ["Yes", "No", "Yes", "No"];
+  it("counts each option word and state as often as the text layer holds it", () => {
+    const two = [w("Yes", "ticked"), w("No", "empty"), w("Yes", "empty"), w("No", "ticked")];
     expect(checkPageReply(["Alarm [x] Yes [ ] No", "Locks [ ] Yes [x] No"], two)).toEqual({ ok: true });
-    expect(checkPageReply(["Alarm [x] Yes [ ] No", "Locks Yes No"], two)).toEqual({ ok: false, missing: 2 });
+    expect(checkPageReply(["Alarm [x] Yes [ ] No", "Locks Yes No"], two)).toEqual({ ok: false, missing: 2, wrong: 0 });
   });
 
   it("matches a whole word only", () => {
-    expect(checkPageReply(["[x] Nonesuch"], ["None"])).toEqual({ ok: false, missing: 1 });
+    expect(checkPageReply(["[x] Nonesuch"], [w("None", "ticked")])).toEqual({ ok: false, missing: 1, wrong: 0 });
+  });
+
+  it("checks only the word of a box whose state code does not know", () => {
+    expect(checkPageReply(["[x] None"], [w("None", null)])).toEqual({ ok: true });
+    expect(checkPageReply(["[ ] None"], [w("None", null)])).toEqual({ ok: true });
+    expect(checkPageReply(["None"], [w("None", null)])).toEqual({ ok: false, missing: 1, wrong: 0 });
   });
 
   it("passes a page with no option word", () => {
@@ -149,9 +188,9 @@ describe("mergeVisionPages", () => {
     expect(merged.text.slice(merged.pages[1]!.end)).toBe("");
   });
 
-  it("says in the header that the vision model read the page, and that code could not check a page with no text layer", () => {
+  it("says in the header that the vision model read the page, and that code could not check each tick box of a page not checked", () => {
     expect(visionHeader(2, true)).toBe("Page 2 (read by the vision model from an image of the page)");
-    expect(visionHeader(2, false)).toBe("Page 2 (read by the vision model from an image of the page. Assist could not check it against a text layer.)");
+    expect(visionHeader(2, false)).toBe("Page 2 (read by the vision model from an image of the page. Assist could not check each tick box against a text layer.)");
   });
 
   it("keeps a page not read when its text would pass the character limit, and never cuts text", () => {
@@ -183,9 +222,17 @@ describe("visionMarkOf", () => {
     expect(visionMarkOf(pages, { start: 50, end: 60, line: 9 })).toEqual({ page: 3, checked: false });
   });
 
+  it("marks a quote that starts on a page that code read and ends on a vision page (review O1)", () => {
+    expect(visionMarkOf(pages, { start: 5, end: 11, line: 1 })).toEqual({ page: 2, checked: true });
+  });
+
+  it("marks a quote across two vision pages with the first page, and not checked when one of them is not checked", () => {
+    expect(visionMarkOf(pages, { start: 35, end: 45, line: 6 })).toEqual({ page: 2, checked: false });
+  });
+
   it("gives null for a quote on a page that code read, and for a quote that code did not find", () => {
     expect(visionMarkOf(pages, { start: 0, end: 5, line: 1 })).toBeNull();
-    expect(visionMarkOf(pages, { start: 40, end: 41, line: 5 })).toBeNull();
+    expect(visionMarkOf(pages, { start: 40, end: 42, line: 5 })).toBeNull();
     expect(visionMarkOf(pages, null)).toBeNull();
     expect(visionMarkOf(undefined, { start: 12, end: 20, line: 3 })).toBeNull();
   });
