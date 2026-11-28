@@ -223,11 +223,11 @@ describe("Export a question set", () => {
   });
 
   it("shows the issue and gives no file when a read fails", async () => {
-    await start(routes({ [`${LIVE}/questionsets/scheme/${SCHEME_ID}/published`]: () => json(500, { error: "synthetic" }) }));
+    await start(routes({ [`${LIVE}/questionsets/scheme/${SCHEME_ID}/published`]: () => json(403, { error: "synthetic" }) }));
     await openExport();
     fireEvent.click(proposalPanel().getByRole("radio", { name: "Published" }));
     fireEvent.click(proposalPanel().getByRole("button", { name: "Read" }));
-    await proposalPanel().findByText("Assist could not read the question set from SchemeServe. SchemeServe returned status 500.");
+    await proposalPanel().findByText("Assist could not read the question set from SchemeServe. SchemeServe returned status 403.");
     expect(proposalPanel().queryByRole("button", { name: "Download" })).toBeNull();
     expect(downloads).toEqual([]);
     expect(URL.createObjectURL).not.toHaveBeenCalled();
@@ -235,11 +235,11 @@ describe("Export a question set", () => {
 
   it("shows the issue and gives no file when the insurers read fails", async () => {
     // A failed insurer read does not stop the open (useOpenScheme), but it stops the export.
-    // A 500 gets no retry. A 502, 503, or 504 does (retry.ts).
-    await start(routes({ [`${LIVE}/insurers/`]: () => json(500, { error: "synthetic" }) }));
+    // A 403 gets no retry. A 500, 502, 503, or 504 does (retry.ts).
+    await start(routes({ [`${LIVE}/insurers/`]: () => json(403, { error: "synthetic" }) }));
     await openExport();
     fireEvent.click(proposalPanel().getByRole("button", { name: "Read" }));
-    await proposalPanel().findByText("Assist could not read the insurers of the scheme from SchemeServe. SchemeServe returned status 500.");
+    await proposalPanel().findByText("Assist could not read the insurers of the scheme from SchemeServe. SchemeServe returned status 403.");
     expect(downloads).toEqual([]);
   });
 

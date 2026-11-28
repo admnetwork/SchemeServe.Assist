@@ -3,8 +3,9 @@ import type { ApiClient, ApiResult, CallOptions } from "./api";
 // SchemeServe returns 429 when a burst of reads is over its rate limit. pacedReads gives a client whose GETs go
 // through one queue: one GET at a time, with a pause after each answer. After an explicit 429, the queue waits and
 // sends the same GET again, to the same base. A GET writes nothing, so a second send is safe.
-// The queue also retries a GET after a network failure or a 502, 503, or 504. On labs on 2026-11-28, the preflight of
-// one lookup page got a transient 502, and the browser gave the GET as a network failure. A 500 is not retried.
+// The queue also retries a GET after a network failure or a 500, 502, 503, or 504. On labs on 2026-11-28, the preflight
+// of one lookup page got a transient 502, and the browser gave the GET as a network failure. Later that day, the first
+// page of a lookup got a 500, and the same page read correctly on the next export. Any other status is not retried.
 // A write goes to the given client unchanged, outside the queue. It is never sent again: the step runner rule stays.
 // The design and the values come from the experiment, ss-intent-assistant/public/client.js:88-100 (Retry-After) and
 // :273-326 (queueRead), and docs/build-loop.md:471-474. That queue read 1,555 rules on dev with no 429.
@@ -42,7 +43,7 @@ export type RunReadOptions = {
   onWait?: (ms: number, retry: number, reason: RetryReason) => void;
 };
 
-// "rate-limit": an explicit 429. "unavailable": a network failure, or a 502, 503, or 504.
+// "rate-limit": an explicit 429. "unavailable": a network failure, or a 500, 502, 503, or 504.
 export type RetryReason = "rate-limit" | "unavailable";
 
 export type ReadQueue = {
@@ -60,7 +61,7 @@ export function retryAfterMs(value: string | undefined, now: number): number | u
   return Number.isNaN(date) ? undefined : Math.max(0, date - now);
 }
 
-const UNAVAILABLE_STATUSES: ReadonlySet<number> = new Set([502, 503, 504]);
+const UNAVAILABLE_STATUSES: ReadonlySet<number> = new Set([500, 502, 503, 504]);
 
 // The reason to send a failed GET again, or undefined when the queue gives the result as it is.
 function retryReason(result: ApiResult<unknown>): RetryReason | undefined {

@@ -6,7 +6,7 @@ import { openSession, StaleSessionError, type Session } from "./session";
 import { bindToken } from "./token-access";
 
 // SchemeServe returns 429 on a burst of reads. pacedReads makes one queue for a session API. It sends its GETs one at
-// a time, with a pause between them. After a 429, a network failure, or a 502, 503, or 504, it waits and sends the same GET again. It never sends a write again.
+// a time, with a pause between them. After a 429, a network failure, or a 500, 502, 503, or 504, it waits and sends the same GET again. It never sends a write again.
 // The design and the values come from the experiment: ss-intent-assistant/public/client.js:88-100 and :273-326,
 // docs/build-loop.md:471-474. Synthetic data only.
 
@@ -215,8 +215,8 @@ describe("pacedReads", () => {
     expect(times).toEqual([START, START + 5000, START + 6000]);
   });
 
-  it("retries a 502, 503, or 504, and gives the 200", async () => {
-    for (const status of [502, 503, 504]) {
+  it("retries a 500, 502, 503, or 504, and gives the 200", async () => {
+    for (const status of [500, 502, 503, 504]) {
       const fake = answers(() => json(status, { error: "synthetic" }));
       const onWait = vi.fn();
       const pending = runReads(client(fake.fetch), { isCurrent: () => true, onWait }).get("/rules/1");
@@ -227,8 +227,8 @@ describe("pacedReads", () => {
     }
   });
 
-  it("does not retry a 500 or a 404", async () => {
-    for (const status of [500, 404]) {
+  it("does not retry a 400, 403, or 404", async () => {
+    for (const status of [400, 403, 404]) {
       const fake = answers(() => json(status, { error: "synthetic" }));
       expect(await runReads(client(fake.fetch), { isCurrent: () => true }).get("/rules/1")).toEqual({ ok: false, kind: "http", status });
       expect(fake.calls).toHaveLength(1);
