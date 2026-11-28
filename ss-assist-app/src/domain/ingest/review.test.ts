@@ -57,6 +57,16 @@ describe("findQuote", () => {
     expect(flood!.line).toBe(6);
   });
 
+  // E3 run 6 (2026-11-28): the model quoted "Term?: definition". findQuote marks the term, the marker, and the value.
+  it("finds a quote \"Term?: definition\" of a definition list, and gives the span in the text", () => {
+    const text = "Intro\n\nSum insured\n: 500000\n\nListed?\n: No\n";
+    const listed = findQuote(text, "Listed?: No");
+    expect(listed).not.toBeNull();
+    expect(text.slice(listed!.start, listed!.end)).toBe("Listed?\n: No");
+    expect(listed!.line).toBe(6);
+    expect(findQuote(text, "Listed?: Yes")).toBeNull();
+  });
+
   it("gives null for a quote that is not in the text, and for an empty quote", () => {
     expect(findQuote("abc", "abd")).toBeNull();
     expect(findQuote("abc", "   ")).toBeNull();
