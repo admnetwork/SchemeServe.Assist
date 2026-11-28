@@ -62,6 +62,7 @@ import { UNIT_OUTPUT_RESERVE_TOKENS, unknownIdDrops, type UnknownIdDrop } from "
 import { EXTRACT_FACTS_OUTPUT_NAME, extractFactsMessages } from "../prompts/extract-facts";
 import { MAP_SUBMISSION_OUTPUT_NAME, mapSubmissionMessages } from "../prompts/map-submission";
 import { chooseOptionDecision, optionAnswerId, optionOfAnswerId, readChooseOptionInput } from "../prompts/choose-option";
+import { PAGE_IMAGE_MAX_CHARS } from "../../domain/ingest/page-vision";
 import { READ_PAGE_SCHEMA, readPageMessages, VISION_IMAGE_TOKENS, VISION_MODEL, VISION_WINDOW_TOKENS } from "../prompts/read-page";
 
 export type ActResult = { status: number; body: unknown };
@@ -136,11 +137,11 @@ const MAX_MESSAGE_CHARS = 20_000;
 // (SUBMISSION_MAX_CHARACTERS in src/domain/ingest/submission.ts), and stay under the model window. A test ties the
 // limits together.
 export const MAX_SUBMISSION_CHARS = 200_000;
-// The limit of the image of the read-page task, in characters of its data URI: 6 MiB, so about 4.5 MiB of image. The
-// browser renders a page at 1600 pixels on its long side as a JPEG (src/ui/ingest/page-render.ts), which is far under
-// it. The limit and the option words stay under MAX_BODY_BYTES, so a body at the limits never gets 413. A test ties
-// the limits together.
-export const MAX_PAGE_IMAGE_CHARS = 6 * 1024 * 1024;
+// The limit of the image of the read-page task, in characters of its data URI (PAGE_IMAGE_MAX_CHARS of page-vision.ts:
+// 6 MiB). The browser renders a page at 1600 pixels on its long side as a JPEG (src/ui/ingest/page-render.ts), which is
+// far under it. The limit and the option words stay under MAX_BODY_BYTES, so a body at the limits never gets 413. A
+// test ties the limits together.
+export const MAX_PAGE_IMAGE_CHARS = PAGE_IMAGE_MAX_CHARS;
 const MAX_OPTION_WORDS = 1000;
 const MAX_OPTION_CHARS = 80;
 // A PNG or JPEG data URI. The base64 alphabet only, with up to two "=" at the end.

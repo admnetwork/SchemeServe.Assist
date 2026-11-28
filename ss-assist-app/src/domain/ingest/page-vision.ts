@@ -5,20 +5,29 @@ import { unreadBlock, type PdfPageText, type PdfTextItem, type UnreadPage } from
 // The browser sends an image of each such page to a vision model, which gives the text of the page with each tick box
 // as "[x]" or "[ ]" in place. The spike of 2026-11-27 showed that the model can drop an option, such as "None". So code
 // checks each reply against the text layer of the page:
-// - The option words of a page are the words that stand next to a tick box in the text layer. They are there even
-//   when the layout cannot place the boxes on a line (pdf-layout.ts).
-// - The reply must give a box state next to each option word, as often as the text layer holds it. A reply that
-//   misses one leaves the page not read.
+// - The option words of a page come from the text layer. They are there even when the layout cannot place the boxes on
+//   a line (pdf-layout.ts). Each tick box takes the text item of its option on its row: the item right beside it, else
+//   the nearest item on its left, else the nearest on its right. Each item serves one box only, so the second box of a
+//   Yes and No table row takes no word. The option word is the first word of the item.
+// - The reply must give the option word on a line with a box state, "[x]" or "[ ]", as often as the text layer holds
+//   it. A box of a Yes column can stand far from its option, so the line counts, not the distance. A reply that misses
+//   an option word leaves the page not read.
 // - A page with no text layer, such as a scan, has no option words and no check. It is read, and marked unchecked.
 // The text of each page read goes into the transcript at the place of the page, under a header that says the vision
 // model read it. The spans of those pages let the review mark each fact whose quote is on such a page.
 // Nothing here logs or stores a value.
 
-// A box joins a word on its row: the centres of the box and of the word are within this many text heights. It is
-// wider than the band of the layout (0.5), so that a box on a line of its own still finds its word.
+// The limit of the image of one page, in characters of its data URI: 6 MiB, so about 4.5 MiB of image. The act route
+// refuses a larger image. The browser renders a page at 1600 pixels on its long side as a JPEG, far under it.
+export const PAGE_IMAGE_MAX_CHARS = 6 * 1024 * 1024;
+
+// A box and a text item are on one row when their centres are within this many text heights. It is wider than the
+// band of the layout (0.5), so that a box on a line of its own still finds its option.
 const ROW_BAND = 1;
-// A box joins the nearest word on its row within this many text heights of its edge.
-const WORD_REACH = 3;
+// An item right beside a box: within this many text heights of its edge, on either side.
+const BESIDE = 3;
+// An item touches a box at an overlap under this many text heights.
+const TOUCH = 0.15;
 
 // A word of an option: the first run of letters and digits.
 const WORD = /[\p{L}\p{N}]+/gu;
@@ -46,51 +55,57 @@ function textOf(item: PdfTextItem): string {
   return [...item.text].filter((char) => !isBox(item.font, char)).join("");
 }
 
-// The word of a box that is an item of its own: the first word of the nearest item on its right, or the last word of
-// the nearest item on its left, within WORD_REACH text heights. Null when no word is near.
-function wordNear(box: PdfTextItem, items: readonly PdfTextItem[]): string | null {
+type Gap = { item: PdfTextItem; gap: number };
+
+// The item of the option of a box that is an item of its own, among the text items of its row that no other box took.
+function optionItem(box: PdfTextItem, texts: readonly PdfTextItem[], taken: ReadonlySet<PdfTextItem>): PdfTextItem | null {
   const height = heightOf(box);
   const centre = box.y + height / 2;
   const right = box.x + box.width;
-  let best: { gap: number; word: string } | null = null;
-  for (const other of items) {
-    if (other === box) continue;
-    const text = textOf(other);
-    if (firstWord(text) === null) continue;
-    const band = ROW_BAND * Math.max(height, heightOf(other));
-    if (Math.abs(other.y + heightOf(other) / 2 - centre) > band) continue;
-    const reach = WORD_REACH * Math.max(height, heightOf(other));
-    const after = other.x - right;
-    const before = box.x - (other.x + other.width);
-    let found: { gap: number; word: string } | null = null;
-    if (after >= -height * 0.15 && after <= reach) found = { gap: Math.max(0, after), word: firstWord(text) ?? "" };
-    else if (before >= -height * 0.15 && before <= reach) found = { gap: Math.max(0, before), word: lastWord(text) ?? "" };
-    if (found !== null && found.word !== "" && (best === null || found.gap < best.gap)) best = found;
+  const after: Gap[] = [];
+  const before: Gap[] = [];
+  for (const other of texts) {
+    if (taken.has(other)) continue;
+    const size = Math.max(height, heightOf(other));
+    if (Math.abs(other.y + heightOf(other) / 2 - centre) > ROW_BAND * size) continue;
+    const gapAfter = other.x - right;
+    const gapBefore = box.x - (other.x + other.width);
+    if (gapAfter >= -TOUCH * size) after.push({ item: other, gap: Math.max(0, gapAfter) });
+    else if (gapBefore >= -TOUCH * size) before.push({ item: other, gap: Math.max(0, gapBefore) });
   }
-  return best?.word ?? null;
+  const nearest = (list: Gap[]) => list.sort((a, b) => a.gap - b.gap)[0];
+  const beside = nearest([...after, ...before].filter((entry) => entry.gap <= BESIDE * Math.max(height, heightOf(entry.item))));
+  return (beside ?? nearest(before) ?? nearest(after))?.item ?? null;
 }
 
-// The option words of a page, in the order of its items: one word for each tick box that has a word next to it. A box
-// in an item with text takes the word after it in the item, else the word before it. A box that is an item of its own
-// takes the nearest word on its row. A box under a column header has no word on its row, and gives none.
+// The option words of a page, one for each tick box that has an option on its row. A box in an item with text takes
+// the word after it in the item, else the word before it. A box that is an item of its own takes the first word of the
+// item of its option (optionItem). The boxes of a row go from left to right, so the first box takes an item first.
 export function optionWords(page: PdfPageText): string[] {
-  const words: string[] = [];
-  for (const item of page.items) {
+  const words: { word: string; y: number; x: number }[] = [];
+  const texts = page.items.filter((item) => firstWord(textOf(item)) !== null && ![...item.text.trim()].every((char) => isBox(item.font, char)));
+  const boxes = page.items.filter((item) => item.text.trim() !== "" && [...item.text.trim()].every((char) => isBox(item.font, char)));
+  // Mixed items: a box and its word in one item.
+  for (const item of texts) {
     const chars = [...item.text];
-    const boxes = chars.flatMap((char, index) => (isBox(item.font, char) ? [index] : []));
-    if (boxes.length === 0) continue;
-    const ownText = firstWord(textOf(item)) !== null;
-    for (const index of boxes) {
-      let word: string | null;
-      if (ownText) {
-        const after = chars.slice(index + 1).join("");
-        const nextBox = [...after].findIndex((char) => isBox(item.font, char));
-        word = firstWord(nextBox === -1 ? after : [...after].slice(0, nextBox).join("")) ?? lastWord(chars.slice(0, index).join(""));
-      } else word = wordNear(item, page.items);
-      if (word !== null) words.push(word);
-    }
+    chars.forEach((char, index) => {
+      if (!isBox(item.font, char)) return;
+      const rest = chars.slice(index + 1);
+      const next = rest.findIndex((other) => isBox(item.font, other));
+      const word = firstWord((next === -1 ? rest : rest.slice(0, next)).join("")) ?? lastWord(chars.slice(0, index).join(""));
+      if (word !== null) words.push({ word, y: item.y, x: item.x + index });
+    });
   }
-  return words;
+  const taken = new Set<PdfTextItem>(texts.filter((item) => [...item.text].some((char) => isBox(item.font, char))));
+  const ordered = [...boxes].sort((a, b) => b.y - a.y || a.x - b.x);
+  for (const box of ordered) {
+    const item = optionItem(box, texts, taken);
+    if (item === null) continue;
+    taken.add(item);
+    const word = firstWord(textOf(item));
+    if (word !== null) words.push({ word, y: box.y, x: box.x });
+  }
+  return words.sort((a, b) => b.y - a.y || a.x - b.x).map((entry) => entry.word);
 }
 
 export type ReplyCheck = { ok: true } | { ok: false; missing: number };
@@ -99,24 +114,18 @@ function escape(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-const BOX_BEFORE = /\[[x ]\]\s*$/u;
-const BOX_AFTER = /^\s*\[[x ]\]/u;
+const BOX_MARK = /\[[x ]\]/u;
 
-// The count of times that a word stands as a whole word next to a box, in the lines of a reply.
+// The count of times that a word stands as a whole word on a line of the reply that has a box state.
 function boxedCount(lines: readonly string[], word: string): number {
   const pattern = new RegExp(`(?<![\\p{L}\\p{N}])${escape(word)}(?![\\p{L}\\p{N}])`, "gu");
   let count = 0;
-  for (const line of lines) {
-    for (const match of line.matchAll(pattern)) {
-      const at = match.index;
-      if (BOX_BEFORE.test(line.slice(0, at)) || BOX_AFTER.test(line.slice(at + word.length))) count += 1;
-    }
-  }
+  for (const line of lines) if (BOX_MARK.test(line)) count += [...line.matchAll(pattern)].length;
   return count;
 }
 
-// The check of a reply against the option words of the page. Each option word must stand next to a box state, "[x]" or
-// "[ ]", as often as the text layer holds it. missing is the count of option words with no box state. The result
+// The check of a reply against the option words of the page. Each option word must stand on a line with a box state,
+// "[x]" or "[ ]", as often as the text layer holds it. missing is the count of option words with no box state. The result
 // names no word, so that no text of the page goes into a reason.
 export function checkPageReply(lines: readonly string[], options: readonly string[]): ReplyCheck {
   const wanted = new Map<string, number>();
