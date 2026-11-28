@@ -51,9 +51,25 @@ describe("optionWords", () => {
     expect(optionWords({ page: 1, items: [item("\uF0A7", 40, 700, WD, 10, 8), item("None", 52, 700)] })).toEqual(["None"]);
   });
 
-  it("gives no word for a box under a column header, far from any word on its line", () => {
-    const items = [item("Yes", 300, 720), item("Any losses in the last 5 years", 40, 700), item(TICKED, 302, 700, D, 10, 8)];
-    expect(optionWords({ page: 1, items })).toEqual([]);
+  it("gives the word of the option of a box in a Yes column far right of it, as in the real presentation", () => {
+    const items = [item("Yes", 520, 470), item("None", 199, 452), item(EMPTY, 522, 451.7, D, 12, 9), item("CCTV", 199, 432), item(TICKED, 522, 431.7, D, 12, 9)];
+    expect(optionWords({ page: 1, items })).toEqual(["None", "CCTV"]);
+  });
+
+  it("gives one word for a row of a Yes and No column table, so that the second box does not count its label twice", () => {
+    const items = [
+      item("Yes", 300, 720),
+      item("No", 330, 720),
+      item("Any losses in the last 5 years", 40, 700),
+      item(EMPTY, 302, 700, D, 10, 8),
+      item(TICKED, 332, 700, D, 10, 8),
+    ];
+    expect(optionWords({ page: 1, items })).toEqual(["Any"]);
+  });
+
+  it("gives each box of an inline row its own word, when the second box is nearer the first word", () => {
+    const items = [item("Smoke alarms fitted", 40, 700), item(TICKED, 200, 700, D, 10, 8), item("Yes", 220, 700, "Calibri", 10, 15), item(EMPTY, 242, 700, D, 10, 8), item("No", 262, 700)];
+    expect(optionWords({ page: 1, items })).toEqual(["Yes", "No"]);
   });
 
   it("gives no word for a page with no box", () => {
@@ -76,8 +92,12 @@ describe("checkPageReply", () => {
     expect(checkPageReply(["Alarm type [x] Monitored [ ] Bells only"], options)).toEqual({ ok: false, missing: 1 });
   });
 
-  it("refuses an option word with no box next to it", () => {
-    expect(checkPageReply(["Alarm type [x] Monitored [ ] Bells only None"], options)).toEqual({ ok: false, missing: 1 });
+  it("refuses an option word on a line with no box", () => {
+    expect(checkPageReply(["Alarm type [x] Monitored [ ] Bells only", "None"], options)).toEqual({ ok: false, missing: 1 });
+  });
+
+  it("passes an option word on a line with a box far from it, as in a Yes column", () => {
+    expect(checkPageReply(["None                                   [ ]", "CCTV                                   [x]"], ["None", "CCTV"])).toEqual({ ok: true });
   });
 
   it("counts each option word as often as the text layer holds it", () => {
