@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en-GB">
+  <head>
+    <meta charset="utf-8" />
+    <title>Synthetic proposal form, section C</title>
+    <!--
+      Slice 5 Task 18c, review R2 of 2026-11-28: a synthetic page for the live test of the vision model. All text is new
+      and invented. It names no person, address, broker, or insurer.
+      Each tick box is the glyph U+2610 (empty) or U+2612 (ticked), which the glyph map knows. Each box stands 0.75 of
+      the text height above the line of its option, so the layout finds no text line within 0.5 text heights of it and
+      marks the page "not read" with the reason box-own-line. The option of each box stands beside it on its row, so the
+      text layer gives an option word and a known state for each box, and the page can be "checked".
+      Make the PDF from eval/e3/vision/ with:
+        chromium --headless --disable-gpu --no-pdf-header-footer --print-to-pdf=vision-form.pdf vision-form.html
+    -->
+    <style>
+      @page {
+        size: A4;
+        margin: 20mm;
+      }
+      body {
+        font-family: "DejaVu Sans", sans-serif;
+        font-size: 11pt;
+        line-height: 2.6;
+        color: #000;
+      }
+      h1 {
+        font-size: 15pt;
+        line-height: 1.4;
+      }
+      .question {
+        font-weight: bold;
+      }
+      .box {
+        position: relative;
+        top: -0.75em;
+        margin-left: 1.5em;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Section C: Risk features of the premises</h1>
+    <p>Complete each part. Tick every option that applies.</p>
+
+    <div class="question">C1. Security features fitted</div>
+    <div>
+      <span class="box">&#x2612;</span> Window locks
+      <span class="box">&#x2610;</span> Intruder alarm
+      <span class="box">&#x2612;</span> Smoke detectors
+      <span class="box">&#x2610;</span> None
+    </div>
+
+    <div class="question">C2. Materials stored on the premises</div>
+    <div>
+      <span class="box">&#x2610;</span> Paint
+      <span class="box">&#x2610;</span> Gas cylinders
+      <span class="box">&#x2612;</span> None
+    </div>
+
+    <div class="question">C3. Has any insurer declined or cancelled cover for this risk?</div>
+    <div>
+      <span class="box">&#x2610;</span> Yes
+      <span class="box">&#x2612;</span> No
+    </div>
+
+    <div class="question">C4. Number of storeys</div>
+    <div>Three storeys above ground, with a cellar used for storage.</div>
+  </body>
+</html>
