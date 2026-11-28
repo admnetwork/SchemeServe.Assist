@@ -439,6 +439,24 @@ E3 run 5 also confirmed Task 9g. No conversion was a bare "Part", 57 conversions
 
 **Left for later (review O2, O3).** A zero-fact case in E3 has no flag in the summary. The browser shows an unknown-id unit as "reply not readable", the same text as a reply that does not parse.
 
+#### Task 9i: The quote check accepts "Term?: definition"
+
+Status: done. Branch `fix/slice-5-quote-fold`, merged to `main` on 2026-11-28. The E3 rerun stays open.
+
+**Description:** Found on 2026-11-28 in E3 run 6 (`inputs/eval-runs/2026-11-28-e3-dev-high-v6`). In s5 the extract call quoted 21 definition-list pairs as "Listed?: No", where the text has "Listed?" on one line and ": No" on the next. No fold of the quote check accepted that form, so code dropped those facts, and 15 expected facts were lost. The UI said that Assist dropped them. Nic chose the fix on 2026-11-28.
+
+E3 run 6 also confirmed Task 9h. Workers AI accepted the enum schema in strict mode. No unit failed, and the join found no unknown fact id. In total, 310 of 334 destinations were correct. The unit calls took a median of about 26 s and a p95 of about 123 s, against about 20 s and 110 s in run 5. The longest took 175 s.
+
+**Fix:** a third fold, "colon", folds the marker after "?" to ": ". `quoteMatcher` and `findQuote` accept a match under any of the three folds. A quote must still match the text: the colon fold removes only white space.
+
+**Acceptance criteria:**
+- [x] "Listed?: No" matches "Listed?" and ": No" on the next line. The earlier forms still match.
+- [x] A quote that the text does not prove is refused, such as "Listed?: Yes", or "Listed?: No" against "Listed? No".
+- [x] `findQuote` gives the span of the pair in the text.
+- [ ] E3 at the effort high gives no `quote-not-found` drop for a definition-list pair.
+
+**Left for later (review O1 to O3).** `findQuote` folds the whole text again for each fact. A quote that mixes two forms is refused. The span test covers LF only, although a probe showed that CRLF works.
+
 #### Task 18c: Vision model for PDF pages that are not read (next)
 
 **Description:** Nic asked for this task on 2026-11-27, after a labs test of a real broker presentation. Send each PDF page that the transcript marks "not read" to a Workers AI vision model, through the one model adapter. The browser renders the page to an image. The model gives the text of the page, with a state for each tick box.
@@ -520,7 +538,7 @@ Status: done. Branch `fix/slice-5-part-marker`, merged to `main` on 2026-11-27. 
 
 - 2026-11-27: Tasks 1 to 8, 10, and 12 are merged. Task 12 came before Phase 4, because it needs no UI. Each ticked criterion has a test. Manual checks and checkpoints stay open until Nic runs them.
 - Task 7: Nic still checks each file for real details. No test counts the residential and commercial submissions, so that criterion stays open.
-- Tasks 9, 9b, 9d, 9g, and 9h are merged. Tasks 11, 13 to 17, 18c, and 19 have not started. The E3 checkpoint gates Task 11.
+- Tasks 9, 9b, 9d, 9g, 9h, and 9i are merged. Tasks 11, 13 to 17, 18c, and 19 have not started. The E3 checkpoint gates Task 11.
 - Not in a task: `feat/slice-5-route-submission`, merged in `7757beb`, sends a typed request that is not a scheme edit, such as a submission, to the drop. `fix/slice-5-resolve-rowpart`, merged in `4d9f0e3`, fixes the parts of a composite decision for Task 10.
 - Not in a task: `fix/conversation-and-context-names`, merged in `bd342fa`. The conversation has no "Proposal N is ready." line and no proposal link. History in the top bar selects a proposal. Context names each data lookup by its name, and the question set as "Question set, new business".
 

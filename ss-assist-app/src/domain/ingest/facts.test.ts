@@ -191,10 +191,30 @@ describe("quoteMatcher", () => {
 
   it("refuses a quote that matches under neither fold", () => {
     const found = quoteMatcher(LIST);
-    for (const quote of ["Sum insured 500000", "Flood?: No", "Sum insured: 600000", "Rent : 500"]) {
+    for (const quote of ["Sum insured 500000", "Sum insured: 600000", "Rent : 500"]) {
       expect(found(quote), quote).toBe(false);
     }
     expect(quoteMatcher("abc")("   ")).toBe(false);
+  });
+
+  // E3 run 6 (2026-11-28): the model quoted a pair as "Term?: definition" when the term ends with a question mark.
+  // Nic chose to accept this form too. Synthetic values only.
+  it("accepts a definition-list pair as \"Term?: definition\" when the term ends with a question mark", () => {
+    const found = quoteMatcher("Intro\n\nListed?\n: No\n\nSum insured\n: 500000\n");
+    for (const quote of ["Listed?: No", "Listed? No", "Listed? : No", "Listed?\n: No", "Sum insured: 500000", "Intro Listed?: No"]) {
+      expect(found(quote), quote).toBe(true);
+    }
+  });
+
+  it("refuses \"Term?: definition\" when the text has a different value, or no definition marker at that place", () => {
+    expect(quoteMatcher("Listed?\n: No")("Listed?: Yes")).toBe(false);
+    // No line break before the colon, or no colon at all: the colon is not a definition marker.
+    expect(quoteMatcher("Listed? No")("Listed?: No")).toBe(false);
+    expect(quoteMatcher("Listed? : No")("Listed?: No")).toBe(false);
+    // A colon with no white space after it is not a definition marker.
+    expect(quoteMatcher("Listed?\n:No")("Listed?: No")).toBe(false);
+    // A marker at the start of the text does not change.
+    expect(quoteMatcher("\n: No")("?: No")).toBe(false);
   });
 });
 

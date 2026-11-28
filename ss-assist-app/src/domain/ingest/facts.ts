@@ -72,15 +72,22 @@ export function foldWhiteSpace(text: string): string {
   return text.replace(/\s+/gu, " ").trim();
 }
 
-// The new fold of the quote check (the evidence contract). quoteMatcher and findQuote use it with the old fold, which
-// folds white space only. It folds white space as foldWhiteSpace does, and it folds one more form: the
-// marker of a markdown definition list. In that form the term is on its own line, and the next line starts with ": "
-// and the definition. The real E3 run of 2026-11-27 showed that the model quotes the pair as a reader sees it:
-// "Term: definition", or "Term? definition" when the term ends with a question mark. So a run of white space with a
-// line break, then a colon and white space, folds to ": ", or to " " after a question mark. A colon with no line break
-// before it does not change, and a marker at the start of the text does not change. With markers false, the fold is
-// the old fold, and its text is the text of foldWhiteSpace.
-export function foldQuoteText(text: string, markers = true): { folded: string; offsets: number[] } {
+// The folds of the quote check (the evidence contract). Each fold folds white space as foldWhiteSpace does.
+// - "old": white space only. Its text is the text of foldWhiteSpace.
+// - "new": it also folds the marker of a markdown definition list to ": ", or to " " after a term that ends with "?".
+// - "colon": as "new", but the marker after "?" also folds to ": ".
+export type QuoteFold = "old" | "new" | "colon";
+
+// The quote folds in the order that quoteMatcher and findQuote try them.
+export const QUOTE_FOLDS: readonly QuoteFold[] = ["new", "colon", "old"];
+
+// Fold the text, and give the offset in the text of each folded character. In a markdown definition list the term is
+// on its own line, and the next line starts with ": " and the definition. The real E3 runs showed that the model
+// quotes the pair as a reader sees it: "Term: definition" (2026-11-27), and after a question mark "Term? definition"
+// (2026-11-27) or "Term?: definition" (run 6, 2026-11-28). So in the "new" and "colon" folds, a run of white space
+// with a line break, then a colon and white space, folds to ": ", or to " " after a question mark in the "new" fold.
+// A colon with no line break before it does not change, and a marker at the start of the text does not change.
+export function foldQuoteText(text: string, fold: QuoteFold = "new"): { folded: string; offsets: number[] } {
   let folded = "";
   // The offset in the text of each folded character.
   const offsets: number[] = [];
@@ -105,8 +112,8 @@ export function foldQuoteText(text: string, markers = true): { folded: string; o
       if (text[end] === "\n") lineBreak = true;
       end += 1;
     }
-    if (markers && folded !== "" && lineBreak && text[end] === ":" && end + 1 < text.length && /\s/u.test(text[end + 1]!)) {
-      if (!folded.endsWith("?")) {
+    if (fold !== "old" && folded !== "" && lineBreak && text[end] === ":" && end + 1 < text.length && /\s/u.test(text[end + 1]!)) {
+      if (fold === "colon" || !folded.endsWith("?")) {
         folded += ":";
         offsets.push(end);
       }
@@ -121,20 +128,19 @@ export function foldQuoteText(text: string, markers = true): { folded: string; o
   return { folded, offsets };
 }
 
-export function foldQuote(text: string): string {
-  return foldQuoteText(text).folded;
+export function foldQuote(text: string, fold: QuoteFold = "new"): string {
+  return foldQuoteText(text, fold).folded;
 }
 
 // The quote check of the extract step, checkMapping, and the E3 scorer. A quote is in the submission when it matches
-// under the old fold or the new fold (review R1). The old fold accepts "Term : definition" and "Term? : definition".
-// The new fold accepts "Term: definition" and "Term? definition". An empty quote never matches.
+// under one of the folds: the quote and the submission get the same fold. The old fold accepts "Term : definition"
+// and "Term? : definition" (review R1). The new fold accepts "Term: definition" and "Term? definition". The colon fold
+// accepts "Term?: definition" (E3 run 6, Nic, 2026-11-28). An empty quote never matches.
 export function quoteMatcher(submission: string): (quote: string) => boolean {
-  const old = foldWhiteSpace(submission);
-  const marked = foldQuote(submission);
+  const folded = QUOTE_FOLDS.map((fold) => [fold, foldQuote(submission, fold)] as const);
   return (quote) => {
-    const plain = foldWhiteSpace(quote);
-    if (plain === "") return false;
-    return old.includes(plain) || marked.includes(foldQuote(quote));
+    if (foldWhiteSpace(quote) === "") return false;
+    return folded.some(([fold, text]) => text.includes(foldQuote(quote, fold)));
   };
 }
 
