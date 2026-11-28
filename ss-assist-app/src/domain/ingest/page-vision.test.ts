@@ -228,6 +228,20 @@ describe("checkPageReply", () => {
     expect(judgePage("box-own-line", lines, [w("Yes", "ticked"), w("No", "empty")], true)).toMatchObject({ status: "not-read" });
   });
 
+  // Nic's decision of 2026-11-28: narrow exemptions to the allowlist for the short groups and symbols of normal form text.
+  it.each(["Sum insured (\u00a3)", "($)", "(\u20ac)", "(%)", "(1)", "(12)", "(a)", "(ii)", "20\u00b0", "\u00a9 2026", "\u00ae", "\u00bd"])(
+    "reads a page with the exempt text %j on an extra line",
+    (text) => {
+      const lines = ["[x] Yes [ ] No", `Note ${text}`];
+      expect(judgePage("box-own-line", lines, [w("Yes", "ticked"), w("No", "empty")], true)).toEqual({ status: "read" });
+    },
+  );
+
+  it.each(["(x)", "(v)", "(iv)", "[v]", "(X)", "( )", "[]", "(\u2713)"])("still refuses the group %j", (text) => {
+    const lines = ["[x] Yes [ ] No", `Note ${text}`];
+    expect(judgePage("box-own-line", lines, [w("Yes", "ticked"), w("No", "empty")], true)).toMatchObject({ status: "not-read" });
+  });
+
   it("does not count the signs of normal text", () => {
     const lines = ["Paid \u00a33,180 at 5% & 10/12 - due 2026-11-28, total + fees = 1 < 2 > 0 \u00b1 ~ | \u2212", "[x] Yes [ ] No"];
     expect(checkPageReply(lines, [w("Yes", "ticked"), w("No", "empty")], true)).toEqual({ ok: true });
