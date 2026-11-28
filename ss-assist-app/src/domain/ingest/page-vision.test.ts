@@ -237,7 +237,7 @@ describe("checkPageReply", () => {
     },
   );
 
-  it.each(["(x)", "(v)", "(iv)", "[v]", "(X)", "( )", "[]", "(\u2713)"])("still refuses the group %j", (text) => {
+  it.each(["(x)", "(v)", "(iv)", "[v]", "(X)", "( )", "[]", "(\u2713)", "(\u028b)", "(\u028b\u028b)", "(\u00e9)"])("still refuses the group %j", (text) => {
     const lines = ["[x] Yes [ ] No", `Note ${text}`];
     expect(judgePage("box-own-line", lines, [w("Yes", "ticked"), w("No", "empty")], true)).toMatchObject({ status: "not-read" });
   });
