@@ -195,6 +195,19 @@ Known risk (Nic, 2026-11-27, round 5 of the review): a box outside the band of i
 
 E3 case s7 is the transcript of a synthetic PDF page with a Yes and No column table and inline rows. It measures whether the model reads the ticks.
 
+The vision fallback (T18c, Nic's decisions of 2026-11-28):
+
+- When the model maps a PDF, each page that the transcript marks "not read" goes to a vision model, `@cf/meta/llama-4-scout-17b-16e-instruct`. A page with the reason `no-text`, such as a scan, goes too. By hand, no page goes to the vision model.
+- The calls start when the PDF is dropped, with no click, at most 2 pages at a time. The mapping starts only after each call is done or failed, so the facts come from the full text.
+- The browser renders each page with pdf.js at 1600 pixels on its long side, as a JPEG at quality 0.9 (`page-render.ts`). The image goes to the `read-page` task of the act route for one request only. The body holds the image and the option words of the page, and no file name and no page number. The route takes a PNG or JPEG data URI of at most 6 MiB of characters. It logs no field and stores nothing.
+- The model gives the lines of the page in reading order, with each tick box as `[x]` or `[ ]` in place, under a JSON schema of `{ lines: string[] }`. The default output limit of the model is 256 tokens, so the route sets `max_tokens` to the room left in the window of 131,000 tokens.
+- The spike of 2026-11-27 showed that the model dropped the option "None" from both tick lists. So code checks each reply against the text layer (`page-vision.ts`). Each tick box takes the item of its option on its row: the item beside it, else the nearest item on its left, else the nearest on its right. Each item serves one box. The option word is the first word of the item. The reply must give each option word on a line with a box state, as often as the text layer holds it, "None" included.
+- A reply that misses an option word, a reply that does not parse, a model error, and an image that the browser cannot make leave the page not read. A page with no text layer has no check. It is read, and marked "not checked".
+- The text of each page read goes into the transcript at the place of the page, under the header "Page N (read by the vision model from an image of the page)". A page with no text layer adds "Assist could not check it against a text layer." A page whose text would take the transcript past 200,000 characters stays not read. Code never cuts text.
+- The note of the pages not read shows the progress of each page: waiting, reading, read, read and not checked, or still not read with the reason. The source row names the pages that the vision model read and the pages not checked.
+- In the review, each fact whose quote starts on a page that the vision model read shows "Read from an image", and also "Not checked" for a page with no text layer. Code decides from the span of the quote (`findQuote`) and the span of each page.
+- A PDF with no page read goes on when the model maps it, so that the vision model reads its pages. When the vision model reads no page of it, the mapping does not start, and the person can answer by hand. By hand, the drop refuses such a PDF, as before.
+
 ## What the experiment's last run shows
 
 Nic shared a screenshot of an experiment run on 2026-11-26. It used a synthetic property owners submission of 50,055 characters, written from a dev scheme that quotes. The run gave 46 facts. Confirm was blocked by about a dozen facts. Each became a chat question with a free text answer. The causes:
