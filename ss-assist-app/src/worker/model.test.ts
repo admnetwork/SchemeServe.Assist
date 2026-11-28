@@ -360,3 +360,40 @@ describe("workersAiModel output review findings", () => {
     throw new Error("The call did not fail.");
   });
 });
+
+// Slice 5 Task 18c: the read-page task calls a vision model with an image part, a bare json_schema, and max_tokens.
+describe("workersAiModel for a vision call", () => {
+  const VISION = "@cf/meta/llama-4-scout-17b-16e-instruct";
+  const IMAGE_MESSAGES = [
+    { role: "system" as const, content: "Read the page." },
+    { role: "user" as const, content: [{ type: "text" as const, text: "The page." }, { type: "image_url" as const, image_url: { url: "data:image/png;base64,iVBORw0KGgo=" } }] },
+  ];
+  const SCHEMA = { type: "object", properties: { lines: { type: "array", items: { type: "string" } } }, required: ["lines"], additionalProperties: false };
+
+  it("calls the model of the request in place of AI_MODEL, with the image part, the bare schema, and max_tokens", async () => {
+    const ai = new FakeAi([{ reply: { response: { lines: ["a"] } } }]);
+    const reply = await workersAiModel({ AI: ai, AI_MODEL: MODEL }).run({
+      task: "read-page",
+      model: VISION,
+      messages: IMAGE_MESSAGES,
+      output: { method: "json_schema", schema: SCHEMA },
+      maxTokens: 100_000,
+    });
+    expect(ai.calls).toEqual([
+      { model: VISION, inputs: { messages: IMAGE_MESSAGES, response_format: { type: "json_schema", json_schema: SCHEMA }, max_tokens: 100_000 } },
+    ]);
+    expect(reply).toMatchObject({ value: { lines: ["a"] }, model: VISION });
+  });
+
+  it("reads a json_schema reply from the text of the response", async () => {
+    const ai = new FakeAi([{ reply: responseReply('{"lines":["b"]}') }]);
+    const reply = await workersAiModel({ AI: ai, AI_MODEL: MODEL }).run({ task: "read-page", model: VISION, messages: IMAGE_MESSAGES, output: { method: "json_schema", schema: SCHEMA } });
+    expect(reply.value).toEqual({ lines: ["b"] });
+    expect(ai.calls[0]!.inputs).not.toHaveProperty("max_tokens");
+  });
+
+  it("gives bad-reply for a json_schema reply that is not a JSON object", async () => {
+    const ai = new FakeAi([{ reply: responseReply("not json") }]);
+    expect(await kindOf(workersAiModel({ AI: ai, AI_MODEL: MODEL }).run({ task: "read-page", model: VISION, messages: IMAGE_MESSAGES, output: { method: "json_schema", schema: SCHEMA } }))).toBe("bad-reply");
+  });
+});
