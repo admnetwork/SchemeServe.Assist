@@ -54,7 +54,7 @@ import type { Fact } from "../src/domain/ingest/facts";
 import { curatedContext, namedLookupIds, type MappingContext } from "../src/domain/ingest/mapping-context";
 import { longListsOf, matchLongLists } from "../src/domain/ingest/long-lists";
 import { lookupOptions, setBehaviour, type QuestionBehaviour, type QuoteType, type SetBehaviour } from "../src/domain/ingest/set-behaviour";
-import { joinUnits, sliceForModel, UNIT_PARALLEL_LIMIT, type UnitResult } from "../src/domain/ingest/units";
+import { joinUnits, sliceForModel, UNIT_PARALLEL_LIMIT, unknownIdDrops, type UnitResult } from "../src/domain/ingest/units";
 import { factsFromExtraction, parseExtraction, parseUnitReply } from "../src/domain/ingest/extraction";
 import type { NeverShown } from "../src/domain/ingest/never-show";
 import { upper } from "../src/domain/ingest/rule-match";
@@ -710,7 +710,8 @@ export async function runCommand(args: RunArgs, outDir: string, io: CommandIo): 
     for (const config of glm) {
       lines = await run(plan.extract, hash, [config], lines, (id) => extractBodies.get(id) ?? {}, workerHash, UNIT_PARALLEL_LIMIT);
       const facts = extractedFacts(lines, config, plan);
-      const units = plan.glm.filter((item) => facts.get(item.caseId)?.facts !== undefined);
+      // A case with no fact runs no unit, because the schema of a unit call needs a fact id (Task 9h).
+      const units = plan.glm.filter((item) => (facts.get(item.caseId)?.facts?.length ?? 0) > 0);
       const unitBody = (id: string) => {
         const item = plan.glm.find((entry) => entry.id === id);
         const own = item === undefined ? undefined : facts.get(item.caseId)?.facts;
@@ -949,8 +950,10 @@ function factsOfReply(reply: E1Reply, submission: string): CaseFacts {
 }
 
 // The reply of each case: the extract call gives the facts, and joinUnits joins the units that are done (review R2). A
-// failed unit, with an error or a reply that does not parse, is listed with its pages and its error kind. The question
-// names of its pages are not covered. Code then matches the values of each long list, as checkMapping does in the
+// failed unit, with an error, a reply that does not parse, or a reply that names an id that code did not give (Task
+// 9h), is listed with its pages and its error kind. The question names of its pages are not covered. The join reports
+// still count each disposition with an unknown id. A case with no fact sent no unit, and each of its units is done
+// with no disposition. Code then matches the values of each long list, as checkMapping does in the
 // browser. A case whose extract call failed gives the error of that call.
 function caseReplies(plan: E3Plan, replies: ReadonlyMap<string, E1Reply>, quoteTypes: ReadonlyMap<string, QuoteType>): Map<string, E3Reply> {
   const result = new Map<string, E3Reply>();
@@ -963,9 +966,13 @@ function caseReplies(plan: E3Plan, replies: ReadonlyMap<string, E1Reply>, quoteT
       continue;
     }
     const units = plan.glm.filter((unit) => unit.caseId === item.caseId);
-    if (units.some((unit) => !replies.has(unit.id))) continue;
+    const noFact = caseFacts.facts.length === 0;
+    if (!noFact && units.some((unit) => !replies.has(unit.id))) continue;
+    const ids = new Set(caseFacts.facts.map((fact) => fact.id));
+    const unknownIds = { unknownFact: 0, unknownReplacement: 0 };
     const failedUnits: FailedUnit[] = [];
     const results: UnitResult[] = units.map((unit) => {
+      if (noFact) return { unitId: unit.unitId, outcome: "done", dispositions: [] };
       const reply = replies.get(unit.id)!;
       if ("error" in reply) {
         failedUnits.push({ unitId: unit.unitId, pageIds: unit.pageIds, error: reply.error });
@@ -976,6 +983,12 @@ function caseReplies(plan: E3Plan, replies: ReadonlyMap<string, E1Reply>, quoteT
         failedUnits.push({ unitId: unit.unitId, pageIds: unit.pageIds, error: "unparsed" });
         return { unitId: unit.unitId, outcome: "failed", error: "unparsed" };
       }
+      const drops = unknownIdDrops(parsed.dispositions, ids);
+      if (drops.length > 0) {
+        for (const drop of drops) unknownIds[drop.reason === "unknown-fact" ? "unknownFact" : "unknownReplacement"] += 1;
+        failedUnits.push({ unitId: unit.unitId, pageIds: unit.pageIds, error: "unknown-fact-id" });
+        return { unitId: unit.unitId, outcome: "failed", error: "unknown-fact-id" };
+      }
       return { unitId: unit.unitId, outcome: "done", dispositions: parsed.dispositions };
     });
     const slice = {
@@ -984,7 +997,7 @@ function caseReplies(plan: E3Plan, replies: ReadonlyMap<string, E1Reply>, quoteT
     };
     const quoteType = quoteTypes.get(item.caseId) ?? "FirstPremium";
     const joined = joinUnits(caseFacts.facts, slice, results, plan.neverShown.get(quoteType)?.pages ?? []);
-    const joinReports = noJoinReports();
+    const joinReports = { ...noJoinReports(), ...unknownIds };
     for (const report of joined.reports) {
       if (report.kind === "unknown-fact") joinReports.unknownFact += 1;
       else if (report.kind === "outside-pages") joinReports.outsidePages += 1;
@@ -1016,10 +1029,11 @@ export type E3Summary = {
 };
 
 // The GLM items of a configuration: the extract call of each case, and the units of each case whose extract call has
-// no model result yet or has facts. A case whose extract reply is an error or does not parse runs no unit.
+// no model result yet or has facts. A case whose extract reply is an error, does not parse, or gives no fact runs no
+// unit.
 function glmItems(lines: readonly E1Line[], config: Configuration, plan: E3Plan): { id: string }[] {
   const facts = extractedFacts(lines, config, plan);
-  return [...plan.extract, ...plan.glm.filter((unit) => facts.get(unit.caseId) === undefined || facts.get(unit.caseId)?.facts !== undefined)];
+  return [...plan.extract, ...plan.glm.filter((unit) => facts.get(unit.caseId) === undefined || (facts.get(unit.caseId)?.facts?.length ?? 0) > 0)];
 }
 
 // Score each configuration of an E3 run. A GLM configuration takes the units and scores each case with its units'

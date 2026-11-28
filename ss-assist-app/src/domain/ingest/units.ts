@@ -151,6 +151,23 @@ export async function runUnits(units: readonly Unit[], call: (unit: Unit) => Pro
   return results;
 }
 
+// A disposition of a unit reply that names a fact id that code did not give, or a replacement that names such an id.
+// index is its place in the unit reply. A drop holds no id of the model (A12).
+export type UnknownIdDrop = { index: number; reason: "unknown-fact" | "unknown-replacement" };
+
+// The dispositions of a unit reply that name an id that code did not give (Task 9h, Nic, 2026-11-27). In E3 run 5,
+// GLM 5.3 wrote "1" for "fact-1". Code drops each such disposition, so each such fact got a silent "not mapped". A unit
+// reply with any such drop is a failed unit, and its pages are not covered. The act route, the browser, and the E3
+// runner each use this list.
+export function unknownIdDrops(dispositions: readonly Disposition[], factIds: ReadonlySet<string>): UnknownIdDrop[] {
+  const drops: UnknownIdDrop[] = [];
+  dispositions.forEach((disposition, index) => {
+    if (!factIds.has(disposition.factId)) drops.push({ index, reason: "unknown-fact" });
+    else if (disposition.state === "replaced" && !factIds.has(disposition.replacedBy)) drops.push({ index, reason: "unknown-replacement" });
+  });
+  return drops;
+}
+
 // What the join reports. Each report holds ids and places only, never a value of the submission.
 // - unknown-fact: a disposition names a fact id that code did not give. index is its place in the unit reply.
 // - outside-pages: a destination is not a question of the pages of the unit.

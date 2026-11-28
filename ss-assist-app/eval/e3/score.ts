@@ -54,7 +54,8 @@ export type E3Case = {
 export type E3Cases = { schemes: Record<string, SchemeAliases>; cases: E3Case[] };
 
 // A unit of a case that failed: its pages, and the kind of the error. "unparsed" is a reply that does not parse.
-export type FailedUnit = { unitId: string; pageIds: string[]; error: ModelErrorKind | "unparsed" };
+// "unknown-fact-id" is a reply that names a fact id or a replacement that code did not give (Task 9h).
+export type FailedUnit = { unitId: string; pageIds: string[]; error: ModelErrorKind | "unparsed" | "unknown-fact-id" };
 
 // The reply of one run for one case: the joined mapping of the units that are done, or the kind of the ModelError.
 // notCovered holds the question names, in upper case, of the pages of the failed units (review R2). An expected item

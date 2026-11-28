@@ -33,6 +33,7 @@ import type { ClefModel } from "../src/worker/decision";
 import { MAP_SUBMISSION_OUTPUT_NAME, mapSubmissionFixedPart, mapSubmissionMessages } from "../src/worker/prompts/map-submission";
 import { EXTRACT_FACTS_OUTPUT_NAME, extractFactsFixedPart, extractFactsMessages } from "../src/worker/prompts/extract-facts";
 import type { Fact } from "../src/domain/ingest/facts";
+import { unitSchema } from "../src/domain/ingest/mapping-schema";
 import { GATE_INSTRUCTIONS, MISFIT_INSTRUCTIONS, chooseOptionDecision, type ChooseOptionInput } from "../src/worker/prompts/choose-option";
 
 // The name of the tool for the tools method, and of the schema for the response_format method.
@@ -150,10 +151,13 @@ export function e3ClefDecision(input: ChooseOptionInput, model: ClefModel): Deci
   return chooseOptionDecision(input, model);
 }
 
-// The SHA-256, as hex, of the two GLM fixed parts (each holds its schema) and the two Clef instructions. The context and
-// the submission of each unit are not in it: the runner reads them from the question set file and the submissions.
+// The SHA-256, as hex, of the two GLM fixed parts (each holds its schema), the form of the response_format schema of a
+// unit call, and the two Clef instructions. The context and the submission of each unit are not in it: the runner reads
+// them from the question set file and the submissions. The schema of a unit call lists the fact ids of its unit (Task
+// 9h). The hash takes the schema of one sample id, so that a change to that form changes the hash.
 export async function e3PromptHash(): Promise<string> {
-  const bytes = new TextEncoder().encode(`${extractFactsFixedPart()}\n${mapSubmissionFixedPart()}\n${JSON.stringify({ misfit: MISFIT_INSTRUCTIONS, gate: GATE_INSTRUCTIONS })}`);
+  const unitForm = JSON.stringify(unitSchema(["fact-1"]));
+  const bytes = new TextEncoder().encode(`${extractFactsFixedPart()}\n${mapSubmissionFixedPart()}\n${unitForm}\n${JSON.stringify({ misfit: MISFIT_INSTRUCTIONS, gate: GATE_INSTRUCTIONS })}`);
   const digest = await crypto.subtle.digest("SHA-256", bytes);
   return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
 }

@@ -5,7 +5,7 @@ import { quoteMatcher, type Disposition, type Fact, type Mapping } from "../../d
 import { curatedContext } from "../../domain/ingest/mapping-context";
 import { resolveDecisions, wantsClef, type ClefProposal, type ClefRefusal, type Decision } from "../../domain/ingest/resolve";
 import { isPlaceholder, setBehaviour, type QuoteType } from "../../domain/ingest/set-behaviour";
-import { joinUnits, sliceForModel, UNIT_MAX_QUESTIONS, UNIT_PARALLEL_LIMIT, type CoverageEntry, type PageCoverage, type Unit, type UnitResult } from "../../domain/ingest/units";
+import { joinUnits, sliceForModel, UNIT_MAX_QUESTIONS, UNIT_PARALLEL_LIMIT, unknownIdDrops, type CoverageEntry, type PageCoverage, type Unit, type UnitResult } from "../../domain/ingest/units";
 import type { QuestionSet } from "../../domain/question-set/types";
 import { ACT_ROUTE } from "../useLoop";
 
@@ -189,13 +189,17 @@ function readExtract(body: unknown, submission: string): { facts: Fact[]; droppe
   return { facts, dropped, model: body.model, durationMs: body.durationMs };
 }
 
-// The reply of map-submission. dispositions is null when the route says that the model reply did not parse, or when the
-// browser cannot read them again.
-function readUnit(body: unknown): { dispositions: Disposition[] | null; model: string; durationMs: number } | null {
+// The reply of map-submission. dispositions is null when the route says that the model reply did not parse, when the
+// browser cannot read them again, or when the reply names an id that code did not give (Task 9h): the route reports a
+// drop, or a disposition names a fact id or a replacement that is not in factIds. Such a unit fails, so its pages are
+// not covered, and no fact of the unit gets a silent "not mapped".
+function readUnit(body: unknown, factIds: ReadonlySet<string>): { dispositions: Disposition[] | null; model: string; durationMs: number } | null {
   if (!isObject(body) || !isModel(body.model) || !isDuration(body.durationMs)) return null;
   if (body.dispositions === null) return { dispositions: null, model: body.model, durationMs: body.durationMs };
   const parsed = parseUnitReply({ dispositions: body.dispositions });
-  return { dispositions: parsed.ok ? parsed.dispositions : null, model: body.model, durationMs: body.durationMs };
+  const dropped = Array.isArray(body.dropped) && body.dropped.length > 0;
+  if (!parsed.ok || dropped || unknownIdDrops(parsed.dispositions, factIds).length > 0) return { dispositions: null, model: body.model, durationMs: body.durationMs };
+  return { dispositions: parsed.dispositions, model: body.model, durationMs: body.durationMs };
 }
 
 // The reply of choose-option. resolveDecisions checks that the option is in the list.
@@ -212,7 +216,7 @@ export async function mapUnit(send: FetchLike, signal: AbortSignal, job: UnitJob
   const started = performance.now();
   const reply = await sendAct(send, { task: "map-submission", submission: job.submission, context: unit.context, facts: job.facts }, signal);
   const measured = Math.max(0, Math.round(performance.now() - started));
-  const read = reply !== null && reply.status === 200 ? readUnit(reply.body) : null;
+  const read = reply !== null && reply.status === 200 ? readUnit(reply.body, new Set(job.facts.map((fact) => fact.id))) : null;
   const base = { kind: "unit" as const, unitId: unit.id, number, pageIds: unit.pageIds, task: "map-submission" as const };
   if (read === null) {
     return { result: { unitId: unit.id, outcome: "failed" }, call: { ...base, model: null, durationMs: null, failure: { kind: failureKind(reply), durationMs: measured } } };

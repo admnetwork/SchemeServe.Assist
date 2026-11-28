@@ -4,7 +4,7 @@ import { CLIENT_TYPES, COVER_FIELDS } from "./facts";
 
 // The JSON schemas of the two model tasks of a submission mapping (extraction.ts): the facts of the extract-facts task,
 // and the dispositions of one unit of the map-submission task. Each is the one source of its schema for the prompt and
-// for the response_format output method.
+// for the response_format output method. The response_format of a unit call adds the fact ids of the unit (unitSchema).
 //
 // - Each object allows no extra field, as parseExtraction and parseUnitReply require.
 // - An optional field is not in required: the part of a cell or a client destination, the conversion of a mapped
@@ -60,36 +60,51 @@ const VALUE = {
   ],
 } as const;
 
-const DISPOSITION = {
-  anyOf: [
-    object(
-      { factId: text, state: kind("mapped"), destination: DESTINATION, value: VALUE, conversion: text },
-      "The fact answers a question. Give a conversion when the value differs from the fact.",
-      ["factId", "state", "destination", "value"],
-    ),
-    object(
-      {
-        factId: text,
-        state: kind("needs clarification"),
-        question: text,
-        destination: DESTINATION,
-        conversion: { type: "string", enum: [...DERIVATIONS], description: "The calculation that code makes from the fact value, when the fact answers the question only after a calculation." },
-      },
-      "The person must answer before the fact can map. Give the destination of the question that the value belongs to when you know it.",
-      ["factId", "state", "question"],
-    ),
-    object({ factId: text, state: kind("not relevant"), reason: text }, "The fact has no effect on the quote."),
-    object({ factId: text, state: kind("replaced"), reason: text, replacedBy: text }, "A later fact replaces this fact. replacedBy is the id of the later fact."),
-  ],
-} as const;
+// The dispositions of a unit. factId is the schema of a fact id: free text in the prompt, and an enum of the fact ids
+// of the unit in the response_format of each call (unitSchema).
+function disposition(factId: Record<string, unknown>): Record<string, unknown> {
+  return {
+    anyOf: [
+      object(
+        { factId, state: kind("mapped"), destination: DESTINATION, value: VALUE, conversion: text },
+        "The fact answers a question. Give a conversion when the value differs from the fact.",
+        ["factId", "state", "destination", "value"],
+      ),
+      object(
+        {
+          factId,
+          state: kind("needs clarification"),
+          question: text,
+          destination: DESTINATION,
+          conversion: { type: "string", enum: [...DERIVATIONS], description: "The calculation that code makes from the fact value, when the fact answers the question only after a calculation." },
+        },
+        "The person must answer before the fact can map. Give the destination of the question that the value belongs to when you know it.",
+        ["factId", "state", "question"],
+      ),
+      object({ factId, state: kind("not relevant"), reason: text }, "The fact has no effect on the quote."),
+      object({ factId, state: kind("replaced"), reason: text, replacedBy: factId }, "A later fact replaces this fact. replacedBy is the id of the later fact."),
+    ],
+  };
+}
+
+function unitReplySchema(factId: Record<string, unknown>): Record<string, unknown> {
+  return object({ dispositions: { type: "array", items: disposition(factId) } }, "The dispositions of the given facts that the questions of the context take.");
+}
 
 // The reply of one unit of the map-submission task: the dispositions of the facts that the pages of the unit take, by
 // the fact ids that code gave. A unit gives no fact and no "not mapped": code gives "not mapped" to a fact that no unit
-// takes (Nic, 2026-11-27).
-export const UNIT_SCHEMA = object(
-  { dispositions: { type: "array", items: DISPOSITION } },
-  "The dispositions of the given facts that the questions of the context take.",
-) as Record<string, unknown>;
+// takes (Nic, 2026-11-27). The fixed part of the prompt shows this form, with a fact id as free text, so that the
+// prompt stays the same for each unit.
+export const UNIT_SCHEMA = unitReplySchema(text);
+
+// The response_format schema of one unit call: UNIT_SCHEMA with factId and replacedBy as an enum of the fact ids that
+// code gave to the unit (Task 9h, Nic, 2026-11-27). In E3 run 5, GLM 5.3 wrote "1" for "fact-1". With strict on, the
+// model cannot write an id that is not in the enum. An empty enum is not a schema that the model can satisfy, so a
+// unit with no fact gets no call, and this function refuses it.
+export function unitSchema(factIds: readonly string[]): Record<string, unknown> {
+  if (factIds.length === 0) throw new Error("A unit schema needs at least one fact id.");
+  return unitReplySchema({ type: "string", enum: [...factIds] });
+}
 
 // The reply of the extract-facts task: the facts of the submission, with no id and no question (Nic, 2026-11-27).
 // label is optional.
