@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { layoutPdf, type PdfTextItem } from "./pdf-layout";
-import { checkPageReply, judgePage, mergeVisionPages, optionWords, pageOptions, visionHeader, visionMarkOf, type VisionRead } from "./page-vision";
+import { checkPageReply, judgePage, mergeVisionPages, normalizeReplyLines, optionWords, pageOptions, visionHeader, visionMarkOf, type VisionRead } from "./page-vision";
 
 // Slice 5 Task 18c: the vision fallback for the pages that the transcript marks "not read" (Nic, 2026-11-28).
 // The option words of a page come from its text layer. The reply of the vision model must give a box state next to
@@ -74,6 +74,12 @@ describe("optionWords", () => {
   it("gives each box of an inline row its own word, when the second box is nearer the first word", () => {
     const items = [item("Smoke alarms fitted", 40, 700), item(TICKED, 200, 700, D, 10, 8), item("Yes", 220, 700, "Calibri", 10, 15), item(EMPTY, 242, 700, D, 10, 8), item("No", 262, 700)];
     expect(optionWords({ page: 1, items })).toEqual([w("Yes", "ticked"), w("No", "empty")]);
+  });
+
+  // Review O2 of the third review: a box as near the word on its left as the word on its right takes no word.
+  it("gives no word to a box with a tie between two words, so the page is not complete", () => {
+    const items = [item("Yes", 200, 700, "Calibri", 10, 15), item(EMPTY, 220, 700, D, 10, 8), item("No", 233, 700, "Calibri", 10, 10)];
+    expect(pageOptions({ page: 1, items })).toEqual({ options: [], complete: false });
   });
 
   it("gives no word for a page with no box", () => {
@@ -174,6 +180,27 @@ describe("checkPageReply", () => {
 
   it("refuses the option words in another order than the text layer", () => {
     expect(checkPageReply(["[ ] No [x] Yes"], [w("Yes", "ticked"), w("No", "empty")])).toEqual({ ok: false, missing: 0, wrong: 0, extra: 0, order: true });
+  });
+
+  // Review R1 of the third review, 2026-11-28: on a complete page, a mark that pairs with no option word, a mark more
+  // than the page has boxes, and a box-like character other than the two marks each fail as extra.
+  it.each([
+    ["a mark with no word between two options", ["[ ] Yes [x] [ ] No"], [w("Yes", "empty"), w("No", "empty")]],
+    ["a mark after the last option", ["[x] Yes [ ] No [x]"], [w("Yes", "ticked"), w("No", "empty")]],
+    ["a mark after the last option, with the words before their marks", ["[ ] Yes [x] No [ ]"], [w("Yes", "empty"), w("No", "ticked")]],
+    ["a box glyph beside the marks", ["[x] Yes [ ] No \u2612"], [w("Yes", "ticked"), w("No", "empty")]],
+  ])("refuses %s on a complete page", (_name, lines, options) => {
+    expect(checkPageReply(lines, options, true)).toMatchObject({ ok: false, extra: 1 });
+  });
+
+  it.each(["\u2610", "\u2611", "\u2713", "\u2714", "\u2717", "\u2718", "\u25a1", "\u25a0"])("refuses the box-like character %s in a reply", (char) => {
+    expect(checkPageReply([`[x] Yes [ ] No ${char}`], [w("Yes", "ticked"), w("No", "empty")])).toMatchObject({ ok: false, extra: 1 });
+  });
+
+  // Review R2 of the third review: the check reads the lines as the transcript writes them.
+  it("splits a reply line at each line break before it checks it, as the transcript does", () => {
+    expect(checkPageReply(["Smoker\n[x] Pets\n[ ]"], [w("Smoker", "ticked"), w("Pets", "empty")], true)).toMatchObject({ ok: false });
+    expect(normalizeReplyLines(["a\r\nb", "c\u0007d", "[X] e"])).toEqual(["a", "b", "cd", "[x] e"]);
   });
 
   it("pairs a mark only with the option word next to it", () => {
