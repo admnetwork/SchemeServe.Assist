@@ -115,6 +115,9 @@ export function bundleSummary(manifest: Manifest): string {
   }
   if (counts.size > 0) lines.push(`- ${[...counts].map(([kind, count]) => plural(count, UNIT_TEXT[kind])).join(", ")}.`);
   for (const { sourceId, parts: count } of parts.values()) lines.push(`- Lookup ${idText(sourceId)} is in ${plural(count, ["part", "parts"])}.`);
+  for (const { sourceId, lookup } of references) {
+    if (lookup !== undefined && sourceId !== null) lines.push(`- Lookup ${idText(sourceId)} is a reference only. It had ${lookup.rowCount} rows at export.`);
+  }
   // The count of each historic group that the bundle left out. Each item has one reason (historic.ts).
   for (const signal of HISTORIC_SIGNALS) {
     const count = unmoved.filter((item) => item.reason === HISTORIC_TEXT[signal]).length;

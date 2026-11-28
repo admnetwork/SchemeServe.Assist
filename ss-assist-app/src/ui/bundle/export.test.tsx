@@ -363,7 +363,7 @@ describe("Export rules, endorsements, and lookups", () => {
   it("lists an excluded lookup as not held, and leaves it out of the files", async () => {
     await readRules();
     await proposalPanel().findByText("The cut holds 10 units in 4 batches.");
-    const lookup = proposalPanel().getByRole("checkbox", { name: "Lookup Postcodes" });
+    const lookup = proposalPanel().getByRole("checkbox", { name: /^Lookup Postcodes, / });
     expect(lookup).toHaveProperty("checked", true);
     fireEvent.click(lookup);
     await proposalPanel().findByText("The cut holds 9 units in 3 batches.");
@@ -372,6 +372,7 @@ describe("Export rules, endorsements, and lookups", () => {
     const files = unzipSync(await bytesOf(downloads[0].blob));
     expect(Object.keys(files)).not.toContain("lookups-1.json");
     expect(new TextDecoder().decode(files["summary.md"])).toContain("| Lookup | 3302 | Postcodes | No |");
+    expect(new TextDecoder().decode(files["summary.md"])).toMatch(/- Lookup 3302 is a reference only\. It had \d+ rows at export\./);
   });
 
   it("reads each rule by id, and each lookup with Skip and Size, with GET only", async () => {

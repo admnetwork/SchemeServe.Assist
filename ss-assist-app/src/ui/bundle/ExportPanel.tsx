@@ -38,7 +38,8 @@ export const EXPORT_PANEL_TEXT = {
   historicMissingQuestion:
     "SchemeServe's source cannot show that such a rule never fires, so Assist keeps these rules unless you leave them out.",
   items: "Lookups and endorsements",
-  itemsNote: "Clear an item to leave it out of the bundle. The manifest then lists it as not held.",
+  itemsNote:
+    "The lookups come largest first. Clear a lookup to export it as a reference only: its name and columns, with no rows. Import must then find a lookup with the same name and columns on the target. Clear an endorsement to leave it out. The manifest lists each cleared item as not held.",
   deletedParameters: "Assist leaves out each deleted condition and action of a rule. SchemeServe gives no marker for a deleted parameter, so a rule can keep one.",
   noChoices: "The question set has no risk group apart from Main, so the cut holds the whole set.",
   building: "Assist is building the cut.",
@@ -72,6 +73,13 @@ const KIND_LABELS: Readonly<Record<BundleKind, string>> = {
 };
 
 const ITEM_LABELS: Readonly<Record<ExclusionChoice["kind"], string>> = { lookup: "Lookup", endorsement: "Endorsement" };
+
+// The label of a lookup or an endorsement. A lookup also shows its row count and the size of its rows.
+export function itemLabel(item: ExclusionChoice): string {
+  const name = `${ITEM_LABELS[item.kind]} ${item.name || String(item.sourceId)}`;
+  if (item.kind !== "lookup" || item.rows === undefined || item.bytes === undefined) return name;
+  return `${name}, ${plural(item.rows, "row", "rows")}, ${sizeText(item.bytes)}`;
+}
 
 // The label of each historic group, with its count.
 const HISTORIC_LABELS: Readonly<Record<HistoricSignal, [string, string]>> = {
@@ -416,7 +424,7 @@ export function ExportPanel({ name, version, state, off, onRead, onChoose, onDow
               {plan.plan.exclusions.map((item) => (
                 <label key={`${item.kind}-${String(item.sourceId)}`} className="find-scheme__version">
                   <input type="checkbox" checked={!item.excluded} disabled={busy || building} onChange={(event) => toggleItem(item, event.target.checked)} />
-                  {`${ITEM_LABELS[item.kind]} ${item.name || String(item.sourceId)}`}
+                  {itemLabel(item)}
                 </label>
               ))}
               <p className="compare__note">{EXPORT_PANEL_TEXT.itemsNote}</p>
