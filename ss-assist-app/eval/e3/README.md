@@ -137,6 +137,47 @@ What the run does:
 - s4 `MP_Trade` expects `Garage Services`, and s6 expects `Accountants`. Lookup 10834 in `e3-lookups.json` holds both options. `MP_Trade` is a long list, so code matches only the words that the model gives. A value such as the whole s4 line, with "vehicle servicing and MOT testing", matches no option and becomes a misfit.
 - s6: `ERNExempt`, `ERN_Number`, and `WagerollCaretaker` are expected facts. The `EL_Limit` misfit hides them until the person answers it.
 
+## Run the vision test
+
+Slice 5 Task 18c (review R2 of 2026-11-28). The vision test measures the `read-page` request of the act route on the real vision model, `@cf/meta/llama-4-scout-17b-16e-instruct`. The request has the messages, the schema `{ lines: string[] }` in the bare `json_schema` form, and `max_tokens` at the room left in the window. The agent ran the live test 6 times on 2026-11-28 (runs v1 to v6). The platform accepted the request form each time, and each run gave the page "read".
+
+### The synthetic page
+
+`vision/vision-form.html` is the source of the synthetic page, and `vision/vision-form.pdf` is the PDF. Both are committed. The page holds new, invented text only: no name, address, broker, or insurer. It has three tick lists, and two of them end with "None". Each box is the glyph U+2610 (empty) or U+2612 (ticked). Each box stands 0.75 of the text height above the line of its option, so the layout marks the page "not read" with the reason `box-own-line`. The text layer gives each box an option word and a known state, so a correct reply makes the page "read" and checked. `vision/vision-form.test.ts` checks this with the browser layout code.
+
+Make the PDF again after a change to the HTML, from `eval/e3/vision/`:
+
+```bash
+chromium --headless --disable-gpu --no-pdf-header-footer --print-to-pdf=vision-form.pdf vision-form.html
+```
+
+### The run
+
+Run these steps with Node 22 from `ss-assist-app/`. Run one test at a time, at low load.
+
+1. Make the JPEG of each page, at the size and the quality of the browser: `pdftoppm -jpeg -jpegopt quality=90 -scale-to 1600 eval/e3/vision/vision-form.pdf <folder>/page`. pdftoppm names the files `page-1.jpg`, or `page-01.jpg` for a file of 10 pages or more. Put the folder in `inputs/`, which git ignores.
+2. Start the eval Worker in one terminal: `pnpm eval:worker`.
+3. Start the run in a second terminal: `pnpm eval:vision --pdf eval/e3/vision/vision-form.pdf --images <folder>`. `--base <url>` names another eval Worker on localhost. `--out <folder>` names the output folder. The default is `inputs/eval-runs/<YYYY-MM-DD>-vision/`.
+
+What the run does:
+
+- The runner reads the PDF with the browser layout code (`readPdfPages` and `layoutPdf`, with the legacy build of pdf.js in Node). It finds the pages not read, with the option words and the box states of each (`pageOptions`).
+- For each page not read, one at a time, it sends the JPEG as a data URI and the option words to `POST /read-page` of the eval Worker, with the page id `vision~page-<n>`. It never sends the file name. The states stay in the runner, as they stay in the browser.
+- The eval Worker reads the body with the checks of the act route, and sends the request of the act route (`readPageRequest`) through the one model adapter.
+- The runner judges each reply with `judgePage`, the check of the browser. The marked option words of the reply, line by line, must be the option words of the text layer in reading order, each with its state. The status is `read`, `unchecked` with its reason, or `not-read` with `missing` (option words that the reply lacks), `extra` (a mark beside an option word more than the text layer has, a mark-like text that is not a canonical `[x]` or `[ ]` (see the spec, "PDF transcript"), and on a complete page a mark that pairs with no option word or a mark more than the page has boxes), `wrong` (another state), and `order` (another order). A call with no reply to judge is `error`: `no-image`, `unreadable`, `timed-out` (no reply in 240 s, the limit of the browser), or the error kind of the model call, such as `bad-reply` or `bad-request`.
+- Code sees only the boxes that are glyphs of the text layer. A box that the PDF draws as a shape is not checked.
+- The check covers the word, the state, and the order of each tick box. It does not check the question labels or the free text of the page. It compares the `[x]` and `[ ]` marks only, so free text with no mark that the model invents, such as "Smoker: Yes" or a lone "X", is not detected.
+- A page can be "read" only when every mark-like text of the reply is a canonical `[x]` or `[ ]` that the check paired and compared. Nic decided on 2026-11-28 to exempt the short groups and symbols of normal form text: a group of one currency sign or `%`, 1 to 3 ASCII digits, or 1 or 2 ASCII letters other than x and v, such as "(£)", "(12)", "(a)", or "(ii)", and the symbols `°`, `©`, `®`, and the fraction slash of "½". Any other short group, such as `(x)`, `[v]`, or "(iv)", and a square bullet still make a page not read. That is a safe failure.
+- The eval Worker gives 413 `too_large_for_model` when the request leaves no room for the output, as the act route does.
+- `vision.jsonl` holds one line for each page: the page, the reason of the layout, the count of option words, `complete`, the status, the model, the duration, the tokens, and the lines that the model read. `vision-summary.json` holds the counts, the errors, the median and the longest duration, and the tokens.
+- The lines hold the text of the page. For a real PDF, keep the output in `inputs/`. Never commit a results file.
+
+What to look for in the first run:
+
+- A `bad-request` error means that the platform refused the request form: probably the `max_tokens` value or the bare `json_schema` form.
+- A `bad-reply` error, or `unreadable`, means that the reply did not follow the schema.
+- A `not-read` line shows whether the model dropped "None" (`missing`) or misread a tick (`wrong`).
+
 ## Summary
 
 | File | Property kind | Property type option | Misfits | Implicit gates | Split facts |

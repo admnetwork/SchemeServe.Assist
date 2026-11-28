@@ -3,6 +3,7 @@ import type { DecisionKind } from "../../domain/ingest/resolve";
 import { plural } from "../text";
 import { DecisionRow } from "./DecisionRow";
 import { FactRow } from "./FactRow";
+import { VisionMarks } from "./VisionMarks";
 import type { Ingest } from "./useIngest";
 
 // The facts review in part 2 Action, artboards S03 and S04 and the canvas note factsreview. The order: the summary
@@ -164,6 +165,7 @@ export function FactsReview({ ingest }: { ingest: Ingest }) {
                 <p className="fact-row__quote">
                   <q>{item.excerpt}</q>
                   {item.quote !== null && <span className="decision-row__locator">{`line ${item.quote.line}`}</span>}
+                  <VisionMarks mark={item.vision} />
                 </p>
                 <p className="decision-row__note">{item.message}</p>
                 <p className="decision-row__note">{REVIEW_TEXT.issueNote}</p>
@@ -219,6 +221,7 @@ export function FactsReview({ ingest }: { ingest: Ingest }) {
                 <p className="fact-row__quote">
                   <q>{item.excerpt}</q>
                   {item.quote !== null && <span className="decision-row__locator">{`line ${item.quote.line}`}</span>}
+                  <VisionMarks mark={item.vision} />
                 </p>
                 <p className="decision-row__note">{item.reason}</p>
                 <button type="button" className="check-status__link" onClick={() => ingest.select([item.id])}>

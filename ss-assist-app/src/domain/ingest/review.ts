@@ -3,12 +3,15 @@ import type { QuoteDraft } from "../quote/quote-answers";
 import type { CheckedMapping } from "./check-mapping";
 import { foldQuote, foldQuoteText, foldWhiteSpace, QUOTE_FOLDS, type Destination, type QuoteFold, type Disposition, type Fact, type MappedValue } from "./facts";
 import type { RowPart } from "./manual-rows";
+import { visionMarkOf, type VisionMark, type VisionPage } from "./page-vision";
 import { closedOf, type Closed, type Decision } from "./resolve";
 import { upper } from "./rule-match";
 import { optionLabels, setBehaviour, type QuestionBehaviour, type QuoteType } from "./set-behaviour";
 
 // The model of the facts review (slice 5 Task 10, artboards S03 and S04): the counts of the summary line, the stable
 // numbers of the decisions, the mapped facts folded by page, and the facts not relevant or replaced.
+// Slice 5 Task 18c (Nic's decision 3 of 2026-11-28): a fact whose quote is on a page that the vision model read gets a
+// vision mark, from the span of the quote and the spans of those pages. A fact on a page that code read gets none.
 // Code finds each quote in the submission. The marks in the submission come from these spans, never from model text.
 
 // Where a quote is in the submission: the offsets in the text and the line of its start, from 1.
@@ -93,15 +96,17 @@ export type FactView = {
   conversion: string | null;
   // True when the person's answer replaced the value of the fact.
   changedByYou: boolean;
+  // Present only when the quote is on a page that the vision model read.
+  vision?: VisionMark;
 };
 
 export type PageGroup = { pageId: string; title: string; facts: FactView[] };
 
 // A fact that is not relevant, replaced, or not in play, with its reason.
-export type UnusedFact = { id: string; label: string; excerpt: string; quote: QuoteSpan | null; state: "not relevant" | "replaced" | "not in play"; reason: string };
+export type UnusedFact = { id: string; label: string; excerpt: string; quote: QuoteSpan | null; state: "not relevant" | "replaced" | "not in play"; reason: string; vision?: VisionMark };
 
 // A fact with a blocking issue that is not a decision. The message is fixed text from check-mapping.ts.
-export type IssueFact = { id: string; label: string; excerpt: string; quote: QuoteSpan | null; message: string };
+export type IssueFact = { id: string; label: string; excerpt: string; quote: QuoteSpan | null; message: string; vision?: VisionMark };
 
 export type ReviewCounts = { facts: number; mapped: number; needYou: number; notRelevant: number; withIssue: number };
 
@@ -114,6 +119,8 @@ export type ReviewInput = {
   submission: string;
   // The decisions that show, each with its fact ids.
   decisions: readonly Decision[];
+  // The pages that the vision model read, with their spans in the submission (Task 18c).
+  visionPages?: readonly VisionPage[];
 };
 
 const COVER_PAGE = { pageId: "cover", title: "Cover dates" };
@@ -153,7 +160,7 @@ function sentValue(answers: CheckedMapping["answers"], factId: string, owner: st
   return answers.find((answer) => answer.factId === factId && fold(answer.name) === owner)?.value ?? value;
 }
 
-export function buildReview({ checked, set, quoteType, submission, decisions }: ReviewInput): ReviewModel {
+export function buildReview({ checked, set, quoteType, submission, decisions, visionPages }: ReviewInput): ReviewModel {
   const pages = setBehaviour(set, quoteType).pages;
   const behaviours = pages.flatMap((page) => page.questions);
   const byName = new Map<string, QuestionBehaviour>();
@@ -187,7 +194,8 @@ export function buildReview({ checked, set, quoteType, submission, decisions }: 
 
   const where = (fact: Fact) => {
     const quote = findQuote(submission, fact.quote);
-    return { quote, excerpt: quote === null ? fact.quote : submission.slice(quote.start, quote.end) };
+    const vision = visionMarkOf(visionPages, quote);
+    return { quote, excerpt: quote === null ? fact.quote : submission.slice(quote.start, quote.end), ...(vision === null ? {} : { vision }) };
   };
 
   const groups = new Map<string, PageGroup>();

@@ -30,7 +30,7 @@ export type PdfJsLib = {
 
 type PdfDocument = { numPages: number; getPage: (number: number) => Promise<PdfPage> };
 
-type PdfPage = {
+export type PdfPage = {
   getOperatorList: () => Promise<unknown>;
   getTextContent: () => Promise<{ items: unknown[] }>;
   commonObjs: { has: (id: string) => boolean; get: (id: string) => unknown };
@@ -87,6 +87,15 @@ function textItemsOf(page: PdfPage, items: readonly RawTextItem[]): PdfTextItem[
   }));
 }
 
+// The text items of one page. The vision fallback (Task 18c) reads the option words of a page from them.
+export async function readPageText(page: PdfPage, number: number): Promise<PdfPageText> {
+  const content = await page.getTextContent();
+  const items = content.items.filter(isTextItem);
+  // The operator list sends the font names. A page with no text needs none.
+  if (items.some((item) => item.str.trim() !== "")) await page.getOperatorList();
+  return { page: number, items: textItemsOf(page, items) };
+}
+
 // The text items of each page of the file.
 export async function readPdfPages(lib: PdfJsLib, bytes: Uint8Array): Promise<PdfPageText[]> {
   const task = lib.getDocument({ data: bytes, fontExtraProperties: true, disableFontFace: true, verbosity: ERRORS_ONLY });
@@ -95,11 +104,7 @@ export async function readPdfPages(lib: PdfJsLib, bytes: Uint8Array): Promise<Pd
     const pages: PdfPageText[] = [];
     for (let number = 1; number <= document.numPages; number += 1) {
       const page = await document.getPage(number);
-      const content = await page.getTextContent();
-      const items = content.items.filter(isTextItem);
-      // The operator list sends the font names. A page with no text needs none.
-      if (items.some((item) => item.str.trim() !== "")) await page.getOperatorList();
-      pages.push({ page: number, items: textItemsOf(page, items) });
+      pages.push(await readPageText(page, number));
       page.cleanup();
     }
     return pages;

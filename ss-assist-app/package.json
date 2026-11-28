@@ -14,7 +14,8 @@
     "eval:e1": "node eval/run-e1.mjs",
     "eval:e3": "node eval/run-e1.mjs --set e3",
     "eval:e5": "node eval/run-e1.mjs --set e5",
-    "eval:e6": "node eval/run-e1.mjs --set e6"
+    "eval:e6": "node eval/run-e1.mjs --set e6",
+    "eval:vision": "node eval/run-vision.mjs"
   },
   "dependencies": {
     "fflate": "0.8.3",

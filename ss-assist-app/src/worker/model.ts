@@ -4,6 +4,11 @@
 //
 // Rules (docs/specs/doing/model-analysis.md, "Rules for GLM 5.3 calls"):
 // - Send no max_tokens and no max_completion_tokens. The model defaults apply.
+//   The exception is a model whose default output limit is below its window. The vision model of the read-page task,
+//   @cf/meta/llama-4-scout-17b-16e-instruct, has a default max_tokens of 256 and a window of 131,000 tokens. The
+//   request then sets maxTokens to the room that is left in the window, so that only the platform limit applies
+//   (slice 5 Task 18c). Source, read on 2026-11-28:
+//   https://developers.cloudflare.com/workers-ai/models/llama-4-scout-17b-16e-instruct/ (max_tokens, default 256).
 // - Send no reasoning_effort unless the request sets an effort. With no effort, the model default max applies.
 //   The eval Worker's /e3 route sets an effort (T9c, Nic, 2026-11-27). The act route sets high on the extract-facts and
 //   map-submission tasks only (T9d, Nic, 2026-11-27).
@@ -42,16 +47,28 @@ import { decisionInputs, readDecisionReply, type DecisionReply, type DecisionReq
 
 export type ChatMessage = { role: "system" | "user" | "assistant"; content: string };
 
+// A part of a user message of a vision call: text, or an image as a data URI. The input schema of Llama 4 Scout in
+// @cloudflare/workers-types 5.20261110.1 gives content as a list of { type, text?, image_url?: { url } }, with the url
+// "image uri with data (e.g. data:image/jpeg;base64,/9j/...). HTTP URL will not be accepted".
+export type ContentPart = { type: "text"; text: string } | { type: "image_url"; image_url: { url: string } };
+
+export type ImageMessage = { role: "user"; content: ContentPart[] };
+
 export type JsonSchema = Record<string, unknown>;
 
 // How the model gives a structured value:
 // - tools: one function tool with tool_choice "required". The value is the arguments of its one call.
 // - response_format: a json_schema response format. The value is the reply content.
 // - json: no platform feature. The prompt asks for JSON, and code parses the reply text strictly.
+// - json_schema: a json_schema response format with the bare schema, the form of the JSON Mode page
+//   (https://developers.cloudflare.com/workers-ai/features/json-mode/, read on 2026-11-28). The Llama 4 Scout input
+//   schema gives json_schema no form ("unknown"), so the read-page task uses the form of that page. The value is the
+//   reply content, read as for response_format.
 // Each method gives a JSON object. Any other JSON value is a bad-reply error.
 export type ModelOutput =
   | { method: "tools"; name: string; schema: JsonSchema; strict?: boolean }
   | { method: "response_format"; name: string; schema: JsonSchema; strict?: boolean }
+  | { method: "json_schema"; schema: JsonSchema }
   | { method: "json" };
 
 // The reasoning efforts that GLM 5.3 accepts. max is the model default.
@@ -65,7 +82,17 @@ export function isReasoningEffort(value: unknown): value is ReasoningEffort {
 
 // effort is high for the extract-facts and map-submission act tasks, and absent for every other act task. With no
 // effort, the adapter sends no reasoning_effort, and the model default max applies.
-export type ModelRequest = { task: string; messages: ChatMessage[]; output?: ModelOutput; effort?: ReasoningEffort };
+// model names a model in place of env.AI_MODEL. Only the read-page task sets it, for the vision model.
+// maxTokens is the room left in the window of a model whose default output limit is below its window. Only the
+// read-page task sets it. It is never a cap below what the model supports.
+export type ModelRequest = {
+  task: string;
+  messages: (ChatMessage | ImageMessage)[];
+  output?: ModelOutput;
+  effort?: ReasoningEffort;
+  model?: string;
+  maxTokens?: number;
+};
 
 // text is the reply text. For the tools method, it is the tool call arguments as JSON text.
 // value is the parsed structured value. It is present only when the request has an output.
@@ -211,7 +238,7 @@ function strictField(strict: boolean | undefined): { strict?: boolean } {
 }
 
 // The inputs for env.AI. With no output, the inputs are only the messages.
-function requestInputs(messages: ChatMessage[], output: ModelOutput | undefined): Record<string, unknown> {
+function requestInputs(messages: (ChatMessage | ImageMessage)[], output: ModelOutput | undefined): Record<string, unknown> {
   switch (output?.method) {
     case "tools":
       // parallel_tool_calls defaults to true. false asks for one call, which is what the reader requires.
@@ -226,6 +253,8 @@ function requestInputs(messages: ChatMessage[], output: ModelOutput | undefined)
         messages,
         response_format: { type: "json_schema", json_schema: { name: output.name, schema: output.schema, ...strictField(output.strict) } },
       };
+    case "json_schema":
+      return { messages, response_format: { type: "json_schema", json_schema: output.schema } };
     default:
       return { messages };
   }
@@ -237,6 +266,7 @@ function readReply(reply: unknown, output: ModelOutput | undefined): { text: str
     case "tools":
       return readToolCall(reply, output.name);
     case "response_format":
+    case "json_schema":
       return readResponseFormat(reply);
     case "json":
       return readJsonText(reply);
@@ -275,10 +305,10 @@ function errorKind(error: unknown): ModelErrorKind {
 
 export function workersAiModel(env: ModelEnv, clock: () => number = Date.now): Model {
   return {
-    async run({ messages, output, effort }: ModelRequest): Promise<ModelReply> {
+    async run({ messages, output, effort, model: named, maxTokens }: ModelRequest): Promise<ModelReply> {
       const ai = env.AI;
       if (ai === undefined) throw new ModelError("no-binding");
-      const model = env.AI_MODEL;
+      const model = named ?? env.AI_MODEL;
       if (typeof model !== "string" || model === "") throw new ModelError("failed");
 
       const started = clock();
@@ -286,6 +316,7 @@ export function workersAiModel(env: ModelEnv, clock: () => number = Date.now): M
       try {
         // No output cap for each output method. reasoning_effort only when the request sets an effort.
         const inputs = requestInputs(messages, output);
+        if (maxTokens !== undefined) inputs.max_tokens = maxTokens;
         reply = await ai.run(model, effort === undefined ? inputs : { ...inputs, reasoning_effort: effort });
       } catch (error) {
         throw new ModelError(errorKind(error));

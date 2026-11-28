@@ -58,3 +58,14 @@ describe("decisionView: a derived value that goes stale", () => {
     expect(view.derived?.value).toBe("3");
   });
 });
+
+// Slice 5 Task 18c: the quote of a decision on a page that the vision model read carries the mark of that page.
+describe("decisionView: a quote on a page that the vision model read", () => {
+  it("marks the quote with its page and its check", () => {
+    const checked = checkMapping({ facts: [dob], dispositions: [clarify] }, SUBMISSION, set(), "FirstPremium", { now: NOW });
+    const decision = resolveDecisions(checked, set(), "FirstPremium", { draft: new Map(), today: "2026-11-27" }).find((item) => item.kind === "misfit")!;
+    const context = { text: SUBMISSION, facts: new Map([[dob.id, dob]]), labels: optionLabels(set()), invalid: new Map(), clefFailed: new Set<string>() };
+    expect(decisionView(decision, { ...context, visionPages: [{ page: 4, start: 0, end: SUBMISSION.length, checked: false }] }).quotes[0]?.vision).toEqual({ page: 4, checked: false });
+    expect(decisionView(decision, context).quotes[0]).not.toHaveProperty("vision");
+  });
+});

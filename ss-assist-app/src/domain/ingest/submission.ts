@@ -1,5 +1,6 @@
 import type { EnvironmentName } from "../environments";
 import type { Source } from "../proposal";
+import type { VisionPage } from "./page-vision";
 import type { UnreadPage } from "./pdf-layout";
 
 // A broker submission as Assist reads it in the browser. Phase 1 of slice 5 takes a .txt or .md file, or pasted text.
@@ -36,7 +37,17 @@ export type OriginalFile = Blob & { readonly name: string };
 // line, browser storage, or a Worker call other than the conversion.
 // unreadPages lists the pages of a PDF that Assist could not read, with a reason each (Task 18b). The text has no
 // facts from them. The source row and the review notes name them.
-export type Submission = { name: string; kind: SubmissionKind; text: string; characters: number; original?: OriginalFile; unreadPages?: UnreadPage[] };
+// visionPages lists the pages that the vision model read from an image (Task 18c), with their place in the text. The
+// review marks each fact whose quote is on such a page. unreadPages then lists only the pages still not read.
+export type Submission = {
+  name: string;
+  kind: SubmissionKind;
+  text: string;
+  characters: number;
+  original?: OriginalFile;
+  unreadPages?: UnreadPage[];
+  visionPages?: VisionPage[];
+};
 
 export type SubmissionRefusal = "kind" | "empty" | "too-long";
 
@@ -113,12 +124,19 @@ function sourcePath(kind: SubmissionKind): string {
   return "(local file)";
 }
 
-// The note of a converted file: its kind, and the numbers of the pages not read.
+// The note of a converted file: its kind, the numbers of the pages that the vision model read and of those that code
+// could not check, and the numbers of the pages not read.
 function convertedNote(submission: Submission & { kind: ConvertKind }): string {
-  const base = `Converted from ${CONVERT_LABEL[submission.kind]}`;
+  const parts = [`Converted from ${CONVERT_LABEL[submission.kind]}.`];
+  const vision = submission.visionPages ?? [];
+  if (vision.length > 0) {
+    parts.push(`Read by the vision model from an image: ${vision.map((page) => page.page).join(", ")}.`);
+    const unchecked = vision.filter((page) => !page.checked);
+    if (unchecked.length > 0) parts.push(`Not checked against a text layer: ${unchecked.map((page) => page.page).join(", ")}.`);
+  }
   const pages = submission.unreadPages ?? [];
-  if (pages.length === 0) return base;
-  return `${base}. ${pages.length === 1 ? "Page" : "Pages"} not read: ${pages.map((page) => page.page).join(", ")}.`;
+  if (pages.length > 0) parts.push(`${pages.length === 1 ? "Page" : "Pages"} not read: ${pages.map((page) => page.page).join(", ")}.`);
+  return parts.length === 1 ? parts[0]!.slice(0, -1) : parts.join(" ");
 }
 
 function isConverted(submission: Submission): submission is Submission & { kind: ConvertKind } {

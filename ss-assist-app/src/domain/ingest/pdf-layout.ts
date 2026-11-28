@@ -235,6 +235,12 @@ function readPage(page: PdfPageText): PageRead {
   return { ok: true, lines: lines.map((line) => line.text) };
 }
 
+// The block of a page not read in the transcript: its marker and a "(Not read. ...)" line. The vision fallback (Task
+// 18c) puts the text of the vision model in place of this block.
+export function unreadBlock(unread: UnreadPage): string {
+  return `Page ${unread.page}\n(Not read. ${unread.detail})`;
+}
+
 // The transcript of the pages, in page order, and the pages that code could not read.
 export function layoutPdf(pages: readonly PdfPageText[]): PdfLayout {
   const notRead: UnreadPage[] = [];
@@ -244,7 +250,7 @@ export function layoutPdf(pages: readonly PdfPageText[]): PdfLayout {
     if (read.ok) blocks.push([`Page ${page.page}`, ...read.lines].join("\n"));
     else {
       notRead.push(read.unread);
-      blocks.push(`Page ${page.page}\n(Not read. ${read.unread.detail})`);
+      blocks.push(unreadBlock(read.unread));
     }
   }
   return { text: blocks.join("\n\n"), unread: notRead };

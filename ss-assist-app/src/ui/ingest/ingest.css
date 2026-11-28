@@ -361,6 +361,22 @@
   color: var(--muted);
 }
 
+/* Slice 5 Task 18c: the marks of a quote on a page that the vision model read. */
+.vision-mark {
+  margin-left: 6px;
+  padding: 0 4px;
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.vision-mark--unchecked {
+  border-color: var(--warning-text);
+  background: var(--warning-surface);
+  color: var(--warning-text);
+}
+
 /* The keyboard-selected row: a 2px outline. Its quote is marked in the submission. */
 .decision-row:focus-visible,
 .decision-row--selected {
