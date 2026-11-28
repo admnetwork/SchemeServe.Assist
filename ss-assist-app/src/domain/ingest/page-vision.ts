@@ -193,15 +193,23 @@ const MARKS = /\[[x ]\]/g;
 //   "[ x ]", "[v]", or "[]";
 // - a symbol of the Unicode class So, such as a ballot box, a check mark, an emoji, or a black or white circle, and a
 //   math symbol of the class Sm other than the signs of normal text "+ < = > ± ~ | −", such as "√" or "⊠".
-// So a square bullet "■" or a degree sign "°" also makes a page not read. That is a safe failure: the page then shows as
-// not read, and the person answers its questions.
+// Nic's decision of 2026-11-28 exempts the short groups and symbols of normal form text:
+// - a group whose inside is exactly one currency sign or "%", 1 to 3 digits, or 1 or 2 Latin letters with no "x", "X",
+//   "v", or "V", such as "(£)", "(%)", "(12)", "(a)", or "(ii)". "(iv)" holds a v, so it stays extra;
+// - the symbols "°", "©", "®", and the fraction slash U+2044, which NFKC makes from "½".
+// So a square bullet "■" or "(iv)" still makes a page not read. That is a safe failure: the page then shows as not read,
+// and the person answers its questions.
 const COMBINING_AFTER_MARK = /(?<=[[\]()x ])\p{M}/gu;
 const SMALL_GROUP = /[[(][^[\]()]{0,3}[\])]/gu;
-const SYMBOL = /\p{So}|(?![+<=>±~|−])\p{Sm}/gu;
+const SYMBOL = /(?![°©®])\p{So}|(?![+<=>±~|−\u2044])\p{Sm}/gu;
+// The inside of an exempt group: one currency sign or "%", 1 to 3 digits, or 1 or 2 letters with no x or v.
+// The letters are of the Latin script only, so that a look-alike of x or v from another script, such as the Cyrillic
+// "х", stays extra.
+const EXEMPT_GROUP = /^[[(](?:\p{Sc}|%|\p{Nd}{1,3}|(?![xXvV])\p{Script=Latin}(?:(?![xXvV])\p{Script=Latin})?)[\])]$/u;
 
 // The count of mark-like texts of a normalized line that are not a canonical mark.
 function strayMarks(line: string): number {
-  const groups = [...line.matchAll(SMALL_GROUP)].filter((match) => match[0] !== "[x]" && match[0] !== "[ ]").length;
+  const groups = [...line.matchAll(SMALL_GROUP)].filter((match) => match[0] !== "[x]" && match[0] !== "[ ]" && !EXEMPT_GROUP.test(match[0])).length;
   return [...line.matchAll(COMBINING_AFTER_MARK)].length + groups + [...line.matchAll(SYMBOL)].length;
 }
 
