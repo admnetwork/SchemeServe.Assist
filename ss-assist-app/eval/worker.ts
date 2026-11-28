@@ -57,7 +57,7 @@ import e5CasesJson from "./e5/cases.json";
 import e5ContextJson from "./e5/context.json";
 import type { E5Case } from "./e5/score";
 import { readMappingContext } from "../src/domain/ingest/mapping-context";
-import { EXTRACTION_SCHEMA, UNIT_SCHEMA } from "../src/domain/ingest/mapping-schema";
+import { EXTRACTION_SCHEMA, unitSchema } from "../src/domain/ingest/mapping-schema";
 import { CLEF, CLEF_FLASH, type ClefModel } from "../src/worker/decision";
 import { readChooseOptionInput } from "../src/worker/prompts/choose-option";
 import e3CasesJson from "./e3/cases.json";
@@ -119,8 +119,9 @@ const E3_EXTRACT = /^(.+)~extract$/;
 const FACT_ID = /^fact-[1-9]\d*$/;
 
 // The facts of an E3 unit body: a list of { id, label, value, quote }, each id once and in the form that code gives.
+// The list holds at least one fact, as in the act route, because the schema of the call needs a fact id (unitSchema).
 function readE3Facts(value: unknown): Pick<Fact, "id" | "label" | "value" | "quote">[] | null {
-  if (!Array.isArray(value)) return null;
+  if (!Array.isArray(value) || value.length === 0) return null;
   const ids = new Set<string>();
   const facts: Pick<Fact, "id" | "label" | "value" | "quote">[] = [];
   for (const item of value) {
@@ -285,9 +286,10 @@ async function callE3(env: EvalEnv, body: unknown): Promise<Response> {
     const read = readMappingContext(body.context);
     if (!read.ok) return refuse(read.message);
     const facts = readE3Facts(body.facts);
-    if (facts === null) return refuse("facts must be a list of { id, label, value, quote }, each id once.");
+    if (facts === null) return refuse("facts must be a list of at least one { id, label, value, quote }, each id once.");
     messages = e3Messages(read.context, facts, body.submission);
-    output = method === "json" ? { method } : { method, name: E3_OUTPUT_NAME, schema: UNIT_SCHEMA, ...(strict === null ? {} : { strict }) };
+    // Task 9h: the schema of the act route, with the fact ids of the body in an enum.
+    output = method === "json" ? { method } : { method, name: E3_OUTPUT_NAME, schema: unitSchema(facts.map((fact) => fact.id)), ...(strict === null ? {} : { strict }) };
   }
   const started = Date.now();
   try {

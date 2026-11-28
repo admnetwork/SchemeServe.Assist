@@ -3,7 +3,7 @@ import { FakeAi, choicesReply, platformError, type FakeAiStep } from "../../../t
 import { AUDIENCE, ISSUER, bundle, makeKeyPair, secret, signToken, validClaims, type TestKeyPair } from "../../../test/jwt";
 import { OCCUPANCY_LOOKUP, propertyOwnersSet, q, page, setOf, RESIDENTIAL_LOOKUP } from "../../../test/property-owners-set";
 import { contextText, mappingContext, type MappingContext } from "../../domain/ingest/mapping-context";
-import { UNIT_SCHEMA } from "../../domain/ingest/mapping-schema";
+import { unitSchema } from "../../domain/ingest/mapping-schema";
 import type { Fact } from "../../domain/ingest/facts";
 import { setBehaviour } from "../../domain/ingest/set-behaviour";
 import { SUBMISSION_MAX_CHARACTERS } from "../../domain/ingest/submission";
@@ -112,7 +112,8 @@ describe("POST /apps/assist/api/act, task map-submission", () => {
     expect(call.model).toBe(MODEL);
     expect(Object.keys(call.inputs).sort()).toEqual(["messages", "reasoning_effort", "response_format"]);
     expect(call.inputs.reasoning_effort).toBe("high");
-    expect(call.inputs.response_format).toEqual({ type: "json_schema", json_schema: { name: MAP_SUBMISSION_OUTPUT_NAME, schema: UNIT_SCHEMA, strict: true } });
+    // Task 9h: the schema of the call lists the fact ids of the body in an enum.
+    expect(call.inputs.response_format).toEqual({ type: "json_schema", json_schema: { name: MAP_SUBMISSION_OUTPUT_NAME, schema: unitSchema(["fact-1", "fact-2"]), strict: true } });
     expect(call.inputs.messages).toEqual(mapSubmissionMessages(context(), FACTS, SUBMISSION));
   });
 
@@ -203,6 +204,8 @@ describe("POST /apps/assist/api/act, task map-submission", () => {
     ["a fact with no quote", mapBody({ facts: [{ id: "fact-1", label: "x", value: "x" }] })],
     ["a fact id that code does not give", mapBody({ facts: [{ ...BODY_FACTS[0], id: "scheme-71616" }] })],
     ["a repeated fact id", mapBody({ facts: [BODY_FACTS[0], BODY_FACTS[0]] })],
+    // Task 9h: the schema of the call needs at least one fact id. The browser sends no unit call when there is no fact.
+    ["an empty list of facts", mapBody({ facts: [] })],
   ])("gives 400 for %s, and calls no model", async (_name, raw) => {
     const { env, ai } = makeEnv([mappingReply(MAPPING)]);
     const response = await worker.fetch(post(DEV, raw), env);
@@ -295,6 +298,15 @@ describe("a sliced map-submission job", () => {
     expect(coverage.every((entry) => entry.covered)).toBe(true);
   });
 
+  // Task 9h: a unit reply with an id that code did not give is a failed unit, never a silent "not mapped".
+  it("shows the pages of a unit whose reply names an unknown fact id as not covered", async () => {
+    const unknown = { dispositions: [{ factId: "1", state: "not relevant", reason: "r" }] };
+    const steps: FakeAiStep[] = slice.units.map((_unit, index) => (index === 1 ? mappingReply(unknown) : mappingReply(MAPPING)));
+    const { outcomes } = await runJob(steps);
+    const coverage = coverageOf(slice.coverage, outcomes);
+    expect(coverage.filter((entry) => !entry.covered).map((entry) => entry.pageId)).toEqual(slice.units[1]!.pageIds);
+  });
+
   it("shows the pages of a unit whose call fails as not covered", async () => {
     const steps: FakeAiStep[] = slice.units.map((_unit, index) => (index === 1 ? { error: platformError(504) } : mappingReply(MAPPING)));
     const { outcomes } = await runJob(steps);
@@ -307,7 +319,9 @@ describe("a sliced map-submission job", () => {
 describe("act privacy, task map-submission", () => {
   afterEach(() => vi.restoreAllMocks());
 
-  it("drops a disposition that names a fact id or a replacement that code did not give, reports its place, and returns no id of the model", async () => {
+  // Task 9h (E3 run 5): a unit reply that names an id that code did not give is a failed unit. Its pages are not
+  // covered, and no fact of the unit gets a silent "not mapped".
+  it("fails the unit for a disposition that names a fact id or a replacement that code did not give, reports each place, and returns no id of the model", async () => {
     const ids = ["scheme-71616", "case-913377", "client-5501", "agent-77"];
     const value = {
       dispositions: [
@@ -319,7 +333,9 @@ describe("act privacy, task map-submission", () => {
     const { env } = makeEnv([mappingReply(value)]);
     const text = await (await worker.fetch(post(DEV, mapBody()), env)).text();
     const reply = JSON.parse(text) as MapSubmissionReply;
-    expect(reply.dispositions).toEqual([{ factId: "fact-2", state: "not relevant", reason: "r" }]);
+    expect(reply.dispositions).toBeNull();
+    expect(reply.issues).toEqual([{ id: "act:unknown-fact-id", title: expect.any(String), reason: expect.any(String), blocking: true }]);
+    expect(reply.pageIds).toEqual(context().pages.map((p) => p.pageId));
     expect(reply.dropped).toEqual([
       { index: 0, reason: "unknown-fact" },
       { index: 1, reason: "unknown-fact" },
@@ -328,6 +344,17 @@ describe("act privacy, task map-submission", () => {
       { index: 4, reason: "unknown-replacement" },
     ]);
     for (const id of [...ids, "client-9999", "71616", "913377", "5501", "9999"]) expect(text).not.toContain(id);
+  });
+
+  it.each([
+    ["a fact id as a bare number", { dispositions: [{ factId: "1", state: "not relevant", reason: "r" }, { factId: "fact-2", state: "not relevant", reason: "r" }] }],
+    ["a replacement as a bare number", { dispositions: [{ factId: "fact-1", state: "replaced", reason: "r", replacedBy: "2" }] }],
+  ])("fails the unit for %s, with no dispositions", async (_name, value) => {
+    const { env } = makeEnv([mappingReply(value)]);
+    const reply = (await (await worker.fetch(post(DEV, mapBody()), env)).json()) as MapSubmissionReply;
+    expect(reply.dispositions).toBeNull();
+    expect(reply.dropped).toHaveLength(1);
+    expect(reply.issues.map((issue) => issue.id)).toEqual(["act:unknown-fact-id"]);
   });
 
   it("writes no field of the submission, the context, or a fact, and no model text, to the console", async () => {

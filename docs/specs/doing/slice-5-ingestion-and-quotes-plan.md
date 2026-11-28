@@ -418,6 +418,27 @@ Status: done. Merged to `main` in `1523119` on 2026-11-27.
 
 Status: merged on 2026-11-27 (`dc74eaa`). The browser reads a PDF with pdf.js and writes a faithful transcript in layout mode. Each tick box shows as `[x]` or `[ ]` where it stands. Code makes no claim of a label, a pair, a header, or a table. A page is not read when code cannot place its text or its boxes. The spec section "PDF transcript" lists each reason. DOCX still goes to `env.AI.toMarkdown()`.
 
+#### Task 9h: Fact ids as an enum in the unit schema
+
+Status: done. Branch `fix/slice-5-fact-id-enum`, merged to `main` on 2026-11-28. The E3 rerun stays open.
+
+**Description:** Found on 2026-11-27 in E3 run 5 (`inputs/eval-runs/2026-11-27-e3-dev-high-v5`). In s2, unit 1, the model wrote each fact id as a bare number, such as `"1"` for `"fact-1"`. The act route dropped 12 dispositions as `unknown-fact`. The browser did not show the drops, so each of those facts got a silent "not mapped". Nic chose the fix on 2026-11-27.
+
+E3 run 5 also confirmed Task 9g. No conversion was a bare "Part", 57 conversions used `«…»`, and s1 and s3 gave 53 of 53 and 57 of 58 destinations. In total, 316 of 334 destinations were correct, against 282 of 325 in run 4.
+
+**Fix:**
+1. `unitSchema(factIds)` gives the strict reply schema of one unit call. `factId` and `replacedBy` are an enum of the fact ids of the unit. The act route and the eval Worker send it. The prompt text keeps the free-text form, so the fixed part does not change. `e3PromptHash` covers the schema form.
+2. A unit reply with an unknown fact id or replacement fails, in the act route, the browser, and the E3 runner (error kind `unknown-fact-id`). Its pages show as not covered.
+3. A unit call with no facts gives 400, and no model call.
+
+**Acceptance criteria:**
+- [x] The schema of a call lists exactly the fact ids of the unit, for `factId` and `replacedBy`.
+- [x] A reply that names an unknown fact id gives a failed unit with its pages not covered, in the act route body, the browser, and the E3 runner.
+- [x] The act route body holds no id from the model.
+- [ ] E3 at the effort high runs with the enum schema, and records the fact count and the p95 of the unit calls (review O1).
+
+**Left for later (review O2, O3).** A zero-fact case in E3 has no flag in the summary. The browser shows an unknown-id unit as "reply not readable", the same text as a reply that does not parse.
+
 #### Task 18c: Vision model for PDF pages that are not read (next)
 
 **Description:** Nic asked for this task on 2026-11-27, after a labs test of a real broker presentation. Send each PDF page that the transcript marks "not read" to a Workers AI vision model, through the one model adapter. The browser renders the page to an image. The model gives the text of the page, with a state for each tick box.
@@ -499,7 +520,7 @@ Status: done. Branch `fix/slice-5-part-marker`, merged to `main` on 2026-11-27. 
 
 - 2026-11-27: Tasks 1 to 8, 10, and 12 are merged. Task 12 came before Phase 4, because it needs no UI. Each ticked criterion has a test. Manual checks and checkpoints stay open until Nic runs them.
 - Task 7: Nic still checks each file for real details. No test counts the residential and commercial submissions, so that criterion stays open.
-- Tasks 9, 9b, 9d, and 9g are merged. Tasks 11, 13 to 17, 18c, and 19 have not started. The E3 checkpoint gates Task 11.
+- Tasks 9, 9b, 9d, 9g, and 9h are merged. Tasks 11, 13 to 17, 18c, and 19 have not started. The E3 checkpoint gates Task 11.
 - Not in a task: `feat/slice-5-route-submission`, merged in `7757beb`, sends a typed request that is not a scheme edit, such as a submission, to the drop. `fix/slice-5-resolve-rowpart`, merged in `4d9f0e3`, fixes the parts of a composite decision for Task 10.
 - Not in a task: `fix/conversation-and-context-names`, merged in `bd342fa`. The conversation has no "Proposal N is ready." line and no proposal link. History in the top bar selects a proposal. Context names each data lookup by its name, and the question set as "Question set, new business".
 

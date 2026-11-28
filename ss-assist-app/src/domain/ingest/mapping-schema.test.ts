@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { CLIENT_TYPES, COVER_FIELDS, STATES } from "./facts";
-import { EXTRACTION_SCHEMA, UNIT_SCHEMA } from "./mapping-schema";
+import { EXTRACTION_SCHEMA, UNIT_SCHEMA, unitSchema } from "./mapping-schema";
 
 type Schema = Record<string, unknown>;
 
@@ -163,5 +163,46 @@ describe("UNIT_SCHEMA: the calculation of a clarification", () => {
     expect(matches(UNIT_SCHEMA, clarification("age at inception"))).toBe(true);
     expect(matches(UNIT_SCHEMA, clarification("years since"))).toBe(true);
     expect(matches(UNIT_SCHEMA, clarification("age today"))).toBe(false);
+  });
+});
+
+// Task 9h (E3 run 5, 2026-11-27): GLM 5.3 wrote fact ids as "1" and "11", not "fact-1" and "fact-11". The schema of
+// each call lists the fact ids of its unit in an enum, so that strict mode refuses any other id (Nic, 2026-11-27).
+describe("unitSchema: the fact ids of one unit", () => {
+  // The schema of each disposition branch, by its state.
+  function branches(schema: Schema): Map<string, Schema> {
+    const dispositions = (schema.properties as Record<string, Schema>).dispositions!;
+    const items = (dispositions.items as Schema).anyOf as Schema[];
+    return new Map(items.map((item) => [((item.properties as Record<string, Schema>).state!.enum as string[])[0]!, item.properties as Schema]));
+  }
+
+  it("gives factId of each state, and replacedBy, an enum of exactly the fact ids of the unit", () => {
+    const ids = ["fact-1", "fact-3", "fact-11"];
+    const schema = unitSchema(ids);
+    const found = branches(schema);
+    expect([...found.keys()].sort()).toEqual([...UNIT_STATES].sort());
+    for (const properties of found.values()) expect((properties as Record<string, Schema>).factId).toEqual({ type: "string", enum: ids });
+    expect((found.get("replaced") as Record<string, Schema>).replacedBy).toEqual({ type: "string", enum: ids });
+  });
+
+  it("refuses a fact id or a replacement that is not an id of the unit, such as a bare number", () => {
+    const schema = unitSchema(["fact-1", "fact-2"]);
+    expect(matches(schema, { dispositions: [{ factId: "fact-1", state: "not relevant", reason: "x" }] })).toBe(true);
+    expect(matches(schema, { dispositions: [{ factId: "1", state: "not relevant", reason: "x" }] })).toBe(false);
+    expect(matches(schema, { dispositions: [{ factId: "fact-3", state: "not relevant", reason: "x" }] })).toBe(false);
+    expect(matches(schema, { dispositions: [{ factId: "fact-1", state: "replaced", reason: "x", replacedBy: "fact-2" }] })).toBe(true);
+    expect(matches(schema, { dispositions: [{ factId: "fact-1", state: "replaced", reason: "x", replacedBy: "2" }] })).toBe(false);
+  });
+
+  it("keeps the rest of the unit schema, and uses only the keywords of the strict E1 run", () => {
+    const schema = unitSchema(["fact-1"]);
+    const allowed = new Set(["type", "description", "properties", "required", "additionalProperties", "anyOf", "enum", "items", "minLength"]);
+    expect([...keywords(schema)].filter((key) => !allowed.has(key))).toEqual([]);
+    const free = (value: unknown) => JSON.stringify(value).replaceAll('{"type":"string","enum":["fact-1"]}', '{"type":"string","minLength":1}');
+    expect(free(schema)).toBe(JSON.stringify(UNIT_SCHEMA));
+  });
+
+  it("refuses a unit with no fact, because an empty enum is not a schema that strict mode can take", () => {
+    expect(() => unitSchema([])).toThrow();
   });
 });

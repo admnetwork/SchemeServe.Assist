@@ -52,8 +52,8 @@ import { CASE_STATUS_ANSWER_IDS, caseStatusDecision, statusOfAnswerId } from "..
 import type { Disposition, Fact } from "../../domain/ingest/facts";
 import { factsFromExtraction, parseExtraction, parseUnitReply, type ExtractDrop } from "../../domain/ingest/extraction";
 import { readMappingContext } from "../../domain/ingest/mapping-context";
-import { EXTRACTION_SCHEMA, UNIT_SCHEMA } from "../../domain/ingest/mapping-schema";
-import { UNIT_OUTPUT_RESERVE_TOKENS } from "../../domain/ingest/units";
+import { EXTRACTION_SCHEMA, unitSchema } from "../../domain/ingest/mapping-schema";
+import { UNIT_OUTPUT_RESERVE_TOKENS, unknownIdDrops, type UnknownIdDrop } from "../../domain/ingest/units";
 import { EXTRACT_FACTS_OUTPUT_NAME, extractFactsMessages } from "../prompts/extract-facts";
 import { MAP_SUBMISSION_OUTPUT_NAME, mapSubmissionMessages } from "../prompts/map-submission";
 import { chooseOptionDecision, optionAnswerId, optionOfAnswerId, readChooseOptionInput } from "../prompts/choose-option";
@@ -90,13 +90,14 @@ export type CaseStatusReply = {
 // of each fact whose quote is not in the submission.
 export type ExtractFactsReply = { facts: Fact[] | null; dropped: ExtractDrop[]; model: string; durationMs: number; issues: Issue[] };
 
-// A disposition that the map-submission route dropped: its place in the reply, from 0, and why. The report holds no id
-// and no text of the model.
-export type UnitDrop = { index: number; reason: "unknown-fact" | "unknown-replacement" };
+// A disposition of the reply that names an id that code did not give: its place in the reply, from 0, and why. The
+// report holds no id and no text of the model.
+export type UnitDrop = UnknownIdDrop;
 
 // The reply of the map-submission task. dispositions is null when the model reply is not one reply that parseUnitReply
-// reads, and issues then holds one blocking issue. Each fact id in dispositions is an id that code gave, so the body
-// holds no id from the model. pageIds are the pages of the unit, from the request context, never from the model.
+// reads, or when it names an id that code did not give (Task 9h). issues then holds one blocking issue, and dropped
+// lists each disposition with an unknown id. Each fact id in dispositions is an id that code gave, so the body holds
+// no id from the model. pageIds are the pages of the unit, from the request context, never from the model.
 export type MapSubmissionReply = { dispositions: Disposition[] | null; dropped: UnitDrop[]; pageIds: string[]; model: string; durationMs: number; issues: Issue[] };
 
 // The reply of the choose-option task. option is the list's own option of Clef's choice, never Clef's text. score is
@@ -176,6 +177,13 @@ const UNREADABLE_MAPPING: Issue = {
   id: "act:unreadable-mapping",
   title: "The model did not give a mapping that Assist can read",
   reason: "The reply of the model is not one mapping of facts in the expected form. Nothing changes. The pages of this unit are not covered. Run the mapping again.",
+  blocking: true,
+};
+
+const UNKNOWN_FACT_ID: Issue = {
+  id: "act:unknown-fact-id",
+  title: "The model named a fact that Assist did not give",
+  reason: "The reply of the model names a fact id or a replacement that is not one of the given facts. Nothing changes. The pages of this unit are not covered. Run the mapping again.",
   blocking: true,
 };
 
@@ -584,9 +592,11 @@ async function extractFacts(body: Record<string, unknown>, model: Model): Promis
 const FACT_ID = /^fact-[1-9]\d*$/;
 
 // The facts of a map-submission body: a list of { id, label, value, quote }, each id once, each an id that code gives.
-// Any other shape gives the text of a 400.
+// Any other shape gives the text of a 400. The list holds at least one fact, because the schema of the call needs at
+// least one fact id (unitSchema). The browser sends no unit call when there is no fact.
 function readFacts(value: unknown): Pick<Fact, "id" | "label" | "value" | "quote">[] | string {
   if (!Array.isArray(value)) return "facts must be a list.";
+  if (value.length === 0) return "facts must hold at least one fact.";
   const facts: Pick<Fact, "id" | "label" | "value" | "quote">[] = [];
   const ids = new Set<string>();
   for (const item of value) {
@@ -627,7 +637,8 @@ async function mapSubmission(body: Record<string, unknown>, model: Model): Promi
     messages,
     // Spec A5: response_format with strict on. No token cap. The effort is MAPPING_EFFORT.
     effort: MAPPING_EFFORT,
-    output: { method: "response_format", name: MAP_SUBMISSION_OUTPUT_NAME, schema: UNIT_SCHEMA, strict: true },
+    // Task 9h: the schema lists the fact ids of the body in an enum, so the model cannot write another id.
+    output: { method: "response_format", name: MAP_SUBMISSION_OUTPUT_NAME, schema: unitSchema(facts.map((fact) => fact.id)), strict: true },
   });
   if ("status" in reply) return reply;
 
@@ -637,16 +648,13 @@ async function mapSubmission(body: Record<string, unknown>, model: Model): Promi
     const result: MapSubmissionReply = { dispositions: null, dropped: [], pageIds, model: reply.model, durationMs: reply.durationMs, issues: [UNREADABLE_MAPPING] };
     return { status: 200, body: result };
   }
-  // A disposition that names an id that code did not give goes, so that no id of the model reaches the body (A12).
-  const ids = new Set(facts.map((fact) => fact.id));
-  const dispositions: Disposition[] = [];
-  const dropped: UnitDrop[] = [];
-  parsed.dispositions.forEach((disposition, index) => {
-    if (!ids.has(disposition.factId)) dropped.push({ index, reason: "unknown-fact" });
-    else if (disposition.state === "replaced" && !ids.has(disposition.replacedBy)) dropped.push({ index, reason: "unknown-replacement" });
-    else dispositions.push(disposition);
-  });
-  const result: MapSubmissionReply = { dispositions, dropped, pageIds, model: reply.model, durationMs: reply.durationMs, issues: [] };
+  // A reply that names an id that code did not give is a failed unit (Task 9h). The body then holds no disposition, so
+  // no id of the model reaches the body (A12), and no fact of the unit gets a silent "not mapped".
+  const dropped = unknownIdDrops(parsed.dispositions, new Set(facts.map((fact) => fact.id)));
+  const result: MapSubmissionReply =
+    dropped.length > 0
+      ? { dispositions: null, dropped, pageIds, model: reply.model, durationMs: reply.durationMs, issues: [UNKNOWN_FACT_ID] }
+      : { dispositions: parsed.dispositions, dropped, pageIds, model: reply.model, durationMs: reply.durationMs, issues: [] };
   return { status: 200, body: result };
 }
 

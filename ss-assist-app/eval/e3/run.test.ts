@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { col, page, q, setOf, yesNo } from "../../test/property-owners-set";
 import { FakeAi, choicesReply, clefChoiceReply, platformError, withUsage, type FakeAiStep } from "../../test/fake-ai";
-import { EXTRACTION_SCHEMA, UNIT_SCHEMA } from "../../src/domain/ingest/mapping-schema";
+import { EXTRACTION_SCHEMA, unitSchema } from "../../src/domain/ingest/mapping-schema";
 import { factsFromExtraction } from "../../src/domain/ingest/extraction";
 import { contextOfPages, contextText, mappingContext } from "../../src/domain/ingest/mapping-context";
 import { setBehaviour } from "../../src/domain/ingest/set-behaviour";
@@ -374,8 +374,17 @@ describe("the eval Worker, POST /e3", () => {
     expect(body.value).toEqual(expectedUnitReply(cases.cases[0]!));
     expect(ai.calls[0]!.inputs).toEqual({
       messages: mapSubmissionMessages(unit.context, facts, unit.submission),
-      response_format: { type: "json_schema", json_schema: { name: E3_OUTPUT_NAME, schema: UNIT_SCHEMA, strict: true } },
+      // Task 9h: the schema of the call lists the fact ids of the body in an enum, as the act route does.
+      response_format: { type: "json_schema", json_schema: { name: E3_OUTPUT_NAME, schema: unitSchema(facts.map((fact) => fact.id)), strict: true } },
     });
+  });
+
+  it("gives 400 for a unit with no fact, and calls no model", async () => {
+    const unit = plan.glm[0]!;
+    const ai = new FakeAi([glmStep(unit.id)]);
+    const response = await worker.fetch(post({ caseId: unit.id, method: "response_format", strict: true, submission: unit.submission, context: unit.context, facts: [] }), { AI: ai, AI_MODEL: MODEL });
+    expect(response.status).toBe(400);
+    expect(ai.calls).toEqual([]);
   });
 
   it.each([
@@ -562,6 +571,44 @@ describe("runCommand, the eval:e3 command offline", () => {
     // The facts on the pages that are covered still score, and a fact that is not covered is not in the measure.
     const facts = cases.cases.reduce((sum, item) => sum + item.facts.length, 0);
     expect(glm.totals.facts.value.overAll).toEqual({ count: facts - onPage2, of: facts - onPage2, rate: 1 });
+  });
+
+  // Task 9h (E3 run 5): GLM 5.3 wrote fact ids as "1" and "11". The join dropped each such disposition, and the run
+  // reported it only as a join report. A unit reply that names an id that code did not give is a failed unit.
+  it.each([
+    ["a fact id", { dispositions: [{ factId: "1", state: "not relevant", reason: "x" }, { factId: "11", state: "not relevant", reason: "x" }] }, { unknownFact: 2, unknownReplacement: 0 }],
+    ["a replacement", { dispositions: [{ factId: "fact-1", state: "replaced", reason: "x", replacedBy: "2" }] }, { unknownFact: 0, unknownReplacement: 1 }],
+  ])("fails a unit whose reply names %s that code did not give, and counts the items on its pages as not covered", async (_name, failedReply, counts) => {
+    const c = cases.cases[0]!;
+    const units = plan.glm.filter((item) => item.caseId === c.id);
+    const failed = units.find((item) => item.pageIds.includes("Page2"))!;
+    const { io, files } = harness((caseId, method) => (caseId === failed.id ? { reply: choicesReply(JSON.stringify(failedReply)) } : expectedStep(caseId, method)));
+    await runCommand(parseRunArgs([...ARGS, "--methods", "response_format:strict-on"]), "/out", io);
+    const summary = JSON.parse(files.get("/out/e3-summary.json") ?? "{}") as E3Summary;
+    const glm = summary.configurations[0] as unknown as { complete: boolean; totals: Record<string, any>; scores: Record<string, any>[] };
+    const score = glm.scores.find((item) => item.id === c.id)!;
+    expect(score.failedUnits).toEqual([{ unitId: "unit-" + failed.id.split("~unit-")[1], pageIds: failed.pageIds, error: "unknown-fact-id" }]);
+    const onPage2 = c.facts.filter((fact) => fact.destination.kind === "cell").length;
+    expect(score.facts.filter((fact: { notCovered: boolean }) => fact.notCovered)).toHaveLength(onPage2);
+    expect(glm.totals.failedUnits).toBe(1);
+    // The totals still count each disposition with an unknown id.
+    expect(glm.totals.joinReports).toMatchObject(counts);
+  });
+
+  // Task 9h: the schema of a unit call needs at least one fact id. A case whose extract call gives no fact sends no unit
+  // call, and its units are done with no disposition.
+  it("sends no unit call for a case whose extract call gives no fact", async () => {
+    const c = cases.cases[0]!;
+    const units = plan.glm.filter((item) => item.caseId === c.id);
+    const { ai, io, files } = harness((caseId, method) => (caseId === `${c.id}~extract` ? { reply: choicesReply(JSON.stringify({ facts: [] })) } : expectedStep(caseId, method)));
+    await runCommand(parseRunArgs([...ARGS, "--methods", "response_format:strict-on"]), "/out", io);
+    expect(ai.calls).toHaveLength(plan.extract.length + plan.glm.length - units.length);
+    const summary = JSON.parse(files.get("/out/e3-summary.json") ?? "{}") as E3Summary;
+    const glm = summary.configurations[0] as unknown as { complete: boolean; scores: Record<string, any>[] };
+    expect(glm.complete).toBe(true);
+    const score = glm.scores.find((item) => item.id === c.id)!;
+    expect(score.parsed).toBe(true);
+    expect(score.failedUnits).toEqual([]);
   });
 
   it("resumes from the lines that e3.jsonl holds", async () => {
