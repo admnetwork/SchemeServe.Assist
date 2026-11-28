@@ -1,7 +1,7 @@
 import type { QuestionSet } from "../question-set/types";
 import type { QuoteDraft } from "../quote/quote-answers";
 import type { CheckedMapping } from "./check-mapping";
-import { foldQuote, foldQuoteText, foldWhiteSpace, type Destination, type Disposition, type Fact, type MappedValue } from "./facts";
+import { foldQuote, foldQuoteText, foldWhiteSpace, QUOTE_FOLDS, type Destination, type QuoteFold, type Disposition, type Fact, type MappedValue } from "./facts";
 import type { RowPart } from "./manual-rows";
 import { closedOf, type Closed, type Decision } from "./resolve";
 import { upper } from "./rule-match";
@@ -18,16 +18,20 @@ function fold(name: string): string {
   return upper(name);
 }
 
-// The span of the quote in the text, as quoteMatcher finds it (facts.ts): under the new fold first, then under the old
-// fold. Null when the quote is empty or not in the text.
+// The span of the quote in the text, as quoteMatcher finds it (facts.ts): under each fold in the order of QUOTE_FOLDS.
+// Null when the quote is empty or not in the text.
 export function findQuote(text: string, quote: string): QuoteSpan | null {
   if (foldWhiteSpace(quote) === "") return null;
-  return spanOf(text, foldQuote(quote), true) ?? spanOf(text, foldWhiteSpace(quote), false);
+  for (const fold of QUOTE_FOLDS) {
+    const span = spanOf(text, foldQuote(quote, fold), fold);
+    if (span !== null) return span;
+  }
+  return null;
 }
 
-function spanOf(text: string, wanted: string, markers: boolean): QuoteSpan | null {
+function spanOf(text: string, wanted: string, fold: QuoteFold): QuoteSpan | null {
   // The folded text, and the offset in the text of each folded character.
-  const { folded, offsets } = foldQuoteText(text, markers);
+  const { folded, offsets } = foldQuoteText(text, fold);
   const at = folded.indexOf(wanted);
   if (at === -1) return null;
   const start = offsets[at];
