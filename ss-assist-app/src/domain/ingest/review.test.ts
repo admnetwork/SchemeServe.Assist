@@ -289,3 +289,35 @@ describe("the review: a derived value", () => {
     expect(quoteAnswers([], draft, { today: "2026-11-27" })).toEqual([{ questionName: "YearsOwned", value: "7" }]);
   });
 });
+
+// Slice 5 Task 18c (Nic's decision 3 of 2026-11-28): a fact whose quote is on a page that the vision model read shows
+// a mark in the review, with "not checked" for a page with no text layer. The span of each page comes from the merge.
+describe("buildReview: facts on a page that the vision model read", () => {
+  function spanOf(quote: string) {
+    const span = findQuote(SAMPLE_SUBMISSION_TEXT, quote);
+    if (span === null) throw new Error("The sample has no such quote.");
+    return span;
+  }
+
+  it("marks a mapped fact and an unused fact on a vision page, and no fact on a page that code read", () => {
+    const { set, checked, decisions } = review();
+    const contact = spanOf("Contact: Ms Rhona Pell");
+    const start = spanOf("Start date: to be confirmed");
+    const visionPages = [
+      { page: 2, start: contact.start - 1, end: contact.end, checked: false },
+      { page: 3, start: start.start, end: start.end + 1, checked: true },
+    ];
+    const model = buildReview({ checked, set, quoteType: "FirstPremium", submission: SAMPLE_SUBMISSION_TEXT, decisions, visionPages });
+    const facts = model.pages.flatMap((page) => page.facts);
+    expect(facts.find((item) => item.id === "f2")?.vision).toEqual({ page: 2, checked: false });
+    expect(facts.find((item) => item.id === "f1")).not.toHaveProperty("vision");
+    expect(model.unused.find((item) => item.id === "f5")?.vision).toEqual({ page: 3, checked: true });
+    expect(model.unused.find((item) => item.id === "f14")).not.toHaveProperty("vision");
+  });
+
+  it("marks no fact when no page was read by the vision model", () => {
+    const { set, checked, decisions } = review();
+    const model = buildReview({ checked, set, quoteType: "FirstPremium", submission: SAMPLE_SUBMISSION_TEXT, decisions });
+    for (const item of model.pages.flatMap((page) => page.facts)) expect(item).not.toHaveProperty("vision");
+  });
+});

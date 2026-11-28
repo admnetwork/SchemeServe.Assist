@@ -802,6 +802,17 @@ describe("the vision model for the pages not read", () => {
     expect(contextPanel().getByText(/Read by the vision model from an image: 4, 5\. Not checked against a text layer: 4\./)).toBeTruthy();
   });
 
+  it("marks a fact on a page that the vision model read, with not checked for a page with no text layer, and no fact on a page that code read", async () => {
+    await dropPdf(pdfRoutes((page) => visionReply(page === 4 ? SCAN_LINES : PAGE_FIVE_LINES)));
+    await proposalPanel().findByRole("group", { name: "Summary" }, { timeout: 3000 });
+    const year = row("Fact Year built");
+    expect(year.getByText("Read from an image")).toBeTruthy();
+    expect(year.getByText("Not checked")).toBeTruthy();
+    const contact = row("Fact Contact ref");
+    expect(contact.queryByText("Read from an image")).toBeNull();
+    expect(contact.queryByText("Not checked")).toBeNull();
+  });
+
   it("a reply that misses an option and a model error leave the pages not read, and the mapping runs on the rest", async () => {
     const api = await dropPdf(pdfRoutes((page) => (page === 5 ? visionReply(["Extra questions", "Any other cover required? [x]"]) : json(502, { error: "unavailable", message: "x" }))));
     await proposalPanel().findByRole("group", { name: "Summary" }, { timeout: 3000 });
