@@ -95,7 +95,9 @@ Nic's answers of 2026-11-27:
 | Model | None. Export, mapping, and import are deterministic code. |
 | Slice order | Approved as written in [Changes to the slice order](#changes-to-the-slice-order). |
 | Zip library | Add `fflate`. |
-| Size limits | Start with working defaults. Nic exports the largest real scheme on live, and the measure sets the limits. |
+| Size limits | Start with working defaults. Nic exports the largest real scheme on live, and the measure sets the limits. The first measure, on labs on 2026-11-28, is in [Measures](#measures). The defaults stay until Nic sets them. |
+| Historic items | Added by Nic on 2026-11-28. After Read, code finds historic items by fixed signals and leaves them out by default. The person can put each group back. Each item left out goes in `unmoved` with its reason. See [Historic items](#historic-items). |
+| Reference-only lookups | Added by Nic on 2026-11-28. The person can export a large lookup as a reference only: its name and columns, with no rows. Import must find it on the target by exact name. |
 | Missing insurer | Import offers to create it on the target as a step behind Confirm. The person can instead pick an existing target insurer. |
 | Cut by risk group | All main pages always go with the cut. |
 | Re-target | The import proposal can map one source insurer to another target insurer. Its endorsements and rules then move to that insurer. Slice 8 reuses this mapping. |
@@ -120,6 +122,7 @@ This slice changes three rows of the brief. Nic approved the change on 2026-11-2
 5. An insurer that is not on the target gets one of two choices: create it from the source record, or pick an existing target insurer. An insurer with no choice blocks the parts that need it.
 6. A rule under any insurer needs R3 on the target environment. Where R3 is absent, the rule does not move, and the result says why.
 7. The import map in browser storage holds ids and names only. That matches the rule for job and ledger state.
+8. A rule whose condition names a question that is not in the exported question set cannot fire on the target. Confirm this from Core's rule engine before Task 5a builds that signal. Until then, that signal is shown but not left out by default.
 
 ## Facts from Core
 
@@ -216,6 +219,39 @@ Batching:
 5. The parts of one lookup are one group. `POST /datalookups` creates a lookup from one body (`DataLookupsApi/DAL/DataLookupData.cs:48-58`), so import joins every part before it creates the lookup. Every batch that holds a part of one lookup must load in the same import. Import refuses a set of files that holds some, but not all, of those batches. The manifest marks the group: the units of the lookup have `part` and `parts`, and their `batch` names each file of the group. `dependsOn` alone does not mark it, because an earlier part does not depend on a later one.
 
 Assist never truncates a cut silently. A unit that it cannot export goes in `unmoved` with the reason.
+
+### Historic items
+
+A scheme collects configuration that no longer applies. Code finds it after Read, from fields in the records, with no model call. Each signal is one group with a count. The person can put a whole group back, or one item.
+
+| Signal | Kind | Default | Why |
+|---|---|---|---|
+| The rule's insurer is not 0 and is not an insurer of the scheme. | Rule | Left out | The rule cannot run on this scheme. Import has no insurer to map it to. |
+| The rule is disabled. | Rule | Left out | The rule does not run. |
+| A condition or action names a question that is not in the exported question set. | Rule | Shown, kept | See assumption 8. |
+| The endorsement's insurer is not an insurer of the scheme, and no kept rule names it. | Endorsement | Left out | Only rules of other insurers can use it. |
+
+Rules:
+
+1. A signal reads the record only. It never uses a date or a name pattern.
+2. A lookup, endorsement, or template that only left-out rules name is not pulled in. The existing dependency walk does this.
+3. Each item that a signal leaves out goes in `unmoved` with the signal as its reason. `summary.md` gives the count for each signal.
+4. Each item has one reason. When more than one signal applies, the first row of the table gives the reason.
+5. The cut by insurer stays. A historic rule is left out even when the person chooses no insurer.
+
+### Measures
+
+The first measure: scheme 15272 on labs, published version, all kinds, on 2026-11-28. The plan records the details under "Found in use, 2026-11-28".
+
+| Measure | Value |
+|---|---|
+| Units | 2,745 in 21 batches: 1,555 rules, 1,127 endorsements, 31 lookups, 15 pages, 1 settings unit |
+| Batch files | 270,652,400 bytes in total. The largest is 20,507,694 bytes. |
+| Lookup rows | 5,583,321 rows in 33 named lookups. Five lookups split into 4 or 5 parts. |
+| Rules batches | 744 KB to 1.07 MB for 500 rules |
+| Read time | Not measured for this run. The run before it reached lookup 3237 after about 31 minutes. The 1-second pause between rule reads gives about 26 of those minutes. |
+| Historic rules | 873 of 1,555 rules have at least one signal. 869 are under 14 insurers that are not on the scheme. |
+| Historic size | Rules that apply now still need 291.6 MB of the 298.1 MB of lookup rows. Six lookups hold most of it. |
 
 ## The loop
 
@@ -323,7 +359,7 @@ Never:
 
 ## Open questions
 
-1. Which working defaults should the batch and zip limits start with? Nic's export of the largest real scheme on live sets the final values.
+1. Which working defaults should the batch and zip limits start with? Nic's export of the largest real scheme on live sets the final values. The labs measure in [Measures](#measures) suggests that the rule limit can rise: 500 rules make only about 1 MB. The size limit of 20 MiB gave 15 lookup batches. Nic decides both.
 
 ## Follow-ups
 

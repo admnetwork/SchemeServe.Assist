@@ -73,6 +73,7 @@ export const LOOKUP_UNMOVED_TEXT = {
   // (DataLookupsController.cs:122-127, CrudOperationAuthHandler.cs:43-47).
   forbidden:
     "SchemeServe refused the read of this lookup (403). The lookup may belong to another account, and that account did not share it with this account.",
+  notFound: "SchemeServe did not find this lookup (404). It may have been deleted.",
 } as const;
 
 // A lookup that SchemeServe found, but whose rows are not in the bundle.
@@ -336,8 +337,8 @@ export async function buildSchemeBundle(input: SchemeBundleInput): Promise<Schem
   for (const id of namedLookups) {
     if (typeof id !== "number") continue;
     const read = lookupReads.get(id);
-    if (!isUnread(read)) continue;
-    const reason = UNREAD_LOOKUP_REASON[read];
+    if (read !== null && !isUnread(read)) continue;
+    const reason = read === null ? LOOKUP_UNMOVED_TEXT.notFound : UNREAD_LOOKUP_REASON[read];
     unreadLookups.set(idKey("lookup", id), reason);
     unmoved.push({ kind: "lookup", sourceId: id, reason });
   }

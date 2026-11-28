@@ -363,12 +363,6 @@ describe("buildSchemeBundle", () => {
     expect(choices).toContainEqual({ kind: "lookup", sourceId: 3301, name: "Trades", excluded: false });
   });
 
-  it("lists a lookup that SchemeServe did not find as not held", async () => {
-    const { manifest } = await build({ lookups: new Map<number, LookupRead | null>([[3301, lookup(3301, "Trades")], [3302, null]]) });
-    expect(unitIds(manifest, "lookup")).toEqual([3301]);
-    expect(reference(manifest, "lookup", 3302)).toEqual({ kind: "lookup", sourceId: 3302, name: "Postcodes", held: false });
-  });
-
   it("holds no lookup and no endorsement when the person leaves out those kinds, and lists the references as not held", async () => {
     const { manifest } = await build({ kinds: ["question-set", "rules"] });
     expect(unitIds(manifest, "lookup")).toEqual([]);
@@ -479,6 +473,19 @@ describe("buildSchemeBundle batches", () => {
     expect(LOOKUP_UNMOVED_TEXT.forbidden).toBe(
       "SchemeServe refused the read of this lookup (403). The lookup may belong to another account, and that account did not share it with this account.",
     );
+  });
+
+  it("lists a lookup that SchemeServe did not find as unmoved and not held, with the reason", async () => {
+    const { manifest } = await build({
+      lookups: new Map<number, LookupRead | null | UnreadLookup>([
+        [3301, lookup(3301, "Trades")],
+        [3302, null],
+      ]),
+    });
+    expect(unitIds(manifest, "lookup")).toEqual([3301]);
+    expect(manifest.unmoved).toContainEqual({ kind: "lookup", sourceId: 3302, reason: LOOKUP_UNMOVED_TEXT.notFound });
+    expect(reference(manifest, "lookup", 3302)).toEqual({ kind: "lookup", sourceId: 3302, name: "Postcodes", held: false, reason: LOOKUP_UNMOVED_TEXT.notFound });
+    expect(LOOKUP_UNMOVED_TEXT.notFound).toBe("SchemeServe did not find this lookup (404). It may have been deleted.");
   });
 });
 
