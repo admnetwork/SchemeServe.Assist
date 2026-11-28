@@ -95,6 +95,12 @@ Found in use, 2026-11-27:
 - **The cost is time.** At 1 second for each read, 1,063 rules take about 18 minutes. The progress text keeps the count of rules and shows each wait with its retry number.
 - **`Retry-After` may not be visible.** A cross-origin response exposes the header only when `Access-Control-Expose-Headers` names it. Without it, the queue uses the waits above.
 
+Found in use, 2026-11-28:
+
+- **A lookup read can give 403.** Nic's export on labs of a scheme with 1,594 rules stopped at `GET /datalookups/874` with status 403. Core finds the lookup first, so a missing lookup gives 404. Core then gives 403 when the lookup belongs to another master account and is not shared to the user's master account (`DataLookupsApi/Controllers/DataLookupsController.cs:122-127`, `SchemeServe.Core.Auth/Authorisation/CrudOperationAuthHandler.cs:43-47`). The question set or a rule of the scheme names that lookup. Nobody has checked the account of lookup 874 yet.
+- **The export now goes on after a 403 on a lookup.** The read gives `forbidden`. The bundle lists the lookup in `unmoved` with the reason, and lists its reference as not held, as for `unstable-order`. Any other failed lookup read still stops the export, and its text now names the lookup id.
+- **A 401 during a long read is not a failure.** The token expired during the same export. The API client refreshed it and sent the GET again (`src/client/api.ts`).
+
 ## Architecture decisions
 
 - **One step per kind per batch, not one step per record.** A whole scheme can hold hundreds of rules. One step "Create 120 rules" keeps the proposal readable. The step's read-back rows list each record. The step is `done` only when every record is done. Otherwise it is `failed` or `outcome unknown`, and its rows say which records exist.

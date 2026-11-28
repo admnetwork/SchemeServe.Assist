@@ -89,7 +89,11 @@ describe("useExport and 429", () => {
 
   // Each route answers 200. A route in `limited` answers 429 for its first `count` calls.
   // A route in `held` answers its first call with the given promise.
-  function routes(limited: Record<string, { count: number; retryAfter?: string }> = {}, held: Record<string, Promise<Response>> = {}) {
+  function routes(
+    limited: Record<string, { count: number; retryAfter?: string }> = {},
+    held: Record<string, Promise<Response>> = {},
+    replaced: Record<string, FetchHandler> = {},
+  ) {
     const table: Record<string, FetchHandler> = {
       [`${LIVE}/schemes/${SCHEME_ID}`]: () =>
         json(200, { schemeId: SCHEME_ID, name: "Synthetic shop", lcid: 2057, currencyCode: "GBP", masterAccountId: 7, primaryCategoryId: 4, insurers: [5] }),
@@ -112,6 +116,7 @@ describe("useExport and 429", () => {
         }),
     };
     for (const id of RULE_IDS) table[`${LIVE}/rules/${id}`] = () => json(200, rawRule(id));
+    Object.assign(table, replaced);
     const seen = new Map<string, number>();
     // Reads in flight, the most at one time, and the time of each rule read.
     const flight = { now: 0, most: 0, ruleTimes: [] as number[], times: [] as number[] };
@@ -245,6 +250,37 @@ describe("useExport and 429", () => {
     });
     expect(result.current.stateFor(SCHEME_ID).status).toBe("ready");
     expect(api.callsTo(`${LIVE}/datalookups/3302?Skip=0&Size=250000&SortDirection=ASC`)).toBe(3);
+  });
+
+  it("goes on after a 403 on a lookup, and lists the lookup as unmoved in the plan", async () => {
+    vi.useFakeTimers();
+    const api = routes({}, {}, { [`${LIVE}/datalookups/3302`]: () => json(403, {}) });
+    const { result } = renderExport(api.fake.fetch);
+    await act(async () => {
+      const pending = result.current.read(SCHEME_ID, "saved", KINDS);
+      await vi.runAllTimersAsync();
+      await pending;
+    });
+    const state = result.current.stateFor(SCHEME_ID);
+    expect(state.status).toBe("ready");
+    if (state.status === "ready") {
+      expect(state.plan.unmoved).toBe(1);
+      expect(state.plan.sources.find((source) => source.id === "export-lookups")?.size).toEqual({ lookups: 1, rows: 0 });
+    }
+  });
+
+  it("names the lookup id when a lookup read fails with another status", async () => {
+    vi.useFakeTimers();
+    const api = routes({}, {}, { [`${LIVE}/datalookups/3302`]: () => json(500, {}) });
+    const { result } = renderExport(api.fake.fetch);
+    await act(async () => {
+      const pending = result.current.read(SCHEME_ID, "saved", KINDS);
+      await vi.runAllTimersAsync();
+      await pending;
+    });
+    const state = result.current.stateFor(SCHEME_ID);
+    expect(state.status).toBe("failed");
+    if (state.status === "failed") expect(state.reason).toContain("lookup 3302");
   });
 
   it("keeps the doubled pause of the session for a new export after a failed one", async () => {

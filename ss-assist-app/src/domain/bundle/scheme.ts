@@ -69,7 +69,25 @@ export const RULE_UNMOVED_TEXT = {
 export const LOOKUP_UNMOVED_TEXT = {
   unstableOrder:
     "The lookup has more rows than one SchemeServe page holds. Two rows have the same first value, or a row has no first value. SchemeServe does not keep the order of the rows between pages, so Assist could not prove that it read each row once.",
+  // Core gives 403 when the lookup belongs to another master account and is not shared to the user's master account
+  // (DataLookupsController.cs:122-127, CrudOperationAuthHandler.cs:43-47).
+  forbidden:
+    "SchemeServe refused the read of this lookup (403). The lookup may belong to another account, and that account did not share it with this account.",
 } as const;
+
+// A lookup that SchemeServe found, but whose rows are not in the bundle.
+// "unstable-order": the read over more than one page could not prove that it gave each row once (readDataLookup).
+// "forbidden": SchemeServe refused the read with 403.
+export type UnreadLookup = "unstable-order" | "forbidden";
+
+const UNREAD_LOOKUP_REASON: Record<UnreadLookup, string> = {
+  "unstable-order": LOOKUP_UNMOVED_TEXT.unstableOrder,
+  forbidden: LOOKUP_UNMOVED_TEXT.forbidden,
+};
+
+function isUnread(read: LookupRead | null | UnreadLookup | undefined): read is UnreadLookup {
+  return read === "unstable-order" || read === "forbidden";
+}
 
 // Why the bundle does not hold an item that a rule names. Fixed text, never record text.
 export const REFERENCE_REASON = {
@@ -114,9 +132,9 @@ export type SchemeBundleInput = {
   rules?: readonly RuleRead[];
   // The items of the endorsement library as Core returned them.
   endorsements?: readonly unknown[];
-  // Each lookup that the export read, by id. null means that SchemeServe did not find it. "unstable-order" means that
-  // the read over more than one page could not prove that it gave each row once (readDataLookup).
-  lookups?: ReadonlyMap<number, LookupRead | null | "unstable-order">;
+  // Each lookup that the export read, by id. null means that SchemeServe did not find it. An UnreadLookup says why
+  // Assist has no rows for a lookup that SchemeServe found.
+  lookups?: ReadonlyMap<number, LookupRead | null | UnreadLookup>;
   // The name of each lookup of the account, by id.
   lookupNames?: ReadonlyMap<number, string>;
   templates?: readonly TemplateName[];
@@ -308,16 +326,20 @@ export async function buildSchemeBundle(input: SchemeBundleInput): Promise<Schem
 
   // Lookups: each lookup that a held unit of the set or a held rule names, and that SchemeServe gave. A lookup whose
   // rows Assist could not prove goes in `unmoved`.
-  const lookupReads = input.lookups ?? new Map<number, LookupRead | null | "unstable-order">();
+  const lookupReads = input.lookups ?? new Map<number, LookupRead | null | UnreadLookup>();
   const namedLookups = want("lookups") ? lookupIdsOf([...setRecords, ...ruleRecords]) : [];
   const lookupCandidates = namedLookups
     .map((id) => (typeof id === "number" ? lookupReads.get(id) : undefined))
-    .filter((read): read is LookupRead => read !== undefined && read !== null && read !== "unstable-order");
-  const unstableLookups = new Set<string>();
+    .filter((read): read is LookupRead => read !== undefined && read !== null && !isUnread(read));
+  // The reason for each named lookup that SchemeServe found but whose rows Assist does not have, by id key.
+  const unreadLookups = new Map<string, string>();
   for (const id of namedLookups) {
-    if (typeof id !== "number" || lookupReads.get(id) !== "unstable-order") continue;
-    unstableLookups.add(idKey("lookup", id));
-    unmoved.push({ kind: "lookup", sourceId: id, reason: LOOKUP_UNMOVED_TEXT.unstableOrder });
+    if (typeof id !== "number") continue;
+    const read = lookupReads.get(id);
+    if (!isUnread(read)) continue;
+    const reason = UNREAD_LOOKUP_REASON[read];
+    unreadLookups.set(idKey("lookup", id), reason);
+    unmoved.push({ kind: "lookup", sourceId: id, reason });
   }
   const heldLookupReads = lookupCandidates.filter((read) => !excluded.has(idKey("lookup", read.dataLookupId)));
   const lookupRecords = heldLookupReads.map(lookupRecord);
@@ -347,7 +369,10 @@ export async function buildSchemeBundle(input: SchemeBundleInput): Promise<Schem
       case "insurer":
         return { kind, sourceId, name: insurerNames.get(sourceId) ?? "", held: insurerNames.has(sourceId) };
       case "lookup":
-        if (unstableLookups.has(idKey(kind, sourceId))) return { kind, sourceId, name: lookupName(sourceId), held: false, reason: LOOKUP_UNMOVED_TEXT.unstableOrder };
+        {
+          const reason = unreadLookups.get(idKey(kind, sourceId));
+          if (reason !== undefined) return { kind, sourceId, name: lookupName(sourceId), held: false, reason };
+        }
         return { kind, sourceId, name: lookupName(sourceId), held: heldLookups.has(idKey(kind, sourceId)) };
       case "template":
         return { kind, sourceId, name: templateName(sourceId), held: false };
