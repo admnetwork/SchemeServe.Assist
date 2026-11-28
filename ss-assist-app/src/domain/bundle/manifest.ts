@@ -161,8 +161,16 @@ function copyCut({ kinds, riskGroups, insurers }: BundleCut): BundleCut {
   return { kinds: [...kinds], riskGroups: items(riskGroups), insurers: items(insurers) };
 }
 
-function copyReference({ kind, sourceId, byName, name, held, reason }: Reference): Reference {
-  return { kind, sourceId, ...(byName === true ? { byName } : {}), name, held, ...(reason === undefined ? {} : { reason }) };
+function copyReference({ kind, sourceId, byName, name, held, reason, lookup }: Reference): Reference {
+  return {
+    kind,
+    sourceId,
+    ...(byName === true ? { byName } : {}),
+    name,
+    held,
+    ...(reason === undefined ? {} : { reason }),
+    ...(lookup === undefined ? {} : { lookup: { columns: [...lookup.columns], rowCount: lookup.rowCount } }),
+  };
 }
 
 function copyUnmoved({ kind, sourceId, item, name, reason }: Unmoved): Unmoved {

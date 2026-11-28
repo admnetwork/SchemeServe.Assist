@@ -103,6 +103,21 @@ describe("bundleSummary counts of split lookups", () => {
   });
 });
 
+describe("bundleSummary reference-only lookups", () => {
+  it("lists each reference-only lookup with its row count at export", () => {
+    const text = bundleSummary(
+      manifest({
+        references: [
+          { kind: "lookup", sourceId: 3399, name: "Big list", held: false, reason: "synthetic", lookup: { columns: [], rowCount: 400000 } },
+          { kind: "lookup", sourceId: 3301, name: "Trades", held: true },
+        ],
+      }),
+    );
+    expect(text).toContain("- Lookup 3399 is a reference only. It had 400000 rows at export.");
+    expect(text).not.toContain("Lookup 3301 is a reference only");
+  });
+});
+
 describe("bundleSummary counts of historic items", () => {
   it("gives the count of each historic group that the bundle left out", () => {
     const text = bundleSummary(

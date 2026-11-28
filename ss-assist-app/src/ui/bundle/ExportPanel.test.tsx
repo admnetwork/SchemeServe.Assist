@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_BATCH_LIMITS } from "../../domain/bundle/batch";
 import { DEFAULT_HISTORIC_CUT, type HistoricItem } from "../../domain/bundle/historic";
-import { EXPORT_PANEL_TEXT, ExportPanel, MANY_BATCHES } from "./ExportPanel";
+import { EXPORT_PANEL_TEXT, ExportPanel, itemLabel, MANY_BATCHES } from "./ExportPanel";
 import type { ExportPlan } from "./useExport";
 
 // Slice 7 Task 5: the panel warns when the plan gives many batch files. Synthetic data only.
@@ -113,5 +113,14 @@ describe("ExportPanel historic items", () => {
     const onChoose = showHistoric();
     fireEvent.click(screen.getByLabelText("Endorsement OTHER6"));
     expect(onChoose).toHaveBeenCalledWith(expect.objectContaining({ historic: { leftOut: DEFAULT_HISTORIC_CUT.leftOut, kept: [{ kind: "endorsement", sourceId: 2203 }] } }));
+  });
+});
+
+describe("itemLabel", () => {
+  it("gives a lookup its row count and the size of its rows", () => {
+    expect(itemLabel({ kind: "lookup", sourceId: 3236, name: "Flood data", excluded: false, rows: 1250000, bytes: 74_448_896 })).toBe(
+      "Lookup Flood data, 1250000 rows, 71.0 MB",
+    );
+    expect(itemLabel({ kind: "endorsement", sourceId: 2201, name: "END5", excluded: false })).toBe("Endorsement END5");
   });
 });

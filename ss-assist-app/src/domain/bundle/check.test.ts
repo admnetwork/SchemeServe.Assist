@@ -94,6 +94,14 @@ describe("checkBundle", () => {
     expect((await checkBundle(files)).problems).toEqual([]);
   });
 
+  it("accepts a reference-only lookup, which has no unit and no batch", async () => {
+    const files = withManifest(await wholeBundle(), (manifest) => ({
+      ...manifest,
+      references: [...manifest.references, { kind: "lookup", sourceId: 3399, name: "Big list", held: false, lookup: { columns: [{ position: 0, name: "Code" }], rowCount: 400000 } }],
+    }));
+    expect((await checkBundle(files)).problems).toEqual([]);
+  });
+
   it("refuses a bundle with no manifest", async () => {
     const files = await wholeBundle();
     files.delete(MANIFEST_FILE);
@@ -120,6 +128,14 @@ describe("checkBundle", () => {
     ["a batch with no hash", (manifest: Manifest) => ({ ...manifest, batches: manifest.batches.map(({ sha256: _, ...rest }) => rest) })],
     ["a source with an unknown environment", (manifest: Manifest) => ({ ...manifest, source: { ...manifest.source, environment: "prod" } })],
     ["a reference with no held mark", (manifest: Manifest) => ({ ...manifest, references: [{ kind: "lookup", sourceId: 3, name: "X" }] })],
+    [
+      "a reference-only lookup with no row count",
+      (manifest: Manifest) => ({ ...manifest, references: [{ kind: "lookup", sourceId: 3, name: "X", held: false, lookup: { columns: [] } }] }),
+    ],
+    [
+      "lookup columns on a reference that is not a lookup",
+      (manifest: Manifest) => ({ ...manifest, references: [{ kind: "insurer", sourceId: 3, name: "X", held: false, lookup: { columns: [], rowCount: 0 } }] }),
+    ],
     ["no scheme", (manifest: Manifest) => ({ ...manifest, scheme: undefined })],
     [
       "a scheme with no primary category name",

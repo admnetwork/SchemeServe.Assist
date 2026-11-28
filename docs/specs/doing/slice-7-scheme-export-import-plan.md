@@ -349,6 +349,8 @@ Status: done. Branch `feat/slice-7-historic`, merged to `main` on 2026-11-28. Ni
 
 #### Task 5b: Reference-only lookups
 
+Status: done. Branch `feat/slice-7-reference-lookups`, merged to `main` on 2026-11-28. Nic's manual check on labs is still open. The existing lookup exclusion became the reference-only choice, so there is one mechanism. The size is the length of the JSON text of the rows, worked out once for each read.
+
 **Description:** The plan lists the lookups of the cut by size, largest first. For each lookup, the person can choose "Reference only". The bundle then holds the lookup's name and columns with no rows, and its references are not held. Import must find a target lookup with the same name and the same columns, or block the units that need it. This extends the existing exclusion of a lookup, which keeps no columns.
 
 **Acceptance criteria:**

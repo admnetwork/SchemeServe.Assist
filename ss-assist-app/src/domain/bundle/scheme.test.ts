@@ -358,10 +358,39 @@ describe("buildSchemeBundle", () => {
     });
     expect(unitIds(manifest, "lookup")).toEqual([3301]);
     expect(unitIds(manifest, "endorsement")).toEqual([2202, 2203, 2204]);
-    expect(reference(manifest, "lookup", 3302)).toEqual({ kind: "lookup", sourceId: 3302, name: "Postcodes", held: false });
+    // An excluded lookup is a reference only: its name and columns, with its row count at export and no rows.
+    expect(reference(manifest, "lookup", 3302)).toEqual({
+      kind: "lookup",
+      sourceId: 3302,
+      name: "Postcodes",
+      held: false,
+      reason: LOOKUP_UNMOVED_TEXT.referenceOnly,
+      lookup: { columns: [{ position: 0, name: "Code", dataType: "NVarChar" }], rowCount: 1 },
+    });
     expect(reference(manifest, "endorsement", 2201)).toEqual({ kind: "endorsement", sourceId: 2201, name: "END5", held: false });
-    expect(choices).toContainEqual({ kind: "lookup", sourceId: 3302, name: "Postcodes", excluded: true });
-    expect(choices).toContainEqual({ kind: "lookup", sourceId: 3301, name: "Trades", excluded: false });
+    expect(choices).toContainEqual({ kind: "lookup", sourceId: 3302, name: "Postcodes", excluded: true, rows: 1, bytes: 32 });
+    expect(choices).toContainEqual({ kind: "lookup", sourceId: 3301, name: "Trades", excluded: false, rows: 1, bytes: 32 });
+    expect(LOOKUP_UNMOVED_TEXT.referenceOnly).toBe(
+      "The person exported this lookup as a reference only: its name and columns, with no rows. Import must find a lookup with the same name and columns on the target.",
+    );
+  });
+
+  it("lists the lookups of the cut largest first", async () => {
+    const big: LookupRead = { ...lookup(3301, "Trades"), rows: Array.from({ length: 50 }, (_value, index) => ({ rowNumber: index + 1, items: [`T${index}`] })) };
+    const { choices } = await build({
+      lookups: new Map<number, LookupRead | null>([
+        [3301, big],
+        [3302, lookup(3302, "Postcodes")],
+      ]),
+    });
+    expect(choices.filter((item) => item.kind === "lookup").map((item) => item.sourceId)).toEqual([3301, 3302]);
+    const small = await build({
+      lookups: new Map<number, LookupRead | null>([
+        [3301, lookup(3301, "Trades")],
+        [3302, { ...big, dataLookupId: 3302, displayName: "Postcodes" }],
+      ]),
+    });
+    expect(small.choices.filter((item) => item.kind === "lookup").map((item) => item.sourceId)).toEqual([3302, 3301]);
   });
 
   it("holds no lookup and no endorsement when the person leaves out those kinds, and lists the references as not held", async () => {

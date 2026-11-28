@@ -144,7 +144,18 @@ export type ReferenceKind = (typeof REFERENCE_KINDS)[number];
 // because insurer 0 means any insurer.
 // `reason` is fixed text from code, never record text. It says why the bundle does not hold the item, when that is not
 // clear from the kind.
-export type Reference = { kind: ReferenceKind; sourceId: SourceId | null; byName?: true; name: string; held: boolean; reason?: string };
+// `lookup` is set on a reference-only lookup (Task 5b): its columns as Core sent them, and its row count at export.
+// The bundle holds no rows of it, and import must find a lookup of the same name and columns on the target.
+export type ReferenceLookup = { columns: unknown[]; rowCount: number };
+export type Reference = {
+  kind: ReferenceKind;
+  sourceId: SourceId | null;
+  byName?: true;
+  name: string;
+  held: boolean;
+  reason?: string;
+  lookup?: ReferenceLookup;
+};
 
 // A part of a unit that the export can leave out while the unit goes: a trigger or a validator that lost its target.
 export const UNMOVED_ITEMS = ["page-trigger", "question-trigger", "validator"] as const;

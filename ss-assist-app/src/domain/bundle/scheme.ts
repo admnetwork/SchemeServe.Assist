@@ -76,7 +76,21 @@ export const LOOKUP_UNMOVED_TEXT = {
   forbidden:
     "SchemeServe refused the read of this lookup (403). The lookup may belong to another account, and that account did not share it with this account.",
   notFound: "SchemeServe did not find this lookup (404). It may have been deleted.",
+  referenceOnly:
+    "The person exported this lookup as a reference only: its name and columns, with no rows. Import must find a lookup with the same name and columns on the target.",
 } as const;
+
+// The size of the rows of a lookup, as the length of their JSON text. The plan shows it, so the person can choose which
+// lookups to export as a reference only. The rows do not change after the read, so each size is worked out once.
+const lookupSizes = new WeakMap<LookupRead, number>();
+function lookupSize(read: LookupRead): number {
+  let size = lookupSizes.get(read);
+  if (size === undefined) {
+    size = JSON.stringify(read.rows).length;
+    lookupSizes.set(read, size);
+  }
+  return size;
+}
 
 // A lookup that SchemeServe found, but whose rows are not in the bundle.
 // "unstable-order": the read over more than one page could not prove that it gave each row once (readDataLookup).
@@ -115,8 +129,9 @@ export type RuleRead = { ruleId: number; insurerId: number; raw: unknown };
 // A lookup or an endorsement that the person excludes from the bundle.
 export type ExcludedItem = { kind: "lookup" | "endorsement"; sourceId: SourceId };
 
-// A lookup or an endorsement that the cut holds, or would hold with no exclusion, with its name.
-export type ExclusionChoice = ExcludedItem & { name: string; excluded: boolean };
+// A lookup or an endorsement that the cut holds, or would hold with no exclusion, with its name. A lookup also has its row
+// count and the size of its rows. An excluded lookup is a reference only (Task 5b).
+export type ExclusionChoice = ExcludedItem & { name: string; excluded: boolean; rows?: number; bytes?: number };
 
 // A document template of the scheme, for the template names. DocumentTemplateListItem.cs:12-16.
 export type TemplateName = { documentTemplateId: number; name: string | null; insurerId: number };
@@ -400,6 +415,20 @@ export async function buildSchemeBundle(input: SchemeBundleInput): Promise<Schem
           const reason = unreadLookups.get(idKey(kind, sourceId));
           if (reason !== undefined) return { kind, sourceId, name: lookupName(sourceId), held: false, reason };
         }
+        {
+          // A lookup that the person excluded is a reference only: its columns and row count go with the reference.
+          const read = typeof sourceId === "number" ? lookupReads.get(sourceId) : undefined;
+          if (excluded.has(idKey(kind, sourceId)) && typeof read === "object" && read !== null) {
+            return {
+              kind,
+              sourceId,
+              name: lookupName(sourceId),
+              held: false,
+              reason: LOOKUP_UNMOVED_TEXT.referenceOnly,
+              lookup: { columns: [...read.columns], rowCount: read.rows.length },
+            };
+          }
+        }
         return { kind, sourceId, name: lookupName(sourceId), held: heldLookups.has(idKey(kind, sourceId)) };
       case "template":
         return { kind, sourceId, name: templateName(sourceId), held: false };
@@ -474,12 +503,17 @@ export async function buildSchemeBundle(input: SchemeBundleInput): Promise<Schem
   if (!result.ok) return { ok: false, reason: "bundle-problems", problems: result.problems };
 
   const choices: ExclusionChoice[] = [
-    ...lookupCandidates.map((read) => ({
-      kind: "lookup" as const,
-      sourceId: read.dataLookupId,
-      name: lookupName(read.dataLookupId),
-      excluded: excluded.has(idKey("lookup", read.dataLookupId)),
-    })),
+    // The lookups largest first, so that the person sees first the ones that make the bundle large.
+    ...[...lookupCandidates]
+      .sort((a, b) => lookupSize(b) - lookupSize(a))
+      .map((read) => ({
+        kind: "lookup" as const,
+        sourceId: read.dataLookupId,
+        name: lookupName(read.dataLookupId),
+        excluded: excluded.has(idKey("lookup", read.dataLookupId)),
+        rows: read.rows.length,
+        bytes: lookupSize(read),
+      })),
     ...endorsementCandidates.map((item) => ({
       kind: "endorsement" as const,
       sourceId: item.id,

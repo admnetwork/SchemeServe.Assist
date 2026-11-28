@@ -97,7 +97,7 @@ Nic's answers of 2026-11-27:
 | Zip library | Add `fflate`. |
 | Size limits | Start with working defaults. Nic exports the largest real scheme on live, and the measure sets the limits. The first measure, on labs on 2026-11-28, is in [Measures](#measures). The defaults stay until Nic sets them. |
 | Historic items | Added by Nic on 2026-11-28. After Read, code finds historic items by fixed signals and leaves them out by default. The person can put each group back. Each item left out goes in `unmoved` with its reason. See [Historic items](#historic-items). |
-| Reference-only lookups | Added by Nic on 2026-11-28. The person can export a large lookup as a reference only: its name and columns, with no rows. Import must find it on the target by exact name. |
+| Reference-only lookups | Added by Nic on 2026-11-28. The person can export a large lookup as a reference only: its name and columns, with no rows. Import must find it on the target by exact name and the same columns. Every excluded lookup is a reference only. The reference holds `lookup`: the columns and the row count at export. |
 | Missing insurer | Import offers to create it on the target as a step behind Confirm. The person can instead pick an existing target insurer. |
 | Cut by risk group | All main pages always go with the cut. |
 | Re-target | The import proposal can map one source insurer to another target insurer. Its endorsements and rules then move to that insurer. Slice 8 reuses this mapping. |
@@ -208,7 +208,7 @@ A cut is a set of kinds, with an optional filter by risk group and an optional f
 | Lookups | Data lookups with their rows. A large lookup splits into row batches. | Lookups that a question or rule in the cut refers to. | Lookups that a rule in the cut refers to. |
 | Templates | Template settings and file bytes. | Templates that a question or rule in the cut refers to. | Templates of those insurers. |
 
-Dependencies follow the references. A rule in the cut pulls in the lookups, endorsements, and templates that it names, unless the person excludes them. An excluded dependency goes in `references` as not held, and import must find it on the target or block the units that need it.
+Dependencies follow the references. A rule in the cut pulls in the lookups, endorsements, and templates that it names, unless the person excludes them. An excluded dependency goes in `references` as not held, and import must find it on the target or block the units that need it. An excluded lookup is a reference only: its reference also holds its columns and its row count at export, so import can check the columns of the target lookup.
 
 Batching:
 

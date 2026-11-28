@@ -145,7 +145,10 @@ function isManifest(value: Fields): value is Manifest {
         ((reference.sourceId === null && reference.byName === true) || (isSourceId(reference.sourceId) && reference.byName === undefined)) &&
         isString(reference.name) &&
         typeof reference.held === "boolean" &&
-        (reference.reason === undefined || isString(reference.reason)),
+        (reference.reason === undefined || isString(reference.reason)) &&
+        // A reference-only lookup has its columns and its row count (Task 5b).
+        (reference.lookup === undefined ||
+          (reference.kind === "lookup" && isObject(reference.lookup) && Array.isArray(reference.lookup.columns) && isCount(reference.lookup.rowCount))),
     ) &&
     isArrayOf(
       value.unmoved,
