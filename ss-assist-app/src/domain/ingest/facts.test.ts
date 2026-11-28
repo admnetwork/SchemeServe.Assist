@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { foldQuote, foldWhiteSpace, isDestination, parseMapping, QUOTE_WINDOW_LINES, quoteMatcher, quotePieces } from "./facts";
+import { foldQuote, foldWhiteSpace, isDestination, parseMapping, QUOTE_WINDOW_LINES, quoteFinder, quoteMatcher, quotePieces, submissionFinder } from "./facts";
 
 // Synthetic values only. No value comes from inputs/.
 
@@ -271,6 +271,39 @@ describe("quoteMatcher: a quote in pieces", () => {
     expect(quoteMatcher(text)(["12 Mill Lane", "NT1 2AB"])).toBe(true);
   });
 
+  // Review O1: the reason for pieces is a label between the lines of a value. So each next piece starts on a later line
+  // than the line where the piece before it ends.
+  it("refuses pieces that join text of one line", () => {
+    expect(quoteMatcher("Any convictions? No. Any claims? Yes")(["Any convictions?", "Yes"])).toBe(false);
+    expect(quoteMatcher("12\nMill Lane Northtown\nNT1 2AB")(["12 Mill Lane", "Northtown NT1 2AB"])).toBe(false);
+    expect(quoteMatcher("12\nMill Lane\nNorthtown\nNT1 2AB")(["12 Mill Lane", "Northtown NT1 2AB"])).toBe(true);
+  });
+
+  // Review O2: the search of each next piece must not scan the rest of the text again for each place of the first piece.
+  // The limit is generous. Before the fix this text took about 0.4 s, and twice the text took about four times as long.
+  it("finds no fit in a long text with many places of the first piece, in a short time", () => {
+    // Ten lines of "b" put "ZZZ" outside the window of each "a".
+    const text = `${"a\n".repeat(200000)}${"b\n".repeat(10)}ZZZ`;
+    const find = quoteFinder(text);
+    const started = performance.now();
+    expect(find(["a", "ZZZ"])).toBeNull();
+    expect(performance.now() - started).toBeLessThan(300);
+  });
+
+  it("still finds the first fit in the window near the end of a long text", () => {
+    const text = `${"a\n".repeat(50000)}b\nZZZ`;
+    // The last piece ends on line 50002. The first place of "a" in the window is on line 49995.
+    expect(quoteFinder(text)(["a", "b ZZZ"])?.map((span) => span.line)).toEqual([49995, 50001]);
+    expect(quoteFinder(text)(["a", "b", "ZZZ"])?.map((span) => span.line)).toEqual([49995, 50001, 50002]);
+  });
+
+  // Review O3: one finder for each submission text. The review and the marks reuse it.
+  it("reuses one finder for the same submission text", () => {
+    const text = "12\nMill Lane\nNorthtown";
+    expect(submissionFinder(text)).toBe(submissionFinder(`${text}`));
+    expect(submissionFinder(`${text}\nNT1 2AB`)).not.toBe(submissionFinder(text));
+  });
+
   it("gives the pieces of a fact, or its quote as one piece", () => {
     expect(quotePieces({ quote: "a … b", quoteParts: ["a", "b"] })).toEqual(["a", "b"]);
     expect(quotePieces({ quote: "Mill Lane" })).toEqual(["Mill Lane"]);
@@ -285,6 +318,14 @@ describe("parseMapping: a fact with quote pieces", () => {
 
   it("refuses quote pieces that are not a list of text", () => {
     for (const quoteParts of ["12 Mill Lane", [], [" "], [3]]) expect(parseMapping(mapping([fact({ quoteParts })], [mapped()])).ok, JSON.stringify(quoteParts)).toBe(false);
+  });
+
+  // Review R1: code checks the pieces, but the quote goes to the review, to Clef, and to a calculation. So the quote
+  // must be the pieces joined, and a fact with pieces has two or more.
+  it("refuses one piece, or a quote that is not the pieces joined", () => {
+    expect(parseMapping(mapping([fact({ quote: "Smith", quoteParts: ["Smith"] })], [mapped()])).ok).toBe(false);
+    expect(parseMapping(mapping([fact({ quote: "Date of birth 01/01/1950", quoteParts: ["Smith", "Jones"] })], [mapped()])).ok).toBe(false);
+    expect(parseMapping(mapping([fact({ quote: "Smith … Jones", quoteParts: ["Smith", "Jones"] })], [mapped()])).ok).toBe(true);
   });
 });
 

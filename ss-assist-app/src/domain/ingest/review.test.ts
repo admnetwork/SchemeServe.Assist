@@ -88,6 +88,10 @@ describe("findQuote and findQuoteParts: a quote in pieces", () => {
     expect(findQuoteParts(TEXT, ["Northtown", "12 Mill Lane"])).toBeNull();
   });
 
+  it("marks nothing for pieces on one line", () => {
+    expect(findQuoteParts("Any convictions? No. Any claims? Yes", ["Any convictions?", "Yes"])).toBeNull();
+  });
+
   it("gives one span from the start of the first piece to the end of the last piece", () => {
     const span = findQuote(TEXT, PIECES);
     expect(span).not.toBeNull();

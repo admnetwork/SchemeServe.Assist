@@ -97,4 +97,19 @@ describe("readExtract", () => {
   it("refuses quote pieces that are not a list of text", () => {
     expect(readExtract({ facts: [{ ...kept, quoteParts: "12 Mill Lane" }], dropped: [], model: "@cf/zai-org/glm-5.3", durationMs: 1000 }, SUBMISSION)).toBeNull();
   });
+
+  // Review R1: the quote goes to the review, to Clef, and to a calculation, so it must be the pieces joined.
+  it("refuses one piece, or a quote that is not the pieces joined", () => {
+    const body = (fact: Record<string, unknown>) => ({ facts: [fact], dropped: [], model: "@cf/zai-org/glm-5.3", durationMs: 1000 });
+    expect(readExtract(body({ ...kept, quote: "Date of birth 01/01/1950", quoteParts: ["Mill Lane"] }), SUBMISSION)).toBeNull();
+    expect(readExtract(body({ ...kept, quote: "Date of birth 01/01/1950" }), SUBMISSION)).toBeNull();
+  });
+
+  // Review N1: with no label from the model, code gives the value as the label. The note then shows no label, so the
+  // value does not show twice.
+  it("lists a fact that the browser dropped with the label of the model only", () => {
+    const noLabel = { id: "fact-3", label: "Southtown", value: "Southtown", quote: "Southtown" };
+    const read = readExtract({ facts: [noLabel], dropped: [], model: "@cf/zai-org/glm-5.3", durationMs: 1000 }, SUBMISSION);
+    expect(read?.droppedFacts).toEqual([{ quote: "Southtown", value: "Southtown" }]);
+  });
 });
