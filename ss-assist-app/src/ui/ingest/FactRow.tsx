@@ -1,5 +1,6 @@
 import type { FactView } from "../../domain/ingest/review";
 import { plainText } from "../plain-text";
+import { VisionMarks } from "./VisionMarks";
 
 // One mapped fact of the facts review, artboard S03 and the Fact row of B02: the label, the quote with its locator,
 // the question, the form name, the value, and the conversion. The row carries its own quote, so the review reads
@@ -34,6 +35,7 @@ export function FactRow({ fact, selected, onSelect }: FactRowProps) {
       <p className="fact-row__quote">
         <q>{fact.excerpt}</q>
         {fact.quote !== null && <span className="decision-row__locator">{`line ${fact.quote.line}`}</span>}
+        <VisionMarks mark={fact.vision} />
       </p>
       <p className="fact-row__target">
         {question !== null && question !== "" && <span>{question}</span>} {fact.formName !== null && <code className="mono">{fact.formName}</code>}

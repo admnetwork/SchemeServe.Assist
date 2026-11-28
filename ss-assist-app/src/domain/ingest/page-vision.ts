@@ -215,9 +215,12 @@ export function mergeVisionPages(text: string, reads: readonly VisionRead[], max
   return { text: out, pages, tooLong };
 }
 
+// The mark of a fact whose quote is on a page that the vision model read: the page, and whether code checked it.
+export type VisionMark = { page: number; checked: boolean };
+
 // The mark of a quote: the page that the vision model read and that holds the start of the quote, or null.
 // The quote is a QuoteSpan of review.ts, which imports this module.
-export function visionMarkOf(pages: readonly VisionPage[] | undefined, quote: { start: number; end: number; line: number } | null): { page: number; checked: boolean } | null {
+export function visionMarkOf(pages: readonly VisionPage[] | undefined, quote: { start: number; end: number; line: number } | null): VisionMark | null {
   if (pages === undefined || quote === null) return null;
   const page = pages.find((entry) => quote.start >= entry.start && quote.start < entry.end);
   return page === undefined ? null : { page: page.page, checked: page.checked };

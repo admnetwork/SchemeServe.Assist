@@ -3,6 +3,8 @@ import type { ManualRow, RowPart } from "../../domain/ingest/manual-rows";
 import type { ClefView, DecisionKind, DerivedView } from "../../domain/ingest/resolve";
 import { formatTime } from "../parts/SourceRow";
 import { plainText } from "../plain-text";
+import type { VisionMark } from "../../domain/ingest/page-vision";
+import { VisionMarks } from "./VisionMarks";
 
 // One decision row, artboard S04, for the manual form and for the facts review. Both give a DecisionView, so the two
 // use one row and one set of part controls. In the manual form (S04 D7, with the S05 states): A "Required" row is a required question
@@ -19,8 +21,9 @@ export type LookupState = { kind: "reading" } | { kind: "read"; options: string[
 // person's option in place of Clef's or the derived one.
 export type DecisionStatus = "needs-you" | "clef-chose" | "derived-chose" | "answered" | "accepted" | "changed";
 
-// One quote of the submission that the row settles. text is the span that code found in the submission.
-export type RowQuote = { factId: string; text: string; locator: string | null };
+// One quote of the submission that the row settles. text is the span that code found in the submission. vision is
+// present only when the quote is on a page that the vision model read (Task 18c).
+export type RowQuote = { factId: string; text: string; locator: string | null; vision?: VisionMark };
 
 // The one model of a decision row.
 export type DecisionView = {
@@ -361,6 +364,7 @@ export function DecisionRow({ id, number, row: manual, view, messageAt = null, v
           {/* The quote is the text that code found in the submission. Plain text only. */}
           <q>{quote.text}</q>
           {quote.locator !== null && <span className="decision-row__locator">{quote.locator}</span>}
+          <VisionMarks mark={quote.vision} />
         </p>
       ))}
       {row.message !== null && (

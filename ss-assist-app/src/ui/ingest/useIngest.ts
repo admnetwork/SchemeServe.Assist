@@ -42,6 +42,7 @@ import { setBehaviour } from "../../domain/ingest/set-behaviour";
 import { convertFile, type ConvertResult } from "./convert-file";
 import type { ConvertKind } from "../../domain/ingest/submission";
 import { unreadBlock } from "../../domain/ingest/pdf-layout";
+import { visionMarkOf, type VisionPage } from "../../domain/ingest/page-vision";
 import { openPageImages } from "./page-render";
 import { readUnreadPages, wantsVision, type PageRead } from "./page-vision-run";
 import { CLEF_REFUSED_TEXT, clefBody, MAPPING_TEXT, retryUnit, runClef, runMapping, withUnit, type MappingProgress, type MappingResult } from "./mapping-run";
@@ -231,13 +232,23 @@ export function decisionView(
     labels: ReadonlyMap<string, ReadonlyMap<string, string>>;
     invalid: ReadonlyMap<string, string>;
     clefFailed: ReadonlySet<string>;
+    // The pages that the vision model read (Task 18c).
+    visionPages?: readonly VisionPage[];
   },
 ): DecisionView {
   const quotes = decision.factIds.flatMap((factId) => {
     const fact = context.facts.get(factId);
     if (fact === undefined) return [];
     const span = findQuote(context.text, fact.quote);
-    return [{ factId, text: span === null ? fact.quote : context.text.slice(span.start, span.end), locator: span === null ? null : `line ${span.line}` }];
+    const vision = visionMarkOf(context.visionPages, span);
+    return [
+      {
+        factId,
+        text: span === null ? fact.quote : context.text.slice(span.start, span.end),
+        locator: span === null ? null : `line ${span.line}`,
+        ...(vision === null ? {} : { vision }),
+      },
+    ];
   });
   const notes: string[] = [];
   let message: string | null = context.invalid.get(fold(decision.name)) ?? null;
@@ -398,6 +409,7 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
   const loaded = state.kind === "ready" ? state.loaded : undefined;
   const reviewSource = state.kind === "ready" ? state.review : null;
   const submissionText = state.kind === "ready" ? state.submission.text : "";
+  const visionPages = state.kind === "ready" ? state.submission.visionPages : undefined;
   const today = localDate(new Date());
 
   const quoteType: QuoteType = loaded?.quoteType ?? "FirstPremium";
@@ -484,13 +496,13 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
     () =>
       decisions.map((decision) => ({
         decision,
-        view: decisionView(decision, { text: submissionText, facts, labels, invalid: invalidByName, clefFailed: clefFailed ?? new Set() }),
+        view: decisionView(decision, { text: submissionText, facts, labels, invalid: invalidByName, clefFailed: clefFailed ?? new Set(), visionPages }),
       })),
-    [decisions, submissionText, facts, labels, invalidByName, clefFailed],
+    [decisions, submissionText, facts, labels, invalidByName, clefFailed, visionPages],
   );
   const review: ReviewModel | null = useMemo(
-    () => (loaded && mapped ? buildReview({ checked: mapped, set: loaded.set, quoteType, submission: submissionText, decisions }) : null),
-    [loaded, mapped, quoteType, submissionText, decisions],
+    () => (loaded && mapped ? buildReview({ checked: mapped, set: loaded.set, quoteType, submission: submissionText, decisions, visionPages }) : null),
+    [loaded, mapped, quoteType, submissionText, decisions, visionPages],
   );
   // The marks in the submission: the spans that code found for the selected facts.
   const marks: QuoteSpan[] = useMemo(
