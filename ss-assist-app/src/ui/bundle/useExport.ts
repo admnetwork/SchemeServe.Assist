@@ -3,7 +3,7 @@ import { createApiClient, type ApiFailureKind } from "../../client/api";
 import type { FetchLike } from "../../client/auth";
 import { listDataLookups, readDataLookup } from "../../client/data-lookups";
 import { listSchemeInsurerRecords, type InsurerRecord } from "../../client/insurers";
-import { documentTemplatesPath, endorsementLibraryPath, getDocumentTemplates, getEndorsementRecords } from "../../client/library";
+import { documentTemplatesPath, endorsementLibraryPath, getDocumentTemplates, getEndorsementRecords, readTemplate } from "../../client/library";
 import { pacedReads, READ_RETRIES, ReadStoppedError, type RetryReason } from "../../client/retry";
 import { getRule, getRules, rulesPath } from "../../client/rules";
 import { getQuestionSet, getScheme, isId, type QuestionSetVersion } from "../../client/schemes";
@@ -22,6 +22,8 @@ import {
   type SchemeBundleInput,
   type SchemeBundleResult,
   type TemplateName,
+  type TemplateRead,
+  type UnreadTemplate,
 } from "../../domain/bundle/scheme";
 import { DEFAULT_HISTORIC_CUT, historicLeftOut, type HistoricCut, type HistoricItem } from "../../domain/bundle/historic";
 import { BundleChangedError, bundleDownloads, recommendShape, type BundleShape } from "../../domain/bundle/shape";
@@ -32,12 +34,13 @@ import { failureReason } from "../text";
 import { downloadFile } from "./download";
 
 // Export a scheme, whole or cut, in the shape that the person picks.
-// Plan: docs/specs/doing/slice-7-scheme-export-import-plan.md, Tasks 2, 3, 4, and 5.
+// Plan: docs/specs/doing/slice-7-scheme-export-import-plan.md, Tasks 2, 3, 4, 5, and 13.
 // Load: read the scheme, the chosen version of the question set, the insurers of the scheme, the names of the lookups
 // of the account, and the names of the templates of the scheme. For the chosen kinds, also read the rules list, each
 // rule by id (so that a deleted condition or action stays out, R9), the endorsement library, and each lookup that the
-// whole set or a rule names, with Skip and Size. Each call is a GET with the session of the browser, so export works
-// on every environment, also live.
+// whole set or a rule names, with Skip and Size. With Templates, read each template of the list by id, and its file from
+// the signed link of the record (client/library.ts, readTemplate). Each call is a GET with the session of the browser,
+// so export works on every environment, also live. The file read goes to Azure storage with no token and no cookie.
 // Act: code builds the bundle for the cut, and gives the plan with the recommended shape. A change of the cut builds
 // the bundle again from the same reads. A change of the kinds needs a new read. Apply: no write. The browser downloads
 // the files of the chosen shape. The separate-files shape makes and gives one batch file at a time (bundleDownloads).
@@ -66,6 +69,10 @@ export const EXPORT_TEXT = {
     "Assist could not read every endorsement of the scheme. SchemeServe reported more endorsements than Assist could read. Assist made no file.",
   lookupUnreadable: "Assist could not read the rows of a lookup from SchemeServe.",
   lookupIncomplete: "Assist could not read every row of a lookup. The pages do not agree with the row count. Assist made no file.",
+  templatesUnreadable: "Assist could not read the document templates of the scheme from SchemeServe.",
+  templatesIncomplete:
+    "Assist could not read every document template of the scheme. SchemeServe reported more templates than Assist could read. Assist made no file.",
+  templateUnreadable: "Assist could not read a document template from SchemeServe.",
   badLimits: "The batch limits are not whole numbers from 1. Assist made no file.",
   changed: "A batch file no longer has the hash that the manifest lists. Read the scheme again. Assist gave no further file.",
 } as const;
@@ -85,8 +92,8 @@ function unexpectedFailure(error: unknown): { reason: string; debug?: string } {
   return { reason: unexpectedReason(error), ...(error instanceof Error ? { debug: `${error.name}: ${error.message}` } : {}) };
 }
 
-// The kinds that the person can choose in this task. Templates follow in Task 13.
-export const EXPORT_KINDS: readonly BundleKind[] = ["question-set", "rules", "endorsements", "lookups"];
+// The kinds that the person can choose.
+export const EXPORT_KINDS: readonly BundleKind[] = ["question-set", "rules", "endorsements", "lookups", "templates"];
 
 // The progress text of a wait after a 429, with the number of the retry from 1.
 export function slowDownText(ms: number, retry: number, reason: RetryReason): string {
@@ -175,6 +182,11 @@ type ExportOptions = {
 // The id of the lookup whose read failed. An id is not case or client data.
 function lookupIdText(lookupId: number): string {
   return `The read stopped at lookup ${lookupId}.`;
+}
+
+// The id of the template whose read failed.
+function templateIdText(templateId: number): string {
+  return `The read stopped at template ${templateId}.`;
 }
 
 function ended(kind: ApiFailureKind | "incomplete" | "stopped"): boolean {
@@ -345,12 +357,17 @@ export function useExport({ session, fetch, onSessionEnded, download = downloadF
       if (!isCurrent()) return { kind: "dropped" };
 
       // The names of the templates of the scheme, for the references. Core gives 403 for the whole list when the user
-      // may not read one template (DocumentTemplateController.cs:58-65). A failed read does not stop the export: each
-      // template reference then has no name, and a document name in a rule is listed with the reason that Assist did
-      // not check it. A list whose items differ from the reported count counts as not read.
+      // may not read one template (DocumentTemplateController.cs:58-65). Without the Templates kind, a failed read does
+      // not stop the export: each template reference then has no name, and a document name in a rule is listed with
+      // the reason that Assist did not check it. A list whose items differ from the reported count counts as not read.
+      // With the Templates kind, the list names the templates to read, so a failed read stops the export.
       const templateList = await getDocumentTemplates(api, id, isCurrent);
       if (!templateList.ok && templateList.kind === "dropped") return { kind: "dropped" };
       if (!templateList.ok && ended(templateList.kind)) return { kind: "session-ended" };
+      if (kinds.includes("templates")) {
+        if (!templateList.ok) return { kind: "failed", reason: failureReason(EXPORT_TEXT.templatesUnreadable, templateList.kind, templateList.status) };
+        if (templateList.data.items.length !== templateList.data.reported) return { kind: "failed", reason: EXPORT_TEXT.templatesIncomplete };
+      }
       const templates: TemplateName[] | undefined =
         templateList.ok && templateList.data.items.length === templateList.data.reported ? templateList.data.items : undefined;
       if (!isCurrent()) return { kind: "dropped" };
@@ -427,6 +444,25 @@ export function useExport({ session, fetch, onSessionEnded, download = downloadF
       }
       if (!isCurrent()) return { kind: "dropped" };
 
+      // Each template of the scheme, with its file. A template that SchemeServe did not find or refused, or whose file
+      // Assist could not read, goes on with the reason. The bundle lists it in `unmoved`. The export goes on.
+      const templateReads = new Map<number, TemplateRead | UnreadTemplate>();
+      if (kinds.includes("templates") && templates !== undefined) {
+        for (const [index, { documentTemplateId }] of templates.entries()) {
+          if (!isCurrent()) return { kind: "dropped" };
+          progress(`Assist read ${index} of ${templates.length} templates.`, { done: index, total: templates.length });
+          const result = await readTemplate(api, fetch, documentTemplateId, isCurrent);
+          if (result.ok) templateReads.set(documentTemplateId, result.data);
+          else if (result.kind === "stopped") return { kind: "dropped" };
+          else if (result.kind === "bad-path") templateReads.set(documentTemplateId, "unreadable");
+          else if (ended(result.kind)) return { kind: "session-ended" };
+          else return { kind: "failed", reason: failureReason(`${EXPORT_TEXT.templateUnreadable} ${templateIdText(documentTemplateId)}`, result.kind, result.status) };
+        }
+        const bytes = [...templateReads.values()].reduce((sum, read) => sum + (typeof read === "object" ? read.file.bytes.byteLength : 0), 0);
+        sources.push({ id: "export-template-files", name: "Document templates and their files", environment, path: "/documenttemplates/{id}", readAt, size: { templates: templates.length, bytes } });
+      }
+      if (!isCurrent()) return { kind: "dropped" };
+
       const record = scheme.data;
       const schemeName = typeof record.name === "string" ? record.name : "";
       // Core has no route that gives the name of a category, so the name is empty. Import asks for a category.
@@ -441,6 +477,7 @@ export function useExport({ session, fetch, onSessionEnded, download = downloadF
         lookups,
         lookupNames: new Map(lookupList.data.map(({ dataLookupId, displayName }) => [dataLookupId, displayName])),
         templates,
+        templateReads,
       };
       const cut: ExportCut = { ...NO_CUT, limits: lastLimits.current };
       const built = await build(input, cut);
@@ -449,7 +486,7 @@ export function useExport({ session, fetch, onSessionEnded, download = downloadF
       sources[1] = { ...sources[1], size: { units: built.built.manifest.units.length } };
       return { kind: "done", read: { id, version, environment, input, sources, built: built.built, cut } };
     },
-    [queue, session],
+    [queue, session, fetch],
   );
 
   // Read the chosen version and kinds, and build the plan with no cut.

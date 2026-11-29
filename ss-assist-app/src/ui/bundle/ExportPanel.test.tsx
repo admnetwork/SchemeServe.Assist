@@ -233,7 +233,8 @@ describe("ExportPanel templates", () => {
   const TEMPLATE = { kind: "template" as const, sourceId: 8401, name: "Synth schedule", insurer: "Synth Insurer", excluded: false, bytes: 2048 };
 
   function showTemplates(onChoose = vi.fn(), fields: Partial<ExportPlan> = {}) {
-    const ready: ExportPlan = { ...plan(1), kinds: ["question-set", "templates"], exclusions: [TEMPLATE], ...fields };
+    // The panel shows a plan only for the kinds that it chose, which start as the question set.
+    const ready: ExportPlan = { ...plan(1), exclusions: [TEMPLATE], ...fields };
     render(
       <ExportPanel name="Synthetic shop" version="saved" state={{ status: "ready", plan: ready, building: false }} off={false} onRead={() => {}} onChoose={onChoose} onDownload={() => {}} />,
     );

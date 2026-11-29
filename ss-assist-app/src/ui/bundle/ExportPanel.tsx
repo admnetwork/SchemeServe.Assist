@@ -9,9 +9,9 @@ import { useDebug } from "../debug";
 import { plural } from "../text";
 import { EXPORT_KINDS, type ExportCut, type ExportDone, type ExportPlan, type ExportState, type PlanBatch } from "./useExport";
 
-// The export panel of the open scheme, slice 7 Tasks 2, 3, 4, and 5. The person picks the saved or the published question
-// set and the kinds, and Read reads them. The plan then shows the risk groups and the insurers to choose, the lookups
-// and endorsements to exclude, the counts, the references, the total size, and the shapes, with the recommended shape
+// The export panel of the open scheme, slice 7 Tasks 2, 3, 4, 5, and 13. The person picks the saved or the published
+// question set and the kinds, and Read reads them. The plan then shows the risk groups and the insurers to choose, the
+// lookups, endorsements, and templates to exclude, the counts, the references, the total size, and the shapes, with the recommended shape
 // chosen first. Download gives the files of the chosen shape. The person can change the batch limits, and the plan
 // shows each batch with its size and the batches that it depends on.
 // Export only reads, so the panel shows on every environment.
@@ -51,9 +51,9 @@ export const EXPORT_PANEL_TEXT = {
     "Assist found these items from fields of the records. A checked group is left out of the bundle, and the manifest and summary.md list each item with the reason. Open a group to put one item back.",
   historicMissingQuestion:
     "SchemeServe's source cannot show that such a rule never fires, so Assist keeps these rules unless you leave them out.",
-  items: "Lookups and endorsements",
+  items: "Lookups, endorsements, and templates",
   itemsNote:
-    "The lookups come largest first. Clear a lookup to export it as a reference only: its name and columns, with no rows. Import must then find a lookup with the same name and columns on the target. Clear an endorsement to leave it out. The manifest lists each cleared item as not held.",
+    "The lookups come largest first. Clear a lookup to export it as a reference only: its name and columns, with no rows. Import must then find a lookup with the same name and columns on the target. Clear an endorsement or a template to leave it out. The manifest lists each cleared item as not held.",
   deletedParameters: "Assist leaves out each deleted condition and action of a rule. SchemeServe gives no marker for a deleted parameter, so a rule can keep one.",
   noChoices: "The question set has no risk group apart from Main, so the cut holds the whole set.",
   building: "Assist is building the cut.",
@@ -86,13 +86,14 @@ const KIND_LABELS: Readonly<Record<BundleKind, string>> = {
   templates: "Templates",
 };
 
-const ITEM_LABELS: Readonly<Record<ExclusionChoice["kind"], string>> = { lookup: "Lookup", endorsement: "Endorsement" };
+const ITEM_LABELS: Readonly<Record<ExclusionChoice["kind"], string>> = { lookup: "Lookup", endorsement: "Endorsement", template: "Template" };
 
-// The label of a lookup or an endorsement. A lookup also shows its row count and the size of its rows.
-// An endorsement also shows its insurer.
+// The label of a lookup, an endorsement, or a template. A lookup also shows its row count and the size of its rows.
+// An endorsement also shows its insurer. A template shows its insurer and the size of its file.
 export function itemLabel(item: ExclusionChoice): string {
   const name = `${ITEM_LABELS[item.kind]} ${item.name || String(item.sourceId)}`;
   if (item.kind === "endorsement") return item.insurer ? `${name}, ${item.insurer}` : name;
+  if (item.kind === "template") return [name, ...(item.insurer ? [item.insurer] : []), ...(item.bytes === undefined ? [] : [sizeText(item.bytes)])].join(", ");
   if (item.rows === undefined || item.bytes === undefined) return name;
   return `${name}, ${plural(item.rows, "row", "rows")}, ${sizeText(item.bytes)}`;
 }
@@ -106,15 +107,19 @@ const HISTORIC_LABELS: Readonly<Record<HistoricSignal, [string, string]>> = {
     "endorsement under an insurer that is not on the scheme, that no rule of the bundle names",
     "endorsements under insurers that are not on the scheme, that no rule of the bundle names",
   ],
+  "other-insurer-template": [
+    "template under an insurer that is not on the scheme, that no item of the bundle names",
+    "templates under insurers that are not on the scheme, that no item of the bundle names",
+  ],
 };
 
 function historicItemLabel(item: HistoricItem): string {
   if (item.kind === "rule") return `Rule ${String(item.sourceId)}`;
-  const name = `Endorsement ${item.name || String(item.sourceId)}`;
+  const name = `${item.kind === "template" ? "Template" : "Endorsement"} ${item.name || String(item.sourceId)}`;
   return item.insurer ? `${name}, ${item.insurer}` : name;
 }
 
-// The items of a historic group: rules by id, endorsements by code, then by insurer.
+// The items of a historic group: rules by id, endorsements by code and templates by name, then by insurer.
 export function historicOrder(items: readonly HistoricItem[]): HistoricItem[] {
   return [...items].sort(
     (a, b) =>
@@ -222,9 +227,11 @@ function readCompleteText(plan: ExportPlan): string {
   const rules = sizeOf("export-rules", "rules");
   const lookups = sizeOf("export-lookups", "lookups");
   const endorsements = sizeOf("export-endorsements", "endorsements");
+  const templates = sizeOf("export-template-files", "templates");
   if (rules !== undefined) parts.push(plural(rules, "rule", "rules"));
   if (lookups !== undefined) parts.push(plural(lookups, "lookup", "lookups"));
   if (endorsements !== undefined) parts.push(plural(endorsements, "endorsement", "endorsements"));
+  if (templates !== undefined) parts.push(plural(templates, "template", "templates"));
   if (plan.kinds.includes("question-set")) parts.push("1 question set");
   return parts.length === 0 ? "Read complete." : `Read complete: ${parts.join(", ")}.`;
 }
@@ -232,6 +239,11 @@ function readCompleteText(plan: ExportPlan): string {
 function endorsementsText(items: readonly ExclusionChoice[]): string {
   const cleared = items.filter((item) => item.excluded).length;
   return `${plural(items.length, "endorsement", "endorsements")}, ${cleared} cleared`;
+}
+
+function templatesText(items: readonly ExclusionChoice[]): string {
+  const cleared = items.filter((item) => item.excluded).length;
+  return `${plural(items.length, "template", "templates")}, ${cleared} cleared`;
 }
 
 function sameKinds(a: readonly BundleKind[], b: readonly BundleKind[]): boolean {
@@ -374,14 +386,16 @@ export function ExportPanel({ name, version, state, off, onRead, onChoose, onDow
   const reading = state.status === "reading" ? state : undefined;
   const lookups = plan?.plan.exclusions.filter((item) => item.kind === "lookup") ?? [];
   const endorsements = plan?.plan.exclusions.filter((item) => item.kind === "endorsement") ?? [];
+  const templates = plan?.plan.exclusions.filter((item) => item.kind === "template") ?? [];
   const shownBatches = plan === undefined ? [] : showAllBatches ? plan.plan.batchList : plan.plan.batchList.slice(0, FIRST_BATCHES);
   const hiddenBatches = plan === undefined ? 0 : plan.plan.batchList.length - shownBatches.length;
 
   const endorsementLabels = uniqueLabels(endorsements, itemLabel);
+  const templateLabels = uniqueLabels(templates, itemLabel);
   const itemBox = (item: ExclusionChoice) => (
     <label key={`${item.kind}-${String(item.sourceId)}`} className="export-grid__item">
       <input type="checkbox" checked={!item.excluded} disabled={busy} onChange={(event) => toggleItem(item, event.target.checked)} />
-      <span>{endorsementLabels.get(item) ?? itemLabel(item)}</span>
+      <span>{endorsementLabels.get(item) ?? templateLabels.get(item) ?? itemLabel(item)}</span>
     </label>
   );
 
@@ -582,6 +596,12 @@ export function ExportPanel({ name, version, state, off, onRead, onChoose, onDow
                 <details className="export-list__details">
                   <summary>{endorsementsText(endorsements)}</summary>
                   <div className="export-grid">{endorsements.map(itemBox)}</div>
+                </details>
+              )}
+              {templates.length > 0 && (
+                <details className="export-list__details">
+                  <summary>{templatesText(templates)}</summary>
+                  <div className="export-grid">{templates.map(itemBox)}</div>
                 </details>
               )}
               <p className="compare__note">{EXPORT_PANEL_TEXT.itemsNote}</p>
