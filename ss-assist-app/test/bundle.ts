@@ -6,7 +6,14 @@ import { buildManifest } from "../src/domain/bundle/manifest";
 export const BUNDLE_ID = "b-test-1";
 export const BUNDLE_SCHEME = "Synth Home";
 
-export async function syntheticBundle({ secondSplit = false } = {}): Promise<Map<string, Uint8Array>> {
+// With `referenceOnly`, lookup 14 is a reference only, with its columns and no rows, and rule 42 also uses it.
+export async function syntheticBundle({ secondSplit = false, referenceOnly = false } = {}): Promise<Map<string, Uint8Array>> {
+  const ruleSlots = [{ path: "conditions.0.testValue", idKind: "lookup" as const, sourceId: 3, match: "3", at: 0 }];
+  const ruleConditions: { testValue: string }[] = [{ testValue: "3" }];
+  if (referenceOnly) {
+    ruleSlots.push({ path: "conditions.1.testValue", idKind: "lookup", sourceId: 14, match: "14", at: 0 });
+    ruleConditions.push({ testValue: "14" });
+  }
   const second = (part: number) => (secondSplit ? [{ unit: { kind: "lookup" as const, sourceId: 5, part, parts: 2 }, sourceIds: [], body: { rows: [["C"]] } }] : []);
   const result = await buildManifest({
     bundleId: BUNDLE_ID,
@@ -36,13 +43,25 @@ export async function syntheticBundle({ secondSplit = false } = {}): Promise<Map
       {
         file: "rules-1.json",
         dependsOn: ["lookups-1.json", "lookups-2.json", "question-set-1.json"],
-        records: [{ unit: { kind: "rule", sourceId: 42 }, sourceIds: [{ path: "conditions.0.testValue", idKind: "lookup", sourceId: 3, match: "3", at: 0 }], body: { conditions: [{ testValue: "3" }] } }],
+        records: [{ unit: { kind: "rule", sourceId: 42 }, sourceIds: ruleSlots, body: { conditions: ruleConditions } }],
       },
     ],
     references: [
       { kind: "lookup", sourceId: 3, name: "Synth Postcodes", held: true },
       ...(secondSplit ? [{ kind: "lookup" as const, sourceId: 5, name: "Synth Towns", held: true }] : []),
       { kind: "risk-group", sourceId: 11, name: "Buildings", held: true },
+      ...(referenceOnly
+        ? [
+            {
+              kind: "lookup" as const,
+              sourceId: 14,
+              name: "Synth Flood",
+              held: false,
+              reason: "Reference only.",
+              lookup: { columns: [{ position: 0, name: "Postcode", dataType: "NVarChar" }], rowCount: 400000 },
+            },
+          ]
+        : []),
     ],
     unmoved: [],
   });

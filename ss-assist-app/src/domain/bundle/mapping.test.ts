@@ -6,6 +6,7 @@ import {
   bundleRecords,
   columnReadsNeeded,
   insurerFieldProblems,
+  pendingColumnReads,
   reviewMappings,
   type Mapping,
   type MappingChoice,
@@ -57,6 +58,8 @@ function manifestOf(overrides: Partial<Manifest> = {}): Manifest {
       { kind: "condition-type", sourceId: 117, name: "get answer lookup", held: false },
       { kind: "action-type", sourceId: 168, name: "Add Policy Tag", held: false },
       { kind: "action-type", sourceId: 199, name: "Make Coffee", held: false },
+      { kind: "action-type", sourceId: 103, name: "Include Endorsement", held: false },
+      { kind: "action-type", sourceId: 123, name: "Generate Document", held: false },
     ],
     unmoved: [],
     ...overrides,
@@ -105,6 +108,19 @@ const RECORDS: BundleRecord[] = [
       { path: "actions.1.parameters.0.value", idKind: "template", sourceId: 31, match: "DOCUMENTTEMPLATE_ID_31", at: 0 },
     ],
     body: {},
+  },
+  {
+    unit: { kind: "rule", sourceId: 44 },
+    sourceIds: [
+      { path: "actions.0.actionTypeId", idKind: "action-type", sourceId: 103, name: "Include Endorsement" },
+      { path: "actions.1.actionTypeId", idKind: "action-type", sourceId: 123, name: "Generate Document" },
+    ],
+    body: {
+      actions: [
+        { actionTypeId: 103, parameters: [{ name: "EndorsementValue", value: "END1/END9" }] },
+        { actionTypeId: 123, parameters: [{ name: "DocumentName", value: "Schedule" }] },
+      ],
+    },
   },
 ];
 
@@ -266,6 +282,14 @@ describe("buildMappings", () => {
   });
 });
 
+describe("uses by name", () => {
+  it("names the rules that use an endorsement or a template by name only", () => {
+    const mappings = buildMappings(manifestOf(), RECORDS, targetOf());
+    expect(find(mappings, "endorsement", null, "END9").uses.map(({ label }) => label)).toEqual(["Rule 44"]);
+    expect(find(mappings, "template", null, "Schedule").uses.map(({ label }) => label)).toEqual(["Rule 44"]);
+  });
+});
+
 describe("columnReadsNeeded", () => {
   it("gives each target lookup that matches a reference-only lookup by exact name, once", () => {
     expect(columnReadsNeeded(manifestOf(), targetOf().lookups)).toEqual([13 + OFFSET, 15 + OFFSET]);
@@ -366,6 +390,42 @@ describe("reviewMappings", () => {
     const empty = find(review([[keyOf("lookup", 14), { kind: "create" }]]).mappings, "lookup", 14);
     expect(empty.state).toBe("create");
     expect(empty.create).toEqual({ kind: "empty-lookup", columns: [{ position: 0, name: "Postcode", dataType: "nvarchar" }] });
+  });
+
+  it("checks the columns of a lookup that the person picks for a reference-only lookup", () => {
+    const key = keyOf("lookup", 14);
+    // Columns not read yet: the choice waits for the read.
+    const waiting = review([[key, { kind: "use", target: { id: 3 + OFFSET, name: "Synth Postcodes" } }]]);
+    expect(find(waiting.mappings, "lookup", 14).state).toBe("choice");
+    expect(find(waiting.mappings, "lookup", 14).reason).toMatch(/reading the columns/);
+    expect(pendingColumnReads(waiting)).toEqual([3 + OFFSET]);
+    // Other columns: refused, and the reason stays visible.
+    const other = find(review([[key, { kind: "use", target: { id: 15 + OFFSET, name: "Synth Moved" } }]]).mappings, "lookup", 14);
+    expect(other.state).toBe("unresolved");
+    expect(other.reason).toMatch(/other columns/);
+    // The same columns: matched.
+    const same = targetOf({ lookupColumns: new Map([[3 + OFFSET, [{ position: 0, name: "Postcode", dataType: "nvarchar" }]]]) });
+    const matched = reviewMappings(mappings, new Map([[key, { kind: "use", target: { id: 3 + OFFSET, name: "Synth Postcodes" } }]]), same);
+    expect(find(matched.mappings, "lookup", 14).state).toBe("matched");
+    expect(pendingColumnReads(matched)).toEqual([]);
+    // A failed read: not resolved.
+    const unread = targetOf({ lookupColumns: new Map([[3 + OFFSET, "unread"]]) });
+    const failed = reviewMappings(mappings, new Map([[key, { kind: "use", target: { id: 3 + OFFSET, name: "Synth Postcodes" } }]]), unread);
+    expect(find(failed.mappings, "lookup", 14).state).toBe("unresolved");
+  });
+
+  it("refuses a refused candidate of a reference-only lookup with other columns when the person picks it", () => {
+    const item = find(review([[keyOf("lookup", 15), { kind: "use", target: { id: 15 + OFFSET, name: "Synth Moved" } }]]).mappings, "lookup", 15);
+    expect(item.state).toBe("unresolved");
+    expect(item.reason).toMatch(/other columns/);
+  });
+
+  it("names the target insurer of the same name when the person creates an insurer that matched", () => {
+    const item = find(review([[keyOf("insurer", 7), { kind: "create" }]]).mappings, "insurer", 7);
+    expect(item.state).toBe("create");
+    expect(item.sameName).toEqual([{ id: 7 + OFFSET, name: "Synth Insurer" }]);
+    const other = find(review([[keyOf("insurer", 9), { kind: "create", insurer: { name: "Calder Re", prefix: "C", policyRefPrefix: "C", fullname: "C", regulator: null, tradeDeclaration: null } }]]).mappings, "insurer", 9);
+    expect(other.sameName).toEqual([]);
   });
 
   it("takes a target category id from 1 for the primary category, and refuses another value", () => {

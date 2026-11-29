@@ -36,7 +36,10 @@ function page(items: unknown[]) {
   return { skip: 0, size: 100, totalItemCount: items.length, items };
 }
 
-function routes(environment: EnvironmentName, insurers: Item[], lookups: Item[]) {
+// The columns of each target lookup by id, for GET /datalookups/{id}?Size=1.
+type Columns = Record<number, { position: number; name: string; dataType: string }[]>;
+
+function routes(environment: EnvironmentName, insurers: Item[], lookups: Item[], columns: Columns = {}) {
   const base = BASES[environment];
   return fakeFetch((url, init) => {
     if (url === SESSION_URL) return json(200, { environment, accessGroup: "Administrators", userId: 42 });
@@ -44,6 +47,8 @@ function routes(environment: EnvironmentName, insurers: Item[], lookups: Item[])
     const { pathname } = new URL(url, "https://assist.test");
     if (url.startsWith(base) && pathname === "/insurers/") return json(200, page(insurers.map(({ id, name }) => ({ insurerId: id, name }))));
     if (url.startsWith(base) && pathname === "/datalookups/") return json(200, page(lookups.map(({ id, name }) => ({ dataLookupId: id, displayName: name }))));
+    const one = /^\/datalookups\/([0-9]+)$/.exec(pathname);
+    if (url.startsWith(base) && one && columns[Number(one[1])]) return json(200, { dataLookupId: Number(one[1]), columns: columns[Number(one[1])], rows: [], rowCount: 0 });
     const handler: FetchHandler = () => json(404, { error: "not_found" });
     return handler(url, init);
   });
@@ -65,13 +70,13 @@ function filesOf(bundle: Map<string, Uint8Array>): File[] {
   return [...bundle].map(([name, bytes]) => new File([bytes.slice()], name, { type: "application/json" }));
 }
 
-async function mapBundle(environment: EnvironmentName, insurers: Item[], lookups: Item[]) {
-  const api = routes(environment, insurers, lookups);
+async function mapBundle(environment: EnvironmentName, insurers: Item[], lookups: Item[], { columns = {}, referenceOnly = false }: { columns?: Columns; referenceOnly?: boolean } = {}) {
+  const api = routes(environment, insurers, lookups, columns);
   render(<App fetch={api.fetch} page={{ cookie: `ss_access=${fakeAccessToken()}`, hostname: HOSTS[environment] }} />);
   await screen.findByText("Test Person");
   fireEvent.click(screen.getByRole("button", { name: /^Import a scheme bundle/ }));
   await proposalPanel().findByRole("heading", { name: "Import a bundle: no proposal open" });
-  fireEvent.change(proposalPanel().getByLabelText("Bundle files"), { target: { files: filesOf(await syntheticBundle()) } });
+  fireEvent.change(proposalPanel().getByLabelText("Bundle files"), { target: { files: filesOf(await syntheticBundle({ referenceOnly })) } });
   await proposalPanel().findByRole("heading", { name: `Bundle of ${BUNDLE_SCHEME}` });
   const setItem = vi.spyOn(Storage.prototype, "setItem");
   fireEvent.click(proposalPanel().getByRole("button", { name: `Map to ${environment}` }));
@@ -100,7 +105,7 @@ describe("The mapping review", () => {
     expect(api.calls.some((call) => call.url.includes("/insurers/"))).toBe(true);
     expect(api.calls.some((call) => call.url.includes("/datalookups/"))).toBe(true);
     expect(setItem).not.toHaveBeenCalled();
-    expect(await screen.findByText(/^I mapped \d+ references to dev by name\./)).toBeTruthy();
+    expect(await screen.findByText(/^I mapped \d+ mappings to dev by name\. \d+ (match|matches)\./)).toBeTruthy();
   });
 
   it("lists the reads of the target in Context, and what Assist cannot read", async () => {
@@ -132,6 +137,33 @@ describe("The mapping review", () => {
     expect(picked.getByText("Matched")).toBeTruthy();
     expect(picked.getByText("dev 1050")).toBeTruthy();
     expect(picked.getByText(/Your choice, not a name match\./)).toBeTruthy();
+  });
+
+  it("warns that a create of an insurer that matched by name makes a second insurer with that name", async () => {
+    await mapBundle("dev", [{ id: 1007, name: "Synth Insurer" }], []);
+    fireEvent.click(row("Insurer Synth Insurer").getByRole("button", { name: "Create from the source record" }));
+    expect(row("Insurer Synth Insurer").getByText("dev already has an insurer with this name: Synth Insurer (1007). Create makes a second insurer with the same name.")).toBeTruthy();
+  });
+
+  it("reads the columns of a lookup that the person picks for a reference-only lookup, and refuses other columns", async () => {
+    const lookups = [
+      { id: 1003, name: "Synth Postcodes" },
+      { id: 1050, name: "Other Flood" },
+      { id: 1051, name: "Flood Copy" },
+    ];
+    const columns: Columns = {
+      1050: [{ position: 0, name: "Code", dataType: "NVarChar" }],
+      1051: [{ position: 0, name: "Postcode", dataType: "NVarChar" }],
+    };
+    const { api } = await mapBundle("dev", [{ id: 1007, name: "Synth Insurer" }], lookups, { columns, referenceOnly: true });
+    expect(row("Lookup Synth Flood").getByText("Not resolved")).toBeTruthy();
+    fireEvent.change(row("Lookup Synth Flood").getByLabelText("Lookup on dev for Synth Flood"), { target: { value: "1050" } });
+    await waitFor(() => expect(row("Lookup Synth Flood").getByText(/other columns/)).toBeTruthy());
+    expect(row("Lookup Synth Flood").getByText("Not resolved")).toBeTruthy();
+    fireEvent.change(row("Lookup Synth Flood").getByLabelText("Lookup on dev for Synth Flood"), { target: { value: "1051" } });
+    await waitFor(() => expect(row("Lookup Synth Flood").getByText("Matched")).toBeTruthy());
+    expect(api.calls.filter((call) => /\/datalookups\/105[01]\?Skip=0&Size=1/.test(call.url))).toHaveLength(2);
+    expect(api.calls.every((call) => (call.init.method ?? "GET").toUpperCase() === "GET")).toBe(true);
   });
 
   it("takes a category id for the primary category", async () => {
