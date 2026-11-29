@@ -20,17 +20,17 @@ export const IMPORT_TEXT = {
   dropTitle: "Drop a bundle here: a zip, or its JSON files",
   dropLead: "Assist checks the whole bundle against its manifest, then maps each reference to this environment by name. Nothing is written until you press Confirm.",
   choose: "Choose a file",
-  kinds: "A zip from an export, or manifest.json with its batch files. Assist does not check summary.md.",
+  kinds: "A zip from an export, or manifest.json with its batch files. A zip suits a bundle below 50 MB. Load a larger bundle as its JSON files. Assist does not check summary.md.",
   checking: "Assist is checking the files against the manifest.",
   whole: "The whole bundle passed every check against its manifest.",
-  refusedTitle: "This bundle cannot be used as loaded",
+  refusedTitle: "Assist cannot use this bundle",
   blocks: "Blocks the next step",
   fromManifest: "From manifest.json",
   cut: "Cut",
   counts: "Counts",
   batches: "Batches",
   noSplit: "No lookup is split in this bundle.",
-  notRead: "The target was not read yet. Assist checks the whole bundle first.",
+  notRead: "Assist did not read the target yet. It checks the whole bundle first.",
   noStorage: "No bundle data is kept in browser storage.",
   mainAlways: "Main and every main page always go with the cut.",
 } as const;
@@ -42,6 +42,7 @@ const REFUSAL_TEXT: Readonly<Record<LoadRefusal, string>> = {
   "same-name": "Two files have the same name. Load the files of one export only.",
   "bad-zip": "Assist could not open the zip. Download the bundle again.",
   unreadable: "The browser could not read a file. Try again.",
+  "too-large": "This zip is too large. Load the JSON files of the export.",
 };
 
 const EXPORT_AGAIN = "Export the scheme again.";
@@ -74,12 +75,14 @@ export function problemView(problem: BundleProblem, checked: ImportChecked): Pro
       if (problem.file === MANIFEST_FILE) {
         return { title: "A file is missing", file: problem.file, detail: `Load ${MANIFEST_FILE} with the batch files. Assist checks every file against it.` };
       }
-      const split = manifest ? splitLookups(manifest).find((group) => group.batches.includes(problem.file)) : undefined;
-      if (split) {
+      // Each split lookup that has a part in the missing batch.
+      const split = manifest ? splitLookups(manifest).filter((group) => group.batches.includes(problem.file)) : [];
+      if (split.length > 0) {
+        const groups = split.map((group) => `${lookupText(group)} is in ${group.parts} parts, in ${group.batches.join(", ")}.`);
         return {
           title: "A split lookup is not complete",
           file: problem.file,
-          detail: `${lookupText(split)} is in ${split.parts} parts, in ${split.batches.join(", ")}. ${problem.file} is not loaded. All ${split.parts} parts must load in the same import.`,
+          detail: `${groups.join(" ")} ${problem.file} is not loaded. All parts of a split lookup must load in the same import.`,
         };
       }
       return { title: "A file is missing", file: problem.file, detail: "The manifest lists this batch and it was not loaded. Load it with the others." };
@@ -90,14 +93,20 @@ export function problemView(problem: BundleProblem, checked: ImportChecked): Pro
         file: problem.file,
         detail: "Its hash is not the hash in the manifest. The file is not the file that the export made. Download the bundle again.",
       };
+    case "size-mismatch":
+      return {
+        title: "A file has a different size",
+        file: problem.file,
+        detail: "Its size is not the size in the manifest. The manifest is not the manifest that the export made. Download the bundle again.",
+      };
     case "unknown-format":
       return { title: "Unknown format version", file: MANIFEST_FILE, detail: versionText(checked.format) };
     case "malformed-manifest":
-      return { title: "The manifest cannot be read", file: MANIFEST_FILE, detail: `The file is not a manifest that this Assist can read. ${EXPORT_AGAIN}` };
+      return { title: "Assist cannot read the manifest", file: MANIFEST_FILE, detail: `The file is not a manifest that this Assist can read. ${EXPORT_AGAIN}` };
     case "duplicate-file":
-      return { title: "A file is listed two times", file: problem.file, detail: `The manifest lists this file name more than one time. ${EXPORT_AGAIN}` };
+      return { title: "The manifest lists a file two times", file: problem.file, detail: `The manifest lists this file name more than one time. ${EXPORT_AGAIN}` };
     case "malformed-batch":
-      return { title: "A batch file cannot be read", file: problem.file, detail: `The file is not a batch file of this bundle format. ${EXPORT_AGAIN}` };
+      return { title: "Assist cannot read a batch file", file: problem.file, detail: `The file is not a batch file of this bundle format. ${EXPORT_AGAIN}` };
     case "other-bundle":
       return { title: "A file is from another bundle", file: problem.file, detail: "Its bundle id is not the id in the manifest. Load the files of one export only." };
     case "unknown-dependency":
@@ -142,7 +151,8 @@ export function importSource(checked: ImportChecked, environment: EnvironmentNam
   const { manifest } = checked.check;
   return {
     id: "bundle",
-    name: manifest ? `Bundle ${manifest.bundleId}` : "Bundle files",
+    // The tag of the row is the target environment. The name gives the environment of the export.
+    name: manifest ? `Bundle ${manifest.bundleId} from ${manifest.source.environment}` : "Bundle files",
     environment,
     path: "loaded files",
     readAt: checked.readAt,
@@ -270,7 +280,7 @@ function ProblemList({ checked }: { checked: ImportChecked }) {
         {IMPORT_TEXT.refusedTitle}
       </h2>
       <p className="compare__note">
-        {`Assist checked ${plural(checked.files.size, "file", "files")} against the manifest and found ${plural(problems.length, "problem", "problems")}. Each one blocks the mapping review. Nothing was read from the target and nothing was written.`}
+        {`Assist checked ${plural(checked.files.size, "file", "files")} against the manifest and found ${plural(problems.length, "problem", "problems")}. Each one blocks the mapping review. Assist did not read or write anything on the target.`}
       </p>
       <ul className="import-problems">
         {problems.map((problem, index) => {

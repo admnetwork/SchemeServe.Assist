@@ -203,6 +203,12 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
   // The import of a bundle (slice 7 Task 6). The files stay in its React state only. It is offered only on dev, labs, and
   // beta, with no scheme open.
   const importer = useImport();
+  // The loaded bundle goes when the person leaves the import view.
+  const clearImport = importer.clear;
+  const importShown = loop.view.kind === "import";
+  useEffect(() => {
+    if (!importShown) clearImport();
+  }, [importShown, clearImport]);
   // The Client name tab of the find panel. The client names and the search text stay in its React state.
   const clientSearch = useClientSearch({ session, fetch, onSessionEnded });
   // The tab of the find panel. It stays when the find panel shows again.

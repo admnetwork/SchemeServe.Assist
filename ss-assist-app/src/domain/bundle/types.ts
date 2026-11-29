@@ -194,6 +194,8 @@ export type BundleProblem =
   | { kind: "missing-file"; file: string }
   | { kind: "duplicate-file"; file: string }
   | { kind: "changed-hash"; file: string }
+  // The hash of a batch file matches, but its byte count is not the byte count of its manifest entry.
+  | { kind: "size-mismatch"; file: string }
   | { kind: "malformed-batch"; file: string }
   | { kind: "other-bundle"; file: string }
   | { kind: "unknown-dependency"; file: string; dependsOn: string }

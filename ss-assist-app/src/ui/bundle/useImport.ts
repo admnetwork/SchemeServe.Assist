@@ -48,7 +48,13 @@ export function useImport() {
     return next;
   }, []);
 
-  return { state, load };
+  // Drop the loaded bundle and any load in progress, so that the bytes do not stay in memory.
+  const clear = useCallback(() => {
+    generation.current += 1;
+    setState((current) => (current.status === "empty" ? current : { status: "empty" }));
+  }, []);
+
+  return { state, load, clear };
 }
 
 export type Importer = ReturnType<typeof useImport>;

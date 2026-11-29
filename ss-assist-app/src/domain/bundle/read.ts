@@ -16,7 +16,14 @@ export type LoadedFile = { name: string; arrayBuffer(): Promise<ArrayBuffer> };
 // - same-name: two files with one name.
 // - bad-zip: the zip could not be opened.
 // - unreadable: the browser could not read a file.
-export type LoadRefusal = "none" | "kind" | "zip-with-others" | "same-name" | "bad-zip" | "unreadable";
+// - too-large: the JSON files of the zip are larger than the limit when unzipped.
+export type LoadRefusal = "none" | "kind" | "zip-with-others" | "same-name" | "bad-zip" | "unreadable" | "too-large";
+
+// The most bytes that the JSON files of one zip may hold when unzipped. A zip from an export is below 50 MB
+// (ZIP_MAX_BYTES in shape.ts). The limit stops a zip that unzips to more than the browser can hold.
+export const ZIP_READ_MAX_BYTES = 512 * 1024 * 1024;
+
+export type ReadOptions = { maxZipBytes?: number };
 
 export type BundleRead = { ok: true; files: Map<string, Uint8Array> } | { ok: false; refusal: LoadRefusal };
 
@@ -39,15 +46,22 @@ async function bytesOf(file: LoadedFile): Promise<Uint8Array | undefined> {
 }
 
 // The JSON files of a zip by their base names. Folders, the metadata folder of macOS, and other files are left out.
-function unzipJson(bytes: Uint8Array): BundleRead {
+// The filter sums the unzipped size that the zip states for each JSON file. Past the limit, it unzips no more files.
+function unzipJson(bytes: Uint8Array, maxBytes: number): BundleRead {
   let entries: Record<string, Uint8Array>;
+  let total = 0;
   try {
     entries = unzipSync(bytes, {
-      filter: ({ name }) => !name.endsWith("/") && !name.startsWith("__MACOSX/") && extension(name) === "json",
+      filter: ({ name, originalSize }) => {
+        if (name.endsWith("/") || name.startsWith("__MACOSX/") || extension(name) !== "json") return false;
+        total += originalSize;
+        return total <= maxBytes;
+      },
     });
   } catch {
     return { ok: false, refusal: "bad-zip" };
   }
+  if (total > maxBytes) return { ok: false, refusal: "too-large" };
   const files = new Map<string, Uint8Array>();
   for (const [path, data] of Object.entries(entries)) {
     const name = baseName(path);
@@ -59,7 +73,7 @@ function unzipJson(bytes: Uint8Array): BundleRead {
 
 // Read the files of a bundle: one zip, or the JSON files with an optional summary.md.
 // It keeps one copy of the bytes of each JSON file. The bytes of a zip go after the unzip.
-export async function readBundleFiles(list: readonly LoadedFile[]): Promise<BundleRead> {
+export async function readBundleFiles(list: readonly LoadedFile[], { maxZipBytes = ZIP_READ_MAX_BYTES }: ReadOptions = {}): Promise<BundleRead> {
   if (list.length === 0) return { ok: false, refusal: "none" };
   const kinds = list.map((file) => extension(file.name));
   if (kinds.some((kind) => kind !== "zip" && kind !== "json" && kind !== "md")) return { ok: false, refusal: "kind" };
@@ -67,7 +81,7 @@ export async function readBundleFiles(list: readonly LoadedFile[]): Promise<Bund
     if (list.length > 1) return { ok: false, refusal: "zip-with-others" };
     const bytes = await bytesOf(list[0]);
     if (!bytes) return { ok: false, refusal: "unreadable" };
-    return unzipJson(bytes);
+    return unzipJson(bytes, maxZipBytes);
   }
   const names = new Set<string>();
   for (const file of list) {
