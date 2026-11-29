@@ -190,6 +190,21 @@ describe("the map-submission prompt", () => {
     }
   });
 
+  // Task 9n, sub-task 3 (Nic, 2026-11-29): a question of the proposer name and the trading name in full takes both
+  // facts, joined with " t/as ". Code proves the join.
+  it("tells the model to join the proposer name and the trading name with t/as for a question that asks for both", () => {
+    const fixed = mapSubmissionFixedPart();
+    for (const words of [
+      "A question that asks for the proposer's name and trading name in full takes both facts",
+      'each with the value "<proposer name> t/as <trading name>"',
+      "each name exactly as its fact gives it",
+      'the conversion "The proposer name and the trading name joined with t/as."',
+      "Only when the context has no separate question for the trading name",
+    ]) {
+      expect(fixed).toContain(words);
+    }
+  });
+
   it('tells the model that an "of which" part comes out of the amount of the whole when the context has a question for the part', () => {
     const fixed = mapSubmissionFixedPart();
     for (const words of [

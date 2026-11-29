@@ -137,7 +137,9 @@ describe("the E3 cases", () => {
   it("expects the condition answers of s8, and leaves its open questions with no expected value", () => {
     const c = cases.cases.find((entry) => entry.id === "e3-s8")!;
     const answers = (name: string) => c.facts.filter((fact) => readmeName(fact.destination) === name).map((fact) => [fact.value, fact.quote]);
-    expect(answers("MP_FlatRoof")).toEqual([["No", "Roof shape | 100% pitched"]]);
+    // One roof fact gives a direct answer and one condition answer beside it (Task 9n, sub-task C).
+    expect(answers("MP_ConstructionRoof")).toEqual([["Slate", "Roof | Natural slate, 100% pitched"]]);
+    expect(answers("MP_FlatRoof")).toEqual([["No", "Roof | Natural slate, 100% pitched"]]);
     expect(answers("MP_SubsidenceTrees")).toEqual([["No", "Nearest tree | 20 metres from the building"]]);
     expect(answers("MP_MoreThanOneBusiness")).toEqual([["No", "Tenancy | Let to one commercial tenant, a florist, on a single lease"]]);
     expect((c.open ?? []).map((item) => readmeName(item.destination))).toEqual(["MP_Flooding", "MP_AdjoiningPremises"]);

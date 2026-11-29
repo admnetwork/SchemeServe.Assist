@@ -22,8 +22,7 @@ Start date: 1 April 2027
 | Property | A single shop unit, ground floor only |
 | Year built | 1968 |
 | Wall construction | 100% brick |
-| Roof | Natural slate |
-| Roof shape | 100% pitched |
+| Roof | Natural slate, 100% pitched |
 | Location | High Street, in the town centre |
 | Nearest tree | 20 metres from the building |
 | Tenancy | Let to one commercial tenant, a florist, on a single lease |
