@@ -14,6 +14,7 @@ import { plainCell } from "../plain-read-back";
 import { plural } from "../text";
 import { ClientAgentPick } from "./ClientAgentPick";
 import type { QuoteWrite } from "./useQuoteWrite";
+import { WorkingLine } from "../parts/WorkingLine";
 
 // Parts 3 and 4 of a submission for new business, artboards S06 (the proposal), S08 (done), and S09 (held and failed).
 // Step 2 attaches the submission to the new case (slice 5 Task 15). It has an include box and a visible box, and both
@@ -280,7 +281,7 @@ function QuoteResultView({ write }: { write: QuoteWrite }) {
   const { progress, detail } = write;
   if (progress === undefined) return <p className="proposal-part__text">{QUOTE_PROPOSAL_VIEW_TEXT.notRun}</p>;
   if (progress.kind === "running") {
-    return <p className="proposal-part__text">{purposeText(write).running}</p>;
+    return <WorkingLine text={purposeText(write).running} live={false} className="proposal-part__text" />;
   }
   const step = progress.run.result.steps[0];
   if (step === undefined) return <p className="proposal-part__text">{QUOTE_PROPOSAL_VIEW_TEXT.notRun}</p>;

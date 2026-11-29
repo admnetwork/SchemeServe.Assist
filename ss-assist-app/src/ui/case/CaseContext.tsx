@@ -25,6 +25,7 @@ import {
   type OpenCase,
   type OpenCaseState,
 } from "./useOpenCase";
+import { WorkingLine } from "../parts/WorkingLine";
 
 // The open case in the Context panel and in the proposal column, from artboard C03, and C09 on live.
 // The case values and the client name show in the browser only. They come from React state, never from a Source record.
@@ -302,9 +303,7 @@ export function CaseColumn({ state, questions, live, onTestRules, onFindAnother,
             Opening case {state.caseId}
           </h1>
         </header>
-        <p className="message__muted" aria-live="polite">
-          Reading case {state.caseId}
-        </p>
+        <WorkingLine text={`Reading case ${state.caseId}`} />
       </article>
     );
   }

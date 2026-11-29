@@ -54,8 +54,8 @@ describe("the working line in each in-progress state", () => {
 
   it("UnreadPagesNote: while the vision model reads pages", () => {
     const reads = [
-      { page: 2, detail: "The page has no text layer.", status: "reading" as const },
-      { page: 3, detail: "The page has no text layer.", status: "waiting" as const },
+      { page: 2, detail: "The page has no text layer.", status: "reading" as const, failure: null },
+      { page: 3, detail: "The page has no text layer.", status: "waiting" as const, failure: null },
     ];
     const pages = reads.map(({ page, detail }) => ({ page, reason: "no-text" as const, detail }));
     render(<UnreadPagesNote pages={pages} reads={reads} />);

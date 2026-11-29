@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
 
-// The line that shows that Assist is working on a model job: a glyph that moves, the status text with a shimmer, and
-// the time since the line first showed. The time keeps counting when the text changes, so it is the time of the whole
-// job. With reduced motion, the glyph and the text stay still, and only the time changes.
+// The line that shows that Assist waits on work in progress, such as a request, a model call, a read, or a check. It
+// has a glyph that moves, the status text with a shimmer, and the time since the line first showed (or since
+// startedAt). The time keeps counting when the text changes, so it is the time of the whole job. With reduced motion,
+// the glyph and the text stay still, and only the time changes.
 
 export const WORKING_FRAMES = ["·", "✢", "✳", "✶", "✻", "✽", "✻", "✶", "✳", "✢"] as const;
 
@@ -19,11 +20,27 @@ export function elapsedText(seconds: number): string {
   return `${Math.floor(seconds / 60)} min ${seconds % 60} s`;
 }
 
-export function WorkingLine({ text }: { text: string }) {
+export type WorkingLineProps = {
+  text: string;
+  // "small" is for a tight place, such as a row, a picker, or a button area: smaller text, the same glyph and time.
+  size?: "normal" | "small";
+  // The start of the work in epoch milliseconds. A parent gives it when the work can outlive this element, so that a
+  // new element keeps the time. With no startedAt, the time counts from the mount.
+  startedAt?: number;
+  // False when a parent is already a live region, or when the place had no live region. The text then has no role.
+  live?: boolean;
+  // "span" puts the line inside phrasing content, such as a heading or a line of text.
+  as?: "p" | "span";
+  // The class of the place, for its spacing.
+  className?: string;
+};
+
+export function WorkingLine({ text, size = "normal", startedAt, live = true, as: Root = "p", className }: WorkingLineProps) {
   const [still] = useState(reducedMotion);
-  const [start] = useState(() => Date.now());
+  const [mountedAt] = useState(() => Date.now());
+  const start = startedAt ?? mountedAt;
   const [frame, setFrame] = useState(0);
-  const [seconds, setSeconds] = useState(0);
+  const [now, setNow] = useState(() => Date.now());
 
   useEffect(() => {
     if (still) return;
@@ -32,21 +49,23 @@ export function WorkingLine({ text }: { text: string }) {
   }, [still]);
 
   useEffect(() => {
-    const id = window.setInterval(() => setSeconds(Math.floor((Date.now() - start) / 1000)), 1000);
+    const id = window.setInterval(() => setNow(Date.now()), 1000);
     return () => window.clearInterval(id);
-  }, [start]);
+  }, []);
 
+  const seconds = Math.max(0, Math.floor((now - start) / 1000));
+  const classes = ["working-line", size === "small" && "working-line--small", still && "working-line--still", className].filter(Boolean).join(" ");
   return (
-    <p className={still ? "working-line working-line--still" : "working-line"}>
+    <Root className={classes}>
       <span className="working-line__glyph" aria-hidden="true">
         {still ? STILL_FRAME : WORKING_FRAMES[frame]}
       </span>
-      <span className="working-line__text" role="status" aria-live="polite">
+      <span className="working-line__text" {...(live ? { role: "status", "aria-live": "polite" as const } : {})}>
         {text}
       </span>
       <span className="working-line__time" aria-hidden="true">
         {elapsedText(seconds)}
       </span>
-    </p>
+    </Root>
   );
 }

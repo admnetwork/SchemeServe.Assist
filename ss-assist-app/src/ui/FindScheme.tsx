@@ -3,6 +3,7 @@ import { createApiClient, type ApiFailureKind } from "../client/api";
 import type { FetchLike } from "../client/auth";
 import { findSchemes, schemeIdOf, type QuestionSetVersion, type SchemeListItem } from "../client/schemes";
 import { StaleSessionError, type Session } from "../client/session";
+import { WorkingLine } from "./parts/WorkingLine";
 
 // The choice that the panel gives to its owner. Task 3 reads the scheme and the question set from it.
 export type SchemeChoice = { schemeId: number; name: string; version: QuestionSetVersion };
@@ -155,7 +156,7 @@ export function FindScheme({ session, fetch, onOpen, onClose, onSessionEnded }: 
         ))}
       </fieldset>
       <div aria-live="polite">
-        {search.kind === "finding" && <p className="message__muted">{TEXT.finding}</p>}
+        {search.kind === "finding" && <WorkingLine text={TEXT.finding} live={false} />}
         {search.kind === "done" && search.items.length === 0 && <p className="message__muted">{TEXT.none}</p>}
         {search.kind === "done" && search.full && <p className="notice find-scheme__more">{TEXT.full}</p>}
       </div>

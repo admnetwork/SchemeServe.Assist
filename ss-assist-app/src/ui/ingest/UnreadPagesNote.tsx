@@ -1,5 +1,6 @@
 import type { UnreadPage } from "../../domain/ingest/pdf-layout";
 import { VISION_CALL_LIMIT_MS, type PageRead, type UncheckedReason, type VisionFailure } from "./page-vision-run";
+import { WorkingLine } from "../parts/WorkingLine";
 
 // The note of the pages of a PDF that Assist could not read (slice 5 Task 18b), before the decisions. The text has no
 // facts from those pages, so they are not covered, as a page of a failed model call is not covered. Each line has the
@@ -103,9 +104,7 @@ function VisionNote({ reads }: { reads: readonly PageRead[] }) {
   return (
     <div className="mapping-run__notes">
       {busy ? (
-        <p className="proposal-part__text" aria-live="polite">
-          {VISION_NOTE_TEXT.reading(reads.length)}
-        </p>
+        <WorkingLine text={VISION_NOTE_TEXT.reading(reads.length)} className="proposal-part__text" />
       ) : notRead > 0 ? (
         <p className="error" role="alert">
           {VISION_NOTE_TEXT.done(notRead, read)}

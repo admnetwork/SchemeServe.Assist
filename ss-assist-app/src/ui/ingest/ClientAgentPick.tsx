@@ -3,6 +3,7 @@ import type { AgentRow } from "../../client/agents";
 import type { ClientRow } from "../../domain/case/clients";
 import { CLIENT_SEARCH_TEXT, clientName, type ClientSearchResult } from "../case/useClientSearch";
 import { QUOTE_WRITE_TEXT, type AgentSearch } from "./useQuoteWrite";
+import { WorkingLine } from "../parts/WorkingLine";
 
 // "Who the quote is for", artboard S06: the client and the agent of a new business quote. Spec A2 and A3.
 // A client pick uses the slice 4 client search. With no client, Core creates the client from the Client.* answers
@@ -64,7 +65,7 @@ function SearchForm({ label, button, onSearch }: { label: string; button: string
 
 function ClientResults({ search, onPick }: { search: ClientSearchResult; onPick: (client: ClientRow) => void }) {
   if (search.kind === "blank") return <p className="proposal-part__text">{CLIENT_SEARCH_TEXT.blank}</p>;
-  if (search.kind === "reading") return <p className="proposal-part__text">{PICK_TEXT.reading}</p>;
+  if (search.kind === "reading") return <WorkingLine text={PICK_TEXT.reading} size="small" live={false} />;
   if (search.kind === "failed") return <p className="error">{search.text}</p>;
   if (search.kind !== "listed") return null;
   if (search.clients.length === 0) return <p className="proposal-part__text">{PICK_TEXT.noMatch}</p>;
@@ -86,7 +87,7 @@ function ClientResults({ search, onPick }: { search: ClientSearchResult; onPick:
 }
 
 function AgentResults({ search, onPick }: { search: AgentSearch; onPick: (agent: AgentRow) => void }) {
-  if (search.kind === "reading") return <p className="proposal-part__text">{PICK_TEXT.reading}</p>;
+  if (search.kind === "reading") return <WorkingLine text={PICK_TEXT.reading} size="small" live={false} />;
   if (search.kind === "failed") return <p className="error">{search.text}</p>;
   if (search.kind !== "listed") return null;
   if (search.agents.length === 0) return <p className="proposal-part__text">{PICK_TEXT.noMatch}</p>;

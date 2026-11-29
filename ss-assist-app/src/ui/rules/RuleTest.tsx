@@ -11,6 +11,7 @@ import { RuleTrace } from "./RuleTrace";
 import { coverageLine, evaluatedCount } from "./test-text";
 import type { RulesData } from "./useRules";
 import { recordLine, RULE_TEST_TEXT, type CaseView, type TestChoices } from "./useRuleTest";
+import { WorkingLine } from "../parts/WorkingLine";
 
 // The Test on a case tab, artboard R06. Task 12 opens a case and shows the test inputs. Task 15 runs the test and shows
 // the coverage, the trace, and the combined result. Task 16 adds the question card of R05 and the include controls of
@@ -622,9 +623,7 @@ export function RuleTest({ data, view, onRead, onChoose, onRun, onOpenScheme }: 
         </p>
       )}
       {view.kind === "reading" && (
-        <p role="status" className="rule-test__note">
-          Reading case {view.caseId}
-        </p>
+        <WorkingLine text={`Reading case ${view.caseId}`} className="rule-test__note" />
       )}
       {view.kind === "failed" && (
         <p role="alert" className="rule-test__problem">

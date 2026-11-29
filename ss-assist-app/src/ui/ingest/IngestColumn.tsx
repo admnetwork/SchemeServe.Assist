@@ -81,7 +81,8 @@ function CheckStatus({ check, rows, onCheck }: { check: CheckState; rows: readon
   if (check.kind === "checking") {
     body = (
       <>
-        <p className="check-status__title">{INGEST_COLUMN_TEXT.checking}</p>
+        {/* The check box is the live region, so the line adds none. */}
+        <WorkingLine text={INGEST_COLUMN_TEXT.checking} live={false} className="check-status__title" />
         <p className="check-status__text">{`Sent ${plural(check.answerCount, "answer", "answers")}.`}</p>
       </>
     );

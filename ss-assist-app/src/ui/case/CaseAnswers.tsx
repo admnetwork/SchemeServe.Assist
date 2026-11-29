@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import { answerRows, searchAnswers, type AnswerNames } from "../../domain/case/answers";
 import type { CaseAnswer } from "../../domain/rule-test/case";
 import { Chevron, FindTabIcon } from "../icons";
+import { WorkingLine } from "../parts/WorkingLine";
 
 // The answers of the latest record in a table with a search, from artboard C03.
 // Each row shows the question text, the form name in mono, and the value in the record style.
@@ -38,9 +39,7 @@ export function CaseAnswers({ answers, names, reading }: { answers: readonly Cas
         />
       </label>
       {reading && (
-        <p className="case-answers__reading" aria-live="polite">
-          Reading the question text.
-        </p>
+        <WorkingLine text="Reading the question text." size="small" className="case-answers__reading" />
       )}
       {matches.length === 0 ? (
         <p className="case-answers__none">No answer matches the search.</p>

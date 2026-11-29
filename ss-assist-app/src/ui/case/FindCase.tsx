@@ -15,6 +15,7 @@ import { RecordRow, recordsPerCase } from "./RecordRow";
 import type { ClientSearchState } from "./useClientSearch";
 import { unreadCount, type CaseListFilters, type CaseListState } from "./useCaseList";
 import { OPEN_CASE_TEXT } from "./useOpenCase";
+import { WorkingLine } from "../parts/WorkingLine";
 
 // The find panel, artboard C01 and the canvas note "findpanel". It takes the proposal column.
 // Three tabs: the case records of the open scheme, the client name (artboard C02), and the case id.
@@ -362,9 +363,7 @@ function RecordList({ state, onReadNext, onOpenCase }: { state: CaseListState; o
   if (state.kind === "none") return null;
   if (state.kind === "reading") {
     return (
-      <p className="message__muted" aria-live="polite">
-        {TEXT.reading}
-      </p>
+      <WorkingLine text={TEXT.reading} />
     );
   }
   if (state.kind === "failed") {
