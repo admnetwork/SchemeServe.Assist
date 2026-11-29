@@ -1,0 +1,123 @@
+import { unzipSync } from "fflate";
+import { MANIFEST_FILE, type Manifest, type SourceId } from "./types";
+
+// Load the files of a bundle for import. Plan: docs/specs/doing/slice-7-scheme-export-import-plan.md, Task 6.
+// The person gives one zip, or the JSON files of the bundle. summary.md and other Markdown files are left out, because
+// checkBundle checks only the files that the manifest lists. The bytes stay in memory only. Nothing here sends a file
+// or writes it to browser storage.
+
+// A file as the browser gives it. A File is one.
+export type LoadedFile = { name: string; arrayBuffer(): Promise<ArrayBuffer> };
+
+// Why the load refused the files, before any check against the manifest:
+// - none: no file.
+// - kind: a file that is not a zip, a JSON file, or a Markdown file.
+// - zip-with-others: a zip with another file, or two zips.
+// - same-name: two files with one name.
+// - bad-zip: the zip could not be opened.
+// - unreadable: the browser could not read a file.
+export type LoadRefusal = "none" | "kind" | "zip-with-others" | "same-name" | "bad-zip" | "unreadable";
+
+export type BundleRead = { ok: true; files: Map<string, Uint8Array> } | { ok: false; refusal: LoadRefusal };
+
+function extension(name: string): string {
+  const dot = name.lastIndexOf(".");
+  return dot < 0 ? "" : name.slice(dot + 1).toLowerCase();
+}
+
+// The last part of a path in a zip. An export zip has no folder, but a person can zip the folder of the files.
+function baseName(path: string): string {
+  return path.slice(path.lastIndexOf("/") + 1);
+}
+
+async function bytesOf(file: LoadedFile): Promise<Uint8Array | undefined> {
+  try {
+    return new Uint8Array(await file.arrayBuffer());
+  } catch {
+    return undefined;
+  }
+}
+
+// The JSON files of a zip by their base names. Folders, the metadata folder of macOS, and other files are left out.
+function unzipJson(bytes: Uint8Array): BundleRead {
+  let entries: Record<string, Uint8Array>;
+  try {
+    entries = unzipSync(bytes, {
+      filter: ({ name }) => !name.endsWith("/") && !name.startsWith("__MACOSX/") && extension(name) === "json",
+    });
+  } catch {
+    return { ok: false, refusal: "bad-zip" };
+  }
+  const files = new Map<string, Uint8Array>();
+  for (const [path, data] of Object.entries(entries)) {
+    const name = baseName(path);
+    if (files.has(name)) return { ok: false, refusal: "same-name" };
+    files.set(name, data);
+  }
+  return { ok: true, files };
+}
+
+// Read the files of a bundle: one zip, or the JSON files with an optional summary.md.
+// It keeps one copy of the bytes of each JSON file. The bytes of a zip go after the unzip.
+export async function readBundleFiles(list: readonly LoadedFile[]): Promise<BundleRead> {
+  if (list.length === 0) return { ok: false, refusal: "none" };
+  const kinds = list.map((file) => extension(file.name));
+  if (kinds.some((kind) => kind !== "zip" && kind !== "json" && kind !== "md")) return { ok: false, refusal: "kind" };
+  if (kinds.includes("zip")) {
+    if (list.length > 1) return { ok: false, refusal: "zip-with-others" };
+    const bytes = await bytesOf(list[0]);
+    if (!bytes) return { ok: false, refusal: "unreadable" };
+    return unzipJson(bytes);
+  }
+  const names = new Set<string>();
+  for (const file of list) {
+    if (names.has(file.name)) return { ok: false, refusal: "same-name" };
+    names.add(file.name);
+  }
+  const files = new Map<string, Uint8Array>();
+  for (const file of list) {
+    if (extension(file.name) !== "json") continue;
+    const bytes = await bytesOf(file);
+    if (!bytes) return { ok: false, refusal: "unreadable" };
+    files.set(file.name, bytes);
+  }
+  return { ok: true, files };
+}
+
+// The format name and version that manifest.json states, so that the panel can name an unknown version.
+// It gives undefined when there is no manifest, or it is not a JSON object.
+export function manifestFormat(files: { get(name: string): Uint8Array | undefined }): { name: unknown; version: unknown } | undefined {
+  const bytes = files.get(MANIFEST_FILE);
+  if (!bytes) return undefined;
+  try {
+    const value: unknown = JSON.parse(new TextDecoder().decode(bytes));
+    if (typeof value !== "object" || value === null || Array.isArray(value)) return undefined;
+    const format = (value as Record<string, unknown>).format;
+    if (typeof format !== "object" || format === null) return { name: undefined, version: undefined };
+    const { name, version } = format as Record<string, unknown>;
+    return { name, version };
+  } catch {
+    return undefined;
+  }
+}
+
+// A lookup that the export split into parts. Every batch that holds a part must load in the same import, because
+// POST /datalookups creates the lookup from one body. `name` comes from the references of the manifest.
+export type SplitLookup = { sourceId: SourceId; name: string | undefined; parts: number; batches: string[] };
+
+// Each split lookup of the manifest, with the batches of its group in the order of the manifest.
+export function splitLookups(manifest: Manifest): SplitLookup[] {
+  const groups = new Map<string, SplitLookup>();
+  for (const unit of manifest.units) {
+    if (unit.kind !== "lookup" || unit.parts === undefined) continue;
+    const key = JSON.stringify([typeof unit.sourceId, unit.sourceId]);
+    let group = groups.get(key);
+    if (!group) {
+      const reference = manifest.references.find((item) => item.kind === "lookup" && item.sourceId === unit.sourceId);
+      group = { sourceId: unit.sourceId, name: reference?.name, parts: unit.parts, batches: [] };
+      groups.set(key, group);
+    }
+    if (!group.batches.includes(unit.batch)) group.batches.push(unit.batch);
+  }
+  return [...groups.values()];
+}

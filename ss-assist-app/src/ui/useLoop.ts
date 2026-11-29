@@ -88,7 +88,9 @@ export type LoopView =
   // The submission drop and the manual form of the open scheme. It has no proposal in phase 1. useIngest holds it.
   | { kind: "ingest" }
   // The export panel of the open scheme. It only reads, so it has no proposal. useExport holds it.
-  | { kind: "export" };
+  | { kind: "export" }
+  // The import of a bundle, slice 7 Task 6. It opens with no scheme, on dev, labs, and beta only. useImport holds it.
+  | { kind: "import" };
 
 type Outcome =
   | { kind: "proposal"; proposal: Proposal; sources: Source[]; ready: boolean }
@@ -443,6 +445,15 @@ export function useLoop({ session, fetch, onSessionEnded }: LoopOptions) {
     return true;
   }, []);
 
+  // The import panel takes the proposal column. While any loop runs, the panel stays, as for showExport. It returns
+  // false when it does nothing.
+  const showImport = useCallback((): boolean => {
+    if (!mounted.current || running.current || viewRef.current.kind === "running") return false;
+    viewToken.current += 1;
+    setView({ kind: "import" });
+    return true;
+  }, []);
+
   return {
     messages,
     draft,
@@ -465,6 +476,7 @@ export function useLoop({ session, fetch, onSessionEnded }: LoopOptions) {
     showFind,
     showIngest,
     showExport,
+    showImport,
   };
 }
 

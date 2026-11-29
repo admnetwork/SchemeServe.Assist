@@ -49,8 +49,17 @@ const PARTS = [
 
 const RULES_TITLE = "Update rules";
 
+// The import starting point, slice 7 Task 6 and artboard E07. It shows only with onImport: with no scheme open, on dev,
+// labs, and beta. It never shows on live.
+const IMPORT_POINT = {
+  title: "Import a scheme bundle",
+  example: "Starts with no scheme open. Dev, labs and beta only.",
+  reads: "Reads the files of an export in the browser",
+} as const;
+
 // onRules makes the "Update rules" card active. Without it, every card is inactive.
-export function StartingPoints({ onRules }: { onRules?: () => void }) {
+// onImport adds the active "Import a scheme bundle" card.
+export function StartingPoints({ onRules, onImport }: { onRules?: () => void; onImport?: () => void }) {
   return (
     <div className="starting-points">
       {STARTING_POINTS.map((point) => {
@@ -70,11 +79,18 @@ export function StartingPoints({ onRules }: { onRules?: () => void }) {
           </button>
         );
       })}
+      {onImport && (
+        <button type="button" className="card starting-point" onClick={onImport}>
+          <span className="starting-point__title">{IMPORT_POINT.title}</span>
+          <span className="starting-point__example">{IMPORT_POINT.example}</span>
+          <span className="starting-point__reads">{IMPORT_POINT.reads}</span>
+        </button>
+      )}
     </div>
   );
 }
 
-export function EmptyProposal({ onRules }: { onRules?: () => void }) {
+export function EmptyProposal({ onRules, onImport }: { onRules?: () => void; onImport?: () => void }) {
   return (
     <div className="empty-proposal">
       <div>
@@ -83,7 +99,7 @@ export function EmptyProposal({ onRules }: { onRules?: () => void }) {
           Say it, type it or attach it. Pick a starting point, or open a scheme or case in the subject bar.
         </p>
       </div>
-      <StartingPoints onRules={onRules} />
+      <StartingPoints onRules={onRules} onImport={onImport} />
       <div className="card loop-card">
         <h2 className="loop-card__title">Every piece of work is the same loop</h2>
         <ol className="loop-steps">

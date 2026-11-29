@@ -1,6 +1,6 @@
 import { batchOverLimit } from "./batch";
 import { HISTORIC_SIGNALS, HISTORIC_TEXT } from "./historic";
-import type { BundleKind, CutItem, Manifest, ReferenceKind, SourceId, UnitKind, UnmovedItem } from "./types";
+import type { BundleKind, CutItem, Manifest, ReferenceKind, SourceId, UnitKey, UnitKind, UnmovedItem } from "./types";
 
 // summary.md: the cut, the counts, the references, and the unmoved list in words, for a person who reviews a bundle
 // before import. Plan: docs/specs/doing/slice-7-scheme-export-import-plan.md, Task 3.
@@ -20,7 +20,7 @@ export const SUMMARY_TEXT = {
   byName: "\"by name\" means that a rule names the item by name, and the bundle has no source id for it. Import must find it on the target by name.",
 } as const;
 
-const KIND_TEXT: Readonly<Record<BundleKind, string>> = {
+export const KIND_TEXT: Readonly<Record<BundleKind, string>> = {
   "question-set": "question set",
   rules: "rules",
   endorsements: "endorsements",
@@ -28,7 +28,7 @@ const KIND_TEXT: Readonly<Record<BundleKind, string>> = {
   templates: "templates",
 };
 
-const UNIT_TEXT: Readonly<Record<UnitKind, [string, string]>> = {
+export const UNIT_TEXT: Readonly<Record<UnitKind, [string, string]>> = {
   "question-set": ["question-set settings unit", "question-set settings units"],
   page: ["page", "pages"],
   rule: ["rule", "rules"],
@@ -79,6 +79,22 @@ function itemsText(items: readonly CutItem[]): string {
   return items.map(({ name }) => escapeMarkdown(name)).join(", ");
 }
 
+// The count of each unit kind, with each unit once by kind and source id, so that the parts of a split lookup count as
+// one lookup. The kinds are in the order of their first unit. `parts` gives the part count of each split unit.
+export function countUnits(units: readonly UnitKey[]): { counts: Map<UnitKind, number>; parts: Map<string, { sourceId: SourceId; parts: number }> } {
+  const counts = new Map<UnitKind, number>();
+  const seen = new Set<string>();
+  const parts = new Map<string, { sourceId: SourceId; parts: number }>();
+  for (const { kind, sourceId, parts: count } of units) {
+    const key = JSON.stringify([kind, typeof sourceId, sourceId]);
+    if (count !== undefined && !parts.has(key)) parts.set(key, { sourceId, parts: count });
+    if (seen.has(key)) continue;
+    seen.add(key);
+    counts.set(kind, (counts.get(kind) ?? 0) + 1);
+  }
+  return { counts, parts };
+}
+
 // The text of summary.md for the manifest of a bundle.
 export function bundleSummary(manifest: Manifest): string {
   const { source, cut, units, batches, references, unmoved } = manifest;
@@ -102,17 +118,7 @@ export function bundleSummary(manifest: Manifest): string {
     `- ${plural(units.length, ["unit", "units"])} in ${plural(batches.length, ["batch", "batches"])}. The batch files have a total size of ${totalBytes} bytes. The size does not include manifest.json.`,
   ];
 
-  // Each unit once by kind and source id, so that the parts of a split lookup count as one lookup.
-  const counts = new Map<UnitKind, number>();
-  const seen = new Set<string>();
-  const parts = new Map<string, { sourceId: SourceId; parts: number }>();
-  for (const { kind, sourceId, parts: count } of units) {
-    const key = JSON.stringify([kind, typeof sourceId, sourceId]);
-    if (count !== undefined && !parts.has(key)) parts.set(key, { sourceId, parts: count });
-    if (seen.has(key)) continue;
-    seen.add(key);
-    counts.set(kind, (counts.get(kind) ?? 0) + 1);
-  }
+  const { counts, parts } = countUnits(units);
   if (counts.size > 0) lines.push(`- ${[...counts].map(([kind, count]) => plural(count, UNIT_TEXT[kind])).join(", ")}.`);
   for (const { sourceId, parts: count } of parts.values()) lines.push(`- Lookup ${idText(sourceId)} is in ${plural(count, ["part", "parts"])}.`);
   for (const { sourceId, lookup } of references) {

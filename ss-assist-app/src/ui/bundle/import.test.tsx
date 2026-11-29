@@ -90,7 +90,7 @@ describe("Load a bundle and check it", () => {
   it("shows the summary of a whole zip: the source, the cut, the counts, the batches, and the split lookup", async () => {
     await start("dev");
     await openImport();
-    load([new File([zipBundle(await syntheticBundle())], "assist-bundle.zip", { type: "application/zip" })]);
+    load([new File([zipBundle(await syntheticBundle()).slice()], "assist-bundle.zip", { type: "application/zip" })]);
     await proposalPanel().findByRole("heading", { name: `Bundle of ${BUNDLE_SCHEME}` });
     const panel = proposalPanel();
     expect(panel.getByText("The whole bundle passed every check against its manifest.")).toBeTruthy();
@@ -101,12 +101,12 @@ describe("Load a bundle and check it", () => {
     expect(panel.getByText(/Risk groups: Buildings\./)).toBeTruthy();
     expect(panel.getByText("1 lookup, 1 question-set settings unit, 1 page, 1 rule. 5 units in all.")).toBeTruthy();
     const table = within(panel.getByRole("table", { name: "Batches" }));
-    expect(table.getAllByRole("row").map((row) => row.textContent?.split(/\s/)[0] ?? "")).toEqual([
-      "Batch",
-      "lookups-1.json1",
-      "lookups-2.json1",
-      "question-set-1.json2",
-      "rules-1.json1",
+    const rows = table.getAllByRole("row").slice(1);
+    expect(rows.map((row) => within(row).getAllByRole("cell").map((cell) => cell.textContent))).toEqual([
+      ["lookups-1.json", "1", expect.stringMatching(/bytes$/), "-"],
+      ["lookups-2.json", "1", expect.stringMatching(/bytes$/), "lookups-1.json"],
+      ["question-set-1.json", "2", expect.stringMatching(/bytes$/), "-"],
+      ["rules-1.json", "1", expect.stringMatching(/bytes$/), "lookups-1.json, lookups-2.json, question-set-1.json"],
     ]);
     expect(panel.getByText("Lookup Synth Postcodes (source id 3) is in 2 parts: lookups-1.json, lookups-2.json. They must load in the same import.")).toBeTruthy();
     const next = panel.getByRole("button", { name: "Map to dev" });
@@ -186,7 +186,7 @@ describe("Load a bundle and check it", () => {
     const open = vi.fn();
     vi.stubGlobal("indexedDB", { open });
     const callsBefore = api.calls.length;
-    load([new File([zipBundle(await syntheticBundle())], "assist-bundle.zip")]);
+    load([new File([zipBundle(await syntheticBundle()).slice()], "assist-bundle.zip")]);
     await proposalPanel().findByRole("heading", { name: `Bundle of ${BUNDLE_SCHEME}` });
     const bundle = await syntheticBundle();
     bundle.delete("rules-1.json");

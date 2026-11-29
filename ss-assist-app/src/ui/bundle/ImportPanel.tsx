@@ -1,0 +1,400 @@
+import { useEffect, useId, useRef, useState, type DragEvent } from "react";
+import type { EnvironmentName } from "../../domain/environments";
+import type { Source } from "../../domain/proposal";
+import { splitLookups, type LoadRefusal, type SplitLookup } from "../../domain/bundle/read";
+import { countUnits, KIND_TEXT, UNIT_TEXT } from "../../domain/bundle/summary";
+import { BUNDLE_FORMAT, MANIFEST_FILE, type BundleProblem, type CutItem, type Manifest, type SourceId, type UnitKey } from "../../domain/bundle/types";
+import { LoopStrip, type Stage } from "../Proposal";
+import { plural } from "../text";
+import { EXPORT_PANEL_TEXT, sizeText } from "./ExportPanel";
+import type { ImportChecked, ImportState } from "./useImport";
+
+// The import panel, slice 7 Task 6. Artboards E07 (entry and drop), E08 (bundle refused), and E09 (bundle summary).
+// The person drops a zip or the JSON files of a bundle. Assist checks the whole bundle against its manifest. A whole
+// bundle shows its source, cut, counts, and batches. Each problem shows with what to do, and blocks the next step.
+// The mapping review of Task 7 is the next step. It is not built yet, so its control is off.
+// The panel shows on dev, labs, and beta only. LoopWorkspace does not offer it on live.
+
+export const IMPORT_TEXT = {
+  title: "Import a bundle: no proposal open",
+  dropTitle: "Drop a bundle here: a zip, or its JSON files",
+  dropLead: "Assist checks the whole bundle against its manifest, then maps each reference to this environment by name. Nothing is written until you press Confirm.",
+  choose: "Choose a file",
+  kinds: "A zip from an export, or manifest.json with its batch files. Assist does not check summary.md.",
+  checking: "Assist is checking the files against the manifest.",
+  whole: "The whole bundle passed every check against its manifest.",
+  refusedTitle: "This bundle cannot be used as loaded",
+  blocks: "Blocks the next step",
+  fromManifest: "From manifest.json",
+  cut: "Cut",
+  counts: "Counts",
+  batches: "Batches",
+  noSplit: "No lookup is split in this bundle.",
+  notRead: "The target was not read yet. Assist checks the whole bundle first.",
+  noStorage: "No bundle data is kept in browser storage.",
+  mainAlways: "Main and every main page always go with the cut.",
+} as const;
+
+const REFUSAL_TEXT: Readonly<Record<LoadRefusal, string>> = {
+  none: "Choose at least one file.",
+  kind: "Assist reads a zip, or JSON files with an optional summary.md. Load the files of one export.",
+  "zip-with-others": "Load one zip alone, or the JSON files with no zip.",
+  "same-name": "Two files have the same name. Load the files of one export only.",
+  "bad-zip": "Assist could not open the zip. Download the bundle again.",
+  unreadable: "The browser could not read a file. Try again.",
+};
+
+const EXPORT_AGAIN = "Export the scheme again.";
+
+function unitText(unit: UnitKey): string {
+  const [one] = UNIT_TEXT[unit.kind];
+  const part = unit.part === undefined ? "" : `, part ${unit.part + 1}${unit.parts === undefined ? "" : ` of ${unit.parts}`}`;
+  return `${one.charAt(0).toUpperCase()}${one.slice(1)} ${String(unit.sourceId)}${part}`;
+}
+
+function lookupText({ sourceId, name }: { sourceId: SourceId; name: string | undefined }): string {
+  return name === undefined || name === "" ? `Lookup ${String(sourceId)}` : `Lookup ${name} (source id ${String(sourceId)})`;
+}
+
+function versionText(format: ImportChecked["format"]): string {
+  if (!format || format.name !== BUNDLE_FORMAT.name) {
+    return `The manifest does not name the format of an Assist bundle. This Assist reads ${BUNDLE_FORMAT.name}, version ${BUNDLE_FORMAT.version}. ${EXPORT_AGAIN}`;
+  }
+  const stated = typeof format.version === "number" || typeof format.version === "string" ? String(format.version) : "none";
+  return `The manifest says format version ${stated}. This Assist reads version ${BUNDLE_FORMAT.version}. Export the scheme again with this version of Assist.`;
+}
+
+// One problem as the panel shows it: a title, the file it names, and what to do.
+export type ProblemView = { title: string; file?: string; detail: string };
+
+export function problemView(problem: BundleProblem, checked: ImportChecked): ProblemView {
+  const { manifest } = checked.check;
+  switch (problem.kind) {
+    case "missing-file": {
+      if (problem.file === MANIFEST_FILE) {
+        return { title: "A file is missing", file: problem.file, detail: `Load ${MANIFEST_FILE} with the batch files. Assist checks every file against it.` };
+      }
+      const split = manifest ? splitLookups(manifest).find((group) => group.batches.includes(problem.file)) : undefined;
+      if (split) {
+        return {
+          title: "A split lookup is not complete",
+          file: problem.file,
+          detail: `${lookupText(split)} is in ${split.parts} parts, in ${split.batches.join(", ")}. ${problem.file} is not loaded. All ${split.parts} parts must load in the same import.`,
+        };
+      }
+      return { title: "A file is missing", file: problem.file, detail: "The manifest lists this batch and it was not loaded. Load it with the others." };
+    }
+    case "changed-hash":
+      return {
+        title: "A file has changed",
+        file: problem.file,
+        detail: "Its hash is not the hash in the manifest. The file is not the file that the export made. Download the bundle again.",
+      };
+    case "unknown-format":
+      return { title: "Unknown format version", file: MANIFEST_FILE, detail: versionText(checked.format) };
+    case "malformed-manifest":
+      return { title: "The manifest cannot be read", file: MANIFEST_FILE, detail: `The file is not a manifest that this Assist can read. ${EXPORT_AGAIN}` };
+    case "duplicate-file":
+      return { title: "A file is listed two times", file: problem.file, detail: `The manifest lists this file name more than one time. ${EXPORT_AGAIN}` };
+    case "malformed-batch":
+      return { title: "A batch file cannot be read", file: problem.file, detail: `The file is not a batch file of this bundle format. ${EXPORT_AGAIN}` };
+    case "other-bundle":
+      return { title: "A file is from another bundle", file: problem.file, detail: "Its bundle id is not the id in the manifest. Load the files of one export only." };
+    case "unknown-dependency":
+      return { title: "A batch needs an unknown file", file: problem.file, detail: `It depends on ${problem.dependsOn}, which the manifest does not list. ${EXPORT_AGAIN}` };
+    case "dependency-order":
+      return { title: "The batch order is not correct", file: problem.file, detail: `It depends on ${problem.dependsOn}, which is not an earlier batch. ${EXPORT_AGAIN}` };
+    case "unit-without-batch":
+      return { title: "A unit has no batch", detail: `The manifest lists ${unitText(problem.unit)}, and no loaded batch file holds it. ${EXPORT_AGAIN}` };
+    case "unit-in-two-batches":
+      return { title: "A unit is in two batches", detail: `${unitText(problem.unit)} is in ${problem.batches.join(", ")}. ${EXPORT_AGAIN}` };
+    case "unlisted-unit":
+      return { title: "A batch holds a unit that the manifest does not list", file: problem.file, detail: `${unitText(problem.unit)}. ${EXPORT_AGAIN}` };
+    case "slot-mismatch":
+      return {
+        title: "An id in a record does not match its slot",
+        file: problem.file,
+        detail: `${unitText(problem.unit)}, at ${problem.path}. Import cannot replace the id safely. ${EXPORT_AGAIN}`,
+      };
+    case "slot-overlap":
+      return { title: "Two id slots overlap", file: problem.file, detail: `${unitText(problem.unit)}, at ${problem.path}. ${EXPORT_AGAIN}` };
+    case "unit-parts":
+      return {
+        title: "The parts of a unit do not match",
+        detail: `${unitText(problem.unit)}. The parts must be 0 to n - 1, each one time, with one part count. ${EXPORT_AGAIN}`,
+      };
+    case "batch-mismatch":
+      return { title: "A batch does not match the manifest", file: problem.file, detail: `Its unit count or its kinds are not those of the manifest. ${EXPORT_AGAIN}` };
+  }
+}
+
+// The line in the conversation after a check. It holds counts, the file count, and environment names only.
+export function importReply(checked: ImportChecked, environment: EnvironmentName): string {
+  const { problems, manifest } = checked.check;
+  if (problems.length > 0 || !manifest) {
+    return `I cannot use these files. ${plural(problems.length, "problem is", "problems are")} listed. Each problem says what to do. I have not read or written anything on ${environment}.`;
+  }
+  return `The bundle is whole: ${plural(manifest.batches.length, "batch file", "batch files")}, ${plural(manifest.units.length, "unit", "units")}, from ${manifest.source.environment}. Every id in it is a source id. The mapping review to ${environment} is not built yet.`;
+}
+
+// The loaded bundle as a source in Context. It holds the bundle id and counts only.
+export function importSource(checked: ImportChecked, environment: EnvironmentName): Source {
+  const { manifest } = checked.check;
+  return {
+    id: "bundle",
+    name: manifest ? `Bundle ${manifest.bundleId}` : "Bundle files",
+    environment,
+    path: "loaded files",
+    readAt: checked.readAt,
+    size: manifest ? { "batch files": manifest.batches.length, units: manifest.units.length } : { files: checked.files.size },
+    note: IMPORT_TEXT.noStorage,
+  };
+}
+
+function itemsText(label: string, items: readonly CutItem[], note = ""): string {
+  if (items.length === 0) return `${label}: all.`;
+  return `${label}: ${items.map(({ name }) => name).join(", ")}.${note}`;
+}
+
+function cutText({ cut }: Manifest): string {
+  return [
+    `Kinds: ${cut.kinds.map((kind) => KIND_TEXT[kind]).join(", ")}.`,
+    itemsText("Risk groups", cut.riskGroups, ` ${IMPORT_TEXT.mainAlways}`),
+    itemsText("Insurers", cut.insurers),
+  ].join(" ");
+}
+
+function countsText({ units }: Manifest): string {
+  const { counts } = countUnits(units);
+  const kinds = [...counts].map(([kind, count]) => plural(count, ...UNIT_TEXT[kind]));
+  return `${kinds.join(", ")}. ${plural(units.length, "unit", "units")} in all.`;
+}
+
+function splitText(group: SplitLookup): string {
+  return `${lookupText(group)} is in ${group.parts} parts: ${group.batches.join(", ")}. They must load in the same import.`;
+}
+
+function exportedText(readAt: string): string {
+  const date = new Date(readAt);
+  if (Number.isNaN(date.getTime())) return readAt;
+  return date.toLocaleString("en-GB", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit", hour12: false });
+}
+
+function BundleSummary({ manifest, environment }: { manifest: Manifest; environment: EnvironmentName }) {
+  const titleId = useId();
+  const nextNoteId = useId();
+  const { source } = manifest;
+  const split = splitLookups(manifest);
+  const facts: [string, string, boolean][] = [
+    ["Bundle id", manifest.bundleId, true],
+    ["Source environment", source.environment, false],
+    ["Source scheme", `${source.schemeName}, source id ${String(source.schemeId)}`, false],
+    ["Question-set version", source.questionSetVersion === "saved" ? "Saved" : "Published", false],
+    ["Exported", exportedText(source.readAt), false],
+    ["Format version", String(manifest.format.version), true],
+  ];
+  return (
+    <section className="export-card" aria-labelledby={titleId}>
+      <h2 id={titleId} className="export-card__title">
+        Bundle of {source.schemeName}
+      </h2>
+      <p className="banner banner--all-done">{IMPORT_TEXT.whole}</p>
+      <p className="export-panel__flag export-panel__flag--warning">{EXPORT_PANEL_TEXT.names}</p>
+      <h3 className="export-card__label">{IMPORT_TEXT.fromManifest}</h3>
+      <dl className="import-facts">
+        {facts.map(([term, value, mono]) => (
+          <div key={term} className="import-facts__row">
+            <dt>{term}</dt>
+            <dd className={mono ? "mono" : undefined}>{value}</dd>
+          </div>
+        ))}
+      </dl>
+      <h3 className="export-card__label">{IMPORT_TEXT.cut}</h3>
+      <p className="compare__note">{cutText(manifest)}</p>
+      <h3 className="export-card__label">{IMPORT_TEXT.counts}</h3>
+      <p className="compare__note">{countsText(manifest)}</p>
+      <h3 className="export-card__label">{IMPORT_TEXT.batches}</h3>
+      <div className="export-table">
+        <table aria-label={IMPORT_TEXT.batches}>
+          <thead>
+            <tr>
+              <th scope="col">{EXPORT_PANEL_TEXT.batchFile}</th>
+              <th scope="col" className="export-table__number">
+                {EXPORT_PANEL_TEXT.batchUnits}
+              </th>
+              <th scope="col" className="export-table__number">
+                {EXPORT_PANEL_TEXT.batchSize}
+              </th>
+              <th scope="col">{EXPORT_PANEL_TEXT.batchDepends}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {manifest.batches.map((batch) => (
+              <tr key={batch.file}>
+                <td className="mono">{batch.file}</td>
+                <td className="export-table__number mono">{batch.unitCount}</td>
+                <td className="export-table__number mono">{sizeText(batch.bytes)}</td>
+                <td className="mono">{batch.dependsOn.length === 0 ? "-" : batch.dependsOn.join(", ")}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {split.length === 0 ? (
+        <p className="compare__note">{IMPORT_TEXT.noSplit}</p>
+      ) : (
+        split.map((group) => (
+          <p key={String(group.sourceId)} className="compare__note">
+            {splitText(group)}
+          </p>
+        ))
+      )}
+      <div className="export-row">
+        <button type="button" className="small-button" disabled aria-disabled aria-describedby={nextNoteId}>
+          Map to {environment}
+        </button>
+      </div>
+      <p id={nextNoteId} className="compare__note">
+        {`The mapping review is not built yet. It will read the insurers, lookups, and types of ${environment}, and write nothing.`}
+      </p>
+    </section>
+  );
+}
+
+function ProblemList({ checked }: { checked: ImportChecked }) {
+  const titleId = useId();
+  const { problems } = checked.check;
+  return (
+    <section className="export-card" aria-labelledby={titleId}>
+      <h2 id={titleId} className="export-card__title">
+        {IMPORT_TEXT.refusedTitle}
+      </h2>
+      <p className="compare__note">
+        {`Assist checked ${plural(checked.files.size, "file", "files")} against the manifest and found ${plural(problems.length, "problem", "problems")}. Each one blocks the mapping review. Nothing was read from the target and nothing was written.`}
+      </p>
+      <ul className="import-problems">
+        {problems.map((problem, index) => {
+          const view = problemView(problem, checked);
+          return (
+            <li key={index} className="import-problem" aria-label={view.title}>
+              <div className="import-problem__head">
+                <span className="import-problem__tag">{IMPORT_TEXT.blocks}</span>
+                <span className="import-problem__title">{view.title}</span>
+                {view.file && <span className="mono import-problem__file">{view.file}</span>}
+              </div>
+              <p className="import-problem__detail">{view.detail}</p>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}
+
+export type ImportPanelProps = {
+  environment: EnvironmentName;
+  state: ImportState;
+  onLoad: (files: File[]) => void;
+};
+
+export function ImportPanel({ environment, state, onLoad }: ImportPanelProps) {
+  const heading = useRef<HTMLHeadingElement>(null);
+  const input = useRef<HTMLInputElement>(null);
+  const inputId = useId();
+  const [over, setOver] = useState(false);
+
+  // The focus goes to the heading when the panel opens, so a keyboard user starts at the top of the panel.
+  useEffect(() => {
+    heading.current?.focus();
+  }, []);
+
+  function take(files: FileList | null) {
+    if (state.status === "checking") return;
+    onLoad(files ? Array.from(files) : []);
+  }
+
+  function onDrop(event: DragEvent<HTMLDivElement>) {
+    event.preventDefault();
+    setOver(false);
+    take(event.dataTransfer?.files ?? null);
+  }
+
+  const checked = state.status === "checked" ? state : undefined;
+  const whole = checked && checked.check.problems.length === 0 ? checked.check.manifest : undefined;
+  const refused = state.status === "refused";
+  // The loop strip of E08 and E09. Load ends with the check. Act and Apply wait for the mapping review (Task 7).
+  const loadStatus =
+    state.status === "checking"
+      ? "checking the files"
+      : checked
+        ? whole
+          ? "bundle loaded"
+          : plural(checked.check.problems.length, "problem in the bundle", "problems in the bundle")
+        : "no bundle loaded";
+  const stages: Stage[] = [
+    { name: "Load", status: loadStatus, done: whole !== undefined, current: !whole },
+    { name: "Act", status: "not started", done: false, current: false },
+    { name: "Apply", status: "nothing to apply", done: false, current: false },
+  ];
+  const zoneClass = ["submission-drop__zone", over && "submission-drop__zone--over", refused && "submission-drop__zone--refused"].filter(Boolean).join(" ");
+
+  return (
+    <article className="proposal compare export-panel">
+      <header className="proposal__header">
+        <h1 ref={heading} className="proposal__title" tabIndex={-1}>
+          {IMPORT_TEXT.title}
+        </h1>
+        <LoopStrip stages={stages} />
+      </header>
+      {state.status === "checking" && (
+        <p role="status" className="compare__note">
+          {IMPORT_TEXT.checking}
+        </p>
+      )}
+      {whole && <BundleSummary manifest={whole} environment={environment} />}
+      {checked && !whole && <ProblemList checked={checked} />}
+      <div
+        role="group"
+        aria-label="Bundle drop"
+        className={zoneClass}
+        onDragEnter={(event) => {
+          event.preventDefault();
+          setOver(true);
+        }}
+        onDragOver={(event) => event.preventDefault()}
+        onDragLeave={() => setOver(false)}
+        onDrop={onDrop}
+      >
+        <span className="submission-drop__title">{IMPORT_TEXT.dropTitle}</span>
+        <p className="submission-drop__text">{IMPORT_TEXT.dropLead}</p>
+        <div className="submission-drop__buttons">
+          <button type="button" className="small-button" disabled={state.status === "checking"} onClick={() => input.current?.click()}>
+            {IMPORT_TEXT.choose}
+          </button>
+        </div>
+        <label htmlFor={inputId} className="visually-hidden">
+          Bundle files
+        </label>
+        <input
+          id={inputId}
+          ref={input}
+          type="file"
+          multiple
+          accept=".zip,.json,.md,application/zip,application/json,text/markdown"
+          hidden
+          onChange={(event) => {
+            take(event.target.files);
+            event.target.value = "";
+          }}
+        />
+        <p className="submission-drop__small">{IMPORT_TEXT.kinds}</p>
+        <p className="submission-drop__small">{EXPORT_PANEL_TEXT.names}</p>
+        {refused && (
+          <p className="error" role="alert">
+            {REFUSAL_TEXT[state.refusal]}
+          </p>
+        )}
+      </div>
+    </article>
+  );
+}

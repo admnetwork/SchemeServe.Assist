@@ -26,6 +26,8 @@ import { withConsequenceChecks } from "../domain/case/status-proposal";
 import { EnvTag } from "./EnvTag";
 import { ExportPanel } from "./bundle/ExportPanel";
 import { useExport } from "./bundle/useExport";
+import { ImportPanel, IMPORT_TEXT, importReply, importSource } from "./bundle/ImportPanel";
+import { useImport } from "./bundle/useImport";
 import { IngestColumn } from "./ingest/IngestColumn";
 import { adjustmentOffer } from "./ingest/adjustment-offer";
 import { renewalOffer } from "./ingest/renewal-offer";
@@ -88,6 +90,7 @@ const TEXT = {
   // Slice 5 Task 11. A typed yes in the submission view confirms nothing and accepts no choice of Clef.
   ingestTypedYes: "A typed yes does not confirm and does not accept a choice of Clef. Use the controls of each decision.",
   notExported: "No export yet.",
+  notImported: "No bundle loaded yet.",
 } as const;
 
 type FindReads = { sources: Source[]; notRead: string[] };
@@ -197,6 +200,9 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
   const quoteWrite = useQuoteWrite({ session, fetch, onSessionEnded, loop, confirmer, ingest });
   // The export of the open scheme. It only reads. The bundle stays in memory until the download starts.
   const exporter = useExport({ session, fetch, onSessionEnded });
+  // The import of a bundle (slice 7 Task 6). The files stay in its React state only. It is offered only on dev, labs, and
+  // beta, with no scheme open.
+  const importer = useImport();
   // The Client name tab of the find panel. The client names and the search text stay in its React state.
   const clientSearch = useClientSearch({ session, fetch, onSessionEnded });
   // The tab of the find panel. It stays when the find panel shows again.
@@ -469,8 +475,20 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
     const result = runRuleTest(rulesData);
     if (result) sayLine("assist", testReply(result));
   }, [ruleTestView, runRuleTest, sayLine, rulesData, rulesShown]);
+  // The import entry: never on live, and only while no scheme is open (artboard E07).
+  // It is off while any run is in progress. With no scheme, the open status stays "opening", so compareOff is no guide.
+  const canImport = !readOnly && environment !== "live";
+  const importOff = loop.busy || edit.busy || confirmer.running || view.kind === "running";
+  const onImport =
+    canImport && !scheme.subject
+      ? () => {
+          if (importOff) return;
+          setFinding(false);
+          loop.showImport();
+        }
+      : undefined;
   let context = <NothingRead />;
-  let proposal = <EmptyProposal onRules={findForRules} />;
+  let proposal = <EmptyProposal onRules={findForRules} onImport={onImport} />;
   // Only the rules view and the find panel give a rail. Below 1000 their Context then collapses to the rail first.
   let contextRail: { sources: number; notRead: number } | undefined;
   if (view.kind === "running") {
@@ -600,6 +618,26 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
         onRead={(version, kinds) => void exporter.read(exportSubject.schemeId, version, kinds)}
         onChoose={(cut) => void exporter.choose(exportSubject.schemeId, cut)}
         onDownload={(shape, summary) => void exporter.download(exportSubject.schemeId, shape, summary)}
+      />
+    );
+  } else if (view.kind === "import" && canImport) {
+    // The import panel has no proposal yet. Context lists the loaded bundle by its id and counts. The target is not read.
+    const importState = importer.state;
+    context =
+      importState.status === "checked" ? (
+        <ContextPart context={{ sources: [importSource(importState, environment)], notRead: [IMPORT_TEXT.notRead] }} />
+      ) : (
+        <ContextPart context={{ sources: [], notRead: [TEXT.notImported] }} />
+      );
+    proposal = (
+      <ImportPanel
+        environment={environment}
+        state={importState}
+        onLoad={(files) => {
+          void importer.load(files).then((next) => {
+            if (next?.status === "checked") loop.say("assist", importReply(next, environment));
+          });
+        }}
       />
     );
   } else if (view.kind === "rules" && rules.data) {
@@ -783,6 +821,8 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
               }
             : undefined
         }
+        onImport={onImport}
+        importOff={importOff}
         onSessionEnded={onSessionEnded}
         finding={finding}
         onFinding={onFinding}
