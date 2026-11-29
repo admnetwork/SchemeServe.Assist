@@ -80,7 +80,6 @@ describe("canSend with the write routes", () => {
   });
 
   it.each([
-    "/schemes/",
     "/schemes/12",
     "/users/self",
     "/questionsets/scheme/12",
@@ -132,7 +131,6 @@ describe("canSend with the insurer reads", () => {
   });
 
   it.each<[string, string]>([
-    ["POST", "/insurers/"],
     ["PUT", "/insurers/12"],
     ["PATCH", "/insurers/12"],
     ["DELETE", "/insurers/12"],
@@ -549,5 +547,58 @@ describe("canSend with the renewal route", () => {
     "quote/renewal",
   ])("refuses POST %s on dev", (path) => {
     expect(canSend(dev, "POST", path)).toBe(false);
+  });
+});
+
+// Slice 7 Task 9: the create routes of an import. Each is the root route of its service, so the client adds the slash
+// (BaseApi/Middleware/CourtesyRedirect.cs:29-32). Each one is CrudController.Post (BaseApi/Controllers/CrudController.cs:150-183).
+// A create is a business write, so it needs canWrite.
+describe("canSend with the create routes", () => {
+  const labs = { environment: "labs", base: "https://api.labs.schemeserve.com", readOnly: false } as const;
+  const beta = { environment: "beta", base: "https://api.beta.schemeserve.com", readOnly: false } as const;
+  const ROUTES = ["/schemes/", "/insurers/", "/datalookups/", "/endorsements/", "/rules/"];
+
+  describe.each(ROUTES)("POST %s", (route) => {
+    it.each([
+      ["dev", dev],
+      ["labs", labs],
+      ["beta", beta],
+    ])("is allowed on %s", (_name, session) => {
+      expect(canSend(session, "POST", route)).toBe(true);
+    });
+
+    it("is refused on live, on a read-only session, and on an unknown base", () => {
+      expect(canSend(live, "POST", route)).toBe(false);
+      expect(canSend({ ...live, readOnly: false }, "POST", route)).toBe(false);
+      expect(canSend({ ...dev, readOnly: true }, "POST", route)).toBe(false);
+      expect(canSend({ ...beta, readOnly: true }, "POST", route)).toBe(false);
+      expect(canSend({ ...dev, base: "https://example.test" }, "POST", route)).toBe(false);
+      expect(canSend({ ...dev, base: "https://api.schemeserve.com" }, "POST", route)).toBe(false);
+    });
+
+    it.each(["PUT", "PATCH", "DELETE", "post"])("refuses %s to the route on dev", (method) => {
+      expect(canSend(dev, method, route)).toBe(false);
+    });
+
+    const name = route.slice(1, -1);
+    it.each([
+      `/${name}`,
+      `/${name}//`,
+      `/${name}/12`,
+      `/${name}/12/`,
+      `/${name}/?x=1`,
+      `/${name}/fromfile`,
+      `/${name.toUpperCase()}/`,
+      `/${name}s/`,
+      `/api/${name}/`,
+      `${name}/`,
+    ])("refuses POST %s on dev", (path) => {
+      expect(canSend(dev, "POST", path)).toBe(false);
+    });
+  });
+
+  it("refuses the lookup file route and the logo route on dev", () => {
+    expect(canSend(dev, "POST", "/datalookups/fromfile")).toBe(false);
+    expect(canSend(dev, "POST", "/insurers/12:uploadlogo")).toBe(false);
   });
 });
