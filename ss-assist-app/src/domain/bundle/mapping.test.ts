@@ -8,6 +8,7 @@ import {
   insurerFieldProblems,
   pendingColumnReads,
   reviewMappings,
+  SAME_ID_KINDS,
   type Mapping,
   type MappingChoice,
   type MappingTarget,
@@ -471,6 +472,14 @@ describe("reviewMappings", () => {
     expect(other.sameName).toEqual([]);
   });
 
+  it("marks a category id that differs from the source as the person's id, not as a re-target", () => {
+    const changed = find(review([[keyOf("primary-category", 4), { kind: "use", target: { id: 2 + OFFSET, name: "" } }]]).mappings, "primary-category", 4);
+    expect(changed.ownId).toBe(true);
+    expect(changed.retarget).toBeUndefined();
+    const same = find(review([[keyOf("primary-category", 4), { kind: "use", target: { id: 4, name: "" } }]]).mappings, "primary-category", 4);
+    expect(same.ownId).toBeUndefined();
+  });
+
   it("lets the person change the primary category to another id from 1, and refuses another value", () => {
     const key = keyOf("primary-category", 4);
     const changed = find(review([[key, { kind: "use", target: { id: 2 + OFFSET, name: "" } }]]).mappings, "primary-category", 4);
@@ -508,6 +517,26 @@ describe("reviewMappings", () => {
     expect(find(review([[key, { kind: "use", target: { id: 4, name: "Get Answer" } }]]).mappings, "condition-type", 17).state).toBe("choice");
     expect(find(review([[keyOf("action-type", 999), { kind: "create" }]]).mappings, "action-type", 999).state).toBe("unresolved");
     expect(find(review([[keyOf("action-type", 999), { kind: "use", target: { id: 999, name: "Make Coffee" } }]]).mappings, "action-type", 999).state).toBe("unresolved");
+  });
+});
+
+describe("SAME_ID_KINDS", () => {
+  it("holds the primary category and the condition and action types only", () => {
+    expect([...SAME_ID_KINDS].sort()).toEqual(["action-type", "condition-type", "primary-category"]);
+  });
+
+  it.each(["dev", "labs"] as const)("lets only those kinds keep the source id as the target id on %s", (environment) => {
+    const target = targetOf({ environment, types: typeTableOf(environment) });
+    const mappings = buildMappings(manifestOf(), RECORDS, target);
+    const same = mappings.filter((item) => item.target !== undefined && item.sourceId !== 0 && item.target.id === item.sourceId);
+    expect(same.length).toBeGreaterThan(0);
+    for (const item of same) expect(SAME_ID_KINDS.has(item.idKind), item.key).toBe(true);
+    // A choice of the source id is refused for every other kind.
+    for (const item of mappings) {
+      if (SAME_ID_KINDS.has(item.idKind) || typeof item.sourceId !== "number" || item.sourceId === 0) continue;
+      const reviewed = reviewMappings([item], new Map([[item.key, { kind: "use", target: { id: item.sourceId, name: item.name } }]]), target).mappings[0];
+      expect(reviewed.target?.id, item.key).not.toBe(item.sourceId);
+    }
   });
 });
 

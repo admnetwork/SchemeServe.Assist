@@ -174,6 +174,7 @@ describe("The mapping review", () => {
     const lookup = row("Lookup Synth Postcodes");
     expect(lookup.getByText("Needs a choice")).toBeTruthy();
     expect(lookup.getByText(/other columns/)).toBeTruthy();
+    expect(lookup.queryByRole("button", { name: "Use Synth Postcodes (dev 1003)" })).toBeNull();
     fireEvent.click(lookup.getByRole("button", { name: "Create it from the bundle" }));
     expect(row("Lookup Synth Postcodes").getByText("Create")).toBeTruthy();
   });
@@ -185,6 +186,10 @@ describe("The mapping review", () => {
     expect(row("Primary category Synth Category").getByText("The scheme type ids are the same on every environment (Nic, 2026-11-29).")).toBeTruthy();
     fireEvent.change(row("Primary category Synth Category").getByLabelText("Category id on dev"), { target: { value: "1004" } });
     expect(row("Primary category Synth Category").getByText("dev 1004")).toBeTruthy();
+    expect(row("Primary category Synth Category").getByText("Your id, not the source id.")).toBeTruthy();
+    expect(row("Primary category Synth Category").queryByText(/Your choice, not a name match/)).toBeNull();
+    fireEvent.change(row("Primary category Synth Category").getByLabelText("Category id on dev"), { target: { value: "abc" } });
+    expect(row("Primary category Synth Category").getByText("Give a whole number from 1.")).toBeTruthy();
     fireEvent.change(row("Primary category Synth Category").getByLabelText("Category id on dev"), { target: { value: "0" } });
     expect(row("Primary category Synth Category").getByText("dev 4")).toBeTruthy();
     expect(row("Primary category Synth Category").getByText("Matched")).toBeTruthy();
