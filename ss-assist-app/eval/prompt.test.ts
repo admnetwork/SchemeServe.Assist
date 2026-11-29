@@ -289,6 +289,9 @@ describe("e3PromptHash", () => {
     expect(hash).not.toBe("eec5589605d8859bae9a5d87b58d7ce8e95d57ca8062b9affa7e113833e8b344");
     // Task 9k: rules 19 to 21 of the map-submission prompt: the premises address first, "t/a" shows a sole trader, and
     // an "of which" part comes out of the amount of the whole. The hash above is the hash before task 9k.
-    expect(hash).toBe("7d64fa8d98aeba26e35370133c54e9b2cb1c64db674be3519c8ed8af6960f949");
+    expect(hash).not.toBe("7d64fa8d98aeba26e35370133c54e9b2cb1c64db674be3519c8ed8af6960f949");
+    // The review of task 9k adds the "t/a" rule to the Clef instructions of a misfit. The hash above is the hash before
+    // that change.
+    expect(hash).toBe("TASK_9K_CLEF_HASH");
   });
 });

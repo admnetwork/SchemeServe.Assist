@@ -1070,3 +1070,78 @@ describe("checkMapping: a clarification that names a calculation", () => {
     expect(only(result.issues, "misfit")[0]).not.toHaveProperty("derivation");
   });
 });
+
+// Task 9k, rule 21 of the map-submission prompt (Nic, 2026-11-29): an amount and then "of which" a part. When one fact
+// holds both, the question of the whole takes the amount less the part. Code checks the subtraction with the amounts of
+// the fact, and code gives the value and the conversion. Synthetic amounts only.
+describe("checkMapping: an \"of which\" part of one fact", () => {
+  const set = () => setOf([page("Page1", [q("Cnt_SI", "Money"), q("Elec_SI", "Money"), q("Cnt_Note", "TextBox")])]);
+  const run = (value: string, quote: string, dispositions: (f: Fact) => Disposition[]) => {
+    const f = fact(value, quote);
+    return { f, result: checkMapping({ facts: [f], dispositions: dispositions(f) }, `Intro\n${quote}`, set(), "FirstPremium", { now: NOW }) };
+  };
+  const VALUE = "£40,000 of which electronic equipment £12,000";
+  const QUOTE = `Contents | ${VALUE}`;
+
+  it("passes the whole less the part, with the value and the subtraction from code", () => {
+    const { f, result } = run(VALUE, QUOTE, (f) => [
+      mapped(f, question("Cnt_SI"), "28000.00", "40000 less the electronic equipment of 12000"),
+      mapped(f, question("Elec_SI"), "12000", "Part «£12,000» of the fact, the electronic equipment."),
+    ]);
+    expect(result.issues).toEqual([]);
+    expect(result.answers).toEqual([
+      { factId: f.id, name: "Cnt_SI", value: "28000" },
+      { factId: f.id, name: "Elec_SI", value: "12000" },
+    ]);
+    expect(result.dispositions[0]).toMatchObject({ value: "28000", conversion: "Code took the part £12,000 from the amount £40,000: 28000." });
+  });
+
+  it("passes when the conversion of the part names no part, or the whole names its amount as a part", () => {
+    const { result } = run(VALUE, QUOTE, (f) => [
+      mapped(f, question("Cnt_SI"), "28000", "Part «£40,000» of the fact, less the electronic equipment."),
+      mapped(f, question("Elec_SI"), "12000", "The electronic equipment."),
+    ]);
+    expect(result.issues).toEqual([]);
+  });
+
+  it("takes the amounts from the quote when the fact value holds only the whole", () => {
+    const { result } = run("£40,000", QUOTE, (f) => [
+      mapped(f, question("Cnt_SI"), "28000", "40000 less 12000"),
+      mapped(f, question("Elec_SI"), "12000", "The electronic equipment."),
+    ]);
+    expect(result.issues).toEqual([]);
+    expect(result.answers.map((answer) => answer.value)).toEqual(["28000", "12000"]);
+  });
+
+  it("keeps the split check when the subtraction is wrong", () => {
+    const { result } = run(VALUE, QUOTE, (f) => [
+      mapped(f, question("Cnt_SI"), "30000", "Part «£40,000» of the fact."),
+      mapped(f, question("Elec_SI"), "12000", "Part «£12,000» of the fact."),
+    ]);
+    expect(result.issues).toEqual([expect.objectContaining({ kind: "split-value", blocking: true, name: "Cnt_SI" })]);
+  });
+
+  it("keeps the split check when no question of the fact takes the part", () => {
+    const { result } = run(VALUE, QUOTE, (f) => [
+      mapped(f, question("Cnt_SI"), "28000", "Part «£40,000» of the fact."),
+      mapped(f, question("Elec_SI"), "10000", "Part «£12,000» of the fact."),
+    ]);
+    expect(only(result.issues, "split-value").map((issue) => "name" in issue && issue.name)).toEqual(["Cnt_SI", "Elec_SI"]);
+  });
+
+  it("keeps the split check when the fact has no \"of which\"", () => {
+    const { result } = run("£40,000 & £12,000", "Contents | £40,000 & £12,000", (f) => [
+      mapped(f, question("Cnt_SI"), "28000", "Part «£40,000» of the fact."),
+      mapped(f, question("Elec_SI"), "12000", "Part «£12,000» of the fact."),
+    ]);
+    expect(result.issues).toEqual([expect.objectContaining({ kind: "split-value", blocking: true, name: "Cnt_SI" })]);
+  });
+
+  it("blocks the whole less the part on a question that is not a number", () => {
+    const { result } = run(VALUE, QUOTE, (f) => [
+      mapped(f, question("Cnt_Note"), "28000", "40000 less 12000"),
+      mapped(f, question("Elec_SI"), "12000", "Part «£12,000» of the fact."),
+    ]);
+    expect(only(result.issues, "split-value")).toEqual([expect.objectContaining({ blocking: true, name: "Cnt_Note" })]);
+  });
+});
