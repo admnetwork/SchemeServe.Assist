@@ -100,6 +100,9 @@ export function slowDownText(ms: number, retry: number, reason: RetryReason): st
 // The historic groups left out, and the items put back (historic.ts). Slice 7 Task 5a.
 export type ExportCut = { riskGroups: string[]; insurers: number[]; excluded: ExcludedItem[]; historic: HistoricCut; limits: BatchLimits };
 
+// The pause after a change of the cut before the plan builds again.
+export const CHOOSE_PAUSE_MS = 400;
+
 export const NO_CUT: ExportCut = { riskGroups: [], insurers: [], excluded: [], historic: DEFAULT_HISTORIC_CUT, limits: DEFAULT_BATCH_LIMITS };
 
 function copyHistoric(cut: HistoricCut): HistoricCut {
@@ -514,6 +517,10 @@ export function useExport({ session, fetch, onSessionEnded, download = downloadF
             }
           : previous,
       );
+      // Wait for the person to stop. A build of a large cut takes seconds, and a new choice in the pause replaces
+      // this one, so a run of clicks builds once.
+      await new Promise((resolve) => setTimeout(resolve, CHOOSE_PAUSE_MS));
+      if (!current()) return;
       let built: Built;
       try {
         built = await build(last.input, cut);

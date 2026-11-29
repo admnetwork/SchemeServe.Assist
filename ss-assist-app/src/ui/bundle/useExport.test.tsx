@@ -427,7 +427,9 @@ describe("useExport and 429", () => {
         throw thrown;
       });
       await act(async () => {
-        await result.current.choose(SCHEME_ID, NO_CUT);
+        const pending = result.current.choose(SCHEME_ID, NO_CUT);
+        await vi.runAllTimersAsync();
+        await pending;
       });
       expect(result.current.stateFor(SCHEME_ID)).toEqual({
         status: "failed",
