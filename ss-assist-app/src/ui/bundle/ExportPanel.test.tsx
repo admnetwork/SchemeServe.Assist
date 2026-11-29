@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_BATCH_LIMITS } from "../../domain/bundle/batch";
 import { DEFAULT_HISTORIC_CUT, type HistoricItem } from "../../domain/bundle/historic";
-import { EXPORT_PANEL_TEXT, ExportPanel, FIRST_BATCHES, itemLabel, MANY_BATCHES } from "./ExportPanel";
+import { EXPORT_PANEL_TEXT, ExportPanel, FIRST_BATCHES, historicOrder, itemLabel, MANY_BATCHES, uniqueLabels } from "./ExportPanel";
 import type { ExportState } from "./useExport";
 import type { ExportPlan } from "./useExport";
 
@@ -78,7 +78,7 @@ describe("ExportPanel historic items", () => {
     { kind: "rule", sourceId: 4003, signal: "other-insurer", name: "", leftOut: true },
     { kind: "rule", sourceId: 4006, signal: "other-insurer", name: "", leftOut: true },
     { kind: "rule", sourceId: 4001, signal: "missing-question", name: "", leftOut: false },
-    { kind: "endorsement", sourceId: 2203, signal: "other-insurer-endorsement", name: "OTHER6", leftOut: true },
+    { kind: "endorsement", sourceId: 2203, signal: "other-insurer-endorsement", name: "OTHER6", insurer: "insurer 6", leftOut: true },
   ];
 
   function showHistoric(onChoose = vi.fn()) {
@@ -112,7 +112,7 @@ describe("ExportPanel historic items", () => {
 
   it("puts one item back", () => {
     const onChoose = showHistoric();
-    fireEvent.click(screen.getByLabelText("Endorsement OTHER6"));
+    fireEvent.click(screen.getByLabelText("Endorsement OTHER6, insurer 6"));
     expect(onChoose).toHaveBeenCalledWith(expect.objectContaining({ historic: { leftOut: DEFAULT_HISTORIC_CUT.leftOut, kept: [{ kind: "endorsement", sourceId: 2203 }] } }));
   });
 });
@@ -123,6 +123,32 @@ describe("itemLabel", () => {
       "Lookup Flood data, 1250000 rows, 71.0 MB",
     );
     expect(itemLabel({ kind: "endorsement", sourceId: 2201, name: "END5", excluded: false })).toBe("Endorsement END5");
+  });
+
+  it("gives an endorsement its insurer", () => {
+    expect(itemLabel({ kind: "endorsement", sourceId: 2201, name: "END5", insurer: "Synth Insurer", excluded: false })).toBe("Endorsement END5, Synth Insurer");
+  });
+});
+
+describe("uniqueLabels", () => {
+  it("adds the id only to labels that two items share", () => {
+    const items = [
+      { kind: "endorsement" as const, sourceId: 1, name: "END5", insurer: "Synth Insurer", excluded: false },
+      { kind: "endorsement" as const, sourceId: 2, name: "END5", insurer: "Synth Insurer", excluded: false },
+      { kind: "endorsement" as const, sourceId: 3, name: "END5", insurer: "Other Insurer", excluded: false },
+    ];
+    expect([...uniqueLabels(items, itemLabel).values()]).toEqual([
+      "Endorsement END5, Synth Insurer, id 1",
+      "Endorsement END5, Synth Insurer, id 2",
+      "Endorsement END5, Other Insurer",
+    ]);
+  });
+});
+
+describe("historicOrder", () => {
+  it("puts rules in order of id, not of read", () => {
+    const rule = (sourceId: number): HistoricItem => ({ kind: "rule", sourceId, signal: "other-insurer", name: "", leftOut: true });
+    expect(historicOrder([rule(183891), rule(212716), rule(17603), rule(183892)]).map((item) => item.sourceId)).toEqual([17603, 183891, 183892, 212716]);
   });
 });
 

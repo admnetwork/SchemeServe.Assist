@@ -539,8 +539,14 @@ describe("buildSchemeBundle and historic items", () => {
     // Rule 4002, under any insurer, names END6, so 2202 stays. No kept rule uses OTHER6.
     expect(unitIds(manifest, "endorsement")).toEqual([2201, 2202, 2204]);
     expect(manifest.unmoved).toContainEqual({ kind: "endorsement", sourceId: 2203, reason: HISTORIC_TEXT["other-insurer-endorsement"] });
-    expect(result.historic).toContainEqual({ kind: "endorsement", sourceId: 2203, signal: "other-insurer-endorsement", name: "OTHER6", leftOut: true });
+    expect(result.historic).toContainEqual({ kind: "endorsement", sourceId: 2203, signal: "other-insurer-endorsement", name: "OTHER6", insurer: "insurer 6", leftOut: true });
     expect(result.choices.some((item) => item.kind === "endorsement" && item.sourceId === 2203)).toBe(false);
+  });
+
+  it("gives each endorsement choice its insurer, in order of code and then insurer", async () => {
+    const result = await build({});
+    const endorsements = result.choices.filter((item) => item.kind === "endorsement").map(({ name, insurer }) => `${name} ${insurer ?? ""}`);
+    expect(endorsements).toEqual(["END5 Synth Insurer", "END6 Other Insurer", "OTHER6 Other Insurer", "SPARE5 Synth Insurer"]);
   });
 
   it("holds an item that the person put back", async () => {

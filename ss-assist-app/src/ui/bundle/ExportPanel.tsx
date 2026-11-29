@@ -89,9 +89,11 @@ const KIND_LABELS: Readonly<Record<BundleKind, string>> = {
 const ITEM_LABELS: Readonly<Record<ExclusionChoice["kind"], string>> = { lookup: "Lookup", endorsement: "Endorsement" };
 
 // The label of a lookup or an endorsement. A lookup also shows its row count and the size of its rows.
+// An endorsement also shows its insurer.
 export function itemLabel(item: ExclusionChoice): string {
   const name = `${ITEM_LABELS[item.kind]} ${item.name || String(item.sourceId)}`;
-  if (item.kind !== "lookup" || item.rows === undefined || item.bytes === undefined) return name;
+  if (item.kind === "endorsement") return item.insurer ? `${name}, ${item.insurer}` : name;
+  if (item.rows === undefined || item.bytes === undefined) return name;
   return `${name}, ${plural(item.rows, "row", "rows")}, ${sizeText(item.bytes)}`;
 }
 
@@ -107,7 +109,29 @@ const HISTORIC_LABELS: Readonly<Record<HistoricSignal, [string, string]>> = {
 };
 
 function historicItemLabel(item: HistoricItem): string {
-  return item.kind === "rule" ? `Rule ${String(item.sourceId)}` : `Endorsement ${item.name || String(item.sourceId)}`;
+  if (item.kind === "rule") return `Rule ${String(item.sourceId)}`;
+  const name = `Endorsement ${item.name || String(item.sourceId)}`;
+  return item.insurer ? `${name}, ${item.insurer}` : name;
+}
+
+// The items of a historic group: rules by id, endorsements by code, then by insurer.
+export function historicOrder(items: readonly HistoricItem[]): HistoricItem[] {
+  return [...items].sort(
+    (a, b) =>
+      (a.kind === "rule" && b.kind === "rule" ? 0 : compareText(a.name, b.name) || compareText(a.insurer ?? "", b.insurer ?? "")) ||
+      compareText(String(a.sourceId), String(b.sourceId)),
+  );
+}
+
+function compareText(a: string, b: string): number {
+  return a.localeCompare(b, "en", { numeric: true });
+}
+
+// Labels that are unique in a list. A label that two items share also shows each item's id.
+export function uniqueLabels<T extends { kind: string; sourceId: string | number }>(items: readonly T[], label: (item: T) => string): Map<T, string> {
+  const counts = new Map<string, number>();
+  for (const item of items) counts.set(label(item), (counts.get(label(item)) ?? 0) + 1);
+  return new Map(items.map((item) => [item, (counts.get(label(item)) ?? 0) > 1 ? `${label(item)}, id ${String(item.sourceId)}` : label(item)]));
 }
 
 const SHAPES: readonly { value: BundleShape; label: string }[] = [
@@ -351,10 +375,11 @@ export function ExportPanel({ name, version, state, off, onRead, onChoose, onDow
   const shownBatches = plan === undefined ? [] : showAllBatches ? plan.plan.batchList : plan.plan.batchList.slice(0, FIRST_BATCHES);
   const hiddenBatches = plan === undefined ? 0 : plan.plan.batchList.length - shownBatches.length;
 
+  const endorsementLabels = uniqueLabels(endorsements, itemLabel);
   const itemBox = (item: ExclusionChoice) => (
     <label key={`${item.kind}-${String(item.sourceId)}`} className="export-grid__item">
       <input type="checkbox" checked={!item.excluded} disabled={busy || building} onChange={(event) => toggleItem(item, event.target.checked)} />
-      <span>{itemLabel(item)}</span>
+      <span>{endorsementLabels.get(item) ?? itemLabel(item)}</span>
     </label>
   );
 
@@ -513,7 +538,8 @@ export function ExportPanel({ name, version, state, off, onRead, onChoose, onDow
               </legend>
               <div className="export-list">
                 {HISTORIC_SIGNALS.map((signal) => {
-                  const items = plan.plan.historic.filter((item) => item.signal === signal);
+                  const items = historicOrder(plan.plan.historic.filter((item) => item.signal === signal));
+                  const labels = uniqueLabels(items, historicItemLabel);
                   if (items.length === 0) return null;
                   const groupOut = plan.plan.historicCut.leftOut.includes(signal);
                   return (
@@ -530,7 +556,7 @@ export function ExportPanel({ name, version, state, off, onRead, onChoose, onDow
                             {items.map((item) => (
                               <label key={`${item.kind}-${String(item.sourceId)}`} className="export-grid__item">
                                 <input type="checkbox" checked={!item.leftOut} disabled={busy || building} onChange={(event) => toggleHistoricItem(item, event.target.checked)} />
-                                <span>{historicItemLabel(item)}</span>
+                                <span>{labels.get(item)}</span>
                               </label>
                             ))}
                           </div>
