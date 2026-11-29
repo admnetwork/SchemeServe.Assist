@@ -530,8 +530,17 @@ A comparison with the final answers of the underwriter on the same real submissi
 - The "t/a" rule in Clef. A misfit goes to Clef with the fact value and the quote of its fact (`clefBody`). The Clef instructions of a misfit now say that a name "t/a" a trade name shows a sole trader, so a business status misfit can still resolve to the sole trader option. Clef still answers only with one option of the list. The E3 prompt hash changes again.
 
 - Second review (2026-11-29), R1 and R2: the whole was any amount before "of which", and the part was any amount after it. So "Buildings £500,000; Contents £100,000 of which stock £20,000" gave the buildings 480000, and "£40k of which £12k" gave 28. Now the whole is only the nearest number before the marker, and the part is only the first number after it. No separator (; , . or a line break) may stand between them and the marker, and no other marker between the marker and the part. A number with k, m, bn, %, "per cent", or a letter right after it, or a minus sign right before it, is no amount. A bare number from 1900 to 2099 with no currency sign is a year, and is no amount. O2: the marker matches across any white space.
-- Second review, R3: rule 21 applies only when one fact holds both the amount and its "of which" part. Separate facts map as the submission gives them. For a fact whose text holds "of which", a number value that is no number of the fact must pass the subtraction check, also for a single disposition and with no part question. Else it gets the new blocking issue `sub-limit-value`. A part of a split whose value is not its part keeps `split-value`.
-- Second review, R3 (c), not changed: a single disposition of a number question whose value is in no fact passes when it has any conversion text. Only a value that differs from the fact and has no conversion gets `missing-conversion`. This path was in `checkMapped` before Task 9k.
+- Second review, R3: rule 21 applies only when one fact holds both the amount and its "of which" part. Separate facts map as the submission gives them. For a fact whose text holds "of which", a number value that is no number of the fact must pass the subtraction check. Else it gets the new blocking issue `sub-limit-value`.
+- Second review, R3 (c), not changed: a single disposition of a number question whose value is in no fact passes when it has any conversion text. Only a value that differs from the fact and has no conversion gets `missing-conversion`. This path was in `checkMapped` before Task 9k. Task 9l is the follow-up.
+- Third review (2026-11-29), R1 (Nic's decision): the whole takes the amount less the part only when another mapped disposition of the same fact takes the part. Before the fix, a single disposition Cnt_SI=28000 passed, and the part went to no question. Now any other number of a fact with "of which" that is no amount of the fact gets `sub-limit-value`, also a single disposition and a part of a split.
+- Third review, R2: a spelled-out unit after a number (thousand, million, billion, mn) also makes it no amount.
+- Third review, O1 and O2: the part has the same currency form as the whole: the same sign or code (£ is GBP, $ is USD, € is EUR), or none for both. Only words, with no digit and no separator, stand between the marker and the part. So "of which 3 items over £5,000" and "USD 40,000 of which £12,000" give no proof.
+- Third review, O4 and O5: code proves the subtraction from the quote pieces only, joined in order with a space, never from the fact value that the model wrote. A quote in pieces over two lines, such as ["Contents £40,000", "of which electronic £12,000"], can give a proof. `needsSubLimit` still also looks at the fact value, which only makes the check stricter. A single comma right before the marker is allowed: "£40,000, of which".
+
+**Open points:**
+- Third review O3: code does not scale k, m, or bn, and refuses such amounts. So "£40k of which £12k" cannot pass today. The person answers such a fact by hand.
+- Third review O1: the part is the first amount after the marker when only words stand between them. So "of which none is stock excess £250" still gives the part £250. The check needs another disposition of the fact that takes £250, so such a value cannot pass alone.
+
 - Second review, O1: a column gap of the finder is a tab, or 2 or more white-space characters of any mix, such as no-break spaces. A single space or a single no-break space is no column gap.
 
 **Acceptance criteria of the review fixes:**
@@ -542,6 +551,17 @@ A comparison with the final answers of the underwriter on the same real submissi
 - [x] The probes of the second review give no value: a whole that is not the nearest number, a part after a separator or a second marker, a part larger than the whole, a year, k, m, bn, %, "per cent", a letter, and a minus sign.
 - [x] A single disposition of a fact with "of which" whose value is no number of the fact passes only when code proves the subtraction. Else it blocks with `sub-limit-value`.
 - [x] A column gap of mixed white space, with no-break spaces, matches. A single no-break space does not.
+- [x] A single disposition of a fact with "of which" whose value is the amount less the part blocks with `sub-limit-value`. With a second disposition that takes the part, it passes.
+- [x] Code proves the subtraction from the quote pieces, not from the fact value. Pieces over two lines give a proof.
+- [x] A spelled-out unit, another currency form, a mixed currency, or a digit between the marker and the part gives no proof. A single comma before the marker is allowed.
+
+#### Task 9l: A closed set of conversions that code can prove
+
+Status: not started. Found in the second review of Task 9k (2026-11-29). Do not build it before Nic plans it.
+
+**Description:** A single mapped disposition whose value differs from its fact passes `checkMapping` when it has any conversion text (`checkMapped`). Only a value that differs and has no conversion gets `missing-conversion`. So a model can write a computed number, such as "27000" for a fact of "£40,000", with any text as the conversion, and the value passes. This path was on main before Task 9k.
+
+**Goal:** a closed set of conversions that code can prove, such as a currency sign and thousands commas removed, a date in another form, or a name in its parts. A value that differs from its fact passes only when code proves one conversion of the set. Any other value blocks, or goes to the person.
 
 #### Task 18c: Vision model for PDF pages that are not read
 
