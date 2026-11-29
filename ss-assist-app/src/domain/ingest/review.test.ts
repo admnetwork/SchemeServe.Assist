@@ -6,7 +6,7 @@ import { page, q, rule, setOf, show, yesNo } from "../../../test/property-owners
 import { checkMapping } from "./check-mapping";
 import type { Mapping } from "./facts";
 import { resolveDecisions } from "./resolve";
-import { buildReview, closedIn, factLocation, findQuote, findQuoteParts, keepDecisions, openFactIds, optionLabels } from "./review";
+import { buildReview, closedIn, factLocation, findQuote, findQuoteParts, issueKeyOf, keepDecisions, openFactIds, optionLabels, withoutMarked } from "./review";
 
 // Slice 5 Task 10: the model of the facts review. Synthetic data only.
 
@@ -420,49 +420,85 @@ describe("buildReview: facts on a page that the vision model read", () => {
 // show in their own group. Each fact with an issue says why it is open. A clarification shows the model's question in
 // its own field. The person marks a fact as not needed, and the open facts are the facts that the person did not mark.
 describe("buildReview: the facts that no question takes, and why each fact is open", () => {
-  function build() {
+  function checked() {
     const set = sampleReviewSet();
     const mapping: Mapping = {
       facts: SAMPLE_MAPPING.facts,
-      dispositions: SAMPLE_MAPPING.dispositions.map((disposition) => {
-        if (disposition.factId === "f14") return { factId: "f14", state: "not mapped", reason: "No question takes it." };
-        if (disposition.factId === "f13") return { factId: "f13", state: "needs clarification", question: "Does none mean no claims at all?" };
-        return disposition;
+      dispositions: SAMPLE_MAPPING.dispositions.flatMap((disposition) => {
+        if (disposition.factId === "f14") return [{ factId: "f14", state: "not mapped", reason: "No question takes it." } as const];
+        if (disposition.factId === "f13") return [{ factId: "f13", state: "needs clarification", question: "Does none mean no claims at all?" } as const];
+        // f3 gets two dispositions that code cannot check: many-dispositions. Its answers still go to the body.
+        if (disposition.factId === "f3") return [disposition, { factId: "f3", state: "mapped", destination: { kind: "question", name: "YearBuilt" }, value: "1990", conversion: "c" } as const];
+        return [disposition];
       }),
     };
-    const checked = checkMapping(mapping, SAMPLE_SUBMISSION_TEXT, set, "FirstPremium", { defaults: defaults(), now: NOW });
-    const decisions = resolveDecisions(checked, set, "FirstPremium", { clef: SAMPLE_CLEF });
-    return buildReview({ checked, set, quoteType: "FirstPremium", submission: SAMPLE_SUBMISSION_TEXT, decisions });
+    return { set, checked: checkMapping(mapping, SAMPLE_SUBMISSION_TEXT, set, "FirstPremium", { defaults: defaults(), now: NOW }) };
+  }
+  function build(unitFailed = false) {
+    const { set, checked: result } = checked();
+    const decisions = resolveDecisions(result, set, "FirstPremium", { clef: SAMPLE_CLEF });
+    return buildReview({ checked: result, set, quoteType: "FirstPremium", submission: SAMPLE_SUBMISSION_TEXT, decisions, unitFailed });
   }
 
   it("puts a fact that no question takes in its own group, not in the facts with an issue", () => {
     const model = build();
     expect(model.notMapped.map((item) => [item.id, item.message])).toEqual([["f14", "No question takes this fact."]]);
-    expect(model.withIssue.map((item) => item.id)).toEqual(["f13"]);
+    expect(model.withIssue.map((item) => item.id)).toEqual(["f3", "f13"]);
     expect(model.counts.notMapped).toBe(1);
-    expect(model.counts.withIssue).toBe(1);
+    expect(model.counts.withIssue).toBe(2);
+    expect(model.unplaced).toEqual([]);
+  });
+
+  // Review R4: when a unit failed, code cannot tell that no question takes a fact. Such a fact shows apart.
+  it("puts a fact that is not mapped in the group of a failed unit when a unit failed", () => {
+    const model = build(true);
+    expect(model.notMapped).toEqual([]);
+    expect(model.unplaced.map((item) => [item.id, item.message])).toEqual([["f14", "No question took this fact, but a unit failed. A question of its pages may take it."]]);
+    expect(model.counts.unplaced).toBe(1);
   });
 
   it("says that the model asked a question, and shows the question in its own field", () => {
-    const [item] = build().withIssue;
-    expect(item!.message).toBe("The model asked a question about this fact.");
-    expect(item!.question).toBe("Does none mean no claims at all?");
+    const item = build().withIssue.find((entry) => entry.id === "f13")!;
+    expect(item.message).toBe("The model asked a question about this fact.");
+    expect(item.question).toBe("Does none mean no claims at all?");
     expect(build().notMapped[0]).not.toHaveProperty("question");
   });
 
   it("gives no group of facts that no question takes for the sample, where each fact has a question", () => {
-    const { set, checked, decisions } = review();
-    const model = buildReview({ checked, set, quoteType: "FirstPremium", submission: SAMPLE_SUBMISSION_TEXT, decisions });
+    const { set, checked: result, decisions } = review();
+    const model = buildReview({ checked: result, set, quoteType: "FirstPremium", submission: SAMPLE_SUBMISSION_TEXT, decisions });
     expect(model.notMapped).toEqual([]);
     expect(model.counts.notMapped).toBe(0);
   });
 
-  it("counts each fact with an issue and each fact that no question takes as open, until the person marks it as not needed", () => {
+  // Review R4: a mark holds the issue that it resolved. A mark of another issue does not count.
+  it("counts each open fact until the person marks it for its current issue", () => {
     const model = build();
-    expect(openFactIds(model, new Set())).toEqual(["f13", "f14"]);
-    expect(openFactIds(model, new Set(["f14"]))).toEqual(["f13"]);
-    expect(openFactIds(model, new Set(["f13", "f14"]))).toEqual([]);
-    // An id of a fact that is not open changes nothing.
-    expect(openFactIds(model, new Set(["f1"]))).toEqual(["f13", "f14"]);
+    const { checked: result } = checked();
+    const keys = new Map(["f3", "f13", "f14"].map((id) => [id, issueKeyOf(result, id)]));
+    expect([...keys.values()].every((key) => key !== "")).toBe(true);
+    expect(model.withIssue.concat(model.notMapped).map((item) => item.issueKey)).toEqual([keys.get("f3"), keys.get("f13"), keys.get("f14")]);
+    expect(openFactIds(model, new Map())).toEqual(["f3", "f13", "f14"]);
+    expect(openFactIds(model, new Map([["f14", keys.get("f14")!]]))).toEqual(["f3", "f13"]);
+    expect(openFactIds(model, new Map([["f14", "unresolved:needs clarification"]]))).toEqual(["f3", "f13", "f14"]);
+    expect(openFactIds(model, new Map([...keys]))).toEqual([]);
+    expect(openFactIds(model, new Map([["f1", "x"]]))).toEqual(["f3", "f13", "f14"]);
+  });
+
+  // Review R3: a fact marked as not needed gives no answer to the body.
+  it("drops every answer of a fact that the person marked for its current issue", () => {
+    const { checked: result } = checked();
+    expect(result.answers.some((answer) => answer.factId === "f3")).toBe(true);
+    const kept = withoutMarked(result, new Map([["f3", issueKeyOf(result, "f3")]]));
+    expect(kept.answers.some((answer) => answer.factId === "f3")).toBe(false);
+    expect(kept.answers).toHaveLength(result.answers.filter((answer) => answer.factId !== "f3").length);
+    // A mark of an old issue drops nothing.
+    expect(withoutMarked(result, new Map([["f3", "old"]])).answers).toEqual(result.answers);
+  });
+
+  it("drops a cover date of a marked fact", () => {
+    const { checked: result } = checked();
+    const cover = { inceptionDate: { factId: "f3", value: "2027-02-01" } };
+    expect(withoutMarked({ ...result, cover }, new Map([["f3", issueKeyOf(result, "f3")]])).cover).toEqual({});
   });
 });

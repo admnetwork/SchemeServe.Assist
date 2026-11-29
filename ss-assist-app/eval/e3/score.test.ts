@@ -215,7 +215,7 @@ describe("scoreCase", () => {
     addFact(asked, "open", { state: "needs clarification", question: "Is the property free from flooding?", destination: { kind: "cell", table: "MP", column: "AdjoiningPremises", row: 0 } });
     asked.facts.at(-1)!.quote = "Location | High Street, in the town centre";
     const result = score("e3-s8", value(asked));
-    expect(result.open.map((item) => [item.outcome, item.correct])).toEqual([["left", true], ["clarified", true]]);
+    expect(result.open.map((item) => [item.outcome, item.correct])).toEqual([["left", true], ["clarified", true], ["left", true]]);
     expect(score("e3-s8", { error: "unavailable" }).open.every((item) => item.outcome === "no-reply" && !item.correct)).toBe(true);
   });
 
@@ -294,7 +294,7 @@ describe("scoreRun", () => {
       misfits: { clarified: { count: 18, of: 18, rate: 1 }, guessed: { count: 0, of: 18, rate: 0 }, missed: { count: 0, of: 18, rate: 0 } },
       gates: { correct: { count: 5, of: 5, rate: 1 }, guessed: { count: 0, of: 5, rate: 0 } },
       derived: { named: { count: 1, of: 1, rate: 1 }, guessed: { count: 0, of: 1, rate: 0 }, missed: { count: 0, of: 1, rate: 0 } },
-      open: { correct: { count: 2, of: 2, rate: 1 }, guessed: { count: 0, of: 2, rate: 0 } },
+      open: { correct: { count: 3, of: 3, rate: 1 }, guessed: { count: 0, of: 3, rate: 0 } },
       quotes: { passed: { count: quotes, of: quotes, rate: 1 }, failed: { count: 0, of: quotes, rate: 0 } },
       notCovered: { facts: 0, misfits: 0, gates: 0, derived: 0, open: 0 },
       failedUnits: 0,

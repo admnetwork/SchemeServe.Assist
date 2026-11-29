@@ -237,6 +237,10 @@ describe("the map-submission prompt", () => {
       '"Heating: radiators" does not answer a question whether the premises have an open fire',
       '"Year built: 2015" makes a good state of repair likely, but does not answer a question of the state of repair',
       "A missing fact never gives an answer",
+      // Review R5 and O1 of Task 9n.
+      "This rule does not apply to a gate question. Rule 11 applies to a gate question.",
+      "A condition answer can stand beside a direct answer of the same fact",
+      "The conversion of a condition answer does not use the part marker",
     ]) {
       expect(fixed).toContain(words);
     }

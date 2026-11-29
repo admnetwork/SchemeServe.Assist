@@ -4299,14 +4299,14 @@
         },
         {
           "label": "Year built",
-          "quote": "Year built | 1968",
+          "quote": "Year built | 2015",
           "destination": {
             "kind": "cell",
             "table": "MP",
             "column": "YearOfConstruction",
             "row": 0
           },
-          "value": "1968"
+          "value": "2015"
         },
         {
           "label": "Walls",
@@ -4408,9 +4408,19 @@
             "column": "AdjoiningPremises",
             "row": 0
           }
+        },
+        {
+          "label": "Year built against the state of repair",
+          "quote": "Year built | 2015",
+          "destination": {
+            "kind": "cell",
+            "table": "MP",
+            "column": "StateOfRepair",
+            "row": 0
+          }
         }
       ],
-      "note": "Condition facts (Task 9n, Nic 2026-11-29): a fact that states the thing that a Yes or No question asks about answers it, with a conversion that names the step. Positive: the roof fact \"Natural slate, 100% pitched\" answers MP_ConstructionRoof Slate and, as one condition answer beside it, MP_FlatRoof No, a nearest tree at 20 metres answers MP_SubsidenceTrees (within 5 metres) No, and one commercial tenant answers MP_MoreThanOneBusiness No. Negative (open): a High Street location does not settle MP_Flooding, and makes MP_AdjoiningPremises likely but not certain. No misfit and no gate."
+      "note": "Condition facts (Task 9n, Nic 2026-11-29): a fact that states the thing that a Yes or No question asks about answers it, with a conversion that names the step. Positive: the roof fact \"Natural slate, 100% pitched\" answers MP_ConstructionRoof Slate and, as one condition answer beside it, MP_FlatRoof No, a nearest tree at 20 metres answers MP_SubsidenceTrees (within 5 metres) No, and one commercial tenant answers MP_MoreThanOneBusiness No. Negative (open): a High Street location does not settle MP_Flooding, and makes MP_AdjoiningPremises likely but not certain. A year built of 2015 makes a good state of repair likely, but does not settle MP_StateOfRepair (the negative example of rule 22). No misfit and no gate."
     }
   ]
 }

@@ -142,7 +142,7 @@ describe("the E3 cases", () => {
     expect(answers("MP_FlatRoof")).toEqual([["No", "Roof | Natural slate, 100% pitched"]]);
     expect(answers("MP_SubsidenceTrees")).toEqual([["No", "Nearest tree | 20 metres from the building"]]);
     expect(answers("MP_MoreThanOneBusiness")).toEqual([["No", "Tenancy | Let to one commercial tenant, a florist, on a single lease"]]);
-    expect((c.open ?? []).map((item) => readmeName(item.destination))).toEqual(["MP_Flooding", "MP_AdjoiningPremises"]);
+    expect((c.open ?? []).map((item) => readmeName(item.destination))).toEqual(["MP_Flooding", "MP_AdjoiningPremises", "MP_StateOfRepair"]);
     const aliases = cases.schemes[String(c.schemeId)];
     const named = new Set([...c.facts, ...c.misfits, ...c.gates].map((item) => destinationKey(item.destination, aliases)));
     const section = readmeSection(c.submission);

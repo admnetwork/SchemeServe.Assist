@@ -524,21 +524,44 @@ describe("a box between two lines of one wrapped label", () => {
     ]);
   });
 
-  it("attaches the boxes to the last line of the label block for a label of 3 and of 4 lines", () => {
+  // Review R2 of Task 9n: the pair must be at the vertical centre of the label block, with as many label lines below
+  // the pair as above it, and at most 4 lines. A label of 3 lines, or a pair between lines 1 and 2 of a label of 4
+  // lines, is not centred, so the page is not read.
+  it("refuses a pair that is not at the centre of its label block, such as a label of 3 lines or a pair high in 4 lines", () => {
+    expect(reasons([label("Has the business", 700), label("traded for more", 687.4), label("than three years?", 674.8), ...pair(681.1)])).toEqual(["box-own-line"]);
+    expect(reasons([label("Has the business", 700), label("traded for more", 687.4), label("than three years?", 674.8), ...pair(693.7)])).toEqual(["box-own-line"]);
     expect(
-      folded([
-        label("Has the business", 700), label("traded for more", 687.4), label("than three years?", 674.8), ...pair(681.1),
-        label("Is any part of", 654.8), label("the building of", 642.2), label("timber or other", 629.6), label("combustible build?", 617), ...pair(648.5),
-      ]),
-    ).toEqual([
-      "Has the business",
-      "traded for more",
-      "than three years? [x] [ ]",
-      "Is any part of",
-      "the building of",
-      "timber or other",
-      "combustible build? [x] [ ]",
+      reasons([label("Is any part of", 654.8), label("the building of", 642.2), label("timber or other", 629.6), label("combustible build?", 617), ...pair(648.5)]),
+    ).toEqual(["box-own-line"]);
+  });
+
+  it("attaches the boxes of a second measured label of 4 lines, box between lines 2 and 3", () => {
+    expect(folded([label("Line one", 355.6), label("Line two", 343.0), label("Line three", 330.4), label("Line four", 317.8), ...pair(336.7)])).toEqual([
+      "Line one",
+      "Line two",
+      "Line three",
+      "Line four [x] [ ]",
     ]);
+  });
+
+  it("refuses a label block of more than 4 lines, even with the pair at its centre", () => {
+    const lines = ["One", "Two", "Three", "Four", "Five", "Six"].map((text, index) => label(text, 700 - index * 12.6));
+    expect(reasons([...lines, ...pair(700 - 2.5 * 12.6)])).toEqual(["box-own-line"]);
+  });
+
+  // The probes of review R2: the block ran over the next question at one line pitch.
+  it("R2 refuses a 2-line label with the next question at one line pitch below it", () => {
+    expect(reasons([label("Is the business run", 700), label("from the premises?", 687.4), ...pair(693.7), label("Year established 1998", 674.8)])).toEqual(["box-own-line"]);
+  });
+
+  it("R2 refuses a 2-line label with a label and value line at one line pitch below it", () => {
+    expect(reasons([label("Is the business run", 700), label("from the premises?", 687.4), ...pair(693.7), label("Trade:", 674.8), label("Publican", 674.8, 560)])).toEqual([
+      "box-own-line",
+    ]);
+  });
+
+  it("R2 refuses a tight list of 3 options with one midpoint box between options 1 and 2", () => {
+    expect(reasons([label("Option one", 700), label("Option two", 687.4), label("Option three", 674.8), item(TICKED, 498, 693.7, D, 12, 8)])).toEqual(["box-own-line"]);
   });
 
   it("attaches the boxes with the measured pitch of a label of 4 lines, box between lines 2 and 3", () => {
