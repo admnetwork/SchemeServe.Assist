@@ -95,6 +95,17 @@ export function splitPart(conversion: string | undefined, fact: string): string 
   return part !== "" && hasTokens(foldWhiteSpace(fact), part) ? part : null;
 }
 
+// True when the conversion names a part in guillemets or in double quotes, as a split does (Task 9n, sub-task C).
+export function namesPart(conversion: string | undefined): boolean {
+  return conversion !== undefined && NAMED_PART.test(conversion);
+}
+
+// True when the value is in the text as whole tokens, with white space folded and case ignored (Task 9n, sub-task C).
+export function isTokenOf(value: string, text: string): boolean {
+  const part = foldWhiteSpace(value).toUpperCase();
+  return part !== "" && hasTokens(foldWhiteSpace(text).toUpperCase(), part);
+}
+
 // The currency signs that a sum can have. Code removes them with the thousands commas before it compares two numbers.
 const CURRENCY = /[£$€]/gu;
 const NUMBER = /^-?\d+(?:\.\d+)?$/;

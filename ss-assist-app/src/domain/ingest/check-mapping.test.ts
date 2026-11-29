@@ -1574,6 +1574,28 @@ describe("checkMapping: one condition answer beside the direct answers of a fact
     expect(kinds(result.issues)).toContain("many-dispositions");
   });
 
+  // The three limits that keep the checks of other tasks in force (found when the condition path weakened the split
+  // and gate tests of T9e and Task 9m).
+  it("keeps many-dispositions when a disposition names a part, so that a split stays on the split check", () => {
+    const r = roof();
+    const result = joinCheck([r], [mapped(r, question("Roof"), "Tile", "Part «slate» of the fact."), mapped(r, question("FlatRoof"), "No", STEP)]);
+    expect(kinds(result.issues)).toContain("many-dispositions");
+  });
+
+  it("keeps many-dispositions for a Yes beside an answer to a number question, or any disposition with the gate sentence", () => {
+    const s = fact("£100,000", "Terrorism sum insured: £100,000");
+    expect(kinds(joinCheck([s], [mapped(s, question("Sum"), "100000", "c"), mapped(s, question("FlatRoof"), "Yes", "The cover is required.")]).issues)).toContain("many-dispositions");
+    const t = fact("£100,000", "Terrorism sum insured: £100,000");
+    const gate = "A sum insured for the cover means that the cover is required.";
+    expect(kinds(joinCheck([t], [mapped(t, question("FlatRoof"), "No", "c"), mapped(t, question("Terrorism"), "Yes", gate)]).issues)).toContain("many-dispositions");
+  });
+
+  it("keeps many-dispositions when the condition value is copied from the fact value", () => {
+    const r = fact("Slate, 3 & 9+", "Roof: natural slate, 100% pitched");
+    const result = joinCheck([r], [mapped(r, question("Trade"), "x", "c"), mapped(r, question("Roof"), "slate", "c")]);
+    expect(kinds(result.issues)).toContain("many-dispositions");
+  });
+
   it("(e) does not combine a condition answer with the gate Yes of a sum insured on the same fact", () => {
     const s = fact("£100,000", "Terrorism sum insured: £100,000");
     const gate = "A sum insured for the cover means that the cover is required.";
