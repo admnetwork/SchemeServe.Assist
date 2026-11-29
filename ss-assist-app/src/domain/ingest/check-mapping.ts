@@ -573,10 +573,16 @@ function splitParts(fact: Fact, dispositions: readonly Disposition[]): Map<Dispo
 }
 
 // An "of which" part of one fact (Task 9k, rule 21 of the prompt): one disposition takes the whole less the part, and
-// another disposition of the same fact takes the part. Code proves the subtraction with the amounts of the fact value
-// or its quote (subLimitOf). The disposition of the part takes the part as its named part. Each other disposition must
-// name its own part, as in splitParts. Null when code cannot prove it, so the split check applies.
-function subLimitParts(fact: Fact, dispositions: readonly Disposition[]): { parts: Map<Disposition, string>; remainder: Disposition; subLimit: SubLimit } | null {
+// another disposition of the same fact, on a number question, takes the part. Code proves the subtraction with the
+// amounts of one quote piece of the fact (subLimitOf), never with the fact value or with two pieces. The disposition of
+// the part takes the part as its named part. Each other disposition must name its own part, as in splitParts. Null
+// when code cannot prove it. Then checkMapped gives sub-limit-value to a number that is no amount of the fact, and the
+// split check applies to the other dispositions.
+function subLimitParts(
+  fact: Fact,
+  dispositions: readonly Disposition[],
+  isNumberQuestion: (destination: Destination) => boolean,
+): { parts: Map<Disposition, string>; remainder: Disposition; subLimit: SubLimit } | null {
   const destinations = new Set<string>();
   for (const disposition of dispositions) {
     if (disposition.state !== "mapped") return null;
@@ -585,20 +591,21 @@ function subLimitParts(fact: Fact, dispositions: readonly Disposition[]): { part
     destinations.add(destination);
   }
   const mapped = dispositions as readonly Extract<Disposition, { state: "mapped" }>[];
-  // The proof text: the quote pieces, which the submission proves, joined with a space (second review O4 and O5).
-  const proof = quotePieces(fact).join(" ");
+  // The proof texts: each quote piece alone, which the submission proves (third review R2).
+  const pieces = quotePieces(fact);
   for (const remainder of mapped) {
     if (typeof remainder.value !== "string") continue;
     const others = mapped.filter((disposition) => disposition !== remainder);
-    const values = others.flatMap((disposition) => (typeof disposition.value === "string" ? [disposition.value] : []));
-    const subLimit = subLimitOf(proof, remainder.value, values);
+    // The values that can take the part: the values of the other dispositions on a number question (third review O1).
+    const values = others.flatMap((disposition) => (typeof disposition.value === "string" && isNumberQuestion(disposition.destination) ? [disposition.value] : []));
+    const subLimit = pieces.map((piece) => subLimitOf(piece, remainder.value as string, values)).find((found) => found !== null) ?? null;
     if (subLimit === null) continue;
     const parts = new Map<Disposition, string>();
     const named = new Set<string>();
     let partTaken = false;
     for (const disposition of others) {
       let part: string | null;
-      if (!partTaken && typeof disposition.value === "string" && isSplitValue(disposition.value, subLimit.part)) {
+      if (!partTaken && typeof disposition.value === "string" && isNumberQuestion(disposition.destination) && isSplitValue(disposition.value, subLimit.part)) {
         part = foldWhiteSpace(subLimit.part);
         partTaken = true;
       } else part = splitPart(disposition.conversion, fact.value);
@@ -643,6 +650,14 @@ export function checkMapping(mapping: Mapping, submission: string, set: Question
     kept.push(disposition);
     own.set(disposition.factId, [...(own.get(disposition.factId) ?? []), disposition]);
   }
+  const resolver = new Resolver(set, quoteType);
+  // True when the destination is a whole number question, the only question that can take an "of which" part.
+  const isNumberQuestion = (destination: Destination): boolean => {
+    const resolved = resolver.resolve(destination);
+    if (!resolved.ok || !("target" in resolved)) return false;
+    const type = parseControlType(resolved.target.scoped.controlType);
+    return resolved.target.part === null && type !== null && NUMBER_TYPES.includes(type);
+  };
   // The part of the fact that each disposition of a split takes.
   const parts = new Map<Disposition, string>();
   // The subtraction of the disposition that takes the whole less an "of which" part (Task 9k).
@@ -651,7 +666,7 @@ export function checkMapping(mapping: Mapping, submission: string, set: Question
     const list = own.get(fact.id) ?? [];
     if (list.length === 0) issues.push({ kind: "no-disposition", factId: fact.id, blocking: true });
     if (list.length < 2) continue;
-    const subLimit = subLimitParts(fact, list);
+    const subLimit = subLimitParts(fact, list, isNumberQuestion);
     if (subLimit !== null) {
       for (const [disposition, part] of subLimit.parts) parts.set(disposition, part);
       remainders.set(subLimit.remainder, subLimit.subLimit);
@@ -662,7 +677,6 @@ export function checkMapping(mapping: Mapping, submission: string, set: Question
     else for (const [disposition, part] of split) parts.set(disposition, part);
   }
 
-  const resolver = new Resolver(set, quoteType);
   const behaviour = new Map(setBehaviour(set, quoteType).pages.flatMap((page) => page.questions.map((question) => [fold(question.name), question] as const)));
   const context: Context = { behaviour, options };
   const dispositions: Disposition[] = [];

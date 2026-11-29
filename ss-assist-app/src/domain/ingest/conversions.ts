@@ -123,8 +123,9 @@ export function isSplitValue(value: string, part: string): boolean {
 const NUMBER_TOKEN = /(?<![\p{L}\p{N}])[£$€]?\d+(?:,\d+)*(?:\.\d+)?/gu;
 // The marker of a part, across any white space.
 const OF_WHICH = /\bof\s+which\b/giu;
-// The separators that end the scope of an "of which" marker: a semicolon, a comma, a full stop, or a line break.
-const SEPARATOR = /[;,.\n]/u;
+// The text between the whole and the marker: only white space and at most one comma (third review R3). A line break
+// is a separator there (second review R1), so the white space excludes it.
+const WHOLE_GAP = /^[^\S\n]*,?[^\S\n]*$/u;
 // A unit or a percent right after a number: k, m, bn, mn, a spelled-out unit, %, "per cent", or a letter or digit.
 const UNIT_AFTER = /^(?:\s*%|\s*per\s*cent\b|\s*(?:thousand|million|billion|mn)\b|\s?(?:k|m|bn)\b|[\p{L}\p{N}_])/iu;
 // A bare number that looks like a year.
@@ -134,6 +135,10 @@ const CODE_BEFORE = /(?<![\p{L}])(GBP|USD|EUR)\s?$/iu;
 const SIGN_CODE: Readonly<Record<string, string>> = { "£": "GBP", $: "USD", "€": "EUR" };
 // The text between the marker and the part: words only, with no digit and no separator.
 const WORDS_ONLY = /^[\p{L}\s'’-]*$/u;
+// The most words between the marker and the part, and the words that refuse the proof there: a word that negates the
+// part or names an excess (third review R1).
+const MAX_PART_WORDS = 3;
+const REFUSED_WORDS = new Set(["none", "nil", "no", "zero", "excess", "deductible", "deductable"]);
 
 // currency is the code of the currency sign or code of the number, or "" for none.
 type Token = { text: string; start: number; end: number; number: number | null; currency: string; currencyStart: number };
@@ -158,11 +163,12 @@ function tokensOf(text: string): Token[] {
 // as the fact writes them. value is the result of code, in plain digits.
 export type SubLimit = { whole: string; part: string; value: string; conversion: string };
 
-// The subtraction that gives the value, from the amounts of the proof text of one fact: its quote pieces joined with a
-// space, never the fact value that the model wrote (second review of Task 9k). For each "of which" marker, the whole is
-// the nearest number before the marker, and the part is the first number after it. Only white space, or one comma right
-// before the marker, stands between the whole and the marker. Only words stand between the marker and the part. Both
-// are amounts with the same currency form, and the part is more than 0 and less than the whole. One of the part values
+// The subtraction that gives the value, from the amounts of one text: one quote piece of a fact, never the fact value
+// that the model wrote (reviews of Task 9k). For each "of which" marker, the whole is the nearest number before the
+// marker, and the part is the first number after it. Only white space and at most one comma stand between the whole and
+// the marker. At most 3 words stand between the marker and the part, and none of them is a word of REFUSED_WORDS. Both
+// are amounts. The part has the currency of the whole, or no currency when the whole has one. The part is more than 0
+// and less than the whole. One of the part values
 // must be the part: the whole takes the amount less the part only when another disposition takes the part (Nic,
 // 2026-11-29). Null when no marker gives the value. The value comes from the amounts of the text, never from the
 // model's value.
@@ -176,9 +182,12 @@ export function subLimitOf(text: string, value: string, partValues: readonly str
     const whole = tokens.filter((token) => token.end <= marker.index).at(-1);
     const part = tokens.find((token) => token.start >= markerEnd);
     if (whole === undefined || part === undefined || whole.number === null || part.number === null) continue;
-    if (whole.currency !== part.currency) continue;
-    if (SEPARATOR.test(text.slice(whole.end, marker.index).replace(/,\s*$/u, ""))) continue;
-    if (!WORDS_ONLY.test(text.slice(markerEnd, part.currencyStart))) continue;
+    if (part.currency !== whole.currency && !(part.currency === "" && whole.currency !== "")) continue;
+    if (!WHOLE_GAP.test(text.slice(whole.end, marker.index))) continue;
+    const between = text.slice(markerEnd, part.currencyStart);
+    if (!WORDS_ONLY.test(between)) continue;
+    const words = between.split(/\s+/u).filter((word) => word !== "");
+    if (words.length > MAX_PART_WORDS || words.some((word) => REFUSED_WORDS.has(word.toLowerCase()))) continue;
     if (part.number <= 0 || part.number >= whole.number) continue;
     const result = Math.round((whole.number - part.number) * 100) / 100;
     if (Math.abs(result - wanted) >= 0.005) continue;
