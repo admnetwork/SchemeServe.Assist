@@ -608,7 +608,13 @@ function subLimitParts(
       if (!partTaken && typeof disposition.value === "string" && isNumberQuestion(disposition.destination) && isSplitValue(disposition.value, subLimit.part)) {
         part = foldWhiteSpace(subLimit.part);
         partTaken = true;
-      } else part = splitPart(disposition.conversion, fact.value);
+      } else {
+        // A named part after the marker that is not the proven part is a second part. Code subtracts one part only, so
+        // the proof fails (fourth review R1).
+        const after = splitPart(disposition.conversion, subLimit.after);
+        if (after !== null && !isSplitValue(after, subLimit.part)) return null;
+        part = splitPart(disposition.conversion, fact.value);
+      }
       if (part === null || named.has(part)) return null;
       named.add(part);
       parts.set(disposition, part);
