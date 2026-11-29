@@ -180,6 +180,8 @@ The build follows the rules in `docs/rewrite-brief.md` in these places.
 | `E02` | A Stop control, a time estimate, and a notice when the read ends out of view. | The designer named these as not asked for. They are not built. |
 | `E07`, `E08` | "Load an import map", and "A later batch can load with the manifest alone." | Not built in slice 7 Task 6. A later batch and the import map come in Task 12. Until then, every batch file that the manifest lists must load. |
 | `E07` | A greeting about the import when the panel opens. | The greeting stays the general one. Assist adds one line to the conversation after each check. |
+| `E08` | The title "This bundle cannot be used as loaded", and "Nothing was read from the target and nothing was written." | Active voice: "Assist cannot use this bundle", and "Assist did not read or write anything on the target." |
+| `E07` | No limit on the size of a zip. | The drop says that a zip suits a bundle below 50 MB, and that a larger bundle loads as its JSON files. Assist refuses a zip whose JSON files unzip to more than 512 MB. |
 | `E08` | "This Assist reads versions 1 to 3." | Assist reads format version 1 only, and the text names that version. |
 | `E08` | A split lookup with a missing part as its own problem, beside "A file is missing". | `checkBundle` gives one missing-file problem for the batch. When that batch holds a part of a split lookup, the panel shows the problem as "A split lookup is not complete", with the batches of the group. |
 | `E09` | "Hash of each file against the manifest" in Context, with each hash. | Context shows the bundle id, the counts, and the note on browser storage. The panel says that every check passed. A changed hash shows as a problem. |
