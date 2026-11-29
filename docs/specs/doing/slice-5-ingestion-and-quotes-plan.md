@@ -535,11 +535,15 @@ A comparison with the final answers of the underwriter on the same real submissi
 - Third review (2026-11-29), R1 (Nic's decision): the whole takes the amount less the part only when another mapped disposition of the same fact takes the part. Before the fix, a single disposition Cnt_SI=28000 passed, and the part went to no question. Now any other number of a fact with "of which" that is no amount of the fact gets `sub-limit-value`, also a single disposition and a part of a split.
 - Third review, R2: a spelled-out unit after a number (thousand, million, billion, mn) also makes it no amount.
 - Third review, O1 and O2: the part has the same currency form as the whole: the same sign or code (£ is GBP, $ is USD, € is EUR), or none for both. Only words, with no digit and no separator, stand between the marker and the part. So "of which 3 items over £5,000" and "USD 40,000 of which £12,000" give no proof.
-- Third review, O4 and O5: code proves the subtraction from the quote pieces only, joined in order with a space, never from the fact value that the model wrote. A quote in pieces over two lines, such as ["Contents £40,000", "of which electronic £12,000"], can give a proof. `needsSubLimit` still also looks at the fact value, which only makes the check stricter. A single comma right before the marker is allowed: "£40,000, of which".
+- Third review, O4 and O5: code proves the subtraction from the quote pieces only, never from the fact value that the model wrote. `needsSubLimit` still also looks at the fact value, which only makes the check stricter. A single comma right before the marker is allowed: "£40,000, of which".
+- Fourth review (2026-11-29), R1: at most 3 words may stand between "of which" and the part, and none of them may be none, nil, no, zero, excess, deductible, or deductable. So "Contents £40,000 of which none is stock excess £250" gives no proof.
+- Fourth review, R2: code proves the subtraction from each quote piece alone. Before the fix, the pieces joined with a space could link a whole and a part across the text that the pieces skip, such as a line of buildings between them. Loss: a whole and its part in two pieces, such as ["Contents £40,000", "of which electronic £12,000"], give no proof now. The person enters such values by hand.
+- Fourth review, R3: only white space on the same line and at most one comma may stand between the whole and the marker. So "Contents £40,000 and buildings of which £12,000" gives no proof. The rule keeps the line break as a separator from the second review, so it is stricter than `/^\s*,?\s*$/`.
+- Fourth review, O1: the disposition that takes the part must target a whole number question too.
+- Fourth review, O4: a part with no currency takes the currency of the whole, so "Contents £40,000 of which electronic 12,000" passes. A part with another currency, or a part with a currency after a whole with none, gives no proof.
 
 **Open points:**
 - Third review O3: code does not scale k, m, or bn, and refuses such amounts. So "£40k of which £12k" cannot pass today. The person answers such a fact by hand.
-- Third review O1: the part is the first amount after the marker when only words stand between them. So "of which none is stock excess £250" still gives the part £250. The check needs another disposition of the fact that takes £250, so such a value cannot pass alone.
 
 - Second review, O1: a column gap of the finder is a tab, or 2 or more white-space characters of any mix, such as no-break spaces. A single space or a single no-break space is no column gap.
 
@@ -553,7 +557,10 @@ A comparison with the final answers of the underwriter on the same real submissi
 - [x] A column gap of mixed white space, with no-break spaces, matches. A single no-break space does not.
 - [x] A single disposition of a fact with "of which" whose value is the amount less the part blocks with `sub-limit-value`. With a second disposition that takes the part, it passes.
 - [x] Code proves the subtraction from the quote pieces, not from the fact value. Pieces over two lines give a proof.
-- [x] A spelled-out unit, another currency form, a mixed currency, or a digit between the marker and the part gives no proof. A single comma before the marker is allowed.
+- [x] A spelled-out unit, a mixed currency, or a digit between the marker and the part gives no proof. A single comma before the marker is allowed.
+- [x] More than 3 words, or a word of negation or excess, between the marker and the part gives no proof. Words between the whole and the marker give no proof.
+- [x] A whole and a part in two quote pieces give no proof. A whole and a part in one piece of a quote in pieces give a proof.
+- [x] A part disposition on a question that is not a number gives no proof, so the whole blocks with `sub-limit-value`.
 
 #### Task 9l: A closed set of conversions that code can prove
 
@@ -562,6 +569,10 @@ Status: not started. Found in the second review of Task 9k (2026-11-29). Do not 
 **Description:** A single mapped disposition whose value differs from its fact passes `checkMapping` when it has any conversion text (`checkMapped`). Only a value that differs and has no conversion gets `missing-conversion`. So a model can write a computed number, such as "27000" for a fact of "£40,000", with any text as the conversion, and the value passes. This path was on main before Task 9k.
 
 **Goal:** a closed set of conversions that code can prove, such as a currency sign and thousands commas removed, a date in another form, or a name in its parts. A value that differs from its fact passes only when code proves one conversion of the set. Any other value blocks, or goes to the person.
+
+**Known limits of the "of which" proof of Task 9k (fourth review), for this task:**
+- O2: code cannot check that the question of the whole and the question of the part are related, such as contents and electronic equipment. Any two number questions of one fact can take the whole less the part and the part.
+- O3: `needsSubLimit` also counts the numbers of the fact value, which the model wrote. A value that equals a number of the fact value, but of no quote piece, needs no proof.
 
 #### Task 18c: Vision model for PDF pages that are not read
 
