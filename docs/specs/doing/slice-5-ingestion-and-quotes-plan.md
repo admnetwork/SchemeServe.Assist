@@ -522,10 +522,18 @@ A comparison with the final answers of the underwriter on the same real submissi
 
 **Decisions (Nic, 2026-11-29):**
 - Rule 1 and rule 2 of the finder replace review fix O1 of Task 9j. The column gap keeps the reason of O1: a single space never lets a quote skip text of one sentence.
-- Rule 20 lets the map step choose the option, because the map step gets the options of a list or a data lookup. The option must still be one of the options of the question. When no option is for a sole trader, rule 10 sends the misfit to Clef and the person.
-- Rule 21 is an exception to rule 18 (do not calculate).
+- Rule 20 lets the map step choose the option, because the map step gets the options of a list or a data lookup. The option must still be one of the options of the question. When no option is for a sole trader, rule 10 sends the misfit to Clef and the person. Clef gets the same rule (review fixes below).
+- Rule 21 is an exception to rule 18 (do not calculate). Code checks the subtraction when one fact holds both amounts (review fixes below).
 
-**Open point:** When one fact holds both the whole amount and its "of which" part, the model gives that fact two dispositions. `checkMapping` then treats them as a split (rule 17), and the value of the whole (the amount less the part) is not a part of the fact. That gives a blocking `split-value` issue. When the extract step gives two facts, the check passes.
+**Review fixes (2026-11-29):**
+- An "of which" part of one fact. Before the fix, a fact that held both the whole amount and its "of which" part gave a blocking `split-value` or `many-dispositions` issue, because the value of the whole is not a part of the fact. Now `checkMapping` accepts a disposition of such a fact when both conditions are true. First, its value equals an amount before "of which" less an amount after it, in one text of the fact: the value or a quote piece. Second, another disposition of the same fact takes that second amount. Only a number question takes the result. Code gives the value from the amounts of the fact, and a conversion that shows the subtraction, for example "Code took the part £12,000 from the amount £40,000: 28000." Each other disposition of the fact must name its own part, as for a split. Every other case keeps the split check. The words "of which" must be in the fact text. This keeps the check narrower than any subtraction of two amounts of a fact.
+- The "t/a" rule in Clef. A misfit goes to Clef with the fact value and the quote of its fact (`clefBody`). The Clef instructions of a misfit now say that a name "t/a" a trade name shows a sole trader, so a business status misfit can still resolve to the sole trader option. Clef still answers only with one option of the list. The E3 prompt hash changes again.
+
+**Acceptance criteria of the review fixes:**
+- [x] A fact with "£40,000 of which electronic equipment £12,000" gives 28000 to the whole question and 12000 to the part question, with no issue. The conversion of the whole comes from code.
+- [x] The amounts can come from the quote when the fact value holds only the whole.
+- [x] A wrong subtraction, a part that no question of the fact takes, or a fact with no "of which" keeps the split check. A question that is not a number blocks the whole less the part.
+- [x] The Clef instructions of a misfit hold the "t/a" rule. The E3 prompt hash test has the new hash.
 
 #### Task 18c: Vision model for PDF pages that are not read
 
