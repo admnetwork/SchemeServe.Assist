@@ -162,7 +162,8 @@ export const UNMOVED_ITEMS = ["page-trigger", "question-trigger", "validator"] a
 export type UnmovedItem = (typeof UNMOVED_ITEMS)[number];
 
 // An item of the cut that the export left out. `reason` is fixed text from code, never record text.
-// With no `item`, the whole unit is left out. With `item`, the unit goes, less that part, and `name` names its target.
+// With no `item`, the whole unit is left out, and `name` can name the unit. With `item`, the unit goes, less that
+// part, and `name` names its target.
 export type Unmoved = { kind: UnitKind; sourceId: SourceId; item?: UnmovedItem; name?: string; reason: string };
 
 // The limits that the export used to split the batches. Plan: Task 5.

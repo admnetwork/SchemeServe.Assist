@@ -182,6 +182,16 @@ function batch(files: { get(name: string): Uint8Array | undefined }, file: strin
   return (JSON.parse(new TextDecoder().decode(bytes)) as BatchFile).records;
 }
 
+// Each lookup that Assist read is held, a reference, or in unmoved.
+function expectEveryLookupAccounted(manifest: Manifest, lookups: ReadonlyMap<number, unknown>) {
+  const accounted = new Set<unknown>([
+    ...unitIds(manifest, "lookup"),
+    ...manifest.references.filter((item) => item.kind === "lookup").map((item) => item.sourceId),
+    ...manifest.unmoved.filter((item) => item.kind === "lookup").map((item) => item.sourceId),
+  ]);
+  expect([...lookups.keys()].filter((id) => !accounted.has(id))).toEqual([]);
+}
+
 function unitIds(manifest: Manifest, kind: string): unknown[] {
   return manifest.units.filter((unit) => unit.kind === kind).map((unit) => unit.sourceId);
 }
@@ -519,6 +529,20 @@ describe("buildSchemeBundle batches", () => {
   });
 });
 
+describe("buildSchemeBundle and the lookups that the cut does not need", () => {
+  it("lists a lookup that only a rule outside the insurer cut names", async () => {
+    const { manifest } = await build({ insurers: [6] });
+    expect(unitIds(manifest, "lookup")).toEqual([3301]);
+    expect(manifest.unmoved).toContainEqual({ kind: "lookup", sourceId: 3302, name: "Postcodes", reason: LOOKUP_UNMOVED_TEXT.notNamed });
+    expectEveryLookupAccounted(manifest, input().lookups ?? new Map());
+  });
+
+  it("lists no lookup when the cut has no Lookups kind", async () => {
+    const { manifest } = await build({ kinds: ["question-set", "rules"] });
+    expect(manifest.unmoved.filter((item) => item.kind === "lookup")).toEqual([]);
+  });
+});
+
 describe("buildSchemeBundle and historic items", () => {
   // The scheme has insurer 5 only. Rule 4003 and endorsements 2202 and 2203 are under insurer 6.
   const ONE_INSURER: Partial<SchemeBundleInput> = {
@@ -541,6 +565,18 @@ describe("buildSchemeBundle and historic items", () => {
     expect(manifest.unmoved).toContainEqual({ kind: "endorsement", sourceId: 2203, reason: HISTORIC_TEXT["other-insurer-endorsement"] });
     expect(result.historic).toContainEqual({ kind: "endorsement", sourceId: 2203, signal: "other-insurer-endorsement", name: "OTHER6", insurer: "insurer 6", leftOut: true });
     expect(result.choices.some((item) => item.kind === "endorsement" && item.sourceId === 2203)).toBe(false);
+  });
+
+  it("lists a lookup that only a left-out historic rule names, so that the bundle accounts for every lookup read", async () => {
+    const historicRules = rules().map((read) => (read.ruleId === 4003 ? { ...read, raw: rule(4003, 6, { conditions: [inFile(5003, 3303)] }) } : read));
+    const lookups = new Map<number, LookupRead | null>([...(input().lookups ?? new Map()), [3303, lookup(3303, "Old flood list")]] as [number, LookupRead | null][]);
+    const { manifest } = await build({ ...ONE_INSURER, rules: historicRules, lookups, historic: DEFAULT_HISTORIC_CUT });
+    expect(manifest.unmoved).toContainEqual({ kind: "lookup", sourceId: 3303, name: "Old flood list", reason: LOOKUP_UNMOVED_TEXT.notNamed });
+    expectEveryLookupAccounted(manifest, lookups);
+    // With the historic rule put back, the lookup is held.
+    const kept = await build({ ...ONE_INSURER, rules: historicRules, lookups });
+    expect(unitIds(kept.manifest, "lookup")).toContain(3303);
+    expectEveryLookupAccounted(kept.manifest, lookups);
   });
 
   it("gives each endorsement choice its insurer, in order of code and then insurer", async () => {

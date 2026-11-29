@@ -78,6 +78,9 @@ export const LOOKUP_UNMOVED_TEXT = {
   notFound: "SchemeServe did not find this lookup (404). It may have been deleted.",
   referenceOnly:
     "The person exported this lookup as a reference only: its name and columns, with no rows. Import must find a lookup with the same name and columns on the target.",
+  // Assist reads each lookup that the set or any rule names, before the cut. The cut can leave out every item that
+  // names a lookup, for example the historic rules.
+  notNamed: "Assist read this lookup, but no item of the bundle names it. Only items that the cut leaves out name it, so the bundle does not need it.",
 } as const;
 
 // The size of the rows of a lookup, as the length of their JSON text. The plan shows it, so the person can choose which
@@ -388,16 +391,28 @@ export async function buildSchemeBundle(input: SchemeBundleInput): Promise<Schem
     unreadLookups.set(idKey("lookup", id), reason);
     unmoved.push({ kind: "lookup", sourceId: id, reason });
   }
-  const heldLookupReads = lookupCandidates.filter((read) => !excluded.has(idKey("lookup", read.dataLookupId)));
-  const lookupRecords = heldLookupReads.map(lookupRecord);
-  const heldLookups = new Set(lookupRecords.map(({ unit }) => idKey("lookup", unit.sourceId)));
-
-  // References.
+  // The name of a lookup, from the account list or from its read.
   const lookupName = (id: SourceId): string => {
     if (typeof id !== "number") return "";
     const read = lookupReads.get(id);
     return input.lookupNames?.get(id) ?? (typeof read === "object" && read !== null ? read.displayName : "");
   };
+  // Each lookup that Assist read and that no held unit names. With this, each lookup read is held, a reference, or in
+  // `unmoved`, so the bundle accounts for every read.
+  if (want("lookups")) {
+    const named = new Set(namedLookups.map(String));
+    for (const id of [...lookupReads.keys()].sort((a, b) => a - b)) {
+      if (!named.has(String(id))) {
+        const name = lookupName(id);
+        unmoved.push(name === "" ? { kind: "lookup", sourceId: id, reason: LOOKUP_UNMOVED_TEXT.notNamed } : { kind: "lookup", sourceId: id, name, reason: LOOKUP_UNMOVED_TEXT.notNamed });
+      }
+    }
+  }
+  const heldLookupReads = lookupCandidates.filter((read) => !excluded.has(idKey("lookup", read.dataLookupId)));
+  const lookupRecords = heldLookupReads.map(lookupRecord);
+  const heldLookups = new Set(lookupRecords.map(({ unit }) => idKey("lookup", unit.sourceId)));
+
+  // References.
   const templateName = (id: SourceId): string => templates.find((template) => template.documentTemplateId === id)?.name ?? "";
   const riskNames = riskGroupNames(input.set);
   const insurerNames = new Map<SourceId, string>(input.scheme.insurers.map((insurer) => [insurer.sourceId, insurer.name]));
