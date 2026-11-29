@@ -242,7 +242,7 @@ A scheme collects configuration that no longer applies. Code finds it after Read
 | The rule is disabled. | Rule | Left out | The rule does not run. |
 | A condition or action names a question, in a `QuestionName` parameter, that is not in the question set that the export read. A deleted condition or action does not count. | Rule | Shown, kept | See assumption 8. |
 | The endorsement's insurer is not an insurer of the scheme, and no kept rule names it. | Endorsement | Left out | Only rules of other insurers can use it. |
-| The template's insurer is not an insurer of the scheme, and no kept item names it. Added by Task 13. | Template | Left out | Only items of other insurers can use it. |
+| The template's insurer is not an insurer of the scheme, and no kept item names it. Added by Task 13. | Template | Left out | Only cases of other insurers can use it. |
 
 Rules:
 
