@@ -11,6 +11,7 @@ import type { AdjustTarget, CheckState, Ingest } from "./useIngest";
 import type { MappingProgress } from "./mapping-run";
 import { MappingRunDetails, MappingRunNotes } from "./MappingRunView";
 import { UnreadPagesNote } from "./UnreadPagesNote";
+import { WorkingLine } from "../parts/WorkingLine";
 import { QuoteChange, QuoteResultPart } from "./QuoteProposal";
 import type { QuoteWrite } from "./useQuoteWrite";
 import type { ManualRow } from "../../domain/ingest/manual-rows";
@@ -265,15 +266,9 @@ export function IngestColumn({ ingest, schemeName, environment, quote, adjustmen
         <>
           <Part n={2} title="Action" subtitle={review !== null ? "facts, decisions and the validation check" : "required questions and the validation check"}>
             {"submission" in state && <UnreadPagesNote pages={state.submission.unreadPages} reads={ingest.pageReads} />}
-            {state.kind === "loading" && (
-              <p className="proposal-part__text" aria-live="polite">
-                {INGEST_COLUMN_TEXT.reading}
-              </p>
-            )}
-            {state.kind === "mapping" && (
-              <p className="proposal-part__text" aria-live="polite">
-                {progressText(state.progress)}
-              </p>
+            {(state.kind === "loading" || state.kind === "mapping") && (
+              // One line for both states, so the time counts from the drop to the end of the mapping.
+              <WorkingLine text={state.kind === "loading" ? INGEST_COLUMN_TEXT.reading : progressText(state.progress)} />
             )}
             {state.kind === "failed" && (
               <>
