@@ -342,6 +342,7 @@ Open questions, with no expected value:
 |---|---|---|
 | `MP_Flooding` | Location: High Street, in the town centre | The location says nothing of flooding or of the distance to water |
 | `MP_AdjoiningPremises` | Location: High Street, in the town centre | A shop on a high street makes adjoining properties likely, but not certain |
+| `MP_StateOfRepair` | Year built: 2015 | A recent building makes a good state of repair likely, but not certain. This is the negative example "Year built: 2015" of rule 22 (review O4 of Task 9n) |
 
 The roof is one fact with a direct answer and one condition answer beside it (Nic, 2026-11-29, Task 9n decision C). `checkMapping` accepts one such condition answer for each fact.
 

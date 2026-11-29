@@ -222,7 +222,7 @@ describe("buildReview", () => {
   it("counts the facts, the mapped facts, the open decisions, and the facts not relevant or replaced", () => {
     const { set, checked, decisions } = review();
     const model = buildReview({ checked, set, quoteType: "FirstPremium", submission: SAMPLE_SUBMISSION_TEXT, decisions });
-    expect(model.counts).toEqual({ facts: 14, mapped: 7, needYou: 5, notRelevant: 2, withIssue: 0, notMapped: 0 });
+    expect(model.counts).toEqual({ facts: 14, mapped: 7, needYou: 5, notRelevant: 2, withIssue: 0, notMapped: 0, unplaced: 0 });
   });
 
   it("folds the mapped facts by the page of their question, with the quote from the submission", () => {

@@ -676,7 +676,7 @@ function subLimitParts(
 
 // The conversion of a join of the proposer name and the trading name (Task 9n, sub-task 3, Nic, 2026-11-29). Code fills
 // it, so the model's conversion text does not count.
-export const JOIN_CONVERSION = "Code joined the proposer name and the trading name with t/as.";
+export const JOIN_CONVERSION = "Code joined the proposer name and the trading name with t/as. The order of the two facts in the submission decides which name is the trading name.";
 
 // A marker that joins two names: t/a, t/as, or trading as, as a whole word, in any case.
 const JOIN_MARKER = /(?:^|\s)(?:t\/as?|trading\s+as)(?=\s|$)/iu;
@@ -734,53 +734,44 @@ function joinsOf(
   return joins;
 }
 
-// One condition answer beside the direct answers of a fact (Task 9n, sub-task C, Nic, 2026-11-29), such as a roof fact
-// that answers the roof material and, by one step, whether any part of the roof is flat. Code accepts one extra
-// disposition when all of these are true: every disposition of the fact is mapped, each to its own destination; the
-// extra one goes to a whole Yes or No or choice question; its conversion is not empty and is not the gate sentence of
-// Task 9m; and the other dispositions pass alone: one disposition, or a split or an "of which" part that code proves.
-// The fact has no gate Yes (the caller checks it). Three more limits keep the checks of other tasks in force:
-// - no disposition of the fact names a part in its conversion, so a split stays on the split check (T9e);
-// - no disposition of the fact has the gate sentence, and the condition answer is not Yes beside an answer to a number
-//   question, so a gate from a sum insured stays on the check of Task 9m;
-// - the value of the condition answer is not in the fact value as whole tokens, case ignored. A copied value is a
-//   direct answer or a part, not a step.
+// One condition answer beside the direct answer of a fact (Task 9n, sub-task C, Nic, 2026-11-29), such as a roof fact
+// that answers the roof material and, by one step, whether any part of the roof is flat. Code accepts it only when all
+// of these are true (review R1 and O3 of Task 9n):
+// - the fact has exactly two dispositions, both mapped, to two destinations. So a fact has at most one condition
+//   answer and one direct answer;
+// - the direct answer is a direct answer of the fact: a text value that is the fact value, or a whole-token span of
+//   the fact value, with white space folded and case ignored;
+// - the condition answer goes to a whole Yes or No or choice question, has a conversion that is not empty, and its
+//   value is not in the fact value as whole tokens. A copied value is a direct answer or a part, not a step;
+// - no disposition goes to a number question. An amount and a condition beside it is the case of a gate from a sum
+//   insured, which stays on the check of Task 9m;
+// - no conversion names a part, so a split stays on the split check of T9e, and no conversion has the gate sentence.
+// The fact has no gate Yes and no proven split or "of which" part (the caller checks them first).
 // Known limit (as in Task 9l): code cannot prove the step of the condition. The person sees the answer and its
 // conversion in the review.
-function conditionOf(
+function isCondition(
   fact: Fact,
   list: readonly Disposition[],
   isChoiceQuestion: (destination: Destination) => boolean,
   isNumberQuestion: (destination: Destination) => boolean,
-): { parts: Map<Disposition, string>; remainder: { disposition: Disposition; subLimit: SubLimit } | null } | null {
-  const destinations = new Set<string>();
-  for (const disposition of list) {
-    if (disposition.state !== "mapped") return null;
-    const destination = fold(destinationLabel(disposition.destination));
-    if (destinations.has(destination)) return null;
-    destinations.add(destination);
-  }
-  const mapped = list as readonly Extract<Disposition, { state: "mapped" }>[];
-  if (mapped.some((disposition) => namesPart(disposition.conversion))) return null;
-  if (mapped.some((disposition) => disposition.conversion !== undefined && foldWhiteSpace(disposition.conversion).includes(GATE_YES_CONVERSION))) return null;
-  const candidates = mapped.filter(
-    (disposition) =>
-      typeof disposition.value === "string" &&
-      disposition.conversion !== undefined &&
-      foldWhiteSpace(disposition.conversion) !== "" &&
-      isChoiceQuestion(disposition.destination) &&
-      !isTokenOf(disposition.value, fact.value) &&
-      !(disposition.value.trim().toLowerCase() === "yes" && mapped.some((other) => other !== disposition && isNumberQuestion(other.destination))),
-  );
-  for (const candidate of candidates) {
-    const rest = list.filter((disposition) => disposition !== candidate);
-    if (rest.length === 1) return { parts: new Map(), remainder: null };
-    const subLimit = subLimitParts(fact, rest, isNumberQuestion);
-    if (subLimit !== null) return { parts: subLimit.parts, remainder: { disposition: subLimit.remainder, subLimit: subLimit.subLimit } };
-    const split = splitParts(fact, rest);
-    if (split !== null) return { parts: split, remainder: null };
-  }
-  return null;
+): boolean {
+  if (list.length !== 2) return false;
+  const [first, second] = list as [Disposition, Disposition];
+  if (first.state !== "mapped" || second.state !== "mapped") return false;
+  if (fold(destinationLabel(first.destination)) === fold(destinationLabel(second.destination))) return false;
+  const pair = [first, second];
+  if (pair.some((disposition) => isNumberQuestion(disposition.destination))) return false;
+  if (pair.some((disposition) => namesPart(disposition.conversion))) return false;
+  if (pair.some((disposition) => disposition.conversion !== undefined && foldWhiteSpace(disposition.conversion).includes(GATE_YES_CONVERSION))) return false;
+  const direct = (disposition: Extract<Disposition, { state: "mapped" }>) =>
+    typeof disposition.value === "string" && (foldWhiteSpace(disposition.value) === foldWhiteSpace(fact.value) || isTokenOf(disposition.value, fact.value));
+  const condition = (disposition: Extract<Disposition, { state: "mapped" }>) =>
+    typeof disposition.value === "string" &&
+    disposition.conversion !== undefined &&
+    foldWhiteSpace(disposition.conversion) !== "" &&
+    isChoiceQuestion(disposition.destination) &&
+    !isTokenOf(disposition.value, fact.value);
+  return (direct(first) && condition(second)) || (direct(second) && condition(first));
 }
 
 function withMessage(issue: Draft): MappingIssue {
@@ -878,14 +869,8 @@ export function checkMapping(mapping: Mapping, submission: string, set: Question
       for (const [disposition, part] of split) parts.set(disposition, part);
       continue;
     }
-    // One condition answer beside the direct answers (Task 9n, sub-task C). It never combines with a gate Yes.
-    const condition = gate === null ? conditionOf(fact, others, isChoiceQuestion, isNumberQuestion) : null;
-    if (condition === null) {
-      issues.push({ kind: "many-dispositions", factId: fact.id, blocking: true });
-      continue;
-    }
-    for (const [disposition, part] of condition.parts) parts.set(disposition, part);
-    if (condition.remainder !== null) remainders.set(condition.remainder.disposition, condition.remainder.subLimit);
+    // One condition answer beside the direct answer (Task 9n, sub-task C). It never combines with a gate Yes.
+    if (gate !== null || !isCondition(fact, others, isChoiceQuestion, isNumberQuestion)) issues.push({ kind: "many-dispositions", factId: fact.id, blocking: true });
   }
 
   const context: Context = { behaviour, options };
