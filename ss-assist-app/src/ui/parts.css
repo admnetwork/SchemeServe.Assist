@@ -1521,3 +1521,63 @@ button.session-chip:focus-visible {
   background: var(--danger-surface);
   color: var(--danger-text);
 }
+
+/* The working line of a running model job (WorkingLine.tsx). The glyph moves in the accent colour, and a band of
+   light moves across the text. With reduced motion, both stay still. */
+.working-line {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+  margin: 0;
+  color: var(--text);
+}
+
+.working-line__glyph {
+  display: inline-block;
+  width: 1ch;
+  color: var(--selected);
+  font-weight: 600;
+  text-align: center;
+}
+
+.working-line__text {
+  background: linear-gradient(90deg, var(--text) 0%, var(--text) 40%, var(--selected) 50%, var(--text) 60%, var(--text) 100%);
+  background-size: 250% 100%;
+  background-clip: text;
+  -webkit-background-clip: text;
+  color: transparent;
+  animation: working-line-shimmer 2.4s linear infinite;
+}
+
+.working-line__time {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.working-line__time::before {
+  content: "· ";
+}
+
+.working-line--still .working-line__text {
+  background: none;
+  color: var(--text);
+  animation: none;
+}
+
+@keyframes working-line-shimmer {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: 0% 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .working-line__text {
+    background: none;
+    color: var(--text);
+    animation: none;
+  }
+}
