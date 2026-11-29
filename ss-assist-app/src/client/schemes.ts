@@ -1,5 +1,6 @@
 import { MAX_ID } from "./allowlist";
 import type { ApiClient, ApiResult } from "./api";
+import { postCreate, type CreateResult } from "./write-issues";
 
 // Read calls for schemes and question sets. Each function uses GET only.
 // Routes: SchemeServe.Core CrudController.cs:116-127 (list), SchemesController.cs:52-89 (one scheme),
@@ -181,4 +182,19 @@ export async function listQuestionSetVersions(api: ApiClient, schemeId: number):
 export async function getQuestionSetById(api: ApiClient, questionSetId: number): Promise<ApiResult<unknown>> {
   if (!isId(questionSetId)) return { ok: false, kind: "bad-path" };
   return api.get(`/questionsets/${questionSetId}`);
+}
+
+// The body of POST /schemes/. SchemeInput (SchemesApi/Models/Schemes/Scheme.cs:96-110) on SchemeBase (:13-94).
+// Name is required, up to 64 characters (:62-63). PrimaryCategoryId is required, from 1 (:107-109). Category ids can
+// differ for each environment, so the caller gives the target's id. Insurers are target insurer ids. The other fields
+// of SchemeBase are optional settings, and the caller chooses them. Core sends and reads camelCase keys.
+export type SchemeCreateBody = { name: string; primaryCategoryId: number; insurers: readonly number[] } & Readonly<Record<string, unknown>>;
+
+// POST /schemes/: create a scheme (CrudController.Post, SchemesController.cs:22-24). Core creates the scheme, makes its
+// settings, saves the default question set on it, and adds each insurer in Insurers to it. Then it reads the scheme
+// again (SchemesApi/BLL/SchemesService.cs:41-51). The 200 body is Scheme, with the new id in schemeId (Scheme.cs:136-139).
+// A primary category or an insurer that is not an id sends nothing.
+export function createScheme(api: ApiClient, body: SchemeCreateBody): Promise<CreateResult> {
+  if (!isId(body.primaryCategoryId) || !body.insurers.every(isId)) return Promise.resolve({ ok: false, kind: "bad-path" });
+  return postCreate(api, "/schemes", body, "schemeId");
 }
