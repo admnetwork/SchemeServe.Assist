@@ -1,11 +1,13 @@
 import { buildManifest } from "../src/domain/bundle/manifest";
 
 // A synthetic bundle for the import tests. No value comes from inputs/.
-// Lookup 3 is split in two parts, in lookups-1.json and lookups-2.json.
+// Lookup 3 is split in two parts, in lookups-1.json and lookups-2.json. With `secondSplit`, lookup 5 is split in the
+// same two batches.
 export const BUNDLE_ID = "b-test-1";
 export const BUNDLE_SCHEME = "Synth Home";
 
-export async function syntheticBundle(): Promise<Map<string, Uint8Array>> {
+export async function syntheticBundle({ secondSplit = false } = {}): Promise<Map<string, Uint8Array>> {
+  const second = (part: number) => (secondSplit ? [{ unit: { kind: "lookup" as const, sourceId: 5, part, parts: 2 }, sourceIds: [], body: { rows: [["C"]] } }] : []);
   const result = await buildManifest({
     bundleId: BUNDLE_ID,
     source: { environment: "labs", schemeId: 501, schemeName: BUNDLE_SCHEME, questionSetVersion: "saved", readAt: "2026-11-27T10:00:00Z" },
@@ -17,11 +19,11 @@ export async function syntheticBundle(): Promise<Map<string, Uint8Array>> {
     },
     cut: { kinds: ["question-set", "rules", "lookups"], riskGroups: [{ sourceId: 11, name: "Buildings" }], insurers: [] },
     batches: [
-      { file: "lookups-1.json", dependsOn: [], records: [{ unit: { kind: "lookup", sourceId: 3, part: 0, parts: 2 }, sourceIds: [], body: { rows: [["A"]] } }] },
+      { file: "lookups-1.json", dependsOn: [], records: [{ unit: { kind: "lookup", sourceId: 3, part: 0, parts: 2 }, sourceIds: [], body: { rows: [["A"]] } }, ...second(0)] },
       {
         file: "lookups-2.json",
         dependsOn: ["lookups-1.json"],
-        records: [{ unit: { kind: "lookup", sourceId: 3, part: 1, parts: 2 }, sourceIds: [], body: { rows: [["B"]] } }],
+        records: [{ unit: { kind: "lookup", sourceId: 3, part: 1, parts: 2 }, sourceIds: [], body: { rows: [["B"]] } }, ...second(1)],
       },
       {
         file: "question-set-1.json",
@@ -39,6 +41,7 @@ export async function syntheticBundle(): Promise<Map<string, Uint8Array>> {
     ],
     references: [
       { kind: "lookup", sourceId: 3, name: "Synth Postcodes", held: true },
+      ...(secondSplit ? [{ kind: "lookup" as const, sourceId: 5, name: "Synth Towns", held: true }] : []),
       { kind: "risk-group", sourceId: 11, name: "Buildings", held: true },
     ],
     unmoved: [],

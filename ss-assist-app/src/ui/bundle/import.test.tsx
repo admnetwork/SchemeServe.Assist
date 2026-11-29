@@ -128,7 +128,7 @@ describe("Load a bundle and check it", () => {
     const bundle = await syntheticBundle();
     bundle.delete("rules-1.json");
     load(filesOf(bundle));
-    await proposalPanel().findByRole("heading", { name: "This bundle cannot be used as loaded" });
+    await proposalPanel().findByRole("heading", { name: "Assist cannot use this bundle" });
     const problem = within(proposalPanel().getByRole("listitem", { name: "A file is missing" }));
     expect(problem.getByText("rules-1.json")).toBeTruthy();
     expect(problem.getByText("Blocks the next step")).toBeTruthy();
@@ -168,8 +168,71 @@ describe("Load a bundle and check it", () => {
     const problem = within(await proposalPanel().findByRole("listitem", { name: "A split lookup is not complete" }));
     expect(problem.getByText("lookups-2.json")).toBeTruthy();
     expect(
-      problem.getByText("Lookup Synth Postcodes (source id 3) is in 2 parts, in lookups-1.json, lookups-2.json. lookups-2.json is not loaded. All 2 parts must load in the same import."),
+      problem.getByText(
+        "Lookup Synth Postcodes (source id 3) is in 2 parts, in lookups-1.json, lookups-2.json. lookups-2.json is not loaded. All parts of a split lookup must load in the same import.",
+      ),
     ).toBeTruthy();
+  });
+
+  it("names each split lookup that has a part in the missing batch", async () => {
+    await start("dev");
+    await openImport();
+    const bundle = await syntheticBundle({ secondSplit: true });
+    bundle.delete("lookups-2.json");
+    load(filesOf(bundle));
+    const problem = within(await proposalPanel().findByRole("listitem", { name: "A split lookup is not complete" }));
+    expect(
+      problem.getByText(
+        "Lookup Synth Postcodes (source id 3) is in 2 parts, in lookups-1.json, lookups-2.json. Lookup Synth Towns (source id 5) is in 2 parts, in lookups-1.json, lookups-2.json. lookups-2.json is not loaded. All parts of a split lookup must load in the same import.",
+      ),
+    ).toBeTruthy();
+  });
+
+  it("shows a batch file whose size is not the size in the manifest", async () => {
+    await start("dev");
+    await openImport();
+    const bundle = await syntheticBundle();
+    bundle.set(
+      "manifest.json",
+      changedJson(bundle.get("manifest.json"), (value) => {
+        const batches = value.batches as { file: string; bytes: number }[];
+        const entry = batches.find((batch) => batch.file === "rules-1.json");
+        if (entry) entry.bytes += 1;
+      }),
+    );
+    load(filesOf(bundle));
+    const problem = within(await proposalPanel().findByRole("listitem", { name: "A file has a different size" }));
+    expect(problem.getByText("rules-1.json")).toBeTruthy();
+    expect(proposalPanel().getByText(/Assist did not read or write anything on the target\.$/)).toBeTruthy();
+  });
+
+  it("names the source environment of the bundle in Context", async () => {
+    await start("dev");
+    await openImport();
+    load(filesOf(await syntheticBundle()));
+    await proposalPanel().findByRole("heading", { name: `Bundle of ${BUNDLE_SCHEME}` });
+    const context = within(screen.getByRole("list", { name: "Sources" }));
+    expect(context.getByText(`Bundle ${BUNDLE_ID} from labs`)).toBeTruthy();
+    expect(context.getByText("Assist did not read the target yet. It checks the whole bundle first.")).toBeTruthy();
+  });
+
+  it("drops the loaded bundle when the person leaves the import view", async () => {
+    await start("dev");
+    await openImport();
+    load(filesOf(await syntheticBundle()));
+    await proposalPanel().findByRole("heading", { name: `Bundle of ${BUNDLE_SCHEME}` });
+    fireEvent.click(screen.getByRole("button", { name: "Open or find" }));
+    await waitFor(() => expect(proposalPanel().queryByRole("heading", { name: "Import a bundle: no proposal open" })).toBeNull());
+    fireEvent.click(screen.getByRole("button", { name: "Import a bundle" }));
+    await proposalPanel().findByRole("heading", { name: "Import a bundle: no proposal open" });
+    expect(proposalPanel().queryByRole("heading", { name: `Bundle of ${BUNDLE_SCHEME}` })).toBeNull();
+    expect(screen.getByText("No bundle loaded yet.")).toBeTruthy();
+  });
+
+  it("says that a zip suits a bundle below 50 MB", async () => {
+    await start("dev");
+    await openImport();
+    expect(proposalPanel().getByText(/A zip suits a bundle below 50 MB\. Load a larger bundle as its JSON files\./)).toBeTruthy();
   });
 
   it("refuses a file that is not a zip or a JSON file", async () => {
@@ -191,7 +254,7 @@ describe("Load a bundle and check it", () => {
     const bundle = await syntheticBundle();
     bundle.delete("rules-1.json");
     load(filesOf(bundle));
-    await proposalPanel().findByRole("heading", { name: "This bundle cannot be used as loaded" });
+    await proposalPanel().findByRole("heading", { name: "Assist cannot use this bundle" });
     await waitFor(() => expect(screen.getByText(/^I cannot use these files/)).toBeTruthy());
     expect(api.calls.length).toBe(callsBefore);
     expect(setItem).not.toHaveBeenCalled();

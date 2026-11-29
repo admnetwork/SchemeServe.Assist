@@ -2,7 +2,7 @@ import { zipSync } from "fflate";
 import { describe, expect, it } from "vitest";
 import { changedJson, syntheticBundle } from "../../../test/bundle";
 import { checkBundle } from "./check";
-import { manifestFormat, readBundleFiles, splitLookups, type LoadedFile } from "./read";
+import { manifestFormat, readBundleFiles, splitLookups, ZIP_READ_MAX_BYTES, type LoadedFile } from "./read";
 import { MANIFEST_FILE } from "./types";
 import { zipBundle } from "./zip";
 
@@ -52,6 +52,13 @@ describe("readBundleFiles", () => {
     expect(await readBundleFiles([file("a.zip", zip), file(MANIFEST_FILE, manifest)])).toEqual({ ok: false, refusal: "zip-with-others" });
     expect(await readBundleFiles([file("a.zip", zip), file("b.zip", zip)])).toEqual({ ok: false, refusal: "zip-with-others" });
     expect(await readBundleFiles([file("a.zip", new Uint8Array([1, 2, 3, 4]))])).toEqual({ ok: false, refusal: "bad-zip" });
+  });
+
+  it("refuses a zip whose files are larger than the limit when unzipped, and reads it below the limit", async () => {
+    const zip = zipSync({ "manifest.json": new Uint8Array(600), "rules-1.json": new Uint8Array(600) });
+    expect(await readBundleFiles([file("bundle.zip", zip)], { maxZipBytes: 1000 })).toEqual({ ok: false, refusal: "too-large" });
+    expect((await readBundleFiles([file("bundle.zip", zip)], { maxZipBytes: 1200 })).ok).toBe(true);
+    expect(ZIP_READ_MAX_BYTES).toBe(512 * 1024 * 1024);
   });
 
   it("refuses a zip whose folders hold two files with one name", async () => {
