@@ -1600,11 +1600,11 @@
  },
  "task:slice-7-scheme-export-import-plan.md#6": {
   "cardId": "a7aac0e860bb181b8da4ea80",
-  "column": null,
+  "column": "Done",
   "deps": [
    "task:slice-7-scheme-export-import-plan.md#1"
   ],
-  "hash": "ee1f99287391f856",
+  "hash": "dc9963417b23dd1b",
   "path": "docs/specs/doing/slice-7-scheme-export-import-plan.md",
   "sequentialId": 9456,
   "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9456"
@@ -1633,9 +1633,9 @@
  },
  "task:slice-7-scheme-export-import-plan.md#9": {
   "cardId": "5fdd8dbe0283325f237822a9",
-  "column": null,
+  "column": "Done",
   "deps": [],
-  "hash": "acec57234c0b5c98",
+  "hash": "84c4d23841f4fe5f",
   "path": "docs/specs/doing/slice-7-scheme-export-import-plan.md",
   "sequentialId": 9459,
   "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9459"
