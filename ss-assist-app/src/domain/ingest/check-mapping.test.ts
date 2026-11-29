@@ -1368,6 +1368,16 @@ describe("checkMapping: a gate Yes beside the sum insured of the same fact", () 
     expect(many(result, f)).toHaveLength(1);
   });
 
+  // Review R5: the fact value is model text. The amount must be in a quote piece that holds the value.
+  it("R5 refuses the gate Yes when the amount is only in the fact value", () => {
+    const { f, result } = run(
+      (f) => [mapped(f, question("Cover_SI"), "100000"), mapped(f, question("Cover_YN"), "Yes", GATE_YES)],
+      "100000",
+      "Loss of licence cover | Required",
+    );
+    expect(many(result, f)).toHaveLength(1);
+  });
+
   // O1: under extract-facts rule 10 the label can be a quote piece. An amount in the label piece only is no amount of
   // the fact.
   it("O1 refuses the gate Yes when only the label piece holds an amount", () => {

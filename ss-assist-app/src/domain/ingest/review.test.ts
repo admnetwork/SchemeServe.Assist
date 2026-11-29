@@ -133,6 +133,16 @@ describe("factLocation: a quote found at more than one place", () => {
     expect(factLocation("None of the above\nAny claims    No\n", { quote: "No" })).not.toHaveProperty("places");
   });
 
+  // Review O5: a quote of one piece opens its first whole-token place when one exists.
+  it("opens the first whole-token place of a quote of one piece", () => {
+    const text = "None of the above\nAny claims    No\nSmoker   No\n";
+    const located = factLocation(text, { quote: "No" });
+    expect(located.quote?.line).toBe(2);
+    expect(text.slice(located.quote!.start, located.quote!.end)).toBe("No");
+    // With no whole-token place, the first place opens, as before.
+    expect(factLocation("None of the above\n", { quote: "No" }).quote?.line).toBe(1);
+  });
+
   it("gives no count for a quote at one place", () => {
     expect(factLocation(TEXT, { quote: "Yes" })).not.toHaveProperty("places");
     expect(factLocation(TEXT, { quote: "Smoker No" })).not.toHaveProperty("places");
