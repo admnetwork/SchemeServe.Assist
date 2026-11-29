@@ -32,4 +32,17 @@ describe("the extract-facts prompt", () => {
     const fixed = extractFactsFixedPart();
     for (const words of ["its label can stand between those lines", "quoteMore", "in the order of the submission"]) expect(fixed).toContain(words);
   });
+
+  // Task 9m, sub-task 4: a short value such as "No" or "1" occurs at many places, so its quote opens the wrong row. The
+  // quote then takes the label and the value as pieces.
+  it("states the rule for a short value that also occurs at other places of the submission", () => {
+    const fixed = extractFactsFixedPart();
+    for (const words of [
+      "When the value is a short word or number that also occurs at other places of the submission",
+      "give the label and the value as quote pieces",
+      "the label as quote, and the value in quoteMore",
+    ]) {
+      expect(fixed).toContain(words);
+    }
+  });
 });

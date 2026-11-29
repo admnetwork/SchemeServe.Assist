@@ -503,3 +503,117 @@ describe("the guard of the columns", () => {
     expect(layoutPdf([{ page: 1, items: [pw(TICKED, 40, 700, { font: D, w: 6 }), pw("Yes", 46.5, 700)] }]).unread.map((entry) => entry.reason)).toEqual(["column-shift"]);
   });
 });
+
+// Task 9m, sub-task 1 (Heron case 16837811, Nic approved the risk on 2026-11-29). A Yes and No pair of boxes stands
+// beside a label of 2 to 4 lines, at the midpoint between two lines of the label. The geometry is the measured geometry
+// of the real file: text height 11.1, box height 12, label lines 12.6 apart, rows about 20 apart, the box 6.3 from each
+// of the two lines, and the boxes at x 498 and 522. The text is synthetic.
+const LABEL_H = 11.1;
+const label = (text: string, y: number, x = 300): PdfTextItem => item(text, x, y, "Calibri", LABEL_H);
+// The ticked Wingdings 2 box with its symbol space, then the empty Wingdings box, on one baseline.
+const pair = (y: number): PdfTextItem[] => [item(`${WD2_TICKED}`, 498, y, "Wingdings2", 12, 22.8), item(WD_EMPTY, 522, y, WD, 12, 10.7)];
+const reasons = (items: PdfTextItem[]) => layoutPdf([{ page: 1, items }]).unread.map((entry) => entry.reason);
+
+describe("a box between two lines of one wrapped label", () => {
+  it("attaches the boxes to the upper line of a label of 2 lines", () => {
+    expect(folded([label("Is the business run", 700), label("from the premises?", 687.4), ...pair(693.7)])).toEqual([
+      "Is the business run [x] [ ]",
+      "from the premises?",
+    ]);
+  });
+
+  it("attaches the boxes to the upper line of the pair for a label of 3 and of 4 lines", () => {
+    expect(
+      folded([
+        label("Has the business", 700), label("traded for more", 687.4), label("than three years?", 674.8), ...pair(681.1),
+        label("Is any part of", 654.8), label("the building of", 642.2), label("timber or other", 629.6), label("combustible build?", 617), ...pair(648.5),
+      ]),
+    ).toEqual([
+      "Has the business",
+      "traded for more [x] [ ]",
+      "than three years?",
+      "Is any part of [x] [ ]",
+      "the building of",
+      "timber or other",
+      "combustible build?",
+    ]);
+  });
+
+  it("attaches the boxes with the measured pitch of a label of 4 lines, box between lines 2 and 3", () => {
+    expect(folded([label("First line", 412.9), label("Second line", 400.4), label("Third line", 387.7), label("Fourth line", 374.8), ...pair(394.1)])).toEqual([
+      "First line",
+      "Second line [x] [ ]",
+      "Third line",
+      "Fourth line",
+    ]);
+  });
+
+  it("keeps a box on the baseline of a label line on that line, beside a box between two lines", () => {
+    expect(folded([label("Is the business run", 700), label("from the premises?", 687.4), ...pair(693.7), label("Any claims?", 667.4), ...pair(667.4)])).toEqual([
+      "Is the business run [x] [ ]",
+      "from the premises?",
+      "Any claims? [x] [ ]",
+    ]);
+  });
+
+  it("refuses a box nearer to one line than the midpoint allows", () => {
+    expect(reasons([label("Is the business run", 700), label("from the premises?", 686), ...pair(694.3)])).toEqual(["box-own-line"]);
+  });
+
+  it("refuses a box at the midpoint of two lines that are more than one line pitch apart, such as two rows", () => {
+    expect(reasons([label("Any claims?", 700), label("Any convictions?", 680), ...pair(690)])).toEqual(["box-own-line"]);
+  });
+
+  it("refuses a box between two lines of a tight list when each line has a box of its own", () => {
+    expect(
+      reasons([
+        label("Option one", 700), ...pair(700),
+        label("Option two", 687.4), ...pair(687.4),
+        item(TICKED, 498, 693.7, D, 12, 8),
+      ]),
+    ).toEqual(["box-own-line"]);
+  });
+
+  it("refuses a box between two lines that start in different columns", () => {
+    expect(reasons([label("Is the business run", 700), label("from the premises?", 687.4, 340), ...pair(693.7)])).toEqual(["box-own-line"]);
+  });
+
+  it("refuses a box as near two lines of one label that start in different columns (probe F5)", () => {
+    expect(reasons([label("Upper", 705.8, 340), label("Lower", 700), item(TICKED, 498, 702.9, D, 12, 8)])).toEqual(["box-between-lines"]);
+  });
+
+  it("attaches a box as near two adjacent lines of one label that start in the same column", () => {
+    expect(folded([label("Upper", 705.8), label("Lower", 700), item(TICKED, 498, 702.9, D, 12, 8)])).toEqual(["Upper [x]", "Lower"]);
+  });
+});
+
+// Task 9m, sub-task 2. The footer of a page is in a smaller font than the body. The grid of the page is wider than a
+// footer character, so the long first item of the footer pushes the next item. A line with no box is measured with its
+// own character width. A line with a box keeps the grid of the page.
+describe("a pushed item on a line with no box, in a smaller font", () => {
+  const FOOTER = "Synthetic Broking Ltd is authorised and regulated by a body (Firm";
+  const body = Array.from({ length: 40 }, (_value, index) => pw(`Body line number ${index + 1}`, 40, 760 - index * 14));
+  const boxLine = [pw("Smoker", 40, 180), pw(TICKED, 200, 180, { font: D, w: 6 })];
+  const footer = (): PdfTextItem[] => {
+    const long = pw(FOOTER, 40, 100, { h: 7, w: 3 });
+    const reference = pw("Reference", long.x + long.width + 2, 100, { h: 7, w: 3 });
+    const number = pw("Number", reference.x + reference.width + 2, 100, { h: 7, w: 3 });
+    const tail = pw("A99999)", number.x + number.width + 2, 100, { h: 7, w: 3 });
+    return [long, reference, number, tail];
+  };
+
+  it("reads a footer of a smaller font under a page with boxes", () => {
+    const lines = folded([...body, ...boxLine, ...footer()]);
+    expect(lines).toContain("Smoker [x]");
+    expect(lines[lines.length - 1]).toBe(`${FOOTER} Reference Number A99999)`);
+  });
+
+  it("still refuses a body line that is pushed in the body font", () => {
+    expect(reasons([...body, ...boxLine, pw("ABCDEFGHIJ", 40, 140), pw("Next", 80, 140)])).toEqual(["column-shift"]);
+  });
+
+  it("still refuses a line with a box whose item the page grid pushes", () => {
+    const [long, reference] = footer();
+    expect(reasons([...body, long!, reference!, pw(TICKED, reference!.x + reference!.width + 20, 100, { font: D, w: 6 })])).toEqual(["column-shift"]);
+  });
+});
