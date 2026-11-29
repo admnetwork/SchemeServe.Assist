@@ -85,6 +85,13 @@ describe("the glyph map", () => {
     expect(boxGlyph("", "a")).toBeNull();
   });
 
+  it("gives space for the space character of a symbol font (U+F020), and unknown for it in another font", () => {
+    expect(boxGlyph("Wingdings2", "\uf020")).toBe("space");
+    expect(boxGlyph("FAAADD+Wingdings-Regular", "\uf020")).toBe("space");
+    expect(boxGlyph("", "\uf020")).toBe("unknown");
+    expect(boxGlyph("Calibri", "\uf020")).toBeNull();
+  });
+
   it("gives bullet for the small and the large black square, and null for plain text", () => {
     expect(boxGlyph("Calibri", "▪")).toBe("bullet");
     expect(boxGlyph("Calibri", "■")).toBe("bullet");
@@ -301,6 +308,18 @@ describe("pages not read", () => {
     const { text, unread } = layoutPdf([{ page: 1, items: [item("   ", 40, 700)] }]);
     expect(unread).toEqual([{ page: 1, reason: "no-text", detail: "The page has no text layer." }]);
     expect(text).toBe("Page 1\n(Not read. The page has no text layer.)");
+  });
+
+  it("reads a Wingdings 2 tick followed by the symbol space U+F020 in one item, as a broker presentation gives it", () => {
+    const lines = folded([
+      item("CCTV", 300, 705),
+      item("\uf054\uf020", 498, 705, "Wingdings2", 10, 22.8),
+      item(WD_EMPTY, 522, 705, WD, 10, 10.7),
+      item("Intruder Alarm", 300, 665),
+      item("\uf06f\uf020", 498, 665, "Wingdings-Regular", 10, 22.8),
+      item(WD2_TICKED, 522, 665, "Wingdings2", 10, 10.7),
+    ]);
+    expect(lines).toEqual(["CCTV [x] [ ]", "Intruder Alarm [ ] [x]"]);
   });
 
   it("marks a page with a Wingdings bullet as not read, because the map does not know it", () => {

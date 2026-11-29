@@ -118,12 +118,14 @@ function unread(page: number, reason: UnreadReason, detail: string): PageRead {
 function cellsOf(page: PdfPageText): { ok: true; cells: Cell[] } | { ok: false; read: PageRead } {
   const cells: Cell[] = [];
   for (const item of page.items) {
-    const trimmed = item.text.trim();
+    // The space character of a symbol font is a space.
+    const raw = [...item.text].map((char) => (boxGlyph(item.font, char) === "space" ? " " : char)).join("");
+    const trimmed = raw.trim();
     if (trimmed === "") continue;
     if (notUpright(item)) return { ok: false, read: unread(page.page, "rotated-text", UNREAD_TEXT.rotatedText) };
     let text = "";
     let boxes = 0;
-    for (const char of item.text) {
+    for (const char of raw) {
       const glyph = boxGlyph(item.font, char);
       if (glyph === "unknown") {
         return { ok: false, read: unread(page.page, "unknown-glyph", UNREAD_TEXT.unknownGlyph(codePointName(char), safeFontName(item.font))) };
