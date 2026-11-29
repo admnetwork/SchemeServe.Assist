@@ -174,6 +174,8 @@ describe("the map-submission prompt", () => {
       "the question of the whole takes the amount less the part, and the question of the part takes the part",
       "Give a conversion that says so",
       "an exception to rule 18",
+      'only when one fact holds both the amount and its "of which" part',
+      "When they are separate facts, map each fact as the submission gives it",
     ]) {
       expect(fixed).toContain(words);
     }

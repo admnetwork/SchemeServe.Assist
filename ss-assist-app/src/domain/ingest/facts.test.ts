@@ -309,6 +309,10 @@ describe("quoteMatcher: a quote in pieces", () => {
     expect(found(["14th Feb 2023", "1,250"])).toBe(true);
     expect(found(["Date", "Paid", "14th Feb 2023"])).toBe(true);
     expect(quoteMatcher("Date\t12 Mar\tPaid")(["Date", "Paid"])).toBe(true);
+    // Review O1: a gap of 2 or more white-space characters of any mix, with no-break spaces, is a column gap.
+    expect(quoteMatcher("Date \t12 Mar\u00a0\u00a0Paid")(["Date", "Paid"])).toBe(true);
+    expect(quoteMatcher("Date\u00a0 12 Mar \u00a0Paid")(["Date", "Paid"])).toBe(true);
+    expect(quoteMatcher("Date\u00a012 Mar\u00a0Paid")(["Date", "Paid"])).toBe(false);
     // The spans are in the original text.
     const spans = quoteFinder(CLAIMS)(["14th Feb 2023", "1,250"]);
     expect(spans?.map((span) => CLAIMS.slice(span.start, span.end))).toEqual(["14th Feb 2023", "1,250"]);

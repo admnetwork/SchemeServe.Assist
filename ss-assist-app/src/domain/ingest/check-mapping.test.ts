@@ -1121,12 +1121,27 @@ describe("checkMapping: an \"of which\" part of one fact", () => {
     expect(result.issues).toEqual([expect.objectContaining({ kind: "split-value", blocking: true, name: "Cnt_SI" })]);
   });
 
-  it("keeps the split check when no question of the fact takes the part", () => {
+  // Review R3 (b): the proof of the whole less the part needs no part question.
+  it("passes the whole less the part with no part question, and keeps the split check of the other part", () => {
     const { result } = run(VALUE, QUOTE, (f) => [
       mapped(f, question("Cnt_SI"), "28000", "Part «£40,000» of the fact."),
       mapped(f, question("Elec_SI"), "10000", "Part «£12,000» of the fact."),
     ]);
-    expect(only(result.issues, "split-value").map((issue) => "name" in issue && issue.name)).toEqual(["Cnt_SI", "Elec_SI"]);
+    expect(result.issues).toEqual([expect.objectContaining({ kind: "split-value", blocking: true, name: "Elec_SI" })]);
+    expect(result.answers.map((answer) => [answer.name, answer.value])).toEqual([["Cnt_SI", "28000"]]);
+  });
+
+  // Review R3 (b): a single disposition of a fact with "of which" also gets the check.
+  it("checks a single number disposition of a fact with \"of which\" whose value is not an amount of the fact", () => {
+    const wrong = run(VALUE, QUOTE, (f) => [mapped(f, question("Cnt_SI"), "27000", "40000 less 12000")]);
+    expect(wrong.result.issues).toEqual([expect.objectContaining({ kind: "sub-limit-value", blocking: true, name: "Cnt_SI" })]);
+    expect(wrong.result.answers).toEqual([]);
+    const right = run(VALUE, QUOTE, (f) => [mapped(f, question("Cnt_SI"), "28000", "40000 less 12000")]);
+    expect(right.result.issues).toEqual([]);
+    expect(right.result.dispositions[0]).toMatchObject({ value: "28000", conversion: "Code took the part £12,000 from the amount £40,000: 28000." });
+    // An amount of the fact needs no proof.
+    const whole = run(VALUE, QUOTE, (f) => [mapped(f, question("Cnt_SI"), "40000", "The contents sum with no sign.")]);
+    expect(whole.result.issues).toEqual([]);
   });
 
   it("keeps the split check when the fact has no \"of which\"", () => {
