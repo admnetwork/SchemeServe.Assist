@@ -210,6 +210,11 @@ export function subLimitOf(text: string, value: string, partValues: readonly str
   return null;
 }
 
+// True when the text holds an amount: a number that tokensOf does not refuse (Task 9m, the gate Yes of a sum insured).
+export function hasAmount(text: string): boolean {
+  return tokensOf(text).some((token) => token.number !== null);
+}
+
 // True when a text of the fact holds "of which", and the value is a number that is no number of the texts. Such a
 // value must pass subLimitOf (review R3 of Task 9k).
 export function needsSubLimit(texts: readonly string[], value: string): boolean {

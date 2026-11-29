@@ -1300,7 +1300,7 @@ describe("checkMapping: a gate Yes beside the sum insured of the same fact", () 
   const many = (result: ReturnType<typeof run>["result"], f: Fact) => only(result.issues, "many-dispositions").filter((issue) => issue.factId === f.id);
 
   it("accepts the gate Yes beside the sum, and sends both answers", () => {
-    const { f, result } = run((f) => [mapped(f, question("Cover_SI"), "100000"), mapped(f, question("Cover_YN"), "Yes", GATE_YES)]);
+    const { f, result } = run((f) => [mapped(f, question("Cover_SI"), "100000", "The sum with no currency sign."), mapped(f, question("Cover_YN"), "Yes", GATE_YES)]);
     expect(result.issues).toEqual([]);
     expect(result.answers).toEqual([
       { factId: f.id, name: "Cover_SI", value: "100000" },
@@ -1309,25 +1309,25 @@ describe("checkMapping: a gate Yes beside the sum insured of the same fact", () 
   });
 
   it("accepts a Yes and No question whose options differ in case only", () => {
-    const { result } = run((f) => [mapped(f, question("Cover_SI"), "100000"), mapped(f, question("Other_YN"), "yes", GATE_YES)]);
+    const { result } = run((f) => [mapped(f, question("Cover_SI"), "100000", "The sum with no currency sign."), mapped(f, question("Other_YN"), "yes", GATE_YES)]);
     expect(kinds(result.issues)).not.toContain("many-dispositions");
   });
 
   it("(a) refuses a value other than Yes", () => {
-    const { f, result } = run((f) => [mapped(f, question("Cover_SI"), "100000"), mapped(f, question("Cover_YN"), "No", GATE_YES)]);
+    const { f, result } = run((f) => [mapped(f, question("Cover_SI"), "100000", "The sum with no currency sign."), mapped(f, question("Cover_YN"), "No", GATE_YES)]);
     expect(many(result, f)).toHaveLength(1);
   });
 
   it("(b) refuses a question whose options are not exactly Yes and No", () => {
     for (const name of ["Odd_YN", "Cover_Note"]) {
-      const { f, result } = run((f) => [mapped(f, question("Cover_SI"), "100000"), mapped(f, question(name), "Yes", GATE_YES)]);
+      const { f, result } = run((f) => [mapped(f, question("Cover_SI"), "100000", "The sum with no currency sign."), mapped(f, question(name), "Yes", GATE_YES)]);
       expect(many(result, f), name).toHaveLength(1);
     }
   });
 
   it("(c) refuses another conversion", () => {
     for (const conversion of [undefined, "The cover is required.", `${GATE_YES} The broker asks for it.`]) {
-      const { f, result } = run((f) => [mapped(f, question("Cover_SI"), "100000"), mapped(f, question("Cover_YN"), "Yes", conversion)]);
+      const { f, result } = run((f) => [mapped(f, question("Cover_SI"), "100000", "The sum with no currency sign."), mapped(f, question("Cover_YN"), "Yes", conversion)]);
       expect(many(result, f), String(conversion)).toHaveLength(1);
     }
   });
