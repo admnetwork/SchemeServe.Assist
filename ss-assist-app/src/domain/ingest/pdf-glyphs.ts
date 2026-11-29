@@ -49,6 +49,10 @@ const BOX_LIKE_RANGES: readonly [number, number][] = [
 // Squares that Word and other tools use as list bullets: U+25AA and U+25A0. The transcript keeps them as text.
 const BULLETS: ReadonlySet<number> = new Set([0x25aa, 0x25a0]);
 
+// The space character of a symbol font: font code 0x20 plus 0xF000. A broker presentation (2026-11-29) gave a
+// Wingdings 2 tick and this space in one text item. It shows nothing, so the transcript writes a space.
+const SYMBOL_SPACE = 0xf020;
+
 // The private use area. pdf.js gives a code point here for a symbol font with no Unicode map.
 const PRIVATE_USE: readonly [number, number] = [0xe000, 0xf8ff];
 
@@ -62,14 +66,16 @@ function boxLikeCodePoint(codePoint: number): boolean {
 }
 
 // The state of one character as a tick box: "ticked" or "empty" from the map, "unknown" for a box-like glyph that the
-// map does not know, "bullet" for a square bullet, or null for a character that is not a box. White space is never a
+// map does not know, "bullet" for a square bullet, "space" for the space character of a symbol font, or null for a character that is not a box. White space is never a
 // box. A private-use character of a font with no name is unknown, because no font tells what it shows.
-export function boxGlyph(font: string, char: string): TickState | "unknown" | "bullet" | null {
+// "space" for the space character of a symbol font.
+export function boxGlyph(font: string, char: string): TickState | "unknown" | "bullet" | "space" | null {
   const codePoint = char.codePointAt(0);
   if (codePoint === undefined || /\s/u.test(char)) return null;
   const name = baseFontName(font);
   const rule = TICK_GLYPHS.find((entry) => entry.codePoint === codePoint && entry.font.test(name));
   if (rule !== undefined) return rule.state;
+  if (codePoint === SYMBOL_SPACE && SYMBOL_FONT.test(name)) return "space";
   if (SYMBOL_FONT.test(name) || boxLikeCodePoint(codePoint)) return "unknown";
   if (name.trim() === "" && codePoint >= PRIVATE_USE[0] && codePoint <= PRIVATE_USE[1]) return "unknown";
   if (BULLETS.has(codePoint)) return "bullet";
