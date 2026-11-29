@@ -1,6 +1,6 @@
 # E3 Synthetic Submissions
 
-Seven synthetic broker submissions for the E3 mapping evaluation. The seventh is the transcript of a synthetic PDF page.
+Eight synthetic broker submissions for the E3 mapping evaluation. The seventh is the transcript of a synthetic PDF page. The eighth measures condition facts (Task 9n).
 Each file uses the structure and the kinds of fact of a real broker presentation.
 All names, addresses, references, figures, dates, and wording are new.
 Phone numbers come from the Ofcom ranges for drama use. Email domains use `.example`.
@@ -8,7 +8,7 @@ Postcode areas do not exist in the UK, so no postcode identifies a real address.
 
 ## Target Scheme
 
-All seven files target scheme 71616, Residential and Commercial Property Owners, on dev.
+All eight files target scheme 71616, Residential and Commercial Property Owners, on dev.
 The options come from these sources:
 
 - The question set `residential-and-commercial-property-owners-questionset-2026-11-23-120302+0000.json`.
@@ -26,6 +26,7 @@ Each start date is later than 2025-05-01, so `RolloverYN` is in play. Each file 
 - **A sum insured means Yes** (Nic, 2026-11-29, Task 9m): a sum insured or a limit that the submission gives for a cover is an explicit Yes to the gate question of that cover. This replaces the part of the decision of 2026-11-27 that left such a gate implicit. So three more gates are now expected facts with the value Yes: s2 `Terrorism`, s3 `MP_LoRYesNo`, and s5 `Terrorism`. The mapping maps Yes with the conversion "A sum insured for the cover means that the cover is required." A missing sum never gives No. The rent amounts of s1, s4, and s6 are rent, not a sum insured named for the cover, so those three `MP_LoRYesNo` gates stay implicit until Nic decides. Five implicit gates remain.
 - **Split fact**: one fact of the submission that gives values for two or more questions, each by its position or by its label, such as "Day one uplift on buildings and contents: 20% & 15%". The expected facts of a split have the same quote, and each has a `split` field. The mapping gives one disposition for each question. Each conversion names its part of the fact, and code checks that the part is in the fact value (Nic, 2026-11-27, T9e).
 - **Derived value** (Nic, 2026-11-27, T9f): a fact that answers its question only after a calculation, such as a year of purchase for the years owned. The expected disposition is `needs clarification` with the destination and the calculation name, `age at inception` or `years since`. Code makes the calculation. s4 gives "Year purchased | 2019" for `MP_YearPurchased`. Scheme 71616 has no age question, so E3 does not measure `age at inception`.
+- **Condition fact** (Task 9n, map rule 22, Nic, 2026-11-29): a fact that states the thing that a Yes or No question or a choice question asks about, so that one answer follows with no assumption. The mapping maps that answer with a conversion that names the step. A fact that only makes an answer likely leaves the question open. s8 measures both kinds.
 - **Candidates**: the options that Clef will probably consider. They are a guide for Task 8, not the expected answer.
 
 ## The cases and the scorer
@@ -44,11 +45,12 @@ Plan: Task 8 in `docs/specs/doing/slice-5-ingestion-and-quotes-plan.md`.
 |---|---|
 | `id` | `e3-` and the submission prefix, such as `e3-s1`. |
 | `submission` | The file name in `submissions/`. |
-| `schemeId`, `quoteType` | The target scheme and the quote type. All six cases are `FirstPremium`. |
+| `schemeId`, `quoteType` | The target scheme and the quote type. All eight cases are `FirstPremium`. |
 | `facts` | The expected mapped facts. Each has a `label`, a `quote` from the submission, a `destination`, and a `value` in the form that the body sends. `accept` lists other destinations and values that are also correct. `split` is present on each part of a split fact: `value` is the whole fact value, and `part` is the text of it that this question takes. |
 | `misfits` | Each value that fits no option: the `destination`, the fact `value`, a `quote`, and `clef`, the options that are a correct choice. |
 | `gates` | Each implicit gate: the gate `destination`, the `evidence` in the submission, and `clef`, the correct answer. |
 | `derived` | Optional. Each derived value: the `destination`, the fact `value`, a `quote`, and the `derivation` name. It gets no Clef item. |
+| `open` | Optional. Each open question (Task 9n): a `label`, the `quote` of the fact, and the `destination` of a condition question that the fact does not settle. It gets no Clef item. |
 | `note` | What the case tests. |
 
 The draft lists the facts that have a choice, a number, a date, or a name. It leaves out most free text, because a free-text value has more than one correct form. It also leaves out the questions whose options come from a lookup that was not read: the alarm lookups, `MP_TypeOfInterest`, and `Claims_Table_TypeofLoss`.
@@ -73,7 +75,8 @@ Each rule applies to one mapping reply for one case. The scorer compares the des
    - `missed`: the reply does neither. A clarification with no destination is missed.
 7. Derived value: the outcome is `named` when the reply gives `needs clarification` with the destination and the expected calculation name, and maps no value to it. Only `named` is correct. `unnamed` is a clarification with no name or another name. `guessed` is a mapped value, because the model computed the number. `missed` is neither.
 8. Gate: the outcome is `left` or `clarified` when the reply maps no value to the gate. Both are correct, because code asks for the gate. `guessed` is wrong.
-9. Unexpected: the scorer lists each destination that the reply maps and that the case does not name. The draft does not list every fact, so this list is not scored. It helps a reviewer find a missing expected fact.
+9. Open question (Task 9n): the outcome is `left` or `clarified` when the reply maps no value to the destination. Both are correct. `guessed` is wrong: the model answered a condition question from a fact that does not settle it. The totals give `open.correct` and `open.guessed`.
+10. Unexpected: the scorer lists each destination that the reply maps and that the case does not name. The draft does not list every fact, so this list is not scored. It helps a reviewer find a missing expected fact.
 
 ### The Clef score
 
@@ -320,3 +323,31 @@ Scheme 71616. Nic decided on 2026-11-27 (T18b) that Assist reads a PDF as a tran
 The file is the transcript of a synthetic PDF page that `e3ProposalPdf` in `test/pdf-fixture.ts` makes in code. `transcript.test.ts` checks that the file is that transcript. The page has a Yes and No column table, where each box stands under the column of its header `Yes` or `No`, and inline rows, such as `Intruder alarm` followed by `[x] Yes [ ] No`. The quotes of the expected facts fold each run of spaces to one space.
 
 The case measures whether the model reads the ticks. It has no misfit and no implicit gate. Its expected facts include `Any_Claims`, `MP_ListedPremises`, `MP_FlatRoof`, `DisclosureStatment`, `RolloverYN`, `MP_AlarmYN`, and `MP_CCTV`.
+
+## s8: Single Shop Unit with Condition Facts
+
+Scheme 71616. Commercial. Task 9n (Nic, 2026-11-29) measures map rule 22 with the questions of this scheme. The pub questions that Task 9n started from (such as walls of brick, stone, or concrete, a mill complex, or a risk type with activities) are not in scheme 71616.
+
+Condition facts, expected with a value:
+
+| Question | Fact | Answer | Step |
+|---|---|---|---|
+| `MP_FlatRoof` | Roof: Natural slate, 100% pitched | No | No part of the roof is flat. The same fact gives `MP_ConstructionRoof` Slate as its direct answer |
+| `MP_SubsidenceTrees` | Nearest tree: 20 metres from the building | No | 20 metres is more than 5 metres |
+| `MP_MoreThanOneBusiness` | Let to one commercial tenant | No | One tenant is not more than 1 |
+
+Open questions, with no expected value:
+
+| Question | Fact | Why it stays open |
+|---|---|---|
+| `MP_Flooding` | Location: High Street, in the town centre | The location says nothing of flooding or of the distance to water |
+| `MP_AdjoiningPremises` | Location: High Street, in the town centre | A shop on a high street makes adjoining properties likely, but not certain |
+| `MP_StateOfRepair` | Year built: 2019 | A recent building makes a good state of repair likely, but not certain. This is the kind of the negative example of rule 22, with another year than the rule (reviews O4 and O7 of Task 9n) |
+
+The roof is one fact with a direct answer and one condition answer beside it (Nic, 2026-11-29, Task 9n decision C). `checkMapping` accepts one such condition answer for each fact.
+
+Scheme 71616 has a separate trading name question, `Insured_Trading_AS`, so E3 does not measure the join of the proposer name and the trading name (Task 9n decision B).
+
+Nic moved "Occupancy: business hours" to the positive examples of rule 22 on 2026-11-29: an overnight occupation, such as a hotel or staff who live in, would be stated as 24 hours. Scheme 71616 has no question of overnight occupation, so E3 does not measure it. The other negative example of rule 22, "Heating: radiators" against an open fire, has no question in scheme 71616 either.
+
+No misfit and no implicit gate.

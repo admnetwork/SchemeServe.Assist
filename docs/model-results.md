@@ -599,6 +599,19 @@ Two runs at the effort high on branch `fix/slice-5-heron-811`. Task 9m changed e
 - Run 11: rule 10 now asks for one quote from the label to the value when both stand on one line. 38 facts used pieces, and no quote was dropped. Rule 11 now counts only an amount that the submission names as a sum insured or a limit. The loss of rent gates of s1, s4, and s6 stayed open.
 - The gate guessed in run 11 is s1 `MP_LISTEDPREMISES`, the same as in run 10.
 
+## E3 after Task 9n: 2026-11-30
+
+One run at the effort high on branch `feat/slice-5-task-9n` (prompt hash `8ada4fc8…504e`). Task 9n added map rule 22 (a fact that settles a condition question), the address replacement in rule 19, the name join in rule 20, and extract-facts rule 11 (tick marks where the transcript writes them). It added case s8 (12 facts, 3 open questions), so the fact count is 349.
+
+| Run | Destinations | Values | Misfits clarified | Gates | Open left | Quotes dropped |
+|---|---|---|---|---|---|---|
+| Run 11 (9m) | 330 / 337 | 330 | 16 / 18 | 4 / 5 | - | 0 |
+| Run 12 (9n) | 345 / 349 | 344 | 17 / 18 | 4 / 5 | 3 / 3 | 0 |
+
+- Cases s1 to s7 alone: 333 / 337 destinations, against 330 in run 11.
+- s8 scored all 12 facts, including the condition answers (flat roof No from a pitched roof, trees No from 20 m, one business No), and left the 3 negative questions open (flooding and adjoining premises from a High Street location, state of repair from the year built).
+- The gate guessed is s1 `MP_LISTEDPREMISES`, as in runs 10 and 11. The misfit guessed is s5 `MP_PROPERTYTYPE`.
+
 ## Vision read of wrapped-label pages: 2026-11-29 (watch only)
 
 Task 9m records a real labs run of a broker presentation of 8 pages. The transcript did not read 3 pages. The vision model then read 2 of them, and its reply gave no box mark for 7 option words. The check refused both pages, so they stayed not read.

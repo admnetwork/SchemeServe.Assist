@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { provenSplit, splitPart, subLimitOf } from "./conversions";
+import { hasMoneyAmount, provenSplit, splitPart, subLimitOf } from "./conversions";
 
 // Synthetic values only. No value comes from inputs/.
 
@@ -199,5 +199,21 @@ describe("subLimitOf", () => {
   it("matches the marker across any white space", () => {
     expect(value("Contents £40,000 of\nwhich electronic £12,000", "28000", "12000")).toBe("28000");
     expect(value("Contents £40,000 of  which electronic £12,000", "28000", "12000")).toBe("28000");
+  });
+});
+
+// Review O9 of Task 9n: a money amount is a number with a currency sign or code next to it, or a number in a text whose
+// label names a sum insured, a limit, an indemnity, or a premium.
+describe("hasMoneyAmount", () => {
+  it("finds a money amount", () => {
+    for (const text of ["Contents: £40,000", "Contents cover: GBP 40,000", "Sum insured | 250000", "Limit of indemnity 5,000,000", "Premium 1200", "40,000 EUR"]) {
+      expect(hasMoneyAmount(text), text).toBe(true);
+    }
+  });
+
+  it("finds no money amount in a count, a distance, a number of storeys, or a year", () => {
+    for (const text of ["Activity | Disco, 1 per week", "Nearest tree | 20 metres from the building", "Storeys | 2", "Year built | 2019", "Roof | 100% pitched", "Limit | none"]) {
+      expect(hasMoneyAmount(text), text).toBe(false);
+    }
   });
 });

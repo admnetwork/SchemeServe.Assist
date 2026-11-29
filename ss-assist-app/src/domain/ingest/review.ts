@@ -124,12 +124,20 @@ export type PageGroup = { pageId: string; title: string; facts: FactView[] };
 // A fact that is not relevant, replaced, or not in play, with its reason.
 export type UnusedFact = { id: string; label: string; excerpt: string; quote: QuoteSpan | null; state: "not relevant" | "replaced" | "not in play"; reason: string; vision?: VisionMark; places?: number };
 
-// A fact with a blocking issue that is not a decision. The message is fixed text from check-mapping.ts.
-export type IssueFact = { id: string; label: string; excerpt: string; quote: QuoteSpan | null; message: string; vision?: VisionMark; places?: number };
+// A fact with a blocking issue that is not a decision. The message is fixed text from check-mapping.ts. question is the
+// model's question of a clarification that stays unresolved (Task 9n, sub-task 5). It is model text, so the review shows
+// it as plain text in its own field, never in the message.
+// issueKey names the blocking issues of the fact (issueKeyOf). A mark of the person holds it, so that a mark counts only
+// for the issue that it resolved (review R4 of Task 9n).
+export type IssueFact = { id: string; label: string; excerpt: string; quote: QuoteSpan | null; message: string; issueKey: string; question?: string; vision?: VisionMark; places?: number };
 
-export type ReviewCounts = { facts: number; mapped: number; needYou: number; notRelevant: number; withIssue: number };
+// notMapped counts the facts that no question takes (Task 9n, sub-task 4). withIssue counts the other facts with an issue.
+export type ReviewCounts = { facts: number; mapped: number; needYou: number; notRelevant: number; withIssue: number; notMapped: number; unplaced: number };
 
-export type ReviewModel = { counts: ReviewCounts; pages: PageGroup[]; unused: UnusedFact[]; withIssue: IssueFact[] };
+// notMapped holds the facts whose state is "not mapped": code gives that state when no page takes a fact (Task 9n).
+// unplaced holds the facts that are not mapped while a unit failed. Code cannot tell that no question takes them, because
+// a question of the pages of the failed unit may take them (review R4 of Task 9n).
+export type ReviewModel = { counts: ReviewCounts; pages: PageGroup[]; unused: UnusedFact[]; withIssue: IssueFact[]; notMapped: IssueFact[]; unplaced: IssueFact[] };
 
 export type ReviewInput = {
   checked: CheckedMapping;
@@ -140,7 +148,12 @@ export type ReviewInput = {
   decisions: readonly Decision[];
   // The pages that the vision model read, with their spans in the submission (Task 18c).
   visionPages?: readonly VisionPage[];
+  // True when a unit of the model job failed, so that its pages are not covered (review R4 of Task 9n).
+  unitFailed?: boolean;
 };
+
+// The message of a fact that is not mapped while a unit failed (review R4 of Task 9n).
+export const UNPLACED_MESSAGE = "No question took this fact, but a unit failed. A question of its pages may take it.";
 
 const COVER_PAGE = { pageId: "cover", title: "Cover dates" };
 
@@ -179,7 +192,7 @@ function sentValue(answers: CheckedMapping["answers"], factId: string, owner: st
   return answers.find((answer) => answer.factId === factId && fold(answer.name) === owner)?.value ?? value;
 }
 
-export function buildReview({ checked, set, quoteType, submission, decisions, visionPages }: ReviewInput): ReviewModel {
+export function buildReview({ checked, set, quoteType, submission, decisions, visionPages, unitFailed = false }: ReviewInput): ReviewModel {
   const pages = setBehaviour(set, quoteType).pages;
   const behaviours = pages.flatMap((page) => page.questions);
   const byName = new Map<string, QuestionBehaviour>();
@@ -190,18 +203,18 @@ export function buildReview({ checked, set, quoteType, submission, decisions, vi
   const inDecision = new Set(decisions.flatMap((decision) => decision.factIds));
   const answered = new Set(checked.answers.map((answer) => answer.factId));
   for (const { factId } of Object.values(checked.cover)) if (factId !== undefined) answered.add(factId);
-  const blocking = new Map<string, string>();
+  const blocking = new Map<string, CheckedMapping["issues"][number]>();
   // The first blocking issue of each fact that no decision shows. A split fact uses it (T9e).
-  const blockingOther = new Map<string, string>();
+  const blockingOther = new Map<string, CheckedMapping["issues"][number]>();
   const changed = new Set<string>();
   const notInPlay = new Set<string>();
   // The names of the questions that are not in play, by fact id. A split fact decides each part by its name.
   const notInPlayNames = new Map<string, Set<string>>();
   for (const issue of checked.issues) {
     if (issue.factId === null) continue;
-    if (issue.blocking && !blocking.has(issue.factId)) blocking.set(issue.factId, issue.message);
+    if (issue.blocking && !blocking.has(issue.factId)) blocking.set(issue.factId, issue);
     const decided = issue.kind === "misfit" || issue.kind === "gate" || (issue.kind === "conflict" && issue.with !== null);
-    if (issue.blocking && !decided && !blockingOther.has(issue.factId)) blockingOther.set(issue.factId, issue.message);
+    if (issue.blocking && !decided && !blockingOther.has(issue.factId)) blockingOther.set(issue.factId, issue);
     if (issue.kind === "conflict" && issue.with === null) changed.add(issue.factId);
     if (issue.kind === "not-in-play") {
       notInPlay.add(issue.factId);
@@ -219,6 +232,8 @@ export function buildReview({ checked, set, quoteType, submission, decisions, vi
   const groups = new Map<string, PageGroup>();
   const unused: UnusedFact[] = [];
   const withIssue: IssueFact[] = [];
+  const notMapped: IssueFact[] = [];
+  const unplaced: IssueFact[] = [];
   for (const fact of checked.facts) {
     const own = dispositions.get(fact.id) ?? [];
     // A split fact gives values for two or more questions (T9e). A part in a decision does not hide the other parts.
@@ -230,9 +245,16 @@ export function buildReview({ checked, set, quoteType, submission, decisions, vi
       unused.push({ id: fact.id, label: fact.label, ...where(fact), state: disposition.state, reason: disposition.reason });
       continue;
     }
-    const message = (split ? blockingOther : blocking).get(fact.id);
-    if (message !== undefined) {
-      withIssue.push({ id: fact.id, label: fact.label, ...where(fact), message });
+    const issue = (split ? blockingOther : blocking).get(fact.id);
+    if (issue !== undefined) {
+      const item: IssueFact = { id: fact.id, label: fact.label, ...where(fact), message: issue.message, issueKey: issueKeyOf(checked, fact.id) };
+      if (issue.kind === "unresolved" && issue.state === "not mapped") {
+        if (unitFailed) unplaced.push({ ...item, message: UNPLACED_MESSAGE });
+        else notMapped.push(item);
+        continue;
+      }
+      if (issue.kind === "unresolved" && disposition.state === "needs clarification") item.question = disposition.question;
+      withIssue.push(item);
       continue;
     }
     const mapped = own.filter((item): item is Extract<Disposition, { state: "mapped" }> => item.state === "mapped");
@@ -276,9 +298,43 @@ export function buildReview({ checked, set, quoteType, submission, decisions, vi
       needYou: decisions.filter((decision) => decision.closed === null).length,
       notRelevant: unused.filter((item) => item.state !== "not in play").length,
       withIssue: withIssue.length,
+      notMapped: notMapped.length,
+      unplaced: unplaced.length,
     },
     pages: grouped,
     unused,
     withIssue,
+    notMapped,
+    unplaced,
   };
+}
+
+// The key of the blocking issues of a fact: each blocking issue of the fact, with its kind, state, and name, in the
+// order of the check. "" when the fact has none (review R4 of Task 9n). A mark of the person holds the key, so a mark
+// stops counting when the issues of the fact change, for example after a new mapping of its unit.
+export function issueKeyOf(checked: Pick<CheckedMapping, "issues">, factId: string): string {
+  return checked.issues
+    .filter((issue) => issue.blocking && issue.factId === factId)
+    .map((issue) => [issue.kind, "state" in issue ? issue.state : "", "name" in issue ? fold(issue.name) : ""].join(":"))
+    .join("|");
+}
+
+// The ids of the facts that are still open: each fact with an issue, each fact that no question takes, and each fact
+// that a failed unit may take, that the person did not mark for its current issues (Task 9n, sub-task 4, Nic's rule of
+// 2026-11-29: every fact is resolved before Confirm). marks holds the issue key of each mark, by fact id.
+export function openFactIds(review: ReviewModel, marks: ReadonlyMap<string, string>): string[] {
+  return [...review.withIssue, ...review.notMapped, ...review.unplaced].filter((item) => marks.get(item.id) !== item.issueKey).map((item) => item.id);
+}
+
+// The answers and the cover dates of the check without those of each fact that the person marked as not needed for
+// its current issues (review R3 of Task 9n). A fact with many dispositions still gives answers, so the mark must take
+// them out of the body and the proposal.
+export function withoutMarked(checked: Pick<CheckedMapping, "answers" | "cover" | "issues">, marks: ReadonlyMap<string, string>): Pick<CheckedMapping, "answers" | "cover"> {
+  const marked = new Set([...marks].filter(([id, key]) => key !== "" && issueKeyOf(checked, id) === key).map(([id]) => id));
+  if (marked.size === 0) return { answers: checked.answers, cover: checked.cover };
+  const cover: CheckedMapping["cover"] = {};
+  for (const [field, value] of Object.entries(checked.cover) as [keyof CheckedMapping["cover"], { factId: string; value: string }][]) {
+    if (!marked.has(value.factId)) cover[field] = value;
+  }
+  return { answers: checked.answers.filter((answer) => !marked.has(answer.factId)), cover };
 }

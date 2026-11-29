@@ -407,6 +407,38 @@ describe("the model in the UI", () => {
     expect(unit.getByText("The model call failed after 9 s: reply not readable. Its pages are not covered.")).toBeTruthy();
   });
 
+  // Task 9n, sub-tasks 4 and 5 (Nic, 2026-11-29): the facts that no question takes show in their own group, with one
+  // action that marks them all as not needed. Each fact keeps its own action. The group is not shown when it is empty.
+  it("the facts that no question takes: their own group, one action for all, and an action for each fact", async () => {
+    await openReview(routes({ unit: (pageId, body) => (pageId === "Extra" ? unitReply(pagesOf(body), [], 9000) : undefined) }));
+    const group = within(proposalPanel().getByRole("region", { name: "No question in this scheme takes these facts" }));
+    const item = within(group.getByRole("group", { name: "Fact Trade" }));
+    expect(item.getByText("No question takes this fact.")).toBeTruthy();
+    expect(item.getByRole("button", { name: "Mark as not needed" })).toBeTruthy();
+    fireEvent.click(group.getByRole("button", { name: "Mark all as not needed" }));
+    await settle();
+    // Review N1: the focus moves to the group heading, and a polite live region says what changed.
+    expect(document.activeElement).toBe(proposalPanel().getByRole("heading", { name: "No question in this scheme takes these facts" }));
+    expect(proposalPanel().getByRole("status", { name: "Fact marks" }).textContent).toBe("Marked 1 fact as not needed.");
+    const done = within(proposalPanel().getByRole("group", { name: "Fact Trade" }));
+    expect(done.getByText("Not needed")).toBeTruthy();
+    // Review R3: the fact gives no value.
+    expect(done.getByText("This fact gives no value to the quote.")).toBeTruthy();
+    expect(done.queryByRole("button", { name: "Mark as not needed" })).toBeNull();
+    expect(group.queryByRole("button", { name: "Mark all as not needed" })).toBeNull();
+    // The person can take the resolution back, fact by fact.
+    fireEvent.click(done.getByRole("button", { name: "Undo" }));
+    await settle();
+    expect(proposalPanel().getByRole("status", { name: "Fact marks" }).textContent).toBe("Took back 1 mark.");
+    expect(within(proposalPanel().getByRole("group", { name: "Fact Trade" })).getByRole("button", { name: "Mark as not needed" })).toBeTruthy();
+  });
+
+  it("the facts that no question takes: no group when each fact has a question", async () => {
+    await openReview();
+    expect(proposalPanel().queryByRole("region", { name: "No question in this scheme takes these facts" })).toBeNull();
+    expect(proposalPanel().queryByRole("button", { name: "Mark all as not needed" })).toBeNull();
+  });
+
   it("the extract step fails: the review does not open, and a fixed message shows", async () => {
     const api = await drop(routes({ extract: () => json(502, { error: "timeout", message: "Synthetic platform text" }) }));
     expect(await proposalPanel().findByText("The model did not read the facts of the submission, so the review did not open. Remove the submission and drop it again, or answer the required questions by hand.")).toBeTruthy();
@@ -648,6 +680,27 @@ describe("Try this unit again", () => {
     await settle(50);
     expect(actBodies(api, "map-submission")).toHaveLength(unitsBefore + 1);
     expect(actBodies(api, "choose-option")).toHaveLength(clefBefore);
+  });
+
+  // Review R4 of Task 9n: the facts of a failed unit are not shown as facts that no question takes, and a mark does not
+  // survive a new mapping of the unit.
+  it("the facts of a failed unit show apart, and a mark goes after a retry", async () => {
+    await openReview(retryRoutes([unavailable, () => unitReply(["Extra"], [], 6000)]));
+    expect(proposalPanel().queryByRole("region", { name: "No question in this scheme takes these facts" })).toBeNull();
+    const failed = within(proposalPanel().getByRole("region", { name: "Facts that a failed unit may take" }));
+    const item = within(failed.getByRole("group", { name: "Fact Trade" }));
+    expect(item.getByText("No question took this fact, but a unit failed. A question of its pages may take it.")).toBeTruthy();
+    expect(failed.queryByRole("button", { name: "Mark all as not needed" })).toBeNull();
+    fireEvent.click(item.getByRole("button", { name: "Mark as not needed" }));
+    await settle();
+    expect(within(proposalPanel().getByRole("group", { name: "Fact Trade" })).getByText("Not needed")).toBeTruthy();
+
+    fireEvent.click(extraUnit().getByRole("button", { name: "Try this unit again" }));
+    expect(await coverage().findByText("Extra details: covered")).toBeTruthy();
+    const group = within(proposalPanel().getByRole("region", { name: "No question in this scheme takes these facts" }));
+    const after = within(group.getByRole("group", { name: "Fact Trade" }));
+    expect(after.queryByText("Not needed")).toBeNull();
+    expect(after.getByRole("button", { name: "Mark as not needed" })).toBeTruthy();
   });
 
   it("a retry that fails again shows the new kind and duration", async () => {

@@ -95,6 +95,17 @@ export function splitPart(conversion: string | undefined, fact: string): string 
   return part !== "" && hasTokens(foldWhiteSpace(fact), part) ? part : null;
 }
 
+// True when the conversion names a part in guillemets or in double quotes, as a split does (Task 9n, sub-task C).
+export function namesPart(conversion: string | undefined): boolean {
+  return conversion !== undefined && NAMED_PART.test(conversion);
+}
+
+// True when the value is in the text as whole tokens, with white space folded and case ignored (Task 9n, sub-task C).
+export function isTokenOf(value: string, text: string): boolean {
+  const part = foldWhiteSpace(value).toUpperCase();
+  return part !== "" && hasTokens(foldWhiteSpace(text).toUpperCase(), part);
+}
+
 // The currency signs that a sum can have. Code removes them with the thousands commas before it compares two numbers.
 const CURRENCY = /[£$€]/gu;
 const NUMBER = /^-?\d+(?:\.\d+)?$/;
@@ -213,6 +224,19 @@ export function subLimitOf(text: string, value: string, partValues: readonly str
 // True when the text holds an amount: a number that tokensOf does not refuse (Task 9m, the gate Yes of a sum insured).
 export function hasAmount(text: string): boolean {
   return tokensOf(text).some((token) => token.number !== null);
+}
+
+// A currency code right after a number, and the label words of a money amount (review O9 of Task 9n).
+const CODE_AFTER = /^\s?(?:GBP|USD|EUR)\b/iu;
+const MONEY_LABEL = /\b(?:sums?\s+insured|limits?|indemnity|premiums?)\b/iu;
+
+// True when the text holds a money amount (review O9 of Task 9n): an amount with a currency sign or code next to it, or
+// an amount in a text whose label names a sum insured, a limit, an indemnity, or a premium. A count, a distance, a
+// number of storeys, or a year is no money amount.
+export function hasMoneyAmount(text: string): boolean {
+  const amounts = tokensOf(text).filter((token) => token.number !== null);
+  if (amounts.some((token) => token.currency !== "" || CODE_AFTER.test(text.slice(token.end)))) return true;
+  return amounts.length > 0 && MONEY_LABEL.test(text);
 }
 
 // True when the value is a number that is an amount of one of the texts (review R1 of Task 9m).

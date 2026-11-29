@@ -1,6 +1,6 @@
 import { compositeSuffixes, parseControlType, type ControlType } from "../question-set/control-types";
 import type { QuestionSet } from "../question-set/types";
-import { hasAmount, isAmountOf, isSplitValue, needsSubLimit, provenSplit, splitPart, subLimitOf, type SubLimit } from "./conversions";
+import { hasAmount, hasMoneyAmount, isAmountOf, isSplitValue, isTokenOf, namesPart, needsSubLimit, provenSplit, splitPart, subLimitOf, type SubLimit } from "./conversions";
 import type { Derivation } from "./derived";
 import { foldWhiteSpace, quoteMatcher, quotePieces, type CoverField, type Destination, type Disposition, type Fact, type Mapping, type MappedValue } from "./facts";
 import { foldedAnswers, questionsInPlay, type InPlayQuestion } from "./in-play";
@@ -53,6 +53,9 @@ export type IssueDetail =
     // A number value of a fact with "of which" that is no amount of the fact, and that code cannot prove as an amount
     // less its "of which" part (review R3 of Task 9k).
     | { kind: "sub-limit-value"; name: string }
+    // A value that joins names with t/a, t/as, or trading as, that is not the fact value, and that code cannot prove as
+    // the join of the proposer name and the trading name (Task 9n, sub-task 3).
+    | { kind: "join-value"; name: string }
     // derivation names the calculation that code makes from the value before an option fits (T9f).
     | { kind: "misfit"; name: string; value: string; options: string[]; derivation?: Derivation }
     // A number question that takes a value only after a calculation that code makes from the fact value (T9f).
@@ -511,8 +514,10 @@ function messageOf(issue: Draft): string {
       return "This fact has no disposition.";
     case "many-dispositions":
       return "This fact has more than one disposition. It must have one, or each must take a part of the fact that its conversion names.";
+    // Task 9n, sub-task 5: each state says why the fact is open. The model's question is in the review, in its own
+    // field, never in the message.
     case "unresolved":
-      return "Resolve this fact before Confirm.";
+      return issue.state === "not mapped" ? "No question takes this fact." : "The model asked a question about this fact.";
     case "bad-replacement":
       return "Only a later fact can replace this fact.";
     case "unknown-destination":
@@ -525,6 +530,8 @@ function messageOf(issue: Draft): string {
       return "The value differs from the fact, and no conversion says why.";
     case "split-value":
       return "The value differs from the part of the fact that its conversion names.";
+    case "join-value":
+      return "The value joins two names with t/a or trading as. Code cannot prove the join from the facts.";
     case "sub-limit-value":
       return 'The value is not an amount of the fact. Code cannot prove it as an amount less its "of which" part.';
     case "misfit":
@@ -667,6 +674,115 @@ function subLimitParts(
   return null;
 }
 
+// The conversion of a join of the proposer name and the trading name (Task 9n, sub-task 3, Nic, 2026-11-29). Code fills
+// it, so the model's conversion text does not count.
+export const JOIN_CONVERSION = "Code joined the proposer name and the trading name with t/as. The order of the two facts in the submission decides which name is the trading name.";
+
+// A marker that joins two names: t/a, t/as, or trading as, as a whole word, in any case.
+const JOIN_MARKER = /(?:^|\s)(?:t\/as?|trading\s+as)(?=\s|$)/iu;
+
+// True when the value joins names with a marker and is not the fact value. Such a value must be a proven join.
+function isJoinLike(fact: Fact, value: MappedValue): boolean {
+  return typeof value === "string" && JOIN_MARKER.test(foldWhiteSpace(value)) && foldWhiteSpace(value) !== foldWhiteSpace(fact.value);
+}
+
+// The proven joins of the proposer name and the trading name (Task 9n, sub-task 3, Nic, 2026-11-29), with the value
+// that code gives each. Code accepts a join only when all of these are true:
+// - exactly two mapped dispositions, of two facts, give a join-like value to one destination;
+// - the destination is a whole Client.CompanyName question;
+// - each value is exactly "<value of fact A> t/as <value of fact B>", with white space folded and t/as in lower case;
+// - fact A comes before fact B in the list of facts. Code cannot tell the two roles apart by their text, so the order
+//   of the submission decides, and a reversed order is refused;
+// - each fact value is in a quote piece of its own fact;
+// - neither fact has another join-like disposition.
+// Any other join-like value gets join-value. Known limit: code cannot prove that fact A is a name and fact B a trading
+// name. The person sees the joined value and the conversion of code.
+function joinsOf(
+  kept: readonly Disposition[],
+  byId: ReadonlyMap<string, { fact: Fact; index: number }>,
+  ownerOf: (destination: Destination) => string | null,
+  isCompanyName: (destination: Destination) => boolean,
+): Map<Disposition, string> {
+  const groups = new Map<string, Extract<Disposition, { state: "mapped" }>[]>();
+  const perFact = new Map<string, number>();
+  for (const disposition of kept) {
+    if (disposition.state !== "mapped") continue;
+    const entry = byId.get(disposition.factId);
+    if (entry === undefined || !isJoinLike(entry.fact, disposition.value)) continue;
+    perFact.set(disposition.factId, (perFact.get(disposition.factId) ?? 0) + 1);
+    const owner = ownerOf(disposition.destination);
+    if (owner === null) continue;
+    groups.set(owner, [...(groups.get(owner) ?? []), disposition]);
+  }
+  const joins = new Map<Disposition, string>();
+  const inOwnQuote = (fact: Fact) => {
+    const value = foldWhiteSpace(fact.value);
+    return value !== "" && quotePieces(fact).some((piece) => foldWhiteSpace(piece).includes(value));
+  };
+  for (const group of groups.values()) {
+    if (group.length !== 2) continue;
+    const [x, y] = [...group].sort((a, b) => byId.get(a.factId)!.index - byId.get(b.factId)!.index) as [Extract<Disposition, { state: "mapped" }>, Extract<Disposition, { state: "mapped" }>];
+    if (x.factId === y.factId || perFact.get(x.factId) !== 1 || perFact.get(y.factId) !== 1) continue;
+    if (!isCompanyName(x.destination) || !isCompanyName(y.destination)) continue;
+    const [a, b] = [byId.get(x.factId)!.fact, byId.get(y.factId)!.fact];
+    const joined = `${foldWhiteSpace(a.value)} t/as ${foldWhiteSpace(b.value)}`;
+    if (foldWhiteSpace(x.value as string) !== joined || foldWhiteSpace(y.value as string) !== joined) continue;
+    if (!inOwnQuote(a) || !inOwnQuote(b)) continue;
+    joins.set(x, joined);
+    joins.set(y, joined);
+  }
+  return joins;
+}
+
+// One condition answer beside the direct answer of a fact (Task 9n, sub-task C, Nic, 2026-11-29), such as a roof fact
+// that answers the roof material and, by one step, whether any part of the roof is flat. Code accepts it only when all
+// of these are true (review R1 and O3 of Task 9n):
+// - the fact has exactly two dispositions, both mapped, to two destinations. So a fact has at most one condition
+//   answer and one direct answer;
+// - the direct answer is a direct answer of the fact: a text value that is the fact value, or a whole-token span of
+//   the fact value, with white space folded and case ignored;
+// - the condition answer goes to a whole Yes or No or choice question, has a conversion that is not empty, and its
+//   value is not in the fact value as whole tokens. A copied value is a direct answer or a part, not a step;
+// - no disposition goes to a number question. An amount and a condition beside it is the case of a gate from a sum
+//   insured, which stays on the check of Task 9m;
+// - no conversion names a part, so a split stays on the split check of T9e, and no conversion has the gate sentence.
+// - the two questions share no option value, folded (review O5), and no quote piece of the fact holds a money amount
+//   (reviews O6 and O9), so a sum insured stays on the gate path of Task 9m.
+// The fact has no gate Yes and no proven split or "of which" part (the caller checks them first).
+// Known limit (as in Task 9l): code cannot prove the step of the condition. The person sees the answer and its
+// conversion in the review.
+function isCondition(
+  fact: Fact,
+  list: readonly Disposition[],
+  isChoiceQuestion: (destination: Destination) => boolean,
+  isNumberQuestion: (destination: Destination) => boolean,
+  optionsOf: (destination: Destination) => readonly string[],
+): boolean {
+  if (list.length !== 2) return false;
+  // Review O6: a fact with a money amount in a quote piece stays on the gate path of Task 9m. Review O9: only a money
+  // amount counts, so a count, a distance, or a number of storeys does not refuse a condition answer.
+  if (quotePieces(fact).some((piece) => hasMoneyAmount(piece))) return false;
+  const [first, second] = list as [Disposition, Disposition];
+  if (first.state !== "mapped" || second.state !== "mapped") return false;
+  if (fold(destinationLabel(first.destination)) === fold(destinationLabel(second.destination))) return false;
+  const pair = [first, second];
+  if (pair.some((disposition) => isNumberQuestion(disposition.destination))) return false;
+  if (pair.some((disposition) => namesPart(disposition.conversion))) return false;
+  if (pair.some((disposition) => disposition.conversion !== undefined && foldWhiteSpace(disposition.conversion).includes(GATE_YES_CONVERSION))) return false;
+  const direct = (disposition: Extract<Disposition, { state: "mapped" }>) =>
+    typeof disposition.value === "string" && (foldWhiteSpace(disposition.value) === foldWhiteSpace(fact.value) || isTokenOf(disposition.value, fact.value));
+  const condition = (disposition: Extract<Disposition, { state: "mapped" }>) =>
+    typeof disposition.value === "string" &&
+    disposition.conversion !== undefined &&
+    foldWhiteSpace(disposition.conversion) !== "" &&
+    isChoiceQuestion(disposition.destination) &&
+    !isTokenOf(disposition.value, fact.value);
+  // Review O5: two questions that share an option value, folded, are two direct answers, not a direct answer and a step.
+  const shared = new Set(optionsOf(first.destination).map(foldOption));
+  if (optionsOf(second.destination).some((option) => shared.has(foldOption(option)))) return false;
+  return (direct(first) && condition(second)) || (direct(second) && condition(first));
+}
+
 function withMessage(issue: Draft): MappingIssue {
   return { ...issue, message: messageOf(issue) };
 }
@@ -716,13 +832,44 @@ export function checkMapping(mapping: Mapping, submission: string, set: Question
     if (options?.kind !== "list" || options.values.length !== 2) return false;
     return [...options.values].map((value) => value.trim().toLowerCase()).sort().join(",") === "no,yes";
   };
+  // A whole Yes or No question, or a whole choice question (Task 9n, sub-task C).
+  const isChoiceQuestion = (destination: Destination): boolean => {
+    const resolved = resolver.resolve(destination);
+    if (!resolved.ok || !("target" in resolved) || resolved.target.part !== null) return false;
+    const type = parseControlType(resolved.target.scoped.controlType);
+    return type !== null && (CHOICE_TYPES.includes(type) || type === "YesNo" || type === "YesNoDropDown");
+  };
+  // The options of a whole question: its list, or the options of its data lookup that the browser read (review O5).
+  const optionsOf = (destination: Destination): readonly string[] => {
+    const resolved = resolver.resolve(destination);
+    if (!resolved.ok || !("target" in resolved) || resolved.target.part !== null) return [];
+    const own = behaviour.get(fold(resolved.target.scoped.name))?.options;
+    if (own?.kind === "list") return own.values;
+    if (own?.kind === "lookup") return options.lookups?.get(own.lookupId) ?? [];
+    return [];
+  };
+  // The joins of the proposer name and the trading name that code proves (Task 9n, sub-task 3).
+  const joins = joinsOf(
+    kept,
+    byId,
+    (destination) => {
+      const resolved = resolver.resolve(destination);
+      return resolved.ok && "target" in resolved ? fold(partName(resolved.target, resolved.target.part)) : null;
+    },
+    (destination) => {
+      const resolved = resolver.resolve(destination);
+      return resolved.ok && "target" in resolved && resolved.target.part === null && fold(resolved.target.scoped.controlType ?? "") === fold("Client.CompanyName");
+    },
+  );
   // The part of the fact that each disposition of a split takes.
   const parts = new Map<Disposition, string>();
   // The subtraction of the disposition that takes the whole less an "of which" part (Task 9k).
   const remainders = new Map<Disposition, SubLimit>();
   for (const fact of facts) {
-    const list = own.get(fact.id) ?? [];
-    if (list.length === 0) issues.push({ kind: "no-disposition", factId: fact.id, blocking: true });
+    const all = own.get(fact.id) ?? [];
+    if (all.length === 0) issues.push({ kind: "no-disposition", factId: fact.id, blocking: true });
+    // A proven join stands beside the other dispositions of the fact (Task 9n, sub-task 3).
+    const list = all.filter((disposition) => !joins.has(disposition));
     if (list.length < 2) continue;
     // A gate Yes from a sum insured stands beside the other dispositions of the fact (Task 9m). The checks of a split
     // and of an "of which" part apply to the others.
@@ -736,8 +883,12 @@ export function checkMapping(mapping: Mapping, submission: string, set: Question
       continue;
     }
     const split = splitParts(fact, others);
-    if (split === null) issues.push({ kind: "many-dispositions", factId: fact.id, blocking: true });
-    else for (const [disposition, part] of split) parts.set(disposition, part);
+    if (split !== null) {
+      for (const [disposition, part] of split) parts.set(disposition, part);
+      continue;
+    }
+    // One condition answer beside the direct answer (Task 9n, sub-task C). It never combines with a gate Yes.
+    if (gate !== null || !isCondition(fact, others, isChoiceQuestion, isNumberQuestion, optionsOf)) issues.push({ kind: "many-dispositions", factId: fact.id, blocking: true });
   }
 
   const context: Context = { behaviour, options };
@@ -791,7 +942,15 @@ export function checkMapping(mapping: Mapping, submission: string, set: Question
           dispositions.push(disposition);
           break;
         }
-        const outcome = "cover" in resolved ? coverOutcome(fact, disposition, resolved.cover) : checkMapped(fact, disposition, resolved.target, context, parts.get(disposition) ?? null, remainders.get(disposition) ?? null);
+        const joined = joins.get(disposition);
+        if (joined === undefined && "target" in resolved && isJoinLike(fact, disposition.value)) {
+          issues.push({ kind: "join-value", factId: fact.id, blocking: true, name: resolved.target.label });
+          dispositions.push(disposition);
+          break;
+        }
+        // A proven join takes the value and the conversion of code.
+        const checked = joined === undefined ? disposition : { ...disposition, value: joined, conversion: JOIN_CONVERSION };
+        const outcome = "cover" in resolved ? coverOutcome(fact, checked, resolved.cover) : checkMapped(fact, checked, resolved.target, context, parts.get(disposition) ?? null, remainders.get(disposition) ?? null);
         dispositions.push(outcome.disposition);
         if (outcome.issue !== null) {
           issues.push(outcome.issue);

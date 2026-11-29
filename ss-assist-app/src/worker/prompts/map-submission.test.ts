@@ -190,6 +190,21 @@ describe("the map-submission prompt", () => {
     }
   });
 
+  // Task 9n, sub-task 3 (Nic, 2026-11-29): a question of the proposer name and the trading name in full takes both
+  // facts, joined with " t/as ". Code proves the join.
+  it("tells the model to join the proposer name and the trading name with t/as for a question that asks for both", () => {
+    const fixed = mapSubmissionFixedPart();
+    for (const words of [
+      "A question that asks for the proposer's name and trading name in full takes both facts",
+      'each with the value "<proposer name> t/as <trading name>"',
+      "each name exactly as its fact gives it",
+      'the conversion "The proposer name and the trading name joined with t/as."',
+      "Only when the context has no separate question for the trading name",
+    ]) {
+      expect(fixed).toContain(words);
+    }
+  });
+
   it('tells the model that an "of which" part comes out of the amount of the whole when the context has a question for the part', () => {
     const fixed = mapSubmissionFixedPart();
     for (const words of [
@@ -203,6 +218,51 @@ describe("the map-submission prompt", () => {
     ]) {
       expect(fixed).toContain(words);
     }
+  });
+
+  // Task 9n, sub-task 1 (Nic, 2026-11-29): a fact that states the thing that a condition question asks about answers
+  // it, with a conversion that names the step. Nic moved "Occupancy: business hours" to the positive examples: an
+  // overnight occupation, such as a hotel or staff who live in, would be stated as 24 hours.
+  it("tells the model that a fact that settles a condition question answers it, with the step in the conversion, and gives negative examples", () => {
+    const fixed = mapSubmissionFixedPart();
+    for (const words of [
+      "states the thing that a Yes or No question or a choice question asks about, so that one answer follows with no assumption",
+      "Give a conversion that names the step",
+      "100% brick, so the walls are built of brick",
+      '"Location: High Street" answers No to a question whether the premises are in a mill complex',
+      '"Activity: disco, 1 per week" answers a question of the risk type with the option for activities',
+      '"Occupancy: business hours" answers No to a question whether the premises are occupied overnight',
+      "a submission states an overnight occupation, such as a hotel or staff who live in, as 24 hours",
+      "The rule does not apply when the fact only makes an answer likely",
+      '"Heating: radiators" does not answer a question whether the premises have an open fire',
+      '"Year built: 2015" makes a good state of repair likely, but does not answer a question of the state of repair',
+      "A missing fact never gives an answer",
+      // Review R5 and O1 of Task 9n.
+      "This rule does not apply to a gate question. Rule 11 applies to a gate question.",
+      "A condition answer can stand beside a direct answer of the same fact",
+      "The conversion of a condition answer does not use the part marker",
+    ]) {
+      expect(fixed).toContain(words);
+    }
+  });
+
+  // Task 9n, sub-task 2: a client address and a premises address with the same text. The earlier fact is replaced by
+  // the later one, because the replacement check of code accepts only a later fact.
+  it("tells the model to mark a client address replaced by a premises address with the same text, only when the client address comes first", () => {
+    const fixed = mapSubmissionFixedPart();
+    for (const words of [
+      "a client address and a premises address with the same text",
+      "the client address comes before the premises address in the list of facts",
+      'mark the client address as "replaced" by the premises address',
+      "When the two addresses differ, or the premises address comes first, map each fact as rules 1 and 19 say",
+    ]) {
+      expect(fixed).toContain(words);
+    }
+  });
+
+  it("keeps the reply rule as the last rule", () => {
+    const fixed = mapSubmissionFixedPart();
+    expect(fixed.trimEnd().endsWith("23. Reply with the JSON object only. Do not add text before or after it.")).toBe(true);
   });
 
   // Nic, 2026-11-27: a list of more than 255 options goes to the model with no options. The model gives the value as

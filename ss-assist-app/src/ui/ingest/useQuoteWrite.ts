@@ -210,13 +210,13 @@ export function useQuoteWrite({ session, fetch, onSessionEnded, loop, confirmer,
     const attach = file === null ? undefined : { fileName: file.name, bytes: file.content.size, visibleToAgentsAndClients: visible };
     if (quote.adjustment?.purpose === "renewal") {
       const { caseId, caseRecordId, changes, inceptionQuestions } = quote.adjustment;
-      const value: RenewalInput = { caseId, caseRecordId, changes, inceptionQuestions, checkedAt: check.at, openDecisions: quote.openDecisions };
+      const value: RenewalInput = { caseId, caseRecordId, changes, inceptionQuestions, checkedAt: check.at, openDecisions: quote.openDecisions, openFacts: quote.openFacts };
       if (attach !== undefined) value.attach = attach;
       return { kind: "renewal", input: value };
     }
     if (quote.adjustment !== undefined) {
       const { caseId, caseRecordId, changes, inceptionQuestions } = quote.adjustment;
-      const value: AdjustmentInput = { caseId, caseRecordId, changes, effectiveDate, inceptionQuestions, checkedAt: check.at, openDecisions: quote.openDecisions };
+      const value: AdjustmentInput = { caseId, caseRecordId, changes, effectiveDate, inceptionQuestions, checkedAt: check.at, openDecisions: quote.openDecisions, openFacts: quote.openFacts };
       if (attach !== undefined) value.attach = attach;
       return { kind: "adjustment", input: value };
     }
@@ -228,6 +228,7 @@ export function useQuoteWrite({ session, fetch, onSessionEnded, loop, confirmer,
       cover: quote.cover,
       checkedAt: check.at,
       openDecisions: quote.openDecisions,
+      openFacts: quote.openFacts,
     };
     if (client !== null) value.clientId = client.clientId;
     if (agent !== null) value.agentId = agent.agentId;

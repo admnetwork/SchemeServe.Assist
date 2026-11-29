@@ -181,6 +181,37 @@ describe("checkMapping: the states", () => {
     ]);
   });
 
+  // Task 9n, sub-task 5: each unresolved issue says why it is open, in fixed text. The model's question is not in the
+  // message.
+  it("says why each unresolved fact is open, in fixed text with no model text", () => {
+    const a = fact("none known", "Flood detail: none known");
+    const b = fact("sole trader", "Business type: sole trader");
+    const result = check([a, b], [
+      { factId: a.id, state: "not mapped", reason: "No question fits." },
+      { factId: b.id, state: "needs clarification", question: "Which type?" },
+    ]);
+    expect(result.issues.map((issue) => issue.message)).toEqual(["No question takes this fact.", "The model asked a question about this fact."]);
+    expect(result.issues.some((issue) => issue.message.includes("Which type?"))).toBe(false);
+  });
+
+  // Task 9n, sub-task 2: a client address replaced by a later premises address with the same text passes the existing
+  // replacement check. The reverse order does not.
+  it("passes a client address replaced by a later premises address with the same text, and blocks the reverse order", () => {
+    const client = fact("1 Sample Road, Testville, Exampleshire, AB1 2CD", "Correspondence address: 1 Sample Road, Testville, Exampleshire, AB1 2CD");
+    const premises = fact("1 Sample Road, Testville, Exampleshire, AB1 2CD", "1 Sample Road, Testville, Exampleshire, AB1 2CD");
+    const address = { kind: "cell", table: "MP", column: "InsuredAddress", row: 0 } as const;
+    const ok = check([client, premises], [
+      { factId: client.id, state: "replaced", reason: "The same address as the premises address.", replacedBy: premises.id },
+      mapped(premises, address, { AddressLine1: "1 Sample Road", TownCity: "Testville", County: "Exampleshire", Postcode: "AB1 2CD" }, "c"),
+    ]);
+    expect(only(ok.issues, "bad-replacement")).toEqual([]);
+    const reverse = check([client, premises], [
+      mapped(client, address, { AddressLine1: "1 Sample Road", TownCity: "Testville", County: "Exampleshire", Postcode: "AB1 2CD" }, "c"),
+      { factId: premises.id, state: "replaced", reason: "r", replacedBy: client.id },
+    ]);
+    expect(only(reverse.issues, "bad-replacement").map((issue) => issue.factId)).toEqual([premises.id]);
+  });
+
   it("passes a fact replaced by a later fact", () => {
     const a = fact("Residential - Flats", "Property 1 type: Residential - Flats");
     const b = fact("Residential - House", "Property 1 type again: Residential - House");
@@ -1390,5 +1421,267 @@ describe("checkMapping: a gate Yes beside the sum insured of the same fact", () 
       { now: NOW },
     );
     expect(only(result.issues, "many-dispositions").filter((issue) => issue.factId === f.id)).toHaveLength(1);
+  });
+});
+
+// Task 9n, sub-task 3 (Nic, 2026-11-29): a provable join of the proposer name and the trading name. Sub-task C: one
+// condition answer beside the direct answers of a fact. Synthetic set and text only.
+const JOIN_TEXT = `Proposer: Alan Example
+Trading name: The Sample Arms
+Other name: Sample Holdings
+Short name: A. Example
+Roof: natural slate, 100% pitched
+Terrorism sum insured: £100,000
+Flat roof: No
+Activity | Disco, 1 per week
+Nearest tree | 20 metres from the building
+Storeys | 2
+Contents cover: GBP 40,000
+Sum insured | 250000
+Claim free years: 3 & 9+
+Contents: £40,000`;
+
+function joinSet() {
+  const options = (values: string[]) => values.map((value) => ({ key: value, value }));
+  return setOf([
+    page("P", [
+      q("Insured_Name", "Client.CompanyName"),
+      q("Trade", "Text"),
+      q("Notes", "Text"),
+      q("Roof", "DropDown", { options: options(["Slate", "Tile"]) }),
+      q("FlatRoof", "Radio", { options: yesNo() }),
+      q("RoofPct", "DropDown", { options: options(["0%", "1% to 25%"]) }),
+      q("Terrorism", "Radio", { options: yesNo() }),
+      q("TerrorismSI", "Money"),
+      q("Sum", "Money"),
+      q("BldCF", "DropDown", { options: options(["3 years", "9+ years"]) }),
+      q("CntCF", "DropDown", { options: options(["3 years", "9+ years"]) }),
+      q("ContentsSI", "Money"),
+      q("ContentsCover", "DropDown", { options: options(["Required", "Not required"]) }),
+      q("RoofOther", "DropDown", { options: options(["Slate", "Tile"]) }),
+      q("Listed", "Radio", { options: yesNo() }),
+    ]),
+  ]);
+}
+
+function joinCheck(facts: Fact[], dispositions: Disposition[]) {
+  return checkMapping({ facts, dispositions }, JOIN_TEXT, joinSet(), "FirstPremium", { now: NOW });
+}
+
+const JOIN_NAME = question("Insured_Name");
+const JOINED = "Alan Example t/as The Sample Arms";
+
+describe("checkMapping: the join of the proposer name and the trading name (Task 9n)", () => {
+  const name = () => fact("Alan Example", "Proposer: Alan Example");
+  const trading = () => fact("The Sample Arms", "Trading name: The Sample Arms");
+
+  it("accepts the join on a Client.CompanyName question, gives the same answer from both facts, and fills the conversion of code", () => {
+    const [a, b] = [name(), trading()];
+    const result = joinCheck([a, b], [mapped(a, JOIN_NAME, JOINED, "joined"), mapped(b, JOIN_NAME, JOINED, "joined")]);
+    expect(result.issues).toEqual([]);
+    expect(result.answers.filter((answer) => answer.name === "Insured_Name").map((answer) => answer.value)).toEqual([JOINED, JOINED]);
+    for (const disposition of result.dispositions) expect(disposition).toMatchObject({ conversion: "Code joined the proposer name and the trading name with t/as. The order of the two facts in the submission decides which name is the trading name." });
+  });
+
+  it("accepts the join with white space folded, and beside one direct answer of a fact", () => {
+    const [a, b] = [name(), trading()];
+    const result = joinCheck([a, b], [mapped(a, JOIN_NAME, "Alan  Example t/as\nThe Sample Arms", "j"), mapped(b, JOIN_NAME, JOINED, "j"), mapped(b, question("Trade"), "The Sample Arms")]);
+    expect(result.issues).toEqual([]);
+  });
+
+  it("refuses another separator, such as trading as or t/a", () => {
+    for (const value of ["Alan Example trading as The Sample Arms", "Alan Example t/a The Sample Arms", "Alan Example T/AS The Sample Arms"]) {
+      const [a, b] = [name(), trading()];
+      const result = joinCheck([a, b], [mapped(a, JOIN_NAME, value, "j"), mapped(b, JOIN_NAME, value, "j")]);
+      expect(only(result.issues, "join-value").map((issue) => issue.factId), value).toEqual([a.id, b.id]);
+      expect(result.answers.filter((answer) => answer.name === "Insured_Name"), value).toEqual([]);
+    }
+  });
+
+  it("refuses a value that is not in a quote piece of its own fact", () => {
+    const a = fact("Alan Example", "Short name: A. Example");
+    const b = trading();
+    const result = joinCheck([a, b], [mapped(a, JOIN_NAME, JOINED, "j"), mapped(b, JOIN_NAME, JOINED, "j")]);
+    expect(only(result.issues, "join-value")).toHaveLength(2);
+  });
+
+  it("refuses the join when a third fact maps the same value to the question", () => {
+    const [a, b] = [name(), trading()];
+    const c = fact("Sample Holdings", "Other name: Sample Holdings");
+    const result = joinCheck([a, b, c], [mapped(a, JOIN_NAME, JOINED, "j"), mapped(b, JOIN_NAME, JOINED, "j"), mapped(c, JOIN_NAME, JOINED, "j")]);
+    expect(only(result.issues, "join-value").map((issue) => issue.factId)).toEqual([a.id, b.id, c.id]);
+  });
+
+  it("refuses the join on a question that is not a Client.CompanyName control", () => {
+    const [a, b] = [name(), trading()];
+    const result = joinCheck([a, b], [mapped(a, question("Notes"), JOINED, "j"), mapped(b, question("Notes"), JOINED, "j")]);
+    expect(only(result.issues, "join-value")).toHaveLength(2);
+  });
+
+  // Order matters: the name fact comes before the trading name fact in the list of facts, which is the order of the
+  // submission. Code cannot tell the two roles apart by their text, so a reversed list is refused.
+  it("refuses the join when the trading name fact comes before the name fact in the list of facts", () => {
+    const b = trading();
+    const a = name();
+    const result = joinCheck([b, a], [mapped(b, JOIN_NAME, JOINED, "j"), mapped(a, JOIN_NAME, JOINED, "j")]);
+    expect(only(result.issues, "join-value")).toHaveLength(2);
+  });
+
+  it("refuses a fact with two join dispositions", () => {
+    const [a, b] = [name(), trading()];
+    const result = joinCheck([a, b], [mapped(a, JOIN_NAME, JOINED, "j"), mapped(a, JOIN_NAME, JOINED, "j"), mapped(b, JOIN_NAME, JOINED, "j")]);
+    expect(result.issues.some((issue) => issue.blocking)).toBe(true);
+    expect(result.answers.filter((answer) => answer.name === "Insured_Name")).toEqual([]);
+  });
+
+  it("keeps a single value with t/as that is the fact value as it is", () => {
+    const a = fact("Alan Example t/as The Sample Arms", "Proposer: Alan Example\nTrading name: The Sample Arms");
+    expect(joinCheck([a], [mapped(a, question("Notes"), "Alan Example t/as The Sample Arms")]).issues).toEqual([]);
+  });
+});
+
+describe("checkMapping: one condition answer beside the direct answers of a fact (Task 9n)", () => {
+  const roof = () => fact("natural slate, 100% pitched", "Roof: natural slate, 100% pitched");
+  const STEP = "100% pitched, so no part of the roof is flat";
+
+  it("accepts a direct answer and one condition answer with a step", () => {
+    const r = roof();
+    const result = joinCheck([r], [mapped(r, question("Roof"), "Slate", "Natural slate is Slate."), mapped(r, question("FlatRoof"), "No", STEP)]);
+    expect(result.issues).toEqual([]);
+    expect(result.answers.map((answer) => [answer.name, answer.value])).toEqual([
+      ["Roof", "Slate"],
+      ["FlatRoof", "No"],
+    ]);
+  });
+
+  // Review R1 of Task 9n: with two dispositions, the other one was never checked as a direct answer. Probes.
+  it("R1 keeps many-dispositions for a split of two choice questions with plain conversions (the rule 17 case)", () => {
+    const f = fact("3 & 9+", "Claim free years: 3 & 9+");
+    const result = joinCheck([f], [mapped(f, question("BldCF"), "9+ years", "Buildings have 9+ years."), mapped(f, question("CntCF"), "3 years", "Contents have 3 years.")]);
+    expect(kinds(result.issues)).toContain("many-dispositions");
+  });
+
+  it("R1 keeps many-dispositions when the other disposition is not a direct answer of the fact", () => {
+    const r = roof();
+    const result = joinCheck([r], [mapped(r, question("Roof"), "Tile", "A roof."), mapped(r, question("FlatRoof"), "Yes", "A step.")]);
+    expect(kinds(result.issues)).toContain("many-dispositions");
+  });
+
+  it("R1 keeps many-dispositions for a condition answer beside an answer to a number question, with any value", () => {
+    const f = fact("£40,000", "Contents: £40,000");
+    const result = joinCheck([f], [mapped(f, question("ContentsSI"), "40000", "No sign."), mapped(f, question("ContentsCover"), "Required", "A sum means cover.")]);
+    expect(kinds(result.issues)).toContain("many-dispositions");
+  });
+
+  it("R1 accepts a direct answer that is the fact value, folded, beside a condition answer", () => {
+    const r = fact("Slate", "Roof: natural slate, 100% pitched");
+    const result = joinCheck([r], [mapped(r, question("Roof"), "slate"), mapped(r, question("FlatRoof"), "No", STEP)]);
+    expect(kinds(result.issues)).not.toContain("many-dispositions");
+  });
+
+  it("R1 keeps many-dispositions for a condition answer beside two direct answers", () => {
+    const r = roof();
+    const result = joinCheck([r], [mapped(r, question("Roof"), "Slate", "c"), mapped(r, question("Trade"), "slate", "c"), mapped(r, question("FlatRoof"), "No", STEP)]);
+    expect(kinds(result.issues)).toContain("many-dispositions");
+  });
+
+  // Review O5 of Task 9n: two questions with a shared option are two direct answers, not a direct answer and a step.
+  it("O5 keeps many-dispositions when the condition question and the direct question share an option value", () => {
+    const r = roof();
+    expect(kinds(joinCheck([r], [mapped(r, question("Roof"), "Slate", "c"), mapped(r, question("RoofOther"), "Tile", STEP)]).issues)).toContain("many-dispositions");
+    const y = fact("No", "Flat roof: No");
+    expect(kinds(joinCheck([y], [mapped(y, question("FlatRoof"), "No"), mapped(y, question("Listed"), "Yes", STEP)]).issues)).toContain("many-dispositions");
+  });
+
+  // Review O6: a fact with an amount in a quote piece stays on the gate path of Task 9m.
+  it("O6 keeps many-dispositions when a quote piece of the fact holds an amount", () => {
+    const f = fact("£40,000", "Contents: £40,000");
+    const result = joinCheck([f], [mapped(f, question("Trade"), "£40,000"), mapped(f, question("FlatRoof"), "No", STEP)]);
+    expect(kinds(result.issues)).toContain("many-dispositions");
+  });
+
+  // Review O9 of Task 9n: the O6 guard counts a money amount only, so a count, a distance, or a number of storeys does
+  // not refuse a condition answer.
+  it.each([
+    ["£40,000", "Contents: £40,000"],
+    ["GBP 40,000", "Contents cover: GBP 40,000"],
+    ["250000", "Sum insured | 250000"],
+  ])("O9 keeps many-dispositions for a money amount: %s", (value, quote) => {
+    const f = fact(value, quote);
+    expect(kinds(joinCheck([f], [mapped(f, question("Trade"), value), mapped(f, question("FlatRoof"), "No", STEP)]).issues)).toContain("many-dispositions");
+  });
+
+  it.each([
+    ["Disco, 1 per week", "Activity | Disco, 1 per week"],
+    ["20 metres from the building", "Nearest tree | 20 metres from the building"],
+    ["2", "Storeys | 2"],
+  ])("O9 accepts a condition answer beside a number that is no money amount: %s", (value, quote) => {
+    const f = fact(value, quote);
+    const result = joinCheck([f], [mapped(f, question("Trade"), value), mapped(f, question("Listed"), "Yes", STEP)]);
+    expect(kinds(result.issues)).not.toContain("many-dispositions");
+    expect(result.answers.map((answer) => answer.name)).toEqual(["Trade", "Listed"]);
+  });
+
+  it("(a) keeps many-dispositions when no disposition goes to a Yes or No or choice question", () => {
+    const r = roof();
+    const result = joinCheck([r], [mapped(r, question("Trade"), "slate", "c"), mapped(r, question("Notes"), "pitched", "c")]);
+    expect(kinds(result.issues)).toContain("many-dispositions");
+  });
+
+  it("(b) keeps many-dispositions when the condition answer has no conversion, or the gate sentence", () => {
+    const r = roof();
+    expect(kinds(joinCheck([r], [mapped(r, question("Trade"), "slate", "c"), mapped(r, question("FlatRoof"), "No")]).issues)).toContain("many-dispositions");
+    const g = roof();
+    const gate = "A sum insured for the cover means that the cover is required.";
+    expect(kinds(joinCheck([g], [mapped(g, question("Trade"), "slate", "c"), mapped(g, question("FlatRoof"), "No", gate)]).issues)).toContain("many-dispositions");
+    const e = roof();
+    expect(kinds(joinCheck([e], [mapped(e, question("Trade"), "slate", "c"), mapped(e, question("FlatRoof"), "No", "  ")]).issues)).toContain("many-dispositions");
+  });
+
+  it("(c) keeps many-dispositions when another disposition of the fact is not mapped", () => {
+    const r = roof();
+    const result = joinCheck([r], [{ factId: r.id, state: "needs clarification", question: "Which roof?" }, mapped(r, question("FlatRoof"), "No", STEP)]);
+    expect(kinds(result.issues)).toContain("many-dispositions");
+  });
+
+  it("(d) keeps many-dispositions when two dispositions have the same destination", () => {
+    const r = roof();
+    const result = joinCheck([r], [mapped(r, question("FlatRoof"), "No", STEP), mapped(r, question("FlatRoof"), "No", STEP)]);
+    expect(kinds(result.issues)).toContain("many-dispositions");
+  });
+
+  it("(e) keeps many-dispositions for two condition answers beside a direct answer", () => {
+    const r = roof();
+    const result = joinCheck([r], [mapped(r, question("Roof"), "Slate", "c"), mapped(r, question("FlatRoof"), "No", STEP), mapped(r, question("RoofPct"), "0%", "No part is flat, so 0%.")]);
+    expect(kinds(result.issues)).toContain("many-dispositions");
+  });
+
+  // The three limits that keep the checks of other tasks in force (found when the condition path weakened the split
+  // and gate tests of T9e and Task 9m).
+  it("keeps many-dispositions when a disposition names a part, so that a split stays on the split check", () => {
+    const r = roof();
+    const result = joinCheck([r], [mapped(r, question("Roof"), "Tile", "Part «slate» of the fact."), mapped(r, question("FlatRoof"), "No", STEP)]);
+    expect(kinds(result.issues)).toContain("many-dispositions");
+  });
+
+  it("keeps many-dispositions for a Yes beside an answer to a number question, or any disposition with the gate sentence", () => {
+    const s = fact("£100,000", "Terrorism sum insured: £100,000");
+    expect(kinds(joinCheck([s], [mapped(s, question("Sum"), "100000", "c"), mapped(s, question("FlatRoof"), "Yes", "The cover is required.")]).issues)).toContain("many-dispositions");
+    const t = fact("£100,000", "Terrorism sum insured: £100,000");
+    const gate = "A sum insured for the cover means that the cover is required.";
+    expect(kinds(joinCheck([t], [mapped(t, question("FlatRoof"), "No", "c"), mapped(t, question("Terrorism"), "Yes", gate)]).issues)).toContain("many-dispositions");
+  });
+
+  it("keeps many-dispositions when the condition value is copied from the fact value", () => {
+    const r = fact("Slate, 3 & 9+", "Roof: natural slate, 100% pitched");
+    const result = joinCheck([r], [mapped(r, question("Trade"), "x", "c"), mapped(r, question("Roof"), "slate", "c")]);
+    expect(kinds(result.issues)).toContain("many-dispositions");
+  });
+
+  it("(e) does not combine a condition answer with the gate Yes of a sum insured on the same fact", () => {
+    const s = fact("£100,000", "Terrorism sum insured: £100,000");
+    const gate = "A sum insured for the cover means that the cover is required.";
+    const result = joinCheck([s], [mapped(s, question("TerrorismSI"), "100000", "c"), mapped(s, question("Terrorism"), "Yes", gate), mapped(s, question("FlatRoof"), "No", "c")]);
+    expect(kinds(result.issues)).toContain("many-dispositions");
   });
 });

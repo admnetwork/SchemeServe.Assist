@@ -37,8 +37,8 @@ function readmeSection(file: string): string {
 }
 
 describe("the E3 cases", () => {
-  it("has one case for each of the seven submissions, each with a note", () => {
-    expect(cases.cases.map((c) => c.id)).toEqual(["e3-s1", "e3-s2", "e3-s3", "e3-s4", "e3-s5", "e3-s6", "e3-s7"]);
+  it("has one case for each of the eight submissions, each with a note", () => {
+    expect(cases.cases.map((c) => c.id)).toEqual(["e3-s1", "e3-s2", "e3-s3", "e3-s4", "e3-s5", "e3-s6", "e3-s7", "e3-s8"]);
     expect(cases.cases.map((c) => `./submissions/${c.submission}`).sort()).toEqual(Object.keys(submissions).sort());
     for (const c of cases.cases) {
       expect(c.note.trim(), c.id).not.toBe("");
@@ -50,7 +50,7 @@ describe("the E3 cases", () => {
   it("finds each quote and each gate's evidence in the submission, with white space folded", () => {
     for (const c of cases.cases) {
       const text = submissionOf(c.submission);
-      for (const item of [...c.facts, ...c.misfits, ...(c.derived ?? [])]) expect(text.includes(foldWhiteSpace(item.quote)), `${c.id} ${item.label}`).toBe(true);
+      for (const item of [...c.facts, ...c.misfits, ...(c.derived ?? []), ...(c.open ?? [])]) expect(text.includes(foldWhiteSpace(item.quote)), `${c.id} ${item.label}`).toBe(true);
       for (const gate of c.gates) expect(text.includes(foldWhiteSpace(gate.evidence)), `${c.id} ${readmeName(gate.destination)}`).toBe(true);
     }
   });
@@ -70,9 +70,9 @@ describe("the E3 cases", () => {
   // So four gates became expected facts with the value Yes.
   // Nic's decision of 2026-11-29 (Task 9m, "Sum insured means Yes"): a sum insured for a cover is an explicit Yes to its
   // gate. So three more gates became expected facts with the value Yes.
-  const GATES: Record<string, number> = { "e3-s1": 2, "e3-s2": 0, "e3-s3": 1, "e3-s4": 1, "e3-s5": 0, "e3-s6": 1, "e3-s7": 0 };
+  const GATES: Record<string, number> = { "e3-s1": 2, "e3-s2": 0, "e3-s3": 1, "e3-s4": 1, "e3-s5": 0, "e3-s6": 1, "e3-s7": 0, "e3-s8": 0 };
   // s7, the PDF transcript (T18b), measures the ticks only. It has no misfit.
-  const MISFITS: Record<string, number> = { "e3-s7": 0 };
+  const MISFITS: Record<string, number> = { "e3-s7": 0, "e3-s8": 0 };
 
   it("lists the misfits and the implicit gates of README.md for each submission", () => {
     for (const c of cases.cases) {
@@ -129,6 +129,28 @@ describe("the E3 cases", () => {
       const found = c.facts.filter((fact) => readmeName(fact.destination) === name);
       expect(found.map((fact) => [fact.value, fact.quote]), `${id} ${name}`).toEqual([["Yes", quote]]);
       expect(c.gates.some((gate) => readmeName(gate.destination) === name), `${id} ${name}`).toBe(false);
+    }
+  });
+
+  // Task 9n, sub-task 7 (Nic, 2026-11-29): s8 measures map rule 22. A fact that states the thing that a condition
+  // question asks about answers it. A fact that only makes an answer likely leaves the question open.
+  it("expects the condition answers of s8, and leaves its open questions with no expected value", () => {
+    const c = cases.cases.find((entry) => entry.id === "e3-s8")!;
+    const answers = (name: string) => c.facts.filter((fact) => readmeName(fact.destination) === name).map((fact) => [fact.value, fact.quote]);
+    // One roof fact gives a direct answer and one condition answer beside it (Task 9n, sub-task C).
+    expect(answers("MP_ConstructionRoof")).toEqual([["Slate", "Roof | Natural slate, 100% pitched"]]);
+    expect(answers("MP_FlatRoof")).toEqual([["No", "Roof | Natural slate, 100% pitched"]]);
+    expect(answers("MP_SubsidenceTrees")).toEqual([["No", "Nearest tree | 20 metres from the building"]]);
+    expect(answers("MP_MoreThanOneBusiness")).toEqual([["No", "Tenancy | Let to one commercial tenant, a florist, on a single lease"]]);
+    expect((c.open ?? []).map((item) => readmeName(item.destination))).toEqual(["MP_Flooding", "MP_AdjoiningPremises", "MP_StateOfRepair"]);
+    // Review O7: the negative year of s8 is not the year of the rule 22 example, so E3 does not reward a copy of it.
+    expect(c.open?.find((item) => readmeName(item.destination) === "MP_StateOfRepair")?.quote).toBe("Year built | 2019");
+    const aliases = cases.schemes[String(c.schemeId)];
+    const named = new Set([...c.facts, ...c.misfits, ...c.gates].map((item) => destinationKey(item.destination, aliases)));
+    const section = readmeSection(c.submission);
+    for (const item of c.open ?? []) {
+      expect(named.has(destinationKey(item.destination, aliases)), readmeName(item.destination)).toBe(false);
+      expect(section).toContain(`\`${readmeName(item.destination)}\``);
     }
   });
 

@@ -8,6 +8,7 @@ import {
   adjustmentRequestOf,
   buildAdjustmentProposal,
   buildQuoteProposal,
+  buildRenewalProposal,
   draftAnswersSent,
   inPlayDraft,
   quoteRequestOf,
@@ -90,6 +91,17 @@ describe("buildQuoteProposal", () => {
     const proposal = buildQuoteProposal(input({ openDecisions: 2 }), SESSION);
     const issues = validateProposal(proposal);
     expect(issues.some((issue) => issue.blocking && issue.id === "quote:open-decisions")).toBe(true);
+  });
+
+  // Task 9n, sub-task 4 (Nic, 2026-11-29): every fact is resolved before Confirm. A fact with an issue, or a fact that
+  // no question takes, stays open until the person resolves it.
+  it("blocks Confirm while a fact is open, and not with no open fact", () => {
+    const issues = validateProposal(buildQuoteProposal(input({ openFacts: 3 }), SESSION));
+    const open = issues.find((issue) => issue.id === "quote:open-facts");
+    expect(open).toMatchObject({ blocking: true, title: "Resolve each open fact before Confirm" });
+    expect(open!.reason).toBe("3 facts are open. Each fact with an issue, and each fact that no question takes, needs your resolution.");
+    expect(validateProposal(buildQuoteProposal(input({ openFacts: 0 }), SESSION)).some((issue) => issue.id === "quote:open-facts")).toBe(false);
+    expect(validateProposal(buildQuoteProposal(input(), SESSION)).some((issue) => issue.id === "quote:open-facts")).toBe(false);
   });
 
   it("gives no step on live", () => {
@@ -295,6 +307,11 @@ describe("buildAdjustmentProposal", () => {
     expect(issues.some((issue) => issue.blocking && issue.id === "quote:open-decisions")).toBe(true);
   });
 
+  it("blocks Confirm while a fact is open (Task 9n)", () => {
+    const issues = validateProposal(buildAdjustmentProposal(adjustment({ openFacts: 1 }), SESSION));
+    expect(issues.find((issue) => issue.id === "quote:open-facts")).toMatchObject({ blocking: true, reason: expect.stringMatching(/^1 fact is open\./) });
+  });
+
   it("gives no step on live", () => {
     expect(buildAdjustmentProposal(adjustment(), { environment: "live", accountId: 7 }).change.steps).toEqual([]);
   });
@@ -314,6 +331,15 @@ describe("buildAdjustmentProposal", () => {
     expect(step.operation).toBe("case.attach-file");
     expect(step.dependsOn).toEqual([1]);
     expect(step.after).toEqual(attach);
+  });
+});
+
+describe("buildRenewalProposal: open facts (Task 9n)", () => {
+  it("blocks Confirm while a fact is open", () => {
+    const base = { caseId: 910001, caseRecordId: 920001, changes: [], checkedAt: "2026-11-27T10:00:00.000Z", openDecisions: 0 };
+    const issues = validateProposal(buildRenewalProposal({ ...base, openFacts: 2 }, SESSION));
+    expect(issues.find((issue) => issue.id === "quote:open-facts")).toMatchObject({ blocking: true, reason: expect.stringMatching(/^2 facts are open\./) });
+    expect(validateProposal(buildRenewalProposal(base, SESSION)).some((issue) => issue.id === "quote:open-facts")).toBe(false);
   });
 });
 

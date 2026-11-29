@@ -11,7 +11,7 @@ import { isPlaceholder, lookupOptions } from "../../domain/ingest/set-behaviour"
 import { manualRows, type ManualRow, type RowPart } from "../../domain/ingest/manual-rows";
 import { acceptClef, acceptDerived, CLEF_THRESHOLD, resolveDecisions, type ClefProposal, type Decision } from "../../domain/ingest/resolve";
 import type { DeriveRefusal } from "../../domain/ingest/derived";
-import { buildReview, factLocation, keepDecisions, optionLabels, type DecisionRegistry, type QuoteSpan, type ReviewModel } from "../../domain/ingest/review";
+import { buildReview, factLocation, keepDecisions, openFactIds, optionLabels, withoutMarked, type DecisionRegistry, type QuoteSpan, type ReviewModel } from "../../domain/ingest/review";
 import { submissionSource, type Submission } from "../../domain/ingest/submission";
 import type { Source } from "../../domain/proposal";
 import { parseQuestionSet } from "../../domain/question-set/parse";
@@ -133,6 +133,8 @@ export type QuoteInput = {
   cover: Partial<Record<CoverField, string>>;
   key: string;
   openDecisions: number;
+  // The facts of the review that are still open (Task 9n). They block Confirm, but not the check.
+  openFacts: number;
   adjustment?: AdjustmentQuote;
 };
 
@@ -340,6 +342,9 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
   const [pageReads, setPageReads] = useState<PageRead[]>([]);
   // The facts selected in the review. Their quotes are marked in the submission in Context.
   const [selected, setSelected] = useState<string[]>([]);
+  // The facts that the person marked as not needed (Task 9n, sub-task 4), each with the key of the issues that the mark
+  // resolved (review R4). It holds fact ids and issue kinds only, in React state.
+  const [notNeeded, setNotNeeded] = useState<ReadonlyMap<string, string>>(new Map());
   // The decisions seen since the review opened, with their numbers. An effect saves it after a commit, so a render
   // that React discards uses up no number.
   const [registry, setRegistry] = useState<DecisionRegistry>(() => new Map());
@@ -390,6 +395,7 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
     setNotRead([]);
     setPageReads([]);
     setSelected([]);
+    setNotNeeded(new Map());
     setRegistry(new Map());
     setRetrying(new Set());
     retryingRef.current = new Set();
@@ -451,11 +457,13 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
   // conflict, the first gives the value until the person picks one. An answer whose question left play leaves the body,
   // as checkMapping does for a mapped fact (slice 5 Task 14). The draft keeps it, so it comes back with its question.
   // The check and the write send this one body.
+  // A fact that the person marked as not needed gives no answer and no cover date (review R3 of Task 9n).
+  const unmarked = useMemo(() => (mapped === null ? null : withoutMarked(mapped, notNeeded)), [mapped, notNeeded]);
   const sendDraft = useMemo(() => {
     let merged: QuoteDraft = draft;
-    if (mapped !== null) {
+    if (unmarked !== null) {
       const joined = new Map<string, DraftAnswer>();
-      for (const item of mapped.answers) if (draftValue(joined, item.name) === undefined) joined.set(item.name, { value: item.value, source: "fact" });
+      for (const item of unmarked.answers) if (draftValue(joined, item.name) === undefined) joined.set(item.name, { value: item.value, source: "fact" });
       for (const [name, item] of draft) withAnswer(joined, name, item);
       for (const [name, value] of JSON.parse(derivedClosed) as [string, string][]) {
         if (draftValue(draft, name) === undefined) withAnswer(joined, name, { value, source: "derived" });
@@ -463,7 +471,7 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
       merged = joined;
     }
     return loaded ? inPlayDraft(loaded.set, defaults, merged, quoteType) : merged;
-  }, [mapped, draft, derivedClosed, loaded, defaults, quoteType]);
+  }, [unmarked, draft, derivedClosed, loaded, defaults, quoteType]);
   // The body of the check. For an adjustment: the defaults, then the case's answers, then the draft (spec A13).
   const body = useMemo(
     () => (loaded ? quoteAnswers(loaded.initialise.answers, overCase(base, sendDraft), { today, ratingFigures: loaded.ratingFigures }) : []),
@@ -492,6 +500,8 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
   const facts = useMemo(() => new Map((mapped?.facts ?? []).map((fact) => [fact.id, fact])), [mapped]);
   const invalidByName = useMemo(() => new Map([...invalid].map(([name, message]) => [fold(name), message])), [invalid]);
   const clefFailed = reviewSource?.run?.clefFailed;
+  // True when a unit of the job failed, so that its pages are not covered (review R4 of Task 9n).
+  const unitFailed = reviewSource?.run?.coverage.some((page) => page.state === "not covered") ?? false;
   const reviewRows: ReviewRow[] = useMemo(
     () =>
       decisions.map((decision) => ({
@@ -501,8 +511,8 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
     [decisions, submissionText, facts, labels, invalidByName, clefFailed, visionPages],
   );
   const review: ReviewModel | null = useMemo(
-    () => (loaded && mapped ? buildReview({ checked: mapped, set: loaded.set, quoteType, submission: submissionText, decisions, visionPages }) : null),
-    [loaded, mapped, quoteType, submissionText, decisions, visionPages],
+    () => (loaded && mapped ? buildReview({ checked: mapped, set: loaded.set, quoteType, submission: submissionText, decisions, visionPages, unitFailed }) : null),
+    [loaded, mapped, quoteType, submissionText, decisions, visionPages, unitFailed],
   );
   // The marks in the submission: the spans that code found for the selected facts, one for each quote piece.
   const marks: QuoteSpan[] = useMemo(
@@ -523,17 +533,20 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
   const decisionsRef = useRef(decisions);
   decisionsRef.current = decisions;
   const openCount = reviewSource ? decisions.filter((decision) => decision.closed === null).length : rows.filter((row) => row.open).length;
+  // The open facts of the review (Task 9n, Nic's rule of 2026-11-29: every fact is resolved before Confirm). They are not
+  // in openCount, so that the check still runs by itself while a fact is open.
+  const openFacts = review === null ? 0 : openFactIds(review, notNeeded).length;
 
   // What the new business proposal needs (slice 5 Task 14): the body of the check, the draft, the defaults as Core sent
   // them, and the cover dates that no question asks. Null until the load is done. It stays in memory only.
   const submission = state.kind === "ready" ? state.submission : null;
-  const cover = mapped?.cover;
+  const cover = unmarked?.cover;
   const quote: QuoteInput | null = useMemo(() => {
     if (!loaded || submission === null) return null;
     const dates: QuoteInput["cover"] = {};
     if (cover?.inceptionDate !== undefined) dates.inceptionDate = cover.inceptionDate.value;
     if (cover?.expiryDate !== undefined) dates.expiryDate = cover.expiryDate.value;
-    const input: QuoteInput = { submission, schemeId: loaded.initialise.schemeId, initialise: loaded.initialise.answers, body, draft: sendDraft, cover: dates, key, openDecisions: openCount };
+    const input: QuoteInput = { submission, schemeId: loaded.initialise.schemeId, initialise: loaded.initialise.answers, body, draft: sendDraft, cover: dates, key, openDecisions: openCount, openFacts };
     const adjust = loaded.adjust;
     if (adjust !== null) {
       // The effective date of a fact: a cover date, or a fact on a question of control type InceptionDate. It fills the
@@ -557,7 +570,7 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
       };
     }
     return input;
-  }, [loaded, submission, cover, body, sendDraft, key, openCount, today]);
+  }, [loaded, submission, cover, body, sendDraft, key, openCount, openFacts, today]);
 
   const runCheck = useCallback(
     async (target: Loaded, answers: readonly QuoteAnswer[], answersKey: string) => {
@@ -950,6 +963,8 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
         endedRef.current();
         return;
       }
+      // A new mapping of a unit drops each mark of the person, so that each open fact is resolved again (review R4).
+      if (outcome.call.kind === "unit" && outcome.call.failure === null) setNotNeeded(new Map());
       setState((current) => {
         if (current.kind !== "ready" || current.review === null || current.review.run === undefined) return current;
         const next = withUnit(current.review.run, outcome.result, outcome.call);
@@ -998,6 +1013,29 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
     return { kind: "not-checked", anyway: openCount > 0, open: openCount, text, before: checked?.at ?? null };
   }, [checking, checked, key, failure, sent, sentKey, openCount]);
 
+  // The person's resolution of open facts (Task 9n, sub-task 4): mark facts as not needed, one or all in one action, or
+  // take one mark back. A mark writes nothing and changes no answer.
+  // A mark holds the key of the current issues of the fact, from the review.
+  const markNotNeeded = useCallback(
+    (ids: readonly string[]) =>
+      setNotNeeded((current) => {
+        const next = new Map(current);
+        const open = review === null ? [] : [...review.withIssue, ...review.notMapped, ...review.unplaced];
+        for (const item of open) if (ids.includes(item.id)) next.set(item.id, item.issueKey);
+        return next;
+      }),
+    [review],
+  );
+  const undoNotNeeded = useCallback(
+    (id: string) =>
+      setNotNeeded((current) => {
+        const next = new Map(current);
+        next.delete(id);
+        return next;
+      }),
+    [],
+  );
+
   // The current value of each answer name of the rows, from the body.
   const values = useMemo(() => {
     const byName = new Map(body.map((item) => [item.questionName.toLowerCase(), item.value]));
@@ -1029,6 +1067,9 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId }: Options)
     checkNow,
     review,
     reviewRows,
+    notNeeded,
+    markNotNeeded,
+    undoNotNeeded,
     selected,
     select: setSelected,
     marks,
