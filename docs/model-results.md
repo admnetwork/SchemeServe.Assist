@@ -571,6 +571,21 @@ Runs 13 to 15 took 15 to 18 s, against 4 to 9 s before, with the same request. T
 
 The check compares the `[x]` and `[ ]` marks only. Invented free text with no mark is not detected. A box drawn as a shape is not seen. One synthetic page does not measure a real broker presentation.
 
+## E3 after Tasks 9j and 9k: 2026-11-29
+
+Two runs at the effort high, after the merge of Task 9k (`373455f`). Tasks 9j and 9k changed the extract-facts prompt (quote pieces) and the map-submission prompt (rules 19 to 21: premises address first, "t/a" means Sole Trader, "of which" in one fact). Run 7 is the run before these changes.
+
+| Run | Destinations | Values | Misfits clarified | Gates | Quotes dropped |
+|---|---|---|---|---|---|
+| Run 7 (before 9j) | 327 / 334 | 326 | 17 / 18 | 7 / 8 | 1 |
+| Run 8 | 324 / 334 | 322 | 15 / 18 (1 missed) | 7 / 8 | 0 |
+| Run 9 | 328 / 334 | 327 | 16 / 18 | 7 / 8 | 0 |
+
+- Run 8 lost the contact email of s1 and s2 at the extract step. Run 9 extracted both again. The loss was variance, not an effect of the 9j rule.
+- The other changes between the runs move in both directions (for example Free from flooding, Subsidence cover, Tenant trade, and Statement of fact). They are in the range of runs 4 to 7.
+- No E3 fact used quote pieces, and no quote was dropped in either run. The E3 cases have no label in the middle of a value, so they do not test the 9j and 9k quote rules. The real pub presentation tests them.
+- Rules 19 to 21 have no case in E3. Their effect needs a real submission or a new E3 case.
+
 ## Choices
 
 | Task | Choice | Evidence |
