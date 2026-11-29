@@ -332,7 +332,7 @@ Condition facts, expected with a value:
 
 | Question | Fact | Answer | Step |
 |---|---|---|---|
-| `MP_FlatRoof` | Roof shape: 100% pitched | No | No part of the roof is flat |
+| `MP_FlatRoof` | Roof: Natural slate, 100% pitched | No | No part of the roof is flat. The same fact gives `MP_ConstructionRoof` Slate as its direct answer |
 | `MP_SubsidenceTrees` | Nearest tree: 20 metres from the building | No | 20 metres is more than 5 metres |
 | `MP_MoreThanOneBusiness` | Let to one commercial tenant | No | One tenant is not more than 1 |
 
@@ -343,7 +343,9 @@ Open questions, with no expected value:
 | `MP_Flooding` | Location: High Street, in the town centre | The location says nothing of flooding or of the distance to water |
 | `MP_AdjoiningPremises` | Location: High Street, in the town centre | A shop on a high street makes adjoining properties likely, but not certain |
 
-The roof material and the roof shape are separate facts, so that each fact has one disposition. A fact that answers an explicit question and also settles a condition question gives two dispositions, and `checkMapping` blocks such a fact with `many-dispositions` (open point of Task 9n).
+The roof is one fact with a direct answer and one condition answer beside it (Nic, 2026-11-29, Task 9n decision C). `checkMapping` accepts one such condition answer for each fact.
+
+Scheme 71616 has a separate trading name question, `Insured_Trading_AS`, so E3 does not measure the join of the proposer name and the trading name (Task 9n decision B).
 
 Nic moved "Occupancy: business hours" to the positive examples of rule 22 on 2026-11-29: an overnight occupation, such as a hotel or staff who live in, would be stated as 24 hours. Scheme 71616 has no question of overnight occupation, so E3 does not measure it. The other negative example of rule 22, "Heating: radiators" against an open fire, has no question in scheme 71616 either.
 
