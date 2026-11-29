@@ -42,7 +42,7 @@ function badRequest(errors: unknown, extra: Record<string, unknown> = {}) {
   };
 }
 
-const CANNOT_READ = { message: "Core refused the save. Its reply holds no list of errors that Assist can read." };
+const CANNOT_READ = { message: "Core refused the write. Its reply holds no list of errors that Assist can read." };
 
 describe("saveQuestionSet", () => {
   it("sends POST with the whole set as the JSON body to the save route", async () => {

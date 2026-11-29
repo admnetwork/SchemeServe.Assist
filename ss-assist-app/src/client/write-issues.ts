@@ -16,7 +16,7 @@ export type SaveIssue = { name?: string; message: string };
 // Core refused the save or the create with 400.
 export type SaveRefused = { ok: false; kind: "invalid"; status: 400; issues: SaveIssue[] };
 
-const CANNOT_READ: SaveIssue = { message: "Core refused the save. Its reply holds no list of errors that Assist can read." };
+const CANNOT_READ: SaveIssue = { message: "Core refused the write. Its reply holds no list of errors that Assist can read." };
 
 function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);

@@ -193,6 +193,8 @@ export type SchemeCreateBody = { name: string; primaryCategoryId: number; insure
 // POST /schemes/: create a scheme (CrudController.Post, SchemesController.cs:22-24). Core creates the scheme, makes its
 // settings, saves the default question set on it, and adds each insurer in Insurers to it. Then it reads the scheme
 // again (SchemesApi/BLL/SchemesService.cs:41-51). The 200 body is Scheme, with the new id in schemeId (Scheme.cs:136-139).
+// These steps are not one transaction. A failure after the first step can leave the scheme on the target while the
+// client sees a failure or a 400. After any failure, the caller reads the schemes by name and does not create again.
 // A primary category or an insurer that is not an id sends nothing.
 export function createScheme(api: ApiClient, body: SchemeCreateBody): Promise<CreateResult> {
   if (!isId(body.primaryCategoryId) || !body.insurers.every(isId)) return Promise.resolve({ ok: false, kind: "bad-path" });
