@@ -291,5 +291,6 @@ describe("e3PromptHash", () => {
     // Task 9m: the extract-facts rule for a short value that also occurs at other places. The hash above is the hash
     // before task 9m.
     expect(hash).not.toBe("662a77cc51ace8b538ed33ce0ebccb45ba658ffa06757ae9b97c24c7e6e2e6bb");
+    expect(hash).toBe("811991f5c72bb7a0966e77c144bb89b34e590b34e7508861aab09eeb053b1f03");
   });
 });
