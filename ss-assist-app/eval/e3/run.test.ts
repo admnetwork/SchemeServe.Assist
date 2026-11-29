@@ -497,7 +497,7 @@ describe("runCommand, the eval:e3 command offline", () => {
     expect(glm!.totals.misfits.clarified.rate).toBe(1);
     expect(glm!.totals.gates.correct.rate).toBe(1);
     expect(glm!.totals.quotes.failed.count).toBe(0);
-    expect(glm!.totals.notCovered).toEqual({ facts: 0, misfits: 0, gates: 0, derived: 0 });
+    expect(glm!.totals.notCovered).toEqual({ facts: 0, misfits: 0, gates: 0, derived: 0, open: 0 });
     expect(glm!.totals.failedUnits).toBe(0);
     // Review O1: the totals count the reports of the join by kind. Each fake unit gives every disposition, so the join
     // drops each one outside the pages of its unit.

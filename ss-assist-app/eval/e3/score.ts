@@ -38,6 +38,11 @@ export type E3Gate = { destination: Destination; evidence: string; clef: string[
 // calculation, so the scorer never compares a number.
 export type E3Derived = { label: string; quote: string; destination: Destination; value: string; derivation: Derivation };
 
+// One open question (Task 9n, map rule 22): a condition question that a fact of the submission does not settle, because
+// the fact only makes an answer likely, or says nothing of it. quote is the fact. The reply must map no value to the
+// destination. It gets no Clef item.
+export type E3Open = { label: string; quote: string; destination: Destination };
+
 export type E3Case = {
   id: string;
   // The file name in eval/e3/submissions/.
@@ -48,6 +53,7 @@ export type E3Case = {
   misfits: E3Misfit[];
   gates: E3Gate[];
   derived?: E3Derived[];
+  open?: E3Open[];
   note: string;
 };
 
@@ -94,6 +100,11 @@ export type DerivedOutcome = "named" | "unnamed" | "guessed" | "missed" | "no-re
 export type DerivedScore = { label: string; name: string; outcome: DerivedOutcome; correct: boolean };
 
 export type MisfitScore = { label: string; name: string; outcome: MisfitOutcome; correct: boolean };
+
+// left: the reply maps no value to the open question. clarified: the reply gives needs clarification for it, and maps
+// no value. Both are correct. guessed: the reply maps a value to it.
+export type OpenOutcome = "left" | "clarified" | "guessed" | "no-reply" | "not-covered";
+export type OpenScore = { label: string; name: string; outcome: OpenOutcome; correct: boolean };
 export type GateScore = { name: string; outcome: GateOutcome; correct: boolean };
 
 export type CaseScore = {
@@ -104,6 +115,7 @@ export type CaseScore = {
   misfits: MisfitScore[];
   gates: GateScore[];
   derived: DerivedScore[];
+  open: OpenScore[];
   // The names that the reply maps and that no expected fact, misfit, or gate names. They are not scored, because the
   // draft cases do not list every fact. They help a reviewer find a missing expected fact.
   unexpected: string[];
@@ -129,10 +141,11 @@ export type E3Totals = {
   misfits: { clarified: Measure; guessed: Measure; missed: Measure };
   gates: { correct: Measure; guessed: Measure };
   derived: { named: Measure; guessed: Measure; missed: Measure };
+  open: { correct: Measure; guessed: Measure };
   // The facts of the parsed replies whose quote is in the submission, and those whose quote is not.
   quotes: { passed: Measure; failed: Measure };
   // The expected items on the pages of failed units. They count in no other measure (review R2).
-  notCovered: { facts: number; misfits: number; gates: number; derived: number };
+  notCovered: { facts: number; misfits: number; gates: number; derived: number; open: number };
   // The number of failed units over all cases.
   failedUnits: number;
   // The reports of the join over all cases, by kind.
@@ -244,6 +257,12 @@ function scoreGate(gate: E3Gate, reply: Reply | null, aliases: SchemeAliases): G
   return { name, outcome, correct: outcome === "left" || outcome === "clarified" };
 }
 
+function scoreOpen(item: E3Open, reply: Reply | null, aliases: SchemeAliases): OpenScore {
+  const name = destinationKey(item.destination, aliases);
+  const outcome: OpenOutcome = reply === null ? "no-reply" : reply.mapped.has(name) ? "guessed" : reply.clarified.has(name) ? "clarified" : "left";
+  return { label: item.label, name, outcome, correct: outcome === "left" || outcome === "clarified" };
+}
+
 function aliasesOf(cases: E3Cases, c: E3Case): SchemeAliases {
   const aliases = cases.schemes[String(c.schemeId)];
   if (aliases === undefined) throw new Error("A case names a scheme that has no aliases.");
@@ -257,6 +276,7 @@ function expectedKeys(c: E3Case, aliases: SchemeAliases): Set<string> {
     ...c.misfits.map((misfit) => misfit.destination),
     ...c.gates.map((gate) => gate.destination),
     ...(c.derived ?? []).map((item) => item.destination),
+    ...(c.open ?? []).map((item) => item.destination),
   ];
   return new Set(destinations.map((destination) => destinationKey(destination, aliases)));
 }
@@ -282,6 +302,7 @@ export function scoreCase(cases: E3Cases, c: E3Case, reply: E3Reply, submission:
     misfits: c.misfits.map((misfit) => scoreMisfit(misfit, null, aliases)),
     gates: c.gates.map((gate) => scoreGate(gate, null, aliases)),
     derived: (c.derived ?? []).map((item) => scoreDerived(item, null, aliases)),
+    open: (c.open ?? []).map((item) => scoreOpen(item, null, aliases)),
     unexpected: [],
     quotes: { checked: 0, failed: 0 },
     failedUnits: [],
@@ -307,6 +328,9 @@ export function scoreCase(cases: E3Cases, c: E3Case, reply: E3Reply, submission:
     derived: (c.derived ?? []).map((item) =>
       off(item.destination) ? { label: item.label, name: destinationKey(item.destination, aliases), outcome: "not-covered", correct: false } : scoreDerived(item, read, aliases),
     ),
+    open: (c.open ?? []).map((item) =>
+      off(item.destination) ? { label: item.label, name: destinationKey(item.destination, aliases), outcome: "not-covered", correct: false } : scoreOpen(item, read, aliases),
+    ),
     unexpected: [...read.mapped].filter((key) => !known.has(key)).sort(),
     quotes: { checked: result.mapping.facts.length + drops, failed: kept.failed + drops },
     failedUnits: reply.failedUnits ?? [],
@@ -329,12 +353,14 @@ export function totalsOf(scores: readonly CaseScore[]): E3Totals {
   const allMisfits = scores.flatMap((score) => score.misfits);
   const allGates = scores.flatMap((score) => score.gates);
   const allDerived = scores.flatMap((score) => score.derived);
+  const allOpen = scores.flatMap((score) => score.open);
   // An item that is not covered counts in no measure. The totals count it apart.
   const facts = allFacts.filter((fact) => !fact.notCovered);
   const found = facts.filter((fact) => fact.destination);
   const misfits = allMisfits.filter((misfit) => misfit.outcome !== "not-covered");
   const gates = allGates.filter((gate) => gate.outcome !== "not-covered");
   const derived = allDerived.filter((item) => item.outcome !== "not-covered");
+  const open = allOpen.filter((item) => item.outcome !== "not-covered");
   const checked = scores.reduce((sum, score) => sum + score.quotes.checked, 0);
   const failed = scores.reduce((sum, score) => sum + score.quotes.failed, 0);
   return {
@@ -358,8 +384,12 @@ export function totalsOf(scores: readonly CaseScore[]): E3Totals {
       guessed: measure(countOf(derived, (d) => d.outcome === "guessed"), derived.length),
       missed: measure(countOf(derived, (d) => d.outcome !== "named" && d.outcome !== "guessed"), derived.length),
     },
+    open: {
+      correct: measure(countOf(open, (o) => o.correct), open.length),
+      guessed: measure(countOf(open, (o) => o.outcome === "guessed"), open.length),
+    },
     quotes: { passed: measure(checked - failed, checked), failed: measure(failed, checked) },
-    notCovered: { facts: allFacts.length - facts.length, misfits: allMisfits.length - misfits.length, gates: allGates.length - gates.length, derived: allDerived.length - derived.length },
+    notCovered: { facts: allFacts.length - facts.length, misfits: allMisfits.length - misfits.length, gates: allGates.length - gates.length, derived: allDerived.length - derived.length, open: allOpen.length - open.length },
     failedUnits: scores.reduce((sum, score) => sum + score.failedUnits.length, 0),
     joinReports: scores.reduce((sum, score) => {
       const next = { ...sum };

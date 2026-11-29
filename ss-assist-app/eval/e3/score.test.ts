@@ -216,7 +216,7 @@ describe("scoreCase", () => {
     asked.facts.at(-1)!.quote = "Location | High Street, in the town centre";
     const result = score("e3-s8", value(asked));
     expect(result.open.map((item) => [item.outcome, item.correct])).toEqual([["left", true], ["clarified", true]]);
-    expect(score("e3-s8", { error: "timeout" }).open.every((item) => item.outcome === "no-reply" && !item.correct)).toBe(true);
+    expect(score("e3-s8", { error: "unavailable" }).open.every((item) => item.outcome === "no-reply" && !item.correct)).toBe(true);
   });
 
   it("matches a client or a cover destination by the question of its alias", () => {
