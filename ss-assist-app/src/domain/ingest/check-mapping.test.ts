@@ -1113,35 +1113,71 @@ describe("checkMapping: an \"of which\" part of one fact", () => {
     expect(result.answers.map((answer) => answer.value)).toEqual(["28000", "12000"]);
   });
 
-  it("keeps the split check when the subtraction is wrong", () => {
+  it("blocks a wrong subtraction", () => {
     const { result } = run(VALUE, QUOTE, (f) => [
       mapped(f, question("Cnt_SI"), "30000", "Part «£40,000» of the fact."),
       mapped(f, question("Elec_SI"), "12000", "Part «£12,000» of the fact."),
     ]);
-    expect(result.issues).toEqual([expect.objectContaining({ kind: "split-value", blocking: true, name: "Cnt_SI" })]);
+    expect(result.issues).toEqual([expect.objectContaining({ kind: "sub-limit-value", blocking: true, name: "Cnt_SI" })]);
   });
 
-  // Review R3 (b): the proof of the whole less the part needs no part question.
-  it("passes the whole less the part with no part question, and keeps the split check of the other part", () => {
+  // Second review R1 (Nic, 2026-11-29): the whole takes the amount less the part only when another mapped disposition
+  // of the same fact takes the part. Else the part goes to no question.
+  it("blocks the whole less the part when no disposition of the fact takes the part", () => {
     const { result } = run(VALUE, QUOTE, (f) => [
       mapped(f, question("Cnt_SI"), "28000", "Part «£40,000» of the fact."),
       mapped(f, question("Elec_SI"), "10000", "Part «£12,000» of the fact."),
     ]);
-    expect(result.issues).toEqual([expect.objectContaining({ kind: "split-value", blocking: true, name: "Elec_SI" })]);
-    expect(result.answers.map((answer) => [answer.name, answer.value])).toEqual([["Cnt_SI", "28000"]]);
+    expect(result.issues).toEqual([
+      expect.objectContaining({ kind: "sub-limit-value", blocking: true, name: "Cnt_SI" }),
+      expect.objectContaining({ kind: "sub-limit-value", blocking: true, name: "Elec_SI" }),
+    ]);
+    expect(result.answers).toEqual([]);
   });
 
-  // Review R3 (b): a single disposition of a fact with "of which" also gets the check.
-  it("checks a single number disposition of a fact with \"of which\" whose value is not an amount of the fact", () => {
-    const wrong = run(VALUE, QUOTE, (f) => [mapped(f, question("Cnt_SI"), "27000", "40000 less 12000")]);
-    expect(wrong.result.issues).toEqual([expect.objectContaining({ kind: "sub-limit-value", blocking: true, name: "Cnt_SI" })]);
-    expect(wrong.result.answers).toEqual([]);
-    const right = run(VALUE, QUOTE, (f) => [mapped(f, question("Cnt_SI"), "28000", "40000 less 12000")]);
-    expect(right.result.issues).toEqual([]);
-    expect(right.result.dispositions[0]).toMatchObject({ value: "28000", conversion: "Code took the part £12,000 from the amount £40,000: 28000." });
+  it("blocks a single number disposition of a fact with \"of which\" whose value is not an amount of the fact", () => {
+    for (const value of ["27000", "28000"]) {
+      const { result } = run(VALUE, QUOTE, (f) => [mapped(f, question("Cnt_SI"), value, "40000 less 12000")]);
+      expect(result.issues).toEqual([expect.objectContaining({ kind: "sub-limit-value", blocking: true, name: "Cnt_SI" })]);
+      expect(result.answers).toEqual([]);
+    }
     // An amount of the fact needs no proof.
     const whole = run(VALUE, QUOTE, (f) => [mapped(f, question("Cnt_SI"), "40000", "The contents sum with no sign.")]);
     expect(whole.result.issues).toEqual([]);
+  });
+
+  // Second review O4 and O5: code proves the subtraction from the quote pieces only, never from the fact value that
+  // the model wrote. The pieces join with a space, so a quote in pieces over two lines can give a proof.
+  it("proves the subtraction from the quote pieces, not from the fact value", () => {
+    const { result } = run(VALUE, "Contents | £40,000", (f) => [
+      mapped(f, question("Cnt_SI"), "28000", "40000 less 12000"),
+      mapped(f, question("Elec_SI"), "12000", "The electronic equipment."),
+    ]);
+    expect(only(result.issues, "sub-limit-value")).toEqual([expect.objectContaining({ blocking: true, name: "Cnt_SI" })]);
+
+    const pieces = ["Contents £40,000", "of which electronic £12,000"];
+    const f: Fact = { ...fact("£40,000 of which electronic £12,000", pieces.join(" … ")), quoteParts: pieces };
+    const joined = checkMapping(
+      {
+        facts: [f],
+        dispositions: [mapped(f, question("Cnt_SI"), "28000", "40000 less 12000"), mapped(f, question("Elec_SI"), "12000", "The electronic equipment.")],
+      },
+      `Intro\n${pieces.join("\n")}`,
+      set(),
+      "FirstPremium",
+      { now: NOW },
+    );
+    expect(joined.issues).toEqual([]);
+    expect(joined.answers.map((answer) => answer.value)).toEqual(["28000", "12000"]);
+  });
+
+  it("accepts a single comma right before the marker", () => {
+    const text = "£40,000, of which electronic £12,000";
+    const { result } = run(text, `Contents ${text}`, (f) => [
+      mapped(f, question("Cnt_SI"), "28000", "40000 less 12000"),
+      mapped(f, question("Elec_SI"), "12000", "The electronic equipment."),
+    ]);
+    expect(result.issues).toEqual([]);
   });
 
   it("keeps the split check when the fact has no \"of which\"", () => {

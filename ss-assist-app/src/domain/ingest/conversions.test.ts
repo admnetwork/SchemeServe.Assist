@@ -74,59 +74,87 @@ describe("splitPart", () => {
   });
 });
 
-// Task 9k review (R1, R2, O2): the whole of an "of which" part is only the amount nearest before the marker, and the
-// part is only the first amount after it, with no separator between them. Synthetic amounts only.
+// Task 9k reviews: the whole of an "of which" part is only the amount nearest before the marker, and the part is only
+// the first amount after it. Code proves the subtraction only with a part value that takes the part. Synthetic amounts
+// only.
 describe("subLimitOf", () => {
-  const value = (text: string, result: string) => subLimitOf([text], result)?.value ?? null;
+  const value = (text: string, result: string, part: string) => subLimitOf(text, result, [part])?.value ?? null;
 
   it("takes the amount nearest before the marker less the first amount after it", () => {
-    expect(value("Contents £40,000 of which electronic equipment £12,000", "28000")).toBe("28000");
-    expect(subLimitOf(["Contents £40,000 of which electronic equipment £12,000"], "28000")?.conversion).toBe(
+    expect(value("Contents £40,000 of which electronic equipment £12,000", "28000", "12000")).toBe("28000");
+    expect(subLimitOf("Contents £40,000 of which electronic equipment £12,000", "28000", ["12000"])?.conversion).toBe(
       "Code took the part £12,000 from the amount £40,000: 28000.",
     );
   });
 
+  it("needs a part value that takes the part", () => {
+    expect(subLimitOf("£40,000 of which £12,000", "28000", ["10000"])).toBeNull();
+    expect(subLimitOf("£40,000 of which £12,000", "28000", [])).toBeNull();
+  });
+
   it("refuses a whole that is not the amount nearest before the marker", () => {
-    expect(value("Buildings £500,000; Contents £100,000 of which stock £20,000", "480000")).toBeNull();
-    expect(value("Buildings £500,000; Contents £100,000 of which stock £20,000", "80000")).toBe("80000");
+    expect(value("Buildings £500,000; Contents £100,000 of which stock £20,000", "480000", "20000")).toBeNull();
+    expect(value("Buildings £500,000; Contents £100,000 of which stock £20,000", "80000", "20000")).toBe("80000");
   });
 
   it("refuses a part that is not the first amount after its marker", () => {
     const text = "Stock £100,000 of which £20,000 in transit; Contents £50,000 of which £10,000 electronic";
-    expect(value(text, "90000")).toBeNull();
-    expect(value(text, "80000")).toBe("80000");
-    expect(value(text, "40000")).toBe("40000");
-    expect(value("Contents £40,000 of which electronic £12,000, excess £250", "39750")).toBeNull();
+    expect(value(text, "90000", "10000")).toBeNull();
+    expect(value(text, "80000", "20000")).toBe("80000");
+    expect(value(text, "40000", "10000")).toBe("40000");
+    expect(value("Contents £40,000 of which electronic £12,000, excess £250", "39750", "250")).toBeNull();
   });
 
   it("refuses a separator between the whole and the marker, or between the marker and the part", () => {
-    expect(value("Contents £40,000. Of which electronic £12,000", "28000")).toBeNull();
-    expect(value("Contents £40,000 of which, see note; electronic £12,000", "28000")).toBeNull();
-    expect(value("Contents £40,000\nof which electronic £12,000", "28000")).toBeNull();
+    expect(value("Contents £40,000. Of which electronic £12,000", "28000", "12000")).toBeNull();
+    expect(value("Contents £40,000 of which, see note; electronic £12,000", "28000", "12000")).toBeNull();
+    expect(value("Contents £40,000\nof which electronic £12,000", "28000", "12000")).toBeNull();
+    expect(value("Contents £40,000,, of which electronic £12,000", "28000", "12000")).toBeNull();
+  });
+
+  // Second review O5: a single comma right before the marker is allowed.
+  it("accepts a single comma right before the marker", () => {
+    expect(value("Contents £40,000, of which electronic £12,000", "28000", "12000")).toBe("28000");
   });
 
   it("refuses a part larger than the whole, and a year as the whole or the part", () => {
-    expect(value("Since 2025 contents £1,000 of which £2,000 stock", "25")).toBeNull();
-    expect(value("Built 2025 of which 2000 rebuilt", "25")).toBeNull();
+    expect(value("Since 2025 contents £1,000 of which £2,000 stock", "25", "2000")).toBeNull();
+    expect(value("Built 2025 of which 2000 rebuilt", "25", "2000")).toBeNull();
   });
 
   it("refuses an amount with a unit, a percent, a letter, or a minus sign", () => {
-    expect(value("£40k of which £12k", "28")).toBeNull();
-    expect(value("£100,000 of which 20% stock", "99980")).toBeNull();
-    expect(value("£100,000 of which 20 per cent stock", "99980")).toBeNull();
-    expect(value("£2m of which £1m stock", "1")).toBeNull();
-    expect(value("£2bn of which £1bn stock", "1")).toBeNull();
-    expect(value("£40,000 of which -£2,000 stock", "42000")).toBeNull();
-    expect(value("£40,000 of which 12000abc stock", "28000")).toBeNull();
+    expect(value("£40k of which £12k", "28", "12")).toBeNull();
+    expect(value("£100,000 of which 20% stock", "99980", "20")).toBeNull();
+    expect(value("£100,000 of which 20 per cent stock", "99980", "20")).toBeNull();
+    expect(value("£2m of which £1m stock", "1", "1")).toBeNull();
+    expect(value("£2bn of which £1bn stock", "1", "1")).toBeNull();
+    expect(value("£40,000 of which -£2,000 stock", "42000", "2000")).toBeNull();
+    expect(value("£40,000 of which 12000abc stock", "28000", "12000")).toBeNull();
+  });
+
+  // Second review R2: spelled-out units.
+  it("refuses an amount with a spelled-out unit", () => {
+    expect(value("£40 thousand of which £12 thousand stock", "28", "12")).toBeNull();
+    expect(value("£4 million of which £1 million stock", "3", "1")).toBeNull();
+    expect(value("£4 billion of which £1 billion stock", "3", "1")).toBeNull();
+    expect(value("£4 mn of which £1 mn stock", "3", "1")).toBeNull();
+  });
+
+  // Second review O1 and O2: the part has the currency form of the whole, and only words stand between the marker and
+  // the part.
+  it("refuses a part with another currency form, or with digits or a separator before it", () => {
+    expect(value("Contents £40,000 of which 3 items over £5,000", "37000", "3")).toBeNull();
+    expect(value("Contents £40,000 of which 3 items over £5,000", "35000", "5000")).toBeNull();
+    expect(value("Contents £40,000 of which 12,000 electronic", "28000", "12000")).toBeNull();
+    expect(value("Contents USD 40,000 of which £12,000", "28000", "12000")).toBeNull();
+    expect(value("Contents GBP 40,000 of which USD 12,000", "28000", "12000")).toBeNull();
+    expect(value("Contents GBP 40,000 of which electronic GBP 12,000", "28000", "12000")).toBe("28000");
+    expect(value("Contents 40,000 of which electronic 12,000", "28000", "12000")).toBe("28000");
+    expect(value("Contents £40,000 of which hi-fi and electronic £12,000", "28000", "12000")).toBe("28000");
   });
 
   it("matches the marker across any white space", () => {
-    expect(value("Contents £40,000 of\nwhich electronic £12,000", "28000")).toBe("28000");
-    expect(value("Contents £40,000 of  which electronic £12,000", "28000")).toBe("28000");
-  });
-
-  it("checks that a part value takes the part when the caller gives part values", () => {
-    expect(subLimitOf(["£40,000 of which £12,000"], "28000", ["12000"])?.value).toBe("28000");
-    expect(subLimitOf(["£40,000 of which £12,000"], "28000", ["10000"])).toBeNull();
+    expect(value("Contents £40,000 of\nwhich electronic £12,000", "28000", "12000")).toBe("28000");
+    expect(value("Contents £40,000 of  which electronic £12,000", "28000", "12000")).toBe("28000");
   });
 });
