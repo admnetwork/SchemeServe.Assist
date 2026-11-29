@@ -580,6 +580,41 @@ Status: not started. Found in the second review of Task 9k (2026-11-29). Do not 
 - O2: code cannot check that the question of the whole and the question of the part are related, such as contents and electronic equipment. Any two number questions of one fact can take the whole less the part and the part.
 - O3: `needsSubLimit` also counts the numbers of the fact value, which the model wrote. A value that equals a number of the fact value, but of no quote piece, needs no proof.
 
+#### Task 9m: The findings of the Heron case 16837811
+
+Status: planned 2026-11-29. Nic asked for a plan that covers each finding of his labs run of a real pub presentation (Heron case 16837811, 8 pages). Build it after Nic reads this plan.
+
+**What the run showed.** The transcript did not read pages 2, 4, and 5. The vision model then failed on pages 2 and 4: its reply had no box mark for 7 option words. So the client name and address, the status of entity, the trade, the premises address, and the year established had no fact. Business status, risk address, risk type, and years at the address stayed open. The first cause, U+F020 in Wingdings2, is fixed (`720b57b`): it is the space character of the symbol font, not a box. After that fix, the pages are still not read, for the reasons below.
+
+**Measured geometry (pdf.js items of the real file, no copy of its text):**
+- A Yes/No pair of boxes stands beside a label of 2 to 4 lines. The baseline of the boxes is halfway between two lines of the label: 6.3 pt from each, with a text height of 11.1 pt. The lines of one label are 12.6 pt apart (1.13 text heights). The rows of different questions are about 20 pt apart (1.8 text heights). No other text stands on the line of the boxes, and the label lines above and below have no box of their own.
+- Page 5 fails `column-shift` on the footer line only. The footer is in a smaller font than the body. The grid width of the page (3.74 pt, the 10th percentile) is wider than a footer character, so the long first item of the footer pushes the next item past its column. The footer line has no box.
+
+**Sub-tasks:**
+
+1. **A box between two lines of one wrapped label.** Today a box that is more than 0.5 text heights from each line is `box-own-line`, and a near tie is `box-between-lines`. The change: attach the box to the upper of the two lines when all of these are true:
+   - the two lines are adjacent, and their baselines are at most 1.3 text heights apart (one line pitch of a wrapped label);
+   - the box is between the two baselines and within 0.1 text heights of the midpoint;
+   - neither line has a box of its own;
+   - the two lines start in the same column (the first item of each has the same x, within one character width).
+
+   Any other case keeps today's refusal. Risk: two short options in a tight list, with one shared box between them, look the same. The condition "neither line has a box of its own" removes a list where each option has its own box. Nic decides whether this risk is acceptable, because Task 18b refuses each page whose box code cannot place. Tests: the measured geometry of pages 2 and 4 as synthetic items; the label of 3 and 4 lines; a box nearer to one line; a tight list where each line has a box (still refused); lines that start in different columns (still refused).
+2. **A pushed item on a line with no box, in a smaller font.** Today a pushed item on a line with no box refuses the page. The change: on a line with no box, measure the character width of the line from its own items. If the line is in place with that width, it is not shifted. A line with a box keeps the page grid. Tests: a footer of a smaller font under a page with boxes (read); a body line that is pushed in the body font (still refused).
+3. **Map rule: a cover question from its sum insured.** The submission gives "Loss of Licence ... Sum insured 100,000". The Yes/No question "Is Loss of Licence cover required?" got the misfit "100,000", and Clef gave 56%. The final case has Yes. New rule in `map-submission`: when the submission gives a sum insured or a limit for a cover, and the question asks whether that cover is required, map Yes, with the conversion "a sum insured for the cover means that the cover is required". The rule never maps No from a missing sum. Test: the prompt test has the rule. E3 case: a Yes/No cover question with a sum insured in the submission.
+4. **A short quote opens at its own row.** "No" opened at line 6 and "1" at line 1, which are the first places where the text occurs. So "Show in the submission" can open the wrong row, and the quote check proves little for a short value. The changes:
+   - `extract-facts`: when the value is a short word or number that also occurs elsewhere in the text, quote the label and the value as quote pieces (Task 9j).
+   - Code: when every piece of a quote occurs at more than one place, the review shows "found at N places" on the fact and opens the first place. The quote still passes. Code does not choose a place from the label.
+   Tests: `factLocation` counts the places; the review marker; the prompt test has the rule.
+5. **The vision fallback on these pages (watch only).** After sub-tasks 1 and 2, the text layer reads this file, so it does not need the vision model. Record in `docs/model-results.md` that the vision model gave no box marks for a page of this layout. Do not change the vision check in this task.
+
+**No change needed:**
+- CCTV: the submission ticks CCTV but does not say internal or external. Assist leaves the misfit "Yes" for the person. This is correct. Heron assumed "Internal and External".
+- Fire Alarm "not in play": the question that puts it in play is on a page that was not read. Sub-tasks 1 and 2 fix it.
+
+**Acceptance:** Nic drops the same PDF on labs. Pages 2, 4, and 5 are read from the text layer. Business status, risk address, risk type, years at this address, and loss of licence get values with quotes. TradeContM is 25,132 and EleEquipM is 2,000 (rule 21). The full test suite passes. One E3 run is not worse than runs 7 to 9.
+
+**Dependencies:** Tasks 9j, 9k, 18b. **Files:** `pdf-layout.ts`, `review.ts`, `MappingRunView.tsx`, `worker/prompts/map-submission.ts`, `worker/prompts/extract-facts.ts`, the spec section "PDF transcript". **Size:** M.
+
 #### Task 18c: Vision model for PDF pages that are not read
 
 Status: done. Branch `feat/slice-5-vision-pages`, merged to `main` on 2026-11-28. Nic still checks the note texts and the marks in the UI with a real PDF.
