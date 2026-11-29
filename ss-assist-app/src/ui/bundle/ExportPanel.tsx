@@ -467,7 +467,8 @@ export function ExportPanel({ name, version, state, off, onRead, onChoose, onDow
             {state.reason}
           </p>
         )}
-        {plan && !building && <p className="banner banner--all-done">{readCompleteText(plan.plan)}</p>}
+        {/* The line stays while the plan builds, so the Cut card under it does not move on each click. */}
+        {plan && <p className="banner banner--all-done">{readCompleteText(plan.plan)}</p>}
         {debug && state.status === "failed" && state.debug !== undefined && <p className="compare__note mono">{state.debug}</p>}
       </section>
 
