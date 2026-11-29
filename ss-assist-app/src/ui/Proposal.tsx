@@ -27,6 +27,7 @@ import {
   stepOrderText,
 } from "./SchemeEditParts";
 import type { ConfirmProgress } from "./useConfirm";
+import { WorkingLine } from "./parts/WorkingLine";
 
 // One earlier or current proposal in the "This session" strip.
 export type SessionItem = { id: string; number: number; title: string };
@@ -528,7 +529,7 @@ export function ProposalView({
 
       <Part n={4} title="Result" subtitle="what happened">
         {progress?.kind === "running" ? (
-          <p className="proposal-part__text">{APPLYING}</p>
+          <WorkingLine text={APPLYING} live={false} className="proposal-part__text" />
         ) : result === null ? (
           <p className="proposal-part__text">Not run</p>
         ) : (
@@ -751,7 +752,9 @@ export function LoopProgress({ stage, title = "Working on your message" }: { sta
   return (
     <article className="proposal" aria-busy="true">
       <header className="proposal__header">
-        <h1 className="proposal__title">{title}</h1>
+        <h1 className="proposal__title">
+          <WorkingLine text={title} as="span" live={false} />
+        </h1>
         <LoopStrip stages={stages} />
       </header>
     </article>

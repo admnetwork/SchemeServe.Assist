@@ -585,7 +585,10 @@ describe("the check by itself, and stale (slice 5 Task 4)", () => {
     await openScheme();
     await openDrop();
     chooseFile(submissionFile());
-    await (await checkStatus()).findByText("Checking");
+    const checking = await (await checkStatus()).findByText("Checking");
+    expect(checking.closest(".working-line")).not.toBeNull();
+    // The validation check box is the one live region. The working line in it adds none.
+    expect(checking.closest("[aria-live]")).toBeNull();
     // Checking shows once the request is sent, with the count of answers sent.
     // The defaults give 5 answers. The placeholder is left out.
     expect((await checkStatus()).getByText("Sent 5 answers.")).toBeTruthy();

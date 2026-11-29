@@ -98,6 +98,12 @@ describe("App start", () => {
     expect(api.calls).toHaveLength(1);
   });
 
+  it("shows Checking access in a working line while the Worker answers", async () => {
+    const api = fakeFetch(() => new Promise<Response>(() => {}));
+    render(<App fetch={api.fetch} page={cookiePage("acme.dev.schemeserve.com")} />);
+    expect(screen.getByText("Checking access").closest(".working-line")).not.toBeNull();
+  });
+
   it("shows a plain error for another answer", async () => {
     const api = routes({ [SESSION_URL]: () => json(503, { error: "access_unavailable" }) });
     render(<App fetch={api.fetch} page={cookiePage("acme.dev.schemeserve.com")} />);

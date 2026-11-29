@@ -3,6 +3,7 @@ import type { ConsequenceKind, ConsequenceLine } from "../../domain/rule-test/co
 import { QuestionCard } from "../parts/QuestionCard";
 import { ReadingLabel } from "../rules/ReadingLabel";
 import type { ConsequencesView } from "./useConsequences";
+import { WorkingLine } from "../parts/WorkingLine";
 
 // The consequences block of a status proposal, artboard C04. Plan Task 11.
 // It shows Assist's reading of the rules at the target status and the rules filed under On Save Questions: the
@@ -149,9 +150,7 @@ export function ConsequencesBlock({ view, onAnswer, onChangeAnswer }: Consequenc
         <ReadingLabel />
       </div>
       {view.kind === "reading" && (
-        <p role="status" className="consequences__note">
-          {CONSEQUENCES_UI_TEXT.reading}
-        </p>
+        <WorkingLine text={CONSEQUENCES_UI_TEXT.reading} className="consequences__note" />
       )}
       {view.kind !== "reading" && view.notRead.length > 0 && (
         <div className="consequences__not-read" role="group" aria-label="Not read">

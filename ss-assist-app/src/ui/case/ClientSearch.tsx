@@ -4,6 +4,7 @@ import { Chevron, FindTabIcon, TickIcon, WarningIcon } from "../icons";
 import { countText, numberText } from "./find-format";
 import { RecordRow, recordsPerCase } from "./RecordRow";
 import { CLIENT_SEARCH_TEXT, clientName, unreadClientRecords, type ClientRecords, type ClientSearchState } from "./useClientSearch";
+import { WorkingLine } from "../parts/WorkingLine";
 
 // The Client name tab of the find panel, artboard C02. The search text and the client names come from React state only.
 // The client list has no count of records. The count shows only for the picked client, after its records are read.
@@ -79,9 +80,7 @@ export function ClientSearch({ state, openSchemeId, onSearch, onPick, onOpenCase
         </p>
       )}
       {search.kind === "reading" && (
-        <p className="message__muted" aria-live="polite">
-          {TEXT.reading}
-        </p>
+        <WorkingLine text={TEXT.reading} />
       )}
       {search.kind === "failed" && (
         <p className="error" role="alert">
@@ -189,9 +188,7 @@ function ClientRecordList({
 }) {
   if (records.kind === "reading") {
     return (
-      <p className="message__muted" aria-live="polite">
-        {TEXT.readingRecords}
-      </p>
+      <WorkingLine text={TEXT.readingRecords} />
     );
   }
   if (records.kind === "failed") {

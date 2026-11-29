@@ -163,7 +163,7 @@ describe("FindScheme", () => {
     const { onClose } = renderPanel(() => held.promise);
     const box = screen.getByLabelText("Scheme name or id");
     find("Synthetic");
-    expect(await screen.findByText("Finding schemes")).toBeTruthy();
+    expect((await screen.findByText("Finding schemes")).closest(".working-line")).not.toBeNull();
     const button = screen.getByRole("button", { name: "Find" });
     expect(button.hasAttribute("disabled")).toBe(false);
     button.focus();

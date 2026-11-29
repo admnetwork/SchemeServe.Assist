@@ -67,4 +67,56 @@ describe("WorkingLine", () => {
     expect(container.querySelector(".working-line__glyph")?.getAttribute("aria-hidden")).toBe("true");
     expect(container.querySelector(".working-line__time")?.getAttribute("aria-hidden")).toBe("true");
   });
+
+  it("has a small size for a tight place, with the same glyph and time", () => {
+    stubMotion(false);
+    const { container } = render(<WorkingLine text="Reading." size="small" />);
+    const line = container.querySelector(".working-line");
+    expect(line?.classList.contains("working-line--small")).toBe(true);
+    expect(container.querySelector(".working-line__glyph")).not.toBeNull();
+    expect(container.querySelector(".working-line__time")?.textContent).toBe("0 s");
+    expect(screen.getByRole("status").textContent).toBe("Reading.");
+  });
+
+  it("has no small class at the default size", () => {
+    stubMotion(false);
+    const { container } = render(<WorkingLine text="Working" />);
+    expect(container.querySelector(".working-line--small")).toBeNull();
+  });
+
+  it("counts from startedAt, so a new element keeps the time of the work", () => {
+    stubMotion(false);
+    vi.setSystemTime(new Date("2026-11-29T10:00:00Z"));
+    const startedAt = Date.now() - 42_000;
+    const first = render(<WorkingLine text="Working" startedAt={startedAt} />);
+    expect(first.container.querySelector(".working-line__time")?.textContent).toBe("42 s");
+    first.unmount();
+    act(() => vi.advanceTimersByTime(23_000));
+    const second = render(<WorkingLine text="Working" startedAt={startedAt} />);
+    const time = () => second.container.querySelector(".working-line__time")?.textContent;
+    expect(time()).toBe("1 min 5 s");
+    act(() => vi.advanceTimersByTime(1000));
+    expect(time()).toBe("1 min 6 s");
+  });
+
+  it("is no live region when live is false, for a place inside a live region or a place with none", () => {
+    stubMotion(false);
+    const { container } = render(<WorkingLine text="Checking" live={false} />);
+    expect(screen.queryByRole("status")).toBeNull();
+    expect(container.querySelector("[aria-live]")).toBeNull();
+    expect(container.querySelector(".working-line__text")?.textContent).toBe("Checking");
+  });
+
+  it("renders as a span inside phrasing content, and adds the class of the place", () => {
+    stubMotion(false);
+    const { container } = render(
+      <h1>
+        <WorkingLine text="Working on your message" as="span" className="extra-place" live={false} />
+      </h1>,
+    );
+    const line = container.querySelector(".working-line");
+    expect(line?.tagName).toBe("SPAN");
+    expect(line?.classList.contains("extra-place")).toBe(true);
+    expect(screen.getByRole("heading").textContent).toContain("Working on your message");
+  });
 });

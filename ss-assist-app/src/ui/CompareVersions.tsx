@@ -4,6 +4,7 @@ import { changeCount } from "./plain-change";
 import { ChangeTiles, PlainChangeList } from "./SchemeEditParts";
 import { Value } from "./StepDiff";
 import { PUBLISHED, SAVED, versionKey, versionLabel, type CompareState, type Compared, type VersionChoice, type VersionListState } from "./useCompareVersions";
+import { WorkingLine } from "./parts/WorkingLine";
 
 // The compare view of two versions of the question set, in the proposal column. It is not a proposal: it has no
 // steps, no Confirm, and no revert. The changes show in plain words, grouped by page, as part 3 of a scheme edit shows
@@ -141,11 +142,11 @@ export function CompareVersions({ name, list, state, onCompare }: CompareVersion
           {reason}
         </p>
       )}
-      {list.status === "reading" && <p className="compare__note">{COMPARE_TEXT.listReading}</p>}
+      {list.status === "reading" && <WorkingLine text={COMPARE_TEXT.listReading} size="small" live={false} />}
       {list.status === "failed" && <p className="compare__note">{COMPARE_TEXT.listFailed}</p>}
       {list.status === "read" && list.unpublished > 0 && <p className="compare__note">{unpublishedText(list.unpublished)}</p>}
       <p role="status" className={state.status === "failed" ? "compare__status compare__status--failed" : "compare__status"}>
-        {status}
+        {state.status === "reading" ? <WorkingLine text={status} as="span" live={false} /> : status}
       </p>
       {state.status === "compared" && state.entries.length > 0 && (
         <>

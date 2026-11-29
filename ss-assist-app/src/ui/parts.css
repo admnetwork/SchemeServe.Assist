@@ -1559,6 +1559,12 @@ button.session-chip:focus-visible {
   content: "· ";
 }
 
+/* The small size for a tight place: a row, a picker, or a button area. */
+.working-line--small {
+  gap: 6px;
+  font-size: 12px;
+}
+
 .working-line--still .working-line__text {
   background: none;
   color: var(--text);

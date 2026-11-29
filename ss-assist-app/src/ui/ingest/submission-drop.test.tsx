@@ -81,7 +81,7 @@ describe("SubmissionDrop with PDF and DOCX", () => {
     const { choose } = setup(convert);
     fireEvent.click(screen.getByRole("button", { name: "Paste text" }));
     choose(new File([syntheticPdf()], "broker.pdf"));
-    await screen.findByText(DROP_TEXT.converting);
+    expect((await screen.findByText(DROP_TEXT.converting)).closest(".working-line--small")).not.toBeNull();
     for (const name of ["Choose a file", "Paste text", "Use this text"]) {
       expect((screen.getByRole("button", { name }) as HTMLButtonElement).disabled).toBe(true);
     }

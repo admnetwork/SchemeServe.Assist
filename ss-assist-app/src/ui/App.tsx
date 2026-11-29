@@ -15,6 +15,7 @@ import { LoopWorkspace, type SessionHistory } from "./LoopWorkspace";
 import { SignIn } from "./SignIn";
 import { ThemeProvider } from "./theme";
 import { TopBar } from "./TopBar";
+import { WorkingLine } from "./parts/WorkingLine";
 
 const SESSION_ROUTE = "/apps/assist/api/session";
 
@@ -248,7 +249,7 @@ export function App({ fetch, page }: AppProps = {}) {
         )}
         {view.kind === "checking" && (
           <main className="message">
-            <p className="message__muted">Checking access</p>
+            <WorkingLine text="Checking access" live={false} />
           </main>
         )}
       </div>

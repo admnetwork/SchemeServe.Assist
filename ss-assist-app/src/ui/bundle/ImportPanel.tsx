@@ -11,6 +11,7 @@ import type { ImportChecked, ImportState } from "./useImport";
 import type { MappingChoice, MappingReview as Review } from "../../domain/bundle/mapping";
 import { blockedText, MappingReview } from "./MappingReview";
 import type { MappingRead } from "./useMapping";
+import { WorkingLine } from "../parts/WorkingLine";
 
 // The import panel, slice 7 Task 6. Artboards E07 (entry and drop), E08 (bundle refused), and E09 (bundle summary).
 // The person drops a zip or the JSON files of a bundle. Assist checks the whole bundle against its manifest. A whole
@@ -370,15 +371,11 @@ export function ImportPanel({ environment, state, onLoad, mapping, review, onMap
         <LoopStrip stages={stages} />
       </header>
       {state.status === "checking" && (
-        <p role="status" className="compare__note">
-          {IMPORT_TEXT.checking}
-        </p>
+        <WorkingLine text={IMPORT_TEXT.checking} className="compare__note" />
       )}
       {whole && <BundleSummary manifest={whole} environment={environment} onMap={onMap} reading={mapping.status === "reading"} />}
       {whole && mapping.status === "reading" && (
-        <p role="status" className="compare__note">
-          {`Assist is reading the insurers and the lookups of ${environment}.`}
-        </p>
+        <WorkingLine text={`Assist is reading the insurers and the lookups of ${environment}.`} className="compare__note" />
       )}
       {whole && mapping.status === "failed" && (
         <p className="error" role="alert">

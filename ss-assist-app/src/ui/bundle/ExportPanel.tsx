@@ -8,6 +8,7 @@ import type { BundleKind } from "../../domain/bundle/types";
 import { useDebug } from "../debug";
 import { plural } from "../text";
 import { EXPORT_KINDS, type ExportCut, type ExportDone, type ExportPlan, type ExportState, type PlanBatch } from "./useExport";
+import { WorkingLine } from "../parts/WorkingLine";
 
 // The export panel of the open scheme, slice 7 Tasks 2, 3, 4, 5, and 13. The person picks the saved or the published
 // question set and the kinds, and Read reads them. The plan then shows the risk groups and the insurers to choose, the
@@ -466,7 +467,7 @@ export function ExportPanel({ name, version, state, off, onRead, onChoose, onDow
         {reading && (
           <div className="export-progress">
             <p className="export-progress__line">
-              <span role="status">{reading.progress ?? EXPORT_PANEL_TEXT.reading}</span>
+              <WorkingLine text={reading.progress ?? EXPORT_PANEL_TEXT.reading} as="span" />
               {reading.count && reading.count.total > 0 && <span>{`${percent(reading.count)}%`}</span>}
             </p>
             {reading.count && reading.count.total > 0 && (
@@ -649,9 +650,7 @@ export function ExportPanel({ name, version, state, off, onRead, onChoose, onDow
             {EXPORT_PANEL_TEXT.bundleTitle} <span className="export-card__subtitle">{EXPORT_PANEL_TEXT.bundleSubtitle}</span>
           </h2>
           {building ? (
-            <p role="status" className="compare__note">
-              {EXPORT_PANEL_TEXT.building}
-            </p>
+            <WorkingLine text={EXPORT_PANEL_TEXT.building} className="compare__note" />
           ) : (
             <>
               <h3 className="export-card__label">{EXPORT_PANEL_TEXT.planTitle}</h3>

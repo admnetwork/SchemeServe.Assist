@@ -15,6 +15,7 @@ import {
 } from "../../domain/ingest/submission";
 import { unreadBlock } from "../../domain/ingest/pdf-layout";
 import type { ConvertRefusal, ConvertResult } from "./convert-file";
+import { WorkingLine } from "../parts/WorkingLine";
 
 // The submission drop, artboard S01, with the build rules of design/README.md: the character limit, .txt and .md only
 // in phase 1, one submission at a time, and both conditions of a renewal. Phase 1 takes new business only.
@@ -261,9 +262,7 @@ export function SubmissionDrop({ schemeName, onSubmission, onSample, convert, ad
         />
         <p className="submission-drop__small">{DROP_TEXT.kinds}</p>
         {converting && (
-          <p className="submission-drop__small" aria-live="polite">
-            {DROP_TEXT.converting}
-          </p>
+          <WorkingLine text={DROP_TEXT.converting} size="small" />
         )}
         {refusal && (
           <p className="error" role="alert">

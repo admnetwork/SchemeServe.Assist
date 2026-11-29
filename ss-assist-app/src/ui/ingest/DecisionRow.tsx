@@ -6,6 +6,7 @@ import { plainText } from "../plain-text";
 import type { VisionMark } from "../../domain/ingest/page-vision";
 import { QuotePlaces } from "./QuotePlaces";
 import { VisionMarks } from "./VisionMarks";
+import { WorkingLine } from "../parts/WorkingLine";
 
 // One decision row, artboard S04, for the manual form and for the facts review. Both give a DecisionView, so the two
 // use one row and one set of part controls. In the manual form (S04 D7, with the S05 states): A "Required" row is a required question
@@ -315,9 +316,7 @@ function PartControl({ part, label, value, lookup, onAnswer, clef, labels, choic
       );
     }
     return (
-      <p className="decision-row__note" aria-live="polite">
-        {readingLookupText(control.lookupId)}
-      </p>
+      <WorkingLine text={readingLookupText(control.lookupId)} size="small" />
     );
   }
   const kind = control.kind === "text" ? (control.multiline ? "multiline" : "text") : control.kind;
