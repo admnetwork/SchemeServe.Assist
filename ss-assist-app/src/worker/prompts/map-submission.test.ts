@@ -75,9 +75,9 @@ describe("the map-submission prompt", () => {
   it("says that a request for a cover is not a Yes to its gate question and needs clarification, that a clear statement answers a gate, and that a gate with no answer hides nothing", () => {
     const fixed = mapSubmissionFixedPart();
     for (const words of [
-      "A request for a cover is not a Yes to its gate question",
+      "A request for a cover without a sum insured or a limit is not a Yes to its gate question",
       "a list of covers to quote",
-      "a row of a cover table",
+      "a row of a cover table with no amount",
       'For such a request, give "needs clarification" with the gate question as the destination',
       // Review O1: a clear statement is an explicit answer, and rules 5 and 6 still apply.
       "A clear statement in the submission is an explicit answer to a gate",
@@ -87,6 +87,19 @@ describe("the map-submission prompt", () => {
       "code asks the person for any other gate",
       // Review O2.
       "A gate with no answer does not hide its section",
+    ]) {
+      expect(fixed).toContain(words);
+    }
+  });
+
+  // Task 9m, sub-task 3 (Nic, 2026-11-29, "Sum insured means Yes"): a sum insured or a limit for a cover is an explicit
+  // Yes to the gate of that cover. A missing sum never gives No.
+  it("tells the model that a sum insured or a limit for a cover is an explicit Yes to its gate, with the fixed conversion", () => {
+    const fixed = mapSubmissionFixedPart();
+    for (const words of [
+      "A sum insured or a limit that the submission gives for a cover is an explicit Yes to the gate question of that cover",
+      'Map Yes to the gate question, with the conversion "A sum insured for the cover means that the cover is required."',
+      "A missing sum insured or limit never gives No",
     ]) {
       expect(fixed).toContain(words);
     }
