@@ -68,7 +68,9 @@ describe("the E3 cases", () => {
 
   // Nic's decision of 2026-11-27, after E3 run 3: a detail that proves a section applies is an explicit Yes to its gate.
   // So four gates became expected facts with the value Yes.
-  const GATES: Record<string, number> = { "e3-s1": 2, "e3-s2": 1, "e3-s3": 2, "e3-s4": 1, "e3-s5": 1, "e3-s6": 1, "e3-s7": 0 };
+  // Nic's decision of 2026-11-29 (Task 9m, "Sum insured means Yes"): a sum insured for a cover is an explicit Yes to its
+  // gate. So three more gates became expected facts with the value Yes.
+  const GATES: Record<string, number> = { "e3-s1": 2, "e3-s2": 0, "e3-s3": 1, "e3-s4": 1, "e3-s5": 0, "e3-s6": 1, "e3-s7": 0 };
   // s7, the PDF transcript (T18b), measures the ticks only. It has no misfit.
   const MISFITS: Record<string, number> = { "e3-s7": 0 };
 
@@ -112,6 +114,20 @@ describe("the E3 cases", () => {
       const c = cases.cases.find((entry) => entry.id === id)!;
       const found = c.facts.filter((fact) => readmeName(fact.destination) === name);
       expect(found.map((fact) => fact.value), `${id} ${name}`).toEqual(["Yes"]);
+      expect(c.gates.some((gate) => readmeName(gate.destination) === name), `${id} ${name}`).toBe(false);
+    }
+  });
+
+  it("expects Yes for each gate whose cover has a sum insured in the submission (Nic, 2026-11-29)", () => {
+    const yes: [string, string, string][] = [
+      ["e3-s2", "Terrorism", "Terrorism sum insured, buildings | £1,140,000"],
+      ["e3-s3", "MP_LoRYesNo", "Loss of rent sum insured, each year | £52,300"],
+      ["e3-s5", "Terrorism", "Terrorism sum insured for the buildings\n: £214,000"],
+    ];
+    for (const [id, name, quote] of yes) {
+      const c = cases.cases.find((entry) => entry.id === id)!;
+      const found = c.facts.filter((fact) => readmeName(fact.destination) === name);
+      expect(found.map((fact) => [fact.value, fact.quote]), `${id} ${name}`).toEqual([["Yes", quote]]);
       expect(c.gates.some((gate) => readmeName(gate.destination) === name), `${id} ${name}`).toBe(false);
     }
   });

@@ -586,6 +586,29 @@ Two runs at the effort high, after the merge of Task 9k (`373455f`). Tasks 9j an
 - No E3 fact used quote pieces, and no quote was dropped in either run. The E3 cases have no label in the middle of a value, so they do not test the 9j and 9k quote rules. The real pub presentation tests them.
 - Rules 19 to 21 have no case in E3. Their effect needs a real submission or a new E3 case.
 
+## E3 after Task 9m: 2026-11-29
+
+Two runs at the effort high on branch `fix/slice-5-heron-811`. Task 9m changed extract-facts rule 10 (a short value with its label in the quote) and map-submission rule 11 (a sum insured for a cover is a Yes to its gate). Three gates became expected Yes facts (s2 and s5 `Terrorism`, s3 `MP_LoRYesNo`), so the fact count is 337 and the gate count is 5.
+
+| Run | Destinations | Values | Misfits clarified | Gates | Quotes dropped |
+|---|---|---|---|---|---|
+| Run 10 (first prompts of 9m) | 285 / 337 | 282 | 15 / 18 (2 missed) | 1 / 5 | 82 |
+| Run 11 (fixed prompts) | 330 / 337 | 330 | 16 / 18 | 4 / 5 | 0 |
+
+- Run 10: rule 10 made the model give label and value as two pieces for 203 of 479 facts. In s1 to s4 the label and the value stand on one line with " | " between them, and the Task 9k rule refuses two pieces on one line with other text between them. Rule 11 made the model read rent received as a sum insured, which gave Yes to 3 loss of rent gates.
+- Run 11: rule 10 now asks for one quote from the label to the value when both stand on one line. 38 facts used pieces, and no quote was dropped. Rule 11 now counts only an amount that the submission names as a sum insured or a limit. The loss of rent gates of s1, s4, and s6 stayed open.
+- The gate guessed in run 11 is s1 `MP_LISTEDPREMISES`, the same as in run 10.
+
+## Vision read of wrapped-label pages: 2026-11-29 (watch only)
+
+Task 9m records a real labs run of a broker presentation of 8 pages. The transcript did not read 3 pages. The vision model then read 2 of them, and its reply gave no box mark for 7 option words. The check refused both pages, so they stayed not read.
+
+- On these pages, each Yes and No pair of boxes stands beside a label of 2 to 4 lines, at the midpoint between two lines of the label.
+- After Task 9m, the text layer reads this layout, so these pages do not go to the vision model.
+- Task 9m does not change the vision check. Watch for a page of this layout that still goes to the vision model.
+
+No client data is recorded here.
+
 ## Choices
 
 | Task | Choice | Evidence |

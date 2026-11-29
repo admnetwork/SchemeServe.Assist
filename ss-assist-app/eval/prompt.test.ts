@@ -288,6 +288,17 @@ describe("e3PromptHash", () => {
     // task 9j.
     expect(hash).not.toBe("eec5589605d8859bae9a5d87b58d7ce8e95d57ca8062b9affa7e113833e8b344");
     // Task 9k: map rules 19 to 21, and the "t/a" rule of Clef. The hash above is the hash before task 9k.
-    expect(hash).toBe("662a77cc51ace8b538ed33ce0ebccb45ba658ffa06757ae9b97c24c7e6e2e6bb");
+    // Task 9m: the extract-facts rule for a short value that also occurs at other places. The hash above is the hash
+    // before task 9m.
+    expect(hash).not.toBe("662a77cc51ace8b538ed33ce0ebccb45ba658ffa06757ae9b97c24c7e6e2e6bb");
+    // Task 9m, sub-task 3: rule 11 of map-submission, a sum insured for a cover is a Yes to its gate. The hash above is
+    // the hash before sub-task 3.
+    expect(hash).not.toBe("811991f5c72bb7a0966e77c144bb89b34e590b34e7508861aab09eeb053b1f03");
+    expect(hash).not.toBe("94191c1f37403c848f8bdfeeb1d13b454943ef9669dcfc11018e0ebf2afb8d70");
+    // Review O4 of Task 9m removes one sentence of rule 11. The hash above is the hash before the review.
+    // E3 on the branch of Task 9m regressed: rule 10 of extract-facts split label and value on one line, and rule 11
+    // took rent received for a sum insured. The hash above is the hash of that E3 run.
+    expect(hash).not.toBe("1e17dd5d24509708d16004ac39b8e2a8b9ced996977c04ae75ab6366261e7270");
+    expect(hash).toBe("7a80bec7d35c8cb79d79a8811bb97f621b0370b1157b119825a3251713805748");
   });
 });

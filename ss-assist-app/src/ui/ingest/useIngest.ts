@@ -239,13 +239,14 @@ export function decisionView(
   const quotes = decision.factIds.flatMap((factId) => {
     const fact = context.facts.get(factId);
     if (fact === undefined) return [];
-    const { quote: span, excerpt, vision } = factLocation(context.text, fact, context.visionPages);
+    const { quote: span, excerpt, vision, places } = factLocation(context.text, fact, context.visionPages);
     return [
       {
         factId,
         text: excerpt,
         locator: span === null ? null : `line ${span.line}`,
         ...(vision === undefined ? {} : { vision }),
+        ...(places === undefined ? {} : { places }),
       },
     ];
   });

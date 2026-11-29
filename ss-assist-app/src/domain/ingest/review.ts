@@ -1,7 +1,7 @@
 import type { QuestionSet } from "../question-set/types";
 import type { QuoteDraft } from "../quote/quote-answers";
 import type { CheckedMapping } from "./check-mapping";
-import { QUOTE_PIECE_SEPARATOR, quotePieces, submissionFinder, type Destination, type Disposition, type Fact, type MappedValue, type PieceSpan } from "./facts";
+import { QUOTE_PIECE_SEPARATOR, quotePieces, submissionFinder, submissionLocator, type Destination, type Disposition, type Fact, type MappedValue, type PieceSpan } from "./facts";
 import type { RowPart } from "./manual-rows";
 import { visionMarkOf, type VisionMark, type VisionPage } from "./page-vision";
 import { closedOf, type Closed, type Decision } from "./resolve";
@@ -40,13 +40,16 @@ export function findQuote(text: string, quote: string | readonly string[]): Quot
 // text of the pieces as code found them, joined with QUOTE_PIECE_SEPARATOR, and the vision mark. The vision mark is the
 // mark of the first piece on a page that the vision model read. When code does not find the quote, the excerpt is the
 // quote of the fact, and nothing is marked.
+// places is present when the quote fits at more than one place (Task 9m, sub-task 4): the review shows the count, and
+// the marks and the line are those of the first place. Code does not choose a place from the label.
 export function factLocation(
   text: string,
   fact: { quote: string; quoteParts?: readonly string[] },
   visionPages?: readonly VisionPage[],
-): { quote: QuoteSpan | null; marks: QuoteSpan[]; excerpt: string; vision?: VisionMark } {
-  const marks = findQuoteParts(text, quotePieces(fact));
-  if (marks === null) return { quote: null, marks: [], excerpt: fact.quote };
+): { quote: QuoteSpan | null; marks: QuoteSpan[]; excerpt: string; vision?: VisionMark; places?: number } {
+  const located = submissionLocator(text)(quotePieces(fact));
+  if (located === null) return { quote: null, marks: [], excerpt: fact.quote };
+  const marks = located.spans;
   const first = marks[0]!;
   const quote = { start: first.start, end: marks[marks.length - 1]!.end, line: first.line };
   const excerpt = marks.map((span) => text.slice(span.start, span.end)).join(QUOTE_PIECE_SEPARATOR);
@@ -55,7 +58,7 @@ export function factLocation(
     vision = visionMarkOf(visionPages, span);
     if (vision !== null) break;
   }
-  return { quote, marks, excerpt, ...(vision === null ? {} : { vision }) };
+  return { quote, marks, excerpt, ...(vision === null ? {} : { vision }), ...(located.places > 1 ? { places: located.places } : {}) };
 }
 
 // The closed state of a decision from the draft, as resolve.ts gives it: each required part, or with none required
@@ -112,15 +115,17 @@ export type FactView = {
   changedByYou: boolean;
   // Present only when the quote is on a page that the vision model read.
   vision?: VisionMark;
+  // Present only when the quote fits at more than one place of the submission (Task 9m).
+  places?: number;
 };
 
 export type PageGroup = { pageId: string; title: string; facts: FactView[] };
 
 // A fact that is not relevant, replaced, or not in play, with its reason.
-export type UnusedFact = { id: string; label: string; excerpt: string; quote: QuoteSpan | null; state: "not relevant" | "replaced" | "not in play"; reason: string; vision?: VisionMark };
+export type UnusedFact = { id: string; label: string; excerpt: string; quote: QuoteSpan | null; state: "not relevant" | "replaced" | "not in play"; reason: string; vision?: VisionMark; places?: number };
 
 // A fact with a blocking issue that is not a decision. The message is fixed text from check-mapping.ts.
-export type IssueFact = { id: string; label: string; excerpt: string; quote: QuoteSpan | null; message: string; vision?: VisionMark };
+export type IssueFact = { id: string; label: string; excerpt: string; quote: QuoteSpan | null; message: string; vision?: VisionMark; places?: number };
 
 export type ReviewCounts = { facts: number; mapped: number; needYou: number; notRelevant: number; withIssue: number };
 
@@ -207,8 +212,8 @@ export function buildReview({ checked, set, quoteType, submission, decisions, vi
   for (const disposition of checked.dispositions) dispositions.set(disposition.factId, [...(dispositions.get(disposition.factId) ?? []), disposition]);
 
   const where = (fact: Fact) => {
-    const { quote, excerpt, vision } = factLocation(submission, fact, visionPages);
-    return { quote, excerpt, ...(vision === undefined ? {} : { vision }) };
+    const { quote, excerpt, vision, places } = factLocation(submission, fact, visionPages);
+    return { quote, excerpt, ...(vision === undefined ? {} : { vision }), ...(places === undefined ? {} : { places }) };
   };
 
   const groups = new Map<string, PageGroup>();

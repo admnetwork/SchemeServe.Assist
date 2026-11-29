@@ -361,8 +361,10 @@
   color: var(--muted);
 }
 
-/* Slice 5 Task 18c: the marks of a quote on a page that the vision model read. */
-.vision-mark {
+/* Slice 5 Task 18c: the marks of a quote on a page that the vision model read. Task 9m: the count of places of a
+   quote that code finds at more than one place. */
+.vision-mark,
+.quote-places {
   margin-left: 6px;
   padding: 0 4px;
   border: 1px solid var(--border);

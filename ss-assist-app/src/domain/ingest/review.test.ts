@@ -115,6 +115,58 @@ describe("findQuote and findQuoteParts: a quote in pieces", () => {
   });
 });
 
+// Task 9m, sub-task 4: a short quote such as "No" can occur at many places. The review then shows the count, and
+// "Show in the submission" opens the first place. The quote still passes. Code does not choose a place from the label.
+describe("factLocation: a quote found at more than one place", () => {
+  const TEXT = "Any claims        No\nSmoker            No\nAlarm fitted      Yes\n";
+
+  it("counts the places of a quote of one piece, and opens the first place", () => {
+    const located = factLocation(TEXT, { quote: "No" });
+    expect(located.places).toBe(2);
+    expect(located.quote?.line).toBe(1);
+  });
+
+  // Review of Task 9m, O2: a place counts only as a whole token, with no letter or digit right before or after it.
+  it("counts whole-token places only", () => {
+    expect(factLocation("None of the above\nAny claims    No\nSmoker   No\n", { quote: "No" }).places).toBe(2);
+    expect(factLocation("Sum £100,000\nClaims 1\nFloors 1\n", { quote: "1" }).places).toBe(2);
+    expect(factLocation("None of the above\nAny claims    No\n", { quote: "No" })).not.toHaveProperty("places");
+  });
+
+  // Review O5: a quote of one piece opens its first whole-token place when one exists.
+  it("opens the first whole-token place of a quote of one piece", () => {
+    const text = "None of the above\nAny claims    No\nSmoker   No\n";
+    const located = factLocation(text, { quote: "No" });
+    expect(located.quote?.line).toBe(2);
+    expect(text.slice(located.quote!.start, located.quote!.end)).toBe("No");
+    // With no whole-token place, the first place opens, as before.
+    expect(factLocation("None of the above\n", { quote: "No" }).quote?.line).toBe(1);
+  });
+
+  it("gives no count for a quote at one place", () => {
+    expect(factLocation(TEXT, { quote: "Yes" })).not.toHaveProperty("places");
+    expect(factLocation(TEXT, { quote: "Smoker No" })).not.toHaveProperty("places");
+  });
+
+  it("counts the places of a quote in pieces only when every piece occurs at more than one place", () => {
+    const twice = "Alarm fitted\n  Yes\nNotes\nAlarm fitted\n  Yes\n";
+    expect(factLocation(twice, { quote: "Alarm fitted … Yes", quoteParts: ["Alarm fitted", "Yes"] }).places).toBe(2);
+    expect(factLocation(TEXT, { quote: "Alarm fitted … Yes", quoteParts: ["Alarm fitted", "Yes"] })).not.toHaveProperty("places");
+    // "Smoker" is at one place, so the quote opens at its own row.
+    expect(factLocation(TEXT, { quote: "Smoker … No", quoteParts: ["Smoker", "No"] })).not.toHaveProperty("places");
+  });
+
+  it("gives the count to each fact of the review", () => {
+    const { set, checked, decisions } = review();
+    const model = buildReview({ checked, set, quoteType: "FirstPremium", submission: SAMPLE_SUBMISSION_TEXT, decisions });
+    const facts = [...model.pages.flatMap((page) => page.facts), ...model.unused, ...model.withIssue];
+    for (const fact of facts) {
+      const located = factLocation(SAMPLE_SUBMISSION_TEXT, checked.facts.find((item) => item.id === fact.id)!);
+      expect(fact.places, fact.id).toBe(located.places);
+    }
+  });
+});
+
 describe("keepDecisions", () => {
   it("keeps the number of each decision when a later decision comes or goes", () => {
     const first = keepDecisions(new Map(), review().decisions, new Map());

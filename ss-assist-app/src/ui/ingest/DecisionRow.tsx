@@ -4,6 +4,7 @@ import type { ClefView, DecisionKind, DerivedView } from "../../domain/ingest/re
 import { formatTime } from "../parts/SourceRow";
 import { plainText } from "../plain-text";
 import type { VisionMark } from "../../domain/ingest/page-vision";
+import { QuotePlaces } from "./QuotePlaces";
 import { VisionMarks } from "./VisionMarks";
 
 // One decision row, artboard S04, for the manual form and for the facts review. Both give a DecisionView, so the two
@@ -23,7 +24,7 @@ export type DecisionStatus = "needs-you" | "clef-chose" | "derived-chose" | "ans
 
 // One quote of the submission that the row settles. text is the span that code found in the submission. vision is
 // present only when the quote is on a page that the vision model read (Task 18c).
-export type RowQuote = { factId: string; text: string; locator: string | null; vision?: VisionMark };
+export type RowQuote = { factId: string; text: string; locator: string | null; vision?: VisionMark; places?: number };
 
 // The one model of a decision row.
 export type DecisionView = {
@@ -364,6 +365,7 @@ export function DecisionRow({ id, number, row: manual, view, messageAt = null, v
           {/* The quote is the text that code found in the submission. Plain text only. */}
           <q>{quote.text}</q>
           {quote.locator !== null && <span className="decision-row__locator">{quote.locator}</span>}
+          <QuotePlaces places={quote.places} />
           <VisionMarks mark={quote.vision} />
         </p>
       ))}

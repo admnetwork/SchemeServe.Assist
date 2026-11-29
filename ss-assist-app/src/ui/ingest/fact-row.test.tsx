@@ -1,0 +1,43 @@
+// @vitest-environment jsdom
+import { cleanup, render, screen, within } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { FactView } from "../../domain/ingest/review";
+import { FactRow } from "./FactRow";
+
+// Task 9m, sub-task 4: a quote that code finds at more than one place shows the count. "Show in the submission" opens
+// the first place. Synthetic data only.
+
+afterEach(cleanup);
+
+function fact(overrides: Partial<FactView> = {}): FactView {
+  return {
+    id: "fact-1",
+    label: "Any claims",
+    excerpt: "No",
+    quote: { start: 0, end: 2, line: 3 },
+    formName: "Any_Claims",
+    questionText: "Any claims in the last 5 years?",
+    value: "No",
+    conversion: null,
+    changedByYou: false,
+    ...overrides,
+  };
+}
+
+function renderRow(view: FactView) {
+  render(<FactRow fact={view} selected={false} onSelect={vi.fn()} />);
+  return within(screen.getByRole("group", { name: `Fact ${view.label}` }));
+}
+
+describe("FactRow: a quote found at more than one place", () => {
+  it("shows the count of places beside the line of the first place", () => {
+    const row = renderRow(fact({ places: 4 }));
+    expect(row.getByText("Found at 4 places")).toBeTruthy();
+    expect(row.getByText("line 3")).toBeTruthy();
+  });
+
+  it("shows no count for a quote at one place", () => {
+    const row = renderRow(fact());
+    expect(row.queryByText(/Found at/)).toBeNull();
+  });
+});

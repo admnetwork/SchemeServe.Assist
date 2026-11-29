@@ -1,6 +1,6 @@
 import { compositeSuffixes, parseControlType, type ControlType } from "../question-set/control-types";
 import type { QuestionSet } from "../question-set/types";
-import { isSplitValue, needsSubLimit, provenSplit, splitPart, subLimitOf, type SubLimit } from "./conversions";
+import { hasAmount, isAmountOf, isSplitValue, needsSubLimit, provenSplit, splitPart, subLimitOf, type SubLimit } from "./conversions";
 import type { Derivation } from "./derived";
 import { foldWhiteSpace, quoteMatcher, quotePieces, type CoverField, type Destination, type Disposition, type Fact, type Mapping, type MappedValue } from "./facts";
 import { foldedAnswers, questionsInPlay, type InPlayQuestion } from "./in-play";
@@ -572,6 +572,49 @@ function splitParts(fact: Fact, dispositions: readonly Disposition[]): Map<Dispo
   return parts;
 }
 
+// The conversion of a gate Yes from a sum insured or a limit (Task 9m, rule 11 of the map-submission prompt, Nic,
+// 2026-11-29: "Sum insured means Yes").
+export const GATE_YES_CONVERSION = "A sum insured for the cover means that the cover is required.";
+
+// The one gate Yes of a fact that gives a sum insured, beside the other dispositions of the fact (Task 9m). A
+// disposition is a gate Yes when all of these are true: it is mapped with the value Yes, to a question whose options
+// are exactly Yes and No (case does not matter); and its conversion is exactly GATE_YES_CONVERSION, with runs of white
+// space folded. A quote piece that holds the fact value must hold an amount (review O1: a label piece does not count.
+// Review R5: the bare fact value is model text and does not count). The fact must have exactly one gate Yes. Each other disposition must be mapped, none to the
+// destination of the gate, and one must give a number question an amount of the fact (review R1). Else null, and the
+// other checks apply to all dispositions. Known limit: code cannot prove that the gate is the gate of the cover.
+function gateYesOf(
+  fact: Fact,
+  dispositions: readonly Disposition[],
+  isYesNoQuestion: (destination: Destination) => boolean,
+  isNumberQuestion: (destination: Destination) => boolean,
+): Disposition | null {
+  const value = foldWhiteSpace(fact.value);
+  // The fact value is model text, so it proves nothing alone (review R5). Only a quote piece that holds it counts.
+  const texts = quotePieces(fact).filter((piece) => value !== "" && foldWhiteSpace(piece).includes(value));
+  if (!texts.some((text) => hasAmount(text))) return null;
+  const gates = dispositions.filter(
+    (disposition) =>
+      disposition.state === "mapped" &&
+      typeof disposition.value === "string" &&
+      disposition.value.trim().toLowerCase() === "yes" &&
+      disposition.conversion !== undefined &&
+      foldWhiteSpace(disposition.conversion) === GATE_YES_CONVERSION &&
+      isYesNoQuestion(disposition.destination),
+  );
+  if (gates.length !== 1) return null;
+  const gate = gates[0] as Extract<Disposition, { state: "mapped" }>;
+  const others = dispositions.filter((disposition) => disposition !== gate);
+  const gateName = fold(destinationLabel(gate.destination));
+  for (const other of others) {
+    if (other.state !== "mapped" || fold(destinationLabel(other.destination)) === gateName) return null;
+  }
+  const amount = others.some(
+    (other) => other.state === "mapped" && typeof other.value === "string" && isNumberQuestion(other.destination) && isAmountOf(other.value, texts),
+  );
+  return amount ? gate : null;
+}
+
 // An "of which" part of one fact (Task 9k, rule 21 of the prompt): one disposition takes the whole less the part, and
 // another disposition of the same fact, on a number question, takes the part. Code proves the subtraction with the
 // amounts of one quote piece of the fact (subLimitOf), never with the fact value or with two pieces. The disposition of
@@ -664,6 +707,15 @@ export function checkMapping(mapping: Mapping, submission: string, set: Question
     const type = parseControlType(resolved.target.scoped.controlType);
     return resolved.target.part === null && type !== null && NUMBER_TYPES.includes(type);
   };
+  const behaviour = new Map(setBehaviour(set, quoteType).pages.flatMap((page) => page.questions.map((question) => [fold(question.name), question] as const)));
+  // True when the destination is a whole question whose options are exactly Yes and No, as the set gives them (Task 9m).
+  const isYesNoQuestion = (destination: Destination): boolean => {
+    const resolved = resolver.resolve(destination);
+    if (!resolved.ok || !("target" in resolved) || resolved.target.part !== null) return false;
+    const options = behaviour.get(fold(resolved.target.scoped.name))?.options;
+    if (options?.kind !== "list" || options.values.length !== 2) return false;
+    return [...options.values].map((value) => value.trim().toLowerCase()).sort().join(",") === "no,yes";
+  };
   // The part of the fact that each disposition of a split takes.
   const parts = new Map<Disposition, string>();
   // The subtraction of the disposition that takes the whole less an "of which" part (Task 9k).
@@ -672,18 +724,22 @@ export function checkMapping(mapping: Mapping, submission: string, set: Question
     const list = own.get(fact.id) ?? [];
     if (list.length === 0) issues.push({ kind: "no-disposition", factId: fact.id, blocking: true });
     if (list.length < 2) continue;
-    const subLimit = subLimitParts(fact, list, isNumberQuestion);
+    // A gate Yes from a sum insured stands beside the other dispositions of the fact (Task 9m). The checks of a split
+    // and of an "of which" part apply to the others.
+    const gate = gateYesOf(fact, list, isYesNoQuestion, isNumberQuestion);
+    const others = gate === null ? list : list.filter((disposition) => disposition !== gate);
+    if (others.length < 2) continue;
+    const subLimit = subLimitParts(fact, others, isNumberQuestion);
     if (subLimit !== null) {
       for (const [disposition, part] of subLimit.parts) parts.set(disposition, part);
       remainders.set(subLimit.remainder, subLimit.subLimit);
       continue;
     }
-    const split = splitParts(fact, list);
+    const split = splitParts(fact, others);
     if (split === null) issues.push({ kind: "many-dispositions", factId: fact.id, blocking: true });
     else for (const [disposition, part] of split) parts.set(disposition, part);
   }
 
-  const behaviour = new Map(setBehaviour(set, quoteType).pages.flatMap((page) => page.questions.map((question) => [fold(question.name), question] as const)));
   const context: Context = { behaviour, options };
   const dispositions: Disposition[] = [];
   let answers: MappedAnswer[] = [];

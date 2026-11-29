@@ -1276,3 +1276,119 @@ describe("checkMapping: an \"of which\" part of one fact", () => {
     expect(only(result.issues, "split-value")).toEqual([expect.objectContaining({ blocking: true, name: "Cnt_Note" })]);
   });
 });
+
+// Task 9m, sub-task 3 (Nic, 2026-11-29, "Sum insured means Yes"). A sum insured for a cover is an explicit Yes to the
+// gate question of that cover. One fact then gives the amount to its own question and Yes to the gate. Code accepts
+// the extra gate Yes only within fixed limits. Code cannot prove that the gate belongs to the cover. Synthetic data.
+describe("checkMapping: a gate Yes beside the sum insured of the same fact", () => {
+  const GATE_YES = "A sum insured for the cover means that the cover is required.";
+  const set = () =>
+    setOf([
+      page("Page1", [
+        q("Cover_YN", "Radio", { options: yesNo() }),
+        q("Other_YN", "Radio", { options: [{ key: "yes", value: "yes" }, { key: "NO", value: "NO" }] }),
+        q("Cover_SI", "Money"),
+        q("Odd_YN", "Radio", { options: [...yesNo(), { key: "Unknown", value: "Unknown" }] }),
+        q("Cover_Note", "TextBox"),
+      ]),
+    ]);
+  const QUOTE = "Loss of licence sum insured | £100,000";
+  const run = (dispositions: (f: Fact) => Disposition[], value = "£100,000", quote = QUOTE) => {
+    const f = fact(value, quote);
+    return { f, result: checkMapping({ facts: [f], dispositions: dispositions(f) }, `Intro\n${quote}`, set(), "FirstPremium", { now: NOW }) };
+  };
+  const many = (result: ReturnType<typeof run>["result"], f: Fact) => only(result.issues, "many-dispositions").filter((issue) => issue.factId === f.id);
+
+  it("accepts the gate Yes beside the sum, and sends both answers", () => {
+    const { f, result } = run((f) => [mapped(f, question("Cover_SI"), "100000", "The sum with no currency sign."), mapped(f, question("Cover_YN"), "Yes", GATE_YES)]);
+    expect(result.issues).toEqual([]);
+    expect(result.answers).toEqual([
+      { factId: f.id, name: "Cover_SI", value: "100000" },
+      { factId: f.id, name: "Cover_YN", value: "Yes" },
+    ]);
+  });
+
+  it("accepts a Yes and No question whose options differ in case only", () => {
+    const { result } = run((f) => [mapped(f, question("Cover_SI"), "100000", "The sum with no currency sign."), mapped(f, question("Other_YN"), "yes", GATE_YES)]);
+    expect(kinds(result.issues)).not.toContain("many-dispositions");
+  });
+
+  it("(a) refuses a value other than Yes", () => {
+    const { f, result } = run((f) => [mapped(f, question("Cover_SI"), "100000", "The sum with no currency sign."), mapped(f, question("Cover_YN"), "No", GATE_YES)]);
+    expect(many(result, f)).toHaveLength(1);
+  });
+
+  it("(b) refuses a question whose options are not exactly Yes and No", () => {
+    for (const name of ["Odd_YN", "Cover_Note"]) {
+      const { f, result } = run((f) => [mapped(f, question("Cover_SI"), "100000", "The sum with no currency sign."), mapped(f, question(name), "Yes", GATE_YES)]);
+      expect(many(result, f), name).toHaveLength(1);
+    }
+  });
+
+  it("(c) refuses another conversion", () => {
+    for (const conversion of [undefined, "The cover is required.", `${GATE_YES} The broker asks for it.`]) {
+      const { f, result } = run((f) => [mapped(f, question("Cover_SI"), "100000", "The sum with no currency sign."), mapped(f, question("Cover_YN"), "Yes", conversion)]);
+      expect(many(result, f), String(conversion)).toHaveLength(1);
+    }
+  });
+
+  it("(d) refuses a fact with no amount in a quote piece", () => {
+    const { f, result } = run((f) => [mapped(f, question("Cover_Note"), "Required"), mapped(f, question("Cover_YN"), "Yes", GATE_YES)], "Required", "Loss of licence cover | Required");
+    expect(many(result, f)).toHaveLength(1);
+  });
+
+  it("(e) refuses two gate Yes dispositions on one fact", () => {
+    const { f, result } = run((f) => [
+      mapped(f, question("Cover_SI"), "100000"),
+      mapped(f, question("Cover_YN"), "Yes", GATE_YES),
+      mapped(f, question("Other_YN"), "yes", GATE_YES),
+    ]);
+    expect(many(result, f)).toHaveLength(1);
+  });
+
+  // Review of Task 9m, R1: the gate Yes stands only beside mapped dispositions of the same fact, none to the gate, and
+  // one to a number question whose value is an amount of the fact.
+  it("R1 refuses the gate Yes beside a second answer to the same gate", () => {
+    const { f, result } = run((f) => [mapped(f, question("Cover_YN"), "No", "The cover is not required."), mapped(f, question("Cover_YN"), "Yes", GATE_YES)]);
+    expect(many(result, f)).toHaveLength(1);
+  });
+
+  it("R1 refuses the gate Yes beside an answer to an unrelated Yes and No question", () => {
+    const { f, result } = run((f) => [mapped(f, question("Other_YN"), "NO", "The broker says no."), mapped(f, question("Cover_YN"), "Yes", GATE_YES)]);
+    expect(many(result, f)).toHaveLength(1);
+  });
+
+  it("R1 refuses the gate Yes beside a disposition that is not mapped", () => {
+    const { f, result } = run((f) => [{ factId: f.id, state: "not relevant", reason: "A note." }, mapped(f, question("Cover_YN"), "Yes", GATE_YES)]);
+    expect(many(result, f)).toHaveLength(1);
+  });
+
+  it("R1 refuses the gate Yes when the number value is no amount of the fact", () => {
+    const { f, result } = run((f) => [mapped(f, question("Cover_SI"), "50000", "Half of the sum."), mapped(f, question("Cover_YN"), "Yes", GATE_YES)]);
+    expect(many(result, f)).toHaveLength(1);
+  });
+
+  // Review R5: the fact value is model text. The amount must be in a quote piece that holds the value.
+  it("R5 refuses the gate Yes when the amount is only in the fact value", () => {
+    const { f, result } = run(
+      (f) => [mapped(f, question("Cover_SI"), "100000"), mapped(f, question("Cover_YN"), "Yes", GATE_YES)],
+      "100000",
+      "Loss of licence cover | Required",
+    );
+    expect(many(result, f)).toHaveLength(1);
+  });
+
+  // O1: under extract-facts rule 10 the label can be a quote piece. An amount in the label piece only is no amount of
+  // the fact.
+  it("O1 refuses the gate Yes when only the label piece holds an amount", () => {
+    const f: Fact = { ...fact("Required", "Section 5 limit £2,000,000 … Required"), quoteParts: ["Section 5 limit £2,000,000", "Required"] };
+    const result = checkMapping(
+      { facts: [f], dispositions: [mapped(f, question("Cover_SI"), "2000000", "The limit with no currency sign."), mapped(f, question("Cover_YN"), "Yes", GATE_YES)] },
+      "Intro\nSection 5 limit £2,000,000\nRequired",
+      set(),
+      "FirstPremium",
+      { now: NOW },
+    );
+    expect(only(result.issues, "many-dispositions").filter((issue) => issue.factId === f.id)).toHaveLength(1);
+  });
+});
