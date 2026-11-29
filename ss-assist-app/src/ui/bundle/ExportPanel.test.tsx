@@ -56,6 +56,28 @@ function show(batches: number) {
   );
 }
 
+describe("ExportPanel while the plan builds", () => {
+  it("keeps a lookup box open, so that a second click is not lost", () => {
+    const onChoose = vi.fn();
+    const lookup = { kind: "lookup" as const, sourceId: 3236, name: "Flood data", excluded: false, rows: 10, bytes: 400 };
+    render(
+      <ExportPanel
+        name="Synthetic shop"
+        version="saved"
+        state={{ status: "ready", plan: { ...plan(1), exclusions: [lookup] }, building: true }}
+        off={false}
+        onRead={() => {}}
+        onChoose={onChoose}
+        onDownload={() => {}}
+      />,
+    );
+    const box = screen.getByLabelText(/Lookup Flood data/);
+    expect((box as HTMLInputElement).disabled).toBe(false);
+    fireEvent.click(box);
+    expect(onChoose).toHaveBeenCalledWith(expect.objectContaining({ excluded: [{ kind: "lookup", sourceId: 3236 }] }));
+  });
+});
+
 describe("ExportPanel batch count", () => {
   it("warns when the plan gives more than the set number of batches", () => {
     show(MANY_BATCHES + 1);

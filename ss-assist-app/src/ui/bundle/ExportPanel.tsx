@@ -304,7 +304,7 @@ export function ExportPanel({ name, version, state, off, onRead, onChoose, onDow
 
   // Leave out a whole historic group, or hold it.
   const toggleHistoric = (signal: HistoricSignal, leaveOut: boolean) => {
-    if (!plan || busy || building) return;
+    if (!plan || busy) return;
     const { leftOut, kept } = plan.plan.historicCut;
     const next = HISTORIC_SIGNALS.filter((item) => (item === signal ? leaveOut : leftOut.includes(item)));
     onChoose(cutOf(plan.plan, { historic: { leftOut: next, kept } }));
@@ -312,20 +312,20 @@ export function ExportPanel({ name, version, state, off, onRead, onChoose, onDow
 
   // Put one item of a left-out group back, or leave it out again.
   const toggleHistoricItem = (item: HistoricItem, hold: boolean) => {
-    if (!plan || busy || building) return;
+    if (!plan || busy) return;
     const { leftOut, kept } = plan.plan.historicCut;
     const others = kept.filter((other) => other.kind !== item.kind || other.sourceId !== item.sourceId);
     onChoose(cutOf(plan.plan, { historic: { leftOut, kept: hold ? [...others, { kind: item.kind, sourceId: item.sourceId }] : others } }));
   };
 
   const toggle = (riskGroup: string, on: boolean) => {
-    if (!plan || busy || building) return;
+    if (!plan || busy) return;
     const names = plan.plan.choices.map((choice) => choice.name).filter((item) => (item === riskGroup ? on : plan.plan.chosen.includes(item)));
     onChoose(cutOf(plan.plan, { riskGroups: names }));
   };
 
   const toggleInsurer = (insurerId: number, on: boolean) => {
-    if (!plan || busy || building) return;
+    if (!plan || busy) return;
     const ids = plan.plan.insurerChoices
       .map((choice) => choice.sourceId)
       .filter((id): id is number => typeof id === "number")
@@ -333,8 +333,10 @@ export function ExportPanel({ name, version, state, off, onRead, onChoose, onDow
     onChoose(cutOf(plan.plan, { insurers: ids }));
   };
 
+  // The cut choices stay open while the plan builds. Each choice shows at once, and the plan builds once the person
+  // stops (useExport, CHOOSE_PAUSE_MS). The batch limits and Download wait for the build.
   const toggleItem = (item: ExclusionChoice, hold: boolean) => {
-    if (!plan || busy || building) return;
+    if (!plan || busy) return;
     const excluded = plan.plan.exclusions
       .filter((other) => (other.kind === item.kind && other.sourceId === item.sourceId ? !hold : other.excluded))
       .map(({ kind, sourceId }) => ({ kind, sourceId }));
@@ -378,7 +380,7 @@ export function ExportPanel({ name, version, state, off, onRead, onChoose, onDow
   const endorsementLabels = uniqueLabels(endorsements, itemLabel);
   const itemBox = (item: ExclusionChoice) => (
     <label key={`${item.kind}-${String(item.sourceId)}`} className="export-grid__item">
-      <input type="checkbox" checked={!item.excluded} disabled={busy || building} onChange={(event) => toggleItem(item, event.target.checked)} />
+      <input type="checkbox" checked={!item.excluded} disabled={busy} onChange={(event) => toggleItem(item, event.target.checked)} />
       <span>{endorsementLabels.get(item) ?? itemLabel(item)}</span>
     </label>
   );
@@ -495,7 +497,7 @@ export function ExportPanel({ name, version, state, off, onRead, onChoose, onDow
                     <input
                       type="checkbox"
                       checked={plan.plan.chosen.includes(choice.name)}
-                      disabled={busy || building}
+                      disabled={busy}
                       onChange={(event) => toggle(choice.name, event.target.checked)}
                     />
                     <span>{choice.name}</span>
@@ -519,7 +521,7 @@ export function ExportPanel({ name, version, state, off, onRead, onChoose, onDow
                     <input
                       type="checkbox"
                       checked={typeof choice.sourceId === "number" && plan.plan.chosenInsurers.includes(choice.sourceId)}
-                      disabled={busy || building || typeof choice.sourceId !== "number"}
+                      disabled={busy || typeof choice.sourceId !== "number"}
                       onChange={(event) => {
                         if (typeof choice.sourceId === "number") toggleInsurer(choice.sourceId, event.target.checked);
                       }}
@@ -545,7 +547,7 @@ export function ExportPanel({ name, version, state, off, onRead, onChoose, onDow
                   return (
                     <div key={signal} className="export-list__group">
                       <label className="export-grid__item">
-                        <input type="checkbox" checked={groupOut} disabled={busy || building} onChange={(event) => toggleHistoric(signal, event.target.checked)} />
+                        <input type="checkbox" checked={groupOut} disabled={busy} onChange={(event) => toggleHistoric(signal, event.target.checked)} />
                         <span>{`Leave out ${plural(items.length, ...HISTORIC_LABELS[signal])}`}</span>
                       </label>
                       {signal === "missing-question" && <p className="compare__note">{EXPORT_PANEL_TEXT.historicMissingQuestion}</p>}
@@ -555,7 +557,7 @@ export function ExportPanel({ name, version, state, off, onRead, onChoose, onDow
                           <div className="export-grid">
                             {items.map((item) => (
                               <label key={`${item.kind}-${String(item.sourceId)}`} className="export-grid__item">
-                                <input type="checkbox" checked={!item.leftOut} disabled={busy || building} onChange={(event) => toggleHistoricItem(item, event.target.checked)} />
+                                <input type="checkbox" checked={!item.leftOut} disabled={busy} onChange={(event) => toggleHistoricItem(item, event.target.checked)} />
                                 <span>{labels.get(item)}</span>
                               </label>
                             ))}
