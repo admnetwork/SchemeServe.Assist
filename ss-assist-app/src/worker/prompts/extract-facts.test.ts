@@ -39,10 +39,14 @@ describe("the extract-facts prompt", () => {
     const fixed = extractFactsFixedPart();
     for (const words of [
       "When the value is a short word or number that also occurs at other places of the submission",
-      "give the label and the value as quote pieces",
-      "the label as quote, and the value in quoteMore",
+      "include its label in the quote",
+      // E3 on the branch of Task 9m: pieces on one line with " | " between them fail the quote check (Task 9k rule).
+      "When the label and the value stand on the same line, give one quote from the label to the value",
+      "copy the text between them exactly",
+      "Only when the label stands on another line than the value, give the label as quote and the value in quoteMore",
     ]) {
       expect(fixed).toContain(words);
     }
+    expect(fixed).not.toContain("give the label and the value as quote pieces");
   });
 });

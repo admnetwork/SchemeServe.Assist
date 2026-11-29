@@ -103,6 +103,15 @@ describe("the map-submission prompt", () => {
     ]) {
       expect(fixed).toContain(words);
     }
+    // E3 on the branch of Task 9m: the model took rent received for a sum insured of loss of rent.
+    for (const words of [
+      "Only an amount that the submission names as a sum insured or a limit of indemnity of that cover counts",
+      "An amount of income, rent received or receivable, turnover, a premium, or an estimate of a value is not a sum insured",
+      "leaves the gate for clarification",
+      "is not a Yes to a loss of rent gate",
+    ]) {
+      expect(fixed).toContain(words);
+    }
     // Review O4: the sentence contradicted rule 21.
     expect(fixed).not.toContain("This is the only case where one fact gives a value to a second question without a part");
   });
