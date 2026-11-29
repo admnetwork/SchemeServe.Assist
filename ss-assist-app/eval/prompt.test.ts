@@ -296,5 +296,6 @@ describe("e3PromptHash", () => {
     expect(hash).not.toBe("811991f5c72bb7a0966e77c144bb89b34e590b34e7508861aab09eeb053b1f03");
     expect(hash).not.toBe("94191c1f37403c848f8bdfeeb1d13b454943ef9669dcfc11018e0ebf2afb8d70");
     // Review O4 of Task 9m removes one sentence of rule 11. The hash above is the hash before the review.
+    expect(hash).toBe("1e17dd5d24509708d16004ac39b8e2a8b9ced996977c04ae75ab6366261e7270");
   });
 });
