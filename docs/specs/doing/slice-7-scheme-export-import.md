@@ -184,8 +184,9 @@ Import replaces only the text at the offset. If the text at the offset differs f
 
 Batch files and their names:
 
-- The batches go in the order of import: lookups, endorsements, the question set, then rules.
-- Each file name is the kind and a number from 1: `lookups-1.json`, `endorsements-1.json`, `question-set-1.json`, `rules-1.json`, `rules-2.json`. The same cut and limits give the same names.
+- The batches go in the order of import: lookups, endorsements, templates, the question set, then rules.
+- Each file name is the kind and a number from 1: `lookups-1.json`, `endorsements-1.json`, `templates-1.json`, `question-set-1.json`, `rules-1.json`, `rules-2.json`. The same cut and limits give the same names.
+- A template record holds the create fields and `file`: the extension, the byte count, and the bytes as base64. The batch size counts the base64 text.
 - The parts of a split lookup go in `lookups-<n>.json` files like other lookups. The manifest units say which part each file holds.
 - Each part holds the same fields and slots as the lookup, and a run of its rows. The parts in order of `part` join back to the lookup.
 
@@ -241,6 +242,7 @@ A scheme collects configuration that no longer applies. Code finds it after Read
 | The rule is disabled. | Rule | Left out | The rule does not run. |
 | A condition or action names a question, in a `QuestionName` parameter, that is not in the question set that the export read. A deleted condition or action does not count. | Rule | Shown, kept | See assumption 8. |
 | The endorsement's insurer is not an insurer of the scheme, and no kept rule names it. | Endorsement | Left out | Only rules of other insurers can use it. |
+| The template's insurer is not an insurer of the scheme, and no kept item names it. Added by Task 13. | Template | Left out | Only items of other insurers can use it. |
 
 Rules:
 
